@@ -2311,7 +2311,15 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // Not for a fixer that declined (#1199): its lap is the `implement`
             // visit alone, which raises nothing, and the round a judge buys must
             // still hold the re-review to the findings it disputed.
-            if (offer.proposal._tag !== 'FixerDisagrees') recheck = findingsIn(steps.slice(lapStart))
+            if (offer.proposal._tag !== 'FixerDisagrees') {
+              const lap = findingsIn(steps.slice(lapStart))
+              // A lap that stopped before any review has not re-read what the seeded refused review found (#1534):
+              // those findings stay owed while the seeded head still measures the delta.
+              recheck =
+                seededFromRefusal && !steps.slice(lapStart).some((v) => v.step === 'review')
+                  ? [...recheck, ...lap]
+                  : lap
+            }
             // A refused check is over: the fix round's own review is an ordinary one (#1251).
             checking = null
             // Dropped once a review has had it; a build that failed first never

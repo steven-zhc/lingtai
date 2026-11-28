@@ -20,10 +20,13 @@ import {
   type Finding,
   type PayloadOf,
   SCHEMA_VER,
+  continuableRelease,
   parsePayload,
   reduceAttempt,
+  reduceTicket,
 } from '@lingtai/domain'
 import { lateHistories } from '@lingtai/domain/test/histories'
+import { makeStream } from '@lingtai/domain/test/support'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -1054,13 +1057,21 @@ describe('reviewedHeadOf (#1274)', () => {
       expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: true, findings: [blocker] })
     })
 
-    it('reads only the new attempt’s own run stream: the old run’s review is no head of it', () => {
+    it('a NewAttempt release is no continuation, so the new run has no reviewed head from the old one', () => {
+      // The claim reads `continuableRelease` (conduct.ts) before it builds `from`; a NewAttempt release is not one.
+      const t = makeStream('ticket-p-1')
+      const claim = (runId: string) => ({ runId, worker: 'w', title: null, kind: null })
+      const released = reduceTicket([
+        t('TicketClaimed', claim('old-run')),
+        t('TicketReleased', { runId: 'old-run', reason: 'new attempt', cause: { _tag: 'NewAttempt', newAttempt: 1 } }),
+      ])
+      expect(continuableRelease(released)).toBeNull()
+      // The old run's refused review stays the old run's: the new run's own stream answers null.
       const old = stream('old-run')
       const oldEvents = [...step(old, 'implement', [commit('a')]), ...step(old, 'review', [refusedReview('a')])]
-      const next = stream('new-run')
-      const newEvents = [...step(next, 'implement', [commit('b')])]
       expect(reviewedHeadOf(oldEvents)).toMatchObject({ head: 'a'.repeat(40), refused: true })
-      expect(reviewedHeadOf(newEvents)).toBeNull()
+      const next = stream('new-run')
+      expect(reviewedHeadOf([...step(next, 'implement', [commit('b')])])).toBeNull()
     })
 
     it('skips back over a clipped review', () => {
