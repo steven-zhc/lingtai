@@ -265,6 +265,11 @@ describe('a judge at findings answers a cause (0108 §6)', () => {
     expect(wrong).toMatchObject({ cause: { _tag: 'WrongApproach' }, summary: 'the seam' })
     const fixable = causeIn('so: {"cause": {"_tag": "FixableLines", "fixes": []}, "summary": "two lines"}')
     expect(fixable).toMatchObject({ cause: { _tag: 'FixableLines' } })
+    expect(
+      causeIn(
+        '{"cause":{"_tag":"FixableLines","fixes":[{"path":null,"line":null,"what":"add a test"}]},"summary":"s"}',
+      ),
+    ).toMatchObject({ cause: { _tag: 'FixableLines', fixes: [{ path: null, line: null, what: 'add a test' }] } })
     const asked = causeIn(
       '{"cause": {"_tag": "UndecidedQuestion", "questions": [{"id": "q", "text": "which?", "answers": [{"id": "a", "text": "A"}, {"id": "b", "text": "B"}], "recommended": "a"}]}, "summary": "s"}',
     )
