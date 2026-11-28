@@ -553,10 +553,15 @@ export function TriageBand({
                 {cause.fixes.map((fix, index) => (
                   <li key={index}>
                     <span className="triage-number">{index + 1}</span>
-                    <span className="triage-location" title={fix.line === null ? fix.path : `${fix.path}:${fix.line}`}>
-                      <span className="triage-path">{fix.path}</span>
-                      {fix.line === null ? null : <span className="triage-line">:{fix.line}</span>}
-                    </span>
+                    {fix.path === null ? null : (
+                      <span
+                        className="triage-location"
+                        title={fix.line === null ? fix.path : `${fix.path}:${fix.line}`}
+                      >
+                        <span className="triage-path">{fix.path}</span>
+                        {fix.line === null ? null : <span className="triage-line">:{fix.line}</span>}
+                      </span>
+                    )}
                     <span>{fix.what}</span>
                   </li>
                 ))}

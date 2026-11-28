@@ -137,6 +137,27 @@ describe('the brief', () => {
     })
     expect(brief).toContain('> Cause: FixableLines\n> Summary: One line is wrong\n> Fix (src/a.ts:9): Change this')
   })
+  it('quotes a triage fix that names no file as its what alone', () => {
+    const brief = buildBrief({
+      evidence: {
+        ...EVIDENCE,
+        triage: {
+          _tag: 'TriageAdvised',
+          cause: { _tag: 'FixableLines', fixes: [{ path: null, line: null, what: 'add a test' }] },
+          summary: 's',
+          resolution: 'EditBodyAndRequeue',
+          want: null,
+        },
+      },
+      history: [],
+      question: 'why?',
+      served: [],
+      roundsLeft: 0,
+    })
+    expect(brief).toContain('> Fix: add a test')
+    expect(brief).not.toContain('Fix (')
+    expect(brief).not.toContain('?)')
+  })
   it('carries the reading sentences, so the assistant cannot be given the blind spot', () => {
     const brief = buildBrief({
       evidence: {

@@ -1686,6 +1686,16 @@ describe('the ticket and the advice a fix round is briefed with (#643)', () => {
     expect(brief).not.toContain('src/cli.ts:')
   })
 
+  it('shows a fix that names no file as its what alone', () => {
+    const brief = fixBrief({
+      ...base,
+      advice: { on: 'lines', fixes: [{ path: null, line: null, what: 'add a test' }] },
+    })
+    expect(brief).toContain('\n- add a test\n')
+    expect(brief).not.toContain('null')
+    expect(brief).not.toContain('-  —')
+  })
+
   it('is the same brief with no advice, or an empty list', () => {
     expect(fixBrief({ ...base, advice: { on: 'lines', fixes: [] } })).toBe(fixBrief(base))
     expect(fixBrief({ ...base, advice: undefined })).toBe(fixBrief(base))

@@ -116,7 +116,8 @@ never repeated beside it:
 - \`FixableLines\` — *lines to fix*: \`fixes\`, at most ${TRIAGE_FIXES_MAX}; the
   approach is sound. Each fix is an object, never a one-line string:
   \`{"path": "a.ts", "line": 10, "what": "fix the thing"}\` — \`line\` may be
-  \`null\` where no one line applies.
+  \`null\` where no one line applies, and \`path\` may be \`null\` where the fix names
+  no file (add a test, update a doc).
 - \`WrongApproach\` — *the approach is wrong*: patching will not converge.
   \`why\` is one sentence of what was wrong, at most ${TRIAGE_TEXT_MAX} characters;
   the next attempt's brief quotes it.
