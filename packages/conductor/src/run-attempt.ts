@@ -1096,6 +1096,8 @@ export interface AttemptOptions {
     readonly conflictResolved?: { readonly baseSha: string; readonly paths: readonly string[] }
     /** The head the last review read before the base merge a continuation resumes after (#1274). */
     readonly reviewedHead?: string
+    /** The review that read `reviewedHead` refused (#1534): the head seeds a delta, never a carry past `review`. */
+    readonly reviewedHeadRefused?: true
     /** A check of declared evidence the held run had started and not finished (#1251): the resumed review stays a check. */
     readonly alreadyDone?: {
       readonly baseSha: string
@@ -1602,9 +1604,20 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * The head the last review in this pass actually read (#671): set when a
      * review visit ends having read it, cleared by a base merge, and passed on
      * the context so the next review looks for new problems only in what changed
-     * since. Never shared between passes.
+     * since. A continuation restores it from the log (#1534), and no other pass shares it.
      */
-    let reviewedSha: string | null = null
+    let reviewedSha: string | null =
+      options.from?.landedOnBase === undefined &&
+      options.from?.conflict === undefined &&
+      options.from?.conflictResolved === undefined
+        ? (options.from?.reviewedHead ?? null)
+        : null
+    /**
+     * `reviewedSha` came from a review that refused (#1534): it measures the next review's delta, but a
+     * disjoint base move may not carry a refused review past `review` (#1210). Cleared once this pass sets or
+     * clears `reviewedSha` itself.
+     */
+    let seededFromRefusal = reviewedSha !== null && options.from?.reviewedHeadRefused === true
     /** `mergedSinceReview` is measured from a head a person approved: no overlap path stays open (#1279). */
     let baselineApproved = false
     /** A review read `reviewed`; a base merge onto `base` came after it, and no review has read the merged head whole (#1274). */
@@ -1767,6 +1780,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                 : [...new Set([...(mergedSinceReview?.overlap ?? []), ...landedOnBase.paths])],
             }
       reviewedSha = null
+      seededFromRefusal = false
       reviewCarriedTo = null
       approvedAt = null
       conflictMerge = {
@@ -2109,7 +2123,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         }
         // Read before `record` moves `onSha` to the merge commit (#671).
         const approvedHeadStands = approvedAt !== null && onSha === approvedAt
-        const reviewedHeadStands = reviewedSha !== null && reviewedSha === onSha
+        const reviewedHeadStands = reviewedSha !== null && reviewedSha === onSha && !seededFromRefusal
         const chose = routed.chose ?? routed.to
         const taken: RouteTaken = {
           from: reported?.step ?? 'proposed',
@@ -2201,6 +2215,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               }
               baselineApproved = true
               reviewedSha = null
+              seededFromRefusal = false
               landedOnBase = null
               // The approval follows the system's own merges and nothing else.
               approvedAt = merged.head
@@ -2216,6 +2231,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                 }
               }
               reviewedSha = null
+              seededFromRefusal = false
               landedOnBase = null
             } else {
               // A review read an earlier head, so the next one reads what the head changed against
@@ -2231,6 +2247,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                     }
                   : null
               reviewedSha = null
+              seededFromRefusal = false
               landedOnBase =
                 offer.proposal._tag === 'BaseMoved' && offer.proposal.paths !== null && offer.proposal.fromSha !== null
                   ? { paths: offer.proposal.paths, fromSha: offer.proposal.fromSha, toSha: next.toSha }
@@ -2607,6 +2624,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         // A check read no diff (#1251): it is no head a later review may treat as read.
         if (read && !clippedRead && checking === null) {
           reviewedSha = visitContext.onSha
+          seededFromRefusal = false
           mergedSinceReview = null
           baselineApproved = false
         }

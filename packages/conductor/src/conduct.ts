@@ -1499,7 +1499,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             diffBaseSha: diffBaseShaOf(releasedEvents),
             landedOnBase: landedOnBaseOf(releasedEvents),
             conflictResolved: conflictResolvedOf(releasedEvents),
-            reviewedHead: reviewedHeadOf(releasedEvents),
+            reviewedHead: reviewedHeadOf(releasedEvents)?.head ?? null,
+            reviewedHeadRefused: reviewedHeadOf(releasedEvents)?.refused === true,
             alreadyDone: alreadyDoneOf(releasedEvents),
             approval: approvalOf(
               waitsFromState(reduced),
@@ -1575,7 +1576,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           diffBaseSha: diffBaseShaOf(releasedEvents),
           landedOnBase: landedOnBaseOf(releasedEvents),
           conflictResolved: conflictResolvedOf(releasedEvents),
-          reviewedHead: reviewedHeadOf(releasedEvents),
+          reviewedHead: reviewedHeadOf(releasedEvents)?.head ?? null,
+          reviewedHeadRefused: reviewedHeadOf(releasedEvents)?.refused === true,
           alreadyDone: alreadyDoneOf(releasedEvents),
           approval: approvalOf(
             waitsFromState(reduced),
@@ -1666,7 +1668,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           diffBaseSha: diffBaseShaOf(runEvents),
           landedOnBase: landedOnBaseOf(runEvents),
           conflictResolved: conflictResolvedOf(runEvents),
-          reviewedHead: reviewedHeadOf(runEvents),
+          reviewedHead: reviewedHeadOf(runEvents)?.head ?? null,
+          reviewedHeadRefused: reviewedHeadOf(runEvents)?.refused === true,
           alreadyDone: alreadyDoneOf(runEvents),
           approval: approvalOf(
             waitsFromState(reduced),
@@ -1837,7 +1840,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         diffBaseSha: diffBaseShaOf(runEvents),
         landedOnBase: landedOnBaseOf(runEvents),
         conflictResolved: conflictResolvedOf(runEvents),
-        reviewedHead: reviewedHeadOf(runEvents),
+        reviewedHead: reviewedHeadOf(runEvents)?.head ?? null,
+        reviewedHeadRefused: reviewedHeadOf(runEvents)?.refused === true,
         alreadyDone: alreadyDoneOf(runEvents),
       }
     })
@@ -6117,6 +6121,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   : {}),
                 ...(continuation.conflictResolved !== null ? { conflictResolved: continuation.conflictResolved } : {}),
                 ...(continuation.reviewedHead !== null ? { reviewedHead: continuation.reviewedHead } : {}),
+                ...(continuation.reviewedHead !== null && continuation.reviewedHeadRefused
+                  ? { reviewedHeadRefused: true as const }
+                  : {}),
                 ...(continuation.alreadyDone !== null ? { alreadyDone: continuation.alreadyDone } : {}),
                 ...('answered' in continuation && continuation.answered !== undefined
                   ? { answered: continuation.answered }

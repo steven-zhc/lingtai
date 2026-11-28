@@ -332,7 +332,7 @@ describe('what the next review is told it already read (#671)', () => {
     expect(reviewSaw[0]?.reviewedSha).toBeUndefined()
   })
 
-  it('does not name it for a continuation that is a fix round (a grant)', async () => {
+  it('does not name it for a continuation whose log holds no reviewed head', async () => {
     const { reviewSaw } = await walk([moved('base-1')], async () => ({ head: 'merged-1' }), [], {
       step: 'implement',
       waive: [],
@@ -341,10 +341,62 @@ describe('what the next review is told it already read (#671)', () => {
 
     expect(reviewSaw.every((c) => !('reviewedSha' in c))).toBe(true)
   })
+
+  it('names the last reviewed head to the first review of a grant continuation (#1534)', async () => {
+    const { reviewSaw } = await walk([], async () => ({ head: 'merged-1' }), [], {
+      step: 'implement',
+      waive: [],
+      grant: { rounds: 1 } as never,
+      reviewedHead: 'r'.repeat(40),
+      reviewedHeadRefused: true,
+    })
+
+    expect(reviewSaw[0]?.reviewedSha).toBe('r'.repeat(40))
+  })
+
+  it('does not seed the reviewed head for a continuation that landed on the base (#1534)', async () => {
+    const { reviewSaw } = await walk([], async () => ({ head: 'merged-1' }), [], {
+      step: 'review',
+      waive: [],
+      reviewedHead: 'r'.repeat(40),
+      landedOnBase: { paths: ['src/a.ts'], fromSha: 'fork0001', toSha: 'base-1' },
+    })
+
+    expect(reviewSaw[0]?.reviewedSha).toBeUndefined()
+    expect(reviewSaw[0]?.mergedSinceReview).toMatchObject({ reviewed: 'r'.repeat(40) })
+  })
+
+  it('a new attempt has no reviewed head, so its first review is full (#1534)', async () => {
+    const { reviewSaw } = await walk([], async () => ({ head: 'merged-1' }), [], {
+      step: 'implement',
+      waive: [],
+    })
+
+    expect(reviewSaw[0] && 'reviewedSha' in reviewSaw[0]).toBe(false)
+  })
 })
 
 describe('a base that moved on none of the branch’s files (#1210)', () => {
   const merge = async () => ({ head: 'merged-1' })
+
+  it('carries a seeded review that passed past review on a disjoint move (#1534)', async () => {
+    const { reviewSaw } = await walk([moved('base-1', [])], merge, [], {
+      step: 'proposed',
+      waive: [],
+      reviewedHead: 'abc1234def',
+    })
+    expect(reviewSaw).toHaveLength(0)
+  })
+
+  it('reviews again when the seeded review refused, though the move is disjoint (#1534)', async () => {
+    const { reviewSaw } = await walk([moved('base-1', [])], merge, [], {
+      step: 'proposed',
+      waive: [],
+      reviewedHead: 'abc1234def',
+      reviewedHeadRefused: true,
+    })
+    expect(reviewSaw).toHaveLength(1)
+  })
 
   it('is built on the merge commit and carries the review: one merge-base route, no second review', async () => {
     const { result, started, reviewSaw, events } = await walk([moved('base-1', [])], merge)

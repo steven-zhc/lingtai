@@ -725,23 +725,64 @@ export function continuableRedoOf(runEvents: readonly Envelope[]): ReturnType<ty
 }
 
 /**
- * **The head the last review read, before a base merge no review has read since** (#1274): what
- * a continuation needs, with the merge's base, to measure the next review from the merge baseline
- * rather than review the whole head again. `null` where the walk cannot say — no review read it
- * whole, the read was clipped, or a merge just before it left no recorded head. Merges between that
- * review and the last one do not matter. The head is the last one a step recorded before that review.
+ * **The head the last whole review read** (#1274, #1534): what a continuation needs to measure its first review
+ * from, rather than review the whole head again, with whether that review refused (a refused head is no head a
+ * disjoint base move may carry past `review`, #1210).
+ *
+ * - **A base merge followed the review** (#1274): the head the last review read before a merge no review has read
+ *   since, with the merge's base to measure from. `null` where the walk cannot say — no review read it whole, the
+ *   read was clipped, or a merge just before it left no recorded head. Merges between that review and the last one
+ *   do not matter.
+ * - **No merge followed it** (#1534): the last review that counts, as `run-attempt.ts` counts one for `reviewedSha`.
+ *   A clipped read (#892) and a check of declared evidence (#1251) do not; the walk skips back over them, and stops
+ *   at a merge, which clears `reviewedSha` in a pass. `null` with only those.
+ *
+ * The head is the one the review's own `verdict` action recorded.
  */
-export function reviewedHeadOf(runEvents: readonly Envelope[]): string | null {
+export function reviewedHeadOf(runEvents: readonly Envelope[]): { head: string; refused: boolean } | null {
   const outcomes = stepOutcomesOf(runEvents)
-  const merged = outcomes.findLastIndex((o) => o.step === 'merge' && (conflictedIn(o) !== null || movedIn(o) !== null))
-  if (merged < 0) return null
-  if (outcomes.slice(merged + 1).some((o) => o.step === 'review' && reviewerRanIn(o))) return null
-  const review = outcomes.slice(0, merged).findLastIndex((o) => o.step === 'review' && reviewerRanIn(o))
-  if (review < 0) return null
-  if (reviewSummaryOf(outcomes[review]!)?.clipped !== undefined) return null
-  // The head the review read is the one its own action recorded; a clean merge before it records no head.
-  for (const action of outcomes[review]!.actions) {
-    if (action.yields === 'verdict' && action.result._tag === 'Completed' && action.onSha !== '') return action.onSha
+  const isMerge = (o: (typeof outcomes)[number]) =>
+    o.step === 'merge' && (conflictedIn(o) !== null || movedIn(o) !== null)
+  const headOf = (at: number): { head: string; refused: boolean } | null => {
+    const o = outcomes[at]!
+    // The head the review read is the one its own action recorded; a clean merge before it records no head.
+    let head: string | null = null
+    for (const action of o.actions) {
+      if (action.yields === 'verdict' && action.result._tag === 'Completed' && action.onSha !== '') {
+        head = action.onSha
+        break
+      }
+    }
+    if (head === null) return null
+    const refused = o.actions.some(
+      (a) => a.yields === 'verdict' && a.result._tag === 'Completed' && a.result.assessment.verdict === 'refused',
+    )
+    return { head, refused }
+  }
+  const last = outcomes.findLastIndex((o) => o.step === 'review' && reviewerRanIn(o))
+  if (last < 0) return null
+  const merged = outcomes.findLastIndex(isMerge)
+  if (merged > last) {
+    if (reviewSummaryOf(outcomes[last]!)?.clipped !== undefined) return null
+    return headOf(last)
+  }
+  // No merge since: skip back over a review that read no whole diff, until a merge, which ends what a review read.
+  for (let i = outcomes.length - 1; i >= 0; i--) {
+    const o = outcomes[i]!
+    if (isMerge(o)) return null
+    if (o.step !== 'review' || !reviewerRanIn(o)) continue
+    if (reviewSummaryOf(o)?.clipped !== undefined) continue
+    if (wasACheck(outcomes, i)) continue
+    return headOf(i)
   }
   return null
+}
+
+/** A review whose nearest earlier `implement` declared the evidence already standing (#1251): it read no diff. */
+function wasACheck(outcomes: ReturnType<typeof stepOutcomesOf>, review: number): boolean {
+  const at = outcomes.slice(0, review).findLastIndex((o) => o.step === 'implement')
+  if (at < 0) return false
+  return outcomes[at]!.actions.some(
+    (a) => a.yields === 'commit' && a.result._tag === 'Completed' && a.result.outcome?._tag === 'AlreadyDone',
+  )
 }
