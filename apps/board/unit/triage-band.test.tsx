@@ -135,6 +135,13 @@ describe('current wait triage band', () => {
     expect(html).not.toContain('src/b.ts:?')
   })
 
+  it('draws a fix that names no file with no location span', () => {
+    const html = draw(advised({ _tag: 'FixableLines', fixes: [{ path: null, line: null, what: 'add a test' }] }))
+    expect(html).toContain('<span>add a test</span>')
+    expect(html).not.toContain('triage-location')
+    expect(html).not.toContain('null')
+  })
+
   it('puts the cause chip on the head line, and the evidence once', () => {
     const html = draw(advised({ _tag: 'FixableLines', fixes: [{ path: 'src/a.ts', line: 8, what: 'change this' }] }))
     expect(html).toMatch(
