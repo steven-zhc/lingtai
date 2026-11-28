@@ -739,11 +739,13 @@ export function continuableRedoOf(runEvents: readonly Envelope[]): ReturnType<ty
  *
  * The head is the one the review's own `verdict` action recorded.
  */
-export function reviewedHeadOf(runEvents: readonly Envelope[]): { head: string; refused: boolean } | null {
+export function reviewedHeadOf(
+  runEvents: readonly Envelope[],
+): { head: string; refused: boolean; findings?: readonly Finding[] } | null {
   const outcomes = stepOutcomesOf(runEvents)
   const isMerge = (o: (typeof outcomes)[number]) =>
     o.step === 'merge' && (conflictedIn(o) !== null || movedIn(o) !== null)
-  const headOf = (at: number): { head: string; refused: boolean } | null => {
+  const headOf = (at: number): { head: string; refused: boolean; findings?: readonly Finding[] } | null => {
     const o = outcomes[at]!
     // The head the review read is the one its own action recorded; a clean merge before it records no head.
     let head: string | null = null
@@ -754,10 +756,16 @@ export function reviewedHeadOf(runEvents: readonly Envelope[]): { head: string; 
       }
     }
     if (head === null) return null
+    // A refused review's findings are the recheck the next review is held to (#671): restored with the head.
+    const findings = o.actions.flatMap((a) =>
+      a.yields === 'verdict' && a.result._tag === 'Completed' && a.result.assessment.verdict === 'refused'
+        ? a.result.assessment.findings
+        : [],
+    )
     const refused = o.actions.some(
       (a) => a.yields === 'verdict' && a.result._tag === 'Completed' && a.result.assessment.verdict === 'refused',
     )
-    return { head, refused }
+    return refused ? { head, refused, findings } : { head, refused }
   }
   const last = outcomes.findLastIndex((o) => o.step === 'review' && reviewerRanIn(o))
   if (last < 0) return null

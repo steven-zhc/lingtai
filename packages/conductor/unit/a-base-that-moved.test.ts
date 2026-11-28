@@ -354,6 +354,20 @@ describe('what the next review is told it already read (#671)', () => {
     expect(reviewSaw[0]?.reviewedSha).toBe('r'.repeat(40))
   })
 
+  it('holds a continuation’s first review to what the refused review found, though no grant carries it (#1534)', async () => {
+    const A = { severity: 'blocker', claim: 'A', failureScenario: 'A fails when x' } as never
+    const { reviewSaw } = await walk([], async () => ({ head: 'merged-1' }), [], {
+      step: 'implement',
+      waive: [],
+      reviewedHead: 'r'.repeat(40),
+      reviewedHeadRefused: true,
+      reviewedHeadFindings: [A],
+    })
+
+    expect(reviewSaw[0]?.reviewedSha).toBe('r'.repeat(40))
+    expect(reviewSaw[0]?.recheck).toEqual([A])
+  })
+
   it('does not seed the reviewed head for a continuation that landed on the base (#1534)', async () => {
     const { reviewSaw } = await walk([], async () => ({ head: 'merged-1' }), [], {
       step: 'review',
@@ -366,7 +380,7 @@ describe('what the next review is told it already read (#671)', () => {
     expect(reviewSaw[0]?.mergedSinceReview).toMatchObject({ reviewed: 'r'.repeat(40) })
   })
 
-  it('a new attempt has no reviewed head, so its first review is full (#1534)', async () => {
+  it('a first review whose `from` carries no reviewed head is full (#1534; the run-stream isolation is pinned in attempts.test.ts)', async () => {
     const { reviewSaw } = await walk([], async () => ({ head: 'merged-1' }), [], {
       step: 'implement',
       waive: [],

@@ -1501,6 +1501,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             conflictResolved: conflictResolvedOf(releasedEvents),
             reviewedHead: reviewedHeadOf(releasedEvents)?.head ?? null,
             reviewedHeadRefused: reviewedHeadOf(releasedEvents)?.refused === true,
+            reviewedHeadFindings: reviewedHeadOf(releasedEvents)?.findings ?? [],
             alreadyDone: alreadyDoneOf(releasedEvents),
             approval: approvalOf(
               waitsFromState(reduced),
@@ -1578,6 +1579,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictResolved: conflictResolvedOf(releasedEvents),
           reviewedHead: reviewedHeadOf(releasedEvents)?.head ?? null,
           reviewedHeadRefused: reviewedHeadOf(releasedEvents)?.refused === true,
+          reviewedHeadFindings: reviewedHeadOf(releasedEvents)?.findings ?? [],
           alreadyDone: alreadyDoneOf(releasedEvents),
           approval: approvalOf(
             waitsFromState(reduced),
@@ -1670,6 +1672,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictResolved: conflictResolvedOf(runEvents),
           reviewedHead: reviewedHeadOf(runEvents)?.head ?? null,
           reviewedHeadRefused: reviewedHeadOf(runEvents)?.refused === true,
+          reviewedHeadFindings: reviewedHeadOf(runEvents)?.findings ?? [],
           alreadyDone: alreadyDoneOf(runEvents),
           approval: approvalOf(
             waitsFromState(reduced),
@@ -1842,6 +1845,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         conflictResolved: conflictResolvedOf(runEvents),
         reviewedHead: reviewedHeadOf(runEvents)?.head ?? null,
         reviewedHeadRefused: reviewedHeadOf(runEvents)?.refused === true,
+        reviewedHeadFindings: reviewedHeadOf(runEvents)?.findings ?? [],
         alreadyDone: alreadyDoneOf(runEvents),
       }
     })
@@ -6123,6 +6127,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 ...(continuation.reviewedHead !== null ? { reviewedHead: continuation.reviewedHead } : {}),
                 ...(continuation.reviewedHead !== null && continuation.reviewedHeadRefused
                   ? { reviewedHeadRefused: true as const }
+                  : {}),
+                ...(continuation.reviewedHead !== null &&
+                continuation.reviewedHeadRefused &&
+                continuation.reviewedHeadFindings.length > 0
+                  ? { reviewedHeadFindings: continuation.reviewedHeadFindings }
                   : {}),
                 ...(continuation.alreadyDone !== null ? { alreadyDone: continuation.alreadyDone } : {}),
                 ...('answered' in continuation && continuation.answered !== undefined

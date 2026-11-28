@@ -1098,6 +1098,8 @@ export interface AttemptOptions {
     readonly reviewedHead?: string
     /** The review that read `reviewedHead` refused (#1534): the head seeds a delta, never a carry past `review`. */
     readonly reviewedHeadRefused?: true
+    /** What that refused review found (#1534): the recheck a continuation's first review is held to, as `findings` is for a grant. */
+    readonly reviewedHeadFindings?: readonly ActionFinding[]
     /** A check of declared evidence the held run had started and not finished (#1251): the resumed review stays a check. */
     readonly alreadyDone?: {
       readonly baseSha: string
@@ -1618,6 +1620,10 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * clears `reviewedSha` itself.
      */
     let seededFromRefusal = reviewedSha !== null && options.from?.reviewedHeadRefused === true
+    // A refused review's findings stay unresolved across the stop: without them the delta demotes a re-raise of one (#1534).
+    if (seededFromRefusal && options.from?.findings === undefined && options.from?.reviewedHeadFindings !== undefined) {
+      recheck = options.from.reviewedHeadFindings
+    }
     /** `mergedSinceReview` is measured from a head a person approved: no overlap path stays open (#1279). */
     let baselineApproved = false
     /** A review read `reviewed`; a base merge onto `base` came after it, and no review has read the merged head whole (#1274). */

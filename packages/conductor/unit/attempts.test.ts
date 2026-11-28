@@ -1034,7 +1034,33 @@ describe('reviewedHeadOf (#1274)', () => {
     it('says a refused review refused', () => {
       const e = stream('r')
       const events = [...step(e, 'implement', [commit('a')]), ...step(e, 'review', [refusedReview('a')])]
-      expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: true })
+      expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: true, findings: [] })
+    })
+
+    it('restores what a refused review found, so a stop does not drop the recheck', () => {
+      const e = stream('r')
+      const blocker = {
+        severity: 'blocker',
+        claim: 'A',
+        file: 'a.ts',
+        line: 1,
+        failureScenario: 'A fails when x',
+      } as Finding
+      const refused = {
+        ...verdictAction('cold', '1 blocker', 'refused', [blocker]),
+        onSha: 'a'.repeat(40),
+      } as Action
+      const events = [...step(e, 'implement', [commit('a')]), ...step(e, 'review', [refused])]
+      expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: true, findings: [blocker] })
+    })
+
+    it('reads only the new attempt’s own run stream: the old run’s review is no head of it', () => {
+      const old = stream('old-run')
+      const oldEvents = [...step(old, 'implement', [commit('a')]), ...step(old, 'review', [refusedReview('a')])]
+      const next = stream('new-run')
+      const newEvents = [...step(next, 'implement', [commit('b')])]
+      expect(reviewedHeadOf(oldEvents)).toMatchObject({ head: 'a'.repeat(40), refused: true })
+      expect(reviewedHeadOf(newEvents)).toBeNull()
     })
 
     it('skips back over a clipped review', () => {
