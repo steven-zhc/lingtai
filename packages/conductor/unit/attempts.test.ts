@@ -20,10 +20,13 @@ import {
   type Finding,
   type PayloadOf,
   SCHEMA_VER,
+  continuableRelease,
   parsePayload,
   reduceAttempt,
+  reduceTicket,
 } from '@lingtai/domain'
 import { lateHistories } from '@lingtai/domain/test/histories'
+import { makeStream } from '@lingtai/domain/test/support'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -958,7 +961,7 @@ describe('reviewedHeadOf (#1274)', () => {
       ...step(e, 'merge', [conflict('2'.repeat(40))]),
       ...step(e, 'implement', [commit('d')]),
     ]
-    expect(reviewedHeadOf(events)).toBe('c'.repeat(40))
+    expect(reviewedHeadOf(events)).toEqual({ head: 'c'.repeat(40), refused: false })
   })
 
   it('keeps the reviewed head when two merges came before the next review', () => {
@@ -971,7 +974,7 @@ describe('reviewedHeadOf (#1274)', () => {
       ...step(e, 'merge', [conflict('2'.repeat(40))]),
       ...step(e, 'implement', [commit('d')]),
     ]
-    expect(reviewedHeadOf(events)).toBe('a'.repeat(40))
+    expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: false })
     expect(conflictResolvedOf(events)).toMatchObject({ baseSha: '2'.repeat(40) })
   })
 
@@ -984,7 +987,7 @@ describe('reviewedHeadOf (#1274)', () => {
       ...step(e, 'merge', [conflict('2'.repeat(40))]),
       ...step(e, 'implement', [commit('d')]),
     ]
-    expect(reviewedHeadOf(events)).toBe('b'.repeat(40))
+    expect(reviewedHeadOf(events)).toEqual({ head: 'b'.repeat(40), refused: false })
   })
 
   it.each([
@@ -999,7 +1002,117 @@ describe('reviewedHeadOf (#1274)', () => {
       ...step(e, 'implement', [commit('c')]),
       ...step(e, 'review', [{ ...act('verdict', result, 'cold'), onSha: 'c'.repeat(40) } as Action]),
     ]
-    expect(reviewedHeadOf(events)).toBe('a'.repeat(40))
+    expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: false })
     expect(conflictResolvedOf(events)).toMatchObject({ baseSha: '1'.repeat(40) })
+  })
+
+  describe('with no merge after the review (#1534)', () => {
+    const refusedReview = (c: string) =>
+      ({ ...verdictAction('cold', '1 blocker', 'refused'), onSha: c.repeat(40) }) as Action
+    const clipped = (c: string) =>
+      ({
+        ...act(
+          'verdict',
+          {
+            _tag: 'Completed',
+            assessment: { verdict: 'accepted', findings: [], clipped: { read: 1, of: 2 } },
+          },
+          'cold',
+        ),
+        onSha: c.repeat(40),
+      }) as Action
+    const alreadyDone = act('commit', {
+      _tag: 'Completed',
+      head: null,
+      question: null,
+      outcome: { _tag: 'AlreadyDone', items: [], baseSha: 'b'.repeat(40), bodyVersion: 1 },
+    })
+
+    it('names the head the last whole review read', () => {
+      const e = stream('r')
+      const events = [...step(e, 'implement', [commit('a')]), ...step(e, 'review', [review('a')])]
+      expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: false })
+    })
+
+    it('says a refused review refused', () => {
+      const e = stream('r')
+      const events = [...step(e, 'implement', [commit('a')]), ...step(e, 'review', [refusedReview('a')])]
+      expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: true, findings: [] })
+    })
+
+    it('restores what a refused review found, so a stop does not drop the recheck', () => {
+      const e = stream('r')
+      const blocker = {
+        severity: 'blocker',
+        claim: 'A',
+        file: 'a.ts',
+        line: 1,
+        failureScenario: 'A fails when x',
+      } as Finding
+      const refused = {
+        ...verdictAction('cold', '1 blocker', 'refused', [blocker]),
+        onSha: 'a'.repeat(40),
+      } as Action
+      const events = [...step(e, 'implement', [commit('a')]), ...step(e, 'review', [refused])]
+      expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: true, findings: [blocker] })
+    })
+
+    it('a NewAttempt release is no continuation, so the new run has no reviewed head from the old one', () => {
+      // The claim reads `continuableRelease` (conduct.ts) before it builds `from`; a NewAttempt release is not one.
+      const t = makeStream('ticket-p-1')
+      const claim = (runId: string) => ({ runId, worker: 'w', title: null, kind: null })
+      const released = reduceTicket([
+        t('TicketClaimed', claim('old-run')),
+        t('TicketReleased', { runId: 'old-run', reason: 'new attempt', cause: { _tag: 'NewAttempt', newAttempt: 1 } }),
+      ])
+      expect(continuableRelease(released)).toBeNull()
+      // The old run's refused review stays the old run's: the new run's own stream answers null.
+      const old = stream('old-run')
+      const oldEvents = [...step(old, 'implement', [commit('a')]), ...step(old, 'review', [refusedReview('a')])]
+      expect(reviewedHeadOf(oldEvents)).toMatchObject({ head: 'a'.repeat(40), refused: true })
+      const next = stream('new-run')
+      expect(reviewedHeadOf([...step(next, 'implement', [commit('b')])])).toBeNull()
+    })
+
+    it('skips back over a clipped review', () => {
+      const e = stream('r')
+      const events = [
+        ...step(e, 'implement', [commit('a')]),
+        ...step(e, 'review', [review('a')]),
+        ...step(e, 'implement', [commit('b')]),
+        ...step(e, 'review', [clipped('b')]),
+      ]
+      expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: false })
+    })
+
+    it('skips back over a check', () => {
+      const e = stream('r')
+      const events = [
+        ...step(e, 'implement', [commit('a')]),
+        ...step(e, 'review', [review('a')]),
+        ...step(e, 'implement', [alreadyDone]),
+        ...step(e, 'review', [review('b')]),
+      ]
+      expect(reviewedHeadOf(events)).toEqual({ head: 'a'.repeat(40), refused: false })
+    })
+
+    it('is null when only a clipped review or a check ran', () => {
+      const e = stream('r')
+      expect(reviewedHeadOf([...step(e, 'implement', [commit('a')]), ...step(e, 'review', [clipped('a')])])).toBeNull()
+      const f = stream('r')
+      expect(reviewedHeadOf([...step(f, 'implement', [alreadyDone]), ...step(f, 'review', [review('a')])])).toBeNull()
+    })
+
+    it('does not reach back past a merge to a review the merge cleared', () => {
+      const e = stream('r')
+      const events = [
+        ...step(e, 'implement', [commit('a')]),
+        ...step(e, 'review', [review('a')]),
+        ...step(e, 'merge', [conflict('1'.repeat(40))]),
+        ...step(e, 'implement', [commit('c')]),
+        ...step(e, 'review', [clipped('c')]),
+      ]
+      expect(reviewedHeadOf(events)).toBeNull()
+    })
   })
 })

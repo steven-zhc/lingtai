@@ -2488,6 +2488,18 @@ describe('a review after a fix round reviews the fix (#671)', () => {
     expect(result.findings[0]?.claim).toBe(RECHECK.claim)
   })
 
+  it('reads the delta for a continuation’s first review, round 0, with recheck kept and the rest demoted (#1534)', async () => {
+    const { action, runtime } = build(answer([RECHECK, finding()]), async () => DELTA)
+    const result = await action.run({ ...SECOND, round: 0, recheck: [RECHECK] })
+
+    const prompt = runtime.seen[0]!.prompt
+    expect(prompt).toContain('## What the fix changed')
+    expect(prompt).not.toContain('exactly as you would')
+    expect(result.findings[0]?.severity).toBe('blocker')
+    expect(result.findings[0]?.claim).toBe(RECHECK.claim)
+    expect(result.findings[1]?.claim).toBe(`outside the fix — was blocker: ${finding().claim}`)
+  })
+
   it('is a full review with nothing demoted on the first review', async () => {
     const { action, runtime } = build(answer([finding()]), async () => DELTA)
     const result = await action.run(context)
