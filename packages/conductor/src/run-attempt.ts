@@ -1621,8 +1621,10 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      */
     let seededFromRefusal = reviewedSha !== null && options.from?.reviewedHeadRefused === true
     // A refused review's findings stay unresolved across the stop: without them the delta demotes a re-raise of one (#1534).
-    if (seededFromRefusal && options.from?.findings === undefined && options.from?.reviewedHeadFindings !== undefined) {
-      recheck = options.from.reviewedHeadFindings
+    // A grant's own `findings` (empty for a red build, #1534) never replaces them: the two are joined, each once.
+    if (seededFromRefusal && options.from?.reviewedHeadFindings !== undefined) {
+      const owed = options.from.reviewedHeadFindings
+      recheck = [...recheck, ...owed.filter((f) => !recheck.some((r) => r.failureScenario === f.failureScenario))]
     }
     /** `mergedSinceReview` is measured from a head a person approved: no overlap path stays open (#1279). */
     let baselineApproved = false

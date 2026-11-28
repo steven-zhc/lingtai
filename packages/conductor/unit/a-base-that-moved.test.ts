@@ -383,6 +383,21 @@ describe('what the next review is told it already read (#671)', () => {
     expect(reviewSaw[0]?.recheck).toEqual([A])
   })
 
+  it('keeps what the refused review found when a grant after a red build carries no findings of its own (#1534)', async () => {
+    const A = { severity: 'blocker', claim: 'A', failureScenario: 'A fails when x' } as never
+    const { reviewSaw } = await walk([], async () => ({ head: 'merged-1' }), [], {
+      step: 'implement',
+      waive: [],
+      findings: [],
+      reviewedHead: 'r'.repeat(40),
+      reviewedHeadRefused: true,
+      reviewedHeadFindings: [A],
+    })
+
+    expect(reviewSaw[0]?.reviewedSha).toBe('r'.repeat(40))
+    expect(reviewSaw[0]?.recheck).toEqual([A])
+  })
+
   it('does not seed the reviewed head for a continuation that landed on the base (#1534)', async () => {
     const { reviewSaw } = await walk([], async () => ({ head: 'merged-1' }), [], {
       step: 'review',
