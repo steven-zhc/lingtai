@@ -65,7 +65,6 @@ import {
 } from './github-app.ts'
 import { liveMachineText, writeGithubAuth } from './github-auth.ts'
 import { waitForKeypress } from './keypress.ts'
-import { askTokenFor, liveMachineWorld, machineSetup } from './machine-askers.ts'
 import { projectAskers, trialPortOver } from './project-askers.ts'
 import { fetchedRates, toolOnPath } from './project-support.ts'
 import { interactivity } from './prompt.ts'
@@ -166,7 +165,7 @@ export interface FirstProjectWorld extends QuestionWorld {
   /** `stateDir()` unless a test says otherwise. */
   home: string
   /**
-   * Asks for the sandboxed Claude Code token once the recipe is final (#1169) — absent asks nothing. It never
+   * Asks for the sandboxed Claude Code token once the recipe is final (#1169) — only `init` passes it; `add` asks the project list alone (0125 §9), so absent asks nothing. It never
    * refuses the add: the token belongs to the machine, not the project.
    */
   claudeToken?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<void, unknown>
@@ -248,6 +247,8 @@ export type FirstProjectOutcome =
       trial: TrialOutcome
       /** The recipe as written, for the summary card. */
       card: CardRecipe
+      /** The same recipe, for the machine card's token row (`add` reads whether it needs one). */
+      recipe: Recipe
       /** The project was already registered. */
       updated: boolean
       /** A rerun whose answers changed nothing: no write, no registration (#1473). */
@@ -777,6 +778,7 @@ function runLocalBranch(
       base,
       trial,
       card: cardRecipe(recipe, toplevel),
+      recipe,
       runtimes,
       hints,
       entries: walked.entries,
@@ -1252,16 +1254,6 @@ export function liveFirstProjectWorld(options: LiveFirstProjectOptions): FirstPr
     by: `human:${userInfo().username}`,
     home,
     sandboxHost: () => sandboxHostHere(),
-    claudeToken: (recipe, flags) => {
-      const machine = machineSetup(
-        liveMachineWorld(
-          { ask: options.ask, log: options.log, ...(options.spin === undefined ? {} : { spin: options.spin }) },
-          { app: checkAppEffect, ghStatus: () => ghStatusEffect() },
-        ),
-        { githubRequired: false, command: 'lingtai add' },
-      )
-      return askTokenFor(machine, options, flags, recipe)
-    },
     signedIn: signedInHere,
     runtimes: askRuntimesEffect,
     setupReader: liveSetupReader,

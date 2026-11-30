@@ -67,7 +67,8 @@ import { liveSetupDoctorEffect, printSetupEndEffect, type SetupDoctor } from './
 import { withoutProjectFlags } from './wizard-options.ts'
 
 export interface AddWorld {
-  machine?: Effect.Effect<readonly SetupRow[], unknown>
+  /** The machine card's rows, read for the recipe this add made — the token's row depends on it. */
+  machine?: (recipe: Recipe) => Effect.Effect<readonly SetupRow[], unknown>
   project: FirstProjectWorld
   /** Whether a path is a directory that could be read; a probe that fails is `false`, never a guess (#1537). Absent: no hint. */
   isDirectory?: (path: string) => Effect.Effect<boolean>
@@ -295,7 +296,7 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
         // Only `init` writes `config.yml`.
         homeIsNew: false,
         userHome: world.userHome,
-        machine: world.machine === undefined ? [] : yield* world.machine,
+        machine: world.machine === undefined ? [] : yield* world.machine(result.recipe),
         runtimes: result.runtimes,
         rows: result.rows,
         ...(result.card.team === undefined
@@ -537,7 +538,7 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
       home: world.project.home,
       homeIsNew: entry.homeIsNew,
       userHome: world.userHome,
-      machine: entry.machine ?? (world.machine === undefined ? [] : yield* world.machine),
+      machine: entry.machine ?? (world.machine === undefined ? [] : yield* world.machine(read.ok.recipe)),
       runtimes: asked.runtimes,
       rows: asked.rows,
       ...(recipeCard.team === undefined
@@ -657,17 +658,19 @@ export function githubRow(reach: GithubReach): string {
 
 export function liveAddWorld(): AddWorld {
   return {
-    machine: Effect.suspend(() =>
-      machineSnapshotRows(
-        machineSetup(
-          liveMachineWorld(
-            { ask: liveAsk, spin: liveSpin, log: () => {} },
-            { app: checkAppEffect, ghStatus: () => ghStatusEffect() },
-          ),
-          { githubRequired: false },
-        ).ports,
+    machine: (recipe) =>
+      Effect.suspend(() =>
+        machineSnapshotRows(
+          machineSetup(
+            liveMachineWorld(
+              { ask: liveAsk, spin: liveSpin, log: () => {} },
+              { app: checkAppEffect, ghStatus: () => ghStatusEffect() },
+            ),
+            { githubRequired: false },
+          ).ports,
+          recipe,
+        ),
       ),
-    ),
     project: liveFirstProjectWorld({ ask: liveAsk, spin: liveSpin, log: liveFrame.log }),
     isDirectory: directoryExistsEffect,
     error: (line) => {
