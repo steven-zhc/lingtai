@@ -1324,6 +1324,7 @@ const RUN_2: EventSpec[] = [
         _tag: 'Selected',
         candidate: 'fix-lines',
         why: 'the "the lines, until the rounds are spent" judge: the recipe declares `judge: same-worktree` for a "findings"',
+        judged: true,
       },
       decision: {
         _tag: 'Selected',
@@ -1577,7 +1578,7 @@ it('2. lands after one refusal fix (review lines, judge, implement, green)', () 
     },
     {
       step: 'proposed',
-      state: 'never-ran',
+      state: 'passed',
     },
     {
       step: 'merge',
