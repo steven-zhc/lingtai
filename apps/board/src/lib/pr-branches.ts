@@ -682,6 +682,13 @@ function foldWith(
       lines,
     }
   }
+  // A bare `short(sha)` line says nothing a line that names the same commit does not, in whatever order they arrived.
+  for (const [i, n] of out.entries()) {
+    if (n.sha === null || n.lines.length < 2) continue
+    const word = short(n.sha)
+    if (!n.lines.some((l) => l.text !== word && l.text.includes(word))) continue
+    out[i] = { ...n, lines: n.lines.filter((l) => l.text !== word) }
+  }
   const into = (n: { id: string }): string => survivor.get(n.id) ?? n.id
   const seen = new Set<string>()
   const kept: BranchEdge[] = []

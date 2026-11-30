@@ -539,6 +539,18 @@ describe('PR 1 with a failed catch-up first, and walks that repeat themselves', 
     expectNoCollisions(layoutBranches(m, 1000))
   })
 
+  it('draws a main commit once, with its already-in-this-PR line alone', () => {
+    const m = model([
+      started(),
+      ...sync('clean', 'dcce6cdaaaa', '0ab635bffff'),
+      pushed(),
+      bs('already', 'dcce6cdaaaa', '9999999aaaa'),
+    ])
+    const mains = m.nodes.filter((n) => n.lane === 'main' && n.sha === 'dcce6cdaaaa')
+    expect(mains).toHaveLength(1)
+    expect(mains[0]!.lines.map((l) => l.text)).toEqual(['dcce6cd — already in your branch'])
+  })
+
   it('keeps a folded commit while any walk that said its lines is kept', () => {
     const walk = (n: number): Spec[] => [
       [
