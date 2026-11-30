@@ -594,3 +594,86 @@ function signoffAsked(at: Date): readonly Envelope[] {
     e('StepEnded', { runId: 'r', outcome: { step: 'merge', round: 0, actions: [action] } }, { at }),
   ]
 }
+
+// --- #1546: a judge is a router entry, not an action -----------------------
+
+describe('a judge at proposed that was never asked', () => {
+  const JUDGE = 'send findings back to the writer'
+  const judgeRecipe = {
+    steps: { proposed: [{ name: JUDGE, judge: 'claude-code', when: 'findings' }] },
+  }
+  const humanRecipe = {
+    steps: {
+      proposed: [
+        { name: 'approve', human: 'sign off' },
+        { name: JUDGE, judge: 'claude-code', when: 'findings' },
+      ],
+    },
+  }
+
+  /** A landed attempt whose plan names `proposed: names`, with the recorded recipe as given. */
+  function landed(names: string[], recipe: Record<string, unknown> | undefined, recorded: Action[] = []) {
+    seq = 0n
+    const events = [
+      at('2026-09-04T17:12:30Z', 'RunStarted', {
+        ticketId: 'ticket-lingtai-59',
+        invocation: { command: 'claude', args: [], tier: 'guarded', limits: { turns: 150, wallMs: 3_600_000 } },
+      }),
+      at('2026-09-04T17:12:30Z', 'StepsResolved', {
+        runId: 'pass-59',
+        configHash: 'abc',
+        steps: STEPS.map((step) => ({ step, actions: step === 'proposed' ? names : [] })),
+        ...(recipe === undefined ? {} : { recipe }),
+      }),
+      ...(recorded.length === 0
+        ? []
+        : [
+            at('2026-09-04T17:21:00Z', 'StepStarted', started('proposed')),
+            at('2026-09-04T17:22:00Z', 'StepEnded', ended('proposed', recorded)),
+          ]),
+    ]
+    return reduceAttempt(events)
+  }
+  const consulted = (state: ReturnType<typeof landed>, tag: string, reply = 'Selected') =>
+    ({
+      ...state,
+      route: { runId: 'pass-59', offer: { proposal: { _tag: tag } }, reply: { _tag: reply }, decision: {} },
+    }) as unknown as ReturnType<typeof landed>
+  const proposed = (state: ReturnType<typeof landed>) =>
+    progressOf(state, new Map(), 'landed')?.steps.find((p) => p.step === 'proposed')
+
+  it('draws the step and the judge skipped when its reason never came up', () => {
+    const p = proposed(landed([JUDGE], judgeRecipe))
+    expect(p?.state).toBe('skipped')
+    expect(p?.actions).toEqual([{ name: JUDGE, state: 'skipped', judge: { when: 'findings' } }])
+  })
+
+  it('draws the judge and the step passed when the last route answered its reason', () => {
+    const p = proposed(consulted(landed([JUDGE], judgeRecipe), 'ReviewFindings'))
+    expect(p?.state).toBe('passed')
+    expect(p?.actions[0]?.state).toBe('passed')
+  })
+
+  it('does not count a built-in own route, or a route nobody was asked about, as the judge', () => {
+    expect(proposed(consulted(landed([JUDGE], judgeRecipe), 'BuildRed'))?.state).toBe('skipped')
+    expect(proposed(consulted(landed([JUDGE], judgeRecipe), 'ReviewFindings', 'NotAsked'))?.state).toBe('skipped')
+  })
+
+  it('still draws a human that recorded nothing as never-ran', () => {
+    const p = proposed(landed(['approve', JUDGE], humanRecipe))
+    expect(p?.state).toBe('never-ran')
+  })
+
+  it('reads passed for a passed human beside an unconsulted judge', () => {
+    const p = proposed(landed(['approve', JUDGE], humanRecipe, [verdictAction('approve', 'accepted', 'ok')]))
+    expect(p?.state).toBe('passed')
+    expect(p?.actions.map((a) => [a.name, a.state])).toEqual([
+      ['approve', 'passed'],
+      [JUDGE, 'skipped'],
+    ])
+  })
+
+  it('keeps today answer, never-ran, when the StepsResolved carries no recipe', () => {
+    expect(proposed(landed([JUDGE], undefined))?.state).toBe('never-ran')
+  })
+})

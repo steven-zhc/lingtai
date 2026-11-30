@@ -1577,7 +1577,7 @@ it('2. lands after one refusal fix (review lines, judge, implement, green)', () 
     },
     {
       step: 'proposed',
-      state: 'never-ran',
+      state: 'passed',
     },
     {
       step: 'merge',

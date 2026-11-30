@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 /**
  * The Run aggregate: `pass-{ulid}`, alive for hours, noisy.
  *
@@ -21,7 +23,6 @@ import type { Invocation, PayloadOf, RunFailureKind, RuntimeId, Severity, SpentF
 import { unclearText } from './implement-outcome.ts'
 import { routeMove, type StoredRoute } from './routing.ts'
 import { STEPS, type Finding, type Step } from './vocabulary.ts'
-import { z } from 'zod'
 
 /**
  * `never-ran` is not a verdict about the diff, and is here because the absence
@@ -503,9 +504,7 @@ const RecordedJudge = z.object({ name: z.string(), judge: z.string(), when: z.st
  * the event carries no `recipe`. `domain` keeps `zod` as its only dependency, so this reads the
  * record by hand instead of importing the recipe package; it decides nothing from it.
  */
-function judgesOf(
-  recipe: Record<string, unknown> | undefined,
-): { step: Step; name: string; when: string }[] | null {
+function judgesOf(recipe: Record<string, unknown> | undefined): { step: Step; name: string; when: string }[] | null {
   if (recipe === undefined) return null
   const steps = recipe['steps']
   const out: { step: Step; name: string; when: string }[] = []

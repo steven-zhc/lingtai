@@ -4,6 +4,7 @@ import {
   EVENT_AT,
   decideRoute,
   isRetiredEventType,
+  judgeWhenOfTag,
   offerFor,
   parsePayload,
   resolveOffer,
@@ -218,5 +219,15 @@ describe('ProposalRouted', () => {
     const old = { ...base({ _tag: 'ReviewFindings', findings: [finding] }, undefined) }
     delete (old.offer as { ended?: unknown }).ended
     expect(parsePayload('PassRouted', old).offer.proposal).toMatchObject({ findings: [finding] })
+  })
+})
+
+describe('judgeWhenOfTag (#1546)', () => {
+  it('maps a stored route to the reason a judge answers it under, and DiffTooLarge to none', () => {
+    expect(judgeWhenOfTag('ReviewFindings')).toBe('findings')
+    expect(judgeWhenOfTag('ReviewEmpty')).toBe('findings')
+    expect(judgeWhenOfTag('BuildRed')).toBe('red')
+    expect(judgeWhenOfTag('NothingProduced')).toBe('needs-input')
+    expect(judgeWhenOfTag('DiffTooLarge')).toBeNull()
   })
 })
