@@ -197,6 +197,11 @@ export interface SetupInput<C = unknown> {
   askers: Readonly<Record<string, Asker<C>>>
   /** Said by the runner: a fault in what is in force, before it asks again. */
   log: (line: string) => void
+  /**
+   * The asker stands in for a person and returns the default: what it answers counts as not asked (0125 §9).
+   * Set by the preview walk only; never on the live input, where an asker is a person.
+   */
+  answersAreDefaults?: boolean
   /** What is still true if the next question is abandoned, given what this run has written. */
   kept?: (written: readonly Entry[]) => { kept: string; startOver?: string }
 }
@@ -407,7 +412,7 @@ export function runSetupList<C extends object>(
         })
         if ('refused' in got) return refuse(got.refused)
         answer = normalized(q, got.answer)
-        asked = true
+        asked = input.answersAreDefaults !== true
       }
       if (q.confirm !== undefined && answer !== 'yes')
         return refuse(typeof q.confirm.declined === 'string' ? q.confirm.declined : q.confirm.declined(ctx))
