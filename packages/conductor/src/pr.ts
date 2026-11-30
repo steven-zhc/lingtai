@@ -79,6 +79,13 @@ export interface PrGitAnswer {
 
 export interface PrPorts {
   readonly store: EventStore
+  /**
+   * Whether the loop is stopping (#1542). Checked between steps: a walk that sees it true returns, leaving the PR
+   * `in-progress` for the next daemon's resume. **Absent means not stopping.**
+   */
+  readonly stopping?: () => boolean
+  /** The PRs `servePr` is walking now, keyed `project#n`; `makePrHandlers` owns it and `walking()` reads it (#1542). */
+  readonly walks?: Map<string, { readonly project: string; readonly n: number }>
   /** The project's resolved recipe: its mode and its two branches. */
   recipe(project: string): Effect.Effect<Recipe, Error>
   /** Brings the project's mirror up to date with the remote. */
@@ -860,6 +867,12 @@ export const freezePr = (ports: PrPorts, project: string, n: number): Effect.Eff
     )
   })
 
+/** The step a walk runs next: the first not recorded since the latest `PrInProgress`. One choice, for the walk and the drain's sentence. */
+export const nextStepOf = <S extends { readonly name: string }>(
+  steps: readonly S[],
+  state: { readonly steps: readonly { readonly step: string }[] },
+): S | undefined => steps.find((s) => !state.steps.some((r) => r.step === s.name))
+
 /**
  * Walks In progress from the first step not recorded since the latest `PrInProgress`. `done` records the step and
  * goes on; `wait` records the wait and stops; `again` records nothing and stops. A `PermissionDenied` from any step
@@ -873,6 +886,8 @@ export const walkPr = (
 ): Effect.Effect<void, Error> =>
   Effect.gen(function* () {
     for (;;) {
+      // The loop is stopping (#1542): the step before this one finished and is recorded, so stop at the boundary.
+      if (ports.stopping?.() === true) return
       let state = yield* readPr(project, n, ports.store)
       // A pr-fix landed on the PR's branch (#1341): In progress starts again from its first step, on the fix's head,
       // before anything else — a walk already under way on the old pass is answered by the target having moved.
@@ -881,7 +896,7 @@ export const walkPr = (
         state = yield* readPr(project, n, ports.store)
       }
       if (state === null || state.status !== 'in-progress') return
-      const next = steps.find((s) => !state.steps.some((r) => r.step === s.name))
+      const next = nextStepOf(steps, state)
       if (next === undefined) return
       const answer = yield* next.run({ project, n, state, ports }).pipe(
         Effect.catch((err: unknown) =>
@@ -1067,21 +1082,39 @@ export const servePr = (
 ): Effect.Effect<void, Error> =>
   permitOf(project).withPermits(1)(
     Effect.gen(function* () {
+      // A walk queued behind a stopping one does not begin: freezing is the start of a walk (#1542).
+      if (ports.stopping?.() === true) return
       const state = yield* readPr(project, n, ports.store)
       if (state === null) return
-      if (state.status === 'requested') yield* freezePr(ports, project, n)
-      // A person's request is answered before the walk: a back ends the PR, and a retry says where it walks from.
-      if (state.pending?.kind === 'back') return yield* serveBack(ports, project, n)
-      if (state.pending?.kind === 'retry' && state.status !== 'merged') yield* serveRetry(ports, project, n)
-      yield* walkPr(ports, project, n, steps)
-      // A PR that reached In review is merged back into `branch.personal`, once, in that branch's lane turn.
-      yield* mergePrBack(ports, project, n)
-      // A PR that was merged has `main`'s tip brought into `branch.personal`, once (#1371). Never in the sweep: it pushes.
-      yield* catchUpPersonal(ports, project, n)
-      // The description on the code host follows the log: a top-up, a lock's reason, a person's edit (#1318).
-      yield* pushDescription(ports, project, n)
-    }),
+      // Walking from here, and not while queued on the permit; each of the trailing calls is owed again by the resume.
+      const key = `${project}#${n}`
+      yield* Effect.sync(() => void ports.walks?.set(key, { project, n }))
+      yield* servePrWalk(ports, project, n, steps, state)
+    }).pipe(Effect.ensuring(Effect.sync(() => void ports.walks?.delete(`${project}#${n}`)))),
   )
+
+const servePrWalk = (
+  ports: PrPorts,
+  project: string,
+  n: number,
+  steps: readonly PrStep[],
+  state: PrState,
+): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    if (state.status === 'requested') yield* freezePr(ports, project, n)
+    // A person's request is answered before the walk: a back ends the PR, and a retry says where it walks from.
+    if (state.pending?.kind === 'back') return yield* serveBack(ports, project, n)
+    if (state.pending?.kind === 'retry' && state.status !== 'merged') yield* serveRetry(ports, project, n)
+    if (ports.stopping?.() === true) return
+    yield* walkPr(ports, project, n, steps)
+    if (ports.stopping?.() === true) return
+    // A PR that reached In review is merged back into `branch.personal`, once, in that branch's lane turn.
+    yield* mergePrBack(ports, project, n)
+    // A PR that was merged has `main`'s tip brought into `branch.personal`, once (#1371). Never in the sweep: it pushes.
+    yield* catchUpPersonal(ports, project, n)
+    // The description on the code host follows the log: a top-up, a lock's reason, a person's edit (#1318).
+    yield* pushDescription(ports, project, n)
+  })
 
 /** Serves every `requested` or `in-progress` PR of the given projects. One PR's failure is that PR's. */
 export const servePendingPrs = (
@@ -1415,6 +1448,15 @@ export const learnPrEnds = (
     }
   })
 
+/** One PR a drain is waiting for: where its walk is, or that it could not be read. */
+export interface PrWalking {
+  readonly project: string
+  readonly n: number
+  /** The step the walk will run next (`freeze` for a PR still requested); null when it is past them or unread. */
+  readonly step: string | null
+  readonly unread: boolean
+}
+
 /**
  * The handlers the loop's `pr` option takes. `serve` answers the event's own stream — or, for a ticket's event (a
  * landing that ended, a release, a close), the PRs of that ticket's project, since a freeze that gave up waiting on a
@@ -1426,7 +1468,8 @@ export const makePrHandlers = (
   steps: readonly PrStep[] = IN_PROGRESS_STEPS,
   readMs: number = READ_MS,
 ) => {
-  const ports = bounded(raw, readMs)
+  const walks: NonNullable<PrPorts['walks']> = new Map()
+  const ports: PrPorts = { ...bounded(raw, readMs), walks }
   const memory: SweepMemory = new Map()
   const projectsOf = (label: string) =>
     ports.projects().pipe(
@@ -1449,6 +1492,22 @@ export const makePrHandlers = (
       Effect.gen(function* () {
         yield* servePendingPrs(ports, yield* projectsOf('pr resume'), steps)
       }),
+    /**
+     * The PRs `servePr` is walking now, each with the step the walk is at (#1542): the first not recorded, as `walkPr`
+     * picks it. A PR past its steps has none; one whose read failed has the step `null` and `unread: true`.
+     */
+    walking: (): Effect.Effect<readonly PrWalking[]> =>
+      Effect.forEach([...walks.values()], ({ project, n }) =>
+        readPr(project, n, ports.store).pipe(
+          Effect.map((state): PrWalking => {
+            if (state === null || state.status === 'requested')
+              return { project, n, step: state === null ? null : 'freeze', unread: false }
+            if (state.status !== 'in-progress') return { project, n, step: null, unread: false }
+            return { project, n, step: nextStepOf(steps, state)?.name ?? null, unread: false }
+          }),
+          Effect.catch(() => Effect.succeed<PrWalking>({ project, n, step: null, unread: true })),
+        ),
+      ),
     /**
      * What the daemon runs at startup and on its sweep timer, **paused or not** — learning that a PR merged records a
      * fact and takes no work: what each open PR came to, and the tickets of a merged one closed. It pushes nothing, so it

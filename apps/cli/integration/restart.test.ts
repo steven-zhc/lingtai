@@ -531,7 +531,7 @@ interface Outcome {
 
 /** `RestartFacts` as promises, for the pieces a scene still hands to promise-shaped code. */
 type Promised = {
-  [K in Exclude<keyof RestartFacts, 'pollMs'>]: (
+  [K in Exclude<keyof RestartFacts, 'pollMs' | 'limits'>]: (
     ...args: Parameters<RestartFacts[K]>
   ) => Promise<Effect.Success<ReturnType<RestartFacts[K]>>>
 } & { pollMs?: number }
@@ -611,6 +611,7 @@ function worldOf(scene: Scene) {
     daemonUp: () => lift(promised.daemonUp),
     control: () => lift(promised.control),
     inFlight: () => lift(promised.inFlight),
+    limits: () => Effect.succeed('the recipe limits'),
     ask: (by, reason, timeoutMs, force) => lift(() => promised.ask(by, reason, timeoutMs, force)),
     watermark: () => lift(promised.watermark),
     startAfter: (version) => lift(() => promised.startAfter(version)),
