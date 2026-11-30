@@ -74,7 +74,6 @@
         "--budget",
         "--build",
         "--check-build",
-        "--claude-token",
         "--conflict-resolutions",
         "--defaults",
         "--github",

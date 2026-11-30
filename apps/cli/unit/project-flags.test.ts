@@ -11,8 +11,8 @@ describe('the project flags', () => {
   })
 
   it('hand off today’s set to the add’s two hand-offs, which is every one but defaults', () => {
-    // Written out, not computed: `defaults` must stay with `askTokenFor`, which reads it, or `add owner/repo --defaults`
-    // at a terminal starts asking the Claude token question.
+    // Written out, not computed: `defaults` must stay with `githubEntryFor`, which reads it, or `add owner/repo --defaults`
+    // at a terminal starts asking how this machine reaches GitHub.
     const today = [
       'main',
       'tickets',

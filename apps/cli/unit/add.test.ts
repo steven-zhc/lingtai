@@ -131,9 +131,10 @@ function ttyHarness(): Harness {
   }
   const logged: string[] = []
   const world: AddTestWorld = {
-    machine: Effect.succeed([
-      { id: 'github', label: 'github', text: 'gh, signed in as sam', group: 'machine', changed: false },
-    ]),
+    machine: () =>
+      Effect.succeed([
+        { id: 'github', label: 'github', text: 'gh, signed in as sam', group: 'machine', changed: false },
+      ]),
     project: liftFirstProjectWorld(project),
     error: (line) => errors.push(line),
     log: (line) => logged.push(line),

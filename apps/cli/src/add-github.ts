@@ -72,7 +72,7 @@ import { checkAppEffect } from './app-check.ts'
 import { lift, recovering } from './exit.ts'
 import { livePickerEffect } from './first-project.ts'
 import { type GithubAuthAnswer } from './github-auth.ts'
-import { askTokenFor, githubEntryFor, liveMachineWorld, machineSetup } from './machine-askers.ts'
+import { githubEntryFor, liveMachineWorld } from './machine-askers.ts'
 import { projectAskers, liveTrialPort } from './project-askers.ts'
 import { changedOf, fetchedRates, toolOnPath } from './project-support.ts'
 import { interactivity, liveAsk, liveSpin } from './prompt.ts'
@@ -205,7 +205,7 @@ export interface AskBeforeGithubAddDeps {
   runtimes: () => Effect.Effect<readonly RuntimeFound[], unknown>
   /** `askRecipe`'s `history` — `ticket-<project>-*` streams already in the log for this project. */
   history: (project: string) => Effect.Effect<readonly string[], unknown>
-  /** Asks for the sandboxed Claude Code token once the recipe is final (#1169); absent asks nothing, and it never refuses the add. */
+  /** Asks for the sandboxed Claude Code token once the recipe is final (#1169); only `init` passes it — `add` asks the project list alone (0125 §9), so absent asks nothing, and it never refuses the add. */
   claudeToken?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<void, unknown>
   /**
    * How this machine reaches GitHub, asked where nothing (or `none`) is in force (0114 §1, #1487) — the machine
@@ -242,16 +242,6 @@ export const liveGithubDeps: AskBeforeGithubAddDeps = {
       flags,
       KEPT,
     ),
-  claudeToken: (recipe, flags) => {
-    const setup = machineSetup(
-      liveMachineWorld(
-        { ask: liveAsk, spin: liveSpin, log: (line) => console.log(line) },
-        { app: checkAppEffect, ghStatus: () => ghStatusEffect(), gh: liveGh },
-      ),
-      { githubRequired: false, command: 'lingtai add' },
-    )
-    return askTokenFor(setup, { log: (line) => console.log(line) }, flags, recipe)
-  },
 }
 
 /** What the questions came to when the add goes on: the trial and the hints, for the card `add` ends on. */
