@@ -7,6 +7,7 @@ What changes from those chapters:
 - Every ticket with a kind label and no hold is taken, and a new solo recipe asks for no assignee. A recipe switched from team keeps its `source.assignee.take`, so with `mine` an unassigned ticket is still skipped; set it to `all` to drop that.
 - Work lands on `branch.main`.
 - A landed ticket is closed.
+  A local project set up before #1562 has no `end:` close in its recipe, so its landed tickets stay open: add the two `END_ACTIONS` entries (`close the ticket when landed`, `close the ticket when a person ended it`) under `steps.end` in `~/.lingtai/<project>/recipe.yml`, or close a landed ticket with `lingtai ticket close <n>`.
 - There is no PR page and no `lingtai pr` step: `lingtai pr submit` is refused in a solo project.
 
 ## Where work lands

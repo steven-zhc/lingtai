@@ -399,28 +399,25 @@ export function SetupForm({ view }: { view: ReadView }) {
       </>
     ),
     merge: null,
-    end:
-      view.target.kind === 'github' ? (
-        <>
-          <Line
-            label="end"
-            note={view.end.note}
-            changing={open === 'end'}
-            onChange={toggle('end')}
-            shown={
-              <span>
-                {closeOnEnd ? 'close the ticket when it lands, or a person ends it' : 'leave the ticket open'}
-              </span>
-            }
-            editor={
-              <label className="wiz-row">
-                <input type="checkbox" checked={closeOnEnd} onChange={() => setCloseOnEnd(!closeOnEnd)} />
-                close the ticket when it ends
-              </label>
-            }
-          />
-        </>
-      ) : null,
+    end: (
+      <>
+        <Line
+          label="end"
+          note={view.end.note}
+          changing={open === 'end'}
+          onChange={toggle('end')}
+          shown={
+            <span>{closeOnEnd ? 'close the ticket when it lands, or a person ends it' : 'leave the ticket open'}</span>
+          }
+          editor={
+            <label className="wiz-row">
+              <input type="checkbox" checked={closeOnEnd} onChange={() => setCloseOnEnd(!closeOnEnd)} />
+              close the ticket when it ends
+            </label>
+          }
+        />
+      </>
+    ),
   }
 
   const messageOf = (c: Checked) => {

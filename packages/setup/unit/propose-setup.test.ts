@@ -2,7 +2,13 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { type ProposalReaders, proposeSetup, defaultAgents, offeredRuntimes } from '../src/propose-setup.ts'
+import {
+  type ProposalReaders,
+  DEFAULT_END,
+  proposeSetup,
+  defaultAgents,
+  offeredRuntimes,
+} from '../src/propose-setup.ts'
 import type { RuntimeFound } from '../src/runtimes.ts'
 import { githubSlugOfRemote } from '../src/ticket-source.ts'
 
@@ -158,11 +164,11 @@ describe('proposeSetup', () => {
 })
 
 describe('proposeSetup — what accepting the CLI defaults produces', () => {
-  it('holds nothing by default, closes nothing for a local project, and has no turn ceiling for codex', async () => {
+  it('holds nothing by default, closes on end for a local project too, and has no turn ceiling for codex', async () => {
     const only = readers({ runtimes: () => Effect.succeed([rt('claude-code', false), rt('codex', true)]) })
     const local = await run({ kind: 'local', path: '/w/widget' }, only)
     expect(local.heldBy).toMatchObject({ known: true, value: null })
-    expect(local.end).toMatchObject({ known: true, value: [] })
+    expect(local.end).toMatchObject({ known: true, value: DEFAULT_END })
     expect(local.limits).toMatchObject({ known: true, value: { turns: 'unbounded' } })
     const gh = await run({ kind: 'github', owner: 'acme', repo: 'widget' }, readers())
     expect(gh.end.known && gh.end.value.length).toBe(2)

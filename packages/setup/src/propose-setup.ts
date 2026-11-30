@@ -86,7 +86,7 @@ export interface ProposalReaders {
 
 /** A new recipe excludes no label: `source.exclude` defaults to `[]`, so nothing is held until somebody says so. */
 export const DEFAULT_HELD_BY = null
-/** What `lingtai add` seeds at `steps.end` for a new GitHub project (`add-github.ts`); a local project seeds none. */
+/** What `lingtai add` seeds at `steps.end` for a new project, GitHub (`add-github.ts`) or local. */
 export const DEFAULT_END = ['close the ticket when landed', 'close the ticket when a person ended it']
 /** `runtime.limits`' schema default (`packages/recipe/src/recipe.ts`, the `limits` default). */
 export const DEFAULT_LIMITS = { turns: 300, wall: '2h', refusalFixes: 6, conflictResolutions: 6 } as const
@@ -294,10 +294,7 @@ export function proposeSetup(target: SetupTarget, readers: ProposalReaders): Eff
       tickets,
       kinds: { known: true, value: [...SETUP_KINDS], because: 'the default, in priority order' },
       heldBy: { known: true, value: DEFAULT_HELD_BY, because: 'a new recipe excludes no label' },
-      end:
-        target.kind === 'github'
-          ? { known: true, value: DEFAULT_END, because: 'what a new GitHub project is seeded with' }
-          : { known: true, value: [], because: 'a local project is seeded with no end actions' },
+      end: { known: true, value: DEFAULT_END, because: 'what a new project is seeded with' },
       sandbox,
       limits: {
         known: true,
