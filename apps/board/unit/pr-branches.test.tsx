@@ -447,6 +447,46 @@ const pr1: Spec[] = [
   ['PrCaughtUp', { mainSha: 'bae6df3eeee', mergeCommit: '34ffb95ffff' }],
 ]
 
+type Seg = readonly [number, number, number, number]
+/** Whether the segment passes through the rectangle's interior (Liang–Barsky clip). */
+function crosses([x1, y1, x2, y2]: Seg, r: { x: number; y: number; width: number; height: number }): boolean {
+  let t0 = 0
+  let t1 = 1
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const edges: [number, number][] = [
+    [-dx, x1 - r.x],
+    [dx, r.x + r.width - x1],
+    [-dy, y1 - r.y],
+    [dy, r.y + r.height - y1],
+  ]
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q <= 0) return false
+    } else {
+      const t = q / p
+      if (p < 0) t0 = Math.max(t0, t)
+      else t1 = Math.min(t1, t)
+    }
+  }
+  return t0 < t1 - 1e-9
+}
+
+/** The segments the page draws: each connector's run along its lane and then its 45°, and the three lane lines. */
+function drawnLines(d: Drawing): Seg[] {
+  const out: Seg[] = []
+  for (const e of d.edges) {
+    const bend = Math.max(e.x1, e.x2 - Math.abs(e.y2 - e.y1))
+    out.push([e.x1, e.y1, bend, e.y1], [bend, e.y1, e.x2, e.y2])
+  }
+  out.push(
+    [d.gutter, d.laneY.main, d.width - 15, d.laneY.main],
+    [d.gutter, d.laneY.personal, d.width - 15, d.laneY.personal],
+  )
+  if (d.prSpan !== null) out.push([d.prSpan[0], d.laneY.pr, d.prSpan[1], d.laneY.pr])
+  return out
+}
+
 /** What must hold of any drawing: no two marks overlap and *now* stands clear of all of them. */
 function expectNoCollisions(d: Drawing) {
   const dots = d.nodes.filter((n) => !n.hidden)
@@ -463,6 +503,8 @@ function expectNoCollisions(d: Drawing) {
         expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false)
   for (const b of boxes)
     for (const n of dots) expect(n.x >= b.x && n.x <= b.x + b.width && n.y >= b.y && n.y <= b.y + b.height).toBe(false)
+  for (const s of drawnLines(d)) for (const b of boxes) expect(crosses(s, b), `${b.n.id} crosses ${s}`).toBe(false)
+  expect(d.passes).toBeLessThan(400)
   if (d.nowX !== null) {
     for (const b of boxes) expect(d.nowX).toBeGreaterThan(b.x + b.width)
     for (const n of dots) expect(d.nowX).toBeGreaterThan(n.x + R(n))
@@ -606,7 +648,8 @@ describe('layoutBranches', () => {
   for (const [name, specs] of Object.entries(frames)) {
     it(`${name}: every line is at 45°, each lane runs forward, all of it fits`, () => {
       const d = layoutBranches(model(specs), 1000)
-      for (const e of d.edges) expect(e.x2 - e.x1).toBeCloseTo(Math.abs(e.y2 - e.y1), 6)
+      // Never steeper than 45°: a dot a label's room pushed right keeps a run along its lane, then the 45°.
+      for (const e of d.edges) expect(e.x2 - e.x1).toBeGreaterThanOrEqual(Math.abs(e.y2 - e.y1) - 1e-6)
       for (const lane of ['main', 'pr', 'personal']) {
         const xs = d.nodes.filter((n) => n.lane === lane).map((n) => n.x)
         for (let i = 1; i < xs.length; i++) expect(xs[i]!).toBeGreaterThan(xs[i - 1]!)
@@ -750,5 +793,39 @@ describe('laneName', () => {
     const cut = laneName('steven-zhc/foundry-pr-1', 10)
     expect(cut).toEqual({ text: '…ndry-pr-1', title: 'steven-zhc/foundry-pr-1' })
     expect([...cut.text]).toHaveLength(10)
+  })
+})
+
+describe('a label that would lie on a line', () => {
+  const node = (id: string, lane: 'main' | 'pr' | 'personal', label: string): BranchModel['nodes'][number] => ({
+    id,
+    lane,
+    kind: 'done',
+    label,
+    sha: null,
+    walk: 1,
+    lines: [{ text: label, walks: [1] }],
+  })
+  const base = (nodes: BranchModel['nodes'], edges: BranchModel['edges']): BranchModel => ({
+    lanes: { main: 'main', personal: 'studio', pr: 'studio-pr-1', gone: false },
+    nodes,
+    edges,
+    brace: null,
+    now: null,
+    words: [],
+    prLane: true,
+    pointer: null,
+  })
+
+  it('goes to the other side of its lane, and stays where it was in x', () => {
+    const m = base(
+      [node('p', 'pr', 'a label long enough to lie across its own connector'), node('m', 'main', 'merged')],
+      [{ from: 'p', to: 'm', kind: 'merge', state: 'done' }],
+    )
+    const d = layoutBranches(m, 1000)
+    const p = d.nodes[0]!
+    expect(p.above).toBe(false)
+    expect(p.x).toBe(d.gutter + 24)
+    expectNoCollisions(d)
   })
 })

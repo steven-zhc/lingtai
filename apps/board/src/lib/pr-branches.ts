@@ -759,6 +759,8 @@ export interface Drawing extends Omit<BranchModel, 'nodes' | 'edges' | 'brace' |
   readonly prSpan: readonly [number, number] | null
   readonly brace: { readonly text: string; readonly x1: number; readonly x2: number } | null
   readonly nowX: number | null
+  /** How many passes the layout loop took to settle; at 400 it stopped at its ceiling instead. */
+  readonly passes: number
 }
 
 const needsSha = (n: Pick<BranchNode, 'kind' | 'lane' | 'sha' | 'hidden'>): n is typeof n & { sha: string } =>
@@ -801,6 +803,29 @@ export function laneName(name: string, cap: number): { text: string; title: stri
 
 export const LANE_Y: Record<BranchLane, number> = { main: 56, pr: 156, personal: 256 }
 const GUTTER = 16
+
+/** Whether a segment passes through the interior of a rectangle (Liang–Barsky). */
+function segmentInRect(
+  [x1, y1, x2, y2]: readonly [number, number, number, number],
+  r: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+): boolean {
+  let t0 = 0
+  let t1 = 1
+  const dx = x2 - x1
+  const dy = y2 - y1
+  for (const [p, q] of [
+    [-dx, x1 - r.x],
+    [dx, r.x + r.width - x1],
+    [-dy, y1 - r.y],
+    [dy, r.y + r.height - y1],
+  ] as const) {
+    if (p === 0) {
+      if (q <= 0) return false
+    } else if (p < 0) t0 = Math.max(t0, q / p)
+    else t1 = Math.min(t1, q / p)
+  }
+  return t0 < t1 - 1e-9
+}
 /** The least between two nodes on a lane: the seed of every node's x, and the chain rule along a lane. */
 const STEP = 36
 const HEIGHT = 330
@@ -821,63 +846,128 @@ export function layoutBranches(model: BranchModel, width: number): Drawing {
   const aboveOf = (n: BranchNode): boolean =>
     n.lane === 'pr' ? prOrder.indexOf(n.id) % 2 === 0 : n.lane === 'main' || n.kind === 'ticket'
 
-  // Each node's marks, as offsets from its x and extents on y.
-  interface Mark {
-    readonly l: number
-    readonly r: number
-    readonly y0: number
-    readonly y1: number
-  }
-  const box = ns.map((n, i): (Box & { baselines: number[] }) | null => {
+  // Each node's marks, as offsets from its x and extents on y. A diagonal is the 45° of a connector the node ends: it
+  // belongs to the node it reaches, and runs from (-dy, ya) to (0, yb).
+  type Mark =
+    | { readonly kind: 'dot' | 'box'; readonly l: number; readonly r: number; readonly y0: number; readonly y1: number }
+    | { readonly kind: 'diag'; readonly dy: number; readonly ya: number; readonly yb: number }
+  type Placed = Box & { baselines: number[] }
+  const boxOf = (i: number, above: boolean): Placed | null => {
+    const n = ns[i]!
     const k = shown[i]!.length
     if (k === 0) return null
     const wide = Math.max(...shown[i]!.map((l) => l.text.length)) * CHAR
-    const above = aboveOf(n)
     const y = LANE_Y[n.lane]
     const baselines = shown[i]!.map((_, j) => (above ? y - ABOVE - (k - 1 - j) * LINE : y + BELOW + j * LINE))
     const top = baselines[0]! - ASCENT
     const bottom = baselines[k - 1]! + DESCENT
     return { x: -6, y: top, width: wide, height: bottom - top, baselines }
-  })
-  const marks = ns.map((n, i): Mark[] => {
-    const out: Mark[] = []
-    const y = LANE_Y[n.lane]
-    if (!n.hidden) {
-      const r = n.kind === 'ticket' ? TICKET_DOT : DOT
-      out.push({ l: -r, r, y0: y - r, y1: y + r })
-    }
-    const b = box[i] ?? null
-    if (b !== null) out.push({ l: b.x, r: b.x + b.width, y0: b.y, y1: b.y + b.height })
-    return out
-  })
+  }
 
-  const xs = ns.map((_, i) => GUTTER + 24 + i * STEP)
   const lanes: BranchLane[] = ['main', 'pr', 'personal']
   const chains = lanes.map((l) => ns.map((n, i) => (n.lane === l ? i : -1)).filter((i) => i >= 0))
   const links = model.edges.map((e) => [index.get(e.from)!, index.get(e.to)!] as const)
-  for (let pass = 0; pass < 400; pass++) {
-    let moved = false
-    const raise = (i: number, to: number) => {
-      if (xs[i]! < to - 1e-9) {
-        xs[i] = to
-        moved = true
+
+  /** Settles every x for the given sides, from the seed: a fixed point of lower bounds, which only move right. */
+  const place = (sides: readonly boolean[], withDiagonals: boolean) => {
+    const box = ns.map((_, i) => boxOf(i, sides[i]!))
+    const marks = ns.map((n, i): Mark[] => {
+      const out: Mark[] = []
+      const y = LANE_Y[n.lane]
+      if (!n.hidden) {
+        const r = n.kind === 'ticket' ? TICKET_DOT : DOT
+        out.push({ kind: 'dot', l: -r, r, y0: y - r, y1: y + r })
       }
+      const b = box[i] ?? null
+      if (b !== null) out.push({ kind: 'box', l: b.x, r: b.x + b.width, y0: b.y, y1: b.y + b.height })
+      if (withDiagonals)
+        for (const [a, to] of links)
+          if (to === i) out.push({ kind: 'diag', dy: dyOf(a, to), ya: LANE_Y[ns[a]!.lane], yb: y })
+      return out
+    })
+    /** A mark as a rectangle against the y-range of another: a diagonal is only as wide there as that range is tall. */
+    const asRect = (m: Mark, other: Mark): { l: number; r: number; y0: number; y1: number } | null => {
+      if (m.kind !== 'diag') return other.kind === 'diag' && m.kind === 'dot' ? null : m
+      if (other.kind !== 'box') return null
+      const y0 = Math.max(other.y0, Math.min(m.ya, m.yb))
+      const y1 = Math.min(other.y1, Math.max(m.ya, m.yb))
+      if (y0 >= y1) return null
+      const x0 = -m.dy + Math.abs(y0 - m.ya)
+      const x1 = -m.dy + Math.abs(y1 - m.ya)
+      return { l: Math.min(x0, x1), r: Math.max(x0, x1), y0, y1 }
     }
-    for (const chain of chains) for (let k = 1; k < chain.length; k++) raise(chain[k]!, xs[chain[k - 1]!]! + STEP)
-    for (let j = 1; j < ns.length; j++)
-      for (let i = 0; i < j; i++)
-        for (const a of marks[i]!)
-          for (const b of marks[j]!) if (a.y0 < b.y1 && b.y0 < a.y1) raise(j, xs[i]! + a.r + LABEL_GAP - b.l)
-    for (const [k, [a, b]] of links.entries()) {
-      const dy = dyOf(a, b)
-      raise(b, xs[a]! + dy)
-      // A dot may keep several connectors (a retry, a repeated sync): only the first leaving it and the last reaching
-      // another pull it back, or two targets on one lane would push each other, and it, right without end.
-      if (links.findIndex(([f]) => f === a) === k && links.findLastIndex(([, t]) => t === b) === k)
-        raise(a, xs[b]! - dy)
+
+    const xs = ns.map((_, i) => GUTTER + 24 + i * STEP)
+    // Nodes a diagonal has raised: their connectors stop pulling the node they leave back, so two marks cannot chase
+    // each other round the back-pull for ever.
+    const diagRaised = new Set<number>()
+    let passes = 0
+    for (; passes < 400; passes++) {
+      let moved = false
+      const raise = (i: number, to: number) => {
+        if (xs[i]! < to - 1e-9) {
+          xs[i] = to
+          moved = true
+          return true
+        }
+        return false
+      }
+      for (const chain of chains) for (let k = 1; k < chain.length; k++) raise(chain[k]!, xs[chain[k - 1]!]! + STEP)
+      for (let j = 1; j < ns.length; j++)
+        for (let i = 0; i < j; i++)
+          for (const a of marks[i]!)
+            for (const b of marks[j]!) {
+              const ra = asRect(a, b)
+              const rb = asRect(b, a)
+              if (ra === null || rb === null) continue
+              if (ra.y0 < rb.y1 && rb.y0 < ra.y1 && raise(j, xs[i]! + ra.r + LABEL_GAP - rb.l))
+                if (a.kind === 'diag' || b.kind === 'diag') diagRaised.add(j)
+            }
+      for (const [k, [a, b]] of links.entries()) {
+        const dy = dyOf(a, b)
+        raise(b, xs[a]! + dy)
+        // A dot may keep several connectors (a retry, a repeated sync): only the first leaving it and the last reaching
+        // another pull it back, or two targets on one lane would push each other, and it, right without end.
+        if (
+          !diagRaised.has(b) &&
+          links.findIndex(([f]) => f === a) === k &&
+          links.findLastIndex(([, t]) => t === b) === k
+        )
+          raise(a, xs[b]! - dy)
+      }
+      if (!moved) break
     }
-    if (!moved) break
+    return { xs, box, passes: passes + 1 }
   }
+
+  /** The boxes that lie across a connector or a lane line, as the page draws them from these xs. */
+  const crossing = (xs: readonly number[], box: readonly (Placed | null)[]): Set<number> => {
+    const segs: (readonly [number, number, number, number])[] = []
+    for (const [a, b] of links) {
+      const y1 = LANE_Y[ns[a]!.lane]
+      const bend = Math.max(xs[a]!, xs[b]! - dyOf(a, b))
+      segs.push([xs[a]!, y1, bend, y1], [bend, y1, xs[b]!, LANE_Y[ns[b]!.lane]])
+    }
+    const prX = ns.flatMap((n, i) => (n.lane === 'pr' ? [xs[i]!] : []))
+    segs.push([GUTTER, LANE_Y.main, 1e9, LANE_Y.main], [GUTTER, LANE_Y.personal, 1e9, LANE_Y.personal])
+    if (prX.length > 0) segs.push([Math.min(...prX), LANE_Y.pr, Math.max(...prX), LANE_Y.pr])
+    const hit = new Set<number>()
+    box.forEach((b, i) => {
+      if (b !== null && segs.some((sg) => segmentInRect(sg, { ...b, x: xs[i]! + b.x }))) hit.add(i)
+    })
+    return hit
+  }
+
+  // The side of a lane a label sits on is chosen before anything is raised: settle once with the dots and boxes alone,
+  // flip each label that lies across a line to its other side if that side is clear, and settle again with the 45°s.
+  const first = place(ns.map(aboveOf), false)
+  const sides = ns.map(aboveOf)
+  for (const i of crossing(first.xs, first.box)) {
+    const flipped = boxOf(i, !sides[i]!)
+    const probe = first.box.map((b, k) => (k === i ? flipped : b))
+    if (!crossing(first.xs, probe).has(i)) sides[i] = !sides[i]!
+  }
+  const { xs, box, passes } = place(sides, true)
 
   const laid: LaidNode[] = ns.map((n, i) => {
     const b = box[i] ?? null
@@ -886,7 +976,7 @@ export function layoutBranches(model: BranchModel, width: number): Drawing {
       lines: shown[i]!,
       x: xs[i]!,
       y: LANE_Y[n.lane],
-      above: aboveOf(n),
+      above: sides[i]!,
       anchor: 'start' as const,
       box: b === null ? null : { x: xs[i]! + b.x, y: b.y, width: b.width, height: b.height },
       baselines: b === null ? [] : b.baselines,
@@ -933,5 +1023,6 @@ export function layoutBranches(model: BranchModel, width: number): Drawing {
     prSpan: prXs.length === 0 ? null : [Math.min(...prXs), Math.max(...prXs)],
     brace,
     nowX,
+    passes,
   }
 }
