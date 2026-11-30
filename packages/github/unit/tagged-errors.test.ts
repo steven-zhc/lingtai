@@ -23,7 +23,8 @@ describe('the tagged errors', () => {
     expect(err._tag).toBe('GitHubFailed')
     expect(err.message).toBe('404 on /x: Not Found')
     expect(err).toBeInstanceOf(Error)
-    expect(new GitHubFailed(0, 'gh auth token', 'nope').message).toBe('0 on gh auth token: nope')
+    expect(new GitHubFailed(0, 'gh auth token', 'nope').message).toBe('gh auth token: nope')
+    expect(new GitHubFailed(404, '/x', 'y').message).toBe('404 on /x: y')
   })
   it('NotInstalledError and BodyChanged keep their sentences', () => {
     const n = new NotInstalledError('o', 'r')
@@ -63,7 +64,7 @@ describe('ghTokenEffect', () => {
     expect(err).toBeInstanceOf(GitHubFailed)
     expect(err.status).toBe(0)
     expect(err.detail).toBe(detail)
-    expect(err.message).toBe(`0 on gh auth token: ${detail}`)
+    expect(err.message).toBe(detail.startsWith('gh auth token') ? detail : `gh auth token: ${detail}`)
   })
 })
 
