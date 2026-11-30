@@ -2,7 +2,7 @@ import { PassThrough, Writable } from 'node:stream'
 
 /** The live ask (#620): nobody to ask means null, which `question()` turns into the refusal that names the flag. */
 import { S_BAR, SELECT_INSTRUCTIONS } from '@clack/prompts'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { liveAsk, liveSpin, refusal } from '../src/prompt.ts'
 
