@@ -3450,27 +3450,34 @@ export const readClaudeToken = (env?: NodeJS.ProcessEnv): Effect.Effect<boolean,
     catch: (err) => (err instanceof Error ? err : new Error('could not be read')),
   })
 
+const NO_CLAUDE_TOKEN_REMEDY =
+  'not set — `lingtai token claude` (or `claude setup-token`, then `claude.oauth_token` in ~/.lingtai/config.yml)'
+
 /**
  * Whether a sandboxed Claude Code run has a long-lived token to hold (0127 §8).
- * `ok` either way: nothing needs it until a recipe requires a sandbox for
- * `claude-code`, and a warning on every machine would be noise. The value is
- * never read here — `reach.claudeToken` answers a boolean.
+ * Unset fails only where a sandboxed project names `claude-code` among
+ * `runtimesOf` — the attempts' runtimes. `discuss.agent` and `triage.agent` are
+ * not in it (0126 §6), so a project whose only Claude role is the discussion
+ * default does not count. Elsewhere it is `ok`, since a warning on every machine
+ * would be noise. The value is never read here — `reach.claudeToken` answers a
+ * boolean.
  */
 export function claudeTokenRow(
   read: () => Effect.Effect<boolean, unknown> = () => readClaudeToken(),
+  sandboxedNamed: () => Effect.Effect<boolean> = () => Effect.succeed(false),
 ): Effect.Effect<CheckResult> {
   const name = 'claude: long-lived token'
   return read().pipe(
-    Effect.map((set): CheckResult =>
-      set
-        ? { name, status: 'ok', detail: 'set' }
-        : {
-            name,
-            status: 'ok',
-            detail:
-              'not set — `lingtai token claude` (or `claude setup-token`, then `claude.oauth_token` in ~/.lingtai/config.yml)',
-          },
-    ),
+    Effect.flatMap((set): Effect.Effect<CheckResult> => {
+      if (set) return Effect.succeed({ name, status: 'ok', detail: 'set' })
+      return sandboxedNamed().pipe(
+        Effect.map((named): CheckResult => ({
+          name,
+          status: named ? 'fail' : 'ok',
+          detail: NO_CLAUDE_TOKEN_REMEDY,
+        })),
+      )
+    }),
     // The reader's sentence names the path and quotes nothing; it is safe to show.
     Effect.catch((err) =>
       Effect.succeed<CheckResult>({ name, status: 'fail', detail: (err as Error).message ?? 'could not be read' }),
@@ -4376,34 +4383,40 @@ export function runDoctor(
     yield* step('declared environment', declaredEnvironment(env, loadE, reach).pipe(Effect.map(pushAll)))
     yield* step('settings', settingsSources(reach.settings).pipe(Effect.map(push)))
     yield* step('runtimes', runtimeAuth(reach.runtimes).pipe(Effect.map(push)))
+    // Does a registered project with a sandbox name this runtime among its attempts'? Unresolvable counts as no.
+    const sandboxedProjectNames = (runtime: RuntimeId): Effect.Effect<boolean> => {
+      const recipeFor = recipeLookup({ ...reach, sandboxHost: 'skip' })
+      return recovering(
+        loadE().pipe(
+          Effect.flatMap((projects) =>
+            Effect.forEach(projects, (p) =>
+              recovering(
+                recipeFor(p, undefined).pipe(
+                  Effect.map(
+                    (resolved) =>
+                      resolved.recipe.sandbox?.enabled === true && runtimesOf(resolved.recipe).includes(runtime),
+                  ),
+                ),
+                () => false,
+              ),
+            ),
+          ),
+          Effect.map((named) => named.some(Boolean)),
+        ),
+        () => false,
+      )
+    }
     yield* step(
       'claude token',
-      claudeTokenRow(reach.claudeToken ?? (() => readClaudeToken(env))).pipe(Effect.map(push)),
+      claudeTokenRow(reach.claudeToken ?? (() => readClaudeToken(env)), () =>
+        sandboxedProjectNames('claude-code'),
+      ).pipe(Effect.map(push)),
     )
     yield* step(
       'copilot token',
-      copilotTokenRow(reach.copilotToken ?? (() => readCopilotToken(env)), () => {
-        const recipeFor = recipeLookup({ ...reach, sandboxHost: 'skip' })
-        return recovering(
-          loadE().pipe(
-            Effect.flatMap((projects) =>
-              Effect.forEach(projects, (p) =>
-                recovering(
-                  recipeFor(p, undefined).pipe(
-                    Effect.map(
-                      (resolved) =>
-                        resolved.recipe.sandbox?.enabled === true && runtimesOf(resolved.recipe).includes('copilot'),
-                    ),
-                  ),
-                  () => false,
-                ),
-              ),
-            ),
-            Effect.map((named) => named.some(Boolean)),
-          ),
-          () => false,
-        )
-      }).pipe(Effect.map(push)),
+      copilotTokenRow(reach.copilotToken ?? (() => readCopilotToken(env)), () => sandboxedProjectNames('copilot')).pipe(
+        Effect.map(push),
+      ),
     )
     yield* step(
       'deferred',
