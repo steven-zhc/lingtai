@@ -1,5 +1,5 @@
 import { inWords } from '@lingtai/conductor/queue'
-import { SEVERITIES, stepDurationsMs, type Envelope, type Finding, type Step } from '@lingtai/domain'
+import { isStepRedo, SEVERITIES, STEPS, stepDurationsMs, type Envelope, type Finding, type Step } from '@lingtai/domain'
 import type { SpendRow } from '@lingtai/projector'
 
 import { spendChip, type SpendCurrency } from './spend.ts'
@@ -93,6 +93,18 @@ function metersOf(run: AttemptView, ctx: RunningContext): RunningMeters | null {
   }
 }
 
+/** The redo being waited out: the stream's newest event, when it is a `StepRedone` (#1563). Anything after it, none. */
+export function pendingRedoWaitOf(
+  events: readonly Pick<Envelope, 'type' | 'at' | 'data'>[],
+): { step: Step; until: string } | null {
+  const newest = events.at(-1)
+  if (newest === undefined || !isStepRedo(newest.type)) return null
+  const d = newest.data as { step: string; waitMs: number }
+  const step = STEPS.find((s) => s === d.step)
+  if (step === undefined) return null
+  return { step, until: new Date(newest.at.getTime() + d.waitMs).toISOString() }
+}
+
 export function runningPanelOf(
   run: AttemptView,
   ctx: RunningContext | null,
@@ -152,6 +164,7 @@ export function runningPanelOf(
             phase:
               run.progress?.now == null ? null : { since: run.progress.now.since, budgetMs: run.progress.now.budgetMs },
             step: now?.step ?? null,
+            redo: pendingRedoWaitOf(events),
           },
   }
 }
