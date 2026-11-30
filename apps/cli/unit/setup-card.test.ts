@@ -8,6 +8,7 @@ import { stripColour } from '../src/output.ts'
 import {
   cardRecipe,
   formatTrialTime,
+  previewLines,
   renderReadyLine,
   renderSetupCard,
   type SetupCardFacts,
@@ -34,8 +35,10 @@ const FACTS: SetupCardFacts = {
     item('sandbox', 'sandbox', 'on · api.example.com', 'project'),
     item('writer', 'writes', 'codex', 'attempt'),
     item('checks', 'checks', 'pnpm test', 'attempt'),
+    item('trial', 'trial', '✓ 41s', 'attempt'),
+    item('tickets', 'tickets', 'GitHub', 'tickets'),
+    item('conflict-resolutions', 'conflict resolutions', '2', 'limits'),
   ],
-  trial: { trial: 'passed', ms: 41000 },
 }
 
 describe('renderSetupCard', () => {
@@ -78,7 +81,10 @@ describe('renderSetupCard', () => {
         labels: { slug: 'o/r', created: ['bug'], missing: [{ name: 'type: bug', why: 'denied' }] },
         leftBehind: [{ what: 'old branch is kept', command: 'git log old' }],
         next: 'lingtai start',
-        trial: { trial: 'failed-kept', command: 'pnpm test', ms: 10 },
+        rows: [
+          ...FACTS.rows!.filter((r) => r.id !== 'trial'),
+          item('trial', 'trial', '✗ pnpm test — kept as written', 'attempt'),
+        ],
       }),
     )
     for (const value of [
@@ -92,12 +98,64 @@ describe('renderSetupCard', () => {
       expect(out).toContain(value)
   })
   it('draws a machine-only card and formats trial time', () => {
-    const { rows: _r, trial: _t, project: _p, ...machine } = FACTS
+    const { rows: _r, project: _p, ...machine } = FACTS
     const out = renderSetupCard(machine)
     expect(out).not.toContain('this project')
     expect(out).not.toContain('each attempt')
     expect(formatTrialTime(125000)).toBe('2m 05s')
     expect(formatTrialTime(100)).toBe('<1s')
+  })
+})
+
+describe('the list before use this setup? and the card', () => {
+  const ROWS: SetupRow[] = [
+    item('where', 'code', '/repo  local', 'project'),
+    item('writer', 'writes', 'codex, its default model → claude-code, sonnet', 'attempt', true),
+    item('trial', 'trial', 'not run — no checks', 'attempt'),
+    item('tickets', 'tickets', 'GitHub', 'tickets'),
+    item('conflict-resolutions', 'conflict resolutions', '2', 'limits'),
+    item('budget', 'budget', 'no dollar ceiling per agent run', 'limits'),
+  ]
+  const fromProject = (lines: string[]): string[] => lines.slice(lines.indexOf('this project'))
+
+  it('draws the same row lines, in the same groups, whatever colour is on', () => {
+    const list = stripColour(previewLines(ROWS).join('\n')).split('\n')
+    expect(list.filter((l) => !l.startsWith('  ') && l !== '')).toEqual([
+      'this project',
+      'each attempt',
+      'tickets',
+      'limits',
+    ])
+    const card = stripColour(renderSetupCard({ ...FACTS, rows: ROWS })).split('\n')
+    expect(fromProject(card)).toEqual(list)
+    expect(previewLines(ROWS)).toEqual(fromProject(renderSetupCard({ ...FACTS, rows: ROWS }).split('\n')))
+  })
+
+  it('starts every value at the card’s column, the widest label plus two', () => {
+    const lines = stripColour(previewLines(ROWS).join('\n'))
+      .split('\n')
+      .filter((l) => l.startsWith('  '))
+    expect(lines).toHaveLength(ROWS.length)
+    const column = 'conflict resolutions'.length + 2
+    for (const [i, line] of lines.entries()) {
+      const row = ROWS[i]!
+      expect(line).toBe(`  ${row.label.padEnd(column)}${row.text}`)
+    }
+  })
+
+  it('draws a changed row as old → new in the same column as the others', () => {
+    const lines = stripColour(previewLines(ROWS).join('\n')).split('\n')
+    const writes = lines.find((l) => l.includes('writes'))!
+    expect(writes.indexOf('codex')).toBe(lines.find((l) => l.includes('tickets  '))!.indexOf('GitHub'))
+    expect(writes).toContain('codex, its default model → claude-code, sonnet')
+  })
+
+  it('draws no group that has no rows, and nothing for no rows', () => {
+    expect(previewLines([])).toEqual([])
+    expect(previewLines([item('where', 'code', '/repo', 'project')])).toEqual([
+      'this project',
+      expect.stringContaining('code'),
+    ])
   })
 })
 

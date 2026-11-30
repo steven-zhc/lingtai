@@ -267,7 +267,9 @@ describe('project preview boundary', () => {
   it('keeps the team explanations with descriptor rows and local tickets with their own login rule', async () => {
     const team = await run(context())
     expect(team.rows.find((r) => r.id === 'login')?.text).toBe('issues assigned to sam')
-    expect(team.rows.find((r) => r.id === 'branch')?.text).toBe('sam/studio — main moves only through a PR you submit (lingtai pr)')
+    expect(team.rows.find((r) => r.id === 'branch')?.text).toBe(
+      'sam/studio — main moves only through a PR you submit (lingtai pr)',
+    )
     expect(team.rows.find((r) => r.id === 'branch')?.text).not.toContain('main (main)')
     const local = await run(context(ports({ local: true, checkout: '/repo', knownLogin: null })))
     expect(local.refused).toBeUndefined()
@@ -316,7 +318,9 @@ describe('project preview boundary', () => {
       expect(rows.length).toBeGreaterThan(0)
       expect(rows.every((r) => r.text.includes(' → '))).toBe(true)
       if ('agent' in flags) {
-        expect(rows.find((r) => r.id === 'writer')?.text).toBe('codex, its default model → claude-code, its default model')
+        expect(rows.find((r) => r.id === 'writer')?.text).toBe(
+          'codex, its default model → claude-code, its default model',
+        )
         expect(rows.find((r) => r.id === 'findings-judge')?.text).toContain('(codex → claude-code)')
       }
     }
