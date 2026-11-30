@@ -93,6 +93,9 @@ export const noSteps: Steps = {
   end() {},
 }
 
+/** How long a doctor step runs before its frame is drawn. */
+const DRAW_AFTER_MS = 100
+
 /**
  * The line `lingtai doctor` keeps on stderr while it runs: a spinner, the step in flight and how many
  * rows are done. Drawn only where all of stderr, stdout and colour are live (`lingtai doctor | less`
@@ -107,25 +110,38 @@ export function doctorProgress(how: {
   const live = !how.json && how.stderr.isTTY === true && how.stdout.isTTY === true && coloured(how.stderr)
   if (!live) return { onProgress: () => {}, clear: () => {} }
   let spinner: Spinner | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
   let label = ''
-  const text = (done: number): string => `checking ${label} · ${done} done`
+  let done = 0
+  const text = (n: number): string => `checking ${label} · ${n} done`
+  const cancel = (): void => {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+  }
+  const wipe = (): void => {
+    cancel()
+    spinner?.clear()
+    spinner = null
+  }
   return {
     onProgress(p) {
+      done = p.done
       if (p.phase === 'start') {
         label = p.label
-        // The first step runs blocking probes (`spawnSync`), so a frame drawn at its start is the only
-        // one on screen for the whole step and cannot be redrawn or cleared if anything else writes to
-        // the terminal meanwhile. Start drawing once a step has finished.
-        if (spinner === null && p.done === 0) return
-        if (spinner === null) {
+        // A step may run blocking probes (`spawnSync`), and a frame on screen then cannot be redrawn or
+        // cleared if anything else writes to the terminal meanwhile (a key echoed by the terminal
+        // bypasses ora's write hooks and moves the cursor off the frame). So no frame is kept across a
+        // step's start: take the old one down, and draw only once the event loop has been free for a
+        // moment, which is never while a blocking probe runs.
+        wipe()
+        timer = setTimeout(() => {
+          timer = null
           spinner = (how.spinner ?? (() => oraSpinner(process.stderr)))()
-          spinner.start(text(p.done))
-        } else spinner.message(text(p.done))
+          spinner.start(text(done))
+        }, DRAW_AFTER_MS)
+        timer.unref?.()
       } else spinner?.message(text(p.done))
     },
-    clear() {
-      spinner?.clear()
-      spinner = null
-    },
+    clear: wipe,
   }
 }

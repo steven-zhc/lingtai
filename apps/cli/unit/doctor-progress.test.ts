@@ -119,9 +119,11 @@ describe('doctorProgress', () => {
   }
   // `coloured` believes TERM=dumb ahead of FORCE_COLOR, so the inherited value must not decide these.
   beforeEach(() => {
+    vi.useFakeTimers()
     process.env['TERM'] = 'xterm-256color'
   })
   afterEach(() => {
+    vi.useRealTimers()
     for (const [k, v] of Object.entries(saved)) {
       if (v === undefined) delete process.env[k]
       else process.env[k] = v
@@ -142,6 +144,7 @@ describe('doctorProgress', () => {
       spinner: () => spinner,
     })
     p.onProgress({ label: 'GitHub', phase: 'start', done: 23 })
+    vi.advanceTimersByTime(500)
     p.onProgress({ label: 'GitHub', phase: 'end', done: 24 })
     p.clear()
     return calls

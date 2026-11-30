@@ -37,23 +37,47 @@ const screen = () => {
 }
 
 describe('doctorProgress on a modelled screen', () => {
-  beforeEach(() => vi.useFakeTimers())
-  afterEach(() => vi.useRealTimers())
+  const saved = {
+    NO_COLOR: process.env['NO_COLOR'],
+    FORCE_COLOR: process.env['FORCE_COLOR'],
+    TERM: process.env['TERM'],
+  }
+  // `coloured` reads these three, so the inherited values must not decide whether a spinner exists.
+  beforeEach(() => {
+    vi.useFakeTimers()
+    delete process.env['NO_COLOR']
+    process.env['FORCE_COLOR'] = '1'
+    process.env['TERM'] = 'xterm-256color'
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  })
 
-  const run = (other: 'none' | 'hooked' | 'unhooked') => {
+  const start = (label: string, done: number) => ({ phase: 'start', label, done }) as never
+
+  /** Steps `steps` already done, then step `steps` starts and `other` writes while it blocks; then the card. */
+  const run = (other: 'none' | 'hooked' | 'unhooked', steps = 0) => {
     const s = screen()
     const err = s.stream()
     const p = doctorProgress({
       stdout: { isTTY: true },
-      stderr: { isTTY: true, ...({ hasColors: () => true } as object) },
+      stderr: { isTTY: true },
       json: false,
       spinner: () => oraSpinner(err),
     })
-    p.onProgress({ phase: 'start', label: 'Node', done: 0 } as never)
+    for (let i = 0; i < steps; i++) {
+      p.onProgress(start(`step${i}`, i))
+      vi.advanceTimersByTime(500)
+    }
+    p.onProgress(start('packages', steps))
     if (other === 'hooked') err.write('typed\n')
     if (other === 'unhooked') s.stream().write('typed\n')
     vi.advanceTimersByTime(500)
-    p.onProgress({ phase: 'start', label: 'Docker', done: 1 } as never)
+    p.onProgress(start('Docker', steps + 1))
     p.clear()
     s.stream().write('CARD\n')
     return s.lines.map((l) => l.trimEnd())
@@ -65,12 +89,17 @@ describe('doctorProgress on a modelled screen', () => {
   it('leaves no frame when a writer ora cannot see writes during the first step', () => {
     expect(run('unhooked')).toEqual(['typed', 'CARD', ''])
   })
+  it('leaves no frame when a writer ora cannot see writes during a later step', () => {
+    expect(run('unhooked', 3)).toEqual(['typed', 'CARD', ''])
+  })
   it('clears a spinner that was started', () => {
     const s = screen()
     const err = s.stream()
     const p = doctorProgress({ stdout: { isTTY: true }, stderr: err, json: false, spinner: () => oraSpinner(err) })
-    p.onProgress({ phase: 'start', label: 'Node', done: 0 } as never)
-    p.onProgress({ phase: 'start', label: 'Docker', done: 1 } as never)
+    p.onProgress(start('Node', 0))
+    vi.advanceTimersByTime(500)
+    p.onProgress(start('Docker', 1))
+    vi.advanceTimersByTime(500)
     expect(s.lines[0]).toContain('checking Docker')
     p.clear()
     expect(s.lines.map((l) => l.trimEnd())).toEqual([''])
