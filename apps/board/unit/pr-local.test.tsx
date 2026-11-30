@@ -189,7 +189,7 @@ describe('a local PR waiting on a conflict prints git -C, as its card does', () 
       local,
     )
     expect(v.wait?.byHand).toEqual([
-      'git -C /path/comic-local switch lingtai-base-pr-1',
+      'git -C /path/comic-local switch -c lingtai-base-pr-1 f0f0f0f',
       'git -C /path/comic-local merge main # resolve, commit',
       'lingtai pr retry p # checks it, builds it, goes on',
     ])
