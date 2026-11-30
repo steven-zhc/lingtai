@@ -82,24 +82,58 @@ export function onCancelExit(keep: () => Promise<string | null>): () => void {
 /** The width of `◆  `, the lead every drawn line carries. */
 const LEAD = 3
 
-/** Plain text broken into lines of at most `width`, at spaces where it can be; a word longer than the width is broken too. */
+const SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'u')
+const TOKENS = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m|[^]`, 'gu')
+const visible = (text: string): number => stripVTControlCharacters(text).length
+
+/** A word cut into pieces of at most `room` visible characters; escapes travel with the characters around them. */
+function cutWord(word: string, room: number): string[] {
+  const pieces: string[] = []
+  let cur = ''
+  let len = 0
+  for (const token of word.match(TOKENS) ?? []) {
+    if (SGR.test(token)) {
+      cur += token
+      continue
+    }
+    if (len === room) {
+      pieces.push(cur)
+      cur = ''
+      len = 0
+    }
+    cur += token
+    len += 1
+  }
+  pieces.push(cur)
+  return pieces
+}
+
+/**
+ * Text broken into lines of at most `width` visible characters, at spaces where it can be; a word longer than the
+ * width is broken too. Painted text is welcome: widths ignore escapes, and a style open at a break is closed at the
+ * end of that line and opened again at the start of the next, so no line leaves a colour running into the gutter.
+ */
 export function wrapPlain(text: string, width: number): string[] {
   const room = Math.max(width, 10)
   const lines: string[] = []
   for (const paragraph of text.split('\n')) {
+    const indent = /^ */.exec(paragraph)?.[0] ?? ''
+    const words = paragraph.slice(indent.length).split(' ')
+    words[0] = indent + (words[0] ?? '')
     let line = ''
-    for (const word of paragraph.split(' ')) {
+    for (const word of words) {
       let rest = word
-      while (rest.length > room) {
+      if (visible(rest) > room) {
         if (line !== '') {
           lines.push(line)
           line = ''
         }
-        lines.push(rest.slice(0, room))
-        rest = rest.slice(room)
+        const pieces = cutWord(rest, room)
+        rest = pieces.pop() ?? ''
+        lines.push(...pieces)
       }
       if (line === '') line = rest
-      else if (line.length + 1 + rest.length <= room) line = `${line} ${rest}`
+      else if (visible(line) + 1 + visible(rest) <= room) line = `${line} ${rest}`
       else {
         lines.push(line)
         line = rest
@@ -107,7 +141,13 @@ export function wrapPlain(text: string, width: number): string[] {
     }
     lines.push(line)
   }
-  return lines
+  let active = ''
+  return lines.map((line) => {
+    const drawn = active + line
+    for (const open of line.match(new RegExp(SGR.source, 'gu')) ?? [])
+      active = open === `${String.fromCharCode(27)}[0m` ? '' : active + open
+    return active === '' ? drawn : `${drawn}${String.fromCharCode(27)}[0m`
+  })
 }
 
 /**
@@ -141,17 +181,16 @@ export function wizardFrame(out: Writable & { columns?: number } = process.stdou
         return
       }
       const width = (out.columns ?? 80) - LEAD
-      // A painted line is never re-wrapped: that would split an open escape across the bar.
-      const pieces =
-        stripVTControlCharacters(line) === line
-          ? line.split('\n').flatMap((p) => wrapPlain(p, width))
-          : line.split('\n')
+      const pieces = line.split('\n').flatMap((p) => wrapPlain(p, width))
       for (const piece of pieces) out.write(`${gutter(piece)}\n`)
     },
     refuse: (line) => {
       if (!open) return false
       open = false
-      out.write(`${styleText('gray', clack.S_BAR_END)}  ${paint.fail(line)}\n`)
+      const pieces = wrapPlain(line, (out.columns ?? 80) - LEAD)
+      pieces.forEach((piece, at) =>
+        out.write(`${at === 0 ? styleText('gray', clack.S_BAR_END) : ' '}  ${paint.fail(piece)}\n`),
+      )
       return true
     },
     end: () => {
@@ -215,9 +254,11 @@ export async function liveAsk(
   const frame = io.frame ?? liveFrame
   frame.open()
   const bar = styleText('gray', clack.S_BAR)
-  for (const line of shape.why ?? []) out.write(line === '' ? `${bar}\n` : `${bar}  ${paint.muted(line)}\n`)
-  // Wrapped here, plain, so every line carries the gutter and clack's redraw counts the lines it drew.
   const columns = (out as { columns?: number }).columns ?? 80
+  for (const line of shape.why ?? [])
+    for (const piece of wrapPlain(line, columns - LEAD))
+      out.write(piece === '' ? `${bar}\n` : `${bar}  ${paint.muted(piece)}\n`)
+  // Wrapped here, plain, so every line carries the gutter and clack's redraw counts the lines it drew.
   const message = wrapPlain(shape.message, columns - LEAD)
     .map((line) => paint.accent(line))
     .join(`\n${bar}  `)

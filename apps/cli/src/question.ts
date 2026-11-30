@@ -182,6 +182,7 @@ export function questionEffect(world: QuestionWorld, q: Question): Effect.Effect
           startOver: q.startOver,
           command: q.command,
           why: q.why,
+          ...(q.secret === true ? { secret: true as const } : {}),
           ...(q.answerLine === undefined
             ? {}
             : {

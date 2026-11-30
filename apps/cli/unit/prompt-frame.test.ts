@@ -35,6 +35,7 @@ const settle = () => new Promise((r) => setTimeout(r, 20))
 beforeEach(() => {
   vi.stubEnv('FORCE_COLOR', '1')
   vi.stubEnv('NO_COLOR', '')
+  vi.stubEnv('TERM', 'xterm-256color')
 })
 afterEach(() => vi.unstubAllEnvs())
 
@@ -148,6 +149,67 @@ describe('the frame', () => {
     frame.end()
     expect(frame.isOpen()).toBe(false)
     expect(t.text()).toBe('')
+  })
+})
+
+describe('wrapping every path (#1558)', () => {
+  it('wraps why lines, painted logs and a final refusal inside the gutter at 40 columns', async () => {
+    const t = terminal(40)
+    const long = 'a help line that is longer than forty columns and so has to wrap'
+    const asked = liveAsk('', { message: 'q', defaultValue: 'x', why: [long] }, tty, {
+      ...t,
+      frame: wizardFrame(t.output),
+    })
+    await settle()
+    t.type('')
+    await asked
+    const frame = wizardFrame(t.output)
+    frame.open()
+    frame.log(paint.fail(long))
+    frame.refuse(long)
+    const lines = stripVTControlCharacters(t.text())
+      .split('\n')
+      .filter((l) => l !== '')
+    for (const l of lines) {
+      expect(l.length).toBeLessThanOrEqual(40)
+      expect(l).toMatch(/^((│|◆|◇|└| ) |[│└]$)/)
+    }
+    expect(lines.filter((l) => l.includes('wrap')).length).toBeGreaterThan(2)
+  })
+
+  it('reopens a style on each wrapped line and closes it before the break', () => {
+    const lines = wrapPlain(paint.accent('aaaa bbbb cccc dddd'), 10)
+    expect(lines.length).toBeGreaterThan(1)
+    for (const l of lines) expect(l.startsWith('\u001b[')).toBe(true)
+    for (const l of lines) expect(l.endsWith('\u001b[0m')).toBe(true)
+  })
+})
+
+describe('the store question through questionEffect', () => {
+  it('asks as a secret and answers in words', async () => {
+    const t = terminal()
+    const frame = wizardFrame(t.output)
+    const world = {
+      ask: (p: string, shape?: Parameters<typeof liveAsk>[1]) => liveAsk(p, shape, tty, { ...t, frame }),
+      log: () => {},
+    }
+    const done = Effect.runPromise(
+      questionEffect(world, {
+        name: 'store',
+        flag: '--store',
+        given: null,
+        prompt: 'a Postgres URL',
+        fallback: '',
+        secret: true,
+        answerLine: (a) => (a === '' ? 'SQLite' : `Postgres · ${new URL(a).hostname}`),
+      }),
+    )
+    await settle()
+    t.type('postgres://u:secret@h/db')
+    await done
+    const text = stripVTControlCharacters(t.text())
+    expect(text).toContain('Postgres · h')
+    expect(text).not.toContain('secret')
   })
 })
 

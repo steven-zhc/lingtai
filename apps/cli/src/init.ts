@@ -813,6 +813,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
               refuse(world, line)
             },
             log: world.log,
+            ...(world.endFrame === undefined ? {} : { endFrame: world.endFrame }),
             doctor: world.doctor,
             store: () => storeNow,
             userHome: world.env['HOME'] ?? '',

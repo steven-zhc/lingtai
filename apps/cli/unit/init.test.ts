@@ -903,7 +903,8 @@ describe('lingtai init asks the store again (#1474)', () => {
     }
     await initCommand(flagsFromArgv([]), h.world)
     expect(shapes).toHaveLength(1)
-    expect(JSON.stringify(shapes)).not.toContain('secret')
+    expect(JSON.stringify(shapes)).not.toContain(':secret@')
+    expect(shapes[0]).toMatchObject({ secret: true })
     expect(shapes[0]!.defaultValue).toBe('')
     expect(shapes[0]!.message).toContain('sqlite')
     expect(parseDocument(h.machineFiles.get(CONFIG)!).getIn(['database', 'store'])).toBe('sqlite')
