@@ -684,7 +684,7 @@ function writerNotes(ctx: ProjectContext): string[] {
   const follow =
     f.steps.length === 0
       ? ''
-      : `${f.steps.join(', ')} ${f.agent === ctx.answers.writer ? 'follow the writer' : `run on ${f.agent}`} · `
+      : `${f.steps.join(', ')} ${f.agent === ctx.answers.writer ? (f.steps.length === 1 ? 'follows the writer' : 'follow the writer') : `${f.steps.length === 1 ? 'runs' : 'run'} on ${f.agent}`} · `
   return [...out, `${follow}discuss: ${f.discuss}`]
 }
 
