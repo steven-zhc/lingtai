@@ -36,7 +36,7 @@ import {
 } from '@lingtai/project'
 import { type SpendRow, readSpendEffect, readTasksEffect } from '@lingtai/projector'
 import { type Recipe, modeOf } from '@lingtai/recipe'
-import { ticketSourceOf } from '@lingtai/recipe/settings'
+import { assigneeTakenFor, ticketSourceOf } from '@lingtai/recipe/settings'
 import { context } from '@opentelemetry/api'
 import { Effect } from 'effect'
 import { cache } from 'react'
@@ -374,6 +374,7 @@ export async function readPrPage(project: string): Promise<PrsRead> {
             github: ticketsOnGitHub(recipe),
             name: name ?? 'the PR',
             pr,
+            assignee: assigneeTakenFor(recipe),
           })
         const fixes = yield* fixesFor(project, openAmong(prs.flatMap((r) => ('pr' in r ? [r.pr] : []))))
         return prBoard({

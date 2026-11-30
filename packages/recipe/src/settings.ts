@@ -64,7 +64,14 @@ import { STEPS, type Step } from '@lingtai/domain'
 
 import { maxTurns, parseDuration, type TurnLimit } from './duration.ts'
 import { isBuiltInJudge } from './judges.ts'
-import { DiscussAgent, type QueueSettings, type Recipe, type StepAction, type TicketSource } from './recipe.ts'
+import {
+  DiscussAgent,
+  type AssigneeRule,
+  type QueueSettings,
+  type Recipe,
+  type StepAction,
+  type TicketSource,
+} from './recipe.ts'
 
 export type { TicketSource } from './recipe.ts'
 
@@ -451,6 +458,28 @@ export function remoteOf(recipe: Recipe): string | null {
  */
 export function assigneeOf(recipe: Recipe): Recipe['source']['assignee'] {
   return takeAt(recipe)?.assignee ?? recipe.source.assignee
+}
+
+/**
+ * What the queue takes for, given the assignee rule and the selection: `all`, `mine` or `unassigned`.
+ *
+ * **On the local store every ticket is the person's** (0130 §3): it tracks no assignee, so every
+ * listing row has none, and *mine* is everyone. **In team mode the rule is `mine`** whatever the parsed
+ * `take` says: a written `all` or `unassigned` was refused when the recipe resolved, so the `all` that
+ * arrives here can only be the schema's default (#1310). Absent is `all`.
+ */
+export function effectiveTakeOf(rule: AssigneeRule | undefined, selection: Selection): 'all' | 'mine' | 'unassigned' {
+  if (selection.tickets === 'db') return 'all'
+  return selection.mode === 'team' ? 'mine' : (rule?.take ?? 'all')
+}
+
+/**
+ * The login the queue takes tickets for, or null when it takes for no one in particular — what a ticket
+ * must be assigned to for the next pass to take it. Reads `assigneeOf`, so a `queue:` declared at `claim` wins.
+ */
+export function assigneeTakenFor(recipe: Recipe): string | null {
+  const rule = assigneeOf(recipe)
+  return effectiveTakeOf(rule, selectionOf(recipe)) === 'mine' ? (rule?.login ?? null) : null
 }
 
 /**

@@ -17,7 +17,8 @@ import { type PrPageView, hostLine, prFixTicketLink, prPage, previousOf } from '
 const recipe = {
   mode: 'team',
   branch: { main: 'main', personal: 'foundry' },
-  source: {},
+  source: { assignee: { take: 'mine', login: 'steven-zhc' } },
+  steps: { claim: [] },
   runtime: { agent: 'claude-code', limits: { attempt: { conflictResolutions: 3 } } },
 } as unknown as Recipe
 
@@ -577,7 +578,7 @@ describe('prFixTicketLink', () => {
     const url = new URL((link as { href: string }).href)
     return { url, title: url.searchParams.get('title'), body: url.searchParams.get('body') ?? '' }
   }
-  const input = { project: 'p', owner: 'o', github: true, name: 'PR #8' }
+  const input = { project: 'p', owner: 'o', github: true, name: 'PR #8', assignee: null as string | null }
 
   it('a red CI run: the title names the failure and the body is a ticket with every failing check', () => {
     const pr = waitingPr('ci-red', 'CI failed', [row('integration (sqlite)'), row('integration (postgres)')])
@@ -598,7 +599,7 @@ describe('prFixTicketLink', () => {
         '',
         '## Evidence',
         '',
-        '- PR #8, branch `foundry-pr-7`, head `296d90c`.',
+        '- PR #8, waiting on you, branch `foundry-pr-7`, head `296d90c`.',
         '- Failing checks:',
         '  - integration (sqlite) — failure — https://github.com/o/p/actions/runs/1/job/integrationsqlite',
         '  - integration (postgres) — failure — https://github.com/o/p/actions/runs/1/job/integrationpostgres',
@@ -624,15 +625,40 @@ describe('prFixTicketLink', () => {
   it('a PR with no wait: the empty table with its name and branch', () => {
     const pr = reducePr(events([requested, started, draftOpened]))
     const { title, body } = decoded(prFixTicketLink({ ...input, pr }))
-    expect(title).toBe('pr-fix for PR #8: ')
+    expect(title).toBe('pr-fix for PR #8')
     expect(body).toContain('| **Problem** | |\n| **Want** | |\n| **Fix** | |\n| **Watch out** | |')
-    expect(body).toContain('- PR #8, branch `foundry-pr-7`, head `f0f0f0f`.')
+    expect(body).toContain('- PR #8, in progress, branch `foundry-pr-7`, head `f0f0f0f`.')
     expect(body).not.toContain('Failing checks')
+  })
+
+  it('carries the login the queue takes for, encoded, beside labels, title and body', () => {
+    const pr = waitingPr('ci-red', 'CI failed', [row('x')])
+    const { url } = decoded(prFixTicketLink({ ...input, pr, assignee: 'steven-zhc' }))
+    expect(url.searchParams.get('assignees')).toBe('steven-zhc')
+    expect(url.searchParams.get('labels')).not.toBeNull()
+    expect(url.searchParams.get('title')).not.toBeNull()
+    expect(url.searchParams.get('body')).not.toBeNull()
+    expect(decoded(prFixTicketLink({ ...input, pr })).url.searchParams.has('assignees')).toBe(false)
+  })
+
+  it('forty failing checks plus a longest login still fit and carry the assignee', () => {
+    const checks = Array.from({ length: 40 }, (_, i) => row(`integration (shard ${i}) — a long check name`, 'failure'))
+    const login = 'a'.repeat(39)
+    const link = prFixTicketLink({ ...input, pr: waitingPr('ci-red', 'CI failed', checks), assignee: login })
+    expect((link as { href: string }).href.length).toBeLessThan(8000)
+    expect(decoded(link).url.searchParams.get('assignees')).toBe(login)
+  })
+
+  it('a PR in review: the title has no dangling colon and the evidence names the state', () => {
+    const pr = { ...reducePr(events([requested, started, draftOpened])), status: 'in-review' as const }
+    const { title, body } = decoded(prFixTicketLink({ ...input, pr }))
+    expect(title).toBe('pr-fix for PR #8')
+    expect(body).toContain('- PR #8, in review, branch')
   })
 
   it('no PR at all: the title stub and an empty table', () => {
     const { title, body } = decoded(prFixTicketLink({ ...input, pr: null }))
-    expect(title).toBe('pr-fix for PR #8: ')
+    expect(title).toBe('pr-fix for PR #8')
     expect(body).toContain('| **Problem** | |')
   })
 
@@ -720,7 +746,7 @@ describe('prFixTicketLink', () => {
     )
     expect(waiting.wait).not.toBeNull()
     const { title, body } = decoded(prFixTicketLink({ ...input, pr }))
-    expect(title).toBe('pr-fix for PR #8: ')
+    expect(title).toBe('pr-fix for PR #8')
     expect(body).not.toContain('Failing checks')
     expect(body).toContain('head `bbbbbbb`')
   })
@@ -777,7 +803,7 @@ describe('prFixTicketLink', () => {
     )
     expect(pr.adopted).toBe('bbbbbbb2222222')
     const { title, body } = decoded(prFixTicketLink({ ...input, pr }))
-    expect(title).not.toBe('pr-fix for PR #8: ')
+    expect(title).not.toBe('pr-fix for PR #8')
     expect(body).toContain('(head `bbbbbbb`): build failed.')
   })
 
@@ -785,19 +811,19 @@ describe('prFixTicketLink', () => {
     const waiting = waitingPr('ci-red', 'CI failed', [row('a')])
     const pr = { ...waiting, status: 'in-progress' as const }
     const { title, body } = decoded(prFixTicketLink({ ...input, pr }))
-    expect(title).toBe('pr-fix for PR #8: ')
+    expect(title).toBe('pr-fix for PR #8')
     expect(body).not.toContain('Failing checks')
   })
 
   it('on a local project: the command, and the line to write', () => {
-    expect(prFixTicketLink({ project: 'p', owner: null, github: false, name: 'PR 7' })).toEqual({
+    expect(prFixTicketLink({ project: 'p', owner: null, github: false, name: 'PR 7', assignee: null })).toEqual({
       kind: 'command',
       command: 'lingtai ticket new --project p',
       note: 'put lingtai:pr-fix on its labels: line',
     })
   })
   it('with no owner on record there is no link', () => {
-    expect(prFixTicketLink({ project: 'p', owner: null, github: true, name: 'PR 7' })).toBeNull()
+    expect(prFixTicketLink({ project: 'p', owner: null, github: true, name: 'PR 7', assignee: null })).toBeNull()
   })
 })
 

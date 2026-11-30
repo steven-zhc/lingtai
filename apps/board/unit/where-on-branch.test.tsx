@@ -27,7 +27,7 @@ const landing = (over: Partial<OnBranchLanding> = {}): OnBranchLanding => ({
   ...over,
 })
 const run = (l: OnBranchLanding, read: OnBranchRead, github = true) =>
-  whereOnBranch({ ticket: '5', landing: l, project: 'p', owner: 'o', github, branch, read })
+  whereOnBranch({ ticket: '5', landing: l, project: 'p', owner: 'o', github, assignee: null, branch, read })
 
 describe('whereOnBranch', () => {
   it('is null for a landing on main, whatever the project is today', () => {
