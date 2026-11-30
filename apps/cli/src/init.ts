@@ -1150,9 +1150,9 @@ export function startOverFor(o: {
   startOver?: string
 } {
   if (o.startedWithConfig || !o.wrote || 'refused' in o.choice) return {}
-  if (o.choice.store === 'postgres') return { startOver: 'to start over, delete that file' }
+  if (o.choice.store === 'postgres') return { startOver: `to start over, delete ${o.configPath}` }
   return {
-    startOver: `to start over, delete those two files, and the -wal and -shm files beside the database if they exist`,
+    startOver: `to start over, delete ${o.configPath} and ${o.choice.path}, and the -wal and -shm files beside the database if they exist`,
   }
 }
 

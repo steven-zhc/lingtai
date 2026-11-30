@@ -490,7 +490,9 @@ export function savedPhrases(list: readonly SetupQuestion<RunContext>[], entries
   return entries.flatMap((e) => {
     const q = list.find((q) => q.id === e.id)
     if (q === undefined || !e.applies || !e.wrote || e.after === null) return []
-    return [`${q.card?.label ?? e.id} ${q.row(e.after, null)}`]
+    // `none` removes the line, so a rerun's default is the system's 100 and not what was saved.
+    const rerun = e.id === 'ceiling' && e.after === 'none' ? ' (a rerun offers 100 again)' : ''
+    return [`${q.card?.label ?? e.id} ${q.row(e.after, null)}${rerun}`]
   })
 }
 

@@ -77,6 +77,12 @@ describe('savedPhrases', () => {
     expect(phrase).not.toMatch(/hunter2|u:|lingtai$/)
   })
 
+  it('says a rerun offers 100 again when the ceiling saved is none', () => {
+    expect(savedPhrases(list, [entry('ceiling', '80', 'none')])).toEqual([
+      'spend no ceiling (a rerun offers 100 again)',
+    ])
+  })
+
   it('leaves out what was not written', () => {
     expect(savedPhrases(list, [{ ...entry('ceiling', '50', '80'), wrote: false }])).toEqual([])
   })
@@ -122,14 +128,14 @@ describe('startOverFor', () => {
 
   it('names both files of a fresh SQLite home', () => {
     expect(startOverFor({ ...base, choice: sqlite }).startOver).toBe(
-      'to start over, delete those two files, and the -wal and -shm files beside the database if they exist',
+      'to start over, delete /h/config.yml and /h/lingtai.db, and the -wal and -shm files beside the database if they exist',
     )
   })
 
   it('never prints the Postgres URL', () => {
     const r = startOverFor({ ...base, choice: pg })
     expect(JSON.stringify(r)).not.toContain('secret')
-    expect(r.startOver).toBe('to start over, delete that file')
+    expect(r.startOver).toBe('to start over, delete /h/config.yml')
   })
 
   it('has no start-over when nothing was written, or on a home that already had a config.yml', () => {

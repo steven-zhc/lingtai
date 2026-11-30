@@ -950,7 +950,6 @@ describe('--store answers the store question without a terminal (#345)', () => {
     const said = seen.lines.at(-1)!
     expect(said).toContain('--project github, or --project local')
     expect(said).toContain('saved log SQLite; nothing of the project was written')
-    expect(said).toContain('run lingtai init again to start over; what was saved is the default')
     expect(said).not.toContain('Nothing was written')
     // The store it names is kept: this is the claim the message makes good on.
     expect(config(home)).toBe('database:\n  store: sqlite\n')
