@@ -80,6 +80,13 @@ async function Detail({
   return withMeta(<PrDetail project={project} view={read.view} host={host} generated={generated} />)
 }
 
+/** The breadcrumb's tail: the name the detail load computed, else `PR <n>` — a read that failed or threw leaves the address. */
+async function PrTail({ load, n }: { load: ReturnType<typeof loadPrDetail>; n: number }) {
+  const loaded = await load.catch(() => null)
+  const read = loaded === null ? null : loaded[0]
+  return read !== null && read.kind === 'team' && read.view.kind === 'pr' ? read.view.header.name : `PR ${n}`
+}
+
 export default async function Page({ params }: { params: Promise<{ project: string; n: string }> }) {
   const raw = await params
   const name = decodeURIComponent(raw.project)
@@ -114,7 +121,15 @@ export default async function Page({ params }: { params: Promise<{ project: stri
         <RecipeBar
           project={name}
           here="prs"
-          tail={n === 'next' ? 'Next PR' : n === null ? undefined : `PR ${n}`}
+          tail={
+            n === 'next' ? (
+              'Next PR'
+            ) : n === null || load === null ? undefined : (
+              <Suspense fallback={`PR ${n}`}>
+                <PrTail load={load} n={n} />
+              </Suspense>
+            )
+          }
           filters={filterOptions(registered, onBoard)}
           registered={registered}
           app={hasGitHubAuth()}
