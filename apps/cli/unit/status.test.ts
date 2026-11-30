@@ -422,6 +422,28 @@ describe('lingtai status says the conductor\'s recorded refusal instead of "no r
       expect(line).toMatch(/at once\s+unknown — limits\.day_usd is not a number$/)
       expect((statusJson(report) as any).projects[0].atOnce).toEqual({ unknown: 'limits.day_usd is not a number' })
     })
+    it('says unknown where the control state cannot be read, though a ceiling is configured', async () => {
+      const { report } = await said(project({}), {
+        configuredCeiling: () => 100,
+        control: () => Effect.fail(new Error('log down')),
+      })
+      const p = report.projects[0]!
+      p.filter = {
+        ok: true,
+        facts: [],
+        recipe: 'abc',
+        ref: 'main',
+        kinds: [],
+        exclude: [],
+        atOnceFor: (c) => attemptsAtOnce(recipe, c),
+      }
+      const line = renderStatus(report, { all: false })
+        .join('\n')
+        .split('\n')
+        .find((l) => l.includes('at once'))
+      expect(line).toMatch(/at once\s+unknown — log down$/)
+      expect((statusJson(report) as any).projects[0].atOnce).toEqual({ unknown: 'log down' })
+    })
     it('has no row where the recipe did not resolve', async () => {
       const { report, text } = await said(project({}), { configuredCeiling: () => 100 })
       expect(report.projects[0]?.filter.ok).toBe(false)

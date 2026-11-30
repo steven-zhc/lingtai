@@ -793,6 +793,8 @@ export const readStatus = (
       configured = undefined
       ceilingRead = { unread: err instanceof Error ? err.message : String(err) }
     }
+    // The control-state read failing (`ceilingUnreadLine`) leaves the number unknown too, whatever the configuration says.
+    if (controlState === null) ceilingRead = { unread: (control as { unread: string }).unread }
     const facts = controlState === null ? undefined : ceilingFacts(controlState, readAt, configured)
     const ceiling: CeilingFacts | { unread: string } | undefined =
       controlState === null ? { unread: (control as { unread: string }).unread } : facts

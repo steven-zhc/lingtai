@@ -803,6 +803,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
           buildFlags,
           {
             project: firstProjectWorld,
+            ...(world.configuredCeiling === undefined ? {} : { configuredCeiling: world.configuredCeiling }),
             // The token was asked at its place in the list: the project's own question is the list's deferred entry only.
             githubDeps: {
               ...(world.githubProject?.deps ?? liveGithubDeps),
