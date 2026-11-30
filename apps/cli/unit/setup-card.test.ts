@@ -80,7 +80,7 @@ describe('renderSetupCard', () => {
         ...FACTS,
         labels: { slug: 'o/r', created: ['bug'], missing: [{ name: 'type: bug', why: 'denied' }] },
         leftBehind: [{ what: 'old branch is kept', command: 'git log old' }],
-        next: 'lingtai start',
+        next: 'lingtai ticket new --project p',
         rows: [
           ...FACTS.rows!.filter((r) => r.id !== 'trial'),
           item('trial', 'trial', '✗ pnpm test — kept as written', 'attempt'),
@@ -92,7 +92,7 @@ describe('renderSetupCard', () => {
       "gh label create 'type: bug' --repo o/r",
       'old branch is kept',
       'git log old',
-      'lingtai start',
+      'lingtai ticket new --project p',
       'pnpm test — kept as written',
     ])
       expect(out).toContain(value)

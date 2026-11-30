@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { addSteps, githubInitSteps, hereSteps, localInitSteps } from '../src/next-steps.ts'
+import { addSteps, firstTicketStep, nextRow, githubInitSteps, hereSteps, localInitSteps } from '../src/next-steps.ts'
 
 describe('the steps each path closes on (0121 §1, #756)', () => {
   it('local init, no board running', () => {
@@ -139,5 +139,33 @@ describe("the first ticket takes the queue's own rule and the repository's form 
     expect(addSteps({ project: 'p', tickets: 'db', kinds: [], slug: null, takes: mine })[1]!.command).toBe(
       'lingtai ticket new --project p',
     )
+  })
+})
+
+describe('firstTicketStep, the one builder behind the NEXT block and the card row', () => {
+  const base = { project: 'w', tickets: 'github' as const, kinds: ['bug'], slug: 'acme/w' }
+  const mine = { take: 'mine' as const, login: 'sam' }
+  it('is the form URL with the assignee for one form and a known login', () => {
+    const step = firstTicketStep({ ...base, takes: mine, forms: { kind: 'one', file: 'task.yml', name: 'Task' } })
+    expect(step!.command).toBe("open 'https://github.com/acme/w/issues/new?template=task.yml&assignees=sam'")
+  })
+  it('is the choose page for several forms', () => {
+    const step = firstTicketStep({ ...base, takes: mine, forms: { kind: 'several' } })
+    expect(step!.command).toBe('open https://github.com/acme/w/issues/new/choose')
+  })
+  it('is gh issue create with no forms, @me when no login is known', () => {
+    expect(firstTicketStep({ ...base, takes: { take: 'mine', login: null } })!.command).toBe(
+      'gh issue create -R acme/w --label bug --assignee @me',
+    )
+  })
+  it('is lingtai ticket new --project for db tickets, and is not the board step', () => {
+    const db = { project: 'p', tickets: 'db' as const, kinds: [], slug: null }
+    expect(firstTicketStep(db)!.command).toBe('lingtai ticket new --project p')
+    expect(nextRow(firstTicketStep(db))).toEqual({ next: 'lingtai ticket new --project p' })
+    expect(addSteps(db)[0]!.command).toBe('lingtai board')
+  })
+  it('is null, and the row absent, with the slug unknown', () => {
+    expect(firstTicketStep({ ...base, slug: null })).toBeNull()
+    expect(nextRow(firstTicketStep({ ...base, slug: null }))).toEqual({})
   })
 })

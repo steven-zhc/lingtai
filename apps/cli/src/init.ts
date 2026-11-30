@@ -167,7 +167,16 @@ import { liveMachineText } from './github-auth.ts'
 import { checkoutIssueForms, NO_FORMS, type IssueForms } from './issue-forms.ts'
 import { type RawStdin, waitForKeypress } from './keypress.ts'
 import { askTokenFor, machineSetup, registeredRecipes } from './machine-askers.ts'
-import { addSteps, githubInitSteps, type Here, hereSteps, type IssueTakes, localInitSteps } from './next-steps.ts'
+import {
+  addSteps,
+  firstTicketStep,
+  githubInitSteps,
+  type Here,
+  nextRow,
+  hereSteps,
+  type IssueTakes,
+  localInitSteps,
+} from './next-steps.ts'
 import { heading, keyValues, renderNextBlock, renderNextLine, section, symbol } from './output.ts'
 import { interactivity, liveAsk, liveFrame, liveSpin, refusal, runAgainTail, savedSentence } from './prompt.ts'
 import { spunEffect, type QuestionWorld } from './question.ts'
@@ -866,14 +875,15 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
               ...(world.configuredCeiling === undefined
                 ? {}
                 : { atOnce: chosen.card.atOnceFor(ceilingReadOf(world.configuredCeiling)) }),
-              ...(chosen.card.team === undefined
-                ? {}
-                : {
-                    next:
-                      chosen.card.team.login === null
-                        ? 'open a ticket with lingtai ticket new, then lingtai start'
-                        : 'assign yourself an issue, then lingtai start',
-                  }),
+              ...nextRow(
+                firstTicketStep({
+                  project: chosen.name,
+                  tickets: chosen.card.tickets,
+                  kinds: chosen.card.kinds,
+                  slug: null,
+                  takes: chosen.card.takes,
+                }),
+              ),
               recipePath: recipeFile,
               ...(storeLeft.length + (chosen.leftBehind?.length ?? 0) === 0
                 ? {}
