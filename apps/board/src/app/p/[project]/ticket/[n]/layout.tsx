@@ -9,6 +9,7 @@ import { LockBanner, pauseSlot } from '@/app/lock-banner.tsx'
 import { filterOptions, onBoardProjects } from '@/lib/board'
 import { lockMap, type LockMap } from '@/lib/lock-marks.ts'
 import { readProjectLocks, readRegistered } from '@/lib/locks.ts'
+import { modeMarks, type ModeMark } from '@/lib/mode-mark.ts'
 import { ticketIdOf, ticketPath, ticketRefOf } from '@/lib/paths'
 import { placeViewsOf } from '@/lib/prs.ts'
 import { sandboxStates, type SandboxState } from '@/lib/sandbox-state.ts'
@@ -133,6 +134,7 @@ export interface MenuInputs {
   registered: readonly string[]
   locks: LockMap
   sandbox: ReadonlyMap<string, SandboxState>
+  mode: ReadonlyMap<string, ModeMark>
   app: boolean
   /** Why the project list could not be read, or null: the menu says so in place of its rows. */
   error: string | null
@@ -160,6 +162,7 @@ function menuOf(project: string | undefined, menu: Answered<MenuInputs | null> |
               registered={m.registered}
               locks={m.locks}
               sandbox={m.sandbox}
+              mode={m.mode}
             />
           )
         }
@@ -363,6 +366,7 @@ export default async function TaskLayout({
         registered: names,
         locks: lockMap(locks),
         sandbox: sandboxStates(projects),
+        mode: modeMarks(projects),
         app: hasGitHubAuth(),
         error: listing.error,
       }
@@ -372,6 +376,7 @@ export default async function TaskLayout({
       registered: [],
       locks: new Map(),
       sandbox: new Map(),
+      mode: new Map(),
       app: false,
       error: err instanceof Error ? err.message : String(err),
     }))

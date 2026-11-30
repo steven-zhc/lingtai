@@ -12,6 +12,7 @@ import { Bar, BarActions } from '@/app/bar.tsx'
 import { PlaceLine, viewsFor, type PlaceView } from '@/app/place-line.tsx'
 import { Projects } from '@/app/projects.tsx'
 import type { LockMap } from '@/lib/lock-marks.ts'
+import type { ModeMark } from '@/lib/mode-mark.ts'
 import type { SandboxState } from '@/lib/sandbox-state.ts'
 
 export type RecipeBarFilter = {
@@ -20,6 +21,7 @@ export type RecipeBarFilter = {
   app: boolean
   locks: LockMap
   sandbox?: ReadonlyMap<string, SandboxState>
+  mode?: ReadonlyMap<string, ModeMark>
   /** The place line's views where the page read them (a team project's `PRs`, #1319); absent draws `viewsFor`'s. */
   views?: PlaceView[]
 }
@@ -31,6 +33,7 @@ export function RecipeBar({
   app,
   locks,
   sandbox,
+  mode,
   pause,
   views,
   here = 'recipe',
@@ -65,6 +68,7 @@ export function RecipeBar({
             registered={registered}
             locks={locks}
             sandbox={sandbox}
+            mode={mode}
           />
         }
       />

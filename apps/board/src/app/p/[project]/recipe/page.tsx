@@ -15,6 +15,7 @@ import { ModeGraph } from '@/components/mode-graph.tsx'
 import { filterOptions, onBoardProjects } from '@/lib/board'
 import { lockMap } from '@/lib/lock-marks.ts'
 import { readProjectLocks, readRegistered } from '@/lib/locks.ts'
+import { modeMarks } from '@/lib/mode-mark.ts'
 import { placeViewsOf } from '@/lib/prs.ts'
 import { projectRecipe, provenanceRows, sourceOf, underHome, type ProjectRecipe } from '@/lib/recipe'
 import { modeLines, modeSource, recipeLines, type RecipeLine, type StepActionLine } from '@/lib/recipe-lines'
@@ -439,6 +440,7 @@ export default async function RecipePage({
     app: hasGitHubAuth(),
     locks: lockMap(await readProjectLocks()),
     sandbox: sandboxStates(projects),
+    mode: modeMarks(projects),
   }
   const view = await projectRecipe(state)
   const builtIn = await Effect.runPromise(builtInSandboxEffect(name))

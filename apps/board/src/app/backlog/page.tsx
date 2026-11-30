@@ -101,6 +101,7 @@ export async function BacklogBody({ project }: { project: string | undefined }) 
           app={bar.app}
           locks={bar.locks}
           sandbox={bar.sandbox}
+          mode={bar.mode}
           views={bar.views}
           pause={bar.isRegistered ? await pauseSlot(project) : undefined}
         />
