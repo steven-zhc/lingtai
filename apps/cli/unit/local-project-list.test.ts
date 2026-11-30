@@ -99,6 +99,33 @@ describe('init and add use the same project list (#1526)', () => {
     expect(w.events.filter((e) => e.startsWith('ask:')).some((e) => /which agent|extra hosts/.test(e))).toBe(false)
   })
 
+  it('use this setup? yes reads the trial as never run by the defaults, not declined; --check-build no is declined', async () => {
+    const trialLine = (w: ReturnType<typeof setupWorld>) =>
+      stripColour(w.logged.find((line) => line.includes('each attempt'))!)
+        .split('\n')
+        .find((line) => /^ {2}trial /.test(line))
+    const w = setupWorld()
+    const ask = w.init.ask
+    let shown: readonly string[] = []
+    w.init.ask = (prompt, opts) => {
+      if (prompt.startsWith('use this setup?')) {
+        shown = (opts?.why ?? []).map(stripColour)
+        return Promise.resolve('yes')
+      }
+      return ask(prompt, opts)
+    }
+    const base = ['--local', '/repo', '--mode', 'solo', '--build', 'pnpm test']
+    expect(await runInit(w, base)).toBe(0)
+    const never = 'not run — the defaults never run it; --check-build yes runs it'
+    expect(trialLine(w)).toMatch(new RegExp(`^ {2}trial +${never}$`))
+    expect(shown).toContain(trialLine(w))
+    expect(w.logged.find((line) => line.includes('each attempt'))).not.toContain('declined')
+
+    const declined = setupWorld()
+    expect(await runInit(declined, [...base, '--check-build', 'no'])).toBe(0)
+    expect(trialLine(declined)).toMatch(/^ {2}trial +not run — declined$/)
+  })
+
   it('a real init rerun draws writer and spend changes, then unchanged without arrows', async () => {
     const w = setupWorld()
     w.init.runtimes = () =>
