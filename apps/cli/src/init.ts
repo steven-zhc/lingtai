@@ -862,7 +862,6 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
                         ? 'open a ticket with lingtai ticket new, then lingtai start'
                         : 'assign yourself an issue, then lingtai start',
                   }),
-              trial: chosen.trial,
               recipePath: recipeFile,
               ...(storeLeft.length + (chosen.leftBehind?.length ?? 0) === 0
                 ? {}

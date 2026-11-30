@@ -41,9 +41,20 @@ export interface SetupRow {
   id: string
   label: string
   text: string
-  group: 'machine' | 'project' | 'attempt'
+  group: SetupGroup
   changed: boolean
 }
+
+export type SetupGroup = 'machine' | 'project' | 'attempt' | 'tickets' | 'limits'
+
+/** The groups in the order both drawings show them: the card and the list before `use this setup?` (0125 §9). */
+export const SETUP_GROUPS: readonly { group: SetupGroup; title: string }[] = [
+  { group: 'machine', title: 'this machine' },
+  { group: 'project', title: 'this project' },
+  { group: 'attempt', title: 'each attempt' },
+  { group: 'tickets', title: 'tickets' },
+  { group: 'limits', title: 'limits' },
+]
 
 /** Pure projection of settled state; composite rows own all their components. */
 export interface Presentation<C> {
@@ -130,7 +141,13 @@ export interface SetupQuestion<C> {
   confirm?: { declined: string | ((ctx: C) => string) }
   /** A defaults switch. Project preview orchestration consumes it before the configuration walk. */
   defaultsSwitch?: true
-  write: (answer: string, inForce: InForce, ctx: C) => Effect.Effect<WriteResult | { refused: string }, unknown>
+  write: (
+    answer: string,
+    inForce: InForce,
+    ctx: C,
+    /** How the answer arrived: a person was asked, or a flag gave it. Neither is a default. */
+    how: { asked: boolean; flag: boolean },
+  ) => Effect.Effect<WriteResult | { refused: string }, unknown>
   /** The card row: the value, and what it was. */
   row: (value: string, before: InForce, description?: string) => string
   /** Words for `why`, drawn where the question is asked. */
@@ -262,7 +279,7 @@ export function runSetupList<C extends object>(
         }
       }
       if (settled !== null) {
-        const done = yield* q.write(settled, null, ctx)
+        const done = yield* q.write(settled, null, ctx, { asked: false, flag: flag !== null })
         if ('refused' in done) return refuse(done.refused)
         entries.push({
           id: q.id,
@@ -386,7 +403,7 @@ export function runSetupList<C extends object>(
       if (q.confirm !== undefined && answer !== 'yes')
         return refuse(typeof q.confirm.declined === 'string' ? q.confirm.declined : q.confirm.declined(ctx))
 
-      const done = yield* q.write(answer, inForce, ctx)
+      const done = yield* q.write(answer, inForce, ctx, { asked, flag: flag !== null })
       if ('refused' in done) return refuse(done.refused)
       entries.push({
         id: q.id,

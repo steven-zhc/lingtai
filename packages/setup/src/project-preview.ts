@@ -19,6 +19,8 @@ export function runProjectList(
   ctx: ProjectContext,
   input: SetupInput<ProjectContext>,
   previewInput: SetupInput<ProjectContext>,
+  /** Draws the rows of the preview. The caller owns width and colour; the rows are the card's (0125 §9). */
+  draw: (rows: readonly SetupRow[]) => readonly string[],
 ) {
   return Effect.gen(function* () {
     const list = projectList(ctx.ports)
@@ -29,18 +31,20 @@ export function runProjectList(
     const fork = forkProjectContext(ctx)
     const previewList = projectList(fork.ports).filter((q) => configuration.some((c) => c.id === q.id))
     const preview = yield* runSetupList(previewList, { ...previewInput, log: () => {} }, fork)
-    // Disabling the capability must not describe the preview as lacking a checkout.
-    if ((fork.answers.checks?.length ?? 0) > 0) fork.answers.trial = { trial: 'not-run', because: 'declined' }
+    // Disabling the capability in the fork must not describe the preview as lacking a checkout: read the live ports.
+    if ((fork.answers.checks?.length ?? 0) > 0)
+      fork.answers.trial = { trial: 'not-run', because: ctx.ports.trial === undefined ? 'no checkout' : 'defaults' }
     const resolution = fork.view.resolution()
     const failure =
       preview.refused ??
       ('error' in resolution
         ? `this setup does not resolve — ${resolution.error instanceof Error ? resolution.error.message : String(resolution.error)}`
         : undefined)
-    const rows = setupRows(previewList, fork)
+    // The trial is not walked in the fork, but its row is drawn: it reads the answer set above.
+    const rows = setupRows([...previewList, ...list.filter((q) => q.id === 'trial')], fork)
     const why =
       failure === undefined
-        ? rows.map((r) => `${r.label}  ${r.text}`)
+        ? [...draw(rows)]
         : [preview.failedId === undefined ? failure : `${preview.failedId}  could not read — ${failure}`]
     const beforeChoice = structuredClone(ctx.answers)
     const question = { ...list[split]!, why }

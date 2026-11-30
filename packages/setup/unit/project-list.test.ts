@@ -805,7 +805,7 @@ describe('the findings judge', () => {
     })
     ctx.answers.writer = 'copilot'
     expect(judge.derive!(ctx)).toBe('copilot')
-    await Effect.runPromise(judge.write('copilot', null, ctx))
+    await Effect.runPromise(judge.write('copilot', null, ctx, { asked: false, flag: false }))
     expect(ctx.view.get(['steps', 'proposed'])).toEqual([])
 
     const theirs = start.replace('judge: claude-code', 'judge: codex')

@@ -13,7 +13,7 @@ import {
 } from '../src/project-list.ts'
 import { forkProjectContext, runProjectList } from '../src/project-preview.ts'
 import type { Proposal } from '../src/propose-setup.ts'
-import { setupRows, type Asker, type SetupInput } from '../src/setup-list.ts'
+import { setupRows, type Asker, type SetupInput, type SetupRow } from '../src/setup-list.ts'
 
 const start = (text: string | null): RecipeDraft => ({
   path: '/h/acme/recipe.yml',
@@ -73,8 +73,14 @@ const input = (askers = defaults, flags: Record<string, string> = {}): SetupInpu
   kept: () => ({ kept: 'Nothing was written' }),
 })
 const previewInput = { ...input(), interactive: false, defaults: true }
+const drawn: (readonly SetupRow[])[] = []
 const run = (ctx: ProjectContext, askers = defaults) =>
-  Effect.runPromise(runProjectList(ctx, input(askers, ctx.flags), { ...previewInput, flags: ctx.flags }))
+  Effect.runPromise(
+    runProjectList(ctx, input(askers, ctx.flags), { ...previewInput, flags: ctx.flags }, (rows) => {
+      drawn.push(rows)
+      return rows.map((r) => `${r.label}  ${r.text}`)
+    }),
+  )
 const textOf = (ctx: ProjectContext) => editRecipe(`version: ${RECIPE_VERSION}\n`, ctx.pending)
 
 describe('project preview boundary', () => {

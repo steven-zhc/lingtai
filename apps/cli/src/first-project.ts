@@ -73,7 +73,7 @@ import { acceptingDefaults } from './question.ts'
 import { questionEffect, spunEffect, type QuestionWorld } from './question.ts'
 import { priceHints, summariseRecipe } from './recipe-flow.ts'
 import type { TrialOutcome } from './setup-build.ts'
-import { cardRecipe, type CardRecipe, type LeftBehind } from './setup-card.ts'
+import { cardRecipe, previewLines, type CardRecipe, type LeftBehind } from './setup-card.ts'
 import type { Mode } from './team.ts'
 import { ROUNDS_RETIRED, withoutProjectFlags } from './wizard-options.ts'
 
@@ -757,6 +757,7 @@ function runLocalBranch(
         askers: projectAskers(acceptingDefaults({ ...world, log: () => {} })),
         log: () => {},
       },
+      previewLines,
     )
     flushLog(ctx)
     if (walked.refused !== undefined)
