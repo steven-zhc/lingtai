@@ -76,6 +76,58 @@ describe('a drawn question (#1558)', () => {
   })
 })
 
+describe('a long message in each prompt kind (#1577)', () => {
+  const message = 'use this setup? the writer you chose pushes will appear as that account, so choose with care here'
+  const draw = async (shape: Parameters<typeof liveAsk>[1]) => {
+    const t = terminal(40)
+    const asked = liveAsk('', shape, tty, { ...t, frame: wizardFrame(t.output) })
+    await settle()
+    t.type('')
+    await asked
+    return stripVTControlCharacters(t.text()).split('\n')
+  }
+  const kinds: [string, NonNullable<Parameters<typeof liveAsk>[1]>][] = [
+    ['select', { message, defaultValue: 'yes', choices: ['yes', 'no'] }],
+    ['text', { message, defaultValue: 'x' }],
+    ['secret', { message, defaultValue: '', secret: true }],
+  ]
+  for (const [kind, shape] of kinds) {
+    it(`${kind}: one bar on each continuation line, never a doubled one`, async () => {
+      const lines = await draw(shape)
+      expect(lines.some((l) => l.includes('│  │'))).toBe(false)
+      const start = lines.findIndex((l) => l.startsWith('◆'))
+      expect(lines[start + 1]).toMatch(/^│ {2}\S/)
+      expect(lines[start + 2]).toMatch(/^│ {2}\S/)
+    })
+  }
+
+  it('select: a word is never cut across two lines', async () => {
+    const lines = await draw(kinds[0]![1])
+    const start = lines.findIndex((l) => l.startsWith('◆'))
+    const drawn = lines
+      .slice(start)
+      .filter((l) => /^[◆│] {2}/.test(l))
+      .slice(0, 4)
+    const words = new Set(message.split(' '))
+    for (const l of drawn)
+      for (const w of l.replace(/^[◆│] {2}/, '').split(' '))
+        if (w !== '' && w.length > 1) expect(words.has(w)).toBe(true)
+  })
+})
+
+describe('the frame closes before the card (#1577)', () => {
+  it('close draws └ when open, nothing when not, and closes', () => {
+    const t = terminal()
+    const frame = wizardFrame(t.output)
+    frame.close()
+    expect(t.text()).toBe('')
+    frame.open()
+    frame.close()
+    expect(stripVTControlCharacters(t.text())).toBe('└\n')
+    expect(frame.isOpen()).toBe(false)
+  })
+})
+
 describe('the store question, a secret that answers in words', () => {
   const ask = async (typed: string, answered: (a: string) => string) => {
     const t = terminal()

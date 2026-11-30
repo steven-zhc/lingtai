@@ -72,7 +72,12 @@ export function savedSentence(saved: readonly string[]): string {
 /** What Ctrl+C at a question says: what is already written, that this answer was not, and how to start over. */
 export function stoppedAtQuestion(shape: Pick<AskShape, 'kept' | 'startOver' | 'command'> = {}): string {
   const over = shape.startOver === undefined ? '' : ` ${shape.startOver}.`
-  return `stopped at the question — ${shape.kept ?? 'nothing was written'}. ${runAgainTail(shape.command, !(shape.kept ?? '').includes(RERUN_OFFERS_100))}.${over}`
+  // Nothing saved in this run: no clause about what was saved, and the sentence reads lower case after the dash.
+  const said = shape.kept ?? 'nothing was written'
+  const nothing = /^nothing\b/i.test(said)
+  const kept = nothing ? said.replace(/^./u, (c) => c.toLowerCase()).replace(/\.$/u, '') : said
+  const savedIsDefault = !nothing && !kept.includes(RERUN_OFFERS_100)
+  return `stopped at the question — ${kept}. ${runAgainTail(shape.command, savedIsDefault)}.${over}`
 }
 
 /** The width of `◆  `, the lead every drawn line carries. */
@@ -158,8 +163,10 @@ export interface WizardFrame {
   log: (line: string) => void
   /** Draws `└  <line>` in the fail colour and closes the frame; false, and nothing drawn, when the frame is not open. */
   refuse: (line: string) => boolean
-  /** Closes the frame and draws nothing: the card's own blank line separates it. */
+  /** Closes the frame and draws nothing: the Ctrl+C sentence is already below it. */
   end: () => void
+  /** Closes an open frame with clack's `└` line, just before the card; draws nothing when the frame is not open. */
+  close: () => void
 }
 
 export function wizardFrame(out: Writable & { columns?: number } = process.stdout): WizardFrame {
@@ -191,6 +198,11 @@ export function wizardFrame(out: Writable & { columns?: number } = process.stdou
     },
     end: () => {
       open = false
+    },
+    close: () => {
+      if (!open) return
+      open = false
+      out.write(`${styleText('gray', clack.S_BAR_END)}\n`)
     },
   }
 }
@@ -254,7 +266,10 @@ export async function liveAsk(
   for (const line of shape.why ?? [])
     for (const piece of wrapPlain(line, columns - LEAD))
       out.write(piece === '' ? `${bar}\n` : `${bar}  ${paint.muted(piece)}\n`)
-  // Wrapped here, plain, so every line carries the gutter and clack's redraw counts the lines it drew.
+  // `text` and our secret prompt do not wrap, so the message is wrapped here, plain, and every line carries the
+  // gutter (and clack's redraw counts the lines it drew). `select` wraps and prefixes its own message, so it gets
+  // the painted message whole: wrapping it here too would double every `│`.
+  const painted = paint.accent(shape.message)
   const message = wrapPlain(shape.message, columns - LEAD)
     .map((line) => paint.accent(line))
     .join(`\n${bar}  `)
@@ -266,7 +281,7 @@ export async function liveAsk(
     shape.secret === true
       ? await askSecret(message, shape.answered ?? secretLine, io)
       : shape.choices !== undefined
-        ? await select(message, shape.choices, shape.defaultValue, io, shape.labels)
+        ? await select(painted, shape.choices, shape.defaultValue, io, shape.labels)
         : await clack.text({
             message,
             placeholder: shape.defaultValue,
