@@ -686,8 +686,16 @@ function foldWith(
   for (const [i, n] of out.entries()) {
     if (n.sha === null || n.lines.length < 2) continue
     const word = short(n.sha)
-    if (!n.lines.some((l) => l.text !== word && l.text.includes(word))) continue
-    out[i] = { ...n, lines: n.lines.filter((l) => l.text !== word) }
+    const named = n.lines.findIndex((l) => l.text !== word && l.text.includes(word))
+    if (named < 0) continue
+    // The bare line's walks are walks that kept this commit: they move to the line that names it, or the cap forgets them.
+    const bare = n.lines.filter((l) => l.text === word).flatMap((l) => l.walks)
+    out[i] = {
+      ...n,
+      lines: n.lines
+        .map((l, k) => (k === named ? { ...l, walks: [...new Set([...l.walks, ...bare])] } : l))
+        .filter((l) => l.text !== word),
+    }
   }
   const into = (n: { id: string }): string => survivor.get(n.id) ?? n.id
   const seen = new Set<string>()
@@ -898,46 +906,43 @@ export function layoutBranches(model: BranchModel, width: number): Drawing {
     }
 
     const xs = ns.map((_, i) => GUTTER + 24 + i * STEP)
-    // Nodes a diagonal has raised: their connectors stop pulling the node they leave back, so two marks cannot chase
-    // each other round the back-pull for ever.
-    const diagRaised = new Set<number>()
+    // Two stages, so no cycle can run through the back-pull: first the dots, boxes and connectors as they settled before
+    // the 45°s were marks, with the back-pull; then the 45°s as marks, which raise later nodes only and pull nothing back.
     let passes = 0
-    for (; passes < 400; passes++) {
-      let moved = false
-      const raise = (i: number, to: number) => {
-        if (xs[i]! < to - 1e-9) {
-          xs[i] = to
-          moved = true
-          return true
+    for (const diag of withDiagonals ? [false, true] : [false]) {
+      let n = 0
+      for (; n < 400; n++) {
+        let moved = false
+        const raise = (i: number, to: number) => {
+          if (xs[i]! < to - 1e-9) {
+            xs[i] = to
+            moved = true
+          }
         }
-        return false
+        for (const chain of chains) for (let k = 1; k < chain.length; k++) raise(chain[k]!, xs[chain[k - 1]!]! + STEP)
+        for (let j = 1; j < ns.length; j++)
+          for (let i = 0; i < j; i++)
+            for (const a of marks[i]!)
+              for (const b of marks[j]!) {
+                if (!diag && (a.kind === 'diag' || b.kind === 'diag')) continue
+                const ra = asRect(a, b)
+                const rb = asRect(b, a)
+                if (ra === null || rb === null) continue
+                if (ra.y0 < rb.y1 && rb.y0 < ra.y1) raise(j, xs[i]! + ra.r + LABEL_GAP - rb.l)
+              }
+        for (const [k, [a, b]] of links.entries()) {
+          const dy = dyOf(a, b)
+          raise(b, xs[a]! + dy)
+          // A dot may keep several connectors (a retry, a repeated sync): only the first leaving it and the last reaching
+          // another pull it back, or two targets on one lane would push each other, and it, right without end.
+          if (!diag && links.findIndex(([f]) => f === a) === k && links.findLastIndex(([, t]) => t === b) === k)
+            raise(a, xs[b]! - dy)
+        }
+        if (!moved) break
       }
-      for (const chain of chains) for (let k = 1; k < chain.length; k++) raise(chain[k]!, xs[chain[k - 1]!]! + STEP)
-      for (let j = 1; j < ns.length; j++)
-        for (let i = 0; i < j; i++)
-          for (const a of marks[i]!)
-            for (const b of marks[j]!) {
-              const ra = asRect(a, b)
-              const rb = asRect(b, a)
-              if (ra === null || rb === null) continue
-              if (ra.y0 < rb.y1 && rb.y0 < ra.y1 && raise(j, xs[i]! + ra.r + LABEL_GAP - rb.l))
-                if (a.kind === 'diag' || b.kind === 'diag') diagRaised.add(j)
-            }
-      for (const [k, [a, b]] of links.entries()) {
-        const dy = dyOf(a, b)
-        raise(b, xs[a]! + dy)
-        // A dot may keep several connectors (a retry, a repeated sync): only the first leaving it and the last reaching
-        // another pull it back, or two targets on one lane would push each other, and it, right without end.
-        if (
-          !diagRaised.has(b) &&
-          links.findIndex(([f]) => f === a) === k &&
-          links.findLastIndex(([, t]) => t === b) === k
-        )
-          raise(a, xs[b]! - dy)
-      }
-      if (!moved) break
+      passes = Math.max(passes, n + 1)
     }
-    return { xs, box, passes: passes + 1 }
+    return { xs, box, passes }
   }
 
   /** The boxes that lie across a connector or a lane line, as the page draws them from these xs. */

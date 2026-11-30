@@ -600,6 +600,34 @@ describe('PR 1 with a failed catch-up first, and walks that repeat themselves', 
     expect(mains[0]!.lines.map((l) => l.text)).toEqual(['dcce6cd — already in your branch'])
   })
 
+  it('keeps the walks of a bare sha line it drops, so the history cap still sees the commit', () => {
+    const start = (n: number): Spec => [
+      'PrInProgress',
+      {
+        because: n === 0 ? 'submit' : 'retry',
+        branch: 'studio',
+        main: 'main',
+        frozenSha: 'f0f0f0f',
+        prBranch: 'studio-pr-2',
+        tickets: [{ ticket: '1', mergeCommit: 'a1a1a1a', title: 't' }],
+      },
+    ]
+    const m = model([
+      start(0),
+      ...sync('clean', 'dcce6cdaaaa', '0ab635bffff'),
+      start(1),
+      bs('already', 'dcce6cdaaaa', '1111111aaaa'),
+      start(2),
+      ...sync('clean', '2222222aaaa', '2222222bbbb'),
+      start(3),
+      ...sync('clean', '3333333aaaa', '3333333bbbb'),
+    ])
+    const mains = m.nodes.filter((n) => n.lane === 'main' && n.sha === 'dcce6cdaaaa')
+    expect(mains).toHaveLength(1)
+    expect(mains[0]!.lines.map((l) => l.text)).toEqual(['dcce6cd — already in this PR'])
+    expect(mains[0]!.lines[0]!.walks).toHaveLength(2)
+  })
+
   it('keeps a folded commit while any walk that said its lines is kept', () => {
     const walk = (n: number): Spec[] => [
       [
@@ -827,5 +855,40 @@ describe('a label that would lie on a line', () => {
     expect(p.above).toBe(false)
     expect(p.x).toBe(d.gutter + 24)
     expectNoCollisions(d)
+  })
+})
+
+describe('a cycle through lane order', () => {
+  it('settles well before the ceiling when a diagonal, a lane chain and a back-pull meet', () => {
+    const nd = (id: string, lane: 'main' | 'pr' | 'personal', label: string): BranchModel['nodes'][number] => ({
+      id,
+      lane,
+      kind: 'done',
+      label,
+      sha: null,
+      walk: 1,
+      lines: [{ text: label, walks: [1] }],
+    })
+    const m: BranchModel = {
+      lanes: { main: 'main', personal: 'studio', pr: 'studio-pr-1', gone: false },
+      nodes: [
+        nd('m', 'main', 'main'),
+        nd('p', 'pr', 'ready'),
+        nd('c', 'personal', 'caught up with main'),
+        nd('b', 'personal', 'merged back'),
+      ],
+      edges: [
+        { from: 'm', to: 'c', kind: 'catch-up', state: 'done' },
+        { from: 'p', to: 'b', kind: 'merge', state: 'done' },
+      ],
+      brace: null,
+      now: null,
+      words: [],
+      prLane: true,
+      pointer: null,
+    }
+    const d = layoutBranches(m, 1000)
+    expect(d.passes).toBeLessThan(50)
+    expect(d.width).toBeLessThan(2000)
   })
 })
