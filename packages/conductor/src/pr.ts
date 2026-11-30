@@ -57,7 +57,7 @@ import {
   recordPrStepDone,
   recordPrWaiting,
 } from '@lingtai/project'
-import { type Recipe, ciOf, modeOf, remoteOf } from '@lingtai/recipe'
+import { type Recipe, ciOf, modeOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
 import type { MergeInWorktreeResult, StandMergeResult } from '@lingtai/repo'
 import { Clock, Effect, Result, Semaphore } from 'effect'
 
@@ -381,9 +381,11 @@ export const describePr = (
       project,
       tickets.map((t) => t.ticket),
     )
+    const recipe = yield* ports.recipe(project)
     return prDescription({
       title: state?.summary?.title ?? null,
       summary: state?.summary?.text ?? null,
+      ticketsAreIssues: ticketSourceOf(recipe) === 'github',
       tickets: tickets.map((t) => {
         const read = facts.find((f) => f.ticket === t.ticket)
         return { ...t, open: read?.open ?? null }

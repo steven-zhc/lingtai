@@ -85,6 +85,15 @@ function commandsFor(state: PrState, facts: PrWaitFacts, outside = false): strin
   ]
 }
 
+/**
+ * What a person types to finish a PR on a local project (ADR 0131 §10): the PR is a branch in their checkout, so they
+ * switch to main and merge it. `--no-ff`, because a merge commit is always seen by git; a squash is not.
+ */
+export function mergeCommands(state: PrState, checkout: string): string[] {
+  const git = `git -C ${shellPath(checkout)}`
+  return [`${git} switch ${state.main ?? 'main'}`, `${git} merge --no-ff ${state.prBranch ?? '<pr-branch>'}`]
+}
+
 /** The view of a waiting PR, or null when it is not waiting. */
 export function prWaitOf(state: PrState, facts: PrWaitFacts): PrWaitView | null {
   const wait = state.wait

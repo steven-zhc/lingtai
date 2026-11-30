@@ -6,7 +6,7 @@
  * are the conductor's list, and the conductor stays out of this file so a client graph may import it.
  */
 import { type PayloadOf, type PrState, isOpen, openAmong, prStepRows, prWaitOf } from '@lingtai/domain'
-import { type Recipe, callForPr, ceilingOf, modeOf, remoteOf } from '@lingtai/recipe'
+import { type Recipe, callForPr, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
 
 import { prPath } from './paths.ts'
 import {
@@ -397,9 +397,14 @@ export function prBoard(input: PrBoardInput): PrBoardView {
         : { disabled: `one PR at a time — submit opens once ${prName(open)} is merged or closed` }),
     })
     if (open === null) {
-      sub.push(
-        `submit: brings ${main} in, builds, pushes, runs CI on a GitHub draft PR, writes the summary (≤ ${call.turns} turns, ${Math.round(call.wallMs / 60_000)} min)`,
-      )
+      const where = prDestinationOf(recipe).kind
+      const doing =
+        where === 'github'
+          ? `brings ${main} in, builds, pushes, runs CI on a GitHub draft PR, writes the summary`
+          : where === 'remote'
+            ? `brings ${main} in, builds, pushes, writes the summary`
+            : `brings ${main} in, builds, pushes the PR branch into your checkout, writes the summary`
+      sub.push(`submit: ${doing} (≤ ${call.turns} turns, ${Math.round(call.wallMs / 60_000)} min)`)
     }
     draftCards.push({
       key: 'draft',
@@ -739,8 +744,8 @@ function ciText(pr: PrState): string | null {
 
 /** A local project's checkout is `repo.remote`, a path: the by-hand commands then name it. */
 function localCheckout(recipe: Recipe): string | null {
-  const remote = remoteOf(recipe)
-  return remote !== null && (remote.startsWith('/') || remote.startsWith('~')) ? remote : null
+  const where = prDestinationOf(recipe)
+  return where.kind === 'local' ? where.checkout : null
 }
 
 /** The sentence a solo project's PR page is. */

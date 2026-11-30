@@ -416,7 +416,7 @@ describe('the description', () => {
   }
 
   it('with a summary: the summary, one Closes line of the open tickets, and a footer without spend', () => {
-    const { body } = prDescription({ title: null, summary: 'What changed.', tickets })
+    const { body } = prDescription({ title: null, summary: 'What changed.', tickets, ticketsAreIssues: true })
     expect(body).toBe('What changed.\n\n---\n\nCloses #1, Closes #2\n\nMade with Lingtai · 3 tickets')
     noSecrets(body)
   })
@@ -425,6 +425,7 @@ describe('the description', () => {
     const { body } = prDescription({
       title: null,
       summary: null,
+      ticketsAreIssues: true,
       tickets: [...tickets, { ticket: 'local-4', title: 'four', open: null }, { ticket: '5', title: '', open: null }],
     })
     expect(body).toBe(
@@ -435,24 +436,41 @@ describe('the description', () => {
 
   it('writes no Closes line, and no orphan rule, when no ticket is open', () => {
     const closed = [{ ticket: '3', title: 'three', open: false }]
-    expect(prDescription({ title: null, summary: 'S.', tickets: closed }).body).toBe(
+    expect(prDescription({ title: null, summary: 'S.', tickets: closed, ticketsAreIssues: true }).body).toBe(
       'S.\n\nMade with Lingtai · 1 ticket',
     )
-    expect(prDescription({ title: null, summary: null, tickets: closed }).body).toBe(
+    expect(prDescription({ title: null, summary: null, tickets: closed, ticketsAreIssues: true }).body).toBe(
       '- three (#3)\n\nMade with Lingtai · 1 ticket',
     )
   })
 
   it('puts the summary first, under a rule, and the title is the summary run’s when it wrote one', () => {
-    const out = prDescription({ title: 'Ship it', summary: 'What changed.', tickets })
+    const out = prDescription({ title: 'Ship it', summary: 'What changed.', tickets, ticketsAreIssues: true })
     expect(out.title).toBe('Ship it')
     expect(out.body.startsWith('What changed.\n\n---\n\nCloses #1')).toBe(true)
   })
 
+  it('database tickets are not issues: no Closes line, and no #number to autolink', () => {
+    const db = [
+      { ticket: '1', title: 'one', open: true },
+      { ticket: '2', title: '', open: null },
+    ]
+    expect(prDescription({ title: null, summary: 'What changed.', tickets: db, ticketsAreIssues: false }).body).toBe(
+      'What changed.\n\nMade with Lingtai · 2 tickets',
+    )
+    expect(prDescription({ title: null, summary: null, tickets: db, ticketsAreIssues: false }).body).toBe(
+      '- one\n- 2\n\nMade with Lingtai · 2 tickets',
+    )
+  })
+
   it('renders an added section in place, the others unchanged', () => {
-    const base = prDescription({ title: null, summary: null, tickets })
+    const base = prDescription({ title: null, summary: null, tickets, ticketsAreIssues: true })
     const sections = [(pr: { tickets: readonly unknown[] }) => `first of ${pr.tickets.length}`, () => null] as const
-    const all = prDescription({ title: null, summary: null, tickets }, [sections[0], sections[1], () => 'last'])
+    const all = prDescription({ title: null, summary: null, tickets, ticketsAreIssues: true }, [
+      sections[0],
+      sections[1],
+      () => 'last',
+    ])
     expect(all.body).toBe('first of 3\n\nlast')
     expect(base.body).toContain('Made with Lingtai')
   })
