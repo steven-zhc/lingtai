@@ -12,7 +12,17 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { PrDetail } from '../src/app/pr-detail.tsx'
-import { type PrPageView, hostLine, prFixTicketLink, prPage, previousOf } from '../src/lib/pr-page.ts'
+import { PrFixSlot } from '../src/app/pr-host-stream.tsx'
+import {
+  type HostRead,
+  type PageFix,
+  type PrPageView,
+  fixOffered,
+  hostLine,
+  prFixTicketLink,
+  prPage,
+  previousOf,
+} from '../src/lib/pr-page.ts'
 
 const recipe = {
   mode: 'team',
@@ -182,8 +192,9 @@ describe('waiting on you', () => {
       red,
       waiting('ci-red', 'ci'),
     ])
-    expect(labels(v)).toEqual(['Check again', 'New pr-fix ticket', 'Open the run ↗'])
-    expect(v.buttons[2]).toMatchObject({ href: 'https://ci/2' })
+    expect(labels(v)).toEqual(['Check again', 'Open the run ↗'])
+    expect(v.fix?.kind).toBe('link')
+    expect(v.buttons[1]).toMatchObject({ href: 'https://ci/2' })
     expect(JSON.stringify(v)).not.toContain('Run CI again')
   })
   it('a branch rewritten by hand offers check again only', () => {
@@ -290,8 +301,9 @@ describe('in review, merged, closed', () => {
   ]
   it('in review: a new pr-fix ticket and the review link, on GitHub', () => {
     const v = page(review)
-    expect(labels(v)).toEqual(['New pr-fix ticket', 'Review on GitHub ↗'])
-    expect(v.buttons[1]).toMatchObject({ href: 'https://github.com/o/p/pull/88' })
+    expect(labels(v)).toEqual(['Review on GitHub ↗'])
+    expect(v.fix?.kind).toBe('link')
+    expect(v.buttons[0]).toMatchObject({ href: 'https://github.com/o/p/pull/88' })
     expect(v.header.host).toEqual({ label: 'on GitHub ↗', href: 'https://github.com/o/p/pull/88' })
     expect(v.sub).not.toContain('Lingtai PR')
     expect(v.facts[0]).toEqual({ label: 'Lingtai id', value: String(v.n) })
@@ -529,13 +541,12 @@ describe('where New pr-fix ticket goes follows the ticket source, not the remote
   it('a GitHub-hosted project with tickets in the db shows the command', () => {
     const db = { ...recipe, source: { tickets: 'db' } } as unknown as Recipe
     const v = page(review, { recipe: db })
-    expect(v.fixCommand?.command).toBe('lingtai ticket new --project p')
-    expect(labels(v)).not.toContain('New pr-fix ticket')
+    expect(v.fix).toMatchObject({ kind: 'command', command: 'lingtai ticket new --project p' })
   })
   it('a project with a remote of its own and tickets on GitHub shows the issue link', () => {
     const away = { ...recipe, repo: { remote: '/srv/x.git' }, source: { tickets: 'github' } } as unknown as Recipe
     const v = page(review, { recipe: away })
-    expect(labels(v)).toContain('New pr-fix ticket')
+    expect(v.fix?.kind).toBe('link')
   })
 })
 
@@ -729,7 +740,7 @@ describe('prFixTicketLink', () => {
       green,
       ['PrOpened', { host: 'github', number: 88, url: 'https://github.com/o/p/pull/88' }],
       ['PrFixLanded', { ticket: '47', title: 'fix', mergeCommit: 'bbbbbbb2222222' }],
-    ]).buttons.find((b) => b.label === 'New pr-fix ticket')
+    ]).fix
     expect(button?.kind).toBe('link')
     expect(decodeURIComponent((button as { href: string }).href)).toContain('head `bbbbbbb`')
   })
@@ -892,7 +903,7 @@ describe('what the code host says', () => {
     const v = page([requested, started, draftOpened, green, ['PrOpened', { host: 'github', number: 88, url: 'u' }]])
     const line = hostLine({ status: 'in-review' }, { kind: 'ok', state: 'closed', merged: true, draft: false })
     expect(line.text).toBe('merged on GitHub — Lingtai records it within five minutes')
-    expect(labels(v)).toContain('New pr-fix ticket')
+    expect(v.fix).not.toBeNull()
   })
   it('closed on the host; and an open one, draft or not', () => {
     expect(
@@ -1110,7 +1121,7 @@ describe('a pr-fix on the PR (#1506)', () => {
 
   it('shows the fixing line in place of New pr-fix ticket on a CI wait, and dates the claim in History', () => {
     const v = page(ciWait, { fixes: fix() })
-    expect(labels(v)).not.toContain('New pr-fix ticket')
+    expect(v.fix).toBeNull()
     expect(v.fixing).toEqual([
       { text: 'fixing: #1505 pr-fix for PR #1503: · running · build', href: '/p/p/ticket/1505' },
     ])
@@ -1127,7 +1138,7 @@ describe('a pr-fix on the PR (#1506)', () => {
       ],
       { fixes: fix() },
     )
-    expect(labels(v)).not.toContain('New pr-fix ticket')
+    expect(v.fix).toBeNull()
     expect(v.fixing).toHaveLength(1)
   })
   it('keeps the History line after the ticket landed, and after the PR restarted', () => {
@@ -1138,7 +1149,7 @@ describe('a pr-fix on the PR (#1506)', () => {
   })
   it('keeps the button and adds no line for a claim naming another PR', () => {
     const v = page(ciWait, { fixes: fix({ cutFromPr: 3 }) })
-    expect(labels(v)).toContain('New pr-fix ticket')
+    expect(v.fix).not.toBeNull()
     expect(v.fixing).toEqual([])
   })
   it('says a failed read on a PR that is no longer waiting', () => {
@@ -1151,5 +1162,133 @@ describe('a pr-fix on the PR (#1506)', () => {
     const v = page(ciWait, { fixes: fix({ source: 'listing', cutFromPr: undefined, claimedAt: null }) })
     expect(v.history.some((h) => h.text.includes('taken'))).toBe(false)
     expect(v.fixing).toHaveLength(1)
+  })
+})
+
+describe('Do is drawn only when it holds something (#1549)', () => {
+  const draftBase = {
+    project: 'p',
+    recipe,
+    owner: 'o',
+    pr: null,
+    events: [],
+    spend: null,
+    stepNames: STEPS,
+    now: new Date(),
+  }
+  const html = (view: PrPageView) => renderToStaticMarkup(<PrDetail project="p" view={view} host={null} />)
+  const Do = 'aria-label="Do"'
+
+  it('an empty draft has no Do section, with or without a previous PR to name', () => {
+    expect(html(prPage({ ...draftBase, draft: [], open: null }))).not.toContain(Do)
+  })
+  it('a draft with a ticket keeps it, for its Submit button', () => {
+    const v = prPage({ ...draftBase, draft: [{ ticket: '41', mergeCommit: 'c', title: 'a' }], open: null })
+    expect(html(v)).toContain(Do)
+  })
+  it('a note keeps it', () => {
+    expect(html(page([requested]))).toContain(Do)
+    expect(html(page([requested, started]))).toContain(Do)
+  })
+  it('a wait keeps it', () => {
+    expect(html(page([requested, started, waiting('sync-rewritten', 'sync')]))).toContain(Do)
+  })
+  it('an in-review PR with a host has a button without the fix, so the host read never decides Do', () => {
+    const review: Spec[] = [
+      requested,
+      started,
+      draftOpened,
+      green,
+      ['PrOpened', { host: 'github', number: 88, url: 'https://github.com/o/p/pull/88' }],
+    ]
+    const v = page(review)
+    expect(v.buttons.length).toBeGreaterThan(0)
+    expect(html({ ...v, fix: null })).toContain(Do)
+    // …and a CI wait has its wait.
+    const ci = page([
+      requested,
+      started,
+      done('sync'),
+      done('build'),
+      done('push'),
+      draftOpened,
+      red,
+      waiting('ci-red', 'ci'),
+    ])
+    expect(ci.wait).not.toBeNull()
+  })
+  it('a fix on its own keeps it', () => {
+    const v = { ...page([requested, started]), doNote: null, fix: { kind: 'link' as const, href: 'https://x' } }
+    expect(html({ ...v, buttons: [], wait: null, fixing: [] })).toContain(Do)
+    expect(html({ ...v, buttons: [], wait: null, fixing: [], fix: null })).not.toContain(Do)
+  })
+})
+
+describe('the pr-fix offer waits on the host (#1549)', () => {
+  const ok = (state: 'open' | 'closed', merged: boolean, draft = false): HostRead => ({
+    kind: 'ok',
+    state,
+    merged,
+    draft,
+  })
+  const link = { kind: 'link' as const, href: 'https://github.com/o/p/issues/new' }
+  const asHtml = async (read: HostRead, fix: PageFix | null = link) => {
+    const el = await PrFixSlot({ project: 'p', n: 7, read: Promise.resolve(read), fix })
+    return el === null ? '' : renderToStaticMarkup(el)
+  }
+
+  it('fixOffered is false only for a closed PR', () => {
+    expect(fixOffered(ok('closed', true))).toBe(false)
+    expect(fixOffered(ok('closed', false))).toBe(false)
+    expect(fixOffered(ok('open', false))).toBe(true)
+    expect(fixOffered(ok('open', false, true))).toBe(true)
+    expect(fixOffered({ kind: 'failed', reason: 'rate limited' })).toBe(true)
+  })
+  it('merged on the host: no button and no replacement sentence', async () => {
+    expect(await asHtml(ok('closed', true))).toBe('')
+    expect(await asHtml(ok('closed', false))).toBe('')
+  })
+  it('a failed read, an open PR and a draft keep the button', async () => {
+    expect(await asHtml({ kind: 'failed', reason: 'x' })).toContain('New pr-fix ticket')
+    expect(await asHtml(ok('open', false))).toContain('New pr-fix ticket')
+    expect(await asHtml(ok('open', false, true))).toContain('New pr-fix ticket')
+  })
+  it('a command for a local source is withheld the same way', async () => {
+    const command = { kind: 'command' as const, command: 'lingtai ticket new --project p', note: 'n' }
+    expect(await asHtml(ok('closed', true), command)).toBe('')
+    expect(await asHtml(ok('open', false), command)).toContain('lingtai ticket new --project p')
+  })
+  it('a PR with no offer draws nothing whatever the host says', async () => {
+    expect(await asHtml(ok('open', false), null)).toBe('')
+  })
+})
+
+describe('an ended PR shows its summary read-only, without the machine sentence (#1549)', () => {
+  const review: Spec[] = [
+    requested,
+    started,
+    ['PrSummaryWritten', { by: 'agent', at: 'submit', title: 'Shelf', summary: 'A shelf and a wall.', basedOn: 0 }],
+    draftOpened,
+    green,
+    ['PrOpened', { host: 'github', number: 88, url: 'https://github.com/o/p/pull/88' }],
+  ]
+  for (const [name, end] of [
+    ['merged', ['PrMerged', { how: 'host', headSha: 'f0f0f0f0', mergeSha: 'm' }]],
+    ['closed', ['PrClosed', { headSha: 'f0f0f0f0' }]],
+  ] as const) {
+    it(`${name}: no refusal, not editable, text kept, no Save`, () => {
+      const v = page([...review, end])
+      expect(v.summary?.refusal).toBeNull()
+      expect(v.summary?.editable).toBe(false)
+      expect(v.summary?.text).toBe('A shelf and a wall.')
+      const out = renderToStaticMarkup(<PrDetail project="p" view={v} host={null} />)
+      expect(out).not.toContain('Save')
+      expect(out).not.toContain('nothing open to push a summary to')
+      expect(out).toContain('A shelf and a wall.')
+    })
+  }
+  it('an open PR still has its Save', () => {
+    const out = renderToStaticMarkup(<PrDetail project="p" view={page(review)} host={null} />)
+    expect(out).toContain('Save')
   })
 })
