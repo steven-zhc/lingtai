@@ -184,7 +184,7 @@ function shellQuote(word: string): string {
   return /^[A-Za-z0-9_./:@%+=,-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
 }
 
-/** The card: a heading, three groups a blank line apart, one fact a row. No closing line — that is `renderReadyLine`. */
+/** The card: a heading, then the groups of `SETUP_GROUPS` (this machine, this project, each attempt, tickets, limits) a blank line apart, one fact a row. No closing line — that is `renderReadyLine`. */
 export function renderSetupCard(facts: SetupCardFacts): string {
   const { userHome } = facts
   const home = `${tilde(facts.home, userHome)}${facts.homeIsNew ? '  new' : ''}`

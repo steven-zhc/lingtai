@@ -160,7 +160,7 @@ export type Mode = 'team' | 'solo'
 export type TrialOutcome =
   | { trial: 'passed'; ms: number }
   | { trial: 'failed-kept'; command: string; ms: number }
-  | { trial: 'not-run'; because: 'declined' | 'defaults' | 'no checkout' | 'no checks' }
+  | { trial: 'not-run'; because: 'declined' | 'defaults' | 'will run' | 'no checkout' | 'no checks' }
 
 /** `41s`, `2m 05s`, and `<1s` rather than `0s`. */
 export function formatTrialTime(ms: number): string {
@@ -183,9 +183,11 @@ export function trialText(trial: TrialOutcome): string {
           ? 'declined'
           : trial.because === 'defaults'
             ? 'the defaults never run it; --check-build yes runs it'
-            : trial.because === 'no checks'
-              ? 'no checks'
-              : 'no checkout on this machine'
+            : trial.because === 'will run'
+              ? 'it runs once you use this setup (--check-build yes)'
+              : trial.because === 'no checks'
+                ? 'no checks'
+                : 'no checkout on this machine'
       }`
   }
 }

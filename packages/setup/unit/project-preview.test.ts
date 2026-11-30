@@ -132,6 +132,18 @@ describe('project preview boundary', () => {
     expect(drawn[0]!.find((r) => r.id === 'trial')?.text).toBe('not run — no checkout on this machine')
   })
 
+  it('reads an explicit --check-build in the preview: no is declined, yes will run', async () => {
+    const withTrial = ports({ trial: () => Effect.die('not requested') })
+    for (const [flag, text] of [
+      ['no', 'not run — declined'],
+      ['yes', 'not run — it runs once you use this setup (--check-build yes)'],
+    ] as const) {
+      drawn.length = 0
+      await run(context(withTrial, null, { 'check-build': flag }))
+      expect(drawn[0]!.find((r) => r.id === 'trial')?.text).toBe(text)
+    }
+  })
+
   it('previews remaining rows, writes nothing and runs no trial; yes adopts precisely the shown values', async () => {
     let trials = 0
     const ctx = context(

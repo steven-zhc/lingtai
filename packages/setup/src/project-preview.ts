@@ -32,8 +32,20 @@ export function runProjectList(
     const previewList = projectList(fork.ports).filter((q) => configuration.some((c) => c.id === q.id))
     const preview = yield* runSetupList(previewList, { ...previewInput, log: () => {} }, fork)
     // Disabling the capability in the fork must not describe the preview as lacking a checkout: read the live ports.
-    if ((fork.answers.checks?.length ?? 0) > 0)
-      fork.answers.trial = { trial: 'not-run', because: ctx.ports.trial === undefined ? 'no checkout' : 'defaults' }
+    if ((fork.answers.checks?.length ?? 0) > 0) {
+      const flag = ctx.flags['check-build']
+      fork.answers.trial = {
+        trial: 'not-run',
+        because:
+          ctx.ports.trial === undefined
+            ? 'no checkout'
+            : flag === 'no'
+              ? 'declined'
+              : flag === 'yes'
+                ? 'will run'
+                : 'defaults',
+      }
+    }
     const resolution = fork.view.resolution()
     const failure =
       preview.refused ??
