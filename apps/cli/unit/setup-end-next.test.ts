@@ -24,7 +24,7 @@ describe('printSetupEndEffect with doctor failing', () => {
           doctor: () =>
             Effect.succeed({
               report: { ok: 1, notChecked: 0, deferred: 0 } as never,
-              toFix: { count: 1, failed: true },
+              toFix: { problems: 1, warnings: 0 },
               blocks: 'x',
               next: 'lingtai doctor --fix-it',
             }),

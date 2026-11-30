@@ -141,7 +141,7 @@ function ttyHarness(): Harness {
     doctor: () =>
       fx(async () => ({
         report: { ok: 27, notChecked: 10, deferred: 3 },
-        toFix: { count: 0, failed: false },
+        toFix: { problems: 0, warnings: 0 },
         blocks: '',
       })),
     store: () => ({ store: 'sqlite', path: `${HOME}/lingtai.db`, from: 'default', where: 'default' }) as never,
@@ -297,7 +297,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
       h.world.doctor = () =>
         fx(async () => ({
           report: { ok: 20, notChecked: 0, deferred: 0 },
-          toFix: { count: 1, failed: true },
+          toFix: { problems: 1, warnings: 0 },
           blocks: 'a failing block',
         }))
     }

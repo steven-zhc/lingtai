@@ -105,7 +105,7 @@ export interface LeftBehind {
  * `toFix` is `toFixSummary(report)`, taken by whoever has the real report.
  */
 export type ReadyInput =
-  | { report: Pick<DoctorReport, 'ok' | 'notChecked' | 'deferred'>; toFix: { count: number; failed: boolean } }
+  | { report: Pick<DoctorReport, 'ok' | 'notChecked' | 'deferred'>; toFix: { problems: number; warnings: number } }
   | { threw: string }
 
 function agentOf(actions: readonly Record<string, unknown>[] | undefined): CardAgent | null {
@@ -257,14 +257,14 @@ export function renderSetupCard(facts: SetupCardFacts): string {
   return [top, '', ...drawGroups(groups)].join('\n')
 }
 
-/** The line the card closes on: ready, ready with things to fix, or not ready — never `✓ ready` for a failure or a doctor that threw. */
+/** The line the card closes on: ready, ready with warnings, or not ready — never `✓ ready` for a failure or a doctor that threw. */
 export function renderReadyLine(input: ReadyInput, recipePath?: string): string {
   const tail = recipePath === undefined ? null : `recipe: ${recipePath}`
   const end = tail === null ? '' : ` · ${tail}`
   if ('threw' in input) return `${symbol.fail()} not ready — doctor did not finish (${input.threw})${end}`
-  const { count, failed } = input.toFix
-  if (failed) return `${symbol.fail()} not ready${end}`
-  if (count > 0) return `${symbol.pass()} ready · ${count} to fix${end}`
+  const { problems, warnings } = input.toFix
+  if (problems > 0) return `${symbol.fail()} not ready${end}`
+  if (warnings > 0) return `${symbol.pass()} ready · ${warnings} ${warnings === 1 ? 'warning' : 'warnings'}${end}`
   const { notChecked, deferred } = input.report
   return `${symbol.pass()} ready — doctor: all ${input.report.ok} passed · ${notChecked} not checked here · ${deferred} not implemented yet${end}`
 }

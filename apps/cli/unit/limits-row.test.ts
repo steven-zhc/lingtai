@@ -26,21 +26,27 @@ describe('limitsRow', () => {
     expect(row.detail).toContain('wall 2h ← applied by codex')
   })
 
-  it('fails codex on a number, and names unbounded as a way out', () => {
-    const row = limitsRow('app', recipe('codex', { run: { turns: 300 } }), CODEX_CAPABILITIES)
+  it('fails when the runtime applies none of the limits, since nothing bounds a run', () => {
+    const row = limitsRow('app', recipe('codex', { run: { turns: 300 } }), { id: 'codex', enforces: [] } as never)
     expect(row.status).toBe('fail')
+    expect(row.title).toBe("app's codex ignores a limit its recipe sets")
+  })
+
+  it('warns codex on a number, and names unbounded as a way out', () => {
+    const row = limitsRow('app', recipe('codex', { run: { turns: 300 } }), CODEX_CAPABILITIES)
+    expect(row.status).toBe('warn')
     expect(row.detail).toContain('turns: unbounded')
   })
 
-  it('fails codex when a step promises turns the unbounded ceiling hides', () => {
+  it('warns codex when a step promises turns the unbounded ceiling hides', () => {
     const steps = { implement: [{ name: 'write', agent: 'codex', prompt: 'go', limits: { turns: 50 } }] }
     const row = limitsRow('app', recipe('codex', { run: { turns: 'unbounded' } }, steps), CODEX_CAPABILITIES)
-    expect(row.status).toBe('fail')
+    expect(row.status).toBe('warn')
   })
 
-  it('still fails codex with a usd ceiling', () => {
+  it('still warns codex with a usd ceiling', () => {
     const row = limitsRow('app', recipe('codex', { run: { turns: 'unbounded', usd: 5 } }), CODEX_CAPABILITIES)
-    expect(row.status).toBe('fail')
+    expect(row.status).toBe('warn')
     expect(row.detail).toContain('usd')
   })
 

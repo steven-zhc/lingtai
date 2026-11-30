@@ -957,7 +957,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
         // `failed` counts failures only, never warnings: a fresh machine
         // nearly always warns, and `--verbose` on every first init would be noise.
         world.log(said.done.blocks)
-        if (said.done.toFix.failed) fix = said.done.next ?? DOCTOR_VERBOSE
+        if (said.done.toFix.problems > 0) fix = said.done.next ?? DOCTOR_VERBOSE
       }
     }
     let needBoard = false
