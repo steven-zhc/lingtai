@@ -130,6 +130,16 @@ export const pathExistsEffect = (path: string): Effect.Effect<boolean> =>
   })
 
 /**
+ * Whether a path is a directory that could be stat'ed: unlike `pathExistsEffect`, any failure — EACCES
+ * included — is `false`, because a probe that could not look is no evidence (#1537).
+ */
+export const directoryExistsEffect = (path: string): Effect.Effect<boolean> =>
+  Effect.tryPromise({ try: () => stat(path), catch: (e) => e }).pipe(
+    Effect.map((s) => s.isDirectory()),
+    Effect.orElseSucceed(() => false),
+  )
+
+/**
  * Every IO member returns an Effect; `ask`, `log` and `spin` are clack's and stay as `QuestionWorld` has them.
  * A rejection or a throw inside a member is a failure or a defect, and the refusals below treat both alike.
  */
