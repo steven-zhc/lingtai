@@ -1884,6 +1884,11 @@ judges is #1300). Anywhere else the recipe is refused by name when it resolves.
 | `judge:` at any step | yes | refused |
 | `discuss.agent` and triage | yes | refused — an ACP agent cannot be given no tools |
 
+Setup offers `copilot` as the writer where it is signed in, and `antigravity` unless the
+recipe requires the sandbox; `runtime.agent` is then the first of `claude-code` and `codex`
+that is signed in, the reviewer is offered only from those two, and the findings judge is
+not written.
+
 Three more limits, which a person choosing one should read before the rest:
 
 - **Unpriced.** Neither reports a cost (`costUsd: null`), so `runtime.limits.run.usd`

@@ -8,6 +8,7 @@ import {
   proposeSetup,
   defaultAgents,
   offeredRuntimes,
+  runtimeOffers,
 } from '../src/propose-setup.ts'
 import type { RuntimeFound } from '../src/runtimes.ts'
 import { githubSlugOfRemote } from '../src/ticket-source.ts'
@@ -241,5 +242,32 @@ describe('githubSlugOfRemote', () => {
     expect(githubSlugOfRemote('git@github.com:o/r.git')).toEqual(want)
     expect(githubSlugOfRemote('ssh://git@github.com/o/r')).toEqual(want)
     expect(githubSlugOfRemote('https://gitlab.com/o/r')).toBeNull()
+  })
+})
+
+describe('runtimeOffers (#1540)', () => {
+  const found = (id: 'claude-code' | 'codex' | 'copilot' | 'antigravity', signedIn: boolean) =>
+    ({ id, signedIn }) as never
+  const all = [found('claude-code', true), found('codex', true), found('copilot', true), found('antigravity', true)]
+  it('offers every signed-in runtime to write, and says why the others are left out of review', () => {
+    const o = runtimeOffers(all, { sandboxRequired: false })
+    expect(o.writer).toEqual(['claude-code', 'codex', 'copilot', 'antigravity'])
+    expect(o.reviewer).toEqual(['claude-code', 'codex'])
+    expect(o.line).toContain('copilot is offered as the writer only')
+    expect(o.line).toContain('antigravity is offered as the writer only')
+    expect(o.line).toContain('outside the sandbox')
+  })
+  it('leaves antigravity out where the sandbox is required', () => {
+    const o = runtimeOffers(all, { sandboxRequired: true })
+    expect(o.writer).toEqual(['claude-code', 'codex', 'copilot'])
+    expect(o.notOffered.antigravity).toContain('requires the sandbox')
+  })
+  it('says nothing when there is nothing to say, and offers nothing for an empty probe', () => {
+    expect(runtimeOffers([found('claude-code', true)], { sandboxRequired: false }).line).toBeNull()
+    expect(runtimeOffers([], { sandboxRequired: false })).toMatchObject({ writer: [], reviewer: [], line: null })
+  })
+  it('has copilot alone with a writer and no reviewer', () => {
+    const o = runtimeOffers([found('copilot', true)], { sandboxRequired: false })
+    expect([o.writer, o.reviewer]).toEqual([['copilot'], []])
   })
 })
