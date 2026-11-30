@@ -100,6 +100,7 @@ export {
   killWorkerEffect,
   reconcileEffect,
   releaseForeignClaimsEffect,
+  reportedLines,
   type Action,
   type Finding,
   type ReconcileOptions,

@@ -189,6 +189,17 @@ export interface Finding {
   once?: true
 }
 
+/**
+ * One line per finding still `reported` once reconcile has returned (#1553). Read
+ * `action` after the repairs: a release or removal that failed or lost a race
+ * turns into `reported` while it runs. Released, removed and converged findings
+ * already printed their own line when they happened, so they are not here.
+ */
+export const reportedLines = (findings: readonly Finding[]): string[] =>
+  findings
+    .filter((f) => f.action === 'reported')
+    .map((f) => paint.fail(`reconciled: ${f.stream} — reported: ${f.actual} (expected ${f.expected})`))
+
 const onceKey = (stream: string, actual: string): string => `${stream}\0${actual}`
 
 /**
