@@ -33,7 +33,8 @@ export function shellWord(word: string): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
 }
 
-function ticketStep(source: TicketSource, forWords: string): NextStep | null {
+/** The first ticket's step: the one builder the NEXT block and the setup card's `next` row both read. */
+export function firstTicketStep(source: TicketSource, forWords = 'its first ticket'): NextStep | null {
   if (source.tickets === null) return null
   if (source.tickets === 'db')
     return { command: `lingtai ticket new --project ${shellWord(source.project)}`, for: forWords }
@@ -85,16 +86,14 @@ export function githubInitSteps(setupUrl?: string): NextStep[] {
 /** `add`: the first ticket, then taking it. `slug` is unknown when the recipe's tickets are on GitHub and no owner is recorded. */
 export function addSteps(source: TicketSource & { tickets: 'db' | 'github' }): NextStep[] {
   if (source.tickets === 'db') {
+    const ticket = firstTicketStep(source, 'its first ticket, in another terminal')
     return [
       { command: 'lingtai board', for: 'the board, leave it running' },
-      {
-        command: `lingtai ticket new --project ${shellWord(source.project)}`,
-        for: 'its first ticket, in another terminal',
-      },
+      ...(ticket === null ? [] : [ticket]),
       { command: 'lingtai start', for: START_MAYBE },
     ]
   }
-  const ticket = ticketStep(source, 'its first ticket')
+  const ticket = firstTicketStep(source)
   return [...(ticket === null ? [] : [ticket]), { command: 'lingtai start', for: START_MAYBE }]
 }
 
@@ -114,8 +113,13 @@ export function hereSteps(here: Here): { preface?: string; steps: NextStep[] } {
         steps: [{ command: `lingtai add --local ${shellWord(here.toplevel)}`, for: 'registers it' }],
       }
     case 'registered': {
-      const ticket = ticketStep(here, 'a ticket for it')
+      const ticket = firstTicketStep(here, 'a ticket for it')
       return { steps: [...(ticket === null ? [] : [ticket]), { command: 'lingtai start', for: START_MAYBE }] }
     }
   }
+}
+
+/** The setup card's `next` fact: the first-ticket command as the NEXT block gives it, or nothing when it cannot be built. */
+export function nextRow(step: NextStep | null): { next?: string } {
+  return step === null ? {} : { next: step.command }
 }

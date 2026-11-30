@@ -1,5 +1,5 @@
 import type { StepPlan } from '@lingtai/conductor/filter'
-import { STEPS, type AttemptState, type Step } from '@lingtai/domain'
+import { judgeWhenOfTag, STEPS, type AttemptState, type JudgeReply, type Step } from '@lingtai/domain'
 /**
  * Where a run has got to *now*, drawn from its `AttemptState` (`progressOf`).
  *
@@ -139,6 +139,8 @@ export type StepState =
 export interface ActionProgress {
   name: string
   state: StepState
+  /** Set when this entry is a `judge:` (#1546), with the reason it answers. */
+  judge?: { when: string }
 }
 
 export interface StepProgress {
@@ -324,6 +326,16 @@ function stateOf(
   // landed, against the plan this run was given* puts the fail colour on a
   // pipeline that was working.
   //
+  // **A `judge:` entry is not counted here, and `progressOf` takes it out of
+  // `planned` before this is asked** (#1546). It is a router entry rather than an
+  // `Action` (`recipe.ts:1466`: *a `judge:` here never becomes an `Action`*), and
+  // *a judge runs between step visits: it gets no `StepEnded` of its own*
+  // (`attempt.ts:623-624`), so it records nothing under its name even when it ran —
+  // and it runs only when its `when:` reason comes up, which on a clean landing
+  // it did not. What a judge leaves is the attempt's last route, so a consultation
+  // in an earlier round is not visible here. Only judges are excused: a `human:`
+  // or `watch:` that recorded nothing on a landed attempt is still `never-ran`.
+  //
   // **Every step but `end`**, and the exclusion is a fact about where the
   // record lives: `end`'s is `EndActionsResolved` on the *work item's* stream
   // (`end-step.ts`), and this reduce reads the run's. A silent
@@ -347,6 +359,58 @@ function stateOf(
   // can also end here having never reached its later actions.
   if (settled.length < planned.length || settled.length === 0) return 'pending'
   return seen.includes('waived') ? 'waived' : 'passed'
+}
+
+/**
+ * What a rule or a default built-in wrote as its `why`, from before replies carried `judged`. A
+ * reply with no marker is only ruled out by one of these: a route recorded before #1546 has no
+ * `judged` whoever answered it, so a missing marker is not evidence that nobody was asked.
+ */
+const RULE_WHY: readonly RegExp[] = [
+  /^the work is declared already on the base/,
+  /^the evidence did not satisfy every Done-when item/,
+  /^origin did not answer the land/,
+  /^the registry answered with a 5xx/,
+  /^the \S+ answer could not be read; asking the same agent again/,
+  /^a merge conflict .* is the agent's to resolve/,
+  /^the "[^"]*" judge: a "[^"]*" is mechanical/,
+]
+
+/**
+ * Only a declared judge's answer: `judged` marks one, and a reply without it (every one recorded
+ * before #1546, and a rule's) is the judge's unless it carries a rule's own words (`RULE_WHY`) or
+ * the base-red candidate. A recorded `cause` is a runtime judge's answer and always counts.
+ */
+function answeredByJudge(reply: JudgeReply): boolean {
+  if (reply._tag === 'Unreadable') return true
+  if (reply._tag !== 'Selected') return false
+  if (reply.judged === true || reply.cause !== undefined) return true
+  return reply.candidate !== 'base-red' && !RULE_WHY.some((r) => r.test(reply.why))
+}
+
+/**
+ * What the attempt's last route says about each `judge:` declared at `step` (#1546): `passed` when
+ * that route was at the judge's own `when:` reason and the judge was asked, `skipped` otherwise.
+ *
+ * The reason match keeps a built-in's route out (a route at `red` is answered by `BUILT_IN_FOR`
+ * unless a judge is declared there), and only a judge's reply counts (`answeredByJudge`): a rule's pick
+ * (`fix-lines` after a refused check, a landing retried, a conflict round) and a default built-in's
+ * are `Selected` too but nobody consulted the declared judge, and `NotAsked` left it nothing to
+ * choose. `Unreadable` counts: it was asked.
+ * Two judges sharing a `when:` at one step: only the first, which is the one the router takes.
+ */
+function judgeVerdicts(state: AttemptState, step: Step): Map<string, 'passed' | 'skipped'> {
+  const out = new Map<string, 'passed' | 'skipped'>()
+  const route = state.route
+  const reason = route === null ? null : judgeWhenOfTag(route.offer.proposal._tag)
+  const taken = new Set<string>()
+  for (const j of state.resolved?.judges ?? []) {
+    if (j.step !== step) continue
+    const consulted = route !== null && reason === j.when && answeredByJudge(route.reply) && !taken.has(j.when)
+    if (consulted) taken.add(j.when)
+    out.set(j.name, consulted ? 'passed' : 'skipped')
+  }
+  return out
 }
 
 /**
@@ -399,9 +463,21 @@ export function progressOf(
     // The step in flight is drawn running on `${step}:` (an empty action name),
     // after the keys an earlier round left — `extra` below names it.
     if (state.step?.step === step) mine.push(['', 'running'])
-    const stepState = stateOf(
+    // Judges out of what `stateOf` compares, then back into the cells (#1546). With no recorded
+    // recipe (`judges` null) nothing is known about judge-ness and today's rule stands.
+    const judged = state.resolved?.judges ?? null
+    const judges =
+      judged === null
+        ? new Map<string, { when: string }>()
+        : new Map(judged.filter((j) => j.step === step).map((j) => [j.name, { when: j.when }] as const))
+    const verdicts = judgeVerdicts(state, step)
+    // Only once the item is over: a run still going may yet reach its judge's reason, so the step is
+    // `pending` as it always was, and only a consulted judge is drawn.
+    const over = ending !== null
+    const asked = over ? planned.filter((name) => !judges.has(name)) : planned
+    let stepState = stateOf(
       step,
-      planned,
+      asked,
       mine.map(([, v]) => v),
       // Landed, *and* against the plan the log says this run was given. A
       // stream with no `StepsResolved` falls back to today's recipe above, and
@@ -409,6 +485,14 @@ export function progressOf(
       ending === 'landed' && recorded !== undefined,
       ending === 'satisfied' && step !== 'end',
     )
+    // A step holding nothing but judges is passed when one was consulted, skipped otherwise.
+    if (over && asked.length === 0 && stepState === 'skipped' && ending !== 'satisfied') {
+      if ([...verdicts.values()].includes('passed')) stepState = 'passed'
+    }
+    // After `stateOf` has its argument, so a passed judge is not counted as settled twice.
+    for (const [name, verdict] of verdicts) {
+      if ((over || verdict === 'passed') && !mine.some(([n]) => n === name)) mine.push([name, verdict])
+    }
     const byAction = new Map(mine)
     // The plan's order first, because that is the order they run in; then
     // anything the log has that the plan does not name. An approval at a point
@@ -417,6 +501,7 @@ export function progressOf(
     const extra = mine.map(([name]) => name).filter((name) => !planned.includes(name))
     const actions = [...planned, ...extra].map((name) => ({
       name,
+      ...(judges.has(name) ? { judge: judges.get(name) } : {}),
       // A point that ran nothing at all says so in every cell rather than
       // leaving them reading as *not reached yet*.
       state:

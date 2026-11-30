@@ -5,7 +5,7 @@
  */
 import { existsSync } from 'node:fs'
 
-import { createSlots, describeFilters, makePrHandlers, projectFiltersEffect } from '@lingtai/conductor'
+import { createSlots, describeFilters, makePrHandlers, type PrWalking, projectFiltersEffect } from '@lingtai/conductor'
 import { currentRecipeEffect } from '@lingtai/conductor/projects'
 import { ratesSettled } from '@lingtai/conductor/rate-snapshot'
 import {
@@ -13,12 +13,14 @@ import {
   createStatusTableEffect,
   describeInFlight,
   inFlightEffect,
+  inFlightReadEffect,
   makeWorkLoop,
   readCodeVersionEffect,
   readStatus,
   readStatusEffect,
   recordStartEffect,
   reconcileEffect,
+  reportedLines,
   requestShutdownEffect,
   requestShutdownUnlessStandingEffect,
   controlWatermarkEffect,
@@ -80,7 +82,7 @@ import {
 } from './triage.ts'
 import { renderVerdict } from './verdict.ts'
 import { versionFacts } from './version.ts'
-import { WALL_LIMIT } from './wall-limit.ts'
+import { wallLimit, wallLimitNow } from './wall-limit.ts'
 
 /** What `lingtai service` reads off the log, shared with the restart that starts through it. */
 export function serviceOptions(): ServiceOptions {
@@ -209,6 +211,13 @@ export interface StoppingPorts {
   /** The loop, once there is one: `drain` waits for it, with no timeout (0030 §6). */
   loop: () => { stop(): Effect.Effect<void> } | null
   inFlight: () => Effect.Effect<string[], unknown>
+  /**
+   * The PR walks the loop is serving, each with the step it is at (#1542). Only the daemon can see them: a PR is not a
+   * task card, so `inFlight` never holds one. Absent, none is named.
+   */
+  prWalks?: () => Effect.Effect<readonly PrWalking[], unknown>
+  /** The wait sentence's limits, built from the project filters the daemon read at start (`wallLimit`). */
+  limits?: string
   /** Stops the `--no-conduct` listener, if any. */
   clearListening: () => void
   /** The services every fiber started from a callback carries (`Effect.context()`). */
@@ -217,6 +226,30 @@ export interface StoppingPorts {
   exit?: (code: number) => void
   /** The clock, in ms; `Date.now` by default, so a test moves it (#1437). */
   now?: () => number
+}
+
+/** Names each PR a drain waits for: `PR 1 of comic-r3 at sync`. */
+export function describeWalks(walks: readonly PrWalking[]): string[] {
+  return walks.map((w) =>
+    w.unread
+      ? `PR ${w.n} of ${w.project} (its step could not be read)`
+      : `PR ${w.n} of ${w.project}${w.step === null ? '' : ` at ${w.step}`}`,
+  )
+}
+
+/**
+ * What stopping now leaves behind, for what is held (#1542). An attempt's agent is left running and the next conductor
+ * kills it; a PR step is cut off and done again from its start, and an agent it had started is left running with nothing
+ * to stop it (a PR run holds no claim, so reconcile never kills it). Empty when nothing is held.
+ */
+export function whatStoppingLeaves(attempts: boolean, walks: boolean): string {
+  const agent = 'its agent is left running, and the next conductor kills it'
+  const step =
+    'the PR step in flight is cut off and done again from its start, and if it had started an agent, that agent is left running and nothing stops it'
+  if (attempts && walks) return `${agent}; ${step}`
+  if (attempts) return agent
+  if (walks) return step
+  return ''
 }
 
 /** A signal this soon after the first is the same press (#1437). */
@@ -240,6 +273,12 @@ export function daemonStopping(ports: StoppingPorts) {
   const state: { asked: ShutdownRequest | null; failedStart: string | null } = { asked: null, failedStart: null }
   let draining = false
   let stopping = false
+  /** What the first press found held, read once so the second press and the timeout say it without a read. Null: not read yet. */
+  let held: { attempts: boolean; walks: boolean } | null = null
+  const leaves = (): string => {
+    const h = held ?? { attempts: true, walks: true }
+    return whatStoppingLeaves(h.attempts, h.walks)
+  }
 
   /**
    * Stop now, without waiting.
@@ -283,13 +322,40 @@ export function daemonStopping(ports: StoppingPorts) {
     if (draining) return Effect.void
     draining = true
     return Effect.gen(function* () {
-      const held = yield* ports.inFlight().pipe(recovering(() => Effect.succeed([] as string[])))
+      // `null` is a read that failed: an attempt may be in flight and which one is unknown, never *nothing*.
+      const attempts: string[] | null = yield* ports
+        .inFlight()
+        .pipe(recovering(() => Effect.succeed(null as string[] | null)))
+      // Likewise for the walks: a failed read is `null`, and an empty list is only what a read that succeeded found.
+      const walks: readonly PrWalking[] | null =
+        ports.prWalks === undefined
+          ? []
+          : yield* ports.prWalks().pipe(recovering(() => Effect.succeed(null as readonly PrWalking[] | null)))
+      held = {
+        attempts: attempts === null || attempts.length > 0,
+        walks: walks === null || walks.length > 0,
+      }
+      const named = attempts ?? []
+      const names = [
+        ...(named.length === 0 ? [] : [describeInFlight(named).replace(/^finishing /, '')]),
+        ...(walks === null ? [] : describeWalks(walks)),
+      ]
+      const unread = [
+        ...(attempts === null ? ['an attempt is in flight; which one could not be read'] : []),
+        ...(walks === null ? ['a PR walk is in flight; which one could not be read'] : []),
+      ]
+      const doing =
+        unread.length > 0
+          ? `${names.length === 0 ? '' : `finishing ${names.join(', ')}; `}${unread.join('; ')}`
+          : names.length === 0
+            ? describeInFlight([])
+            : `finishing ${names.join(', ')}`
       // The held colour, which is the board's own answer for this exact fact:
       // `draining.tsx` wears `chip held` with the comment "Held rather than
       // warned: nothing is broken, and a red chip would send…". A shutdown is a
       // person's word, and a person's word is never the green one nor the red.
-      console.log(paint.held(`draining — ${describeInFlight(held)}, then stopping (${why}).`))
-      console.log(paint.muted('press ctrl-c again to stop now, leaving its agent orphaned.'))
+      console.log(paint.held(`draining — ${doing}, then stopping (${why}).`))
+      console.log(paint.muted(`press ctrl-c again to stop now${leaves() === '' ? '' : ` — ${leaves()}`}.`))
       console.log(
         paint.muted(
           timeoutMs === null
@@ -306,8 +372,8 @@ export function daemonStopping(ports: StoppingPorts) {
               // there is no longer anything to approximate: the multiple *is* the
               // number, and asking the reader to multiply was only ever the cost of
               // not having it.
-              `an attempt is the agents, the steps and the merge lane. What one may spend is ${WALL_LIMIT}. It is waiting, not hung.`
-            : `giving up after ${Math.round(timeoutMs / 1000)}s if it has not finished, which leaves the agent running.`,
+              `an attempt is the agents, the steps and the merge lane. What one may spend is ${ports.limits ?? wallLimit([])}. It is waiting, not hung.`
+            : `giving up after ${Math.round(timeoutMs / 1000)}s if it has not finished${leaves() === '' ? '' : `, which leaves things as the second ctrl-c would: ${leaves()}`}.`,
         ),
       )
       yield* ports.beacon.say('draining')
@@ -315,10 +381,7 @@ export function daemonStopping(ports: StoppingPorts) {
       let timer: ReturnType<typeof setTimeout> | undefined
       if (timeoutMs !== null) {
         timer = setTimeout(
-          () =>
-            stopNow(
-              `--timeout reached — leaving the agent running. The next conductor kills it and releases the claim (lingtai doctor names it).`,
-            ),
+          () => stopNow(`--timeout reached — stopping now${leaves() === '' ? '' : ` — ${leaves()}`}.`),
           timeoutMs,
         )
         timer.unref?.()
@@ -358,7 +421,7 @@ export function daemonStopping(ports: StoppingPorts) {
       fork(drain(signal === 'SIGINT' ? 'ctrl-c' : signal, null))
       return
     }
-    stopNow('stopping now — its agent is left running, and the next conductor kills it.')
+    stopNow(`stopping now${leaves() === '' ? '' : ` — ${leaves()}`}.`)
   }
 
   return {
@@ -569,7 +632,7 @@ export function daemonCommand(
           }),
         ),
       )
-      if (found.length > 0) console.log(paint.pass(`reconciled ${found.length} divergence(s)`))
+      for (const line of reportedLines(found)) console.log(line)
       // The slow half is done. The timer has been running throughout it; this is
       // the word changing, not the beating starting.
       // Asked on this line, and not waited for: a later `draining` must queue behind it.
@@ -593,6 +656,7 @@ export function daemonCommand(
       // `--no-conduct` is for a daemon you want keeping the board current while
       // you work on something else.
       let loop: WorkLoopPort | null = null
+      let prWalks: (() => Effect.Effect<readonly PrWalking[]>) | undefined
 
       // ------------------------------------------------------------ stopping ----
       //
@@ -606,7 +670,14 @@ export function daemonCommand(
         beacon,
         daemon: started.daemon,
         loop: () => loop,
-        inFlight: () => inFlightEffect(),
+        inFlight: () =>
+          inFlightReadEffect().pipe(
+            Effect.flatMap((items) =>
+              items === null ? Effect.fail(new Error('task_view unread')) : Effect.succeed(items),
+            ),
+          ),
+        prWalks: () => (prWalks ? prWalks() : Effect.succeed([])),
+        limits: wallLimit(filters),
         clearListening: () => clearInterval(listening),
         services,
       })
@@ -681,6 +752,14 @@ export function daemonCommand(
           )
         })
 
+        // Held here and not inline, so the drain can read which PRs the loop is walking (#1542).
+        const prHandlers = makePrHandlers({
+          ...livePrPorts(eventStore, (line) => console.log(line), locked),
+          // The loop's own flag, read when asked: `loop` is assigned after these are built.
+          stopping: () => loop?.stopping ?? false,
+        })
+        prWalks = prHandlers.walking
+
         // The passes in flight, held across looks (0122 §1): a look that starts
         // several returns, and the next look must still know they are running.
         const slots = createSlots()
@@ -693,7 +772,7 @@ export function daemonCommand(
           // a run, and it takes no claim and provisions nothing that would need to.
           discuss: (event) => onDiscussionRequested(event, (line) => console.log(line), lockedEffect(guard)),
           // A person's Submit is served here, and its walk is held by the loop so a restart's drain waits for it.
-          pr: makePrHandlers(livePrPorts(eventStore, (line) => console.log(line), locked)),
+          pr: prHandlers,
           // A failure is a defect here, which `deliver` reports as it reports a rejection.
           triage: (event) =>
             onWaitStarted(
@@ -997,13 +1076,14 @@ export const controlCommand = (
         // and a daemon that looks hung (0030 §6). What is being waited for is the
         // *pass* — the agent, then the gates, then the merge lane.
         const held = yield* inFlightEffect()
+        const limits = yield* wallLimitNow()
         detail = `${asked}\n${
           timeoutMs === null
             ? // No "lingtai resume lifts it" any more (`#159`). It was true when the
               // request outlived the daemon it was aimed at; the next `lingtai start`
               // now needs nothing lifted, so saying otherwise would send a person to
               // a command that has nothing to do.
-              `the daemon finishes the attempt in flight first — ${describeInFlight(held)} — which can take as long as ${WALL_LIMIT}.`
+              `the daemon finishes the attempt in flight first — ${describeInFlight(held)} — which can take as long as ${limits}.`
             : `the daemon finishes the attempt in flight — ${describeInFlight(held)} — or gives up after ${Math.round(timeoutMs / 1000)}s and exits with the agent still running, for the next conductor to kill.`
         }`
       }

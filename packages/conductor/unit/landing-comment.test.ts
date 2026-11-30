@@ -76,6 +76,17 @@ describe('the landing comment', () => {
     expect(w.order).toEqual(['comment', 'close'])
   })
 
+  it('a landed solo ticket is closed through the ticket channel once, however many times it is told (#1562)', async () => {
+    const w = await world()
+    const appended = [
+      { type: 'EndActionsResolved', actor: 'conductor', data: { outcome: 'landed', actions: [{ close: true }] } },
+    ]
+    await w.tell({ appended })
+    await w.tell()
+    expect(w.order.filter((o) => o === 'close')).toEqual(['close'])
+    expect((await w.tickets.getIssue(1)).state).toBe('closed')
+  })
+
   it('mentions nobody, and leaves code spans alone', () => {
     const body = landingComment({ ...landed, summary: 'Thanks @someone, see `@types/node`.' })
     expect(body).toContain('@‍someone')

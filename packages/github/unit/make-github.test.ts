@@ -94,7 +94,7 @@ describe('the GitHub client as Effects', () => {
     const error = (await (await createGitHubClient(options)).getIssue(1).catch((e: unknown) => e)) as GitHubFailed
     expect(error).toBeInstanceOf(GitHubFailed)
     expect(error.status).toBe(0)
-    expect(error.message).toBe('0 on /repos/o/r/issues/1: fetch failed')
+    expect(error.message).toBe('/repos/o/r/issues/1: fetch failed')
   })
 
   it('aborts the fetch signal when interrupted after the headers, while the body is streaming', async () => {

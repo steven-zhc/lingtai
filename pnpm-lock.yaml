@@ -159,6 +159,9 @@ importers:
 
   apps/cli:
     dependencies:
+      '@clack/core':
+        specifier: 1.4.3
+        version: 1.4.3
       '@clack/prompts':
         specifier: ^1.7.0
         version: 1.7.0
@@ -811,6 +814,9 @@ importers:
       '@lingtai/domain':
         specifier: workspace:*
         version: link:../domain
+      '@lingtai/env':
+        specifier: workspace:*
+        version: link:../env
       '@lingtai/github':
         specifier: workspace:*
         version: link:../github

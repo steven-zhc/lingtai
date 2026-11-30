@@ -664,7 +664,7 @@ export function fixBrief(input: Parameters<typeof fixBriefParts>[0]): string {
 }
 
 /** One line triage advised fixing, as `FixableLines` carries it. */
-export type LineFix = { readonly path: string; readonly line: number | null; readonly what: string }
+export type LineFix = { readonly path: string | null; readonly line: number | null; readonly what: string }
 
 /** What a granted round was advised: the lines to fix. A conflict's answers live in the body (#921). */
 export type GrantedAdvice = { readonly on: 'lines'; readonly fixes: readonly LineFix[] }
@@ -732,7 +732,7 @@ the same ground.
 function adviceSection(advice: GrantedAdvice | undefined): string {
   if (advice === undefined) return ''
   if (advice.fixes.length === 0) return ''
-  const lines = advice.fixes.map((f) => `- ${at(f.path, f.line)} — ${f.what}`)
+  const lines = advice.fixes.map((f) => (f.path === null ? `- ${f.what}` : `- ${at(f.path, f.line)} — ${f.what}`))
   return `
 ## What the person who granted this round accepted
 

@@ -1,4 +1,5 @@
-import { keyIn, projectView, type RecipeDraft } from '@lingtai/project'
+import type { PrState } from '@lingtai/domain'
+import { keyIn, modeSwitchMessage, projectView, type RecipeDraft } from '@lingtai/project'
 import { editRecipe, RECIPE_VERSION, type RecipeChange } from '@lingtai/recipe'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -17,6 +18,7 @@ import {
 import type { Proposal } from '../src/propose-setup.ts'
 import type { RuntimeFound } from '../src/runtimes.ts'
 import { END_ACTIONS, LINGTAI_BASE } from '../src/setup-answers.ts'
+import { setupRows } from '../src/setup-list.ts'
 import { type Asker, type Entry, runSetupList, type SetupInput } from '../src/setup-list.ts'
 
 const PATH = '/tmp/lingtai-test/acme/recipe.yml'
@@ -59,6 +61,7 @@ function ports(over: Partial<ProjectPorts> = {}): ProjectPorts {
     reader: EMPTY_SETUP_READER,
     runtimes: Effect.succeed([found('claude-code'), found('codex')]),
     history: () => Effect.succeed([]),
+    prs: () => Effect.succeed([]),
     codexText: Effect.succeed(false),
     onPath: () => Effect.succeed(true),
     proposal: proposal(),
@@ -294,6 +297,54 @@ describe('where, mode and login', () => {
     expect(bad.result.refused).toBe('duo is not one of team, solo')
     const team = await walk(ports(), { flags: DEFAULTS })
     expect(team.entry('mode')).toMatchObject({ after: 'team', wrote: true })
+  })
+
+  describe('team → solo, refused at the mode question (0130 §1)', () => {
+    const TEAM = [`version: ${RECIPE_VERSION}`, 'mode: team', 'branch:', '  main: main', '  personal: work', ''].join(
+      '\n',
+    )
+    const SOLO = `version: ${RECIPE_VERSION}\n`
+    const landed = [{ status: 'draft', n: 1, draft: [{ ticket: '1' }, { ticket: '2' }] }] as unknown as PrState[]
+    const counting = (prs: ProjectPorts['prs']) => {
+      const calls = { n: 0 }
+      return { calls, p: ports({ prs: (project) => (calls.n++, prs(project)) }) }
+    }
+
+    it('says modeSwitchMessage at the mode entry, and asks nothing after it', async () => {
+      const { p } = counting(() => Effect.succeed(landed))
+      const { result } = await walk(p, { start: TEAM, seeds: [], flags: { ...DEFAULTS, mode: 'solo' } })
+      expect(result.refused).toBe(
+        `${modeSwitchMessage('work', [], [{ ticket: '1' }, { ticket: '2' }])}. Nothing was written`,
+      )
+      expect(result.failedId).toBe('mode')
+      // Nothing after the mode was answered or asked.
+      const later = result.entries.slice(result.entries.findIndex((e) => e.id === 'mode') + 1)
+      expect(later.filter((e) => e.wrote || e.asked)).toEqual([])
+    })
+
+    it('refuses by name when the PRs cannot be read, never as nothing open', async () => {
+      const { p } = counting(() => Effect.fail(new Error('the store is down')))
+      const { result } = await walk(p, { start: TEAM, seeds: [], flags: { ...DEFAULTS, mode: 'solo' } })
+      expect(result.refused).toBe('could not read the PRs of acme — the store is down. Nothing was written')
+      expect(result.failedId).toBe('mode')
+    })
+
+    it('lets team → solo through when nothing holds it', async () => {
+      const { p, calls } = counting(() => Effect.succeed([]))
+      const { result } = await walk(p, { start: TEAM, seeds: [], flags: { ...DEFAULTS, mode: 'solo' } })
+      expect(result.failedId).not.toBe('mode')
+      expect(calls.n).toBe(1)
+    })
+
+    it('never reads the PRs for team → team, solo → team or a first run', async () => {
+      const a = counting(() => Effect.succeed(landed))
+      await walk(a.p, { start: TEAM, seeds: [], flags: { ...DEFAULTS, mode: 'team' } })
+      const b = counting(() => Effect.succeed(landed))
+      await walk(b.p, { start: SOLO, seeds: [], flags: { ...DEFAULTS, mode: 'team' } })
+      const c = counting(() => Effect.succeed(landed))
+      await walk(c.p, { flags: { ...DEFAULTS, mode: 'solo' } })
+      expect([a.calls.n, b.calls.n, c.calls.n]).toEqual([0, 0, 0])
+    })
   })
 
   it('switching a team recipe to solo removes the personal branch and the pr', async () => {
@@ -665,8 +716,76 @@ describe('the writer and the reviewer', () => {
     expect(ctx.log.some((l) => l.includes('codex'))).toBe(true)
     const refused = await walk(some, { flags: { ...DEFAULTS, agent: 'codex' } })
     expect(refused.result.refused).toContain('choose one of claude-code')
+    // Copilot is signed in and a legal writer (#1540): accepted, and never "installed but does not start".
     const copilot = await walk(some, { flags: { ...DEFAULTS, agent: 'copilot' } })
-    expect(copilot.result.refused).toContain('choose one of claude-code')
+    expect(copilot.result.refused).toBeUndefined()
+    const asReviewer = await walk(some, { flags: { ...DEFAULTS, reviewer: 'copilot' } })
+    expect(asReviewer.result.refused).toContain('copilot is offered as the writer only')
+    expect(asReviewer.result.refused).not.toContain('does not start')
+  })
+
+  describe('an implement-only writer (#1540)', () => {
+    const three = ports({ runtimes: Effect.succeed([found('claude-code'), found('codex'), found('copilot')]) })
+    const resolves = (pending: readonly RecipeChange[]) => {
+      const t = textOf(pending)
+      return projectView(draftOf(t), []).resolved() !== null
+    }
+
+    it('offers copilot as the writer, defaults to claude-code, and offers the reviewer only those that review', async () => {
+      const { ctx, entry } = await walk(three, { flags: DEFAULTS })
+      expect(entry('writer')).toMatchObject({ after: 'claude-code' })
+      expect(entry('reviewer')).toMatchObject({ after: 'codex' })
+      expect(ctx.log.filter((l) => l.includes('copilot is offered as the writer only'))).toHaveLength(1)
+      const bad = await walk(three, { flags: { ...DEFAULTS, reviewer: 'copilot' } })
+      expect(bad.result.refused).toContain('choose one of claude-code, codex, or none')
+    })
+
+    it('writes runtime.agent as the first runtime that can review, drops the judge, and resolves', async () => {
+      const { ctx, result } = await walk(three, { flags: { ...DEFAULTS, agent: 'copilot' } })
+      expect(result.refused).toBeUndefined()
+      const written = textOf(ctx.pending)
+      expect(keyIn(written, ['steps', 'implement', 0, 'agent'])).toBe('copilot')
+      expect(keyIn(written, ['runtime', 'agent'])).toBe('claude-code')
+      expect(written).not.toContain('judge:')
+      expect(resolves(ctx.pending)).toBe(true)
+    })
+
+    it('says no agent judge on the findings row when a rerun switches the writer to copilot', async () => {
+      const start = await firstRunText({}, {})
+      const { ctx } = await walk(three, { start, flags: { ...DEFAULTS, agent: 'copilot' } })
+      const p = projectList(three).find((q) => q.id === 'findings-judge')!.presentation!
+      expect(p.diff!(p.before(ctx), p.value(ctx), ctx)).toBe('claude-code → no agent judge')
+    })
+
+    it('repairs a hand-written implement-only runtime.agent, and keeps a good one beside a kept copilot', async () => {
+      const start = await firstRunText(three.runtimes === undefined ? {} : { runtimes: three.runtimes }, {
+        agent: 'copilot',
+      })
+      const kept = await walk(three, { start, flags: DEFAULTS })
+      expect(paths(kept.ctx.pending)).not.toContain('runtime.agent')
+      const broken = start.replace(/(runtime:\n(?:.*\n)*?\s+agent: )claude-code/, '$1copilot')
+      const repaired = await walk(three, { start: broken, flags: DEFAULTS })
+      expect(repaired.ctx.pending).toContainEqual({ path: ['runtime', 'agent'], value: 'claude-code' })
+    })
+
+    it('refuses before the writer question when only copilot is signed in, writing nothing', async () => {
+      const only = ports({ runtimes: Effect.succeed([found('claude-code', 'signed-out'), found('copilot')]) })
+      const { result, ctx } = await walk(only, { flags: DEFAULTS })
+      expect(result.refused).toContain('copilot runs only at `implement`')
+      expect(paths(ctx.pending)).not.toContain('runtime.agent')
+      expect(paths(ctx.pending).some((x) => x.startsWith('steps.implement'))).toBe(false)
+    })
+
+    it('offers antigravity unless the sandbox is required, and says so in the one line', async () => {
+      const ag = ports({ runtimes: Effect.succeed([found('claude-code'), found('antigravity')]) })
+      const open = await walk(ag, { flags: { ...DEFAULTS, agent: 'antigravity' } })
+      expect(open.result.refused).toBeUndefined()
+      expect(open.ctx.log.some((l) => l.includes('antigravity') && l.includes('outside the sandbox'))).toBe(true)
+      const start = editRecipe(await firstRunText(), [{ path: ['sandbox'], value: { enabled: true, required: true } }])
+      const required = await walk(ag, { start, flags: { ...DEFAULTS, agent: 'antigravity' } })
+      expect(required.ctx.log.some((l) => l.includes('antigravity is not offered'))).toBe(true)
+      expect(required.result.refused).toContain('requires the sandbox')
+    })
   })
 
   it('refuses a machine with nothing signed in, with no flag able to change that', async () => {
@@ -805,7 +924,7 @@ describe('the findings judge', () => {
     })
     ctx.answers.writer = 'copilot'
     expect(judge.derive!(ctx)).toBe('copilot')
-    await Effect.runPromise(judge.write('copilot', null, ctx))
+    await Effect.runPromise(judge.write('copilot', null, ctx, { asked: false, flag: false }))
     expect(ctx.view.get(['steps', 'proposed'])).toEqual([])
 
     const theirs = start.replace('judge: claude-code', 'judge: codex')
@@ -950,10 +1069,22 @@ describe('install, checks and the trial', () => {
     }
     const defaults = await walk(ports({ trial }), { flags: DEFAULTS })
     expect(defaults.entry('trial')).toMatchObject({ after: 'no', asked: false, wrote: false })
-    expect(defaults.ctx.answers.trial).toEqual({ trial: 'not-run', because: 'declined' })
+    expect(defaults.ctx.answers.trial).toEqual({ trial: 'not-run', because: 'defaults' })
     const headless = await walk(ports({ trial }), { flags: { mode: 'solo', main: 'main', tickets: 'github' } })
     expect(headless.entry('trial')).toMatchObject({ after: 'no' })
     expect(ran).toBe(0)
+  })
+
+  it('reads declined only where somebody said no: a typed no, or --check-build no', async () => {
+    const trial: ProjectPorts['trial'] = () => Effect.succeed({ ...PASSED, checks: [...PASSED.checks] })
+    const typed = await walk(ports({ trial }), {
+      interactive: true,
+      askers: { ...everyDefault, trial: () => Effect.succeed({ answer: 'no' }) },
+    })
+    expect(typed.entry('trial')).toMatchObject({ after: 'no', asked: true })
+    expect(typed.ctx.answers.trial).toEqual({ trial: 'not-run', because: 'declined' })
+    const flagged = await walk(ports({ trial }), { flags: { ...DEFAULTS, 'check-build': 'no' } })
+    expect(flagged.ctx.answers.trial).toEqual({ trial: 'not-run', because: 'declined' })
   })
 
   it('does not apply with no checks, and is yes at a terminal', async () => {
@@ -1277,5 +1408,43 @@ describe('a port that fails refuses with its own words', () => {
       flags: { ...DEFAULTS, 'check-build': 'yes' },
     })
     expect(died.result.refused).toContain('worktree died')
+  })
+})
+
+describe('the notes under writes and reviews (#1554)', () => {
+  const signedOut = () =>
+    ports({
+      runtimes: Effect.succeed([
+        found('claude-code', 'signed-out'),
+        found('codex'),
+        found('antigravity', 'not-installed'),
+      ]),
+    })
+  const notes = async (o: WalkOpts) => {
+    const p = signedOut()
+    const { ctx } = await walk(p, o)
+    const rows = setupRows(projectList(p), ctx)
+    return { writes: rows.find((r) => r.id === 'writer')?.notes, reviews: rows.find((r) => r.id === 'reviewer')?.notes }
+  }
+
+  it('says which runtime was passed over on a first run, once, and that the reviewer is the writer’s runtime', async () => {
+    const { writes, reviews } = await notes({ flags: DEFAULTS })
+    expect(writes?.[0]).toBe(
+      'claude-code is installed and signed out, so codex was chosen — sign in to it and run setup again to be offered it',
+    )
+    expect(writes?.some((n) => n.includes('discuss:'))).toBe(true)
+    expect(reviews?.some((n) => n.includes('claude-code'))).toBeFalsy()
+    expect(reviews).toContain('the reviewer is the same runtime as the writer')
+  })
+
+  it('says nothing about sign-in where a flag named the writer', async () => {
+    const { writes } = await notes({ flags: { ...DEFAULTS, agent: 'codex' } })
+    expect(writes?.some((n) => n.includes('signed out'))).toBeFalsy()
+  })
+
+  it('does not count a note as a change', async () => {
+    const p = signedOut()
+    const { ctx } = await walk(p, { flags: DEFAULTS })
+    expect(setupRows(projectList(p), ctx).find((r) => r.id === 'writer')?.changed).toBe(false)
   })
 })

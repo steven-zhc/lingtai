@@ -28,10 +28,14 @@ export function lastEventReading(
   watch: RunningWatch,
   writing: boolean | null,
   now: number,
-): { age: string | null; stuck: Stuck | null } {
+): { age: string | null; stuck: Stuck | null; redo: { step: string; leftMs: number } | null } {
+  const stuck = stuckOf({ now, watch, writing })
+  const redo = watch.redo ?? null
   return {
     age: watch.lastEvent === null ? null : sinceText(watch.lastEvent.at, now),
-    stuck: stuckOf({ now, watch, writing }),
+    stuck,
+    redo:
+      stuck === null && redo !== null ? { step: redo.step, leftMs: Math.max(0, Date.parse(redo.until) - now) } : null,
   }
 }
 
@@ -54,11 +58,18 @@ export function Ticking({ watch, serverNow }: { watch: RunningWatch; serverNow: 
   }, [])
   const writing = useWriting()
   const following = useFollowing()
-  const { age, stuck } = lastEventReading(watch, writing, now)
+  const { age, stuck, redo } = lastEventReading(watch, writing, now)
   if (watch.lastEvent === null) return null
   const notFollowing = following ? null : <> (this page is not following the log)</>
   return stuck === null ? (
     <p className="triage-then" data-rank="last-event">
+      {redo === null ? null : redo.leftMs > 0 ? (
+        <>
+          Waiting to redo {redo.step}: <span className="mono">{elapsed(redo.leftMs)}</span> left.{' '}
+        </>
+      ) : (
+        <>Redoing {redo.step} now. </>
+      )}
       Last event <span className="mono">{age}</span> ago: {watch.lastEvent.sentence}
       {notFollowing}
     </p>

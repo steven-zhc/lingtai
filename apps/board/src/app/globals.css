@@ -3330,10 +3330,12 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .prp-life li.current { background: var(--pr-navy); color: var(--pr-on-fill); border-color: var(--pr-navy); }
 .prp-life li.waiting.current { background: var(--fail); border-color: var(--fail); }
 .prp-life li.draft.current { background: transparent; color: var(--pr-navy); border-style: dashed; }
-.prp-drawing-scroll { overflow-x: auto; }
-.prp-drawing { display: block; min-width: 100%; height: auto; }
-.prp-lname { font-family: var(--mono); font-size: var(--fs-xs); fill: var(--pr-navy); }
-.prp-lname.idle { fill: var(--pr-idle); }
+.prp-drawing-row { display: flex; align-items: flex-start; }
+.prp-lnames { position: relative; flex: none; margin-right: 0.5rem; }
+.prp-drawing-scroll { flex: 1; min-width: 0; overflow-x: auto; }
+.prp-drawing { display: block; }
+.prp-lname { position: absolute; left: 0; transform: translateY(-50%); line-height: 1; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-xs); color: var(--pr-navy); }
+.prp-lname.idle { color: var(--pr-idle); }
 .prp-line.personal { stroke: var(--pr-navy); }
 .prp-line.pr { stroke: var(--pr-indigo); }
 .prp-line.gone { stroke-dasharray: 5 4; opacity: 0.6; }
@@ -3406,6 +3408,7 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .pr-submitted { margin: 0.75rem 0 0; padding: 0.4rem 0.7rem; border: 1px solid var(--pass); border-radius: var(--radius); background: var(--pr-ok-tint); color: var(--pr-ok-ink); font-size: var(--fs-md); }
 .pr-card.waiting .pr-head { background: var(--fail); }
 .pr-card.merged .pr-head { background: var(--pass); }
+.pr-card.closed .pr-head { background: var(--pr-dusk); }
 .pr-body { padding: 0.5rem 0.6rem 0.6rem; font-size: var(--fs-md); }
 .pr-sub, .pr-meta { margin: 0.2rem 0; color: var(--pr-navy); }
 .pr-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.4rem 0; }

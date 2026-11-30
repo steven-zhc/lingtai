@@ -1072,12 +1072,12 @@ export function acceptedTriageNote(summary: string): string {
 }
 
 /**
- * One line to fix. `triage.ts`'s `Lines` cause inlines this shape rather than
- * naming it (`triage.ts:96-108`); named here because `Cause.FixableLines`
- * needs to say it once.
+ * One line to fix. Triage and the judge both read this one schema, through
+ * `FixableLines`. `path` is null where the fix names no file (add a test,
+ * update the doc); `what` stays required.
  */
 const LineFix = z.strictObject({
-  path: z.string().max(TRIAGE_TEXT_MAX),
+  path: z.string().max(TRIAGE_TEXT_MAX).nullable(),
   line: z.number().nullable(),
   what: z.string().max(TRIAGE_TEXT_MAX),
 })

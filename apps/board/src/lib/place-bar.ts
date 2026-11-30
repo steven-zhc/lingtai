@@ -10,6 +10,7 @@ import type { PlaceView } from '@/app/place-line.tsx'
 import { filterOptions, onBoardProjects } from './board'
 import { lockMap, type LockMap } from './lock-marks.ts'
 import { readProjectLocks, readRegistered } from './locks.ts'
+import { modeMarks, type ModeMark } from './mode-mark.ts'
 import { placeViewsOf } from './prs.ts'
 import { sandboxStates, type SandboxState } from './sandbox-state.ts'
 
@@ -19,6 +20,7 @@ export interface PlaceBar {
   app: boolean
   locks: LockMap
   sandbox: ReadonlyMap<string, SandboxState>
+  mode: ReadonlyMap<string, ModeMark>
   views: PlaceView[]
   /** Whether `project` is registered, so the page may offer Pause. */
   isRegistered: boolean
@@ -54,6 +56,7 @@ export const readPlaceBar = (project: string | undefined): Promise<PlaceBar> =>
       app: hasGitHubAuth(),
       locks: lockMap(locks),
       sandbox: sandboxStates(listing.projects),
+      mode: modeMarks(listing.projects),
       views,
       isRegistered: project !== undefined && registered.includes(project),
       // The registered listing's message wins.

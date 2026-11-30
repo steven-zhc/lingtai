@@ -520,6 +520,17 @@ describe('parseTriage', () => {
     expect(reply.why).toContain(`${TRIAGE_QUESTIONS_MAX}`)
   })
 
+  it('accepts a fix that names no file', () => {
+    const reply = parseTriage(
+      JSON.stringify({
+        cause: { _tag: 'FixableLines', fixes: [{ path: null, line: null, what: 'add a test' }] },
+        summary: 'x',
+        want: null,
+      }),
+    )
+    expect(reply.kind).not.toBe('refused')
+  })
+
   it('refuses more than 20 fixes, and names the bound', () => {
     const fixes = Array.from({ length: 21 }, (_, i) => ({ path: `a${i}.ts`, line: i, what: 'fix' }))
     const reply = parseTriage(JSON.stringify({ cause: { _tag: 'FixableLines', fixes }, summary: 'x', want: null }))

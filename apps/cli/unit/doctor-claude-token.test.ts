@@ -19,6 +19,40 @@ describe('claudeTokenRow', () => {
     expect(unset.detail).toContain('claude.oauth_token')
   })
 
+  it('fails when unset and a sandboxed project names claude-code', async () => {
+    const row = await Effect.runPromise(
+      claudeTokenRow(
+        () => Effect.succeed(false),
+        () => Effect.succeed(true),
+      ),
+    )
+    expect(row.status).toBe('fail')
+    expect(row.detail).toContain('lingtai token claude')
+  })
+
+  it('is ok with the remedy when unset and no sandboxed project names it', async () => {
+    const row = await Effect.runPromise(
+      claudeTokenRow(
+        () => Effect.succeed(false),
+        () => Effect.succeed(false),
+      ),
+    )
+    expect(row.status).toBe('ok')
+    expect(row.detail).toContain('lingtai token claude')
+  })
+
+  it('never asks the lookup when the token is set', async () => {
+    let calls = 0
+    const row = await Effect.runPromise(
+      claudeTokenRow(
+        () => Effect.succeed(true),
+        () => Effect.sync(() => ++calls > 0),
+      ),
+    )
+    expect(row).toMatchObject({ status: 'ok', detail: 'set' })
+    expect(calls).toBe(0)
+  })
+
   it('fails with the reader sentence when the file cannot be read, quoting nothing', async () => {
     const row = await Effect.runPromise(
       claudeTokenRow(() =>

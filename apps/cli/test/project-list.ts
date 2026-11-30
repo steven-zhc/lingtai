@@ -43,6 +43,7 @@ export function walkProject(
     reader: EMPTY_SETUP_READER,
     runtimes: Effect.succeed(RUNTIMES),
     history: () => Effect.succeed([]),
+    prs: () => Effect.succeed([]),
     codexText: Effect.succeed(false),
     onPath: () => Effect.succeed(true),
     ...at.ports,

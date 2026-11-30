@@ -10,7 +10,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { PrDetail } from '../src/app/pr-detail.tsx'
-import { type BranchModel, type Drawing, layoutBranches, prBranches, shownLabel } from '../src/lib/pr-branches.ts'
+import {
+  type BranchModel,
+  type Drawing,
+  laneName,
+  layoutBranches,
+  prBranches,
+  shownLabel,
+} from '../src/lib/pr-branches.ts'
 import { previousOf, prPage } from '../src/lib/pr-page.ts'
 
 const STEPS = ['sync', 'build', 'summary', 'push', 'open', 'ci', 'topup', 'ready']
@@ -440,6 +447,46 @@ const pr1: Spec[] = [
   ['PrCaughtUp', { mainSha: 'bae6df3eeee', mergeCommit: '34ffb95ffff' }],
 ]
 
+type Seg = readonly [number, number, number, number]
+/** Whether the segment passes through the rectangle's interior (Liang–Barsky clip). */
+function crosses([x1, y1, x2, y2]: Seg, r: { x: number; y: number; width: number; height: number }): boolean {
+  let t0 = 0
+  let t1 = 1
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const edges: [number, number][] = [
+    [-dx, x1 - r.x],
+    [dx, r.x + r.width - x1],
+    [-dy, y1 - r.y],
+    [dy, r.y + r.height - y1],
+  ]
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q <= 0) return false
+    } else {
+      const t = q / p
+      if (p < 0) t0 = Math.max(t0, t)
+      else t1 = Math.min(t1, t)
+    }
+  }
+  return t0 < t1 - 1e-9
+}
+
+/** The segments the page draws: each connector's run along its lane and then its 45°, and the three lane lines. */
+function drawnLines(d: Drawing): Seg[] {
+  const out: Seg[] = []
+  for (const e of d.edges) {
+    const bend = Math.max(e.x1, e.x2 - Math.abs(e.y2 - e.y1))
+    out.push([e.x1, e.y1, bend, e.y1], [bend, e.y1, e.x2, e.y2])
+  }
+  out.push(
+    [d.gutter, d.laneY.main, d.width - 15, d.laneY.main],
+    [d.gutter, d.laneY.personal, d.width - 15, d.laneY.personal],
+  )
+  if (d.prSpan !== null) out.push([d.prSpan[0], d.laneY.pr, d.prSpan[1], d.laneY.pr])
+  return out
+}
+
 /** What must hold of any drawing: no two marks overlap and *now* stands clear of all of them. */
 function expectNoCollisions(d: Drawing) {
   const dots = d.nodes.filter((n) => !n.hidden)
@@ -456,6 +503,8 @@ function expectNoCollisions(d: Drawing) {
         expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height).toBe(false)
   for (const b of boxes)
     for (const n of dots) expect(n.x >= b.x && n.x <= b.x + b.width && n.y >= b.y && n.y <= b.y + b.height).toBe(false)
+  for (const s of drawnLines(d)) for (const b of boxes) expect(crosses(s, b), `${b.n.id} crosses ${s}`).toBe(false)
+  expect(d.passes).toBeLessThan(400)
   if (d.nowX !== null) {
     for (const b of boxes) expect(d.nowX).toBeGreaterThan(b.x + b.width)
     for (const n of dots) expect(d.nowX).toBeGreaterThan(n.x + R(n))
@@ -539,6 +588,46 @@ describe('PR 1 with a failed catch-up first, and walks that repeat themselves', 
     expectNoCollisions(layoutBranches(m, 1000))
   })
 
+  it('draws a main commit once, with its already-in-this-PR line alone', () => {
+    const m = model([
+      started(),
+      ...sync('clean', 'dcce6cdaaaa', '0ab635bffff'),
+      pushed(),
+      bs('already', 'dcce6cdaaaa', '9999999aaaa'),
+    ])
+    const mains = m.nodes.filter((n) => n.lane === 'main' && n.sha === 'dcce6cdaaaa')
+    expect(mains).toHaveLength(1)
+    expect(mains[0]!.lines.map((l) => l.text)).toEqual(['dcce6cd — already in your branch'])
+  })
+
+  it('keeps the walks of a bare sha line it drops, so the history cap still sees the commit', () => {
+    const start = (n: number): Spec => [
+      'PrInProgress',
+      {
+        because: n === 0 ? 'submit' : 'retry',
+        branch: 'studio',
+        main: 'main',
+        frozenSha: 'f0f0f0f',
+        prBranch: 'studio-pr-2',
+        tickets: [{ ticket: '1', mergeCommit: 'a1a1a1a', title: 't' }],
+      },
+    ]
+    const m = model([
+      start(0),
+      ...sync('clean', 'dcce6cdaaaa', '0ab635bffff'),
+      start(1),
+      bs('already', 'dcce6cdaaaa', '1111111aaaa'),
+      start(2),
+      ...sync('clean', '2222222aaaa', '2222222bbbb'),
+      start(3),
+      ...sync('clean', '3333333aaaa', '3333333bbbb'),
+    ])
+    const mains = m.nodes.filter((n) => n.lane === 'main' && n.sha === 'dcce6cdaaaa')
+    expect(mains).toHaveLength(1)
+    expect(mains[0]!.lines.map((l) => l.text)).toEqual(['dcce6cd — already in this PR'])
+    expect(mains[0]!.lines[0]!.walks).toHaveLength(2)
+  })
+
   it('keeps a folded commit while any walk that said its lines is kept', () => {
     const walk = (n: number): Spec[] => [
       [
@@ -587,7 +676,8 @@ describe('layoutBranches', () => {
   for (const [name, specs] of Object.entries(frames)) {
     it(`${name}: every line is at 45°, each lane runs forward, all of it fits`, () => {
       const d = layoutBranches(model(specs), 1000)
-      for (const e of d.edges) expect(e.x2 - e.x1).toBeCloseTo(Math.abs(e.y2 - e.y1), 6)
+      // Never steeper than 45°: a dot a label's room pushed right keeps a run along its lane, then the 45°.
+      for (const e of d.edges) expect(e.x2 - e.x1).toBeGreaterThanOrEqual(Math.abs(e.y2 - e.y1) - 1e-6)
       for (const lane of ['main', 'pr', 'personal']) {
         const xs = d.nodes.filter((n) => n.lane === lane).map((n) => n.x)
         for (let i = 1; i < xs.length; i++) expect(xs[i]!).toBeGreaterThan(xs[i - 1]!)
@@ -629,7 +719,8 @@ describe('the page draws it', () => {
   const recipe = {
     mode: 'team',
     branch: { main: 'main', personal: 'studio' },
-    source: {},
+    source: { assignee: { take: 'mine', login: 'steven-zhc' } },
+    steps: { claim: [] },
     runtime: { agent: 'claude-code', limits: { attempt: { conflictResolutions: 3 } } },
   } as unknown as Recipe
   const html = (specs: readonly Spec[]) => {
@@ -699,6 +790,17 @@ describe('an empty Next PR drawing', () => {
     expect(m.pointer).toEqual({ from: dot.id, text: 'PR 2' })
     expect(m.now).toBe(dot.id)
   })
+  it('names a PR the code host has numbered by that number, in the label and the pointer', () => {
+    const draftSix: Spec = ['PrDraftOpened', { number: 6, nodeId: 'N', url: 'https://x/pull/6', found: 'opened' }]
+    const open: Spec = ['PrOpened', { host: 'github', number: 6, url: 'https://x/pull/6' }]
+    const m = at(
+      prev([added, ['PrSubmitRequested', { by: 'h' }], started(), draftSix, green, open]),
+      '6266142aaaa',
+      null,
+    )
+    expect(m.nodes[0]!.label).toBe('6266142 frozen for PR #6')
+    expect(m.pointer).toEqual({ from: m.nodes[0]!.id, text: 'PR #6' })
+  })
   it('marks the caught-up commit instead when there is one', () => {
     const m = at(submitted, '6266142aaaa', { sha: 'abcdef1234', n: 1 })
     expect(m.nodes[0]!.label).toBe('abcdef1 caught up with main')
@@ -719,5 +821,86 @@ describe('an empty Next PR drawing', () => {
     expect(m.nodes[0]!.label).toBe(`${p!.frozenSha!.slice(0, 7)} frozen for PR 2`)
     expect(m.nodes[0]!.sha).toBe(p!.frozenSha)
     expect(m.nodes[0]!.sha).not.toBe('bbbbbbbbbbb')
+  })
+})
+
+describe('laneName', () => {
+  it('keeps a name that fits whole, and cuts a long one at its head, keeping the tail and the whole in the title', () => {
+    expect(laneName('steven-zhc/foundry-pr-1', 40)).toEqual({
+      text: 'steven-zhc/foundry-pr-1',
+      title: 'steven-zhc/foundry-pr-1',
+    })
+    const cut = laneName('steven-zhc/foundry-pr-1', 10)
+    expect(cut).toEqual({ text: '…ndry-pr-1', title: 'steven-zhc/foundry-pr-1' })
+    expect([...cut.text]).toHaveLength(10)
+  })
+})
+
+describe('a label that would lie on a line', () => {
+  const node = (id: string, lane: 'main' | 'pr' | 'personal', label: string): BranchModel['nodes'][number] => ({
+    id,
+    lane,
+    kind: 'done',
+    label,
+    sha: null,
+    walk: 1,
+    lines: [{ text: label, walks: [1] }],
+  })
+  const base = (nodes: BranchModel['nodes'], edges: BranchModel['edges']): BranchModel => ({
+    lanes: { main: 'main', personal: 'studio', pr: 'studio-pr-1', gone: false },
+    nodes,
+    edges,
+    brace: null,
+    now: null,
+    words: [],
+    prLane: true,
+    pointer: null,
+  })
+
+  it('goes to the other side of its lane, and stays where it was in x', () => {
+    const m = base(
+      [node('p', 'pr', 'a label long enough to lie across its own connector'), node('m', 'main', 'merged')],
+      [{ from: 'p', to: 'm', kind: 'merge', state: 'done' }],
+    )
+    const d = layoutBranches(m, 1000)
+    const p = d.nodes[0]!
+    expect(p.above).toBe(false)
+    expect(p.x).toBe(d.gutter + 24)
+    expectNoCollisions(d)
+  })
+})
+
+describe('a cycle through lane order', () => {
+  it('settles well before the ceiling when a diagonal, a lane chain and a back-pull meet', () => {
+    const nd = (id: string, lane: 'main' | 'pr' | 'personal', label: string): BranchModel['nodes'][number] => ({
+      id,
+      lane,
+      kind: 'done',
+      label,
+      sha: null,
+      walk: 1,
+      lines: [{ text: label, walks: [1] }],
+    })
+    const m: BranchModel = {
+      lanes: { main: 'main', personal: 'studio', pr: 'studio-pr-1', gone: false },
+      nodes: [
+        nd('m', 'main', 'main'),
+        nd('p', 'pr', 'ready'),
+        nd('c', 'personal', 'caught up with main'),
+        nd('b', 'personal', 'merged back'),
+      ],
+      edges: [
+        { from: 'm', to: 'c', kind: 'catch-up', state: 'done' },
+        { from: 'p', to: 'b', kind: 'merge', state: 'done' },
+      ],
+      brace: null,
+      now: null,
+      words: [],
+      prLane: true,
+      pointer: null,
+    }
+    const d = layoutBranches(m, 1000)
+    expect(d.passes).toBeLessThan(50)
+    expect(d.width).toBeLessThan(2000)
   })
 })

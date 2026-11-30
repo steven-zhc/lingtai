@@ -415,14 +415,17 @@ export function held(tasks: readonly Pick<TaskCard, 'project' | 'issue' | 'state
  * question is asked by three different processes — the draining daemon, the
  * board's chip and `lingtai doctor` — and only one of them is the daemon.
  */
-export const inFlightEffect = (url?: string): Effect.Effect<string[]> =>
+export const inFlightReadEffect = (url?: string): Effect.Effect<string[] | null> =>
   Effect.suspend(() => readTasksEffect(url === undefined ? {} : { url })).pipe(
-    // The projector's store failures are defects, so any non-interrupt cause is "nothing in flight".
-    Effect.catchCause((cause) =>
-      Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause as Cause.Cause<never>) : Effect.succeed<TaskCard[]>([]),
-    ),
     Effect.map(held),
+    // The projector's store failures are defects, so any non-interrupt cause is an unread list, never an empty one.
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause as Cause.Cause<never>) : Effect.succeed(null),
+    ),
   )
+
+export const inFlightEffect = (url?: string): Effect.Effect<string[]> =>
+  inFlightReadEffect(url).pipe(Effect.map((items) => items ?? []))
 
 export function inFlight(url?: string): Promise<string[]> {
   return Effect.runPromise(inFlightEffect(url))

@@ -53,6 +53,7 @@ function world(over: Partial<RestartFacts> = {}) {
     daemonUp: () => note('daemonUp', true),
     control: () => note('control', { shutdown: null }),
     inFlight: () => note('inFlight', [] as string[]),
+    limits: () => note('limits', 'the recipe limits'),
     ask: () => note('ask', { asked: true as const, version: 11 }),
     watermark: () => note('watermark', 10),
     startAfter: () => note('startAfter', null),

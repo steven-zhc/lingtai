@@ -326,22 +326,20 @@ describe('after the move', () => {
     expect(html.indexOf('data-rank="after-move"')).toBeLessThan(html.indexOf('data-rank="where"'))
   })
 
-  it('shows the recorded body update separately from a completed body edit and requeue', () => {
+  it('draws no body update record once the ticket has moved on', () => {
     const html = page(
       moved('EditBodyAndStartNewAttempt', [
         e(ITEM, 'IssueUpdated', { project: 'lingtai', issue: '147', change: 'body', detail: '42 bytes' }),
       ]),
     )
-    expect(html).toContain('detail--resolved')
-    expect(html).toContain('After the move')
     expect(html).toContain('Decided: Add to the ticket and start a new attempt')
-    expect(html).toContain('A body update was recorded.')
-    expect(html).toContain('The body update event does not identify a decision.')
-    expect(html).not.toContain('The body write completed before the wait was resolved.')
+    expect(html).not.toContain('Body update record')
+    expect(html).not.toContain('A body update was recorded.')
+    expect(html).not.toContain('does not identify a decision')
   })
 
-  it.each(['IssueUpdated', 'IssueUpdateFailed'])('reports %s only as an unscoped body I/O fact', (type) => {
-    const own = [
+  it('says a failed body write in a sentence while the ticket still waits, and a recorded one not at all', () => {
+    const own = (type: string) => [
       e(ITEM, 'TicketClaimed', { runId: RUN }),
       e(ITEM, 'WaitStarted', { waitId: 'wait-147', reason: blocked().standing.reason }),
       e(ITEM, type, {
@@ -352,11 +350,30 @@ describe('after the move', () => {
         error: 'GitHub answered 502',
       }),
     ]
-    const html = page(task(own, []))
-    expect(html).toContain('The body update event does not identify a decision. Current ticket state: blocked.')
-    expect(html).toContain(type === 'IssueUpdated' ? 'A body update was recorded.' : 'A body update failed.')
-    expect(html).not.toContain('The body write completed before the wait was resolved.')
-    expect(html).not.toContain('The ticket returned to the queue for a new attempt from base.')
+    const failed = page(task(own('IssueUpdateFailed'), []))
+    expect(failed).toContain('The issue on GitHub was not updated: GitHub answered 502. It still waits on your answer.')
+    expect(failed).not.toContain('Body update record')
+    expect(failed).not.toContain('IssueUpdateFailed')
+    expect(standingOf(own('IssueUpdateFailed'), []).bodyWriteFailed).not.toBeNull()
+    const done = page(task(own('IssueUpdated'), []))
+    expect(done).not.toContain('was not updated')
+    expect(done).not.toContain('Body update record')
+    expect(standingOf(own('IssueUpdated'), []).bodyWriteFailed).toBeNull()
+  })
+
+  it('does not say a failed body write once the ticket has moved on', () => {
+    const own = [
+      e(ITEM, 'TicketClaimed', { runId: RUN }),
+      e(ITEM, 'WaitStarted', { waitId: 'wait-147', reason: blocked().standing.reason }),
+      e(ITEM, 'IssueUpdateFailed', { project: 'lingtai', issue: '147', change: 'body', detail: 'x', error: 'boom' }),
+      e(ITEM, 'TicketReleased', {
+        runId: RUN,
+        reason: 'other release',
+        cause: { _tag: 'ByPerson', waitId: 'wait-147' },
+      }),
+    ]
+    expect(standingOf(own, []).bodyWriteFailed).toBeNull()
+    expect(page(task(own, []))).not.toContain('was not updated')
   })
 
   it('shows the recorded saved ref and head after a fix grant', () => {
@@ -375,23 +392,6 @@ describe('after the move', () => {
     expect(html).toContain(`Continued agent/147 at ${HEAD}`)
     expect(html).toContain('Result: Continued saved work for one additional refusal fix; build and review run again.')
     expect(html).toContain('Schedule saved-work refusal fix')
-  })
-
-  it('does not call an unscoped write a completed body edit after another release', () => {
-    const own = [
-      e(ITEM, 'TicketClaimed', { runId: RUN }),
-      e(ITEM, 'WaitStarted', { waitId: 'wait-147', reason: blocked().standing.reason }),
-      e(ITEM, 'IssueUpdated', { project: 'lingtai', issue: '147', change: 'body', detail: '42 bytes' }),
-      e(ITEM, 'TicketReleased', {
-        runId: RUN,
-        reason: 'other release',
-        cause: { _tag: 'ByPerson', waitId: 'wait-147' },
-      }),
-    ]
-    const html = page(task(own, []))
-    expect(html).toContain('A body update was recorded.')
-    expect(html).toContain('Current ticket state: queued.')
-    expect(html).not.toContain('The body write completed before the wait was resolved.')
   })
 
   it('does not present a past requeue as the move behind a later close', () => {
@@ -612,7 +612,15 @@ describe('a blocked task', () => {
       <TaskBody
         task={t}
         github={t.github}
-        menu={{ filters: [], registered: [], locks: new Map(), sandbox: new Map(), app: false, error: 'db down' }}
+        menu={{
+          filters: [],
+          registered: [],
+          locks: new Map(),
+          sandbox: new Map(),
+          mode: new Map(),
+          app: false,
+          error: 'db down',
+        }}
       />,
     )
     expect(html).toContain('The list of projects could not be read: db down')
@@ -1289,6 +1297,38 @@ describe('what a pending page cannot lose or hide', () => {
     expect(html).toContain('class="skeleton"')
     expect(out.replace(/<footer[\s\S]*<\/footer>/, '')).not.toContain('class="skeleton"')
     expect(out).toContain('/p/lingtai/ticket/147/history')
+  })
+
+  it('sizes the opening placeholder from the body recorded at claim, never from GitHub', () => {
+    const TABLE = '| | |\n|---|---|\n| **Problem** | p |\n| **Want** | w |\n| **Fix** | f |\n'
+    const opening = (claimBody: string | null) => {
+      const t = blocked()
+      const html = renderToStaticMarkup(
+        <TaskBody task={{ ...t, standing: { ...t.standing, claimBody } }} github={never()} />,
+      )
+      return /<div class="topening[^"]*">[\s\S]*?<\/div>(?=<\/div>)/.exec(html)?.[0] ?? ''
+    }
+    const lines = (h: string) => (h.match(/class="skeleton"/g) ?? []).length
+    expect(opening(null)).toContain('class="skeleton"')
+    expect(opening(TABLE)).toContain('class="skeleton"')
+    for (const none of ['no table here', '']) {
+      const h = opening(none)
+      expect(lines(h)).toBe(0)
+      expect(h).toContain('The whole ticket ↓')
+    }
+    expect(lines(opening(null))).toBe(lines(opening(TABLE)))
+  })
+
+  it('reads the claim-time body from the last claim or continuation that carried one', () => {
+    const claim = (type: string, data: object) => e(ITEM, type, { runId: RUN, ...data })
+    expect(standingOf([claim('TicketClaimed', {})], []).claimBody).toBeNull()
+    expect(standingOf([claim('TicketClaimed', { body: '' })], []).claimBody).toBe('')
+    expect(standingOf([claim('TicketClaimed', { body: 'one' }), claim('TicketContinued', {})], []).claimBody).toBe(
+      'one',
+    )
+    expect(
+      standingOf([claim('TicketClaimed', { body: 'one' }), claim('TicketContinued', { body: 'two' })], []).claimBody,
+    ).toBe('two')
   })
 
   it('draws Discussion outside every boundary for an untouched ticket too, so a draft is not lost', () => {

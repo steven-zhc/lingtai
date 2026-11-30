@@ -25,6 +25,8 @@ export interface PrWaitFacts {
   readonly project: string
   /** The local checkout's path, for `git -C`; null where the project has none on this machine. */
   readonly checkout: string | null
+  /** The project has no remote: its checkout is where the PR branch lives, so there is no `origin` to merge from or push to. */
+  readonly local?: boolean
   /** The recipe's `attempt.conflictResolutions`: what a commit is allowed before a person adds to it. */
   readonly conflictResolutions: number
 }
@@ -75,6 +77,16 @@ function commandsFor(state: PrState, facts: PrWaitFacts, outside = false): strin
   const prBranch = state.prBranch ?? '<pr-branch>'
   const main = state.main ?? 'main'
   const never = state.lastPushed === null
+  if (facts.local === true) {
+    // A local project has no remote: the PR branch lives in the checkout, so main is merged in from there and nothing is pushed.
+    return [
+      never ? `${git} switch -c ${prBranch} ${short(state.frozenSha ?? '')}` : `${git} switch ${prBranch}`,
+      `${git} merge ${main} # resolve, commit`,
+      // Leave the PR branch: a branch checked out in the checkout cannot be landed on (base-checked-out).
+      `${git} switch ${main} # leave ${prBranch}, so later landings are not refused`,
+      `lingtai pr retry ${facts.project} # checks it, builds it, goes on`,
+    ]
+  }
   return [
     never ? `${git} switch -c ${prBranch} ${short(state.frozenSha ?? '')}` : `${git} switch ${prBranch}`,
     outside
@@ -83,6 +95,15 @@ function commandsFor(state: PrState, facts: PrWaitFacts, outside = false): strin
     never ? `${git} push -u origin ${prBranch}` : `${git} push`,
     `lingtai pr retry ${facts.project} # checks it, builds it, goes on`,
   ]
+}
+
+/**
+ * What a person types to finish a PR on a local project (ADR 0131 §10): the PR is a branch in their checkout, so they
+ * switch to main and merge it. `--no-ff`, because a merge commit is always seen by git; a squash is not.
+ */
+export function mergeCommands(state: PrState, checkout: string): string[] {
+  const git = `git -C ${shellPath(checkout)}`
+  return [`${git} switch ${state.main ?? 'main'}`, `${git} merge --no-ff ${state.prBranch ?? '<pr-branch>'}`]
 }
 
 /** The view of a waiting PR, or null when it is not waiting. */

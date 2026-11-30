@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { previewSetup } from '../src/apply-setup.ts'
 import { personalFix } from '../src/personal-branch.ts'
-import { refusalOf, type SetupForm, setupAnswers, setupChanges } from '../src/setup-answers.ts'
+import { END_ACTIONS, refusalOf, type SetupForm, setupAnswers, setupChanges } from '../src/setup-answers.ts'
 
 /** #978: the preview a person reads lists the steps in the order the loop reaches them. */
 describe('the preview of a new GitHub recipe', () => {
@@ -144,5 +144,40 @@ describe('the findings judge (#1448)', () => {
       proposedOf({ ...form, personApprovesMerge: false }),
     )
     expect(proposedOf({ ...form, writer: 'copilot', personApprovesMerge: false })).toBeUndefined()
+  })
+})
+
+describe('a local project seeds steps.end like a GitHub one (#1562)', () => {
+  const local: SetupForm = {
+    project: 'repo',
+    target: { kind: 'local', path: '/w/repo' } as SetupForm['target'],
+    base: 'lingtai-base',
+    remote: '/w/repo',
+    install: '',
+    checks: [],
+    writer: 'codex',
+    reviewer: 'none',
+    tickets: 'db',
+    kinds: ['bug'],
+    heldBy: '',
+    closeOnEnd: true,
+    personApprovesMerge: false,
+    limits: { turns: 300, wall: '1h', refusalFixes: 6, conflictResolutions: 3, newAttempts: 1 },
+    turnsUnbounded: false,
+    sandbox: null,
+    mode: 'solo',
+    personal: '',
+    login: null,
+  }
+  const endOf = (f: SetupForm, rewrite = false) =>
+    setupChanges(f, rewrite).find((c) => c.path.join('.') === 'steps.end')?.value
+
+  it('writes END_ACTIONS when ticked', () => {
+    expect(endOf(local)).toEqual(END_ACTIONS)
+  })
+
+  it('writes nothing when unticked, and [] on a retry', () => {
+    expect(endOf({ ...local, closeOnEnd: false })).toBeUndefined()
+    expect(endOf({ ...local, closeOnEnd: false }, true)).toEqual([])
   })
 })

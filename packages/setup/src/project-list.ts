@@ -16,8 +16,9 @@
  * `pending`'s first entries.
  */
 import { everyRuntime } from '@lingtai/agent'
-import { RuntimeId } from '@lingtai/domain'
-import { keyIn, projectView, type ProjectView, type RecipeDraft } from '@lingtai/project'
+import { RuntimeId, type PrState } from '@lingtai/domain'
+import { paint } from '@lingtai/env/colour'
+import { keyIn, modeSwitchRefusal, projectView, type ProjectView, type RecipeDraft } from '@lingtai/project'
 import {
   assigneeChanges,
   assigneeOf,
@@ -29,6 +30,8 @@ import {
   followedJudgeIndex,
   followWriterJudgeChanges,
   holdRemovalChanges,
+  isImplementOnlyAgent,
+  stepsFollowingRuntime,
   kindsChanges,
   kindsOf,
   isBuiltInJudge,
@@ -64,8 +67,15 @@ import {
   wholeNumberRefusal,
   DIFFERENT_SOURCE_CLASH,
 } from './project-checks.ts'
-import { defaultAgents, DEFAULT_LIMITS, offeredRuntimes, type Proposal } from './propose-setup.ts'
-import type { RuntimeFound, RuntimeName } from './runtimes.ts'
+import {
+  defaultAgents,
+  DEFAULT_LIMITS,
+  noReviewerRuntimeRefusal,
+  runtimeOffers,
+  type Proposal,
+  type RuntimeOffers,
+} from './propose-setup.ts'
+import { remedyFor, type RuntimeFound, type RuntimeName } from './runtimes.ts'
 import { hostsRefusal, parseHosts, SANDBOX_OFF_LINE, sandboxCannotSentence } from './sandbox-step.ts'
 import { LINGTAI_BASE, parseKinds, sandboxChanges } from './setup-answers.ts'
 import {
@@ -159,7 +169,37 @@ export type Mode = 'team' | 'solo'
 export type TrialOutcome =
   | { trial: 'passed'; ms: number }
   | { trial: 'failed-kept'; command: string; ms: number }
-  | { trial: 'not-run'; because: 'declined' | 'no checkout' | 'no checks' }
+  | { trial: 'not-run'; because: 'declined' | 'defaults' | 'will run' | 'no checkout' | 'no checks' }
+
+/** `41s`, `2m 05s`, and `<1s` rather than `0s`. */
+export function formatTrialTime(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 1) return '<1s'
+  if (seconds < 60) return `${seconds}s`
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
+}
+
+/** The trial row's text, for the list and the card alike. */
+export function trialText(trial: TrialOutcome): string {
+  switch (trial.trial) {
+    case 'passed':
+      return `${paint.pass('✓')} ${formatTrialTime(trial.ms)}`
+    case 'failed-kept':
+      return `${paint.fail('✗')} ${trial.command} — kept as written`
+    case 'not-run':
+      return `not run — ${
+        trial.because === 'declined'
+          ? 'declined'
+          : trial.because === 'defaults'
+            ? 'the defaults never run it; --check-build yes runs it'
+            : trial.because === 'will run'
+              ? 'it runs once you use this setup (--check-build yes)'
+              : trial.because === 'no checks'
+                ? 'no checks'
+                : 'no checkout on this machine'
+      }`
+  }
+}
 
 /** What the trial port is given, and what it hands back. Its live body is `apps/cli`'s `liveTrialPort`. */
 export interface ProjectTrialAt {
@@ -205,6 +245,8 @@ export interface ProjectPorts {
   runtimes: Effect.Effect<readonly RuntimeFound[], unknown>
   /** `ticket-<project>-*` streams already in the log. */
   history: (project: string) => Effect.Effect<readonly string[], unknown>
+  /** The project's PRs, for team → solo (0130 §1). Read only when a team recipe is answered solo. */
+  prs: (project: string) => Effect.Effect<readonly PrState[], unknown>
   /** What `proposeSetup` read; absent, the sandbox is not asked and detection is read here. */
   proposal?: Proposal
   /** Whether a new recipe may name Codex as its discuss agent (#1476); a failure reads as false. */
@@ -217,6 +259,13 @@ export interface ProjectPorts {
 }
 
 /** What later entries read of earlier answers. Unset means *not answered in this run*, never a value. */
+/** A runtime the default did not take, and why: its own sentence, and what a person does about it (null: nothing). */
+export interface PassedOver {
+  id: RuntimeName
+  sentence: string
+  remedy: string | null
+}
+
 export interface ProjectAnswers {
   mode?: Mode
   login?: string
@@ -229,6 +278,12 @@ export interface ProjectAnswers {
   history?: readonly string[]
   writer?: string
   reviewer?: string
+  /**
+   * The runtimes a default passed over, recorded where the default was taken (#1554): presentation reads settled
+   * state and never runs a port, so the sign-in fact is written down by `write` and only read back. Set only when
+   * neither a person nor a flag answered and nothing was in force (0125 §9).
+   */
+  passedOver?: { writer?: PassedOver[]; reviewer?: PassedOver[] }
   sandbox?: 'on' | 'off'
   install?: string | null
   checks?: string[]
@@ -423,6 +478,25 @@ const readRuntimes = (
     }),
   )
 
+/**
+ * The writer and reviewer lists, with why a signed-in runtime is left out of either (#1540): the probe, and the
+ * recipe in force's `sandbox.required`. Every question and every check reads this, as does the terminal's offer, so
+ * what a question shows and what its check accepts cannot drift.
+ */
+export const readRuntimeOffers = (
+  ctx: ProjectContext,
+): Effect.Effect<(RuntimeOffers & { runtimes: readonly RuntimeFound[] }) | { refused: string }> =>
+  readRuntimes(ctx).pipe(
+    Effect.map((read) =>
+      'refused' in read
+        ? read
+        : {
+            ...runtimeOffers(read.runtimes, { sandboxRequired: startResolved(ctx)?.recipe.sandbox?.required === true }),
+            runtimes: read.runtimes,
+          },
+    ),
+  )
+
 /** What detection read of the project, a failure turned into the refusal that carries the reader's words. */
 const readDetected = (ctx: ProjectContext): Effect.Effect<{ detected: DetectedSetup } | { refused: string }> =>
   portCause(() => detectedOf(ctx)).pipe(
@@ -524,11 +598,13 @@ function presentation<T>(
   format: (value: T, ctx: ProjectContext) => string = (v) => String(v ?? 'none'),
   order?: number,
   diff?: (before: T, value: T, ctx: ProjectContext) => string,
+  notes?: (ctx: ProjectContext) => readonly string[],
 ): Presentation<ProjectContext> {
   return {
     label,
     group,
     order,
+    ...(notes === undefined ? {} : { notes }),
     ...(diff === undefined
       ? {}
       : { diff: (before: unknown, value: unknown, ctx: ProjectContext) => diff(before as T, value as T, ctx) }),
@@ -569,8 +645,60 @@ const agentPresentation = (step: 'implement' | 'review') => (view: ProjectView) 
   }
 }
 const agentText = (a: ReturnType<ReturnType<typeof agentPresentation>>) =>
-  a.model === null ? String(a.agent ?? 'none') : `${a.agent}, ${a.model}`
-const limitPresentation = (label: string, read: (view: ProjectView) => unknown) => presentation(label, 'attempt', read)
+  a.agent === null || a.agent === undefined || a.agent === 'none'
+    ? 'none'
+    : `${String(a.agent)}, ${a.model === null ? 'its default model' : String(a.model)}`
+/** The runtimes a default is chosen from, in `RuntimeId` order, that were passed over ahead of `chosen` (#1554). */
+function passedOverBefore(
+  offers: {
+    runtimes: readonly RuntimeFound[]
+    reviewer: readonly RuntimeName[]
+    notOffered: Partial<Record<RuntimeName, string>>
+  },
+  chosen: string,
+  skip: readonly string[],
+): PassedOver[] {
+  const out: PassedOver[] = []
+  for (const id of RuntimeId.options) {
+    if (id === chosen) break
+    if (isImplementOnlyAgent(id) || offers.reviewer.includes(id) || skip.includes(id)) continue
+    const r = offers.runtimes.find((x) => x.id === id)
+    if (r === undefined) continue
+    if (r.signedIn) {
+      const sentence = offers.notOffered[id]
+      if (sentence !== undefined) out.push({ id, sentence, remedy: null })
+    } else out.push({ id, sentence: whyMissing(r), remedy: remedyFor(r.state) })
+  }
+  return out
+}
+
+const passedOverNote = (p: PassedOver, chosen: string): string =>
+  `${p.sentence}, so ${chosen} was chosen${p.remedy === null ? '' : ` — ${p.remedy} and run setup again to be offered it`}`
+
+/** ② and ③ read the resolved recipe alone, so they appear on a rerun, with a flag, and on the asked path. */
+function writerNotes(ctx: ProjectContext): string[] {
+  const out = (ctx.answers.passedOver?.writer ?? []).map((p) => passedOverNote(p, ctx.answers.writer ?? ''))
+  const resolved = ctx.view.resolved()
+  if (resolved === null) return out
+  const f = stepsFollowingRuntime(resolved.recipe)
+  const follow =
+    f.steps.length === 0
+      ? ''
+      : `${f.steps.join(', ')} ${f.agent === ctx.answers.writer ? (f.steps.length === 1 ? 'follows the writer' : 'follow the writer') : `${f.steps.length === 1 ? 'runs' : 'run'} on ${f.agent}`} · `
+  return [...out, `${follow}discuss: ${f.discuss}`]
+}
+
+function reviewerNotes(ctx: ProjectContext): string[] {
+  const out = (ctx.answers.passedOver?.reviewer ?? []).map((p) => passedOverNote(p, ctx.answers.reviewer ?? ''))
+  const writerAgent = agentPresentation('implement')(ctx.view).agent
+  const reviewerAgent = agentPresentation('review')(ctx.view).agent
+  if (typeof reviewerAgent === 'string' && reviewerAgent !== 'none' && reviewerAgent === writerAgent) {
+    out.push('the reviewer is the same runtime as the writer')
+  }
+  return out
+}
+
+const limitPresentation = (label: string, read: (view: ProjectView) => unknown) => presentation(label, 'limits', read)
 
 // ---------------------------------------------------------------------------------------------------------------
 // The list
@@ -641,7 +769,24 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     fromFlags: (flags) => flags['mode'] ?? null,
     inForce: (ctx) => inForceOf(rerun(ctx) ? (atStart(ctx, ['mode']) === 'team' ? 'team' : 'solo') : null),
     systemDefault: () => Effect.succeed('team'),
-    validate: choice('team', 'solo'),
+    validate: (answer, ctx) =>
+      Effect.gen(function* () {
+        const refused = yield* choice('team', 'solo')(answer)
+        if (refused !== null) return refused
+        // Only team → solo reads the PRs; the write-time checks stay as the guard against a PR submitted after this.
+        if (!(rerun(ctx) && atStart(ctx, ['mode']) === 'team' && answer === 'solo')) return null
+        const prs = yield* portCause(() => ctx.ports.prs(ctx.ports.project)).pipe(
+          Effect.map((listed) => ({ listed })),
+          Effect.catch((error) =>
+            Effect.succeed({
+              failed: `could not read the PRs of ${ctx.ports.project} — ${errorText(error)}. ${ctx.kept}`,
+            }),
+          ),
+        )
+        if ('failed' in prs) return prs.failed
+        const refusal = modeSwitchRefusal(text(atStart(ctx, ['branch', 'personal'])) ?? 'main', prs.listed)
+        return refusal === null ? null : `${refusal}. ${ctx.kept}`
+      }),
     write: (answer, inForce, ctx) =>
       Effect.sync(() => {
         const next = answer as Mode
@@ -718,14 +863,10 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
         const r = v.resolved()
         return {
           name: r === null ? (v.get(['branch', 'personal']) ?? v.get(['branch', 'main'])) : branchOf(r.recipe),
-          main: v.get(['branch', 'main']),
           team: v.get(['mode']) === 'team',
         }
       },
-      (v) =>
-        v.team
-          ? `${v.name}; main (${v.main}) is brought in when you submit a PR — main changes only through a PR you submit, one at a time · lingtai pr — never pushes main`
-          : String(v.name),
+      (v) => (v.team ? `${v.name} — main moves only through a PR you submit (lingtai pr)` : String(v.name)),
     ),
     name: 'the branch',
     flag: '--main <branch> (solo), or --personal <branch> (team)',
@@ -927,46 +1068,81 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   // ---- the writer and the reviewer: four entries, one action each ---------------------------------------------
 
   const writer = entry('writer', {
-    presentation: presentation('writes', 'attempt', agentPresentation('implement'), agentText, 7),
+    presentation: presentation(
+      'writes',
+      'attempt',
+      agentPresentation('implement'),
+      agentText,
+      7,
+      undefined,
+      writerNotes,
+    ),
     name: 'which agent writes the change',
     flag: `--agent <${RuntimeId.options.join('|')}>`,
     fromFlags: (flags) => flags['agent'] ?? null,
     inForce: (ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         // A probe that failed cannot be asked past: refused with the port's words.
         if ('refused' in read) return { fault: read.refused, from: 'file', fatal: true } satisfies InForce
         const runtimes = read.runtimes
         // Every runtime that is missing is said, with why, before the first agent question, flag or not.
         for (const r of runtimes) if (!r.signedIn) ctx.log.push(whyMissing(r))
-        if (offeredRuntimes(runtimes).length === 0) {
+        // The one line for the signed-in runtimes a question leaves out, or offers with a condition (#1540).
+        if (read.line !== null) ctx.log.push(read.line)
+        if (read.writer.length === 0) {
           return { fault: noRuntimesSignedInRefusal(runtimes), from: 'file', fatal: true } satisfies InForce
+        }
+        // Something is signed in but nothing can review: no `runtime.agent` could be written that resolves.
+        if (read.reviewer.length === 0) {
+          return { fault: noReviewerRuntimeRefusal(read.writer), from: 'file', fatal: true } satisfies InForce
         }
         return writerAtStart(ctx) === null ? null : ({ value: writerAtStart(ctx)!, from: 'file' } satisfies InForce)
       }),
     systemDefault: (ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read
-        return defaultAgents(offeredRuntimes(read.runtimes)).writer
+        // The reviewer list, not the writer's: a machine with copilot signed in still defaults to a writer that can judge.
+        return defaultAgents(read.reviewer).writer
       }),
     validate: (answer, ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read.refused
-        const runtimes = read.runtimes
         // The recipe's own writer is accepted signed in or not: a rerun that takes every default keeps it (#1473).
-        return runtimeRefusal(answer, { signedIn: offeredRuntimes(runtimes), runtimes, kept: writerAtStart(ctx) })
+        return runtimeRefusal(answer, {
+          signedIn: read.writer,
+          runtimes: read.runtimes,
+          kept: writerAtStart(ctx),
+          notOffered: read.notOffered,
+        })
       }),
-    write: (answer, _inForce, ctx) =>
+    write: (answer, inForce, ctx, how) =>
       Effect.gen(function* () {
         ctx.answers.writer = answer
         const before = writerAtStart(ctx)
         const changes: RecipeChange[] = []
         // `runtime.agent` is resolved unconditionally, even where every step names its own agent, so it is written
         // whenever the writer changes and whenever it is absent. A hand-set one beside an unchanged writer is kept.
-        if (answer !== before || atStart(ctx, ['runtime', 'agent']) === null) {
-          changes.push({ path: ['runtime', 'agent'], value: answer })
+        // An implement-only writer cannot own `runtime.agent` (it does not resolve): the first runtime that can
+        // review does. A hand-written implement-only one is repaired the same way (#1540).
+        const offers = yield* readRuntimeOffers(ctx)
+        if ('refused' in offers) return offers
+        const target = isImplementOnlyAgent(answer) ? (offers.reviewer[0] ?? null) : answer
+        // ① only where a default was taken for the person: not asked, no flag, nothing in force (0125 §9).
+        if (!how.asked && !how.flag && inForce === null) {
+          const passed = passedOverBefore(offers, answer, [])
+          if (passed.length > 0) ctx.answers.passedOver = { ...ctx.answers.passedOver, writer: passed }
+        }
+        const existing = atStart(ctx, ['runtime', 'agent'])
+        if (
+          target !== null &&
+          ((answer !== before && existing !== target) ||
+            existing === null ||
+            (typeof existing === 'string' && isImplementOnlyAgent(existing)))
+        ) {
+          changes.push({ path: ['runtime', 'agent'], value: target })
         }
         // A runtime that cannot hold a turn count is not asked to promise one (#547), and only where the file does
         // not already declare `turns`; on a rerun only a writer that changed adds it.
@@ -1022,7 +1198,15 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   })
 
   const reviewer = entry('reviewer', {
-    presentation: presentation('reviews', 'attempt', agentPresentation('review'), agentText, 9),
+    presentation: presentation(
+      'reviews',
+      'attempt',
+      agentPresentation('review'),
+      agentText,
+      9,
+      undefined,
+      reviewerNotes,
+    ),
     name: 'a cold reviewer',
     flag: '--reviewer <runtime|none>',
     fromFlags: (flags) => flags['reviewer'] ?? null,
@@ -1030,29 +1214,33 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     // A different model means a different runtime: the other one signed in, else the writer's own.
     systemDefault: (ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read
-        const offered = offeredRuntimes(read.runtimes)
-        return offered.find((id) => id !== ctx.answers.writer) ?? ctx.answers.writer ?? null
+        // Never an implement-only writer: it cannot review.
+        const writerNow = ctx.answers.writer ?? null
+        return (
+          read.reviewer.find((id) => id !== writerNow) ??
+          read.reviewer[0] ??
+          (writerNow !== null && !isImplementOnlyAgent(writerNow) ? writerNow : 'none')
+        )
       }),
     validate: (answer, ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read.refused
-        const runtimes = read.runtimes
         return runtimeRefusal(answer, {
-          signedIn: offeredRuntimes(runtimes),
-          runtimes,
+          signedIn: read.reviewer,
+          runtimes: read.runtimes,
           kept: reviewerAtStart(ctx),
           orNone: true,
+          notOffered: read.notOffered,
         })
       }),
-    write: (answer, _inForce, ctx) =>
+    write: (answer, inForce, ctx, how) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read
-        const runtimes = read.runtimes
-        const signedIn: string[] = offeredRuntimes(runtimes)
+        const signedIn: string[] = read.reviewer
         const writerNow = ctx.answers.writer ?? null
         const writerBefore = writerAtStart(ctx)
         const reviewerBefore = reviewerAtStart(ctx)
@@ -1086,6 +1274,15 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
         if (leftover.refused !== null) return { refused: leftover.refused }
 
         ctx.answers.reviewer = answer
+        // ① for the reviewer: only where the default was taken, and a runtime the writer's note names is said once.
+        if (!how.asked && !how.flag && inForce === null && answer !== 'none') {
+          const writerNamed = (ctx.answers.passedOver?.writer ?? []).map((p) => p.id)
+          const passed = passedOverBefore(read, answer === writerNow ? '' : answer, [
+            ...writerNamed,
+            ...(writerNow === null ? [] : [writerNow]),
+          ])
+          if (passed.length > 0) ctx.answers.passedOver = { ...ctx.answers.passedOver, reviewer: passed }
+        }
         // Kept before the reviewer's model question, where it was said before (`init-golden` pins the place).
         if (answer !== 'none' && signedIn.filter((id) => id !== writerNow).length === 0) {
           ctx.log.push("the reviewer runs the writer's runtime, on its own default model, unless a model is named here")
@@ -1316,10 +1513,18 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     // typed yes (#436), and never without a terminal.
     systemDefault: (_ctx, mode) => Effect.succeed(mode.defaults || !mode.interactive ? 'no' : 'yes'),
     validate: choice('yes', 'no'),
-    write: (answer, _inForce, ctx) =>
+    presentation: {
+      label: 'trial',
+      group: 'attempt',
+      before: () => undefined,
+      value: (ctx) => ctx.answers.trial ?? { trial: 'not-run', because: 'no checks' },
+      format: (value) => trialText(value as TrialOutcome),
+    },
+    write: (answer, _inForce, ctx, how) =>
       Effect.gen(function* () {
         if (answer === 'no') {
-          ctx.answers.trial = { trial: 'not-run', because: 'declined' }
+          // Only a person's `no`, or `--check-build no`, is a decline; a default `no` is the defaults not running it.
+          ctx.answers.trial = { trial: 'not-run', because: how.asked || how.flag ? 'declined' : 'defaults' }
           return { wrote: false }
         }
         const port = ctx.ports.trial
@@ -1369,7 +1574,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   const tickets = entry('tickets', {
     presentation: presentation(
       'tickets',
-      'project',
+      'tickets',
       (v) => {
         const r = v.resolved()
         return {
@@ -1465,7 +1670,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   const landing = entry('landing', {
     presentation: presentation(
       'approve',
-      'attempt',
+      'tickets',
       (v) => {
         const proposed = v.resolved()?.recipe.steps.proposed ?? []
         return proposed.some((a) => 'human' in a)
@@ -1556,6 +1761,8 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
             : `go back to the writer (${v.judge}) up to ${v.rounds} times — each is a judge call and another writer run`,
       7.5,
       (before, value) => {
+        // The judge goes with an implement-only writer: say so, not that the writer is gone back to (#1540).
+        if (value.judge === null) return `${before.judge ?? 'none'} → no agent judge`
         const judge =
           before.judge === value.judge ? value.judge : `${before.judge ?? 'none'} → ${value.judge ?? 'none'}`
         const rounds = before.rounds === value.rounds ? value.rounds : `${before.rounds} → ${value.rounds}`
@@ -1645,12 +1852,12 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   const budget = entry('budget', {
     presentation: presentation(
       'budget',
-      'attempt',
+      'limits',
       (v) => {
         const r = v.resolved()
         return r === null ? v.get(['runtime', 'limits', 'run', 'usd']) : (ceilingOf(r.recipe).run.usd ?? null)
       },
-      (v) => (v === null ? 'no ceiling' : `$${v}`),
+      (v) => (v === null ? 'no dollar ceiling per agent run' : `up to $${Number(v).toFixed(2)} per agent run`),
     ),
     name: 'the spend ceiling',
     flag: '--budget <dollars>|none',

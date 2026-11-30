@@ -131,6 +131,39 @@ const pathOf = (fields: ToolCallFields): string | undefined => {
 }
 
 /**
+ * The agent's words across a turn, kept per message. Chunks of one message join with nothing
+ * between them (they are often cut mid-word); messages join with a blank line, so an outcome sent
+ * as its own message starts its own line. A message starts where `messageId` changes (ACP's own
+ * signal) between two chunks that both carry one, and otherwise after a `tool_call` or
+ * `tool_call_update` since the previous chunk. Pure: no IO.
+ */
+export function createMessageText() {
+  const done: string[] = []
+  let current = ''
+  let lastId: string | undefined
+  let toolSince = false
+  return {
+    chunk(text: string, messageId?: string | null) {
+      if (text === '') return
+      const id = typeof messageId === 'string' && messageId !== '' ? messageId : undefined
+      const split = id !== undefined && lastId !== undefined ? id !== lastId : toolSince
+      if (split) {
+        if (current !== '') done.push(current)
+        current = text
+      } else current += text
+      lastId = id
+      toolSince = false
+    },
+    toolCall() {
+      toolSince = true
+    },
+    text() {
+      return [...done, current].filter((s) => s !== '').join('\n\n')
+    },
+  }
+}
+
+/**
  * The tool calls of one run, merged as their updates arrive.
  *
  * A record is made when a call **finishes**, not when it is announced: an edit
@@ -206,6 +239,8 @@ export function acpFailure(profile: AcpProfile, end: TurnEnd): { kind: 'crash'; 
 interface SessionUpdate extends ToolCallFields {
   sessionUpdate: string
   content?: { type?: string; text?: string }
+  /** Chunks of one message share it; a change is a new message. Optional, and null is the same as absent. */
+  messageId?: string | null
 }
 
 /** The SDK's stream with `tap` shown each message the agent sent, unchanged. */
@@ -430,7 +465,7 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
       }
       const child = spawnAgent(spawn, launch.command, launch.args, { cwd: request.cwd, env: launch.env })
       const ledger = createToolLedger()
-      const chunks: string[] = []
+      const said = createMessageText()
       const pending = new Set<Promise<unknown>>()
       let calls = 0
       // Updates the agent sent, and updates the SDK accepted and handed on: a difference is one it rejected.
@@ -458,7 +493,7 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
         // The turn is over; so is everything the agent started.
         signalGroup(child, 'SIGKILL')
         request.signal?.removeEventListener('abort', onWall)
-        const text = chunks.join('')
+        const text = said.text()
         for (const title of ledger.unfinished()) note('unfinished', title)
         resume(
           Effect.succeed(
@@ -508,11 +543,12 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
       const onUpdate = (update: SessionUpdate) => {
         if (update.sessionUpdate === 'agent_message_chunk') {
           if (update.content?.type === 'text' && typeof update.content.text === 'string') {
-            chunks.push(update.content.text)
+            said.chunk(update.content.text, update.messageId)
           }
           return
         }
         if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return
+        said.toolCall()
         if (update.sessionUpdate === 'tool_call') {
           calls += 1
           note('tool', `${update.kind ?? 'other'}: ${update.title ?? update.toolCallId}`)
@@ -647,7 +683,7 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
                     detail: `the run's record is incomplete — ${recordFailures.join('; ')}`,
                   })
                 }
-                const text = chunks.join('')
+                const text = said.text()
                 finish(acpFailure(profile, { stopReason: (response as { stopReason?: string }).stopReason, text }))
               })
           },

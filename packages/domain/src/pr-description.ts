@@ -21,6 +21,8 @@ export interface DescribedPr {
   readonly summary: string | null
   /** In the order they landed. */
   readonly tickets: readonly DescribedTicket[]
+  /** Whether the project's tickets are GitHub issues: only then does a ticket's number name one (`Closes #n`). */
+  readonly ticketsAreIssues: boolean
 }
 
 export type PrSection = (pr: DescribedPr) => string | null
@@ -36,17 +38,18 @@ const ticketsSection: PrSection = (pr) => {
   const summarised = hasSummary(pr)
   // A ticket still open when this is written closes with the PR; GitHub ignores `Closes` on one already closed, and an
   // unreadable state is written as open.
-  const closing = pr.tickets.filter((t) => isGithubTicket(t.ticket) && t.open !== false)
+  const closing = pr.tickets.filter((t) => pr.ticketsAreIssues && isGithubTicket(t.ticket) && t.open !== false)
   const closes = closing.length === 0 ? null : closing.map((t) => `Closes #${t.ticket}`).join(', ')
   // With a summary it names the tickets; without one the list is the only content (0131 §5).
   const list = summarised
     ? []
     : pr.tickets.map((t) => {
-        const number = isGithubTicket(t.ticket) ? `#${t.ticket}` : null
+        const number = pr.ticketsAreIssues && isGithubTicket(t.ticket) ? `#${t.ticket}` : null
         const parts = [t.title, number === null ? null : t.title === '' ? number : `(${number})`].filter(
           (part): part is string => part !== null && part !== '',
         )
-        return `- ${parts.join(' ')}`
+        // A ticket with neither a title nor a number to show is named by its id.
+        return `- ${parts.length === 0 ? t.ticket : parts.join(' ')}`
       })
   const body = [list.length === 0 ? null : list.join('\n'), closes].filter((part): part is string => part !== null)
   if (body.length === 0) return null

@@ -1367,3 +1367,43 @@ describe('the plan reduced into the rail (#781)', () => {
     expect(renderToStaticMarkup(<Rail progress={null} live={false} />)).toBe('')
   })
 })
+
+// --- #1546: a judge that was never asked is neither a bug nor an empty step ---
+
+describe('a judge at proposed whose reason did not come up', () => {
+  const JUDGE = 'send findings back to the writer'
+
+  function landedWithJudge(): Envelope[] {
+    seq = 0n
+    return [
+      at('2026-09-15T17:12:30Z', 'RunStarted', {
+        ticketId: 'ticket-lingtai-55',
+        invocation: { command: 'claude', args: [], limits: { turns: 150, wallMs: 3_600_000 } },
+      }),
+      at('2026-09-15T17:12:30Z', 'StepsResolved', {
+        runId: 'pass-170',
+        configHash: 'abc',
+        steps: STEPS.map((step) => ({ step, actions: step === 'proposed' ? [JUDGE] : [] })),
+        recipe: { steps: { proposed: [{ name: JUDGE, judge: 'claude-code', when: 'findings' }] } },
+      }),
+    ]
+  }
+
+  it('draws the segment skipped, with its normal label, and says why on hover', () => {
+    const html = renderToStaticMarkup(
+      <LandedRow card={card({ state: 'landed' }, landedWithJudge(), PLAN, true)} showProject={false} issue={null} />,
+    )
+
+    expect(segments(html)[STEPS.indexOf('proposed')]).toBe('skipped')
+    expect(cellsAt(html, 'proposed')).toEqual(['t-skipped'])
+    const label = labels(html).find(([, name]) => name === 'proposed')
+    expect(label?.[0]).not.toBe('l-bad')
+    expect(label?.[0]).not.toBe('l-off')
+
+    const title = new RegExp(`<li class="seg s-skipped" title="([^"]*${JUDGE}[^"]*)"`).exec(html)?.[1] ?? ''
+    expect(title).toContain(JUDGE)
+    expect(title).toContain('findings')
+    expect(title).not.toContain("Lingtai's bug")
+    expect(title).not.toContain('Lingtai&#x27;s bug')
+  })
+})

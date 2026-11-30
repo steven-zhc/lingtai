@@ -67,7 +67,18 @@ import { paint, stateInk } from '@lingtai/env/colour'
 import { eventStore, log, readThroughSnapshot } from '@lingtai/event-store'
 import { loadProjectsEffect } from '@lingtai/project'
 import { describeArm, describeWaitLines, describeWait, readTasksEffect, type TaskCard } from '@lingtai/projector'
-import { branchOf, modeOf, queueOf, selectionOf, ticketSourceOf, type TicketSource } from '@lingtai/recipe/settings'
+import {
+  atOnceText,
+  attemptsAtOnce,
+  branchOf,
+  modeOf,
+  queueOf,
+  selectionOf,
+  ticketSourceOf,
+  type AtOnce,
+  type CeilingRead,
+  type TicketSource,
+} from '@lingtai/recipe/settings'
 import { mirrorBranchShaEffect } from '@lingtai/repo'
 import { Effect } from 'effect'
 
@@ -379,6 +390,8 @@ export type StatusFilter =
       /** `describeFilter`'s words, as key/value pairs (`filterFacts`). */
       facts: (readonly [string, string])[]
       recipe: string
+      /** How many attempts may run at once under a ceiling read, by the one rule (`attemptsAtOnce`); absent in a report built by hand. */
+      atOnceFor?: (ceiling: CeilingRead) => AtOnce
       ref: string
       kinds: string[]
       exclude: string[]
@@ -424,6 +437,8 @@ export interface StatusReport {
   spendUnknown?: { reason: string; runs: number }[]
   /** The day's ceiling; absent when none is configured and none stands. */
   ceiling?: CeilingFacts | { unread: string }
+  /** Whether the configured daily ceiling is set, three-valued: a figure that could not be read is neither (#1555). */
+  ceilingRead?: CeilingRead
   /** When the report was read, for the words that say `14:20` rather than a date. */
   now?: Date
 }
@@ -478,6 +493,7 @@ export const readStatus = (
             ok: true,
             facts: [...filterFacts(filter)],
             recipe: filter.configHash,
+            atOnceFor: (ceiling) => attemptsAtOnce(filter.recipe, ceiling),
             ref: filter.ref,
             kinds: [...filter.kinds],
             exclude: [...filter.exclude],
@@ -768,12 +784,17 @@ export const readStatus = (
     }
     const spend = yield* Effect.suspend(() => (reading.spendLine ?? daySpendLine)(controlState))
     let configured: number | undefined
+    let ceilingRead: CeilingRead
     try {
       configured = (reading.configuredCeiling ?? machineDayCeiling)()
-    } catch {
+      ceilingRead = configured === undefined ? 'unset' : 'set'
+    } catch (err) {
       // Unparsable: a `reached` in the log still prints, and the sentence says the figure could not be read.
       configured = undefined
+      ceilingRead = { unread: err instanceof Error ? err.message : String(err) }
     }
+    // The control-state read failing (`ceilingUnreadLine`) leaves the number unknown too, whatever the configuration says.
+    if (controlState === null) ceilingRead = { unread: (control as { unread: string }).unread }
     const facts = controlState === null ? undefined : ceilingFacts(controlState, readAt, configured)
     const ceiling: CeilingFacts | { unread: string } | undefined =
       controlState === null ? { unread: (control as { unread: string }).unread } : facts
@@ -781,6 +802,7 @@ export const readStatus = (
       projects: out,
       message: null,
       now: readAt,
+      ceilingRead,
       ...(ceiling === undefined ? {} : { ceiling }),
       spend: spend.text,
       ...(spend.unknownWhy === null ? {} : { spendUnknown: spend.unknownWhy }),
@@ -835,7 +857,13 @@ export function renderStatus(
     lines.push(
       section(
         'Project',
-        keyValues([['base', p.base ?? '(unrecorded)'], ...p.filter.facts.map(([k, v]) => [k, v] as const)]),
+        keyValues([
+          ['base', p.base ?? '(unrecorded)'],
+          ...(p.filter.ok && p.filter.atOnceFor !== undefined && report.ceilingRead !== undefined
+            ? [['at once', atOnceText(p.filter.atOnceFor(report.ceilingRead))] as const]
+            : []),
+          ...p.filter.facts.map(([k, v]) => [k, v] as const),
+        ]),
       ),
     )
 
@@ -978,6 +1006,10 @@ export function statusJson(report: StatusReport, all = false): Record<string, un
         project: p.project,
         locks: 'unread' in p.locks ? p.locks : p.locks.map(lockJson),
         base: p.base,
+        atOnce:
+          p.filter.ok && p.filter.atOnceFor !== undefined && report.ceilingRead !== undefined
+            ? p.filter.atOnceFor(report.ceilingRead)
+            : null,
         filter: p.filter.ok
           ? {
               ok: true,

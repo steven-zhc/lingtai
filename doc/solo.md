@@ -7,6 +7,7 @@ What changes from those chapters:
 - Every ticket with a kind label and no hold is taken, and a new solo recipe asks for no assignee. A recipe switched from team keeps its `source.assignee.take`, so with `mine` an unassigned ticket is still skipped; set it to `all` to drop that.
 - Work lands on `branch.main`.
 - A landed ticket is closed.
+  A local project set up before #1562 has no `end:` close in its recipe, so its landed tickets stay open: add the two `END_ACTIONS` entries (`close the ticket when landed`, `close the ticket when a person ended it`) under `steps.end` in `~/.lingtai/<project>/recipe.yml`, or close a landed ticket with `lingtai ticket close <n>`.
 - There is no PR page and no `lingtai pr` step: `lingtai pr submit` is refused in a solo project.
 
 ## Where work lands
@@ -21,3 +22,7 @@ In both, the value is in the recipe, and editing `branch.main` there moves it.
 ## Switching
 
 Edit the recipe; nothing moves a project between the modes by itself. A recipe that names no `mode` is solo, and an existing project stays as it is until you change it. [Upgrading to 0.16](upgrading-to-0.16.md#4-switching-to-team-if-you-want-it) has the YAML for going to team, and [the recipe](recipe.md) has the keys. Team refuses `take: all` and `take: unassigned`; solo refuses `branch.personal`.
+
+## Next
+
+[Setting up the agents](agents.md)

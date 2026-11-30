@@ -64,7 +64,14 @@ import { STEPS, type Step } from '@lingtai/domain'
 
 import { maxTurns, parseDuration, type TurnLimit } from './duration.ts'
 import { isBuiltInJudge } from './judges.ts'
-import { DiscussAgent, type QueueSettings, type Recipe, type StepAction, type TicketSource } from './recipe.ts'
+import {
+  DiscussAgent,
+  type AssigneeRule,
+  type QueueSettings,
+  type Recipe,
+  type StepAction,
+  type TicketSource,
+} from './recipe.ts'
 
 export type { TicketSource } from './recipe.ts'
 
@@ -431,6 +438,24 @@ export function remoteOf(recipe: Recipe): string | null {
 }
 
 /**
+ * Where a PR goes, in the words a person reads — never what the conductor does (`prHostOf` answers that, and has two
+ * answers): `github` where the recipe names no remote, `local` where the remote is a path (a branch is pushed into
+ * that checkout, for the person to merge into main), `remote` for any other URL.
+ */
+export type PrDestination =
+  | { readonly kind: 'github' }
+  | { readonly kind: 'remote'; readonly url: string }
+  | { readonly kind: 'local'; readonly checkout: string }
+
+export function prDestinationOf(recipe: Recipe): PrDestination {
+  const remote = remoteOf(recipe)
+  if (remote === null) return { kind: 'github' }
+  return remote.startsWith('/') || remote.startsWith('~')
+    ? { kind: 'local', checkout: remote }
+    : { kind: 'remote', url: remote }
+}
+
+/**
  * Whose tickets this project takes — **`queue:`'s fourth field**. At the top
  * level it is `source.assignee`, beside the other three (#1356); `runtime.assignee`
  * is an old spelling that `oldSpellingsIn` refuses and `lingtai doctor --fix`
@@ -451,6 +476,28 @@ export function remoteOf(recipe: Recipe): string | null {
  */
 export function assigneeOf(recipe: Recipe): Recipe['source']['assignee'] {
   return takeAt(recipe)?.assignee ?? recipe.source.assignee
+}
+
+/**
+ * What the queue takes for, given the assignee rule and the selection: `all`, `mine` or `unassigned`.
+ *
+ * **On the local store every ticket is the person's** (0130 §3): it tracks no assignee, so every
+ * listing row has none, and *mine* is everyone. **In team mode the rule is `mine`** whatever the parsed
+ * `take` says: a written `all` or `unassigned` was refused when the recipe resolved, so the `all` that
+ * arrives here can only be the schema's default (#1310). Absent is `all`.
+ */
+export function effectiveTakeOf(rule: AssigneeRule | undefined, selection: Selection): 'all' | 'mine' | 'unassigned' {
+  if (selection.tickets === 'db') return 'all'
+  return selection.mode === 'team' ? 'mine' : (rule?.take ?? 'all')
+}
+
+/**
+ * The login the queue takes tickets for, or null when it takes for no one in particular — what a ticket
+ * must be assigned to for the next pass to take it. Reads `assigneeOf`, so a `queue:` declared at `claim` wins.
+ */
+export function assigneeTakenFor(recipe: Recipe): string | null {
+  const rule = assigneeOf(recipe)
+  return effectiveTakeOf(rule, selectionOf(recipe)) === 'mine' ? (rule?.login ?? null) : null
 }
 
 /**
@@ -505,3 +552,28 @@ export function selectionOf(recipe: Recipe): Selection {
  * all (`assigneeSkip`).
  */
 const EVERYONE = { take: 'all' } as const
+
+/** Whether a daily ceiling is set: `unread` where the figure could not be read, and why. */
+export type CeilingRead = 'set' | 'unset' | { unread: string }
+
+/** How many attempts may run at once, and where that is a clamp, why. */
+export type AtOnce = { atOnce: number; clamped: null } | { atOnce: 1; clamped: 'no-ceiling' } | { unknown: string }
+
+/** The reason a clamp to one is given, said once for the conductor, the card and `lingtai status`. */
+export const NO_CEILING_REASON = 'no daily ceiling is set, so one attempt runs in all'
+
+/**
+ * How many attempts may run at once: the recipe's number (`concurrencyOf`) while a daily ceiling is set,
+ * and one in all without it. The one rule the conductor, the setup card and `lingtai status` share.
+ */
+export function attemptsAtOnce(recipe: Recipe, ceiling: CeilingRead): AtOnce {
+  if (typeof ceiling === 'object') return { unknown: ceiling.unread }
+  if (ceiling === 'unset') return { atOnce: 1, clamped: 'no-ceiling' }
+  return { atOnce: concurrencyOf(recipe), clamped: null }
+}
+
+/** The line a person reads for `attemptsAtOnce`'s answer. */
+export function atOnceText(a: AtOnce): string {
+  if ('unknown' in a) return `unknown — ${a.unknown}`
+  return a.clamped === null ? String(a.atOnce) : `${a.atOnce} — ${NO_CEILING_REASON}`
+}

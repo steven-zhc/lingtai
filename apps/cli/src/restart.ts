@@ -95,7 +95,7 @@ import { doctorReportEffect } from './doctor.ts'
 import { lift } from './exit.ts'
 import { SHUTDOWN_BOARD_ONLY, START_BOARD_ONLY, type LockQueue } from './service.ts'
 import { noSteps, type Steps } from './steps.ts'
-import { WALL_LIMIT } from './wall-limit.ts'
+import { wallLimitNow } from './wall-limit.ts'
 
 /** How often the lock is asked about while a drain is in flight. */
 const POLL_MS = 2_000
@@ -724,6 +724,8 @@ export interface RestartFacts {
   /** The whole control stream, reduced. */
   control: () => Effect.Effect<Pick<ControlState, 'shutdown'>, unknown>
   inFlight: () => Effect.Effect<string[], unknown>
+  /** The wait sentence's limits, from the registered projects' recipes (`wallLimit`, #1542). Never fails. */
+  limits: () => Effect.Effect<string>
   ask: (by: string, reason: string, timeoutMs: number | null, force: boolean) => Effect.Effect<Asking, unknown>
   /** `controlWatermark`: where `ctl-conductor` is now. */
   watermark: () => Effect.Effect<number, unknown>
@@ -749,6 +751,7 @@ export function liveFacts(): RestartFacts {
       }),
     control: () => readControlEffect(),
     inFlight: () => inFlightEffect(),
+    limits: () => wallLimitNow(),
     ask: (by, reason, timeoutMs, force) => requestShutdownUnlessStandingEffect(by, reason, timeoutMs, undefined, force),
     watermark: () => controlWatermarkEffect(),
     startAfter: (version) => startAfterEffect(version),
@@ -1058,11 +1061,12 @@ export const prepareRestart = (
         )
       }
       const held = yield* recovering(facts.inFlight(), () => [] as string[])
+      const limits = yield* facts.limits()
       log(paint.held(`draining ${before.conducting ?? 'the daemon'} — ${describeInFlight(held)}.`))
       log(
         paint.muted(
           drainTimeoutMs === null
-            ? `an attempt is the agents, the steps and the merge lane. What one may spend is ${WALL_LIMIT}. It is waiting, not hung.`
+            ? `an attempt is the agents, the steps and the merge lane. What one may spend is ${limits}. It is waiting, not hung.`
             : `the daemon gives up after ${Math.round(drainTimeoutMs / 1000)}s and exits with its agent still running, which the next conductor kills.`,
         ),
       )

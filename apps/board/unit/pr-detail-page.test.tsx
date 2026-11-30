@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   load: vi.fn(),
   views: vi.fn(),
   pause: vi.fn(),
+  hostPull: vi.fn(),
 }))
 
 vi.mock('../src/lib/locks.ts', async (orig) => ({
@@ -24,6 +25,7 @@ vi.mock('../src/lib/prs.ts', async (orig) => ({
   ...(await orig<object>()),
   loadPrDetail: m.load,
   placeViewsOf: m.views,
+  readHostPull: m.hostPull,
 }))
 vi.mock('../src/app/lock-banner.tsx', async (orig) => ({
   ...(await orig<object>()),
@@ -189,5 +191,65 @@ describe('the listing error', () => {
   it('shows the onboard listing’s message when only it fails', async () => {
     const text = await run(Promise.resolve([]), Promise.reject(new Error('onboard down')))
     expect(text).toContain('onboard down')
+  })
+})
+
+describe('the breadcrumb tail streams in', () => {
+  const tailOf = async (raw: string): Promise<unknown> => {
+    const bar = pendingBar()
+    bar.answer()
+    const tree = await page(raw)
+    let found: El | undefined
+    walk(tree as ReactNode, (el) => {
+      if (found === undefined && 'load' in el.props && 'n' in el.props && !('project' in el.props)) found = el
+    })
+    if (found === undefined) throw new Error('no tail element in the tree')
+    return found.type(found.props)
+  }
+
+  it('is the name the detail load computed', async () => {
+    m.load.mockReturnValue(Promise.resolve([{ kind: 'team', view: { kind: 'pr', header: { name: 'PR #6' } } }, []]))
+    expect(await tailOf('1')).toBe('PR #6')
+  })
+  it('falls back to the address when the read failed', async () => {
+    m.load.mockReturnValue(Promise.resolve([{ kind: 'failed', error: 'x' }, []]))
+    expect(await tailOf('1')).toBe('PR 1')
+  })
+  it('falls back to the address when the load rejects', async () => {
+    m.load.mockReturnValue(Promise.reject(new Error('boom')))
+    expect(await tailOf('1')).toBe('PR 1')
+  })
+})
+
+describe('one host request per render (#1549)', () => {
+  it('asks the code host once, and hands that one answer to the poster line and to the pr-fix offer', async () => {
+    const bar = pendingBar()
+    bar.answer()
+    const host = deferred<unknown>()
+    m.hostPull.mockReset().mockReturnValue(host.promise)
+    const view = { kind: 'pr', n: 7, fix: { kind: 'link', href: 'https://x/new' } }
+    m.load.mockReturnValue(Promise.resolve([{ kind: 'team', ask: 88, status: 'in-review', view }, []]))
+    const el = detailOf(await page('7'))
+    const tree = await el.type(el.props)
+    const readers: unknown[] = []
+    walk(tree as ReactNode, (e) => {
+      if (e.type.name === 'PrHostLine' || e.type.name === 'PrFixSlot') readers.push(e.props.read)
+    })
+    expect(readers).toHaveLength(2)
+    expect(readers[0]).toBe(host.promise)
+    expect(readers[1]).toBe(host.promise)
+    expect(m.hostPull).toHaveBeenCalledTimes(1)
+    expect(m.hostPull).toHaveBeenCalledWith('p', 88)
+  })
+
+  it('asks nothing where the PR has no host number', async () => {
+    const bar = pendingBar()
+    bar.answer()
+    m.hostPull.mockReset()
+    const view = { kind: 'pr', n: 7, fix: null }
+    m.load.mockReturnValue(Promise.resolve([{ kind: 'team', ask: null, status: 'in-review', view }, []]))
+    const el = detailOf(await page('7'))
+    await el.type(el.props)
+    expect(m.hostPull).not.toHaveBeenCalled()
   })
 })

@@ -17,13 +17,14 @@ import {
   GENERATED_SECTIONS,
   firstFrozenSha,
   isOpen,
+  mergeCommands,
   prDescription,
   prStepRows,
   prWaitOf,
   reducePr,
   summaryEditTransition,
 } from '@lingtai/domain'
-import { type Recipe, ceilingOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
+import { type Recipe, assigneeTakenFor, ceilingOf, prDestinationOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import type { Tone } from '../app/object-title.tsx'
@@ -34,7 +35,9 @@ import {
   DRAFT_NAME,
   type DraftTicket,
   type PrRead,
+  STEP_LABELS,
   WAIT_WORDS,
+  waitWord,
   UNFOLLOWED_WHY,
   failingChecks,
   failingRun,
@@ -51,6 +54,9 @@ export const githubHosted = (recipe: Recipe): boolean => remoteOf(recipe) === nu
 /** Whether the project's *tickets* are on GitHub (`source.tickets`): a different axis from where the PR is pushed. */
 export const ticketsOnGitHub = (recipe: Recipe): boolean => ticketSourceOf(recipe) === 'github'
 
+/** Why a local project's PR has no CI: it is a branch in the person's checkout, nothing hosts it. */
+const LOCAL_NO_CI = 'there is no CI: the PR is a branch in your checkout'
+
 // ── The ticket a person opens for a change the review asked for ────────────────────────────────────────────────────
 
 export type PrFixLink =
@@ -58,7 +64,7 @@ export type PrFixLink =
   | { readonly kind: 'command'; readonly command: string; readonly note: string }
 
 /**
- * *New pr-fix ticket* (0130 §5: *opened from the PR's page the label is put on for the person*). **The board creates no
+ * *New pr-fix ticket* (0131 §8: *opened from the PR's page the label and the assignee the queue takes for are put on for the person*). **The board creates no
  * issue** — it fills in what it knows (what the PR waits on, and for a red CI run every failing check with its link),
  * and the person reads it, adds what only they know, and submits it. On GitHub it is the new-issue form with the label,
  * a title and a body put in; on a project with no GitHub host it is the command, and the line to write.
@@ -143,25 +149,28 @@ function prFixDraft(
       ? `${failing.length} failing checks`
       : named.join(', ') + (failing.length > named.length ? `, and ${failing.length - named.length} more` : '')
 
-  let title = `pr-fix for ${name}: `
+  let suffix = ''
   let problem = ''
   let want = ''
   if (wait !== null) {
-    const words = WAIT_WORDS[wait.reason]
+    const words = waitWord(wait.reason, wait.step)
     if (failing.length > 0) {
-      title += `CI red in ${namedWords}`
+      suffix = `CI red in ${namedWords}`
       problem = `CI is red on ${name}${headWords}: ${namedWords}.`
       want = "CI is green on the PR's next head."
     } else {
-      title += words
+      suffix = words
       const detail = wait.detail.trim()
       problem = `${words} on ${name}${headWords}${detail === '' ? '.' : `: ${cut(detail, keep.detail)}${/[.!?]$/.test(detail) ? '' : '.'}`}`
     }
   }
 
+  const title = suffix === '' ? `pr-fix for ${name}` : `pr-fix for ${name}: ${suffix}`
+  const stateWord = pr?.status != null && POSTER[pr.status] !== undefined ? POSTER[pr.status]!.toLowerCase() : null
   const prUrl = pr?.host?.url ?? null
   const facts = [
     name,
+    stateWord,
     pr?.prBranch ? `branch \`${cut(pr.prBranch, keep.branch)}\`` : null,
     sha === null ? null : `head \`${sha}\``,
   ]
@@ -200,6 +209,8 @@ export function prFixTicketLink(input: {
   readonly name: string
   /** The PR's state, which holds what it waits on; null where there is no PR (the board's fallback link). */
   readonly pr?: PrState | null
+  /** The login the queue takes for (`assigneeTakenFor`), put on the form so the ticket is taken; null where the queue takes any. */
+  readonly assignee: string | null
 }): PrFixLink | null {
   if (!input.github) {
     return {
@@ -211,6 +222,7 @@ export function prFixTicketLink(input: {
   if (input.owner === null || input.owner === '') return null
   const urlOf = (title: string, body: string): string =>
     `https://github.com/${input.owner}/${input.project}/issues/new?labels=${encodeURIComponent(PR_FIX_LABEL)}` +
+    (input.assignee === null ? '' : `&assignees=${encodeURIComponent(input.assignee)}`) +
     `&title=${encodeURIComponent(wellFormed(title))}&body=${encodeURIComponent(wellFormed(body))}`
   // The most checks that fit, measured on the encoded URL; the "N more" line is held back for until the last one fits.
   // When even none fits, the draft keeps less of its names, detail and branch, tier by tier.
@@ -248,6 +260,15 @@ export function hostLine(pr: Pick<PrState, 'status'>, read: HostRead): { text: s
   }
   if (read.state === 'closed') return { text: read.merged ? 'merged on GitHub' : 'closed on GitHub', failed: false }
   return { text: read.draft ? 'a draft on GitHub' : 'open on GitHub', failed: false }
+}
+
+/**
+ * Whether *New pr-fix ticket* is still offered given the host's word: withheld only when the host says the PR has ended,
+ * since a PR merged or closed there cannot take one though the log has not learned it yet. A failed read keeps it —
+ * unknown is not *ended*.
+ */
+export function fixOffered(read: HostRead): boolean {
+  return !(read.kind === 'ok' && read.state === 'closed')
 }
 
 // ── The page ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -292,7 +313,13 @@ export interface PageSummary {
   readonly generated: string
   readonly notes: readonly string[]
   readonly saveLabel: string
+  /** The section's heading: where the description goes depends on where the PR does. */
+  readonly heading: string
 }
+
+export type PageFix =
+  | { readonly kind: 'link'; readonly href: string }
+  | { readonly kind: 'command'; readonly command: string; readonly note: string }
 
 export interface PageWait {
   readonly word: string
@@ -326,8 +353,14 @@ export interface PrPageView {
   readonly summary: PageSummary | null
   readonly wait: PageWait | null
   readonly buttons: readonly Button[]
-  readonly fixCommand: { readonly command: string; readonly note: string } | null
+  /**
+   * The *New pr-fix ticket* offer, apart from `buttons` so the page can withhold it once the code host says the PR has
+   * ended (`fixOffered`): a link to the form, or the command to run for a local ticket source.
+   */
+  readonly fix: PageFix | null
   readonly doNote: string | null
+  /** A local project's PR in review: the commands that merge its branch into main; null on every other. */
+  readonly merge: { readonly main: string; readonly commands: readonly string[] } | null
   /** The `fixing:` lines: a link to each pr-fix ticket on this PR, in place of *New pr-fix ticket* (#1506). */
   readonly fixing?: readonly { readonly text: string; readonly href: string }[]
   readonly facts: readonly { readonly label: string; readonly value: string }[]
@@ -419,17 +452,6 @@ export interface PrPageInput {
   /** The pr-fix tickets read for this PR (#1506); null or absent where nothing was asked. */
   readonly fixes?: PrFixRead | null
   readonly now: Date
-}
-
-const STEP_LABELS: Record<string, string> = {
-  sync: 'Bring main in',
-  build: 'Build',
-  summary: 'Summary',
-  push: 'Push',
-  open: 'Open the draft PR',
-  ci: 'CI',
-  topup: 'Extend the summary',
-  ready: 'Ready for review',
 }
 
 const STRIP: readonly Omit<StripState, 'mode'>[] = [
@@ -553,13 +575,16 @@ const last = <T>(xs: readonly T[], f: (x: T) => boolean): T | undefined => {
 }
 
 function stepRows(pr: PrState, events: readonly Envelope[], names: readonly string[], recipe: Recipe): PageStep[] {
+  const where = prDestinationOf(recipe)
+  const local = where.kind === 'local' ? where.checkout : null
   const pass = lastPass(events)
   const times = stepDurations(events)
   const synced = last(pass, (e) => e.type === 'BranchSynced')?.data as PayloadOf<'BranchSynced'> | undefined
   const pushed = last(pass, (e) => e.type === 'PrPushed')?.data as PayloadOf<'PrPushed'> | undefined
   const view = prWaitOf(pr, {
     project: pr.project ?? '',
-    checkout: null,
+    checkout: local,
+    local: local !== null,
     conflictResolutions: ceilingOf(recipe).attempt.conflictResolutions,
   })
   const notWritten = (at: string) => {
@@ -575,7 +600,8 @@ function stepRows(pr: PrState, events: readonly Envelope[], names: readonly stri
     pr.status === 'in-progress' || pr.status === 'requested' ? rows.find((r) => r.status === 'pending') : undefined
   const out: PageStep[] = []
   for (const row of rows) {
-    const label = STEP_LABELS[row.step] ?? row.step
+    const label =
+      local !== null && row.step === 'open' ? 'Push the branch into your checkout' : (STEP_LABELS[row.step] ?? row.step)
     const ms = times.get(row.step)
     const duration = ms === undefined || ms <= 0 ? null : span(ms)
     const base = { step: row.step, label, duration, link: null as PageStep['link'] }
@@ -586,8 +612,10 @@ function stepRows(pr: PrState, events: readonly Envelope[], names: readonly stri
         mark: '—',
         text:
           row.step === 'ci'
-            ? `no CI step — ${UNFOLLOWED_WHY}`
-            : 'opening the PR and marking it ready is yours to do on this remote',
+            ? `no CI step — ${local === null ? UNFOLLOWED_WHY : LOCAL_NO_CI}`
+            : local === null
+              ? 'opening the PR and marking it ready is yours to do on this remote'
+              : 'nothing to mark ready: merge the branch into main',
         duration: null,
       })
       continue
@@ -615,7 +643,10 @@ function stepRows(pr: PrState, events: readonly Envelope[], names: readonly stri
         ...base,
         status: 'waiting',
         mark: '✕',
-        text: view !== null ? `${WAIT_WORDS[view.reason]} — ${view.detail}` : (pr.wait?.detail ?? 'waiting'),
+        text:
+          view !== null
+            ? `${view.kind === 'plain' ? waitWord(view.reason, view.step) : WAIT_WORDS[view.reason]} — ${view.detail}`
+            : (pr.wait?.detail ?? 'waiting'),
         duration: null,
         link: run === null ? null : { label: 'runs ↗', href: run },
       })
@@ -646,7 +677,7 @@ function stepRows(pr: PrState, events: readonly Envelope[], names: readonly stri
     } else if (row.step === 'build') {
       text = 'built'
     } else if (row.step === 'push') {
-      text = `${pushed?.found === 'existing' ? 'already on the branch' : 'pushed'} · ${short(pushed?.headSha ?? row.headSha)} → ${pr.prBranch ?? 'the PR branch'}`
+      text = `${pushed?.found === 'existing' ? 'already on the branch' : 'pushed'} · ${short(pushed?.headSha ?? row.headSha)} → ${pr.prBranch ?? 'the PR branch'}${local === null ? '' : ` into ${local}`}`
     } else if (row.step === 'ci') {
       if (pr.ciSkipped !== null && pr.checks === null) {
         text = `no CI step — ${pr.ciSkipped.why}`
@@ -715,12 +746,13 @@ const checkRows = (pr: PrState): PageCheck[] =>
   }))
 
 /** The generated rest of the description: what the daemon regenerates from the log, under the person's summary. */
-export function generatedBody(pr: PrState, facts: PrPageInput['facts']): string {
+export function generatedBody(pr: PrState, facts: PrPageInput['facts'], ticketsAreIssues: boolean): string {
   return prDescription(
     {
       title: null,
       // Only whether there is a summary: it decides what the tickets section writes, and its text is not shown here.
       summary: pr.summary?.text ?? null,
+      ticketsAreIssues,
       tickets: pr.tickets.map((t) => {
         const read = facts?.find((f) => f.ticket === t.ticket)
         return { ...t, open: read?.open ?? null }
@@ -730,7 +762,7 @@ export function generatedBody(pr: PrState, facts: PrPageInput['facts']): string 
   ).body
 }
 
-/** The drawing's width: the card's, as a viewBox; the SVG scales to it and nothing scrolls sideways. */
+/** The drawing's least width: it is drawn 1:1 and scrolls sideways when the card is narrower (`ScrollEnd`). */
 const DRAWING_WIDTH = 1000
 
 function drawingOf(
@@ -750,6 +782,8 @@ export function prPage(input: PrPageInput): PrPageView {
   const main = recipe.branch.main
   const personal = recipe.branch.personal ?? main
   const github = githubHosted(recipe)
+  const dest = prDestinationOf(recipe)
+  const local = dest.kind === 'local' ? dest.checkout : null
   if (pr === null) return draftPage(input, main, personal)
 
   const name = prName(pr)
@@ -766,9 +800,16 @@ export function prPage(input: PrPageInput): PrPageView {
 
   // Do — only what the state allows.
   const buttons: Button[] = []
-  let fixCommand: PrPageView['fixCommand'] = null
+  let fixOffer: PageFix | null = null
   let doNote: string | null = null
-  const fix = prFixTicketLink({ project, owner: input.owner, github: ticketsOnGitHub(recipe), name, pr })
+  const fix = prFixTicketLink({
+    project,
+    owner: input.owner,
+    github: ticketsOnGitHub(recipe),
+    name,
+    pr,
+    assignee: assigneeTakenFor(recipe),
+  })
   // Only a PR that is waiting or in review can be fixed now; the read may also have been made for History alone.
   const fixing =
     pr.status === 'waiting' || pr.status === 'in-review'
@@ -778,17 +819,19 @@ export function prPage(input: PrPageInput): PrPageView {
         : NOT_FIXING
   const addFix = () => {
     if (fix === null || fixing.tickets.length > 0) return
-    if (fix.kind === 'link') buttons.push({ kind: 'link', label: 'New pr-fix ticket', href: fix.href })
-    else fixCommand = { command: fix.command, note: fix.note }
+    fixOffer =
+      fix.kind === 'link' ? { kind: 'link', href: fix.href } : { kind: 'command', command: fix.command, note: fix.note }
   }
   const wait =
     pr.status === 'waiting'
       ? prWaitOf(pr, {
           project,
-          checkout: null,
+          checkout: local,
+          local: local !== null,
           conflictResolutions: ceilingOf(recipe).attempt.conflictResolutions,
         })
       : null
+  let merge: PrPageView['merge'] = null
   let waitView: PageWait | null = null
 
   if (pr.status === 'requested') doNote = 'submitted — it is served when a conductor runs'
@@ -833,7 +876,7 @@ export function prPage(input: PrPageInput): PrPageView {
         if (run !== null) buttons.push({ kind: 'link', label: 'Open the run ↗', href: run })
       }
       waitView = {
-        word: WAIT_WORDS[wait.reason],
+        word: waitWord(wait.reason, wait.step),
         detail: wait.detail,
         lines: wait.reason === 'draft-unsupported' ? [] : [`stopped at ${STEP_LABELS[wait.step] ?? wait.step}`],
         byHand: wait.commands,
@@ -842,6 +885,10 @@ export function prPage(input: PrPageInput): PrPageView {
   } else if (pr.status === 'in-review') {
     addFix()
     if (pr.host !== null) buttons.push({ kind: 'link', label: 'Review on GitHub ↗', href: pr.host.url })
+    if (local !== null && pr.host === null) {
+      doNote = `the PR is ${pr.prBranch ?? 'the PR branch'} in your checkout; merge it into ${pr.main ?? main} there — Lingtai sees the merge itself`
+      merge = { main: pr.main ?? main, commands: mergeCommands(pr, local) }
+    }
   } else if (pr.status === 'merged') doNote = 'its tickets are closed'
   else if (pr.status === 'closed') doNote = 'closed without merging — its tickets are back in the draft'
   else if (pr.status === 'refused') doNote = pr.refusal?.detail ?? 'the submit was refused'
@@ -855,7 +902,9 @@ export function prPage(input: PrPageInput): PrPageView {
   const notes: string[] = []
   if (pr.summaryNotWritten !== null) notes.push(`no summary: ${pr.summaryNotWritten}`)
   if (editedAt !== null) notes.push(`edited by you ${day(editedAt)} · the Closes lines are kept`)
-  if (pr.descriptionOwed) {
+  if (local !== null) {
+    // Nowhere to paste it: the PR is a branch in the person's checkout.
+  } else if (pr.descriptionOwed) {
     notes.push(
       github
         ? "GitHub's copy is behind; Lingtai puts it there on its next pass"
@@ -866,10 +915,13 @@ export function prPage(input: PrPageInput): PrPageView {
   const summary: PageSummary = {
     text: pr.summary?.text ?? '',
     editable: edit.kind === 'request',
-    refusal: edit.kind === 'refused' ? edit.detail : null,
-    generated: generatedBody(pr, input.facts),
+    // An ended PR's refusal was written for `lingtai pr summary --file`, not for a person: the field is read-only and
+    // says nothing. The other refusals on a team PR page are not reachable (the probe is non-empty, there is a PR).
+    refusal: edit.kind === 'refused' && isOpen(pr) ? edit.detail : null,
+    generated: generatedBody(pr, input.facts, ticketsOnGitHub(recipe)),
     notes,
     saveLabel: 'Save',
+    heading: dest.kind === 'local' ? 'Summary — what this PR holds' : "Summary — the PR's description on GitHub",
   }
 
   // Facts.
@@ -877,6 +929,7 @@ export function prPage(input: PrPageInput): PrPageView {
   const head = pr.lastPushed ?? pr.target ?? pr.frozenSha
   const synced = last(events, (e) => e.type === 'BranchSynced')
   const facts: { label: string; value: string }[] = [
+    { label: 'Lingtai id', value: pr.n === null ? '?' : String(pr.n) },
     { label: 'Branch', value: pr.prBranch ?? '?' },
     { label: 'Base', value: pr.main ?? main },
     { label: 'Head', value: `${short(head)}${pr.lastPushed === null ? '' : ' · pushed by Lingtai'}` },
@@ -898,11 +951,10 @@ export function prPage(input: PrPageInput): PrPageView {
     header: {
       name,
       title: pr.summary?.title ?? all[0]?.title ?? '',
-      host: pr.host === null ? null : { label: `GitHub #${pr.host.number} ↗`, href: pr.host.url },
+      host: pr.host === null ? null : { label: 'on GitHub ↗', href: pr.host.url },
     },
     sub: [
       `${pr.prBranch ?? '?'} → ${pr.main ?? main}`,
-      `Lingtai PR ${pr.n ?? '?'}`,
       pr.requestedAt === null ? null : `submitted ${day(pr.requestedAt)}`,
       plural(all.length, 'ticket', 'tickets'),
       spendNote,
@@ -918,8 +970,9 @@ export function prPage(input: PrPageInput): PrPageView {
     summary,
     wait: waitView,
     buttons,
-    fixCommand,
+    fix: fixOffer,
     doNote,
+    merge,
     fixing: fixingLines(project, fixing),
     facts,
     checks: {
@@ -929,12 +982,15 @@ export function prPage(input: PrPageInput): PrPageView {
           : pr.ciSkipped !== null
             ? `no CI step — ${pr.ciSkipped.why}`
             : unfollowedRemote(pr)
-              ? `no CI step — ${UNFOLLOWED_WHY}`
+              ? `no CI step — ${local === null ? UNFOLLOWED_WHY : LOCAL_NO_CI}`
               : 'no checks ran',
       rows,
     },
     history: [
-      ...events.map((e) => ({ at: e.at.toISOString(), text: summarise(e, { attempts: new Map() }) })),
+      ...events.map((e) => ({
+        at: e.at.toISOString(),
+        text: summarise(e, { attempts: new Map(), prGoes: dest.kind }),
+      })),
       // No event records the opening of an issue, so a pr-fix is dated at its claim; an unclaimed one adds no line.
       ...claimedFixes(pr, input.fixes ?? null).map((c) => ({ at: c.at, text: `pr-fix #${c.issue} taken` })),
     ]
@@ -1001,8 +1057,9 @@ function draftPage(input: PrPageInput, main: string, personal: string): PrPageVi
     summary: null,
     wait: null,
     buttons,
-    fixCommand: null,
+    fix: null,
     doNote: error === null ? null : `The draft could not be read: ${error}`,
+    merge: null,
     facts: [
       { label: 'Branch', value: personal },
       { label: 'Base', value: main },

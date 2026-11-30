@@ -55,7 +55,16 @@ import type { SnapshotWriter } from '@lingtai/event-store/snapshot-writer'
 import { createGitHubClient, type CreateClientOptions, type GitHubClient } from '@lingtai/github'
 import { loadProjectsEffect, recordTurn } from '@lingtai/project'
 import type { Recipe, ResolvedRecipe } from '@lingtai/recipe'
-import { branchOf, concurrencyOf, kindsOf, modeOf, queueOf, selectionOf } from '@lingtai/recipe/settings'
+import {
+  NO_CEILING_REASON,
+  attemptsAtOnce,
+  branchOf,
+  concurrencyOf,
+  kindsOf,
+  modeOf,
+  queueOf,
+  selectionOf,
+} from '@lingtai/recipe/settings'
 import type { TokenSource } from '@lingtai/repo'
 import { Effect } from 'effect'
 
@@ -404,12 +413,19 @@ export function conductWork(
       // **Detached** (0122 §1) only where a ceiling is configured and this project
       // asks for more than one slot, or another project already has a pass in
       // flight: every other look awaits its pass, which is today's behaviour.
-      const wanted = concurrencyOf(resolved.recipe)
       const slots = options.slots
       // No ceiling, one pass in all: a limit above one holds only while a ceiling is set.
-      const limit = slots && !slots.ceilingSet ? 1 : wanted
-      if (slots && resolved.recipe.runtime.concurrency !== undefined && wanted > 1 && !slots.ceilingSet) {
-        say(`${name}: runtime.concurrency ${wanted} is ignored — no daily ceiling is set, so one attempt runs in all`)
+      const rule = slots ? attemptsAtOnce(resolved.recipe, slots.ceilingSet ? 'set' : 'unset') : undefined
+      const limit = rule && 'atOnce' in rule ? rule.atOnce : concurrencyOf(resolved.recipe)
+      const wanted = concurrencyOf(resolved.recipe)
+      if (
+        rule &&
+        'atOnce' in rule &&
+        rule.clamped !== null &&
+        resolved.recipe.runtime.concurrency !== undefined &&
+        wanted > 1
+      ) {
+        say(`${name}: runtime.concurrency ${wanted} is ignored — ${NO_CEILING_REASON}`)
       }
       // Passes already in flight, in any project, keep the look detached even when the
       // limit has since fallen to one or the ceiling has been removed: awaiting would

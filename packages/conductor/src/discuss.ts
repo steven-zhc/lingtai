@@ -308,7 +308,8 @@ export function buildBrief(input: {
         )
       }
     } else if (triage.cause._tag === 'FixableLines') {
-      for (const fix of triage.cause.fixes) triageParts.push(`Fix (${fix.path}:${fix.line ?? '?'}): ${fix.what}`)
+      for (const fix of triage.cause.fixes)
+        triageParts.push(fix.path === null ? `Fix: ${fix.what}` : `Fix (${fix.path}:${fix.line ?? '?'}): ${fix.what}`)
     }
   }
   const triageSection = triage === null ? '' : `\n\n## What triage found\n\n${quote(triageParts.join('\n'))}`

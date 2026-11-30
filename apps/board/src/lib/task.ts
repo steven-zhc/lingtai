@@ -546,8 +546,13 @@ export interface StandingView {
   fixWork?: { head: string; ref: string } | { refusal: string } | null
   /** The saved head a `RedoStep` continues from (#1219); its own field, since a crash wait offers no `FixRefusal`. */
   rerunWork?: { head: string; ref: string | null } | { refusal: string } | null
-  /** A body I/O fact on this stream; these events do not identify a wait. */
-  bodyOutcome?: { result: 'updated' | 'failed'; detail: string } | null
+  /** A body write that failed while the ticket still waits on the answer it carried. */
+  bodyWriteFailed?: { detail: string } | null
+  /**
+   * The body the last claim or continuation recorded (`TicketClaimed.body` / `TicketContinued.body`), or `null` when none
+   * did. Sizes the opening's placeholder before GitHub answers (0111 §15).
+   */
+  claimBody?: string | null
   /** Derived for this wait alone, after matching the projection row. */
   triageStatus: TriageStatus | null
   /** The running page's panel, only while the state is `running` and an attempt is named. */
@@ -999,6 +1004,8 @@ export interface WhereOnBranch {
   }
   /** `<sha7>` on a branch, and the PR branch it is also in once there is one. */
   readonly mergeCommit: { readonly sha: string; readonly on: string; readonly inBranch: string | null }
+  /** Where the PR's own merge put it on `main`, once the PR merged: the merge commit, or the head when git found none. */
+  readonly intoMain: { readonly sha: string; readonly at: 'merge' | 'head'; readonly branch: string } | null
   readonly closedWhen: string
   /** Under `Closed when`: the PR also says `Closes #n` (a GitHub ticket still open). */
   readonly alsoCloses: string | null
@@ -1021,6 +1028,8 @@ export function whereOnBranch(input: {
   readonly project: string
   readonly owner: string | null
   readonly github: boolean
+  /** `assigneeTakenFor(recipe)`: the login the pr-fix form is opened assigned to. */
+  readonly assignee: string | null
   readonly branch: { readonly main: string; readonly personal: string }
   readonly read: OnBranchRead
 }): WhereOnBranch | null {
@@ -1080,7 +1089,14 @@ export function whereOnBranch(input: {
     }
   }
   const changeOf = (pr: PrState) =>
-    prFixTicketLink({ project: input.project, owner: input.owner, github: input.github, name: nameOf(pr), pr })
+    prFixTicketLink({
+      project: input.project,
+      owner: input.owner,
+      github: input.github,
+      name: nameOf(pr),
+      pr,
+      assignee: input.assignee,
+    })
 
   switch (holder.kind) {
     case 'unread':
@@ -1089,6 +1105,7 @@ export function whereOnBranch(input: {
         tone: 'branch',
         in: { text: 'which PR holds it could not be read', failed: true, host: null, page: null },
         mergeCommit: { sha, on: landing.base, inBranch: null },
+        intoMain: null,
         closedWhen: `its PR is merged into ${branch.main}`,
         alsoCloses: null,
         change: null,
@@ -1101,6 +1118,7 @@ export function whereOnBranch(input: {
         tone: 'branch',
         in: { text: 'no PR or draft holds it', failed: false, host: null, page: null },
         mergeCommit: { sha, on: landing.base, inBranch: null },
+        intoMain: null,
         closedWhen: `its PR is merged into ${branch.main}`,
         alsoCloses: null,
         change: null,
@@ -1113,6 +1131,7 @@ export function whereOnBranch(input: {
         tone: 'branch',
         in: { text: 'Draft PR · not submitted yet', failed: false, host: null, page: pageOf('next') },
         mergeCommit: { sha, on: landing.base, inBranch: null },
+        intoMain: null,
         closedWhen: landing.closed
           ? 'closed by a person; its code goes into the PR without `Closes`'
           : `its PR is merged into ${branch.main}`,
@@ -1136,6 +1155,7 @@ export function whereOnBranch(input: {
           page: pageOf(pr.n ?? 0),
         },
         mergeCommit: { sha, on: landing.base, inBranch: pr.prBranch },
+        intoMain: null,
         closedWhen: landing.closed
           ? 'closed by a person; its code goes into the PR without `Closes`'
           : `${name} is merged into ${branch.main} — Lingtai closes this ticket then`,
@@ -1163,6 +1183,12 @@ export function whereOnBranch(input: {
           page: pageOf(pr.n ?? 0),
         },
         mergeCommit: { sha, on: landing.base, inBranch: pr.prBranch },
+        intoMain:
+          merged && pr.ended !== null
+            ? pr.ended.mergeSha !== null
+              ? { sha: pr.ended.mergeSha.slice(0, 7), at: 'merge', branch: branch.main }
+              : { sha: pr.ended.headSha.slice(0, 7), at: 'head', branch: branch.main }
+            : null,
         closedWhen: merged
           ? `closed when ${name} merged`
           : `${name} is merged — Lingtai closes this ticket once its commit is proven in`,
@@ -1185,6 +1211,7 @@ export function whereOnBranch(input: {
           page: pageOf(pr.n ?? 0),
         },
         mergeCommit: { sha, on: landing.base, inBranch: null },
+        intoMain: null,
         closedWhen: `no PR holds it; open a new ticket to carry it`,
         alsoCloses: null,
         change: null,
@@ -1241,6 +1268,16 @@ function whoWaits(life: TicketLifecycle, base: string | null = null): string {
  * in this file is: what the page *says* about a stopped item is settled by
  * envelopes and nothing else.
  */
+function claimBodyOf(own: readonly Envelope[]): string | null {
+  let found: string | null = null
+  for (const e of own) {
+    if (e.type !== 'TicketClaimed' && e.type !== 'TicketContinued') continue
+    const body = (e.data as { body?: string }).body
+    if (body !== undefined) found = body
+  }
+  return found
+}
+
 export function standingOf(own: readonly Envelope[], runs: readonly AttemptView[]): StandingView {
   const item = reduceTicket(own)
   const since = item.since
@@ -1317,10 +1354,15 @@ export function standingOf(own: readonly Envelope[], runs: readonly AttemptView[
                 : {}),
           }
         : null,
-    bodyOutcome:
-      body !== undefined && item.github.bodyAfterWait !== null && item.github.bodyAfterWait === item.github.lastWait
-        ? { result: body.outcome, detail: body.text }
+    bodyWriteFailed:
+      body !== undefined &&
+      body.outcome === 'failed' &&
+      blocked &&
+      item.github.bodyAfterWait !== null &&
+      item.github.bodyAfterWait === item.github.lastWait
+        ? { detail: body.text }
         : null,
+    claimBody: claimBodyOf(own),
     landedOn:
       item.landed === null
         ? null

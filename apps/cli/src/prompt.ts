@@ -6,10 +6,12 @@
  * when there is nobody to ask: off a TTY, or under `--json` (0121 §9).
  */
 import type { Readable, Writable } from 'node:stream'
-import { styleText } from 'node:util'
+import { stripVTControlCharacters, styleText } from 'node:util'
 
+import { PasswordPrompt } from '@clack/core'
 import * as clack from '@clack/prompts'
 import { paint } from '@lingtai/env/colour'
+import { RERUN_OFFERS_100 } from '@lingtai/setup'
 
 import type { AskShape } from './question.ts'
 
@@ -56,26 +58,179 @@ export async function askConfirm(
   return answer(await clack.confirm({ message, initialValue }))
 }
 
-/** What Ctrl+C at a question says: what is already written, that this answer was not, and how to go on or start over. */
+/** There is no resume (0125 §9): a rerun starts at the first question, and what was saved is its default. */
+export function runAgainTail(command?: string, savedIsDefault = true): string {
+  const again = `${command === undefined ? 'run it' : `run ${command}`} again to start over`
+  return savedIsDefault ? `${again}; what was saved is the default` : again
+}
+
+/** What a stop says is already written: the saved values in the card's words, and that no project was. */
+export function savedSentence(saved: readonly string[]): string {
+  return saved.length === 0 ? 'nothing was written' : `saved ${saved.join(', ')}; nothing of the project was written`
+}
+
+/** What Ctrl+C at a question says: what is already written, that this answer was not, and how to start over. */
 export function stoppedAtQuestion(shape: Pick<AskShape, 'kept' | 'startOver' | 'command'> = {}): string {
-  const again = shape.command === undefined ? 'running the command again' : `${shape.command} again`
   const over = shape.startOver === undefined ? '' : ` ${shape.startOver}.`
-  return `stopped at the question — ${shape.kept ?? 'Nothing was written'}. ${again} continues from here.${over}`
+  return `stopped at the question — ${shape.kept ?? 'nothing was written'}. ${runAgainTail(shape.command, !(shape.kept ?? '').includes(RERUN_OFFERS_100))}.${over}`
+}
+
+/** The width of `◆  `, the lead every drawn line carries. */
+const LEAD = 3
+
+const SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'u')
+const TOKENS = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m|[^]`, 'gu')
+const visible = (text: string): number => stripVTControlCharacters(text).length
+
+/** A word cut into pieces of at most `room` visible characters; escapes travel with the characters around them. */
+function cutWord(word: string, room: number): string[] {
+  const pieces: string[] = []
+  let cur = ''
+  let len = 0
+  for (const token of word.match(TOKENS) ?? []) {
+    if (SGR.test(token)) {
+      cur += token
+      continue
+    }
+    if (len === room) {
+      pieces.push(cur)
+      cur = ''
+      len = 0
+    }
+    cur += token
+    len += 1
+  }
+  pieces.push(cur)
+  return pieces
 }
 
 /**
- * Work a caller needs done before Ctrl+C at a question ends the process: `liveAsk` exits directly, which never
- * interrupts an Effect fiber, so what a rerun answered is kept here (#1473). It resolves to the sentence saying what it
- * wrote (null when there was nothing to write) and rejects with the sentence saying why it could not: the message
- * under the question is printed after it, so it never says "nothing was written" over a write. Returns the way to
- * take it back out.
+ * Text broken into lines of at most `width` visible characters, at spaces where it can be; a word longer than the
+ * width is broken too. Painted text is welcome: widths ignore escapes, and a style open at a break is closed at the
+ * end of that line and opened again at the start of the next, so no line leaves a colour running into the gutter.
  */
-const beforeCancelExit = new Set<() => Promise<string | null>>()
-export function onCancelExit(keep: () => Promise<string | null>): () => void {
-  beforeCancelExit.add(keep)
-  return () => {
-    beforeCancelExit.delete(keep)
+export function wrapPlain(text: string, width: number): string[] {
+  const room = Math.max(width, 10)
+  const lines: string[] = []
+  for (const paragraph of text.split('\n')) {
+    const indent = /^ */.exec(paragraph)?.[0] ?? ''
+    const words = paragraph.slice(indent.length).split(' ')
+    words[0] = indent + (words[0] ?? '')
+    let line = ''
+    for (const word of words) {
+      let rest = word
+      if (visible(rest) > room) {
+        if (line !== '') {
+          lines.push(line)
+          line = ''
+        }
+        const pieces = cutWord(rest, room)
+        rest = pieces.pop() ?? ''
+        lines.push(...pieces)
+      }
+      if (line === '') line = rest
+      else if (visible(line) + 1 + visible(rest) <= room) line = `${line} ${rest}`
+      else {
+        lines.push(line)
+        line = rest
+      }
+    }
+    lines.push(line)
   }
+  let active = ''
+  return lines.map((line) => {
+    const drawn = active + line
+    for (const open of line.match(new RegExp(SGR.source, 'gu')) ?? [])
+      active = open === `${String.fromCharCode(27)}[0m` ? '' : active + open
+    return active === '' ? drawn : `${drawn}${String.fromCharCode(27)}[0m`
+  })
+}
+
+/**
+ * The frame (#1558): the stretch of output between the first question clack draws and the card, or the refusal that
+ * ends the wizard. While it is open every line a wizard says sits behind clack's `│`, so nothing falls out of the
+ * gutter; closed, `log` is `console.log` exactly as before, which is what `--json`, `--defaults` and a pipe get.
+ */
+export interface WizardFrame {
+  /** Opened the first time a question is actually drawn. */
+  open: () => void
+  isOpen: () => boolean
+  log: (line: string) => void
+  /** Draws `└  <line>` in the fail colour and closes the frame; false, and nothing drawn, when the frame is not open. */
+  refuse: (line: string) => boolean
+  /** Closes the frame and draws nothing: the card's own blank line separates it. */
+  end: () => void
+}
+
+export function wizardFrame(out: Writable & { columns?: number } = process.stdout): WizardFrame {
+  let open = false
+  const bar = (): string => styleText('gray', clack.S_BAR)
+  const gutter = (piece: string): string => (piece === '' ? bar() : `${bar()}  ${piece}`)
+  return {
+    open: () => {
+      open = true
+    },
+    isOpen: () => open,
+    log: (line) => {
+      if (!open) {
+        console.log(line)
+        return
+      }
+      const width = (out.columns ?? 80) - LEAD
+      const pieces = line.split('\n').flatMap((p) => wrapPlain(p, width))
+      for (const piece of pieces) out.write(`${gutter(piece)}\n`)
+    },
+    refuse: (line) => {
+      if (!open) return false
+      open = false
+      const pieces = wrapPlain(line, (out.columns ?? 80) - LEAD)
+      pieces.forEach((piece, at) =>
+        out.write(`${at === 0 ? styleText('gray', clack.S_BAR_END) : ' '}  ${paint.fail(piece)}\n`),
+      )
+      return true
+    },
+    end: () => {
+      open = false
+    },
+  }
+}
+
+/** The one frame the live worlds share. */
+export const liveFrame: WizardFrame = wizardFrame()
+
+/** A secret's answer line where its asker said nothing: that it was given, never what or how long. */
+const secretLine = (typed: string): string => (typed.trim() === '' ? 'skipped' : 'set')
+
+/**
+ * Clack's password prompt, but its answer line is words (`SQLite`, `set`) rather than the mask of what was typed,
+ * which for an empty answer is nothing at all. Not an `async` function: it hands back the prompt's own promise.
+ */
+function askSecret(
+  message: string,
+  answered: (typed: string) => string,
+  io: { input?: Readable; output?: Writable },
+): Promise<string | symbol> {
+  const gray = (text: string): string => styleText('gray', text)
+  return new PasswordPrompt({
+    mask: clack.S_PASSWORD_MASK,
+    ...(io.input === undefined ? {} : { input: io.input }),
+    ...(io.output === undefined ? {} : { output: io.output }),
+    render() {
+      const head = `${gray(clack.S_BAR)}\n${clack.symbol(this.state)}  ${message}\n`
+      switch (this.state) {
+        case 'submit':
+          return `${head}${gray(clack.S_BAR)}  ${styleText('dim', answered(this.userInput))}`
+        case 'cancel':
+          return `${head}${gray(clack.S_BAR)}  ${this.masked ? styleText(['strikethrough', 'dim'], this.masked) : ''}${
+            this.masked ? `\n${gray(clack.S_BAR)}` : ''
+          }`
+        case 'error':
+          return `${head.trim()}\n${styleText('yellow', clack.S_BAR)}  ${this.masked ?? ''}\n${styleText('yellow', clack.S_BAR_END)}  ${styleText('yellow', this.error)}\n`
+        default:
+          return `${head}${styleText('cyan', clack.S_BAR)}  ${this.userInputWithCursor}\n${styleText('cyan', clack.S_BAR_END)}\n`
+      }
+    },
+  }).prompt() as Promise<string | symbol>
 }
 
 /**
@@ -87,31 +242,40 @@ export async function liveAsk(
   _prompt: string,
   shape?: AskShape,
   how: Interactivity = interactivity(false),
-  io: { input?: Readable; output?: Writable } = {},
+  io: { input?: Readable; output?: Writable; frame?: WizardFrame } = {},
 ): Promise<string | null> {
   if (refusal('', how) !== null) return null
   if (shape === undefined) return null
   const out = io.output ?? process.stdout
+  const frame = io.frame ?? liveFrame
+  frame.open()
   const bar = styleText('gray', clack.S_BAR)
-  for (const line of shape.why ?? []) out.write(line === '' ? `${bar}\n` : `${bar}  ${line}\n`)
+  const columns = (out as { columns?: number }).columns ?? 80
+  for (const line of shape.why ?? [])
+    for (const piece of wrapPlain(line, columns - LEAD))
+      out.write(piece === '' ? `${bar}\n` : `${bar}  ${paint.muted(piece)}\n`)
+  // Wrapped here, plain, so every line carries the gutter and clack's redraw counts the lines it drew.
+  const message = wrapPlain(shape.message, columns - LEAD)
+    .map((line) => paint.accent(line))
+    .join(`\n${bar}  `)
+  const streams = {
+    ...(io.input === undefined ? {} : { input: io.input }),
+    ...(io.output === undefined ? {} : { output: io.output }),
+  }
   const typed =
     shape.secret === true
-      ? await clack.password({ message: shape.message })
+      ? await askSecret(message, shape.answered ?? secretLine, io)
       : shape.choices !== undefined
-        ? await select(shape.message, shape.choices, shape.defaultValue, io, shape.labels)
+        ? await select(message, shape.choices, shape.defaultValue, io, shape.labels)
         : await clack.text({
-            message: shape.message,
+            message,
             placeholder: shape.defaultValue,
             defaultValue: shape.defaultValue,
+            ...streams,
           })
   if (clack.isCancel(typed)) {
-    const settled = await Promise.allSettled([...beforeCancelExit].map((keep) => keep()))
-    const said = settled.flatMap((r) => (r.status === 'fulfilled' && r.value !== null ? [r.value] : []))
-    const failed = settled.flatMap((r) =>
-      r.status === 'rejected' ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : [],
-    )
-    if (failed.length > 0) console.log(`\nstopped at the question — ${failed.join('; ')}`)
-    else console.log(`\n${stoppedAtQuestion(said.length > 0 ? { ...shape, kept: said.join('; ') } : shape)}`)
+    console.log(`\n${stoppedAtQuestion(shape)}`)
+    frame.end()
     process.exit(130)
   }
   return String(typed)

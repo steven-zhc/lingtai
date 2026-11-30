@@ -6,7 +6,7 @@
  * are the conductor's list, and the conductor stays out of this file so a client graph may import it.
  */
 import { type PayloadOf, type PrState, isOpen, openAmong, prStepRows, prWaitOf } from '@lingtai/domain'
-import { type Recipe, callForPr, ceilingOf, modeOf, remoteOf } from '@lingtai/recipe'
+import { type Recipe, callForPr, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
 
 import { prPath } from './paths.ts'
 import {
@@ -36,7 +36,7 @@ export type Daemon = 'running' | 'none' | 'unknown'
 /** The clock time of an instant, UTC as the PR page prints it. */
 export const clock = (d: Date): string => d.toISOString().slice(11, 16)
 
-export type Tone = 'draft' | 'progress' | 'queued' | 'waiting' | 'review' | 'merged'
+export type Tone = 'draft' | 'progress' | 'queued' | 'waiting' | 'review' | 'merged' | 'closed'
 
 /** The board's five columns, once: the view and the loading skeleton both read this, so a rename moves both (#1419). */
 export const PR_COLUMNS = [
@@ -142,7 +142,7 @@ export interface PrBoardView {
 
 /** How many slips a card draws. */
 export const SLIPS_SHOWN = 3
-/** Merged PRs the Merged column shows: the most recent, and nothing older is read (#1422). */
+/** Ended PRs (merged, or closed without merging) the Merged column shows: the most recent, and nothing older is read (#1422). */
 export const MERGED_SHOWN = 5
 
 /** What a person reads for each reason a PR waits. Typed on the enum, so a new reason is a type error here. */
@@ -156,12 +156,29 @@ export const WAIT_WORDS: Record<WaitReason, string> = {
   'ci-timeout': 'CI timed out',
   'sync-conflict': 'conflicts with main',
   'sync-red': 'build red',
-  'sync-unknown': 'sync could not tell',
+  'sync-unknown': 'could not tell',
   'sync-rewritten': 'branch rewritten',
   'sync-locked': 'conflicts, agent locked out',
   'outside-conflict': 'conflicts with commits others pushed',
   'outside-red': 'build red after merging commits others pushed',
 }
+
+/** What a person reads for each step of the PR conductor; a step this table does not know is shown by its id. */
+export const STEP_LABELS: Record<string, string> = {
+  sync: 'Bring main in',
+  outside: 'Merge what others pushed',
+  build: 'Build',
+  summary: 'Summary',
+  push: 'Push',
+  open: 'Open the draft PR',
+  ci: 'CI',
+  topup: 'Extend the summary',
+  ready: 'Ready for review',
+}
+
+/** A wait's word as a title: `sync-unknown` is said under the label of the step that recorded it, the rest as they are. */
+export const waitWord = (reason: WaitReason, step: string): string =>
+  reason === 'sync-unknown' ? `${STEP_LABELS[step] ?? step}: ${WAIT_WORDS[reason]}` : WAIT_WORDS[reason]
 
 const CI_WAITS: ReadonlySet<WaitReason> = new Set<WaitReason>(['ci-red', 'ci-none-started', 'ci-timeout'])
 
@@ -380,9 +397,12 @@ export function prBoard(input: PrBoardInput): PrBoardView {
         : { disabled: `one PR at a time — submit opens once ${prName(open)} is merged or closed` }),
     })
     if (open === null) {
-      sub.push(
-        `submit: brings ${main} in, builds, pushes, runs CI on a GitHub draft PR, writes the summary (≤ ${call.turns} turns, ${Math.round(call.wallMs / 60_000)} min)`,
-      )
+      const where = prDestinationOf(recipe).kind
+      const doing =
+        where === 'local'
+          ? `brings ${main} in, builds, pushes the PR branch into your checkout, writes the summary`
+          : `brings ${main} in, builds, pushes, runs CI on a GitHub draft PR, writes the summary`
+      sub.push(`submit: ${doing} (≤ ${call.turns} turns, ${Math.round(call.wallMs / 60_000)} min)`)
     }
     draftCards.push({
       key: 'draft',
@@ -521,6 +541,17 @@ export function prBoard(input: PrBoardInput): PrBoardView {
           carried,
         ),
       )
+    } else if (pr.status === 'closed') {
+      // Closed without merging (ADR 0131 §10): the tickets went back to the draft, and the fold leaves `tickets` as the
+      // PR held them, so the slips say which.
+      mergedAll.push(
+        cardOf(pr, 'closed', {
+          pill: 'closed',
+          sub: [
+            `${pr.ended === null ? '' : `${pr.ended.at.toISOString().slice(5, 10)} · `}closed without merging — its tickets are back in the draft`,
+          ],
+        }),
+      )
     }
   }
 
@@ -528,6 +559,7 @@ export function prBoard(input: PrBoardInput): PrBoardView {
     const view = prWaitOf(pr, {
       project,
       checkout: localCheckout(recipe),
+      local: localCheckout(recipe) !== null,
       conflictResolutions: ceilingOf(recipe).attempt.conflictResolutions,
     })
     const n = pr.n ?? 0
@@ -542,7 +574,9 @@ export function prBoard(input: PrBoardInput): PrBoardView {
     }
     const inFlight = fixing.tickets.length > 0
     const toProgress = movesToProgress(pr, fixing)
-    const header = toProgress ? `${prName(pr)} · fixing CI` : `${prName(pr)} · ${WAIT_WORDS[view.reason]}`
+    const header = toProgress
+      ? `${prName(pr)} · fixing CI`
+      : `${prName(pr)} · ${view.kind === 'plain' ? waitWord(view.reason, view.step) : WAIT_WORDS[view.reason]}`
     const fixLines = fixingLines(project, fixing)
     const unknown = fixing.unknown === null ? [] : [unknownLine(fixing.unknown)]
     const waitsLine = fixing.waitsOn === null ? [] : [`#${fixing.waitsOn.issue} is waiting on you`]
@@ -709,8 +743,8 @@ function ciText(pr: PrState): string | null {
 
 /** A local project's checkout is `repo.remote`, a path: the by-hand commands then name it. */
 function localCheckout(recipe: Recipe): string | null {
-  const remote = remoteOf(recipe)
-  return remote !== null && (remote.startsWith('/') || remote.startsWith('~')) ? remote : null
+  const where = prDestinationOf(recipe)
+  return where.kind === 'local' ? where.checkout : null
 }
 
 /** The sentence a solo project's PR page is. */

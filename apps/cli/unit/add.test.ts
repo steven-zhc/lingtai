@@ -131,9 +131,10 @@ function ttyHarness(): Harness {
   }
   const logged: string[] = []
   const world: AddTestWorld = {
-    machine: Effect.succeed([
-      { id: 'github', label: 'github', text: 'gh, signed in as sam', group: 'machine', changed: false },
-    ]),
+    machine: () =>
+      Effect.succeed([
+        { id: 'github', label: 'github', text: 'gh, signed in as sam', group: 'machine', changed: false },
+      ]),
     project: liftFirstProjectWorld(project),
     error: (line) => errors.push(line),
     log: (line) => logged.push(line),
@@ -204,6 +205,56 @@ describe('addFlow at a TTY asks the project and recipe questions, and nothing be
     // The last thing printed is the block's last line.
     expect(rows.at(-1)).toBe('3 lingtai start — takes it, if nothing is taking work already')
     expect(rows.find((l) => l.startsWith('[next] 1 lingtai board'))).toBeDefined()
+  })
+})
+
+describe('add <a directory> names the --local command (#1537)', () => {
+  const run = async (positional: string, isDirectory: (path: string) => Effect.Effect<boolean>) => {
+    const h = ttyHarness()
+    const probed: string[] = []
+    // `exists` answers true for everything, as the live one does on EACCES: it is never the evidence.
+    h.world.project.exists = () => Effect.succeed(true)
+    h.world.isDirectory = (path) => {
+      probed.push(path)
+      return isDirectory(path)
+    }
+    // The slug refusal is thrown to the host's edge rather than said through world.error.
+    let thrown = ''
+    const code = await addFlow({ positional, flags: {}, repeated: {} }, h.world).catch((e: unknown) => {
+      thrown = String(e)
+      return 1
+    })
+    return { code, probed, errors: [...h.errors, thrown].join('\n') }
+  }
+
+  it('an existing directory is refused with the --local command', async () => {
+    const r = await run('/some/existing/dir', (p) => Effect.succeed(p === '/some/existing/dir'))
+    expect(r.code).toBe(1)
+    expect(r.errors).toContain('lingtai add --local /some/existing/dir')
+  })
+
+  it('a valid slug never probes', async () => {
+    const r = await run('owner/repo', () => Effect.succeed(true))
+    expect(r.probed).toEqual([])
+    expect(r.errors).not.toContain('--local')
+  })
+
+  it('a path that does not exist still says is not owner/repo', async () => {
+    const r = await run('/no/such/dir', () => Effect.succeed(false))
+    expect(r.code).toBe(1)
+    expect(r.errors).toContain('is not owner/repo')
+  })
+
+  it('a probe that could not look (EACCES, a file) gives no hint even though exists says true', async () => {
+    const r = await run('/restricted/missing', () => Effect.succeed(false))
+    expect(r.errors).toContain('is not owner/repo')
+    expect(r.errors).not.toContain('--local')
+  })
+
+  it('a probe that fails gives no hint', async () => {
+    const r = await run('/denied/dir', () => Effect.fail(new Error('EACCES')) as never)
+    expect(r.errors).toContain('is not owner/repo')
+    expect(r.errors).not.toContain('--local')
   })
 })
 

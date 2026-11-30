@@ -27,7 +27,7 @@ const landing = (over: Partial<OnBranchLanding> = {}): OnBranchLanding => ({
   ...over,
 })
 const run = (l: OnBranchLanding, read: OnBranchRead, github = true) =>
-  whereOnBranch({ ticket: '5', landing: l, project: 'p', owner: 'o', github, branch, read })
+  whereOnBranch({ ticket: '5', landing: l, project: 'p', owner: 'o', github, assignee: null, branch, read })
 
 describe('whereOnBranch', () => {
   it('is null for a landing on main, whatever the project is today', () => {
@@ -75,6 +75,36 @@ describe('whereOnBranch', () => {
     expect(w?.small).toBe('merged')
     expect(w?.closedWhen).toBe('closed when PR #88 merged')
     expect(w?.change).toBeNull()
+  })
+
+  it('names the landing and the commit that put it on main, each for what it is', () => {
+    const merged = (mergeSha: string | null) =>
+      run(landing(), {
+        prs: [
+          {
+            n: 7,
+            pr: pr({
+              status: 'merged',
+              mergedTickets: ['5'],
+              ended: { how: 'host', headSha: 'abcdef0123', mergeSha, seq: 1n, at: new Date(0) },
+            }),
+          },
+        ],
+        draft: [],
+      })
+    expect(merged('4727090aaaa')?.intoMain).toEqual({ sha: '4727090', at: 'merge', branch: 'main' })
+    expect(merged(null)?.intoMain).toEqual({ sha: 'abcdef0', at: 'head', branch: 'main' })
+    const open = run(landing(), { prs: [{ n: 7, pr: pr({}) }], draft: [] })
+    expect(open?.intoMain).toBeNull()
+  })
+
+  it('names no main commit when the merged PR has no ending recorded', () => {
+    const w = run(landing(), {
+      prs: [{ n: 7, pr: pr({ status: 'merged', mergedTickets: ['5'], ended: null }) }],
+      draft: [],
+    })
+    expect(w?.small).toBe('merged')
+    expect(w?.intoMain).toBeNull()
   })
 
   it('does not say merged outright while the merge is unproven', () => {
@@ -180,6 +210,34 @@ describe('OnYourBranchView', () => {
     expect(html).toContain('labels=lingtai%3Apr-fix')
     expect(html).toContain('Lingtai closes this ticket then')
     expect(html).toContain('the PR also says')
+  })
+
+  it('labels a merged ticket’s two commits, and an open one’s single Merge commit', () => {
+    const merged = (mergeSha: string | null) =>
+      run(landing(), {
+        prs: [
+          {
+            n: 7,
+            pr: pr({
+              status: 'merged',
+              mergedTickets: ['5'],
+              ended: { how: 'host', headSha: 'abcdef0123', mergeSha, seq: 1n, at: new Date(0) },
+            }),
+          },
+        ],
+        draft: [],
+      })!
+    const a = renderToStaticMarkup(<OnYourBranchView where={merged('4727090aaaa')} />)
+    expect(a).toContain('<dt>Landed as</dt>')
+    expect(a).toContain('<dt>Merged into main as</dt><dd><code>4727090</code></dd>')
+    expect(a).not.toContain('Merge commit')
+    const b = renderToStaticMarkup(<OnYourBranchView where={merged(null)} />)
+    expect(b).toContain('<dt>On main at</dt><dd><code>abcdef0</code></dd>')
+    const open = renderToStaticMarkup(
+      <OnYourBranchView where={run(landing(), { prs: [{ n: 7, pr: pr({}) }], draft: [] })!} />,
+    )
+    expect(open).toContain('<dt>Merge commit</dt>')
+    expect(open).not.toContain('Landed as')
   })
 
   it('draws a local ticket’s command and no Closes', () => {
