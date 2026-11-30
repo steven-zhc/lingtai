@@ -34,7 +34,7 @@ export function OnYourBranchView({ where }: { where: WhereOnBranch }) {
               </>
             )}
           </dd>
-          <dt>Merge commit</dt>
+          <dt>{where.intoMain === null ? 'Merge commit' : 'Landed as'}</dt>
           <dd>
             <code>{where.mergeCommit.sha}</code> on <code>{where.mergeCommit.on}</code>
             {where.mergeCommit.inBranch === null ? null : (
@@ -44,6 +44,18 @@ export function OnYourBranchView({ where }: { where: WhereOnBranch }) {
               </>
             )}
           </dd>
+          {where.intoMain === null ? null : (
+            <>
+              <dt>
+                {where.intoMain.at === 'merge'
+                  ? `Merged into ${where.intoMain.branch} as`
+                  : `On ${where.intoMain.branch} at`}
+              </dt>
+              <dd>
+                <code>{where.intoMain.sha}</code>
+              </dd>
+            </>
+          )}
           <dt>Closed when</dt>
           <dd>
             {where.closedWhen}

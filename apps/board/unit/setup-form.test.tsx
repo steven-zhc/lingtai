@@ -68,9 +68,10 @@ it('groups every answer under its own step, the steps in order', async () => {
   expect(html).toContain('nothing to set here')
 })
 
-it('a local target has no end line and keeps base disabled', async () => {
+it('a local target shows the end line and keeps base disabled', async () => {
   const html = await render({ kind: 'local', path: '/tmp/x' })
-  expect(html).not.toContain('<span class="s2-k">end</span>')
+  expect(html).toContain('<span class="s2-k">end</span>')
+  expect(html).toContain('close the ticket when it lands')
   expect(step(html, 'end')).toBeGreaterThan(-1)
   const base = label(html, 'base')
   expect(base).toBeGreaterThan(-1)

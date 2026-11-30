@@ -19,13 +19,27 @@ import { renderToStaticMarkup } from 'react-dom/server'
  * rendering is asserted on the markup, for the reason #101 established: the
  * question was never a fact about the payload, it appears in the render.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { Close, EditBodyAndRequeue } from '../src/app/decide.tsx'
+import { FollowedLog, LiveLog } from '../src/app/run-log.tsx'
 import { Standing, soWhat, ticketOpening } from '../src/app/standing.tsx'
 import { sinceText } from '../src/lib/progress.ts'
 import type { OutgoingView } from '../src/lib/prompt.ts'
 import type { RunningPanelView } from '../src/lib/running.ts'
+
+// Records what `Standing` hands `FollowedLog`, and renders the real one (#1543).
+const followed = vi.hoisted(() => ({ props: [] as Record<string, unknown>[] }))
+vi.mock('../src/app/run-log.tsx', async (original) => {
+  const actual = await original<typeof import('../src/app/run-log.tsx')>()
+  return {
+    ...actual,
+    FollowedLog: (props: Parameters<typeof actual.FollowedLog>[0]) => {
+      followed.props.push(props)
+      return actual.FollowedLog(props)
+    },
+  }
+})
 
 const NOW = Date.parse('2026-11-05T00:00:13.000Z')
 import {
@@ -1318,6 +1332,42 @@ describe('the block, rendered', () => {
     // The view is what clips; a component that re-expanded it would be the
     // second copy of one fact design §2 is about.
     expect(html).toContain('verify-failed: build exited 2')
+  })
+})
+
+describe('the held run log on a ticket that landed (#1543)', () => {
+  const page = (standing: StandingView) =>
+    renderToStaticMarkup(
+      <Standing
+        subject={null}
+        standing={standing}
+        project="lingtai"
+        issue={112}
+        taskId="ticket-lingtai-112"
+        discussions={[]}
+        outgoing={null}
+        queued={null}
+      />,
+    )
+
+  it('hands FollowedLog the ticket state and the newest run, so a held log can be let go', () => {
+    followed.props.length = 0
+    page({ ...HELD, state: 'landed', runId: RUN_1 } as unknown as StandingView)
+    expect(followed.props.at(-1)).toMatchObject({ running: null, ticket: 'landed', newest: RUN_1 })
+  })
+
+  it('draws no run log section for a page that held the run it resumed, once it says landed', () => {
+    // A static render seeds the hold from `running`, which is the one way into
+    // "held run 1" this suite has (no effects, no DOM): the same run id, the
+    // resumed one, with the ticket now landed.
+    const html = (ticket?: string) =>
+      renderToStaticMarkup(
+        <FollowedLog running={RUN_1} ticket={ticket} newest={RUN_1}>
+          <LiveLog />
+        </FollowedLog>,
+      )
+    expect(html('running')).toContain('The run log')
+    expect(html('landed')).not.toContain('The run log')
   })
 })
 

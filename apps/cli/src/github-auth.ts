@@ -14,7 +14,6 @@
  * terminal: signed out, or without `repo` and `workflow`, it is refused with
  * the command that fixes it, and `github.auth: gh` is not written.
  */
-import { paint } from '@lingtai/env/colour'
 import { ghScopeGap, type GhRun, type GhStatus } from '@lingtai/github'
 import {
   type Asker,
@@ -83,7 +82,7 @@ export function githubAuthAsker(world: GithubAuthWorld, cancel: { command?: stri
         }
         const args = signInArgs(current)
         const canSignIn = world.github.gh !== undefined && args !== null
-        world.log(paint.signal(`github       gh cannot be used yet — ${why!.replace(/, and run this again$/, '')}`))
+        world.log(`github       gh cannot be used yet — ${why!.replace(/, and run this again$/, '')}`)
         const fallback = d.default === 'app' || d.default === 'none' ? d.default : canSignIn ? 'sign-in' : 'app'
         const asked: AskerAnswer = yield* questionEffect(world, {
           ...common,

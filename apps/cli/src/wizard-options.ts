@@ -55,8 +55,8 @@ export { PROJECT_FLAGS }
 /**
  * The flags without the project's own questions, as a copy: what the add's two hand-offs give `chooseFirstProject`, so
  * a flag the project list already answered is not refused a second time by `runGithubBranch`. `defaults` stays,
- * because `askTokenFor` reads it (`machine-askers.ts`), and `add owner/repo --defaults` at a terminal would otherwise
- * start asking the Claude token question. Never mutates the object it is given.
+ * because `githubEntryFor` reads it (`machine-askers.ts`), and `add owner/repo --defaults` at a terminal would otherwise
+ * start asking how this machine reaches GitHub. Never mutates the object it is given.
  */
 export const withoutProjectFlags = (flags: Readonly<Record<string, string>>): Record<string, string> =>
   Object.fromEntries(Object.entries(flags).filter(([name]) => name === 'defaults' || !PROJECT_FLAGS.includes(name)))
@@ -81,7 +81,6 @@ export const addOptions = {
   project: text('project'),
   'github-app': text('github-app'),
   'github-auth': text('github-auth'),
-  'claude-token': text('claude-token'),
   ...recipeOptions,
 }
 

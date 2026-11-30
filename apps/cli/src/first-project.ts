@@ -14,7 +14,7 @@ import { sandboxHostHere, signedInHere } from '@lingtai/conductor/projects'
 import { repositoryList } from '@lingtai/conductor/repository-list'
 import { liveHistoryEffect } from '@lingtai/conductor/ticket-history'
 import { held } from '@lingtai/daemon'
-import { isOpen, type ProjectState } from '@lingtai/domain'
+import type { ProjectState } from '@lingtai/domain'
 import { boardHost, boardPort, boardReachHost, codexTextConfig, githubAuthKind, stateDir } from '@lingtai/env'
 import { paint } from '@lingtai/env/colour'
 import type { Locker } from '@lingtai/env/lock'
@@ -23,10 +23,9 @@ import { ghStatusEffect, type GhStatus, type Installation, parseSlug } from '@li
 import {
   HOST_FOR_SAVING,
   defaultStore,
-  draftIn,
   draftRecipe,
   listPrs,
-  modeSwitchMessage,
+  modeSwitchRefusal,
   loadAllProjectsEffect,
   recipePath,
   resolveDraftRecipeEffect,
@@ -38,6 +37,7 @@ import { type Picker, type ProposalReaders, type RepositoryList, type SetupReade
 import { askRuntimesEffect, NO_GITHUB_ORIGIN, proposeSetup, type RuntimeFound } from '@lingtai/setup'
 import { applySetup, keptSentence, liveTrialBuild, SetupWriteError } from '@lingtai/setup'
 import {
+  END_ACTIONS,
   ENV_PLANT_AT,
   SAID,
   projectContext,
@@ -64,15 +64,14 @@ import {
 } from './github-app.ts'
 import { liveMachineText, writeGithubAuth } from './github-auth.ts'
 import { waitForKeypress } from './keypress.ts'
-import { askTokenFor, liveMachineWorld, machineSetup } from './machine-askers.ts'
 import { projectAskers, trialPortOver } from './project-askers.ts'
 import { fetchedRates, toolOnPath } from './project-support.ts'
-import { interactivity } from './prompt.ts'
+import { interactivity, runAgainTail } from './prompt.ts'
 import { acceptingDefaults } from './question.ts'
 import { questionEffect, spunEffect, type QuestionWorld } from './question.ts'
 import { priceHints, summariseRecipe } from './recipe-flow.ts'
 import type { TrialOutcome } from './setup-build.ts'
-import { cardRecipe, type CardRecipe, type LeftBehind } from './setup-card.ts'
+import { cardRecipe, previewLines, type CardRecipe, type LeftBehind } from './setup-card.ts'
 import type { Mode } from './team.ts'
 import { ROUNDS_RETIRED, withoutProjectFlags } from './wizard-options.ts'
 
@@ -165,7 +164,7 @@ export interface FirstProjectWorld extends QuestionWorld {
   /** `stateDir()` unless a test says otherwise. */
   home: string
   /**
-   * Asks for the sandboxed Claude Code token once the recipe is final (#1169) — absent asks nothing. It never
+   * Asks for the sandboxed Claude Code token once the recipe is final (#1169) — only `init` passes it; `add` asks the project list alone (0125 §9), so absent asks nothing. It never
    * refuses the add: the token belongs to the machine, not the project.
    */
   claudeToken?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<void, unknown>
@@ -247,6 +246,8 @@ export type FirstProjectOutcome =
       trial: TrialOutcome
       /** The recipe as written, for the summary card. */
       card: CardRecipe
+      /** The same recipe, for the machine card's token row (`add` reads whether it needs one). */
+      recipe: Recipe
       /** The project was already registered. */
       updated: boolean
       /** A rerun whose answers changed nothing: no write, no registration (#1473). */
@@ -675,6 +676,10 @@ function runLocalBranch(
       proposal,
       runtimes: Effect.succeed(runtimes),
       history: world.history,
+      prs: (project) =>
+        (world.store === undefined ? defaultStore() : Effect.succeed(world.store)).pipe(
+          Effect.flatMap((store) => listPrs(project, store)),
+        ),
       codexText: Effect.try(() => codexTextConfig() !== undefined),
       onPath: (tool) => lift(() => toolOnPath(tool)),
       defaultBranch: Effect.gen(function* () {
@@ -731,7 +736,12 @@ function runLocalBranch(
       kept: world.kept,
       seeds: [
         ...(existingRemote === remote ? [] : [{ path: ['repo', 'remote'], value: remote }]),
-        ...(fileText === null ? [{ path: ['env', 'plantAt'], value: ENV_PLANT_AT }] : []),
+        ...(fileText === null
+          ? [
+              { path: ['env', 'plantAt'], value: ENV_PLANT_AT },
+              { path: ['steps', 'end'], value: END_ACTIONS },
+            ]
+          : []),
       ],
     })
     const walked = yield* runProjectList(
@@ -751,6 +761,7 @@ function runLocalBranch(
         askers: projectAskers(acceptingDefaults({ ...world, log: () => {} })),
         log: () => {},
       },
+      previewLines,
     )
     flushLog(ctx)
     if (walked.refused !== undefined)
@@ -770,6 +781,7 @@ function runLocalBranch(
       base,
       trial,
       card: cardRecipe(recipe, toplevel),
+      recipe,
       runtimes,
       hints,
       entries: walked.entries,
@@ -786,12 +798,11 @@ function runLocalBranch(
         refused: `could not read the PRs of ${name} — ${errorText(error)}. ${world.kept}`,
       }))
       if ('refused' in prs) return prs
-      const open = prs.listed.filter(isOpen)
-      const draft = draftIn(prs.listed)
-      if (open.length > 0 || draft.length > 0)
-        return {
-          refused: `${modeSwitchMessage(String(fileText === null ? 'main' : (resolveSource(fileText, path, path).recipe.branch.personal ?? 'main')), open, draft)}. ${world.kept}`,
-        }
+      const refusal = modeSwitchRefusal(
+        String(fileText === null ? 'main' : (resolveSource(fileText, path, path).recipe.branch.personal ?? 'main')),
+        prs.listed,
+      )
+      if (refusal !== null) return { refused: `${refusal}. ${world.kept}` }
     }
     const make = ctx.answers.make
     const makeBranch = Effect.gen(function* () {
@@ -1228,7 +1239,7 @@ export function liveFirstProjectWorld(options: LiveFirstProjectOptions): FirstPr
     appeared: pollForAppEffect,
     pressed: () =>
       Effect.tryPromise({
-        try: (signal) => waitForKeypress(process.stdin, signal, 'running the same command again continues from here'),
+        try: (signal) => waitForKeypress(process.stdin, signal, runAgainTail('lingtai add')),
         catch: (e) => e,
       }),
   }
@@ -1245,16 +1256,6 @@ export function liveFirstProjectWorld(options: LiveFirstProjectOptions): FirstPr
     by: `human:${userInfo().username}`,
     home,
     sandboxHost: () => sandboxHostHere(),
-    claudeToken: (recipe, flags) => {
-      const machine = machineSetup(
-        liveMachineWorld(
-          { ask: options.ask, log: options.log, ...(options.spin === undefined ? {} : { spin: options.spin }) },
-          { app: checkAppEffect, ghStatus: () => ghStatusEffect() },
-        ),
-        { githubRequired: false, command: 'lingtai add' },
-      )
-      return askTokenFor(machine, options, flags, recipe)
-    },
     signedIn: signedInHere,
     runtimes: askRuntimesEffect,
     setupReader: liveSetupReader,
@@ -1262,6 +1263,7 @@ export function liveFirstProjectWorld(options: LiveFirstProjectOptions): FirstPr
     // holds its answers as a pending draft, written by `applySetup` just before
     // the registration, so a refusal before that keeps none of them.
     kept: options.kept ?? 'Nothing was written',
+    command: 'lingtai add',
     register: (payload) =>
       addLocalEffect(
         {

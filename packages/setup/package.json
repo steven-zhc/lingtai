@@ -14,6 +14,7 @@
     "@lingtai/agent": "workspace:*",
     "@lingtai/agent-env": "workspace:*",
     "@lingtai/domain": "workspace:*",
+    "@lingtai/env": "workspace:*",
     "@lingtai/github": "workspace:*",
     "@lingtai/project": "workspace:*",
     "@lingtai/recipe": "workspace:*",

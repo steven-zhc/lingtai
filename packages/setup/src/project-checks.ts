@@ -54,6 +54,8 @@ export function runtimeRefusal(
     runtimes: readonly RuntimeFound[]
     kept: string | null
     orNone?: boolean
+    /** Why a signed-in runtime is left out of `signedIn`, said before `whyMissing` (#1540). */
+    notOffered?: Partial<Record<string, string>>
   },
 ): string | null {
   if (at.orNone === true && answer === 'none') return null
@@ -62,6 +64,8 @@ export function runtimeRefusal(
   const choiceList = at.signedIn.join(', ')
   const extra = at.orNone === true ? ', or none' : ''
   if (answer === '') return `no agent is chosen yet — choose one of ${choiceList}${extra}`
+  const reason = at.notOffered?.[answer]
+  if (reason !== undefined) return `${reason} — choose one of ${choiceList}${extra}`
   const found = at.runtimes.find((r) => r.id === answer)
   if (!found) return `${answer} is not a runtime — choose one of ${choiceList}${extra}`
   return `${whyMissing(found)} — ${remedyFor(found.state)}, or choose one of ${choiceList}${extra}`

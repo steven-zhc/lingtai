@@ -726,6 +726,7 @@ function TicketContext({
   body,
   taskId,
   pending = false,
+  expectsOpening = true,
   problem = null,
 }: {
   opening: ReturnType<typeof ticketOpening>
@@ -733,6 +734,8 @@ function TicketContext({
   taskId: string
   /** GitHub has not answered: the opening is not known yet, which is not the same as there being none. */
   pending?: boolean
+  /** The claim-time body has no table: the answer will be the link, so the placeholder is the link (no jump). */
+  expectsOpening?: boolean
   /** GitHub answered and the issue could not be read: said here, so a failed read is not drawn as an issue with no opening. */
   problem?: { text: string; askedGitHub: boolean } | null
 }) {
@@ -744,7 +747,7 @@ function TicketContext({
           {problem.askedGitHub ? `The issue could not be read from GitHub: ${problem.text}` : problem.text}
         </p>
       ) : null}
-      {opening === null && !pending ? (
+      {opening === null && (!pending || !expectsOpening) ? (
         <Link href={historyPath(taskId)} scroll={false}>
           The whole ticket ↓
         </Link>
@@ -1297,7 +1300,19 @@ export function Standing({
     </Gh>
   )
   const opening = (
-    <Gh g={g} pending={pending} fallback={<TicketContext opening={null} body={null} taskId={taskId} pending />}>
+    <Gh
+      g={g}
+      pending={pending}
+      fallback={
+        <TicketContext
+          opening={null}
+          body={null}
+          taskId={taskId}
+          pending
+          expectsOpening={standing.claimBody == null || ticketOpening(standing.claimBody) !== null}
+        />
+      }
+    >
       {(a) => {
         if (missingOf(a)) return null
         const text = a.ticket.body
@@ -1367,6 +1382,8 @@ export function Standing({
     >
       <FollowedLog
         running={following}
+        ticket={standing.state}
+        newest={standing.runId}
         tags={standing.state === 'running' && standing.running ? standing.running.said : []}
       >
         <section className={`standing${mark}`}>
@@ -1450,19 +1467,11 @@ export function Standing({
               <p>Result: {standing.afterMove.reason}</p>
             </section>
           ) : null}
-          {standing.bodyOutcome ? (
-            <section
-              className={`saftermove saftermove--${standing.bodyOutcome.result === 'failed' ? 'failed' : 'partial'}`}
-              aria-label="Body update record"
-              data-rank="after-move"
-            >
-              <h2 className="sec-h">Body update record</h2>
-              <p>
-                {standing.bodyOutcome.result === 'failed' ? 'A body update failed.' : 'A body update was recorded.'}
-              </p>
-              <p>{standing.bodyOutcome.detail}</p>
-              <p>The body update event does not identify a decision. Current ticket state: {standing.state}.</p>
-            </section>
+          {standing.bodyWriteFailed ? (
+            <p className="refusal">
+              The issue on GitHub was not updated: {standing.bodyWriteFailed.detail.replace(/[.\s]+$/, '')}. It still
+              waits on your answer.
+            </p>
           ) : null}
           {/* The readout. Two values at one weight, and the age is `inWords` — the
           same arithmetic and the same words the card uses for the same

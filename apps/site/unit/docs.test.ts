@@ -226,14 +226,44 @@ describe('safety is chapter 10, what an agent can reach', () => {
 })
 
 describe('solo is chapter 11, solo mode', () => {
-  it('stays within 800 words, ends without a Next, and says where work lands', async () => {
+  it('stays within 800 words, ends with a Next to chapter 12, and says where work lands', async () => {
     const body = await readFile(path.join(docRoot, 'solo.md'), 'utf8')
     expect(proseOf(body)).toBeLessThanOrEqual(800) // #1410
-    expect(headingsOf(body).some((h) => h.depth === 2 && h.text === 'Next')).toBe(false)
+    expect(headingsOf(body).some((h) => h.depth === 2 && h.text === 'Next')).toBe(true)
+    expect(body).toContain('(agents.md)')
     expect(body).toContain('lingtai-base')
     expect(body).toContain('branch.main')
     expect(body).not.toContain('--base <') // add-github refuses --base
     expect(body).toContain('source.assignee.take') // solo keeps a configured take
+  })
+})
+
+describe('agents is chapter 12, setting up the agents', () => {
+  it('stays between 600 and 800 words, has one section per agent, and keeps every limit', async () => {
+    const body = await readFile(path.join(docRoot, 'agents.md'), 'utf8')
+    const words = proseOf(body)
+    expect(words).toBeGreaterThanOrEqual(600)
+    expect(words).toBeLessThanOrEqual(800) // #1539
+    expect(
+      headingsOf(body)
+        .filter((h) => h.depth === 2)
+        .map((h) => h.text),
+    ).toEqual(['Claude Code', 'Codex', 'GitHub Copilot', 'Antigravity'])
+    for (const limit of [
+      'implement',
+      'unpriced',
+      'never sandboxed',
+      'github_pat_',
+      'ghp_',
+      'Copilot Requests',
+      'claude: long-lived token',
+      'copilot: token',
+      'any agent is signed in', // #1539: the aggregate row is not a per-agent check
+      'Copilot Requests',
+      'personal-access-tokens',
+    ]) {
+      expect(body).toContain(limit)
+    }
   })
 })
 
@@ -642,7 +672,8 @@ describe('the book', () => {
   it('gives the first no previous and the last no next', () => {
     expect(neighboursOf('tutorial', all).previous).toBeNull()
     expect(neighboursOf('safety', all).next?.file).toBe('solo.md')
-    expect(neighboursOf('solo', all).next).toBeNull()
+    expect(neighboursOf('solo', all).next?.file).toBe('agents.md')
+    expect(neighboursOf('agents', all).next).toBeNull()
   })
 
   it('skips a chapter that is not served', () => {

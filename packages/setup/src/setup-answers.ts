@@ -101,7 +101,7 @@ export interface SetupForm {
   kinds: string[]
   /** A label that holds a ticket back; empty for none. */
   heldBy: string
-  /** Close the ticket when it ends (a GitHub project only). */
+  /** Close the ticket when it ends (every target). */
   closeOnEnd: boolean
   /** A person approves the merge: `Yes` is the hold, `No` writes nothing. */
   personApprovesMerge: boolean
@@ -192,21 +192,19 @@ export function setupChanges(
   rawClaim: readonly unknown[] | null = null,
 ): RecipeChange[] {
   const github = form.target.kind === 'github'
+  const endChanges: RecipeChange[] = form.closeOnEnd
+    ? [{ path: ['steps', 'end'], value: END_ACTIONS }]
+    : rewrite
+      ? [{ path: ['steps', 'end'], value: [] }]
+      : []
   const changes: RecipeChange[] = github
-    ? [
-        { path: ['branch', 'main'], value: form.base },
-        { path: ['env', 'plantAt'], value: ENV_PLANT_AT },
-        ...(form.closeOnEnd
-          ? [{ path: ['steps', 'end'], value: END_ACTIONS } as RecipeChange]
-          : rewrite
-            ? [{ path: ['steps', 'end'], value: [] } as RecipeChange]
-            : []),
-      ]
+    ? [{ path: ['branch', 'main'], value: form.base }, { path: ['env', 'plantAt'], value: ENV_PLANT_AT }, ...endChanges]
     : [
         // Solo lands on `lingtai-base`; a team project's `branch.main` is the branch the directory is on (0130 §2).
         ...landOnBranchChanges(form.base, []),
         { path: ['repo', 'remote'], value: form.remote },
         { path: ['env', 'plantAt'], value: ENV_PLANT_AT },
+        ...endChanges,
       ]
 
   if (form.mode === 'team') {

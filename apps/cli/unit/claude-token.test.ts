@@ -145,6 +145,21 @@ describe('claude setup-token spawner', () => {
     expect(echoLine(`sk-ant-oat01-ab\x1b[1Acd`, new Set())).not.toContain('abcd')
   })
 
+  it('echoLine strips a CSI with a private prefix whole, never leaving its parameters as text', () => {
+    expect(echoLine('\u001b[>4m\u001b[<u', new Set())).toBeNull()
+    expect(echoLine('done\u001b[>4m\u001b[<u', new Set())).toBe('done')
+    for (const seq of ['\u001b[?2004l', '\u001b[2K', '\u001b[1;2H', '\u001b]0;title\u0007', '\u009b>4;2m'])
+      expect(echoLine(`${seq}`, new Set())).toBeNull()
+  })
+
+  it('echoLine still masks a token beside a private-prefix CSI', () => {
+    const out = echoLine(`\u001b[>4m${FAKE}\u001b[<u`, new Set())
+    expect(out).toBe('sk-ant-oat01-…(hidden)')
+    const glued = echoLine(`\u001b[${FAKE}`, new Set())
+    expect(glued).not.toContain('ant-oat01-FAKE')
+    expect(glued).not.toContain('FAKE_TOKEN')
+  })
+
   it('maskTokens hides every run', () => {
     expect(maskTokens(`a ${FAKE} b ${FAKE}`)).toBe('a sk-ant-oat01-…(hidden) b sk-ant-oat01-…(hidden)')
   })

@@ -128,6 +128,7 @@ import {
   stateDir,
   storeChoice,
 } from '@lingtai/env'
+import { machineDayCeiling } from '@lingtai/env'
 import { paint } from '@lingtai/env/colour'
 import type { Locker } from '@lingtai/env/lock'
 import { createFileLocker, type HeldLock } from '@lingtai/env/lock'
@@ -136,7 +137,7 @@ import type { EventStore } from '@lingtai/event-store/store'
 import { ghStatusEffect, liveGh, type GhRun, type GhStatus } from '@lingtai/github'
 import { loadAllProjectsEffect, projectsOnDisk, recipePath, recipeText, recipeValue } from '@lingtai/project'
 import { kindsOf, resolveSource, ticketSourceOf, type SignedIn } from '@lingtai/recipe'
-import { machineRows } from '@lingtai/setup'
+import { machineRows, savedPhrases } from '@lingtai/setup'
 import { runSetupList, writeGithubAuth, writeStore, type SetupReader } from '@lingtai/setup'
 import { askRuntimesEffect, runtimeStateSentence, type RuntimeFound } from '@lingtai/setup'
 import { Effect } from 'effect'
@@ -166,11 +167,20 @@ import { liveMachineText } from './github-auth.ts'
 import { checkoutIssueForms, NO_FORMS, type IssueForms } from './issue-forms.ts'
 import { type RawStdin, waitForKeypress } from './keypress.ts'
 import { askTokenFor, machineSetup, registeredRecipes } from './machine-askers.ts'
-import { addSteps, githubInitSteps, type Here, hereSteps, type IssueTakes, localInitSteps } from './next-steps.ts'
+import {
+  addSteps,
+  firstTicketStep,
+  githubInitSteps,
+  type Here,
+  nextRow,
+  hereSteps,
+  type IssueTakes,
+  localInitSteps,
+} from './next-steps.ts'
 import { heading, keyValues, renderNextBlock, renderNextLine, section, symbol } from './output.ts'
-import { interactivity, liveAsk, liveSpin, refusal } from './prompt.ts'
+import { interactivity, liveAsk, liveFrame, liveSpin, refusal, runAgainTail, savedSentence } from './prompt.ts'
 import { spunEffect, type QuestionWorld } from './question.ts'
-import { issueTakeOf, type LeftBehind } from './setup-card.ts'
+import { ceilingReadOf, issueTakeOf, type LeftBehind } from './setup-card.ts'
 import { DOCTOR_VERBOSE, liveSetupDoctorEffect, printSetupEndEffect, type SetupDoctor } from './setup-end.ts'
 import { PROJECT_FLAGS, ROUNDS_RETIRED, type WizardFlags } from './wizard-options.ts'
 
@@ -189,6 +199,8 @@ export interface InitWorld {
    * and, where it means the exported variable, a `LINGTAI_DATABASE_URL`.
    */
   env: NodeJS.ProcessEnv
+  /** The configured daily ceiling, for the card's `at once` row; throws where it does not parse. Absent: no row. */
+  configuredCeiling?: () => number | undefined
   /**
    * `config.yml`, read and written without reaching for `node:fs` directly
    * (#435) — so a `unit/` test drives the whole of `init` with a `Map`
@@ -204,6 +216,10 @@ export interface InitWorld {
     describeHome: (home: string, path: string) => string
   }
   log: (line: string) => void
+  /** Draws a refusal as the frame's closing line; true when it did, so `refuse` says nothing more. Absent outside a terminal. */
+  refuse?: (line: string) => boolean
+  /** Closes the frame where the card is about to be drawn. */
+  endFrame?: () => void
   /** One line from the person. Null when nobody is at a terminal to answer. */
   ask: QuestionWorld['ask']
   /** `QuestionWorld.spin` — a slow step under a label; absent means just run it. */
@@ -327,7 +343,9 @@ export { redactUrl as redact } from '@lingtai/env'
 
 // ------------------------------------------------------------ the command --
 
-function refuse(world: Pick<InitWorld, 'log'>, line: string, code = 1): number {
+function refuse(world: Pick<InitWorld, 'log' | 'refuse'>, line: string, code = 1): number {
+  // Inside the frame a refusal is clack's closing `└  <line>`; outside it, the line it always was.
+  if (world.refuse?.(line) === true) return code
   world.log(`${symbol.fail()} ${paint.fail(line)}`)
   return code
 }
@@ -473,7 +491,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
     const keptNow = () => {
       const now = storeChoice(world.env, machineFor(world, path))
       homeIsNewNow = !hadConfig && world.machine.read(path) !== null
-      return initKept({ choice: now, configPath: path, startedWithConfig: hadConfig, wrote: homeIsNewNow })
+      return startOverFor({ choice: now, configPath: path, startedWithConfig: hadConfig, wrote: homeIsNewNow })
     }
     const defaults = flags['defaults'] !== undefined
     const listed = yield* runSetupList(
@@ -485,7 +503,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
           flush()
           world.log(paint.fail(line))
         },
-        kept: (written) => (written.length === 0 ? { kept: 'Nothing was written' } : keptNow()),
+        kept: (written) => ({ kept: savedSentence(savedPhrases(machine.list, written)), ...keptNow() }),
       }),
     )
     if (listed.refused !== undefined) return stop(listed.refused)
@@ -500,7 +518,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
       storeSwitched(storeLeft, beforeStore, read)
     }
     const homeIsNew = !hadConfig && world.machine.read(path) !== null
-    const storeKept = initKept({
+    const storeKept = startOverFor({
       choice: storeNow,
       configPath: path,
       startedWithConfig: hadConfig,
@@ -668,9 +686,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
     // function with its own return type annotation sidesteps that.
     const boardSoFar = (): BoardStart | null => boardResult
     const boardRefused = (why: string): number =>
-      stop(
-        `the board did not start — ${why}. Everything chosen above is kept, and lingtai init again continues from here`,
-      )
+      stop(`the board did not start — ${why}. ${runAgainTail('lingtai init')}`)
 
     // *this machine* alone, for a GitHub run that has no repository yet: no project group, and a ready
     // line without a recipe. `how` is the one row about GitHub.
@@ -747,7 +763,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
         history: world.history,
         // The store above is already written by the time this runs — the same
         // reason `askFirstProject` carries this sentence (#394 finding 2).
-        kept: storeKept.kept,
+        kept: savedSentence(savedPhrases(machine.list, listed.entries)),
         ...(storeKept.startOver === undefined ? {} : { startOver: storeKept.startOver }),
         command: 'lingtai init',
         // `init`'s only (first-project.ts): a configured App already answers
@@ -796,6 +812,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
           buildFlags,
           {
             project: firstProjectWorld,
+            ...(world.configuredCeiling === undefined ? {} : { configuredCeiling: world.configuredCeiling }),
             // The token was asked at its place in the list: the project's own question is the list's deferred entry only.
             githubDeps: {
               ...(world.githubProject?.deps ?? liveGithubDeps),
@@ -807,6 +824,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
               refuse(world, line)
             },
             log: world.log,
+            ...(world.endFrame === undefined ? {} : { endFrame: world.endFrame }),
             doctor: world.doctor,
             store: () => storeNow,
             userHome: world.env['HOME'] ?? '',
@@ -854,15 +872,18 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
               runtimes,
               ...machineFact,
               rows: chosen.rows,
-              ...(chosen.card.team === undefined
+              ...(world.configuredCeiling === undefined
                 ? {}
-                : {
-                    next:
-                      chosen.card.team.login === null
-                        ? 'open a ticket with lingtai ticket new, then lingtai start'
-                        : 'assign yourself an issue, then lingtai start',
-                  }),
-              trial: chosen.trial,
+                : { atOnce: chosen.card.atOnceFor(ceilingReadOf(world.configuredCeiling)) }),
+              ...nextRow(
+                firstTicketStep({
+                  project: chosen.name,
+                  tickets: chosen.card.tickets,
+                  kinds: chosen.card.kinds,
+                  slug: null,
+                  takes: chosen.card.takes,
+                }),
+              ),
               recipePath: recipeFile,
               ...(storeLeft.length + (chosen.leftBehind?.length ?? 0) === 0
                 ? {}
@@ -1133,29 +1154,22 @@ function confirm(
  * amber: nothing here needs doing.
  */
 /**
- * What Ctrl+C at a question after the store is written says is kept (#762).
- * `startOver` is set only on a home that had no `config.yml` and where this run
- * wrote one — the files it names are then all this run made. It never names the
- * URL: a Postgres `database.url` carries a password.
+ * How to start over after Ctrl+C at a question (#762): set only on a home that had no `config.yml` and where this
+ * run wrote one — the files it names are then all this run made. What was saved is `savedSentence`'s, from the list's
+ * own entries; it never names a Postgres URL, which carries a password.
  */
-export function initKept(o: { choice: StoreChoice; configPath: string; startedWithConfig: boolean; wrote: boolean }): {
-  kept: string
+export function startOverFor(o: {
+  choice: StoreChoice
+  configPath: string
+  startedWithConfig: boolean
+  wrote: boolean
+}): {
   startOver?: string
 } {
-  if (o.startedWithConfig) return { kept: "this machine's store and projects are unchanged" }
-  if ('refused' in o.choice) return { kept: 'the store chosen above is kept' }
-  if (o.choice.store === 'postgres') {
-    if (!o.wrote) return { kept: `the store is kept, Postgres, chosen by ${o.choice.from}` }
-    return {
-      kept: `the store is kept, Postgres, chosen in ${o.configPath}`,
-      startOver: 'to start over, delete that file',
-    }
-  }
-  const db = o.choice.path
-  if (!o.wrote) return { kept: `the store is kept, SQLite at ${db}, chosen by ${o.choice.from}` }
+  if (o.startedWithConfig || !o.wrote || 'refused' in o.choice) return {}
+  if (o.choice.store === 'postgres') return { startOver: `to start over, delete ${o.configPath}` }
   return {
-    kept: `the store is kept, SQLite at ${db}, chosen in ${o.configPath}`,
-    startOver: `to start over, delete those two files, and the -wal and -shm files beside the database if they exist`,
+    startOver: `to start over, delete ${o.configPath} and ${o.choice.path}, and the -wal and -shm files beside the database if they exist`,
   }
 }
 
@@ -1255,8 +1269,11 @@ const pgClient = (url: string): Effect.Effect<DatabaseClient, unknown> =>
 export function liveInitWorld(): InitWorld {
   return {
     env: process.env,
+    configuredCeiling: () => machineDayCeiling(),
     machine: liveMachine(),
-    log: (line) => console.log(line),
+    log: liveFrame.log,
+    refuse: liveFrame.refuse,
+    endFrame: liveFrame.end,
     ask: liveAsk,
     spin: liveSpin,
     git: () =>

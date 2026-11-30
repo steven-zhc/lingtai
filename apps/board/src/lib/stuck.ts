@@ -11,6 +11,11 @@ export interface RunningWatch {
   phase: { since: string; budgetMs: number | null } | null
   /** The step in flight. Null between steps. */
   step: Step | null
+  /**
+   * A scheduled redo being waited out: the newest event is a `StepRedone`, and `until` (ISO) is its
+   * `at + waitMs`. Null, or absent, when anything came after it.
+   */
+  redo?: { step: Step; until: string } | null
 }
 
 /**
@@ -48,6 +53,9 @@ export function stuckOf({
   watch: RunningWatch
   writing: boolean | null
 }): Stuck | null {
+  // During a redo wait nothing holds the run log, and `phase.since` is the cut-off visit's start (#1563).
+  const redo = watch.redo ?? null
+  if (redo !== null && now < Date.parse(redo.until) + OVERDUE_GRACE_MS) return null
   if (writing === false) return { kind: 'unwritten' }
   const phase = watch.phase
   if (phase !== null && phase.budgetMs !== null) {

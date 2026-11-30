@@ -338,10 +338,23 @@ export function RunLog({
  * refusal. Derived, the log would unmount under the person reading its last
  * lines — its open state and its scroll gone with it, and the only other copy
  * closed in the record — which is the close-under-the-reader `latch.tsx` exists
- * to prevent (#152). A different run starting replaces it; nothing else does.
+ * to prevent (#152). Three things let it go: the ticket reaching a terminal state
+ * (a run that landed has no log, 0034, and the held one is of a run that did
+ * not), a run being followed, and the page learning of a later run than the held
+ * one (`newest`, the newest run id the server knows). A page that holds nothing
+ * does not start holding `newest`: the hold is for a reader who was there when
+ * the run ended (#1543).
  */
-export function heldRun(held: string | null, running: string | null): string | null {
-  return running ?? held
+export function heldRun(
+  held: string | null,
+  running: string | null,
+  state: string | undefined,
+  newest: string | null,
+): string | null {
+  if (state === 'landed' || state === 'satisfied' || state === 'closed') return null
+  if (running !== null) return running
+  if (held !== null && newest !== null && newest !== held) return newest
+  return held
 }
 
 /**
@@ -386,21 +399,27 @@ const FollowedContext = createContext<Followed | null>(null)
  */
 export function FollowedLog({
   running,
+  ticket,
+  newest = null,
   tags = [],
   children,
 }: {
   running: string | null
+  /** The ticket's state: a terminal one lets the held log go (#1543). */
+  ticket?: string
+  /** The newest run id the server knows for the ticket; a later run than the held one replaces it. */
+  newest?: string | null
   /** The tags the agent's prose is filed under in the phase in flight. See `RunningPanelView.said`. */
   tags?: readonly (string | null)[]
   children?: ReactNode
 }) {
   const [held, setHeld] = useState(running)
   useEffect(() => {
-    setHeld((was) => heldRun(was, running))
-  }, [running])
+    setHeld((was) => heldRun(was, running, ticket, newest))
+  }, [running, ticket, newest])
   const [opened, setOpened] = useState<string | null>(null)
   const place = useRef({ run: null as string | null, top: 0, pinned: true })
-  const shown = heldRun(held, running)
+  const shown = heldRun(held, running, ticket, newest)
   const below = logBelow(shown, running)
   const live = shown !== null && running === shown
   // A run being watched is an open log: when it ends the same log stays open (#152).

@@ -2,7 +2,7 @@ import { runLogLine } from '@lingtai/agent/run-log-format'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import { FollowedLog, LiveLog, RawRunLog } from '../src/app/run-log.tsx'
+import { FollowedLog, heldRun, LiveLog, RawRunLog } from '../src/app/run-log.tsx'
 import { openFor, saidLast, tailRule } from '../src/lib/said.ts'
 
 const at = (s: number) => new Date(2026, 10, 5, 2, 0, s)
@@ -42,6 +42,28 @@ describe('the tail rule', () => {
     expect(openFor('a', 'a')).toBe(true)
     expect(openFor('a', 'b')).toBe(false)
     expect(openFor(null, null)).toBe(false)
+  })
+})
+
+describe('heldRun', () => {
+  it.each(['landed', 'satisfied', 'closed'])('lets go on %s', (state) => {
+    expect(heldRun('run-1', null, state, 'run-1')).toBeNull()
+  })
+  it('takes a newer run than the held one', () => {
+    expect(heldRun('run-1', null, 'blocked', 'run-2')).toBe('run-2')
+  })
+  it('keeps the held run while the ticket waits with no newer run (#152)', () => {
+    expect(heldRun('run-1', null, 'blocked', 'run-1')).toBe('run-1')
+    expect(heldRun('run-1', null, 'queued', 'run-1')).toBe('run-1')
+  })
+  it('does not start holding the newest run on a page that held nothing', () => {
+    expect(heldRun(null, null, 'blocked', 'run-2')).toBeNull()
+  })
+  it('follows the running run', () => {
+    expect(heldRun('run-1', 'run-2', 'running', 'run-2')).toBe('run-2')
+  })
+  it('keeps the held run when the newest is unknown', () => {
+    expect(heldRun('run-1', null, 'blocked', null)).toBe('run-1')
   })
 })
 

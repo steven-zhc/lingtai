@@ -25,8 +25,8 @@ import {
   installRefusal,
   liveTrialBuild,
   namedFromTyped,
-  offeredRuntimes,
   personalFallback,
+  readRuntimeOffers,
   summariseRecipe,
   trialBaseEffect,
 } from '@lingtai/setup'
@@ -120,9 +120,12 @@ export function projectAskers(world: QuestionWorld): ProjectAskers {
 
   return {
     mode: (d) =>
-      askMode(world, { given: null, kept: d.kept, current: currentOf(d) as Mode | null }).pipe(
-        Effect.map((a) => ('refused' in a ? a : { answer: a.mode })),
-      ),
+      askMode(world, {
+        given: null,
+        kept: d.kept,
+        current: currentOf(d) as Mode | null,
+        validate: d.question.validate,
+      }).pipe(Effect.map((a) => ('refused' in a ? a : { answer: a.mode }))),
 
     login: (d) =>
       askLogin(world, { given: null, kept: d.kept, current: currentOf(d) }).pipe(
@@ -175,10 +178,12 @@ export function projectAskers(world: QuestionWorld): ProjectAskers {
 
     writer: (d) =>
       Effect.gen(function* () {
-        const runtimes = yield* d.ctx.ports.runtimes
+        const offers = yield* readRuntimeOffers(d.ctx)
+        // The probe's refusal is the entry's to say; this asker is reached only after `inForce` has read it.
+        const offered = 'refused' in offers ? [] : offers.writer
         return yield* askWriter(world, {
           given: null,
-          offered: offeredRuntimes(runtimes),
+          offered,
           current: currentOf(d) as RuntimeName | null,
           fallback: fallbackOf(d),
           detected: null,
@@ -192,10 +197,11 @@ export function projectAskers(world: QuestionWorld): ProjectAskers {
 
     reviewer: (d) =>
       Effect.gen(function* () {
-        const runtimes = yield* d.ctx.ports.runtimes
+        const offers = yield* readRuntimeOffers(d.ctx)
+        const offered = 'refused' in offers ? [] : offers.reviewer
         return yield* askReviewer(world, {
           given: null,
-          offered: offeredRuntimes(runtimes),
+          offered,
           current: currentOf(d),
           fallback: fallbackOf(d),
           detected: null,
