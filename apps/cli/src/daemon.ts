@@ -20,6 +20,7 @@ import {
   readStatusEffect,
   recordStartEffect,
   reconcileEffect,
+  reportedLines,
   requestShutdownEffect,
   requestShutdownUnlessStandingEffect,
   controlWatermarkEffect,
@@ -631,7 +632,7 @@ export function daemonCommand(
           }),
         ),
       )
-      if (found.length > 0) console.log(paint.pass(`reconciled ${found.length} divergence(s)`))
+      for (const line of reportedLines(found)) console.log(line)
       // The slow half is done. The timer has been running throughout it; this is
       // the word changing, not the beating starting.
       // Asked on this line, and not waited for: a later `draining` must queue behind it.
