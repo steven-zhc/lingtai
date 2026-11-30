@@ -230,7 +230,7 @@ branch, the review's changes, and the merge back. One topic, one ADR.
 
 8. **A change the review asks for is a `lingtai:pr-fix` ticket, and its landing
    takes the PR round again from step 2.**
-   - Opened from the PR's page the label is put on for the person; on the
+   - Opened from the PR's page the label and the assignee the queue takes for are put on for the person; on the
      tracker a person adds it. It is a kind of its own and **ranks ahead of every
      kind the recipe names** — ahead of `bug` — because the team is waiting on
      it; it needs no other kind label. When it is claimed while a PR is open,

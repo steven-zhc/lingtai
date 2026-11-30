@@ -30,7 +30,7 @@ import { PUBLISHING_LABEL } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store/store'
 import { readDraftedTickets } from '@lingtai/project'
 import type { AssigneeRule, QueueSettings, Recipe, Selection } from '@lingtai/recipe'
-import { branchOf, selectionOf } from '@lingtai/recipe/settings'
+import { branchOf, effectiveTakeOf, selectionOf } from '@lingtai/recipe/settings'
 import { Effect } from 'effect'
 
 // `ticketStream` and its inverse moved to `domain` (0022): the projector
@@ -311,18 +311,14 @@ export function considerIssue(issue: TicketListing, queue: QueueSettings, select
  * what the queue did before it read an assignee. Logins compare
  * case-insensitively, because GitHub's do.
  *
- * **On the local store every ticket is the person's** (0130 §3): it tracks no assignee, so every
- * listing row has none, and *mine* is everyone. **In team mode the rule is `mine`** whatever the parsed
- * `take` says: a written `all` or `unassigned` was refused when the recipe resolved, so the `all` that
- * arrives here can only be the schema's default (#1310).
+ * What the rule is, local store and team mode included, is `effectiveTakeOf`'s (`@lingtai/recipe/settings`).
  */
 export function assigneeSkip(
   issue: TicketListing,
   rule: AssigneeRule | undefined,
   selection: Selection,
 ): SkipReason | null {
-  if (selection.tickets === 'db') return null
-  const take = selection.mode === 'team' ? 'mine' : (rule?.take ?? 'all')
+  const take = effectiveTakeOf(rule, selection)
   if (take === 'all') return null
   const me = rule?.login?.toLowerCase()
   const assignees = issue.assignees.map((a) => a.toLowerCase())

@@ -1021,6 +1021,8 @@ export function whereOnBranch(input: {
   readonly project: string
   readonly owner: string | null
   readonly github: boolean
+  /** `assigneeTakenFor(recipe)`: the login the pr-fix form is opened assigned to. */
+  readonly assignee: string | null
   readonly branch: { readonly main: string; readonly personal: string }
   readonly read: OnBranchRead
 }): WhereOnBranch | null {
@@ -1080,7 +1082,14 @@ export function whereOnBranch(input: {
     }
   }
   const changeOf = (pr: PrState) =>
-    prFixTicketLink({ project: input.project, owner: input.owner, github: input.github, name: nameOf(pr), pr })
+    prFixTicketLink({
+      project: input.project,
+      owner: input.owner,
+      github: input.github,
+      name: nameOf(pr),
+      pr,
+      assignee: input.assignee,
+    })
 
   switch (holder.kind) {
     case 'unread':

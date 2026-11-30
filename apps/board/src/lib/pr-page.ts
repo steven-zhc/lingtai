@@ -23,7 +23,7 @@ import {
   reducePr,
   summaryEditTransition,
 } from '@lingtai/domain'
-import { type Recipe, ceilingOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
+import { type Recipe, assigneeTakenFor, ceilingOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import type { Tone } from '../app/object-title.tsx'
@@ -60,7 +60,7 @@ export type PrFixLink =
   | { readonly kind: 'command'; readonly command: string; readonly note: string }
 
 /**
- * *New pr-fix ticket* (0130 §5: *opened from the PR's page the label is put on for the person*). **The board creates no
+ * *New pr-fix ticket* (0131 §8: *opened from the PR's page the label and the assignee the queue takes for are put on for the person*). **The board creates no
  * issue** — it fills in what it knows (what the PR waits on, and for a red CI run every failing check with its link),
  * and the person reads it, adds what only they know, and submits it. On GitHub it is the new-issue form with the label,
  * a title and a body put in; on a project with no GitHub host it is the command, and the line to write.
@@ -145,25 +145,28 @@ function prFixDraft(
       ? `${failing.length} failing checks`
       : named.join(', ') + (failing.length > named.length ? `, and ${failing.length - named.length} more` : '')
 
-  let title = `pr-fix for ${name}: `
+  let suffix = ''
   let problem = ''
   let want = ''
   if (wait !== null) {
     const words = waitWord(wait.reason, wait.step)
     if (failing.length > 0) {
-      title += `CI red in ${namedWords}`
+      suffix = `CI red in ${namedWords}`
       problem = `CI is red on ${name}${headWords}: ${namedWords}.`
       want = "CI is green on the PR's next head."
     } else {
-      title += words
+      suffix = words
       const detail = wait.detail.trim()
       problem = `${words} on ${name}${headWords}${detail === '' ? '.' : `: ${cut(detail, keep.detail)}${/[.!?]$/.test(detail) ? '' : '.'}`}`
     }
   }
 
+  const title = suffix === '' ? `pr-fix for ${name}` : `pr-fix for ${name}: ${suffix}`
+  const stateWord = pr?.status != null && POSTER[pr.status] !== undefined ? POSTER[pr.status]!.toLowerCase() : null
   const prUrl = pr?.host?.url ?? null
   const facts = [
     name,
+    stateWord,
     pr?.prBranch ? `branch \`${cut(pr.prBranch, keep.branch)}\`` : null,
     sha === null ? null : `head \`${sha}\``,
   ]
@@ -202,6 +205,8 @@ export function prFixTicketLink(input: {
   readonly name: string
   /** The PR's state, which holds what it waits on; null where there is no PR (the board's fallback link). */
   readonly pr?: PrState | null
+  /** The login the queue takes for (`assigneeTakenFor`), put on the form so the ticket is taken; null where the queue takes any. */
+  readonly assignee: string | null
 }): PrFixLink | null {
   if (!input.github) {
     return {
@@ -213,6 +218,7 @@ export function prFixTicketLink(input: {
   if (input.owner === null || input.owner === '') return null
   const urlOf = (title: string, body: string): string =>
     `https://github.com/${input.owner}/${input.project}/issues/new?labels=${encodeURIComponent(PR_FIX_LABEL)}` +
+    (input.assignee === null ? '' : `&assignees=${encodeURIComponent(input.assignee)}`) +
     `&title=${encodeURIComponent(wellFormed(title))}&body=${encodeURIComponent(wellFormed(body))}`
   // The most checks that fit, measured on the encoded URL; the "N more" line is held back for until the last one fits.
   // When even none fits, the draft keeps less of its names, detail and branch, tier by tier.
@@ -762,7 +768,14 @@ export function prPage(input: PrPageInput): PrPageView {
   const buttons: Button[] = []
   let fixCommand: PrPageView['fixCommand'] = null
   let doNote: string | null = null
-  const fix = prFixTicketLink({ project, owner: input.owner, github: ticketsOnGitHub(recipe), name, pr })
+  const fix = prFixTicketLink({
+    project,
+    owner: input.owner,
+    github: ticketsOnGitHub(recipe),
+    name,
+    pr,
+    assignee: assigneeTakenFor(recipe),
+  })
   // Only a PR that is waiting or in review can be fixed now; the read may also have been made for History alone.
   const fixing =
     pr.status === 'waiting' || pr.status === 'in-review'
