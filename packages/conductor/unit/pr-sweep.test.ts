@@ -19,9 +19,10 @@ import { recordPrNumber } from '@lingtai/project/test/pr-numbers'
 
 import type { IssueChannel } from '../src/tell.ts'
 
-const team = { mode: 'team', branch: { main: 'main', personal: 'lingtai-team' } } as unknown as Recipe
+const team = { mode: 'team', source: {}, branch: { main: 'main', personal: 'lingtai-team' } } as unknown as Recipe
 const elsewhere = {
   mode: 'team',
+  source: {},
   branch: { main: 'main', personal: 'lingtai-team' },
   repo: { remote: '/srv/git/lingtai.git' },
 } as unknown as Recipe

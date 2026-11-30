@@ -27,6 +27,7 @@ import { type PrPorts, type PrStep, IN_PROGRESS_STEPS, servePr } from '../src/pr
 
 const team = {
   mode: 'team',
+  source: {},
   branch: { main: 'main', personal: 'lingtai-team' },
   runtime: { agent: 'claude-code' },
 } as unknown as Recipe

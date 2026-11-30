@@ -16,9 +16,10 @@ import { createLandingLane } from '../src/landing-lane.ts'
 import { type PrPorts, type PrStep, describePr, servePr } from '../src/pr.ts'
 import { IN_PROGRESS_STEPS } from '../src/pr.ts'
 
-const team = { mode: 'team', branch: { main: 'main', personal: 'lingtai-team' } } as unknown as Recipe
+const team = { mode: 'team', source: {}, branch: { main: 'main', personal: 'lingtai-team' } } as unknown as Recipe
 const elsewhere = {
   mode: 'team',
+  source: {},
   branch: { main: 'main', personal: 'lingtai-team' },
   repo: { remote: '/srv/git/lingtai.git' },
 } as unknown as Recipe
