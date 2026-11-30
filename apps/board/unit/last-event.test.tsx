@@ -76,8 +76,8 @@ describe('a scheduled redo wait (#1563)', () => {
   const w = watch({ redo: { step: 'implement', until: new Date(until).toISOString() } })
   it('is not stuck until the wait and the grace have passed', () => {
     expect(stuckOf({ now: until - 1, watch: w, writing: false })).toBeNull()
-    expect(stuckOf({ now: until + OVERDUE_GRACE_MS, watch: w, writing: false })).toBeNull()
-    expect(stuckOf({ now: until + OVERDUE_GRACE_MS + 1, watch: w, writing: false })).toEqual({ kind: 'unwritten' })
+    expect(stuckOf({ now: until + OVERDUE_GRACE_MS - 1, watch: w, writing: false })).toBeNull()
+    expect(stuckOf({ now: until + OVERDUE_GRACE_MS, watch: w, writing: false })).toEqual({ kind: 'unwritten' })
   })
   it('draws the waiting line, then possibly stuck', () => {
     const during = renderToStaticMarkup(<LastEvent watch={w} serverNow={T0 + 60_000} />)
