@@ -341,3 +341,43 @@ describe('project preview boundary', () => {
     expect(setupRows(projectList(first.ports), first).map((r) => r.id)).not.toContain('writer-model')
   })
 })
+
+describe('the preview names the runtime it passed over (#1570)', () => {
+  const runtimes = [
+    { id: 'claude-code', state: 'signed-out', signedIn: false, detail: '' },
+    { id: 'codex', state: 'signed-in', signedIn: true, detail: '' },
+  ] as never
+  const passed =
+    'claude-code is installed and signed out, so codex was chosen — sign in to it and run setup again to be offered it'
+  const walkWith = async (answer: string, writer?: string) => {
+    const p = ports({ runtimes: Effect.succeed(runtimes) })
+    const ctx = context(p)
+    const shown: (readonly SetupRow[])[] = []
+    const askers: Record<string, Asker<ProjectContext>> = {
+      ...defaults,
+      defaults: () => Effect.succeed({ answer }),
+      ...(writer === undefined ? {} : { writer: () => Effect.succeed({ answer: writer }) }),
+    }
+    // The terminal's preview: interactive, not --defaults, askers returning the default.
+    const preview = { ...input(defaults, ctx.flags) }
+    await Effect.runPromise(
+      runProjectList(ctx, input(askers, ctx.flags), preview, (rows) => {
+        shown.push(rows)
+        return rows.map((r) => `${r.label}  ${r.text}`)
+      }),
+    )
+    return { ctx, p, shown }
+  }
+  const writerNotes = (rows: readonly SetupRow[]) => rows.find((r) => r.id === 'writer')?.notes
+
+  it('says it in the preview rows and in the adopted rows after yes', async () => {
+    const { ctx, p, shown } = await walkWith('yes')
+    expect(writerNotes(shown[0]!)?.[0]).toBe(passed)
+    expect(writerNotes(setupRows(projectList(p), ctx))?.[0]).toBe(passed)
+  })
+
+  it('does not say it where the person answered no and picked codex', async () => {
+    const { ctx, p } = await walkWith('no', 'codex')
+    expect(writerNotes(setupRows(projectList(p), ctx))?.some((n) => n.includes('signed out'))).toBeFalsy()
+  })
+})
