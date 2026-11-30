@@ -1105,7 +1105,6 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
       Effect.gen(function* () {
         const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read
-        const runtimes = read.runtimes
         const signedIn: string[] = read.reviewer
         const writerNow = ctx.answers.writer ?? null
         const writerBefore = writerAtStart(ctx)
