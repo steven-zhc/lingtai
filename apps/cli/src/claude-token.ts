@@ -33,6 +33,14 @@ const TOKEN_RUN = /sk-ant-oat01-[A-Za-z0-9_-]+/g
 /** A line with every token run in it replaced, so the terminal never shows one. */
 export const maskTokens = (line: string): string => line.replace(TOKEN_RUN, 'sk-ant-oat01-…(hidden)')
 
+/**
+ * A whole ECMA-48 CSI: introducer (`ESC [` or the C1 byte), parameter bytes 0x30–0x3F (which holds the
+ * private prefixes `<` `=` `>` `?`), intermediate bytes 0x20–0x2F, one final byte 0x40–0x7E.
+ * Node's `stripVTControlCharacters` leaves `ESC [ > 4 m` as `4m`, so this runs first.
+ */
+// oxlint-disable-next-line no-control-regex
+const CSI = /(?:\u001b\[|\u009b)[\u0030-\u003f]*[\u0020-\u002f]*[\u0040-\u007e]/g
+
 /** Claude's advice for someone keeping the token themselves; Lingtai has already saved it, so it is not shown. */
 const ADVICE = { startsWith: 'Store this token securely', includes: 'export CLAUDE_CODE_OAUTH_TOKEN' }
 
@@ -49,7 +57,7 @@ export const echoLine = (raw: string, shown: Set<string>): string | null => {
   const clean = (s: string): string =>
     maskTokens(
       // oxlint-disable-next-line no-control-regex
-      stripVTControlCharacters(maskTokens(s)).replace(/[\u0000-\u0008\u000a-\u001f\u007f]/g, ''),
+      stripVTControlCharacters(maskTokens(s).replace(CSI, '')).replace(/[\u0000-\u0008\u000a-\u001f\u007f]/g, ''),
     )
   const text = clean(raw).trimEnd()
   let key = text.trim()
