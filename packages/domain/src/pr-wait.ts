@@ -82,6 +82,8 @@ function commandsFor(state: PrState, facts: PrWaitFacts, outside = false): strin
     return [
       never ? `${git} switch -c ${prBranch} ${short(state.frozenSha ?? '')}` : `${git} switch ${prBranch}`,
       `${git} merge ${main} # resolve, commit`,
+      // Leave the PR branch: a branch checked out in the checkout cannot be landed on (base-checked-out).
+      `${git} switch ${main} # leave ${prBranch}, so later landings are not refused`,
       `lingtai pr retry ${facts.project} # checks it, builds it, goes on`,
     ]
   }
