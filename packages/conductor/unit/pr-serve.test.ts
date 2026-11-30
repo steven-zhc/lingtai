@@ -9,7 +9,7 @@ import { recordPrNumber } from '@lingtai/project/test/pr-numbers'
 import { submitPr } from '@lingtai/project/test/submit'
 import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   IN_PROGRESS_STEPS,
@@ -528,5 +528,79 @@ describe('a ticket that ends a landing serves the PR again', () => {
     const event = (await store.read(ticketStream('lingtai', '1')))[1]!
     await Effect.runPromise(handlers.serve(event))
     expect((await state(store)).status).toBe('in-progress')
+  })
+})
+
+describe('a drain stops a walk at the step boundary (#1542)', () => {
+  const done = (name: string): PrStep => ({
+    name,
+    run: ({ state }) => Effect.succeed({ kind: 'done', headSha: state.target ?? 'x' }),
+  })
+  const stepsOf = (...names: string[]): PrStep[] => names.map((n) => done(n))
+
+  it('records the step that finished, returns before the next, and leaves the PR in progress; a resume goes on from the second', async () => {
+    const store = createMemoryEventStore()
+    await landed(store, '1')
+    await request(store)
+    let stopping = false
+    const steps: PrStep[] = [
+      {
+        name: 'first',
+        run: ({ state }) => Effect.sync(() => ((stopping = true), { kind: 'done' as const, headSha: state.target! })),
+      },
+      ...stepsOf('second'),
+    ]
+    await serve({ ...ports(store, { reachable: ['m1'] }), stopping: () => stopping }, steps)
+    let pr = await state(store)
+    expect(pr.status).toBe('in-progress')
+    expect(pr.steps.map((s) => s.step)).toEqual(['first'])
+    const types = (await store.read(prStream('lingtai', 1))).map((e) => e.type)
+    expect(types.filter((t) => t === 'PrWaiting' || t === 'PrRestart')).toEqual([])
+
+    await serve({ ...ports(store, { reachable: ['m1'] }), stopping: () => false }, steps)
+    pr = await state(store)
+    expect(pr.steps.map((s) => s.step)).toEqual(['first', 'second'])
+  })
+
+  it('a serve queued behind a stopping loop begins nothing, not even the freeze', async () => {
+    const store = createMemoryEventStore()
+    await landed(store, '1')
+    await request(store)
+    await serve({ ...ports(store, { reachable: ['m1'] }), stopping: () => true }, stepsOf('first'))
+    expect((await state(store)).status).toBe('requested')
+  })
+
+  it('with the port absent the walk runs to its end', async () => {
+    const store = createMemoryEventStore()
+    await landed(store, '1')
+    await request(store)
+    await serve(ports(store, { reachable: ['m1'] }), stepsOf('first', 'second'))
+    expect((await state(store)).steps.map((s) => s.step)).toEqual(['first', 'second'])
+  })
+
+  it('walking() names the PR and the step it is at while the step is in flight, and nothing after', async () => {
+    const store = createMemoryEventStore()
+    await landed(store, '1')
+    await request(store)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const steps: PrStep[] = [
+      ...stepsOf('first'),
+      {
+        name: 'second',
+        run: ({ state }) =>
+          Effect.promise(() => gate).pipe(Effect.as({ kind: 'done' as const, headSha: state.target! })),
+      },
+    ]
+    const handlers = makePrHandlers(ports(store, { reachable: ['m1'] }), steps)
+    const event = { streamId: prStream('lingtai', 1) } as unknown as Parameters<typeof handlers.serve>[0]
+    const running = Effect.runPromise(handlers.serve(event))
+    await vi.waitFor(async () => {
+      const walking = await Effect.runPromise(handlers.walking())
+      expect(walking).toEqual([{ project: 'lingtai', n: 1, step: 'second', unread: false }])
+    })
+    release()
+    await running
+    expect(await Effect.runPromise(handlers.walking())).toEqual([])
   })
 })
