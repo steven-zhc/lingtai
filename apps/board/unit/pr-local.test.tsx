@@ -107,9 +107,9 @@ describe('the Draft card of a project whose remote is a path', () => {
   it('a ~/ path is a checkout too', () => {
     expect(submit(tilde)).toContain('into your checkout')
   })
-  it('another remote URL keeps its words minus the GitHub draft PR; GitHub reads exactly as before', () => {
-    expect(submit(gitlab)).toContain('brings main in, builds, pushes, writes the summary')
-    expect(submit(gitlab)).not.toMatch(/GitHub|CI|checkout/)
+  it('another remote URL and GitHub read exactly as before', () => {
+    expect(submit(gitlab)).toContain('brings main in, builds, pushes, runs CI on a GitHub draft PR, writes the summary')
+    expect(submit(gitlab)).not.toContain('checkout')
     expect(submit(github)).toContain('brings main in, builds, pushes, runs CI on a GitHub draft PR, writes the summary')
   })
 })
@@ -164,7 +164,7 @@ describe('the same PR on another remote URL and on GitHub reads as before', () =
     expect(v.steps.find((s) => s.step === 'open')?.label).toBe('Open the draft PR')
     expect(v.steps.find((s) => s.step === 'ready')?.text).toContain('yours to do on this remote')
     expect(v.steps.find((s) => s.step === 'ci')?.text).toMatch(/not GitHub/)
-    expect(v.summary?.heading).toBe("Summary — the PR's description, for you to paste")
+    expect(v.summary?.heading).toBe("Summary — the PR's description on GitHub")
     expect(v.summary?.notes.join(' ')).toContain('printed for you to paste')
     expect(v.history.map((h) => h.text).join('\n')).toContain('open it by hand, it is not followed')
   })
@@ -188,7 +188,12 @@ describe('a local PR waiting on a conflict prints git -C, as its card does', () 
       [requested, started, ['PrWaiting', { step: 'sync', reason: 'sync-conflict', detail: 'x', headSha: 'f0f0f0f0' }]],
       local,
     )
-    expect(v.wait?.byHand.join('\n')).toContain('git -C /path/comic-local')
+    expect(v.wait?.byHand).toEqual([
+      'git -C /path/comic-local switch lingtai-base-pr-1',
+      'git -C /path/comic-local merge main # resolve, commit',
+      'lingtai pr retry p # checks it, builds it, goes on',
+    ])
+    expect(v.wait?.byHand.join('\n')).not.toMatch(/origin|push/)
   })
 })
 

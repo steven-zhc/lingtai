@@ -75,6 +75,14 @@ function commandsFor(state: PrState, facts: PrWaitFacts, outside = false): strin
   const prBranch = state.prBranch ?? '<pr-branch>'
   const main = state.main ?? 'main'
   const never = state.lastPushed === null
+  if (facts.checkout !== null) {
+    // A local project has no remote: the PR branch lives in the checkout, so main is merged in from there and nothing is pushed.
+    return [
+      never ? `${git} switch -c ${prBranch} ${short(state.frozenSha ?? '')}` : `${git} switch ${prBranch}`,
+      `${git} merge ${main} # resolve, commit`,
+      `lingtai pr retry ${facts.project} # checks it, builds it, goes on`,
+    ]
+  }
   return [
     never ? `${git} switch -c ${prBranch} ${short(state.frozenSha ?? '')}` : `${git} switch ${prBranch}`,
     outside

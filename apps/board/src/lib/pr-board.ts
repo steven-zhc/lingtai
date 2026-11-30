@@ -399,11 +399,9 @@ export function prBoard(input: PrBoardInput): PrBoardView {
     if (open === null) {
       const where = prDestinationOf(recipe).kind
       const doing =
-        where === 'github'
-          ? `brings ${main} in, builds, pushes, runs CI on a GitHub draft PR, writes the summary`
-          : where === 'remote'
-            ? `brings ${main} in, builds, pushes, writes the summary`
-            : `brings ${main} in, builds, pushes the PR branch into your checkout, writes the summary`
+        where === 'local'
+          ? `brings ${main} in, builds, pushes the PR branch into your checkout, writes the summary`
+          : `brings ${main} in, builds, pushes, runs CI on a GitHub draft PR, writes the summary`
       sub.push(`submit: ${doing} (≤ ${call.turns} turns, ${Math.round(call.wallMs / 60_000)} min)`)
     }
     draftCards.push({

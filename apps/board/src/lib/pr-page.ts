@@ -919,12 +919,7 @@ export function prPage(input: PrPageInput): PrPageView {
     generated: generatedBody(pr, input.facts, ticketsOnGitHub(recipe)),
     notes,
     saveLabel: 'Save',
-    heading:
-      dest.kind === 'github'
-        ? "Summary — the PR's description on GitHub"
-        : dest.kind === 'remote'
-          ? "Summary — the PR's description, for you to paste"
-          : 'Summary — what this PR holds',
+    heading: dest.kind === 'local' ? 'Summary — what this PR holds' : "Summary — the PR's description on GitHub",
   }
 
   // Facts.
