@@ -52,6 +52,7 @@ export {
   lastBeat,
   controlWatermarkEffect,
   inFlightEffect,
+  inFlightReadEffect,
   readControl,
   readControlEffect,
   readStatus,

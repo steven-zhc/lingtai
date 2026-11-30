@@ -21,7 +21,7 @@ const ticks = async (n = 5) => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r))
 }
 
-function world(now?: () => number) {
+function world(now?: () => number, extra: Partial<Parameters<typeof daemonStopping>[0]> = {}) {
   const release = Deferred.makeUnsafe<void>()
   const record: string[] = []
   const daemon: DaemonPort = {
@@ -47,6 +47,7 @@ function world(now?: () => number) {
     services: Context.empty(),
     exit: (code) => void record.push(`exit ${code}`),
     ...(now ? { now } : {}),
+    ...extra,
   })
   return { stopping, release, record }
 }
@@ -110,5 +111,133 @@ describe('a SIGINT while a pass is in flight', () => {
     await ticks()
     expect(record).toContain('loop.stop')
     expect(record.some((r) => r.startsWith('exit'))).toBe(false)
+  })
+})
+
+describe('a PR walk in flight (#1542)', () => {
+  const walk = (over: Record<string, unknown> = {}) => ({
+    project: 'comic-r3',
+    n: 1,
+    step: 'sync',
+    unread: false,
+    ...over,
+  })
+
+  it('is named with its step, and with no attempt the second press does not say the next conductor kills it', async () => {
+    let t = 0
+    const { stopping, release } = world(() => t, {
+      inFlight: () => Effect.succeed([]),
+      prWalks: () => Effect.succeed([walk()]),
+    })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.find((l) => l.startsWith('draining —'))).toContain('PR 1 of comic-r3 at sync')
+    expect(lines.find((l) => l.startsWith('draining —'))).not.toContain('nothing is in flight')
+    t = 600
+    stopping.onSignal('SIGINT')
+    await ticks()
+    const second = lines.find((l) => l.startsWith('stopping now'))!
+    expect(second).not.toContain('the next conductor kills it')
+    expect(second).toContain('done again from its start')
+    expect(second).toContain('nothing stops it')
+    Deferred.doneUnsafe(release, Effect.void)
+  })
+
+  it('with an attempt too, both are named and both costs said', async () => {
+    let t = 0
+    const { stopping, release } = world(() => t, { prWalks: () => Effect.succeed([walk()]) })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.find((l) => l.startsWith('draining —'))).toContain('PR 1 of comic-r3 at sync')
+    t = 600
+    stopping.onSignal('SIGINT')
+    await ticks()
+    const second = lines.find((l) => l.startsWith('stopping now'))!
+    expect(second).toContain('the next conductor kills it')
+    expect(second).toContain('done again from its start')
+    Deferred.doneUnsafe(release, Effect.void)
+  })
+
+  it('with only an attempt, the second press still says the next conductor kills its agent', async () => {
+    let t = 0
+    const { stopping, release } = world(() => t)
+    stopping.onSignal('SIGINT')
+    await ticks()
+    t = 600
+    stopping.onSignal('SIGINT')
+    await ticks()
+    const second = lines.find((l) => l.startsWith('stopping now'))!
+    expect(second).toContain('the next conductor kills it')
+    expect(second).not.toContain('done again')
+    Deferred.doneUnsafe(release, Effect.void)
+  })
+
+  it('a list that cannot be read is said so, never "nothing is in flight"', async () => {
+    const { stopping, release } = world(undefined, {
+      inFlight: () => Effect.succeed([]),
+      prWalks: () => Effect.fail(new Error('store down')),
+    })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    const first = lines.find((l) => l.startsWith('draining —'))!
+    expect(first).toContain('a PR walk is in flight; which one could not be read')
+    expect(first).not.toContain('nothing is in flight')
+    Deferred.doneUnsafe(release, Effect.void)
+  })
+
+  it('the wait sentence carries the limits it was given', async () => {
+    const { stopping, release } = world(undefined, { limits: 'THE-RECIPES-CEILING' })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.some((l) => l.includes('THE-RECIPES-CEILING'))).toBe(true)
+    Deferred.doneUnsafe(release, Effect.void)
+  })
+})
+
+describe('an attempt list that cannot be read (#1542)', () => {
+  const unreadAttempts = () => Effect.fail(new Error('task_view down'))
+  const walk = { project: 'comic-r3', n: 1, step: 'sync', unread: false }
+
+  it('is said so, and the second press still says the next conductor kills its agent', async () => {
+    let t = 0
+    const { stopping, release } = world(() => t, { inFlight: unreadAttempts })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    const first = lines.find((l) => l.startsWith('draining —'))!
+    expect(first).toContain('which one could not be read')
+    expect(first).not.toContain('nothing is in flight')
+    t = 600
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.find((l) => l.startsWith('stopping now'))).toContain('the next conductor kills it')
+    Deferred.doneUnsafe(release, Effect.void)
+  })
+
+  it('with a named PR walk too, both costs are still said', async () => {
+    let t = 0
+    const { stopping, release } = world(() => t, { inFlight: unreadAttempts, prWalks: () => Effect.succeed([walk]) })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.find((l) => l.startsWith('draining —'))).toContain('PR 1 of comic-r3 at sync')
+    t = 600
+    stopping.onSignal('SIGINT')
+    await ticks()
+    const second = lines.find((l) => l.startsWith('stopping now'))!
+    expect(second).toContain('the next conductor kills it')
+    expect(second).toContain('done again from its start')
+    Deferred.doneUnsafe(release, Effect.void)
+  })
+
+  it('both lists read empty is nothing held, however busy the loop is', async () => {
+    let t = 0
+    const { stopping, release } = world(() => t, { inFlight: () => Effect.succeed([]) })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.find((l) => l.startsWith('draining —'))).toContain('nothing is in flight')
+    t = 600
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.find((l) => l.startsWith('stopping now'))).not.toContain('the next conductor kills it')
+    Deferred.doneUnsafe(release, Effect.void)
   })
 })

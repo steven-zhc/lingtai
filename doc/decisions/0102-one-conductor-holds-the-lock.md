@@ -105,6 +105,16 @@ say what code it is running and who started it.
      conductor to kill. The two flags cannot be combined.
    - **Signals behave the same way.** The first SIGINT or SIGTERM drains and says
      what is in flight and what a second signal would cost. The second stops now.
+   - **A PR walk is in flight too** (#1542). The drain waits for the step in flight
+     and not the whole walk: `walkPr` checks the loop's stop flag between steps and
+     returns, leaving the PR `in-progress` for the next daemon's resume. The first
+     signal names each PR walked and its step (*PR 1 of comic-r3 at sync*). A PR step
+     is not an attempt, so a second signal or a `--timeout` cuts it off and it is done
+     again from its start; an agent it had started is left running and **is not
+     killed** by the next conductor, because a PR run holds no claim for reconcile to
+     release.
+   - **The limit printed is each project's own** `attemptCeiling`, read from its
+     recipe; the schema defaults only stand for a project whose recipe could not be read.
 
 9. **`lingtai restart [why]` drains, waits and starts, and its checks come before
    the drain.** Every check that can refuse runs while the old daemon is still
