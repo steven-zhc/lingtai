@@ -48,6 +48,7 @@ vi.mock('../src/conduct.ts', () => ({
 vi.mock('@lingtai/recipe/settings', () => ({
   branchOf: () => 'main',
   selectionOf: () => ({ mode: 'solo', tickets: 'github' }),
+  effectiveTakeOf: () => 'all',
   queueOf: () => ({ kinds: ['bug'], exclude: [], backoff: '1h', assignee: { take: 'all' } }),
   kindsOf: () => ['bug'],
   backoffOf: () => '1h',
