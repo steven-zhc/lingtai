@@ -132,6 +132,25 @@ export function attemptCeiling(limits: CeilingLimits): string {
 }
 
 /**
+ * What stops one run, as one short line (#1579): `up to 2h and 300 turns a run`. For a reader waiting on a drain or
+ * reading a start banner, who needs to know how long a run may take and not how a ticket's whole count adds up —
+ * that stays `attemptCeiling`'s, on the recipe page and `--verbose`.
+ *
+ * Built from `wall`, `turns` and `usd` alone, with `formatTurns`'s own words. A step that narrows them (`steps`) and
+ * `triage` are not in it. **Unbounded turns come after the run**, where `no turn limit` reads as a clause and not as a
+ * count: `up to 2h a run, no turn limit`.
+ */
+export function runBound(limits: Pick<CeilingLimits, 'wall' | 'turns' | 'usd'>): string {
+  const { wall, turns, usd } = limits
+  const turnWords = formatTurns(turns)
+  const spend = usd === undefined ? [] : [`$${usd}`]
+  if (turns === 'unbounded') return `up to ${[wall, ...spend].join(' and ')} a run, ${turnWords}`
+  const parts = [wall, turnWords, ...spend]
+  const last = parts.pop()
+  return `up to ${parts.length === 0 ? last : `${parts.join(', ')} and ${last}`} a run`
+}
+
+/**
  * `usd * factor`, rounded to the cent before it is printed.
  *
  * A raw float multiply prints noise — `12.34 * 3` is `37.019999999999996` —

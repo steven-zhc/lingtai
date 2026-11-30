@@ -79,7 +79,7 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import type { Asking, RecordedStart } from '@lingtai/daemon'
+import { describeInFlight, type Asking, type RecordedStart } from '@lingtai/daemon'
 import { repoRoot, stateDir } from '@lingtai/env'
 import { Cause, Context, Effect, Fiber } from 'effect'
 
@@ -94,7 +94,7 @@ import {
 } from './service-status.ts'
 import { noSteps, type Steps } from './steps.ts'
 import { keepAskedLoop } from './upgrade-drain.ts'
-import { wallLimitNow } from './wall-limit.ts'
+import { holdsAnAttempt, wallLimitNow } from './wall-limit.ts'
 
 /**
  * Asks again whenever no request stands, until stopped; `stop` resolves once a
@@ -611,8 +611,8 @@ function processRunning(platform: ServicePlatform, lines: readonly string[]): bo
 export interface ServiceDrain {
   /** `requestShutdownUnlessStanding`: never appended over a request already standing. */
   ask: (by: string, reason: string) => Effect.Effect<Asking, unknown>
-  /** What is in flight, in words, said before the wait. */
-  holding: () => Effect.Effect<string, unknown>
+  /** What is in flight, said before the wait. Fails when it cannot be read: an unread list is not an empty one (#1579). */
+  holding: () => Effect.Effect<string[], unknown>
   /** The wait sentence's limits from the registered projects' recipes (#1542); live by default, faked in a test. */
   limits?: () => Effect.Effect<string>
   /**
@@ -1452,13 +1452,15 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
           }
           if (!asked.asked)
             log(`a shutdown you asked for is already standing (${asked.standing.reason}) — waiting on it`)
-          log(
-            `draining — ${yield* options.drain.holding().pipe(answeringUnread(() => 'what is in flight could not be read'))}.`,
-          )
-          const limits = yield* (options.drain.limits ?? wallLimitNow)()
-          log(
-            `the attempt in flight finishes first: its agent, the steps and the merge lane. What one may spend is ${limits}. It is waiting, not hung.`,
-          )
+          const held = yield* options.drain.holding().pipe(answeringUnread(() => null as string[] | null))
+          log(`draining — ${held === null ? 'what is in flight could not be read' : describeInFlight(held)}.`)
+          // With nothing in flight there is no run to bound, so no limit is said (#1579); an unread list keeps it.
+          if (holdsAnAttempt(held)) {
+            const limits = yield* (options.drain.limits ?? wallLimitNow)()
+            log(
+              `the attempt in flight finishes first: its agent, the steps and the merge lane. What one may spend is ${limits}. It is waiting, not hung.`,
+            )
+          }
 
           // A lock gone with its connection can be taken, in the gap, by a copy the
           // supervisor started. If it recorded its start, that ended the request, and the

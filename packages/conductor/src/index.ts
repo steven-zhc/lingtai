@@ -37,6 +37,8 @@ export {
   githubClientFor,
   ownerlessRefusal,
   attemptCeiling,
+  runBound,
+  type DescribeFilterOptions,
   projectClient,
   projectFilter,
   projectFiltersEffect,
