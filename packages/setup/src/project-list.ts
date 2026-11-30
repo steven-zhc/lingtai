@@ -16,9 +16,9 @@
  * `pending`'s first entries.
  */
 import { everyRuntime } from '@lingtai/agent'
-import { RuntimeId } from '@lingtai/domain'
+import { RuntimeId, type PrState } from '@lingtai/domain'
 import { paint } from '@lingtai/env/colour'
-import { keyIn, projectView, type ProjectView, type RecipeDraft } from '@lingtai/project'
+import { keyIn, modeSwitchRefusal, projectView, type ProjectView, type RecipeDraft } from '@lingtai/project'
 import {
   assigneeChanges,
   assigneeOf,
@@ -244,6 +244,8 @@ export interface ProjectPorts {
   runtimes: Effect.Effect<readonly RuntimeFound[], unknown>
   /** `ticket-<project>-*` streams already in the log. */
   history: (project: string) => Effect.Effect<readonly string[], unknown>
+  /** The project's PRs, for team → solo (0130 §1). Read only when a team recipe is answered solo. */
+  prs: (project: string) => Effect.Effect<readonly PrState[], unknown>
   /** What `proposeSetup` read; absent, the sandbox is not asked and detection is read here. */
   proposal?: Proposal
   /** Whether a new recipe may name Codex as its discuss agent (#1476); a failure reads as false. */
@@ -701,7 +703,24 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     fromFlags: (flags) => flags['mode'] ?? null,
     inForce: (ctx) => inForceOf(rerun(ctx) ? (atStart(ctx, ['mode']) === 'team' ? 'team' : 'solo') : null),
     systemDefault: () => Effect.succeed('team'),
-    validate: choice('team', 'solo'),
+    validate: (answer, ctx) =>
+      Effect.gen(function* () {
+        const refused = yield* choice('team', 'solo')(answer)
+        if (refused !== null) return refused
+        // Only team → solo reads the PRs; the write-time checks stay as the guard against a PR submitted after this.
+        if (!(rerun(ctx) && atStart(ctx, ['mode']) === 'team' && answer === 'solo')) return null
+        const prs = yield* portCause(() => ctx.ports.prs(ctx.ports.project)).pipe(
+          Effect.map((listed) => ({ listed })),
+          Effect.catch((error) =>
+            Effect.succeed({
+              failed: `could not read the PRs of ${ctx.ports.project} — ${errorText(error)}. ${ctx.kept}`,
+            }),
+          ),
+        )
+        if ('failed' in prs) return prs.failed
+        const refusal = modeSwitchRefusal(text(atStart(ctx, ['branch', 'personal'])) ?? 'main', prs.listed)
+        return refusal === null ? null : `${refusal}. ${ctx.kept}`
+      }),
     write: (answer, inForce, ctx) =>
       Effect.sync(() => {
         const next = answer as Mode

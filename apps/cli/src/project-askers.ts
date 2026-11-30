@@ -120,9 +120,12 @@ export function projectAskers(world: QuestionWorld): ProjectAskers {
 
   return {
     mode: (d) =>
-      askMode(world, { given: null, kept: d.kept, current: currentOf(d) as Mode | null }).pipe(
-        Effect.map((a) => ('refused' in a ? a : { answer: a.mode })),
-      ),
+      askMode(world, {
+        given: null,
+        kept: d.kept,
+        current: currentOf(d) as Mode | null,
+        validate: d.question.validate,
+      }).pipe(Effect.map((a) => ('refused' in a ? a : { answer: a.mode }))),
 
     login: (d) =>
       askLogin(world, { given: null, kept: d.kept, current: currentOf(d) }).pipe(

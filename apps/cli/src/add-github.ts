@@ -45,7 +45,7 @@ import {
   liveGh,
   parseSlug,
 } from '@lingtai/github'
-import { draftRecipe, recipePath } from '@lingtai/project'
+import { defaultStore, draftRecipe, listPrs, recipePath } from '@lingtai/project'
 import { type Recipe, type RecipeChange, resolveSource } from '@lingtai/recipe'
 import {
   type Answers,
@@ -592,6 +592,7 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
     reader,
     runtimes: Effect.succeed(runtimes),
     history: (project) => deps.history(project),
+    prs: (project) => defaultStore().pipe(Effect.flatMap((store) => listPrs(project, store))),
     proposal,
     codexText: Effect.try(() => codexTextConfig() !== undefined),
     onPath: (tool) => lift(() => toolOnPath(tool)),

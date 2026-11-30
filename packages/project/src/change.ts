@@ -100,6 +100,16 @@ export function modeSwitchMessage(
   return `mode: team → solo is refused while ${parts.join(', and while ')} (0130 §1)`
 }
 
+/**
+ * The team → solo refusal for these PRs, or null when nothing holds the switch: one rule for the question that asks it,
+ * the local check and the recipe write, so the three cannot disagree.
+ */
+export function modeSwitchRefusal(personal: string, prs: readonly PrState[]): string | null {
+  const open = prs.filter(isOpen)
+  const draft = draftIn(prs)
+  return open.length > 0 || draft.length > 0 ? modeSwitchMessage(personal, open, draft) : null
+}
+
 /** The recipe is on disk and the log does not have it yet; the next read records it as `by: 'file'`. */
 export class RecipeNotRecordedError extends Error {
   readonly _tag = 'RecipeNotRecordedError'
@@ -181,15 +191,8 @@ export const changeRecipe = Effect.fn('project.change-recipe')(function* (
     // A failed read fails the change: never *nothing open*.
     // One read of the PRs decides both halves: two reads could see two states (a Submit between them) and approve.
     const prs = yield* listPrs(project, store)
-    const open = prs.filter(isOpen)
-    const draft = draftIn(prs)
-    if (open.length > 0 || draft.length > 0) {
-      return {
-        ok: false,
-        reason: 'mode-switch',
-        message: modeSwitchMessage(personal, open, draft),
-      } as SaveRecipeTextResult
-    }
+    const refusal = modeSwitchRefusal(personal, prs)
+    if (refusal !== null) return { ok: false, reason: 'mode-switch', message: refusal } as SaveRecipeTextResult
   }
 
   const written = text !== current

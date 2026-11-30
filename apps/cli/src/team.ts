@@ -34,7 +34,13 @@ const TEAM_GRAPH: readonly string[] = [
 /** *Does anyone else work on this repository?* — Team first, and the default. */
 export const askMode = (
   world: QuestionWorld,
-  input: { given: string | null; kept: string; current?: Mode | null },
+  input: {
+    given: string | null
+    kept: string
+    current?: Mode | null
+    /** More to refuse on, for a caller that can read the repository (team → solo while PRs hold it). */
+    validate?: (answer: string) => Effect.Effect<string | null, unknown>
+  },
 ): Effect.Effect<{ mode: Mode } | { refused: string }, unknown> =>
   questionEffect(world, {
     name: 'the mode',
@@ -46,6 +52,7 @@ export const askMode = (
     fallback: 'team',
     ...(input.current == null ? {} : { current: input.current }),
     why: TEAM_GRAPH,
+    ...(input.validate === undefined ? {} : { validate: input.validate }),
     kept: input.kept,
   }).pipe(Effect.map((a) => ('refused' in a ? a : { mode: a.answer as Mode })))
 

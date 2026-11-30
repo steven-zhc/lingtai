@@ -14,7 +14,7 @@ import { sandboxHostHere, signedInHere } from '@lingtai/conductor/projects'
 import { repositoryList } from '@lingtai/conductor/repository-list'
 import { liveHistoryEffect } from '@lingtai/conductor/ticket-history'
 import { held } from '@lingtai/daemon'
-import { isOpen, type ProjectState } from '@lingtai/domain'
+import type { ProjectState } from '@lingtai/domain'
 import { boardHost, boardPort, boardReachHost, codexTextConfig, githubAuthKind, stateDir } from '@lingtai/env'
 import { paint } from '@lingtai/env/colour'
 import type { Locker } from '@lingtai/env/lock'
@@ -23,10 +23,9 @@ import { ghStatusEffect, type GhStatus, type Installation, parseSlug } from '@li
 import {
   HOST_FOR_SAVING,
   defaultStore,
-  draftIn,
   draftRecipe,
   listPrs,
-  modeSwitchMessage,
+  modeSwitchRefusal,
   loadAllProjectsEffect,
   recipePath,
   resolveDraftRecipeEffect,
@@ -677,6 +676,10 @@ function runLocalBranch(
       proposal,
       runtimes: Effect.succeed(runtimes),
       history: world.history,
+      prs: (project) =>
+        (world.store === undefined ? defaultStore() : Effect.succeed(world.store)).pipe(
+          Effect.flatMap((store) => listPrs(project, store)),
+        ),
       codexText: Effect.try(() => codexTextConfig() !== undefined),
       onPath: (tool) => lift(() => toolOnPath(tool)),
       defaultBranch: Effect.gen(function* () {
@@ -795,12 +798,11 @@ function runLocalBranch(
         refused: `could not read the PRs of ${name} — ${errorText(error)}. ${world.kept}`,
       }))
       if ('refused' in prs) return prs
-      const open = prs.listed.filter(isOpen)
-      const draft = draftIn(prs.listed)
-      if (open.length > 0 || draft.length > 0)
-        return {
-          refused: `${modeSwitchMessage(String(fileText === null ? 'main' : (resolveSource(fileText, path, path).recipe.branch.personal ?? 'main')), open, draft)}. ${world.kept}`,
-        }
+      const refusal = modeSwitchRefusal(
+        String(fileText === null ? 'main' : (resolveSource(fileText, path, path).recipe.branch.personal ?? 'main')),
+        prs.listed,
+      )
+      if (refusal !== null) return { refused: `${refusal}. ${world.kept}` }
     }
     const make = ctx.answers.make
     const makeBranch = Effect.gen(function* () {
