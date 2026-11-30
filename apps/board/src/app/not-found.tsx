@@ -4,11 +4,15 @@
  * sentence here and never a throw — an error from this boundary would replace the 404 with the error page.
  */
 import Link from 'next/link'
+import { connection } from 'next/server'
 
 import { readRegistered } from '@/lib/locks.ts'
 import { homePath } from '@/lib/paths'
 
 export default async function NotFound() {
+  // The registry is the machine's at request time; without this the page is prerendered at build time with whatever
+  // the build saw, so a release built with no store would serve 'could not be read' forever.
+  await connection()
   const names = await readRegistered().then(
     (projects) => projects.map((p) => p.project).filter((p): p is string => p !== null),
     () => null,
@@ -22,7 +26,7 @@ export default async function NotFound() {
         <p>No project is registered on this machine.</p>
       ) : (
         <>
-          <p>This is not a project this machine knows. The projects there are:</p>
+          <p>The projects on this machine are:</p>
           <ul>
             {names.map((name) => (
               <li key={name}>

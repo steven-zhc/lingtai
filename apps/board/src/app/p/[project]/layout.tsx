@@ -14,6 +14,17 @@ import type { ReactNode } from 'react'
 import { onBoardProjects } from '@/lib/board'
 import { readRegistered } from '@/lib/locks.ts'
 
+/** The registry is read per request; a prerendered layout would freeze the build's answer. */
+export const dynamic = 'force-dynamic'
+
+const decodeName = (raw: string): string | null => {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return null
+  }
+}
+
 export default async function ProjectLayout({
   params,
   children,
@@ -21,7 +32,11 @@ export default async function ProjectLayout({
   params: Promise<{ project: string }>
   children: ReactNode
 }) {
-  const name = decodeURIComponent((await params).project)
+  const raw = (await params).project
+  // A name that does not decode is not this layout's to answer: the pages and the ticket layout (`ticketIdOf`) already
+  // turn it into their own 404, so it renders the children unchanged.
+  const name = decodeName(raw)
+  if (name === null) return children
   const registered = await readRegistered().then(
     (projects) => projects.map((p) => p.project).filter((p): p is string => p !== null),
     () => null,

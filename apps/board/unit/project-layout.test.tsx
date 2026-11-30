@@ -41,6 +41,11 @@ describe('ProjectLayout', () => {
     expect(await render('my%20proj')).toBe('kids')
   })
 
+  it('renders its children for a name that does not decode, leaving the page to answer it', async () => {
+    expect(await render('%')).toBe('kids')
+    expect(h.readRegistered).not.toHaveBeenCalled()
+  })
+
   it('renders its children for a name only the board has', async () => {
     expect(await render('gone')).toBe('kids')
   })
