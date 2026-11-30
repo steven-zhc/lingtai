@@ -752,7 +752,7 @@ export interface Drawing extends Omit<BranchModel, 'nodes' | 'edges' | 'brace' |
   readonly width: number
   readonly height: number
   readonly laneY: Record<BranchLane, number>
-  /** Where the lane names end and the events begin. */
+  /** Where the lane lines begin: the names are drawn beside the drawing, not in it. */
   readonly gutter: number
   readonly nodes: readonly LaidNode[]
   readonly edges: readonly LaidEdge[]
@@ -792,8 +792,15 @@ const BELOW = 21
 const DOT = 7
 const TICKET_DOT = 4.5
 
+/** A lane name as the page's name column writes it: whole, or cut at `cap` characters keeping the tail, which tells two PRs apart. */
+export function laneName(name: string, cap: number): { text: string; title: string } {
+  const chars = [...name]
+  if (chars.length <= cap) return { text: name, title: name }
+  return { text: `…${chars.slice(chars.length - Math.max(1, cap - 1)).join('')}`, title: name }
+}
+
 export const LANE_Y: Record<BranchLane, number> = { main: 56, pr: 156, personal: 256 }
-const GUTTER = 190
+const GUTTER = 16
 /** The least between two nodes on a lane: the seed of every node's x, and the chain rule along a lane. */
 const STEP = 36
 const HEIGHT = 330

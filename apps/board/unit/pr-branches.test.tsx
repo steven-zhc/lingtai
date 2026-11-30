@@ -10,7 +10,14 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { PrDetail } from '../src/app/pr-detail.tsx'
-import { type BranchModel, type Drawing, layoutBranches, prBranches, shownLabel } from '../src/lib/pr-branches.ts'
+import {
+  type BranchModel,
+  type Drawing,
+  laneName,
+  layoutBranches,
+  prBranches,
+  shownLabel,
+} from '../src/lib/pr-branches.ts'
 import { previousOf, prPage } from '../src/lib/pr-page.ts'
 
 const STEPS = ['sync', 'build', 'summary', 'push', 'open', 'ci', 'topup', 'ready']
@@ -731,5 +738,17 @@ describe('an empty Next PR drawing', () => {
     expect(m.nodes[0]!.label).toBe(`${p!.frozenSha!.slice(0, 7)} frozen for PR 2`)
     expect(m.nodes[0]!.sha).toBe(p!.frozenSha)
     expect(m.nodes[0]!.sha).not.toBe('bbbbbbbbbbb')
+  })
+})
+
+describe('laneName', () => {
+  it('keeps a name that fits whole, and cuts a long one at its head, keeping the tail and the whole in the title', () => {
+    expect(laneName('steven-zhc/foundry-pr-1', 40)).toEqual({
+      text: 'steven-zhc/foundry-pr-1',
+      title: 'steven-zhc/foundry-pr-1',
+    })
+    const cut = laneName('steven-zhc/foundry-pr-1', 10)
+    expect(cut).toEqual({ text: '…ndry-pr-1', title: 'steven-zhc/foundry-pr-1' })
+    expect([...cut.text]).toHaveLength(10)
   })
 })

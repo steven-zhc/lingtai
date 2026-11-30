@@ -730,7 +730,7 @@ export function generatedBody(pr: PrState, facts: PrPageInput['facts']): string 
   ).body
 }
 
-/** The drawing's width: the card's, as a viewBox; the SVG scales to it and nothing scrolls sideways. */
+/** The drawing's least width: it is drawn 1:1 and scrolls sideways when the card is narrower (`ScrollEnd`). */
 const DRAWING_WIDTH = 1000
 
 function drawingOf(

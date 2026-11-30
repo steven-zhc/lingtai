@@ -940,6 +940,18 @@ describe('an empty Next PR', () => {
     expect(html).toMatch(/<text[^>]*class="prp-now-t"[^>]*>now<\/text>/)
     expect(html).not.toContain('NOW')
   })
+  it('writes the lane names whole, in a column beside the scrolled drawing', () => {
+    const v = page([requested, started, done('sync')])
+    const html = renderToStaticMarkup(<PrDetail project="p" view={v} host={null} />)
+    const d = v.drawing!
+    const scroll = html.slice(html.indexOf('prp-drawing-scroll'))
+    const names = [...html.matchAll(/<span class="prp-lname[^"]*"[^>]*>([^<]*)<\/span>/g)].map((m) => m[1])
+    expect(names).toContain(d.lanes.main)
+    expect(names).toContain(d.lanes.personal)
+    for (const n of names) expect(scroll).not.toContain(`>${n}</span>`)
+    expect(html).not.toMatch(/<text[^>]*class="prp-lname/)
+    expect(html.indexOf('prp-lnames')).toBeLessThan(html.indexOf('prp-drawing-scroll'))
+  })
   it('lists only the kinds a drawing holds', () => {
     const v = page([requested, started, done('sync')])
     const html = renderToStaticMarkup(<PrDetail project="p" view={v} host={null} />)
