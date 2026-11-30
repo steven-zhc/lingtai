@@ -213,6 +213,30 @@ describe('waiting on you', () => {
   })
 })
 
+describe('a PR stopped at outside on a read it could not make', () => {
+  const detail = 'gh auth token exited 1: gh did not answer in 15s'
+  it('names the step, not sync, on the row, the word and the stopped-at line', () => {
+    const v = page(
+      [
+        requested,
+        started,
+        done('sync'),
+        done('build'),
+        done('push'),
+        draftOpened,
+        waiting('sync-unknown', 'outside', { detail }),
+      ],
+      { stepNames: ['sync', 'outside', ...STEPS.slice(1)] },
+    )
+    const row = v.steps.find((s) => s.step === 'outside')
+    expect(row?.label).toBe('Merge what others pushed')
+    expect(row?.text).toBe(`Merge what others pushed: could not tell — ${detail}`)
+    expect(v.wait?.word).toBe('Merge what others pushed: could not tell')
+    expect(v.wait?.lines).toContain('stopped at Merge what others pushed')
+    expect(JSON.stringify(v.wait)).not.toMatch(/sync could not tell/)
+  })
+})
+
 describe('what Lingtai did', () => {
   const sync = (how: string): Spec => ['BranchSynced', { mainCommit: 'm1', head: 'h1', how }]
   it('a clean sync says there was nothing to bring in, never a conflict row', () => {
