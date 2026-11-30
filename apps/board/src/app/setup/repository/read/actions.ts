@@ -60,7 +60,6 @@ async function trusted(form: SetupForm): Promise<SetupForm | { refused: string }
     login: null,
     remote: found.path,
     tickets: 'db',
-    closeOnEnd: false,
     turnsUnbounded: noCeiling,
   }
 }

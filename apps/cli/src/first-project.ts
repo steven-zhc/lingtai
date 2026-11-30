@@ -38,6 +38,7 @@ import { type Picker, type ProposalReaders, type RepositoryList, type SetupReade
 import { askRuntimesEffect, NO_GITHUB_ORIGIN, proposeSetup, type RuntimeFound } from '@lingtai/setup'
 import { applySetup, keptSentence, liveTrialBuild, SetupWriteError } from '@lingtai/setup'
 import {
+  END_ACTIONS,
   ENV_PLANT_AT,
   SAID,
   projectContext,
@@ -731,7 +732,12 @@ function runLocalBranch(
       kept: world.kept,
       seeds: [
         ...(existingRemote === remote ? [] : [{ path: ['repo', 'remote'], value: remote }]),
-        ...(fileText === null ? [{ path: ['env', 'plantAt'], value: ENV_PLANT_AT }] : []),
+        ...(fileText === null
+          ? [
+              { path: ['env', 'plantAt'], value: ENV_PLANT_AT },
+              { path: ['steps', 'end'], value: END_ACTIONS },
+            ]
+          : []),
       ],
     })
     const walked = yield* runProjectList(

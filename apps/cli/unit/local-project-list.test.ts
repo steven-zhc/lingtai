@@ -513,6 +513,26 @@ describe('init and add use the same project list (#1526)', () => {
     })
   })
 
+  it.each(['solo', 'team'])('a new %s local project is written with steps.end = END_ACTIONS (#1562)', (mode) => {
+    const w = setupWorld()
+    const flags = { local: '/repo', mode, defaults: '', ...(mode === 'team' ? { personal: 'my-work' } : {}) }
+    return runLocal(w, flags).then(() => {
+      const recipe = resolveSource(w.recipes.get(PATH)!, 'repo', 'repo').recipe
+      expect(recipe.steps.end).toEqual(setup.END_ACTIONS)
+    })
+  })
+
+  it('a rerun on an existing local recipe does not add steps.end (#1562)', () => {
+    const w = setupWorld({
+      text: 'version: 2\nrepo:\n  remote: /repo\nbranch:\n  main: lingtai-base\nsource:\n  tickets: db\n  kinds: [bug]\nenv:\n  plantAt: .env.local\n',
+      projects: [projectState()],
+    })
+    w.branches.set('lingtai-base', 'abc123f')
+    return runLocal(w, { local: '/repo', defaults: '' }).then(() => {
+      expect(resolveSource(w.recipes.get(PATH)!, 'repo', 'repo').recipe.steps.end).toEqual([])
+    })
+  })
+
   it.each(['solo', 'team'])('a %s rerun makes its missing working branch even when the recipe is unchanged', (mode) => {
     const flags = { local: '/repo', mode, ...(mode === 'team' ? { personal: 'my-work' } : {}) }
     const base = mode === 'team' ? 'my-work' : 'lingtai-base'

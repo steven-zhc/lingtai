@@ -20,7 +20,7 @@ import {
   setupAnswers,
   type SetupReader,
 } from '@lingtai/setup'
-import { ENV_PLANT_AT, SAID } from '@lingtai/setup'
+import { END_ACTIONS, ENV_PLANT_AT, SAID } from '@lingtai/setup'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -207,6 +207,7 @@ describe('the page writes what lingtai add writes (#971)', () => {
       { path: ['branch', 'main'], value: LINGTAI_BASE },
       { path: ['repo', 'remote'], value: '/work/chapter-garden' },
       { path: ['env', 'plantAt'], value: ENV_PLANT_AT },
+      { path: ['steps', 'end'], value: END_ACTIONS },
     ]
     const expected = await viaAdd('chapter-garden', true, seeds)
     const written = await viaPage((checks, install) => ({
@@ -221,7 +222,7 @@ describe('the page writes what lingtai add writes (#971)', () => {
       tickets: 'db',
       kinds: ['bug', 'feature', 'tech-debt', 'documentation'],
       heldBy: '',
-      closeOnEnd: false,
+      closeOnEnd: true,
       personApprovesMerge: false,
       limits: LIMITS,
       turnsUnbounded: false,
