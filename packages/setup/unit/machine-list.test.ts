@@ -188,6 +188,59 @@ describe('the token entry', () => {
     },
   )
 
+  describe('the add card', () => {
+    const tokenRow = async (ports: MachinePorts, draft?: never) =>
+      (await Effect.runPromise(machineSnapshotRows(ports, draft))).filter((r) => r.id === 'claude-token')
+
+    it('says how to set one where a recipe needs it and none is set — never skipped', async () => {
+      const { ports } = world('', { recipes: () => Effect.succeed([sandboxed]) })
+      expect(await tokenRow(ports)).toEqual([
+        {
+          id: 'claude-token',
+          label: 'claude token',
+          group: 'machine',
+          changed: false,
+          text: 'not set — lingtai token claude',
+        },
+      ])
+    })
+
+    it('reads the added recipe, which the registered list may not hold yet', async () => {
+      const { ports } = world('', { recipes: () => Effect.succeed([]) })
+      expect(await tokenRow(ports)).toEqual([])
+      expect(await tokenRow(ports, sandboxed)).toHaveLength(1)
+    })
+
+    it.each([false, true])('is left out where no recipe needs one (token set: %s)', async (usable) => {
+      const { ports } = world('', {
+        recipes: () => Effect.succeed([]),
+        tokenState: () => ({ environment: false, file: usable, usable }),
+      })
+      expect(await tokenRow(ports)).toEqual([])
+    })
+
+    it('says it could not read an unreadable config, whatever the recipes need', async () => {
+      const said: string[] = []
+      for (const recipes of [[sandboxed], []]) {
+        const { ports } = world('', {
+          recipes: () => Effect.succeed(recipes),
+          tokenState: () => ({ unreadable: 'config.yml is not valid YAML' }),
+          say: (line: string) => said.push(line),
+        })
+        expect(await tokenRow(ports, sandboxed)).toEqual([
+          {
+            id: 'claude-token',
+            label: 'claude token',
+            group: 'machine',
+            changed: false,
+            text: 'could not read — config.yml is not valid YAML',
+          },
+        ])
+      }
+      expect(said).toEqual([])
+    })
+  })
+
   it.each(['keep', 'skip'])('an existing token stays set after %s and in the add snapshot', async (answer) => {
     for (const environment of [false, true]) {
       const { ports, state } = world('', {

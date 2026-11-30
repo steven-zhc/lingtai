@@ -1770,6 +1770,14 @@ export const cli = (
     }
     if (args.includes('--no-color')) applyNoColor()
     const json = args.some(jsonOn)
+    if (args[0] === 'add' && args.slice(1).some((a) => a === '--claude-token' || a.startsWith('--claude-token='))) {
+      // `add` asks the project list only (0125 §9). Refused by name rather than ignored, so a script that passed it learns.
+      const sentence =
+        "lingtai add: --claude-token is not a flag of add — the token is the machine's: lingtai token claude, or lingtai init --claude-token"
+      if (args.some(jsonOn)) printJsonError(args[0], 'usage', sentence)
+      else console.error(sentence)
+      return 2
+    }
     if (args[0] === 'init' || args[0] === 'add') {
       const valueless = valuelessFlag(args.slice(1))
       if (valueless !== null) {

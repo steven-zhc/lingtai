@@ -13,3 +13,16 @@ describe('a valueless flag on init and add', () => {
     expect(err).toContain('--store takes a value')
   })
 })
+
+describe('add --claude-token', () => {
+  it.each([['--claude-token', 'keep'], ['--claude-token'], ['--claude-token=keep']])(
+    'is refused by name, pointing at the token command (%s)',
+    async (...argv) => {
+      let err = ''
+      vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void (err += a.join(' ')))
+      expect(await runCli(['node', 'lingtai', 'add', ...argv])).toBe(2)
+      expect(err).toContain('--claude-token is not a flag of add')
+      expect(err).toContain('lingtai token claude')
+    },
+  )
+})

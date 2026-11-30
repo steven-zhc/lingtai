@@ -271,8 +271,8 @@ export function machineSetup(world: MachineWorld, opts: { githubRequired: boolea
 }
 
 /**
- * The token's entry on its own, for a project path whose recipe has just been made — `add`, which asks no other
- * machine question but GitHub's, and `init`'s deferred entries. Never refuses the add: a refusal here is a line.
+ * The token's entry on its own, for a project path whose recipe has just been made — `init`'s deferred entries only;
+ * `add` asks the project list, and GitHub's entry, and never this one (0125 §9). Never refuses the add: a refusal here is a line.
  */
 export const askTokenFor = (
   setup: MachineSetup,

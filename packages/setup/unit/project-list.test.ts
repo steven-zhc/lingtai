@@ -1,4 +1,5 @@
-import { keyIn, projectView, type RecipeDraft } from '@lingtai/project'
+import type { PrState } from '@lingtai/domain'
+import { keyIn, modeSwitchMessage, projectView, type RecipeDraft } from '@lingtai/project'
 import { editRecipe, RECIPE_VERSION, type RecipeChange } from '@lingtai/recipe'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -59,6 +60,7 @@ function ports(over: Partial<ProjectPorts> = {}): ProjectPorts {
     reader: EMPTY_SETUP_READER,
     runtimes: Effect.succeed([found('claude-code'), found('codex')]),
     history: () => Effect.succeed([]),
+    prs: () => Effect.succeed([]),
     codexText: Effect.succeed(false),
     onPath: () => Effect.succeed(true),
     proposal: proposal(),
@@ -294,6 +296,54 @@ describe('where, mode and login', () => {
     expect(bad.result.refused).toBe('duo is not one of team, solo')
     const team = await walk(ports(), { flags: DEFAULTS })
     expect(team.entry('mode')).toMatchObject({ after: 'team', wrote: true })
+  })
+
+  describe('team → solo, refused at the mode question (0130 §1)', () => {
+    const TEAM = [`version: ${RECIPE_VERSION}`, 'mode: team', 'branch:', '  main: main', '  personal: work', ''].join(
+      '\n',
+    )
+    const SOLO = `version: ${RECIPE_VERSION}\n`
+    const landed = [{ status: 'draft', n: 1, draft: [{ ticket: '1' }, { ticket: '2' }] }] as unknown as PrState[]
+    const counting = (prs: ProjectPorts['prs']) => {
+      const calls = { n: 0 }
+      return { calls, p: ports({ prs: (project) => (calls.n++, prs(project)) }) }
+    }
+
+    it('says modeSwitchMessage at the mode entry, and asks nothing after it', async () => {
+      const { p } = counting(() => Effect.succeed(landed))
+      const { result } = await walk(p, { start: TEAM, seeds: [], flags: { ...DEFAULTS, mode: 'solo' } })
+      expect(result.refused).toBe(
+        `${modeSwitchMessage('work', [], [{ ticket: '1' }, { ticket: '2' }])}. Nothing was written`,
+      )
+      expect(result.failedId).toBe('mode')
+      // Nothing after the mode was answered or asked.
+      const later = result.entries.slice(result.entries.findIndex((e) => e.id === 'mode') + 1)
+      expect(later.filter((e) => e.wrote || e.asked)).toEqual([])
+    })
+
+    it('refuses by name when the PRs cannot be read, never as nothing open', async () => {
+      const { p } = counting(() => Effect.fail(new Error('the store is down')))
+      const { result } = await walk(p, { start: TEAM, seeds: [], flags: { ...DEFAULTS, mode: 'solo' } })
+      expect(result.refused).toBe('could not read the PRs of acme — the store is down. Nothing was written')
+      expect(result.failedId).toBe('mode')
+    })
+
+    it('lets team → solo through when nothing holds it', async () => {
+      const { p, calls } = counting(() => Effect.succeed([]))
+      const { result } = await walk(p, { start: TEAM, seeds: [], flags: { ...DEFAULTS, mode: 'solo' } })
+      expect(result.failedId).not.toBe('mode')
+      expect(calls.n).toBe(1)
+    })
+
+    it('never reads the PRs for team → team, solo → team or a first run', async () => {
+      const a = counting(() => Effect.succeed(landed))
+      await walk(a.p, { start: TEAM, seeds: [], flags: { ...DEFAULTS, mode: 'team' } })
+      const b = counting(() => Effect.succeed(landed))
+      await walk(b.p, { start: SOLO, seeds: [], flags: { ...DEFAULTS, mode: 'team' } })
+      const c = counting(() => Effect.succeed(landed))
+      await walk(c.p, { flags: { ...DEFAULTS, mode: 'solo' } })
+      expect([a.calls.n, b.calls.n, c.calls.n]).toEqual([0, 0, 0])
+    })
   })
 
   it('switching a team recipe to solo removes the personal branch and the pr', async () => {

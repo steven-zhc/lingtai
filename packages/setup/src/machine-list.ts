@@ -499,12 +499,45 @@ export function savedPhrases(list: readonly SetupQuestion<RunContext>[], entries
   })
 }
 
-/** Observes the machine list without answering or writing any question (the `add` card). */
-export function machineSnapshotRows(ports: MachinePorts): Effect.Effect<SetupRow[], unknown> {
+/**
+ * Observes the machine list without answering or writing any question (the `add` card). The token's row differs from
+ * `init`'s: nobody was asked, so it is never `skipped` — it says `set`, says what sets one where a recipe needs it and
+ * none is set, and is left out where no recipe needs one. `draft` is the recipe `add` has just made.
+ */
+export function machineSnapshotRows(ports: MachinePorts, draft?: Recipe): Effect.Effect<SetupRow[], unknown> {
   const list = machineQuestions(ports, { githubRequired: false })
   return Effect.gen(function* () {
     const entries: Entry[] = []
+    const tokenRows: SetupRow[] = []
     for (const q of list) {
+      if (q.id === 'claude-token') {
+        // Read first: `needed` is `false` for an unreadable file, and would say nothing of it.
+        const state = ports.tokenState()
+        const label = q.card?.label ?? q.id
+        if ('unreadable' in state) {
+          tokenRows.push({
+            id: q.id,
+            group: 'machine',
+            label,
+            changed: false,
+            text: `could not read — ${state.unreadable}`,
+          })
+          continue
+        }
+        const needed = q.needed === undefined ? true : yield* q.needed(draft === undefined ? {} : { draft })
+        if (!needed) continue
+        const before = q.inForce === undefined ? null : yield* q.inForce({})
+        if (before === null) {
+          tokenRows.push({ id: q.id, group: 'machine', label, changed: false, text: 'not set — lingtai token claude' })
+          continue
+        }
+        tokenRows.push(
+          ...machineRows(list, [
+            { id: q.id, before, after: null, wrote: false, pending: false, asked: false, applies: true },
+          ]),
+        )
+        continue
+      }
       const before = q.inForce === undefined ? null : yield* q.inForce({})
       entries.push({
         id: q.id,
@@ -516,6 +549,6 @@ export function machineSnapshotRows(ports: MachinePorts): Effect.Effect<SetupRow
         applies: true,
       })
     }
-    return machineRows(list, entries)
+    return [...machineRows(list, entries), ...tokenRows]
   })
 }
