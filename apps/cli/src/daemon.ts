@@ -13,6 +13,7 @@ import {
   createStatusTableEffect,
   describeInFlight,
   inFlightEffect,
+  inFlightReadEffect,
   makeWorkLoop,
   readCodeVersionEffect,
   readStatus,
@@ -207,7 +208,7 @@ export interface StoppingPorts {
   beacon: Pick<Beacon, 'say' | 'stop'>
   daemon: DaemonPort
   /** The loop, once there is one: `drain` waits for it, with no timeout (0030 §6). */
-  loop: () => { stop(): Effect.Effect<void>; readonly busy?: boolean } | null
+  loop: () => { stop(): Effect.Effect<void> } | null
   inFlight: () => Effect.Effect<string[], unknown>
   /**
    * The PR walks the loop is serving, each with the step it is at (#1542). Only the daemon can see them: a PR is not a
@@ -320,27 +321,33 @@ export function daemonStopping(ports: StoppingPorts) {
     if (draining) return Effect.void
     draining = true
     return Effect.gen(function* () {
-      const attempts = yield* ports.inFlight().pipe(recovering(() => Effect.succeed([] as string[])))
-      // `null` is a read that failed: a walk may be in flight and which one is unknown, never *nothing*.
+      // `null` is a read that failed: an attempt may be in flight and which one is unknown, never *nothing*.
+      const attempts: string[] | null = yield* ports
+        .inFlight()
+        .pipe(recovering(() => Effect.succeed(null as string[] | null)))
+      // Likewise for the walks: a failed read is `null`, and an empty list is only what a read that succeeded found.
       const walks: readonly PrWalking[] | null =
         ports.prWalks === undefined
           ? []
           : yield* ports.prWalks().pipe(recovering(() => Effect.succeed(null as readonly PrWalking[] | null)))
-      // `inFlight` answers `[]` for a read that failed as for nothing held, so an empty list proves nothing while the
-      // loop is busy with something no list names: that is an attempt whose card could not be read.
-      const unnamed = attempts.length === 0 && (walks === null || walks.length === 0) && ports.loop()?.busy === true
-      held = { attempts: attempts.length > 0 || unnamed, walks: walks === null || walks.length > 0 }
+      held = {
+        attempts: attempts === null || attempts.length > 0,
+        walks: walks === null || walks.length > 0,
+      }
+      const named = attempts ?? []
       const names = [
-        ...(attempts.length === 0 ? [] : [describeInFlight(attempts).replace(/^finishing /, '')]),
+        ...(named.length === 0 ? [] : [describeInFlight(named).replace(/^finishing /, '')]),
         ...(walks === null ? [] : describeWalks(walks)),
       ]
+      const unread = [
+        ...(attempts === null ? ['an attempt is in flight; which one could not be read'] : []),
+        ...(walks === null ? ['a PR walk is in flight; which one could not be read'] : []),
+      ]
       const doing =
-        walks === null
-          ? `${attempts.length === 0 ? '' : `${describeInFlight(attempts)}; `}a PR walk is in flight; which one could not be read`
+        unread.length > 0
+          ? `${names.length === 0 ? '' : `finishing ${names.join(', ')}; `}${unread.join('; ')}`
           : names.length === 0
-            ? unnamed
-              ? 'something is in flight; which attempt could not be read'
-              : describeInFlight([])
+            ? describeInFlight([])
             : `finishing ${names.join(', ')}`
       // The held colour, which is the board's own answer for this exact fact:
       // `draining.tsx` wears `chip held` with the comment "Held rather than
@@ -662,7 +669,12 @@ export function daemonCommand(
         beacon,
         daemon: started.daemon,
         loop: () => loop,
-        inFlight: () => inFlightEffect(),
+        inFlight: () =>
+          inFlightReadEffect().pipe(
+            Effect.flatMap((items) =>
+              items === null ? Effect.fail(new Error('task_view unread')) : Effect.succeed(items),
+            ),
+          ),
         prWalks: () => (prWalks ? prWalks() : Effect.succeed([])),
         limits: wallLimit(filters),
         clearListening: () => clearInterval(listening),
