@@ -949,9 +949,7 @@ describe('--store answers the store question without a terminal (#345)', () => {
     expect(await initCommand(flagsFromArgv(['--store', 'sqlite']), w)).toBe(1)
     const said = seen.lines.at(-1)!
     expect(said).toContain('--project github, or --project local')
-    expect(said).toContain(
-      `the store is kept, SQLite at ${join(home, 'lingtai.db')}, chosen in ${configPath({ LINGTAI_HOME: home })}`,
-    )
+    expect(said).toContain('saved log SQLite; nothing of the project was written')
     expect(said).not.toContain('Nothing was written')
     // The store it names is kept: this is the claim the message makes good on.
     expect(config(home)).toBe('database:\n  store: sqlite\n')
