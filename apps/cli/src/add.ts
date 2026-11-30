@@ -57,7 +57,7 @@ import {
 } from './first-project.ts'
 import { githubIssueForms, type IssueForms } from './issue-forms.ts'
 import { liveMachineWorld, machineSetup } from './machine-askers.ts'
-import { addSteps, shellWord } from './next-steps.ts'
+import { addSteps, firstTicketStep, nextRow, shellWord } from './next-steps.ts'
 import { renderNextBlock, renderNextLine } from './output.ts'
 import { interactivity, liveAsk, liveFrame, liveSpin } from './prompt.ts'
 import { questionEffect } from './question.ts'
@@ -286,6 +286,14 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
     return 2
   }
   if (result.project === 'local') {
+    const source = {
+      project: result.name,
+      tickets: result.card.tickets,
+      kinds: result.card.kinds,
+      slug: null,
+      takes: result.card.takes,
+    }
+    const first = firstTicketStep(source)
     const end = yield* printSetupEndEffect(
       world,
       {
@@ -299,24 +307,12 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
         machine: world.machine === undefined ? [] : yield* world.machine(result.recipe),
         runtimes: result.runtimes,
         rows: result.rows,
-        ...(result.card.team === undefined
-          ? {}
-          : {
-              next:
-                result.card.team.login === null
-                  ? 'open a ticket with lingtai ticket new, then lingtai start'
-                  : 'assign yourself an issue, then lingtai start',
-            }),
+        ...nextRow(first),
         recipePath: recipePath(result.name, world.project.home),
       },
       result.hints,
     )
-    closeOn(world, end.fix, {
-      project: result.name,
-      tickets: result.card.tickets,
-      kinds: result.card.kinds,
-      slug: null,
-    })
+    closeOn(world, end.fix, source)
   }
   return 0
 })
@@ -528,6 +524,14 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
   const forms = yield* Effect.suspend(() => (world.issueForms ?? githubIssueForms)(owner, repo, reach)).pipe(
     Effect.catchCause(() => Effect.succeed<IssueForms>({ kind: 'none' })),
   )
+  const closing = {
+    project: repo,
+    tickets: recipeCard.tickets,
+    kinds: recipeCard.kinds,
+    slug: `${owner}/${repo}`,
+    takes: recipeCard.takes,
+    forms,
+  }
   const left = [...(entry.leftBehind ?? []), ...(asked.leftBehind ?? [])]
   const end = yield* printSetupEndEffect(
     world,
@@ -541,14 +545,7 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
       machine: entry.machine ?? (world.machine === undefined ? [] : yield* world.machine(read.ok.recipe)),
       runtimes: asked.runtimes,
       rows: asked.rows,
-      ...(recipeCard.team === undefined
-        ? {}
-        : {
-            next:
-              recipeCard.team.login === null
-                ? 'open a ticket with lingtai ticket new, then lingtai start'
-                : 'assign yourself an issue, then lingtai start',
-          }),
+      ...nextRow(firstTicketStep(closing)),
       labels: { slug: `${owner}/${repo}`, created: labels.created, missing: labels.missing },
       recipePath: path,
       ...(left.length === 0 ? {} : { leftBehind: left }),
@@ -559,14 +556,7 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
     exit: 0,
     entries: asked.entries,
     ...(end.fix === undefined ? {} : { fix: end.fix }),
-    closing: {
-      project: repo,
-      tickets: recipeCard.tickets,
-      kinds: recipeCard.kinds,
-      slug: `${owner}/${repo}`,
-      takes: recipeCard.takes,
-      forms,
-    },
+    closing,
   }
 })
 
