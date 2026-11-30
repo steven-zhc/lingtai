@@ -17,6 +17,7 @@ import type { ActionFinding } from '@lingtai/actions'
 import {
   decideRoute,
   ImpossibleRouteError,
+  judgeWhenOfTag,
   actionFor,
   BOUNDS,
   BUILT_IN_FOR,
@@ -49,45 +50,11 @@ export type { AttemptNext, RouteDecision, RouteOffer, RoutingPolicy, Spent }
 
 /** 0120 §2's mapping, read off the proposal rather than off an ending — replaces `directionOf` for routing. */
 export function whenOf(proposal: Proposal): JudgeWhen {
-  switch (proposal._tag) {
-    case 'BuildRed':
-      return 'red'
-    case 'VerifyRed':
-      return 'verify-failed'
-    case 'MergeConflict':
-      return 'conflict'
-    case 'InputNeeded':
-      return 'needs-input'
-    case 'ReviewFindings':
-    case 'ReviewEmpty':
-      return 'findings'
-    case 'SetupRefused':
-      return 'setup-refused'
-    case 'CheckRefused':
-      return 'check-refused'
-    case 'AnswerUnreadable':
-      return 'answer-unreadable'
-    case 'NothingProduced':
-      // Retired (#1250): nothing proposes it, and a person's answer to an old wait is not a judge's.
-      return 'needs-input'
-    case 'FixerDisagrees':
-      return 'fixer-disagrees'
-    case 'MergeRefused':
-      return 'merge-refused'
-    case 'BaseMoved':
-      return 'base-moved'
-    case 'AlreadyDone':
-      return 'already-done'
-    case 'BudgetExhausted':
-      return 'budget-exhausted'
-    case 'SandboxRefused':
-      return 'sandbox-refused'
-    case 'DiffTooLarge':
-      // Never reached: `offerFor` offers only `hand-to-person` for it, so
-      // `replyFor` answers `NotAsked` before this is asked (0108 §14). Not
-      // mapped to `findings`, so a `judge … when: findings` cannot seem to cover it.
-      throw new ImpossibleRouteError('DiffTooLarge is never offered to a judge (0108 §14)')
-  }
+  const when = judgeWhenOfTag(proposal._tag)
+  // Never reached for `DiffTooLarge`: `offerFor` offers only `hand-to-person` for it, so
+  // `replyFor` answers `NotAsked` before this is asked (0108 §14).
+  if (when === null) throw new ImpossibleRouteError('DiffTooLarge is never offered to a judge (0108 §14)')
+  return when
 }
 
 /** The mechanical answer each built-in wants, before the ceilings are consulted — `MECHANICALLY.wants`'s old table, as a total record over `BuiltInJudge`. */

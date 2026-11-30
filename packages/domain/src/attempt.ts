@@ -20,7 +20,8 @@ import type { Envelope } from './envelope.ts'
 import type { Invocation, PayloadOf, RunFailureKind, RuntimeId, Severity, SpentFor } from './events.ts'
 import { unclearText } from './implement-outcome.ts'
 import { routeMove, type StoredRoute } from './routing.ts'
-import type { Finding, Step } from './vocabulary.ts'
+import { STEPS, type Finding, type Step } from './vocabulary.ts'
+import { z } from 'zod'
 
 /**
  * `never-ran` is not a verdict about the diff, and is here because the absence
@@ -205,6 +206,13 @@ export interface AttemptState {
   resolved: {
     readonly configHash: string
     readonly steps: readonly { readonly step: Step; readonly actions: readonly string[] }[]
+    /**
+     * The `judge:` entries the recorded recipe declared (#1546), in plan order. They are
+     * router entries and never an `Action`, so they record no `StepEnded` of their own.
+     * Null when the event carried no `recipe` (the #930 to 0128 §4 window): nothing
+     * recorded them there, and today's recipe is never read back onto it.
+     */
+    readonly judges: readonly { readonly step: Step; readonly name: string; readonly when: string }[] | null
   } | null
   /**
    * The highest round an `implement` step started on or a `FixRound` route
@@ -487,6 +495,32 @@ function withSandbox(
   return [...all, row]
 }
 
+/** One recorded `judge:` entry, read leniently: anything that is not this shape is not a judge. */
+const RecordedJudge = z.object({ name: z.string(), judge: z.string(), when: z.string() })
+
+/**
+ * The `judge:` entries a `StepsResolved`'s recorded recipe declared, per step (#1546). Null when
+ * the event carries no `recipe`. `domain` keeps `zod` as its only dependency, so this reads the
+ * record by hand instead of importing the recipe package; it decides nothing from it.
+ */
+function judgesOf(
+  recipe: Record<string, unknown> | undefined,
+): { step: Step; name: string; when: string }[] | null {
+  if (recipe === undefined) return null
+  const steps = recipe['steps']
+  const out: { step: Step; name: string; when: string }[] = []
+  if (typeof steps !== 'object' || steps === null) return out
+  for (const step of STEPS) {
+    const entries = (steps as Record<string, unknown>)[step]
+    if (!Array.isArray(entries)) continue
+    for (const entry of entries) {
+      const parsed = RecordedJudge.safeParse(entry)
+      if (parsed.success) out.push({ step, name: parsed.data.name, when: parsed.data.when })
+    }
+  }
+  return out
+}
+
 export function reduceAttemptEvent(state: AttemptState, event: Envelope): AttemptState {
   const at = { version: event.version, lastSeq: event.seq, openedAt: state.openedAt ?? event.at }
 
@@ -727,7 +761,7 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
 
     case 'StepsResolved': {
       const d = event.data as PayloadOf<'StepsResolved'>
-      return { ...state, ...at, resolved: { configHash: d.configHash, steps: d.steps } }
+      return { ...state, ...at, resolved: { configHash: d.configHash, steps: d.steps, judges: judgesOf(d.recipe) } }
     }
 
     case 'MergeLaneWaited':

@@ -52,6 +52,50 @@ export const RETIRED_JUDGE_WHEN = ['nothing-produced'] as const
 export const StoredJudgeWhen = z.enum([...JudgeWhen.options, ...RETIRED_JUDGE_WHEN])
 export type StoredJudgeWhen = z.infer<typeof StoredJudgeWhen>
 
+/**
+ * 0120 §2's mapping from a proposal's tag to the `when:` a judge answers it under.
+ * Null for `DiffTooLarge`: it is never offered to a judge (0108 §14), and it is not
+ * mapped to `findings`, so a `judge … when: findings` cannot seem to cover it.
+ */
+export function judgeWhenOfTag(tag: StoredProposal['_tag']): JudgeWhen | null {
+  switch (tag) {
+    case 'BuildRed':
+      return 'red'
+    case 'VerifyRed':
+      return 'verify-failed'
+    case 'MergeConflict':
+      return 'conflict'
+    case 'InputNeeded':
+      return 'needs-input'
+    case 'ReviewFindings':
+    case 'ReviewEmpty':
+      return 'findings'
+    case 'SetupRefused':
+      return 'setup-refused'
+    case 'CheckRefused':
+      return 'check-refused'
+    case 'AnswerUnreadable':
+      return 'answer-unreadable'
+    case 'NothingProduced':
+      // Retired (#1250): nothing proposes it, and a person's answer to an old wait is not a judge's.
+      return 'needs-input'
+    case 'FixerDisagrees':
+      return 'fixer-disagrees'
+    case 'MergeRefused':
+      return 'merge-refused'
+    case 'BaseMoved':
+      return 'base-moved'
+    case 'AlreadyDone':
+      return 'already-done'
+    case 'BudgetExhausted':
+      return 'budget-exhausted'
+    case 'SandboxRefused':
+      return 'sandbox-refused'
+    case 'DiffTooLarge':
+      return null
+  }
+}
+
 /** `build`'s own refusal, with the rounds spent (0120 §2 table). */
 export const BuildRed = z.object({ _tag: z.literal('BuildRed'), output: z.string() })
 export type BuildRed = z.infer<typeof BuildRed>
