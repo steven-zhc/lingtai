@@ -107,10 +107,11 @@ describe('runtime: <project> limits', () => {
   it('titles a runtime that ignores a limit, with the lever in the detail and no fix', () => {
     const recipe = { runtime: { limits: { run: { turns: 5, wall: '1h' } } }, steps: {} } as never
     const row = limitsRow('alpha', recipe, { id: 'codex', enforces: ['wall'] } as never)
-    expect(row).toMatchObject({ name: 'runtime: alpha limits', status: 'fail' })
+    expect(row).toMatchObject({ name: 'runtime: alpha limits', status: 'warn' })
+    expect(row.title).toBe('alpha: turns does not apply to codex')
     PLAIN(row.title)
     expect(row.fix).toBeUndefined()
-    expect(firstLine(row)).toMatch(/^codex carries turns and bounds nothing with it, so the recipe declares/)
+    expect(firstLine(row)).toMatch(/^codex carries turns and bounds nothing with it, and the runtime does not apply it/)
     expect(row.detail).toContain('The lever is runtime.agent')
   })
 })

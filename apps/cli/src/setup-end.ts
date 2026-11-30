@@ -14,7 +14,7 @@ import { type ReadyInput, renderReadyLine, renderSetupCard, type SetupCardFacts 
 /** The report `lingtai doctor` would print: its counts, the to-fix summary, and the short blocks formatted. */
 export interface SetupDoctor {
   report: Pick<DoctorReport, 'ok' | 'notChecked' | 'deferred'>
-  toFix: { count: number; failed: boolean }
+  toFix: { problems: number; warnings: number }
   blocks: string
   /** Doctor's first fix (`nextOf`); absent when there is nothing to fix. */
   next?: string | undefined
@@ -63,9 +63,9 @@ export const printSetupEndEffect = (
       const { done } = doctor
       ready = { report: done.report, toFix: done.toFix }
       // `failed` counts failures only, never warnings: a fresh machine nearly always warns.
-      failed = done.toFix.failed
+      failed = done.toFix.problems > 0
       if (failed) fix = done.next ?? DOCTOR_VERBOSE
-      if (done.toFix.count > 0) blocks = done.blocks
+      if (done.toFix.problems + done.toFix.warnings > 0) blocks = done.blocks
     }
     world.endFrame?.()
     world.log(renderSetupCard(facts))

@@ -6,9 +6,11 @@ import type { Currency } from '@lingtai/daemon'
 import { emptyControl, type ControlState } from '@lingtai/domain'
 import type { UnconvergedUpdate } from '@lingtai/event-store'
 import type { GhRun } from '@lingtai/github'
+import { type SpendRow } from '@lingtai/projector'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { unpricedByNature } from '../src/day-ceiling.ts'
 import {
   currencyRow,
   daemonCurrency,
@@ -151,6 +153,46 @@ describe('spend: today', () => {
     expect(fail.status).toBe('fail')
     PLAIN(fail.title)
     expect(warn.fix ?? fail.fix).toBeUndefined()
+  })
+
+  const spendWith = (unpricedByNature: number) =>
+    Effect.runPromise(
+      spendToday(
+        () => Effect.succeed({ day: { ...day, unknown: 2 }, ceilingUsd: 50, unpricedByNature }),
+        () => Effect.succeed(emptyControl),
+      ),
+    )
+
+  it('leaves out the unknown runs of an ACP runtime: one copilot and one claude-code run say 1', async () => {
+    const row = await spendWith(1)
+    expect(row.status).toBe('warn')
+    expect(row.title).toBe("1 of today's runs reported no cost")
+  })
+
+  it('is not a warn when every unknown run is an ACP runtime’s', async () => {
+    expect((await spendWith(2)).status).not.toBe('warn')
+  })
+})
+
+describe('unpricedByNature', () => {
+  const now = new Date(2026, 10, 30, 12)
+  const row = (runtime: string, over: Partial<SpendRow> = {}): SpendRow =>
+    ({ runtime, at: new Date(2026, 10, 30, 9), costUsd: null, estimatedUsd: null, ...over }) as SpendRow
+
+  it('counts today’s unknown rows of a runtime in ACP_PROFILES, and no others', () => {
+    expect(
+      unpricedByNature(
+        [
+          row('copilot'),
+          row('claude-code'),
+          row('some-future-runtime'),
+          row('copilot', { costUsd: 0.1 }),
+          row('copilot', { estimatedUsd: 0.1 }),
+          row('copilot', { at: new Date(2026, 10, 29, 23) }),
+        ],
+        now,
+      ),
+    ).toBe(1)
   })
 })
 

@@ -208,7 +208,7 @@ function harness(
       )()
       return {
         report: { ok: 3, notChecked: 0, deferred: 0 },
-        toFix: { count: said.count ?? (said.failed ? 1 : 0), failed: said.failed },
+        toFix: said.failed ? { problems: said.count ?? 1, warnings: 0 } : { problems: 0, warnings: said.count ?? 0 },
         blocks: said.text,
         ...(options.doctorNext === undefined ? {} : { next: options.doctorNext }),
       }
@@ -326,7 +326,7 @@ describe('lingtai init ends by printing the recipe, doctor, and the board line (
     })
     expect(await initCommand(flagsFromArgv(LOCAL_ARGS), world)).toBe(0)
     const text = stripColour(logged.join('\n'))
-    const ready = text.indexOf('✓ ready · 2 to fix')
+    const ready = text.indexOf('✓ ready · 2 warnings')
     expect(ready).toBeGreaterThan(-1)
     expect(text.indexOf('first block')).toBeGreaterThan(ready)
     expect(text.indexOf('second block')).toBeGreaterThan(text.indexOf('first block'))
