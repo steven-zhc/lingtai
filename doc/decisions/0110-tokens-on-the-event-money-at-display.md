@@ -1,6 +1,6 @@
 # 0110 — Spend: every paid call appends one `RunSpent`, the `spend` projection holds them, and an estimate is reduced at the price of the run's own day
 
-**Status** accepted · 2026-10-01, revised 2026-10-18 and 2026-10-28 (§5: projections store estimates)
+**Status** accepted · 2026-10-01, revised 2026-10-18 and 2026-10-28 (§5: projections store estimates) · revised 2026-11-30: §7, an unpriced run is shown by the tokens it reported
 
 Every paid call appends one `RunSpent` when it returns, and nothing else on the
 log carries spend. A paid call is one process: one _run_. `RunSpent` records
@@ -172,15 +172,29 @@ about something else are the three whose spend is not recorded.
    that authorised the spend are on the recipe page.
 
    **A reader shows a reported dollar as fact, an estimate as an estimate, and
-   an unpriced run as unpriced, never as $0.** Where `costUsd` was reported, that is
-   the figure. Where it was not, but the tokens were and the rate card has a
-   row for the model and mode in force at `at`, the figure is priced from the
-   tokens and marked as an estimate. Where neither holds, the run's cost is
-   unpriced, and is shown as unpriced. **A total keeps the three apart: the
-   reported total, the estimates listed beside it and never added into it, and
-   a count of unpriced runs.** The board, `lingtai status` and any report read
-   the stored `cost_usd` and `estimated_usd` and sum them; none prices at
-   display time.
+   an unpriced run by the tokens it reported, never as $0.** Where `costUsd` was
+   reported, that is the figure. Where it was not, but the tokens were and the
+   rate card has a row for the model and mode in force at `at`, the figure is
+   priced from the tokens and marked as an estimate. Where neither holds, the run
+   is *unpriced*, and it is shown by what it did report: each token class the
+   runtime reported, split as it reported them (a single total where a runtime
+   reports only a total), and no dollar figure. Beside the tokens is the model
+   when the run recorded one, and otherwise **auto**, with a note that the agent
+   chose the model and does not say which.
+
+   **Where room is short, the tokens are two figures.** A card or a summary says
+   `302k in · 3.4k out`: *in* is fresh input, cache reads and cache writes
+   together, and *out* is output and reasoning together. The split by class is
+   in the note and on the run's own row. Where even two figures do not fit, the
+   word is **unpriced**, never *unknown*, and its note gives the reason: the
+   runtime reports no model, or the model has no row on the rate card, which is
+   refreshed daily.
+
+   **A total keeps money and tokens apart: the reported total, the estimates
+   listed beside it and never added into it, and the unpriced runs' tokens
+   beside both and never priced** (`$3.10 + 306k in · 4k out unpriced`). The
+   board, `lingtai status` and any report read the stored `cost_usd`,
+   `estimated_usd` and `usage` and sum them; none prices at display time.
 
 8. **`RunSpent` is appended to the stream its run belongs to, and carries no
    ticket id.** A run inside an attempt (implement, a fix round, the reviewer, the

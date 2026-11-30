@@ -1,6 +1,6 @@
 # 0121 — The CLI: what a command prints, what `--json` promises, and where help comes from
 
-**Status** accepted · 2026-10-25
+**Status** accepted · 2026-10-25 · amended 2026-11-30: a warning is drawn as WARNING and never counted as a thing to fix
 
 Every `lingtai` command prints in one layout, in the board's colours, and
 reads the same without colour. Every command that only reads takes `--json`
@@ -37,8 +37,9 @@ using them in a terminal.
 
    **`doctor`'s default view, and the report `init` shows after setup, is the
    exception: a flat list of what to fix, with no sections.** The heading is
-   followed by a counts line (`N to fix · K passed · …`, or `all K passed · …`),
-   then one block per thing to fix — failures first, then warnings, each in
+   followed by a counts line (`N to fix · W warnings · K passed · …`, or
+   `all K passed · …`), then one block per failure and then one per warning,
+   each in
    area order, and a check that was not run here left out. A block is a title
    line, the first line of the detail, and its `fix` lines; blocks whose fix is
    the same are drawn once, under one title. When something warned or failed,
@@ -48,7 +49,7 @@ using them in a terminal.
 
    **Every line of that view starts in a label column**, right-aligned to the
    widest label, so a reader scans one edge to know what each line is:
-   `PROBLEM` on a title, `FIX` on the first fix line, `NOTE` on an `info` row,
+   `PROBLEM` on a failure's title, `WARNING` on a warning's, `FIX` on the first fix line, `NOTE` on an `info` row,
    `NEXT` on the closing line; detail and continuation lines leave the column
    blank. The heading and the counts line stay flush left; the column starts
    at the first block. A failing title keeps its `✗` after the label
@@ -56,6 +57,13 @@ using them in a terminal.
    mode tells the two apart (§3). The title carries its area tag at the end,
    `muted`. In this view, and in `init`'s and `add`'s, the closing line is the
    `NEXT` label and the command, in place of `next:`.
+
+   **Only a failure is a thing to fix** (amended 2026-11-30, round-4
+   acceptance K15). A check fails when what it found affects or prevents a run;
+   anything else it has to say is a warning. *N to fix* counts failures alone,
+   warnings are counted beside them and never folded in, and `init`'s and
+   `add`'s *ready* is decided by failures alone — a warning never makes a
+   setup *not ready*.
 
    **`init` and `add` end on a summary card**, after their questions, which
    are asked with nothing printed around them. The card is three groups —
@@ -88,7 +96,7 @@ using them in a terminal.
    | label     | badge                                   | meaning                         |
    | --------- | --------------------------------------- | ------------------------------- |
    | `PROBLEM` | `fail`'s red as the background          | a check failed                  |
-   | `PROBLEM` | reversed, no hue                        | a check warned                  |
+   | `WARNING` | reversed, no hue                        | a check warned                  |
    | `FIX`     | `accent`'s cyan as the background       | the command that resolves it    |
    | `NOTE`    | padded like the others, no background, `muted` | true, and nothing to do  |
    | `NEXT`    | `pass`'s green as the background        | the one command to run next     |
@@ -99,7 +107,7 @@ using them in a terminal.
    last line of the view and is never on a check's title line, so it cannot be
    read as a check's verdict. Amber is never a badge. In
    plain mode (§3) a label is the same word in brackets and lower case
-   (`[problem]`, `[fix]`, `[note]`, `[next]`), so its meaning survives with no
+   (`[problem]`, `[warning]`, `[fix]`, `[note]`, `[next]`), so its meaning survives with no
    escape codes.
 
    A state takes its colour from `stateInk` in `colour.ts`, not from a list
