@@ -113,6 +113,10 @@ export function doctorProgress(how: {
     onProgress(p) {
       if (p.phase === 'start') {
         label = p.label
+        // The first step runs blocking probes (`spawnSync`), so a frame drawn at its start is the only
+        // one on screen for the whole step and cannot be redrawn or cleared if anything else writes to
+        // the terminal meanwhile. Start drawing once a step has finished.
+        if (spinner === null && p.done === 0) return
         if (spinner === null) {
           spinner = (how.spinner ?? (() => oraSpinner(process.stderr)))()
           spinner.start(text(p.done))
