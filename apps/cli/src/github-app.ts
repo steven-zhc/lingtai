@@ -89,9 +89,9 @@ export type AppWaitResult = { made: { slug: string; owner: string } } | { skippe
 
 /** The come-back line: nothing is lost at a skip or a timeout, because the App's key is the board's to write, not init's. */
 export function appComeBackLine(boardUrl: string, reason: string): string {
-  return paint.signal(
+  return (
     `app          not created (${reason}) — create it at ${boardUrl}/setup/github-app while this board runs, ` +
-      'or run lingtai init again',
+    'or run lingtai init again'
   )
 }
 
@@ -116,11 +116,9 @@ export function waitForAppEffect(
   return Effect.gen(function* () {
     const wizard = `${boardUrl}/setup/github-app`
     world.log(
-      (yield* world.open(wizard))
-        ? paint.pass(`opened ${wizard}`)
-        : paint.signal(`no browser could be opened here — open ${wizard}`),
+      (yield* world.open(wizard)) ? paint.pass(`opened ${wizard}`) : `no browser could be opened here — open ${wizard}`,
     )
-    world.log(paint.signal('waiting for the App — press Create on that page, or any key here to skip'))
+    world.log('waiting for the App — press Create on that page, or any key here to skip')
 
     // First to settle wins, as `Promise.race` did. The losers are interrupted: a
     // lifted `pressed` is handed an aborted signal (a signal left live would leave

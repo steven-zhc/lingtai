@@ -34,6 +34,8 @@ export interface AskShape {
   why?: readonly string[] | undefined
   /** Drawn hidden, and never echoed: the answer is a secret (#1169). A front end that cannot hide input refuses it. */
   secret?: true | undefined
+  /** What the answer line shows for what was typed (a secret's own is never the mask or the typed text); empty means the default. */
+  answered?: ((typed: string) => string) | undefined
 }
 
 export interface QuestionWorld {
@@ -110,6 +112,8 @@ export interface Question {
   command?: string
   /** Lines that say why the default is what it is; shown where the question is drawn, never when a flag or `--defaults` answers it. */
   why?: readonly string[]
+  /** The words the answer line shows for an answer — where the answer itself is a secret, or not fit to read. */
+  answerLine?: (answer: string) => string
 }
 
 export type Answered = { answer: string } | { refused: string }
@@ -162,7 +166,7 @@ export function questionEffect(world: QuestionWorld, q: Question): Effect.Effect
     const defaultValue = q.current ?? q.detected ?? fallback
     const show = q.show ?? ((value: string) => value)
     const bracket = defaultValue !== '' ? ` [${show(defaultValue)}]` : ''
-    const prompt = paint.signal(`${q.prompt}${bracket}: `)
+    const prompt = `${paint.accent(q.prompt)}${bracket}: `
 
     for (;;) {
       const typed = yield* lift(() =>
@@ -178,6 +182,12 @@ export function questionEffect(world: QuestionWorld, q: Question): Effect.Effect
           startOver: q.startOver,
           command: q.command,
           why: q.why,
+          ...(q.secret === true ? { secret: true as const } : {}),
+          ...(q.answerLine === undefined
+            ? {}
+            : {
+                answered: (typed: string) => q.answerLine!(typed.trim() === '' ? defaultValue : typed.trim()),
+              }),
         }),
       )
       if (typed === null)

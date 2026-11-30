@@ -75,7 +75,7 @@ import { type GithubAuthAnswer } from './github-auth.ts'
 import { askTokenFor, githubEntryFor, liveMachineWorld, machineSetup } from './machine-askers.ts'
 import { projectAskers, liveTrialPort } from './project-askers.ts'
 import { changedOf, fetchedRates, toolOnPath } from './project-support.ts'
-import { interactivity, liveAsk, liveSpin } from './prompt.ts'
+import { interactivity, liveAsk, liveFrame, liveSpin } from './prompt.ts'
 import { acceptingDefaults } from './question.ts'
 import type { QuestionWorld } from './question.ts'
 import { changedLeftBehind, priceHints } from './recipe-flow.ts'
@@ -236,7 +236,7 @@ export const liveGithubDeps: AskBeforeGithubAddDeps = {
   githubAuth: (flags) =>
     githubEntryFor(
       liveMachineWorld(
-        { ask: liveAsk, spin: liveSpin, log: (line) => console.log(line) },
+        { ask: liveAsk, spin: liveSpin, log: liveFrame.log },
         { app: checkAppEffect, ghStatus: () => ghStatusEffect(), gh: liveGh },
       ),
       flags,
@@ -245,12 +245,12 @@ export const liveGithubDeps: AskBeforeGithubAddDeps = {
   claudeToken: (recipe, flags) => {
     const setup = machineSetup(
       liveMachineWorld(
-        { ask: liveAsk, spin: liveSpin, log: (line) => console.log(line) },
+        { ask: liveAsk, spin: liveSpin, log: liveFrame.log },
         { app: checkAppEffect, ghStatus: () => ghStatusEffect(), gh: liveGh },
       ),
       { githubRequired: false, command: 'lingtai add' },
     )
-    return askTokenFor(setup, { log: (line) => console.log(line) }, flags, recipe)
+    return askTokenFor(setup, { log: liveFrame.log }, flags, recipe)
   },
 }
 

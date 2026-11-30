@@ -168,7 +168,7 @@ import { type RawStdin, waitForKeypress } from './keypress.ts'
 import { askTokenFor, machineSetup, registeredRecipes } from './machine-askers.ts'
 import { addSteps, githubInitSteps, type Here, hereSteps, type IssueTakes, localInitSteps } from './next-steps.ts'
 import { heading, keyValues, renderNextBlock, renderNextLine, section, symbol } from './output.ts'
-import { interactivity, liveAsk, liveSpin, refusal } from './prompt.ts'
+import { interactivity, liveAsk, liveFrame, liveSpin, refusal } from './prompt.ts'
 import { spunEffect, type QuestionWorld } from './question.ts'
 import { issueTakeOf, type LeftBehind } from './setup-card.ts'
 import { DOCTOR_VERBOSE, liveSetupDoctorEffect, printSetupEndEffect, type SetupDoctor } from './setup-end.ts'
@@ -204,6 +204,10 @@ export interface InitWorld {
     describeHome: (home: string, path: string) => string
   }
   log: (line: string) => void
+  /** Draws a refusal as the frame's closing line; true when it did, so `refuse` says nothing more. Absent outside a terminal. */
+  refuse?: (line: string) => boolean
+  /** Closes the frame where the card is about to be drawn. */
+  endFrame?: () => void
   /** One line from the person. Null when nobody is at a terminal to answer. */
   ask: QuestionWorld['ask']
   /** `QuestionWorld.spin` — a slow step under a label; absent means just run it. */
@@ -327,7 +331,9 @@ export { redactUrl as redact } from '@lingtai/env'
 
 // ------------------------------------------------------------ the command --
 
-function refuse(world: Pick<InitWorld, 'log'>, line: string, code = 1): number {
+function refuse(world: Pick<InitWorld, 'log' | 'refuse'>, line: string, code = 1): number {
+  // Inside the frame a refusal is clack's closing `└  <line>`; outside it, the line it always was.
+  if (world.refuse?.(line) === true) return code
   world.log(`${symbol.fail()} ${paint.fail(line)}`)
   return code
 }
@@ -807,6 +813,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
               refuse(world, line)
             },
             log: world.log,
+            ...(world.endFrame === undefined ? {} : { endFrame: world.endFrame }),
             doctor: world.doctor,
             store: () => storeNow,
             userHome: world.env['HOME'] ?? '',
@@ -1255,7 +1262,9 @@ export function liveInitWorld(): InitWorld {
   return {
     env: process.env,
     machine: liveMachine(),
-    log: (line) => console.log(line),
+    log: liveFrame.log,
+    refuse: liveFrame.refuse,
+    endFrame: liveFrame.end,
     ask: liveAsk,
     spin: liveSpin,
     git: () =>
