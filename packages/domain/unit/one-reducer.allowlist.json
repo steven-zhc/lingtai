@@ -257,6 +257,22 @@
   },
   {
     "file": "apps/board/src/lib/task.ts",
+    "function": "claimBodyOf",
+    "type": "TicketClaimed",
+    "count": 1,
+    "class": "select",
+    "reason": "Reads the body a claim or continuation recorded, to size the opening's placeholder before GitHub answers; keeps nothing and decides nothing the reducer does not (the fold drops it, and a snapshot is one encoded state per reducer version)."
+  },
+  {
+    "file": "apps/board/src/lib/task.ts",
+    "function": "claimBodyOf",
+    "type": "TicketContinued",
+    "count": 1,
+    "class": "select",
+    "reason": "Reads the body a claim or continuation recorded, to size the opening's placeholder before GitHub answers; keeps nothing and decides nothing the reducer does not (the fold drops it, and a snapshot is one encoded state per reducer version)."
+  },
+  {
+    "file": "apps/board/src/lib/task.ts",
     "function": "satisfiedOf",
     "type": "TicketSatisfied",
     "count": 1,
