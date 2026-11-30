@@ -362,21 +362,43 @@ function stateOf(
 }
 
 /**
+ * What a rule or a default built-in wrote as its `why`, from before replies carried `judged`. A
+ * reply with no marker is only ruled out by one of these: a route recorded before #1546 has no
+ * `judged` whoever answered it, so a missing marker is not evidence that nobody was asked.
+ */
+const RULE_WHY: readonly RegExp[] = [
+  /^the work is declared already on the base/,
+  /^the evidence did not satisfy every Done-when item/,
+  /^origin did not answer the land/,
+  /^the registry answered with a 5xx/,
+  /^the \S+ answer could not be read; asking the same agent again/,
+  /^a merge conflict .* is the agent's to resolve/,
+  /^the "[^"]*" judge: a "[^"]*" is mechanical/,
+]
+
+/**
+ * Only a declared judge's answer: `judged` marks one, and a reply without it (every one recorded
+ * before #1546, and a rule's) is the judge's unless it carries a rule's own words (`RULE_WHY`) or
+ * the base-red candidate. A recorded `cause` is a runtime judge's answer and always counts.
+ */
+function answeredByJudge(reply: JudgeReply): boolean {
+  if (reply._tag === 'Unreadable') return true
+  if (reply._tag !== 'Selected') return false
+  if (reply.judged === true || reply.cause !== undefined) return true
+  return reply.candidate !== 'base-red' && !RULE_WHY.some((r) => r.test(reply.why))
+}
+
+/**
  * What the attempt's last route says about each `judge:` declared at `step` (#1546): `passed` when
  * that route was at the judge's own `when:` reason and the judge was asked, `skipped` otherwise.
  *
  * The reason match keeps a built-in's route out (a route at `red` is answered by `BUILT_IN_FOR`
- * unless a judge is declared there), and only a reply marked `judged` counts: a rule's pick
+ * unless a judge is declared there), and only a judge's reply counts (`answeredByJudge`): a rule's pick
  * (`fix-lines` after a refused check, a landing retried, a conflict round) and a default built-in's
  * are `Selected` too but nobody consulted the declared judge, and `NotAsked` left it nothing to
  * choose. `Unreadable` counts: it was asked.
  * Two judges sharing a `when:` at one step: only the first, which is the one the router takes.
  */
-/** Only a declared judge's answer: a rule's `Selected` (a fix sent, a landing retried) and a default built-in's carry no `judged`. */
-function answeredByJudge(reply: JudgeReply): boolean {
-  return reply._tag === 'Unreadable' || (reply._tag === 'Selected' && reply.judged === true)
-}
-
 function judgeVerdicts(state: AttemptState, step: Step): Map<string, 'passed' | 'skipped'> {
   const out = new Map<string, 'passed' | 'skipped'>()
   const route = state.route

@@ -634,13 +634,19 @@ describe('a judge at proposed that was never asked', () => {
     ]
     return reduceAttempt(events)
   }
-  const consulted = (state: ReturnType<typeof landed>, tag: string, reply = 'Selected', judged = true) =>
+  const consulted = (
+    state: ReturnType<typeof landed>,
+    tag: string,
+    reply = 'Selected',
+    judged = true,
+    why = 'the judge said so',
+  ) =>
     ({
       ...state,
       route: {
         runId: 'pass-59',
         offer: { proposal: { _tag: tag } },
-        reply: { _tag: reply, ...(reply === 'Selected' && judged ? { judged: true } : {}) },
+        reply: { _tag: reply, why, ...(reply === 'Selected' && judged ? { judged: true } : {}) },
         decision: {},
       },
     }) as unknown as ReturnType<typeof landed>
@@ -666,9 +672,21 @@ describe('a judge at proposed that was never asked', () => {
 
   it('does not count a route a rule selected without consulting the judge', () => {
     // fix-lines after a refused check, a conflict round, a landing retry: `Selected`, never `judged`
-    expect(proposed(consulted(landed([JUDGE], judgeRecipe), 'ReviewFindings', 'Selected', false))?.state).toBe(
+    const rule =
+      'the evidence did not satisfy every Done-when item: each unmet item is a finding, and the agent is sent to do it'
+    expect(proposed(consulted(landed([JUDGE], judgeRecipe), 'ReviewFindings', 'Selected', false, rule))?.state).toBe(
       'skipped',
     )
+  })
+
+  it('still counts a reply recorded before judged existed: no marker is not evidence nobody was asked', () => {
+    // a runtime judge's FixableLines answer, as it was written then: a recorded cause, no `judged`
+    const state = consulted(landed([JUDGE], judgeRecipe), 'ReviewFindings', 'Selected', false)
+    const reply = { ...state.route!.reply, cause: { _tag: 'FixableLines' } }
+    const old = { ...state, route: { ...state.route!, reply } } as unknown as typeof state
+    expect(proposed(old)?.state).toBe('passed')
+    // and one with no cause and no rule's words, a built-in judge the recipe declared
+    expect(proposed(consulted(landed([JUDGE], judgeRecipe), 'ReviewFindings', 'Selected', false))?.state).toBe('passed')
   })
 
   it('still draws a human that recorded nothing as never-ran', () => {
