@@ -97,6 +97,9 @@ export class GitHubFailed extends Data.TaggedError('GitHubFailed')<{
   }
 
   override get message(): string {
+    // Status 0 is "no HTTP answer came": there is no status to name, and a detail that already opens with the path
+    // (`gh auth token exited 1: …`) is not prefixed with it again.
+    if (this.status === 0) return this.detail.startsWith(this.path) ? this.detail : `${this.path}: ${this.detail}`
     return `${this.status} on ${this.path}: ${this.detail}`
   }
 }

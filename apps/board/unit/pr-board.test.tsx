@@ -427,6 +427,21 @@ describe('prBoard', () => {
     expect(card.byHand.at(-1)).toContain('lingtai pr retry p')
   })
 
+  it('titles a wait that sync-unknown ended at outside by the step, not sync', () => {
+    const p = pr(1, {
+      status: 'waiting',
+      wait: {
+        step: 'outside',
+        reason: 'sync-unknown',
+        detail: 'gh auth token exited 1: gh did not answer in 15s',
+        headSha: 'h',
+      },
+    })
+    const card = cards(prBoard(input([{ n: 1, pr: p }])), 'waiting')[0]!
+    expect(card.name).toBe('PR 1 · Merge what others pushed: could not tell')
+    expect(card.name).not.toContain('sync')
+  })
+
   it('draws an unknown spend as unknown, never $0', () => {
     const p = pr(4, {
       status: 'waiting',

@@ -13,7 +13,7 @@
  */
 import { type Envelope, type PayloadOf, type PrState, prStepRows } from '@lingtai/domain'
 
-import { type DraftTicket, WAIT_WORDS } from './pr-board.ts'
+import { type DraftTicket, waitWord } from './pr-board.ts'
 import type { PreviousPr } from './pr-page.ts'
 
 export type BranchLane = 'main' | 'pr' | 'personal'
@@ -278,7 +278,7 @@ export function prBranches(
       const word = STEP_WORD[r.step] ?? r.step
       if (wait !== null && wait.step === r.step) {
         inFlight = true
-        const label = WAIT_WORDS[wait.reason]
+        const label = waitWord(wait.reason, wait.step)
         if (r.step === 'sync' && w.sync === null) {
           const conflictMain = wait.conflict?.merging === 'main' ? wait.conflict.commit : null
           const s = syncNode(w, 'waiting', label, null, 'red')

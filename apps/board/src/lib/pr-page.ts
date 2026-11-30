@@ -34,7 +34,9 @@ import {
   DRAFT_NAME,
   type DraftTicket,
   type PrRead,
+  STEP_LABELS,
   WAIT_WORDS,
+  waitWord,
   UNFOLLOWED_WHY,
   failingChecks,
   failingRun,
@@ -147,7 +149,7 @@ function prFixDraft(
   let problem = ''
   let want = ''
   if (wait !== null) {
-    const words = WAIT_WORDS[wait.reason]
+    const words = waitWord(wait.reason, wait.step)
     if (failing.length > 0) {
       title += `CI red in ${namedWords}`
       problem = `CI is red on ${name}${headWords}: ${namedWords}.`
@@ -421,17 +423,6 @@ export interface PrPageInput {
   readonly now: Date
 }
 
-const STEP_LABELS: Record<string, string> = {
-  sync: 'Bring main in',
-  build: 'Build',
-  summary: 'Summary',
-  push: 'Push',
-  open: 'Open the draft PR',
-  ci: 'CI',
-  topup: 'Extend the summary',
-  ready: 'Ready for review',
-}
-
 const STRIP: readonly Omit<StripState, 'mode'>[] = [
   { id: 'draft', label: 'Draft' },
   { id: 'progress', label: 'In progress' },
@@ -615,7 +606,10 @@ function stepRows(pr: PrState, events: readonly Envelope[], names: readonly stri
         ...base,
         status: 'waiting',
         mark: '✕',
-        text: view !== null ? `${WAIT_WORDS[view.reason]} — ${view.detail}` : (pr.wait?.detail ?? 'waiting'),
+        text:
+          view !== null
+            ? `${view.kind === 'plain' ? waitWord(view.reason, view.step) : WAIT_WORDS[view.reason]} — ${view.detail}`
+            : (pr.wait?.detail ?? 'waiting'),
         duration: null,
         link: run === null ? null : { label: 'runs ↗', href: run },
       })
@@ -833,7 +827,7 @@ export function prPage(input: PrPageInput): PrPageView {
         if (run !== null) buttons.push({ kind: 'link', label: 'Open the run ↗', href: run })
       }
       waitView = {
-        word: WAIT_WORDS[wait.reason],
+        word: waitWord(wait.reason, wait.step),
         detail: wait.detail,
         lines: wait.reason === 'draft-unsupported' ? [] : [`stopped at ${STEP_LABELS[wait.step] ?? wait.step}`],
         byHand: wait.commands,

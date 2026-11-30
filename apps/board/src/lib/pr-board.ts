@@ -156,12 +156,29 @@ export const WAIT_WORDS: Record<WaitReason, string> = {
   'ci-timeout': 'CI timed out',
   'sync-conflict': 'conflicts with main',
   'sync-red': 'build red',
-  'sync-unknown': 'sync could not tell',
+  'sync-unknown': 'could not tell',
   'sync-rewritten': 'branch rewritten',
   'sync-locked': 'conflicts, agent locked out',
   'outside-conflict': 'conflicts with commits others pushed',
   'outside-red': 'build red after merging commits others pushed',
 }
+
+/** What a person reads for each step of the PR conductor; a step this table does not know is shown by its id. */
+export const STEP_LABELS: Record<string, string> = {
+  sync: 'Bring main in',
+  outside: 'Merge what others pushed',
+  build: 'Build',
+  summary: 'Summary',
+  push: 'Push',
+  open: 'Open the draft PR',
+  ci: 'CI',
+  topup: 'Extend the summary',
+  ready: 'Ready for review',
+}
+
+/** A wait's word as a title: `sync-unknown` is said under the label of the step that recorded it, the rest as they are. */
+export const waitWord = (reason: WaitReason, step: string): string =>
+  reason === 'sync-unknown' ? `${STEP_LABELS[step] ?? step}: ${WAIT_WORDS[reason]}` : WAIT_WORDS[reason]
 
 const CI_WAITS: ReadonlySet<WaitReason> = new Set<WaitReason>(['ci-red', 'ci-none-started', 'ci-timeout'])
 
@@ -542,7 +559,9 @@ export function prBoard(input: PrBoardInput): PrBoardView {
     }
     const inFlight = fixing.tickets.length > 0
     const toProgress = movesToProgress(pr, fixing)
-    const header = toProgress ? `${prName(pr)} · fixing CI` : `${prName(pr)} · ${WAIT_WORDS[view.reason]}`
+    const header = toProgress
+      ? `${prName(pr)} · fixing CI`
+      : `${prName(pr)} · ${view.kind === 'plain' ? waitWord(view.reason, view.step) : WAIT_WORDS[view.reason]}`
     const fixLines = fixingLines(project, fixing)
     const unknown = fixing.unknown === null ? [] : [unknownLine(fixing.unknown)]
     const waitsLine = fixing.waitsOn === null ? [] : [`#${fixing.waitsOn.issue} is waiting on you`]
