@@ -699,6 +699,17 @@ describe('an empty Next PR drawing', () => {
     expect(m.pointer).toEqual({ from: dot.id, text: 'PR 2' })
     expect(m.now).toBe(dot.id)
   })
+  it('names a PR the code host has numbered by that number, in the label and the pointer', () => {
+    const draftSix: Spec = ['PrDraftOpened', { number: 6, nodeId: 'N', url: 'https://x/pull/6', found: 'opened' }]
+    const open: Spec = ['PrOpened', { host: 'github', number: 6, url: 'https://x/pull/6' }]
+    const m = at(
+      prev([added, ['PrSubmitRequested', { by: 'h' }], started(), draftSix, green, open]),
+      '6266142aaaa',
+      null,
+    )
+    expect(m.nodes[0]!.label).toBe('6266142 frozen for PR #6')
+    expect(m.pointer).toEqual({ from: m.nodes[0]!.id, text: 'PR #6' })
+  })
   it('marks the caught-up commit instead when there is one', () => {
     const m = at(submitted, '6266142aaaa', { sha: 'abcdef1234', n: 1 })
     expect(m.nodes[0]!.label).toBe('abcdef1 caught up with main')

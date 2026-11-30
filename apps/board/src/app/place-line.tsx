@@ -112,7 +112,7 @@ export function PlaceLine({
   pendingAfter,
 }: {
   /** The crumb continued: a page below a view says where (`/ PR #88`, #1320). */
-  tail?: string | undefined
+  tail?: ReactNode | undefined
   project?: string | undefined
   /** The project menu, already built (the home page streams its rows); without one the crumb is the name as text. */
   menu?: ReactNode

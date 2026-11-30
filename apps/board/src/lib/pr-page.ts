@@ -871,6 +871,7 @@ export function prPage(input: PrPageInput): PrPageView {
   const head = pr.lastPushed ?? pr.target ?? pr.frozenSha
   const synced = last(events, (e) => e.type === 'BranchSynced')
   const facts: { label: string; value: string }[] = [
+    { label: 'Lingtai id', value: pr.n === null ? '?' : String(pr.n) },
     { label: 'Branch', value: pr.prBranch ?? '?' },
     { label: 'Base', value: pr.main ?? main },
     { label: 'Head', value: `${short(head)}${pr.lastPushed === null ? '' : ' · pushed by Lingtai'}` },
@@ -892,11 +893,10 @@ export function prPage(input: PrPageInput): PrPageView {
     header: {
       name,
       title: pr.summary?.title ?? all[0]?.title ?? '',
-      host: pr.host === null ? null : { label: `GitHub #${pr.host.number} ↗`, href: pr.host.url },
+      host: pr.host === null ? null : { label: 'on GitHub ↗', href: pr.host.url },
     },
     sub: [
       `${pr.prBranch ?? '?'} → ${pr.main ?? main}`,
-      `Lingtai PR ${pr.n ?? '?'}`,
       pr.requestedAt === null ? null : `submitted ${day(pr.requestedAt)}`,
       plural(all.length, 'ticket', 'tickets'),
       spendNote,
