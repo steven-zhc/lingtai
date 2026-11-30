@@ -77,7 +77,7 @@ const failed = (err: unknown): Error => (err instanceof Error ? err : new Error(
  * always read, and only the highest one not in `draft` can be open. A PR in `draft` is left out: the Draft column
  * is still the computed draft. Nothing older is returned then, which is what #1321 asks.
  *
- * With `merged`, the walk stops once that many merged PRs have been read (#1422): a chunk is no longer than the merged
+ * With `merged`, the walk stops once that many ended (merged or closed) PRs have been read (#1422): a chunk is no longer than the ended
  * PRs still wanted, so no stream past the last one is read. A failed read, an absent stream or a draft does not count.
  * With both options the walk stops at whichever comes first.
  */
@@ -112,7 +112,7 @@ export const readProjectPrs = (
         const pr = read.success
         if (pr.status === 'draft') continue
         reads.push({ n, pr })
-        if (pr.status === 'merged') merged++
+        if (pr.status === 'merged' || pr.status === 'closed') merged++
         if (options.since !== undefined && pr.status === 'merged' && pr.ended !== null && pr.ended.at < options.since)
           return reads.reverse()
       }

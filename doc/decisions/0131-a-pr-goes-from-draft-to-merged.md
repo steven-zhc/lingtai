@@ -361,7 +361,8 @@ branch, the review's changes, and the merge back. One topic, one ADR.
   `attempt.conflictResolutions`, per PR.
 - The `pr:` agent runs once at submit and once per rework that brought something
   new; both count against the day's ceiling.
-- The PR page's *Merged* column is the PR history.
+- The PR page's *Merged* column is the PR history: merged PRs and those closed
+  without merging, marked *closed*, newest first.
 - New events, all on the PR's stream `pr-{project}-{n}`: its requests, served
   by the conductor as a discussion's are (submit, retry, more rounds, back);
   its tickets while it is a draft (`PrDraftTicketAdded`);
