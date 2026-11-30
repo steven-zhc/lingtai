@@ -123,6 +123,7 @@ const waitViewOf = (state: PrState, project: string, recipe: Recipe) =>
   prWaitOf(state, {
     project,
     checkout: localCheckout(recipe),
+    local: localCheckout(recipe) !== null,
     conflictResolutions: ceilingOf(recipe).attempt.conflictResolutions,
   })
 

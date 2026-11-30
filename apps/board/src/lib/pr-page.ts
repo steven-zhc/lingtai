@@ -584,6 +584,7 @@ function stepRows(pr: PrState, events: readonly Envelope[], names: readonly stri
   const view = prWaitOf(pr, {
     project: pr.project ?? '',
     checkout: local,
+    local: local !== null,
     conflictResolutions: ceilingOf(recipe).attempt.conflictResolutions,
   })
   const notWritten = (at: string) => {
@@ -826,6 +827,7 @@ export function prPage(input: PrPageInput): PrPageView {
       ? prWaitOf(pr, {
           project,
           checkout: local,
+          local: local !== null,
           conflictResolutions: ceilingOf(recipe).attempt.conflictResolutions,
         })
       : null

@@ -559,6 +559,7 @@ export function prBoard(input: PrBoardInput): PrBoardView {
     const view = prWaitOf(pr, {
       project,
       checkout: localCheckout(recipe),
+      local: localCheckout(recipe) !== null,
       conflictResolutions: ceilingOf(recipe).attempt.conflictResolutions,
     })
     const n = pr.n ?? 0

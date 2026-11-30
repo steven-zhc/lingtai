@@ -25,6 +25,8 @@ export interface PrWaitFacts {
   readonly project: string
   /** The local checkout's path, for `git -C`; null where the project has none on this machine. */
   readonly checkout: string | null
+  /** The project has no remote: its checkout is where the PR branch lives, so there is no `origin` to merge from or push to. */
+  readonly local?: boolean
   /** The recipe's `attempt.conflictResolutions`: what a commit is allowed before a person adds to it. */
   readonly conflictResolutions: number
 }
@@ -75,7 +77,7 @@ function commandsFor(state: PrState, facts: PrWaitFacts, outside = false): strin
   const prBranch = state.prBranch ?? '<pr-branch>'
   const main = state.main ?? 'main'
   const never = state.lastPushed === null
-  if (facts.checkout !== null) {
+  if (facts.local === true) {
     // A local project has no remote: the PR branch lives in the checkout, so main is merged in from there and nothing is pushed.
     return [
       never ? `${git} switch -c ${prBranch} ${short(state.frozenSha ?? '')}` : `${git} switch ${prBranch}`,
