@@ -52,6 +52,7 @@ vi.mock('@lingtai/recipe/settings', () => ({
   queueOf: () => ({ kinds: ['bug'], exclude: [], backoff: '1h', assignee: { take: 'all' } }),
   kindsOf: () => ['bug'],
   selectionOf: () => ({ mode: 'solo', tickets: 'github' }),
+  effectiveTakeOf: () => 'all',
   backoffOf: () => '1h',
 }))
 

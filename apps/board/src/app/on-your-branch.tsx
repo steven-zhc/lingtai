@@ -1,3 +1,4 @@
+import { assigneeTakenFor } from '@lingtai/recipe/settings'
 import { Effect } from 'effect'
 import type { ReactNode } from 'react'
 
@@ -94,6 +95,7 @@ export async function whereItIs(
     project,
     owner: read.owner,
     github: ticketsOnGitHub(read.recipe),
+    assignee: assigneeTakenFor(read.recipe),
     branch: { main: read.recipe.branch.main, personal: read.recipe.branch.personal ?? read.recipe.branch.main },
     read: read.read,
   })

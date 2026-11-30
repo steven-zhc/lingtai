@@ -719,7 +719,8 @@ describe('the page draws it', () => {
   const recipe = {
     mode: 'team',
     branch: { main: 'main', personal: 'studio' },
-    source: {},
+    source: { assignee: { take: 'mine', login: 'steven-zhc' } },
+    steps: { claim: [] },
     runtime: { agent: 'claude-code', limits: { attempt: { conflictResolutions: 3 } } },
   } as unknown as Recipe
   const html = (specs: readonly Spec[]) => {
