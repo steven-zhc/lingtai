@@ -9,6 +9,7 @@ import { addFlowEffect } from '../src/add.ts'
 import { chooseFirstProjectEffect } from '../src/first-project.ts'
 import { initCommandEffect } from '../src/init.ts'
 import { machineSetup } from '../src/machine-askers.ts'
+import { stripColour } from '../src/output.ts'
 import { flagsFromArgv } from '../test/flags.ts'
 import { setupWorld, HOME, PATH, projectState } from '../test/local-setup-world.ts'
 
@@ -79,23 +80,21 @@ describe('init and add use the same project list (#1526)', () => {
     let preview: readonly string[] = []
     w.init.ask = (prompt, opts) => {
       if (prompt.startsWith('use this setup?')) {
-        preview = opts?.why ?? []
+        preview = (opts?.why ?? []).map(stripColour)
         expect(w.writes).toEqual([])
         expect(w.registered).toEqual([])
         expect(w.branches.has('lingtai-base')).toBe(false)
-        expect(preview.some((row) => row.startsWith('sandbox  on'))).toBe(true)
-        expect(preview.some((row) => row.startsWith('writes  claude-code'))).toBe(true)
+        expect(preview.some((row) => /^ {2}sandbox +on/.test(row))).toBe(true)
+        expect(preview.some((row) => /^ {2}writes +claude-code, its default model$/.test(row))).toBe(true)
+        expect(preview.filter((row) => /^\S/.test(row))).toEqual(['this project', 'each attempt', 'tickets', 'limits'])
         return Promise.resolve('yes')
       }
       return ask(prompt, opts)
     }
     expect(await runInit(w)).toBe(0)
-    const card = w.logged.find((line) => line.includes('each attempt'))!
-    for (const row of preview) {
-      const [label, ...words] = row.split('  ')
-      expect(card).toContain(label)
-      expect(card).toContain(words.join('  '))
-    }
+    const card = stripColour(w.logged.find((line) => line.includes('each attempt'))!).split('\n')
+    // The list is the card's table: every line of it is a line of the card, in the same column.
+    for (const line of preview.filter((l) => l !== '')) expect(card).toContain(line)
     expect(w.recipes.get(PATH)).toContain('enabled: true')
     expect(w.events.filter((e) => e.startsWith('ask:')).some((e) => /which agent|extra hosts/.test(e))).toBe(false)
   })
@@ -115,7 +114,7 @@ describe('init and add use the same project list (#1526)', () => {
     const rerun = [...base, '--agent', 'claude-code', '--day-usd', '150']
     expect(await runInit(w, rerun)).toBe(0)
     const changed = w.logged.find((line) => line.includes('each attempt'))!
-    expect(changed).toMatch(/writes +codex → claude-code/)
+    expect(changed).toMatch(/writes +codex, its default model → claude-code, its default model/)
     expect(changed).toMatch(/spend +up to \$100 a day → up to \$150 a day/)
     expect(changed).not.toContain('unchanged')
     w.logged.length = 0
