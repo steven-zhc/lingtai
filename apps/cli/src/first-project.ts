@@ -68,7 +68,7 @@ import { waitForKeypress } from './keypress.ts'
 import { askTokenFor, liveMachineWorld, machineSetup } from './machine-askers.ts'
 import { projectAskers, trialPortOver } from './project-askers.ts'
 import { fetchedRates, toolOnPath } from './project-support.ts'
-import { interactivity } from './prompt.ts'
+import { interactivity, runAgainTail } from './prompt.ts'
 import { acceptingDefaults } from './question.ts'
 import { questionEffect, spunEffect, type QuestionWorld } from './question.ts'
 import { priceHints, summariseRecipe } from './recipe-flow.ts'
@@ -1235,7 +1235,7 @@ export function liveFirstProjectWorld(options: LiveFirstProjectOptions): FirstPr
     appeared: pollForAppEffect,
     pressed: () =>
       Effect.tryPromise({
-        try: (signal) => waitForKeypress(process.stdin, signal, 'running the same command again continues from here'),
+        try: (signal) => waitForKeypress(process.stdin, signal, runAgainTail('lingtai add')),
         catch: (e) => e,
       }),
   }
@@ -1269,6 +1269,7 @@ export function liveFirstProjectWorld(options: LiveFirstProjectOptions): FirstPr
     // holds its answers as a pending draft, written by `applySetup` just before
     // the registration, so a refusal before that keeps none of them.
     kept: options.kept ?? 'Nothing was written',
+    command: 'lingtai add',
     register: (payload) =>
       addLocalEffect(
         {

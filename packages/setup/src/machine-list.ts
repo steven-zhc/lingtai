@@ -481,6 +481,19 @@ export function machineRows(
     })
 }
 
+/**
+ * What a list saved, each value in the card's own words: the label and the row text of the new value, with no
+ * `old →` and no source. A stop line names these, so it is never a second vocabulary for the card the person sees next.
+ * The row is already safe to print (a Postgres URL is its host, a token is `set`).
+ */
+export function savedPhrases(list: readonly SetupQuestion<RunContext>[], entries: readonly Entry[]): string[] {
+  return entries.flatMap((e) => {
+    const q = list.find((q) => q.id === e.id)
+    if (q === undefined || !e.applies || !e.wrote || e.after === null) return []
+    return [`${q.card?.label ?? e.id} ${q.row(e.after, null)}`]
+  })
+}
+
 /** Observes the machine list without answering or writing any question (the `add` card). */
 export function machineSnapshotRows(ports: MachinePorts): Effect.Effect<SetupRow[], unknown> {
   const list = machineQuestions(ports, { githubRequired: false })
