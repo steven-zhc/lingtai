@@ -15,7 +15,7 @@ export default async function NotFound() {
   )
   return (
     <main>
-      <h1>Not found</h1>
+      <p>Not found.</p>
       {names === null ? (
         <p>The list of projects could not be read.</p>
       ) : names.length === 0 ? (
