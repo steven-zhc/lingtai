@@ -873,7 +873,7 @@ describe('the findings judge', () => {
     })
     ctx.answers.writer = 'copilot'
     expect(judge.derive!(ctx)).toBe('copilot')
-    await Effect.runPromise(judge.write('copilot', null, ctx))
+    await Effect.runPromise(judge.write('copilot', null, ctx, { asked: false, flag: false }))
     expect(ctx.view.get(['steps', 'proposed'])).toEqual([])
 
     const theirs = start.replace('judge: claude-code', 'judge: codex')
@@ -1018,10 +1018,22 @@ describe('install, checks and the trial', () => {
     }
     const defaults = await walk(ports({ trial }), { flags: DEFAULTS })
     expect(defaults.entry('trial')).toMatchObject({ after: 'no', asked: false, wrote: false })
-    expect(defaults.ctx.answers.trial).toEqual({ trial: 'not-run', because: 'declined' })
+    expect(defaults.ctx.answers.trial).toEqual({ trial: 'not-run', because: 'defaults' })
     const headless = await walk(ports({ trial }), { flags: { mode: 'solo', main: 'main', tickets: 'github' } })
     expect(headless.entry('trial')).toMatchObject({ after: 'no' })
     expect(ran).toBe(0)
+  })
+
+  it('reads declined only where somebody said no: a typed no, or --check-build no', async () => {
+    const trial: ProjectPorts['trial'] = () => Effect.succeed({ ...PASSED, checks: [...PASSED.checks] })
+    const typed = await walk(ports({ trial }), {
+      interactive: true,
+      askers: { ...everyDefault, trial: () => Effect.succeed({ answer: 'no' }) },
+    })
+    expect(typed.entry('trial')).toMatchObject({ after: 'no', asked: true })
+    expect(typed.ctx.answers.trial).toEqual({ trial: 'not-run', because: 'declined' })
+    const flagged = await walk(ports({ trial }), { flags: { ...DEFAULTS, 'check-build': 'no' } })
+    expect(flagged.ctx.answers.trial).toEqual({ trial: 'not-run', because: 'declined' })
   })
 
   it('does not apply with no checks, and is yes at a terminal', async () => {

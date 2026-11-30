@@ -81,7 +81,7 @@ import type { QuestionWorld } from './question.ts'
 import { changedLeftBehind, priceHints } from './recipe-flow.ts'
 const KEPT = 'Nothing was written and nothing was registered'
 import type { TrialOutcome } from './setup-build.ts'
-import type { LeftBehind } from './setup-card.ts'
+import { previewLines, type LeftBehind } from './setup-card.ts'
 
 /**
  * How this machine reaches the repository: through the App's installation on
@@ -654,6 +654,7 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
       askers: projectAskers(acceptingDefaults({ ...world, log: () => {} })),
       log: () => {},
     },
+    previewLines,
   )
   flushLog(ctx)
   if (walked.refused !== undefined) {

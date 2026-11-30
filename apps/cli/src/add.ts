@@ -306,7 +306,6 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
                   ? 'open a ticket with lingtai ticket new, then lingtai start'
                   : 'assign yourself an issue, then lingtai start',
             }),
-        trial: result.trial,
         recipePath: recipePath(result.name, world.project.home),
       },
       result.hints,
@@ -550,7 +549,6 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
                 : 'assign yourself an issue, then lingtai start',
           }),
       labels: { slug: `${owner}/${repo}`, created: labels.created, missing: labels.missing },
-      trial: asked.trial,
       recipePath: path,
       ...(left.length === 0 ? {} : { leftBehind: left }),
     },
