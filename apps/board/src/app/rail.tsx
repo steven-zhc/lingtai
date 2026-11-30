@@ -83,7 +83,8 @@ function labelTone(p: StepProgress, at: string | null): string {
 function segTitle(p: StepProgress): string {
   if (p.actions.length === 0) return `${p.step}: nothing configured, so nothing runs`
   if (p.state === 'never-ran') {
-    return `${p.step}: ${p.planned.join(', ')} — configured and did not run, which is Lingtai's bug (0016 §4)`
+    const ran = p.actions.filter((a) => a.name !== '' && a.judge === undefined && p.planned.includes(a.name))
+    return `${p.step}: ${(ran.length > 0 ? ran.map((a) => a.name) : p.planned).join(', ')} — configured and did not run, which is Lingtai's bug (0016 §4)`
   }
   if (p.state === 'did-not-finish') {
     return `${p.step}: ${p.planned.join(', ')} — its agent started and produced no verdict (0057)`
@@ -92,7 +93,12 @@ function segTitle(p: StepProgress): string {
     return `${p.step}: ${p.planned.join(', ')} — its agent stopped and asked something (0058 §3c)`
   }
   const named = p.actions.filter((a) => a.name !== '')
-  const verdicts = named.map((a) => `${a.name} ${a.state}`).join(', ')
+  // A `judge:` whose reason did not come up is not a fault and not an action that did not run (#1546).
+  const said = (a: (typeof named)[number]): string =>
+    a.judge !== undefined && a.state === 'skipped'
+      ? `${a.name} — a judge for "${a.judge.when}", not consulted: nothing came up for it`
+      : `${a.name} ${a.state}`
+  const verdicts = named.map(said).join(named.some((a) => a.judge !== undefined && a.state === 'skipped') ? '; ' : ', ')
   if (p.state === 'running') return `${p.step}: running${verdicts === '' ? '' : ` — ${verdicts}`}`
   return `${p.step}: ${verdicts}`
 }

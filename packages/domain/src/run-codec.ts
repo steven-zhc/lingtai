@@ -125,6 +125,7 @@ const StoredRun = z.strictObject({
     .strictObject({
       configHash: z.string(),
       steps: z.array(z.strictObject({ step: Step, actions: z.array(z.string()) })),
+      judges: z.array(z.strictObject({ step: Step, name: z.string(), when: z.string() })).nullable(),
     })
     .nullable(),
   implementRound: z.number(),
@@ -208,7 +209,8 @@ export const attemptReducer: Reducer<AttemptState> = {
   // 12: a `RunKeptUncommitted` names its commit's ref as `ref`, not `arm` (#1243); a version-11 snapshot holds `arm`.
   // 13: an `InputNeeded` and an `Asked` carry `questions` (#1253); a version-12 snapshot holds `question` alone.
   // 14: a `CheckDone` route folds as any other route and an `AlreadyDone` outcome reads (#1251); the fixture now holds `TicketSatisfied`'s catalogue.
-  version: 14,
+  // 15: `StepsResolved`'s recorded recipe folds into `resolved.judges` (#1546); a version-14 snapshot holds no judges.
+  version: 15,
   initial: emptyAttempt,
   reduceEvent: reduceAttemptEvent,
   encode: encodeRun,

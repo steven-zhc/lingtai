@@ -42,9 +42,18 @@ describe('offerFor at fixer-disagrees', () => {
 
 describe('replyFor at fixer-disagrees', () => {
   it('asks the judge once with the findings and the message', async () => {
-    const { seen, judge } = counting({ next: 'implement', named: 'claude-code', why: 'the guard does not cover it' })
+    const { seen, judge } = counting({
+      next: 'implement',
+      named: 'claude-code',
+      why: 'the guard does not cover it',
+    })
     const reply = await Effect.runPromise(replyFor(offerFor(proposal, policy, zero), arrived, judge))
-    expect(reply).toEqual({ _tag: 'Selected', candidate: 'fix-lines', why: 'the guard does not cover it' })
+    expect(reply).toEqual({
+      _tag: 'Selected',
+      candidate: 'fix-lines',
+      why: 'the guard does not cover it',
+      judged: true,
+    })
     expect(seen).toHaveLength(1)
     expect(seen[0]?.findings).toBe(findings)
     expect(seen[0]?.evidence).toBe(SAID)

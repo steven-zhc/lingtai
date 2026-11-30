@@ -101,6 +101,8 @@ const Selected = z.object({
   why: z.string(),
   /** The cause a runtime judge at `findings` answered (0108 §6); absent on a built-in's pick and on a route written before it. */
   cause: RecordedCause.optional(),
+  /** True when a judge the recipe declared gave this answer (#1546); absent on a rule's pick, a default built-in's, and a route written before it. */
+  judged: z.literal(true).optional(),
 })
 const NotAsked = z.object({ _tag: z.literal('NotAsked') })
 const Unreadable = z.object({ _tag: z.literal('Unreadable'), raw: z.string() })
