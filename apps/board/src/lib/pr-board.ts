@@ -36,7 +36,7 @@ export type Daemon = 'running' | 'none' | 'unknown'
 /** The clock time of an instant, UTC as the PR page prints it. */
 export const clock = (d: Date): string => d.toISOString().slice(11, 16)
 
-export type Tone = 'draft' | 'progress' | 'queued' | 'waiting' | 'review' | 'merged'
+export type Tone = 'draft' | 'progress' | 'queued' | 'waiting' | 'review' | 'merged' | 'closed'
 
 /** The board's five columns, once: the view and the loading skeleton both read this, so a rename moves both (#1419). */
 export const PR_COLUMNS = [
@@ -142,7 +142,7 @@ export interface PrBoardView {
 
 /** How many slips a card draws. */
 export const SLIPS_SHOWN = 3
-/** Merged PRs the Merged column shows: the most recent, and nothing older is read (#1422). */
+/** Ended PRs (merged, or closed without merging) the Merged column shows: the most recent, and nothing older is read (#1422). */
 export const MERGED_SHOWN = 5
 
 /** What a person reads for each reason a PR waits. Typed on the enum, so a new reason is a type error here. */
@@ -537,6 +537,17 @@ export function prBoard(input: PrBoardInput): PrBoardView {
           },
           carried,
         ),
+      )
+    } else if (pr.status === 'closed') {
+      // Closed without merging (ADR 0131 §10): the tickets went back to the draft, and the fold leaves `tickets` as the
+      // PR held them, so the slips say which.
+      mergedAll.push(
+        cardOf(pr, 'closed', {
+          pill: 'closed',
+          sub: [
+            `${pr.ended === null ? '' : `${pr.ended.at.toISOString().slice(5, 10)} · `}closed without merging — its tickets are back in the draft`,
+          ],
+        }),
       )
     }
   }
