@@ -41,16 +41,37 @@ export interface GitRunOptions {
 }
 
 /**
- * What `git` is spawned with, given the already-resolved token.
+ * The subcommands that talk to a remote, and so the only ones that are given a
+ * token. An allowlist: a command nobody listed runs without asking for one.
+ * The subcommand must be `args[0]`; a global option before it (`-C dir fetch`)
+ * is not skipped, and such a call runs unauthenticated and fails loudly
+ * (`GIT_TERMINAL_PROMPT=0`).
+ */
+const REMOTE_SUBCOMMANDS: ReadonlySet<string> = new Set([
+  'fetch',
+  'push',
+  'clone',
+  'ls-remote',
+  'pull',
+  'remote',
+  'submodule',
+])
+
+/**
+ * What `git` is spawned with.
  *
- * A call that carries a token also runs with `core.hooksPath=/dev/null`, so no
- * code from the managed repository (a husky `pre-push`, say) runs while the
- * token is in the child's environment. The `-c` is argv and carries no secret;
- * git reads it only before the subcommand, so it goes first.
+ * `guarded` is that the caller gave a token *source*, resolved or not: the call
+ * then runs with `core.hooksPath=/dev/null`, so no code from the managed
+ * repository (a husky `pre-push`, `pre-commit`, `post-checkout`) runs. The
+ * conductor's local `commit`/`checkout`/`merge` through `gitHere` rely on that
+ * though they never fetch a token. The `-c` is argv and carries no secret; git
+ * reads it only before the subcommand, so it goes first.
+ *
+ * A truthy `token` adds the auth header, in the child's environment only.
  */
 export function gitInvocation(
   args: string[],
-  token: string | undefined,
+  { guarded, token }: { guarded: boolean; token: string | undefined },
   baseEnv: NodeJS.ProcessEnv,
 ): { args: string[]; env: NodeJS.ProcessEnv } {
   const env: NodeJS.ProcessEnv = { ...baseEnv }
@@ -60,14 +81,39 @@ export function gitInvocation(
     env['GIT_CONFIG_COUNT'] = '1'
     env['GIT_CONFIG_KEY_0'] = 'http.https://github.com/.extraheader'
     env['GIT_CONFIG_VALUE_0'] = `AUTHORIZATION: basic ${basic}`
-    argv = ['-c', 'core.hooksPath=/dev/null', ...args]
   }
+  if (guarded) argv = ['-c', 'core.hooksPath=/dev/null', ...args]
   // Never prompt: a hung credential prompt inside a daemon is indistinguishable
   // from a slow clone.
   env['GIT_TERMINAL_PROMPT'] = '0'
   // English stderr, so `classify`'s git rows (`@lingtai/domain`) read git's words (#1029).
   env['LC_ALL'] = 'C'
   return { args: argv, env }
+}
+
+/**
+ * The token for one invocation: the source is run, per invocation, only for a
+ * subcommand that talks to a remote. Any other subcommand never touches it, so a
+ * purely local command cannot fail or stall on a token fetch (#1576).
+ */
+export const tokenFor = (
+  args: readonly string[],
+  source: TokenSource | undefined,
+): Effect.Effect<string | undefined, RepoFailed> => {
+  if (!REMOTE_SUBCOMMANDS.has(args[0] ?? '')) return Effect.succeed(undefined)
+  const fail = (err: unknown) =>
+    new RepoFailed({
+      operation: `git ${args[0] ?? ''}`,
+      detail: err instanceof Error ? err.message : String(err),
+      command: args,
+      exitCode: null,
+    })
+  // Tested before `typeof … === 'function'`, so this never depends on whether an Effect is callable.
+  return Effect.isEffect(source)
+    ? source.pipe(Effect.mapError(fail))
+    : typeof source === 'function'
+      ? Effect.tryPromise({ try: () => source(), catch: fail })
+      : Effect.succeed(source)
 }
 
 /**
@@ -120,17 +166,8 @@ export const gitEffect = (args: string[], options: GitRunOptions = {}): Effect.E
   const fail = (detail: string, rest: Partial<ConstructorParameters<typeof RepoFailed>[0]> = {}) =>
     new RepoFailed({ operation, detail, command: args, exitCode: null, ...rest })
   return Effect.gen(function* () {
-    // Resolved here, per invocation, rather than once by the caller — that is the
-    // whole point of accepting a function.
-    const source = options.token
-    const message = (err: unknown) => fail(err instanceof Error ? err.message : String(err))
-    // Tested before `typeof … === 'function'`, so this never depends on whether an Effect is callable.
-    const token = yield* Effect.isEffect(source)
-      ? source.pipe(Effect.mapError(message))
-      : typeof source === 'function'
-        ? Effect.tryPromise({ try: () => source(), catch: message })
-        : Effect.succeed(source)
-    const invocation = gitInvocation(args, token, options.env ?? process.env)
+    const token = yield* tokenFor(args, options.token)
+    const invocation = gitInvocation(args, { guarded: options.token !== undefined, token }, options.env ?? process.env)
     return yield* Effect.callback<string, RepoFailed>((resume, signal) => {
       const signals = [signal, options.signal].filter((s): s is AbortSignal => s !== undefined)
       let child: ReturnType<typeof execFile>
