@@ -1,7 +1,7 @@
 import { attemptCeiling, type ProjectFilter, projectFiltersEffect } from '@lingtai/conductor'
 import { loadProjectsEffect } from '@lingtai/project'
 import { LIMIT_DEFAULTS, parseDuration } from '@lingtai/recipe'
-import { Effect } from 'effect'
+import { Cause, Effect } from 'effect'
 
 /** What the schema defaults to, as one `attemptCeiling` sentence. */
 const defaultCeiling = (): string =>
@@ -46,5 +46,8 @@ export const wallLimitNow = (): Effect.Effect<string> =>
   loadProjectsEffect().pipe(
     Effect.flatMap((projects) => projectFiltersEffect(projects)),
     Effect.map((filters) => wallLimit(filters)),
-    Effect.catch(() => Effect.succeed(wallLimit([]))),
+    // A store failure is a defect (`Effect.promise`), which `Effect.catch` never sees: any cause but an interrupt is the defaults.
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause) ? Effect.failCause(cause as Cause.Cause<never>) : Effect.succeed(wallLimit([])),
+    ),
   )

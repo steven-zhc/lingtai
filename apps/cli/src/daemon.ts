@@ -207,7 +207,7 @@ export interface StoppingPorts {
   beacon: Pick<Beacon, 'say' | 'stop'>
   daemon: DaemonPort
   /** The loop, once there is one: `drain` waits for it, with no timeout (0030 §6). */
-  loop: () => { stop(): Effect.Effect<void> } | null
+  loop: () => { stop(): Effect.Effect<void>; readonly busy?: boolean } | null
   inFlight: () => Effect.Effect<string[], unknown>
   /**
    * The PR walks the loop is serving, each with the step it is at (#1542). Only the daemon can see them: a PR is not a
@@ -326,7 +326,10 @@ export function daemonStopping(ports: StoppingPorts) {
         ports.prWalks === undefined
           ? []
           : yield* ports.prWalks().pipe(recovering(() => Effect.succeed(null as readonly PrWalking[] | null)))
-      held = { attempts: attempts.length > 0, walks: walks === null || walks.length > 0 }
+      // `inFlight` answers `[]` for a read that failed as for nothing held, so an empty list proves nothing while the
+      // loop is busy with something no list names: that is an attempt whose card could not be read.
+      const unnamed = attempts.length === 0 && (walks === null || walks.length === 0) && ports.loop()?.busy === true
+      held = { attempts: attempts.length > 0 || unnamed, walks: walks === null || walks.length > 0 }
       const names = [
         ...(attempts.length === 0 ? [] : [describeInFlight(attempts).replace(/^finishing /, '')]),
         ...(walks === null ? [] : describeWalks(walks)),
@@ -335,7 +338,9 @@ export function daemonStopping(ports: StoppingPorts) {
         walks === null
           ? `${attempts.length === 0 ? '' : `${describeInFlight(attempts)}; `}a PR walk is in flight; which one could not be read`
           : names.length === 0
-            ? describeInFlight([])
+            ? unnamed
+              ? 'something is in flight; which attempt could not be read'
+              : describeInFlight([])
             : `finishing ${names.join(', ')}`
       // The held colour, which is the board's own answer for this exact fact:
       // `draining.tsx` wears `chip held` with the comment "Held rather than

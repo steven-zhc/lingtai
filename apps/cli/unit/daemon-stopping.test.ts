@@ -193,3 +193,22 @@ describe('a PR walk in flight (#1542)', () => {
     Deferred.doneUnsafe(release, Effect.void)
   })
 })
+
+describe('an attempt list that cannot be read (#1542)', () => {
+  it('a busy loop with an empty list still says the next conductor kills its agent', async () => {
+    let t = 0
+    const release = Deferred.makeUnsafe<void>()
+    const { stopping } = world(() => t, {
+      inFlight: () => Effect.succeed([]),
+      loop: () => ({ stop: () => Deferred.await(release), busy: true }),
+    })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.find((l) => l.startsWith('draining —'))).not.toContain('nothing is in flight')
+    t = 600
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.find((l) => l.startsWith('stopping now'))).toContain('the next conductor kills it')
+    Deferred.doneUnsafe(release, Effect.void)
+  })
+})
