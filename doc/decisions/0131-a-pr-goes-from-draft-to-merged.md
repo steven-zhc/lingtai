@@ -81,12 +81,12 @@ branch, the review's changes, and the merge back. One topic, one ADR.
 
    | # | Step | What it does | When it cannot go on |
    |---|---|---|---|
-   | 1 | Freeze | fixes `branch.personal` at one commit as the PR's content; keeps the draft's tickets whose merge commit that commit holds, and hands the rest to the next draft in the same transaction; a ticket whose merge commit `main` already holds (a PR merged by hand) is not held and not handed on — it drops out; the PR branch is `<personal>-pr-<n>`, or `-2`, `-3`, … when the remote or an earlier PR of the project already has the name | — |
+   | 1 | Freeze | fixes `branch.personal` at one commit as the PR's content; keeps the draft's tickets whose merge commit that commit holds, and hands the rest to the next draft in the same transaction; a ticket whose merge commit `main` already holds (a PR merged by hand) is not held and not handed on — it drops out; the PR branch is `<personal>-pr-<sha7>`, the frozen commit's first seven hex digits, or `-2`, `-3`, … when the remote or an earlier PR of the project already has the name, and the name is recorded on the PR's stream (§10) | — |
    | 2 | Bring `main` in | nothing when `main` is already an ancestor; otherwise merged in the merge lane's turn (§3) | a conflict → the conflict agent; its rounds spent → **waiting on you** |
    | 3 | Build | the result is built before it is pushed | red after a merge → the conflict agent (§3); red with nothing merged → **waiting on you** |
    | 4 | Others' commits | fetches the remote PR branch and merges in what others pushed (§4); nothing to do on the first submit | a conflict or a red build → the conflict agent; a force-push or a deleted branch → **waiting on you** |
    | 5 | Title and summary | the `pr:` agent writes them (§5) | the project locked → no summary; the first ticket's title, and the PR says why |
-   | 6 | Push | pushes `<branch.personal>-pr-<n>` in the merge lane's turn | an unknown answer → one look at the remote, never a second blind push (#1125) |
+   | 6 | Push | pushes the PR branch named at the freeze in the merge lane's turn | an unknown answer → one look at the remote, never a second blind push (#1125) |
    | 7 | Open as a draft | opens the PR on the code host as a **draft** | a code host that cannot open drafts → **waiting on you**, never opened ready |
    | 8 | CI | reads the checks on the head (§6) | red, none started in 30 minutes, or timed out → **waiting on you**, the failing checks named |
    | 9 | Top up the summary | adds what happened since the summary was written (§5) | nothing new → skipped, nothing spent |
@@ -315,13 +315,47 @@ branch, the review's changes, and the merge back. One topic, one ADR.
       is integrated (`doc/milestone/later/`).
     - **Solo mode has no PR page**: `lingtai pr` refuses, saying the project
       lands on `branch.main` itself.
-    - **A PR has two ids.** Lingtai numbers a personal branch's PRs from 1 — the
-      id on the log and the PR branch's name, `<branch.personal>-pr-<n>`
-      (`steven-zhc/foundry-pr-7`): the personal branch's name keeps two people's
-      apart on the shared remote, and a `-` rather than a `/` because git cannot
-      hold a branch and a directory of the same name. The code host's number
-      (GitHub's `#88`) exists once it is opened, and is recorded beside it. Cards
-      show the code host's number once there is one.
+    - **A person sees one id for a PR.** Two numbers side by side are taken for
+      each other — Lingtai's PR 1 was GitHub's #2 — so what a person reads carries
+      one, and Lingtai's own count stays inside.
+      - **Lingtai's `n` is internal.** A personal branch's PRs are numbered from
+        1: the stream `pr-{project}-{n}`, its events, and §1's rules that read
+        the order (the draft is the highest PR while it is in `draft`; a landing
+        after the freeze goes to the next number; `ProjectPrNumbered`). The
+        stream keeps `n` because the draft's stream exists before there is a
+        frozen commit or a code host number, and §1 needs the order. `n` is
+        never shown: not on a page, a card, an address, the CLI's output or a
+        branch name.
+      - **Opened on a code host, a PR is the host's number**: `PR #5` on every
+        card, title, breadcrumb, ticket page (*in PR #5*), `lingtai pr` line and
+        address (`/p/<project>/pr/5`), and `--pr` takes it. The host's number is
+        recorded on the PR's stream when it opens, and the project records which
+        `n` each host number names. `#` means a code host's number and nothing
+        else.
+      - **Before it is opened, a PR has no number.** One project has at most one
+        PR not yet opened (*One PR at a time* above), so words name it: the
+        draft is **Next PR**, a submitted PR walking from the freeze to the open
+        is **the PR being submitted**, and both are at `/p/<project>/pr/next`.
+      - **A project with no code host** (a local checkout, or a remote that is
+        not GitHub) has no second number, so it shows `n` as `PR 3`, with no
+        `#`. A project that gains a GitHub remote shows host numbers for the PRs
+        opened after that; earlier ones stay `PR n`.
+      - **The PR branch is `<branch.personal>-pr-<sha7>`**
+        (`steven-zhc/foundry-pr-38c5b7e`), named at the freeze (§2, step 1) and
+        recorded on the PR's stream; pr-fix landings and the catch-up read it
+        there and never rebuild it from a number. The personal branch's name
+        keeps two people's apart on the shared remote, and a `-` rather than a
+        `/` because git cannot hold a branch and a directory of the same name.
+        A branch named `-pr-<n>` by an earlier version keeps its name: the
+        stream says which branch a PR has.
+      - **A PR sent back to the draft and submitted again** is opened again on
+        the code host, under a new number, from a new freeze and so a new
+        branch. The old number still opens: its page says *closed · went back
+        to the draft* and links the new one.
+      - **An old address `/p/<project>/pr/<n>`** is read as a host number
+        first. When no PR has that host number and some PR's `n` is it, the
+        page redirects there; when both match, the host number wins and the
+        page says, in one line, which PR the address used to mean.
 
 11. **How Lingtai learns what the team did** — no webhook needed:
     - **merged**: from git, when the PR's head is reachable from
