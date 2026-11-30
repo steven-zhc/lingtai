@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { LastEvent, lastEventReading } from '../src/app/last-event.tsx'
-import { QUIET_AFTER_MS, stuckOf, type RunningWatch } from '../src/lib/stuck.ts'
+import { pendingRedoWaitOf } from '../src/lib/running.ts'
+import { OVERDUE_GRACE_MS, QUIET_AFTER_MS, stuckOf, type RunningWatch } from '../src/lib/stuck.ts'
 
 const T0 = Date.parse('2026-11-05T00:00:00.000Z')
 const watch = (over: Partial<RunningWatch> = {}): RunningWatch => ({
@@ -67,5 +68,47 @@ describe('LastEvent', () => {
     expect(lastEventReading(w, null, T0 + 5000).age).toBe('5s')
     expect(lastEventReading(w, null, T0 + 65_000).age).toBe('1m05s')
     expect(lastEventReading(w, null, T0 + QUIET_AFTER_MS).stuck?.kind).toBe('quiet')
+  })
+})
+
+describe('a scheduled redo wait (#1563)', () => {
+  const until = T0 + 300_000
+  const w = watch({ redo: { step: 'implement', until: new Date(until).toISOString() } })
+  it('is not stuck until the wait and the grace have passed', () => {
+    expect(stuckOf({ now: until - 1, watch: w, writing: false })).toBeNull()
+    expect(stuckOf({ now: until + OVERDUE_GRACE_MS, watch: w, writing: false })).toBeNull()
+    expect(stuckOf({ now: until + OVERDUE_GRACE_MS + 1, watch: w, writing: false })).toEqual({ kind: 'unwritten' })
+  })
+  it('draws the waiting line, then possibly stuck', () => {
+    const during = renderToStaticMarkup(<LastEvent watch={w} serverNow={T0 + 60_000} />)
+    expect(during).toContain('Waiting to redo implement')
+    expect(during).not.toContain('Possibly stuck')
+    expect(lastEventReading(w, false, T0 + 60_000)).toMatchObject({
+      stuck: null,
+      redo: { step: 'implement', leftMs: 240_000 },
+    })
+    expect(lastEventReading(w, false, until + 1).redo?.leftMs).toBe(0)
+    expect(lastEventReading(w, false, until + OVERDUE_GRACE_MS + 1)).toMatchObject({
+      stuck: { kind: 'unwritten' },
+      redo: null,
+    })
+  })
+})
+
+describe('pendingRedoWaitOf (#1563)', () => {
+  const ev = (type: string, data: unknown = {}) => ({ type, at: new Date(T0), data }) as never
+  const redone = (type = 'StepRedone') => ev(type, { step: 'implement', waitMs: 300_000 })
+  it('reads the newest StepRedone and the retired name', () => {
+    for (const type of ['StepRedone', 'StepRerunInPlace'])
+      expect(pendingRedoWaitOf([ev('StepStarted'), redone(type)])).toEqual({
+        step: 'implement',
+        until: new Date(T0 + 300_000).toISOString(),
+      })
+  })
+  it('is null once anything follows, or for an unknown step', () => {
+    expect(pendingRedoWaitOf([redone(), ev('StepStarted')])).toBeNull()
+    expect(pendingRedoWaitOf([redone(), ev('StepRedoPending')])).toBeNull()
+    expect(pendingRedoWaitOf([ev('StepRedone', { step: 'nope', waitMs: 1 })])).toBeNull()
+    expect(pendingRedoWaitOf([])).toBeNull()
   })
 })
