@@ -50,15 +50,14 @@ export function PrSummaryEditor({
         onChange={setText}
         rows={6}
       />
-      {summary.refusal === null ? (
+      {summary.editable ? (
         <div className="pr-actions">
           <button type="button" className="btn" disabled={pending} onClick={save}>
             {summary.saveLabel}
           </button>
         </div>
-      ) : (
-        <p className="pr-why">{summary.refusal}</p>
-      )}
+      ) : null}
+      {summary.refusal === null ? null : <p className="pr-why">{summary.refusal}</p>}
       {answer === null ? null : answer.ok ? (
         <p className="pr-why">saved — Lingtai puts it on GitHub</p>
       ) : (

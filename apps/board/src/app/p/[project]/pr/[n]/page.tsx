@@ -13,7 +13,7 @@ import { readProjectLocks, readRegistered } from '@/lib/locks.ts'
 import { modeMarks } from '@/lib/mode-mark.ts'
 import { recipePath } from '@/lib/paths'
 import { soloSentence } from '@/lib/pr-board.ts'
-import { loadPrDetail, placeViewsOf } from '@/lib/prs.ts'
+import { loadPrDetail, placeViewsOf, readHostPull } from '@/lib/prs.ts'
 import { sandboxStates } from '@/lib/sandbox-state.ts'
 import { TimingMeta } from '@/lib/timing-meta'
 
@@ -21,7 +21,8 @@ import { FooterFetched } from '../../../../footer-fetched'
 import { Follow } from '../../../../live'
 import { LockBanner, pauseSlot } from '../../../../lock-banner'
 import { PrDetail } from '../../../../pr-detail'
-import { HostFallback, PrGeneratedStream, PrHostLine } from '../../../../pr-host-stream'
+import { HostFallback, PrFixSlot, PrGeneratedStream, PrHostLine } from '../../../../pr-host-stream'
+import { Skeleton } from '../../../../skeleton'
 import { RecipeBar } from '../../recipe/recipe-bar'
 
 export const dynamic = 'force-dynamic'
@@ -65,10 +66,18 @@ async function Detail({
       </p>,
     )
   }
+  // One request for the poster line and the pr-fix offer: the promise is made here, once, and handed to both.
+  const hostRead = read.ask === null ? null : readHostPull(project, read.ask)
   const host =
-    read.ask === null ? null : (
+    hostRead === null ? null : (
       <Suspense fallback={<HostFallback />}>
-        <PrHostLine project={project} number={read.ask} status={read.status} />
+        <PrHostLine read={hostRead} status={read.status} />
+      </Suspense>
+    )
+  const fix =
+    hostRead === null ? undefined : (
+      <Suspense fallback={<Skeleton shape="lines" count={1} />}>
+        <PrFixSlot project={project} n={read.view.n} read={hostRead} fix={read.view.fix} />
       </Suspense>
     )
   const generated =
@@ -77,7 +86,7 @@ async function Detail({
         <PrGeneratedStream project={project} n={n} />
       </Suspense>
     )
-  return withMeta(<PrDetail project={project} view={read.view} host={host} generated={generated} />)
+  return withMeta(<PrDetail project={project} view={read.view} host={host} generated={generated} fix={fix} />)
 }
 
 /** The breadcrumb's tail: the name the detail load computed, else `PR <n>` — a read that failed or threw leaves the address. */

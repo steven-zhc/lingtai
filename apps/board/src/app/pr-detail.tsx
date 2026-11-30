@@ -8,7 +8,7 @@ import type { ReactNode } from 'react'
 
 import { ticketPath } from '@/lib/paths'
 import { laneName } from '@/lib/pr-branches.ts'
-import type { PrPageView } from '@/lib/pr-page.ts'
+import type { PageFix, PrPageView } from '@/lib/pr-page.ts'
 
 import { ObjectTitle, joinMeta } from './object-title.tsx'
 import { PrButtons } from './pr-buttons.tsx'
@@ -166,11 +166,26 @@ function Branches({ view }: { view: PrPageView }) {
   )
 }
 
+/** The *New pr-fix ticket* offer as the view holds it: a button for the form, or the command for a local source. */
+export function PrFixOffer({ project, n, fix }: { project: string; n: number | null; fix: PageFix | null }) {
+  if (fix === null) return null
+  if (fix.kind === 'link')
+    return (
+      <PrButtons project={project} n={n} buttons={[{ kind: 'link', label: 'New pr-fix ticket', href: fix.href }]} />
+    )
+  return (
+    <p className="prp-small">
+      New pr-fix ticket: <code>{fix.command}</code> — {fix.note}
+    </p>
+  )
+}
+
 export function PrDetail({
   project,
   view,
   host,
   generated,
+  fix,
 }: {
   project: string
   view: PrPageView
@@ -178,7 +193,17 @@ export function PrDetail({
   host: ReactNode
   /** The generated description, streamed; absent draws the view's own. */
   generated?: ReactNode
+  /** The pr-fix offer, streamed behind the code host's word; absent draws the view's own. */
+  fix?: ReactNode
 }) {
+  // Do is drawn only when it holds something. The host cannot empty it: a PR the host is asked about is in review (its
+  // *Review on GitHub* button is there without the fix) or waiting on CI (its wait is), so the section never waits on the stream.
+  const doing =
+    view.doNote !== null ||
+    (view.fixing ?? []).length > 0 ||
+    view.wait !== null ||
+    view.buttons.length > 0 ||
+    view.fix !== null
   return (
     <div className="prp">
       <ObjectTitle
@@ -288,39 +313,37 @@ export function PrDetail({
         </div>
 
         <aside className="prp-side">
-          <section className="prp-panel" aria-label="Do">
-            <h2 className="sec-h">Do</h2>
-            {view.doNote === null ? null : <p className="prp-small">{view.doNote}</p>}
-            {(view.fixing ?? []).map((f) => (
-              <p key={f.href} className="prp-small">
-                <Link href={f.href}>{f.text}</Link>
-              </p>
-            ))}
-            {view.wait === null ? null : (
-              <div className="prp-wait">
-                <p>
-                  <b>{view.wait.word}</b> — {view.wait.detail}
+          {doing ? (
+            <section className="prp-panel" aria-label="Do">
+              <h2 className="sec-h">Do</h2>
+              {view.doNote === null ? null : <p className="prp-small">{view.doNote}</p>}
+              {(view.fixing ?? []).map((f) => (
+                <p key={f.href} className="prp-small">
+                  <Link href={f.href}>{f.text}</Link>
                 </p>
-                {view.wait.lines.map((l) => (
-                  <p key={l} className="prp-small">
-                    {l}
+              ))}
+              {view.wait === null ? null : (
+                <div className="prp-wait">
+                  <p>
+                    <b>{view.wait.word}</b> — {view.wait.detail}
                   </p>
-                ))}
-                {view.wait.byHand.length === 0 ? null : (
-                  <details className="pr-hand" open>
-                    <summary>or resolve it by hand</summary>
-                    <pre>{view.wait.byHand.join('\n')}</pre>
-                  </details>
-                )}
-              </div>
-            )}
-            <PrButtons project={project} n={view.n} buttons={view.buttons} />
-            {view.fixCommand === null ? null : (
-              <p className="prp-small">
-                New pr-fix ticket: <code>{view.fixCommand.command}</code> — {view.fixCommand.note}
-              </p>
-            )}
-          </section>
+                  {view.wait.lines.map((l) => (
+                    <p key={l} className="prp-small">
+                      {l}
+                    </p>
+                  ))}
+                  {view.wait.byHand.length === 0 ? null : (
+                    <details className="pr-hand" open>
+                      <summary>or resolve it by hand</summary>
+                      <pre>{view.wait.byHand.join('\n')}</pre>
+                    </details>
+                  )}
+                </div>
+              )}
+              <PrButtons project={project} n={view.n} buttons={view.buttons} />
+              {fix !== undefined ? fix : <PrFixOffer project={project} n={view.n} fix={view.fix} />}
+            </section>
+          ) : null}
 
           <section className="prp-panel" aria-label="Facts">
             <h2 className="sec-h">Facts</h2>

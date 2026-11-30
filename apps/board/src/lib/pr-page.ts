@@ -258,6 +258,15 @@ export function hostLine(pr: Pick<PrState, 'status'>, read: HostRead): { text: s
   return { text: read.draft ? 'a draft on GitHub' : 'open on GitHub', failed: false }
 }
 
+/**
+ * Whether *New pr-fix ticket* is still offered given the host's word: withheld only when the host says the PR has ended,
+ * since a PR merged or closed there cannot take one though the log has not learned it yet. A failed read keeps it —
+ * unknown is not *ended*.
+ */
+export function fixOffered(read: HostRead): boolean {
+  return !(read.kind === 'ok' && read.state === 'closed')
+}
+
 // ── The page ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export interface PageStep {
@@ -302,6 +311,10 @@ export interface PageSummary {
   readonly saveLabel: string
 }
 
+export type PageFix =
+  | { readonly kind: 'link'; readonly href: string }
+  | { readonly kind: 'command'; readonly command: string; readonly note: string }
+
 export interface PageWait {
   readonly word: string
   readonly detail: string
@@ -334,7 +347,11 @@ export interface PrPageView {
   readonly summary: PageSummary | null
   readonly wait: PageWait | null
   readonly buttons: readonly Button[]
-  readonly fixCommand: { readonly command: string; readonly note: string } | null
+  /**
+   * The *New pr-fix ticket* offer, apart from `buttons` so the page can withhold it once the code host says the PR has
+   * ended (`fixOffered`): a link to the form, or the command to run for a local ticket source.
+   */
+  readonly fix: PageFix | null
   readonly doNote: string | null
   /** The `fixing:` lines: a link to each pr-fix ticket on this PR, in place of *New pr-fix ticket* (#1506). */
   readonly fixing?: readonly { readonly text: string; readonly href: string }[]
@@ -766,7 +783,7 @@ export function prPage(input: PrPageInput): PrPageView {
 
   // Do — only what the state allows.
   const buttons: Button[] = []
-  let fixCommand: PrPageView['fixCommand'] = null
+  let fixOffer: PageFix | null = null
   let doNote: string | null = null
   const fix = prFixTicketLink({
     project,
@@ -785,8 +802,8 @@ export function prPage(input: PrPageInput): PrPageView {
         : NOT_FIXING
   const addFix = () => {
     if (fix === null || fixing.tickets.length > 0) return
-    if (fix.kind === 'link') buttons.push({ kind: 'link', label: 'New pr-fix ticket', href: fix.href })
-    else fixCommand = { command: fix.command, note: fix.note }
+    fixOffer =
+      fix.kind === 'link' ? { kind: 'link', href: fix.href } : { kind: 'command', command: fix.command, note: fix.note }
   }
   const wait =
     pr.status === 'waiting'
@@ -873,7 +890,9 @@ export function prPage(input: PrPageInput): PrPageView {
   const summary: PageSummary = {
     text: pr.summary?.text ?? '',
     editable: edit.kind === 'request',
-    refusal: edit.kind === 'refused' ? edit.detail : null,
+    // An ended PR's refusal was written for `lingtai pr summary --file`, not for a person: the field is read-only and
+    // says nothing. The other refusals on a team PR page are not reachable (the probe is non-empty, there is a PR).
+    refusal: edit.kind === 'refused' && isOpen(pr) ? edit.detail : null,
     generated: generatedBody(pr, input.facts),
     notes,
     saveLabel: 'Save',
@@ -925,7 +944,7 @@ export function prPage(input: PrPageInput): PrPageView {
     summary,
     wait: waitView,
     buttons,
-    fixCommand,
+    fix: fixOffer,
     doNote,
     fixing: fixingLines(project, fixing),
     facts,
@@ -1008,7 +1027,7 @@ function draftPage(input: PrPageInput, main: string, personal: string): PrPageVi
     summary: null,
     wait: null,
     buttons,
-    fixCommand: null,
+    fix: null,
     doNote: error === null ? null : `The draft could not be read: ${error}`,
     facts: [
       { label: 'Branch', value: personal },
