@@ -283,6 +283,7 @@ describe('statusJson', () => {
         {
           project: 'broken',
           base: null,
+          atOnce: null,
           filter: {
             ok: false,
             problem: 'not valid',
