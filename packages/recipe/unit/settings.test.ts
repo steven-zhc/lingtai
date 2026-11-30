@@ -47,6 +47,8 @@ import { describe, expect, it } from 'vitest'
 
 import { Recipe } from '../src/recipe.ts'
 import {
+  atOnceText,
+  attemptsAtOnce,
   assigneeOf,
   backoffOf,
   branchKeyOf,
@@ -623,5 +625,30 @@ describe('ciOf and pr.ci (#1338)', () => {
 
   it('refuses an unresolved jenkins provider', () => {
     expect(() => ciOf(Recipe.parse({ ...TEAM, pr: { ci: { provider: 'jenkins' } } }))).toThrow(/never resolved/)
+  })
+})
+
+describe('attemptsAtOnce (#1555)', () => {
+  const asking = (n: number): Recipe => Recipe.parse({ ...WRITTEN, runtime: { concurrency: n } })
+  it('is one, with the reason, where no ceiling is set, whatever the recipe says', () => {
+    for (const r of [RECIPE, asking(1), asking(4)]) {
+      expect(attemptsAtOnce(r, 'unset')).toEqual({ atOnce: 1, clamped: 'no-ceiling' })
+    }
+    expect(atOnceText(attemptsAtOnce(asking(4), 'unset'))).toBe(
+      '1 — no daily ceiling is set, so one attempt runs in all',
+    )
+  })
+  it('is 2 where a ceiling is set and the recipe says nothing', () => {
+    expect(attemptsAtOnce(RECIPE, 'set')).toEqual({ atOnce: 2, clamped: null })
+    expect(atOnceText(attemptsAtOnce(RECIPE, 'set'))).toBe('2')
+  })
+  it("is the recipe's own number where a ceiling is set", () => {
+    expect(attemptsAtOnce(asking(1), 'set')).toEqual({ atOnce: 1, clamped: null })
+    expect(attemptsAtOnce(asking(3), 'set')).toEqual({ atOnce: 3, clamped: null })
+  })
+  it('is unknown, never 1 or 2, where the ceiling could not be read', () => {
+    const a = attemptsAtOnce(RECIPE, { unread: 'bad figure' })
+    expect(a).toEqual({ unknown: 'bad figure' })
+    expect(atOnceText(a)).toBe('unknown — bad figure')
   })
 })

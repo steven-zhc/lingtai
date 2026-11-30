@@ -1,7 +1,7 @@
 import { exclusiveAdd } from '@lingtai/conductor/add-from-page'
 import type { GithubReach } from '@lingtai/conductor/onboard'
 import { taken } from '@lingtai/conductor/pick-repository'
-import { githubAuthKind, storeChoice, type StoreChoice } from '@lingtai/env'
+import { githubAuthKind, machineDayCeiling, storeChoice, type StoreChoice } from '@lingtai/env'
 import { parseSlug } from '@lingtai/github'
 import { ghStatusEffect } from '@lingtai/github'
 import { recipePath, recipeText } from '@lingtai/project'
@@ -62,13 +62,15 @@ import { renderNextBlock, renderNextLine } from './output.ts'
 import { interactivity, liveAsk, liveFrame, liveSpin } from './prompt.ts'
 import { questionEffect } from './question.ts'
 const KEPT = 'Nothing was written'
-import { type CardRecipe, cardRecipe, type LeftBehind } from './setup-card.ts'
+import { type CardRecipe, cardRecipe, ceilingReadOf, type LeftBehind } from './setup-card.ts'
 import { liveSetupDoctorEffect, printSetupEndEffect, type SetupDoctor } from './setup-end.ts'
 import { withoutProjectFlags } from './wizard-options.ts'
 
 export interface AddWorld {
   /** The machine card's rows, read for the recipe this add made — the token's row depends on it. */
   machine?: (recipe: Recipe) => Effect.Effect<readonly SetupRow[], unknown>
+  /** The configured daily ceiling, for the card's `at once` row; throws where it does not parse. Absent: no row. */
+  configuredCeiling?: () => number | undefined
   project: FirstProjectWorld
   /** Whether a path is a directory that could be read; a probe that fails is `false`, never a guess (#1537). Absent: no hint. */
   isDirectory?: (path: string) => Effect.Effect<boolean>
@@ -307,6 +309,9 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
         machine: world.machine === undefined ? [] : yield* world.machine(result.recipe),
         runtimes: result.runtimes,
         rows: result.rows,
+        ...(world.configuredCeiling === undefined
+          ? {}
+          : { atOnce: result.card.atOnceFor(ceilingReadOf(world.configuredCeiling)) }),
         ...nextRow(first),
         recipePath: recipePath(result.name, world.project.home),
       },
@@ -545,6 +550,9 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
       machine: entry.machine ?? (world.machine === undefined ? [] : yield* world.machine(read.ok.recipe)),
       runtimes: asked.runtimes,
       rows: asked.rows,
+      ...(world.configuredCeiling === undefined
+        ? {}
+        : { atOnce: recipeCard.atOnceFor(ceilingReadOf(world.configuredCeiling)) }),
       ...nextRow(firstTicketStep(closing)),
       labels: { slug: `${owner}/${repo}`, created: labels.created, missing: labels.missing },
       recipePath: path,
@@ -648,6 +656,7 @@ export function githubRow(reach: GithubReach): string {
 
 export function liveAddWorld(): AddWorld {
   return {
+    configuredCeiling: () => machineDayCeiling(),
     machine: (recipe) =>
       Effect.suspend(() =>
         machineSnapshotRows(
