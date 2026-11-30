@@ -837,7 +837,13 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
         githubClosing = done.closing
         cardDrawn = true
       } else {
-        const chosen = yield* chooseFirstProjectEffect(firstProjectWorld, projectFlags, buildFlags)
+        // Read once, before the list: the list and the card both say `at once` from this one read (#1580).
+        const ceiling = world.configuredCeiling === undefined ? undefined : ceilingReadOf(world.configuredCeiling)
+        const chosen = yield* chooseFirstProjectEffect(
+          ceiling === undefined ? firstProjectWorld : { ...firstProjectWorld, ceiling },
+          projectFlags,
+          buildFlags,
+        )
         if ('refused' in chosen) {
           // `boardUrl()` above is the only caller of `startBoard` on this path —
           // if it was ever asked for, a refusal it hit is the real reason, over
@@ -872,9 +878,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
               runtimes,
               ...machineFact,
               rows: chosen.rows,
-              ...(world.configuredCeiling === undefined
-                ? {}
-                : { atOnce: chosen.card.atOnceFor(ceilingReadOf(world.configuredCeiling)) }),
+              ...(ceiling === undefined ? {} : { atOnce: chosen.card.atOnceFor(ceiling) }),
               ...nextRow(
                 firstTicketStep({
                   project: chosen.name,
