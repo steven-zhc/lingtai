@@ -642,3 +642,16 @@ describe('message boundaries in the run text', () => {
     expect(await textOf([{ text: 'a' }, 'tool'])).toBe('a')
   })
 })
+
+describe('an id-less chunk breaks the id comparison', () => {
+  it('m1, tool, id-less, m2: the id-less chunk and m2 stay one message', async () => {
+    const text = await textOf([
+      { text: 'narration', messageId: 'm1' },
+      'tool',
+      { text: '{"outcome":"Imple' },
+      { text: 'mented"}', messageId: 'm2' },
+    ])
+    expect(text).toBe('narration\n\n{"outcome":"Implemented"}')
+    expect(parseImplementOutcome(text)).toEqual({ declared: { _tag: 'Implemented' }, form: 'last-line' })
+  })
+})

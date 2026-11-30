@@ -151,7 +151,7 @@ export function createMessageText() {
         if (current !== '') done.push(current)
         current = text
       } else current += text
-      if (id !== undefined) lastId = id
+      lastId = id
       toolSince = false
     },
     toolCall() {
