@@ -1,4 +1,4 @@
-import { runBound, type ProjectFilter, projectFiltersEffect } from '@lingtai/conductor'
+import { runBound, runBoundOf, type ProjectFilter, projectFiltersEffect } from '@lingtai/conductor'
 import { describeInFlight } from '@lingtai/daemon'
 import { loadProjectsEffect } from '@lingtai/project'
 import { LIMIT_DEFAULTS } from '@lingtai/recipe'
@@ -10,7 +10,7 @@ const defaultBound = (): string => runBound(LIMIT_DEFAULTS.run)
 /**
  * What bounds a run, said before a drain's waiting starts (#1542, #1579).
  *
- * **Read from each registered project's recipe**, as `runBound(filter.limits)` — one short line on what stops a run.
+ * **Read from each registered project's recipe**, as `runBoundOf(filter)` — `runtime.limits.run`, not the implement step's narrowed figures — — one short line on what stops a run.
  * `attemptCeiling`'s whole count stays on the recipe page, `lingtai doctor --verbose` and `lingtai start --verbose`.
  * One clause per project, never one sum and never the largest alone, which would hide the
  * project actually running. With one project the clause carries no name. A project whose recipe could not be read
@@ -27,7 +27,7 @@ const defaultBound = (): string => runBound(LIMIT_DEFAULTS.run)
 export const wallLimit = (filters: readonly ProjectFilter[]): string => {
   if (filters.length === 0) return `the recipe's runtime.limits — by default, ${defaultBound()}`
   const clause = (filter: ProjectFilter): string =>
-    filter.ok ? runBound(filter.limits) : `its recipe could not be read, so by default ${defaultBound()}`
+    filter.ok ? runBoundOf(filter) : `its recipe could not be read, so by default ${defaultBound()}`
   const [only] = filters
   if (filters.length === 1 && only !== undefined) return clause(only)
   return filters.map((f) => `${f.project}: ${clause(f)}`).join('; ')

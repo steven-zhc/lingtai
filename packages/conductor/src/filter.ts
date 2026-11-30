@@ -551,11 +551,20 @@ export function describeFilter(filter: ProjectFilter, options: DescribeFilterOpt
   const [recipe, ...rest] = filterFacts(filter)
   // `filterFacts` stays the whole count (`lingtai status` reads it); only this reader may shorten the row (#1579).
   const said = (key: string, value: string): string =>
-    key === 'an attempt' && options.attempt === 'run' ? runBound(filter.limits) : value
+    key === 'an attempt' && options.attempt === 'run' ? runBoundOf(filter) : value
   return [
     `${name} ${recipe![0]} ${recipe![1]}`,
     ...rest.map(([key, value]) => `  ${key.padEnd(FACT_KEY_WIDTH)}${said(key, value)}`),
   ]
+}
+
+/**
+ * What stops one run in a resolved project: `runtime.limits.run`'s figures, **not** `filter.limits`' `wall` and `turns`,
+ * which are what `implement` may spend and a dispatch there may have narrowed (#314). Another step can still run for
+ * the whole of `run`.
+ */
+export function runBoundOf(filter: Extract<ProjectFilter, { ok: true }>): string {
+  return runBound(ceilingOf(filter.recipe).run)
 }
 
 /**

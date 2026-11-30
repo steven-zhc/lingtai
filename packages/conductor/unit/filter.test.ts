@@ -436,6 +436,12 @@ describe('describeFilter', () => {
     expect(describeFilter(filter, { attempt: 'whole' }).find((l) => l.includes('an attempt'))).toBe(whole)
     expect(short).toContain(' a run')
     expect(short).not.toContain('implement runs a ticket')
+    // A narrowed `implement` is not the run's bound: the row reads `runtime.limits.run` (#1579).
+    const narrowed = {
+      ...filter,
+      limits: { ...(filter as { limits: object }).limits, wall: '1m', turns: 2 },
+    } as typeof filter
+    expect(describeFilter(narrowed, { attempt: 'run' }).find((l) => l.includes('an attempt'))).toBe(short)
     // `lingtai status` reads `filterFacts`, which stays the whole count.
     expect(filterFacts(filter).find(([key]) => key === 'an attempt')![1]).toContain('up to 53 implement runs')
   })

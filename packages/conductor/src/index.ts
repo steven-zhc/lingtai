@@ -38,6 +38,7 @@ export {
   ownerlessRefusal,
   attemptCeiling,
   runBound,
+  runBoundOf,
   type DescribeFilterOptions,
   projectClient,
   projectFilter,

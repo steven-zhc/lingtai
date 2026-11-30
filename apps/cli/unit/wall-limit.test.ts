@@ -16,6 +16,8 @@ const ok = (project: string, turns: unknown): ProjectFilter =>
       wallMs: 3_600_000,
       steps: [],
     },
+    // `runtime.limits.run` is 1h and `turns`; `limits` above is what `implement` may spend, narrowed in the next test.
+    recipe: { runtime: { limits: { run: { wall: '1h', turns } } } },
   }) as unknown as ProjectFilter
 
 describe('wallLimit', () => {
@@ -30,6 +32,16 @@ describe('wallLimit', () => {
       expect(said).toContain(' a run')
     }
     expect(wallLimit([ok('a', 300)])).toBe('up to 1h and 300 turns a run')
+  })
+
+  it("says runtime.limits.run, not the narrowed implement step's figures (#1579)", () => {
+    const filter = ok('a', 300) as unknown as { limits: Record<string, unknown> }
+    filter.limits.wall = '30m'
+    filter.limits.turns = 50
+    const said = wallLimit([filter as unknown as ProjectFilter])
+    expect(said).toBe('up to 1h and 300 turns a run')
+    expect(said).not.toContain('30m')
+    expect(said).not.toContain('50 turns')
   })
 
   it('no project registered gives the schema defaults', () => {
