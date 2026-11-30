@@ -10,6 +10,8 @@ import {
   type ProjectState,
 } from '@lingtai/domain'
 import { describeWaitLines, type readTasksEffect } from '@lingtai/projector'
+import { Recipe } from '@lingtai/recipe'
+import { attemptsAtOnce } from '@lingtai/recipe/settings'
 import { Effect } from 'effect'
 /**
  * `lingtai status`'s two ticket-source lines, named after where a project's
@@ -216,6 +218,7 @@ describe('statusJson', () => {
           project: 'lingtai',
           locks: [],
           base: 'main',
+          atOnce: null,
           filter: {
             ok: true,
             recipe: '3f2a91c9d04e0000',
@@ -303,6 +306,7 @@ describe('statusJson', () => {
           project: 'down',
           locks: [],
           base: 'main',
+          atOnce: null,
           filter: {
             ok: true,
             recipe: 'abc',
@@ -370,6 +374,60 @@ describe('lingtai status says the conductor\'s recorded refusal instead of "no r
     const report = await Effect.runPromise(readStatus({}, reading(state, over)))
     return { report, text: renderStatus(report, { all: false }).join('\n') }
   }
+
+  describe('at once (#1555)', () => {
+    // The fixture's recipe does not resolve, so the filter is made ok by hand, the way `readStatus` builds it from a resolved one.
+    const recipe = Recipe.parse({
+      version: 2,
+      branch: { main: 'develop' },
+      repo: { submodules: true },
+      source: { kinds: ['bug'], exclude: [], backoff: '45m' },
+      env: { plantAt: '.env.local' },
+      runtime: {},
+    })
+    const read = async (configuredCeiling: () => number | undefined) => {
+      const { report } = await said(project({}), { configuredCeiling })
+      const p = report.projects[0]!
+      p.filter = {
+        ok: true,
+        facts: [],
+        recipe: 'abc',
+        ref: 'main',
+        kinds: [],
+        exclude: [],
+        atOnceFor: (c) => attemptsAtOnce(recipe, c),
+      }
+      const line = renderStatus(report, { all: false })
+        .join('\n')
+        .split('\n')
+        .find((l) => l.includes('at once'))
+      return { report, line }
+    }
+    it('says the recipe number where a ceiling is configured', async () => {
+      const { line, report } = await read(() => 100)
+      expect(report.ceilingRead).toBe('set')
+      expect(line).toMatch(/at once\s+2$/)
+    })
+    it('says one, with the reason, where none is', async () => {
+      const { line, report } = await read(() => undefined)
+      expect(report.ceilingRead).toBe('unset')
+      expect(line).toMatch(/at once\s+1 — no daily ceiling is set, so one attempt runs in all$/)
+      expect((statusJson(report) as any).projects[0].atOnce).toEqual({ atOnce: 1, clamped: 'no-ceiling' })
+    })
+    it('says unknown, never 1 or 2, where the figure cannot be read', async () => {
+      const { line, report } = await read(() => {
+        throw new Error('limits.day_usd is not a number')
+      })
+      expect(line).toMatch(/at once\s+unknown — limits\.day_usd is not a number$/)
+      expect((statusJson(report) as any).projects[0].atOnce).toEqual({ unknown: 'limits.day_usd is not a number' })
+    })
+    it('has no row where the recipe did not resolve', async () => {
+      const { report, text } = await said(project({}), { configuredCeiling: () => 100 })
+      expect(report.projects[0]?.filter.ok).toBe(false)
+      expect(text).not.toContain('at once')
+      expect((statusJson(report) as any).projects[0].atOnce).toBeNull()
+    })
+  })
 
   it('prints the refused sentence for a project whose setup is fine, and not "no reason was found"', async () => {
     const { report, text } = await said(project({}))
