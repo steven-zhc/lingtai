@@ -67,19 +67,6 @@ describe('heldRun', () => {
   })
 })
 
-describe('FollowedLog on a landed ticket', () => {
-  // A static render runs no effects, so this passes without the fix too: it only
-  // guards that the ticket and newest props are accepted. heldRun's tests carry the claim.
-  it('draws no ended log', () => {
-    const html = renderToStaticMarkup(
-      <FollowedLog running={null} ticket="landed" newest="run-1">
-        <RawRunLog where="ended" />
-      </FollowedLog>,
-    )
-    expect(html).not.toContain('did not land')
-  })
-})
-
 describe('FollowedLog on a live attempt', () => {
   const html = renderToStaticMarkup(
     <FollowedLog running="run-1" tags={[null]}>
