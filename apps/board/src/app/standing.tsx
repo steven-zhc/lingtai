@@ -1382,6 +1382,8 @@ export function Standing({
     >
       <FollowedLog
         running={following}
+        ticket={standing.state}
+        newest={standing.runId}
         tags={standing.state === 'running' && standing.running ? standing.running.said : []}
       >
         <section className={`standing${mark}`}>
