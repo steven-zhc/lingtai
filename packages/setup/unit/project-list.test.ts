@@ -768,6 +768,62 @@ describe('the writer and the reviewer', () => {
       expect(repaired.ctx.pending).toContainEqual({ path: ['runtime', 'agent'], value: 'claude-code' })
     })
 
+    describe('the turn count follows the runtime that owns runtime.agent (#1578)', () => {
+      const codexReviews = ports({
+        runtimes: Effect.succeed([found('claude-code', 'signed-out'), found('codex'), found('copilot')]),
+      })
+      const copilot = { ...DEFAULTS, agent: 'copilot' }
+
+      it('writes an unbounded ceiling for codex and keeps copilot a count on its own action, and resolves', async () => {
+        const { ctx } = await walk(codexReviews, { flags: copilot })
+        const written = textOf(ctx.pending)
+        expect(keyIn(written, ['runtime', 'agent'])).toBe('codex')
+        expect(keyIn(written, ['runtime', 'limits', 'run', 'turns'])).toBe('unbounded')
+        expect(keyIn(written, ['steps', 'implement', 0, 'agent'])).toBe('copilot')
+        expect(keyIn(written, ['steps', 'implement', 0, 'limits', 'turns'])).toBe(300)
+        // The two facts `doctor`'s limitsRow reads: no step declares turns on codex, and the ceiling is unbounded.
+        // (`limitsRow` lives in apps/cli, which this package does not depend on.)
+        expect(resolves(ctx.pending)).toBe(true)
+        // A rerun with the same writer adds nothing.
+        const again = await walk(codexReviews, { start: written, flags: copilot })
+        expect(paths(again.ctx.pending).filter((x) => x.includes('turns'))).toEqual([])
+      })
+
+      it('writes no turns where the first reviewer runtime enforces them', async () => {
+        const { ctx } = await walk(three, { flags: copilot })
+        expect(paths(ctx.pending).filter((x) => x.includes('turns'))).toEqual([])
+      })
+
+      it('drops the action’s count when a rerun switches the writer to codex', async () => {
+        const { ctx } = await walk(codexReviews, { flags: copilot })
+        const start = textOf(ctx.pending)
+        const again = await walk(codexReviews, { start, flags: { ...DEFAULTS, agent: 'codex' } })
+        const after = editRecipe(start, again.ctx.pending)
+        expect(keyIn(after, ['steps', 'implement', 0, 'agent'])).toBe('codex')
+        expect(keyIn(after, ['steps', 'implement', 0, 'limits', 'turns'])).toBeNull()
+        expect(keyIn(after, ['runtime', 'limits', 'run', 'turns'])).toBe('unbounded')
+      })
+
+      it('leaves a number somebody wrote on the ceiling, and adds none on the action', async () => {
+        const start = [
+          `version: ${RECIPE_VERSION}`,
+          'runtime:',
+          '  agent: codex',
+          '  limits:',
+          '    run:',
+          '      turns: 200',
+          'steps:',
+          '  implement:',
+          '    - name: write the change',
+          '      agent: codex',
+          '      prompt: ""',
+          '',
+        ].join('\n')
+        const { ctx } = await walk(codexReviews, { start, seeds: [], flags: copilot })
+        expect(paths(ctx.pending).filter((x) => x.includes('turns'))).toEqual([])
+      })
+    })
+
     it('refuses before the writer question when only copilot is signed in, writing nothing', async () => {
       const only = ports({ runtimes: Effect.succeed([found('claude-code', 'signed-out'), found('copilot')]) })
       const { result, ctx } = await walk(only, { flags: DEFAULTS })
