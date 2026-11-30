@@ -10,7 +10,16 @@ import { readFile } from 'node:fs/promises'
 
 import { describePr, inProgressStepNames, prHostOf } from '@lingtai/conductor'
 import { conductorLockHolder } from '@lingtai/daemon'
-import { type PrState, catchUpOwed, catchUpWaits, isOpen, openAmong, prStepRows, prWaitOf } from '@lingtai/domain'
+import {
+  type PrState,
+  catchUpOwed,
+  catchUpWaits,
+  isOpen,
+  mergeCommands,
+  openAmong,
+  prStepRows,
+  prWaitOf,
+} from '@lingtai/domain'
 import { eventStore } from '@lingtai/event-store'
 import type { EventStore } from '@lingtai/event-store/store'
 import {
@@ -26,7 +35,7 @@ import {
   requestPrRetry,
   requestPrSubmit,
 } from '@lingtai/project'
-import { type Recipe, ceilingOf, modeOf, remoteOf } from '@lingtai/recipe'
+import { type Recipe, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import { livePrPorts } from './pr-ports.ts'
@@ -106,14 +115,15 @@ const stepLines = (state: PrState): string[] =>
 
 /** The view of a waiting PR, as `lingtai pr` and the PR page both read it. A local project's checkout is `repo.remote`, a path. */
 const localCheckout = (recipe: Recipe): string | null => {
-  const remote = remoteOf(recipe)
-  return remote !== null && (remote.startsWith('/') || remote.startsWith('~')) ? remote : null
+  const where = prDestinationOf(recipe)
+  return where.kind === 'local' ? where.checkout : null
 }
 
 const waitViewOf = (state: PrState, project: string, recipe: Recipe) =>
   prWaitOf(state, {
     project,
     checkout: localCheckout(recipe),
+    local: localCheckout(recipe) !== null,
     conflictResolutions: ceilingOf(recipe).attempt.conflictResolutions,
   })
 
@@ -196,7 +206,14 @@ export const prReport = (project: string, world: PrWorld): Effect.Effect<PrRepor
       if (open.host !== null) lines.push(`  pull request #${open.host.number}: ${open.host.url}`)
       lines.push(...ciLines(open))
       // On a remote Lingtai does not follow, the person opens the PR by hand: the description is theirs to paste.
-      if (open.status === 'in-review' && prHostOf(recipe) === 'none') {
+      const checkout = localCheckout(recipe)
+      if (open.status === 'in-review' && prHostOf(recipe) === 'none' && checkout !== null) {
+        // A local project: the PR is a branch in the checkout. There is no pull request to paste a description into.
+        lines.push(
+          `  ${open.prBranch ?? 'the branch'} is pushed into ${checkout}; merge it into ${open.main ?? 'main'} there (Lingtai sees the merge):`,
+          ...mergeCommands(open, checkout).map((c) => `    ${c}`),
+        )
+      } else if (open.status === 'in-review' && prHostOf(recipe) === 'none') {
         const described = yield* world.describe(project, open.n)
         lines.push(
           `  ${open.prBranch ?? 'the branch'} is pushed; open the pull request by hand with:`,

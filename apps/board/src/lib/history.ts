@@ -116,6 +116,8 @@ export interface LineContext {
   attempts: ReadonlyMap<string, number>
   /** The ticket's `agent/<n>`, when the caller has one to give — only `PassRouted` reads it. */
   branch?: string
+  /** Where the PR page's PR goes (`prDestinationOf`'s kind), when the caller has a recipe to ask; absent reads as today. */
+  prGoes?: 'github' | 'remote' | 'local'
   /** Set by `groupHistory` on a `TicketClaimed` / `TicketContinued`, which is the only place the stream before it is known. */
   claim?: ClaimShape
   /**
@@ -526,10 +528,12 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
     d['verdict'] === 'green'
       ? `CI is green on ${sha(d, 'headSha')}`
       : `CI is red on ${sha(d, 'headSha')}: ${failingChecks(d['checks'])}`,
-  PrOpened: (d) =>
+  PrOpened: (d, r) =>
     d['host'] === 'github'
       ? `The PR is in review on GitHub as #${need(d, 'number')}`
-      : 'The PR is in review: open it by hand, it is not followed',
+      : r.prGoes === 'local'
+        ? 'The PR branch is pushed into your checkout: merge it into main there; Lingtai sees the merge itself'
+        : 'The PR is in review: open it by hand, it is not followed',
   BranchSynced: (d) =>
     d['how'] === 'already'
       ? `Main (${sha(d, 'mainCommit')}) was already in the PR branch`

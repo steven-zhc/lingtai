@@ -438,6 +438,24 @@ export function remoteOf(recipe: Recipe): string | null {
 }
 
 /**
+ * Where a PR goes, in the words a person reads — never what the conductor does (`prHostOf` answers that, and has two
+ * answers): `github` where the recipe names no remote, `local` where the remote is a path (a branch is pushed into
+ * that checkout, for the person to merge into main), `remote` for any other URL.
+ */
+export type PrDestination =
+  | { readonly kind: 'github' }
+  | { readonly kind: 'remote'; readonly url: string }
+  | { readonly kind: 'local'; readonly checkout: string }
+
+export function prDestinationOf(recipe: Recipe): PrDestination {
+  const remote = remoteOf(recipe)
+  if (remote === null) return { kind: 'github' }
+  return remote.startsWith('/') || remote.startsWith('~')
+    ? { kind: 'local', checkout: remote }
+    : { kind: 'remote', url: remote }
+}
+
+/**
  * Whose tickets this project takes — **`queue:`'s fourth field**. At the top
  * level it is `source.assignee`, beside the other three (#1356); `runtime.assignee`
  * is an old spelling that `oldSpellingsIn` refuses and `lingtai doctor --fix`

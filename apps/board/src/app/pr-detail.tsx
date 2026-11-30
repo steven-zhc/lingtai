@@ -202,6 +202,7 @@ export function PrDetail({
     view.doNote !== null ||
     (view.fixing ?? []).length > 0 ||
     view.wait !== null ||
+    view.merge !== null ||
     view.buttons.length > 0 ||
     view.fix !== null
   return (
@@ -301,7 +302,7 @@ export function PrDetail({
 
           {view.summary === null || view.n === null ? null : (
             <section className="prp-panel" aria-label="Summary">
-              <h2 className="sec-h">Summary — the PR&apos;s description on GitHub</h2>
+              <h2 className="sec-h">{view.summary.heading}</h2>
               <PrSummaryEditor
                 project={project}
                 n={view.n}
@@ -339,6 +340,12 @@ export function PrDetail({
                     </details>
                   )}
                 </div>
+              )}
+              {view.merge === null ? null : (
+                <details className="pr-hand" open>
+                  <summary>merge it into {view.merge.main}</summary>
+                  <pre>{view.merge.commands.join('\n')}</pre>
+                </details>
               )}
               <PrButtons project={project} n={view.n} buttons={view.buttons} />
               {fix !== undefined ? fix : <PrFixOffer project={project} n={view.n} fix={view.fix} />}

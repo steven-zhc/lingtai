@@ -679,7 +679,7 @@ export async function readGeneratedBody(project: string, n: number): Promise<str
         pr.tickets.map((t) => t.ticket),
         github,
       )
-      return generatedBody(pr, facts)
+      return generatedBody(pr, facts, ticketsOnGitHub(recipe))
     }),
   )
 }
