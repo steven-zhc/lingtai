@@ -59,7 +59,7 @@ import { githubIssueForms, type IssueForms } from './issue-forms.ts'
 import { liveMachineWorld, machineSetup } from './machine-askers.ts'
 import { addSteps, shellWord } from './next-steps.ts'
 import { renderNextBlock, renderNextLine } from './output.ts'
-import { interactivity, liveAsk, liveSpin } from './prompt.ts'
+import { interactivity, liveAsk, liveFrame, liveSpin } from './prompt.ts'
 import { questionEffect } from './question.ts'
 const KEPT = 'Nothing was written and nothing was registered'
 import { type CardRecipe, cardRecipe, type LeftBehind } from './setup-card.ts'
@@ -81,6 +81,8 @@ export interface AddWorld {
   error: (line: string) => void
   /** Where the card goes — the same `log` the questions were asked through. */
   log: (line: string) => void
+  /** Closes the frame where the card is about to be drawn. */
+  endFrame?: () => void
   /** The report `init` runs, against the same home. */
   doctor: () => Effect.Effect<SetupDoctor, unknown>
   /** The store this machine answers with, read the way `init` reads it. */
@@ -669,10 +671,13 @@ export function liveAddWorld(): AddWorld {
           recipe,
         ),
       ),
-    project: liveFirstProjectWorld({ ask: liveAsk, spin: liveSpin, log: (line) => console.log(line) }),
+    project: liveFirstProjectWorld({ ask: liveAsk, spin: liveSpin, log: liveFrame.log }),
     isDirectory: directoryExistsEffect,
-    error: (line) => console.error(line),
-    log: (line) => console.log(line),
+    error: (line) => {
+      if (!liveFrame.refuse(line)) console.error(line)
+    },
+    log: liveFrame.log,
+    endFrame: liveFrame.end,
     doctor: liveSetupDoctorEffect,
     store: () => storeChoice(process.env),
     userHome: process.env['HOME'] ?? '',

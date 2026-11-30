@@ -221,6 +221,8 @@ export function machineSetup(world: MachineWorld, opts: { githubRequired: boolea
         fallback: d.default ?? '',
         show: redactUrl,
         secret: true,
+        // The answer line says SQLite or the host, never the URL (#1558).
+        answerLine: (a) => d.question.answerLine(a),
         kept: d.kept,
         ...(d.startOver === undefined ? {} : { startOver: d.startOver }),
         validate: d.question.validate,

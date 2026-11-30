@@ -39,7 +39,7 @@ export const DOCTOR_VERBOSE = 'lingtai doctor --verbose'
 
 /** Prints the end of a local setup. `failed` is true when doctor failed or did not finish; `fix` is then what to close on. */
 export const printSetupEndEffect = (
-  world: { log: (line: string) => void; doctor: () => Effect.Effect<SetupDoctor, unknown> },
+  world: { log: (line: string) => void; endFrame?: () => void; doctor: () => Effect.Effect<SetupDoctor, unknown> },
   facts: SetupCardFacts,
   hints: readonly string[],
 ): Effect.Effect<{ failed: boolean; fix?: string }> =>
@@ -67,6 +67,7 @@ export const printSetupEndEffect = (
       if (failed) fix = done.next ?? DOCTOR_VERBOSE
       if (done.toFix.count > 0) blocks = done.blocks
     }
+    world.endFrame?.()
     world.log(renderSetupCard(facts))
     for (const line of hints) world.log(paint.muted(line))
     world.log('')
