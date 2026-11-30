@@ -6,8 +6,9 @@
  * when there is nobody to ask: off a TTY, or under `--json` (0121 §9).
  */
 import type { Readable, Writable } from 'node:stream'
-import { styleText } from 'node:util'
+import { stripVTControlCharacters, styleText } from 'node:util'
 
+import { PasswordPrompt } from '@clack/core'
 import * as clack from '@clack/prompts'
 import { paint } from '@lingtai/env/colour'
 
@@ -78,6 +79,125 @@ export function onCancelExit(keep: () => Promise<string | null>): () => void {
   }
 }
 
+/** The width of `◆  `, the lead every drawn line carries. */
+const LEAD = 3
+
+/** Plain text broken into lines of at most `width`, at spaces where it can be; a word longer than the width is broken too. */
+export function wrapPlain(text: string, width: number): string[] {
+  const room = Math.max(width, 10)
+  const lines: string[] = []
+  for (const paragraph of text.split('\n')) {
+    let line = ''
+    for (const word of paragraph.split(' ')) {
+      let rest = word
+      while (rest.length > room) {
+        if (line !== '') {
+          lines.push(line)
+          line = ''
+        }
+        lines.push(rest.slice(0, room))
+        rest = rest.slice(room)
+      }
+      if (line === '') line = rest
+      else if (line.length + 1 + rest.length <= room) line = `${line} ${rest}`
+      else {
+        lines.push(line)
+        line = rest
+      }
+    }
+    lines.push(line)
+  }
+  return lines
+}
+
+/**
+ * The frame (#1558): the stretch of output between the first question clack draws and the card, or the refusal that
+ * ends the wizard. While it is open every line a wizard says sits behind clack's `│`, so nothing falls out of the
+ * gutter; closed, `log` is `console.log` exactly as before, which is what `--json`, `--defaults` and a pipe get.
+ */
+export interface WizardFrame {
+  /** Opened the first time a question is actually drawn. */
+  open: () => void
+  isOpen: () => boolean
+  log: (line: string) => void
+  /** Draws `└  <line>` in the fail colour and closes the frame; false, and nothing drawn, when the frame is not open. */
+  refuse: (line: string) => boolean
+  /** Closes the frame and draws nothing: the card's own blank line separates it. */
+  end: () => void
+}
+
+export function wizardFrame(out: Writable & { columns?: number } = process.stdout): WizardFrame {
+  let open = false
+  const bar = (): string => styleText('gray', clack.S_BAR)
+  const gutter = (piece: string): string => (piece === '' ? bar() : `${bar()}  ${piece}`)
+  return {
+    open: () => {
+      open = true
+    },
+    isOpen: () => open,
+    log: (line) => {
+      if (!open) {
+        console.log(line)
+        return
+      }
+      const width = (out.columns ?? 80) - LEAD
+      // A painted line is never re-wrapped: that would split an open escape across the bar.
+      const pieces =
+        stripVTControlCharacters(line) === line
+          ? line.split('\n').flatMap((p) => wrapPlain(p, width))
+          : line.split('\n')
+      for (const piece of pieces) out.write(`${gutter(piece)}\n`)
+    },
+    refuse: (line) => {
+      if (!open) return false
+      open = false
+      out.write(`${styleText('gray', clack.S_BAR_END)}  ${paint.fail(line)}\n`)
+      return true
+    },
+    end: () => {
+      open = false
+    },
+  }
+}
+
+/** The one frame the live worlds share. */
+export const liveFrame: WizardFrame = wizardFrame()
+
+/** A secret's answer line where its asker said nothing: that it was given, never what or how long. */
+const secretLine = (typed: string): string => (typed.trim() === '' ? 'skipped' : 'set')
+
+/**
+ * Clack's password prompt, but its answer line is words (`SQLite`, `set`) rather than the mask of what was typed,
+ * which for an empty answer is nothing at all. Not an `async` function: it hands back the prompt's own promise.
+ */
+function askSecret(
+  message: string,
+  answered: (typed: string) => string,
+  io: { input?: Readable; output?: Writable },
+): Promise<string | symbol> {
+  const gray = (text: string): string => styleText('gray', text)
+  return new PasswordPrompt({
+    mask: clack.S_PASSWORD_MASK,
+    ...(io.input === undefined ? {} : { input: io.input }),
+    ...(io.output === undefined ? {} : { output: io.output }),
+    render() {
+      const head = `${gray(clack.S_BAR)}\n${clack.symbol(this.state)}  ${message}\n`
+      switch (this.state) {
+        case 'submit':
+          return `${head}${gray(clack.S_BAR)}  ${styleText('dim', answered(this.userInput))}`
+        case 'cancel':
+          return `${head}${gray(clack.S_BAR)}  ${this.masked ? styleText(['strikethrough', 'dim'], this.masked) : ''}${
+            this.masked ? `\n${gray(clack.S_BAR)}` : ''
+          }`
+        case 'error':
+          return `${head.trim()}\n${styleText('yellow', clack.S_BAR)}  ${this.masked ?? ''}\n${styleText('yellow', clack.S_BAR_END)}  ${styleText('yellow', this.error)}\n`
+        default:
+          return `${head}${styleText('cyan', clack.S_BAR)}  ${this.userInputWithCursor}\n${styleText('cyan', clack.S_BAR_END)}\n`
+      }
+    },
+  }).prompt() as Promise<string | symbol>
+}
+
 /**
  * `question()`'s live ask. Null with no terminal on both ends (0121 §9), which
  * `question()` turns into its by-name refusal; otherwise a select for a closed
@@ -87,22 +207,34 @@ export async function liveAsk(
   _prompt: string,
   shape?: AskShape,
   how: Interactivity = interactivity(false),
-  io: { input?: Readable; output?: Writable } = {},
+  io: { input?: Readable; output?: Writable; frame?: WizardFrame } = {},
 ): Promise<string | null> {
   if (refusal('', how) !== null) return null
   if (shape === undefined) return null
   const out = io.output ?? process.stdout
+  const frame = io.frame ?? liveFrame
+  frame.open()
   const bar = styleText('gray', clack.S_BAR)
-  for (const line of shape.why ?? []) out.write(line === '' ? `${bar}\n` : `${bar}  ${line}\n`)
+  for (const line of shape.why ?? []) out.write(line === '' ? `${bar}\n` : `${bar}  ${paint.muted(line)}\n`)
+  // Wrapped here, plain, so every line carries the gutter and clack's redraw counts the lines it drew.
+  const columns = (out as { columns?: number }).columns ?? 80
+  const message = wrapPlain(shape.message, columns - LEAD)
+    .map((line) => paint.accent(line))
+    .join(`\n${bar}  `)
+  const streams = {
+    ...(io.input === undefined ? {} : { input: io.input }),
+    ...(io.output === undefined ? {} : { output: io.output }),
+  }
   const typed =
     shape.secret === true
-      ? await clack.password({ message: shape.message })
+      ? await askSecret(message, shape.answered ?? secretLine, io)
       : shape.choices !== undefined
-        ? await select(shape.message, shape.choices, shape.defaultValue, io, shape.labels)
+        ? await select(message, shape.choices, shape.defaultValue, io, shape.labels)
         : await clack.text({
-            message: shape.message,
+            message,
             placeholder: shape.defaultValue,
             defaultValue: shape.defaultValue,
+            ...streams,
           })
   if (clack.isCancel(typed)) {
     const settled = await Promise.allSettled([...beforeCancelExit].map((keep) => keep()))
@@ -112,6 +244,7 @@ export async function liveAsk(
     )
     if (failed.length > 0) console.log(`\nstopped at the question — ${failed.join('; ')}`)
     else console.log(`\n${stoppedAtQuestion(said.length > 0 ? { ...shape, kept: said.join('; ') } : shape)}`)
+    frame.end()
     process.exit(130)
   }
   return String(typed)

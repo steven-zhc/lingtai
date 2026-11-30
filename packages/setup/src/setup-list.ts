@@ -147,6 +147,8 @@ export interface AskedQuestion {
   why?: readonly string[]
   show?: (value: string) => string
   validate: (answer: string) => Effect.Effect<string | null, unknown>
+  /** The words the answer line shows for an answer (the card's row for it), where the answer is not fit to be drawn. */
+  answerLine: (answer: string) => string
 }
 
 /** What an asker is handed: the question, the default already decided, and what is kept if it is abandoned. */
@@ -371,6 +373,7 @@ export function runSetupList<C extends object>(
             ...(q.why === undefined ? {} : { why: q.why }),
             ...(q.show === undefined ? {} : { show: q.show }),
             validate: (a) => validateAnswer(a),
+            answerLine: (a) => q.row(normalized(q, a), inForce),
           },
           ctx,
           default: fallback,
