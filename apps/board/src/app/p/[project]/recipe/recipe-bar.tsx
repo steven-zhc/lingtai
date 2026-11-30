@@ -44,7 +44,7 @@ export function RecipeBar({
   pause?: ReactNode
   /** Which view this page is; `null` on a page that is none of them (the backlog selects nothing). */
   here?: 'recipe' | 'prs' | 'tickets' | null
-  tail?: string
+  tail?: ReactNode
 } & RecipeBarFilter) {
   const barHere = here === 'recipe' ? ({ here: 'recipe' } as const) : {}
   // An unregistered project with no pause has nothing to act on: `null` draws no `pacts` span and no rule.

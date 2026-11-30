@@ -191,3 +191,30 @@ describe('the listing error', () => {
     expect(text).toContain('onboard down')
   })
 })
+
+describe('the breadcrumb tail streams in', () => {
+  const tailOf = async (raw: string): Promise<unknown> => {
+    const bar = pendingBar()
+    bar.answer()
+    const tree = await page(raw)
+    let found: El | undefined
+    walk(tree as ReactNode, (el) => {
+      if (found === undefined && 'load' in el.props && 'n' in el.props && !('project' in el.props)) found = el
+    })
+    if (found === undefined) throw new Error('no tail element in the tree')
+    return found.type(found.props)
+  }
+
+  it('is the name the detail load computed', async () => {
+    m.load.mockReturnValue(Promise.resolve([{ kind: 'team', view: { kind: 'pr', header: { name: 'PR #6' } } }, []]))
+    expect(await tailOf('1')).toBe('PR #6')
+  })
+  it('falls back to the address when the read failed', async () => {
+    m.load.mockReturnValue(Promise.resolve([{ kind: 'failed', error: 'x' }, []]))
+    expect(await tailOf('1')).toBe('PR 1')
+  })
+  it('falls back to the address when the load rejects', async () => {
+    m.load.mockReturnValue(Promise.reject(new Error('boom')))
+    expect(await tailOf('1')).toBe('PR 1')
+  })
+})

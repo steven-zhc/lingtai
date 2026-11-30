@@ -13,7 +13,7 @@
  */
 import { type Envelope, type PayloadOf, type PrState, prStepRows } from '@lingtai/domain'
 
-import { type DraftTicket, waitWord } from './pr-board.ts'
+import { type DraftTicket, prName, waitWord } from './pr-board.ts'
 import type { PreviousPr } from './pr-page.ts'
 
 export type BranchLane = 'main' | 'pr' | 'personal'
@@ -116,7 +116,7 @@ interface Walk {
 function emptyDraft(lanes: BranchModel['lanes'], previous?: PreviousPr): BranchModel {
   const pr = previous?.pr
   const named = pr !== undefined && pr.status !== 'closed' && pr.status !== 'refused' ? pr : undefined
-  const k = named === undefined ? null : named.n === null ? '?' : String(named.n)
+  const k = named === undefined ? null : prName(named)
   let node: RawNode
   if (previous?.caughtUp != null) {
     node = {
@@ -132,14 +132,14 @@ function emptyDraft(lanes: BranchModel['lanes'], previous?: PreviousPr): BranchM
       id: 'mark',
       lane: 'personal',
       kind: 'done',
-      label: `${short(previous.frozenSha)} frozen for PR ${k}`,
+      label: `${short(previous.frozenSha)} frozen for ${k}`,
       sha: previous.frozenSha,
       walk: 0,
     }
   } else {
     node = { id: 'mark', lane: 'personal', kind: 'done', label: '', sha: null, hidden: true, walk: 0 }
   }
-  const pointer = named === undefined || node.hidden ? null : { from: node.id, text: `PR ${k}` }
+  const pointer = k === null || node.hidden ? null : { from: node.id, text: k }
   return {
     lanes,
     nodes: [oneLine(node)],
