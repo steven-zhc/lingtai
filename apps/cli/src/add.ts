@@ -676,7 +676,7 @@ export function liveAddWorld(): AddWorld {
       if (!liveFrame.refuse(line)) console.error(line)
     },
     log: liveFrame.log,
-    endFrame: liveFrame.end,
+    endFrame: liveFrame.close,
     doctor: liveSetupDoctorEffect,
     store: () => storeChoice(process.env),
     userHome: process.env['HOME'] ?? '',
