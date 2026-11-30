@@ -1273,7 +1273,7 @@ export function liveInitWorld(): InitWorld {
     machine: liveMachine(),
     log: liveFrame.log,
     refuse: liveFrame.refuse,
-    endFrame: liveFrame.end,
+    endFrame: liveFrame.close,
     ask: liveAsk,
     spin: liveSpin,
     git: () =>

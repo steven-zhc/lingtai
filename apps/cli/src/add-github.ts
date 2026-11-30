@@ -216,6 +216,10 @@ export interface AskBeforeGithubAddDeps {
   defaultBranch?: (owner: string, repo: string, reach: Reach) => Effect.Effect<string, unknown>
   /** The host check for the sandbox step (#1160), read only for a recipe that is new; absent asks no sandbox question. */
   sandboxHost?: () => NonNullable<ProposalReaders['host']>
+  /** Where a line said between the questions goes: the frame's `log`; absent is `console.log`. */
+  log?: (line: string) => void
+  /** Draws a refusal as the frame's closing line; true when it did, so absent or false falls back to `console.error`. */
+  refuse?: (line: string) => boolean
 }
 
 export const liveGithubDeps: AskBeforeGithubAddDeps = {
@@ -233,6 +237,8 @@ export const liveGithubDeps: AskBeforeGithubAddDeps = {
   runtimes: askRuntimesEffect,
   history: liveHistoryEffect,
   sandboxHost: () => sandboxHostHere(),
+  log: liveFrame.log,
+  refuse: liveFrame.refuse,
   githubAuth: (flags) =>
     githubEntryFor(
       liveMachineWorld(
@@ -297,6 +303,11 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
   /** What a refusal says is already true: `add`'s sentence, or `init`'s own. */
   kept: string = KEPT,
 ): Effect.fn.Return<number | GithubAnswers, unknown> {
+  // Lines said once questions are being drawn go through the frame's gutter; with none, they are `console.*` as before.
+  const log = deps.log ?? ((line: string) => console.log(line))
+  const fail = (line: string): void => {
+    if (deps.refuse?.(line) !== true) console.error(line)
+  }
   // Tier, gates and the base are the recipe's, in the managed repository, which
   // is why this takes a slug and — at most — the branch to find the file on.
   // `named`, because a person typed it here: a recipe that contradicts `--main`
@@ -353,11 +364,11 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
     if (deps.githubAuth !== undefined) {
       const answered = yield* attempt(deps.githubAuth(flags))
       if ('threw' in answered) {
-        console.error(`${errorText(answered.threw)}. Nothing was written`)
+        fail(`${errorText(answered.threw)}. Nothing was written`)
         return 1
       }
       if ('refused' in answered.ok) {
-        console.error(answered.ok.refused)
+        fail(answered.ok.refused)
         return 1
       }
       if (answered.ok.auth === 'gh') kind = 'gh'
@@ -450,7 +461,7 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
   const world: QuestionWorld = {
     ask: deps.ask,
     ...(deps.spin === undefined ? {} : { spin: deps.spin }),
-    log: (line) => console.log(line),
+    log,
   }
 
   // Memoized, and shared with `askLanding`'s own `detected`, inside
@@ -506,7 +517,7 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
     const extendsPreset = onDisk.get(['extends'])
     const stepsWritten = onDisk.get(['steps'])
     if (typeof extendsPreset === 'string' && stepsWritten === null) {
-      console.log(
+      log(
         `${path} extends ${extendsPreset} and writes no steps: of its own — the first answer here pins that ` +
           "preset's steps into the file, so a later change to the preset no longer reaches this project",
       )
@@ -614,7 +625,7 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
   const asker = projectAskers(world)
   let printed = 0
   const flushLog = (ctx: ProjectContext) => {
-    for (; printed < ctx.log.length; printed++) console.log(ctx.log[printed])
+    for (; printed < ctx.log.length; printed++) log(ctx.log[printed] ?? '')
   }
   const askers = Object.fromEntries(
     Object.entries(asker).map(([id, ask]) => [
@@ -634,7 +645,7 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
       defaults: flags['defaults'] !== undefined,
       flags,
       askers,
-      log: (line) => console.log(line),
+      log,
       // Nothing is written until the list ends, so a Ctrl+C keeps no recipe — whatever `append` marked as pending.
       kept: () => ({ kept }),
     },
@@ -650,7 +661,7 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
   flushLog(ctx)
   if (walked.refused !== undefined) {
     // A refusal the list's own questions made says what is kept; one a port's read made (the default branch) does not.
-    console.error(walked.refused.includes(kept) ? walked.refused : `${walked.refused}. ${kept}`)
+    fail(walked.refused.includes(kept) ? walked.refused : `${walked.refused}. ${kept}`)
     return 1
   }
   // Read before the write: it is the recipe as the run began that says what moved.
@@ -659,7 +670,7 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
   if (ctx.pending.length > 0) {
     const set = yield* attempt(onDisk.set(ctx.pending))
     if ('threw' in set) {
-      console.error(`${errorText(set.threw)}. ${kept}`)
+      fail(`${errorText(set.threw)}. ${kept}`)
       return 1
     }
   }
@@ -671,12 +682,12 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
     const { name, from } = make
     const made = yield* attempt(githubClient().pipe(Effect.flatMap((client) => makePersonalBranch(client, name, from))))
     if ('threw' in made) {
-      console.error(
+      fail(
         `could not make ${name} from origin/${from} — ${made.threw instanceof Error ? made.threw.message : String(made.threw)}. Nothing was written and nothing was registered`,
       )
       return 1
     }
-    console.log(`made ${name} from origin/${from} and pushed it`)
+    log(`made ${name} from origin/${from} and pushed it`)
   }
   if (deps.claudeToken !== undefined) {
     // The recipe is a draft until `applySetup` writes it, so its final form is the preview of the answers.
