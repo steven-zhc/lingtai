@@ -99,6 +99,39 @@ describe('project preview boundary', () => {
     expect(ctx.log).toEqual(['original'])
   })
 
+  it('hands the draw function every row, in its group, with the trial row and the defaults reason', async () => {
+    drawn.length = 0
+    const withTrial = ports({ trial: () => Effect.die('not requested') })
+    await run(context(withTrial))
+    expect(drawn).toHaveLength(1)
+    const rows = drawn[0]!
+    expect(rows.map((r) => [r.id, r.group])).toEqual([
+      ['writer', 'attempt'],
+      ['findings-judge', 'attempt'],
+      ['reviewer', 'attempt'],
+      ['sandbox', 'project'],
+      ['install', 'attempt'],
+      ['checks', 'attempt'],
+      ['trial', 'attempt'],
+      ['tickets', 'tickets'],
+      ['landing', 'tickets'],
+      ['refusal-fixes', 'limits'],
+      ['conflict-resolutions', 'limits'],
+      ['wall', 'limits'],
+      ['budget', 'limits'],
+    ])
+    expect(rows.find((r) => r.id === 'trial')).toEqual({
+      id: 'trial',
+      label: 'trial',
+      group: 'attempt',
+      changed: false,
+      text: 'not run — the defaults never run it; --check-build yes runs it',
+    })
+    drawn.length = 0
+    await run(context(ports()))
+    expect(drawn[0]!.find((r) => r.id === 'trial')?.text).toBe('not run — no checkout on this machine')
+  })
+
   it('previews remaining rows, writes nothing and runs no trial; yes adopts precisely the shown values', async () => {
     let trials = 0
     const ctx = context(
@@ -134,7 +167,7 @@ describe('project preview boundary', () => {
     expect(result.rows.filter((r) => remaining.has(r.id as never)).map((r) => `${r.label}  ${r.text}`)).toEqual(shown)
     expect(ctx.pending.slice(0, pending.length)).toEqual(pending)
     expect(ctx.view.resolved()).not.toBeNull()
-    expect(ctx.answers.trial).toEqual({ trial: 'not-run', because: 'declined' })
+    expect(ctx.answers.trial).toEqual({ trial: 'not-run', because: 'defaults' })
   })
 
   it('no discards the fork and asks the remaining descriptors in execution order', async () => {
@@ -234,8 +267,8 @@ describe('project preview boundary', () => {
   it('keeps the team explanations with descriptor rows and local tickets with their own login rule', async () => {
     const team = await run(context())
     expect(team.rows.find((r) => r.id === 'login')?.text).toBe('issues assigned to sam')
-    expect(team.rows.find((r) => r.id === 'branch')?.text).toContain('is brought in when you submit a PR')
-    expect(team.rows.find((r) => r.id === 'branch')?.text).toContain('never pushes main')
+    expect(team.rows.find((r) => r.id === 'branch')?.text).toBe('sam/studio — main moves only through a PR you submit (lingtai pr)')
+    expect(team.rows.find((r) => r.id === 'branch')?.text).not.toContain('main (main)')
     const local = await run(context(ports({ local: true, checkout: '/repo', knownLogin: null })))
     expect(local.refused).toBeUndefined()
     expect(local.rows.find((r) => r.id === 'login')?.text).toBe('every ticket — local tickets are yours')
@@ -283,7 +316,7 @@ describe('project preview boundary', () => {
       expect(rows.length).toBeGreaterThan(0)
       expect(rows.every((r) => r.text.includes(' → '))).toBe(true)
       if ('agent' in flags) {
-        expect(rows.find((r) => r.id === 'writer')?.text).toBe('codex → claude-code')
+        expect(rows.find((r) => r.id === 'writer')?.text).toBe('codex, its default model → claude-code, its default model')
         expect(rows.find((r) => r.id === 'findings-judge')?.text).toContain('(codex → claude-code)')
       }
     }
