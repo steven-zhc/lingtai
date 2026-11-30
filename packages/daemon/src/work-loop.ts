@@ -310,7 +310,7 @@ export interface WorkLoopOptions {
   triage?: (event: Envelope) => Effect.Effect<void>
   /**
    * Serves a PR (`PR_EVENTS`). **Not through `deliver`**: the loop starts `serve` and returns, and holds the walk in
-   * its in-flight set, so `stop()` waits for the step in flight as it waits for a pass, and a walk longer than
+   * its in-flight set, so `stop()` waits for the step in flight (a walk stops at the next step boundary, #1542) as it waits for a pass, and a walk longer than
    * `SUBSCRIBER_TIMEOUT_MS` is never recorded as a failed plugin. `resume` serves every PR a request or a restart
    * left unfinished, once, at the end of `start()`.
    */
@@ -409,6 +409,8 @@ export interface WorkLoopPort {
   stop(): Effect.Effect<void>
   readonly passes: number
   readonly busy: boolean
+  /** `stop()` has been called (#1542): a PR walk reads it between its steps. */
+  readonly stopping: boolean
 }
 
 export function makeWorkLoop(options: WorkLoopOptions): WorkLoopPort {
@@ -680,6 +682,11 @@ export function makeWorkLoop(options: WorkLoopOptions): WorkLoopPort {
 
     get busy() {
       return running || passesInFlight.size > 0
+    },
+
+    /** Whether `stop()` has been called: a PR walk reads it between its steps and returns (#1542). */
+    get stopping() {
+      return stopped
     },
 
     start: () =>

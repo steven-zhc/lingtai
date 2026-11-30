@@ -1,29 +1,50 @@
-import { attemptCeiling } from '@lingtai/conductor'
+import { attemptCeiling, type ProjectFilter, projectFiltersEffect } from '@lingtai/conductor'
+import { loadProjectsEffect } from '@lingtai/project'
 import { LIMIT_DEFAULTS, parseDuration } from '@lingtai/recipe'
+import { Effect } from 'effect'
+
+/** What the schema defaults to, as one `attemptCeiling` sentence. */
+const defaultCeiling = (): string =>
+  attemptCeiling({
+    ...LIMIT_DEFAULTS.attempt,
+    ...LIMIT_DEFAULTS.ticket,
+    ...LIMIT_DEFAULTS.run,
+    wallMs: parseDuration(LIMIT_DEFAULTS.run.wall),
+  })
 
 /**
- * What a drain may cost, said before the waiting starts.
+ * What a drain may cost, said before the waiting starts (#1542).
  *
- * Not read from a recipe: the drain belongs to the installation and the limit
- * belongs to whichever project happens to be running — so this names where the
- * numbers live and what the schema defaults to, rather than a number that would
- * be wrong for every project but one.
+ * **Read from each registered project's recipe**, as `attemptCeiling(filter.limits)` — the same call the startup block
+ * and `lingtai doctor` make — one clause per project, never one sum and never the largest alone, which would hide the
+ * project actually running. With one project the clause carries no name. A project whose recipe could not be read
+ * gives the schema's defaults and says so; it never borrows another project's limits. With no filters at all the
+ * answer is the defaults.
  *
- * **Computed rather than written down** ([0039](../../../doc/decisions-archive/0039-the-worktree-is-the-whole-of-a-pass.md) §3).
- * This sentence used to say `runtime.limits.run.wall (2h by default)`, which was
- * true when it was written and false once a pass could buy more than one agent
- * run — a sentence in `apps/cli` chasing a number in `packages/recipe`, with
- * nothing between them to notice. It is now made out of `LIMIT_DEFAULTS`, so the
- * only way to make it wrong is to change the schema and the sentence together.
+ * **Computed rather than written down** ([0039](../../../doc/decisions-archive/0039-the-worktree-is-the-whole-of-a-pass.md) §3):
+ * the defaults are made out of `LIMIT_DEFAULTS`, so the only way to make the sentence wrong is to change the schema
+ * and the sentence together.
  *
- * Its own module because two commands wait on the same drain — `lingtai
- * shutdown` says how long it may take, and `lingtai restart` waits it out
- * ([0042](../../../doc/decisions-archive/0042-the-restart-is-a-command.md)) — and two
- * sentences about one limit are one sentence too many.
+ * Its own module because four commands say it — the daemon's Ctrl+C, `lingtai shutdown`, `lingtai restart` and
+ * `lingtai service` — and two sentences about one limit are one sentence too many.
  */
-export const WALL_LIMIT = `the recipe's runtime.limits — by default, ${attemptCeiling({
-  ...LIMIT_DEFAULTS.attempt,
-  ...LIMIT_DEFAULTS.ticket,
-  ...LIMIT_DEFAULTS.run,
-  wallMs: parseDuration(LIMIT_DEFAULTS.run.wall),
-})}`
+export const wallLimit = (filters: readonly ProjectFilter[]): string => {
+  if (filters.length === 0) return `the recipe's runtime.limits — by default, ${defaultCeiling()}`
+  const clause = (filter: ProjectFilter): string =>
+    filter.ok ? attemptCeiling(filter.limits) : `its recipe could not be read, so by default ${defaultCeiling()}`
+  const [only] = filters
+  if (filters.length === 1 && only !== undefined) return clause(only)
+  return filters.map((f) => `${f.project}: ${clause(f)}`).join('; ')
+}
+
+/**
+ * `wallLimit` over the registered projects, read in this process (#1542) — what `lingtai shutdown`, `restart` and
+ * `service` say, since they are not the daemon and have no filters in hand. **A read that fails is the defaults**, as
+ * a failed `inFlight` read is recovered: a sentence about a limit must not be the reason a command stops.
+ */
+export const wallLimitNow = (): Effect.Effect<string> =>
+  loadProjectsEffect().pipe(
+    Effect.flatMap((projects) => projectFiltersEffect(projects)),
+    Effect.map((filters) => wallLimit(filters)),
+    Effect.catch(() => Effect.succeed(wallLimit([]))),
+  )

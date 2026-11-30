@@ -94,7 +94,7 @@ import {
 } from './service-status.ts'
 import { noSteps, type Steps } from './steps.ts'
 import { keepAskedLoop } from './upgrade-drain.ts'
-import { WALL_LIMIT } from './wall-limit.ts'
+import { wallLimitNow } from './wall-limit.ts'
 
 /**
  * Asks again whenever no request stands, until stopped; `stop` resolves once a
@@ -613,6 +613,8 @@ export interface ServiceDrain {
   ask: (by: string, reason: string) => Effect.Effect<Asking, unknown>
   /** What is in flight, in words, said before the wait. */
   holding: () => Effect.Effect<string, unknown>
+  /** The wait sentence's limits from the registered projects' recipes (#1542); live by default, faked in a test. */
+  limits?: () => Effect.Effect<string>
   /**
    * A place in the queue for the conductor lock — `queueForDaemonLock` — taken
    * before the request is appended, so that whoever holds the lock now hands
@@ -1453,8 +1455,9 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
           log(
             `draining — ${yield* options.drain.holding().pipe(answeringUnread(() => 'what is in flight could not be read'))}.`,
           )
+          const limits = yield* (options.drain.limits ?? wallLimitNow)()
           log(
-            `the attempt in flight finishes first: its agent, the steps and the merge lane. What one may spend is ${WALL_LIMIT}. It is waiting, not hung.`,
+            `the attempt in flight finishes first: its agent, the steps and the merge lane. What one may spend is ${limits}. It is waiting, not hung.`,
           )
 
           // A lock gone with its connection can be taken, in the gap, by a copy the
