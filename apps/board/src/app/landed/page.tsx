@@ -68,6 +68,7 @@ export async function LandedBody({ project, params }: { project: string | undefi
           app={bar.app}
           locks={bar.locks}
           sandbox={bar.sandbox}
+          mode={bar.mode}
           views={bar.views}
           pause={bar.isRegistered ? await pauseSlot(only) : undefined}
         />

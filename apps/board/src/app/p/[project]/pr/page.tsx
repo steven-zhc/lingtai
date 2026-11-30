@@ -10,6 +10,7 @@ import { Suspense } from 'react'
 import { filterOptions, onBoardProjects } from '@/lib/board'
 import { lockMap } from '@/lib/lock-marks.ts'
 import { readProjectLocks, readRegistered } from '@/lib/locks.ts'
+import { modeMarks } from '@/lib/mode-mark.ts'
 import { recipePath } from '@/lib/paths'
 import { soloSentence } from '@/lib/pr-board.ts'
 import { loadPrBoard, placeViewsOf } from '@/lib/prs.ts'
@@ -98,6 +99,7 @@ export default async function Page({ params }: { params: Promise<{ project: stri
           app={hasGitHubAuth()}
           locks={lockMap(locks)}
           sandbox={sandboxStates(projects)}
+          mode={modeMarks(projects)}
           views={views}
           pause={pause}
         />

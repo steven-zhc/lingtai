@@ -146,6 +146,7 @@ export function Projects({
   registered,
   locks,
   sandbox,
+  mode,
   keepMenu = false,
 }: {
   filters: string[]
@@ -158,18 +159,35 @@ export function Projects({
   /** What holds each project: a paused one is marked, never explained (0126 §8). */
   locks: LockMap
   sandbox?: ReadonlyMap<string, SandboxState>
+  mode?: ReadonlyMap<string, ModeMark>
 }) {
   // Nothing configured is the one board with somewhere to go, and it is the
   // same object rather than a fourth one (#169).
   if (filters.length === 0 && !keepMenu)
     return (
-      <ProjectRows filters={filters} only={only} app={app} registered={registered} locks={locks} sandbox={sandbox} />
+      <ProjectRows
+        filters={filters}
+        only={only}
+        app={app}
+        registered={registered}
+        locks={locks}
+        sandbox={sandbox}
+        mode={mode}
+      />
     )
 
   return (
     <>
       <FilterMenu className="filter" summary={filterSummary(only ?? 'all projects')} title={filterTitle(only)}>
-        <ProjectRows filters={filters} only={only} app={app} registered={registered} locks={locks} sandbox={sandbox} />
+        <ProjectRows
+          filters={filters}
+          only={only}
+          app={app}
+          registered={registered}
+          locks={locks}
+          sandbox={sandbox}
+          mode={mode}
+        />
       </FilterMenu>
     </>
   )

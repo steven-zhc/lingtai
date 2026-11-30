@@ -231,3 +231,27 @@ describe('the filter is one menu', () => {
     expect(out).toMatch(/<a class="tab prj on" aria-current="page" href="\/p\/b\/ticket">b</)
   })
 })
+
+describe('the mode mark in the menu (#1545)', () => {
+  const sentence = 'team · lands on studio; main moves when a PR merges'
+  const withMode = renderToStaticMarkup(
+    <Projects
+      filters={['a', 'b']}
+      only="a"
+      app
+      registered={['a', 'b']}
+      locks={new Map()}
+      mode={new Map([['a', { mode: 'team' as const, sentence }]])}
+    />,
+  )
+
+  it("draws a project's mark in its own row and none in a row without one", () => {
+    expect(withMode).toContain('<svg')
+    expect(withMode).toContain(sentence)
+    expect(withMode.match(/<svg/g)).toHaveLength(1)
+  })
+
+  it('draws no mark when no mode is given', () => {
+    expect(html(['a', 'b'], true, 'a')).not.toContain('<svg')
+  })
+})

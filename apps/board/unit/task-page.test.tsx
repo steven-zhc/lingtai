@@ -612,7 +612,15 @@ describe('a blocked task', () => {
       <TaskBody
         task={t}
         github={t.github}
-        menu={{ filters: [], registered: [], locks: new Map(), sandbox: new Map(), app: false, error: 'db down' }}
+        menu={{
+          filters: [],
+          registered: [],
+          locks: new Map(),
+          sandbox: new Map(),
+          mode: new Map(),
+          app: false,
+          error: 'db down',
+        }}
       />,
     )
     expect(html).toContain('The list of projects could not be read: db down')
