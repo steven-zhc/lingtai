@@ -128,6 +128,7 @@ import {
   stateDir,
   storeChoice,
 } from '@lingtai/env'
+import { machineDayCeiling } from '@lingtai/env'
 import { paint } from '@lingtai/env/colour'
 import type { Locker } from '@lingtai/env/lock'
 import { createFileLocker, type HeldLock } from '@lingtai/env/lock'
@@ -170,7 +171,7 @@ import { addSteps, githubInitSteps, type Here, hereSteps, type IssueTakes, local
 import { heading, keyValues, renderNextBlock, renderNextLine, section, symbol } from './output.ts'
 import { interactivity, liveAsk, liveFrame, liveSpin, refusal, runAgainTail, savedSentence } from './prompt.ts'
 import { spunEffect, type QuestionWorld } from './question.ts'
-import { issueTakeOf, type LeftBehind } from './setup-card.ts'
+import { ceilingReadOf, issueTakeOf, type LeftBehind } from './setup-card.ts'
 import { DOCTOR_VERBOSE, liveSetupDoctorEffect, printSetupEndEffect, type SetupDoctor } from './setup-end.ts'
 import { PROJECT_FLAGS, ROUNDS_RETIRED, type WizardFlags } from './wizard-options.ts'
 
@@ -189,6 +190,8 @@ export interface InitWorld {
    * and, where it means the exported variable, a `LINGTAI_DATABASE_URL`.
    */
   env: NodeJS.ProcessEnv
+  /** The configured daily ceiling, for the card's `at once` row; throws where it does not parse. Absent: no row. */
+  configuredCeiling?: () => number | undefined
   /**
    * `config.yml`, read and written without reaching for `node:fs` directly
    * (#435) — so a `unit/` test drives the whole of `init` with a `Map`
@@ -800,6 +803,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
           buildFlags,
           {
             project: firstProjectWorld,
+            ...(world.configuredCeiling === undefined ? {} : { configuredCeiling: world.configuredCeiling }),
             // The token was asked at its place in the list: the project's own question is the list's deferred entry only.
             githubDeps: {
               ...(world.githubProject?.deps ?? liveGithubDeps),
@@ -859,6 +863,9 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
               runtimes,
               ...machineFact,
               rows: chosen.rows,
+              ...(world.configuredCeiling === undefined
+                ? {}
+                : { atOnce: chosen.card.atOnceFor(ceilingReadOf(world.configuredCeiling)) }),
               ...(chosen.card.team === undefined
                 ? {}
                 : {
@@ -1252,6 +1259,7 @@ const pgClient = (url: string): Effect.Effect<DatabaseClient, unknown> =>
 export function liveInitWorld(): InitWorld {
   return {
     env: process.env,
+    configuredCeiling: () => machineDayCeiling(),
     machine: liveMachine(),
     log: liveFrame.log,
     refuse: liveFrame.refuse,
