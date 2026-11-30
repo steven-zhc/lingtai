@@ -31,6 +31,7 @@ import {
   followWriterJudgeChanges,
   holdRemovalChanges,
   isImplementOnlyAgent,
+  stepsFollowingRuntime,
   kindsChanges,
   kindsOf,
   isBuiltInJudge,
@@ -74,7 +75,7 @@ import {
   type Proposal,
   type RuntimeOffers,
 } from './propose-setup.ts'
-import type { RuntimeFound, RuntimeName } from './runtimes.ts'
+import { remedyFor, type RuntimeFound, type RuntimeName } from './runtimes.ts'
 import { hostsRefusal, parseHosts, SANDBOX_OFF_LINE, sandboxCannotSentence } from './sandbox-step.ts'
 import { LINGTAI_BASE, parseKinds, sandboxChanges } from './setup-answers.ts'
 import {
@@ -258,6 +259,13 @@ export interface ProjectPorts {
 }
 
 /** What later entries read of earlier answers. Unset means *not answered in this run*, never a value. */
+/** A runtime the default did not take, and why: its own sentence, and what a person does about it (null: nothing). */
+export interface PassedOver {
+  id: RuntimeName
+  sentence: string
+  remedy: string | null
+}
+
 export interface ProjectAnswers {
   mode?: Mode
   login?: string
@@ -270,6 +278,12 @@ export interface ProjectAnswers {
   history?: readonly string[]
   writer?: string
   reviewer?: string
+  /**
+   * The runtimes a default passed over, recorded where the default was taken (#1554): presentation reads settled
+   * state and never runs a port, so the sign-in fact is written down by `write` and only read back. Set only when
+   * neither a person nor a flag answered and nothing was in force (0125 §9).
+   */
+  passedOver?: { writer?: PassedOver[]; reviewer?: PassedOver[] }
   sandbox?: 'on' | 'off'
   install?: string | null
   checks?: string[]
@@ -584,11 +598,13 @@ function presentation<T>(
   format: (value: T, ctx: ProjectContext) => string = (v) => String(v ?? 'none'),
   order?: number,
   diff?: (before: T, value: T, ctx: ProjectContext) => string,
+  notes?: (ctx: ProjectContext) => readonly string[],
 ): Presentation<ProjectContext> {
   return {
     label,
     group,
     order,
+    ...(notes === undefined ? {} : { notes }),
     ...(diff === undefined
       ? {}
       : { diff: (before: unknown, value: unknown, ctx: ProjectContext) => diff(before as T, value as T, ctx) }),
@@ -632,6 +648,56 @@ const agentText = (a: ReturnType<ReturnType<typeof agentPresentation>>) =>
   a.agent === null || a.agent === undefined || a.agent === 'none'
     ? 'none'
     : `${String(a.agent)}, ${a.model === null ? 'its default model' : String(a.model)}`
+/** The runtimes a default is chosen from, in `RuntimeId` order, that were passed over ahead of `chosen` (#1554). */
+function passedOverBefore(
+  offers: {
+    runtimes: readonly RuntimeFound[]
+    reviewer: readonly RuntimeName[]
+    notOffered: Partial<Record<RuntimeName, string>>
+  },
+  chosen: string,
+  skip: readonly string[],
+): PassedOver[] {
+  const out: PassedOver[] = []
+  for (const id of RuntimeId.options) {
+    if (id === chosen) break
+    if (isImplementOnlyAgent(id) || offers.reviewer.includes(id) || skip.includes(id)) continue
+    const r = offers.runtimes.find((x) => x.id === id)
+    if (r === undefined) continue
+    if (r.signedIn) {
+      const sentence = offers.notOffered[id]
+      if (sentence !== undefined) out.push({ id, sentence, remedy: null })
+    } else out.push({ id, sentence: whyMissing(r), remedy: remedyFor(r.state) })
+  }
+  return out
+}
+
+const passedOverNote = (p: PassedOver, chosen: string): string =>
+  `${p.sentence}, so ${chosen} was chosen${p.remedy === null ? '' : ` — ${p.remedy} and run setup again to be offered it`}`
+
+/** ② and ③ read the resolved recipe alone, so they appear on a rerun, with a flag, and on the asked path. */
+function writerNotes(ctx: ProjectContext): string[] {
+  const out = (ctx.answers.passedOver?.writer ?? []).map((p) => passedOverNote(p, ctx.answers.writer ?? ''))
+  const resolved = ctx.view.resolved()
+  if (resolved === null) return out
+  const f = stepsFollowingRuntime(resolved.recipe)
+  const follow =
+    f.steps.length === 0
+      ? ''
+      : `${f.steps.join(', ')} ${f.agent === ctx.answers.writer ? (f.steps.length === 1 ? 'follows the writer' : 'follow the writer') : `${f.steps.length === 1 ? 'runs' : 'run'} on ${f.agent}`} · `
+  return [...out, `${follow}discuss: ${f.discuss}`]
+}
+
+function reviewerNotes(ctx: ProjectContext): string[] {
+  const out = (ctx.answers.passedOver?.reviewer ?? []).map((p) => passedOverNote(p, ctx.answers.reviewer ?? ''))
+  const writerAgent = agentPresentation('implement')(ctx.view).agent
+  const reviewerAgent = agentPresentation('review')(ctx.view).agent
+  if (typeof reviewerAgent === 'string' && reviewerAgent !== 'none' && reviewerAgent === writerAgent) {
+    out.push('the reviewer is the same runtime as the writer')
+  }
+  return out
+}
+
 const limitPresentation = (label: string, read: (view: ProjectView) => unknown) => presentation(label, 'limits', read)
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1002,7 +1068,15 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   // ---- the writer and the reviewer: four entries, one action each ---------------------------------------------
 
   const writer = entry('writer', {
-    presentation: presentation('writes', 'attempt', agentPresentation('implement'), agentText, 7),
+    presentation: presentation(
+      'writes',
+      'attempt',
+      agentPresentation('implement'),
+      agentText,
+      7,
+      undefined,
+      writerNotes,
+    ),
     name: 'which agent writes the change',
     flag: `--agent <${RuntimeId.options.join('|')}>`,
     fromFlags: (flags) => flags['agent'] ?? null,
@@ -1044,7 +1118,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
           notOffered: read.notOffered,
         })
       }),
-    write: (answer, _inForce, ctx) =>
+    write: (answer, inForce, ctx, how) =>
       Effect.gen(function* () {
         ctx.answers.writer = answer
         const before = writerAtStart(ctx)
@@ -1056,6 +1130,11 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
         const offers = yield* readRuntimeOffers(ctx)
         if ('refused' in offers) return offers
         const target = isImplementOnlyAgent(answer) ? (offers.reviewer[0] ?? null) : answer
+        // ① only where a default was taken for the person: not asked, no flag, nothing in force (0125 §9).
+        if (!how.asked && !how.flag && inForce === null) {
+          const passed = passedOverBefore(offers, answer, [])
+          if (passed.length > 0) ctx.answers.passedOver = { ...ctx.answers.passedOver, writer: passed }
+        }
         const existing = atStart(ctx, ['runtime', 'agent'])
         if (
           target !== null &&
@@ -1119,7 +1198,15 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   })
 
   const reviewer = entry('reviewer', {
-    presentation: presentation('reviews', 'attempt', agentPresentation('review'), agentText, 9),
+    presentation: presentation(
+      'reviews',
+      'attempt',
+      agentPresentation('review'),
+      agentText,
+      9,
+      undefined,
+      reviewerNotes,
+    ),
     name: 'a cold reviewer',
     flag: '--reviewer <runtime|none>',
     fromFlags: (flags) => flags['reviewer'] ?? null,
@@ -1149,7 +1236,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
           notOffered: read.notOffered,
         })
       }),
-    write: (answer, _inForce, ctx) =>
+    write: (answer, inForce, ctx, how) =>
       Effect.gen(function* () {
         const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read
@@ -1187,6 +1274,15 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
         if (leftover.refused !== null) return { refused: leftover.refused }
 
         ctx.answers.reviewer = answer
+        // ① for the reviewer: only where the default was taken, and a runtime the writer's note names is said once.
+        if (!how.asked && !how.flag && inForce === null && answer !== 'none') {
+          const writerNamed = (ctx.answers.passedOver?.writer ?? []).map((p) => p.id)
+          const passed = passedOverBefore(read, answer === writerNow ? '' : answer, [
+            ...writerNamed,
+            ...(writerNow === null ? [] : [writerNow]),
+          ])
+          if (passed.length > 0) ctx.answers.passedOver = { ...ctx.answers.passedOver, reviewer: passed }
+        }
         // Kept before the reviewer's model question, where it was said before (`init-golden` pins the place).
         if (answer !== 'none' && signedIn.filter((id) => id !== writerNow).length === 0) {
           ctx.log.push("the reviewer runs the writer's runtime, on its own default model, unless a model is named here")

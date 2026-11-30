@@ -18,6 +18,7 @@ import {
 import type { Proposal } from '../src/propose-setup.ts'
 import type { RuntimeFound } from '../src/runtimes.ts'
 import { END_ACTIONS, LINGTAI_BASE } from '../src/setup-answers.ts'
+import { setupRows } from '../src/setup-list.ts'
 import { type Asker, type Entry, runSetupList, type SetupInput } from '../src/setup-list.ts'
 
 const PATH = '/tmp/lingtai-test/acme/recipe.yml'
@@ -1407,5 +1408,43 @@ describe('a port that fails refuses with its own words', () => {
       flags: { ...DEFAULTS, 'check-build': 'yes' },
     })
     expect(died.result.refused).toContain('worktree died')
+  })
+})
+
+describe('the notes under writes and reviews (#1554)', () => {
+  const signedOut = () =>
+    ports({
+      runtimes: Effect.succeed([
+        found('claude-code', 'signed-out'),
+        found('codex'),
+        found('antigravity', 'not-installed'),
+      ]),
+    })
+  const notes = async (o: WalkOpts) => {
+    const p = signedOut()
+    const { ctx } = await walk(p, o)
+    const rows = setupRows(projectList(p), ctx)
+    return { writes: rows.find((r) => r.id === 'writer')?.notes, reviews: rows.find((r) => r.id === 'reviewer')?.notes }
+  }
+
+  it('says which runtime was passed over on a first run, once, and that the reviewer is the writer’s runtime', async () => {
+    const { writes, reviews } = await notes({ flags: DEFAULTS })
+    expect(writes?.[0]).toBe(
+      'claude-code is installed and signed out, so codex was chosen — sign in to it and run setup again to be offered it',
+    )
+    expect(writes?.some((n) => n.includes('discuss:'))).toBe(true)
+    expect(reviews?.some((n) => n.includes('claude-code'))).toBeFalsy()
+    expect(reviews).toContain('the reviewer is the same runtime as the writer')
+  })
+
+  it('says nothing about sign-in where a flag named the writer', async () => {
+    const { writes } = await notes({ flags: { ...DEFAULTS, agent: 'codex' } })
+    expect(writes?.some((n) => n.includes('signed out'))).toBeFalsy()
+  })
+
+  it('does not count a note as a change', async () => {
+    const p = signedOut()
+    const { ctx } = await walk(p, { flags: DEFAULTS })
+    expect(setupRows(projectList(p), ctx).find((r) => r.id === 'writer')?.changed).toBe(false)
   })
 })
