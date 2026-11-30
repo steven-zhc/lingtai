@@ -43,6 +43,7 @@ const ports = (over: Partial<ProjectPorts> = {}): ProjectPorts => ({
     ['codex', 'claude-code'].map((id) => ({ id, state: 'signed-in', signedIn: true, detail: '' })) as never,
   ),
   history: () => Effect.succeed([]),
+  prs: () => Effect.succeed([]),
   codexText: Effect.succeed(false),
   onPath: () => Effect.succeed(true),
   proposal,

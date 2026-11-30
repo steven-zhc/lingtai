@@ -138,6 +138,7 @@ function portsFor(shape: Shape, trial: ProjectPorts['trial']): ProjectPorts {
     reader: EMPTY_SETUP_READER,
     runtimes: Effect.succeed(RUNTIMES),
     history: () => Effect.succeed([]),
+    prs: () => Effect.succeed([]),
     proposal: PROPOSAL,
     codexText: Effect.succeed(false),
     onPath: () => Effect.succeed(true),
@@ -368,5 +369,22 @@ describe('the trial port, called directly', () => {
       } as never),
     )
     expect(base).toBe('old-base')
+  })
+})
+
+describe('the mode question and a refusal from the repository (#1559)', () => {
+  it('logs the refusal and asks again, and team goes on', async () => {
+    const world = terminal([{ match: /does anyone else work/i, answers: ['solo', 'team'] }])
+    const refusal = 'mode: team → solo is refused while #1 has landed on work and not reached main (0130 §1)'
+    const decision = {
+      kept: 'Nothing was written',
+      inForce: { value: 'team' },
+      default: 'team',
+      question: { validate: (answer: string) => Effect.succeed(answer === 'solo' ? refusal : null) },
+    } as unknown as Parameters<ProjectAskers['mode']>[0]
+    const answered = await Effect.runPromise(projectAskers(world).mode(decision))
+    expect(answered).toEqual({ answer: 'team' })
+    expect(world.drawn).toHaveLength(2)
+    expect(world.logged.join('\n')).toContain(refusal)
   })
 })
