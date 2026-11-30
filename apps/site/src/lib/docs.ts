@@ -85,6 +85,7 @@ export const PUBLIC_SLUGS = [
   'requirements',
   'safety',
   'solo',
+  'agents',
   'checks-and-spend',
   'upgrading-to-0.16',
   'from-symphony',
@@ -150,6 +151,7 @@ export const BOOK: BookRow[] = [
   { n: 9, part: 'Fit it to your project', file: 'checks-and-spend.md' },
   { n: 10, part: 'Fit it to your project', file: 'safety.md' },
   { n: 11, part: 'Fit it to your project', file: 'solo.md' },
+  { n: 12, part: 'Fit it to your project', file: 'agents.md' },
 ]
 
 /** The chapter number a file has in the book, or null. */
@@ -181,7 +183,7 @@ export const SECTIONS: Section[] = [
   {
     id: 'book',
     label: 'The book',
-    note: 'Eleven chapters, read in order. Start at 1.',
+    note: 'Twelve chapters, read in order. Start at 1.',
     files: BOOK.map((row) => row.file),
   },
   {

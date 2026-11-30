@@ -102,7 +102,7 @@ describe("the home page's argument", () => {
     expect(bar).toMatch(/<summary>Docs<\/summary>/)
     const menu = bar.slice(bar.indexOf('<details'), bar.indexOf('</details>'))
     const hrefs = [...menu.matchAll(/href="([^"]*)"/g)].map((m) => m[1])
-    // #1061: tutorial-more is public but is reached from the tutorial, not the menu; #1295: so is when-it-fails, listed in the Guides; #1330: and upgrading-to-0.16; #1343: and team, which the tutorial ends on; #1380: and board, reached through the book; #1383: and tickets, the same; #1410: and solo; #1382: and connect-github; #1386: and checks-and-spend.
+    // #1061: tutorial-more is public but is reached from the tutorial, not the menu; #1295: so is when-it-fails, listed in the Guides; #1330: and upgrading-to-0.16; #1343: and team, which the tutorial ends on; #1380: and board, reached through the book; #1383: and tickets, the same; #1410: and solo; #1382: and connect-github; #1386: and checks-and-spend; #1539: and agents.
     const inMenu = PUBLIC_SLUGS.filter(
       (s) =>
         s !== 'tutorial-more' &&
@@ -113,6 +113,7 @@ describe("the home page's argument", () => {
         s !== 'board' &&
         s !== 'tickets' &&
         s !== 'solo' &&
+        s !== 'agents' &&
         s !== 'checks-and-spend',
     )
     expect(hrefs).toEqual(inMenu.map((s) => `/docs/${s}/`).sort((a, b) => hrefs.indexOf(a) - hrefs.indexOf(b)))
@@ -149,6 +150,7 @@ describe("the home page's argument", () => {
       'requirements',
       'safety',
       'solo',
+      'agents',
       'checks-and-spend',
       'upgrading-to-0.16',
       'from-symphony',

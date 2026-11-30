@@ -22,3 +22,7 @@ In both, the value is in the recipe, and editing `branch.main` there moves it.
 ## Switching
 
 Edit the recipe; nothing moves a project between the modes by itself. A recipe that names no `mode` is solo, and an existing project stays as it is until you change it. [Upgrading to 0.16](upgrading-to-0.16.md#4-switching-to-team-if-you-want-it) has the YAML for going to team, and [the recipe](recipe.md) has the keys. Team refuses `take: all` and `take: unassigned`; solo refuses `branch.personal`.
+
+## Next
+
+[Setting up the agents](agents.md)
