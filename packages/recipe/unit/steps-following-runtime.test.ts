@@ -14,10 +14,11 @@ const recipe = (over: { design?: unknown[]; mode?: 'solo' | 'team'; pr?: unknown
   }) as unknown as Recipe
 
 describe('stepsFollowingRuntime (#1554)', () => {
-  it('lists design when it names no agent, and reads discuss from the recipe', () => {
-    expect(stepsFollowingRuntime(recipe({}))).toEqual({ agent: 'codex', steps: ['design'], discuss: 'codex' })
+  it('lists nothing in solo, and reads discuss from the recipe', () => {
+    expect(stepsFollowingRuntime(recipe({}))).toEqual({ agent: 'codex', steps: [], discuss: 'codex' })
   })
-  it('leaves out a design that names its own agent', () => {
+  it('never lists design: an absent design runs nothing, and one with an agent names its own', () => {
+    expect(stepsFollowingRuntime(recipe({ mode: 'team' })).steps).toEqual(['PR summary (runs with no tools)'])
     expect(stepsFollowingRuntime(recipe({ design: [{ agent: 'claude-code' }] })).steps).toEqual([])
   })
   it('lists the PR summary in team mode when it runs on runtime.agent', () => {
