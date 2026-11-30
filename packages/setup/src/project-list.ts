@@ -17,6 +17,7 @@
  */
 import { everyRuntime } from '@lingtai/agent'
 import { RuntimeId } from '@lingtai/domain'
+import { paint } from '@lingtai/env/colour'
 import { keyIn, projectView, type ProjectView, type RecipeDraft } from '@lingtai/project'
 import {
   assigneeChanges,
@@ -167,7 +168,37 @@ export type Mode = 'team' | 'solo'
 export type TrialOutcome =
   | { trial: 'passed'; ms: number }
   | { trial: 'failed-kept'; command: string; ms: number }
-  | { trial: 'not-run'; because: 'declined' | 'no checkout' | 'no checks' }
+  | { trial: 'not-run'; because: 'declined' | 'defaults' | 'will run' | 'no checkout' | 'no checks' }
+
+/** `41s`, `2m 05s`, and `<1s` rather than `0s`. */
+export function formatTrialTime(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 1) return '<1s'
+  if (seconds < 60) return `${seconds}s`
+  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
+}
+
+/** The trial row's text, for the list and the card alike. */
+export function trialText(trial: TrialOutcome): string {
+  switch (trial.trial) {
+    case 'passed':
+      return `${paint.pass('✓')} ${formatTrialTime(trial.ms)}`
+    case 'failed-kept':
+      return `${paint.fail('✗')} ${trial.command} — kept as written`
+    case 'not-run':
+      return `not run — ${
+        trial.because === 'declined'
+          ? 'declined'
+          : trial.because === 'defaults'
+            ? 'the defaults never run it; --check-build yes runs it'
+            : trial.because === 'will run'
+              ? 'it runs once you use this setup (--check-build yes)'
+              : trial.because === 'no checks'
+                ? 'no checks'
+                : 'no checkout on this machine'
+      }`
+  }
+}
 
 /** What the trial port is given, and what it hands back. Its live body is `apps/cli`'s `liveTrialPort`. */
 export interface ProjectTrialAt {
@@ -596,8 +627,10 @@ const agentPresentation = (step: 'implement' | 'review') => (view: ProjectView) 
   }
 }
 const agentText = (a: ReturnType<ReturnType<typeof agentPresentation>>) =>
-  a.model === null ? String(a.agent ?? 'none') : `${a.agent}, ${a.model}`
-const limitPresentation = (label: string, read: (view: ProjectView) => unknown) => presentation(label, 'attempt', read)
+  a.agent === null || a.agent === undefined || a.agent === 'none'
+    ? 'none'
+    : `${String(a.agent)}, ${a.model === null ? 'its default model' : String(a.model)}`
+const limitPresentation = (label: string, read: (view: ProjectView) => unknown) => presentation(label, 'limits', read)
 
 // ---------------------------------------------------------------------------------------------------------------
 // The list
@@ -745,14 +778,10 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
         const r = v.resolved()
         return {
           name: r === null ? (v.get(['branch', 'personal']) ?? v.get(['branch', 'main'])) : branchOf(r.recipe),
-          main: v.get(['branch', 'main']),
           team: v.get(['mode']) === 'team',
         }
       },
-      (v) =>
-        v.team
-          ? `${v.name}; main (${v.main}) is brought in when you submit a PR — main changes only through a PR you submit, one at a time · lingtai pr — never pushes main`
-          : String(v.name),
+      (v) => (v.team ? `${v.name} — main moves only through a PR you submit (lingtai pr)` : String(v.name)),
     ),
     name: 'the branch',
     flag: '--main <branch> (solo), or --personal <branch> (team)',
@@ -1369,10 +1398,18 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     // typed yes (#436), and never without a terminal.
     systemDefault: (_ctx, mode) => Effect.succeed(mode.defaults || !mode.interactive ? 'no' : 'yes'),
     validate: choice('yes', 'no'),
-    write: (answer, _inForce, ctx) =>
+    presentation: {
+      label: 'trial',
+      group: 'attempt',
+      before: () => undefined,
+      value: (ctx) => ctx.answers.trial ?? { trial: 'not-run', because: 'no checks' },
+      format: (value) => trialText(value as TrialOutcome),
+    },
+    write: (answer, _inForce, ctx, how) =>
       Effect.gen(function* () {
         if (answer === 'no') {
-          ctx.answers.trial = { trial: 'not-run', because: 'declined' }
+          // Only a person's `no`, or `--check-build no`, is a decline; a default `no` is the defaults not running it.
+          ctx.answers.trial = { trial: 'not-run', because: how.asked || how.flag ? 'declined' : 'defaults' }
           return { wrote: false }
         }
         const port = ctx.ports.trial
@@ -1422,7 +1459,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   const tickets = entry('tickets', {
     presentation: presentation(
       'tickets',
-      'project',
+      'tickets',
       (v) => {
         const r = v.resolved()
         return {
@@ -1518,7 +1555,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   const landing = entry('landing', {
     presentation: presentation(
       'approve',
-      'attempt',
+      'tickets',
       (v) => {
         const proposed = v.resolved()?.recipe.steps.proposed ?? []
         return proposed.some((a) => 'human' in a)
@@ -1700,12 +1737,12 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   const budget = entry('budget', {
     presentation: presentation(
       'budget',
-      'attempt',
+      'limits',
       (v) => {
         const r = v.resolved()
         return r === null ? v.get(['runtime', 'limits', 'run', 'usd']) : (ceilingOf(r.recipe).run.usd ?? null)
       },
-      (v) => (v === null ? 'no ceiling' : `$${v}`),
+      (v) => (v === null ? 'no dollar ceiling per agent run' : `up to $${Number(v).toFixed(2)} per agent run`),
     ),
     name: 'the spend ceiling',
     flag: '--budget <dollars>|none',

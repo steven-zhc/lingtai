@@ -15,12 +15,11 @@ import {
   remoteOf,
   ticketSourceOf,
 } from '@lingtai/recipe'
-import type { RuntimeFound, SetupRow } from '@lingtai/setup'
+import { SETUP_GROUPS, formatTrialTime, type RuntimeFound, type SetupRow } from '@lingtai/setup'
 
 import type { DoctorReport } from './doctor.ts'
 import type { IssueTakes } from './next-steps.ts'
 import { heading, symbol, width } from './output.ts'
-import type { TrialOutcome } from './setup-build.ts'
 
 interface CardAgent {
   agent: string
@@ -74,7 +73,6 @@ export interface SetupCardFacts {
     created: readonly string[]
     missing: readonly { name: string; why: 'denied' | 'unchecked' }[]
   }
-  trial?: TrialOutcome
   recipePath?: string
   /**
    * What a change in this run left where it was, and what the person does about it (#1474): each is a sentence
@@ -134,13 +132,7 @@ export function cardRecipe(recipe: Recipe, code: string): CardRecipe {
   }
 }
 
-/** `41s`, `2m 05s`, and `<1s` rather than `0s`. */
-export function formatTrialTime(ms: number): string {
-  const seconds = Math.round(ms / 1000)
-  if (seconds < 1) return '<1s'
-  if (seconds < 60) return `${seconds}s`
-  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
-}
+export { formatTrialTime }
 
 function tilde(path: string, userHome: string): string {
   if (userHome === '' || userHome === '/') return path
@@ -154,33 +146,47 @@ function agentsRow(runtimes: readonly RuntimeFound[]): string {
   return runtimes.map((r) => `${r.id} ${mark(r)}`).join('  ')
 }
 
-function trialRow(trial: TrialOutcome): string {
-  switch (trial.trial) {
-    case 'passed':
-      return `${symbol.pass()} ${formatTrialTime(trial.ms)}`
-    case 'failed-kept':
-      return `${symbol.fail()} ${trial.command} — kept as written`
-    case 'not-run':
-      return `not run — ${
-        trial.because === 'declined'
-          ? 'declined'
-          : trial.because === 'no checks'
-            ? 'no checks'
-            : 'no checkout on this machine'
-      }`
-  }
+type Row = readonly [label: string, value: string]
+
+export interface DrawnGroup {
+  title: string
+  rows: readonly Row[]
 }
 
-type Row = readonly [label: string, value: string]
+/**
+ * The one drawing of a group of rows (0125 §9): a title, then each row's label padded to one column, groups a blank
+ * line apart. The column is the widest label of the groups handed in, plus two.
+ */
+export function drawGroups(groups: readonly DrawnGroup[]): string[] {
+  const column = Math.max(0, ...groups.flatMap((g) => g.rows.map(([label]) => width(label)))) + 2
+  return groups.flatMap((g, i) => [
+    ...(i === 0 ? [] : ['']),
+    g.title,
+    ...g.rows.map(([label, value]) => `  ${paint.muted(label)}${' '.repeat(column - width(label))}${value}`),
+  ])
+}
+
+/** The groups of `rows`, in the order both drawings share and with no group left empty. */
+function groupsOf(rows: readonly SetupRow[]): DrawnGroup[] {
+  return SETUP_GROUPS.map(({ group, title }) => ({
+    title,
+    rows: rows.filter((r) => r.group === group).map((r): Row => [r.label, r.text]),
+  })).filter((g) => g.rows.length > 0)
+}
+
+/** The list shown before `use this setup?`: the card's rows, drawn by the card's function. */
+export function previewLines(rows: readonly SetupRow[]): string[] {
+  return drawGroups(groupsOf(rows))
+}
 
 /** A word safe to paste into a shell: bare when it needs no quoting, else single-quoted. */
 function shellQuote(word: string): string {
   return /^[A-Za-z0-9_./:@%+=,-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
 }
 
-/** The card: a heading, three groups a blank line apart, one fact a row. No closing line — that is `renderReadyLine`. */
+/** The card: a heading, then the groups of `SETUP_GROUPS` (this machine, this project, each attempt, tickets, limits) a blank line apart, one fact a row. No closing line — that is `renderReadyLine`. */
 export function renderSetupCard(facts: SetupCardFacts): string {
-  const { trial, userHome } = facts
+  const { userHome } = facts
   const home = `${tilde(facts.home, userHome)}${facts.homeIsNew ? '  new' : ''}`
   const groups: { title: string; rows: Row[] }[] = [
     {
@@ -192,30 +198,26 @@ export function renderSetupCard(facts: SetupCardFacts): string {
       ],
     },
   ]
-  if (facts.rows !== undefined && trial !== undefined) {
-    groups.push(
-      { title: 'this project', rows: facts.rows.filter((r) => r.group === 'project').map((r) => [r.label, r.text]) },
-      {
-        title: 'each attempt',
-        rows: [
-          ...facts.rows.filter((r) => r.group === 'attempt').map((r): Row => [r.label, r.text]),
-          ['trial', trialRow(trial)],
-          ...(facts.next === undefined ? [] : [['next', facts.next] as const]),
-        ],
-      },
-    )
-  }
-  const labels = facts.labels
-  if (labels !== undefined && facts.rows !== undefined && trial !== undefined) {
-    const rows: Row[] = []
-    if (labels.created.length > 0) rows.push(['labels', `made ${labels.created.join(', ')}`])
-    for (const m of labels.missing) {
-      rows.push([
-        'labels',
-        `${m.name} could not be ${m.why === 'denied' ? 'made' : 'checked'} — gh label create ${shellQuote(m.name)} --repo ${shellQuote(labels.slug)}`,
-      ])
+  if (facts.rows !== undefined) {
+    const labels = facts.labels
+    const extra = (title: string): Row[] => {
+      if (title === 'each attempt') return facts.next === undefined ? [] : [['next', facts.next]]
+      if (title !== 'tickets' || labels === undefined) return []
+      const rows: Row[] = []
+      if (labels.created.length > 0) rows.push(['labels', `made ${labels.created.join(', ')}`])
+      for (const m of labels.missing) {
+        rows.push([
+          'labels',
+          `${m.name} could not be ${m.why === 'denied' ? 'made' : 'checked'} — gh label create ${shellQuote(m.name)} --repo ${shellQuote(labels.slug)}`,
+        ])
+      }
+      return rows
     }
-    if (rows.length > 0) groups[1]!.rows.push(...rows)
+    for (const { group, title } of SETUP_GROUPS) {
+      if (group === 'machine') continue
+      const rows = [...facts.rows.filter((r) => r.group === group).map((r): Row => [r.label, r.text]), ...extra(title)]
+      if (rows.length > 0) groups.push({ title, rows })
+    }
   }
   if (facts.leftBehind !== undefined && facts.leftBehind.length > 0) {
     const rows: Row[] = facts.leftBehind.flatMap((l): Row[] => [
@@ -224,18 +226,13 @@ export function renderSetupCard(facts: SetupCardFacts): string {
     ])
     groups.splice(Math.min(2, groups.length), 0, { title: 'left behind', rows })
   }
-  const column = Math.max(...groups.flatMap((g) => g.rows.map(([label]) => width(label)))) + 2
   const unchanged = facts.updated && ![...facts.machine, ...(facts.rows ?? [])].some((r) => r.changed)
   const firstTeam =
     !facts.updated && facts.rows?.some((r) => r.id === 'mode' && r.text === 'team') && facts.project !== undefined
   const top = firstTeam
     ? `${symbol.pass()} ${facts.project} added — team`
     : `${heading(facts.command)}${facts.project === undefined ? '' : `  ${facts.project}`}${unchanged ? `  ${paint.muted('unchanged')}` : ''}`
-  const body = groups.map((g) => [
-    g.title,
-    ...g.rows.map(([label, value]) => `  ${paint.muted(label)}${' '.repeat(column - width(label))}${value}`),
-  ])
-  return [top, ...body.flatMap((lines) => ['', ...lines])].join('\n')
+  return [top, '', ...drawGroups(groups)].join('\n')
 }
 
 /** The line the card closes on: ready, ready with things to fix, or not ready — never `✓ ready` for a failure or a doctor that threw. */
