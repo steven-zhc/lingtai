@@ -3517,17 +3517,23 @@ export function copilotTokenRow(
           name,
           status: 'fail',
           detail: `${CLASSIC_COPILOT_TOKEN_SENTENCE.replace(/^the Copilot token is /, 'the value is ')}`,
+          fix: 'lingtai token copilot',
         })
       }
       return sandboxedNamed().pipe(
         Effect.map((named): CheckResult =>
           named
-            ? { name, status: 'fail', detail: `not set — ${NO_COPILOT_TOKEN_SENTENCE}` }
+            ? {
+                name,
+                status: 'fail',
+                detail: `not set — ${NO_COPILOT_TOKEN_SENTENCE}`,
+                fix: 'lingtai token copilot',
+              }
             : {
                 name,
                 status: 'ok',
                 detail:
-                  'not set — make a fine-grained token with Copilot Requests, then `copilot.github_token` in ~/.lingtai/config.yml',
+                  'not set — `lingtai token copilot` makes one with a fine-grained token with Copilot Requests, or set `copilot.github_token` in ~/.lingtai/config.yml',
               },
         ),
       )

@@ -15,10 +15,10 @@ import { COPILOT_HOME_FOLDER, COPILOT_NETWORK } from './sandbox-facts.ts'
  */
 
 export const NO_COPILOT_TOKEN_SENTENCE =
-  'a sandboxed Copilot run needs a fine-grained token with the account permission Copilot Requests: set `copilot.github_token` in ~/.lingtai/config.yml or export LINGTAI_COPILOT_GITHUB_TOKEN'
+  'a sandboxed Copilot run needs a fine-grained token with the account permission Copilot Requests: run `lingtai token copilot`, or set `copilot.github_token` in ~/.lingtai/config.yml or export LINGTAI_COPILOT_GITHUB_TOKEN'
 
 export const CLASSIC_COPILOT_TOKEN_SENTENCE =
-  'the Copilot token is a classic token (it begins `ghp_`), which Copilot ignores: make a fine-grained token with Copilot Requests'
+  'the Copilot token is a classic token (it begins `ghp_`), which Copilot ignores: run `lingtai token copilot` with a fine-grained token with Copilot Requests, or set `copilot.github_token` in ~/.lingtai/config.yml or export LINGTAI_COPILOT_GITHUB_TOKEN'
 
 export { COPILOT_NETWORK }
 

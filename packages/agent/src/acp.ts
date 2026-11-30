@@ -696,7 +696,7 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
               return finish({
                 kind: 'never-started',
                 detail: sandboxed
-                  ? `${profile.name} refused its token (code ${AUTH_REQUIRED}): set a fine-grained token with Copilot Requests in \`copilot.github_token\` (a classic \`ghp_\` token is ignored)`
+                  ? `${profile.name} refused its token (code ${AUTH_REQUIRED}): run \`lingtai token copilot\` with a fine-grained token with Copilot Requests, or set it in \`copilot.github_token\` (a classic \`ghp_\` token is ignored)`
                   : `${profile.signedOut} (code ${AUTH_REQUIRED})`,
               })
             }
