@@ -944,7 +944,10 @@ lingtai token claude
   token at a hidden prompt. A token already set is asked about: replace
   or keep. LINGTAI_CLAUDE_OAUTH_TOKEN, when exported, wins over the file.
   Needs a terminal. The token is never printed, logged or put on a
-  command line.
+  command line. The run gets it as CLAUDE_CODE_OAUTH_TOKEN and a
+  configuration directory of its own: the hook settings and copies of your
+  user-level CLAUDE.md, skills/ and agents/, but no MCP servers, plugins,
+  settings.json or login.
 lingtai token copilot
   Asks, at a hidden prompt, for a fine-grained personal access token
   (github_pat_…) with the Copilot Requests permission and writes it to

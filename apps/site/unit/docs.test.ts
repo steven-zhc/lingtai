@@ -258,6 +258,9 @@ describe('agents is chapter 12, setting up the agents', () => {
       'Copilot Requests',
       'claude: long-lived token',
       'copilot: token',
+      'any agent is signed in', // #1539: the aggregate row is not a per-agent check
+      'Copilot Requests',
+      'personal-access-tokens',
     ]) {
       expect(body).toContain(limit)
     }
