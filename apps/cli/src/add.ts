@@ -50,13 +50,14 @@ import { checkAppEffect } from './app-check.ts'
 import {
   chooseFirstProjectEffect,
   conflictingFlags,
+  directoryExistsEffect,
   liveFirstProjectWorld,
   liveRepositoryListEffect,
   type FirstProjectWorld,
 } from './first-project.ts'
 import { githubIssueForms, type IssueForms } from './issue-forms.ts'
 import { liveMachineWorld, machineSetup } from './machine-askers.ts'
-import { addSteps } from './next-steps.ts'
+import { addSteps, shellWord } from './next-steps.ts'
 import { renderNextBlock, renderNextLine } from './output.ts'
 import { interactivity, liveAsk, liveSpin } from './prompt.ts'
 import { questionEffect } from './question.ts'
@@ -68,6 +69,8 @@ import { withoutProjectFlags } from './wizard-options.ts'
 export interface AddWorld {
   machine?: Effect.Effect<readonly SetupRow[], unknown>
   project: FirstProjectWorld
+  /** Whether a path is a directory that could be read; a probe that fails is `false`, never a guess (#1537). Absent: no hint. */
+  isDirectory?: (path: string) => Effect.Effect<boolean>
   /** `githubProjectAnswers`'s own deps — its live ones unless a test says otherwise. */
   githubDeps?: AskBeforeGithubAddDeps
   /** The client that makes the project's labels (#1486) — the live one (built from `reach`) unless a test says otherwise. */
@@ -183,6 +186,21 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
       world.error(
         `lingtai add ${positional[0]} and --${flag} ${flags[flag]} name two different projects. Pass one or the ` +
           'other. Nothing was written',
+      )
+      return 1
+    }
+  }
+  // A positional that is not a slug but names a directory was meant for `--local`
+  // (#1537). The slug is tested first, purely, so a valid one never reaches the probe;
+  // the probe says "directory" only when it could look (EACCES, a file, a missing path
+  // and a failure are all no hint).
+  if (positional[0] !== undefined && flags['local'] === undefined && slugRepo(positional[0]) === null) {
+    const isDirectory = world.isDirectory
+      ? yield* world.isDirectory(positional[0]).pipe(Effect.orElseSucceed(() => false))
+      : false
+    if (isDirectory) {
+      world.error(
+        `${positional[0]} is a directory — for a local project run lingtai add --local ${shellWord(positional[0])}`,
       )
       return 1
     }
@@ -651,6 +669,7 @@ export function liveAddWorld(): AddWorld {
       ),
     ),
     project: liveFirstProjectWorld({ ask: liveAsk, spin: liveSpin, log: (line) => console.log(line) }),
+    isDirectory: directoryExistsEffect,
     error: (line) => console.error(line),
     log: (line) => console.log(line),
     doctor: liveSetupDoctorEffect,
