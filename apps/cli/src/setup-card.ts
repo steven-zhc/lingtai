@@ -15,6 +15,7 @@ import {
   remoteOf,
   ticketSourceOf,
 } from '@lingtai/recipe'
+import { atOnceText, attemptsAtOnce, type AtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import { SETUP_GROUPS, formatTrialTime, type RuntimeFound, type SetupRow } from '@lingtai/setup'
 
 import type { DoctorReport } from './doctor.ts'
@@ -44,6 +45,17 @@ export interface CardRecipe {
   team?: { login: string | null; personal: string }
   /** Who the queue takes issues for, whatever the mode: what the first-ticket step assigns. */
   takes: IssueTakes
+  /** How many attempts of this recipe may run at once under a ceiling read, by the one rule (`attemptsAtOnce`). */
+  atOnceFor: (ceiling: CeilingRead) => AtOnce
+}
+
+/** A read of the configured daily ceiling, as `attemptsAtOnce` takes it: a throw is `unread`, never `unset`. */
+export function ceilingReadOf(read: () => number | undefined): CeilingRead {
+  try {
+    return read() === undefined ? 'unset' : 'set'
+  } catch (err) {
+    return { unread: err instanceof Error ? err.message : String(err) }
+  }
 }
 
 /** The rule `assigneeSkip` applies (`discover.ts`): team mode is always `mine`, solo is the recipe's `take`. */
@@ -67,6 +79,8 @@ export interface SetupCardFacts {
   machine: readonly SetupRow[]
   rows?: readonly SetupRow[]
   next?: string
+  /** How many attempts may run at once, shown in *limits*; absent and the card is unchanged (#1555). */
+  atOnce?: AtOnce
   /** The labels the queue reads, made at `add` (#1486); absent on `init`, whose card is unchanged. */
   labels?: {
     slug: string
@@ -121,6 +135,7 @@ export function cardRecipe(recipe: Recipe, code: string): CardRecipe {
     tickets: ticketSourceOf(recipe),
     kinds: kindsOf(recipe),
     takes: issueTakeOf(recipe),
+    atOnceFor: (ceiling) => attemptsAtOnce(recipe, ceiling),
     writer: agentOf(steps['implement']),
     reviewer: agentOf(steps['review']),
     checks: (steps['build'] ?? []).filter((a) => typeof a['run'] === 'string').map((a) => String(a['run'])),
@@ -202,6 +217,7 @@ export function renderSetupCard(facts: SetupCardFacts): string {
     const labels = facts.labels
     const extra = (title: string): Row[] => {
       if (title === 'each attempt') return facts.next === undefined ? [] : [['next', facts.next]]
+      if (title === 'limits') return facts.atOnce === undefined ? [] : [['at once', atOnceText(facts.atOnce)]]
       if (title !== 'tickets' || labels === undefined) return []
       const rows: Row[] = []
       if (labels.created.length > 0) rows.push(['labels', `made ${labels.created.join(', ')}`])

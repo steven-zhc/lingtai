@@ -534,3 +534,28 @@ export function selectionOf(recipe: Recipe): Selection {
  * all (`assigneeSkip`).
  */
 const EVERYONE = { take: 'all' } as const
+
+/** Whether a daily ceiling is set: `unread` where the figure could not be read, and why. */
+export type CeilingRead = 'set' | 'unset' | { unread: string }
+
+/** How many attempts may run at once, and where that is a clamp, why. */
+export type AtOnce = { atOnce: number; clamped: null } | { atOnce: 1; clamped: 'no-ceiling' } | { unknown: string }
+
+/** The reason a clamp to one is given, said once for the conductor, the card and `lingtai status`. */
+export const NO_CEILING_REASON = 'no daily ceiling is set, so one attempt runs in all'
+
+/**
+ * How many attempts may run at once: the recipe's number (`concurrencyOf`) while a daily ceiling is set,
+ * and one in all without it. The one rule the conductor, the setup card and `lingtai status` share.
+ */
+export function attemptsAtOnce(recipe: Recipe, ceiling: CeilingRead): AtOnce {
+  if (typeof ceiling === 'object') return { unknown: ceiling.unread }
+  if (ceiling === 'unset') return { atOnce: 1, clamped: 'no-ceiling' }
+  return { atOnce: concurrencyOf(recipe), clamped: null }
+}
+
+/** The line a person reads for `attemptsAtOnce`'s answer. */
+export function atOnceText(a: AtOnce): string {
+  if ('unknown' in a) return `unknown — ${a.unknown}`
+  return a.clamped === null ? String(a.atOnce) : `${a.atOnce} — ${NO_CEILING_REASON}`
+}
