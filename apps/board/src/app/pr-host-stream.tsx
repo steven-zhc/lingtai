@@ -5,9 +5,10 @@
  */
 import { type PrState } from '@lingtai/domain'
 
-import { hostLine } from '@/lib/pr-page.ts'
-import { readGeneratedBody, readHostPull } from '@/lib/prs.ts'
+import { type HostRead, fixOffered, hostLine, type PageFix } from '@/lib/pr-page.ts'
+import { readGeneratedBody } from '@/lib/prs.ts'
 
+import { PrFixOffer } from './pr-detail'
 import { GeneratedBox } from './pr-generated-box'
 import { Skeleton } from './skeleton'
 
@@ -15,21 +16,34 @@ export function HostFallback() {
   return <Skeleton shape="lines" count={1} />
 }
 
-export async function PrHostLine({
-  project,
-  number,
-  status,
-}: {
-  project: string
-  number: number
-  status: PrState['status']
-}) {
-  const line = hostLine({ status }, await readHostPull(project, number))
+/**
+ * The poster's line and the pr-fix offer both wait on one host answer, so the page makes one request and hands the
+ * promise to both: a second request would be GitHub asked twice per render. It never rejects (`readHostPull` answers
+ * `failed`).
+ */
+export async function PrHostLine({ read, status }: { read: Promise<HostRead>; status: PrState['status'] }) {
+  const line = hostLine({ status }, await read)
   return (
     <span className={line.failed ? 'prp-host failed' : 'prp-host'} role={line.failed ? 'alert' : undefined}>
       {line.text}
     </span>
   )
+}
+
+/** The pr-fix offer behind the host's word: drawn unless the host says the PR has ended; a failed read keeps it. */
+export async function PrFixSlot({
+  project,
+  n,
+  read,
+  fix,
+}: {
+  project: string
+  n: number | null
+  read: Promise<HostRead>
+  fix: PageFix | null
+}) {
+  if (fix === null || !fixOffered(await read)) return null
+  return <PrFixOffer project={project} n={n} fix={fix} />
 }
 
 /** The read-only rest of the description, whose `Closes` lines wait on each ticket's state at its host. */
