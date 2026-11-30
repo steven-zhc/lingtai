@@ -11,6 +11,7 @@ import { stripVTControlCharacters, styleText } from 'node:util'
 import { PasswordPrompt } from '@clack/core'
 import * as clack from '@clack/prompts'
 import { paint } from '@lingtai/env/colour'
+import { RERUN_OFFERS_100 } from '@lingtai/setup'
 
 import type { AskShape } from './question.ts'
 
@@ -58,8 +59,9 @@ export async function askConfirm(
 }
 
 /** There is no resume (0125 §9): a rerun starts at the first question, and what was saved is its default. */
-export function runAgainTail(command?: string): string {
-  return `${command === undefined ? 'run it' : `run ${command}`} again to start over; what was saved is the default`
+export function runAgainTail(command?: string, savedIsDefault = true): string {
+  const again = `${command === undefined ? 'run it' : `run ${command}`} again to start over`
+  return savedIsDefault ? `${again}; what was saved is the default` : again
 }
 
 /** What a stop says is already written: the saved values in the card's words, and that no project was. */
@@ -70,7 +72,7 @@ export function savedSentence(saved: readonly string[]): string {
 /** What Ctrl+C at a question says: what is already written, that this answer was not, and how to start over. */
 export function stoppedAtQuestion(shape: Pick<AskShape, 'kept' | 'startOver' | 'command'> = {}): string {
   const over = shape.startOver === undefined ? '' : ` ${shape.startOver}.`
-  return `stopped at the question — ${shape.kept ?? 'nothing was written'}. ${runAgainTail(shape.command)}.${over}`
+  return `stopped at the question — ${shape.kept ?? 'nothing was written'}. ${runAgainTail(shape.command, !(shape.kept ?? '').includes(RERUN_OFFERS_100))}.${over}`
 }
 
 /** The width of `◆  `, the lead every drawn line carries. */

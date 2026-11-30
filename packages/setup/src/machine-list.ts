@@ -481,6 +481,9 @@ export function machineRows(
     })
 }
 
+/** Said beside a ceiling of `none`: the rerun's default is not what was saved, so a stop line drops "is the default". */
+export const RERUN_OFFERS_100 = ' (a rerun offers 100 again)'
+
 /**
  * What a list saved, each value in the card's own words: the label and the row text of the new value, with no
  * `old →` and no source. A stop line names these, so it is never a second vocabulary for the card the person sees next.
@@ -491,7 +494,7 @@ export function savedPhrases(list: readonly SetupQuestion<RunContext>[], entries
     const q = list.find((q) => q.id === e.id)
     if (q === undefined || !e.applies || !e.wrote || e.after === null) return []
     // `none` removes the line, so a rerun's default is the system's 100 and not what was saved.
-    const rerun = e.id === 'ceiling' && e.after === 'none' ? ' (a rerun offers 100 again)' : ''
+    const rerun = e.id === 'ceiling' && e.after === 'none' ? RERUN_OFFERS_100 : ''
     return [`${q.card?.label ?? e.id} ${q.row(e.after, null)}${rerun}`]
   })
 }

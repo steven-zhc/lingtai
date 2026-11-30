@@ -29,6 +29,16 @@ describe('stoppedAtQuestion', () => {
     )
   })
 
+  it('does not say what was saved is the default when the ceiling saved is none', () => {
+    const line = stoppedAtQuestion({
+      kept: savedSentence(['spend no ceiling (a rerun offers 100 again)']),
+      command: 'lingtai init',
+    })
+    expect(line).toContain('a rerun offers 100 again')
+    expect(line).toContain('run lingtai init again to start over.')
+    expect(line).not.toContain('what was saved is the default')
+  })
+
   it('names lingtai add in add', () => {
     expect(runAgainTail('lingtai add')).toContain('run lingtai add again')
     expect(runAgainTail('lingtai add')).not.toContain('init')
