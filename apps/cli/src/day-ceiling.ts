@@ -3,12 +3,19 @@
  * ceiling check reads before it decides anything. A `spend` projection that has
  * stopped is answered here as *could not check* (#650). Never asked inside a pass.
  */
+import { ACP_PROFILES } from '@lingtai/agent'
 import { daySpend, daySpendText, startOfLocalDay, type DaySpend } from '@lingtai/conductor'
 import { CeilingUnchecked, type CeilingPort } from '@lingtai/daemon'
 import { todaysCeiling, type ControlState } from '@lingtai/domain'
 import { machineDayCeiling } from '@lingtai/env'
 import { eventStore, type EventStore } from '@lingtai/event-store'
-import { projectionLagEffect, readRateSnapshot, readSpendEffect, type ProjectionLag } from '@lingtai/projector'
+import {
+  projectionLagEffect,
+  readRateSnapshot,
+  readSpendEffect,
+  type ProjectionLag,
+  type SpendRow,
+} from '@lingtai/projector'
 import { Cause, Effect } from 'effect'
 
 import { lift, recovering } from './exit.ts'
@@ -191,12 +198,28 @@ export const readDaySpendTrusted = (
  */
 export const readDaySpend = (
   now: Date = new Date(),
-): Effect.Effect<{ day: DaySpend; ceilingUsd: number | undefined }, unknown> =>
+): Effect.Effect<{ day: DaySpend; ceilingUsd: number | undefined; unpricedByNature: number }, unknown> =>
   Effect.gen(function* () {
     const ceilingUsd = machineDayCeiling()
     const rows = yield* readSpendEffect({ since: startOfLocalDay(now) })
-    return { day: daySpend(rows, now, readRateSnapshot()), ceilingUsd }
+    return { day: daySpend(rows, now, readRateSnapshot()), ceilingUsd, unpricedByNature: unpricedByNature(rows, now) }
   })
+
+/**
+ * How many of today's runs `daySpend` calls unknown (the same three tests) that
+ * ran on an ACP runtime: those never report a cost, and doctor states that once
+ * in the runtime's NOTE. A runtime this build does not know is not counted here.
+ */
+export function unpricedByNature(rows: readonly SpendRow[], now: Date): number {
+  const since = startOfLocalDay(now).getTime()
+  return rows.filter(
+    (row) =>
+      row.at.getTime() >= since &&
+      row.costUsd === null &&
+      row.estimatedUsd === null &&
+      Object.hasOwn(ACP_PROFILES, row.runtime),
+  ).length
+}
 
 /** The one sentence `status` prints, with the unknown runs' reasons beside it; a failure to read is said, not hidden, and carries no list. */
 export const daySpendLine = (

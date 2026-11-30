@@ -206,9 +206,9 @@ describe('renderReadyLine without a recipe (#755)', () => {
 
   it('drops the recipe part on every outcome', () => {
     const lines = [
-      renderReadyLine({ report: REPORT, toFix: { count: 0, failed: false } }),
-      renderReadyLine({ report: REPORT, toFix: { count: 2, failed: false } }),
-      renderReadyLine({ report: REPORT, toFix: { count: 2, failed: true } }),
+      renderReadyLine({ report: REPORT, toFix: { problems: 0, warnings: 0 } }),
+      renderReadyLine({ report: REPORT, toFix: { problems: 0, warnings: 2 } }),
+      renderReadyLine({ report: REPORT, toFix: { problems: 2, warnings: 0 } }),
       renderReadyLine({ threw: 'boom' }),
     ].map(stripColour)
     for (const line of lines) expect(line).not.toContain('recipe:')
@@ -226,7 +226,7 @@ describe('renderReadyLine', () => {
   const ready = (r: DoctorReport) => {
     const bad = r.results.filter((x) => x.status === 'fail').length
     const warn = r.results.filter((x) => x.status === 'warn').length
-    return { report: r, toFix: { count: bad + warn, failed: bad > 0 } }
+    return { report: r, toFix: { problems: bad, warnings: warn } }
   }
 
   it('is ready with doctor’s count when nothing is left to fix', () => {
@@ -234,9 +234,9 @@ describe('renderReadyLine', () => {
     expect(line).toMatch(/^✓ ready — doctor: all 27 passed · .*recipe: \/r\.yml$/)
   })
 
-  it('is ready with N to fix on warnings alone', () => {
+  it('is ready with the warning count on warnings alone', () => {
     const line = stripColour(renderReadyLine(ready(report([result('warn', 'a'), result('warn', 'b')])), '/r.yml'))
-    expect(line).toBe('✓ ready · 2 to fix · recipe: /r.yml')
+    expect(line).toBe('✓ ready · 2 warnings · recipe: /r.yml')
   })
 
   it('is not ready on a failure, and never says ready', () => {

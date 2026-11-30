@@ -106,7 +106,7 @@ export function table(
   return [line(header.map((h) => paint.muted(h))), ...rows.map(line)]
 }
 
-/** The width of the label column in the short view: `[problem]` and ` PROBLEM `. */
+/** The width of the label column in the short view: `[problem]` and ` PROBLEM `, `[warning]` and ` WARNING ` — the same width. */
 export const LABEL_COLUMN = 9
 
 /** A label right-aligned in the column. Padded from the plain word's width, since the rendered badge carries escapes. */

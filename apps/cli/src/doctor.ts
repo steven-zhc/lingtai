@@ -1284,7 +1284,7 @@ export interface DoctorReach {
   /** The canary (#1159): required for the same reason, and `lingtai doctor` passes the real one. */
   sandboxCanary: () => Effect.Effect<CanaryResult>
   hostFacts?: HostFactsEffect
-  spend?: () => Effect.Effect<{ day: DaySpend; ceilingUsd: number | undefined }, unknown>
+  spend?: () => Effect.Effect<{ day: DaySpend; ceilingUsd: number | undefined; unpricedByNature?: number }, unknown>
   /** The `account: <runtime>` rows, injectable so a unit test reads no store (#1009). */
   accounts?: () => Effect.Effect<CheckResult[]>
   /** Model-only Codex configuration, injectable so doctor tests never read machine credentials. */
@@ -2264,11 +2264,15 @@ function endStepRow(
  */
 /**
  * Today's spend against `limits.day_usd` (#637). `warn` when a ceiling is set
- * and runs reported no cost: the ceiling cannot see them (#332). `fail` only
+ * and runs reported no cost: the ceiling cannot see them (#332). Runs of an ACP
+ * runtime are left out: they never report one, and its NOTE says so. `fail` only
  * where the figure is malformed.
  */
 export function spendToday(
-  read: () => Effect.Effect<{ day: DaySpend; ceilingUsd: number | undefined }, unknown> = () => readDaySpend(),
+  read: () => Effect.Effect<
+    { day: DaySpend; ceilingUsd: number | undefined; unpricedByNature?: number },
+    unknown
+  > = () => readDaySpend(),
   /** The control stream, failing where it cannot be read. No default: a unit test must not read the machine's store. */
   control: () => Effect.Effect<ControlState, unknown> = () =>
     Effect.fail(new Error('the control stream was not offered')),
@@ -2301,14 +2305,16 @@ export function spendToday(
     // The short view draws one line of a row that is not `ok`, so everything the ceiling has to say shares it.
     const headline = [reachedText, raisedText, unreadText].filter((l): l is string => l !== null).join(' · ')
     return yield* recovering(
-      Effect.map(read(), ({ day, ceilingUsd: configuredUsd }): CheckResult => {
+      Effect.map(read(), ({ day, ceilingUsd: configuredUsd, unpricedByNature = 0 }): CheckResult => {
         const ceilingUsd = state === null ? configuredUsd : todaysCeiling(state, at, configuredUsd)
         const sentence = daySpendText(day, ceilingUsd)
-        if (ceilingUsd !== undefined && day.unknown > 0) {
+        // An ACP runtime's runs are unpriced by nature, and its own NOTE says so once.
+        const unseen = day.unknown - unpricedByNature
+        if (ceilingUsd !== undefined && unseen > 0) {
           return {
             name,
             status: 'warn',
-            title: `${day.unknown} of today's runs reported no cost`,
+            title: `${unseen} of today's runs reported no cost`,
             detail: [...(headline === '' ? [] : [headline]), `the daily ceiling cannot see them`, sentence].join('\n'),
           }
         }
@@ -2925,8 +2931,8 @@ export function recipeRow(f: ProjectFilter, dispatched: string, signedIn: readon
  * the detail says which.
  *
  * Here rather than in the schema: whether a limit binds is a fact about the
- * recipe *and* the adapter, which a field's parse cannot see. A `fail` is how the
- * schema's acceptance stops being silent.
+ * recipe *and* the adapter, which a field's parse cannot see. A `warn` (a `fail`
+ * when nothing bounds the run) is how the schema's acceptance stops being silent.
  */
 /**
  * An ACP agent runs unpriced: it reports tokens and no dollars, and names no
@@ -3021,12 +3027,15 @@ export function limitsRow(project: string, recipe: Recipe, capabilities: Runtime
         (ignored.includes('usd') ? '. usd also clears by deleting runtime.limits.run.usd' : '')
   return {
     name,
-    status: 'fail',
-    title: `${project}'s ${capabilities.id} ignores a limit its recipe sets`,
+    status: applied.length > 0 ? 'warn' : 'fail',
+    title:
+      applied.length > 0
+        ? `${project}: ${ignored.join(' and ')} does not apply to ${capabilities.id}`
+        : `${project}'s ${capabilities.id} ignores a limit its recipe sets`,
     detail:
-      `${carries}, so the recipe declares a spend nothing will stop\n` +
+      `${carries}, and the runtime does not apply ${applied.length > 0 ? 'it' : 'any limit'}\n` +
       `${detail} — ` +
-      // Both are red; which one this is decides what an overspending run costs.
+      // A warning while something still bounds a run; a failure when nothing does.
       (applied.length === 0
         ? 'Nothing will stop a run of this project at all. '
         : `What still stops one is ${applied.join(' and ')}, and not ${ignored.join(' or ')}. `) +
@@ -4591,15 +4600,22 @@ export function renderDoctor(report: DoctorReport, opts: { verbose?: boolean; ne
   if (!verbose) {
     const todo = toFix(report.results)
     const tail = `${report.notChecked} not checked here · ${report.deferred} not implemented yet`
+    const problems = todo.filter((t) => t.status === 'fail').length
+    const warnings = todo.length - problems
     lines.push(
       todo.length === 0
         ? `${paint.pass(`all ${report.ok} passed`)} · ${tail}`
-        : `${todo.some((t) => t.status === 'fail') ? paint.fail(`${todo.length} to fix`) : `${todo.length} to fix`} · ${paint.pass(`${report.ok} passed`)} · ${tail}`,
+        : [
+            ...(problems > 0 ? [paint.fail(`${problems} to fix`)] : []),
+            ...(warnings > 0 ? [`${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`] : []),
+            paint.pass(`${report.ok} passed`),
+            tail,
+          ].join(' · '),
     )
     for (const t of todo) {
       lines.push(
         '',
-        `${labelled(badge(t.status, 'problem'), 'problem')} ${t.status === 'fail' ? `${symbol.fail()} ` : ''}${t.title ?? t.name}  ${paint.muted(`· ${t.areas.join(', ').toLowerCase()}`)}`,
+        `${labelled(badge(t.status, t.status === 'fail' ? 'problem' : 'warning'), t.status === 'fail' ? 'problem' : 'warning')} ${t.status === 'fail' ? `${symbol.fail()} ` : ''}${t.title ?? t.name}  ${paint.muted(`· ${t.areas.join(', ').toLowerCase()}`)}`,
         `${' '.repeat(LABEL_COLUMN + 1)}${t.detail.split('\n')[0]}`,
         ...(t.fix === undefined
           ? []
@@ -4673,10 +4689,11 @@ interface ToFix {
   areas: string[]
 }
 
-/** How many blocks the short view draws, and whether any of them is a failure — what the ready line is decided on. */
-export function toFixSummary(report: DoctorReport): { count: number; failed: boolean } {
+/** How many problem blocks and how many warning blocks the short view draws — what the ready line is decided on; only a problem is a thing to fix. */
+export function toFixSummary(report: DoctorReport): { problems: number; warnings: number } {
   const todo = toFix(report.results)
-  return { count: todo.length, failed: todo.some((t) => t.status === 'fail') }
+  const problems = todo.filter((t) => t.status === 'fail').length
+  return { problems, warnings: todo.length - problems }
 }
 
 /**

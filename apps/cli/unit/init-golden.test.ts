@@ -93,7 +93,7 @@ async function run(extra: string[] = []): Promise<{ code: number; lines: string[
     history: async () => [],
     doctor: async () => ({
       report: { ok: 3, notChecked: 0, deferred: 0 },
-      toFix: { count: 0, failed: false },
+      toFix: { problems: 0, warnings: 0 },
       blocks: 'doctor: 3 ok, 0 not checked here, 0 not implemented yet, 0 failed',
     }),
   }
