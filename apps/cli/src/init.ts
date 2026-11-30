@@ -136,7 +136,7 @@ import type { EventStore } from '@lingtai/event-store/store'
 import { ghStatusEffect, liveGh, type GhRun, type GhStatus } from '@lingtai/github'
 import { loadAllProjectsEffect, projectsOnDisk, recipePath, recipeText, recipeValue } from '@lingtai/project'
 import { kindsOf, resolveSource, ticketSourceOf, type SignedIn } from '@lingtai/recipe'
-import { machineRows } from '@lingtai/setup'
+import { machineRows, savedPhrases } from '@lingtai/setup'
 import { runSetupList, writeGithubAuth, writeStore, type SetupReader } from '@lingtai/setup'
 import { askRuntimesEffect, runtimeStateSentence, type RuntimeFound } from '@lingtai/setup'
 import { Effect } from 'effect'
@@ -168,7 +168,7 @@ import { type RawStdin, waitForKeypress } from './keypress.ts'
 import { askTokenFor, machineSetup, registeredRecipes } from './machine-askers.ts'
 import { addSteps, githubInitSteps, type Here, hereSteps, type IssueTakes, localInitSteps } from './next-steps.ts'
 import { heading, keyValues, renderNextBlock, renderNextLine, section, symbol } from './output.ts'
-import { interactivity, liveAsk, liveFrame, liveSpin, refusal } from './prompt.ts'
+import { interactivity, liveAsk, liveFrame, liveSpin, refusal, runAgainTail, savedSentence } from './prompt.ts'
 import { spunEffect, type QuestionWorld } from './question.ts'
 import { issueTakeOf, type LeftBehind } from './setup-card.ts'
 import { DOCTOR_VERBOSE, liveSetupDoctorEffect, printSetupEndEffect, type SetupDoctor } from './setup-end.ts'
@@ -479,7 +479,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
     const keptNow = () => {
       const now = storeChoice(world.env, machineFor(world, path))
       homeIsNewNow = !hadConfig && world.machine.read(path) !== null
-      return initKept({ choice: now, configPath: path, startedWithConfig: hadConfig, wrote: homeIsNewNow })
+      return startOverFor({ choice: now, configPath: path, startedWithConfig: hadConfig, wrote: homeIsNewNow })
     }
     const defaults = flags['defaults'] !== undefined
     const listed = yield* runSetupList(
@@ -491,7 +491,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
           flush()
           world.log(paint.fail(line))
         },
-        kept: (written) => (written.length === 0 ? { kept: 'Nothing was written' } : keptNow()),
+        kept: (written) => ({ kept: savedSentence(savedPhrases(machine.list, written)), ...keptNow() }),
       }),
     )
     if (listed.refused !== undefined) return stop(listed.refused)
@@ -506,7 +506,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
       storeSwitched(storeLeft, beforeStore, read)
     }
     const homeIsNew = !hadConfig && world.machine.read(path) !== null
-    const storeKept = initKept({
+    const storeKept = startOverFor({
       choice: storeNow,
       configPath: path,
       startedWithConfig: hadConfig,
@@ -674,9 +674,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
     // function with its own return type annotation sidesteps that.
     const boardSoFar = (): BoardStart | null => boardResult
     const boardRefused = (why: string): number =>
-      stop(
-        `the board did not start — ${why}. Everything chosen above is kept, and lingtai init again continues from here`,
-      )
+      stop(`the board did not start — ${why}. ${runAgainTail('lingtai init')}`)
 
     // *this machine* alone, for a GitHub run that has no repository yet: no project group, and a ready
     // line without a recipe. `how` is the one row about GitHub.
@@ -753,7 +751,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
         history: world.history,
         // The store above is already written by the time this runs — the same
         // reason `askFirstProject` carries this sentence (#394 finding 2).
-        kept: storeKept.kept,
+        kept: savedSentence(savedPhrases(machine.list, listed.entries)),
         ...(storeKept.startOver === undefined ? {} : { startOver: storeKept.startOver }),
         command: 'lingtai init',
         // `init`'s only (first-project.ts): a configured App already answers
@@ -1139,29 +1137,22 @@ function confirm(
  * amber: nothing here needs doing.
  */
 /**
- * What Ctrl+C at a question after the store is written says is kept (#762).
- * `startOver` is set only on a home that had no `config.yml` and where this run
- * wrote one — the files it names are then all this run made. It never names the
- * URL: a Postgres `database.url` carries a password.
+ * How to start over after Ctrl+C at a question (#762): set only on a home that had no `config.yml` and where this
+ * run wrote one — the files it names are then all this run made. What was saved is `savedSentence`'s, from the list's
+ * own entries; it never names a Postgres URL, which carries a password.
  */
-export function initKept(o: { choice: StoreChoice; configPath: string; startedWithConfig: boolean; wrote: boolean }): {
-  kept: string
+export function startOverFor(o: {
+  choice: StoreChoice
+  configPath: string
+  startedWithConfig: boolean
+  wrote: boolean
+}): {
   startOver?: string
 } {
-  if (o.startedWithConfig) return { kept: "this machine's store and projects are unchanged" }
-  if ('refused' in o.choice) return { kept: 'the store chosen above is kept' }
-  if (o.choice.store === 'postgres') {
-    if (!o.wrote) return { kept: `the store is kept, Postgres, chosen by ${o.choice.from}` }
-    return {
-      kept: `the store is kept, Postgres, chosen in ${o.configPath}`,
-      startOver: 'to start over, delete that file',
-    }
-  }
-  const db = o.choice.path
-  if (!o.wrote) return { kept: `the store is kept, SQLite at ${db}, chosen by ${o.choice.from}` }
+  if (o.startedWithConfig || !o.wrote || 'refused' in o.choice) return {}
+  if (o.choice.store === 'postgres') return { startOver: `to start over, delete ${o.configPath}` }
   return {
-    kept: `the store is kept, SQLite at ${db}, chosen in ${o.configPath}`,
-    startOver: `to start over, delete those two files, and the -wal and -shm files beside the database if they exist`,
+    startOver: `to start over, delete ${o.configPath} and ${o.choice.path}, and the -wal and -shm files beside the database if they exist`,
   }
 }
 

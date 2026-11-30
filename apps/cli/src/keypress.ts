@@ -1,3 +1,5 @@
+import { runAgainTail } from './prompt.ts'
+
 /**
  * The live `pressed` behind `waitForApp`'s "press Create on that page, or any
  * key here to skip" (#393, #394) — resolving on the first keypress at a real
@@ -34,7 +36,7 @@ export interface RawStdin {
 export function waitForKeypress(
   stdin: RawStdin,
   signal: AbortSignal,
-  resumeLine = 'lingtai init again continues from here',
+  resumeLine = runAgainTail('lingtai init'),
 ): Promise<void> {
   return new Promise((resolve) => {
     if (!stdin.isTTY) {
@@ -57,7 +59,7 @@ export function waitForKeypress(
       // Ctrl+C in raw mode arrives as this byte, not SIGINT — and must never count as a skip.
       if (data.toString('utf8') === '\x03') {
         done()
-        console.log(`\nstopped — nothing further was asked, and ${resumeLine}`)
+        console.log(`\nstopped — nothing further was asked; ${resumeLine}`)
         process.exit(130)
       }
       done()
@@ -81,7 +83,7 @@ export function waitForKeypress(
     const discard = (data: Buffer) => {
       if (data.toString('utf8') === '\x03') {
         done()
-        console.log(`\nstopped — nothing further was asked, and ${resumeLine}`)
+        console.log(`\nstopped — nothing further was asked; ${resumeLine}`)
         process.exit(130)
       }
     }

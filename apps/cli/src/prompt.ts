@@ -11,6 +11,7 @@ import { stripVTControlCharacters, styleText } from 'node:util'
 import { PasswordPrompt } from '@clack/core'
 import * as clack from '@clack/prompts'
 import { paint } from '@lingtai/env/colour'
+import { RERUN_OFFERS_100 } from '@lingtai/setup'
 
 import type { AskShape } from './question.ts'
 
@@ -57,26 +58,21 @@ export async function askConfirm(
   return answer(await clack.confirm({ message, initialValue }))
 }
 
-/** What Ctrl+C at a question says: what is already written, that this answer was not, and how to go on or start over. */
-export function stoppedAtQuestion(shape: Pick<AskShape, 'kept' | 'startOver' | 'command'> = {}): string {
-  const again = shape.command === undefined ? 'running the command again' : `${shape.command} again`
-  const over = shape.startOver === undefined ? '' : ` ${shape.startOver}.`
-  return `stopped at the question — ${shape.kept ?? 'Nothing was written'}. ${again} continues from here.${over}`
+/** There is no resume (0125 §9): a rerun starts at the first question, and what was saved is its default. */
+export function runAgainTail(command?: string, savedIsDefault = true): string {
+  const again = `${command === undefined ? 'run it' : `run ${command}`} again to start over`
+  return savedIsDefault ? `${again}; what was saved is the default` : again
 }
 
-/**
- * Work a caller needs done before Ctrl+C at a question ends the process: `liveAsk` exits directly, which never
- * interrupts an Effect fiber, so what a rerun answered is kept here (#1473). It resolves to the sentence saying what it
- * wrote (null when there was nothing to write) and rejects with the sentence saying why it could not: the message
- * under the question is printed after it, so it never says "nothing was written" over a write. Returns the way to
- * take it back out.
- */
-const beforeCancelExit = new Set<() => Promise<string | null>>()
-export function onCancelExit(keep: () => Promise<string | null>): () => void {
-  beforeCancelExit.add(keep)
-  return () => {
-    beforeCancelExit.delete(keep)
-  }
+/** What a stop says is already written: the saved values in the card's words, and that no project was. */
+export function savedSentence(saved: readonly string[]): string {
+  return saved.length === 0 ? 'nothing was written' : `saved ${saved.join(', ')}; nothing of the project was written`
+}
+
+/** What Ctrl+C at a question says: what is already written, that this answer was not, and how to start over. */
+export function stoppedAtQuestion(shape: Pick<AskShape, 'kept' | 'startOver' | 'command'> = {}): string {
+  const over = shape.startOver === undefined ? '' : ` ${shape.startOver}.`
+  return `stopped at the question — ${shape.kept ?? 'nothing was written'}. ${runAgainTail(shape.command, !(shape.kept ?? '').includes(RERUN_OFFERS_100))}.${over}`
 }
 
 /** The width of `◆  `, the lead every drawn line carries. */
@@ -278,13 +274,7 @@ export async function liveAsk(
             ...streams,
           })
   if (clack.isCancel(typed)) {
-    const settled = await Promise.allSettled([...beforeCancelExit].map((keep) => keep()))
-    const said = settled.flatMap((r) => (r.status === 'fulfilled' && r.value !== null ? [r.value] : []))
-    const failed = settled.flatMap((r) =>
-      r.status === 'rejected' ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : [],
-    )
-    if (failed.length > 0) console.log(`\nstopped at the question — ${failed.join('; ')}`)
-    else console.log(`\n${stoppedAtQuestion(said.length > 0 ? { ...shape, kept: said.join('; ') } : shape)}`)
+    console.log(`\n${stoppedAtQuestion(shape)}`)
     frame.end()
     process.exit(130)
   }

@@ -28,7 +28,7 @@ export interface AskShape {
   kept?: string | undefined
   /** How to start over, said only on Ctrl+C and never in a refusal. */
   startOver?: string | undefined
-  /** The command that was run, so the line can say it continues from here. */
+  /** The command that was run, so the line can name the command to run again. */
   command?: string | undefined
   /** Why the default is what it is — printed by a front end only when it actually draws the question. */
   why?: readonly string[] | undefined
