@@ -168,6 +168,21 @@ describe('the read, with concurrency', () => {
     expect(all.map((r) => r.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
   })
 
+  it('with `merged: 5`, a closed PR counts toward the five', async () => {
+    const { readProjectPrs } = await import('../src/lib/prs.ts')
+    const { store, read } = await tenMerged()
+    // PR 9 is closed instead of merged: replace its stream.
+    await store.append(prStream('p', 11), 0, [requested])
+    await store.append(prStream('p', 11), 1, [
+      { type: 'PrClosed', actor: 'conductor', data: { headSha: 'a'.repeat(40) } },
+    ])
+    await recordPrNumber(store, 'p', 11)
+    read.length = 0
+    const reads = await Effect.runPromise(readProjectPrs('p', store, { merged: 5 }))
+    expect(reads.map((r) => r.n)).toEqual([7, 8, 9, 10, 11])
+    expect(read.every((id) => ![1, 2, 3, 4, 5, 6].map((n) => prStream('p', n)).includes(id))).toBe(true)
+  })
+
   it('with `merged: 5`, a draft above the merged PRs is read and not counted or returned', async () => {
     const { readProjectPrs } = await import('../src/lib/prs.ts')
     const { store, read } = await tenMerged()
@@ -552,6 +567,45 @@ describe('prBoard', () => {
     const card = cards(prBoard(input([{ n: 2, pr: p }])), 'progress')[0]!
     expect(card.chips.find((c) => c.step === 'summary')).toMatchObject({ status: 'skipped', text: 'summary — skipped' })
     expect(card.meta).toContain('no summary: the project is locked')
+  })
+
+  it('puts a closed PR in the last column beside the merged ones, newest first, marked closed', () => {
+    const at = new Date('2026-11-19T00:00:00Z')
+    const view = prBoard(
+      input(
+        [
+          {
+            n: 1,
+            pr: pr(1, {
+              status: 'merged',
+              tickets: [tk(1)],
+              mergedTickets: ['1'],
+              mergedExact: true,
+              ended: { how: 'host', headSha: 'h', mergeSha: 'm', seq: 1n, at: new Date('2026-11-18T00:00:00Z') },
+            }),
+          },
+          {
+            n: 2,
+            pr: pr(2, {
+              status: 'closed',
+              tickets: [tk(3)],
+              ended: { how: null, headSha: 'h', mergeSha: null, seq: 2n, at },
+            }),
+          },
+        ],
+        [],
+      ),
+    )
+    const c = col(view, 'merged')
+    expect(view.columns[4]!.title).toBe('Merged')
+    expect((c.cards as CardView[]).map((x) => x.name)).toEqual(['PR 2', 'PR 1'])
+    const closed = c.cards[0] as CardView
+    expect(closed).toMatchObject({ tone: 'closed', pill: 'closed' })
+    expect(closed.href).toMatch(/\/pr\/2$/)
+    expect(closed.sub).toEqual(['11-19 · closed without merging — its tickets are back in the draft'])
+    expect(closed.slips.map((x) => x.ticket)).toEqual(['3'])
+    expect(JSON.stringify(closed)).not.toMatch(/Closes/)
+    expect(c.count).toBe(2)
   })
 
   it('counts and draws on a merged card only what the merged head held', () => {
