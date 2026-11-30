@@ -161,7 +161,10 @@ function agentsRow(runtimes: readonly RuntimeFound[]): string {
   return runtimes.map((r) => `${r.id} ${mark(r)}`).join('  ')
 }
 
-type Row = readonly [label: string, value: string]
+type Row = readonly [label: string, value: string, notes?: readonly string[]]
+
+/** One `SetupRow` as a drawn row: the list and the card both go through this, so they cannot drift (0125 §9). */
+const rowOf = (r: SetupRow): Row => [r.label, r.text, r.notes ?? []]
 
 export interface DrawnGroup {
   title: string
@@ -177,7 +180,10 @@ export function drawGroups(groups: readonly DrawnGroup[]): string[] {
   return groups.flatMap((g, i) => [
     ...(i === 0 ? [] : ['']),
     g.title,
-    ...g.rows.map(([label, value]) => `  ${paint.muted(label)}${' '.repeat(column - width(label))}${value}`),
+    ...g.rows.flatMap(([label, value, notes]) => [
+      `  ${paint.muted(label)}${' '.repeat(column - width(label))}${value}`,
+      ...(notes ?? []).map((n) => `${' '.repeat(2 + column)}${paint.muted(n)}`),
+    ]),
   ])
 }
 
@@ -185,7 +191,7 @@ export function drawGroups(groups: readonly DrawnGroup[]): string[] {
 function groupsOf(rows: readonly SetupRow[]): DrawnGroup[] {
   return SETUP_GROUPS.map(({ group, title }) => ({
     title,
-    rows: rows.filter((r) => r.group === group).map((r): Row => [r.label, r.text]),
+    rows: rows.filter((r) => r.group === group).map(rowOf),
   })).filter((g) => g.rows.length > 0)
 }
 
@@ -231,7 +237,7 @@ export function renderSetupCard(facts: SetupCardFacts): string {
     }
     for (const { group, title } of SETUP_GROUPS) {
       if (group === 'machine') continue
-      const rows = [...facts.rows.filter((r) => r.group === group).map((r): Row => [r.label, r.text]), ...extra(title)]
+      const rows = [...facts.rows.filter((r) => r.group === group).map(rowOf), ...extra(title)]
       if (rows.length > 0) groups.push({ title, rows })
     }
   }

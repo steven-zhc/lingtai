@@ -43,6 +43,8 @@ export interface SetupRow {
   text: string
   group: SetupGroup
   changed: boolean
+  /** Muted sub-lines under the row (#1554); absent where there are none. Never part of `changed`. */
+  notes?: readonly string[]
 }
 
 export type SetupGroup = 'machine' | 'project' | 'attempt' | 'tickets' | 'limits'
@@ -65,6 +67,8 @@ export interface Presentation<C> {
   value: (ctx: C) => unknown
   format: (value: unknown, ctx: C) => string
   diff?: (before: unknown, value: unknown, ctx: C) => string
+  /** Plain-text facts drawn under the row; the renderer paints them. Not compared by `changed`. */
+  notes?: (ctx: C) => readonly string[]
 }
 
 export function setupRows<C>(list: readonly SetupQuestion<C>[], ctx: C): SetupRow[] {
@@ -76,11 +80,13 @@ export function setupRows<C>(list: readonly SetupQuestion<C>[], ctx: C): SetupRo
       const before = p.before(ctx)
       const value = p.value(ctx)
       const changed = before !== undefined && JSON.stringify(before) !== JSON.stringify(value)
+      const notes = p.notes?.(ctx) ?? []
       return {
         id: q.id,
         label: p.label,
         group: p.group,
         changed,
+        ...(notes.length === 0 ? {} : { notes }),
         text: changed
           ? (p.diff?.(before, value, ctx) ?? `${p.format(before, ctx)} → ${p.format(value, ctx)}`)
           : p.format(value, ctx),
