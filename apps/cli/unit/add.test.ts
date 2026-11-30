@@ -207,6 +207,53 @@ describe('addFlow at a TTY asks the project and recipe questions, and nothing be
   })
 })
 
+describe('add <a directory> names the --local command (#1537)', () => {
+  const run = async (positional: string, exists: (path: string) => Effect.Effect<boolean, unknown>) => {
+    const h = ttyHarness()
+    const probed: string[] = []
+    h.world.project.exists = (path) => {
+      probed.push(path)
+      return exists(path)
+    }
+    // The slug refusal is thrown to the host's edge rather than said through world.error.
+    let thrown = ''
+    const code = await addFlow({ positional, flags: {}, repeated: {} }, h.world).catch((e: unknown) => {
+      thrown = String(e)
+      return 1
+    })
+    return { code, probed, errors: [...h.errors, thrown].join('\n') }
+  }
+
+  it('an existing directory is refused with the --local command', async () => {
+    const r = await run('/some/existing/dir', (p) => Effect.succeed(p === '/some/existing/dir/'))
+    expect(r.code).toBe(1)
+    expect(r.errors).toContain('lingtai add --local /some/existing/dir')
+  })
+
+  it('a valid slug never asks exists', async () => {
+    const r = await run('owner/repo', () => Effect.succeed(true))
+    expect(r.probed).toEqual([])
+    expect(r.errors).not.toContain('--local')
+  })
+
+  it('a path that does not exist still says is not owner/repo', async () => {
+    const r = await run('/no/such/dir', () => Effect.succeed(false))
+    expect(r.code).toBe(1)
+    expect(r.errors).toContain('is not owner/repo')
+  })
+
+  it('a file (the slash probe fails) still says is not owner/repo', async () => {
+    const r = await run('/some/file', (p) => Effect.succeed(p === '/some/file'))
+    expect(r.errors).toContain('is not owner/repo')
+  })
+
+  it('an exists that fails gives no hint', async () => {
+    const r = await run('/denied/dir', () => Effect.fail(new Error('EACCES')))
+    expect(r.errors).toContain('is not owner/repo')
+    expect(r.errors).not.toContain('--local')
+  })
+})
+
 describe('a GitHub add ends on the card, not on a dump of every setting (#755)', () => {
   function githubHarness(over: { doctorFails?: boolean; warnings?: string[] } = {}) {
     const h = ttyHarness()

@@ -56,7 +56,7 @@ import {
 } from './first-project.ts'
 import { githubIssueForms, type IssueForms } from './issue-forms.ts'
 import { liveMachineWorld, machineSetup } from './machine-askers.ts'
-import { addSteps } from './next-steps.ts'
+import { addSteps, shellWord } from './next-steps.ts'
 import { renderNextBlock, renderNextLine } from './output.ts'
 import { interactivity, liveAsk, liveSpin } from './prompt.ts'
 import { questionEffect } from './question.ts'
@@ -183,6 +183,20 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
       world.error(
         `lingtai add ${positional[0]} and --${flag} ${flags[flag]} name two different projects. Pass one or the ` +
           'other. Nothing was written',
+      )
+      return 1
+    }
+  }
+  // A positional that is not a slug but names a directory was meant for `--local`
+  // (#1537). The slug is tested first, purely, so a valid one never reaches `exists`;
+  // the probe is `<path>/` so a regular file (ENOTDIR) is not a directory, and a probe
+  // that fails is no hint.
+  if (positional[0] !== undefined && flags['local'] === undefined && slugRepo(positional[0]) === null) {
+    const probe = positional[0].endsWith('/') ? positional[0] : `${positional[0]}/`
+    const isDirectory = yield* world.project.exists(probe).pipe(Effect.orElseSucceed(() => false))
+    if (isDirectory) {
+      world.error(
+        `${positional[0]} is a directory — for a local project run lingtai add --local ${shellWord(positional[0])}`,
       )
       return 1
     }
