@@ -665,8 +665,76 @@ describe('the writer and the reviewer', () => {
     expect(ctx.log.some((l) => l.includes('codex'))).toBe(true)
     const refused = await walk(some, { flags: { ...DEFAULTS, agent: 'codex' } })
     expect(refused.result.refused).toContain('choose one of claude-code')
+    // Copilot is signed in and a legal writer (#1540): accepted, and never "installed but does not start".
     const copilot = await walk(some, { flags: { ...DEFAULTS, agent: 'copilot' } })
-    expect(copilot.result.refused).toContain('choose one of claude-code')
+    expect(copilot.result.refused).toBeUndefined()
+    const asReviewer = await walk(some, { flags: { ...DEFAULTS, reviewer: 'copilot' } })
+    expect(asReviewer.result.refused).toContain('copilot is offered as the writer only')
+    expect(asReviewer.result.refused).not.toContain('does not start')
+  })
+
+  describe('an implement-only writer (#1540)', () => {
+    const three = ports({ runtimes: Effect.succeed([found('claude-code'), found('codex'), found('copilot')]) })
+    const resolves = (pending: readonly RecipeChange[]) => {
+      const t = textOf(pending)
+      return projectView(draftOf(t), []).resolved() !== null
+    }
+
+    it('offers copilot as the writer, defaults to claude-code, and offers the reviewer only those that review', async () => {
+      const { ctx, entry } = await walk(three, { flags: DEFAULTS })
+      expect(entry('writer')).toMatchObject({ after: 'claude-code' })
+      expect(entry('reviewer')).toMatchObject({ after: 'codex' })
+      expect(ctx.log.filter((l) => l.includes('copilot is offered as the writer only'))).toHaveLength(1)
+      const bad = await walk(three, { flags: { ...DEFAULTS, reviewer: 'copilot' } })
+      expect(bad.result.refused).toContain('choose one of claude-code, codex, or none')
+    })
+
+    it('writes runtime.agent as the first runtime that can review, drops the judge, and resolves', async () => {
+      const { ctx, result } = await walk(three, { flags: { ...DEFAULTS, agent: 'copilot' } })
+      expect(result.refused).toBeUndefined()
+      const written = textOf(ctx.pending)
+      expect(keyIn(written, ['steps', 'implement', 0, 'agent'])).toBe('copilot')
+      expect(keyIn(written, ['runtime', 'agent'])).toBe('claude-code')
+      expect(written).not.toContain('judge:')
+      expect(resolves(ctx.pending)).toBe(true)
+    })
+
+    it('says no agent judge on the findings row when a rerun switches the writer to copilot', async () => {
+      const start = await firstRunText({}, {})
+      const { ctx } = await walk(three, { start, flags: { ...DEFAULTS, agent: 'copilot' } })
+      const p = projectList(three).find((q) => q.id === 'findings-judge')!.presentation!
+      expect(p.diff!(p.before(ctx), p.value(ctx), ctx)).toBe('claude-code → no agent judge')
+    })
+
+    it('repairs a hand-written implement-only runtime.agent, and keeps a good one beside a kept copilot', async () => {
+      const start = await firstRunText(three.runtimes === undefined ? {} : { runtimes: three.runtimes }, {
+        agent: 'copilot',
+      })
+      const kept = await walk(three, { start, flags: DEFAULTS })
+      expect(paths(kept.ctx.pending)).not.toContain('runtime.agent')
+      const broken = start.replace(/(runtime:\n(?:.*\n)*?\s+agent: )claude-code/, '$1copilot')
+      const repaired = await walk(three, { start: broken, flags: DEFAULTS })
+      expect(repaired.ctx.pending).toContainEqual({ path: ['runtime', 'agent'], value: 'claude-code' })
+    })
+
+    it('refuses before the writer question when only copilot is signed in, writing nothing', async () => {
+      const only = ports({ runtimes: Effect.succeed([found('claude-code', 'signed-out'), found('copilot')]) })
+      const { result, ctx } = await walk(only, { flags: DEFAULTS })
+      expect(result.refused).toContain('copilot runs only at `implement`')
+      expect(paths(ctx.pending)).not.toContain('runtime.agent')
+      expect(paths(ctx.pending).some((x) => x.startsWith('steps.implement'))).toBe(false)
+    })
+
+    it('offers antigravity unless the sandbox is required, and says so in the one line', async () => {
+      const ag = ports({ runtimes: Effect.succeed([found('claude-code'), found('antigravity')]) })
+      const open = await walk(ag, { flags: { ...DEFAULTS, agent: 'antigravity' } })
+      expect(open.result.refused).toBeUndefined()
+      expect(open.ctx.log.some((l) => l.includes('antigravity') && l.includes('outside the sandbox'))).toBe(true)
+      const start = editRecipe(await firstRunText(), [{ path: ['sandbox'], value: { enabled: true, required: true } }])
+      const required = await walk(ag, { start, flags: { ...DEFAULTS, agent: 'antigravity' } })
+      expect(required.ctx.log.some((l) => l.includes('antigravity is not offered'))).toBe(true)
+      expect(required.result.refused).toContain('requires the sandbox')
+    })
   })
 
   it('refuses a machine with nothing signed in, with no flag able to change that', async () => {

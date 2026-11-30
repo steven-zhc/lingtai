@@ -11,7 +11,7 @@
  * it is handed do IO. `import type` only from a client component.
  */
 import { everyRuntime } from '@lingtai/agent'
-import { RuntimeId } from '@lingtai/domain'
+import { isUnsandboxableRuntime, RuntimeId } from '@lingtai/domain'
 import { isImplementOnlyAgent, SETUP_KINDS, verdictOf, type HostAnswer } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
@@ -104,6 +104,52 @@ function turnsFor(writer: string | null): number | 'unbounded' {
  */
 export function offeredRuntimes(runtimes: readonly RuntimeFound[]): RuntimeName[] {
   return runtimes.filter((r) => r.signedIn && !isImplementOnlyAgent(r.id)).map((r) => r.id)
+}
+
+/**
+ * The two lists the writer and reviewer questions offer, and why a signed-in runtime is missing from either (#1540).
+ * `writer`: signed in and nameable as the `agent:` at `implement` — every runtime, less an unsandboxable one where
+ * the recipe in force requires the sandbox. `reviewer`: `offeredRuntimes`. `notOffered` holds one sentence per
+ * signed-in runtime that is left out of a list, and `line` is those sentences as the one log line before the writer
+ * question (null when there is nothing to say) — so the line, `runtimeRefusal` and the copilot-only refusal cannot
+ * disagree.
+ */
+export interface RuntimeOffers {
+  writer: RuntimeName[]
+  reviewer: RuntimeName[]
+  notOffered: Partial<Record<RuntimeName, string>>
+  line: string | null
+}
+
+export function runtimeOffers(runtimes: readonly RuntimeFound[], at: { sandboxRequired: boolean }): RuntimeOffers {
+  const signedIn = runtimes.filter((r) => r.signedIn)
+  const barred = (id: string): boolean => at.sandboxRequired && isUnsandboxableRuntime(id)
+  const notOffered: Partial<Record<RuntimeName, string>> = {}
+  for (const r of signedIn) {
+    if (barred(r.id)) {
+      notOffered[r.id] =
+        `${r.id} is not offered — it cannot run sandboxed in this release and this recipe requires the sandbox`
+    } else if (isImplementOnlyAgent(r.id)) {
+      notOffered[r.id] =
+        `${r.id} is offered as the writer only — it runs only at \`implement\`, so it cannot review or judge` +
+        (isUnsandboxableRuntime(r.id) ? ', and it runs outside the sandbox' : '')
+    }
+  }
+  const reasons = Object.values(notOffered)
+  return {
+    writer: signedIn.filter((r) => !barred(r.id)).map((r) => r.id),
+    reviewer: offeredRuntimes(runtimes),
+    notOffered,
+    line: reasons.length === 0 ? null : reasons.join('; '),
+  }
+}
+
+/** Signed in runtimes but none that can review: no `runtime.agent` could be written that resolves (#1540). */
+export function noReviewerRuntimeRefusal(writer: readonly string[]): string {
+  return (
+    `${writer.join(', ')} runs only at \`implement\`; a project also needs claude-code or codex signed in to own ` +
+    'the attempt and review it — sign one in and try again'
+  )
 }
 
 /**

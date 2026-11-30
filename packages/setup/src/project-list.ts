@@ -30,6 +30,7 @@ import {
   followedJudgeIndex,
   followWriterJudgeChanges,
   holdRemovalChanges,
+  isImplementOnlyAgent,
   kindsChanges,
   kindsOf,
   isBuiltInJudge,
@@ -65,7 +66,14 @@ import {
   wholeNumberRefusal,
   DIFFERENT_SOURCE_CLASH,
 } from './project-checks.ts'
-import { defaultAgents, DEFAULT_LIMITS, offeredRuntimes, type Proposal } from './propose-setup.ts'
+import {
+  defaultAgents,
+  DEFAULT_LIMITS,
+  noReviewerRuntimeRefusal,
+  runtimeOffers,
+  type Proposal,
+  type RuntimeOffers,
+} from './propose-setup.ts'
 import type { RuntimeFound, RuntimeName } from './runtimes.ts'
 import { hostsRefusal, parseHosts, SANDBOX_OFF_LINE, sandboxCannotSentence } from './sandbox-step.ts'
 import { LINGTAI_BASE, parseKinds, sandboxChanges } from './setup-answers.ts'
@@ -452,6 +460,25 @@ const readRuntimes = (
         refused: `could not read which agents are signed in — ${errorText(error)}. ${ctx.kept}`,
       }),
     }),
+  )
+
+/**
+ * The writer and reviewer lists, with why a signed-in runtime is left out of either (#1540): the probe, and the
+ * recipe in force's `sandbox.required`. Every question and every check reads this, as does the terminal's offer, so
+ * what a question shows and what its check accepts cannot drift.
+ */
+export const readRuntimeOffers = (
+  ctx: ProjectContext,
+): Effect.Effect<(RuntimeOffers & { runtimes: readonly RuntimeFound[] }) | { refused: string }> =>
+  readRuntimes(ctx).pipe(
+    Effect.map((read) =>
+      'refused' in read
+        ? read
+        : {
+            ...runtimeOffers(read.runtimes, { sandboxRequired: startResolved(ctx)?.recipe.sandbox?.required === true }),
+            runtimes: read.runtimes,
+          },
+    ),
   )
 
 /** What detection read of the project, a failure turned into the refusal that carries the reader's words. */
@@ -962,30 +989,41 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     fromFlags: (flags) => flags['agent'] ?? null,
     inForce: (ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         // A probe that failed cannot be asked past: refused with the port's words.
         if ('refused' in read) return { fault: read.refused, from: 'file', fatal: true } satisfies InForce
         const runtimes = read.runtimes
         // Every runtime that is missing is said, with why, before the first agent question, flag or not.
         for (const r of runtimes) if (!r.signedIn) ctx.log.push(whyMissing(r))
-        if (offeredRuntimes(runtimes).length === 0) {
+        // The one line for the signed-in runtimes a question leaves out, or offers with a condition (#1540).
+        if (read.line !== null) ctx.log.push(read.line)
+        if (read.writer.length === 0) {
           return { fault: noRuntimesSignedInRefusal(runtimes), from: 'file', fatal: true } satisfies InForce
+        }
+        // Something is signed in but nothing can review: no `runtime.agent` could be written that resolves.
+        if (read.reviewer.length === 0) {
+          return { fault: noReviewerRuntimeRefusal(read.writer), from: 'file', fatal: true } satisfies InForce
         }
         return writerAtStart(ctx) === null ? null : ({ value: writerAtStart(ctx)!, from: 'file' } satisfies InForce)
       }),
     systemDefault: (ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read
-        return defaultAgents(offeredRuntimes(read.runtimes)).writer
+        // The reviewer list, not the writer's: a machine with copilot signed in still defaults to a writer that can judge.
+        return defaultAgents(read.reviewer).writer
       }),
     validate: (answer, ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read.refused
-        const runtimes = read.runtimes
         // The recipe's own writer is accepted signed in or not: a rerun that takes every default keeps it (#1473).
-        return runtimeRefusal(answer, { signedIn: offeredRuntimes(runtimes), runtimes, kept: writerAtStart(ctx) })
+        return runtimeRefusal(answer, {
+          signedIn: read.writer,
+          runtimes: read.runtimes,
+          kept: writerAtStart(ctx),
+          notOffered: read.notOffered,
+        })
       }),
     write: (answer, _inForce, ctx) =>
       Effect.gen(function* () {
@@ -994,8 +1032,19 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
         const changes: RecipeChange[] = []
         // `runtime.agent` is resolved unconditionally, even where every step names its own agent, so it is written
         // whenever the writer changes and whenever it is absent. A hand-set one beside an unchanged writer is kept.
-        if (answer !== before || atStart(ctx, ['runtime', 'agent']) === null) {
-          changes.push({ path: ['runtime', 'agent'], value: answer })
+        // An implement-only writer cannot own `runtime.agent` (it does not resolve): the first runtime that can
+        // review does. A hand-written implement-only one is repaired the same way (#1540).
+        const offers = yield* readRuntimeOffers(ctx)
+        if ('refused' in offers) return offers
+        const target = isImplementOnlyAgent(answer) ? (offers.reviewer[0] ?? null) : answer
+        const existing = atStart(ctx, ['runtime', 'agent'])
+        if (
+          target !== null &&
+          ((answer !== before && existing !== target) ||
+            existing === null ||
+            (typeof existing === 'string' && isImplementOnlyAgent(existing)))
+        ) {
+          changes.push({ path: ['runtime', 'agent'], value: target })
         }
         // A runtime that cannot hold a turn count is not asked to promise one (#547), and only where the file does
         // not already declare `turns`; on a rerun only a writer that changed adds it.
@@ -1059,29 +1108,33 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     // A different model means a different runtime: the other one signed in, else the writer's own.
     systemDefault: (ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read
-        const offered = offeredRuntimes(read.runtimes)
-        return offered.find((id) => id !== ctx.answers.writer) ?? ctx.answers.writer ?? null
+        // Never an implement-only writer: it cannot review.
+        const writerNow = ctx.answers.writer ?? null
+        return (
+          read.reviewer.find((id) => id !== writerNow) ??
+          read.reviewer[0] ??
+          (writerNow !== null && !isImplementOnlyAgent(writerNow) ? writerNow : 'none')
+        )
       }),
     validate: (answer, ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read.refused
-        const runtimes = read.runtimes
         return runtimeRefusal(answer, {
-          signedIn: offeredRuntimes(runtimes),
-          runtimes,
+          signedIn: read.reviewer,
+          runtimes: read.runtimes,
           kept: reviewerAtStart(ctx),
           orNone: true,
+          notOffered: read.notOffered,
         })
       }),
     write: (answer, _inForce, ctx) =>
       Effect.gen(function* () {
-        const read = yield* readRuntimes(ctx)
+        const read = yield* readRuntimeOffers(ctx)
         if ('refused' in read) return read
-        const runtimes = read.runtimes
-        const signedIn: string[] = offeredRuntimes(runtimes)
+        const signedIn: string[] = read.reviewer
         const writerNow = ctx.answers.writer ?? null
         const writerBefore = writerAtStart(ctx)
         const reviewerBefore = reviewerAtStart(ctx)
@@ -1593,6 +1646,8 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
             : `go back to the writer (${v.judge}) up to ${v.rounds} times — each is a judge call and another writer run`,
       7.5,
       (before, value) => {
+        // The judge goes with an implement-only writer: say so, not that the writer is gone back to (#1540).
+        if (value.judge === null) return `${before.judge ?? 'none'} → no agent judge`
         const judge =
           before.judge === value.judge ? value.judge : `${before.judge ?? 'none'} → ${value.judge ?? 'none'}`
         const rounds = before.rounds === value.rounds ? value.rounds : `${before.rounds} → ${value.rounds}`
