@@ -7,6 +7,7 @@ import type { ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 
+import { parseImplementOutcome } from '@lingtai/domain'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -141,7 +142,7 @@ const goodTurn: Handler = (message, agent) => {
   if (message['method'] !== 'session/prompt') return
   const sessionId = message['params']['sessionId']
   const update = (u: unknown) => agent.notify('session/update', { sessionId, update: u })
-  update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hel' } })
+  update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hel' }, messageId: 'm1' })
   update({
     sessionUpdate: 'tool_call',
     toolCallId: 't1',
@@ -170,7 +171,7 @@ const goodTurn: Handler = (message, agent) => {
         status: 'completed',
         rawInput: { path: '/work/tree/b.ts' },
       })
-      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'lo' } })
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'lo' }, messageId: 'm1' })
       agent.respond(message['id'], { stopReason: 'end_turn' })
     })
   return true
@@ -566,5 +567,78 @@ describe('the turn limit', () => {
     })
     const outcome = await run(h)
     expect(outcome.failure?.kind).not.toBe('out-of-turns')
+  })
+})
+
+/** A scripted turn made of the given steps: a chunk (with an optional id) or a tool call. */
+type Step = { text: string; messageId?: string } | 'tool'
+const saying =
+  (steps: Step[]): Handler =>
+  (message, agent) => {
+    if (message['method'] !== 'session/prompt') return
+    const sessionId = message['params']['sessionId']
+    const update = (u: unknown) => agent.notify('session/update', { sessionId, update: u })
+    steps.forEach((step, i) => {
+      if (step === 'tool') {
+        update({ sessionUpdate: 'tool_call', toolCallId: `t${i}`, title: 'Read', kind: 'read', status: 'completed' })
+      } else {
+        update({
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: step.text },
+          ...(step.messageId === undefined ? {} : { messageId: step.messageId }),
+        })
+      }
+    })
+    agent.respond(message['id'], { stopReason: 'end_turn' })
+    return true
+  }
+const textOf = async (steps: Step[]) => (await run(harness(saying(steps)))).text
+
+describe('message boundaries in the run text', () => {
+  it('a tool call between two id-less chunks starts a new paragraph, so a bare outcome is read', async () => {
+    const text = await textOf([
+      { text: 'All done, I will finish up my laptop assets.' },
+      'tool',
+      { text: '{"outcome":"Implemented"}' },
+    ])
+    expect(text).toBe('All done, I will finish up my laptop assets.\n\n{"outcome":"Implemented"}')
+    expect(parseImplementOutcome(text)).toEqual({ declared: { _tag: 'Implemented' }, form: 'last-line' })
+  })
+
+  it('a tool call before a whole outcome fence leaves the fence on its own lines', async () => {
+    const text = await textOf([
+      { text: 'Now I will report the commit.' },
+      'tool',
+      { text: '```outcome\n{"outcome":"Implemented"}\n```' },
+    ])
+    expect(text).toContain('\n\n```outcome')
+    expect(parseImplementOutcome(text)).toEqual({ declared: { _tag: 'Implemented' }, form: 'fence' })
+  })
+
+  it('different messageIds with no tool call between are separated', async () => {
+    expect(
+      await textOf([
+        { text: 'one', messageId: 'm1' },
+        { text: 'two', messageId: 'm2' },
+      ]),
+    ).toBe('one\n\ntwo')
+  })
+
+  it('the same messageId with a tool call between is not separated', async () => {
+    expect(await textOf([{ text: 'hel', messageId: 'm1' }, 'tool', { text: 'lo', messageId: 'm1' }])).toBe('hello')
+  })
+
+  it('id-less chunks with no tool call between are one message', async () => {
+    expect(await textOf([{ text: 'hel' }, { text: 'lo' }])).toBe('hello')
+  })
+
+  it('an empty chunk neither splits nor hides a boundary', async () => {
+    expect(await textOf([{ text: 'a' }, 'tool', { text: '' }, { text: 'b' }])).toBe('a\n\nb')
+  })
+
+  it('tool calls before the first chunk, in a row, or around text add no leading or doubled separator', async () => {
+    expect(await textOf(['tool', 'tool', { text: 'x' }])).toBe('x')
+    expect(await textOf([{ text: 'a' }, 'tool', 'tool', { text: 'b' }])).toBe('a\n\nb')
+    expect(await textOf([{ text: 'a' }, 'tool'])).toBe('a')
   })
 })

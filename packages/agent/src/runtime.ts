@@ -183,7 +183,8 @@ export interface RunOutcome {
    */
   failure: { kind: RunFailureKind; detail: string } | null
   /**
-   * The model's final message.
+   * The model's final message. An ACP run's `text` is every message of the turn, joined by a
+   * blank line; chunks within one message are joined with nothing between them.
    *
    * Kept because a gate that asks an agent a question needs the answer, and the
    * runtime was throwing it away — cost and turn counts survived, the actual
