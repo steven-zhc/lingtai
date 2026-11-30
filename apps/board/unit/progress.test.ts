@@ -634,10 +634,15 @@ describe('a judge at proposed that was never asked', () => {
     ]
     return reduceAttempt(events)
   }
-  const consulted = (state: ReturnType<typeof landed>, tag: string, reply = 'Selected') =>
+  const consulted = (state: ReturnType<typeof landed>, tag: string, reply = 'Selected', judged = true) =>
     ({
       ...state,
-      route: { runId: 'pass-59', offer: { proposal: { _tag: tag } }, reply: { _tag: reply }, decision: {} },
+      route: {
+        runId: 'pass-59',
+        offer: { proposal: { _tag: tag } },
+        reply: { _tag: reply, ...(reply === 'Selected' && judged ? { judged: true } : {}) },
+        decision: {},
+      },
     }) as unknown as ReturnType<typeof landed>
   const proposed = (state: ReturnType<typeof landed>) =>
     progressOf(state, new Map(), 'landed')?.steps.find((p) => p.step === 'proposed')
@@ -657,6 +662,13 @@ describe('a judge at proposed that was never asked', () => {
   it('does not count a built-in own route, or a route nobody was asked about, as the judge', () => {
     expect(proposed(consulted(landed([JUDGE], judgeRecipe), 'BuildRed'))?.state).toBe('skipped')
     expect(proposed(consulted(landed([JUDGE], judgeRecipe), 'ReviewFindings', 'NotAsked'))?.state).toBe('skipped')
+  })
+
+  it('does not count a route a rule selected without consulting the judge', () => {
+    // fix-lines after a refused check, a conflict round, a landing retry: `Selected`, never `judged`
+    expect(proposed(consulted(landed([JUDGE], judgeRecipe), 'ReviewFindings', 'Selected', false))?.state).toBe(
+      'skipped',
+    )
   })
 
   it('still draws a human that recorded nothing as never-ran', () => {

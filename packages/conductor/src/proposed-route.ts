@@ -160,9 +160,12 @@ export function replyFor(
     if ('neverStarted' in answer) return { neverStarted: answer.neverStarted }
     if ('unreadable' in answer) return { _tag: 'Unreadable', raw: answer.unreadable.raw }
 
-    if ('cause' in answer) return causeReply(answer, offer, bounds ?? boundsFromOffer(offer))
+    // A reply a declared judge gave is marked, so the board can tell it from a rule's (#1546).
+    const asked = (reply: JudgeReply): JudgeReply => (reply._tag === 'Selected' ? { ...reply, judged: true } : reply)
 
-    if ('next' in answer) return toReply(answer.next, offer, answer.why)
+    if ('cause' in answer) return asked(causeReply(answer, offer, bounds ?? boundsFromOffer(offer)))
+
+    if ('next' in answer) return asked(toReply(answer.next, offer, answer.why))
 
     // The recipe's own declaration for this direction, or — where it declared
     // none — the mechanical default (`BUILT_IN_FOR`). Neither spends anything:
@@ -173,7 +176,8 @@ export function replyFor(
       'built' in answer
         ? `the "${answer.named}" judge: the recipe declares \`judge: ${built}\` for a "${when}"`
         : `the "${built}" judge: a "${when}" is mechanical — the work is still there and the remedy is to fix it where it stands`
-    return toReply(MECHANICAL_WANTS[built], offer, why)
+    const reply = toReply(MECHANICAL_WANTS[built], offer, why)
+    return 'built' in answer ? asked(reply) : reply
   })
 }
 

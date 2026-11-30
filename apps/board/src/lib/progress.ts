@@ -1,5 +1,5 @@
 import type { StepPlan } from '@lingtai/conductor/filter'
-import { judgeWhenOfTag, STEPS, type AttemptState, type Step } from '@lingtai/domain'
+import { judgeWhenOfTag, STEPS, type AttemptState, type JudgeReply, type Step } from '@lingtai/domain'
 /**
  * Where a run has got to *now*, drawn from its `AttemptState` (`progressOf`).
  *
@@ -366,10 +366,17 @@ function stateOf(
  * that route was at the judge's own `when:` reason and the judge was asked, `skipped` otherwise.
  *
  * The reason match keeps a built-in's route out (a route at `red` is answered by `BUILT_IN_FOR`
- * unless a judge is declared there), and `NotAsked` is excluded because the offer left the judge
- * nothing to choose, so nobody gave an answer to draw `passed`. `Unreadable` counts: it was asked.
+ * unless a judge is declared there), and only a reply marked `judged` counts: a rule's pick
+ * (`fix-lines` after a refused check, a landing retried, a conflict round) and a default built-in's
+ * are `Selected` too but nobody consulted the declared judge, and `NotAsked` left it nothing to
+ * choose. `Unreadable` counts: it was asked.
  * Two judges sharing a `when:` at one step: only the first, which is the one the router takes.
  */
+/** Only a declared judge's answer: a rule's `Selected` (a fix sent, a landing retried) and a default built-in's carry no `judged`. */
+function answeredByJudge(reply: JudgeReply): boolean {
+  return reply._tag === 'Unreadable' || (reply._tag === 'Selected' && reply.judged === true)
+}
+
 function judgeVerdicts(state: AttemptState, step: Step): Map<string, 'passed' | 'skipped'> {
   const out = new Map<string, 'passed' | 'skipped'>()
   const route = state.route
@@ -377,7 +384,7 @@ function judgeVerdicts(state: AttemptState, step: Step): Map<string, 'passed' | 
   const taken = new Set<string>()
   for (const j of state.resolved?.judges ?? []) {
     if (j.step !== step) continue
-    const consulted = route !== null && reason === j.when && route.reply._tag !== 'NotAsked' && !taken.has(j.when)
+    const consulted = route !== null && reason === j.when && answeredByJudge(route.reply) && !taken.has(j.when)
     if (consulted) taken.add(j.when)
     out.set(j.name, consulted ? 'passed' : 'skipped')
   }
