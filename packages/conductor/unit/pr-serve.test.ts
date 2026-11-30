@@ -583,13 +583,13 @@ describe('a drain stops a walk at the step boundary (#1542)', () => {
     await landed(store, '1')
     await request(store)
     let release!: () => void
-    const gate = new Promise<void>((resolve) => (release = resolve))
+    const blocked = new Promise<void>((resolve) => (release = resolve))
     const steps: PrStep[] = [
       ...stepsOf('first'),
       {
         name: 'second',
         run: ({ state }) =>
-          Effect.promise(() => gate).pipe(Effect.as({ kind: 'done' as const, headSha: state.target! })),
+          Effect.promise(() => blocked).pipe(Effect.as({ kind: 'done' as const, headSha: state.target! })),
       },
     ]
     const handlers = makePrHandlers(ports(store, { reachable: ['m1'] }), steps)
