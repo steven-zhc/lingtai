@@ -980,6 +980,8 @@ export interface OnBranchSketch {
   readonly main: string
   readonly personal: string
   readonly box: 'pr' | 'draft' | null
+  /** The PR branch drawn as its own rail, with this ticket's box on it; null when the ticket is drawn on the personal branch. */
+  readonly pr: string | null
   readonly label: string
   readonly dots: readonly {
     readonly ticket: string
@@ -1041,6 +1043,13 @@ export function whereOnBranch(input: {
   const sha = landing.mergeCommit.slice(0, 7)
   const pageOf = (n: number | 'next') => prPath(input.project, n)
   const nameOf = (pr: PrState) => prName(pr)
+  // Decided once from `landing.base`, not per holder: a landing on a PR's branch is in that PR, never "on your branch".
+  const onPr =
+    landing.base === branch.personal || 'error' in read
+      ? null
+      : (read.prs.flatMap((r) => ('pr' in r && r.pr.prBranch === landing.base ? [r.pr] : []))[0] ?? null)
+  // The one exception: a `draft` holder (a fix merged back) is on the personal branch through the merge back.
+  const whereTag = onPr !== null && holder.kind !== 'draft' ? `in ${nameOf(onPr)}` : 'on your branch'
   const hostOf = (pr: PrState) => (pr.host === null ? null : pr.host.url)
   const notes: string[] = []
   if (landing.isFix && landing.cutFrom !== null && landing.cutFrom.pr === null)
@@ -1070,6 +1079,7 @@ export function whereOnBranch(input: {
     main: branch.main,
     personal: branch.personal,
     box,
+    pr: holder.kind === 'draft' ? null : (onPr?.prBranch ?? null),
     label,
     ...dots,
   })
@@ -1101,7 +1111,7 @@ export function whereOnBranch(input: {
   switch (holder.kind) {
     case 'unread':
       return {
-        small: 'on your branch',
+        small: whereTag,
         tone: 'branch',
         in: { text: 'which PR holds it could not be read', failed: true, host: null, page: null },
         mergeCommit: { sha, on: landing.base, inBranch: null },
@@ -1114,7 +1124,7 @@ export function whereOnBranch(input: {
       }
     case 'none':
       return {
-        small: 'on your branch',
+        small: whereTag,
         tone: 'branch',
         in: { text: 'no PR or draft holds it', failed: false, host: null, page: null },
         mergeCommit: { sha, on: landing.base, inBranch: null },
@@ -1146,7 +1156,7 @@ export function whereOnBranch(input: {
       const onFixBranch = landing.base === pr.prBranch
       const fixNote = landing.isFix && onFixBranch ? ['cut from its branch for a change the review asked for'] : []
       return {
-        small: landing.isFix && onFixBranch ? `in ${name}` : 'on your branch',
+        small: whereTag,
         tone: 'branch',
         in: {
           text: `${name} · ${stateOf(pr)}`,
@@ -1172,7 +1182,7 @@ export function whereOnBranch(input: {
       const merged = holder.kind === 'merged'
       const when = pr.ended === null ? '' : ` ${pr.ended.at.toISOString().slice(0, 10)}`
       return {
-        small: merged ? 'merged' : 'on your branch',
+        small: merged ? 'merged' : whereTag,
         tone: merged ? 'merged' : 'branch',
         in: {
           text: merged
