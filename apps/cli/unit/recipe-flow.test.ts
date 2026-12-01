@@ -65,8 +65,38 @@ describe('the recipe at the end of the list', () => {
   it('a no at the last confirmation refuses the entire pending list', () =>
     run(
       { flags: { mode: 'solo', install: 'none' } },
-      terminal((prompt) => (/register anyway/.test(prompt) ? 'no' : '')),
+      terminal((prompt) => (/add this project anyway\?/.test(prompt) ? 'no' : '')),
     ).then(({ result }) => expect(result.refused).toContain('nothing was written and nothing was registered')))
+
+  describe('the last confirmation says what the defaults would register, in plain words', () => {
+    const lastPrompt = async (at: Parameters<typeof run>[0]) => {
+      const prompts: string[] = []
+      await run(
+        at,
+        terminal((prompt) => (prompts.push(prompt), '')),
+      )
+      return prompts.at(-1)
+    }
+    const NO_CHECKS = 'no checks run on a change before review'
+    const LANDS = 'each change lands on main without anyone approving it'
+    const flagged = { mode: 'solo', install: 'none' }
+
+    it('no checks and an unattended landing are said together', async () => {
+      expect(await lastPrompt({ flags: flagged })).toBe(`${NO_CHECKS}, and ${LANDS} — add this project anyway? [yes]: `)
+    })
+
+    it('no checks alone is that half alone', async () => {
+      expect(await lastPrompt({ flags: { ...flagged, land: 'main' } })).toBe(
+        `${NO_CHECKS} — add this project anyway? [yes]: `,
+      )
+    })
+
+    it('an unattended landing alone is that half alone', async () => {
+      expect(await lastPrompt({ flags: flagged, buildFlags: ['pnpm test'] })).toBe(
+        `${LANDS} — add this project anyway? [yes]: `,
+      )
+    })
+  })
 
   it('no terminal takes defaults and never invokes an asker when the confirmations are explicitly answered', () =>
     run(

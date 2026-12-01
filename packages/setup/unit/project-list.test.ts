@@ -1386,7 +1386,7 @@ describe('the limits', () => {
 })
 
 describe('register', () => {
-  it('applies under the defaults where nothing checks a diff, and answers yes from the flag', async () => {
+  it('applies under the defaults where no checks run on a change, and answers yes from the flag', async () => {
     const bare = ports({
       proposal: proposal({ detected: { known: true, value: { install: null, build: [], skipped: [], notes: [] } } }),
     })
@@ -1430,7 +1430,7 @@ describe('register', () => {
     // No terminal and no --defaults: the switch is never asked, so nobody has looked, and the confirmation is refused.
     const headless = await walk(ports(), { flags: { mode: 'solo', main: 'main' } })
     expect(headless.result.refused).toContain('--defaults')
-    // The same where nothing checks a diff, whichever landing is unattended.
+    // The same where no checks run on a change, whichever landing is unattended.
     const bare = ports({
       proposal: proposal({ detected: { known: true, value: { install: null, build: [], skipped: [], notes: [] } } }),
     })
