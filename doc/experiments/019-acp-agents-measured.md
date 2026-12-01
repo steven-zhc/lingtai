@@ -5,7 +5,9 @@ can implement over ACP, and Copilot can inside Lingtai's sandbox; both answer `r
 an agent with no tools; Antigravity cannot run inside the sandbox as the policy
 stands. DeepSeek Harness not run (no key yet). The procedure is
 [acp-experiments.md](../milestone/0.16.0/acp-experiments.md); the plan it serves
-is [0.16.md](../milestone/0.16.0/0.16.md).
+is [0.16.md](../milestone/0.16.0/0.16.md). **Inside Lingtai** 2026-11-30, the
+0.16.0 round-4 acceptance: Copilot implemented a ticket in Lingtai's sandbox
+and it landed, in one pass (*Inside Lingtai*, below).
 
 ## Why
 
@@ -191,6 +193,48 @@ session mode it runs a process of its own beside the conductor.
 ### E7 — DeepSeek Harness
 
 Not run: no key yet. Only E6 above.
+
+## Inside Lingtai — the round-4 acceptance (2026-11-30)
+
+The question #1304 left open: does a ticket go from claim to landing with
+Copilot as the implement agent, through Lingtai's own ACP runtime and sandbox?
+On Foundry, a local solo project (`comic-acp`, a clone of `comic-garden` with
+`origin` removed), implement agent `copilot`, review agent `codex`, sandbox on.
+Versions: GitHub Copilot CLI 1.0.116, codex-cli 0.163.0, Claude Code 2.1.332.
+
+- **It worked, once through.** Ticket #1 of `comic-acp`: `RunStarted` *agent
+  started on copilot* (seq 15), `SandboxBoundaryRecorded` *write the change ran
+  sandboxed* (seq 18), `RunProposedCompletion` with outcome `Implemented` and
+  commit `f8546bb` (seq 23). 22 turns, 101.6 s, no `StepRedone`, no *no
+  outcome*. Round 3 had stalled here on every attempt (#1536); this round
+  confirmed that fix. The codex review passed it, and the merge landed it on
+  `lingtai-base` as `86ca77e Merge branch 'agent/1'` over Copilot's `f8546bb`
+  and `764587e`; the ticket was closed (#1562 for local solo).
+- **The sandbox held, as E10 predicted.** The one refused host was
+  `telemetry.individual.githubcopilot.com:443` (seq 19), the telemetry the
+  recipe page already names as refused. The run signed in with the
+  fine-grained token (`Copilot Requests`, set by `lingtai token copilot`), as
+  §6 of *What it means* says.
+- **Spend, as E1 said: tokens and no cost, and no model.** The run's
+  `RunSpent`: new input 71,596, cache read 230,912, cache write 0, output 3,401,
+  no model named. The codex review beside it reported `gpt-6-sol` (read from its
+  configuration). Lingtai showed both only as *unpriced (2 runs)*, and the
+  `RunFinished` title read *22 turns, $0.00*. That became #1604 and #1605 (an
+  unpriced run shows its tokens and the model, or *auto*) and ADR 0110 §7.
+- **Which model Copilot used is still unknown.** Over ACP it offers no model
+  list and chooses per request (E9); Lingtai knows the model only when the
+  recipe sets one through `session/set_model`. Whether `~/.copilot` records the
+  model per session is #1568, not yet run. Copilot bills premium requests, not
+  tokens, so even a known model gives only an estimate.
+- **Setup around it.** Copilot is offered as the implement agent only, never
+  review or judge, and setup said why. A missing Copilot token was a doctor
+  failure whose remedy did not name `lingtai token copilot` (#1569).
+
+**Since then (2026-12-01).** ADR 0106 §6 now lets a discussion run on Copilot
+or Codex as well, with as few tools as the runtime lets Lingtai take away and
+the sandbox as the boundary (#1614). That supersedes point 2 below, which
+excluded them because neither can be given no tools: the measurement stands;
+the decision built on it changed.
 
 ## What it means for 0.16.md
 
