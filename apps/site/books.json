@@ -2,124 +2,132 @@
   "version": 1,
   "window": {
     "from": "2026-11-01",
-    "to": "2026-11-19"
+    "to": "2026-11-30"
   },
-  "capturedAt": "2026-11-19T23:48:19.863Z",
-  "commit": "e232612e",
+  "capturedAt": "2026-12-01T19:23:15.550Z",
+  "commit": "dd6f2eb48",
   "outcomes": {
-    "landed": 471,
-    "closed": 5,
+    "landed": 743,
+    "closed": 6,
     "open": 0,
     "landedByKind": [
       {
         "kind": "bug",
-        "count": 72
+        "count": 181
       },
       {
         "kind": "documentation",
-        "count": 44
+        "count": 77
       },
       {
         "kind": "feature",
-        "count": 186
+        "count": 287
+      },
+      {
+        "kind": "lingtai:pr-fix",
+        "count": 2
       },
       {
         "kind": "tech-debt",
-        "count": 169
+        "count": 196
       }
     ]
   },
   "fixRounds": {
     "median": 0,
-    "zeroOrOneShare": 0.7643312101910829,
-    "fiveOrMoreShare": 0.04883227176220807
+    "zeroOrOneShare": 0.7711978465679677,
+    "fiveOrMoreShare": 0.04441453566621804
   },
   "cost": {
-    "median": 4.31,
-    "mean": 6.728768577494687,
-    "p90": 12.07,
+    "median": 4.07,
+    "mean": 6.552584118438759,
+    "p90": 12.32,
     "includesEstimates": true,
-    "costUnknown": 9
+    "costUnknown": 14
   },
   "machineMinutes": {
-    "median": 13.426483333333334,
-    "mean": 19.27595346779901
+    "median": 15.050133333333333,
+    "mean": 21.219542754598475
   },
   "elapsedMinutes": {
-    "median": 13.76425,
-    "mean": 48.58097034677989,
-    "withinHourShare": 0.89171974522293
+    "median": 15.358816666666666,
+    "mean": 55.54161962763576,
+    "withinHourShare": 0.892328398384926
   },
-  "waitedShare": 0.08917197452229299,
+  "waitedShare": 0.0847913862718708,
   "spendShare": [
     {
       "purpose": "Work",
-      "share": 0.5989838426936698
+      "share": 0.5889699154861946
     },
     {
       "purpose": "Answering",
-      "share": 0.3434202262600149
+      "share": 0.35176422782222927
     },
     {
       "purpose": "Judge",
-      "share": 0.025090546931100063
+      "share": 0.022783226189322065
     },
     {
       "purpose": "Triage",
-      "share": 0.0325053841152154
+      "share": 0.03638609387160395
+    },
+    {
+      "purpose": "Discussion",
+      "share": 0.0000965366306500359
     }
   ],
   "receipts": [
     {
       "median": true,
       "fixRounds": 0,
-      "machineMinutes": 13.426483333333334,
+      "machineMinutes": 15.050133333333333,
       "waits": 0,
-      "cost": 4.31
+      "cost": 4.07
     },
     {
       "median": false,
-      "number": 1042,
-      "title": "tech-debt(actions): a command, the `run:` action and a subscriber's delivery run as Effects, and `runCommand` and `Subscriber.deliver` are faces over them",
-      "kind": "tech-debt",
+      "number": 924,
+      "title": "fix(domain): a WaitResolved that wrote a wait's answers into the body carries the picks and the section on the log",
+      "kind": "bug",
       "outcome": "landed",
       "percentile": 25,
       "fixRounds": 0,
-      "passes": 1,
+      "passes": 2,
       "waits": 0,
-      "machineMinutes": 7.9592833333333335,
-      "cost": 2.81
+      "machineMinutes": 9.373783333333334,
+      "cost": 2.64
     },
     {
       "median": false,
-      "number": 953,
-      "title": "docs(design): the-bar.md describes one bar with Report and a footer without links",
-      "kind": "documentation",
+      "number": 1390,
+      "title": "feature(domain): a PR has a draft state and records the tickets in it",
+      "kind": "feature",
       "outcome": "landed",
       "percentile": 50,
-      "fixRounds": 1,
+      "fixRounds": 0,
       "passes": 1,
       "waits": 0,
-      "machineMinutes": 7.71265,
-      "cost": 4.31
+      "machineMinutes": 10.563783333333333,
+      "cost": 4.07
     },
     {
       "median": false,
-      "number": 1002,
-      "title": "fix(cli): service and upgrade withdraw no drain; each adopts this person's own and leaves it to the next start",
-      "kind": "bug",
+      "number": 1215,
+      "title": "feat(status): a project with work queued and nothing running says why under Queue, traced to the root of what holds it",
+      "kind": "feature",
       "outcome": "landed",
       "percentile": 90,
-      "fixRounds": 3,
+      "fixRounds": 5,
       "passes": 1,
       "waits": 0,
-      "machineMinutes": 41.2258,
-      "cost": 12.07
+      "machineMinutes": 46.50665,
+      "cost": 12.32
     }
   ],
   "landedAllTime": {
-    "count": 802,
+    "count": 1075,
     "since": "2026-09-08",
-    "asOf": "2026-11-19T23:48:19.863Z"
+    "asOf": "2026-12-01T19:23:15.550Z"
   }
 }
