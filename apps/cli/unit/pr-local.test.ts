@@ -51,6 +51,7 @@ async function inReview(): Promise<EventStore> {
 const world = (store: EventStore, recipe: Recipe, described: string[]): PrWorld => ({
   store,
   recipe: () => Effect.succeed(recipe),
+  prFixes: { tasks: () => Effect.succeed([]), claim: () => Effect.succeed({ cutFromPr: null, claimedAt: null }) },
   describe: () => {
     described.push('called')
     return Effect.succeed({ title: 'A title', body: 'The body.' })
