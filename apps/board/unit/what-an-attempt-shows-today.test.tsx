@@ -611,7 +611,7 @@ it('1. lands with no rounds spent', () => {
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '3 turns, $0.00',
+          summary: '3 turns, 1.2 s',
         },
         {
           type: 'RunSpent',
@@ -1417,7 +1417,7 @@ it('2. lands after one refusal fix (review lines, judge, implement, green)', () 
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '3 turns, $0.00',
+          summary: '3 turns, 1.2 s',
         },
         {
           type: 'RunSpent',
@@ -2151,7 +2151,7 @@ it('4. a judge restarts the pass (`PassRestarted`, `TicketReleased`)', () => {
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '5 turns, $0.00',
+          summary: '5 turns, 2.0 s',
         },
         {
           type: 'RunSpent',
@@ -2918,7 +2918,7 @@ it('5. restarts spent: the second arrival holds, not requeues', () => {
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '5 turns, $0.00',
+          summary: '5 turns, 2.0 s',
         },
         {
           type: 'RunSpent',
@@ -3490,7 +3490,7 @@ it('6. `implement` produces no commits at round 0 (`StepDidNotFinish`, `DidNotFi
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '3 turns, $0.00',
+          summary: '3 turns, 1.2 s',
         },
         {
           type: 'RunSpent',
@@ -4223,7 +4223,7 @@ it('7. `implement` changes nothing in a refusal fix (`FixDeclined`/`Declined`)',
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '5 turns, $0.00',
+          summary: '5 turns, 2.0 s',
         },
         {
           type: 'RunSpent',
@@ -4992,7 +4992,7 @@ it('9. a check before the lane at `merge` refuses (`CheckRed`)', () => {
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '5 turns, $0.00',
+          summary: '5 turns, 2.0 s',
         },
         {
           type: 'RunSpent',
@@ -5734,7 +5734,7 @@ it('10a. the merge lane refuses on a conflict (`Routed{when: "conflict"}`)', () 
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '3 turns, $0.00',
+          summary: '3 turns, 1.2 s',
         },
         {
           type: 'RunSpent',
@@ -6448,7 +6448,7 @@ it('10b. the merge lane refuses on a dirty base (`MergeRefused`)', () => {
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '3 turns, $0.00',
+          summary: '3 turns, 1.2 s',
         },
         {
           type: 'RunSpent',
@@ -7424,7 +7424,7 @@ it('12. a declared `human:` at `proposed` (`Human`)', () => {
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '3 turns, $0.00',
+          summary: '3 turns, 1.2 s',
         },
         {
           type: 'RunSpent',
@@ -8154,7 +8154,7 @@ it('13. a judge answer is unreadable', () => {
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '5 turns, $0.00',
+          summary: '5 turns, 2.0 s',
         },
         {
           type: 'RunSpent',
@@ -8841,7 +8841,7 @@ it("13b. the cold reviewer's own answer is unreadable", () => {
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '3 turns, $0.00',
+          summary: '3 turns, 1.2 s',
         },
         {
           type: 'RunSpent',
@@ -9444,7 +9444,7 @@ it('14a. the turn ceiling is hit mid-run (`Ceiling`)', () => {
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '10 turns, $0.00',
+          summary: '10 turns, 5.0 s',
         },
         {
           type: 'RunFailed',
@@ -10680,7 +10680,7 @@ it("14c. a refusal fix's own agent hits the turn ceiling (`DidNotFinish`, not th
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '3 turns, $0.00',
+          summary: '3 turns, 1.2 s',
         },
         {
           type: 'RunSpent',
@@ -11371,7 +11371,7 @@ it("14d. the cold reviewer's own wall is `DidNotFinish`, not a `Ceiling` nobody 
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '3 turns, $0.00',
+          summary: '3 turns, 1.2 s',
         },
         {
           type: 'RunSpent',
@@ -12325,7 +12325,7 @@ it('16. a judge restarts a pass that kept a WIP (`RunKeptUncommitted`, `PassRest
         {
           type: 'RunFinished',
           actor: 'conductor',
-          summary: '3 turns, $0.00',
+          summary: '3 turns, 1.2 s',
         },
         {
           type: 'RunSpent',

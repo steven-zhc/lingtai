@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { Landed, LandedFoot } from '../src/app/page.tsx'
 import type { BoardCard } from '../src/lib/board.ts'
+import { emptyBill } from '../src/lib/spend.ts'
 import type { LandedWhereRead } from '../src/lib/where-landed.ts'
 
 const card = (ref: string, project = 'lingtai'): BoardCard =>
@@ -14,8 +15,8 @@ const card = (ref: string, project = 'lingtai'): BoardCard =>
     title: ref,
     kind: 'feature',
     turns: null,
-    costUsd: { reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 0 },
-    repairCostUsd: { reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 0 },
+    costUsd: emptyBill(),
+    repairCostUsd: emptyBill(),
     updatedAt: null,
     satisfied: false,
     closed: false,

@@ -358,7 +358,7 @@ export function PrDetail({
               {view.facts.map((f) => (
                 <div key={f.label}>
                   <dt>{f.label}</dt>
-                  <dd>{f.value}</dd>
+                  <dd title={f.title}>{f.value}</dd>
                 </div>
               ))}
             </dl>

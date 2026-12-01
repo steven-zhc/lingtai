@@ -227,7 +227,7 @@ export function billText(bill: Bill, options: { fetchedNote?: boolean; width?: B
   const bare =
     tokens === undefined ? bill.unknown : bill.why.filter((w) => w === NO_USAGE_REASON || w === NO_SPEND_REASON).length
   if (tokens !== undefined) parts.push(hasMoney ? `${tokens} unpriced` : tokens)
-  if (bare > 0) parts.push(hasMoney || bare > 1 ? `${bare} unpriced` : 'unpriced')
+  if (bare > 0) parts.push(hasMoney || tokens !== undefined || bare > 1 ? `${bare} unpriced` : 'unpriced')
   return parts.join(' + ')
 }
 

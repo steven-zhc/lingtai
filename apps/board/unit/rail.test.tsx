@@ -56,7 +56,7 @@ import { emptyBill, grantedOf, type Bill } from '../src/lib/spend.ts'
 /** A bill with one reported row, for a card fixture that wants a single dollar figure. */
 function billFor(usd: number | null): Bill {
   if (usd === null) return emptyBill()
-  return { reportedCents: Math.round(usd * 100), reportedRuns: 1, estimates: [], unknown: 0 }
+  return { ...emptyBill(), reportedCents: Math.round(usd * 100), reportedRuns: 1 }
 }
 
 /**

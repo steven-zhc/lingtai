@@ -1,10 +1,3 @@
-/**
- * The PRs board as data (#1319, 0130 §5): five columns, each PR a card drawn as a branch.
- *
- * Pure: it imports types and the domain's pure folds, never a store, so a test reads every word the page draws
- * without rendering. The page and `lib/prs.ts` (which reads the log) share it. The step names are handed in — they
- * are the conductor's list, and the conductor stays out of this file so a client graph may import it.
- */
 import { type PayloadOf, type PrState, isOpen, openAmong, prStepRows, prWaitOf } from '@lingtai/domain'
 import { type Recipe, callForPr, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
 
@@ -18,6 +11,14 @@ import {
   movesToProgress,
   unknownLine,
 } from './pr-fix.ts'
+/**
+ * The PRs board as data (#1319, 0130 §5): five columns, each PR a card drawn as a branch.
+ *
+ * Pure: it imports types and the domain's pure folds, never a store, so a test reads every word the page draws
+ * without rendering. The page and `lib/prs.ts` (which reads the log) share it. The step names are handed in — they
+ * are the conductor's list, and the conductor stays out of this file so a client graph may import it.
+ */
+import { type Bill, billText, emptyBill } from './spend.ts'
 
 type WaitReason = PayloadOf<'PrWaiting'>['reason']
 
@@ -230,8 +231,6 @@ const shown = (all: readonly Slip[]): { slips: Slip[]; more: number } => ({
   more: Math.max(0, all.length - SLIPS_SHOWN),
 })
 
-const usd = (n: number | null): string => (n === null ? 'unknown' : `$${n.toFixed(2)}`)
-
 /** The failing checks of the last read, picked as `lingtai pr` picks them: the flagged rows, else any not passing or pending. */
 export function failingChecks(pr: PrState): readonly NonNullable<PrState['checks']>['checks'][number][] {
   const read = pr.checks
@@ -315,7 +314,7 @@ export interface PrBoardInput {
   /** The conductor's own step list, in order. */
   readonly stepNames: readonly string[]
   /** Reported spend on each PR's stream, by `n`; absent is unknown. */
-  readonly spend: ReadonlyMap<number, number>
+  readonly spend: ReadonlyMap<number, Bill>
   /** Whether a daemon holds the conductor lock, for a submitted-and-unserved PR. */
   readonly daemon: Daemon
   /** The viewing actor, so a queued card says *by you*. */
@@ -581,7 +580,7 @@ export function prBoard(input: PrBoardInput): PrBoardView {
     const unknown = fixing.unknown === null ? [] : [unknownLine(fixing.unknown)]
     const waitsLine = fixing.waitsOn === null ? [] : [`#${fixing.waitsOn.issue} is waiting on you`]
     if (view.kind === 'conflict') {
-      const spent = input.spend.get(n) ?? null
+      const spent = billText(input.spend.get(n) ?? emptyBill())
       const rounds =
         view.roundsUsed === null || view.roundsAllowed === null
           ? 'rounds: unknown'
@@ -606,7 +605,7 @@ export function prBoard(input: PrBoardInput): PrBoardView {
           ...stillDraft,
           `at ${view.merging === 'back' ? 'merge back' : 'submit'} · ${
             view.paths === null ? 'files unknown' : view.paths.join(', ')
-          } · ${rounds} · ${usd(spent)}`,
+          } · ${rounds} · ${spent}`,
           ...waitsLine,
           ...unknown,
         ],

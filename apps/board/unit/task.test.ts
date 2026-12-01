@@ -301,7 +301,8 @@ describe('the totals', () => {
   it('reads each run with not one row in spend as unknown, never as nothing', () => {
     const done = { state: 'failed', detail: null } as AttemptView['outcome']
     const totals = totalsOf([run({ runId: RUN_1, outcome: done }), run({ runId: RUN_2, outcome: done })], [], [])
-    expect(totals.byPurpose.Work).toEqual({ reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 2 })
+    expect(totals.byPurpose.Work).toMatchObject({ reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 2 })
+    expect(totals.byPurpose.Work.why).toEqual(Array(2).fill('no spend recorded for this attempt'))
   })
 })
 

@@ -2,7 +2,7 @@
 
 exports[`a blocked task > is arranged as the four questions, then the record 1`] = `
 "state: waiting on you
-subject: the reviewer crashes on a reused session id #147 ↗ · claimed 04:00 · blocked 04:27 · from Attempt 1 of 1 ↓ Spent unpriced (1 run) Took 5h00m since claim Attempts 1 The whole ticket ↓ claim admit prepared design implement build review proposed merge end proposed:review refused
+subject: the reviewer crashes on a reused session id #147 ↗ · claimed 04:00 · blocked 04:27 · from Attempt 1 of 1 ↓ Spent unpriced Took 5h00m since claim Attempts 1 The whole ticket ↓ claim admit prepared design implement build review proposed merge end proposed:review refused
 where: Where it is
 why: the proposed step refused: the reviewer did not finish (crash): Error: Session ID 1d391e10 is already in use.
 discussion: discussion this conversation asked · 2 messages · no limit No triage analysis for this decision human:steven did the reviewer run at all? assistant No — it crashed on start. read no files human:steven so is requeue safe? assistant waiting for the daemon to answer Ask

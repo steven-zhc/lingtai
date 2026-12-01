@@ -26,6 +26,7 @@ import {
   soloSentence,
   unfollowedRemote,
 } from '../src/lib/pr-board.ts'
+import { emptyBill } from '../src/lib/spend.ts'
 
 const recipe = {
   mode: 'team',
@@ -432,7 +433,10 @@ describe('prBoard', () => {
         },
       },
     })
-    const v = prBoard({ ...input([{ n: 4, pr: p }]), spend: new Map([[4, 1.35]]) })
+    const v = prBoard({
+      ...input([{ n: 4, pr: p }]),
+      spend: new Map([[4, { ...emptyBill(), reportedCents: 135, reportedRuns: 1 }]]),
+    })
     const card = cards(v, 'waiting')[0]!
     expect(card.buttons.map((b) => b.label)).toEqual(['Give the agent 3 more rounds', 'I resolved it — check again'])
     expect(card.buttons[0]!.grant).toEqual({ merging: 'main', commit: 'a90d2ce1' })
