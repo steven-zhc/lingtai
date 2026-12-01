@@ -143,7 +143,7 @@ its parts, top to bottom:
 | case | icon | label | secondary | primary |
 |---|---|---|---|---|
 | unknown project, unknown object | magnifier | *not found · 404* | *Add a repository* | **All projects** |
-| a page that threw | warning triangle | *error · 500* | *Copy lingtai doctor* | **Try again** |
+| a page that threw | warning triangle | *error · 500* | *Copy details* | **Reload** |
 | the log unreadable | warning triangle | *unavailable · 503* | *Copy lingtai doctor* | **Try again** |
 
 So a 503 gets the warning triangle in `--fail` on `--fail-soft`, and its label

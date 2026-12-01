@@ -7,6 +7,9 @@ import { homeRedirect, projectCookie, rememberedProject } from '../src/lib/remem
 const q = (s: string) => new URLSearchParams(s)
 
 describe('homeRedirect', () => {
+  it('passes `/?all` through whatever is remembered', () => {
+    expect(homeRedirect(q('all'), 'lingtai')).toBeNull()
+  })
   it('sends a bare / to the remembered project', () => {
     expect(homeRedirect(q(''), 'lingtai')).toBe('/p/lingtai/ticket')
   })
