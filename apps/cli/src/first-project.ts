@@ -54,6 +54,7 @@ import { Cause, Effect } from 'effect'
 
 import { checkAppEffect, pollForAppEffect, type AppCheck } from './app-check.ts'
 import { boardAtEffect } from './board.ts'
+import { addClaudeTokenAsk, liveClaudeTokenWorld } from './claude-token.ts'
 import { lift } from './exit.ts'
 import {
   APP_WAIT_MS,
@@ -67,7 +68,7 @@ import { liveMachineText, writeGithubAuth } from './github-auth.ts'
 import { waitForKeypress } from './keypress.ts'
 import { projectAskers, trialPortOver } from './project-askers.ts'
 import { fetchedRates, toolOnPath } from './project-support.ts'
-import { interactivity, runAgainTail } from './prompt.ts'
+import { interactivity, liveAsk, runAgainTail } from './prompt.ts'
 import { acceptingDefaults } from './question.ts'
 import { questionEffect, spunEffect, type QuestionWorld } from './question.ts'
 import { priceHints, summariseRecipe } from './recipe-flow.ts'
@@ -167,8 +168,9 @@ export interface FirstProjectWorld extends QuestionWorld {
   /** `stateDir()` unless a test says otherwise. */
   home: string
   /**
-   * Asks for the sandboxed Claude Code token once the recipe is final (#1169) — only `init` passes it; `add` asks the project list alone (0125 §9), so absent asks nothing. It never
-   * refuses the add: the token belongs to the machine, not the project.
+   * Asks for the sandboxed Claude Code token once the recipe is final (#1169). `init` passes the machine list's; `add` passes
+   * `addClaudeTokenAsk`, the one machine question 0125 §9 allows it (only where a token is needed and none is set). Absent asks
+   * nothing. It never refuses the add: the token belongs to the machine, not the project.
    */
   claudeToken?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<void, unknown>
   /** The host check for the sandbox step (#1160), read only for a recipe that is new; absent asks no sandbox question. */
@@ -1271,6 +1273,18 @@ export function liveFirstProjectWorld(options: LiveFirstProjectOptions): FirstPr
     // the registration, so a refusal before that keeps none of them.
     kept: options.kept ?? 'Nothing was written',
     command: 'lingtai add',
+    claudeToken: (recipe, flags) =>
+      Effect.suspend(() =>
+        addClaudeTokenAsk({
+          ...liveClaudeTokenWorld({
+            ask: liveAsk,
+            log: options.log,
+            machine: liveMachineText(),
+            interactive: interactivity(false).stdinIsTTY && interactivity(false).stdoutIsTTY,
+          }),
+          kept: options.kept ?? 'Nothing was written',
+        })(recipe, flags),
+      ),
     register: (payload) =>
       addLocalEffect(
         {
