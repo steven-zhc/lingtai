@@ -126,6 +126,7 @@ import { prHolding, type PrRead } from './pr-board.ts'
 import { prFixTicketLink, type PrFixLink } from './pr-page.ts'
 import { describeHeld, progressOf, spentOf, type AttemptProgress } from './progress.ts'
 import { outgoingFor, refused as refusedOutgoing, type OutgoingView } from './prompt.ts'
+import { prNamesOf } from './prs.ts'
 import { typicalAttemptMs, type StartEstimate } from './queued-estimate.ts'
 import { inFlightOf, queuedFor, refused as refusedQueued, type InFlight, type QueuedView } from './queued.ts'
 import { attemptsAskGitHub, recipeOfAttempt, type AttemptRecipe } from './recipe.ts'
@@ -1860,6 +1861,7 @@ export function groupHistory(
   events: readonly Envelope[],
   attempts: ReadonlyMap<string, number>,
   systemLine?: LineContext['systemLine'],
+  prNameOf?: LineContext['prNameOf'],
 ): HistoryGroup[] {
   // Insertion order is first-seq order, which is the order the groups read in.
   const groups = new Map<string, HistoryGroup>()
@@ -1917,6 +1919,7 @@ export function groupHistory(
         claim,
         endedAt: endedByRun.get(e.streamId),
         systemLine,
+        prNameOf,
       }),
     )
     group.to = String(e.seq)
@@ -2856,5 +2859,8 @@ export async function loadTicketTab(taskId: string): Promise<TicketTabDetail | n
     const wait = state.waits.find((w) => w.waitId === waitId)
     return wait === undefined ? undefined : (systemLineOf(state, wait, limits) ?? undefined)
   }
-  return { taskId, ticket, events: groupHistory(own, attempts, systemLine).flatMap((g) => g.lines) }
+  // A PR is named by the one `prName`, which needs the project's code host: read only for a row that names another PR.
+  const waitsBehindPr = own.some((e) => e.type === 'MergeLaneWaited')
+  const prNameOf = waitsBehindPr && project !== null ? await prNamesOf(project) : undefined
+  return { taskId, ticket, events: groupHistory(own, attempts, systemLine, prNameOf).flatMap((g) => g.lines) }
 }

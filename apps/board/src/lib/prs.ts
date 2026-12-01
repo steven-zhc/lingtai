@@ -46,7 +46,7 @@ import { cache } from 'react'
 import { viewsFor, type PlaceView } from '@/app/place-line.tsx'
 import { actor } from '@/lib/actor.ts'
 
-import { prPath } from './paths.ts'
+import { prLink, prPath } from './paths.ts'
 import { type FixTicket, MERGED_SHOWN, type PrBoardView, type PrRead, hostOf, prBoard, prHolding } from './pr-board.ts'
 import { type PrFixRead, type PrFixTicket, countsAsWaiting, fixingOf } from './pr-fix.ts'
 import {
@@ -137,6 +137,48 @@ export const prsOf = cache((project: string) => {
     ),
   )
 })
+
+/** Every PR of a project by its stream id, named by `prName`; a project whose PRs cannot be read names none. */
+export async function prNamesOf(project: string): Promise<(prStreamId: string) => string | undefined> {
+  try {
+    const { recipe } = await recipeOf(project)
+    const codeHost = hostOf(recipe)
+    const names = new Map(
+      (await prsOf(project)).flatMap((r) =>
+        'pr' in r ? [[prStream(project, r.n), prName(r.pr, codeHost)] as const] : [],
+      ),
+    )
+    return (stream) => names.get(stream)
+  } catch {
+    return () => undefined
+  }
+}
+
+/**
+ * The name and address of PRs a page knows only by `(project, n)` — a backlog entry's subject. Read once per project, with
+ * the project's code host; a project whose PRs cannot be read leaves its entries `null`, and the page says *a PR of <project>*
+ * rather than print `n`.
+ */
+export async function prLinksOf(
+  refs: readonly { readonly project: string; readonly n: number }[],
+): Promise<Map<string, { name: string; href: string } | null>> {
+  const links = new Map<string, { name: string; href: string } | null>()
+  for (const project of new Set(refs.map((r) => r.project))) {
+    try {
+      const { recipe } = await recipeOf(project)
+      const reads = await prsOf(project)
+      const codeHost = hostOf(recipe)
+      for (const r of refs) {
+        if (r.project !== project) continue
+        const read = reads.find((p) => p.n === r.n)
+        links.set(`${project}:${r.n}`, read !== undefined && 'pr' in read ? prLink(project, read.pr, codeHost) : null)
+      }
+    } catch {
+      for (const r of refs) if (r.project === project) links.set(`${project}:${r.n}`, null)
+    }
+  }
+  return links
+}
 
 /** The reads `readPrFixes` makes, as a seam: a test hands in plain ones and needs no store. */
 export interface PrFixReads {

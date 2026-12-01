@@ -277,7 +277,13 @@ describe('prBoard', () => {
     expect(col(v, 'draft').empty).toBe(
       'Nothing has landed since the submit. Tickets that land now join the PR being submitted until it starts, then Next PR.',
     )
-    expect(v.submitted).toEqual({ n: 3, at: '19:55', href: '/p/p/pr/next', daemon: 'running' })
+    expect(v.submitted).toEqual({
+      n: 3,
+      name: 'the PR being submitted',
+      at: '19:55',
+      href: '/p/p/pr/next',
+      daemon: 'running',
+    })
     expect(v.strip.notInPr).toBe('the PR being submitted, queued')
     expect(JSON.stringify(v)).not.toMatch(/pid|freezing/)
   })

@@ -135,9 +135,11 @@ export interface ColumnView {
 }
 
 export interface PrBoardView {
-  /** The `✓ PR n submitted` line, drawn from the log while the latest PR is `requested`; null otherwise. */
+  /** The `✓ Submitted` line, drawn from the log while the latest PR is `requested`; null otherwise. */
   readonly submitted: {
     readonly n: number
+    /** The PR as a person names it: `the PR being submitted` on a GitHub project. */
+    readonly name: string
     readonly at: string | null
     readonly href: string
     /** Whether a daemon is known to be running, which decides the sentence after the time. */
@@ -690,6 +692,7 @@ export function prBoard(input: PrBoardInput): PrBoardView {
         ? null
         : {
             n: requested.n ?? 0,
+            name: nameOf(requested),
             at: requested.requestedAt === null ? null : clock(requested.requestedAt),
             href: href(project, { pr: requested, codeHost }),
             daemon: input.daemon,
