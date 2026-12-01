@@ -6,7 +6,7 @@ A ticket is the one thing you write that Lingtai turns into work. This chapter c
 
 ## Write the body as the prompt
 
-The ticket body is the agent's prompt, pasted whole, and the cold reviewer reads it too. What the body leaves undecided, the agent guesses and the reviewer refuses. So write it to be worked from, not filed.
+The ticket body is the agent's prompt, pasted whole, and the review agent reads it too. What the body leaves undecided, the agent guesses and the review agent refuses. So write it to be worked from, not filed.
 
 A body should settle six things:
 
@@ -15,7 +15,7 @@ A body should settle six things:
 - **The trap**: what costs money, fails silently, or has been got wrong before. Put it where a tired reader reaches it first, never in the third paragraph.
 - **The evidence**: the exact output, and `file.ts:line` for every claim about the code. A claim nobody found the line for does not go in.
 - **The edges**: one line per case and the rule for it, such as a read that fails, a process that restarts, or a value that is null.
-- **What is out of scope**: what a reviewer must not hold the ticket to. One line here stops a reviewer chasing something nobody wanted.
+- **What is out of scope**: what a review agent must not hold the ticket to. One line here stops a review agent chasing something nobody wanted.
 
 This repository opens each ticket with a four-row table (Problem, Want, Fix, Watch out). That is one house style; use any shape that settles the six things.
 
