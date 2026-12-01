@@ -117,3 +117,11 @@ describe('the footer ceiling (#1007)', () => {
     expect(r.ceiling).toEqual({ unread: 'down' })
   })
 })
+
+describe('dayReading unpriced (#1605)', () => {
+  it('carries the unpriced words as data, null when none is unpriced', () => {
+    expect(dayReading(day, 200).unpriced).toBeNull()
+    const u = { ...day, unknown: 2, unknownUsage: [{ tokens: { fresh: 588_000, output: 6_200 } }] }
+    expect(dayReading(u, 200).unpriced).toBe('588k in · 6.2k out unpriced')
+  })
+})

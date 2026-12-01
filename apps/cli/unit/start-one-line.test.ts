@@ -121,3 +121,13 @@ describe('costWords', () => {
     expect(costWords({ usd: 0.4, unknown: 1 })).toBe('$0.40 + 1 unpriced')
   })
 })
+
+describe('costWords with tokens (#1605)', () => {
+  const usage = [{ tokens: { fresh: 302_508, output: 3_401 } }]
+  it('prints the unpriced runs tokens, with or without money', () => {
+    expect(costWords({ usd: 0, unknown: 1, usage })).toBe('302k in · 3.4k out unpriced')
+    expect(costWords({ usd: 0.4, unknown: 1, usage })).toBe('$0.40 + 302k in · 3.4k out unpriced')
+    expect(costWords({ usd: 0.4, unknown: 2, usage: [] })).toBe('$0.40 + 2 unpriced')
+    expect(costWords({ usd: 0, unknown: 2, usage: [] })).toBe('unpriced')
+  })
+})
