@@ -167,7 +167,7 @@ describe('addFlow at a TTY asks the project and recipe questions, and nothing be
     // answers every question beneath it without asking again — and then the summary's confirm.
     for (const prompt of asked.slice(1)) {
       expect(prompt).toMatch(
-        /the directory of the repository on this machine|the branch this project's recipe governs and merges into|use this setup\?|register anyway\?/,
+        /the directory of the repository on this machine|the branch this project's recipe governs and merges into|use this setup\?|add this project anyway\?/,
       )
     }
     expect(asked.length).toBeGreaterThan(1)

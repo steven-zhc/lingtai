@@ -80,6 +80,19 @@ it('a local target shows the end line and keeps base disabled', async () => {
   expect(line).not.toContain('s2-change')
 })
 
+describe('the checks row with nothing ticked', () => {
+  it('says no checks run on a change before review', async () => {
+    const { SetupForm } = await import('../src/app/setup/repository/read/setup-form.tsx')
+    const base = view({ kind: 'github', owner: 'o', repo: 'p' })
+    const html = renderToStaticMarkup(
+      <SetupForm
+        view={{ ...base, checks: line([{ name: 'test', run: 'pnpm test', ticked: false, why: 'a script' }]) }}
+      />,
+    )
+    expect(html).toContain('none — no checks run on a change before review')
+  })
+})
+
 describe('the sandbox step (#1160)', () => {
   const withSandbox = async (sandbox: ReadView['sandbox']) => {
     const { SetupForm } = await import('../src/app/setup/repository/read/setup-form.tsx')

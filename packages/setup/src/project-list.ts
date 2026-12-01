@@ -1495,7 +1495,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
       'checks',
       'attempt',
       (v) => runActionsIn(presentedActions(v, 'build')).map((a) => a.run),
-      (v) => (v.length === 0 ? 'none — nothing checks a diff before review' : v.join(' · ')),
+      (v) => (v.length === 0 ? 'none — no checks run on a change before review' : v.join(' · ')),
     ),
     name: 'the build steps',
     flag: '--build <command> (repeatable), or --build none',
