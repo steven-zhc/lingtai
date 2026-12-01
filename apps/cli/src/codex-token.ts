@@ -42,6 +42,7 @@ export const codexTokenCommand = (world: CodexTokenWorld): Effect.Effect<0 | 1, 
     }
     const before = yield* world.status()
     if (before.state === 'not-installed') {
+      printCredentialSteps(world, 'codex')
       world.log(NOT_INSTALLED)
       return 1 as const
     }
@@ -59,6 +60,12 @@ export const codexTokenCommand = (world: CodexTokenWorld): Effect.Effect<0 | 1, 
       return 1 as const
     }
     const after = yield* world.status()
+    if (ended.code !== 0) {
+      world.log(
+        `not signed in — \`codex login\` did not finish (${ended.code === null ? 'ended by a signal' : `exit ${ended.code}`})`,
+      )
+      return 1 as const
+    }
     if (after.state === 'signed-in') {
       world.log(`signed in — ${firstLine(after.detail)}`)
       return 0 as const
