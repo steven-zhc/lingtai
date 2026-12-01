@@ -2172,7 +2172,7 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
     }
 
     it('resets the worktree before the fix round starts', async () => {
-      const { order } = await walk(async () => ({ head: context.onSha }))
+      const { order } = await walk(async () => ({ head: COMMITTED }))
       expect(order.slice(0, 3)).toEqual(['implement', 'reset', 'implement'])
     })
 
