@@ -1221,7 +1221,7 @@ and names the field (0016 §4). `model:` is optional and **absent means the
 runtime's own default**, which is a thing to render rather than a blank: Lingtai
 keeps no table of what each runtime defaults to, because the runtime knows and a
 copy here would be a second place for it to be wrong. Present, it reaches the
-reviewer's spawn — `from-recipe.ts` carries it onto the gate and `agent-gate.ts`
+review agent's spawn — `from-recipe.ts` carries it onto the gate and `agent-gate.ts`
 onto `RunRequest.model`, which is `--model` for `claude-code` — so writing a
 cheap model on `review` actually buys a cheap review.
 
@@ -1434,7 +1434,7 @@ any       setup-refused           —      `prepared` lifts by a person; restart
 proposed/merge check-refused      —      a declared check's own evidence (`#471`)
 design/review/proposed/merge answer-unreadable — the agent answered and the machine could not read it (`#471`)
 implement nothing-produced        —      the first run cleared and committed nothing — only the ticket to argue with (`#471`)
-implement fixer-disagrees         —      a fix of a refusal cleared and committed nothing, disagreeing with the reviewer (`#471`)
+implement fixer-disagrees         —      a fix of a refusal cleared and committed nothing, disagreeing with the review agent (`#471`)
 merge     merge-refused           —      one of the seven integration reasons, neither conflict nor a red re-verify (`#471`)
 any       budget-exhausted        —      a turn or dollar ceiling, from any step (`#471`)
 ```
@@ -1555,7 +1555,7 @@ say *no agent for this one* is in it** — a rule left where it used to live is 
 rule a judge answers past, because the judge is asked after it. That is why
 `decideFix`'s first rule is there too: the bar is not *has findings*, it is
 *carries something the fixer could not have authored* (0038 §2, 0039 §2), so a
-reviewer's findings with no `failureScenario` between them, or a command that
+review agent's findings with no `failureScenario` between them, or a command that
 refused and printed nothing, offer no `implement` and no `claim` however much is
 left to spend. The one rule deliberately **not** carried across is
 `decideRestart`'s `exhausted`: that module offers a second approach only once
@@ -1884,9 +1884,9 @@ judges is #1300). Anywhere else the recipe is refused by name when it resolves.
 | `judge:` at any step | yes | refused |
 | `discuss.agent` and triage | yes | refused — an ACP agent cannot be given no tools |
 
-Setup offers `copilot` as the writer where it is signed in, and `antigravity` unless the
+Setup offers `copilot` as the implement agent where it is signed in, and `antigravity` unless the
 recipe requires the sandbox; `runtime.agent` is then the first of `claude-code` and `codex`
-that is signed in, the reviewer is offered only from those two, and the findings judge is
+that is signed in, the review agent is offered only from those two, and the findings judge is
 not written.
 
 Three more limits, which a person choosing one should read before the rest:

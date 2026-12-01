@@ -40,14 +40,14 @@ patch.
 | `human` | Waits for a person. Identical event shape; the verdict arrives from the board. |
 
 All four emit `StepPassed` / `StepFailed` / `StepWaived`, all carry `onSha`, all
-are declared in configuration. Adding a CI check, a second reviewer, a security
+are declared in configuration. Adding a CI check, a second review agent, a security
 scan — a configuration line, not a code change.
 
 **`onSha` is load-bearing.** A verdict is about a diff, not about a ticket. Bind
 it to the commit and a force-push invalidates the approval automatically. In the
 old system approval was a label, and a label survives any amount of rewriting.
 
-### The cold reviewer
+### The review agent
 
 The old prompt asked the implementing agent to review its own diff. Measured
 result of doing that: see
@@ -63,13 +63,13 @@ Requirements for the gate:
   a file that appears in the `regressions` projection.
 - **Structured findings.** File, line, and a concrete failure scenario — inputs
   through to wrong output. No failure scenario, no finding.
-- **A fixed severity rubric.** Left to judgement, the reviewer under-rates silent
+- **A fixed severity rubric.** Left to judgement, the review agent under-rates silent
   data corruption. Define the levels in the prompt.
 - Adversarial verification is designed but **deferred** — it filters false
   positives, and there are not yet any to filter.
 
 Keep the self-review as well. It is cheap and catches different things; it just
-stops being the only reviewer.
+stops being the only review agent.
 
 ---
 
@@ -96,7 +96,7 @@ as what it is.
 A card must carry, to be workable without leaving:
 
 - The rendered diff, not a link out.
-- Each gate's verdict with its evidence: build log tail, reviewer findings, the
+- Each gate's verdict with its evidence: build log tail, review agent findings, the
   SQL behind a migration hold.
 - The agent's self-review answers, which today are buried in a PR body.
 - The run's receipt: cost, turns, wall time, guard trips, whether it compacted.
@@ -205,8 +205,8 @@ process killed after Postgres committed but before the runner noticed.
 That last row is the inversion everything else rests on. GitHub stops being the
 database and becomes a display surface — one more projection, beside the board.
 
-`regressions` feeding the reviewer's prompt closes the loop on itself: when the
-cold reviewer opens a diff touching a file with a history of check-then-write
+`regressions` feeding the review agent's prompt closes the loop on itself: when the
+review agent opens a diff touching a file with a history of check-then-write
 races, it is told so. No static prompt has that signal.
 
 ---

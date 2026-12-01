@@ -23,7 +23,7 @@ history stays readable: one merge commit per PR.
 
 Pick two other stories from the bookshelf, one for each ticket, so the two
 changes touch different files. Run each once: another run is another ticket and
-another paid attempt, a writer and a reviewer.
+another paid attempt, an implement agent and a review agent.
 
 ```sh
 lingtai ticket new --title "Add the next chapter to <first story>" --label feature \
