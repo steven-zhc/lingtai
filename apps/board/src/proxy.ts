@@ -10,18 +10,19 @@
  */
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { PATH_HEADER } from './lib/address.ts'
+import { PATH_HEADER, SEARCH_HEADER } from './lib/address.ts'
 import { homeRedirect, rememberedProject } from './lib/remember.ts'
 
 const OLD_PATHS = new Set(['/', '/landed', '/backlog'])
 
 export function proxy(request: NextRequest) {
-  const { pathname, searchParams } = request.nextUrl
+  const { pathname, search, searchParams } = request.nextUrl
   if (OLD_PATHS.has(pathname) && searchParams.has('project')) return new NextResponse(null, { status: 404 })
   if (pathname !== '/') {
     // On the request, not the response: a header on the response is not what `headers()` reads in the page.
     const forwarded = new Headers(request.headers)
     forwarded.set(PATH_HEADER, pathname)
+    forwarded.set(SEARCH_HEADER, search)
     return NextResponse.next({ request: { headers: forwarded } })
   }
   const target = homeRedirect(searchParams, rememberedProject(request.headers.get('cookie')))
