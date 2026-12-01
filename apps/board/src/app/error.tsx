@@ -12,7 +12,7 @@ import { startTransition, useEffect, useState } from 'react'
 
 import { projectNamed } from '../lib/address.ts'
 import { askLog, watchLog } from './error-ask.ts'
-import { BoundaryView, commitOf, detailsOf, type BoundaryState, type Copied } from './error-view.tsx'
+import { BoundaryView, commitOf, copyText, detailsOf, type BoundaryState, type Copied } from './error-view.tsx'
 
 export default function ErrorBoundary({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const router = useRouter()
@@ -44,10 +44,7 @@ export default function ErrorBoundary({ error, reset }: { error: Error & { diges
   }, [digest, router, reset])
 
   const copy = (text: string) => {
-    void navigator.clipboard.writeText(text).then(
-      () => setCopied('copied'),
-      () => setCopied('failed'),
-    )
+    void copyText(navigator.clipboard, text).then((ok) => setCopied(ok ? 'copied' : 'failed'))
   }
   return (
     <BoundaryView

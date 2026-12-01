@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { askLog, RETRY_MS, watchLog } from '../src/app/error-ask.ts'
-import { BoundaryView, commitOf, detailsOf } from '../src/app/error-view.tsx'
+import { BoundaryView, commitOf, copyText, detailsOf } from '../src/app/error-view.tsx'
 
 const answering = (body: unknown, ok = true) =>
   vi.fn(async () => ({ ok, json: async () => body }) as unknown as Response) as unknown as typeof fetch
@@ -118,7 +118,29 @@ describe('BoundaryView', () => {
   })
 
   it('draws the minimal bar for the project in the address, with no health dot', () => {
-    expect(view('broke')).toContain('href="/p/alpha/ticket"')
+    for (const state of ['broke', 'unreadable'] as const) {
+      const out = view(state)
+      expect(out).toContain('href="/p/alpha/ticket"')
+      expect(out).toContain('>alpha</a>')
+      expect(out).not.toContain('Search')
+      expect(out).not.toContain('Report')
+    }
+  })
+
+  it('a missing clipboard or a refused write is false, never a throw', async () => {
+    expect(await copyText(undefined, 'x')).toBe(false)
+    expect(await copyText({ writeText: () => Promise.reject(new Error('no')) }, 'x')).toBe(false)
+    expect(
+      await copyText(
+        {
+          writeText: () => {
+            throw new Error('sync')
+          },
+        },
+        'x',
+      ),
+    ).toBe(false)
+    expect(await copyText({ writeText: async () => {} }, 'x')).toBe(true)
   })
 
   it('the 503 says the log cannot be read, with Try again and Copy lingtai doctor', () => {

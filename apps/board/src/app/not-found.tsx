@@ -14,6 +14,7 @@ import { homePath } from '@/lib/paths'
 import { PATH_HEADER, projectNamed } from '../lib/address.ts'
 import { Bar } from './bar.tsx'
 import { ErrorPage } from './error-page.tsx'
+import { ProjectLink } from './project-link.tsx'
 
 export default async function NotFound() {
   // The registry is the machine's at request time; without this the page is prerendered at build time with whatever
@@ -47,9 +48,9 @@ export default async function NotFound() {
           </Link>
         }
         primary={
-          <Link className="btn pri" href={homePath(undefined)}>
+          <ProjectLink className="btn pri" href={homePath(undefined)} choice={undefined}>
             All projects
-          </Link>
+          </ProjectLink>
         }
         help={
           names === null || names.length === 0 ? (

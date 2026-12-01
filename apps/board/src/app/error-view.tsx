@@ -3,7 +3,10 @@
  * nothing else, and so a test can render each state. Imports React-only modules (`bar.tsx`, `error-page.tsx`): it is
  * in a `"use client"` graph and no server module may be reached from it (#230).
  */
-import { Bar } from './bar.tsx'
+import Link from 'next/link'
+
+import { homePath } from '@/lib/paths'
+
 import { ErrorPage } from './error-page.tsx'
 
 export type BoundaryState = 'asking' | 'broke' | 'unreadable'
@@ -14,6 +17,36 @@ export const commitOf = (raw: string | undefined): string => (raw ?? 'dev').slic
 
 export function detailsOf(f: { address: string; time: string; digest: string; commit: string }): string {
   return [`address ${f.address}`, `time ${f.time}`, `digest ${f.digest}`, `board ${f.commit}`].join('\n')
+}
+
+/** Writes to the clipboard; a missing API (an insecure context has none) and a refusal both answer `false`. */
+export async function copyText(clipboard: Pick<Clipboard, 'writeText'> | undefined, text: string): Promise<boolean> {
+  try {
+    await clipboard!.writeText(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The minimal bar of an error page: `Lingtai / <project>` as plain links, with no search, report, health or menus. */
+function ErrorBar({ project }: { project: string | undefined }) {
+  return (
+    <div className="bar">
+      <Link className="brand" href={homePath(undefined)}>
+        <span className="mark" aria-hidden="true" />
+        Lingtai
+      </Link>
+      {project === undefined ? null : (
+        <>
+          <span className="sep" aria-hidden="true" />
+          <Link className="navlink" href={homePath(project)}>
+            {project}
+          </Link>
+        </>
+      )}
+    </div>
+  )
 }
 
 export function BoundaryView({
@@ -47,7 +80,7 @@ export function BoundaryView({
   const facts = `${address} · ${time} · digest ${digest} · board ${commit}`
   return (
     <>
-      <Bar project={project} />
+      <ErrorBar project={project} />
       <ErrorPage
         kind={down ? 503 : 500}
         title={down ? 'Lingtai cannot read its log' : 'This page broke'}
