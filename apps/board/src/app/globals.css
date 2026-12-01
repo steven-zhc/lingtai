@@ -3645,7 +3645,7 @@ html[data-os="pc"] .palette-keys .k-mac { display: none; }
 
 /* Step 2 of adding a repository (#971): the lines on the left, the recipe it writes on the right. */
 .s2 { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.s2-line { display: grid; grid-template-columns: 80px minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--rule); }
+.s2-line { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--rule); }
 .s2-k { font-size: var(--fs-xs); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .s2-note { grid-column: 2 / 4; font-size: var(--fs-xs); color: var(--muted); }
 .s2-line:last-child { border-bottom: 0; }

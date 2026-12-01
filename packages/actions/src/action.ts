@@ -140,6 +140,8 @@ interface ActionResultFields {
    * `refused`: srt's sentence, or the decision's `why`. The conductor reads it into the step's outcome (#1157).
    */
   sandboxUnavailable?: string
+  /** The restore after a review failed, with the sentence (#1599). */
+  restoreFailed?: string
   /** The cold reviewer's summary of the change, where it wrote one (0103 §3, #890). */
   summary?: string
   /** Set when the reviewer read only the first `read` of `of` characters of an oversized diff, approved to (#892). */
@@ -800,6 +802,7 @@ export interface PipelineResult {
     summary?: string
     /** That the host lost the sandbox, with the sentence (#1157). `ActionResult.sandboxUnavailable`. */
     sandboxUnavailable?: string
+    restoreFailed?: string
     /** `ActionResult.clipped`. */
     clipped?: { read: number; of: number }
     /** Where the action left the worktree, where it moved it. `ActionResult.head`. */
@@ -948,7 +951,14 @@ export function fromPromiseAction(action: Action): ActionPort {
 }
 
 /** `PipelineOptions` over ports. `emit` and `recordPrompt` stay promises: they are the pass's own. */
-export type PortPipelineOptions = Omit<PipelineOptions, 'actions'> & { actions: readonly ActionPort[] }
+export type PortPipelineOptions = Omit<PipelineOptions, 'actions'> & {
+  actions: readonly ActionPort[]
+  /**
+   * Puts the worktree back after a review whose own restore failed (#1599): answers null when it is back, or the
+   * sentence of what is wrong. Without it a passed review that left the reviewer's tree stops the pipeline.
+   */
+  putBack?: () => Effect.Effect<string | null>
+}
 
 /**
  * Runs the actions in recipe order and stops at the first failure.
@@ -1162,6 +1172,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         ...(result.summary === undefined ? {} : { summary: result.summary }),
         ...(result.clipped === undefined ? {} : { clipped: result.clipped }),
         ...(result.sandboxUnavailable === undefined ? {} : { sandboxUnavailable: result.sandboxUnavailable }),
+        ...(result.restoreFailed === undefined ? {} : { restoreFailed: result.restoreFailed }),
         // Spread for `head`'s reason, read by `becauseFrom` in `run-attempt.ts` with the
         // same `?? "action-refused"` fallback: an explicit `undefined` would be a
         // kind claiming to have a word for its refusal and then not having one.
@@ -1220,7 +1231,29 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         }
       }
 
-      if (result.verdict === 'passed') continue
+      if (result.verdict === 'passed') {
+        // **A passed review whose restore failed leaves the reviewer's tree, and the next action must not read
+        // it** (#587, #1599): a second reviewer would approve code the restore then removes. Put the tree back
+        // and go on when that works; stop only when it does not, or when nothing here can put it back. The verdict
+        // stays in `results` either way, and the conductor resets again before anything else runs.
+        if (result.restoreFailed === undefined || index === actions.length - 1) continue
+        const problem = options.putBack === undefined ? 'nothing here can reset the worktree' : yield* options.putBack()
+        if (problem === null) continue
+        return {
+          ok: false,
+          failedAt: null,
+          heldAt: null,
+          neverRanAt: null,
+          didNotFinishAt: {
+            action: action.name,
+            detail: `${result.restoreFailed}; ${problem}`,
+            because: 'worktree-not-restored',
+          },
+          askedAt: null,
+          results,
+          skipped: actions.slice(index + 1).map((a) => a.name),
+        }
+      }
 
       if (result.verdict === 'never-ran') {
         // No verdict here, because there is no verdict: `outcomeOf` (`run-attempt.ts`)

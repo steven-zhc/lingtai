@@ -730,7 +730,7 @@ describe('the writer and the reviewer', () => {
     const copilot = await walk(some, { flags: { ...DEFAULTS, agent: 'copilot' } })
     expect(copilot.result.refused).toBeUndefined()
     const asReviewer = await walk(some, { flags: { ...DEFAULTS, reviewer: 'copilot' } })
-    expect(asReviewer.result.refused).toContain('copilot is offered as the writer only')
+    expect(asReviewer.result.refused).toContain('copilot is offered as the implement agent only')
     expect(asReviewer.result.refused).not.toContain('does not start')
   })
 
@@ -745,7 +745,7 @@ describe('the writer and the reviewer', () => {
       const { ctx, entry } = await walk(three, { flags: DEFAULTS })
       expect(entry('writer')).toMatchObject({ after: 'claude-code' })
       expect(entry('reviewer')).toMatchObject({ after: 'codex' })
-      expect(ctx.log.filter((l) => l.includes('copilot is offered as the writer only'))).toHaveLength(1)
+      expect(ctx.log.filter((l) => l.includes('copilot is offered as the implement agent only'))).toHaveLength(1)
       const bad = await walk(three, { flags: { ...DEFAULTS, reviewer: 'copilot' } })
       expect(bad.result.refused).toContain('choose one of claude-code, codex, or none')
     })
@@ -764,7 +764,31 @@ describe('the writer and the reviewer', () => {
       const start = await firstRunText({}, {})
       const { ctx } = await walk(three, { start, flags: { ...DEFAULTS, agent: 'copilot' } })
       const p = projectList(three).find((q) => q.id === 'findings-judge')!.presentation!
-      expect(p.diff!(p.before(ctx), p.value(ctx), ctx)).toBe('claude-code → no agent judge')
+      expect(p.diff!(p.before(ctx), p.value(ctx), ctx)).toBe(
+        'sent back to the implement agent (claude-code → copilot) up to 6 times — a judge (claude-code) → a person decides each time',
+      )
+    })
+
+    it('says the whole sentence on each side when a rerun takes the rounds to zero', async () => {
+      const start = await firstRunText({}, {})
+      const { ctx } = await walk(three, { start, flags: { ...DEFAULTS, agent: 'copilot' } })
+      const p = projectList(three).find((q) => q.id === 'findings-judge')!.presentation!
+      const before = { implement: 'claude-code', judge: 'claude-code', rounds: 6 }
+      expect(p.format({ implement: 'codex', judge: 'codex', rounds: 3 }, ctx)).toBe(
+        'sent back to the implement agent (codex) up to 3 times — a judge (codex) decides each time',
+      )
+      expect(p.format({ implement: 'copilot', judge: null, rounds: 3 }, ctx)).toBe(
+        'sent back to the implement agent (copilot) up to 3 times — a person decides each time',
+      )
+      expect(p.format({ implement: 'codex', judge: 'codex', rounds: 0 }, ctx)).toBe(
+        'never sent back — a judge (codex) can restart the attempt or hand the findings to you',
+      )
+      expect(p.format({ implement: 'copilot', judge: null, rounds: 0 }, ctx)).toBe(
+        'never sent back — a person decides what happens to the findings',
+      )
+      expect(p.diff!(before, { implement: 'claude-code', judge: 'claude-code', rounds: 0 }, ctx)).toBe(
+        'sent back to the implement agent (claude-code) up to 6 times — a judge (claude-code) decides each time → never sent back — a judge (claude-code) can restart the attempt or hand the findings to you',
+      )
     })
 
     it('repairs a hand-written implement-only runtime.agent, and keeps a good one beside a kept copilot', async () => {
@@ -893,10 +917,10 @@ describe('the writer and the reviewer', () => {
     const { ctx, entry } = await walk(one, { flags: DEFAULTS })
     expect(entry('reviewer')).toMatchObject({ after: 'claude-code' })
     expect(ctx.log).toContain(
-      "the reviewer runs the writer's runtime, on its own default model, unless a model is named here",
+      "the review agent runs the implement agent's runtime, on its own default model, unless a model is named here",
     )
     const two = await walk(ports(), { flags: DEFAULTS })
-    expect(two.ctx.log.some((l) => l.includes("the reviewer runs the writer's runtime"))).toBe(false)
+    expect(two.ctx.log.some((l) => l.includes("the review agent runs the implement agent's runtime"))).toBe(false)
   })
 
   it('answers none with an empty review, and refuses a model beside it', async () => {
@@ -1500,7 +1524,7 @@ describe('the notes under writes and reviews (#1554)', () => {
     )
     expect(writes?.some((n) => n.includes('discuss:'))).toBe(true)
     expect(reviews?.some((n) => n.includes('claude-code'))).toBeFalsy()
-    expect(reviews).toContain('the reviewer is the same runtime as the writer')
+    expect(reviews).toContain('the review agent is the same runtime as the implement agent')
   })
 
   it('says nothing about sign-in where a flag named the writer', async () => {

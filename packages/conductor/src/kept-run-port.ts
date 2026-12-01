@@ -282,6 +282,12 @@ export function resetToHead(options: {
     if (Result.isFailure(cleaned)) return { failed: `git clean refused it: ${cleaned.failure.detail}` }
     const head = yield* git(['rev-parse', 'HEAD'])
     if (Result.isFailure(head)) return { failed: `git rev-parse refused it: ${head.failure.detail}` }
+    // The worktree is cut detached. A branch a reviewer left checked out is not the attempt's to advance, and the
+    // reset kept it attached. Whether HEAD is symbolic is not read: `symbolic-ref -q` answers a failure both for
+    // a detached HEAD and for a command that did not answer, and a failed read is not an absence. Detach where
+    // HEAD already is, always: with `--no-deref` it writes the same sha to a HEAD that is already detached (#1599).
+    const detached = yield* git(['update-ref', '--no-deref', 'HEAD', head.success.trim()])
+    if (Result.isFailure(detached)) return { failed: `git update-ref refused it: ${detached.failure.detail}` }
     return { head: head.success.trim() }
   })
 }

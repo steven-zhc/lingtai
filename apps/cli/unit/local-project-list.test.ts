@@ -85,7 +85,7 @@ describe('init and add use the same project list (#1526)', () => {
         expect(w.registered).toEqual([])
         expect(w.branches.has('lingtai-base')).toBe(false)
         expect(preview.some((row) => /^ {2}sandbox +on/.test(row))).toBe(true)
-        expect(preview.some((row) => /^ {2}writes +claude-code, its default model$/.test(row))).toBe(true)
+        expect(preview.some((row) => /^ {2}implement agent +claude-code, its default model$/.test(row))).toBe(true)
         expect(preview.filter((row) => /^\S/.test(row))).toEqual(['this project', 'each attempt', 'tickets', 'limits'])
         return Promise.resolve('yes')
       }
@@ -141,7 +141,7 @@ describe('init and add use the same project list (#1526)', () => {
     const rerun = [...base, '--agent', 'claude-code', '--day-usd', '150']
     expect(await runInit(w, rerun)).toBe(0)
     const changed = w.logged.find((line) => line.includes('each attempt'))!
-    expect(changed).toMatch(/writes +codex, its default model → claude-code, its default model/)
+    expect(changed).toMatch(/implement agent +codex, its default model → claude-code, its default model/)
     expect(changed).toMatch(/spend +up to \$100 a day → up to \$150 a day/)
     expect(changed).not.toContain('unchanged')
     w.logged.length = 0

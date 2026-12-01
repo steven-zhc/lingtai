@@ -2117,6 +2117,91 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
     expect(result.end).toMatchObject({ _tag: 'Landed' })
   })
 
+  /** #1599: a review that kept its verdict through a failed restore leaves a tree the next step must not stand in. */
+  describe('after a review whose worktree restore failed (#1599)', () => {
+    const walk = async (
+      resetToHead: () => Promise<{ head: string } | { failed: string }>,
+    ): Promise<{ order: string[]; result: Awaited<ReturnType<typeof runAttempt>> }> => {
+      const order: string[] = []
+      const { bodies } = watching()
+      const actionsAt: AttemptOptions['actionsAt'] = (step, actions) => {
+        if (step === 'implement')
+          return [
+            {
+              ...committedSomething('write the fix'),
+              run: async () => {
+                order.push('implement')
+                return { ...PASSED, evidence: 'committed', head: COMMITTED }
+              },
+            },
+          ]
+        if (step === 'review')
+          return [
+            canned('cold review', {
+              verdict: 'failed',
+              evidence: 'a blocker',
+              findings: [
+                {
+                  file: 'a.ts',
+                  line: 1,
+                  claim: 'a blocker',
+                  failureScenario: 'it does the wrong thing',
+                  severity: 'blocker',
+                },
+              ],
+              restoreFailed: 'the worktree could not be restored to abc1234 after the review: index.lock exists',
+            }),
+          ]
+        return actions.length > 0 ? [canned('check', PASSED)] : []
+      }
+      const { emit } = events()
+      const result = await runAttempt({
+        recipe: recipeWith({}),
+        context,
+        emit,
+        bodies,
+        actionsAt,
+        ceilings: { refusalFixes: 1, conflictResolutions: 1, newAttempts: 0, newAttemptsSpent: 0 },
+        judge: async () => ({ next: 'implement', named: 'test', why: 'test fix round' }),
+        resetToHead: async () => {
+          order.push('reset')
+          return resetToHead()
+        },
+      } as unknown as AttemptOptions)
+      return { order, result }
+    }
+
+    it('resets the worktree before the fix round starts', async () => {
+      const { order } = await walk(async () => ({ head: COMMITTED }))
+      expect(order.slice(0, 3)).toEqual(['implement', 'reset', 'implement'])
+    })
+
+    it('stops as did-not-finish, naming both failures, when the reset fails too — and never runs implement', async () => {
+      const { order, result } = await walk(async () => ({ failed: 'git reset refused it' }))
+      expect(order).toEqual(['implement', 'reset'])
+      expect(result.stopped).toMatchObject({
+        step: 'implement',
+        ending: {
+          ending: 'did-not-finish',
+          because: 'worktree-not-restored',
+          detail: expect.stringMatching(/index\.lock exists.*git reset refused it/),
+        },
+      })
+    })
+
+    it('stops when the reset leaves HEAD somewhere other than the head that was reviewed', async () => {
+      const { order, result } = await walk(async () => ({ head: 'f'.repeat(40) }))
+      expect(order).toEqual(['implement', 'reset'])
+      expect(result.stopped).toMatchObject({
+        ending: {
+          ending: 'did-not-finish',
+          because: 'worktree-not-restored',
+          detail: expect.stringContaining('fffffff'),
+        },
+      })
+    })
+  })
+
   it('applies the waiver only to the first visit — a fix round back through the step runs the named action for real', async () => {
     const recipe = recipeWith({})
     const { bodies } = watching()
@@ -3472,6 +3557,45 @@ describe('a run a transient API error cut off is run again in place (#1201)', ()
     expect(contexts).toHaveLength(4)
     expect(seen.filter((e) => e.type === 'StepRedone')).toHaveLength(3)
     expect(result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed' } })
+  })
+
+  it('stops a redo of a review whose reset left HEAD somewhere other than the reviewed head (#1599)', async () => {
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    let reviews = 0
+    const actionsAt: AttemptOptions['actionsAt'] = (step, actions) =>
+      step === 'review'
+        ? [
+            {
+              name: 'cold review',
+              kind: 'agent',
+              yields: 'verdict',
+              run: async () => {
+                reviews += 1
+                return {
+                  ...crashed('crash: API Error: 503 upstream', 'crash'),
+                  runtime: 'claude-code',
+                  restoreFailed: 'the worktree could not be restored to abc1234 after the review: index.lock exists',
+                }
+              },
+            },
+          ]
+        : base(step, actions)
+    const { emit } = events()
+
+    const result = await walkOnTestClock({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt,
+      resetToHead: async () => ({ head: 'f'.repeat(40) }),
+    } as unknown as AttemptOptions)
+
+    expect(reviews).toBe(1)
+    expect(result.stopped).toMatchObject({
+      ending: { because: 'redo-not-started', detail: expect.stringMatching(/index\.lock exists.*fffffff/) },
+    })
   })
 
   it('never reruns a timeout, whatever its detail says', async () => {

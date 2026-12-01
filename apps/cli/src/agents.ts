@@ -159,10 +159,10 @@ export function askWriter(
   const choiceList = at.offered.join(', ')
   const offer = RuntimeId.options.filter((id) => at.offered.includes(id))
   return questionEffect(world, {
-    name: 'which agent writes the change',
+    name: 'which implement agent writes the change',
     flag: `--agent <${choiceList}>`,
     given: at.given,
-    prompt: `which agent writes the change (${choiceList})`,
+    prompt: `which implement agent writes the change (${choiceList})`,
     offer: at.current !== null && !offer.includes(at.current) ? [...offer, at.current] : offer,
     current: at.current,
     ...(at.fallback === undefined ? {} : { fallback: at.fallback }),
@@ -188,10 +188,10 @@ export function askReviewer(
   const choiceList = at.offered.join(', ')
   const offer: string[] = RuntimeId.options.filter((id) => at.offered.includes(id))
   return questionEffect(world, {
-    name: 'a cold reviewer',
+    name: 'which review agent reads it cold',
     flag: `--reviewer <${choiceList}|none>`,
     given: at.given,
-    prompt: `does a cold reviewer read it, and which agent (${choiceList}, or none)`,
+    prompt: `which review agent reads it cold (${choiceList}, or none)`,
     offer: [
       ...offer,
       ...(at.current !== null && at.current !== 'none' && !offer.includes(at.current) ? [at.current] : []),
@@ -211,7 +211,7 @@ export function askWriterModel(
   at: { given: string | null; current: string | null; kept?: string | undefined; validate?: Validate },
 ): Effect.Effect<Answered, unknown> {
   return askModel(world, {
-    name: 'which model the writer runs on',
+    name: 'which model the implement agent runs on',
     flag: "--model <name>, or --model ''",
     given: at.given,
     prompt: 'which model',
@@ -227,7 +227,7 @@ export function askReviewerModel(
   at: { given: string | null; current: string | null; kept?: string | undefined; validate?: Validate },
 ): Effect.Effect<Answered, unknown> {
   return askModel(world, {
-    name: "the reviewer's model",
+    name: "the review agent's model",
     flag: "--reviewer-model <name>, or --reviewer-model ''",
     given: at.given,
     prompt: 'on which model',
@@ -364,7 +364,9 @@ export const askAgents = Effect.fn('agents.askAgents')(function* (
   let reviewerModel = ''
   if (reviewer !== 'none') {
     if (otherSignedIn.length === 0) {
-      world.log("the reviewer runs the writer's runtime, on its own default model, unless a model is named here")
+      world.log(
+        "the review agent runs the implement agent's runtime, on its own default model, unless a model is named here",
+      )
     }
     const currentReviewerModel =
       reviewAction && reviewer === currentReviewer && typeof reviewAction.action['model'] === 'string'
