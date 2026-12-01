@@ -15,10 +15,12 @@ import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 
 import { claudeTokenState, stateDir } from '@lingtai/env'
+import { paint } from '@lingtai/env/colour'
 import {
   CLAUDE_TOKEN_SKIPPED,
   type ClaudeTokenSetAt,
   environmentWinsSentence,
+  needsClaudeToken,
   type Asker,
   type MachineText,
   setClaudeTokenEffect,
@@ -264,3 +266,56 @@ export const liveClaudeTokenWorld = (
   base: Pick<ClaudeTokenWorld, 'ask' | 'log' | 'machine' | 'interactive'>,
   env: NodeJS.ProcessEnv = process.env,
 ): ClaudeTokenWorld => ({ ...base, run: liveSetupTokenRun(), path: join(stateDir(env), 'config.yml'), env })
+
+/**
+ * The one question `lingtai add` asks about the machine (ADR 0125 §9's exception, `6860e1459`): the recipe it is
+ * about to write runs `claude-code` sandboxed and no usable token is set. A token that is set, a recipe that does
+ * not need one, an unreadable file, no terminal and `--defaults` all ask nothing — the card says the command.
+ * Never refuses: a skipped or failed token is the machine's to set later, so the add goes on.
+ *
+ * Not `claudeTokenAsker`: that is the machine list's entry, which judges as if none were set and offers
+ * `keep / run` beside a set token (#1538 removed that from `add`).
+ */
+export const addClaudeTokenAsk =
+  (base: ClaudeTokenWorld & { kept: string }) =>
+  (recipe: Parameters<typeof needsClaudeToken>[0], flags: Record<string, string>): Effect.Effect<void, unknown> =>
+    Effect.gen(function* () {
+      // Before the reason line: `liveAsk` answers null with no terminal, and that would be a refusal naming a flag `add` refuses.
+      if (!base.interactive || flags['defaults'] !== undefined) return
+      const state = stateOf(base)
+      if (!needsClaudeToken(recipe, state)) return
+      // A Ctrl+C anywhere in the ask names `lingtai add`, not `init`, including at the paste prompt.
+      const world: ClaudeTokenWorld = {
+        ...base,
+        ask: (prompt, shape) =>
+          base.ask(
+            prompt,
+            shape === undefined
+              ? shape
+              : { ...shape, command: shape.command ?? 'lingtai add', kept: shape.kept ?? base.kept },
+          ),
+      }
+      world.log(
+        paint.muted('this recipe runs Claude Code in the sandbox, which needs a long-lived token, and none is set'),
+      )
+      const answered = yield* questionEffect(world, {
+        name: 'the Claude Code token',
+        flag: '`lingtai token claude`',
+        given: null,
+        prompt: 'run lingtai token claude now? (yes / no)',
+        fallback: 'yes',
+        choices: ['yes', 'no'],
+        kept: base.kept,
+        command: 'lingtai add',
+      })
+      if ('refused' in answered || answered.answer !== 'yes') {
+        world.log(CLAUDE_TOKEN_SKIPPED)
+        return
+      }
+      const token = yield* obtainClaudeToken(world, false)
+      if (token === null) {
+        world.log(CLAUDE_TOKEN_SKIPPED)
+        return
+      }
+      yield* save(world, token)
+    })

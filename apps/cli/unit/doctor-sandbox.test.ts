@@ -33,7 +33,7 @@ const rowsFor = (projects: Record<string, Block | undefined | null>, sandbox: Re
 
 const named = (rows: readonly { name: string }[], name: string) => {
   const row = rows.find((r) => r.name === name) as
-    | { name: string; status: string; detail: string; fix?: string; title?: string }
+    | { name: string; status: string; detail: string; fix?: string; title?: string; project?: string }
     | undefined
   if (!row) throw new Error(`no row ${name}`)
   return row
@@ -91,6 +91,19 @@ describe('the sandbox rows (#1159)', () => {
     expect(hard.fix).toContain('sandbox.required: false')
     expect(named(rows, 'sandbox: off').status).toBe('ok')
     expect(reads).toEqual(['soft', 'hard', 'off'])
+  })
+
+  it('every per-project sandbox row names its project; the machine rows name none', async () => {
+    const { rows } = await rowsFor(
+      { soft: block(), off: undefined, broken: null },
+      fakeSandbox({ can: false, sentences: ['socat not installed'] }),
+    )
+    for (const project of ['soft', 'off', 'broken']) {
+      expect(named(rows, `sandbox: ${project}`).project, project).toBe(project)
+    }
+    for (const row of rows.filter((r) => !['soft', 'off', 'broken'].some((p) => r.name === `sandbox: ${p}`))) {
+      expect(row.project, row.name).toBeUndefined()
+    }
   })
 
   it('leaves a recipe that does not resolve to the recipe row', async () => {
