@@ -211,14 +211,14 @@ export function setupChanges(
     changes.push({ path: ['mode'], value: 'team' }, { path: ['branch', 'personal'], value: form.personal })
     // A local store's *mine* is every ticket (0130 §3): no login, no assignee.
     if (github && form.login !== null) changes.push(...assigneeChanges({ login: form.login, take: 'mine' }, rawClaim))
-  } else if (rewrite) {
-    // A retry from team to solo: `branch.personal` is refused in solo, so a failed team attempt's value is removed.
-    // And Team's `take: mine` goes with it: Solo takes every ticket.
-    changes.push(
-      { path: ['mode'], value: 'solo' },
-      { path: ['branch', 'personal'], value: undefined },
-      ...assigneeChanges({ take: 'all' }, rawClaim),
-    )
+  } else {
+    // Every recipe setup writes names its mode, solo as well as team.
+    changes.push({ path: ['mode'], value: 'solo' })
+    if (rewrite) {
+      // A retry from team to solo: `branch.personal` is refused in solo, so a failed team attempt's value is removed.
+      // And Team's `take: mine` goes with it: Solo takes every ticket.
+      changes.push({ path: ['branch', 'personal'], value: undefined }, ...assigneeChanges({ take: 'all' }, rawClaim))
+    }
   }
 
   changes.push({ path: ['runtime', 'agent'], value: form.writer })

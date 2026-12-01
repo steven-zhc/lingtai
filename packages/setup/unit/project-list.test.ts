@@ -256,10 +256,20 @@ describe('a rerun with every default', () => {
 
   it('appends nothing on a solo recipe either', async () => {
     const start = await firstRunText({}, { mode: 'solo' })
-    expect(keyIn(start, ['mode'])).toBeNull()
+    expect(keyIn(start, ['mode'])).toBe('solo')
     const again = await walk(ports(), { start, flags: DEFAULTS })
     expect(again.result.refused).toBeUndefined()
     expect(again.ctx.pending).toEqual([])
+  })
+
+  it('appends nothing on a re-run of a recipe that names no mode', async () => {
+    const named = await firstRunText({}, { mode: 'solo' })
+    const start = editRecipe(named, [{ path: ['mode'], value: undefined }])
+    expect(keyIn(start, ['mode'])).toBeNull()
+    const again = await walk(ports(), { start, flags: { ...DEFAULTS, mode: 'solo' } })
+    expect(again.result.refused).toBeUndefined()
+    expect(again.ctx.pending).toEqual([])
+    expect(again.entry('mode')).toMatchObject({ after: 'solo', wrote: false })
   })
 
   it('writes only what a flag changes', async () => {
@@ -289,10 +299,10 @@ describe('where, mode and login', () => {
 
   it('answers the mode from a flag, refuses a bad one, and defaults to team', async () => {
     const solo = await walk(ports(), { flags: { ...DEFAULTS, mode: 'solo' } })
-    expect(solo.entry('mode')).toMatchObject({ after: 'solo', wrote: false })
+    expect(solo.entry('mode')).toMatchObject({ after: 'solo', wrote: true })
     expect(solo.entry('login')).toMatchObject({ applies: false })
     expect(solo.entry('make-branch')).toMatchObject({ applies: false })
-    expect(solo.ctx.view.get(['mode'])).toBeNull()
+    expect(solo.ctx.view.get(['mode'])).toBe('solo')
     const bad = await walk(ports(), { flags: { ...DEFAULTS, mode: 'duo' } })
     expect(bad.result.refused).toBe('duo is not one of team, solo')
     const team = await walk(ports(), { flags: DEFAULTS })
