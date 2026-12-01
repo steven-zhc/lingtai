@@ -5,6 +5,7 @@
  */
 import { hasGitHubAuth } from '@lingtai/env'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { Suspense, type ReactNode } from 'react'
 
 import { filterOptions, onBoardProjects } from '@/lib/board'
@@ -13,7 +14,7 @@ import { readProjectLocks, readRegistered } from '@/lib/locks.ts'
 import { modeMarks } from '@/lib/mode-mark.ts'
 import { recipePath } from '@/lib/paths'
 import { soloSentence } from '@/lib/pr-board.ts'
-import { loadPrDetail, placeViewsOf, readHostPull } from '@/lib/prs.ts'
+import { type PrRouteRead, loadPrDetail, placeViewsOf, readHostPull, resolvePrRoute } from '@/lib/prs.ts'
 import { sandboxStates } from '@/lib/sandbox-state.ts'
 import { TimingMeta } from '@/lib/timing-meta'
 
@@ -29,14 +30,32 @@ export const dynamic = 'force-dynamic'
 
 async function Detail({
   project,
-  n,
+  typed,
+  route,
   load,
 }: {
   project: string
-  n: number | 'next' | null
+  /** What the person typed as the last segment: the words for a PR that is not there, never an internal id. */
+  typed: string
+  route: PrRouteRead | null
   load: ReturnType<typeof loadPrDetail> | null
 }) {
-  if (n === null || load === null) return <p className="pr-note">There is no PR numbered like that.</p>
+  if (route === null) return <p className="pr-note">There is no PR addressed like that.</p>
+  if (route.kind === 'failed') {
+    return (
+      <p className="pr-refusal" role="alert">
+        The PR at /pr/{typed} of {project} could not be read: {route.error}
+      </p>
+    )
+  }
+  if (route.kind === 'none') {
+    return (
+      <p className="pr-note">
+        {project} has no PR #{typed}.
+      </p>
+    )
+  }
+  if (load === null) return <p className="pr-note">There is no PR addressed like that.</p>
   const [read, timings] = await load
   const withMeta = (node: ReactNode) => (
     <>
@@ -49,13 +68,13 @@ async function Detail({
   if (read.kind === 'none')
     return withMeta(
       <p className="pr-note">
-        {project} has no PR {n}.
+        {project} has no PR #{typed}.
       </p>,
     )
   if (read.kind === 'failed') {
     return withMeta(
       <p className="pr-refusal" role="alert">
-        PR {n} of {project} could not be read: {read.error}
+        The PR at /pr/{typed} of {project} could not be read: {read.error}
       </p>,
     )
   }
@@ -81,32 +100,54 @@ async function Detail({
       </Suspense>
     )
   const generated =
-    n === 'next' ? undefined : (
+    read.view.n === null ? undefined : (
       <Suspense fallback={<HostFallback />}>
-        <PrGeneratedStream project={project} n={n} />
+        <PrGeneratedStream project={project} n={read.view.n} />
       </Suspense>
     )
-  return withMeta(<PrDetail project={project} view={read.view} host={host} generated={generated} fix={fix} />)
+  return withMeta(
+    <PrDetail project={project} view={read.view} host={host} generated={generated} fix={fix} lines={read.lines} />,
+  )
 }
 
-/** The breadcrumb's tail: the name the detail load computed, else `PR <n>` — a read that failed or threw leaves the address. */
-async function PrTail({ load, n }: { load: ReturnType<typeof loadPrDetail>; n: number }) {
+/** The breadcrumb's tail: the name the detail load computed, else the one the route already knew. */
+async function PrTail({ load, name }: { load: ReturnType<typeof loadPrDetail>; name: string }) {
   const loaded = await load.catch(() => null)
   const read = loaded === null ? null : loaded[0]
-  return read !== null && read.kind === 'team' && read.view.kind === 'pr' ? read.view.header.name : `PR ${n}`
+  return read !== null && read.kind === 'team' && read.view.kind === 'pr' ? read.view.header.name : name
+}
+
+/** The detail read for what the route resolved to; none for a redirect, a miss or a failure. */
+function startLoad(project: string, typed: string, route: PrRouteRead): ReturnType<typeof loadPrDetail> | null {
+  const load =
+    route.kind === 'render'
+      ? loadPrDetail(project, route.pr.n ?? 0, { alsoMeant: route.alsoMeant })
+      : route.kind === 'next'
+        ? route.submitted === null
+          ? loadPrDetail(project, 'next')
+          : loadPrDetail(project, route.submitted.n ?? 0, { nextBeside: true })
+        : route.kind === 'direct'
+          ? loadPrDetail(project, typed === 'next' ? 'next' : Number(typed))
+          : null
+  // Marked handled while the page still awaits the bar; `Detail`'s own `await` still sees a rejection.
+  load?.catch(() => undefined)
+  return load
 }
 
 export default async function Page({ params }: { params: Promise<{ project: string; n: string }> }) {
   const raw = await params
   const name = decodeURIComponent(raw.project)
-  const n = raw.n === 'next' ? 'next' : /^[1-9]\d*$/.test(raw.n) ? Number(raw.n) : null
-  // The detail load starts before any read of the bar, so the two run together. An invalid `n` starts none. The branch
-  // below marks the promise handled while this page is still awaiting the bar; `Detail`'s own `await` still sees a
-  // rejection.
-  const load = n === null ? null : loadPrDetail(name, n)
-  load?.catch(() => undefined)
+  const typed = raw.n
+  const valid = typed === 'next' || /^[1-9]\d*$/.test(typed)
+  // The route is resolved before anything renders, beside the bar's reads: `redirect()` is an HTTP 307 only while the
+  // response has not started streaming, and `Detail` sits under `<Suspense>`. An invalid segment resolves nothing.
+  // The detail load starts the moment the PR is known, beside the bar's reads. `loadPrDetail` takes Lingtai's id: the one place `n` is still the key.
+  const resolving = valid
+    ? resolvePrRoute(name, typed).then((route) => ({ route, load: startLoad(name, typed, route) }))
+    : null
+  resolving?.catch(() => undefined)
   // The bar's reads depend on nothing of each other.
-  const [listing, onBoardListing, locks, views, pause] = await Promise.all([
+  const [listing, onBoardListing, locks, views, pause, resolved] = await Promise.all([
     readRegistered().then(
       (projects) => ({ projects, error: null as string | null }),
       (err: unknown) => ({ projects: [] as Awaited<ReturnType<typeof readRegistered>>, error: (err as Error).message }),
@@ -118,7 +159,12 @@ export default async function Page({ params }: { params: Promise<{ project: stri
     readProjectLocks(),
     placeViewsOf(name),
     pauseSlot(name),
+    resolving,
   ])
+  const route = resolved === null ? null : resolved.route
+  const load = resolved === null ? null : resolved.load
+  if (route !== null && route.kind === 'redirect') redirect(route.to)
+  const tailName = route !== null && (route.kind === 'render' || route.kind === 'next') ? route.name : null
   // The registered listing's message wins over the onboard listing's.
   const listingError = listing.error ?? onBoardListing.error
   const projects = listing.projects
@@ -131,11 +177,9 @@ export default async function Page({ params }: { params: Promise<{ project: stri
           project={name}
           here="prs"
           tail={
-            n === 'next' ? (
-              'Next PR'
-            ) : n === null || load === null ? undefined : (
-              <Suspense fallback={`PR ${n}`}>
-                <PrTail load={load} n={n} />
+            load === null || tailName === null ? undefined : (
+              <Suspense fallback={tailName}>
+                <PrTail load={load} name={tailName} />
               </Suspense>
             )
           }
@@ -155,7 +199,7 @@ export default async function Page({ params }: { params: Promise<{ project: stri
           </p>
         )}
         <Suspense fallback={null}>
-          <Detail project={name} n={n} load={load} />
+          <Detail project={name} typed={typed} route={route} load={load} />
         </Suspense>
       </main>
       <FooterFetched />

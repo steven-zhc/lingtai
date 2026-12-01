@@ -35,6 +35,7 @@ import {
   readDraftTickets,
   readPr,
   readPrEvents,
+  prByAddress,
 } from '@lingtai/project'
 import { type SpendRow, readSpendEffect, readTasksEffect } from '@lingtai/projector'
 import { type Recipe, modeOf } from '@lingtai/recipe'
@@ -59,6 +60,7 @@ import {
   prPage,
   ticketsOnGitHub,
 } from './pr-page.ts'
+import { type PrLine, type Route, alsoMeantLine, closedLines, nextPrLine, routeOf } from './pr-route.ts'
 import { progressOf, stepOf } from './progress.ts'
 import { projectOf, recipeOf } from './request-reads.ts'
 import { requestStore } from './request-store.ts'
@@ -591,13 +593,53 @@ export type PrDetailRead =
       readonly status: PrState['status']
       /** The host's number, only while the log says the PR is open there: the one thing the render asks the host. */
       readonly ask: number | null
+      /** The lines under the header: what the address used to mean, Next PR beside a submitted PR, how a closed PR ended. */
+      readonly lines: readonly PrLine[]
     }
+
+/** What the route knew that the read does not: the PR an address used to mean, and whether Next PR is said beside this one. */
+export interface PrDetailOptions {
+  readonly alsoMeant?: PrState | null
+  readonly nextBeside?: boolean
+}
+
+/** What the address a person typed resolved to before anything renders: a `Route`, or the read's own answer where it is not a team project. */
+export type PrRouteRead = Route | { readonly kind: 'direct' } | { readonly kind: 'failed'; readonly error: string }
+
+/**
+ * Resolve what a person typed (ADR 0131 §10), *before* the page streams, so a redirect is an HTTP 307 and not a client-side
+ * one. A project that is not a team project, or is not registered, answers `direct` and the detail read says so as it did.
+ * **A failed read is `failed` with its words, never `none`, and is never a redirect.**
+ */
+export async function resolvePrRoute(project: string, typed: string): Promise<PrRouteRead> {
+  try {
+    const state = await projectOf(project)
+    if (state === null || state === undefined) return { kind: 'direct' }
+    const { recipe } = await traced('recipe.resolve', () => recipeOf(project))
+    if (modeOf(recipe) !== 'team') return { kind: 'direct' }
+    const address = await Effect.runPromise(prByAddress(project, typed, requestStore()))
+    const reads = await prsOf(project)
+    return routeOf(
+      project,
+      typed,
+      address,
+      reads.flatMap((r) => ('pr' in r ? [r.pr] : [])),
+      hostOf(recipe),
+    )
+  } catch (err) {
+    return { kind: 'failed', error: (err as Error).message }
+  }
+}
 
 /**
  * The page's one read: `n` is Lingtai's id, or `next` for the draft. The PR's events are read once and folded, and kept —
  * the history and each step's duration need them. **A failed read is `failed` with its words, never *no such PR*.**
  */
-export async function readPrDetail(project: string, n: number | 'next'): Promise<PrDetailRead> {
+export async function readPrDetail(
+  project: string,
+  n: number | 'next',
+  opts: PrDetailOptions = {},
+): Promise<PrDetailRead> {
   let state: Awaited<ReturnType<typeof projectOf>>
   try {
     state = await projectOf(project)
@@ -637,11 +679,24 @@ export async function readPrDetail(project: string, n: number | 'next'): Promise
             stepNames,
             now,
           })
-          return { kind: 'team', recipe, view, status: null, ask: null } as const
+          return { kind: 'team', recipe, view, status: null, ask: null, lines: [] } as const
         }
         const events = yield* readPrEvents(project, n, requestStore())
         if (events.length === 0) return { kind: 'none' } as const
         const pr = reducePr(events)
+        const codeHost = hostOf(recipe)
+        const reads = yield* Effect.tryPromise({ try: () => prsOf(project), catch: failed })
+        const states = reads.flatMap((r) => ('pr' in r ? [r.pr] : []))
+        // Next PR is read for the PR being submitted only: the draft is the page's own subject everywhere else.
+        const gathering =
+          opts.nextBeside === true
+            ? yield* readDraftOf(project).pipe(Effect.map((d) => ('error' in d ? null : d.length)))
+            : undefined
+        const lines: PrLine[] = [
+          ...(opts.alsoMeant == null ? [] : [alsoMeantLine(project, opts.alsoMeant, codeHost)]),
+          ...(gathering === undefined ? [] : [nextPrLine(gathering)]),
+          ...closedLines(project, pr, events, states, codeHost),
+        ]
         // The spend the page says is the PR's whole: its tickets' runs and its own. A part that could not be read leaves the
         // total unknown — never `$0`, and never one part presented as the sum.
         // Only the log here: whether a ticket is still open is GitHub's, and `readGeneratedBody` asks it in a streamed part, so
@@ -676,7 +731,7 @@ export async function readPrDetail(project: string, n: number | 'next'): Promise
           now,
         })
         const ask = githubHosted(recipe) && pr.host !== null && isOpen(pr) ? pr.host.number : null
-        return { kind: 'team', recipe, view, status: pr.status, ask } as const
+        return { kind: 'team', recipe, view, status: pr.status, ask, lines } as const
       }).pipe(Effect.withTracer(boardTracer), Effect.provideService(ApiContext, active)),
     )
   } catch (err) {
@@ -816,5 +871,6 @@ export const loadPrBoard = (project: string, read: (project: string) => Promise<
 export const loadPrDetail = (
   project: string,
   n: number | 'next',
-  read: (project: string, n: number | 'next') => Promise<PrDetailRead> = readPrDetail,
-) => measure(() => timed('pr.detail', () => read(project, n)), { label: '/pr detail' })
+  opts: PrDetailOptions = {},
+  read: (project: string, n: number | 'next', opts?: PrDetailOptions) => Promise<PrDetailRead> = readPrDetail,
+) => measure(() => timed('pr.detail', () => read(project, n, opts)), { label: '/pr detail' })

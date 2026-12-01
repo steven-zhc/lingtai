@@ -622,6 +622,26 @@ export function reducePr(events: readonly Envelope[]): PrState {
   return events.reduce(reducePrEvent, emptyPr)
 }
 
+/** The PR streams a merge waited behind (`MergeLaneWaited.behind.pr`), so a page names them only when the log says there were some. */
+export function prStreamsWaitedBehind(events: readonly Envelope[]): string[] {
+  return events.flatMap((e) => {
+    if (e.type !== 'MergeLaneWaited') return []
+    const behind = (e.data as { behind?: { pr?: unknown } }).behind
+    return typeof behind?.pr === 'string' ? [behind.pr] : []
+  })
+}
+
+/**
+ * Whether a take-back preceded the PR's close (ADR 0131 §10): the events folded **up to, not including, the first
+ * `PrClosed`**, and the reducer's own `pending` read there. `closeTransition` appends `PrClosed` on a take-back only while
+ * `pending.kind === 'back'`, and the reducer clears `pending` on the close itself, so the state after the close cannot say.
+ * A PR with no `PrClosed` has not been closed, so nothing went back.
+ */
+export function wentBackBeforeClose(events: readonly Envelope[]): boolean {
+  const at = events.findIndex((e) => e.type === 'PrClosed')
+  return at >= 0 && reducePr(events.slice(0, at)).pending?.kind === 'back'
+}
+
 /** A PR that has not ended: requested, in progress, waiting on a person, or in review. */
 export function isOpen(state: PrState | null): boolean {
   return (

@@ -46,6 +46,7 @@ import {
   type TicketWait,
   type CodeHost,
   prName,
+  prStreamsWaitedBehind,
 } from '@lingtai/domain'
 import {
   allowedResolutions,
@@ -2860,7 +2861,6 @@ export async function loadTicketTab(taskId: string): Promise<TicketTabDetail | n
     return wait === undefined ? undefined : (systemLineOf(state, wait, limits) ?? undefined)
   }
   // A PR is named by the one `prName`, which needs the project's code host: read only for a row that names another PR.
-  const waitsBehindPr = own.some((e) => e.type === 'MergeLaneWaited')
-  const prNameOf = waitsBehindPr && project !== null ? await prNamesOf(project) : undefined
+  const prNameOf = prStreamsWaitedBehind(own).length > 0 && project !== null ? await prNamesOf(project) : undefined
   return { taskId, ticket, events: groupHistory(own, attempts, systemLine, prNameOf).flatMap((g) => g.lines) }
 }
