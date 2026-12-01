@@ -14,16 +14,19 @@ import { userInfo } from 'node:os'
  * accepts what it matches: a batch accept that means *all of them* is the rule
  * 0038 refused to write, typed at a terminal instead.
  */
-import { HOLD_LABEL, acceptFindingEffect, declineFindingEffect, githubTicketStore } from '@lingtai/conductor'
+import { HOLD_LABEL, acceptFindingEffect, declineFindingEffect, githubTicketStore, prHostOf } from '@lingtai/conductor'
 import { projectClientEffect } from '@lingtai/conductor/filter'
+import { prName } from '@lingtai/domain'
 import { hasGitHubAuth } from '@lingtai/env'
-import { readProjectEffect } from '@lingtai/project'
+import { eventStore } from '@lingtai/event-store'
+import { listPrs, readProjectEffect } from '@lingtai/project'
 import { type BacklogEntry, readBacklogEffect, readLagEffect, readTasksEffect, subjectOf } from '@lingtai/projector'
 import { kindsOf } from '@lingtai/recipe/settings'
 import { Cause, Effect } from 'effect'
 
 import { noteConductor } from './conductor-note.ts'
 import { section } from './output.ts'
+import { livePrPorts } from './pr-ports.ts'
 
 const USAGE = `lingtai backlog [project] [--all]
 lingtai backlog accept <project> <key> --kind <kind> [--unheld]
@@ -77,13 +80,16 @@ function oneLine(text: string, n = 120): string {
  * so it is passed in from `task_view`, and `null` when no card answers for it.
  * A bare `#49` in a listing is a lookup and not a fact (#258), so without a
  * title the line says what the number *is* instead of standing it on its own.
+ *
+ * `prName` is what a person calls the PR a resolution finding was raised on (ADR 0131 §10), read by the listing and
+ * passed in for the same reason; `null` is a stream the log no longer holds, said so and never named by Lingtai's `n`.
  */
-export function describeEntry(e: BacklogEntry, title: string | null = null): string[] {
+export function describeEntry(e: BacklogEntry, title: string | null = null, prNamed: string | null = null): string[] {
   const where = e.line === null ? e.file : `${e.file}:${e.line}`
   const subject = subjectOf(e)
   const ticket =
     subject.kind === 'pr'
-      ? `raised resolving PR ${subject.n}'s merge with main`
+      ? `raised resolving ${prNamed ?? `a PR of ${e.project} that the log no longer holds`}'s merge with main`
       : subject.kind === 'unknown'
         ? 'unknown subject'
         : title === null
@@ -117,6 +123,8 @@ export interface BacklogListOptions {
 export interface ListedEntry {
   entry: BacklogEntry
   title: string | null
+  /** The PR a resolution finding names, as a person calls it; null for any other subject or a stream with no events. */
+  prName?: string | null
 }
 
 export interface BacklogListing {
@@ -144,11 +152,22 @@ const settleMessage = <A, E>(
 
 type ReadLag = typeof readLagEffect
 
+/** The PR names of the project's PRs, read once: a failed read fails the listing, never *no PR*. */
+const readPrNames = (project: string): Effect.Effect<ReadonlyMap<number, string>, Error> =>
+  Effect.gen(function* () {
+    const prs = yield* listPrs(project, eventStore)
+    const recipe = yield* livePrPorts(eventStore, () => {}).recipe(project)
+    const codeHost = prHostOf(recipe)
+    const names = new Map<number, string>()
+    for (const pr of prs) if (pr.n !== null) names.set(pr.n, prName(pr, codeHost))
+    return names
+  })
+
 /** Reads the listing; the rendering and the document below are pure over it. */
 export const readBacklogListing = (
   options: BacklogListOptions = {},
-  deps: { readLag?: ReadLag } = {},
-): Effect.Effect<BacklogListing> =>
+  deps: { readLag?: ReadLag; prNames?: typeof readPrNames } = {},
+): Effect.Effect<BacklogListing, Error> =>
   Effect.gen(function* () {
     const { project } = options
     const all = options.all === true
@@ -182,11 +201,18 @@ export const readBacklogListing = (
       ),
     )
     const titles = new Map(tasks.map((t) => [`${t.project}#${t.issue}`, t.title] as const))
+    // The PRs the entries name are read once per project; a failed read fails the listing.
+    const namesOf = new Map<string, ReadonlyMap<number, string>>()
+    for (const entry of entries) {
+      if (entry.pr === null || namesOf.has(entry.project)) continue
+      namesOf.set(entry.project, yield* (deps.prNames ?? readPrNames)(entry.project))
+    }
     return {
       ...base,
       entries: entries.map((entry) => ({
         entry,
         title: entry.issue === null ? null : (titles.get(`${entry.project}#${entry.issue}`) ?? null),
+        prName: entry.pr === null ? null : (namesOf.get(entry.project)?.get(entry.pr.n) ?? null),
       })),
     }
   })
@@ -209,7 +235,7 @@ export function renderBacklog(listing: BacklogListing): string[] {
     lines.push(
       section(
         project,
-        listed.flatMap((l) => describeEntry(l.entry, l.title)),
+        listed.flatMap((l) => describeEntry(l.entry, l.title, l.prName ?? null)),
       ),
     )
   }
@@ -232,7 +258,7 @@ export function backlogJson(listing: BacklogListing): Record<string, unknown> {
   }
 }
 
-const list = (project: string | undefined, all: boolean, log: (line: string) => void): Effect.Effect<number> =>
+const list = (project: string | undefined, all: boolean, log: (line: string) => void): Effect.Effect<number, Error> =>
   Effect.gen(function* () {
     for (const line of renderBacklog(yield* readBacklogListing({ project, all }))) log(line)
     return 0

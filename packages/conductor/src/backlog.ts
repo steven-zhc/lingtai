@@ -38,6 +38,7 @@
  */
 import {
   backlogStream,
+  type CodeHost,
   type Finding,
   type FindingState,
   type PayloadOf,
@@ -45,16 +46,20 @@ import {
   type Severity,
   type PrState,
   parsePayload,
+  prName,
   prStream,
   reduceFinding,
   reducePr,
   ticketStream,
 } from '@lingtai/domain'
 import { ConcurrencyError, type EventStore, eventStore } from '@lingtai/event-store'
+import { readProjectStateEffect } from '@lingtai/project'
 import { type BacklogEntry, readBacklog, subjectOf } from '@lingtai/projector'
+import { remoteOf } from '@lingtai/recipe'
 import { Cause, Effect } from 'effect'
 
 import { asFailure } from './port-face.ts'
+import { currentRecipeEffect } from './projects.ts'
 import type { ProposedRef, ProposedTicket, TicketStore } from './ticket-store.ts'
 
 /**
@@ -137,22 +142,25 @@ export function proposalFor(
   entry: BacklogEntry,
   decision: Decision,
   since: Date,
-  pr: Pick<PrState, 'branch' | 'main' | 'prBranch' | 'host'> | null = null,
+  pr: Pick<PrState, 'branch' | 'main' | 'prBranch' | 'host' | 'n' | 'status' | 'openedWithoutHost'> | null = null,
+  codeHost: CodeHost = 'github',
 ): ProposedTicket {
   const firstLine = entry.claim.trim().split('\n')[0] ?? entry.claim
   const title = firstLine.length > 100 ? `${firstLine.slice(0, 97)}...` : firstLine
   const where = entry.line === null ? entry.file : `${entry.file}:${entry.line}`
   const subject = subjectOf(entry)
+  // Lingtai's own number is never the name (ADR 0131 §10): a stream the log no longer holds is said so.
+  const prNamed = pr === null ? `a PR of ${entry.project} that the log no longer holds` : prName(pr, codeHost)
   const origin =
     subject.kind === 'pr'
-      ? `A \`${entry.severity}\` finding from a passing \`${entry.step}\` of the resolution of PR ${subject.n}'s merge with \`${pr?.main ?? 'main'}\`. ` +
+      ? `A \`${entry.severity}\` finding from a passing \`${entry.step}\` of the resolution of ${prNamed}'s merge with \`${pr?.main ?? 'main'}\`. ` +
         `It did not stop that resolution, and a person accepted it from the backlog.`
       : `A \`${entry.severity}\` finding from a passing \`${entry.step}:${entry.action}\` on ${subject.kind === 'ticket' ? `#${subject.issue}` : 'an unknown subject'}. ` +
         `It did not stop that run, and a person accepted it from the backlog.`
   const source =
     subject.kind === 'pr'
       ? [
-          `- PR: ${subject.n} (${[pr?.prBranch ? `\`${pr.prBranch}\`` : null, pr?.host ? `code host #${pr.host.number}` : null, `\`${subject.stream}\``].filter((x) => x !== null).join(', ')})`,
+          `- PR: ${prNamed} (${[pr?.prBranch ? `\`${pr.prBranch}\`` : null, `\`${subject.stream}\``].filter((x) => x !== null).join(', ')})`,
           `- resolution: \`${entry.onSha.slice(0, 12)}\``,
         ]
       : [subject.kind === 'ticket' ? `- ticket: #${subject.issue}` : '- ticket: unknown subject']
@@ -344,19 +352,31 @@ const open = (
     // arrive after the review. A stream with no events is null; a read that FAILS is not
     // absence: it refuses before any ticket opens, so a retry cites the real branch.
     let pr: ReturnType<typeof reducePr> | null = null
+    let codeHost: CodeHost = 'github'
     if (entry.pr) {
       const prn = entry.pr.n
       const read = yield* caught(Effect.tryPromise(() => events.read(prStream(entry.project, prn))))
       if (!read.ok) {
         return {
           ok: false,
-          detail: `${options.key} is accepted, but PR ${prn}'s stream could not be read: ${read.message}. ${again(options)}`,
+          detail: `${options.key} is accepted, but the PR's stream (\`${prStream(entry.project, prn)}\`) could not be read: ${read.message}. ${again(options)}`,
         }
       }
       pr = read.value.length === 0 ? null : reducePr(read.value)
+      // The name a person knows the PR by depends on the project's code host: a failed read refuses, never guesses.
+      const recipe = yield* caught(
+        readProjectStateEffect(entry.project, events).pipe(Effect.flatMap((state) => currentRecipeEffect(state))),
+      )
+      if (!recipe.ok) {
+        return {
+          ok: false,
+          detail: `${options.key} is accepted, but the recipe of ${entry.project} could not be read: ${recipe.message}. ${again(options)}`,
+        }
+      }
+      codeHost = remoteOf(recipe.value.recipe) === null ? 'github' : 'none'
     }
     const proposed = yield* caught(
-      Effect.suspend(() => options.tickets.propose(proposalFor(entry, decision, since, pr))),
+      Effect.suspend(() => options.tickets.propose(proposalFor(entry, decision, since, pr, codeHost))),
     )
     if (!proposed.ok) {
       return {

@@ -351,6 +351,16 @@ describe('every read the sweep makes is bounded, and only a timeout is called on
     await Effect.runPromise(makePrHandlers(p, undefined, 20).sweep())
     expect(lines.some((l) => l.includes('did not answer'))).toBe(false)
   })
+
+  it('a sweep line names the PR as the host does, never by Lingtai’s own number (ADR 0131 §10)', async () => {
+    const { store, w } = await inReview()
+    const lines: string[] = []
+    w.pull = new GitHubFailed(403, '/pulls/7', 'denied')
+    const p: PrPorts = { ...ports(store, w), log: (l) => void lines.push(l) }
+    await Effect.runPromise(makePrHandlers(p, undefined, 20).sweep())
+    expect(lines).toEqual([expect.stringMatching(/^pr sweep lingtai PR #7: read of #7 failed/)])
+    expect(lines.filter((l) => /PR \d/.test(l))).toEqual([])
+  })
 })
 
 describe('a pr-fix landing on the PR branch (#1341)', () => {
