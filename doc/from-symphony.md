@@ -23,7 +23,7 @@ pipeline is as flexible as the prompt: you change it by editing one file in
 prose.
 
 **In Lingtai it is outside the agent.** An attempt is ten fixed steps
-([the attempt](the-attempt.html)): the `build` check, a cold reviewer, the merge lane.
+([the attempt](the-attempt.html)): the `build` check, a review agent, the merge lane.
 The agent cannot skip them or reach them, and it never holds a tracker
 credential. Everything that happens is appended to a log, so a restart loses
 nothing.
@@ -59,8 +59,8 @@ at a time.
 Most of a `WORKFLOW.md` body is pipeline instruction — move the ticket to this
 state, open the PR, answer review comments, land it. None of that may reach
 Lingtai's brief. The agent has no tracker to move, and Lingtai does not open
-pull requests or answer review comments at all: it runs the checks, has a cold
-reviewer read the diff, and the merge lane merges into the base branch locally
+pull requests or answer review comments at all: it runs the checks, has a
+review agent read the diff, and the merge lane merges into the base branch locally
 and pushes. A branch that only accepts pull requests cannot be landed that way. And since the reference tracker differs, almost no real
 `WORKFLOW.md` could be imported today anyway. So moving a project is three steps
 done by hand.

@@ -12,19 +12,26 @@ import { describePr, inProgressStepNames, prHostOf } from '@lingtai/conductor'
 import { conductorLockHolder } from '@lingtai/daemon'
 import {
   type PrState,
+  attemptReducer,
   catchUpOwed,
   catchUpWaits,
   isOpen,
+  fixingOf,
   mergeCommands,
   openAmong,
   prName,
   prStepRows,
   prWaitOf,
+  runStepOf,
+  ticketReducer,
+  ticketStream,
+  unknownLine,
 } from '@lingtai/domain'
-import { eventStore } from '@lingtai/event-store'
+import { eventStore, log, readThroughSnapshot } from '@lingtai/event-store'
 import type { EventStore } from '@lingtai/event-store/store'
 import {
   type PrDraftTicket,
+  type PrFixReads,
   type PrRequestAnswer,
   editPrSummary,
   grantPrRounds,
@@ -32,11 +39,13 @@ import {
   openPr,
   prByAddress,
   readPr,
+  readPrFixes,
   readDraftTickets,
   requestPrBack,
   requestPrRetry,
   requestPrSubmit,
 } from '@lingtai/project'
+import { readTasksEffect } from '@lingtai/projector'
 import { type Recipe, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
@@ -81,11 +90,36 @@ export interface PrWorld {
   recipe(project: string): Effect.Effect<Recipe, Error>
   /** The PR's generated description — what a person opens by hand where Lingtai does not follow the remote. */
   describe(project: string, n: number): Effect.Effect<{ title: string; body: string }, Error>
+  /** The pr-fix reads, as `readPrFixes` takes them: no `listing`, so a ticket nobody has claimed is not named. */
+  readonly prFixes: PrFixReads
   /** `conductorLockHolder`: who conducts, null for nobody. */
   holder(): Promise<string | null>
   now(): number
   sleep(ms: number): Promise<void>
 }
+
+const failed = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))
+
+/** The board's window: a pr-fix that ended is still the projection's answer for its issue. */
+const ALL_TIME_DAYS = 36_500
+
+/** The pr-fix reads over the log's snapshots — Effects only, and no listing: the CLI asks no ticket source. */
+const livePrFixReads = (): PrFixReads => ({
+  tasks: (project) => readTasksEffect({ project, retentionDays: ALL_TIME_DAYS }).pipe(Effect.mapError(failed)),
+  claim: (project, issue) =>
+    readThroughSnapshot(eventStore, ticketReducer, ticketStream(project, issue), 'all', {
+      snapshots: log.snapshots,
+    }).pipe(
+      Effect.mapError(failed),
+      Effect.map((t) => ({ cutFromPr: t.cutFrom?.pr ?? null, claimedAt: t.claims[0]?.at.toISOString() ?? null })),
+    ),
+  // The board's own wording of the step (`runStepOf`): `running` while the agent is the live phase, `running · implement` once the step is.
+  step: (runId) =>
+    readThroughSnapshot(eventStore, attemptReducer, runId, 'all', { snapshots: log.snapshots }).pipe(
+      Effect.map(runStepOf),
+      Effect.orElseSucceed(() => null),
+    ),
+})
 
 export function livePrWorld(): PrWorld {
   const ports = livePrPorts(eventStore, () => {})
@@ -93,6 +127,7 @@ export function livePrWorld(): PrWorld {
     store: eventStore,
     recipe: ports.recipe,
     describe: (project, n) => describePr(ports, project, n),
+    prFixes: livePrFixReads(),
     holder: () => conductorLockHolder(),
     now: Date.now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -198,11 +233,27 @@ export const prReport = (project: string, world: PrWorld): Effect.Effect<PrRepor
       if (older === latest || older.n === null || older.status !== 'merged') continue
       if (catchUpOwed(older) || catchUpWaits(older)) lines.push(`${prName(older, codeHost)}: ${catchUpLine(older)}`)
     }
+    // The board's `fixesFor` guard: only a waiting or in-review PR can be fixed, so nothing else is read.
+    const fixing =
+      open !== null && (open.status === 'waiting' || open.status === 'in-review')
+        ? fixingOf(open, yield* readPrFixes(project, open, { listing: false }, world.prFixes))
+        : null
     if (open !== null && open.n !== null) {
+      // A wait that is only a pr-fix waiting on the person says so (`countsAsWaiting` holds: `waitsOn` is never set while it moves to In progress).
+      const status =
+        open.status === 'waiting' && fixing !== null && fixing.waitsOn !== null
+          ? `waiting on you — fixing #${fixing.waitsOn.issue} waits on you`
+          : open.status
       lines.push(
-        `${prName(open, codeHost)}: ${open.status}${open.prBranch === null ? '' : ` — ${open.prBranch}`}`,
+        `${prName(open, codeHost)}: ${status}${open.prBranch === null ? '' : ` — ${open.prBranch}`}`,
         ...waitLines(open, project, recipe),
         ...stepLines(open),
+        ...(fixing === null
+          ? []
+          : [
+              ...fixing.tickets.map((t) => `  fixing: #${t.issue} ${t.title} · ${t.word}`),
+              ...(fixing.unknown === null ? [] : [`  ${unknownLine(fixing.unknown)}`]),
+            ]),
       )
       if (open.host !== null) lines.push(`  ${open.host.url}`)
       lines.push(...ciLines(open))
@@ -257,6 +308,13 @@ export const prReport = (project: string, world: PrWorld): Effect.Effect<PrRepor
                 host: open.host,
                 description,
                 steps: prStepRows(inProgressStepNames(), open),
+                fixing: (fixing?.tickets ?? []).map((t) => ({
+                  issue: t.issue,
+                  title: t.title,
+                  word: t.word,
+                  waitsOnYou: t.waitsOnYou,
+                })),
+                fixingUnknown: fixing?.unknown ?? null,
               },
       },
     }

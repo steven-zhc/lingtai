@@ -28,6 +28,7 @@ const world = (store: EventStore, recipe: Recipe): PrWorld => {
   return {
     store,
     recipe: () => Effect.succeed(recipe),
+    prFixes: { tasks: () => Effect.succeed([]), claim: () => Effect.succeed({ cutFromPr: null, claimedAt: null }) },
     describe: () => Effect.succeed({ title: 'A title', body: 'The body.' }),
     holder: async () => null,
     now: () => now,

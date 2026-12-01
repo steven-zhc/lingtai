@@ -81,7 +81,7 @@ steps:
     - name: keep the note
       file: doc/design/{{issue}}.md
 
-  # The implementing agent, on the cheaper model; the reviewer below is Codex,
+  # The implementing agent, on the cheaper model; the review agent below is Codex,
   # so the review is a second opinion. `prompt: ""` adds nothing to the brief.
   implement:
     - name: write the change
@@ -114,16 +114,16 @@ steps:
       timeout: 20m
       env: []
 
-  # The cold reviewer: another model family than the writer's, so its blind spots
-  # are not the writer's, told what this repository keeps getting wrong. Codex
+  # The review agent: another model family than the implement agent's, so its blind spots
+  # are not the implement agent's, told what this repository keeps getting wrong. Codex
   # came off once after a pass hit its quota (2026-10-21); back on 2026-10-24.
   #
   # [published] The prompt below is deliberately about this repository and no
   # other: an event-sourced scheduler, and six kinds of defect it has actually
   # shipped, each with the issue it came from. Do not copy the list — copy the
   # shape. Write down the mistakes your own repository has made more than once,
-  # one real example each, and the question a reviewer should ask to catch the
-  # next one. A reviewer told what *this* codebase gets wrong finds more than a
+  # one real example each, and the question a review agent should ask to catch the
+  # next one. A review agent told what *this* codebase gets wrong finds more than a
   # generic checklist, which Lingtai's built-in review brief already carries
   # (`packages/actions/src/agent-action.ts`, `CHECKLIST`).
   review:

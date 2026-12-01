@@ -98,7 +98,7 @@ field.
 | `claim` | — | pass · hold · did-not-finish · asked · never-ran | picking the ticket. **Its body is empty and `queue:` is what runs** (`#269`): **there is no work item yet**, so the `ActionContext` has none to be about — `onSha` is the base the attempt came in on, `cwd` is a directory nothing has cut, and a plugin that assumed either does not compile |
 | `admit` | — | pass · hold · did-not-finish · asked · never-ran | starting work on it. **Its body is empty and `worktree:` is what runs** (`#268`): the tree first exists here, so this is where `head` first has a value, and the action is what reports it |
 | `prepared` | — | **+ refuse** | the tree is workable. The cheapest refusal in the attempt |
-| `design` | — | pass · hold · did-not-finish · asked · never-ran | a document before any code — **or nothing, which is an answer**. **Its body is empty and `agent:` is what runs** (`#265`): the same key as the cold reviewer and a different action — at this step it drafts, and what it answers is the document rather than findings. **There is no default**: a recipe that says nothing here runs nothing, which is what it always did |
+| `design` | — | pass · hold · did-not-finish · asked · never-ran | a document before any code — **or nothing, which is an answer**. **Its body is empty and `agent:` is what runs** (`#265`): the same key as the review agent and a different action — at this step it drafts, and what it answers is the document rather than findings. **There is no default**: a recipe that says nothing here runs nothing, which is what it always did |
 | `implement` | — | pass · hold · did-not-finish · asked · never-ran | one agent in the worktree. **Its body is empty and `agent:` is what runs** (`#266`): the same key again and a third action — at this step it *writes the change*, and what it answers is the `head` it committed. **The default is the agent that wrote it before**, on `runtime.agent`, so a recipe that says nothing here buys exactly what it always did. **And `file-brief:` may be written before it** (`#301`), which is the one plugin anywhere that *reads* a locator: it resolves what a `file:` at `design` kept and hands the document to the entries after it. **And `run:` may be written after it** (`#390`): a mechanical fix-up that commits what it changed rather than keeping or judging it — its own exit code never refuses, because the step may not |
 | `build` | — | **+ refuse** | is it green. A red one skips `review` |
 | `review` | — | pass · hold · did-not-finish · asked · never-ran | read the diff, return findings, **judge nothing** |
@@ -365,7 +365,7 @@ ticket outranks the design where the two disagree, because the implementing agen
 has both.
 
 **It runs in the worktree `implement` will run in**, writable and with no hook,
-like the cold reviewer — so it is *asked* not to commit and nothing stops it. What
+like the review agent — so it is *asked* not to commit and nothing stops it. What
 makes that harmless is not the prompt: `implement`'s receipt (0057 §2) is measured
 against the head *its own* agent found rather than against the base the tree was
 cut at, so a document committed at `design` cannot stand in for work the

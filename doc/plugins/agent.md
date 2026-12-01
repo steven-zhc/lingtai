@@ -9,7 +9,7 @@
 | **Watch out** | It spends money, and **the step decides what a refusal costs**: at `review` findings travel to `proposed`; at `proposed` or `merge` it stops the pass for a person, no round bought. |
 
 `agent:` is one of the two keys that spend money (the other is a `judge:` naming
-a runtime), and exists so the reviewer is not the implementer: an agent
+a runtime), and exists so the review agent is not the implementer: an agent
 eighty-nine turns into an approach is no second opinion on it.
 
 ## What it does
@@ -20,7 +20,7 @@ eighty-nine turns into an approach is no second opinion on it.
 `createWorkAction` (leaves **a commit**, the receipt), and `review`, `proposed`
 and `merge` build `createAgentAction` (leaves findings, not a verdict).
 
-- **Cold:** the reviewer gets the issue, diff and worktree, never the
+- **Cold:** the review agent gets the issue, diff and worktree, never the
   implementer's session. A `prompt` is **appended** to the fixed rubric and
   checklist, never substituted for them.
 - **At `review`, `failed` is findings, not a verdict**, routed at `proposed`.
@@ -68,7 +68,7 @@ design:
 ```yaml
 # packages/conductor/test/one-pass.ts — `JUDGED_BY_AN_AGENT`: findings judged at proposed
 review:
-  - name: cold reviewer
+  - name: review agent
     agent: claude-code
     prompt: look for races
 proposed:
@@ -78,7 +78,7 @@ proposed:
 ```
 
 ```yaml
-# packages/conductor/test/one-pass.ts — `REVIEWED`: the same reviewer at proposed, no round on refusal
+# packages/conductor/test/one-pass.ts — `REVIEWED`: the same review agent at proposed, no round on refusal
 proposed:
   - name: review
     agent: claude-code
