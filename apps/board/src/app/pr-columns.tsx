@@ -38,7 +38,7 @@ export function PrCard({ project, card }: { project: string; card: CardView }) {
       </header>
       <div className="pr-body">
         {card.sub.map((s) => (
-          <p key={s} className="pr-sub">
+          <p key={s} className="pr-sub" title={card.subTitles?.[s]}>
             {s}
           </p>
         ))}

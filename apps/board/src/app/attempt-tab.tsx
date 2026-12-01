@@ -7,7 +7,7 @@ import { leadOf } from '@/lib/markdown'
 import { elapsed } from '@/lib/progress'
 import { describeAction, readRecipe, type FromHead } from '@/lib/recipe'
 import { markOfAction } from '@/lib/sandbox-view'
-import { billText } from '@/lib/spend'
+import { billText, billTitle } from '@/lib/spend'
 import type { AttemptTabDetail, AttemptView } from '@/lib/task'
 
 import { Evidence, RunDiff } from './evidence.tsx'
@@ -90,7 +90,9 @@ export function AttemptTab({ detail, now = Date.now() }: { detail: AttemptTabDet
         {run.outcome.detail ? <span className="adetail">{run.outcome.detail}</span> : null}
         <span className="afig">{run.turns === null ? '—' : `${run.turns} turns`}</span>
         <span className="afig">{run.durationMs === null ? '—' : elapsed(run.durationMs)}</span>
-        <span className="afig">{billText(run.costUsd)}</span>
+        <span className="afig" title={billTitle(run.costUsd)}>
+          {billText(run.costUsd, { width: 'wide' })}
+        </span>
         <span className="afig">
           {run.diff === null ? '—' : `${run.diff.files}f +${run.diff.insertions} −${run.diff.deletions}`}
         </span>

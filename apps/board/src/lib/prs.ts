@@ -76,6 +76,7 @@ import { progressOf, stepOf } from './progress.ts'
 import { projectOf, recipeOf } from './request-reads.ts'
 import { requestStore } from './request-store.ts'
 import type { SearchPr } from './search.ts'
+import { type Bill, addBill, billOf, emptyBill, totalBill } from './spend.ts'
 import type { OnBranchRead } from './task.ts'
 import { ApiContext, boardTracer, measure, timed, traced, tracedEffect } from './timing.ts'
 import type { LandedWhereRead } from './where-landed.ts'
@@ -369,23 +370,25 @@ export const readDraftOf = (project: string): Effect.Effect<PrDraftTicket[] | { 
     Effect.catch((err) => Effect.succeed({ error: err.message })),
   )
 
-/** Reported spend on each PR's stream, by `n`. A PR with nothing reported is absent: unknown, never `$0`. */
-export const spendByPr = (project: string, ns: readonly number[]): Effect.Effect<Map<number, number>, Error> =>
+/**
+ * What each PR's own stream cost, as a `Bill` by `n`: reported, estimated and unpriced runs each counted, so a codex run on
+ * the stream reads as its tokens and never vanishes. A PR with no rows is absent, which the card reads as an empty bill.
+ */
+export const billsByPr = (project: string, ns: readonly number[]): Effect.Effect<Map<number, Bill>, Error> =>
   ns.length === 0
-    ? Effect.succeed(new Map<number, number>())
+    ? Effect.succeed(new Map<number, Bill>())
     : Effect.gen(function* () {
         const byStream = new Map(ns.map((n) => [prStream(project, n), n] as const))
         const rows = yield* tracedEffect(
           'spend.read',
           readSpendEffect({ project, stream: [...byStream.keys()] }).pipe(Effect.mapError(failed)),
         )
-        const spend = new Map<number, number>()
+        const byN = new Map<number, SpendRow[]>()
         for (const row of rows) {
           const n = byStream.get(row.streamId)
-          if (row.costUsd === null || n === undefined) continue
-          spend.set(n, (spend.get(n) ?? 0) + row.costUsd)
+          if (n !== undefined) byN.set(n, [...(byN.get(n) ?? []), row])
         }
-        return spend
+        return new Map([...byN].map(([n, own]) => [n, totalBill(billOf(own))] as const))
       })
 
 /** What the board knows of a project's PRs, or why it could not be known. */
@@ -415,7 +418,7 @@ export async function readPrPage(project: string): Promise<PrsRead> {
           [readProjectPrs(project, requestStore(), { merged: MERGED_SHOWN }), readDraftOf(project)],
           { concurrency: 2 },
         )
-        const spend = yield* spendByPr(
+        const spend = yield* billsByPr(
           project,
           prs.map((r) => r.n),
         )
@@ -513,35 +516,6 @@ const githubOf = (project: string, owner: string | null): Effect.Effect<GitHub |
 }
 
 /**
- * A ticket's spend out of the rows of the one batch read: `null` where it has no rows, where any row's cost is unreported,
- * or where the read failed (`rows` null) — never `$0`. A row of the PR's own stream (`pr-…`) is not a ticket's. The
- * projection keys a ticket's rows by its stream id (`ticket-<project>-<issue>`), never by the bare number.
- */
-export function spendOfTickets(
-  project: string,
-  tickets: readonly string[],
-  rows: readonly SpendRow[] | null,
-): Map<string, number | null> {
-  const byTicket = new Map<string, SpendRow[]>()
-  for (const r of rows ?? []) {
-    if (r.ticket === null || r.streamId.startsWith('pr-')) continue
-    const kept = byTicket.get(r.ticket)
-    if (kept === undefined) byTicket.set(r.ticket, [r])
-    else kept.push(r)
-  }
-  return new Map(
-    tickets.map((ticket) => {
-      const own = rows === null ? undefined : byTicket.get(ticketStream(project, ticket))
-      const spend =
-        own === undefined || own.length === 0 || own.some((r) => r.costUsd === null)
-          ? null
-          : own.reduce((sum, r) => sum + (r.costUsd ?? 0), 0)
-      return [ticket, spend]
-    }),
-  )
-}
-
-/**
  * The one spend read of a PR's tickets in a request, kept as a promise per `(project, n)` so the page and the generated
  * description — two root runs — share it (#1511). Keyed by the two primitives, never by the tickets: `cache()` compares
  * arguments by identity. Both callers fold the same PR stream (`requestStore()` keeps it), so whoever fills the slot
@@ -563,15 +537,15 @@ const ticketRows = (project: string, n: number, tickets: readonly string[]): Eff
   }).pipe(Effect.orElseSucceed(() => null))
 
 /**
- * What the description reads of each ticket, as the daemon's `facts` port does: whether it is still open on GitHub, and what
- * its runs cost (`null` where any run's cost is unreported, or the read failed). The PR's own stream is not a ticket's.
+ * What the description reads of each ticket, as the daemon's `facts` port does: whether it is still open on GitHub. What the
+ * runs cost is not here: the page bills the tickets' rows itself (`ticketBill`), and the description never says it.
  */
 const ticketFacts = (
   project: string,
   n: number,
   tickets: readonly string[],
   github: GitHub | null,
-): Effect.Effect<{ ticket: string; open: boolean | null; spend: number | null }[]> =>
+): Effect.Effect<{ ticket: string; open: boolean | null }[]> =>
   Effect.gen(function* () {
     // The log's half first and never waiting on GitHub: the issue reads run in parallel, and a slow or failed one is
     // unknown after `ISSUE_READ_BUDGET` rather than holding the page.
@@ -587,9 +561,17 @@ const ticketFacts = (
             ),
       { concurrency: 'unbounded' },
     )
-    const spends = spendOfTickets(project, tickets, yield* ticketRows(project, n, tickets))
-    return tickets.map((ticket, i) => ({ ticket, open: opens[i] ?? null, spend: spends.get(ticket) ?? null }))
+    return tickets.map((ticket, i) => ({ ticket, open: opens[i] ?? null }))
   })
+
+/**
+ * The tickets' runs as one `Bill`, or null where the read failed — and nothing else says null. The PR's own stream (`pr-…`)
+ * is not a ticket's. The projection keys a ticket's rows by its stream id, never by the bare number.
+ */
+const ticketBill = (project: string, n: number, tickets: readonly string[]): Effect.Effect<Bill | null> =>
+  ticketRows(project, n, tickets).pipe(
+    Effect.map((rows) => (rows === null ? null : totalBill(billOf(rows.filter((r) => !r.streamId.startsWith('pr-')))))),
+  )
 
 /** What one PR's page knows, or why it could not be known. */
 export type PrDetailRead =
@@ -736,12 +718,16 @@ export async function readPrDetail(
           pr.tickets.map((t) => t.ticket),
           null,
         )
-        const own = yield* spendByPr(project, [n]).pipe(
-          Effect.map((m) => m.get(n) ?? 0),
+        const own = yield* billsByPr(project, [n]).pipe(
+          Effect.map((m) => m.get(n) ?? emptyBill()),
           Effect.orElseSucceed(() => null),
         )
-        const tickets = facts.some((f) => f.spend === null) ? null : facts.reduce((sum, f) => sum + (f.spend ?? 0), 0)
-        const spend = own === null || tickets === null ? null : own + tickets
+        const tickets = yield* ticketBill(
+          project,
+          n,
+          pr.tickets.map((t) => t.ticket),
+        )
+        const spend = own === null || tickets === null ? null : addBill(own, tickets)
         // The page reads for every PR, not only a waiting one: History keeps a pr-fix's claim after it landed or ended.
         const fixes = yield* readPrFixes(project, pr, { listing: isOpen(pr) && asksListing(pr), history: true })
         const view = prPage({

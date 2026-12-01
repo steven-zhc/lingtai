@@ -23,6 +23,7 @@ import {
   prPage,
   previousOf,
 } from '../src/lib/pr-page.ts'
+import { addBill, emptyBill } from '../src/lib/spend.ts'
 
 const recipe = {
   mode: 'team',
@@ -103,7 +104,7 @@ function page(specs: readonly Spec[], over: Partial<Parameters<typeof prPage>[0]
     events: evs,
     draft: [],
     open: null,
-    spend: 4.02,
+    spend: { ...emptyBill(), reportedCents: 402, reportedRuns: 1 },
     stepNames: STEPS,
     now: new Date(T0 + 3 * 3600_000),
     ...over,
@@ -330,8 +331,44 @@ describe('in review, merged, closed', () => {
   })
   it('spend that could not be read is unknown, never $0', () => {
     const v = page(review, { spend: null })
-    expect(v.facts.find((f) => f.label === 'Spend')?.value).toBe('spend unknown')
+    expect(v.facts.find((f) => f.label === 'Spend')?.value).toBe('spend could not be read')
+    expect(v.sub).toContain('spend could not be read')
     expect(v.sub).not.toContain('$0')
+  })
+  it('a PR whose ticket has a codex run shows its tokens beside the money, never spend unknown', () => {
+    const codex = {
+      ...emptyBill(),
+      unknown: 1,
+      usage: [{ model: 'gpt-6-sol', modelFrom: 'config' as const, tokens: { fresh: 286_000, output: 4_000 } }],
+      unlisted: ['gpt-6-sol'],
+      why: ['gpt-6-sol'],
+    }
+    const own = { ...emptyBill(), reportedCents: 16, reportedRuns: 1 }
+    const v = page(review, { spend: addBill(own, codex), spendParts: { tickets: codex, pr: own } })
+    const fact = v.facts.find((f) => f.label === 'Spend')
+    expect(fact?.value).toBe('$0.16 + 286k in · 4k out unpriced · tickets 286k in · 4k out · PR runs $0.16')
+    expect(fact?.title).toContain('gpt-6-sol is not on the rate card')
+    expect(v.sub).toContain('$0.16 + 286k in · 4k out unpriced so far')
+    expect(v.subTitle).toContain('gpt-6-sol is not on the rate card')
+  })
+  it('a part that could not be read leaves the other part its explanation', () => {
+    const copilot = {
+      ...emptyBill(),
+      unknown: 1,
+      usage: [{ tokens: { fresh: 71_596, output: 3_401 } }],
+      why: ['no model recorded'],
+    }
+    const v = page(review, { spend: null, spendParts: { tickets: copilot, pr: null } })
+    const fact = v.facts.find((f) => f.label === 'Spend')
+    expect(fact?.value).toContain('tickets 71k in · 3.4k out')
+    expect(fact?.title).toContain('model chosen by the agent; it does not say which')
+  })
+  it('a part that could not be read says so and the part that was read is still drawn', () => {
+    const own = { ...emptyBill(), reportedCents: 16, reportedRuns: 1 }
+    const v = page(review, { spend: null, spendParts: { tickets: null, pr: own } })
+    expect(v.facts.find((f) => f.label === 'Spend')?.value).toBe(
+      'spend could not be read · tickets could not be read · PR runs $0.16',
+    )
   })
 })
 
@@ -495,11 +532,14 @@ describe('the description and the spend the page shows', () => {
   it('uses the ticket facts the daemon publishes, with no spend in the body: a closed ticket without Closes', () => {
     const v = page([requested, started, draftOpened, green, ['PrOpened', { host: 'github', number: 88, url: 'u' }]], {
       facts: [
-        { ticket: '41', open: true, spend: 1.5 },
-        { ticket: '42', open: false, spend: 2.05 },
+        { ticket: '41', open: true },
+        { ticket: '42', open: false },
       ],
-      spendParts: { tickets: 3.55, pr: 0.06 },
-      spend: 3.61,
+      spendParts: {
+        tickets: { ...emptyBill(), reportedCents: 355, reportedRuns: 2 },
+        pr: { ...emptyBill(), reportedCents: 6, reportedRuns: 1 },
+      },
+      spend: { ...emptyBill(), reportedCents: 361, reportedRuns: 3 },
     })
     const body = v.summary?.generated ?? ''
     expect(body).toContain('Closes #41')
@@ -521,7 +561,7 @@ describe('the generated box knows whether a summary sits above it', () => {
         green,
         ['PrOpened', { host: 'github', number: 88, url: 'u' }],
       ],
-      { facts: [{ ticket: '41', open: true, spend: 1.5 }] },
+      { facts: [{ ticket: '41', open: true }] },
     )
     const body = v.summary?.generated ?? ''
     expect(body).toContain('Closes #41')
