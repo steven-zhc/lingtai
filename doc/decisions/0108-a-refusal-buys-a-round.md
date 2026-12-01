@@ -1,6 +1,6 @@
 # 0108 — Failure and recovery: a rule answers first, a judge or triage names the cause and the system acts on it, and a person is the floor
 
-**Status** accepted · 2026-10-01 · amended 2026-11-13 · amended 2026-11-18: a red base is the project's, lifted by a commit and fixed by one ticket Lingtai opens · rewritten 2026-11-17: nine named actions with one bound each, committed work kept on the branch, a step redone whole from its head, implement's five outcomes, a judge or triage answers a cause and the system acts on it, and a person only for a spent bound, an unclear requirement or a broken environment
+**Status** accepted · 2026-10-01 · amended 2026-11-13 · amended 2026-11-18: a red base is the project's, lifted by a commit and fixed by one ticket Lingtai opens · rewritten 2026-11-17: nine named actions with one bound each, committed work kept on the branch, a step redone whole from its head, implement's five outcomes, a judge or triage answers a cause and the system acts on it, and a person only for a spent bound, an unclear requirement or a broken environment · amended 2026-11-30: Lingtai's own IO is retried by its port, by the kind of failure, within a bound (§24)
 
 A failure is answered in three layers. A **rule** answers what is mechanical or
 transient, costs nothing and runs no agent. What a rule cannot answer is a
@@ -46,7 +46,8 @@ fixes the actions, their bounds and the endings that router works inside.
    would help. `conduct.ts` answers these before it claims (for example
    `stage: "recipe"`), and `whoseFailure` in `packages/domain/src/failure/explain.ts`
    names the owner on the card (`lingtai` or `repository`). The owner decides the
-   sentence a person reads, never a purchase.
+   sentence a person reads, never a purchase. A failure of Lingtai's own IO is
+   first retried by the port that met it (§24).
 
 2. **The worktree is the whole of an attempt.** It is cut `--force --detach` at the
    base's sha from the mirror `~/.lingtai/repos/<project>.git` into
@@ -451,8 +452,9 @@ fixes the actions, their bounds and the endings that router works inside.
 
 19. **Every failure rule lives in one module, as tables.** `packages/domain/src/failure/`
     holds three pure steps and nothing that does IO: **classify** turns what a
-    platform or a tool said — a status, a header, git's stderr, a runtime's
-    sentence — into a failure kind, by the error table (platform, match,
+    platform, a tool or one of Lingtai's own ports (§24) said — a timeout or a
+    kill, an exit code, an `errno`, a status, a header, git's stderr, a
+    runtime's sentence, the signal before the words — into a failure kind, by the error table (platform, match,
     transient / repeatable / account limit, where the wait is read from, and
     the documented source); **respond** turns a failure kind, or a judge's or
     triage's cause, and the attempt's counters into one action from §8's
@@ -571,6 +573,60 @@ fixes the actions, their bounds and the endings that router works inside.
     - Redoing `design` makes a new design, which is harmless: nothing has read
       the old one. A redo of `implement` does not redo `design`; it reads the
       committed one.
+
+24. **Lingtai's own IO is retried by its port, by kind, and no caller retries
+    or matches an error itself.** Lingtai meets the world through a few ports:
+    `gh`, `git`, the GitHub API and the log. A failure there was answered
+    wherever someone had happened to write a retry — `retryUnreachable` for
+    git's origin, `retryLanding` for a push — and anywhere else it reached a
+    person on its first occurrence: a `gh auth token` that did not answer in
+    15 s during the worktree's restore after a review threw away the review's
+    verdict and handed the ticket to a person (round-4 acceptance, K16).
+    - **Where.** Each port retries once, in one place, for every caller. The
+      code that calls a port neither retries nor reads an error's words;
+      `retryUnreachable` and §15's `retryLanding` become this layer's.
+    - **How a failure is classified.** By the signal the tool gives first — a
+      timeout or a kill, an exit code, an `errno`, an HTTP status and its
+      `retry-after`, a SQLite error code — and by words only where a tool gives
+      nothing else (some of git's), and only in §19's table. Three kinds:
+      - **transient**: a timeout, a killed process, `ECONNRESET`, `ETIMEDOUT`,
+        `EAI_AGAIN`, a 5xx, a 429 with `retry-after`, `SQLITE_BUSY`, git's
+        `index.lock` held — retried;
+      - **lasting**: a missing command (`ENOENT`), signed out, a 401, a 403 that
+        is a permission, an expired token, a missing file — never retried,
+        `askPerson(environment)` with the command that repairs it;
+      - **unknown**: treated as transient but retried once; if it fails again it
+        reaches a person, and its words are kept so a row can be added.
+    - **Only what is safe to repeat is retried**: a read, a token, a worktree
+      restore, a fetch. What has an effect outside — a push, opening a PR,
+      closing a ticket, a comment — keeps the rule it already has (a push whose
+      answer is unknown looks at the remote once, #1125, never a blind second
+      push).
+    - **The small loop and the bound.** A transient failure is tried at most
+      three more times, waiting 2, 10 and 30 s (or the `retry-after`), so at
+      most 42 s of waiting on top of each try's own timeout. A page the board
+      draws uses a shorter loop — two more tries within 3 s — and then shows
+      the error page, which tries again by itself. When the small loop is
+      spent inside a step, the step ends `did-not-finish` and §12's `redoStep`
+      is the larger loop. Inside a PR step or the catch-up, the work stays
+      owed and is tried on the next pass; owed work that has failed for an
+      hour becomes `askPerson(environment)`, so this path is bounded too.
+    - **A failed action keeps what was already decided.** A review's verdict is
+      recorded before the worktree is restored; a restore that then fails is
+      retried as above and never takes the verdict with it.
+    - **Retries are seen, not stored.** Each retry is a line in the run log, and
+      a result that came after retries says *after 2 retries* in its evidence.
+      Retries are not events. A failure that reaches a person is named an
+      environment failure, carries the last error's own words, and the page
+      never recommends approving past it.
+    - **Owed is not waiting.** Work Lingtai will retry by itself — a catch-up
+      owed after a merge (K22) — is drawn as *owed, retried automatically,
+      because …* in the ordinary colour, never as *waiting on you*.
+    - **Two passes at once** (0122) retry independently; a permit is taken per
+      try and none is held while waiting, as `retryUnreachable` already does. A
+      drain does not wait for a small loop beyond the step it is waiting for,
+      and a process that stops mid-loop leaves the step unfinished, redone at
+      the next start by the rules above.
 
 ## Consequences
 

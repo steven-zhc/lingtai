@@ -1,0 +1,335 @@
+# 按用例验收：一个读得懂用例的轻量测试子系统（中文讨论稿）
+
+*2026-11-29 起草，11-30 改成"自己的测试子系统"。什么都还没定，也没开票。定稿后翻成英文。上游：[why-big-tickets-stop.md](why-big-tickets-stop.md) §3.3–§3.4，[0.18 起草票](../../milestone/0.18.0/0.18-zh.md)，[acceptance.md](../acceptance.md)，[0.17 讨论稿](../../milestone/0.17.0/0.17-zh.md)。*
+
+## 一、要做成什么
+
+票里写用例；design 阶段把用例写成一份**人和 AI 都读得懂的验收脚本**（介于用例和代码之间的"伪代码"）；实现做完、lint / typecheck / 单元测试都过了以后，由 AI 读这份脚本，在 Playwright 驱动的真浏览器里一步步跑，判定这张票做没做完。绿了才进 review。
+
+以后再加一步：脚本跑通一次后，**导出成普通的 Playwright 代码**。用户可以选：
+
+- **AI 跑**：读脚本，每一步让 AI 找元素、取值，有模型费用（缓存命中的步骤不花）。
+- **Playwright 跑**：跑导出来的代码，完全是 Playwright，没有任何 AI 费用。
+
+这件事做成 **Lingtai 里一个单独的子系统**（暂名 `verify`，§五），不和 conductor 绑死，以后也能单独给别的项目用。
+
+已经定的（11-28 到 11-30）：
+
+- **先只做网页（Playwright）**。手机只定义接口，不实现。
+- **验证在本地跑**。这一点改掉了 0.17 讨论稿 §1 里"在外部 CI 上跑"的说法：CI 以后可以作为第二个地方再跑一遍，但不是第一步。
+- **两种模式：`spec` 和 `brief`**。标签由系统在分析票之后贴上，不用用户自己选（§二）。
+- **运行环境抽象成一个接口，配置往 GitHub Actions 靠**（§七）。0.17 只做 **`local`**（就地运行，也叫 ad hoc），**`docker`** 放到 0.18。**不考虑 `act`**。
+- **浏览器用 Playwright 自带的 Chromium**，不接 Obscura 一类的其他引擎（§十）。
+- **模型走用户的订阅**：通过本机已登录的 `claude -p --json-schema` 调用，不要 API key（§五）。setup 不因为这个功能多一步。
+- **自己实现，不依赖任何现成框架**（11-30 定）。要的功能不多，代码量不大。**Stagehand 和 AutoQA-Agent 是学习对象**：读它们的库，看它们在做什么、怎么做的，再做取舍；成熟的部分可以按 MIT 许可拿来改（§六）。
+- **分两期**：0.17 做"脚本 → AI 跑 → 判定"，先在 Lingtai 自己身上跑通；0.18 做"导出 Playwright 代码"和"选择跑法"（§九）。
+
+## 二、两种模式
+
+| | `lingtai:spec` | `lingtai:brief` |
+|---|---|---|
+| 给谁用 | 要稳的票：功能、改页面、动数据 | 小票、bug，用户想要的是"说一句就开工" |
+| 用户感觉 | 起草时多答几个问题，之后不管 | 就像直接和 Claude Code、Codex 对话 |
+| 用例从哪来 | 起草时写好，人看过（0.18） | 系统按自己的假设补，写进结果里 |
+| 验收脚本 | 必须有，写不出就不领票 | 尽量写；写不出就照常开工，并说明没写 |
+| 验收红了 | 算没做完：买修复轮，修不好交给人 | 也买修复轮；用完了照样落地，在 PR 上标明"验收没过" |
+| review 以什么为准 | 验收结果（§3.3 按验收审） | 和现在一样 |
+| 用户接受什么 | 慢一点、贵一点 | 可能有 bug |
+
+两种模式**走的是同一套流程**，区别只在两处：用例是谁确认的，以及缺了或红了拦不拦。
+
+**谁贴标签**：系统在 `admit` 这一步（`packages/domain/src/events.ts:3397`）读完票后决定，贴到 GitHub 的票上，看板也显示出来。用户看到标签就知道系统会怎么做；不同意就改标签，以人改的为准。默认规则先写死，以后再让 agent 判断：
+
+- 种类是 `bug`，或者票很短、没有用例 → `brief`
+- 种类是 `feature`、改了页面，或者票里已有用例 → `spec`
+- `spec` 票缺用例 → 不领，看板显示"还不能开工：缺用例"，入口打开起草页（0.18）
+
+## 三、票里的用例
+
+票加一节 `## Use cases`，放在 `## Done when` 前面。每条用 Given / When / Then 写，写的是**用户看得到的行为**，不写选择器：
+
+```
+### UC1: a stopped ticket shows why on its card
+- Given a ticket whose last attempt stopped at review with 2 blocking findings
+- When I open the board home page
+- Then its card is in the "Needs you" column
+- And the card says "stopped at review" and "2 blocking"
+```
+
+规则：
+
+- 每条用例必须能单独跑，自己准备数据。
+- `Given` 写数据状态，不写"先点 A 再点 B 去造数据"。
+- `Then` 只写看得到的东西：文字、在哪一列、URL、按钮能不能点。
+- 一张票一般 1–3 条。超过 5 条说明票太大，要拆。
+
+## 四、验收脚本：介于用例和代码之间
+
+design 阶段，验收 agent 把每条用例改写成下面这种脚本，一张票一个文件，放在 `e2e/tickets/<票号>.md`。它就是 Markdown，人能直接读；每一行以一个固定的词开头，子系统据此决定怎么执行：
+
+```
+# 1543: a stopped ticket shows why on its card
+
+## UC1
+- given: stoppedAtReview { ticket: 1543, blocking: 2 }
+- do: open the board home page
+- check: the column that holds the card for ticket #1543 = "Needs you"
+- check: the status line on the card for ticket #1543 contains "stopped at review"
+- check: the blocking count on the card for ticket #1543 = 2
+- look: the card for ticket #1543 shows its status in the fail colour
+```
+
+| 开头 | 谁来做 | 决定红绿？ |
+|---|---|---|
+| `given:` | **代码**：调 `e2e/env/seed/` 里同名的准备数据函数，带上参数。不经过 AI | 准备失败算环境故障 |
+| `do:` | **AI 加 Playwright**：AI 从页面快照里找到元素和动作，Playwright 执行（§五 `act`） | 找不到元素就红 |
+| `check:` | **AI 取值，代码比较**：AI 只负责把"描述的那个东西"的值取出来（§五 `extract`），比较由代码做。支持 `=`、`contains`、`matches`、`count =` | **是** |
+| `look:` | **AI 看截图**，回答 YES / NO，并说明理由（§五 `judge`） | **否**：0.17 只作为证据，交给 review 和人 |
+
+**防作弊的三条规矩**：
+
+1. **期望值写在脚本里，脚本在 design 阶段就提交，实现 agent 改不了**（implement 的 diff 碰到这个文件就拒绝）。
+2. **取值时，AI 看不到期望值。** `extract` 的提示词里只有"描述"，没有 `= "Needs you"`；比较在代码里做。这样 AI 没法"顺着答案取值"。
+3. **取到的值必须有出处**：AI 同时返回它是从哪个元素取的值，代码检查这个值确实出现在那个元素的文字里。对不上就算没取到，不算通过。
+
+**没有"agent 模式"**：子系统不提供"给一个目标，让 AI 自己想办法完成"的接口。AI 每次只做一步，绕不了路。
+
+以后（0.18 起草票）票里的 `## Use cases` 可以直接按这个格式写，design 阶段就不用再改写一遍：票本身就带着能跑的验收。
+
+## 五、`verify` 子系统
+
+### 它由哪几块组成
+
+| 模块 | 做什么 | 来源 |
+|---|---|---|
+| 脚本解析 | 把 `e2e/tickets/*.md` 解析成步骤；格式不对就在跑之前报错 | 自己写 |
+| 页面快照 | 把当前页面变成带编号的元素树（DOM 加无障碍信息），交给 AI | 先用 Playwright 自带的无障碍快照；不够用再改 Stagehand 的 `understudy/a11y/snapshot/` |
+| `act` | 给一句"要做什么"和快照，AI 按 schema 返回"哪个元素、什么动作、什么参数"，没有匹配就返回 null | 改 Stagehand 的 `inference.ts` / `prompt.ts` |
+| `extract` | 给一句描述和一个 schema，AI 返回值和出处元素 | 同上 |
+| `observe` | 找元素，不执行；缓存和导出要用它返回的定位方式 | 同上 |
+| `judge` | 给一个问题，带上截图，AI 回答 YES / NO / INVALID 加理由 | 改 Stagehand 的 evaluator |
+| 模型接口 | 一个函数：系统提示、用户提示、schema 进去，结构化结果和用量出来 | 自己写；第一个实现是 `claude -p --json-schema`，走订阅 |
+| 缓存 | "这一步 + 这个页面"对应到一个已经定位好的元素（优先 role 和名字，其次文字，最后 XPath）。命中就直接执行，不调模型；执行失败才重新问模型 | 自己写 |
+| 结果和证据 | 每步的结果、截图、Playwright trace，输出 JUnit | Playwright 自带 |
+| 导出（0.18） | 从缓存里定位好的元素和动作，生成 `getByRole(...).click()` 这样的标准 Playwright 代码；`check:` 变成 `expect` | 自己写 |
+
+估计 0.17 部分 600–800 行，加上测试。
+
+### 模型走订阅
+
+本机的 `claude` 2.1.332 有 `--json-schema`，可以按 schema 返回结构化结果，正好是 `act` / `extract` 每一步要的东西。模型选便宜的就够了，不开任何工具。返回里带用量和花费，子系统把它交给调用方；在 Lingtai 里就记成一条花费事件，受每日上限管。
+
+子系统自己不认识 Lingtai：模型接口和花费回调都是传进去的，以后换成 Codex，或者换成用户自己的 API key，只是多一个实现。
+
+**速度**：每一步启动一次 `claude -p`，要几秒钟。一条 6 步的用例第一次跑可能要半分钟到一分钟；缓存命中的步骤几乎不花时间。0.17 能接受。以后嫌慢，可以改成一个常驻会话连续问。
+
+### 一张票的验收怎么跑
+
+```
+lingtai verify run e2e/tickets/1543.md        # AI 跑（0.17）
+lingtai verify export e2e/tickets/1543.md     # 导出成 1543.spec.ts（0.18）
+```
+
+在流水线里由 conductor 调它，不由 agent 调。
+
+## 六、向 Stagehand 和 AutoQA-Agent 学什么
+
+两个都是 MIT 许可。**AutoQA-Agent**（`terryso/AutoQA-Agent`，TypeScript，136 星，最后一次提交 2026-01-15）和我们最像：Markdown 用例、Claude Agent SDK、可以用 Claude Code 登录、能导出成 `@playwright/test`。要读的是：它的用例格式和解析、断言怎么判定、导出怎么生成代码、用 Claude Code 登录时遇到过什么问题。它更新不多，所以只当参考，不当依赖。
+
+下面是 Stagehand 的部分。
+
+Stagehand 根目录是 MIT 许可（`Copyright (c) 2024 Browserbase Inc.`），`packages/extension` 和 `packages/evals` 没有单独的许可证，适用根目录这一份。Lingtai 是 Apache-2.0，可以包含 MIT 的代码。做法：
+
+- 拷进来的文件放在子系统里单独一个目录，旁边放 Stagehand 的 LICENSE 原文；
+- 每个文件头写明来源和上游 commit；
+- `NOTICE` 里列一行"包含 Stagehand 的代码（MIT）"。
+
+拿什么、不拿什么：
+
+| 拿 | 不拿 |
+|---|---|
+| `act` / `observe` / `extract` 的提示词和 schema（`packages/extension/prompt.ts`、`inference.ts`） | 它自己的 CDP 驱动（v4 的 understudy 驱动部分），我们用 Playwright |
+| 页面快照的做法（`understudy/a11y/snapshot/`），按需要 | `agent()` 模式 |
+| evaluator 的问答形式（question + 截图 → YES/NO/INVALID + 理由） | Browserbase 云端、服务器端缓存 |
+| 跑分套件的思路（`packages/evals`）：拿来评估我们自己的子系统 | 它的公开基准数据集、TUI |
+| | 断言工具（`evals/framework/assertions.ts`）：我们有 `expect` |
+
+**评估子系统自己**：用 Lingtai 看板的页面做一组固定任务（打开某张卡、读某个数字），每次改子系统都跑一遍，看成功率和花费有没有变差。这是照 Stagehand `evals` 的思路。
+
+## 七、环境：在哪跑、怎么搭
+
+### 放哪、怎么跑
+
+```
+e2e/
+  env/
+    seed/                  # 准备数据的函数，given: 按名字调它们
+  tickets/
+    1543.md                # 一张票一份验收脚本
+    1543.spec.ts           # 0.18 导出的 Playwright 代码
+  example.md               # 给验收 agent 看的示例脚本
+```
+
+它**不进 `pnpm test`**：要起进程、开浏览器，按 0060 §1 属于集成测试那一半。build 阶段只跑这张票自己的那一份脚本。
+
+### 以 Lingtai 自己为例（`local` 实现）
+
+在 `local` 下，"一个干净的环境"就是一个新的 home 目录：
+
+1. **每次运行一个临时 `LINGTAI_HOME`**，不碰 `~/.lingtai`。`packages/env/src/index.ts:107` 已经支持一个环境自带 `LINGTAI_HOME`。
+2. **`store: sqlite`**，库就是临时目录下的一个文件，不连 Postgres，不需要任何密码。
+3. **准备数据**：`given:` 调的函数往这个库写事件，用领域里现成的事件构造函数，不靠点页面造数据。
+4. **看板用随机端口**：`BOARD_PORT`（`apps/board/serve.ts:3`），两个尝试同时跑也不冲突。
+5. **守护进程默认不启动**。用例真要它时，在 `given:` 里写明。
+
+**起、停环境的是 Lingtai（conductor），不是 agent。** agent 只拿到结果。环境里只放一次性的测试值，不放真的密钥。
+
+### recipe 里怎么写
+
+结构照 GitHub Actions 的一个 job 来：`runs-on` 选在哪跑，`setup` / `start` 是步骤，`test` 只跑一张票。以后 `docker` 再加 `image`、`services`，写法和 GitHub Actions 的 `container:`、`services:` 一样。
+
+```yaml
+steps:
+  design:
+    - acceptance: claude-code        # 验收 agent：用例 → 验收脚本
+  build:
+    - run: pnpm lint
+    - run: pnpm typecheck
+    - run: pnpm test
+    - verify: web                    # 前面都绿了才跑
+
+verify:
+  web:                               # 一个环境，名字自己取
+    runs-on: local                   # 0.17 只有 local；0.18 加 docker
+    workdir: .
+    env:
+      LINGTAI_HOME: "{tmp}/home"     # {tmp}：每次运行一个新的临时目录
+      BOARD_PORT: "{port}"           # {port}：随机分配的空闲端口
+    setup:
+      - pnpm e2e:init                # 写配置（store: sqlite）
+    start: pnpm --filter @lingtai/board dev
+    ready: http://localhost:{port}
+    run: ai                          # 0.17 只有 ai；0.18 加 playwright
+    # 0.18，runs-on: docker 时才有：
+    # image: node:22
+    # services:
+    #   postgres: { image: postgres:17, health: pg_isready }
+```
+
+**声明放在哪，和 GitHub 不一样**：GitHub 的 workflow 在仓库里，一个 PR 可以顺手改掉自己的测试流程，靠人来审。我们是 agent 写代码，所以**怎么验**放在 recipe 里，recipe 在任何工作树之外（#180），agent 改不到；**环境用到的文件**（准备数据的函数，以后的 Dockerfile）放在仓库里，一张票改了它们就在 review 里单独标出来（tamper watch 的思路，#31）。
+
+每个环境实现的接口都一样：起、等它就绪、跑一张票、出结果、清理、环境自检。起不来算环境故障，不算验收红。
+
+### 证据
+
+每步截图、Playwright trace、`judge` 的回答和理由，存到本地运行目录（`~/.lingtai/runs/<project>/`，和 run log 放一起），task 页给一个链接。
+
+## 八、流水线里怎么走
+
+1. **design**：验收 agent 只拿到票正文、`e2e/example.md` 和 `e2e/env/seed/` 的函数清单，**不看实现**，写出 `e2e/tickets/<票号>.md`，单独提交一次。它不用跑浏览器：页面可能还不存在，脚本里也没有选择器。
+2. **implement**：实现 agent 看得到脚本，但**不能改它**。implement 的 diff 碰到这个文件就拒绝。
+3. **build**：lint、typecheck、单元测试都绿了，才起环境跑验收。
+   - 绿 → 进 review。
+   - `check:` 不成立，或 `do:` 找不到元素 → 和单元测试红一样，买一轮修复，把失败的那一步、截图和 AI 的说明交给修复 agent。
+   - 环境起不来 → 环境故障，单独报，不买修复轮。
+4. **review**：拿到验收结果和 `look:` 的回答。`spec` 票按 §3.3 的规则：意见要么变成一条新的失败用例，要么在固定清单里，否则进 backlog。
+5. **脚本写错了怎么办**：修复 agent 可以说"这一步和票矛盾"，交给 judge；judge 只能退回给验收 agent 改脚本，不能让实现去改。
+
+## 九、分两期做
+
+### 0.17：脚本 → AI 跑 → 判定
+
+1. **原型**：挑一张已经落地的看板票，手写一份验收脚本，用一个最小的 `act` / `extract`（`claude -p` 加 Playwright）在本地跑通。记下每步多慢、花多少、准备数据多麻烦、看板冷启动多慢，写成实验记录，参照 018。
+2. **`verify` 子系统**：脚本解析、快照、`act` / `extract` / `observe` / `judge`、模型接口（`claude -p`）、缓存、JUnit 和证据、自评任务集（§六）。
+3. **`e2e/` 骨架和 recipe 的 `verify:`**：`runs-on: local`、准备数据函数、示例脚本。
+4. **票模板加 `## Use cases`**，write-ticket 跟着改。
+5. **验收 agent 放在 design**，写脚本；implement 不能改它。
+6. **build 跑验收**，红了买修复轮。
+7. **`spec` / `brief` 标签**，在 `admit` 时贴。
+8. **证据链接**放到 task 页。
+
+1 不依赖其他东西，可以马上开始；1 的结果决定 2 的细节。
+
+### 0.18：导出和选择跑法
+
+- **导出成 Playwright 代码**：验收绿了以后，从缓存生成 `e2e/tickets/<票号>.spec.ts`，跟着票一起提交，以后就是不花钱的回归测试。
+- **选择跑法**：recipe 的 `run: ai | playwright`；导出的代码跑红时，可以退回到 AI 跑，重新定位后再导出一次。
+- **票里直接带验收脚本**：0.18 的起草页按 §四 的格式写 `## Use cases`。
+- **`docker` 环境实现**。
+- **`look:` 要不要升级成门禁**：看 0.17 记下来的误判多不多再定。
+
+## 十、调研结论
+
+### 主流的做法和我们的位置
+
+1. **agent 写出确定的测试代码，测试照常运行**：Playwright 官方的 test agents、QA Wolf、Slack 的实验。
+2. **agent 在运行时直接操作页面**：KaneAI、mabl、Midscene.js、Shortest。
+3. **自然语言步骤，AI 跑，成功的步骤缓存或导出**：Bug0 qa-agent（缓存，FSL 源码可见许可）、AutoQA-Agent（Markdown 写验收，AI 加 Playwright 跑）、Kane CLI（导出原生 Playwright，商业、按 API 收费）、Stagehand（缓存，没有官方的导出）。
+
+第 3 种里各家的具体做法（11-30 读过各自的页面）：
+
+| | 测试长什么样 | 谁判定 | 缓存 / 导出 | 模型 |
+|---|---|---|---|---|
+| Bug0 qa-agent | 两种都有：有序步骤加断言，或一句目标让 agent 自己做 | **模型判**：Claude 和 Gemini 各判一次，不一致再请第三个模型 | 单步缓存在 Redis；**不导出** | 要 Anthropic 和 Google 两个 API key |
+| AutoQA-Agent | **Markdown 用例**，编号步骤，`Verify` 开头的是断言 | agent 循环（observe → act → recover），页面没说断言怎么判 | **能导出**成 `@playwright/test`；没提缓存 | Claude Agent SDK，可以用 Claude Code 登录 |
+| Kane CLI | 一句目标，可以存成 `test.md` 重放 | 页面没说清楚 | 重放走缓存；能导出成 Python Playwright | 自家账号，按积分收费 |
+
+AutoQA-Agent 和我们最像：Markdown 用例、走 Claude Code 登录、能导出。
+
+我们属于第 3 种，方向已经有人在走。我们和它们的区别：**长在票的流水线里**（用例在 design 阶段写出，期望值锁死，作为门禁）；**走订阅**；**AI 只做动作和取值，比较在代码里做**；**跑通后导出成普通 Playwright**。
+
+### 逐个看
+
+- **Playwright Test Agents（官方，1.56 起）**：planner 探索应用、写测试计划；generator 把计划写成测试代码；healer 跑测试、修失败的用例。要求有一个 seed test 做示范，正好对应 `e2e/example.md`。社区经验：healer 只能修定位器，不能改断言，和 §四 的规矩一致。
+- **Playwright CLI（给 coding agent 用）**：官方现在推荐 coding agent 用 CLI 而不是 MCP，理由是省 token。报出来的节省有 4 倍到 40 倍，但 Checkly 独立测过，两者差不多。
+- **Shortest（Antiwork，开源）**：测试写成一句英文，运行时由 Claude 操作浏览器。每次运行都要调模型，结果也不完全确定，不当门禁。
+- **Stagehand（Browserbase，MIT）**：`act` / `extract` / `observe` 三个 AI 方法，加上 evaluator。缓存：官方 v3 文档说设了 `cacheDir`，成功的动作存到本地文件，之后重放不调模型；按"指令加页面"匹配，页面变了就重新调。**没有官方的导出功能**：v2 的 agent 记录了 Playwright 参数，官方示例自己拼重放脚本；Browserbase 平台的 *Optimize* 能生成脚本，但那是付费平台。模型可以换成自定义客户端（Vercel AI SDK），社区有一个走 Claude Code 订阅的 provider（ai-sdk-provider-claude-code，非官方），但已经有人报告 AI SDK 版本对不上。所以我们不直接依赖它，只借代码（§六）。
+- **Obscura（开源，Rust，Apache-2.0）**：自己写的无头浏览器引擎，不是 Chromium，Playwright 用 `connectOverCDP` 连上去。它自己的文档写明，长尾 CSS、部分 Web API、合成效果和字体光栅化可能和 Chromium 不一样。**不当门禁的浏览器**：换一个引擎，红绿就可能是引擎差异造成的，截图证据也不是用户看到的。
+- **Maestro MCP（手机）**：agent 读界面层级、截图，写 YAML 流程并运行，流程存在 `.maestro/`。手机驱动的接口按它来定。
+- **Google 的"契约先行"研究**：先写前置条件、后置条件和未定义行为，再生成测试，真实 bug 检出率高 9.8 个百分点。说明"先写用例、再写测试"要分成两步，和 §三、§四一致。
+- **WebTestPilot**：把自然语言规格拆成步骤，每步推断前置、后置条件做判定依据，减少幻觉。
+- **Req2Test-Bench**：给一条需求，看 agent 能不能写出完整、能在项目里跑的测试。可以用它的办法评估我们的验收 agent。
+- **工业案例**：用户故事 → Gherkin 场景 → Cypress 脚本，也是两步。我们的脚本格式就是一种由 AI 解析步骤的 Gherkin。
+
+### 订阅条款
+
+官方的 legal and compliance 页面允许终端用户用自己的订阅登录**未经修改的 Claude Code**；禁止第三方产品"提供 claude.ai 登录"或"代用户转发订阅凭据"；并说订阅的用量上限按"普通的个人使用"来定。页面没有直接说"在自己的脚本里跑 `claude -p`"算不算。Lingtai 现在每个 agent 步骤都是这样调用户自己登录的 `claude`，验收只是多了很多次小调用，性质一样，但次数多。有报道说程序化调用改成从每月一笔单独的 Agent SDK 额度里扣，官方页面上没找到。**0.17 往外推之前要向 Anthropic 确认。**
+
+## 十一、还要定的
+
+1. **改已有页面的 `spec` 票，要不要在 base 上先跑一次验收？** AI 比选择器宽容，"点停止按钮"在旧页面上可能点到另一个相似的按钮，然后通过，这样的验收什么也没测。代价是一次 AI 跑。倾向：改已有页面的 `spec` 票在 design 结束时对 base 跑一次，和 implement 同时进行；新页面和 `brief` 票省掉；把"base 上居然绿了"的次数记下来。0.18 有了导出以后，这一步几乎不花钱。
+2. **准备数据的函数谁来写？** 0.17 人写几个常用的；验收 agent 缺函数时，能不能自己加在 `e2e/env/seed/` 下？加的话它就改到了脚本以外的代码。倾向：可以加，review 单独看。
+3. **每步启动 `claude -p` 太慢怎么办？** 原型里量出来再定；太慢就改成常驻会话。
+4. **缓存放哪？** 0.17 放在 `~/.lingtai/<project>/` 下，不进仓库，实现 agent 改不到。0.18 导出以后，导出的代码进仓库。
+5. **看板冷启动慢不慢？** `next dev` 第一次编译可能要几十秒。原型里量出来，太慢就用构建好的版本跑。
+6. **`brief` 票红着落地，PR 上怎么标？** 倾向：PR 描述里单独一节"验收没过"，列出用例和截图。
+7. **整套验收什么时候跑？** build 只跑这张票的。全部回归在 PR 层的 verify 跑（0.17 讨论稿）。
+8. **标签规则写死多久？** 先写死，记录人改标签的次数，改得多了再换成 agent 判断。
+9. **子系统叫什么？** 暂名 `verify`。
+10. **读源码排在哪一步？** 倾向：放在 §九 第 1 步原型之前，花一天读 AutoQA-Agent 的格式、判定、导出三块和 Stagehand 的 `prompt.ts` / `inference.ts`，写一页"拿什么、不拿什么"，再动手。
+
+## 来源
+
+- [Playwright: test agents](https://playwright.dev/docs/test-agents)
+- [Playwright CLI](https://playwright.dev/agent-cli/introduction)
+- [Checkly: CLIs are more token-efficient than MCP. Or are they?](https://www.checklyhq.com/blog/mcp-vs-cli-token-efficiency/)
+- [Building Playwright agents: lessons from the trenches](https://dev.to/ben_weese/building-playwright-agents-lessons-from-the-deep-trenches-3mk7)
+- [Shortest (Antiwork)](https://raw.githubusercontent.com/antiwork/shortest/main/README.md)
+- [Stagehand 源码（MIT）](https://github.com/browserbase/stagehand)
+- [Stagehand v3 caching](https://docs.stagehand.dev/v3/best-practices/caching)
+- [Stagehand: custom LLM clients](https://docs.stagehand.dev/examples/custom_llms)
+- [Stagehand issue: AISdkClient vs LanguageModelV3](https://github.com/browserbase/stagehand/issues/1296)
+- [Browserbase: generating scripts (Optimize)](https://docs.browserbase.com/platform/agents/generating-scripts)
+- [ai-sdk-provider-claude-code](https://github.com/ben-vargas/ai-sdk-provider-claude-code)
+- [Bug0 qa-agent](https://raw.githubusercontent.com/bug0inc/qa-agent/main/README.md)
+- [AutoQA-Agent 源码（MIT）](https://github.com/terryso/AutoQA-Agent)
+- [AutoQA-Agent: acceptance tests in Markdown, run with AI + Playwright](https://dev.to/terryso/autoqa-agent-write-acceptance-tests-in-markdown-run-them-with-ai-playwright-3c1k)
+- [Maestro MCP](https://docs.maestro.dev/get-started/maestro-mcp)
+- [Obscura](https://github.com/h4ckf0r0day/obscura)，以及它的 [Playwright 指南](https://github.com/h4ckf0r0day/obscura/blob/main/docs/Use-with-Playwright.md)
+- [Slack Engineering: agentic testing in the E2E stack](https://slack.engineering/agentic-testing-where-agents-fit-in-the-e2e-testing-stack/)
+- [QA Wolf: AI testing tools 2026](https://www.qawolf.com/blog/the-12-best-ai-testing-tools-in-2026)
+- [WebTestPilot](https://arxiv.org/abs/2602.11724)
+- [Grounding AI Agents in Contracts（Google Research）](https://research.google/pubs/grounding-ai-agents-in-contracts-an-empirical-evaluation-of-spec-driven-test-generation/)
+- [Req2Test-Bench](https://arxiv.org/pdf/2610.36584)
+- [Acceptance test generation with LLMs: an industrial case study](https://arxiv.org/pdf/2504.07244)
+- [Claude Code: legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)
