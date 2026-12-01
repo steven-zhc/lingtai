@@ -14,3 +14,6 @@ export function projectNamed(pathname: string | null): string | undefined {
     return undefined
   }
 }
+
+/** The request's query string (with its `?`), forwarded beside the path: the sandbox names its attempt in `?attempt=`. */
+export const SEARCH_HEADER = 'x-lingtai-search'
