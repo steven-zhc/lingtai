@@ -25,6 +25,7 @@ import {
   defaultStore,
   draftRecipe,
   listPrs,
+  codeHostOfText,
   modeSwitchRefusal,
   loadAllProjectsEffect,
   recipePath,
@@ -810,6 +811,7 @@ function runLocalBranch(
       const refusal = modeSwitchRefusal(
         String(fileText === null ? 'main' : (resolveSource(fileText, path, path).recipe.branch.personal ?? 'main')),
         prs.listed,
+        codeHostOfText(fileText),
       )
       if (refusal !== null) return { refused: `${refusal}. ${world.kept}` }
     }

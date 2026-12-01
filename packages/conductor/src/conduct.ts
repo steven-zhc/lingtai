@@ -60,6 +60,7 @@ import {
   parsePayload,
   stripEvidence,
   waitWords,
+  prName,
   DIFF_FLAGS,
 } from '@lingtai/domain'
 import {
@@ -236,6 +237,7 @@ import {
   numericTurns,
   parseDuration,
   queueOf,
+  remoteOf,
   selectionOf,
   submodulesOf,
   type QueueSettings,
@@ -1193,6 +1195,18 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
      */
     let attemptCut = null as { readonly branch: string; readonly pr: number | null } | null
     const attemptBase = (): string => attemptCut?.branch ?? passBase
+    /** What the PR this attempt is cut from is called in a log line (`prName`); `pr` stays the internal key. */
+    let attemptPrName = null as string | null
+    const attemptPrNamed = (): Effect.Effect<string> =>
+      Effect.gen(function* () {
+        if (attemptPrName !== null) return attemptPrName
+        if (attemptCut === null || attemptCut.pr === null) return 'the PR'
+        // A continuation did not choose the cut in this process: the name is read once, and a failed read says no name.
+        const read = yield* Effect.result(readPr(project, attemptCut.pr, store))
+        if (Result.isFailure(read) || read.success === null) return 'the PR'
+        attemptPrName = prName(read.success, remoteOf(recipe) === null ? 'github' : 'none')
+        return attemptPrName
+      })
     /**
      * **A landing on `branch.personal` joins the draft in the same transaction** (ADR 0131 §1, `landTicketEffect`).
      * Null for a solo project and for a pr-fix, whose base is the PR's branch.
@@ -3304,6 +3318,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // landing a review's fix on `branch.personal` would be landing it outside the PR.
           if (continuation === null) {
             attemptCut = null
+            attemptPrName = null
             if (modeOf(recipe) === 'team' && runnable.kind.toLowerCase().replace(/\s+/g, '-') === PR_FIX_LABEL) {
               const read = yield* Effect.result(openPr(project, store))
               if (Result.isFailure(read)) return { notClaimed: `the open PR could not be read: ${whyOf(read.failure)}` }
@@ -3311,8 +3326,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               if (open !== null) {
                 // A requested PR has no branch yet, and one not yet pushed has nothing on the remote to cut from.
                 if (open.n === null || open.prBranch === null || open.lastPushed === null)
-                  return { notClaimed: `the PR branch of PR ${open.n ?? '?'} is not on the remote yet` }
+                  return {
+                    notClaimed: `the PR branch of ${prName(open, remoteOf(recipe) === null ? 'github' : 'none')} is not on the remote yet`,
+                  }
                 attemptCut = { branch: open.prBranch, pr: open.n }
+                attemptPrName = prName(open, remoteOf(recipe) === null ? 'github' : 'none')
               } else {
                 attemptCut = { branch: passBase, pr: null }
               }
@@ -4018,7 +4036,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             // it would refuse `pr-branch-moved` for a push nobody made and hand Lingtai's own to a person. Nothing is
             // merged; the lane's own retry asks again.
             if (Result.isFailure(mended)) {
-              log(`PR ${attemptCut.pr}: fixes not told of were not mended: ${whyOf(mended.failure)}`)
+              log(`${yield* attemptPrNamed()}: fixes not told of were not mended: ${whyOf(mended.failure)}`)
               return {
                 notMerged: {
                   reason: 'unreachable',
@@ -4074,10 +4092,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 ).pipe(Effect.retry({ times: 4 })),
               )
               if (Result.isFailure(answered))
-                log(`PR ${attemptCut.pr} was not told of the fix: ${whyOf(answered.failure)}`)
+                log(`${yield* attemptPrNamed()} was not told of the fix: ${whyOf(answered.failure)}`)
               else if (!answered.success)
                 log(
-                  `PR ${attemptCut.pr} holds ${options.issue} already or is no longer open: it stays on ${attemptBase()}`,
+                  `${yield* attemptPrNamed()} holds ${options.issue} already or is no longer open: it stays on ${attemptBase()}`,
                 )
             }
             return { merged: result.mergeCommit } as LandAnswer

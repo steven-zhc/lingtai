@@ -796,7 +796,11 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
           ),
         )
         if ('failed' in prs) return prs.failed
-        const refusal = modeSwitchRefusal(text(atStart(ctx, ['branch', 'personal'])) ?? 'main', prs.listed)
+        const refusal = modeSwitchRefusal(
+          text(atStart(ctx, ['branch', 'personal'])) ?? 'main',
+          prs.listed,
+          text(atStart(ctx, ['repo', 'remote'])) === null ? 'github' : 'none',
+        )
         return refusal === null ? null : `${refusal}. ${ctx.kept}`
       }),
     write: (answer, inForce, ctx) =>

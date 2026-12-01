@@ -597,7 +597,9 @@ describe('a drain stops a walk at the step boundary (#1542)', () => {
     const running = Effect.runPromise(handlers.serve(event))
     await vi.waitFor(async () => {
       const walking = await Effect.runPromise(handlers.walking())
-      expect(walking).toEqual([{ project: 'lingtai', n: 1, step: 'second', unread: false }])
+      expect(walking).toEqual([
+        { project: 'lingtai', n: 1, name: 'the PR being submitted', step: 'second', unread: false },
+      ])
     })
     release()
     await running
