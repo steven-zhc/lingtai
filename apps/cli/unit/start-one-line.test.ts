@@ -16,7 +16,7 @@ const summary = (over: Record<string, unknown> = {}) => ({
     { step: 'review', ending: 'passed' },
     { step: 'proposed', ending: 'held' },
   ],
-  cost: { usd: 0.4005, unknown: 0 },
+  cost: { usd: 0.4005, unknown: 0, usage: [] },
   ...over,
 })
 

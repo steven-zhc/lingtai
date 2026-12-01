@@ -137,6 +137,7 @@ describe('spend: today', () => {
     estimatedRuns: 0,
     fetchedRuns: 0,
     unknown: 2,
+    unknownUsage: [],
     unknownWhy: [{ reason: 'no usage reported', runs: 2 }],
   }
 
@@ -319,6 +320,7 @@ describe('spend: today when the ceiling holds (#1005)', () => {
     estimatedRuns: 1,
     fetchedRuns: 0,
     unknown: 0,
+    unknownUsage: [],
     unknownWhy: [] as { reason: string; runs: number }[],
   }
   const withCeiling = (dayCeiling: Partial<ControlState['dayCeiling']>): ControlState => ({

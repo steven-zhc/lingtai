@@ -94,6 +94,7 @@ import {
   type ImplementOutcome,
   type ProjectState,
 } from '@lingtai/domain'
+import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
   continuationOf,
   grantCriterion,
@@ -377,8 +378,13 @@ function wallOf(detail: string): RuntimeId | null {
   return said?.kind === 'account-limit' ? said.runtime : null
 }
 
-export function spentWords(costUsd: number | null): string {
-  return costUsd === null ? 'unpriced' : `$${costUsd.toFixed(2)}`
+/** `$0.06`; for an unpriced run its tokens and model, or why there are none — never `$0.00` (0110 §7). */
+export function spentWords(outcome: { costUsd: number | null | undefined; usage?: Usage | undefined }): string {
+  if (outcome.costUsd !== null && outcome.costUsd !== undefined) return `$${outcome.costUsd.toFixed(2)}`
+  const usage = outcome.usage ?? []
+  const tokens = narrowTokens(usage)
+  if (tokens === undefined) return 'unpriced (no usage reported)'
+  return `${tokens} (model ${modelsOf(usage).join(', ')})`
 }
 
 /**
@@ -668,8 +674,8 @@ export type AttemptSummary = {
   title: string
   /** Visits that ran at least one action, or were declared — the ones `attemptLine` does not print as `skipped`. */
   ran: readonly { step: string; ending: string }[]
-  /** Dollars of every `RunSpent` the pass appended; `unknown` counts the runs that reported none. */
-  cost: { usd: number; unknown: number }
+  /** Dollars of every `RunSpent` the pass appended; `unknown` counts the runs that reported none, and `usage` sums those runs' tokens only. */
+  cost: { usd: number; unknown: number; usage: Usage }
   /** Why a held pass waits, whole: the commands it offers depend on more than the tag. Absent on any other ending. */
   wait?: WaitReason
 }
@@ -2246,7 +2252,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       /** What this pass's claim read of a split's children, for the return brief (#1263). */
       let splitRead: readonly SplitChildBrief[] | null = null
       /** What this pass has spent, for the summary a person is shown (#766). */
-      const spent = { usd: 0, unknown: 0 }
+      const spent = { usd: 0, unknown: 0, usage: [] as Usage }
       /**
        * The settings file every declared `agent:` runs under, once `admit`'s port
        * has written it.
@@ -3565,8 +3571,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * it, `null` included, and is never defaulted to zero.
        */
       const runSpentFrom = (outcome: RunOutcome, forSpent: SpentFor, runtime: RuntimeId): ToAppend => {
-        if (outcome.costUsd === null || outcome.costUsd === undefined) spent.unknown += 1
-        else spent.usd += outcome.costUsd
+        if (outcome.costUsd === null || outcome.costUsd === undefined) {
+          spent.unknown += 1
+          spent.usage = addUsage(spent.usage, outcome.usage ?? [])
+        } else spent.usd += outcome.costUsd
         return runSpentRow(outcome, forSpent, runtime)
       }
       const runSpentRow = (outcome: RunOutcome, forSpent: SpentFor, runtime: RuntimeId): ToAppend => ({
@@ -5010,8 +5018,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // An action's dispatch bills through here (`runActionPipeline`), not `runSpentFrom`.
           if (event.type === 'RunSpent') {
             const costUsd = (event.data as { costUsd?: number | null }).costUsd
-            if (costUsd === null || costUsd === undefined) spent.unknown += 1
-            else spent.usd += costUsd
+            if (costUsd === null || costUsd === undefined) {
+              spent.unknown += 1
+              spent.usage = addUsage(spent.usage, (event.data as { usage?: Usage }).usage ?? [])
+            } else spent.usd += costUsd
           }
           // The version it landed at, which is what a `PassRouted` names (#931).
           return appendNow(runId, [
@@ -5396,8 +5406,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               dispatched.capabilities.id,
             ),
           ])
-          log(`run finished: ${outcome.turns} turns, ${spentWords(outcome.costUsd)}`)
-          runLog.note('run', `finished: ${outcome.turns} turns, ${spentWords(outcome.costUsd)}`)
+          log(`run finished: ${outcome.turns} turns, ${spentWords(outcome)}`)
+          runLog.note('run', `finished: ${outcome.turns} turns, ${spentWords(outcome)}`)
 
           const head = yield* gitOrDieEffect(['rev-parse', 'HEAD'])
           // **The commit is the receipt** (0057 §2), and it is *this* agent's commit:

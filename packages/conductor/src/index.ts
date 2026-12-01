@@ -172,6 +172,7 @@ export {
   daySpend,
   fetchedNote,
   daySpendText,
+  unpricedWords,
   nextLocalMidnight,
   startOfLocalDay,
   type DayRow,

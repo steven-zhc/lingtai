@@ -11,7 +11,7 @@ import { dayReading } from '../src/lib/day-spend.ts'
 import type { FooterLag } from '../src/lib/footer.ts'
 
 const HOME = { path: '/Users/x/.lingtai', shown: '~/.lingtai' }
-const run = { reportedRuns: 0, estimatedRuns: 0, fetchedRuns: 0, unknownWhy: [] }
+const run = { reportedRuns: 0, estimatedRuns: 0, fetchedRuns: 0, unknownWhy: [], unknownUsage: [] }
 const day = { ...run, reportedRuns: 3, reportedCents: 2615, estimatedCents: 2203, unknown: 2 }
 const current = ['task_view', 'finding_backlog', 'spend', 'ticket_report'].map((name) => ({ name, lag: 0 }))
 const text = (html: string): string => html.replace(/<[^>]+>/g, '')
@@ -58,6 +58,7 @@ describe('Footer', () => {
       text: "today's spend could not be read: boom",
       day: null,
       figure: null,
+      unpriced: null,
       ceilingUsd: undefined,
     })
     expect(html).toContain('today&#x27;s spend could not be read')

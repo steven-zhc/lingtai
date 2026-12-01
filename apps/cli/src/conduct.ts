@@ -48,6 +48,7 @@ import {
 } from '@lingtai/conductor/personal-branch'
 import { readControlEffect } from '@lingtai/daemon'
 import { type ControlState, type ProjectState, turnTransition } from '@lingtai/domain'
+import { narrowTokens, type Usage } from '@lingtai/domain/spend'
 import { waitMoves } from '@lingtai/domain/wait'
 import { githubClientAuth, hasGitHubAuth, machineDayCeiling, repoRoot, stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog } from '@lingtai/event-store'
@@ -824,11 +825,13 @@ export function takingLine(ref: string, title: string, project?: string): string
   return `${project === undefined ? '' : `${project}  `}taking #${ref}${title === '' ? '' : `  ${title}`}`
 }
 
-/** `$0.40`; `unpriced` when nothing reported one; never `$0.00` for an unpriced run (0110 §7). */
-export function costWords(cost: { usd: number; unknown: number }): string {
+/** `$0.40`; `302k in · 3.4k out unpriced` when nothing reported a price; never `$0.00` for an unpriced run (0110 §7). */
+export function costWords(cost: { usd: number; unknown: number; usage?: Usage }): string {
   if (cost.unknown === 0) return `$${cost.usd.toFixed(2)}`
-  if (cost.usd === 0) return 'unpriced'
-  return `$${cost.usd.toFixed(2)} + ${cost.unknown} unpriced`
+  const tokens = narrowTokens(cost.usage ?? [])
+  const unpriced = tokens === undefined ? `${cost.unknown} unpriced` : `${tokens} unpriced`
+  if (cost.usd === 0) return tokens === undefined ? 'unpriced' : unpriced
+  return `$${cost.usd.toFixed(2)} + ${unpriced}`
 }
 
 /**

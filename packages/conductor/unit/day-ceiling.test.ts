@@ -31,6 +31,7 @@ describe('daySpend', () => {
       estimatedRuns: 0,
       fetchedRuns: 0,
       unknown: 1,
+      unknownUsage: [],
       unknownWhy: [{ reason: 'no usage reported', runs: 1 }],
     })
   })
