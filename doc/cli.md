@@ -60,12 +60,12 @@ lingtai add [<owner>/<repo>] [flags]
   --kinds <a,b,c>
       which labels are work, first taken first.
       default: bug, feature, tech-debt, documentation
-  --agent <claude-code|codex>  which agent writes the change
+  --agent <claude-code|codex>  which implement agent writes the change
   --model <name>, or --model ''
-      the writer's model; '' for the runtime's own default
-  --reviewer <agent|none>      a cold reviewer, and which, or none
+      the implement agent's model; '' for the runtime's own default
+  --reviewer <agent|none>      which review agent reads it cold, or none
   --reviewer-model <name>, or --reviewer-model ''
-      the reviewer's model; '' for the runtime's own default
+      the review agent's model; '' for the runtime's own default
   --install <cmd>              what prepares a worktree, e.g. npm ci
   --build <cmd|none>           a check that must pass before review;
                                repeat it for more than one
@@ -744,12 +744,12 @@ lingtai init [flags]
   --personal <branch>       team mode: the branch Lingtai works on
   --tickets <github|db>     where tickets come from
   --kinds <a,b,c>          which labels are work, first taken first
-  --agent <claude-code|codex>  which agent writes the change
+  --agent <claude-code|codex>  which implement agent writes the change
   --model <name>, or --model ''
-      the writer's model; '' for the runtime's own default
-  --reviewer <agent|none>      a cold reviewer, and which, or none
+      the implement agent's model; '' for the runtime's own default
+  --reviewer <agent|none>      which review agent reads it cold, or none
   --reviewer-model <name>, or --reviewer-model ''
-      the reviewer's model; '' for the runtime's own default
+      the review agent's model; '' for the runtime's own default
   --install <cmd>              what prepares a worktree, e.g. npm ci
   --build <cmd|none>           a check that must pass before review;
                                repeat it for more than one

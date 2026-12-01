@@ -131,7 +131,7 @@ export function runtimeOffers(runtimes: readonly RuntimeFound[], at: { sandboxRe
         `${r.id} is not offered — it cannot run sandboxed in this release and this recipe requires the sandbox`
     } else if (isImplementOnlyAgent(r.id)) {
       notOffered[r.id] =
-        `${r.id} is offered as the writer only — it runs only at \`implement\`, so it cannot review or judge` +
+        `${r.id} is offered as the implement agent only — it runs only at \`implement\`, so it cannot review or judge` +
         (isUnsandboxableRuntime(r.id) ? ', and it runs outside the sandbox' : '')
     }
   }

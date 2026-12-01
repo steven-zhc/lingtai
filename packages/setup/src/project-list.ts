@@ -647,6 +647,15 @@ const agentPresentation = (step: 'implement' | 'review') => (view: ProjectView) 
     model: action?.['model'] ?? null,
   }
 }
+/** The findings row's sentence: where findings go, and who decides (#1602). */
+const findingsSentence = (v: { implement: string; judge: string | null; rounds: number | null }) =>
+  v.rounds === null || v.rounds === 0
+    ? v.judge === null
+      ? 'never sent back — a person decides what happens to the findings'
+      : `never sent back — a judge (${v.judge}) can restart the attempt or hand the findings to you`
+    : `sent back to the implement agent (${v.implement}) up to ${v.rounds} times — ${
+        v.judge === null ? 'a person' : `a judge (${v.judge})`
+      } decides each time`
 const agentText = (a: ReturnType<ReturnType<typeof agentPresentation>>) =>
   a.agent === null || a.agent === undefined || a.agent === 'none'
     ? 'none'
@@ -687,7 +696,7 @@ function writerNotes(ctx: ProjectContext): string[] {
   const follow =
     f.steps.length === 0
       ? ''
-      : `${f.steps.join(', ')} ${f.agent === ctx.answers.writer ? (f.steps.length === 1 ? 'follows the writer' : 'follow the writer') : `${f.steps.length === 1 ? 'runs' : 'run'} on ${f.agent}`} · `
+      : `${f.steps.join(', ')} ${f.agent === ctx.answers.writer ? (f.steps.length === 1 ? 'follows the implement agent' : 'follow the implement agent') : `${f.steps.length === 1 ? 'runs' : 'run'} on ${f.agent}`} · `
   return [...out, `${follow}discuss: ${f.discuss}`]
 }
 
@@ -696,7 +705,7 @@ function reviewerNotes(ctx: ProjectContext): string[] {
   const writerAgent = agentPresentation('implement')(ctx.view).agent
   const reviewerAgent = agentPresentation('review')(ctx.view).agent
   if (typeof reviewerAgent === 'string' && reviewerAgent !== 'none' && reviewerAgent === writerAgent) {
-    out.push('the reviewer is the same runtime as the writer')
+    out.push('the review agent is the same runtime as the implement agent')
   }
   return out
 }
@@ -1071,7 +1080,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
 
   const writer = entry('writer', {
     presentation: presentation(
-      'writes',
+      'implement agent',
       'attempt',
       agentPresentation('implement'),
       agentText,
@@ -1079,7 +1088,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
       undefined,
       writerNotes,
     ),
-    name: 'which agent writes the change',
+    name: 'which implement agent writes the change',
     flag: `--agent <${RuntimeId.options.join('|')}>`,
     fromFlags: (flags) => flags['agent'] ?? null,
     inForce: (ctx) =>
@@ -1204,7 +1213,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   })
 
   const writerModel = entry('writer-model', {
-    name: 'which model the writer runs on',
+    name: 'which model the implement agent runs on',
     flag: "--model <name>, or --model ''",
     fromFlags: (flags) => flags['model'] ?? null,
     // A model belongs to the agent it was written beside: offered back only where the writer kept that agent.
@@ -1222,7 +1231,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
 
   const reviewer = entry('reviewer', {
     presentation: presentation(
-      'reviews',
+      'review agent',
       'attempt',
       agentPresentation('review'),
       agentText,
@@ -1230,7 +1239,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
       undefined,
       reviewerNotes,
     ),
-    name: 'a cold reviewer',
+    name: 'which review agent reads it cold',
     flag: '--reviewer <runtime|none>',
     fromFlags: (flags) => flags['reviewer'] ?? null,
     inForce: (ctx) => inForceOf(reviewerAtStart(ctx)),
@@ -1308,7 +1317,9 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
         }
         // Kept before the reviewer's model question, where it was said before (`init-golden` pins the place).
         if (answer !== 'none' && signedIn.filter((id) => id !== writerNow).length === 0) {
-          ctx.log.push("the reviewer runs the writer's runtime, on its own default model, unless a model is named here")
+          ctx.log.push(
+            "the review agent runs the implement agent's runtime, on its own default model, unless a model is named here",
+          )
         }
 
         const changes: RecipeChange[] = []
@@ -1326,7 +1337,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   })
 
   const reviewerModel = entry('reviewer-model', {
-    name: "the reviewer's model",
+    name: "the review agent's model",
     flag: "--reviewer-model <name>, or --reviewer-model ''",
     applies: (ctx) => ctx.answers.reviewer !== undefined && ctx.answers.reviewer !== 'none',
     // The question asks nothing when no reviewer is chosen, but a flag beside `none` is never silently ignored (#391).
@@ -1772,28 +1783,43 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
           (a) => 'judge' in a && a.when === 'findings' && !isBuiltInJudge(String(a.judge)),
         )
         return {
+          implement: String(agentPresentation('implement')(v).agent ?? 'none'),
           judge: a !== undefined && 'judge' in a ? String(a.judge) : null,
           rounds: r === null ? null : ceilingOf(r.recipe).attempt.refusalFixes,
         }
       },
-      (v) =>
-        v.judge === null
-          ? 'no agent judge'
-          : v.rounds === 0
-            ? `no fix rounds — the ${v.judge} judge can still restart the attempt or hand a finding to you`
-            : `go back to the writer (${v.judge}) up to ${v.rounds} times — each is a judge call and another writer run`,
+      (v) => findingsSentence(v),
       7.5,
       (before, value) => {
-        // The judge goes with an implement-only writer: say so, not that the writer is gone back to (#1540).
-        if (value.judge === null) return `${before.judge ?? 'none'} → no agent judge`
-        const judge =
-          before.judge === value.judge ? value.judge : `${before.judge ?? 'none'} → ${value.judge ?? 'none'}`
-        const rounds = before.rounds === value.rounds ? value.rounds : `${before.rounds} → ${value.rounds}`
-        return `go back to the writer (${judge}) up to ${rounds} times — each is a judge call and another writer run`
+        // The judge goes with an implement-only writer, so the two runtimes are named apart (#1540).
+        const sent = (n: number | null) => n !== null && n > 0
+        if (
+          sent(before.rounds) !== sent(value.rounds) ||
+          (!sent(value.rounds) && (before.judge === null) !== (value.judge === null))
+        )
+          return `${findingsSentence(before)} → ${findingsSentence(value)}`
+        const diff = (a: string, b: string) => (a === b ? b : `${a} → ${b}`)
+        const who = diff(before.implement, value.implement)
+        const tail =
+          before.judge === null && value.judge === null
+            ? 'a person decides each time'
+            : before.judge === null
+              ? `a person → a judge (${value.judge}) decides each time`
+              : value.judge === null
+                ? `a judge (${before.judge}) → a person decides each time`
+                : `a judge (${diff(before.judge, value.judge)}) decides each time`
+        if (!sent(value.rounds)) {
+          const end =
+            before.judge === null && value.judge === null
+              ? 'a person decides what happens to the findings'
+              : `a judge (${diff(before.judge ?? 'none', value.judge ?? 'none')}) can restart the attempt or hand the findings to you`
+          return `never sent back — ${end}`
+        }
+        return `sent back to the implement agent (${who}) up to ${diff(String(before.rounds), String(value.rounds))} times — ${tail}`
       },
     ),
     name: 'the findings judge',
-    flag: '(derived from the writer)',
+    flag: '(derived from the implement agent)',
     // After the landing, so the hold stays first in `steps.proposed`. An entry with no question: it follows the writer.
     derive: (ctx) => ctx.answers.writer ?? '',
     write: (answer, _inForce, ctx) =>
