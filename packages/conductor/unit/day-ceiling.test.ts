@@ -2,7 +2,7 @@ import { estimateRow, REPRICED_REASON, type RateRow } from '@lingtai/domain/rate
 import { machineDayCeiling, machineFileFrom } from '@lingtai/env'
 import { describe, expect, it } from 'vitest'
 
-import { ceilingReached, daySpend, daySpendText, type DayRow } from '../src/day-ceiling.ts'
+import { ceilingReached, daySpend, daySpendText, unpricedWords, type DayRow } from '../src/day-ceiling.ts'
 
 const now = new Date(2026, 9, 26, 14, 0, 0)
 /** A row as the reducer stored it: `estimatedUsd` null is unknown. */
@@ -31,6 +31,7 @@ describe('daySpend', () => {
       estimatedRuns: 0,
       fetchedRuns: 0,
       unknown: 1,
+      unknownUsage: [],
       unknownWhy: [{ reason: 'no usage reported', runs: 1 }],
     })
   })
@@ -168,11 +169,42 @@ describe('unknownWhy', () => {
       unknownRow(used('gpt-v')),
     ]
     const text = daySpendText(daySpend(rows, now), undefined)
-    expect(text).toContain('+ 6 unpriced (gpt-x ×2, gpt-v ×1, gpt-w ×1, +2 more) —')
+    expect(text).toContain('+ 50 in · 25 out unpriced (gpt-x ×2, gpt-v ×1, gpt-w ×1, +2 more) —')
     expect(daySpendText(daySpend([unknownRow([])], now), undefined)).toContain('+ 1 unpriced (no usage reported ×1)')
     expect(daySpendText(daySpend([unknownRow(used())], now), undefined)).toContain(
-      '+ 1 unpriced (no model recorded ×1)',
+      '+ 10 in · 5 out unpriced (no model recorded ×1)',
     )
     expect(daySpendText(daySpend([], now), undefined)).toContain('+ 0 unpriced —')
+  })
+})
+
+describe('unpriced tokens (#1605)', () => {
+  const unpriced = (usage: DayRow['usage']): DayRow => ({ ...today(null), usage })
+  const copilot = unpriced([{ tokens: { fresh: 71_596, cacheRead: 230_912, cacheWrite: 0, output: 3_401 } }])
+  const codex = unpriced([
+    { model: 'gpt-6-sol', tokens: { fresh: 24_394, cacheRead: 261_888, output: 1_196, reasoning: 1_621 } },
+  ])
+
+  it('sums the unpriced rows and prints them before the reasons', () => {
+    const day = daySpend([copilot, codex], now)
+    expect(unpricedWords(day)).toBe('588k in · 6.2k out unpriced')
+    expect(daySpendText(day, undefined)).toContain('+ 588k in · 6.2k out unpriced (')
+  })
+
+  it('adds no tokens for a row with usage []', () => {
+    const day = daySpend([today(null)], now)
+    expect(day.unknownUsage).toEqual([])
+    expect(unpricedWords(day)).toBe('1 unpriced')
+  })
+
+  it('still says + 0 unpriced when nothing is unpriced', () => {
+    const day = daySpend([today(1)], now)
+    expect(daySpendText(day, 10)).toContain('+ 0 unpriced')
+  })
+
+  it('leaves the ceiling arithmetic alone', () => {
+    const withTokens = daySpend([today(3.1), copilot, codex], now)
+    const without = daySpend([today(3.1), today(null), today(null)], now)
+    for (const c of [1, 3.1, 3.11, 50]) expect(ceilingReached(withTokens, c)).toBe(ceilingReached(without, c))
   })
 })
