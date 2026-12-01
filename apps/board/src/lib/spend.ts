@@ -25,6 +25,8 @@
  * an unknown run in it.** A total is a floor (0110 §2) and every reader says so.
  */
 import { fetchedNote } from '@lingtai/conductor'
+import { NO_USAGE_REASON, REPRICED_REASON, unpricedReason } from '@lingtai/domain/rate-card'
+import { addUsage, narrowTokens, tokenLines, wideTokens, type Usage } from '@lingtai/domain/spend'
 import { readLag, readSpend, type SpendRow } from '@lingtai/projector'
 
 import type { Granted } from './progress.ts'
@@ -47,10 +49,17 @@ export interface Bill {
   fetched?: number
   /** Rows with no reported figure and no estimate. Never shown as `$0.00`. */
   unknown: number
+  /** The unpriced rows' usage, summed with `addUsage` — what a bill with no money in it shows instead (0110 §7). */
+  usage: Usage
+  /** One reason per unpriced run (`unpricedReason`, or the no-row sentence). */
+  why: string[]
 }
 
+/** Why a run with no row in `spend` at all is unpriced — it has no tokens to show. */
+export const NO_SPEND_REASON = 'no spend recorded for this attempt'
+
 export function emptyBill(): Bill {
-  return { reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 0 }
+  return { reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 0, usage: [], why: [] }
 }
 
 /** Two bills, added — the one arithmetic this file does more than once. */
@@ -61,12 +70,21 @@ export function addBill(a: Bill, b: Bill): Bill {
     estimates: [...a.estimates, ...b.estimates],
     ...((a.fetched ?? 0) + (b.fetched ?? 0) > 0 ? { fetched: (a.fetched ?? 0) + (b.fetched ?? 0) } : {}),
     unknown: a.unknown + b.unknown,
+    usage: addUsage(a.usage, b.usage),
+    why: [...a.why, ...b.why],
   }
 }
 
 /** One run, or several, with not one row in `spend` — unknown, never free (0110 §7). */
 export function unknownBill(count: number): Bill {
-  return { reportedCents: 0, reportedRuns: 0, estimates: [], unknown: count }
+  return {
+    reportedCents: 0,
+    reportedRuns: 0,
+    estimates: [],
+    unknown: count,
+    usage: [],
+    why: Array.from({ length: count }, () => NO_SPEND_REASON),
+  }
 }
 
 /** Every purpose's bill, reduced into one — what a single figure on a card or a row shows. */
@@ -156,45 +174,78 @@ export function billOf(rows: readonly SpendRow[]): Record<Purpose, Bill> {
       continue
     }
     bill.unknown += 1
+    bill.usage = addUsage(bill.usage, row.usage)
+    // The board reads no rate snapshot (`daySpend`'s default): a model priced since the row was reduced reads as "not on the card" until a rebuild.
+    bill.why.push(unpricedReason(row, []))
   }
   return bills
 }
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
+/** How wide the place a bill is drawn in is — the caller knows, the bill does not. */
+export type BillWidth = 'wide' | 'narrow' | 'word'
+
 /**
  * What a bill says, in words — the one table every reader renders through.
  *
- * Parts are reported, then `~$x est.`, then unpriced, joined with ` + `.
+ * Parts are reported, then `~$x est.`, then the unpriced part, joined with ` + `.
+ * The unpriced part is the tokens those runs reported (0110 §7), by width:
+ * `narrow` (the default) is `302k in · 3.4k out`, `wide` is the breakdown and the
+ * model, and `word` — a tab — is the word `unpriced`. A run with no tokens to
+ * show (no usage, or no row at all) stays the word, beside the tokens as
+ * ` + N unpriced`.
  *
- * | reported | estimate | unknown | text |
+ * | reported | estimate | unpriced | text (narrow) |
  * |---|---|---|---|
  * | 0 | no | 0 | `—` |
  * | >0 | no | 0 | `$3.10` |
- * | >0 | no | >0 | `$3.10 + 2 unpriced` |
- * | 0 | no | >0 | `unpriced (2 runs)` |
+ * | >0 | no | tokens | `$3.10 + 306k in · 4k out unpriced` |
+ * | >0 | no | none | `$3.10 + 2 unpriced` |
+ * | 0 | no | tokens | `302k in · 3.4k out` |
+ * | 0 | no | none | `unpriced` (`2 unpriced` for two) |
+ * | 0 | no | tokens + 1 without | `302k in · 3.4k out + 1 unpriced` |
  * | >0 | yes | 0 | `$3.10 + ~$0.50 est.` |
- * | >0 | yes | >0 | `$3.10 + ~$0.50 est. + 2 unpriced` |
+ * | >0 | yes | tokens | `$3.10 + ~$0.50 est. + 306k in · 4k out unpriced` |
  * | 0 | yes | 0 | `~$0.42 est.` |
- * | 0 | yes | >0 | `~$0.42 est. + 2 unpriced` |
  *
  * An estimate (`#208`) never reduces into the reported figure. **No row of
  * this table is `$0.00` for a bill that has an unknown run in it.**
  */
-export function billText(bill: Bill, options: { fetchedNote?: boolean } = {}): string {
-  const hasEstimate = bill.estimates.length > 0
-  if (bill.reportedRuns === 0 && bill.unknown === 0 && !hasEstimate) return '—'
-  if (bill.reportedRuns === 0 && !hasEstimate) {
-    return `unpriced (${bill.unknown} run${bill.unknown === 1 ? '' : 's'})`
-  }
+export function billText(bill: Bill, options: { fetchedNote?: boolean; width?: BillWidth } = {}): string {
+  const width = options.width ?? 'narrow'
   const parts: string[] = []
   if (bill.reportedRuns > 0) parts.push(money(bill.reportedCents))
-  if (hasEstimate) {
+  if (bill.estimates.length > 0) {
     const est = bill.estimates.reduce((a, b) => a + b, 0)
     parts.push(`~$${est.toFixed(2)} est.${options.fetchedNote ? fetchedNote({ fetchedRuns: bill.fetched ?? 0 }) : ''}`)
   }
-  if (bill.unknown > 0) parts.push(`${bill.unknown} unpriced`)
+  if (bill.unknown === 0) return parts.length === 0 ? '—' : parts.join(' + ')
+  const hasMoney = parts.length > 0
+  const tokens = width === 'word' ? undefined : width === 'wide' ? wideTokens(bill.usage) : narrowTokens(bill.usage)
+  // Runs with nothing to show beside the tokens: no usage, or no row at all. Where no tokens are shown, every run is one.
+  const bare =
+    tokens === undefined ? bill.unknown : bill.why.filter((w) => w === NO_USAGE_REASON || w === NO_SPEND_REASON).length
+  if (tokens !== undefined) parts.push(hasMoney ? `${tokens} unpriced` : tokens)
+  if (bare > 0) parts.push(hasMoney || bare > 1 ? `${bare} unpriced` : 'unpriced')
   return parts.join(' + ')
+}
+
+/**
+ * The ⓘ of a bill: one line per usage entry — its breakdown, the model or `auto`,
+ * and why nothing priced it — then any reason the entries do not already
+ * explain (no usage, no row, priced since). `undefined` for a bill with no
+ * unpriced run, which has nothing to explain.
+ */
+export function billTitle(bill: Bill): string | undefined {
+  if (bill.unknown === 0) return undefined
+  const lines = tokenLines(bill.usage)
+  const counts = new Map<string, number>()
+  for (const w of bill.why) {
+    if (w === NO_USAGE_REASON || w === NO_SPEND_REASON || w === REPRICED_REASON) counts.set(w, (counts.get(w) ?? 0) + 1)
+  }
+  for (const [reason, n] of counts) lines.push(n === 1 ? reason : `${reason} ×${n}`)
+  return lines.length === 0 ? undefined : lines.join('\n')
 }
 
 /** Whether a bill has anything at all to show — the question a pill's presence answers. */

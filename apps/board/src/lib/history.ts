@@ -46,11 +46,13 @@ import {
 import type { SystemLine } from '@lingtai/domain'
 import { parsePrStream } from '@lingtai/domain'
 import type { ClaimShape } from '@lingtai/domain'
+import { unpricedReason } from '@lingtai/domain/rate-card'
+import { Usage } from '@lingtai/domain/spend'
 import { adviceResolution } from '@lingtai/domain/wait'
 
 import { sourceOfPayloadDocument, type DocumentSource } from './markdown.ts'
 import { RESOLUTION_COPY } from './resolution-copy.ts'
-import { billText, unknownBill, type Bill } from './spend.ts'
+import { billText, emptyBill, unknownBill, type Bill } from './spend.ts'
 import { presentCause } from './triage-cause.ts'
 
 /** One row: the four columns, plus everything the disclosure shows. */
@@ -424,7 +426,8 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
       ? `${need(d, 'action')}: ${(read['entries'] as unknown[]).length} host(s) refused${read['complete'] === false ? ', at least' : ''}`
       : `${need(d, 'action')}: refusals could not be read`
   },
-  RunFinished: (d) => `${need(d, 'turns')} turns, $${Number(d['costUsd'] ?? 0).toFixed(2)}`,
+  // No dollar figure: `RunFinished` carries none since #502, and `RunSpent` beside it says what the run cost.
+  RunFinished: (d) => `${need(d, 'turns')} turns, ${seconds(Number(d['durationMs'] ?? 0))}`,
 
   // ----------------------------------------------------------------- gate --
   /**
@@ -469,13 +472,18 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
   },
   RunSpent: (d, r) => {
     const turns = Number(d['turns'] ?? 0)
+    const parsed = Usage.safeParse(d['usage'])
+    const usage = parsed.success ? parsed.data : []
+    // One run's bill. The event carries no estimate (it lives in the projection), so a run the rate card could price shows its tokens here.
     const bill: Bill =
       typeof d['costUsd'] === 'number'
-        ? { reportedCents: Math.round(d['costUsd'] * 100), reportedRuns: 1, estimates: [], unknown: 0 }
-        : unknownBill(1)
+        ? { ...emptyBill(), reportedCents: Math.round(d['costUsd'] * 100), reportedRuns: 1 }
+        : parsed.success
+          ? { ...emptyBill(), unknown: 1, usage, why: [unpricedReason({ at: new Date(0), usage }, [])] }
+          : unknownBill(1)
     return (
       `${upper(spentBy(d, r))}: ${turns} turn${turns === 1 ? '' : 's'}, ${seconds(Number(d['durationMs'] ?? 0))}` +
-      ` · cost ${billText(bill)}`
+      ` · cost ${billText(bill, { width: 'wide' })}`
     )
   },
 
