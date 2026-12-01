@@ -10,6 +10,7 @@ import { connection } from 'next/server'
 
 import { readRegistered } from '@/lib/locks.ts'
 import { homePath } from '@/lib/paths'
+import { ALL_PARAM } from '@/lib/remember'
 
 import { PATH_HEADER, projectNamed } from '../lib/address.ts'
 import { Bar } from './bar.tsx'
@@ -48,7 +49,7 @@ export default async function NotFound() {
           </Link>
         }
         primary={
-          <ProjectLink className="btn pri" href={homePath(undefined)} choice={undefined}>
+          <ProjectLink className="btn pri" href={`${homePath(undefined)}?${ALL_PARAM}`} choice={undefined}>
             All projects
           </ProjectLink>
         }

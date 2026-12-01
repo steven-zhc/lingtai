@@ -25,6 +25,7 @@ describe('NotFound', () => {
     expect(out).toContain('href="/p/alpha/ticket"')
     expect(out).toContain('href="/p/beta/ticket"')
     expect(out).toContain('All projects')
+    expect(out).toContain('href="/?all"')
     expect(out).toContain('href="/setup"')
   })
 

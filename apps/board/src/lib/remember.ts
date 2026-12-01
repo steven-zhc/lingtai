@@ -11,6 +11,9 @@ import { homePath } from './paths.ts'
 
 export const PROJECT_COOKIE = 'lingtai-project'
 
+/** The query parameter that asks `/` for the project list whatever is remembered. */
+export const ALL_PARAM = 'all'
+
 const YEAR = 60 * 60 * 24 * 365
 
 /**
@@ -21,6 +24,8 @@ const YEAR = 60 * 60 * 24 * 365
  */
 export function homeRedirect(search: URLSearchParams, remembered: string | undefined): string | null {
   if (typeof remembered !== 'string' || remembered === '') return null
+  // `?all` is the address of the full list: a link that says it works however it is opened, with no click to clear the memory.
+  if (search.has(ALL_PARAM)) return null
   const q = search.toString().replace(/\+/g, '%20')
   return `${homePath(remembered)}${q === '' ? '' : `?${q}`}`
 }
