@@ -1589,6 +1589,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * nothing has been refused yet.
      */
     let onSha = options.context.onSha
+    /** The sentence of a review's failed restore, until a reset has put the tree back (#1599). */
+    let unrestored: string | null = null
     let recheck: readonly ActionFinding[] = options.from?.findings ?? options.context.recheck ?? []
     /** What landed on the base, for the review after a `base-moved` merge (#594); cleared by the first fix round after a review has seen it. */
     let landedOnBase: {
@@ -1865,6 +1867,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             : yield* options.resetToHead()
         if ('failed' in reset)
           return cannot(`the worktree could not be put back to the attempt's head — ${reset.failed}`)
+        unrestored = null
         // A conflict round's fixer stands in a `--no-commit` merge, which the reset just aborted: stand it up again.
         const merging = redo.visit.context.conflictMerge
         const committed =
@@ -2517,6 +2520,35 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           mergedSinceReview = { reviewed: options.from.reviewedHead, base: asked.baseSha, overlap: [] }
         applyConflictMerge(asked.baseSha, got.conflicted)
       }
+      // **A review's restore failed, so the tree is the reviewer's, not the head's** (#587, #1599). Whatever
+      // runs next in this worktree resets first, or the attempt stops: never on a tree it did not leave.
+      if (unrestored !== null) {
+        const sentence: string = unrestored
+        const back =
+          options.resetToHead === undefined
+            ? { failed: 'this attempt was handed no way to reset the worktree' }
+            : yield* options.resetToHead()
+        const problem =
+          'failed' in back
+            ? `the reset also failed: ${back.failed}`
+            : back.head === onSha
+              ? null
+              : `the reset left HEAD at ${back.head.slice(0, 7)} and the review was of ${onSha.slice(0, 7)}`
+        if (problem !== null) {
+          const ending: StepDidNotFinish = {
+            ending: 'did-not-finish',
+            because: 'worktree-not-restored',
+            at: null,
+            detail: `the ${at} step did not start: ${sentence}; ${problem}`,
+          }
+          record({ step: at, ending, results: [] })
+          stopped = { step: at, ending }
+          unanswered = true
+          end = unansweredEnd(at, { runId: options.context.runId }, ending)
+          break
+        }
+        unrestored = null
+      }
       // The first visit of `from.step` after an account limit: the cut-off call's round, its dispatch suffix and
       // its recorded brief (#1205).
       const accountRerun = options.from?.redo
@@ -2619,6 +2651,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         }),
       )
       lastVisit = { context: visitContext, reached: visitedBefore, startedAt: recordedStartedAt }
+      unrestored = reached.results.find((r) => r.restoreFailed !== undefined)?.restoreFailed ?? null
       // Only a review that was actually read: an unreadable answer, a reviewer
       // that never ran or did not finish, or an action skipped before the agent
       // reached the head read nothing (#671). One reader is enough: a pipeline

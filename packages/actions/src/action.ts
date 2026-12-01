@@ -140,6 +140,8 @@ interface ActionResultFields {
    * `refused`: srt's sentence, or the decision's `why`. The conductor reads it into the step's outcome (#1157).
    */
   sandboxUnavailable?: string
+  /** The restore after a review failed, with the sentence (#1599). */
+  restoreFailed?: string
   /** The cold reviewer's summary of the change, where it wrote one (0103 §3, #890). */
   summary?: string
   /** Set when the reviewer read only the first `read` of `of` characters of an oversized diff, approved to (#892). */
@@ -800,6 +802,7 @@ export interface PipelineResult {
     summary?: string
     /** That the host lost the sandbox, with the sentence (#1157). `ActionResult.sandboxUnavailable`. */
     sandboxUnavailable?: string
+    restoreFailed?: string
     /** `ActionResult.clipped`. */
     clipped?: { read: number; of: number }
     /** Where the action left the worktree, where it moved it. `ActionResult.head`. */
@@ -1162,6 +1165,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         ...(result.summary === undefined ? {} : { summary: result.summary }),
         ...(result.clipped === undefined ? {} : { clipped: result.clipped }),
         ...(result.sandboxUnavailable === undefined ? {} : { sandboxUnavailable: result.sandboxUnavailable }),
+        ...(result.restoreFailed === undefined ? {} : { restoreFailed: result.restoreFailed }),
         // Spread for `head`'s reason, read by `becauseFrom` in `run-attempt.ts` with the
         // same `?? "action-refused"` fallback: an explicit `undefined` would be a
         // kind claiming to have a word for its refusal and then not having one.
