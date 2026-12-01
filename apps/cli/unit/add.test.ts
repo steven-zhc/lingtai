@@ -414,6 +414,21 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
     expect(row).not.toMatch(/\bbug\b/)
   })
 
+  it('where every label already existed, the card has one labels row saying so (#1580)', async () => {
+    const { world, logged, errors, argv } = githubHarness()
+    world.labels = () => Effect.succeed({ createLabel: async () => 'exists' as const })
+    expect(await addFlow({ ...flagsFromArgv(argv), positional: 'acme/widgets' }, world)).toBe(0)
+    expect(errors).toEqual([])
+    const rows = logged
+      .join('\n')
+      .split('\n')
+      .filter((l) => /^\s+labels\s/.test(l))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatch(/^ {2}labels {14,}.+ — already there$/)
+    expect(rows[0]).toContain('lingtai:hold')
+    expect(rows[0]).not.toMatch(/made/)
+  })
+
   it('does not ask for lingtai:pr-fix in solo mode (#1486)', async () => {
     const { world, errors, argv } = githubHarness()
     const asked = labelStub(world)

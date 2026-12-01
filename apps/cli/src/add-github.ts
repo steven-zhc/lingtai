@@ -46,7 +46,8 @@ import {
   parseSlug,
 } from '@lingtai/github'
 import { defaultStore, draftRecipe, listPrs, recipePath } from '@lingtai/project'
-import { type Recipe, type RecipeChange, resolveSource } from '@lingtai/recipe'
+import { type Recipe, type RecipeChange, resolveSource, ticketSourceOf } from '@lingtai/recipe'
+import { attemptsAtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import {
   type Answers,
   type Asker,
@@ -80,8 +81,9 @@ import { acceptingDefaults } from './question.ts'
 import type { QuestionWorld } from './question.ts'
 import { changedLeftBehind, priceHints } from './recipe-flow.ts'
 const KEPT = 'Nothing was written and nothing was registered'
+import { labelNames } from './add-labels.ts'
 import type { TrialOutcome } from './setup-build.ts'
-import { previewLines, type LeftBehind } from './setup-card.ts'
+import { derivedRows, previewLines, type LeftBehind } from './setup-card.ts'
 
 /**
  * How this machine reaches the repository: through the App's installation on
@@ -302,6 +304,8 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
   buildFlags: readonly string[] = [],
   /** What a refusal says is already true: `add`'s sentence, or `init`'s own. */
   kept: string = KEPT,
+  /** The machine's daily ceiling, read once by the caller so the list and the card agree on `at once` (#1580); absent draws no row. */
+  ceiling?: CeilingRead,
 ): Effect.fn.Return<number | GithubAnswers, unknown> {
   // Lines said once questions are being drawn go through the frame's gutter; with none, they are `console.*` as before.
   const log = deps.log ?? ((line: string) => console.log(line))
@@ -656,7 +660,14 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
       askers: projectAskers(acceptingDefaults({ ...world, log: () => {} })),
       log: () => {},
     },
-    previewLines,
+    (rows, draft) =>
+      previewLines(
+        rows,
+        derivedRows({
+          ...(ceiling === undefined ? {} : { atOnce: attemptsAtOnce(draft, ceiling) }),
+          ...(ticketSourceOf(draft) === 'github' ? { labels: { will: labelNames(draft) } } : {}),
+        }),
+      ),
   )
   flushLog(ctx)
   if (walked.refused !== undefined) {

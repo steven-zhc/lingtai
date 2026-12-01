@@ -336,6 +336,9 @@ export type ProjectQuestion = SetupQuestion<ProjectContext> & { id: ProjectQuest
 // ---------------------------------------------------------------------------------------------------------------
 // Reads
 
+/** The schema's own default turn count (`recipe.ts`: `TurnLimitSchema.default(300)`), written on an action only where the ceiling above it is unbounded (#1578). */
+const DEFAULT_ACTION_TURNS = 300
+
 const rerun = (ctx: ProjectContext): boolean => ctx.start.text() !== null
 /** One key of the recipe as the run began. */
 const atStart = (ctx: ProjectContext, path: readonly (string | number)[]): unknown => keyIn(ctx.start.text(), path)
@@ -1145,25 +1148,46 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
           changes.push({ path: ['runtime', 'agent'], value: target })
         }
         // A runtime that cannot hold a turn count is not asked to promise one (#547), and only where the file does
-        // not already declare `turns`; on a rerun only a writer that changed adds it.
-        const capabilities = everyRuntime().find((r) => r.capabilities.id === answer)?.capabilities
-        if (
+        // not already declare `turns`; on a rerun only a writer that changed adds it. The runtime `doctor` judges is
+        // `runtime.agent`'s, which is `target` and not always the writer (#1578).
+        const capabilities =
+          target === null ? undefined : everyRuntime().find((r) => r.capabilities.id === target)?.capabilities
+        const unbounded =
           capabilities !== undefined &&
           !capabilities.enforces.includes('turns') &&
           atStart(ctx, ['runtime', 'limits', 'run', 'turns']) === null &&
           answer !== before
-        ) {
-          changes.push(unboundedTurnsChange())
-        }
+        if (unbounded) changes.push(unboundedTurnsChange())
+        // The writer itself may enforce turns while `target` does not: its action keeps a count, which narrows the
+        // unbounded ceiling legally. Only in the same batch as that write, or a number somebody wrote could be widened.
+        const answerEnforcesTurns =
+          everyRuntime()
+            .find((r) => r.capabilities.id === answer)
+            ?.capabilities.enforces.includes('turns') === true
+        const actionTurns = unbounded && target !== answer && answerEnforcesTurns ? DEFAULT_ACTION_TURNS : null
         const action = findAgentAction(atStart(ctx, ['steps', 'implement']))
         if (action !== null) {
           if (action.action['agent'] !== answer) {
             changes.push({ path: ['steps', 'implement', action.index, 'agent'], value: answer })
           }
+          const declared = (action.action['limits'] as { turns?: unknown } | undefined)?.turns
+          if (actionTurns !== null && (declared === undefined || declared === null)) {
+            changes.push({ path: ['steps', 'implement', action.index, 'limits', 'turns'], value: actionTurns })
+          } else if (answer !== before && !answerEnforcesTurns && declared !== undefined && declared !== null) {
+            // A runtime that cannot hold a count must not carry one: `doctor` counts it as a declaration (#1578).
+            changes.push({ path: ['steps', 'implement', action.index, 'limits', 'turns'], value: undefined })
+          }
         } else {
           changes.push({
             path: ['steps', 'implement'],
-            value: [{ name: 'write the change', agent: answer, prompt: '' }],
+            value: [
+              {
+                name: 'write the change',
+                agent: answer,
+                prompt: '',
+                ...(actionTurns === null ? {} : { limits: { turns: actionTurns } }),
+              },
+            ],
           })
         }
         // The schema's discuss agent is claude-code. Where that cannot run and the model-only Codex route is

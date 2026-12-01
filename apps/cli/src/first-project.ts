@@ -32,6 +32,7 @@ import {
 } from '@lingtai/project'
 import { readTasksEffect } from '@lingtai/projector'
 import { branchOf, resolveSource, type Recipe, type ResolvedRecipe, type SignedIn } from '@lingtai/recipe'
+import { attemptsAtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import { mirrorPathFor } from '@lingtai/repo'
 import { type Picker, type ProposalReaders, type RepositoryList, type SetupReader } from '@lingtai/setup'
 import { askRuntimesEffect, NO_GITHUB_ORIGIN, proposeSetup, type RuntimeFound } from '@lingtai/setup'
@@ -71,7 +72,7 @@ import { acceptingDefaults } from './question.ts'
 import { questionEffect, spunEffect, type QuestionWorld } from './question.ts'
 import { priceHints, summariseRecipe } from './recipe-flow.ts'
 import type { TrialOutcome } from './setup-build.ts'
-import { cardRecipe, previewLines, type CardRecipe, type LeftBehind } from './setup-card.ts'
+import { cardRecipe, derivedRows, previewLines, type CardRecipe, type LeftBehind } from './setup-card.ts'
 import type { Mode } from './team.ts'
 import { ROUNDS_RETIRED, withoutProjectFlags } from './wizard-options.ts'
 
@@ -145,6 +146,8 @@ export const directoryExistsEffect = (path: string): Effect.Effect<boolean> =>
 export interface FirstProjectWorld extends QuestionWorld {
   /** Live inputs set this from the terminal; fake worlds default to an interactive input. */
   interactive?: boolean
+  /** The machine's daily ceiling, read once by the command so the list and the card agree on `at once` (#1580). */
+  ceiling?: CeilingRead
   /**
    * The caller asks a GitHub project's questions itself once a repository is picked (`lingtai add`), so the GitHub
    * branch is handed the flags without the project's own, and the local branch still gets every one.
@@ -761,7 +764,11 @@ function runLocalBranch(
         askers: projectAskers(acceptingDefaults({ ...world, log: () => {} })),
         log: () => {},
       },
-      previewLines,
+      (rows, draft) =>
+        previewLines(
+          rows,
+          derivedRows(world.ceiling === undefined ? {} : { atOnce: attemptsAtOnce(draft, world.ceiling) }),
+        ),
     )
     flushLog(ctx)
     if (walked.refused !== undefined)
