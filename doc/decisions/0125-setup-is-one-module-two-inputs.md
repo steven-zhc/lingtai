@@ -1,6 +1,6 @@
 # 0125 — Setup is one module, and the terminal and the board are two inputs to it
 
-**Status** accepted · 2026-11-07
+**Status** accepted · 2026-11-07 · amended 2026-11-30: add asks for the sandboxed Claude Code token only when its recipe needs one and none is set
 
 Setting up a project — detect what a repository is, propose a recipe, write it,
 register the project — is one module, `@lingtai/setup`. `lingtai add` and the
@@ -116,7 +116,11 @@ the repository ([0104](0104-the-recipe-is-the-pipeline.md) §1).
      the landing, the limits.
    - `lingtai init` asks the machine list and then the project list; `lingtai add`
      asks the project list. No question is asked outside these two lists, and no
-     command keeps a copy of one.
+     command keeps a copy of one. One machine question is also `add`'s
+     (amended 2026-11-30, round-4 acceptance K13): the sandboxed Claude Code
+     token, asked only when the recipe `add` has just written runs `claude-code`
+     sandboxed and no token is set, and never at a terminal that cannot answer;
+     with a token set it is not asked, and nothing offers to replace it.
    - **Every question has one default**: the value in force now — `config.yml` or
      the recipe, the environment winning where it overrides
      ([0117](0117-configuration-is-config-yml-and-the-environment.md)) — and the
