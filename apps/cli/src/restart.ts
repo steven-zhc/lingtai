@@ -71,7 +71,7 @@ import {
   describeInFlight,
   identityRefusals,
   inFlight,
-  inFlightEffect,
+  inFlightReadEffect,
   queueForDaemonLock,
   readControlEffect,
   readStatusEffect,
@@ -95,7 +95,7 @@ import { doctorReportEffect } from './doctor.ts'
 import { lift } from './exit.ts'
 import { SHUTDOWN_BOARD_ONLY, START_BOARD_ONLY, type LockQueue } from './service.ts'
 import { noSteps, type Steps } from './steps.ts'
-import { wallLimitNow } from './wall-limit.ts'
+import { holdsAnAttempt, wallLimitNow } from './wall-limit.ts'
 
 /** How often the lock is asked about while a drain is in flight. */
 const POLL_MS = 2_000
@@ -750,7 +750,13 @@ export function liveFacts(): RestartFacts {
         return Date.now() - status.lastSeenAt.getTime() <= STALE_AFTER_MS
       }),
     control: () => readControlEffect(),
-    inFlight: () => inFlightEffect(),
+    // An unread list fails rather than answering `[]`: it is not *nothing in flight* (#1579).
+    inFlight: () =>
+      inFlightReadEffect().pipe(
+        Effect.flatMap((items) =>
+          items === null ? Effect.fail(new Error('task_view unread')) : Effect.succeed(items),
+        ),
+      ),
     limits: () => wallLimitNow(),
     ask: (by, reason, timeoutMs, force) => requestShutdownUnlessStandingEffect(by, reason, timeoutMs, undefined, force),
     watermark: () => controlWatermarkEffect(),
@@ -1060,16 +1066,23 @@ export const prepareRestart = (
           ),
         )
       }
-      const held = yield* recovering(facts.inFlight(), () => [] as string[])
+      const held = yield* recovering(facts.inFlight(), () => null as string[] | null)
       const limits = yield* facts.limits()
-      log(paint.held(`draining ${before.conducting ?? 'the daemon'} — ${describeInFlight(held)}.`))
       log(
-        paint.muted(
-          drainTimeoutMs === null
-            ? `an attempt is the agents, the steps and the merge lane. What one may spend is ${limits}. It is waiting, not hung.`
-            : `the daemon gives up after ${Math.round(drainTimeoutMs / 1000)}s and exits with its agent still running, which the next conductor kills.`,
+        paint.held(
+          `draining ${before.conducting ?? 'the daemon'} — ${held === null ? 'what is in flight could not be read' : describeInFlight(held)}.`,
         ),
       )
+      // With nothing in flight there is no run to bound, so no limit is said (#1579); an unread list keeps it.
+      if (drainTimeoutMs !== null || holdsAnAttempt(held)) {
+        log(
+          paint.muted(
+            drainTimeoutMs === null
+              ? `an attempt is the agents, the steps and the merge lane. What one may spend is ${limits}. It is waiting, not hung.`
+              : `the daemon gives up after ${Math.round(drainTimeoutMs / 1000)}s and exits with its agent still running, which the next conductor kills.`,
+          ),
+        )
+      }
     }
 
     if (plan.go !== 'start') {

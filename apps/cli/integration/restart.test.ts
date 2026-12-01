@@ -734,7 +734,7 @@ async function supervised(
       shutdown: () => lift(async () => shutdownNow()),
       drain: {
         ask: (by, reason) => lift(() => promised.ask(by, reason, asked.timeoutMs, asked.force)),
-        holding: () => Effect.succeed('nothing in flight'),
+        holding: () => Effect.succeed([] as string[]),
         queue: () =>
           Effect.succeed({
             wait: () => Effect.sync(() => ((w.phase = 'drained'), 'held' as const)),

@@ -192,6 +192,43 @@ describe('a PR walk in flight (#1542)', () => {
     expect(lines.some((l) => l.includes('THE-RECIPES-CEILING'))).toBe(true)
     Deferred.doneUnsafe(release, Effect.void)
   })
+
+  it('with nothing in flight and no walk it gives no limits and no wait line (#1579)', async () => {
+    const { stopping, release } = world(undefined, {
+      limits: 'THE-RECIPES-CEILING',
+      inFlight: () => Effect.succeed([]),
+    })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.some((l) => l.includes('THE-RECIPES-CEILING'))).toBe(false)
+    expect(lines.some((l) => l.includes('What one may spend'))).toBe(false)
+    expect(lines.some((l) => l.includes('waiting, not hung'))).toBe(false)
+    Deferred.doneUnsafe(release, Effect.void)
+  })
+
+  it('with only a PR walk in flight it is still waiting, but names no attempt limit', async () => {
+    const { stopping, release } = world(undefined, {
+      limits: 'THE-RECIPES-CEILING',
+      inFlight: () => Effect.succeed([]),
+      prWalks: () => Effect.succeed([{ project: 'p', n: 1, step: 'sync', unread: false }]),
+    })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.some((l) => l.includes('THE-RECIPES-CEILING'))).toBe(false)
+    expect(lines.some((l) => l.includes('waiting, not hung'))).toBe(true)
+    Deferred.doneUnsafe(release, Effect.void)
+  })
+
+  it('with the attempt list unread it keeps the limits, because an attempt may be running', async () => {
+    const { stopping, release } = world(undefined, {
+      limits: 'THE-RECIPES-CEILING',
+      inFlight: () => Effect.fail(new Error('task_view down')),
+    })
+    stopping.onSignal('SIGINT')
+    await ticks()
+    expect(lines.some((l) => l.includes('THE-RECIPES-CEILING'))).toBe(true)
+    Deferred.doneUnsafe(release, Effect.void)
+  })
 })
 
 describe('an attempt list that cannot be read (#1542)', () => {

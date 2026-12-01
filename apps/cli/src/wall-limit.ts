@@ -1,22 +1,18 @@
-import { attemptCeiling, type ProjectFilter, projectFiltersEffect } from '@lingtai/conductor'
+import { runBound, runBoundOf, type ProjectFilter, projectFiltersEffect } from '@lingtai/conductor'
+import { describeInFlight } from '@lingtai/daemon'
 import { loadProjectsEffect } from '@lingtai/project'
-import { LIMIT_DEFAULTS, parseDuration } from '@lingtai/recipe'
+import { LIMIT_DEFAULTS } from '@lingtai/recipe'
 import { Cause, Effect } from 'effect'
 
-/** What the schema defaults to, as one `attemptCeiling` sentence. */
-const defaultCeiling = (): string =>
-  attemptCeiling({
-    ...LIMIT_DEFAULTS.attempt,
-    ...LIMIT_DEFAULTS.ticket,
-    ...LIMIT_DEFAULTS.run,
-    wallMs: parseDuration(LIMIT_DEFAULTS.run.wall),
-  })
+/** What the schema defaults to, as one `runBound` line. */
+const defaultBound = (): string => runBound(LIMIT_DEFAULTS.run)
 
 /**
- * What a drain may cost, said before the waiting starts (#1542).
+ * What bounds a run, said before a drain's waiting starts (#1542, #1579).
  *
- * **Read from each registered project's recipe**, as `attemptCeiling(filter.limits)` — the same call the startup block
- * and `lingtai doctor` make — one clause per project, never one sum and never the largest alone, which would hide the
+ * **Read from each registered project's recipe**, as `runBoundOf(filter)` — `runtime.limits.run`, not the implement step's narrowed figures — — one short line on what stops a run.
+ * `attemptCeiling`'s whole count stays on the recipe page, `lingtai doctor --verbose` and `lingtai start --verbose`.
+ * One clause per project, never one sum and never the largest alone, which would hide the
  * project actually running. With one project the clause carries no name. A project whose recipe could not be read
  * gives the schema's defaults and says so; it never borrows another project's limits. With no filters at all the
  * answer is the defaults.
@@ -29,12 +25,28 @@ const defaultCeiling = (): string =>
  * `lingtai service` — and two sentences about one limit are one sentence too many.
  */
 export const wallLimit = (filters: readonly ProjectFilter[]): string => {
-  if (filters.length === 0) return `the recipe's runtime.limits — by default, ${defaultCeiling()}`
+  if (filters.length === 0) return `the recipe's runtime.limits — by default, ${defaultBound()}`
   const clause = (filter: ProjectFilter): string =>
-    filter.ok ? attemptCeiling(filter.limits) : `its recipe could not be read, so by default ${defaultCeiling()}`
+    filter.ok ? runBoundOf(filter) : `its recipe could not be read, so by default ${defaultBound()}`
   const [only] = filters
   if (filters.length === 1 && only !== undefined) return clause(only)
   return filters.map((f) => `${f.project}: ${clause(f)}`).join('; ')
+}
+
+/**
+ * Whether a drain waits on an attempt, and so owes the reader a limit (#1579). **An unread list is not an empty one**:
+ * `null` is a read that failed, so an attempt may be in flight and which is unknown. Only a list that was read and
+ * found empty is *nothing*.
+ */
+export const holdsAnAttempt = (held: readonly string[] | null): boolean => held === null || held.length > 0
+
+/**
+ * `lingtai shutdown`'s wait sentence, built from what is in flight and what a run is bounded by. No limits clause when
+ * nothing is in flight, which is what the reader needs to know; an unread list keeps it.
+ */
+export const shutdownWaitSentence = (held: readonly string[] | null, limits: string): string => {
+  const doing = held === null ? 'what is in flight could not be read' : describeInFlight(held)
+  return `the daemon finishes the attempt in flight first — ${doing}${holdsAnAttempt(held) ? ` — which can take as long as ${limits}` : ''}.`
 }
 
 /**

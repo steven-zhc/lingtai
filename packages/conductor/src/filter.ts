@@ -44,7 +44,7 @@ import {
 } from '@lingtai/recipe/settings'
 import { Cause, Effect } from 'effect'
 
-import { attemptCeiling } from './ceiling.ts'
+import { attemptCeiling, runBound } from './ceiling.ts'
 import { hasTicketLinks, type TicketLink } from './db-tickets.ts'
 import type { TicketSource } from './discover.ts'
 import { asFailure } from './port-face.ts'
@@ -60,7 +60,7 @@ import {
 
 // Its own file so a page can call it in the browser (#164); every caller that
 // imported it from here still does.
-export { attemptCeiling }
+export { attemptCeiling, runBound }
 
 /**
  * One thing the recipe configures at a point, and what bounds it.
@@ -542,17 +542,37 @@ const NAME_WIDTH = 14
  * Loud on purpose. The failure it names cost a whole queue and read, from
  * outside, exactly like a backlog nobody had labelled.
  */
-export function describeFilter(filter: ProjectFilter): string[] {
+export function describeFilter(filter: ProjectFilter, options: DescribeFilterOptions = {}): string[] {
   const name = filter.project.padEnd(NAME_WIDTH)
   const gap = ' '.repeat(NAME_WIDTH)
   if (!filter.ok) {
     return [`${name} RECIPE INVALID — ${filter.problem}`, `${gap} nothing will be taken from this project`]
   }
   const [recipe, ...rest] = filterFacts(filter)
+  // `filterFacts` stays the whole count (`lingtai status` reads it); only this reader may shorten the row (#1579).
+  const said = (key: string, value: string): string =>
+    key === 'an attempt' && options.attempt === 'run' ? runBoundOf(filter) : value
   return [
     `${name} ${recipe![0]} ${recipe![1]}`,
-    ...rest.map(([key, value]) => `  ${key.padEnd(FACT_KEY_WIDTH)}${value}`),
+    ...rest.map(([key, value]) => `  ${key.padEnd(FACT_KEY_WIDTH)}${said(key, value)}`),
   ]
+}
+
+/**
+ * What stops one run in a resolved project: `runtime.limits.run`'s figures, **not** `filter.limits`' `wall` and `turns`,
+ * which are what `implement` may spend and a dispatch there may have narrowed (#314). Another step can still run for
+ * the whole of `run`.
+ */
+export function runBoundOf(filter: Extract<ProjectFilter, { ok: true }>): string {
+  return runBound(ceilingOf(filter.recipe).run)
+}
+
+/**
+ * How the `an attempt` row reads (#1579): `'whole'` is `attemptCeiling`'s count, the default; `'run'` is one line on
+ * what bounds a run, for a start that is not verbose.
+ */
+export interface DescribeFilterOptions {
+  attempt?: 'whole' | 'run'
 }
 
 const FACT_KEY_WIDTH = 13
@@ -608,6 +628,6 @@ export function describeAssignee(rule: AssigneeRule | undefined, selection?: Sel
   }
 }
 
-export function describeFilters(filters: readonly ProjectFilter[]): string[] {
-  return filters.flatMap(describeFilter)
+export function describeFilters(filters: readonly ProjectFilter[], options: DescribeFilterOptions = {}): string[] {
+  return filters.flatMap((filter) => describeFilter(filter, options))
 }
