@@ -15,7 +15,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { changesFromHead, describeAction, forgetAttemptRecipes, recipeOfAttempt } from '../src/lib/recipe.ts'
+import {
+  attemptsAskGitHub,
+  changesFromHead,
+  describeAction,
+  forgetAttemptRecipes,
+  recipeOfAttempt,
+} from '../src/lib/recipe.ts'
 import { presentAttemptEvents, type AttemptView } from '../src/lib/task.ts'
 import { Attempt } from '../test/attempt-tab.tsx'
 
@@ -669,5 +675,55 @@ describe('describeAction, on a runtime judge', () => {
     const plain = describeAction({ name: 'j', judge: 'codex', when: 'findings' } as never)
     expect(plain.does).toContain('its default model')
     expect(plain.bound).toContain('runtime.limits, with no bound of its own')
+  })
+})
+
+describe('a local project: no client, proved against head alone (#1581)', () => {
+  const LOCAL = `${RECIPE.replace('repo: { submodules: false }', 'repo: { remote: git@example.com:x/y.git }').replace('source: { kinds: [bug], exclude: [blocked] }', 'source: { kinds: [bug], exclude: [blocked], tickets: db }')}`
+
+  it('proves the run by head when the hash matches, with no note about the base commit', async () => {
+    const run = runWith(await hashOf(HEAD))
+    const { atHead } = fake({})
+    const recipe = await recipeOfAttempt(run, null, atHead)
+    expect(recipe.of).toBe('run')
+    expect(recipe.of === 'run' && recipe.at).toEqual({ head: 'main' })
+    expect('why' in recipe).toBe(false)
+  })
+
+  it('names head as head, with a local reason that mentions no owner', async () => {
+    const run = runWith(await hashOf(RECIPE))
+    const { atHead } = fake({})
+    const recipe = await recipeOfAttempt(run, null, atHead)
+    expect(recipe.of).toBe('head')
+    const why = recipe.of === 'head' ? recipe.why : ''
+    expect(why).toContain('local project')
+    expect(why).not.toMatch(/owner|lingtai add/)
+  })
+
+  it('says the local reason before head could not be read either', async () => {
+    const run = runWith(await hashOf(RECIPE))
+    const recipe = await recipeOfAttempt(run, null, async () => {
+      throw new Error('boom')
+    })
+    expect(recipe.of).toBe('none')
+    const why = recipe.of === 'none' ? recipe.why : ''
+    expect(why).toMatch(/^a local project.*; and the recipe at head could not be read either: boom$/)
+  })
+
+  it('never reaches a git ref', async () => {
+    const run = runWith(await hashOf(RECIPE))
+    const { client, asked, atHead } = fake({ [BASE]: new Error('must not be asked') })
+    await recipeOfAttempt(run, null, atHead)
+    expect(asked).toEqual([])
+    void client
+  })
+
+  it('asks GitHub only for a project with an owner or one the ownerless refusal covers', async () => {
+    const local = (await resolveRecipe(async () => LOCAL, 'main')).recipe
+    const github = (await resolveRecipe(async () => RECIPE, 'main')).recipe
+    expect(attemptsAskGitHub('p', null, local)).toBe(false)
+    expect(attemptsAskGitHub('p', null, github)).toBe(true)
+    expect(attemptsAskGitHub('p', 'steven-zhc', local)).toBe(true)
+    expect(attemptsAskGitHub('p', 'steven-zhc', github)).toBe(true)
   })
 })

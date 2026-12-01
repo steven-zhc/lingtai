@@ -17,7 +17,7 @@ import { runnableEnv } from '@lingtai/agent-env'
 import { codexAuth } from '@lingtai/agent/auth'
 import { attemptCeiling, type CeilingLimits } from '@lingtai/conductor/ceiling'
 import { MAX_READ_ROUNDS } from '@lingtai/conductor/discuss'
-import { describeAssignee } from '@lingtai/conductor/filter'
+import { describeAssignee, ownerlessRefusal } from '@lingtai/conductor/filter'
 import { currentRecipe } from '@lingtai/conductor/projects'
 import { STEPS, type ProjectState, type Step } from '@lingtai/domain'
 import type { GitHubClient } from '@lingtai/github'
@@ -278,6 +278,16 @@ async function recipeAtSha(client: GitHubClient, sha: string): Promise<Resolved 
 }
 
 /**
+ * Whether an attempt's recipe is to be asked of GitHub. A project with an owner
+ * does; one without does only when `ownerlessRefusal` has a sentence for it (a
+ * GitHub project registered before owners were recorded). A local project —
+ * `source.tickets: db` and a `repo.remote` — has no repository copy to read.
+ */
+export function attemptsAskGitHub(project: string, owner: string | null, recipe: Recipe): boolean {
+  return owner !== null || ownerlessRefusal(project, recipe) !== null
+}
+
+/**
  * The recipe an attempt was given, proved by its hash — or head's, named.
  *
  * **The hash check comes first and the fetch sits behind it**, not the other
@@ -296,13 +306,15 @@ async function recipeAtSha(client: GitHubClient, sha: string): Promise<Resolved 
  * same *is* the same document, and one that does not is passed over for the
  * machine's file, proved the same way, or named as `head` with the reason. So
  * whether a leftover copy exists changes which bytes are shown, never whether
- * the page claims they are the run's.
+ * the page claims they are the run's. A null `client` is a project with no
+ * repository copy to treat as a candidate (a local project): the base commit
+ * is skipped and the proof is against head alone.
  *
  * Never throws.
  */
 export async function recipeOfAttempt(
   run: { baseSha: string | null; configHash: string | null },
-  client: GitHubClient,
+  client: GitHubClient | null,
   atHead: () => Promise<Resolved>,
 ): Promise<AttemptRecipe> {
   let why: string
@@ -310,6 +322,8 @@ export async function recipeOfAttempt(
     why = 'this attempt recorded no plan of its steps, so there is no hash to prove a recipe against'
   } else if (run.baseSha === null) {
     why = 'this attempt recorded no base commit to read its recipe at'
+  } else if (client === null) {
+    why = 'a local project keeps no recipe in its repository, so there is no base-commit copy to prove against'
   } else {
     const base = await recipeAtSha(client, run.baseSha)
     if ('problem' in base) {
