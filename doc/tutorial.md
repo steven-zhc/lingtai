@@ -49,7 +49,7 @@ it lands.
 
 Enter at the mode question makes a **team** project; [`solo`](solo.md) is the other.
 
-![A ticket's attempt lands on your branch, lingtai-base, with nobody asked; lingtai pr submit freezes it as lingtai-base-pr-<n>, and only a person's merge commit moves main.](img/team-flow.svg)
+![A ticket's attempt lands on your branch, lingtai-base, with nobody asked; lingtai pr submit freezes it as lingtai-base-pr-<sha7>, and only a person's merge commit moves main.](img/team-flow.svg)
 
 [Open the diagram at full size](img/team-flow.svg).
 
