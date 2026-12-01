@@ -38,6 +38,9 @@ const config: NextConfig = {
   // is random — so two builds of one commit were two layouts. `pnpm build`
   // passes the commit; `next build` alone keeps the default.
   generateBuildId: () => process.env['LINGTAI_BUILD_ID'] ?? null,
+  // The error page's facts name the board's commit (#1573). Inlined into the client bundle at build, so it is there when
+  // the route that would have answered it is not; `dev` outside a checkout, as `build.ts` says.
+  env: { LINGTAI_BOARD_COMMIT: process.env['LINGTAI_BUILD_ID'] ?? 'dev' },
 }
 
 export default config
