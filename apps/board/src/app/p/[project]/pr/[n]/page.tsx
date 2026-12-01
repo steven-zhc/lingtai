@@ -121,7 +121,7 @@ async function PrTail({ load, name }: { load: ReturnType<typeof loadPrDetail>; n
 function startLoad(project: string, typed: string, route: PrRouteRead): ReturnType<typeof loadPrDetail> | null {
   const load =
     route.kind === 'render'
-      ? loadPrDetail(project, route.pr.n ?? 0, { alsoMeant: route.alsoMeant })
+      ? loadPrDetail(project, route.pr.n ?? 0, { alsoMeant: route.alsoMeant, alsoMeantError: route.alsoMeantError })
       : route.kind === 'next'
         ? route.submitted === null
           ? loadPrDetail(project, 'next')
@@ -134,8 +134,17 @@ function startLoad(project: string, typed: string, route: PrRouteRead): ReturnTy
   return load
 }
 
-export default async function Page({ params }: { params: Promise<{ project: string; n: string }> }) {
+export default async function Page({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ project: string; n: string }>
+  /** `?view=n` asks for the older PR a host number shadows; `?view=draft` for Next PR beside a PR being submitted. */
+  searchParams?: Promise<{ view?: string | string[] }>
+}) {
   const raw = await params
+  const asked = searchParams === undefined ? undefined : (await searchParams).view
+  const view = asked === 'n' || asked === 'draft' ? asked : undefined
   const name = decodeURIComponent(raw.project)
   const typed = raw.n
   const valid = typed === 'next' || /^[1-9]\d*$/.test(typed)
@@ -143,7 +152,7 @@ export default async function Page({ params }: { params: Promise<{ project: stri
   // response has not started streaming, and `Detail` sits under `<Suspense>`. An invalid segment resolves nothing.
   // The detail load starts the moment the PR is known, beside the bar's reads. `loadPrDetail` takes Lingtai's id: the one place `n` is still the key.
   const resolving = valid
-    ? resolvePrRoute(name, typed).then((route) => ({ route, load: startLoad(name, typed, route) }))
+    ? resolvePrRoute(name, typed, view).then((route) => ({ route, load: startLoad(name, typed, route) }))
     : null
   resolving?.catch(() => undefined)
   // The bar's reads depend on nothing of each other.

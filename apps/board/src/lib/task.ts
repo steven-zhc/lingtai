@@ -2316,6 +2316,8 @@ async function readAttemptsOnce(taskId: string) {
   // is drawn from `runs` and not from the `reduced` that `standingOf` saw.
   if (standing.running != null) {
     const enriched = runs.find((r) => r.runId === standing.runId)
+    const enrichedStream = streams[claims.findIndex((c) => c.runId === enriched?.runId)] ?? []
+    const enrichedNames = await prNamesFor(project, enrichedStream)
     standing.running =
       enriched === undefined
         ? null
@@ -2329,6 +2331,7 @@ async function readAttemptsOnce(taskId: string) {
             newestEvent(
               streams[claims.findIndex((c) => c.runId === enriched.runId)]?.at(-1),
               new Map(claims.map((c, i) => [c.runId, i + 1])),
+              enrichedNames,
             ),
             streams[claims.findIndex((c) => c.runId === enriched.runId)] ?? [],
           )
@@ -2341,10 +2344,18 @@ async function readAttemptsOnce(taskId: string) {
 function newestEvent(
   envelope: Envelope | undefined,
   attempts: ReadonlyMap<string, number>,
+  prNameOf?: LineContext['prNameOf'],
 ): { at: string; sentence: string } | null {
   if (envelope === undefined) return null
-  return { at: envelope.at.toISOString(), sentence: summarise(envelope, { attempts }) }
+  return { at: envelope.at.toISOString(), sentence: summarise(envelope, { attempts, prNameOf }) }
 }
+
+/**
+ * What names a PR for rows drawn from `events`, read only when one of them waited behind a PR. `MergeLaneWaited` is appended
+ * to the attempt's own stream (the run id), never the ticket's, so the stream a row is drawn from is the one to ask.
+ */
+const prNamesFor = (project: string | null, events: readonly Envelope[]): Promise<LineContext['prNameOf']> =>
+  project !== null && prStreamsWaitedBehind(events).length > 0 ? prNamesOf(project) : Promise.resolve(undefined)
 
 /**
  * `inFlightOf` for a queued ticket only; an unreadable ceiling or recipe is
@@ -2687,7 +2698,13 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
   if (run === undefined) return null
   const project = parseTicketStream(taskId)?.project ?? null
   const recipe = project === null ? undefined : (await recipesFor(project, [run])).get(run.runId)
-  const group = groupHistory(streams[n - 1] ?? [], new Map(runs.map((r, i) => [r.runId, i + 1])))[0]
+  const attemptEvents = streams[n - 1] ?? []
+  const group = groupHistory(
+    attemptEvents,
+    new Map(runs.map((r, i) => [r.runId, i + 1])),
+    undefined,
+    await prNamesFor(project, attemptEvents),
+  )[0]
   const events = group?.lines ?? []
 
   // Started, and not awaited: the tab is sent when the log has answered, and each
@@ -2861,6 +2878,6 @@ export async function loadTicketTab(taskId: string): Promise<TicketTabDetail | n
     return wait === undefined ? undefined : (systemLineOf(state, wait, limits) ?? undefined)
   }
   // A PR is named by the one `prName`, which needs the project's code host: read only for a row that names another PR.
-  const prNameOf = prStreamsWaitedBehind(own).length > 0 && project !== null ? await prNamesOf(project) : undefined
+  const prNameOf = await prNamesFor(project, own)
   return { taskId, ticket, events: groupHistory(own, attempts, systemLine, prNameOf).flatMap((g) => g.lines) }
 }

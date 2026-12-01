@@ -60,7 +60,18 @@ import {
   prPage,
   ticketsOnGitHub,
 } from './pr-page.ts'
-import { type PrLine, type Route, alsoMeantLine, closedLines, nextPrLine, routeOf } from './pr-route.ts'
+import {
+  type HandedTo,
+  type PrLine,
+  type Route,
+  type RouteView,
+  alsoMeantLine,
+  alsoMeantUnreadLine,
+  closedLines,
+  nextPrLine,
+  routeOf,
+  tookTicketsFrom,
+} from './pr-route.ts'
 import { progressOf, stepOf } from './progress.ts'
 import { projectOf, recipeOf } from './request-reads.ts'
 import { requestStore } from './request-store.ts'
@@ -600,6 +611,8 @@ export type PrDetailRead =
 /** What the route knew that the read does not: the PR an address used to mean, and whether Next PR is said beside this one. */
 export interface PrDetailOptions {
   readonly alsoMeant?: PrState | null
+  /** Why the PR the address used to mean could not be named. */
+  readonly alsoMeantError?: string | null
   readonly nextBeside?: boolean
 }
 
@@ -611,7 +624,7 @@ export type PrRouteRead = Route | { readonly kind: 'direct' } | { readonly kind:
  * one. A project that is not a team project, or is not registered, answers `direct` and the detail read says so as it did.
  * **A failed read is `failed` with its words, never `none`, and is never a redirect.**
  */
-export async function resolvePrRoute(project: string, typed: string): Promise<PrRouteRead> {
+export async function resolvePrRoute(project: string, typed: string, view?: RouteView): Promise<PrRouteRead> {
   try {
     const state = await projectOf(project)
     if (state === null || state === undefined) return { kind: 'direct' }
@@ -619,17 +632,31 @@ export async function resolvePrRoute(project: string, typed: string): Promise<Pr
     if (modeOf(recipe) !== 'team') return { kind: 'direct' }
     const address = await Effect.runPromise(prByAddress(project, typed, requestStore()))
     const reads = await prsOf(project)
-    return routeOf(
-      project,
-      typed,
-      address,
-      reads.flatMap((r) => ('pr' in r ? [r.pr] : [])),
-      hostOf(recipe),
-    )
+    return routeOf(project, typed, address, reads, hostOf(recipe), view)
   } catch (err) {
     return { kind: 'failed', error: (err as Error).message }
   }
 }
+
+/**
+ * The PR that took a closed PR's tickets, read from the later PRs' own streams (`PrDraftTicketAdded.from`), in number order
+ * and up to the first that records them: a PR's `draft` field is cleared once it freezes and the drafts are not in `prsOf`,
+ * so neither can say it. A stream that cannot be read is said, never taken for one that holds nothing.
+ */
+const whoTookTicketsOf = (project: string, pr: PrState): Effect.Effect<HandedTo, Error> =>
+  Effect.gen(function* () {
+    const top = (yield* highestPr(project, requestStore())).highest ?? 0
+    let unread: string | null = null
+    for (let n = (pr.n ?? top) + 1; n <= top; n++) {
+      const read = yield* readPrEvents(project, n, requestStore()).pipe(Effect.result)
+      if (read._tag === 'Failure') {
+        unread = unread ?? read.failure.message
+        continue
+      }
+      if (tookTicketsFrom(pr, read.success)) return { pr: reducePr(read.success), unread: null }
+    }
+    return { pr: null, unread }
+  })
 
 /**
  * The page's one read: `n` is Lingtai's id, or `next` for the draft. The PR's events are read once and folded, and kept —
@@ -692,10 +719,12 @@ export async function readPrDetail(
           opts.nextBeside === true
             ? yield* readDraftOf(project).pipe(Effect.map((d) => ('error' in d ? null : d.length)))
             : undefined
+        const handed = pr.status === 'closed' ? yield* whoTookTicketsOf(project, pr) : { pr: null, unread: null }
         const lines: PrLine[] = [
           ...(opts.alsoMeant == null ? [] : [alsoMeantLine(project, opts.alsoMeant, codeHost)]),
-          ...(gathering === undefined ? [] : [nextPrLine(gathering)]),
-          ...closedLines(project, pr, events, states, codeHost),
+          ...(opts.alsoMeantError == null ? [] : [alsoMeantUnreadLine(opts.alsoMeantError)]),
+          ...(gathering === undefined ? [] : [nextPrLine(project, gathering)]),
+          ...closedLines(project, pr, events, states, handed, codeHost),
         ]
         // The spend the page says is the PR's whole: its tickets' runs and its own. A part that could not be read leaves the
         // total unknown — never `$0`, and never one part presented as the sum.

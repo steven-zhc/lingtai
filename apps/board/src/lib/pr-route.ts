@@ -8,7 +8,7 @@
  */
 import { type CodeHost, type Envelope, type PrState, prAddress, prName, wentBackBeforeClose } from '@lingtai/domain'
 
-import { prLink } from './paths.ts'
+import { prLink, prPath } from './paths.ts'
 
 /** What `prByAddress` answered (`@lingtai/project`'s `PrAddress`, restated so this file stays free of the store). */
 export type Addressed =
@@ -16,13 +16,35 @@ export type Addressed =
   | { readonly kind: 'next' }
   | { readonly kind: 'none' }
 
+/** One PR's read, as the project's listing returns it: the state, or why it could not be read. */
+export type PrReadOf = { readonly n: number; readonly pr: PrState } | { readonly n: number; readonly error: string }
+
+/**
+ * The address a person may ask for beyond the PR's own (`?view=`): `n` is the older PR a host number shadows, `draft` is Next
+ * PR while a PR being submitted holds `/pr/next`. Neither redirects, so neither can loop.
+ */
+export type RouteView = 'n' | 'draft'
+
+export const withView = (href: string, view: RouteView): string => `${href}?view=${view}`
+
 export type Route =
-  /** Render this PR; `alsoMeant` is the PR this address used to mean (both matched: the host wins). */
-  | { readonly kind: 'render'; readonly pr: PrState; readonly alsoMeant: PrState | null; readonly name: string }
+  /**
+   * Render this PR; `alsoMeant` is the PR this address used to mean (both matched: the host wins), or `alsoMeantError` is
+   * why it could not be named.
+   */
+  | {
+      readonly kind: 'render'
+      readonly pr: PrState
+      readonly alsoMeant: PrState | null
+      readonly alsoMeantError: string | null
+      readonly name: string
+    }
   /** The `next` address: the PR being submitted when there is one, else the draft. */
   | { readonly kind: 'next'; readonly submitted: PrState | null; readonly name: string }
   | { readonly kind: 'redirect'; readonly to: string }
   | { readonly kind: 'none' }
+  /** A read the answer depended on failed: never *no such PR*, and never a redirect. */
+  | { readonly kind: 'failed'; readonly error: string }
 
 /** The one submitted PR a GitHub project has that is not yet opened: it lives at the `next` address beside the draft. */
 export const submittedOf = (prs: readonly PrState[], codeHost: CodeHost): PrState | null =>
@@ -32,20 +54,45 @@ export function routeOf(
   project: string,
   typed: string,
   address: Addressed,
-  prs: readonly PrState[],
+  reads: readonly PrReadOf[],
   codeHost: CodeHost,
+  view?: RouteView,
 ): Route {
   if (address.kind === 'none') return { kind: 'none' }
+  const prs = reads.flatMap((r) => ('pr' in r ? [r.pr] : []))
   if (address.kind === 'next') {
+    if (view === 'draft') return { kind: 'next', submitted: null, name: 'Next PR' }
     const submitted = submittedOf(prs, codeHost)
+    if (submitted === null) {
+      // The PR being submitted is the highest PR that is not the draft: a read that failed above every PR that was read could be it.
+      const top = Math.max(0, ...prs.map((p) => p.n ?? 0))
+      const unread = reads.find((r): r is Extract<PrReadOf, { error: string }> => 'error' in r && r.n > top)
+      if (unread !== undefined) return { kind: 'failed', error: unread.error }
+    }
     return { kind: 'next', submitted, name: submitted === null ? 'Next PR' : prName(submitted, codeHost) }
   }
-  const pr = prs.find((p) => p.n === address.n)
+  const read = reads.find((r) => r.n === address.n)
   // `prByAddress` named a PR the project's own read did not return: nothing to show, and nothing to redirect to.
-  if (pr === undefined) return { kind: 'none' }
+  if (read === undefined) return { kind: 'none' }
+  if ('error' in read) return { kind: 'failed', error: read.error }
+  const pr = read.pr
+  if (view === 'n' && address.alsoN !== undefined) {
+    // The older PR a host number shadows, asked for by its own `n`: shown, never redirected.
+    const older = reads.find((r) => r.n === address.alsoN)
+    if (older !== undefined && 'error' in older) return { kind: 'failed', error: older.error }
+    if (older !== undefined && String(prAddress(older.pr, codeHost)) === typed) {
+      return { kind: 'render', pr: older.pr, alsoMeant: null, alsoMeantError: null, name: prName(older.pr, codeHost) }
+    }
+  }
   if (String(prAddress(pr, codeHost)) !== typed) return { kind: 'redirect', to: prLink(project, pr, codeHost).href }
-  const also = address.alsoN === undefined ? null : (prs.find((p) => p.n === address.alsoN) ?? null)
-  return { kind: 'render', pr, alsoMeant: also, name: prName(pr, codeHost) }
+  const also = address.alsoN === undefined ? undefined : reads.find((r) => r.n === address.alsoN)
+  return {
+    kind: 'render',
+    pr,
+    alsoMeant: also !== undefined && 'pr' in also ? also.pr : null,
+    alsoMeantError: also !== undefined && 'error' in also ? also.error : null,
+    name: prName(pr, codeHost),
+  }
 }
 
 /** One sentence under a page's header: words, then (optionally) a PR by name with its address. */
@@ -58,30 +105,46 @@ export interface PrLine {
 /** *This address used to mean …*: the other PR a number named before the code host gave this one its own. */
 export function alsoMeantLine(project: string, other: PrState, codeHost: CodeHost): PrLine {
   const { name, href } = prLink(project, other, codeHost)
-  // A PR whose own address resolves to the other PR has none of its own: it is named, not linked.
+  // A PR whose own address is shadowed by another PR's host number is reached by asking for its `n` exactly.
   const reachable = other.host !== null || prAddress(other, codeHost) === 'next'
   return {
     lead: 'This address used to mean',
-    link: reachable ? { name, href } : null,
-    tail: reachable ? '.' : ` (${name}).`,
+    link: { name, href: reachable ? href : withView(href, 'n') },
+    tail: '.',
   }
 }
 
-/** The line under the PR being submitted: Next PR is this very page's sibling, so it is said and not linked. */
-export const nextPrLine = (gathering: number | null): PrLine => ({
-  lead:
-    gathering === null
-      ? 'Next PR · its tickets could not be read'
-      : gathering === 0
-        ? 'Next PR · nothing in it yet'
-        : `Next PR · ${gathering} ${gathering === 1 ? 'ticket' : 'tickets'} gathering`,
+/** *This address used to mean …* where the other PR could not be read: said, never dropped. */
+export const alsoMeantUnreadLine = (error: string): PrLine => ({
+  lead: 'This address used to mean a PR that could not be read:',
   link: null,
-  tail: '',
+  tail: error,
 })
 
-/** The later PRs whose draft holds a ticket this one handed back (`from`), in `n` order. Only the direct holder, and only while it gathers: once a PR freezes its tickets the reducer drops `from`. */
-export function holdersOfHandedBack(pr: PrState, prs: readonly PrState[]): PrState[] {
-  return prs.filter((p) => p.n !== null && pr.n !== null && p.n > pr.n && p.draft.some((t) => t.from === pr.n))
+/**
+ * The line under the PR being submitted: Next PR is what `/pr/next` would show were nothing submitted, and it is linked
+ * (`?view=draft`) because the plain address is the submission.
+ */
+export const nextPrLine = (project: string, gathering: number | null): PrLine => ({
+  lead: 'Beside it:',
+  link: { name: 'Next PR', href: withView(prPath(project, 'next'), 'draft') },
+  tail:
+    gathering === null
+      ? ' · its tickets could not be read'
+      : gathering === 0
+        ? ' · nothing in it yet'
+        : ` · ${gathering} ${gathering === 1 ? 'ticket' : 'tickets'} gathering`,
+})
+
+/** Whether this later PR's own stream records a ticket that `pr` handed back (`PrDraftTicketAdded.from`): history, which a freeze does not erase. */
+export const tookTicketsFrom = (pr: PrState, laterEvents: readonly Envelope[]): boolean =>
+  pr.n !== null &&
+  laterEvents.some((e) => e.type === 'PrDraftTicketAdded' && (e.data as { from?: number | null }).from === pr.n)
+
+/** The PR that took a closed PR's tickets: found, none, or why it could not be looked for. */
+export interface HandedTo {
+  readonly pr: PrState | null
+  readonly unread: string | null
 }
 
 /** The closed page's line: how it ended, and the PR that took its tickets. `[]` for a PR that is not closed. */
@@ -90,6 +153,7 @@ export function closedLines(
   pr: PrState,
   events: readonly Envelope[],
   prs: readonly PrState[],
+  handed: HandedTo,
   codeHost: CodeHost,
 ): PrLine[] {
   if (pr.status !== 'closed') return []
@@ -98,11 +162,22 @@ export function closedLines(
     : codeHost === 'github'
       ? 'closed on GitHub'
       : 'closed'
-  const holders = holdersOfHandedBack(pr, prs)
-  if (holders.length === 0) return [{ lead: how, link: null, tail: '' }]
-  return holders.map((h, i) => ({
-    lead: i === 0 ? `${how} · its tickets went to` : 'and',
-    link: prLink(project, h, codeHost),
-    tail: '',
-  }))
+  if (handed.pr === null) {
+    return handed.unread === null
+      ? [{ lead: how, link: null, tail: '' }]
+      : [
+          { lead: how, link: null, tail: '' },
+          { lead: 'Where its tickets went could not be read:', link: null, tail: handed.unread },
+        ]
+  }
+  const link = prLink(project, handed.pr, codeHost)
+  // A draft shares `/pr/next` with a PR being submitted, which holds it: the draft is asked for by `?view=draft`.
+  const shadowed = handed.pr.status === 'draft' && submittedOf(prs, codeHost) !== null
+  return [
+    {
+      lead: `${how} · its tickets went to`,
+      link: shadowed ? { ...link, href: withView(link.href, 'draft') } : link,
+      tail: '',
+    },
+  ]
 }

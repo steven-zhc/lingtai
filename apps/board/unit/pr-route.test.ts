@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest'
 
 import {
   type Addressed,
+  type PrReadOf,
   alsoMeantLine,
   closedLines,
-  holdersOfHandedBack,
   nextPrLine,
   routeOf,
+  tookTicketsFrom,
 } from '../src/lib/pr-route.ts'
 
 const host = (number: number) => ({ number, nodeId: `N${number}`, url: `https://github.com/o/p/pull/${number}` })
@@ -31,8 +32,10 @@ const addressOf = (typed: string, prs: readonly PrState[]): Addressed => {
   return byN === undefined ? { kind: 'none' } : { kind: 'pr', n: byN.n!, by: 'n' }
 }
 
-const route = (typed: string, prs: readonly PrState[], codeHost: CodeHost = 'github') =>
-  routeOf('comic', typed, addressOf(typed, prs), prs, codeHost)
+const reads = (prs: readonly PrState[]): PrReadOf[] => prs.map((p) => ({ n: p.n!, pr: p }))
+
+const route = (typed: string, prs: readonly PrState[], codeHost: CodeHost = 'github', view?: 'n' | 'draft') =>
+  routeOf('comic', typed, addressOf(typed, prs), reads(prs), codeHost, view)
 
 // Foundry's case: PR 1 is GitHub's #2 (merged), PR 2 is GitHub's #5.
 const foundry = [pr(1, { status: 'merged', host: host(2) }), pr(2, { host: host(5) })]
@@ -50,6 +53,70 @@ describe('routeOf (ADR 0131 §10)', () => {
     // /pr/2 is PR 1's host number *and* PR 2's n.
     const r = route('2', foundry)
     expect(r).toMatchObject({ kind: 'render', pr: { n: 1 }, alsoMeant: { n: 2 } })
+  })
+
+  it('a PR whose read failed is failed, with its words, never none and never a redirect', () => {
+    // GitHub #5 is PR 2, and PR 2 could not be read.
+    const prs = foundry
+    const failed: PrReadOf[] = [
+      { n: 1, pr: prs[0]! },
+      { n: 2, error: 'stream down' },
+    ]
+    expect(routeOf('comic', '5', { kind: 'pr', n: 2, by: 'host' }, failed, 'github')).toEqual({
+      kind: 'failed',
+      error: 'stream down',
+    })
+    expect(routeOf('comic', '2', { kind: 'pr', n: 2, by: 'n' }, failed, 'github')).toEqual({
+      kind: 'failed',
+      error: 'stream down',
+    })
+  })
+
+  it('an unread PR above every PR read could be the one being submitted, so /pr/next is failed', () => {
+    const failed: PrReadOf[] = [
+      { n: 1, pr: foundry[0]! },
+      { n: 2, error: 'stream down' },
+    ]
+    expect(routeOf('comic', 'next', { kind: 'next' }, failed, 'github')).toEqual({
+      kind: 'failed',
+      error: 'stream down',
+    })
+    // Below a PR that was read it cannot be: that one is the highest not in draft.
+    const below: PrReadOf[] = [
+      { n: 1, error: 'old' },
+      { n: 2, pr: foundry[1]! },
+    ]
+    expect(routeOf('comic', 'next', { kind: 'next' }, below, 'github')).toMatchObject({ kind: 'next', submitted: null })
+  })
+
+  it('a failed read of the PR an address used to mean is said, and the page still renders', () => {
+    const failed: PrReadOf[] = [
+      { n: 1, pr: foundry[0]! },
+      { n: 2, error: 'stream down' },
+    ]
+    expect(routeOf('comic', '2', { kind: 'pr', n: 1, by: 'host', alsoN: 2 }, failed, 'github')).toMatchObject({
+      kind: 'render',
+      pr: { n: 1 },
+      alsoMeant: null,
+      alsoMeantError: 'stream down',
+    })
+  })
+
+  it('an older no-host PR a host number shadows is reached by its own n, and never redirects', () => {
+    const older = pr(2, { status: 'waiting', openedWithoutHost: true })
+    const newer = pr(3, { host: host(2) })
+    const prs = [older, newer]
+    expect(route('2', prs)).toMatchObject({ kind: 'render', pr: { n: 3 }, alsoMeant: { n: 2 } })
+    expect(route('2', prs, 'github', 'n')).toMatchObject({ kind: 'render', pr: { n: 2 }, alsoMeant: null })
+  })
+
+  it('asking for n where the PR has another address of its own is the redirect, not a render', () => {
+    expect(route('1', foundry, 'github', 'n')).toEqual({ kind: 'redirect', to: '/p/comic/pr/2' })
+  })
+
+  it('the draft is asked for beside a PR being submitted', () => {
+    const prs = [...foundry, pr(3, { status: 'requested' })]
+    expect(route('next', prs, 'github', 'draft')).toMatchObject({ kind: 'next', submitted: null, name: 'Next PR' })
   })
 
   it('a project with no code host renders by n, with no redirect', () => {
@@ -112,19 +179,24 @@ describe('the lines under the header', () => {
     })
   })
 
-  it('names it without a link when its own address is shadowed by another PR’s host number', () => {
+  it('links the PR its address is shadowed on by asking for its n exactly', () => {
     const shadowed = pr(2, { status: 'waiting', openedWithoutHost: true })
-    const line = alsoMeantLine('comic', shadowed, 'github')
-    expect(line.link).toBeNull()
-    expect(line.tail).toContain('PR 2')
+    expect(alsoMeantLine('comic', shadowed, 'github')).toEqual({
+      lead: 'This address used to mean',
+      link: { name: 'PR 2', href: '/p/comic/pr/2?view=n' },
+      tail: '.',
+    })
   })
 
-  it('says Next PR as a plain line beside the PR being submitted', () => {
-    expect(nextPrLine(3).lead).toBe('Next PR · 3 tickets gathering')
-    expect(nextPrLine(1).lead).toBe('Next PR · 1 ticket gathering')
-    expect(nextPrLine(0).lead).toBe('Next PR · nothing in it yet')
-    expect(nextPrLine(null).lead).toBe('Next PR · its tickets could not be read')
-    expect(nextPrLine(2).link).toBeNull()
+  it('says Next PR beside the PR being submitted, and links it where the plain address is the submission', () => {
+    expect(nextPrLine('comic', 3)).toEqual({
+      lead: 'Beside it:',
+      link: { name: 'Next PR', href: '/p/comic/pr/next?view=draft' },
+      tail: ' · 3 tickets gathering',
+    })
+    expect(nextPrLine('comic', 1).tail).toBe(' · 1 ticket gathering')
+    expect(nextPrLine('comic', 0).tail).toBe(' · nothing in it yet')
+    expect(nextPrLine('comic', null).tail).toBe(' · its tickets could not be read')
   })
 })
 
@@ -157,11 +229,12 @@ describe('the closed page', () => {
   })
 
   const closed = pr(1, { status: 'closed' })
-  const holder = pr(2, { status: 'draft', draft: [{ ticket: '#7', mergeCommit: 'c', from: 1 }] as never })
+  const holder = pr(2, { status: 'draft' })
+  const none = { pr: null, unread: null }
 
   it('links the PR that took the tickets, for a take-back and for a close on the host', () => {
     const back = [...inReview, ev('PrBackRequested', { by: 'a' }), ev('PrClosed', { by: 'a' })]
-    expect(closedLines('comic', closed, back, [closed, holder], 'github')).toEqual([
+    expect(closedLines('comic', closed, back, [closed], { pr: holder, unread: null }, 'github')).toEqual([
       {
         lead: 'closed · went back to the draft · its tickets went to',
         link: { name: 'Next PR', href: '/p/comic/pr/next' },
@@ -169,23 +242,59 @@ describe('the closed page', () => {
       },
     ])
     const onHost = [...inReview, ev('PrClosed', { by: 'github' })]
-    expect(closedLines('comic', closed, onHost, [closed, holder], 'github')[0]!.lead).toBe(
+    expect(closedLines('comic', closed, onHost, [closed], { pr: holder, unread: null }, 'github')[0]!.lead).toBe(
       'closed on GitHub · its tickets went to',
     )
   })
 
-  it('says closed, not closed on GitHub, where there is no code host', () => {
-    const onHost = [...inReview, ev('PrClosed', { by: 'x' })]
-    expect(closedLines('comic', closed, onHost, [closed], 'none')).toEqual([{ lead: 'closed', link: null, tail: '' }])
+  it('links the PR that took them once it has opened as #7, though its draft is long cleared', () => {
+    const opened = pr(2, { host: host(7), draft: [] })
+    const [line] = closedLines(
+      'comic',
+      closed,
+      [...inReview, ev('PrClosed', {})],
+      [closed, opened],
+      { pr: opened, unread: null },
+      'github',
+    )
+    expect(line!.link).toEqual({ name: 'PR #7', href: '/p/comic/pr/7' })
   })
 
-  it('links only PRs after this one that hold a ticket it handed back', () => {
-    const earlier = pr(0, { draft: [{ ticket: '#7', mergeCommit: 'c', from: 1 }] as never })
-    const unrelated = pr(3, { draft: [{ ticket: '#8', mergeCommit: 'c', from: 2 }] as never })
-    expect(holdersOfHandedBack(closed, [earlier, closed, holder, unrelated]).map((p) => p.n)).toEqual([2])
+  it('links the draft as ?view=draft while a PR being submitted holds /pr/next', () => {
+    const submitted = pr(3, { status: 'requested' })
+    const [line] = closedLines(
+      'comic',
+      closed,
+      [...inReview, ev('PrClosed', {})],
+      [closed, submitted],
+      { pr: holder, unread: null },
+      'github',
+    )
+    expect(line!.link).toEqual({ name: 'Next PR', href: '/p/comic/pr/next?view=draft' })
+  })
+
+  it('says where it went could not be read, rather than saying nothing', () => {
+    const onHost = [...inReview, ev('PrClosed', { by: 'x' })]
+    const lines = closedLines('comic', closed, onHost, [closed], { pr: null, unread: 'stream down' }, 'github')
+    expect(lines.map((l) => l.lead)).toEqual(['closed on GitHub', 'Where its tickets went could not be read:'])
+    expect(lines[1]!.tail).toBe('stream down')
+  })
+
+  it('says closed, not closed on GitHub, where there is no code host', () => {
+    const onHost = [...inReview, ev('PrClosed', { by: 'x' })]
+    expect(closedLines('comic', closed, onHost, [closed], none, 'none')).toEqual([
+      { lead: 'closed', link: null, tail: '' },
+    ])
+  })
+
+  it('a later PR took the tickets when its own stream records one this PR handed back', () => {
+    const added = (from: number | null) => ev('PrDraftTicketAdded', { ticket: '#7', mergeCommit: 'c', from })
+    expect(tookTicketsFrom(closed, [added(1)])).toBe(true)
+    expect(tookTicketsFrom(closed, [added(null), added(2)])).toBe(false)
+    expect(tookTicketsFrom(closed, [])).toBe(false)
   })
 
   it('is nothing for a PR that is not closed', () => {
-    expect(closedLines('comic', pr(1), [], [pr(1)], 'github')).toEqual([])
+    expect(closedLines('comic', pr(1), [], [pr(1)], none, 'github')).toEqual([])
   })
 })
