@@ -496,6 +496,40 @@ describe('a line of history', () => {
       expect(agent.who).toBe('triage')
     })
 
+    it('gives a RunSpent of unpriced tokens the model, auto and the breakdown as its title, and a long RunFinished minutes', () => {
+      const copilot = {
+        for: { _tag: 'Triage', waitId: 'w' },
+        runtime: 'copilot',
+        turns: 22,
+        durationMs: 250_000,
+        costUsd: null,
+        usage: [{ tokens: { fresh: 71_596, output: 3_401 } }],
+      }
+      const spent = line(e('RunSpent', copilot))
+      expect(spent.summary).toContain('model auto')
+      expect(spent.summaryTitle).toContain('model chosen by the agent; it does not say which')
+      expect(spent.summaryTitle).toContain('fresh 71,596 · output 3,401')
+      expect(line(e('RunFinished', { exitCode: 0, turns: 22, durationMs: 250_000 })).summary).toBe('22 turns, 4m 10s')
+    })
+
+    it('does not call a listed model unlisted in the title of a mixed RunSpent: rates are looked up at the event date', () => {
+      const spent = line(
+        e('RunSpent', {
+          for: { _tag: 'Triage', waitId: 'w' },
+          runtime: 'claude-code',
+          turns: 3,
+          durationMs: 1000,
+          costUsd: null,
+          usage: [
+            { model: 'claude-sonnet-5', tokens: { fresh: 100, output: 10 } },
+            { model: 'gpt-6-sol', tokens: { fresh: 100, output: 10 } },
+          ],
+        }),
+      )
+      expect(spent.summaryTitle).toContain('gpt-6-sol')
+      expect(spent.summaryTitle).not.toContain('claude-sonnet-5 is not on the rate card')
+    })
+
     it('prints the money of a RunSpent as a bill, and an unknown cost as unknown', () => {
       const judge = {
         for: { _tag: 'Triage', waitId: 'w' },
@@ -507,8 +541,11 @@ describe('a line of history', () => {
       const spent = line(e('RunSpent', { ...judge, costUsd: 0.729924 }))
       expect(spent.summary).toBe('Triage: 2 turns, 13.5 s · cost $0.73')
       expect(spent.summary).not.toContain('{"')
-      expect(line(e('RunSpent', { ...judge, costUsd: null })).summary).toContain('unpriced')
+      expect(line(e('RunSpent', { ...judge, costUsd: null })).summary).toBe(
+        'Triage: 2 turns, 13.5 s · cost fresh 1 · model claude-opus-5-5',
+      )
       expect(line(e('RunSpent', { ...judge, costUsd: null })).summary).not.toContain('$0.00')
+      expect(line(e('RunSpent', { ...judge, costUsd: null, usage: [] })).summary).toContain('cost unpriced')
       expect(spent.who).toBe('triage')
       expect(line(e('RunSpent', { ...judge, for: { _tag: 'Judge', when: 'findings' }, costUsd: 1 })).who).toBe(
         'the judge',

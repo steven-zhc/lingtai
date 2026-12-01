@@ -1,9 +1,13 @@
 /**
  * The PRs board as data (#1319, 0130 §5): five columns, each PR a card drawn as a branch.
  *
- * Pure: it imports types and the domain's pure folds, never a store, so a test reads every word the page draws
- * without rendering. The page and `lib/prs.ts` (which reads the log) share it. The step names are handed in — they
- * are the conductor's list, and the conductor stays out of this file so a client graph may import it.
+ * It does no IO: it imports types, the domain's pure folds and `./spend.ts`'s wording, and reads no store, so a test
+ * reads every word the page draws without rendering. The page and `lib/prs.ts` (which reads the log) share it. The step names are handed in — they
+ * are the conductor's list, handed in rather than imported here.
+ *
+ * **Not client-safe, since `./spend.ts` is imported for the bill's words**: that file imports `@lingtai/conductor` and
+ * `@lingtai/projector`, which a client graph must not reach. Import this module from server code only (the page and
+ * `lib/prs.ts` do); a client component takes the `CardView` it is handed as a prop.
  */
 import {
   type PayloadOf,
@@ -26,6 +30,7 @@ import {
   movesToProgress,
   unknownLine,
 } from './pr-fix.ts'
+import { type Bill, billText, billTitle, emptyBill } from './spend.ts'
 
 type WaitReason = PayloadOf<'PrWaiting'>['reason']
 
@@ -101,6 +106,8 @@ export interface CardView {
   readonly count: string | null
   readonly href: string | null
   readonly sub: readonly string[]
+  /** The ⓘ of a `sub` line, by the line: the spend's breakdown, model or `auto`, and why it is unpriced. */
+  readonly subTitles?: Readonly<Record<string, string>>
   readonly slips: readonly Slip[]
   /** Tickets past the three drawn. */
   readonly more: number
@@ -241,8 +248,6 @@ const shown = (all: readonly Slip[]): { slips: Slip[]; more: number } => ({
   more: Math.max(0, all.length - SLIPS_SHOWN),
 })
 
-const usd = (n: number | null): string => (n === null ? 'unknown' : `$${n.toFixed(2)}`)
-
 /** The failing checks of the last read, picked as `lingtai pr` picks them: the flagged rows, else any not passing or pending. */
 export function failingChecks(pr: PrState): readonly NonNullable<PrState['checks']>['checks'][number][] {
   const read = pr.checks
@@ -326,7 +331,7 @@ export interface PrBoardInput {
   /** The conductor's own step list, in order. */
   readonly stepNames: readonly string[]
   /** Reported spend on each PR's stream, by `n`; absent is unknown. */
-  readonly spend: ReadonlyMap<number, number>
+  readonly spend: ReadonlyMap<number, Bill>
   /** Whether a daemon holds the conductor lock, for a submitted-and-unserved PR. */
   readonly daemon: Daemon
   /** The viewing actor, so a queued card says *by you*. */
@@ -592,11 +597,16 @@ export function prBoard(input: PrBoardInput): PrBoardView {
     const unknown = fixing.unknown === null ? [] : [unknownLine(fixing.unknown)]
     const waitsLine = fixing.waitsOn === null ? [] : [`#${fixing.waitsOn.issue} is waiting on you`]
     if (view.kind === 'conflict') {
-      const spent = input.spend.get(n) ?? null
+      const bill = input.spend.get(n) ?? emptyBill()
+      const spent = billText(bill)
+      const spentTitle = billTitle(bill)
       const rounds =
         view.roundsUsed === null || view.roundsAllowed === null
           ? 'rounds: unknown'
           : `${view.roundsUsed} of ${view.roundsAllowed} rounds spent`
+      const atLine = `at ${view.merging === 'back' ? 'merge back' : 'submit'} · ${
+        view.paths === null ? 'files unknown' : view.paths.join(', ')
+      } · ${rounds} · ${spent}`
       const buttons: Button[] = []
       if (
         (view.reason === 'sync-conflict' || view.reason === 'outside-conflict' || view.reason === 'outside-red') &&
@@ -613,14 +623,8 @@ export function prBoard(input: PrBoardInput): PrBoardView {
       return cardOf(pr, 'waiting', {
         name: header,
         pill: 'waiting',
-        sub: [
-          ...stillDraft,
-          `at ${view.merging === 'back' ? 'merge back' : 'submit'} · ${
-            view.paths === null ? 'files unknown' : view.paths.join(', ')
-          } · ${rounds} · ${usd(spent)}`,
-          ...waitsLine,
-          ...unknown,
-        ],
+        sub: [...stillDraft, atLine, ...waitsLine, ...unknown],
+        ...(spentTitle === undefined ? {} : { subTitles: { [atLine]: spentTitle } }),
         meta: [
           view.ours === null
             ? 'ours: unknown'

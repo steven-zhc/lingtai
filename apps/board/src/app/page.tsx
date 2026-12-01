@@ -46,7 +46,7 @@ import { placeViewsOf, readLandedWhere } from '@/lib/prs.ts'
 import { currentReport, reportHref, reportQuery } from '@/lib/report'
 import { RESOLUTION_COPY } from '@/lib/resolution-copy'
 import { sandboxStates } from '@/lib/sandbox-state.ts'
-import { type Bill, addBill, billHasAny, billText } from '@/lib/spend'
+import { type Bill, addBill, billHasAny, billText, billTitle } from '@/lib/spend'
 import { measure, timed, type Timing } from '@/lib/timing'
 import { TimingMeta } from '@/lib/timing-meta'
 import { footLine, type LandedWhereRead, whereLanded, type Where } from '@/lib/where-landed.ts'
@@ -363,7 +363,11 @@ export function Card({
           </li>
         ) : null}
         {card.turns !== null ? <li className="pill">{card.turns} turns</li> : null}
-        {billHasAny(card.costUsd) ? <li className="pill">{billText(card.costUsd)}</li> : null}
+        {billHasAny(card.costUsd) ? (
+          <li className="pill" title={billTitle(card.costUsd)}>
+            {billText(card.costUsd)}
+          </li>
+        ) : null}
         {/* **The counters are the fallback, not the reading** (#170).
 
             `1 passed` and a green `prepared` segment are one fact at two
@@ -520,7 +524,12 @@ export function LandedCount({ count, only }: { count: number; only: string | und
  */
 export function AnsweringPill({ bill }: { bill: Bill }) {
   return billHasAny(bill) ? (
-    <li className="pill sig" title="what answering refusals on this has cost, apart from the work">
+    <li
+      className="pill sig"
+      title={['what answering refusals on this has cost, apart from the work', billTitle(bill)]
+        .filter((x) => x !== undefined)
+        .join('\n')}
+    >
       {billText(bill)} answering
     </li>
   ) : null
@@ -610,7 +619,11 @@ export function LandedRow({
         {/* The same page, out of the tab order so the row stays one stop. */}
         <Link className="lspend" href={ticketPath(card.taskId)} title={card.title} tabIndex={-1}>
           <ul className="lbill">
-            {billHasAny(bill) ? <li className="lwork">{billText(bill)}</li> : null}
+            {billHasAny(bill) ? (
+              <li className="lwork" title={billTitle(bill)}>
+                {billText(bill)}
+              </li>
+            ) : null}
             {card.turns === null ? null : <li className="lturns">{card.turns} turns</li>}
           </ul>
         </Link>

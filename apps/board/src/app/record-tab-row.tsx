@@ -24,6 +24,8 @@ export interface AttemptTabFact {
   outcome: string
   /** The attempt's bill, already worded. */
   cost: string
+  /** The ⓘ of `cost`: the figure, the breakdown, the model or `auto`, and the reason. Computed on the server — a `Bill` never enters this client graph. */
+  costTitle?: string
 }
 
 /** The tab the router has selected; the default's key at `/p/<project>/ticket/<n>`. */
@@ -54,7 +56,7 @@ export function RecordTabRow({
   const { shown, earlier } = visibleAttempts({ attempts: attempts.map((a) => a.attempt), deciding, selected })
   const byNumber = new Map(attempts.map((a) => [a.attempt, a]))
 
-  const link = (key: TabKey, name: string, fact: string | null) => (
+  const link = (key: TabKey, name: string, fact: string | null, factTitle?: string) => (
     <Link
       key={typeof key === 'string' ? key : key.attempt}
       href={tabPath(taskId, key)}
@@ -63,12 +65,16 @@ export function RecordTabRow({
       aria-current={sameTab(key, selected) ? 'page' : undefined}
     >
       <span className="rname">{name}</span>
-      {fact ? <span className="rfact">{fact}</span> : null}
+      {fact ? (
+        <span className="rfact" title={factTitle}>
+          {fact}
+        </span>
+      ) : null}
     </Link>
   )
   const attemptLink = (n: number) => {
     const a = byNumber.get(n)!
-    return link({ attempt: n }, `Attempt ${n}`, `${a.outcome} · ${a.cost}`)
+    return link({ attempt: n }, `Attempt ${n}`, `${a.outcome} · ${a.cost}`, a.costTitle)
   }
 
   return (

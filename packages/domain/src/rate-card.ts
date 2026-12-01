@@ -196,6 +196,25 @@ export function unpricedReason(
   return row.usage.length === 0 ? NO_USAGE_REASON : REPRICED_REASON
 }
 
+/**
+ * Every model of a row that has no price in force — all of them, where `unpricedReason` names the first — so a reader
+ * can say of each entry whether *it* was the reason a row several entries made unpriced has no price.
+ */
+export function unpricedModels(
+  row: { at: Date; usage: Usage },
+  snapshot: readonly RateRow[],
+  card: readonly RateRow[] = RATE_CARD,
+): string[] {
+  return [
+    ...new Set(
+      row.usage.flatMap((entry) => {
+        const priced = priceEntry(entry, row.at, snapshot, card)
+        return !priced.ok && priced.why === 'unpriced' ? [entry.model as string] : []
+      }),
+    ),
+  ]
+}
+
 /** Where a runtime's own prices are listed in LiteLLM's table. A runtime not here asks for nothing. */
 export const LITELLM_PROVIDER: Readonly<Record<string, string>> = { codex: 'openai', 'claude-code': 'anthropic' }
 

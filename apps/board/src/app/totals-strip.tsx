@@ -1,5 +1,5 @@
 import { elapsed } from '@/lib/progress'
-import { NOTHING_BILLED, billHasAny, billText, totalBill } from '@/lib/spend'
+import { NOTHING_BILLED, billHasAny, billText, billTitle, totalBill } from '@/lib/spend'
 import type { StandingState, Totals } from '@/lib/task'
 import { tookText } from '@/lib/took'
 
@@ -53,12 +53,14 @@ export function TotalsStrip({
     <dl className="meters facts" data-totals="">
       {anySpend || totals.inFlight > 0 ? (
         <Cell name="Spent" cell="spent" sub={spentSub}>
-          {anySpend ? billText(total) : NOTHING_BILLED}
+          {anySpend ? <span title={billTitle(total)}>{billText(total)}</span> : NOTHING_BILLED}
         </Cell>
       ) : null}
       {billHasAny(answering) ? (
         <Cell name="Of which answering" cell="answering">
-          <span style={{ color: 'var(--signal)' }}>{billText(answering)}</span>
+          <span style={{ color: 'var(--signal)' }} title={billTitle(answering)}>
+            {billText(answering)}
+          </span>
         </Cell>
       ) : null}
       {firstClaimAt === null || (ended && took === null) ? null : (
