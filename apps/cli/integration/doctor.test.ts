@@ -672,29 +672,20 @@ subscribers:
   })
 
   /**
-   * **This is `#89`, and it is red** — the adapter as it was before `#89`, and
-   * `enforces: ["wall"]` is Codex's own declaration now.
-   *
-   * It was downgraded to `warn` for one round, because a Codex project cannot
-   * clear it: `runtime.limits.turns` has a schema default of 300 that is always
-   * present. The downgrade cost more than the permanent red did. `gatingFailures`
-   * counts `fail` and nothing else, so `lingtai restart` would start a daemon on
-   * this and a pass could run 172 turns against a declared 150 with nothing red
-   * anywhere — `#84` verbatim, past the check built to catch it. And with
-   * `RUN_LIMITS` two names long, `fail` was then a branch no runtime in the table
-   * could reach at all.
-   *
-   * What an operator can do is in the detail and is real; what they cannot do is
-   * write *unbounded* in a recipe, and that is a decision for a person rather than
-   * a status this row should soften.
+   * A runtime that ignores some declared limit but still applies another is a
+   * warning: something still bounds a run, and `lingtai restart` is not stopped
+   * by it (`#1571`). `enforces: ["wall"]` is Codex's own declaration, and
+   * `runtime.limits.turns` has a schema default of 300 that is always present,
+   * so a Codex project reads `warn` here for good. A runtime that applies none
+   * of them is a failure, and the test after this one holds that.
    */
-  it('is red when the runtime carries a declared limit and bounds nothing with it', async () => {
+  it('warns when the runtime carries a declared limit and bounds nothing with it', async () => {
     const row = limitsRow('demo', await recipeOf(), {
       ...CLAUDE_CODE_CAPABILITIES,
       enforces: ['wall'],
     })
 
-    expect(row.status).toBe('fail')
+    expect(row.status).toBe('warn')
     expect(row.detail).toContain('turns 300 ← not applied')
     expect(row.detail).toContain('wall 2h ← applied by claude-code')
     expect(row.detail).toContain('claude-code carries turns and bounds nothing with it')
@@ -706,7 +697,7 @@ subscribers:
   })
 
   /**
-   * The other size, and the same red: a runtime that applies *none* of them is a
+   * The other size, and a failure: a runtime that applies *none* of them is a
    * run nothing will ever stop.
    */
   it('is red when the runtime bounds a run with nothing at all', async () => {
@@ -734,7 +725,7 @@ subscribers:
     expect(row.detail).not.toContain('usd 0')
   })
 
-  it('is red on usd where the recipe declares one and the runtime does not apply it', async () => {
+  it('warns on usd where the recipe declares one and the runtime does not apply it', async () => {
     const withUsd = await resolveRecipe(
       async (path, ref) =>
         ref === 'main' && path === RECIPE_PATH
@@ -744,7 +735,7 @@ subscribers:
     )
     const row = limitsRow('demo', withUsd.recipe, { ...CLAUDE_CODE_CAPABILITIES, enforces: ['wall'] })
 
-    expect(row.status).toBe('fail')
+    expect(row.status).toBe('warn')
     expect(row.detail).toContain('usd $12 ← not applied')
     expect(row.detail).toContain('claude-code carries turns and usd and bounds nothing with them')
   })
@@ -832,10 +823,18 @@ describe('lingtai doctor — reporting', () => {
     const report = await runDoctor(env({}), () => undefined, notSetUp)
     expect(report.failed).toBeGreaterThan(0)
     // Failures that share a `fix` are drawn once (`toFix`): one line per distinct fix, and one per row with none.
-    const rows = report.results.filter((r) => (r.status === 'fail' || r.status === 'warn') && r.deferred !== true)
-    const expected = new Set(rows.map((r) => r.fix ?? `\0${r.name}`)).size
-    expect(expected).toBeGreaterThan(0)
-    expect(formatReport(report)).toContain(`${expected} to fix`)
+    const distinct = (status: string) =>
+      new Set(
+        report.results.filter((r) => r.status === status && r.deferred !== true).map((r) => r.fix ?? `\0${r.name}`),
+      ).size
+    const problems = distinct('fail')
+    const warnings = distinct('warn')
+    expect(problems).toBeGreaterThan(0)
+    const text = formatReport(report)
+    expect(text).toContain(`${problems} to fix`)
+    // A warning is counted apart and is never a thing to fix (0121).
+    if (warnings > 0) expect(text).toContain(`${warnings} warning`)
+    else expect(text).not.toContain('warning')
     expect(report.results.every((r) => r.detail.length > 0)).toBe(true)
   })
 })
