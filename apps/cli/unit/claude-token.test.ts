@@ -2,6 +2,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
+  addClaudeTokenAsk,
   claudeTokenCommand,
   echoLine,
   maskTokens,
@@ -281,5 +282,77 @@ describe('skipping before the sign-in starts', () => {
     })
     await go(askClaudeTokenForRecipe(x.w, sandboxed))
     expect(x.logs.join('\n')).toContain('a run reads it before the file')
+  })
+})
+
+describe('addClaudeTokenAsk — the one machine question `lingtai add` asks (#1567)', () => {
+  const TOKEN_LINE = `sk-ant-oat01-${'a'.repeat(24)}`
+  const run = (
+    opts: Parameters<typeof world>[0] & { flags?: Record<string, string>; recipe?: never; unreadable?: boolean },
+  ) => {
+    const x = world(opts)
+    if (opts.unreadable === true)
+      x.w.machine = {
+        ...x.w.machine,
+        read: () => {
+          throw new Error('unreadable')
+        },
+      }
+    const shapes: { message?: string; command?: string; kept?: string; defaultValue?: string }[] = []
+    const inner = x.w.ask
+    x.w.ask = (p, shape) => {
+      if (shape !== undefined) shapes.push(shape)
+      return inner(p, shape)
+    }
+    const done = go(
+      addClaudeTokenAsk({ ...x.w, kept: 'Nothing was written' })(opts.recipe ?? sandboxed, opts.flags ?? {}),
+    )
+    return { ...x, shapes, done }
+  }
+
+  it('says why in one line and asks, yes as the default; no runs nothing and says it once', async () => {
+    const r = run({ choice: 'no' })
+    await r.done
+    expect(r.logs[0]).toContain('needs a long-lived token, and none is set')
+    expect(r.shapes[0]).toMatchObject({ defaultValue: 'yes', command: 'lingtai add', kept: 'Nothing was written' })
+    expect(r.shapes).toHaveLength(1)
+    expect(r.logs.filter((l) => l.includes('will be refused until the token is set'))).toHaveLength(1)
+    expect(r.state.writes).toBe(0)
+  })
+
+  it('yes runs the sign-in and saves the token', async () => {
+    const r = run({ choice: 'yes', chunks: [`${TOKEN_LINE}\n`] })
+    await r.done
+    expect(r.state.writes).toBe(1)
+    expect(r.logs.some((l) => l.startsWith('saved claude.oauth_token in'))).toBe(true)
+    expect(r.logs.join('\n')).not.toContain(TOKEN_LINE)
+  })
+
+  it('yes falling back to an empty paste is a skip, and the paste prompt names `lingtai add`', async () => {
+    const r = run({ choice: 'yes', ended: { missing: true }, pasted: '' })
+    await r.done
+    expect(r.state.writes).toBe(0)
+    expect(r.shapes.at(-1)).toMatchObject({ secret: true, command: 'lingtai add', kept: 'Nothing was written' })
+    expect(r.logs.at(-1)).toContain('will be refused until the token is set')
+  })
+
+  it.each([
+    ['no terminal', { interactive: false }],
+    ['--defaults', { flags: { defaults: 'true' } }],
+    ['an unreadable file', { file: null, unreadable: true }],
+    ['a token in the file', { file: `claude:\n  oauth_token: ${TOKEN_LINE}\n` }],
+    ['a token in the environment', { env: { LINGTAI_CLAUDE_OAUTH_TOKEN: TOKEN_LINE } }],
+  ])('asks and logs nothing with %s', async (_n, o) => {
+    const r = run(o as Parameters<typeof run>[0])
+    await r.done
+    expect(r.logs).toEqual([])
+    expect(r.shapes).toEqual([])
+  })
+
+  it('asks nothing where the sandbox is off', async () => {
+    const r = run({ recipe: { runtime: { agent: 'claude-code' }, steps: {}, sandbox: { enabled: false } } as never })
+    await r.done
+    expect(r.logs).toEqual([])
+    expect(r.shapes).toEqual([])
   })
 })
