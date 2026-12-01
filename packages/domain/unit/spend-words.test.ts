@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest'
 
-import { addUsage, narrowTokens, tokenBreakdown, tokenLines, tokensIn, tokensOut, wideTokens, type Usage } from '../src/spend.ts'
+import {
+  addUsage,
+  narrowTokens,
+  tokenBreakdown,
+  tokenLines,
+  tokensIn,
+  tokensOut,
+  wideTokens,
+  type Usage,
+} from '../src/spend.ts'
 
 const copilot: Usage = [{ tokens: { fresh: 71_596, cacheRead: 230_912, cacheWrite: 0, output: 3_401 } }]
 const codex: Usage = [
-  { model: 'gpt-6-sol', modelFrom: 'config', tokens: { fresh: 24_394, cacheRead: 261_888, output: 1_196, reasoning: 1_621 } },
+  {
+    model: 'gpt-6-sol',
+    modelFrom: 'config',
+    tokens: { fresh: 24_394, cacheRead: 261_888, output: 1_196, reasoning: 1_621 },
+  },
 ]
 
 describe('narrowTokens', () => {

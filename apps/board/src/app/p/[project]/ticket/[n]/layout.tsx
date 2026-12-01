@@ -13,7 +13,7 @@ import { modeMarks, type ModeMark } from '@/lib/mode-mark.ts'
 import { ticketIdOf, ticketPath, ticketRefOf } from '@/lib/paths'
 import { placeViewsOf } from '@/lib/prs.ts'
 import { sandboxStates, type SandboxState } from '@/lib/sandbox-state.ts'
-import { billText, spendChip } from '@/lib/spend'
+import { billText, billTitle, spendChip } from '@/lib/spend'
 import { defaultTabOf } from '@/lib/tabs'
 import { knowable, loadTask, loadTaskAnswer, type TaskAnswer, type TaskDetail } from '@/lib/task'
 import { measure } from '@/lib/timing'
@@ -300,7 +300,10 @@ export function TaskBody({
               attempts={task.runs.map((r) => ({
                 attempt: r.attempt,
                 outcome: r.outcome.state,
-                cost: billText(r.costUsd),
+                cost: billText(r.costUsd, { width: 'word' }),
+                costTitle: [`${billText(r.costUsd)}`, billTitle(r.costUsd)]
+                  .filter((x): x is string => x !== undefined)
+                  .join('\n'),
               }))}
               deciding={task.standing.state === 'blocked' ? (task.standing.deciding?.attempt ?? null) : null}
               events={task.events}

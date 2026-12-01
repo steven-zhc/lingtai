@@ -125,7 +125,9 @@ export function shortCount(n: number): string {
   const whole = Math.floor(n)
   if (whole < 1_000) return String(whole)
   const unit = (value: number, size: number, suffix: string, decimals: boolean): string => {
-    const text = decimals ? (Math.floor(value / (size / 10)) / 10).toFixed(1).replace(/\.0$/, '') : String(Math.floor(value / size))
+    const text = decimals
+      ? (Math.floor(value / (size / 10)) / 10).toFixed(1).replace(/\.0$/, '')
+      : String(Math.floor(value / size))
     return `${text}${suffix}`
   }
   if (whole < 10_000) return unit(whole, 1_000, 'k', true)
@@ -137,7 +139,10 @@ export function shortCount(n: number): string {
 export function narrowTokens(usage: Usage): string | undefined {
   const i = tokensIn(usage)
   const o = tokensOut(usage)
-  const parts = [...(i === undefined ? [] : [`${shortCount(i)} in`]), ...(o === undefined ? [] : [`${shortCount(o)} out`])]
+  const parts = [
+    ...(i === undefined ? [] : [`${shortCount(i)} in`]),
+    ...(o === undefined ? [] : [`${shortCount(o)} out`]),
+  ]
   return parts.length === 0 ? undefined : parts.join(' · ')
 }
 
