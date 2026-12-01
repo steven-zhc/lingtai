@@ -270,7 +270,7 @@ describe('askAgents', () => {
         draft,
       })
       if ('refused' in result) throw new Error(result.refused)
-      expect(asked.find((p) => p.includes('cold reviewer'))!).toContain('[codex]')
+      expect(asked.find((p) => p.includes('review agent reads it cold'))!).toContain('[codex]')
       // Applied to the draft, the reviewer's own answers write nothing to the review step.
       await Effect.runPromise(draft.set(result.changes.filter((c) => c.path[1] === 'review')))
       await Effect.runPromise(draft.set(result.modelChanges.filter((c) => c.path[1] === 'review')))
@@ -545,10 +545,10 @@ describe('askAgents', () => {
         draft: await draftOver('app', { home: HOME, files }),
       })
       if ('refused' in result) throw new Error(result.refused)
-      expect(asked.some((p) => p.includes('cold reviewer') && p.includes('[claude-code]'))).toBe(true)
-      expect(lines.some((l) => l.includes("the reviewer runs the writer's runtime, on its own default model"))).toBe(
-        true,
-      )
+      expect(asked.some((p) => p.includes('review agent reads it cold') && p.includes('[claude-code]'))).toBe(true)
+      expect(
+        lines.some((l) => l.includes("the review agent runs the implement agent's runtime, on its own default model")),
+      ).toBe(true)
     })
 
     it('--model X on the writer does not default the reviewer model to X', async () => {
