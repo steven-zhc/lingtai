@@ -297,6 +297,12 @@ export const ELSEWHERE: readonly { event: EventType; why: string; file: string; 
     anchor: "type: 'ProjectPrNumbered',",
   },
   {
+    event: 'ProjectPrHosted',
+    why: "built inline by `@lingtai/project`'s `recordPrDraftOpened` and written in the same `appendAll` as `PrDraftOpened`",
+    file: 'packages/project/src/pr.ts',
+    anchor: "type: 'ProjectPrHosted',",
+  },
+  {
     event: 'PrSubmitRequested',
     why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
     file: 'packages/domain/src/pr.ts',
@@ -678,6 +684,7 @@ export const STREAMS = {
   TriageStarted: ['ticket-'],
   WaitTriaged: ['ticket-'],
   ProjectPrNumbered: ['prj-'],
+  ProjectPrHosted: ['prj-'],
   PluginFailed: ['ext-'],
 } as const satisfies { readonly [T in EventType]: readonly StreamPrefix[] }
 

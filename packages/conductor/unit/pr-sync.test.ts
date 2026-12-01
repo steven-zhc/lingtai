@@ -969,7 +969,7 @@ describe('the catch-up', () => {
 
   it('the same failure after a retry or a grant is a new answer: released clears, the wait returns', async () => {
     const store = await merged()
-    const ref = { project: 'lingtai', n: 1, mode: 'team' as const }
+    const ref = { project: 'lingtai', n: 1, mode: 'team' as const, codeHost: 'github' as const }
     const failure = { mainSha: MAIN, why: 'conflict' as const, detail: 'x' }
     await Effect.runPromise(recordPrCatchUpFailed('lingtai', 1, failure, store))
     expect(catchUpWaits(await state(store))).toBe(true)

@@ -9,6 +9,7 @@
  * `draftBatchFor` hands one batch to `landTicketEffect`, which writes it beside the ticket's own (0129 §5).
  */
 import {
+  type CodeHost,
   type Envelope,
   type PayloadOf,
   type PrState,
@@ -376,6 +377,7 @@ export type SubmitAnswer =
 export const requestPrSubmit = (
   project: string,
   mode: 'solo' | 'team',
+  codeHost: CodeHost,
   by: string,
   store: EventStore,
 ): Effect.Effect<SubmitAnswer, Error> =>
@@ -383,7 +385,7 @@ export const requestPrSubmit = (
     Effect.gen(function* () {
       const { prs, numbering } = yield* numberedPrs(project, store)
       const top = prs[prs.length - 1]
-      const decided = requestSubmit(openAmong(prs), mode, project, by, top?.status === 'draft')
+      const decided = requestSubmit(openAmong(prs), mode, project, codeHost, by, top?.status === 'draft')
       if (decided.kind === 'refused') return decided
       const target = draftOf(prs)
       // `listPrs` reads the streams one after another, so a PR read early may have moved while a later one was read.
@@ -923,6 +925,8 @@ export interface PrRef {
   readonly project: string
   readonly n: number
   readonly mode: 'solo' | 'team'
+  /** Where the project's PRs open (`prHostOf(recipe)`): it names a PR in a refusal. */
+  readonly codeHost: CodeHost
 }
 
 /** What a request came to: appended for the conductor to serve, or the sentence that says why not. */
@@ -954,7 +958,7 @@ export const grantPrRounds = (
   grant: { by: string; merging: 'main' | 'back' | 'outside'; commit: string },
   store: EventStore,
 ): Effect.Effect<PrRequestAnswer, Error> =>
-  requestOnPr(store, pr, (state) => grantTransition(state, pr.mode, pr.project, grant))
+  requestOnPr(store, pr, (state) => grantTransition(state, pr.mode, pr.project, pr.codeHost, grant))
 
 /** *Check again* (`lingtai pr retry`, #1314). */
 export const requestPrRetry = (
@@ -962,7 +966,7 @@ export const requestPrRetry = (
   request: { by: string },
   store: EventStore,
 ): Effect.Effect<PrRequestAnswer, Error> =>
-  requestOnPr(store, pr, (state) => retryRequestTransition(state, pr.mode, pr.project, request.by))
+  requestOnPr(store, pr, (state) => retryRequestTransition(state, pr.mode, pr.project, pr.codeHost, request.by))
 
 /** *Back*: close the draft and return the PR's tickets to Draft (#1314). */
 export const requestPrBack = (
@@ -970,7 +974,7 @@ export const requestPrBack = (
   request: { by: string },
   store: EventStore,
 ): Effect.Effect<PrRequestAnswer, Error> =>
-  requestOnPr(store, pr, (state) => backRequestTransition(state, pr.mode, pr.project, request.by))
+  requestOnPr(store, pr, (state) => backRequestTransition(state, pr.mode, pr.project, pr.codeHost, request.by))
 
 /** The conductor served a retry without a head to adopt: In progress starts again from its first step. */
 export const recordPrRetried = (project: string, n: number, store: EventStore) =>
@@ -1069,4 +1073,4 @@ export const editPrSummary = (
   edit: { by: string; summary: string },
   store: EventStore,
 ): Effect.Effect<PrRequestAnswer, Error> =>
-  requestOnPr(store, pr, (state) => summaryEditTransition(state, pr.mode, pr.project, edit))
+  requestOnPr(store, pr, (state) => summaryEditTransition(state, pr.mode, pr.project, pr.codeHost, edit))

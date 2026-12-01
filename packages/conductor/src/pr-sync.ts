@@ -12,7 +12,7 @@
  * Every answer a step cannot give is a wait the person reads; a step never fails (0130 §6: *the PR waits on you,
  * saying why, and nothing else stops*). This file imports `pr.ts`'s types and nothing of its values.
  */
-import { type ConflictEnd, type PrState, catchUpOwed, integrationStream, prStream } from '@lingtai/domain'
+import { type ConflictEnd, type PrState, catchUpOwed, integrationStream, prName, prStream } from '@lingtai/domain'
 import { PermissionDenied } from '@lingtai/github'
 import {
   readPr,
@@ -27,7 +27,7 @@ import { Effect, Result } from 'effect'
 import { landingLane } from './landing-lane.ts'
 import { asError, backRef, dropRef, fetchInto, fetchedRef, gitSaid, remoteSha, targetRef } from './pr-git.ts'
 import { type ConflictWhy, type ResolveEnd, resolveRounds } from './pr-resolve.ts'
-import type { PrPorts, PrStep, StepAnswer } from './pr.ts'
+import { type PrPorts, type PrStep, type StepAnswer, prHostOf } from './pr.ts'
 
 export const short = (sha: string): string => sha.slice(0, 7)
 
@@ -388,9 +388,11 @@ const mergeIntoPersonal = (
     let theirs: string = owedHead
     const fromName = back ? prBranch : main
     const checkId = back ? `pr-${n}-back` : `pr-${n}-catch-up`
+    // The commit is read on GitHub by people, so it carries the PR's name there (`PR #5`), never Lingtai's own `n`.
+    const named = prName(first, prHostOf(yield* ports.recipe(project)))
     const subjectOf = (commit: string) =>
-      back ? `Merge ${prBranch} into ${branch}` : `Merge ${main} at ${short(commit)} into ${branch} after PR ${n}`
-    const subjectTail = ` into ${branch} after PR ${n}`
+      back ? `Merge ${prBranch} into ${branch}` : `Merge ${main} at ${short(commit)} into ${branch} after ${named}`
+    const subjectTail = ` into ${branch} after ${named}`
     const failed = (
       why: 'conflict' | 'red' | 'unknown' | 'lost-push' | 'locked',
       detail: string,
