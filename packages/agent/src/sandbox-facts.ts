@@ -20,17 +20,52 @@ export interface RuntimeSandboxFacts {
   readonly network: readonly string[]
   /** The folder under `$HOME` the runtime writes, when it writes one the built-ins do not hold. */
   readonly homeFolder?: string
+  /** How a person gets this runtime's credential, written once (ADR 0125 §9); `lingtai token <runtime>` prints it first. */
+  readonly credentialSteps?: {
+    /** The page the steps start at, for a command that offers to open it. */
+    readonly url?: string
+    readonly lines: readonly string[]
+  }
 }
 
 export const RUNTIME_SANDBOX_FACTS: Record<RuntimeId, RuntimeSandboxFacts> = {
-  'claude-code': { name: 'Claude Code', login: 'own token', tokenCommand: 'lingtai token claude', network: [] },
-  codex: { name: 'Codex', login: 'login readable', network: [] },
+  'claude-code': {
+    name: 'Claude Code',
+    login: 'own token',
+    tokenCommand: 'lingtai token claude',
+    network: [],
+    credentialSteps: {
+      lines: [
+        '`claude setup-token` opens a browser to sign in, and needs a Claude subscription (Pro or Max).',
+        'Lingtai reads the token from what it prints and saves it; it is never shown.',
+      ],
+    },
+  },
+  codex: {
+    name: 'Codex',
+    login: 'login readable',
+    network: [],
+    credentialSteps: {
+      lines: ['`codex login` opens a browser to sign in. The login is Codex’s own: Lingtai keeps no copy.'],
+    },
+  },
   copilot: {
     name: 'GitHub Copilot',
     login: 'own token',
     tokenCommand: 'lingtai token copilot',
     network: COPILOT_NETWORK,
     homeFolder: COPILOT_HOME_FOLDER,
+    credentialSteps: {
+      url: 'https://github.com/settings/personal-access-tokens/new',
+      lines: [
+        '1. Open https://github.com/settings/personal-access-tokens/new (Lingtai offers to open it).',
+        '2. The owner is your own account (a token owned by an organisation cannot sign you in to Copilot).',
+        '3. Give it no repository permission: in Permissions the Repositories tab stays at 0. A run never reads a repository with this token.',
+        '4. In Permissions, press Add permissions, type `cop` in Select account permissions and tick Copilot Requests (not Copilot Chat or Copilot Editor Context). Its row shows Access: Read-only, the only level offered.',
+        '5. Pick an expiry. When it passes, sandboxed Copilot runs are refused before they start and `lingtai doctor` still says `set`; run `lingtai token copilot` again with a new one.',
+        '6. Generate, copy the github_pat_… value, and paste it at the hidden prompt below. A classic ghp_ token is refused.',
+      ],
+    },
   },
   antigravity: { name: 'Antigravity', login: null, network: [] },
 }

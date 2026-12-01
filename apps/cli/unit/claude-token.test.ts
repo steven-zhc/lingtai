@@ -1,3 +1,4 @@
+import { RUNTIME_SANDBOX_FACTS } from '@lingtai/agent/sandbox-facts'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -6,6 +7,7 @@ import {
   claudeTokenCommand,
   echoLine,
   maskTokens,
+  obtainClaudeToken,
   type ClaudeTokenWorld,
   type SetupTokenRun,
 } from '../src/claude-token.ts'
@@ -252,6 +254,45 @@ describe('lingtai token claude', () => {
     })
     await go(claudeTokenCommand(x.w))
     expect(x.logs.join('\n')).toContain('a run reads it before the file')
+  })
+
+  it('prints its steps before the run-or-skip question, and obtainClaudeToken(world, false) prints them too', async () => {
+    const first = RUNTIME_SANDBOX_FACTS['claude-code'].credentialSteps!.lines[0]!
+    const x = world({ ended: { missing: true }, pasted: '' })
+    const order: string[] = []
+    const asked = x.w.ask
+    x.w.ask = (p, shape) => {
+      order.push(`ask:${shape?.message ?? ''}`)
+      return asked(p, shape)
+    }
+    const log = x.w.log
+    x.w.log = (line) => {
+      order.push(`log:${line}`)
+      log(line)
+    }
+    await go(claudeTokenCommand(x.w))
+    expect(order.findIndex((l) => l.includes(first))).toBeGreaterThanOrEqual(0)
+    expect(order.findIndex((l) => l.includes(first))).toBeLessThan(
+      order.findIndex((l) => l.includes('setup-token` now')),
+    )
+    const y = world({ ended: { missing: true }, pasted: '' })
+    await go(obtainClaudeToken(y.w, false))
+    expect(y.logs.join('\n')).toContain(first)
+  })
+
+  it('keep prints no steps, replace prints them, no terminal prints them and then refuses', async () => {
+    const first = RUNTIME_SANDBOX_FACTS['claude-code'].credentialSteps!.lines[0]!
+    const file = `claude:\n  oauth_token: ${FAKE}\n`
+    const kept = world({ file, choice: 'keep' })
+    await go(claudeTokenCommand(kept.w))
+    expect(kept.logs.join('\n')).not.toContain(first)
+    const replaced = world({ file, choice: 'replace', ended: { missing: true }, pasted: '' })
+    await go(claudeTokenCommand(replaced.w))
+    expect(replaced.logs.join('\n')).toContain(first)
+    const none = world({ interactive: false })
+    expect(await go(claudeTokenCommand(none.w))).toBe(1)
+    expect(none.logs[0]).toContain(first)
+    expect(none.logs.at(-1)).toContain('needs a terminal')
   })
 
   it('refuses without a terminal, and on an unreadable file', async () => {

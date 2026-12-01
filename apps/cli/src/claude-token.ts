@@ -27,6 +27,7 @@ import {
 } from '@lingtai/setup'
 import { Effect, Redacted } from 'effect'
 
+import { printCredentialSteps } from './credential-steps.ts'
 import { questionEffect, type QuestionWorld } from './question.ts'
 
 /** What `claude setup-token` prints a token as. Global, so a line with two is two matches. */
@@ -151,6 +152,7 @@ export const obtainClaudeToken = (
   askFirst = true,
 ): Effect.Effect<Redacted.Redacted<string> | null, unknown> =>
   Effect.gen(function* () {
+    printCredentialSteps(world, 'claude-code')
     // Before the browser sign-in starts, so deferring is a choice and not a Ctrl+C that abandons the command.
     if (askFirst) {
       const go = yield* Effect.tryPromise(() =>
@@ -238,6 +240,7 @@ export const claudeTokenCommand = (world: ClaudeTokenWorld): Effect.Effect<0 | 1
       return 1 as const
     }
     if (!world.interactive) {
+      printCredentialSteps(world, 'claude-code')
       world.log('this needs a terminal — or set claude.oauth_token in ~/.lingtai/config.yml by hand')
       return 1 as const
     }
