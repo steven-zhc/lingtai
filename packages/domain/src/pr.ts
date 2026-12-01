@@ -147,6 +147,8 @@ export interface PrState {
   summaryNotWritten: string | null
   /** The PR was marked ready for review on the code host (`PrOpened` with a host): it is no longer a draft there, whatever a later pass does. */
   markedReady: boolean
+  /** The PR was opened with `host: 'none'` (`PrOpened`): no host number will come. Not reset by `PrInProgress` — `steps` is, so it cannot say this. */
+  openedWithoutHost: boolean
   /** The pr-fix tickets that joined the PR, each with the version of the `PrFixLanded` that said so. */
   fixesLanded: readonly {
     readonly ticket: string
@@ -197,6 +199,7 @@ export const emptyPr: PrState = {
   mergedExact: true,
   mergedBackTickets: [],
   host: null,
+  openedWithoutHost: false,
   pushedAt: null,
   checked: null,
   checks: null,
@@ -402,7 +405,14 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
         d.host === 'none'
           ? withStep(state, { step: 'open', headSha: state.target ?? '' })
           : withStep(state, { step: 'ready', headSha: state.following ?? state.target ?? '' })
-      return { ...stepped, ...at, status: 'in-review', wait: null, markedReady: state.markedReady || d.host !== 'none' }
+      return {
+        ...stepped,
+        ...at,
+        status: 'in-review',
+        wait: null,
+        markedReady: state.markedReady || d.host !== 'none',
+        openedWithoutHost: state.openedWithoutHost || d.host === 'none',
+      }
     }
     case 'BranchSynced': {
       const d = event.data as PayloadOf<'BranchSynced'>
@@ -643,11 +653,11 @@ export type CodeHost = 'github' | 'none'
  * PR has no number of the host's: opened on the host → `PR #5`; the draft → `Next PR`; submitted and not yet opened on
  * a GitHub project → `the PR being submitted`; otherwise `PR 3` (no code host, or opened with `host: 'none'`).
  */
-export function prName(pr: Pick<PrState, 'host' | 'n' | 'status' | 'steps'>, codeHost: CodeHost): string {
+export function prName(pr: Pick<PrState, 'host' | 'n' | 'status' | 'openedWithoutHost'>, codeHost: CodeHost): string {
   if (pr.host !== null) return `PR #${pr.host.number}`
   if (pr.status === 'draft') return 'Next PR'
   const submitted = pr.status === 'requested' || pr.status === 'in-progress' || pr.status === 'waiting'
-  if (codeHost === 'github' && submitted && !pr.steps.some((s) => s.step === 'open')) return 'the PR being submitted'
+  if (codeHost === 'github' && submitted && !pr.openedWithoutHost) return 'the PR being submitted'
   return `PR ${pr.n ?? '?'}`
 }
 

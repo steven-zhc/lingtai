@@ -195,7 +195,7 @@ const CI_WAITS: ReadonlySet<WaitReason> = new Set<WaitReason>(['ci-red', 'ci-non
  * project with no code host to ask. The pages that know the code host call the domain's own (#1588).
  */
 export const prName = (pr: Pick<PrState, 'host' | 'n'>): string =>
-  domainPrName({ host: pr.host, n: pr.n, status: 'in-review', steps: [] }, 'none')
+  domainPrName({ host: pr.host, n: pr.n, status: 'in-review', openedWithoutHost: false }, 'none')
 
 /**
  * The PR that holds `ticket` by the store's own rules (a closed PR gives its tickets back; a merge holds what its

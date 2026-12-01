@@ -777,6 +777,39 @@ describe('a PR opened on the code host, branch named by an earlier version', () 
     expect(w.merges[0]).toMatchObject({ message: `Merge main at ${MAIN.slice(0, 7)} into lingtai-team after PR #5` })
     expect(w.builds).toEqual([{ sha: BACK, base: 'lingtai-team-pr-1', checkId: 'pr-1-catch-up' }])
   })
+
+  it.each([
+    ['the internal number it was written under before the name', 'PR 1'],
+    ['the name it carries now', 'PR #5'],
+  ])('a push whose record was lost is found under %s, never merged again', async (_label, name) => {
+    const store = await mergedOnHost()
+    const w = aWorld()
+    w.ancestor = (a, b) => a === b
+    const p = ports(store, w)
+    await Effect.runPromise(
+      catchUpPersonal(
+        {
+          ...p,
+          git: (project, args) =>
+            args[0] === 'log'
+              ? Effect.succeed({
+                  code: 0,
+                  stdout: `${BACK} ${PERSONAL} ${MAIN}\tMerge main at ${MAIN.slice(0, 7)} into lingtai-team after ${name}\n`,
+                  stderr: '',
+                })
+              : p.git(project, args),
+        },
+        'lingtai',
+        1,
+      ),
+    )
+    expect(w.merges).toEqual([])
+    expect(pushesOf(w)).toEqual([])
+    expect((await store.read(prStream('lingtai', 1))).at(-1)).toMatchObject({
+      type: 'PrCaughtUp',
+      data: { mainSha: MAIN, mergeCommit: BACK },
+    })
+  })
 })
 
 describe('the catch-up', () => {

@@ -81,12 +81,12 @@ branch, the review's changes, and the merge back. One topic, one ADR.
 
    | # | Step | What it does | When it cannot go on |
    |---|---|---|---|
-   | 1 | Freeze | fixes `branch.personal` at one commit as the PR's content; keeps the draft's tickets whose merge commit that commit holds, and hands the rest to the next draft in the same transaction; a ticket whose merge commit `main` already holds (a PR merged by hand) is not held and not handed on — it drops out; the PR branch is `<personal>-pr-<n>`, or `-2`, `-3`, … when the remote or an earlier PR of the project already has the name | — |
+   | 1 | Freeze | fixes `branch.personal` at one commit as the PR's content; keeps the draft's tickets whose merge commit that commit holds, and hands the rest to the next draft in the same transaction; a ticket whose merge commit `main` already holds (a PR merged by hand) is not held and not handed on — it drops out; the PR branch is `<personal>-pr-<sha7>` — `sha7` the first seven characters of the frozen commit — or `-2`, `-3`, … when the remote or an earlier PR of the project already has the name | — |
    | 2 | Bring `main` in | nothing when `main` is already an ancestor; otherwise merged in the merge lane's turn (§3) | a conflict → the conflict agent; its rounds spent → **waiting on you** |
    | 3 | Build | the result is built before it is pushed | red after a merge → the conflict agent (§3); red with nothing merged → **waiting on you** |
    | 4 | Others' commits | fetches the remote PR branch and merges in what others pushed (§4); nothing to do on the first submit | a conflict or a red build → the conflict agent; a force-push or a deleted branch → **waiting on you** |
    | 5 | Title and summary | the `pr:` agent writes them (§5) | the project locked → no summary; the first ticket's title, and the PR says why |
-   | 6 | Push | pushes `<branch.personal>-pr-<n>` in the merge lane's turn | an unknown answer → one look at the remote, never a second blind push (#1125) |
+   | 6 | Push | pushes the PR branch (`PrInProgress.prBranch`) in the merge lane's turn | an unknown answer → one look at the remote, never a second blind push (#1125) |
    | 7 | Open as a draft | opens the PR on the code host as a **draft** | a code host that cannot open drafts → **waiting on you**, never opened ready |
    | 8 | CI | reads the checks on the head (§6) | red, none started in 30 minutes, or timed out → **waiting on you**, the failing checks named |
    | 9 | Top up the summary | adds what happened since the summary was written (§5) | nothing new → skipped, nothing spent |
@@ -317,8 +317,10 @@ branch, the review's changes, and the merge back. One topic, one ADR.
     - **Solo mode has no PR page**: `lingtai pr` refuses, saying the project
       lands on `branch.main` itself.
     - **A PR has two ids.** Lingtai numbers a personal branch's PRs from 1 — the
-      id on the log and the PR branch's name, `<branch.personal>-pr-<n>`
-      (`steven-zhc/foundry-pr-7`): the personal branch's name keeps two people's
+      id on the log. The PR branch is named by its frozen commit,
+      `<branch.personal>-pr-<sha7>` (`steven-zhc/foundry-pr-3f9a2c1`), and the
+      name is read from `PrInProgress.prBranch`, never rebuilt from `n` (a PR frozen
+      before 2026-11-30 keeps `-pr-<n>`): the personal branch's name keeps two people's
       apart on the shared remote, and a `-` rather than a `/` because git cannot
       hold a branch and a directory of the same name. The code host's number
       (GitHub's `#88`) exists once it is opened, and is recorded beside it. Cards
