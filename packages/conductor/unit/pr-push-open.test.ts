@@ -33,7 +33,7 @@ const mainAnswer = (args: readonly string[]) =>
       ? { code: 1, stdout: '', stderr: '' }
       : null
 const OTHER = 'e'.repeat(40)
-const REF = 'refs/heads/lingtai-team-pr-1'
+const REF = 'refs/heads/lingtai-team-pr-fffffff'
 
 async function landed(store: EventStore, issue: string) {
   await store.append(ticketStream('lingtai', issue), 0, [
@@ -93,7 +93,7 @@ const aWorld = (): World => ({
   open: { '1': true, '2': false },
 })
 
-const pull = (number: number, headRef = 'lingtai-team-pr-1'): OpenPull => ({
+const pull = (number: number, headRef = 'lingtai-team-pr-fffffff'): OpenPull => ({
   number,
   nodeId: `PR_${number}`,
   url: `https://github.com/o/r/pull/${number}`,
@@ -197,7 +197,7 @@ describe('push and open', () => {
       'PrDescriptionPushed',
     ])
     const post = w.posts[0]!
-    expect(post).toMatchObject({ draft: true, head: 'lingtai-team-pr-1', base: 'main', title: 'ticket 1' })
+    expect(post).toMatchObject({ draft: true, head: 'lingtai-team-pr-fffffff', base: 'main', title: 'ticket 1' })
     const body = post['body'] as string
     // #1 is open and closes with the PR; #2 closed meanwhile and is only named.
     expect(body).toContain('Closes #1')
@@ -232,12 +232,12 @@ describe('push and open', () => {
     expect(w.posts).toEqual([])
   })
 
-  it('does not take -pr-10 for -pr-1; a branch at a commit Lingtai did not push is branch-moved and nothing is pushed', async () => {
+  it('does not take -pr-fffffff0 for -pr-fffffff; a branch at a commit Lingtai did not push is branch-moved and nothing is pushed', async () => {
     const store = await frozen()
     const w = aWorld()
-    w.refs.set('refs/heads/lingtai-team-pr-10', OTHER)
+    w.refs.set('refs/heads/lingtai-team-pr-fffffff0', OTHER)
     await serve(ports(store, w))
-    // -pr-10 is not -pr-1: the branch is absent, and is pushed.
+    // -pr-fffffff0 is not -pr-fffffff: the branch is absent, and is pushed.
     expect(w.remoteCalls.filter((a) => a[0] === 'push')).toHaveLength(1)
 
     const moved = await frozen()
@@ -283,7 +283,7 @@ describe('push and open', () => {
           branch: 'lingtai-team',
           main: 'main',
           frozenSha: OTHER,
-          prBranch: 'lingtai-team-pr-1',
+          prBranch: 'lingtai-team-pr-fffffff',
           tickets: [],
         },
       },
@@ -307,7 +307,7 @@ describe('push and open', () => {
           branch: 'lingtai-team',
           main: 'main',
           frozenSha: OTHER,
-          prBranch: 'lingtai-team-pr-1',
+          prBranch: 'lingtai-team-pr-fffffff',
           tickets: [],
         },
       },
@@ -375,7 +375,7 @@ describe('push and open', () => {
     const store = await frozen()
     const w = aWorld()
     const lane = createLandingLane()
-    const key = integrationStream('lingtai', 'lingtai-team-pr-1')
+    const key = integrationStream('lingtai', 'lingtai-team-pr-fffffff')
     const hold = Effect.runSync(Deferred.make<void>())
     const waited: unknown[] = []
     const p = ports(store, w)

@@ -95,7 +95,7 @@ describe('a PR in draft', () => {
   })
 
   it('requestSubmit refuses nothing-landed when no draft was found', () => {
-    const got = requestSubmit(null, 'team', 'lingtai', 'human:a', false)
+    const got = requestSubmit(null, 'team', 'lingtai', 'github', 'human:a', false)
     expect(got).toMatchObject({ kind: 'refused', reason: 'nothing-landed' })
   })
 })

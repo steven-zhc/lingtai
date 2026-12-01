@@ -793,9 +793,11 @@ export const freezePr = (ports: PrPorts, project: string, n: number): Effect.Eff
       yield* Effect.sleep(ports.landingWaitMs ?? 1000)
     }
 
-    // The PR branch is named once per freeze, so a retry reuses the answer. A name is taken if the remote has it or an
-    // earlier PR of this project recorded it (a merged PR's branch is usually deleted, and the mirror prunes it).
-    const base = `${personal}-pr-${n}`
+    // The PR branch is named by the frozen commit — `<personal>-pr-<sha7>`, never by Lingtai's own `n` — and recorded on
+    // `PrInProgress.prBranch`: a retry reuses the recorded name, and nothing rebuilds one from a sha. A name is taken if
+    // the remote has it or an earlier PR of this project recorded it (a merged PR's branch is usually deleted, and the
+    // mirror prunes it); the next free `-2`, `-3` is then used.
+    const base = `${personal}-pr-${frozenSha.slice(0, 7)}`
     const lsArgs = ['ls-remote', '--heads', 'origin', `refs/heads/${base}*`] as const
     const listed = yield* ports.remote(project, lsArgs)
     if (listed.code !== 0) return yield* refuse('git', gitSaid(lsArgs, listed))

@@ -64,7 +64,7 @@ function ports(store: EventStore, w: World, recipe: Recipe = team): PrPorts {
         number: 7,
         nodeId: 'PR_7',
         url: 'https://github.com/o/r/pull/7',
-        headRef: 'lingtai-team-pr-1',
+        headRef: 'lingtai-team-pr-fffffff',
         headSha: FROZEN,
         state: 'open',
         draft: true,
@@ -361,12 +361,12 @@ describe('a pr-fix landing on the PR branch (#1341)', () => {
       {
         type: 'TicketLanded',
         actor: 'conductor',
-        data: { mergeCommit: FIX, base: 'lingtai-team-pr-1' },
+        data: { mergeCommit: FIX, base: 'lingtai-team-pr-fffffff' },
       },
     ])
     // The integrator names the ticket by its stream id on the lane of the branch it landed on: that is where the sweep
     // finds the tickets to decide (#1395).
-    const lane = integrationStream('lingtai', 'lingtai-team-pr-1')
+    const lane = integrationStream('lingtai', 'lingtai-team-pr-fffffff')
     await store.append(lane, await store.head(lane), [
       {
         type: 'IntegrationSucceeded',
@@ -374,7 +374,7 @@ describe('a pr-fix landing on the PR branch (#1341)', () => {
         data: {
           ticketId: ticketStream('lingtai', '9' + issue),
           branch: 'agent/9' + issue,
-          base: 'lingtai-team-pr-1',
+          base: 'lingtai-team-pr-fffffff',
           mergeCommit: FIX,
         },
       },

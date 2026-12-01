@@ -92,6 +92,7 @@ import { askRefusal, continueTodayWith, liftAccountWith, setProjectPaused } from
 import { recipePath, ticketPath } from '@/lib/paths'
 import type { SaveRecipeState } from '@/lib/recipe-edit'
 
+import { hostOf } from '../lib/pr-page.ts'
 import { boardWriterOrNone } from '../lib/snapshot-writer.ts'
 
 /**
@@ -707,14 +708,16 @@ async function projectLock(verb: 'pause' | 'resume', project: string): Promise<A
 async function prRef(name: string, n: number) {
   const state = await registeredProject(name)
   const { recipe } = await currentRecipe(state)
-  return { recipe, ref: { project: name, n, mode: modeOf(recipe) } }
+  return { recipe, ref: { project: name, n, mode: modeOf(recipe), codeHost: hostOf(recipe) } }
 }
 
 export async function submitPrNow(input: { project: string }): Promise<ActionResult> {
   try {
     const state = await registeredProject(input.project)
     const { recipe } = await currentRecipe(state)
-    const answer = await Effect.runPromise(requestPrSubmit(input.project, modeOf(recipe), actor(), eventStore))
+    const answer = await Effect.runPromise(
+      requestPrSubmit(input.project, modeOf(recipe), hostOf(recipe), actor(), eventStore),
+    )
     revalidatePath('/', 'layout')
     return answer.kind === 'refused'
       ? { ok: false, detail: answer.detail }

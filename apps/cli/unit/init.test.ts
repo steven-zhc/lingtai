@@ -942,6 +942,7 @@ describe('lingtai init --github <owner>/<repo> runs the path lingtai add runs (#
     recipe: null,
     sandboxObserved: null,
     highestPr: null,
+    hosted: new Map(),
     version: 1,
     lastSeq: null,
   }

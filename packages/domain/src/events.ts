@@ -2584,7 +2584,7 @@ export const PrSubmitRefused = z.object({ reason: PrRefusalReason, detail: z.str
  * The freeze: `branch.personal` was read at one commit and the tickets that commit holds were recorded (0130 §5).
  *
  * `because` says what took the PR here; it is an enum so the tickets that take a PR through In progress again (a
- * `pr-fix` landing, a retry) add their own values. `prBranch` is `<branch.personal>-pr-<n>`.
+ * `pr-fix` landing, a retry) add their own values. `prBranch` is `<branch.personal>-pr-<sha7>`, `sha7` being the first seven characters of the frozen commit (a clash takes `-2`, `-3`); a PR frozen before 2026-11-30 keeps `<branch.personal>-pr-<n>`, and a reader takes the name from this field and never rebuilds it.
  *
  * @summary A PR's branch was frozen at one commit with the tickets it holds, and it is In progress.
  */
@@ -3042,6 +3042,14 @@ export const ProjectResumed = z.object({ project: z.string().min(1), by: z.strin
 export const ProjectPrNumbered = z.object({ n: z.number().int().positive() })
 
 /**
+ * PR `n` opened on the code host as host number `number`; appended in the same batch as `PrDraftOpened` (ADR 0131 §10).
+ * A second record for the same host number replaces the first.
+ *
+ * @summary Which PR a code-host number names.
+ */
+export const ProjectPrHosted = z.object({ n: z.number().int().positive(), number: z.number().int().positive() })
+
+/**
  * What a restarted daemon found that the log did not predict, and what it did.
  *
  * **Recorded, not quietly repaired.** A system that silently tidies up after
@@ -3297,6 +3305,7 @@ export const EVENTS = {
   ProjectPaused,
   ProjectResumed,
   ProjectPrNumbered,
+  ProjectPrHosted,
   PrDraftTicketAdded,
   PrSubmitRequested,
   PrSubmitRefused,
@@ -3440,6 +3449,7 @@ export const EVENT_AT = {
   ProjectPaused: ['outside'],
   ProjectResumed: ['outside'],
   ProjectPrNumbered: ['outside'],
+  ProjectPrHosted: ['outside'],
   PrDraftTicketAdded: ['outside'],
   PrSubmitRequested: ['outside'],
   PrSubmitRefused: ['outside'],

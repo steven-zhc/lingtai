@@ -23,6 +23,7 @@ import {
   prWaitOf,
   reducePr,
   summaryEditTransition,
+  type CodeHost,
 } from '@lingtai/domain'
 import { type Recipe, assigneeTakenFor, ceilingOf, prDestinationOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
 import { Effect } from 'effect'
@@ -50,6 +51,9 @@ import { type PrFixRead, claimedFixes, NOT_FIXING, fixingLines, fixingOf, unknow
 
 /** Whether the PR is pushed to GitHub: the recipe names no remote of its own (`prHostOf`, 0130 §5). */
 export const githubHosted = (recipe: Recipe): boolean => remoteOf(recipe) === null
+
+/** The same answer as `prHostOf`, as the domain's `CodeHost`. */
+export const hostOf = (recipe: Recipe): CodeHost => (githubHosted(recipe) ? 'github' : 'none')
 
 /** Whether the project's *tickets* are on GitHub (`source.tickets`): a different axis from where the PR is pushed. */
 export const ticketsOnGitHub = (recipe: Recipe): boolean => ticketSourceOf(recipe) === 'github'
@@ -897,7 +901,7 @@ export function prPage(input: PrPageInput): PrPageView {
     doNote = doNote === null ? unknownLine(fixing.unknown) : `${doNote} — ${unknownLine(fixing.unknown)}`
 
   // The summary and the generated rest.
-  const edit = summaryEditTransition(pr, 'team', project, { by: 'page', summary: 'x' })
+  const edit = summaryEditTransition(pr, 'team', project, hostOf(recipe), { by: 'page', summary: 'x' })
   const editedAt = last(events, (e) => e.type === 'PrSummaryEdited')?.at ?? null
   const notes: string[] = []
   if (pr.summaryNotWritten !== null) notes.push(`no summary: ${pr.summaryNotWritten}`)

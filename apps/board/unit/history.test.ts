@@ -386,6 +386,7 @@ const SAMPLES = {
     },
   ],
   ProjectPrNumbered: [{ n: 3 }],
+  ProjectPrHosted: [{ n: 3, number: 5 }],
   PluginFailed: [{ name: 'notify', eventType: 'TicketLanded', project: null, reason: 'boom' }],
 } satisfies { [K in EventType]: PayloadOf<K>[] }
 

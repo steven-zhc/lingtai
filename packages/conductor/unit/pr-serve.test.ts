@@ -22,7 +22,7 @@ import {
 
 const team = { mode: 'team', branch: { main: 'main', personal: 'lingtai-team' } } as unknown as Recipe
 const solo = { branch: { main: 'main', personal: 'lingtai-team' } } as unknown as Recipe
-const FROZEN = 'f'.repeat(40)
+const FROZEN = `38c5b7e${'0'.repeat(33)}`
 const MAIN = 'a'.repeat(40)
 
 async function landed(store: EventStore, issue: string, base = 'lingtai-team') {
@@ -128,7 +128,7 @@ describe('the freeze', () => {
 
     const pr = await state(store)
     expect(pr.status).toBe('in-progress')
-    expect(pr.prBranch).toBe('lingtai-team-pr-1')
+    expect(pr.prBranch).toBe('lingtai-team-pr-38c5b7e')
     expect(pr.frozenSha).toBe(FROZEN)
     expect(pr.tickets.map((t) => t.ticket)).toEqual(['1', '2'])
     expect(pr.tickets[0]).toEqual({ ticket: '1', mergeCommit: 'm1', title: 'ticket 1' })
@@ -281,14 +281,14 @@ describe('the freeze', () => {
     const store = createMemoryEventStore()
     await landed(store, '1')
     await request(store)
-    await serve(ports(store, { reachable: ['m1'], taken: ['lingtai-team-pr-1'] }))
-    expect((await state(store)).prBranch).toBe('lingtai-team-pr-1-2')
+    await serve(ports(store, { reachable: ['m1'], taken: ['lingtai-team-pr-38c5b7e'] }))
+    expect((await state(store)).prBranch).toBe('lingtai-team-pr-38c5b7e-2')
 
     const again = createMemoryEventStore()
     await landed(again, '1')
     await request(again)
-    await serve(ports(again, { reachable: ['m1'], taken: ['lingtai-team-pr-1', 'lingtai-team-pr-1-2'] }))
-    expect((await state(again)).prBranch).toBe('lingtai-team-pr-1-3')
+    await serve(ports(again, { reachable: ['m1'], taken: ['lingtai-team-pr-38c5b7e', 'lingtai-team-pr-38c5b7e-2'] }))
+    expect((await state(again)).prBranch).toBe('lingtai-team-pr-38c5b7e-3')
   })
 
   it('a merge-base exit other than 0 or 1 is git, never not-an-ancestor', async () => {

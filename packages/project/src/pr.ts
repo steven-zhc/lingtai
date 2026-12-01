@@ -9,6 +9,7 @@
  * `draftBatchFor` hands one batch to `landTicketEffect`, which writes it beside the ticket's own (0129 §5).
  */
 import {
+  type CodeHost,
   type Envelope,
   type PayloadOf,
   type PrState,
@@ -376,6 +377,7 @@ export type SubmitAnswer =
 export const requestPrSubmit = (
   project: string,
   mode: 'solo' | 'team',
+  codeHost: CodeHost,
   by: string,
   store: EventStore,
 ): Effect.Effect<SubmitAnswer, Error> =>
@@ -383,7 +385,7 @@ export const requestPrSubmit = (
     Effect.gen(function* () {
       const { prs, numbering } = yield* numberedPrs(project, store)
       const top = prs[prs.length - 1]
-      const decided = requestSubmit(openAmong(prs), mode, project, by, top?.status === 'draft')
+      const decided = requestSubmit(openAmong(prs), mode, project, codeHost, by, top?.status === 'draft')
       if (decided.kind === 'refused') return decided
       const target = draftOf(prs)
       // `listPrs` reads the streams one after another, so a PR read early may have moved while a later one was read.
@@ -539,20 +541,81 @@ export const recordPrPushed = (project: string, n: number, pushed: PayloadOf<'Pr
     (_state, appended) => appended,
   )
 
-/** The draft pull request is open on GitHub. Recorded once per pass through In progress. */
+/**
+ * The draft pull request is open on GitHub. Recorded once per pass through In progress: `PrDraftOpened` on the PR's
+ * stream and, **in the same `appendAll`**, `ProjectPrHosted` on the project's — which `n` the host's number names (ADR
+ * 0131 §10). Nothing is written when the PR is already opened, so a retry of the open step records the host number once.
+ *
+ * The project-stream write is pinned to the version read (the store has no *any version* append), so any append to it
+ * between the read and the write — a sandbox observation, a pause — fails the batch with a `ConcurrencyError`.
+ * `withOneRetry` runs the whole attempt again, the project version read inside it. When the number is not yet recorded
+ * the one project batch carries `ProjectPrNumbered` too (`numberBatch`), since two batches cannot share a stream.
+ */
 export const recordPrDraftOpened = (
   project: string,
   n: number,
   opened: PayloadOf<'PrDraftOpened'>,
   store: EventStore,
-) =>
-  transitionPr(
-    store,
-    project,
-    n,
-    (state) => draftOpenedTransition(state, opened),
-    (_state, appended) => appended,
+): Effect.Effect<boolean, Error> =>
+  withOneRetry(
+    Effect.gen(function* () {
+      const state = reducePr(yield* readPrEvents(project, n, store))
+      const next = draftOpenedTransition(state, opened)
+      if (next === null) return false
+      const numbering = yield* numberingOf(project, store)
+      const numbered = numberBatch(project, n, numbering)
+      const hosted: ToAppend = { type: 'ProjectPrHosted', actor: 'conductor', data: { n, number: opened.number } }
+      const own = { streamId: prStream(project, n), expectedVersion: state.version, events: [next] }
+      const onProject = {
+        streamId: projectStream(project),
+        expectedVersion: numbering.version,
+        events: [...numbered.flatMap((b) => b.events), hosted],
+      }
+      yield* Effect.tryPromise({ try: () => store.appendAll([own, onProject]), catch: (e) => e })
+      return true
+    }),
   )
+
+/** What a person typed to name a PR, and the PR it names. */
+export type PrAddress =
+  | { kind: 'pr'; n: number; by: 'host' | 'n'; alsoN?: number }
+  | { kind: 'next' }
+  | { kind: 'none' }
+
+/**
+ * The PR a person's id names (ADR 0131 §10): `next`, or a positive integer — a code-host number the project records
+ * (`ProjectPrHosted`) first, else a PR whose own `n` it is (`by: 'n'`). When both match the host wins and `alsoN` names
+ * the PR the number used to mean. A host number the project has not recorded (a PR opened before the record) is looked
+ * for on the PR streams `1..highest`, which is bounded by `highestPr`: **no probing**, so a project that records no
+ * highest answers by the record alone. Anything else is `none`, with nothing read. A failed read is the error, never
+ * `none`.
+ */
+export const prByAddress = (project: string, id: string, store: EventStore): Effect.Effect<PrAddress, Error> =>
+  Effect.gen(function* () {
+    if (id === 'next') return { kind: 'next' } as PrAddress
+    if (!/^[1-9][0-9]*$/.test(id)) return { kind: 'none' } as PrAddress
+    const number = Number(id)
+    if (!Number.isSafeInteger(number)) return { kind: 'none' } as PrAddress
+    const known = reduceProject(yield* readProjectEvents(project, store))
+    const highest = known.highestPr
+    let hostedN: number | null = known.hosted.get(number) ?? null
+    let named: PrState | null | undefined
+    if (hostedN === null && highest !== null) {
+      const prs = yield* readPrsUpTo(project, highest, store)
+      hostedN = prs.find((pr) => pr.host?.number === number)?.n ?? null
+      named = prs.find((pr) => pr.n === number) ?? null
+    }
+    if (named === undefined)
+      named = highest !== null && number <= highest ? yield* readPr(project, number, store) : null
+    if (hostedN !== null) {
+      return (
+        hostedN !== number && named !== null
+          ? { kind: 'pr', n: hostedN, by: 'host', alsoN: number }
+          : { kind: 'pr', n: hostedN, by: 'host' }
+      ) as PrAddress
+    }
+    return (named !== null ? { kind: 'pr', n: number, by: 'n' } : { kind: 'none' }) as PrAddress
+  })
 
 /** The `ci` step is passed over: the project has no CI on this PR. */
 export const recordPrCiSkipped = (project: string, n: number, skipped: PayloadOf<'PrCiSkipped'>, store: EventStore) =>
@@ -923,6 +986,8 @@ export interface PrRef {
   readonly project: string
   readonly n: number
   readonly mode: 'solo' | 'team'
+  /** Where the project's PRs open (`prHostOf(recipe)`): it names a PR in a refusal. */
+  readonly codeHost: CodeHost
 }
 
 /** What a request came to: appended for the conductor to serve, or the sentence that says why not. */
@@ -954,7 +1019,7 @@ export const grantPrRounds = (
   grant: { by: string; merging: 'main' | 'back' | 'outside'; commit: string },
   store: EventStore,
 ): Effect.Effect<PrRequestAnswer, Error> =>
-  requestOnPr(store, pr, (state) => grantTransition(state, pr.mode, pr.project, grant))
+  requestOnPr(store, pr, (state) => grantTransition(state, pr.mode, pr.project, pr.codeHost, grant))
 
 /** *Check again* (`lingtai pr retry`, #1314). */
 export const requestPrRetry = (
@@ -962,7 +1027,7 @@ export const requestPrRetry = (
   request: { by: string },
   store: EventStore,
 ): Effect.Effect<PrRequestAnswer, Error> =>
-  requestOnPr(store, pr, (state) => retryRequestTransition(state, pr.mode, pr.project, request.by))
+  requestOnPr(store, pr, (state) => retryRequestTransition(state, pr.mode, pr.project, pr.codeHost, request.by))
 
 /** *Back*: close the draft and return the PR's tickets to Draft (#1314). */
 export const requestPrBack = (
@@ -970,7 +1035,7 @@ export const requestPrBack = (
   request: { by: string },
   store: EventStore,
 ): Effect.Effect<PrRequestAnswer, Error> =>
-  requestOnPr(store, pr, (state) => backRequestTransition(state, pr.mode, pr.project, request.by))
+  requestOnPr(store, pr, (state) => backRequestTransition(state, pr.mode, pr.project, pr.codeHost, request.by))
 
 /** The conductor served a retry without a head to adopt: In progress starts again from its first step. */
 export const recordPrRetried = (project: string, n: number, store: EventStore) =>
@@ -1069,4 +1134,4 @@ export const editPrSummary = (
   edit: { by: string; summary: string },
   store: EventStore,
 ): Effect.Effect<PrRequestAnswer, Error> =>
-  requestOnPr(store, pr, (state) => summaryEditTransition(state, pr.mode, pr.project, edit))
+  requestOnPr(store, pr, (state) => summaryEditTransition(state, pr.mode, pr.project, pr.codeHost, edit))

@@ -12,7 +12,7 @@
  * Every answer a step cannot give is a wait the person reads; a step never fails (0130 §6: *the PR waits on you,
  * saying why, and nothing else stops*). This file imports `pr.ts`'s types and nothing of its values.
  */
-import { type ConflictEnd, type PrState, catchUpOwed, integrationStream, prStream } from '@lingtai/domain'
+import { type ConflictEnd, type PrState, catchUpOwed, integrationStream, prName, prStream } from '@lingtai/domain'
 import { PermissionDenied } from '@lingtai/github'
 import {
   readPr,
@@ -22,6 +22,7 @@ import {
   recordPrMergeBackFailed,
   recordPrMergedBack,
 } from '@lingtai/project'
+import { remoteOf } from '@lingtai/recipe'
 import { Effect, Result } from 'effect'
 
 import { landingLane } from './landing-lane.ts'
@@ -388,9 +389,17 @@ const mergeIntoPersonal = (
     let theirs: string = owedHead
     const fromName = back ? prBranch : main
     const checkId = back ? `pr-${n}-back` : `pr-${n}-catch-up`
+    // The commit is read on GitHub by people, so it carries the PR's name there (`PR #5`), never Lingtai's own `n`.
+    const named = prName(first, remoteOf(yield* ports.recipe(project)) === null ? 'github' : 'none')
+    // What is *written* is the name; what is *recognised* is also `PR ${n}`, which every catch-up before the name was written
+    // under: a push whose record was lost to a restart is found by its subject, and the restart may be the upgrade.
+    const namesOurs = [...new Set([named, `PR ${n}`])]
     const subjectOf = (commit: string) =>
-      back ? `Merge ${prBranch} into ${branch}` : `Merge ${main} at ${short(commit)} into ${branch} after PR ${n}`
-    const subjectTail = ` into ${branch} after PR ${n}`
+      back ? `Merge ${prBranch} into ${branch}` : `Merge ${main} at ${short(commit)} into ${branch} after ${named}`
+    const subjectsOurs = (commit: string) =>
+      back
+        ? [subjectOf(commit)]
+        : namesOurs.map((name) => `Merge ${main} at ${short(commit)} into ${branch} after ${name}`)
     const failed = (
       why: 'conflict' | 'red' | 'unknown' | 'lost-push' | 'locked',
       detail: string,
@@ -492,8 +501,9 @@ const mergeIntoPersonal = (
           '--parents',
           back ? '--format=%H %P' : '--format=%H %P%x09%s',
           '--fixed-strings',
-          '--grep',
-          back ? subjectOf(theirs) : subjectTail,
+          ...(back
+            ? ['--grep', subjectOf(theirs)]
+            : namesOurs.flatMap((name) => ['--grep', ` into ${branch} after ${name}`])),
           '-n',
           '200',
           personalSha,
@@ -510,7 +520,7 @@ const mergeIntoPersonal = (
           const ours = back
             ? second === theirs
             : subject !== undefined &&
-              subject === subjectOf(second) &&
+              subjectsOurs(second).includes(subject) &&
               (yield* isAncestor(ports, project, second, mainTip))
           if (!ours) continue
           // A merge of this head under our subject is the push that landed whose record was lost: it is recorded as
