@@ -34,7 +34,7 @@ Seven sizes for text, and one for display figures, each a variable in `:root`:
 | `--fs-md` | 13.5px | body text (the `body` default) |
 | `--fs-lg` | 16px | a card's own large title |
 | `--fs-xl` | 20px | an object page's title |
-| `--fs-2xl` | 28px | a large figure inside a panel |
+| `--fs-2xl` | 28px | a large figure inside a panel; an error page's title |
 | `--fs-display` | 56px | a display figure only: `/landed`'s day, the report's hero numbers, an empty *Waiting on you* |
 
 No `rem`, `em` or fractional size, and nothing under 10px. A size between
@@ -105,6 +105,50 @@ mono `--muted` line of facts.
 people open the page (#80, #87, #89, #94), so it is not a small tag. It leads
 the title line at 20px weight 700 in its state's colour, followed by the
 title.
+
+## Error pages
+
+An error page **replaces the whole content area**; a single block of a page
+that cannot be read is not an error page and is not covered here. The four
+cases (an unknown project, an unknown object in a known project, a page that
+threw, the log unreadable) share one layout. Every value is a variable from
+*Colour*, so in dark mode the page takes the variables' dark values.
+
+**The bar.** A not-found page (404) draws the bar as every page does. A page
+that threw (500) or an unreadable log (503) draws a minimal bar: *Lingtai /
+<project from the address>* as links, with no health dot and no menus, because
+the error boundary is a client component and cannot render the server bar.
+
+**The column.** Centred in the content area, at most 560px wide, 14px between
+its parts, top to bottom:
+
+1. **Icon**: a 64px round, the glyph about 30px inside it. This size is
+   described here and is not a named size. A 404 draws a magnifier in `--muted`
+   on `--surface-2`; a 500 or 503 draws a warning triangle in `--fail` on
+   `--fail-soft`.
+2. **Label line**: 11px mono, weight 600, upper case, `letter-spacing: 0.08em`.
+   *not found · 404* in `--muted`; *error · 500* and *unavailable · 503* in
+   `--fail`.
+3. **Title**: one sentence, `--fs-2xl` 28px sans, weight 700, line-height 1.25,
+   `--ink` (*No project called xxd*, *This page broke*, *Lingtai cannot read its
+   log*).
+4. **Explanation**: one line, 16px, `--ink-2`.
+5. **Two buttons**: one secondary and one primary, never two primaries (*Buttons*).
+6. **Details**: a collapsed `<details>` titled *Why, and what else you can do*,
+   drawn as a panel (`--surface`, `1px solid var(--rule)`, `--radius`) in 12px
+   text. It holds the longer help and, last, one 10px mono `--muted` line of
+   technical facts: the address, the time, the digest or the number of tries,
+   the board's commit. Never a stack trace.
+
+| case | icon | label | secondary | primary |
+|---|---|---|---|---|
+| unknown project, unknown object | magnifier | *not found · 404* | *Add a repository* | **All projects** |
+| a page that threw | warning triangle | *error · 500* | *Copy lingtai doctor* | **Try again** |
+| the log unreadable | warning triangle | *unavailable · 503* | *Copy lingtai doctor* | **Try again** |
+
+So a 503 gets the warning triangle in `--fail` on `--fail-soft`, and its label
+in `--fail`. Amber is never used on an error page: amber is *a person is waited
+on*, and an error page waits on nobody.
 
 ## The task page's blocks
 
