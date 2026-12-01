@@ -286,7 +286,8 @@ branch, the review's changes, and the merge back. One topic, one ADR.
     - **Merged: the personal branch catches up with `main`, once.** After the
       PR is recorded merged, the tip of `origin/<branch.main>`, read after a
       fetch in the landing lane's turn, is merged into `branch.personal` under
-      `Merge <main> at <sha7> into <personal> after PR <n>`, built, and pushed to
+      `Merge <main> at <sha7> into <personal> after <the PR's name>` (`after PR #5`,
+      or `after PR 3` with no code host: people read the commit on GitHub), built, and pushed to
       `refs/heads/<personal>` and nothing that names `branch.main`. It is the
       merge back's machinery with `main`'s tip as the commit: a push whose record
       was lost is found in the branch's history and recorded; a conflict or a red

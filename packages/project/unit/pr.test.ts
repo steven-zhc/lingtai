@@ -170,7 +170,7 @@ describe('requestPrSubmit', () => {
     expect(await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))).toMatchObject({
       kind: 'refused',
       reason: 'open-pr',
-      detail: expect.stringContaining('PR 1 of lingtai'),
+      detail: expect.stringContaining('the PR being submitted is open'),
     })
     expect(await heads(store)).toEqual(before)
 
