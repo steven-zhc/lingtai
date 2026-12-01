@@ -232,12 +232,12 @@ export interface StoppingPorts {
   now?: () => number
 }
 
-/** Names each PR a drain waits for: `PR 1 of comic-r3 at sync`. */
+/** Names each PR a drain waits for: `PR #5 of comic-r3 at sync`. */
 export function describeWalks(walks: readonly PrWalking[]): string[] {
   return walks.map((w) =>
     w.unread
-      ? `PR ${w.n} of ${w.project} (its step could not be read)`
-      : `PR ${w.n} of ${w.project}${w.step === null ? '' : ` at ${w.step}`}`,
+      ? `${w.name} of ${w.project} (its step could not be read)`
+      : `${w.name} of ${w.project}${w.step === null ? '' : ` at ${w.step}`}`,
   )
 }
 
