@@ -45,8 +45,7 @@ describe('per-project rows name their project', () => {
   })
 })
 
-const failFor = (project: string): CheckResult =>
-  limitsRow(project, recipe, { id: 'codex', enforces: ['wall'] } as never)
+const failFor = (project: string): CheckResult => limitsRow(project, recipe, { id: 'codex', enforces: [] } as never)
 
 describe('scoping the summary and the next step', () => {
   it("project B's failing limits row leaves A at zero problems and no next", () => {
