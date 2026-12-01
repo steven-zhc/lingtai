@@ -2335,13 +2335,33 @@ describe('the worktree after a review (#587)', () => {
     await expect(action.run(context)).rejects.toThrow(/the runtime fell over.*the reviewer changed the worktree/)
   })
 
-  it('throws when the restore fails, naming both failures when the review had thrown too', async () => {
-    const passing = withRestore(
+  it('keeps the verdict, findings and spend when the restore fails after a passing review (#1599)', async () => {
+    const { action } = withRestore(
       async () => ({ failed: 'index.lock exists' }),
       reviewer(outcome({ text: '{"findings":[]}' })),
     )
-    await expect(passing.action.run(context)).rejects.toThrow(/could not be restored.*index\.lock exists/)
+    const result = await action.run(context)
 
+    expect(result.verdict).toBe('passed')
+    expect(result.spent).toBeDefined()
+    expect(result.restoreFailed).toMatch(/could not be restored.*index\.lock exists/)
+    expect(result.evidence).toMatch(/could not be restored.*index\.lock exists$/)
+  })
+
+  it('keeps a refusal and its finding when the restore fails (#1599)', async () => {
+    const refusing = outcome({ text: JSON.stringify({ findings: [finding()] }) })
+    const plain = await actionWith(refusing).run(context)
+    const { action } = withRestore(async () => ({ failed: 'index.lock exists' }), reviewer(refusing))
+    const result = await action.run(context)
+
+    expect(result.verdict).toBe('failed')
+    expect(result.findings).toEqual(plain.findings)
+    expect(result.spent).toBeDefined()
+    expect(result.restoreFailed).toMatch(/index\.lock exists/)
+    expect(result.evidence).toMatch(/could not be restored.*index\.lock exists$/)
+  })
+
+  it('throws when the restore fails and the review had thrown too, naming both failures', async () => {
     const both = withRestore(async () => ({ failed: 'index.lock exists' }), throwing)
     await expect(both.action.run(context)).rejects.toThrow(/index\.lock exists.*the runtime fell over/)
   })
