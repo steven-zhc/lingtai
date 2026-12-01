@@ -338,6 +338,8 @@ export interface PrPageView {
     readonly host: { readonly label: string; readonly href: string } | null
   }
   readonly sub: string
+  /** The ⓘ of the spend `sub` carries: the breakdown, the model or `auto`, and why. Absent when it says nothing more. */
+  readonly subTitle?: string
   readonly poster: {
     readonly word: string
     /** The tag's colour, from the status and not the display word: `requested` says SUBMITTED but is the queued card. */
@@ -490,7 +492,14 @@ const UNREADABLE = 'spend could not be read'
 /** Facts' Spend: the total, then each part. A part that could not be read says so and the part that was read is still drawn. */
 function spendFact(input: Pick<PrPageInput, 'spend' | 'spendParts'>): { value: string; title?: string } {
   const parts = input.spendParts
-  const title = input.spend === null ? undefined : billTitle(input.spend)
+  // The total's own ⓘ; a total that could not be read leaves the parts that could, each explaining itself.
+  const title =
+    input.spend === null
+      ? [parts?.tickets, parts?.pr]
+          .flatMap((b) => (b === null || b === undefined ? [] : [billTitle(b)]))
+          .filter((t): t is string => t !== undefined)
+          .join('\n') || undefined
+      : billTitle(input.spend)
   const withTitle = (value: string) => (title === undefined ? { value } : { value, title })
   const named = (word: string, bill: Bill | null | undefined) =>
     bill === undefined ? [] : [bill === null ? `${word} could not be read` : `${word} ${billText(bill)}`]
@@ -972,6 +981,7 @@ export function prPage(input: PrPageInput): PrPageView {
     ]
       .filter((x): x is string => x !== null)
       .join(' · '),
+    ...(input.spend === null || billTitle(input.spend) === undefined ? {} : { subTitle: billTitle(input.spend)! }),
     poster,
     strip: stripOf(pr),
     drawing: drawingOf(pr, events, input, main, personal),

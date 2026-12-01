@@ -495,6 +495,22 @@ describe('a line of history', () => {
       expect(agent.who).toBe('triage')
     })
 
+    it('gives a RunSpent of unpriced tokens the model, auto and the breakdown as its title, and a long RunFinished minutes', () => {
+      const copilot = {
+        for: { _tag: 'Triage', waitId: 'w' },
+        runtime: 'copilot',
+        turns: 22,
+        durationMs: 250_000,
+        costUsd: null,
+        usage: [{ tokens: { fresh: 71_596, output: 3_401 } }],
+      }
+      const spent = line(e('RunSpent', copilot))
+      expect(spent.summary).toContain('model auto')
+      expect(spent.summaryTitle).toContain('model chosen by the agent; it does not say which')
+      expect(spent.summaryTitle).toContain('fresh 71,596 · output 3,401')
+      expect(line(e('RunFinished', { exitCode: 0, turns: 22, durationMs: 250_000 })).summary).toBe('22 turns, 4m 10s')
+    })
+
     it('prints the money of a RunSpent as a bill, and an unknown cost as unknown', () => {
       const judge = {
         for: { _tag: 'Triage', waitId: 'w' },

@@ -371,6 +371,15 @@ describe('an unpriced run shows its tokens, never $0 and never unknown (#1604)',
     expect(lines[1]).toContain('gpt-6-sol is not on the rate card, which refreshes daily')
   })
 
+  it('does not say a listed model is off the card because another entry made the row unpriced', () => {
+    const sonnet = [{ model: 'claude-sonnet-5', tokens: { fresh: 5, output: 1 } }]
+    const bill = billOf([row({ costUsd: null, runtime: 'codex', usage: [...sonnet, ...codex] })]).Work
+    const lines = billTitle(bill)!.split('\n')
+    expect(lines[0]).toContain('claude-sonnet-5:')
+    expect(lines[0]).not.toContain('not on the rate card')
+    expect(lines[1]).toContain('gpt-6-sol is not on the rate card, which refreshes daily')
+  })
+
   it('a run with no usage and a run with no row stay the word, beside the tokens as + N unpriced', () => {
     const bill = addBill(billOf([row({ costUsd: null, usage: copilot })]).Work, unknownBill(1))
     expect(billText(bill)).toBe('302k in · 3.4k out + 1 unpriced')

@@ -54,11 +54,18 @@ describe('the breakdown and the model', () => {
     expect(wideTokens(copilot)).toBe('fresh 71,596 · cache read 230,912 · cache write 0 · output 3,401 · model auto')
     expect(wideTokens(codex)).toContain('model gpt-6-sol')
     expect(tokenLines(copilot)[0]).toContain('model chosen by the agent; it does not say which')
-    expect(tokenLines(codex)[0]).toContain('gpt-6-sol is not on the rate card, which refreshes daily')
+    expect(tokenLines(codex, new Set(['gpt-6-sol']))[0]).toContain(
+      'gpt-6-sol is not on the rate card, which refreshes daily',
+    )
   })
   it('keeps one line per model in a mixed bill and sums the narrow form', () => {
     const both = addUsage(copilot, codex)
     expect(tokenLines(both)).toHaveLength(2)
+    // Only the model unpricedReason named is said to be off the card; claude-sonnet-5 is on it.
+    const mixed = addUsage([{ model: 'claude-sonnet-5', tokens: { fresh: 5 } }], codex)
+    const lines = tokenLines(mixed, new Set(['gpt-6-sol']))
+    expect(lines[0]).not.toContain('not on the rate card')
+    expect(lines[1]).toContain('gpt-6-sol is not on the rate card')
     expect(narrowTokens(both)).toBe('588k in · 6.2k out')
     expect(wideTokens(both)).toContain('model auto, gpt-6-sol')
   })

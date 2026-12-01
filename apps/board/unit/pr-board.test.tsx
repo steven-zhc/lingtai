@@ -446,6 +446,23 @@ describe('prBoard', () => {
     expect(card.byHand.at(-1)).toContain('lingtai pr retry p')
   })
 
+  it("a waiting card with unpriced tokens carries the model and breakdown as the line's title", () => {
+    const p = pr(4, {
+      status: 'waiting',
+      wait: { step: 'sync', reason: 'sync-conflict', detail: 'c', headSha: 'h' },
+    })
+    const bill = {
+      ...emptyBill(),
+      unknown: 1,
+      usage: [{ tokens: { fresh: 71_596, cacheRead: 230_912, output: 3_401 } }],
+      why: ['no model recorded'],
+    }
+    const card = cards(prBoard({ ...input([{ n: 4, pr: p }]), spend: new Map([[4, bill]]) }), 'waiting')[0]!
+    const line = card.sub.find((s) => s.includes('302k in · 3.4k out'))!
+    expect(card.subTitles?.[line]).toContain('model chosen by the agent; it does not say which')
+    expect(card.subTitles?.[line]).toContain('fresh 71,596 · cache read 230,912 · output 3,401')
+  })
+
   it('titles a wait that sync-unknown ended at outside by the step, not sync', () => {
     const p = pr(1, {
       status: 'waiting',

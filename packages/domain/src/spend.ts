@@ -182,13 +182,22 @@ export function wideTokens(usage: Usage): string | undefined {
 /** What a title says of a run whose runtime named no model. */
 export const AUTO_SENTENCE = 'model chosen by the agent; it does not say which'
 
-/** One line per usage entry — its own breakdown, its model or `auto`, and why nothing priced it. */
-export function tokenLines(usage: Usage): string[] {
+/**
+ * One line per usage entry — its own breakdown, its model or `auto`, and why nothing priced it.
+ *
+ * `unlisted` is the models `unpricedReason` named: the ones that made a row unpriced. A named model
+ * not in it is not the cause, and says only that another entry in its row was.
+ */
+export function tokenLines(usage: Usage, unlisted: ReadonlySet<string> = new Set()): string[] {
   return usage.flatMap((entry) => {
     const breakdown = tokenBreakdown(entry.tokens)
     if (breakdown === undefined) return []
     const why =
-      entry.model === undefined ? AUTO_SENTENCE : `${entry.model} is not on the rate card, which refreshes daily`
+      entry.model === undefined
+        ? AUTO_SENTENCE
+        : unlisted.has(entry.model)
+          ? `${entry.model} is not on the rate card, which refreshes daily`
+          : `${entry.model} is not why this was unpriced`
     return [`${modelOf(entry)}: ${breakdown} — ${why}`]
   })
 }

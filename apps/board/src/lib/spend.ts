@@ -25,7 +25,7 @@
  * an unknown run in it.** A total is a floor (0110 §2) and every reader says so.
  */
 import { fetchedNote } from '@lingtai/conductor'
-import { NO_USAGE_REASON, REPRICED_REASON, unpricedReason } from '@lingtai/domain/rate-card'
+import { NO_USAGE_REASON, REPRICED_REASON, unpricedModels, unpricedReason } from '@lingtai/domain/rate-card'
 import { addUsage, narrowTokens, tokenLines, wideTokens, type Usage } from '@lingtai/domain/spend'
 import { readLag, readSpend, type SpendRow } from '@lingtai/projector'
 
@@ -51,6 +51,8 @@ export interface Bill {
   unknown: number
   /** The unpriced rows' usage, summed with `addUsage` — what a bill with no money in it shows instead (0110 §7). */
   usage: Usage
+  /** The models the rate card has no price for, across the unpriced runs — which entries `why`'s one reason per run does not name. */
+  unlisted: string[]
   /** One reason per unpriced run (`unpricedReason`, or the no-row sentence). */
   why: string[]
 }
@@ -59,7 +61,7 @@ export interface Bill {
 export const NO_SPEND_REASON = 'no spend recorded for this attempt'
 
 export function emptyBill(): Bill {
-  return { reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 0, usage: [], why: [] }
+  return { reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 0, usage: [], unlisted: [], why: [] }
 }
 
 /** Two bills, added — the one arithmetic this file does more than once. */
@@ -71,6 +73,7 @@ export function addBill(a: Bill, b: Bill): Bill {
     ...((a.fetched ?? 0) + (b.fetched ?? 0) > 0 ? { fetched: (a.fetched ?? 0) + (b.fetched ?? 0) } : {}),
     unknown: a.unknown + b.unknown,
     usage: addUsage(a.usage, b.usage),
+    unlisted: [...new Set([...a.unlisted, ...b.unlisted])],
     why: [...a.why, ...b.why],
   }
 }
@@ -83,6 +86,7 @@ export function unknownBill(count: number): Bill {
     estimates: [],
     unknown: count,
     usage: [],
+    unlisted: [],
     why: Array.from({ length: count }, () => NO_SPEND_REASON),
   }
 }
@@ -176,6 +180,7 @@ export function billOf(rows: readonly SpendRow[]): Record<Purpose, Bill> {
     bill.unknown += 1
     bill.usage = addUsage(bill.usage, row.usage)
     // The board reads no rate snapshot (`daySpend`'s default): a model priced since the row was reduced reads as "not on the card" until a rebuild.
+    bill.unlisted = [...new Set([...bill.unlisted, ...unpricedModels(row, [])])]
     bill.why.push(unpricedReason(row, []))
   }
   return bills
@@ -239,7 +244,7 @@ export function billText(bill: Bill, options: { fetchedNote?: boolean; width?: B
  */
 export function billTitle(bill: Bill): string | undefined {
   if (bill.unknown === 0) return undefined
-  const lines = tokenLines(bill.usage)
+  const lines = tokenLines(bill.usage, new Set(bill.unlisted))
   const counts = new Map<string, number>()
   for (const w of bill.why) {
     if (w === NO_USAGE_REASON || w === NO_SPEND_REASON || w === REPRICED_REASON) counts.set(w, (counts.get(w) ?? 0) + 1)

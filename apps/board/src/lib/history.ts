@@ -46,13 +46,13 @@ import {
 import type { SystemLine } from '@lingtai/domain'
 import { parsePrStream } from '@lingtai/domain'
 import type { ClaimShape } from '@lingtai/domain'
-import { unpricedReason } from '@lingtai/domain/rate-card'
+import { unpricedModels, unpricedReason } from '@lingtai/domain/rate-card'
 import { Usage } from '@lingtai/domain/spend'
 import { adviceResolution } from '@lingtai/domain/wait'
 
 import { sourceOfPayloadDocument, type DocumentSource } from './markdown.ts'
 import { RESOLUTION_COPY } from './resolution-copy.ts'
-import { billText, emptyBill, unknownBill, type Bill } from './spend.ts'
+import { billText, billTitle, emptyBill, unknownBill, type Bill } from './spend.ts'
 import { presentCause } from './triage-cause.ts'
 
 /** One row: the four columns, plus everything the disclosure shows. */
@@ -137,7 +137,7 @@ export interface LineContext {
   systemLine?: (waitId: string) => SystemLine | undefined
 }
 
-/** What a formatter reads besides its payload; `unknown` collects the ids it could not name. */
+/** What a formatter reads besides its payload; `unknown` collects the ids it could not name, and the lines a title explains (a bill's ⓘ). */
 interface Reading extends LineContext {
   streamId: string
   unknown: Set<string>
@@ -183,6 +183,15 @@ function repoPath(path: string): string {
 
 function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`
+}
+
+/** `1.2 s` under a minute, then `4m 10s`, then `1h 02m`. */
+function runLength(ms: number): string {
+  if (ms < 60_000) return seconds(ms)
+  const total = Math.round(ms / 1000)
+  const m = Math.floor(total / 60)
+  if (m < 60) return `${m}m ${total % 60}s`
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
 /** What a row says when the sentence could not be built; the fields are in the open row. */
@@ -427,7 +436,7 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
       : `${need(d, 'action')}: refusals could not be read`
   },
   // No dollar figure: `RunFinished` carries none since #502, and `RunSpent` beside it says what the run cost.
-  RunFinished: (d) => `${need(d, 'turns')} turns, ${seconds(Number(d['durationMs'] ?? 0))}`,
+  RunFinished: (d) => `${need(d, 'turns')} turns, ${runLength(Number(d['durationMs'] ?? 0))}`,
 
   // ----------------------------------------------------------------- gate --
   /**
@@ -479,8 +488,17 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
       typeof d['costUsd'] === 'number'
         ? { ...emptyBill(), reportedCents: Math.round(d['costUsd'] * 100), reportedRuns: 1 }
         : parsed.success
-          ? { ...emptyBill(), unknown: 1, usage, why: [unpricedReason({ at: new Date(0), usage }, [])] }
+          ? {
+              ...emptyBill(),
+              unknown: 1,
+              usage,
+              unlisted: unpricedModels({ at: new Date(0), usage }, []),
+              why: [unpricedReason({ at: new Date(0), usage }, [])],
+            }
           : unknownBill(1)
+    // The ⓘ goes to the row's title: the breakdown, the model or `auto`, and why nothing priced it.
+    const title = billTitle(bill)
+    if (title !== undefined) r.unknown.add(title)
     return (
       `${upper(spentBy(d, r))}: ${turns} turn${turns === 1 ? '' : 's'}, ${seconds(Number(d['durationMs'] ?? 0))}` +
       ` · cost ${billText(bill, { width: 'wide' })}`
@@ -1097,7 +1115,7 @@ export function toLine(event: Envelope, ctx: LineContext): HistoryLine {
     actor: event.actor,
     who: whoOf(event, ctx),
     summary: said,
-    summaryTitle: unknown.join(' '),
+    summaryTitle: unknown.join('\n'),
     seq: String(event.seq),
     streamId: event.streamId,
     version: event.version,

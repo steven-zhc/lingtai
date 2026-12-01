@@ -220,7 +220,7 @@ export function PrDetail({
               {view.header.host.label}
             </a>
           ),
-          view.sub,
+          view.subTitle === undefined ? view.sub : <span title={view.subTitle}>{view.sub}</span>,
         ])}
       />
       <div className="prp-grid">

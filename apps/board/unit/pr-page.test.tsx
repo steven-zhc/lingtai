@@ -340,6 +340,7 @@ describe('in review, merged, closed', () => {
       ...emptyBill(),
       unknown: 1,
       usage: [{ model: 'gpt-6-sol', modelFrom: 'config' as const, tokens: { fresh: 286_000, output: 4_000 } }],
+      unlisted: ['gpt-6-sol'],
       why: ['gpt-6-sol'],
     }
     const own = { ...emptyBill(), reportedCents: 16, reportedRuns: 1 }
@@ -348,6 +349,19 @@ describe('in review, merged, closed', () => {
     expect(fact?.value).toBe('$0.16 + 286k in · 4k out unpriced · tickets 286k in · 4k out · PR runs $0.16')
     expect(fact?.title).toContain('gpt-6-sol is not on the rate card')
     expect(v.sub).toContain('$0.16 + 286k in · 4k out unpriced so far')
+    expect(v.subTitle).toContain('gpt-6-sol is not on the rate card')
+  })
+  it('a part that could not be read leaves the other part its explanation', () => {
+    const copilot = {
+      ...emptyBill(),
+      unknown: 1,
+      usage: [{ tokens: { fresh: 71_596, output: 3_401 } }],
+      why: ['no model recorded'],
+    }
+    const v = page(review, { spend: null, spendParts: { tickets: copilot, pr: null } })
+    const fact = v.facts.find((f) => f.label === 'Spend')
+    expect(fact?.value).toContain('tickets 71k in · 3.4k out')
+    expect(fact?.title).toContain('model chosen by the agent; it does not say which')
   })
   it('a part that could not be read says so and the part that was read is still drawn', () => {
     const own = { ...emptyBill(), reportedCents: 16, reportedRuns: 1 }
