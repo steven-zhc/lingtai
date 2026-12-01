@@ -1762,12 +1762,15 @@ function passRefusals(load: LoadProjects = () => loadProjectsEffect()): Effect.E
         ),
       { concurrency: 'unbounded' },
     )
-    return refusalsRow(read)
+    return refusalsRow(
+      read,
+      refusing.map((p) => p.project!),
+    )
   })
 }
 
 /** The row for the projects refused, graded apart from the reads that found them. */
-export function refusalsRow(read: ReturnType<typeof describeRefusal>[]): CheckResult {
+export function refusalsRow(read: ReturnType<typeof describeRefusal>[], projects?: readonly string[]): CheckResult {
   const name = 'conductor: refusals on the log'
   const failing = read.filter((r) => r.status === 'fail')
   const restarts = failing.length > 0 && failing.every((r) => r.restartAnswers)
@@ -1780,6 +1783,8 @@ export function refusalsRow(read: ReturnType<typeof describeRefusal>[]): CheckRe
     // refused by code older than this checkout. A refusal by the code here
     // would refuse again after the restart, and still gates it.
     ...(restarts ? { restartAnswers: true, fix: RESTART_FIX } : {}),
+    // The refused projects: a setup counts the row only when its own project is among them (#1592).
+    ...(projects !== undefined ? { projects } : {}),
   }
 }
 
