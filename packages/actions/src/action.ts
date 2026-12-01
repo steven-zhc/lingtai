@@ -951,7 +951,14 @@ export function fromPromiseAction(action: Action): ActionPort {
 }
 
 /** `PipelineOptions` over ports. `emit` and `recordPrompt` stay promises: they are the pass's own. */
-export type PortPipelineOptions = Omit<PipelineOptions, 'actions'> & { actions: readonly ActionPort[] }
+export type PortPipelineOptions = Omit<PipelineOptions, 'actions'> & {
+  actions: readonly ActionPort[]
+  /**
+   * Puts the worktree back after a review whose own restore failed (#1599): answers null when it is back, or the
+   * sentence of what is wrong. Without it a passed review that left the reviewer's tree stops the pipeline.
+   */
+  putBack?: () => Effect.Effect<string | null>
+}
 
 /**
  * Runs the actions in recipe order and stops at the first failure.
@@ -1226,15 +1233,22 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
 
       if (result.verdict === 'passed') {
         // **A passed review whose restore failed leaves the reviewer's tree, and the next action must not read
-        // it** (#587, #1599): a second reviewer would approve code the restore then removes. The pipeline stops;
-        // the verdict stays in `results`, and the conductor puts the tree back before anything runs again.
+        // it** (#587, #1599): a second reviewer would approve code the restore then removes. Put the tree back
+        // and go on when that works; stop only when it does not, or when nothing here can put it back. The verdict
+        // stays in `results` either way, and the conductor resets again before anything else runs.
         if (result.restoreFailed === undefined || index === actions.length - 1) continue
+        const problem = options.putBack === undefined ? 'nothing here can reset the worktree' : yield* options.putBack()
+        if (problem === null) continue
         return {
           ok: false,
           failedAt: null,
           heldAt: null,
           neverRanAt: null,
-          didNotFinishAt: { action: action.name, detail: result.restoreFailed, because: 'worktree-not-restored' },
+          didNotFinishAt: {
+            action: action.name,
+            detail: `${result.restoreFailed}; ${problem}`,
+            because: 'worktree-not-restored',
+          },
           askedAt: null,
           results,
           skipped: actions.slice(index + 1).map((a) => a.name),

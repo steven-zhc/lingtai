@@ -119,6 +119,36 @@ describe('runActionPipeline', () => {
     expect(result.skipped).toEqual(['second reviewer'])
   })
 
+  it('goes on to the next reviewer when the worktree is put back after a failed restore (#1599)', async () => {
+    let secondRan = false
+    const first: Action = {
+      name: 'first reviewer',
+      kind: 'run',
+      yields: 'verdict',
+      run: async () => ({ ...PASSED, restoreFailed: 'the worktree could not be restored' }),
+    }
+    const second: Action = {
+      name: 'second reviewer',
+      kind: 'run',
+      yields: 'verdict',
+      run: async () => {
+        secondRan = true
+        return PASSED
+      },
+    }
+    const result = await Effect.runPromise(
+      runActionPipelineEffect({
+        step: 'review',
+        actions: [first, second].map(fromPromiseAction),
+        context: ctx,
+        emit: () => {},
+        putBack: () => Effect.succeed(null),
+      }),
+    )
+    expect(secondRan).toBe(true)
+    expect(result.ok).toBe(true)
+  })
+
   it('rejects with the very error an emit rejected with', async () => {
     const error = new Error('append refused')
     const spent: Action = {

@@ -1454,6 +1454,15 @@ export function outcomeOf(end: AttemptEnd): TerminalOutcome {
   }
 }
 
+/** What is wrong with a reset after a review's failed restore, or null when HEAD is the head that was reviewed (#1599). */
+function resetProblemAt(onSha: string, back: { readonly head: string } | { readonly failed: string }): string | null {
+  return 'failed' in back
+    ? `the reset also failed: ${back.failed}`
+    : back.head === onSha
+      ? null
+      : `the reset left HEAD at ${back.head.slice(0, 7)} and the review was of ${onSha.slice(0, 7)}`
+}
+
 /**
  * **`admit` through `end`, in order, driven by the recipe — `claim` is
  * `claimStep`'s, called before this** (0120 §6, `#463`).
@@ -1593,11 +1602,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
     let unrestored: string | null = null
     /** What is wrong with a reset after a failed restore, or null when the tree is back at the head that was reviewed (#1599). */
     const resetProblem = (back: { readonly head: string } | { readonly failed: string }): string | null =>
-      'failed' in back
-        ? `the reset also failed: ${back.failed}`
-        : back.head === onSha
-          ? null
-          : `the reset left HEAD at ${back.head.slice(0, 7)} and the review was of ${onSha.slice(0, 7)}`
+      resetProblemAt(onSha, back)
     let recheck: readonly ActionFinding[] = options.from?.findings ?? options.context.recheck ?? []
     /** What landed on the base, for the review after a `base-moved` merge (#594); cleared by the first fix round after a review has seen it. */
     let landedOnBase: {
@@ -3228,6 +3233,12 @@ function runVisit(
       const result = yield* runActionPipelineEffect({
         step: spec.step,
         actions: pipelineActions,
+        // A passed review whose restore failed: reset here, so a second reviewer reads the head and not the leftovers.
+        putBack: () =>
+          Effect.gen(function* () {
+            if (options.resetToHead === undefined) return 'this attempt was handed no way to reset the worktree'
+            return resetProblemAt(reaching.context.onSha, yield* options.resetToHead())
+          }),
         ...(waived === undefined ? {} : { waived }),
         ...(readClippedKept === undefined ? {} : { kept: readClippedKept }),
         /**

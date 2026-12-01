@@ -149,7 +149,7 @@ describe('restoreAfterReview (#587)', () => {
     expect(asked).toEqual([
       ['rev-parse', 'HEAD'],
       ['status', '--porcelain', '-z', '--untracked-files=all'],
-      ['symbolic-ref', '-q', 'HEAD'],
+      ['update-ref', '--no-deref', 'HEAD', 'abc123'],
     ])
   })
 
@@ -313,25 +313,25 @@ describe('resetToHead (#1245)', () => {
       ['checkout', '--', '.'],
       ['clean', '-ffd', '-e', `/${PLANT}`],
       ['rev-parse', 'HEAD'],
-      ['symbolic-ref', '-q', 'HEAD'],
+      ['update-ref', '--no-deref', 'HEAD', 'abc123'],
     ])
     // Ignored files stay: nothing here may pass -x or -X.
     expect(asked.flat().some((arg) => /^-\w*[xX]/.test(arg))).toBe(false)
   })
 
-  it('detaches a branch the reviewer left checked out, where HEAD already is (#1599)', async () => {
+  it('detaches where HEAD is without reading whether it is symbolic, so a failed read is not an absence (#1599)', async () => {
     const { git, asked } = fakeGit({
       'rev-parse HEAD': Result.succeed('abc123\n'),
-      'symbolic-ref -q HEAD': Result.succeed('refs/heads/shared\n'),
+      'symbolic-ref -q HEAD': Result.fail({ detail: 'timed out' }),
     })
     expect(await Effect.runPromise(resetToHead({ git, plantAt: PLANT }))).toEqual({ head: 'abc123' })
     expect(asked.at(-1)).toEqual(['update-ref', '--no-deref', 'HEAD', 'abc123'])
+    expect(asked.some((a) => a[0] === 'symbolic-ref')).toBe(false)
   })
 
   it('stops when the branch cannot be detached (#1599)', async () => {
     const { git } = fakeGit({
       'rev-parse HEAD': Result.succeed('abc123\n'),
-      'symbolic-ref -q HEAD': Result.succeed('refs/heads/shared\n'),
       'update-ref --no-deref HEAD abc123': Result.fail({ detail: 'no' }),
     })
     expect(await Effect.runPromise(resetToHead({ git, plantAt: PLANT }))).toEqual({
