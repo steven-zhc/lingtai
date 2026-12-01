@@ -697,7 +697,7 @@ describe('shutdown', () => {
     expect(w.lock.holder).toBeNull()
     expect((await readControl(w.store)).shutdown?.by).toBe('human:lingtai')
     const text = out.join('\n')
-    expect(text).toContain('draining — 1 in flight: lingtai#174')
+    expect(text).toContain('draining — finishing lingtai#174')
     expect(text).toContain('It is waiting, not hung')
   })
 
