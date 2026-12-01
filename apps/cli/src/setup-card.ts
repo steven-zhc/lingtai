@@ -82,11 +82,7 @@ export interface SetupCardFacts {
   /** How many attempts may run at once, shown in *limits*; absent and the card is unchanged (#1555). */
   atOnce?: AtOnce
   /** The labels the queue reads, made at `add` (#1486); absent on `init`, whose card is unchanged. */
-  labels?: {
-    slug: string
-    created: readonly string[]
-    missing: readonly { name: string; why: 'denied' | 'unchecked' }[]
-  }
+  labels?: LabelsOutcome
   recipePath?: string
   /**
    * What a change in this run left where it was, and what the person does about it (#1474): each is a sentence
@@ -187,22 +183,67 @@ export function drawGroups(groups: readonly DrawnGroup[]): string[] {
   ])
 }
 
-/** The groups of `rows`, in the order both drawings share and with no group left empty. */
-function groupsOf(rows: readonly SetupRow[]): DrawnGroup[] {
-  return SETUP_GROUPS.map(({ group, title }) => ({
-    title,
-    rows: rows.filter((r) => r.group === group).map(rowOf),
-  })).filter((g) => g.rows.length > 0)
+/** The rows the card and the list derive from facts, not from answers, by group (0125 §9). A missing fact is no row. */
+export type DerivedRows = Partial<Record<SetupRow['group'], Row[]>>
+
+/** What the list can say before the write — what `add` will make; it can never say `made`. */
+export interface LabelsWill {
+  will: readonly string[]
 }
 
-/** The list shown before `use this setup?`: the card's rows, drawn by the card's function. */
-export function previewLines(rows: readonly SetupRow[]): string[] {
-  return drawGroups(groupsOf(rows))
+/** What the card says after it: what was made, what could not be, what was already there. */
+export interface LabelsOutcome {
+  slug: string
+  created: readonly string[]
+  missing: readonly { name: string; why: 'denied' | 'unchecked' }[]
+  existed?: readonly string[]
+}
+
+export interface DerivedFacts {
+  atOnce?: AtOnce
+  labels?: LabelsWill | LabelsOutcome
 }
 
 /** A word safe to paste into a shell: bare when it needs no quoting, else single-quoted. */
 function shellQuote(word: string): string {
   return /^[A-Za-z0-9_./:@%+=,-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
+}
+
+/** The one place `at once` and `labels` are worded, called by the list and the card alike (#1580). */
+export function derivedRows(facts: DerivedFacts): DerivedRows {
+  const out: DerivedRows = {}
+  if (facts.atOnce !== undefined) out.limits = [['at once', atOnceText(facts.atOnce)]]
+  const labels = facts.labels
+  if (labels === undefined) return out
+  const rows: Row[] = []
+  if ('will' in labels) {
+    if (labels.will.length > 0) rows.push(['labels', `makes ${labels.will.join(', ')} where missing`])
+  } else {
+    if (labels.created.length > 0) rows.push(['labels', `made ${labels.created.join(', ')}`])
+    for (const m of labels.missing) {
+      rows.push([
+        'labels',
+        `${m.name} could not be ${m.why === 'denied' ? 'made' : 'checked'} — gh label create ${shellQuote(m.name)} --repo ${shellQuote(labels.slug)}`,
+      ])
+    }
+    const existed = labels.existed ?? []
+    if (rows.length === 0 && existed.length > 0) rows.push(['labels', `${existed.join(', ')} — already there`])
+  }
+  if (rows.length > 0) out.tickets = rows
+  return out
+}
+
+/** The groups of `rows`, in the order both drawings share and with no group left empty. */
+function groupsOf(rows: readonly SetupRow[], derived: DerivedRows = {}): DrawnGroup[] {
+  return SETUP_GROUPS.map(({ group, title }) => ({
+    title,
+    rows: [...rows.filter((r) => r.group === group).map(rowOf), ...(derived[group] ?? [])],
+  })).filter((g) => g.rows.length > 0)
+}
+
+/** The list shown before `use this setup?`: the card's rows, drawn by the card's function. */
+export function previewLines(rows: readonly SetupRow[], derived: DerivedRows = {}): string[] {
+  return drawGroups(groupsOf(rows, derived))
 }
 
 /** The card: a heading, then the groups of `SETUP_GROUPS` (this machine, this project, each attempt, tickets, limits) a blank line apart, one fact a row. No closing line — that is `renderReadyLine`. */
@@ -220,24 +261,17 @@ export function renderSetupCard(facts: SetupCardFacts): string {
     },
   ]
   if (facts.rows !== undefined) {
-    const labels = facts.labels
-    const extra = (title: string): Row[] => {
-      if (title === 'each attempt') return facts.next === undefined ? [] : [['next', facts.next]]
-      if (title === 'limits') return facts.atOnce === undefined ? [] : [['at once', atOnceText(facts.atOnce)]]
-      if (title !== 'tickets' || labels === undefined) return []
-      const rows: Row[] = []
-      if (labels.created.length > 0) rows.push(['labels', `made ${labels.created.join(', ')}`])
-      for (const m of labels.missing) {
-        rows.push([
-          'labels',
-          `${m.name} could not be ${m.why === 'denied' ? 'made' : 'checked'} — gh label create ${shellQuote(m.name)} --repo ${shellQuote(labels.slug)}`,
-        ])
-      }
-      return rows
-    }
+    const derived = derivedRows({
+      ...(facts.atOnce === undefined ? {} : { atOnce: facts.atOnce }),
+      ...(facts.labels === undefined ? {} : { labels: facts.labels }),
+    })
+    const extra = (group: SetupRow['group']): Row[] => [
+      ...(group === 'attempt' && facts.next !== undefined ? [['next', facts.next] as Row] : []),
+      ...(derived[group] ?? []),
+    ]
     for (const { group, title } of SETUP_GROUPS) {
       if (group === 'machine') continue
-      const rows = [...facts.rows.filter((r) => r.group === group).map(rowOf), ...extra(title)]
+      const rows = [...facts.rows.filter((r) => r.group === group).map(rowOf), ...extra(group)]
       if (rows.length > 0) groups.push({ title, rows })
     }
   }

@@ -1,12 +1,15 @@
 /** The card draws descriptor rows and ancillary facts; it makes no recipe decisions. */
 import { resolveSource } from '@lingtai/recipe'
+import { attemptsAtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import type { SetupRow } from '@lingtai/setup'
 import { describe, expect, it } from 'vitest'
 
+import { labelNames } from '../src/add-labels.ts'
 import type { DoctorReport } from '../src/doctor.ts'
 import { stripColour } from '../src/output.ts'
 import {
   cardRecipe,
+  derivedRows,
   formatTrialTime,
   previewLines,
   renderReadyLine,
@@ -156,6 +159,102 @@ describe('the list before use this setup? and the card', () => {
       'this project',
       expect.stringContaining('code'),
     ])
+  })
+})
+
+describe('the rows both drawings derive: at once and labels (#1580)', () => {
+  const recipe = (mode: 'solo' | 'team', tickets: 'github' | 'db') =>
+    resolveSource(
+      `
+version: 2
+${mode === 'team' ? 'mode: team\nbranch: { main: main, personal: lingtai-team }\npr: {}' : 'branch: { main: main }'}
+repo: { submodules: false }
+source: { kinds: [bug, feature], tickets: ${tickets}, exclude: [], ${mode === 'team' ? 'assignee: { login: me }' : ''} }
+env: { required: [], plantAt: .env.local }
+steps: {}
+runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: { refusalFixes: 2, conflictResolutions: 2 }, ticket: { newAttempts: 0 } } }
+`,
+      'r.yml',
+      'r.yml',
+    ).recipe
+  const ROWS: SetupRow[] = [
+    item('where', 'code', '/repo  local', 'project'),
+    item('tickets', 'tickets', 'GitHub', 'tickets'),
+    item('conflict-resolutions', 'conflict resolutions', '2', 'limits'),
+  ]
+  const draftFacts = (ceiling: CeilingRead | undefined, mode: 'solo' | 'team', tickets: 'github' | 'db') => {
+    const draft = recipe(mode, tickets)
+    return {
+      ...(ceiling === undefined ? {} : { atOnce: attemptsAtOnce(draft, ceiling) }),
+      ...(tickets === 'github' ? { labels: { will: labelNames(draft) } } : {}),
+    }
+  }
+  const lines = (out: string[]) => stripColour(out.join('\n')).split('\n')
+  const fromProject = (out: string[]) => out.slice(out.indexOf('this project'))
+
+  it('draws at once under limits and labels under tickets, aligned with the other rows', () => {
+    const out = lines(previewLines(ROWS, derivedRows(draftFacts('set', 'solo', 'github'))))
+    expect(out).toEqual([
+      'this project',
+      '  code                  /repo  local',
+      '',
+      'tickets',
+      '  tickets               GitHub',
+      '  labels                makes bug, feature, lingtai:hold where missing',
+      '',
+      'limits',
+      '  conflict resolutions  2',
+      '  at once               2',
+    ])
+  })
+
+  it('says lingtai:pr-fix too in team mode, and never says made before the write', () => {
+    const out = lines(previewLines(ROWS, derivedRows(draftFacts('set', 'team', 'github')))).join('\n')
+    expect(out).toContain('makes bug, feature, lingtai:hold, lingtai:pr-fix where missing')
+    expect(out).not.toMatch(/made/)
+  })
+
+  it('reads the same at once in the list and on the card, drawn from the same facts', () => {
+    for (const [ceiling, text] of [
+      ['unset', '1 — no daily ceiling is set, so one attempt runs in all'],
+      [{ unread: 'config.yml is not valid' }, 'unknown — config.yml is not valid'],
+    ] as const) {
+      const facts = draftFacts(ceiling, 'solo', 'db')
+      const list = lines(previewLines(ROWS, derivedRows(facts)))
+      expect(list).toContain(`  at once               ${text}`)
+      const card = lines(renderSetupCard({ ...FACTS, rows: ROWS, atOnce: facts.atOnce }).split('\n'))
+      expect(fromProject(card)).toEqual(list)
+    }
+  })
+
+  it('draws no at once row without a ceiling to read', () => {
+    const out = lines(previewLines(ROWS, derivedRows(draftFacts(undefined, 'solo', 'github')))).join('\n')
+    expect(out).not.toContain('at once')
+    expect(out).toContain('labels')
+  })
+
+  it('draws no labels row for a local (db) draft, in either drawing', () => {
+    const facts = draftFacts('set', 'solo', 'db')
+    expect(lines(previewLines(ROWS, derivedRows(facts))).join('\n')).not.toContain('labels')
+    expect(stripColour(renderSetupCard({ ...FACTS, rows: ROWS, atOnce: facts.atOnce }))).not.toContain('labels')
+  })
+
+  it('closes the promise on the card: what was made, and what was already there', () => {
+    const made = derivedRows({ labels: { slug: 'o/r', created: ['bug'], missing: [], existed: ['feature'] } })
+    expect(made.tickets).toEqual([['labels', 'made bug']])
+    const there = derivedRows({
+      labels: { slug: 'o/r', created: [], missing: [], existed: ['bug', 'feature', 'lingtai:hold'] },
+    })
+    expect(there.tickets).toEqual([['labels', 'bug, feature, lingtai:hold — already there']])
+    expect(derivedRows({ labels: { slug: 'o/r', created: [], missing: [], existed: [] } })).toEqual({})
+  })
+
+  it('draws a later run’s at once as the draft’s value alone, never old → new', () => {
+    const card = stripColour(
+      renderSetupCard({ ...FACTS, updated: true, rows: ROWS, atOnce: draftFacts('set', 'solo', 'db').atOnce! }),
+    )
+    expect(card).toMatch(/\n {2}at once {15}2$/)
+    expect(card).not.toContain('→')
   })
 })
 

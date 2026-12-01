@@ -1,4 +1,5 @@
 /** A preview is an isolated list walk. Adoption copies its answers, never replays its reads or writes. */
+import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import { projectContext, projectList, type ProjectContext } from './project-list.ts'
@@ -19,8 +20,8 @@ export function runProjectList(
   ctx: ProjectContext,
   input: SetupInput<ProjectContext>,
   previewInput: SetupInput<ProjectContext>,
-  /** Draws the rows of the preview. The caller owns width and colour; the rows are the card's (0125 §9). */
-  draw: (rows: readonly SetupRow[]) => readonly string[],
+  /** Draws the rows of the preview, given the draft's resolved recipe. The caller owns width and colour; the rows are the card's (0125 §9). */
+  draw: (rows: readonly SetupRow[], recipe: Recipe) => readonly string[],
 ) {
   return Effect.gen(function* () {
     const list = projectList(ctx.ports)
@@ -55,9 +56,9 @@ export function runProjectList(
     // The trial is not walked in the fork, but its row is drawn: it reads the answer set above.
     const rows = setupRows([...previewList, ...list.filter((q) => q.id === 'trial')], fork)
     const why =
-      failure === undefined
-        ? [...draw(rows)]
-        : [preview.failedId === undefined ? failure : `${preview.failedId}  could not read — ${failure}`]
+      failure === undefined && !('error' in resolution)
+        ? [...draw(rows, resolution.value.recipe)]
+        : [preview.failedId === undefined ? failure! : `${preview.failedId}  could not read — ${failure}`]
     const beforeChoice = structuredClone(ctx.answers)
     const question = { ...list[split]!, why }
     const choice = yield* runSetupList([question], input, ctx)
