@@ -24,13 +24,14 @@ import {
   reducePr,
   summaryEditTransition,
   type CodeHost,
+  prName,
 } from '@lingtai/domain'
-import { type Recipe, assigneeTakenFor, ceilingOf, prDestinationOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
+import { type Recipe, assigneeTakenFor, ceilingOf, prDestinationOf, ticketSourceOf } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import type { Tone } from '../app/object-title.tsx'
 import { summarise } from './history.ts'
-import { prPath } from './paths.ts'
+import { prLink } from './paths.ts'
 import {
   type Button,
   DRAFT_NAME,
@@ -42,18 +43,15 @@ import {
   UNFOLLOWED_WHY,
   failingChecks,
   failingRun,
-  prName,
+  githubHosted,
+  hostOf,
   slipsOf,
   unfollowedRemote,
 } from './pr-board.ts'
 import { type Drawing, layoutBranches, prBranches } from './pr-branches.ts'
 import { type PrFixRead, claimedFixes, NOT_FIXING, fixingLines, fixingOf, unknownLine } from './pr-fix.ts'
 
-/** Whether the PR is pushed to GitHub: the recipe names no remote of its own (`prHostOf`, 0130 §5). */
-export const githubHosted = (recipe: Recipe): boolean => remoteOf(recipe) === null
-
-/** The same answer as `prHostOf`, as the domain's `CodeHost`. */
-export const hostOf = (recipe: Recipe): CodeHost => (githubHosted(recipe) ? 'github' : 'none')
+export { githubHosted, hostOf }
 
 /** Whether the project's *tickets* are on GitHub (`source.tickets`): a different axis from where the PR is pushed. */
 export const ticketsOnGitHub = (recipe: Recipe): boolean => ticketSourceOf(recipe) === 'github'
@@ -382,6 +380,8 @@ export interface PrPageView {
 /** The newest submitted PR, for an empty Next PR: where its tickets went and the point the drawing marks. */
 export interface PreviousPr {
   readonly pr: PrState
+  /** The project's code host: the PR's name and address depend on it. */
+  readonly codeHost: CodeHost
   /** The commit the personal branch was frozen at (the PR's first `PrInProgress`); null where unknown or not wanted. */
   readonly frozenSha: string | null
   /** The newest caught-up point of any PR. */
@@ -399,13 +399,14 @@ export const previousOf = (
   draft: PrPageInput['draft'],
   reads: readonly PrRead[],
   readEvents: (n: number) => Effect.Effect<readonly Envelope[], Error>,
+  codeHost: CodeHost,
 ): Effect.Effect<PreviousPr | null, Error> =>
   Effect.gen(function* () {
     // Only an empty draft names a previous PR; a draft with tickets, or one that could not be read, reads nothing more.
     if ('error' in draft || draft.length > 0) return null
     const prs: PrState[] = []
     for (const r of reads) {
-      if ('error' in r) return yield* Effect.fail(new Error(`PR ${r.n} could not be read: ${r.error}`))
+      if ('error' in r) return yield* Effect.fail(new Error(`a PR of the project could not be read: ${r.error}`))
       prs.push(r.pr)
     }
     let pr: PrState | null = null
@@ -428,7 +429,7 @@ export const previousOf = (
     if (caughtUp === null && pr.n !== null && pr.status !== 'closed' && pr.status !== 'refused') {
       frozenSha = firstFrozenSha(yield* readEvents(pr.n))
     }
-    return { pr, frozenSha, caughtUp }
+    return { pr, codeHost, frozenSha, caughtUp }
   })
 
 export interface PrPageInput {
@@ -790,7 +791,7 @@ export function prPage(input: PrPageInput): PrPageView {
   const local = dest.kind === 'local' ? dest.checkout : null
   if (pr === null) return draftPage(input, main, personal)
 
-  const name = prName(pr)
+  const name = prName(pr, hostOf(recipe))
   const all = slipsOf(pr)
   const lastEvent = events[events.length - 1]?.at ?? null
   const hostOpen = github && pr.host !== null && isOpen(pr)
@@ -1020,12 +1021,15 @@ function draftPage(input: PrPageInput, main: string, personal: string): PrPageVi
       label: 'Submit PR',
       ...(open === null
         ? {}
-        : { disabled: `one PR at a time — submit opens once ${prName(open)} is merged or closed` }),
+        : {
+            disabled: `one PR at a time — submit opens once ${prName(open, hostOf(input.recipe))} is merged or closed`,
+          }),
     })
   }
   // A closed or refused PR gave its tickets back (or never held them): *went into* would be false.
   const prev = input.previous?.pr
   const named = empty && prev !== undefined && prev.status !== 'closed' && prev.status !== 'refused' ? prev : null
+  const link = named === null ? null : prLink(project, named, hostOf(input.recipe))
   const count = named === null ? 0 : named.status === 'requested' ? named.draft.length : slipsOf(named).length
   return {
     kind: 'draft',
@@ -1049,9 +1053,9 @@ function draftPage(input: PrPageInput, main: string, personal: string): PrPageVi
         ? null
         : {
             lead: `Nothing is waiting for the next PR. The ${plural(count, 'ticket', 'tickets')} before went into`,
-            name: prName(named),
+            name: link?.name ?? '',
             state: (POSTER[named.status ?? ''] ?? String(named.status)).toLowerCase(),
-            href: named.n === null ? null : prPath(project, named.n),
+            href: link?.href ?? null,
           },
     strip: stripOf(null),
     drawing: drawingOf(null, [], input, main, personal),

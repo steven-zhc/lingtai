@@ -654,11 +654,27 @@ export type CodeHost = 'github' | 'none'
  * a GitHub project → `the PR being submitted`; otherwise `PR 3` (no code host, or opened with `host: 'none'`).
  */
 export function prName(pr: Pick<PrState, 'host' | 'n' | 'status' | 'openedWithoutHost'>, codeHost: CodeHost): string {
+  const address = prAddress(pr, codeHost)
   if (pr.host !== null) return `PR #${pr.host.number}`
   if (pr.status === 'draft') return 'Next PR'
-  const submitted = pr.status === 'requested' || pr.status === 'in-progress' || pr.status === 'waiting'
-  if (codeHost === 'github' && submitted && !pr.openedWithoutHost) return 'the PR being submitted'
+  if (address === 'next') return 'the PR being submitted'
   return `PR ${pr.n ?? '?'}`
+}
+
+/**
+ * Where a PR lives under `/p/<project>/pr/` (ADR 0131 §10), decided beside `prName` so a name and an address cannot
+ * disagree: the host's number once it has one; `next` for the draft and for a submitted PR not yet opened on a GitHub
+ * project; else `n`, which only a PR on a project with no code host, or opened with `host: 'none'`, is known by.
+ */
+export function prAddress(
+  pr: Pick<PrState, 'host' | 'n' | 'status' | 'openedWithoutHost'>,
+  codeHost: CodeHost,
+): number | 'next' {
+  if (pr.host !== null) return pr.host.number
+  if (pr.status === 'draft') return 'next'
+  const submitted = pr.status === 'requested' || pr.status === 'in-progress' || pr.status === 'waiting'
+  if (codeHost === 'github' && submitted && !pr.openedWithoutHost) return 'next'
+  return pr.n ?? 0
 }
 
 export type SubmitRefusal = { kind: 'refused'; reason: 'solo' | 'open-pr' | 'nothing-landed'; detail: string }

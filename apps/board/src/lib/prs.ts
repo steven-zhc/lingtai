@@ -21,6 +21,8 @@ import {
   reducePr,
   ticketReducer,
   ticketStream,
+  prAddress,
+  prName,
 } from '@lingtai/domain'
 import { githubClientAuth, hasGitHubAuth } from '@lingtai/env'
 import type { EventStore } from '@lingtai/event-store/store'
@@ -44,7 +46,8 @@ import { cache } from 'react'
 import { viewsFor, type PlaceView } from '@/app/place-line.tsx'
 import { actor } from '@/lib/actor.ts'
 
-import { type FixTicket, MERGED_SHOWN, type PrBoardView, type PrRead, prBoard, prHolding, prName } from './pr-board.ts'
+import { prPath } from './paths.ts'
+import { type FixTicket, MERGED_SHOWN, type PrBoardView, type PrRead, hostOf, prBoard, prHolding } from './pr-board.ts'
 import { type PrFixRead, type PrFixTicket, countsAsWaiting, fixingOf } from './pr-fix.ts'
 import {
   type HostRead,
@@ -388,7 +391,7 @@ export async function readPrPage(project: string): Promise<PrsRead> {
           daemon: holder === null ? 'none' : holder === 'unknown' ? 'unknown' : 'running',
           viewer: actor(),
           newFixHref: fixHref(null, null),
-          newFixFor: (pr) => fixHref(prName(pr), pr),
+          newFixFor: (pr) => fixHref(prName(pr, hostOf(recipe)), pr),
         })
       }).pipe(Effect.withTracer(boardTracer), Effect.provideService(ApiContext, active)),
     )
@@ -415,7 +418,7 @@ export async function readLandedWhere(project: string): Promise<LandedWhereRead>
           [Effect.tryPromise({ try: () => prsOf(project), catch: failed }), readDraftOf(project)],
           { concurrency: 2 },
         )
-        return { kind: 'team', prs, draft } as const
+        return { kind: 'team', prs, draft, codeHost: hostOf(recipe) } as const
       }),
     )
   } catch (err) {
@@ -573,7 +576,12 @@ export async function readPrDetail(project: string, n: number | 'next'): Promise
           const prs = yield* Effect.tryPromise({ try: () => prsOf(project), catch: failed })
           const draft = yield* readDraftOf(project)
           const open = openAmong(prs.flatMap((r) => ('pr' in r ? [r.pr] : [])))
-          const previous = yield* previousOf(draft, prs, (pn) => readPrEvents(project, pn, requestStore()))
+          const previous = yield* previousOf(
+            draft,
+            prs,
+            (pn) => readPrEvents(project, pn, requestStore()),
+            hostOf(recipe),
+          )
           const view = prPage({
             project,
             recipe,
@@ -727,8 +735,9 @@ export const readSearchPrs = (
     const { recipe } = yield* Effect.tryPromise({ try: () => recipeOf(project), catch: failed })
     if (modeOf(recipe) !== 'team') return 'solo' as const
     const reads = yield* Effect.tryPromise({ try: () => prsOf(project), catch: failed })
+    const codeHost = hostOf(recipe)
     const states = reads.flatMap((r) => ('pr' in r ? [r.pr] : []))
-    const problems = reads.flatMap((r) => ('pr' in r ? [] : [`PR ${r.n} of ${project} could not be read`]))
+    const problems = reads.flatMap((r) => ('pr' in r ? [] : [`a PR of ${project} could not be read`]))
     const prs = states.flatMap((pr): SearchPr[] =>
       pr.status === null
         ? []
@@ -737,7 +746,9 @@ export const readSearchPrs = (
               project,
               n: pr.n ?? 0,
               host: pr.host?.number ?? null,
-              name: prName(pr),
+              addressedByN: typeof prAddress(pr, codeHost) === 'number' && pr.host === null,
+              name: prName(pr, codeHost),
+              href: prPath(project, { pr, codeHost }),
               title: pr.summary?.title ?? null,
               branch: pr.prBranch ?? null,
               status: pr.status,

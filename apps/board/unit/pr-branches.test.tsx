@@ -842,7 +842,7 @@ describe('an empty Next PR drawing', () => {
     pr: ReturnType<typeof prev>,
     frozenSha: string | null,
     caughtUp: { sha: string; n: number | null } | null,
-  ) => prBranches(null, [], [], OPTS, { pr, frozenSha, caughtUp })!
+  ) => prBranches(null, [], [], OPTS, { pr, codeHost: 'none', frozenSha, caughtUp })!
   const added: Spec = ['PrDraftTicketAdded', { ticket: '1364', mergeCommit: 'aa', title: 'a' }]
   const submitted = prev([added, ['PrSubmitRequested', { by: 'h' }], started()])
 
@@ -885,7 +885,7 @@ describe('an empty Next PR drawing', () => {
     const evs = events([added, ['PrSubmitRequested', { by: 'h' }], started(), later])
     const state = reducePr(evs)
     expect(state.frozenSha).toBe('bbbbbbbbbbb')
-    const p = await Effect.runPromise(previousOf([], [{ n: 2, pr: state }], () => Effect.succeed(evs)))
+    const p = await Effect.runPromise(previousOf([], [{ n: 2, pr: state }], () => Effect.succeed(evs), 'none'))
     const m = prBranches(null, [], [], OPTS, p!)!
     expect(m.nodes[0]!.label).toBe(`${p!.frozenSha!.slice(0, 7)} frozen for PR 2`)
     expect(m.nodes[0]!.sha).toBe(p!.frozenSha)

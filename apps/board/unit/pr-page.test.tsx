@@ -957,7 +957,9 @@ describe('an empty Next PR', () => {
       events: [],
       draft: [],
       open: null,
-      ...(previous === undefined ? {} : { previous: { pr: previous, frozenSha: null, caughtUp: null } }),
+      ...(previous === undefined
+        ? {}
+        : { previous: { pr: previous, codeHost: 'none' as const, frozenSha: null, caughtUp: null } }),
       spend: null,
       stepNames: STEPS,
       now: new Date(),
@@ -976,10 +978,11 @@ describe('an empty Next PR', () => {
   it('links the PR it names, to its page', () => {
     const pr = { ...reducePr(events([added('1'), requested, started, draftOpened])), n: 1 }
     const html = renderToStaticMarkup(<PrDetail project="p" view={empty(pr)} host={null} />)
-    expect(html).toContain('<a href="/p/p/pr/1">PR #88 · in progress</a>')
+    expect(html).toContain('<a href="/p/p/pr/88">PR #88 · in progress</a>')
     const unnumbered = renderToStaticMarkup(<PrDetail project="p" view={empty({ ...pr, n: null })} host={null} />)
     expect(unnumbered).toContain('PR #88 · in progress')
-    expect(unnumbered).not.toContain('href="/p/p/pr/')
+    // A PR the host numbered is addressed by that number, even before it has an `n` of its own.
+    expect(unnumbered).toContain('href="/p/p/pr/88"')
   })
   it('counts a requested PR from its own draft list', () => {
     const v = empty(reducePr(events([added('1'), added('2'), added('3'), requested])))
@@ -1044,10 +1047,11 @@ describe('which PR an empty Next PR names (previousOf)', () => {
           { n: 2, error: 'disk' },
         ],
         noEvents,
+        'none',
       ),
     )
     expect(r._tag).toBe('Failure')
-    expect(String((r as { failure: Error }).failure.message)).toContain('PR 2 could not be read: disk')
+    expect(String((r as { failure: Error }).failure.message)).toContain('a PR of the project could not be read: disk')
   })
   it('reads nothing for a draft with tickets, or one that could not be read', async () => {
     let reads = 0
@@ -1060,9 +1064,9 @@ describe('which PR an empty Next PR names (previousOf)', () => {
       { n: 2, error: 'disk' },
     ]
     const withTickets = [{ ticket: '9', mergeCommit: 'c9', title: 't9' }]
-    expect(await Effect.runPromise(previousOf(withTickets, [{ n: 2, pr: inReview }], spy))).toBeNull()
-    expect(await Effect.runPromise(previousOf(withTickets, failing, spy))).toBeNull()
-    expect(await Effect.runPromise(previousOf({ error: 'x' }, failing, spy))).toBeNull()
+    expect(await Effect.runPromise(previousOf(withTickets, [{ n: 2, pr: inReview }], spy, 'none'))).toBeNull()
+    expect(await Effect.runPromise(previousOf(withTickets, failing, spy, 'none'))).toBeNull()
+    expect(await Effect.runPromise(previousOf({ error: 'x' }, failing, spy, 'none'))).toBeNull()
     expect(reads).toBe(0)
   })
   it("reads the newest PR's freeze only while nothing has caught up", async () => {
@@ -1072,7 +1076,7 @@ describe('which PR an empty Next PR names (previousOf)', () => {
       asked.push(n)
       return Effect.succeed(evs as readonly Envelope[])
     }
-    const r = await Effect.runPromise(previousOf([], [{ n: 2, pr: inReview }], read))
+    const r = await Effect.runPromise(previousOf([], [{ n: 2, pr: inReview }], read, 'none'))
     expect(asked).toEqual([2])
     expect(r?.frozenSha).toBe('f0f0f0f0')
   })
@@ -1082,11 +1086,11 @@ describe('which PR an empty Next PR names (previousOf)', () => {
       { because: 'pr-fix', branch: 'foundry', main: 'main', frozenSha: 'bbbbbbbb', prBranch: 'foundry-pr-7', tickets },
     ]
     const evs = events([added('2'), requested, started, later])
-    const r = await Effect.runPromise(previousOf([], [{ n: 2, pr: inReview }], () => Effect.succeed(evs)))
+    const r = await Effect.runPromise(previousOf([], [{ n: 2, pr: inReview }], () => Effect.succeed(evs), 'none'))
     expect(r?.frozenSha).toBe('f0f0f0f0')
   })
   it('fails when the freeze read fails', async () => {
-    const r = await run(previousOf([], [{ n: 2, pr: inReview }], () => Effect.fail(new Error('gone'))))
+    const r = await run(previousOf([], [{ n: 2, pr: inReview }], () => Effect.fail(new Error('gone')), 'none'))
     expect(r._tag).toBe('Failure')
   })
 })

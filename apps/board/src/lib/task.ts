@@ -44,6 +44,8 @@ import {
   type Finding as DomainFinding,
   type SandboxInvocation,
   type TicketWait,
+  type CodeHost,
+  prName,
 } from '@lingtai/domain'
 import {
   allowedResolutions,
@@ -120,7 +122,7 @@ import { type HistoryLine, type LineContext, summarise, toLine } from './history
 import { landingLineOf, type LandingLine } from './landing-line'
 import { controlObserve, readProjectLocks } from './locks.ts'
 import { prPath } from './paths.ts'
-import { prHolding, prName, type PrRead } from './pr-board.ts'
+import { prHolding, type PrRead } from './pr-board.ts'
 import { prFixTicketLink, type PrFixLink } from './pr-page.ts'
 import { describeHeld, progressOf, spentOf, type AttemptProgress } from './progress.ts'
 import { outgoingFor, refused as refusedOutgoing, type OutgoingView } from './prompt.ts'
@@ -969,7 +971,7 @@ export function holderOf(ticket: string, base: string, personal: string, read: O
   const ended = prs.find((p) => p.prBranch === base && !isOpen(p))
   if (ended !== undefined) return { kind: 'after-end', pr: ended }
   const unread = read.prs.find((r) => !('pr' in r))
-  if (unread !== undefined) return { kind: 'unread', error: `PR ${unread.n} could not be read` }
+  if (unread !== undefined) return { kind: 'unread', error: 'a PR of the project could not be read' }
   if ('error' in read.draft) return { kind: 'unread', error: read.draft.error }
   if (read.draft.some((d) => d.ticket === ticket)) return { kind: 'draft' }
   void personal
@@ -1030,6 +1032,8 @@ export function whereOnBranch(input: {
   readonly project: string
   readonly owner: string | null
   readonly github: boolean
+  /** The project's code host (`hostOf(recipe)`): a PR's name and address depend on it. */
+  readonly codeHost: CodeHost
   /** `assigneeTakenFor(recipe)`: the login the pr-fix form is opened assigned to. */
   readonly assignee: string | null
   readonly branch: { readonly main: string; readonly personal: string }
@@ -1041,8 +1045,8 @@ export function whereOnBranch(input: {
   if (landing.base !== branch.personal && !prBranches.includes(landing.base)) return null
   const holder = holderOf(ticket, landing.base, branch.personal, read)
   const sha = landing.mergeCommit.slice(0, 7)
-  const pageOf = (n: number | 'next') => prPath(input.project, n)
-  const nameOf = (pr: PrState) => prName(pr)
+  const pageOf = (pr: PrState) => prPath(input.project, { pr, codeHost: input.codeHost })
+  const nameOf = (pr: PrState) => prName(pr, input.codeHost)
   // Decided once from `landing.base`, not per holder: a landing on a PR's branch is in that PR, never "on your branch".
   const onPr =
     landing.base === branch.personal || 'error' in read
@@ -1139,7 +1143,7 @@ export function whereOnBranch(input: {
       return {
         small: 'on your branch',
         tone: 'branch',
-        in: { text: 'Draft PR · not submitted yet', failed: false, host: null, page: pageOf('next') },
+        in: { text: 'Next PR · not submitted yet', failed: false, host: null, page: prPath(input.project, 'next') },
         mergeCommit: { sha, on: landing.base, inBranch: null },
         intoMain: null,
         closedWhen: landing.closed
@@ -1162,7 +1166,7 @@ export function whereOnBranch(input: {
           text: `${name} · ${stateOf(pr)}`,
           failed: false,
           host: hostOf(pr),
-          page: pageOf(pr.n ?? 0),
+          page: pageOf(pr),
         },
         mergeCommit: { sha, on: landing.base, inBranch: pr.prBranch },
         intoMain: null,
@@ -1190,7 +1194,7 @@ export function whereOnBranch(input: {
             : `${name} · merged — whether this ticket's commit is in the merge is still being checked`,
           failed: false,
           host: hostOf(pr),
-          page: pageOf(pr.n ?? 0),
+          page: pageOf(pr),
         },
         mergeCommit: { sha, on: landing.base, inBranch: pr.prBranch },
         intoMain:
@@ -1218,7 +1222,7 @@ export function whereOnBranch(input: {
           text: `landed on ${pr.prBranch ?? landing.base} after ${name} was ${pr.status === 'merged' ? 'merged' : 'closed'} — not on your branch; open a new ticket to carry it`,
           failed: false,
           host: hostOf(pr),
-          page: pageOf(pr.n ?? 0),
+          page: pageOf(pr),
         },
         mergeCommit: { sha, on: landing.base, inBranch: null },
         intoMain: null,

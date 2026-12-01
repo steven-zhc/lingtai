@@ -33,6 +33,7 @@ const open = {
 const team: LandedWhereRead = {
   kind: 'team',
   prs: [{ n: 7, pr: open }],
+  codeHost: 'none',
   draft: [{ ticket: '#1' }, { ticket: '#3' }] as never,
 }
 const render = (reads: Map<string, LandedWhereRead>) =>
@@ -42,8 +43,8 @@ describe('a team project’s Landed column', () => {
   it('tags each row and ends with the foot line', () => {
     const html = render(new Map([['lingtai', team]]))
     expect(html).toContain('on your branch')
-    expect(html).toMatch(/<a[^>]*href="\/p\/lingtai\/pr\/7"[^>]*>in PR #88</)
-    expect(html).toMatch(/<a[^>]*href="\/p\/lingtai\/pr\/next"[^>]*>2 in Draft PR<\/a> · PR #88 in review/)
+    expect(html).toMatch(/<a[^>]*href="\/p\/lingtai\/pr\/88"[^>]*>in PR #88</)
+    expect(html).toMatch(/<a[^>]*href="\/p\/lingtai\/pr\/next"[^>]*>2 in Next PR<\/a> · PR #88 in review/)
     expect(html).not.toMatch(/<a[^>]*>[^<]*PR #88 in review/)
     expect(html).toMatch(/href="\/p\/lingtai\/pr"[^>]*>PRs →/)
   })
@@ -62,7 +63,7 @@ describe('a team project’s Landed column', () => {
 describe('a team project with no retained Landed row', () => {
   it('still draws the foot line', () => {
     const html = renderToStaticMarkup(<LandedFoot reads={new Map([['lingtai', team]])} showProject={false} />)
-    expect(html).toMatch(/<a[^>]*href="\/p\/lingtai\/pr\/next"[^>]*>2 in Draft PR<\/a> · PR #88 in review/)
+    expect(html).toMatch(/<a[^>]*href="\/p\/lingtai\/pr\/next"[^>]*>2 in Next PR<\/a> · PR #88 in review/)
     expect(html).not.toMatch(/<a[^>]*>[^<]*PR #88 in review/)
     expect(html).toMatch(/href="\/p\/lingtai\/pr"[^>]*>PRs →/)
   })
@@ -73,7 +74,7 @@ describe('the foot line with only a draft', () => {
     const html = renderToStaticMarkup(
       <LandedFoot reads={new Map([['lingtai', { ...team, prs: [] }]])} showProject={false} />,
     )
-    expect(html).toMatch(/<a[^>]*href="\/p\/lingtai\/pr\/next"[^>]*>2 in Draft PR<\/a>/)
+    expect(html).toMatch(/<a[^>]*href="\/p\/lingtai\/pr\/next"[^>]*>2 in Next PR<\/a>/)
     expect(html).not.toContain(' · ')
     expect(html).toMatch(/href="\/p\/lingtai\/pr"[^>]*>PRs →/)
   })
