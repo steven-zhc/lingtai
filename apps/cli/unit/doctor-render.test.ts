@@ -252,7 +252,7 @@ describe('renderDoctor', () => {
     expect(lines.slice(0, 3)).toEqual([
       'doctor',
       '',
-      '3 to fix · 3 passed · 1 not checked here · 1 not implemented yet',
+      '2 to fix · 1 warning · 3 passed · 1 not checked here · 1 not implemented yet',
     ])
     const text = lines.join('\n')
     expect(text).not.toContain('!')
@@ -260,7 +260,7 @@ describe('renderDoctor', () => {
     expect(text).not.toContain('daemon: liveness')
     expect(text).toContain('[problem] ✗ environment  · store and log\n          two databases named')
     expect(text.indexOf('✗ schema: tables')).toBeLessThan(text.indexOf('daemon: currency'))
-    expect(text).toContain('[problem] daemon: currency  · daemon\n          running 8f3a1c2')
+    expect(text).toContain('[warning] daemon: currency  · daemon\n          running 8f3a1c2')
     expect(lines.at(-1)).toBe('   [next] lingtai doctor --verbose')
   })
 
@@ -290,9 +290,9 @@ describe('renderDoctor', () => {
       [
         'doctor',
         '',
-        '1 to fix · 1 passed · 0 not checked here · 0 not implemented yet',
+        '1 warning · 1 passed · 0 not checked here · 0 not implemented yet',
         '',
-        '[problem] telegram notifications are failing  · daemon, projects',
+        '[warning] telegram notifications are failing  · daemon, projects',
         '          31 in the last day · TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are not set',
         '    [fix] lingtai env set lingtai TELEGRAM_BOT_TOKEN',
         '          lingtai env set lingtai TELEGRAM_CHAT_ID',
@@ -319,10 +319,22 @@ describe('renderDoctor', () => {
     expect(text).toContain('        two\n        fix  lingtai env set p A\n             lingtai env set p B')
   })
 
+  it('with warnings only, says no to fix and counts the warnings', () => {
+    process.env['NO_COLOR'] = '1'
+    const rs: DoctorReport['results'] = [
+      { name: 'a', status: 'warn', detail: 'one', fix: 'do a' },
+      { name: 'b', status: 'warn', detail: 'two', fix: 'do b' },
+    ]
+    const text = renderDoctor({ results: rs, ...tally(rs) }).join('\n')
+    expect(text).toContain('2 warnings · 0 passed')
+    expect(text).not.toContain('to fix')
+    expect(text).toContain('[warning] a')
+  })
+
   it('formatReport is the short view with no next line', () => {
     process.env['NO_COLOR'] = '1'
     const text = formatReport(report)
-    expect(text).toContain('3 to fix')
+    expect(text).toContain('2 to fix · 1 warning')
     expect(text).not.toContain('[next]')
     expect(text).not.toContain('next:')
   })
@@ -334,7 +346,7 @@ describe('renderDoctor', () => {
     const strip = (t: string): string => t.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), '')
     const text = renderDoctor(report).join('\n')
     expect(text).toContain('\u001b[41;97m PROBLEM ')
-    expect(text).toContain('\u001b[7m PROBLEM ')
+    expect(text).toContain('\u001b[7m WARNING ')
     const fixed = renderDoctor({
       results: [{ name: 'x', status: 'fail', detail: 'd', fix: 'run it' }],
       ...tally([{ name: 'x', status: 'fail', detail: 'd', fix: 'run it' }]),

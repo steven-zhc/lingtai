@@ -23,7 +23,7 @@ const run = <A>(e: Effect.Effect<A, Error>) => Effect.runPromise(e)
 const A = 'a'.repeat(40)
 const M = 'b'.repeat(40)
 const N = 'c'.repeat(40)
-const ref = { project: 'lingtai', n: 1, mode: 'team' as const }
+const ref = { project: 'lingtai', n: 1, mode: 'team' as const, codeHost: 'github' as const }
 const state = async (store: EventStore) => reducePr(await store.read(prStream('lingtai', 1)))
 const types = async (store: EventStore) => (await store.read(prStream('lingtai', 1))).map((e) => e.type)
 
@@ -104,7 +104,7 @@ describe('give the agent 3 more rounds', () => {
     const store = await waiting()
     const before = await types(store)
     const solo = await run(
-      grantPrRounds({ ...ref, mode: 'solo' }, { by: 'human:x', merging: 'main', commit: M }, store),
+      grantPrRounds({ ...ref, mode: 'solo', codeHost: 'github' }, { by: 'human:x', merging: 'main', commit: M }, store),
     )
     expect(solo).toMatchObject({ kind: 'refused', detail: expect.stringContaining('no PR') })
     const none = await run(grantPrRounds({ ...ref, n: 9 }, { by: 'human:x', merging: 'main', commit: M }, store))
@@ -148,7 +148,9 @@ describe('retry and back', () => {
       kind: 'refused',
       detail: expect.stringContaining('not waiting on you'),
     })
-    expect(await run(requestPrRetry({ ...ref, mode: 'solo' }, { by: 'human:x' }, store))).toMatchObject({
+    expect(
+      await run(requestPrRetry({ ...ref, mode: 'solo', codeHost: 'github' }, { by: 'human:x' }, store)),
+    ).toMatchObject({
       kind: 'refused',
     })
   })

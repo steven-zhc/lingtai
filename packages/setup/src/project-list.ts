@@ -336,6 +336,9 @@ export type ProjectQuestion = SetupQuestion<ProjectContext> & { id: ProjectQuest
 // ---------------------------------------------------------------------------------------------------------------
 // Reads
 
+/** The schema's own default turn count (`recipe.ts`: `TurnLimitSchema.default(300)`), written on an action only where the ceiling above it is unbounded (#1578). */
+const DEFAULT_ACTION_TURNS = 300
+
 const rerun = (ctx: ProjectContext): boolean => ctx.start.text() !== null
 /** One key of the recipe as the run began. */
 const atStart = (ctx: ProjectContext, path: readonly (string | number)[]): unknown => keyIn(ctx.start.text(), path)
@@ -644,6 +647,15 @@ const agentPresentation = (step: 'implement' | 'review') => (view: ProjectView) 
     model: action?.['model'] ?? null,
   }
 }
+/** The findings row's sentence: where findings go, and who decides (#1602). */
+const findingsSentence = (v: { implement: string; judge: string | null; rounds: number | null }) =>
+  v.rounds === null || v.rounds === 0
+    ? v.judge === null
+      ? 'never sent back — a person decides what happens to the findings'
+      : `never sent back — a judge (${v.judge}) can restart the attempt or hand the findings to you`
+    : `sent back to the implement agent (${v.implement}) up to ${v.rounds} times — ${
+        v.judge === null ? 'a person' : `a judge (${v.judge})`
+      } decides each time`
 const agentText = (a: ReturnType<ReturnType<typeof agentPresentation>>) =>
   a.agent === null || a.agent === undefined || a.agent === 'none'
     ? 'none'
@@ -684,7 +696,7 @@ function writerNotes(ctx: ProjectContext): string[] {
   const follow =
     f.steps.length === 0
       ? ''
-      : `${f.steps.join(', ')} ${f.agent === ctx.answers.writer ? (f.steps.length === 1 ? 'follows the writer' : 'follow the writer') : `${f.steps.length === 1 ? 'runs' : 'run'} on ${f.agent}`} · `
+      : `${f.steps.join(', ')} ${f.agent === ctx.answers.writer ? (f.steps.length === 1 ? 'follows the implement agent' : 'follow the implement agent') : `${f.steps.length === 1 ? 'runs' : 'run'} on ${f.agent}`} · `
   return [...out, `${follow}discuss: ${f.discuss}`]
 }
 
@@ -693,7 +705,7 @@ function reviewerNotes(ctx: ProjectContext): string[] {
   const writerAgent = agentPresentation('implement')(ctx.view).agent
   const reviewerAgent = agentPresentation('review')(ctx.view).agent
   if (typeof reviewerAgent === 'string' && reviewerAgent !== 'none' && reviewerAgent === writerAgent) {
-    out.push('the reviewer is the same runtime as the writer')
+    out.push('the review agent is the same runtime as the implement agent')
   }
   return out
 }
@@ -784,15 +796,18 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
           ),
         )
         if ('failed' in prs) return prs.failed
-        const refusal = modeSwitchRefusal(text(atStart(ctx, ['branch', 'personal'])) ?? 'main', prs.listed)
+        const refusal = modeSwitchRefusal(
+          text(atStart(ctx, ['branch', 'personal'])) ?? 'main',
+          prs.listed,
+          text(atStart(ctx, ['repo', 'remote'])) === null ? 'github' : 'none',
+        )
         return refusal === null ? null : `${refusal}. ${ctx.kept}`
       }),
     write: (answer, inForce, ctx) =>
       Effect.sync(() => {
         const next = answer as Mode
         ctx.answers.mode = next
-        // The schema's mode is solo: a first run that answers solo has nothing to write.
-        const before = valueOf(inForce) ?? 'solo'
+        const before = valueOf(inForce)
         if (before === next) return append(ctx, [])
         const changes: RecipeChange[] = [{ path: ['mode'], value: next }]
         if (next === 'solo' && before === 'team') {
@@ -1069,7 +1084,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
 
   const writer = entry('writer', {
     presentation: presentation(
-      'writes',
+      'implement agent',
       'attempt',
       agentPresentation('implement'),
       agentText,
@@ -1077,7 +1092,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
       undefined,
       writerNotes,
     ),
-    name: 'which agent writes the change',
+    name: 'which implement agent writes the change',
     flag: `--agent <${RuntimeId.options.join('|')}>`,
     fromFlags: (flags) => flags['agent'] ?? null,
     inForce: (ctx) =>
@@ -1145,25 +1160,46 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
           changes.push({ path: ['runtime', 'agent'], value: target })
         }
         // A runtime that cannot hold a turn count is not asked to promise one (#547), and only where the file does
-        // not already declare `turns`; on a rerun only a writer that changed adds it.
-        const capabilities = everyRuntime().find((r) => r.capabilities.id === answer)?.capabilities
-        if (
+        // not already declare `turns`; on a rerun only a writer that changed adds it. The runtime `doctor` judges is
+        // `runtime.agent`'s, which is `target` and not always the writer (#1578).
+        const capabilities =
+          target === null ? undefined : everyRuntime().find((r) => r.capabilities.id === target)?.capabilities
+        const unbounded =
           capabilities !== undefined &&
           !capabilities.enforces.includes('turns') &&
           atStart(ctx, ['runtime', 'limits', 'run', 'turns']) === null &&
           answer !== before
-        ) {
-          changes.push(unboundedTurnsChange())
-        }
+        if (unbounded) changes.push(unboundedTurnsChange())
+        // The writer itself may enforce turns while `target` does not: its action keeps a count, which narrows the
+        // unbounded ceiling legally. Only in the same batch as that write, or a number somebody wrote could be widened.
+        const answerEnforcesTurns =
+          everyRuntime()
+            .find((r) => r.capabilities.id === answer)
+            ?.capabilities.enforces.includes('turns') === true
+        const actionTurns = unbounded && target !== answer && answerEnforcesTurns ? DEFAULT_ACTION_TURNS : null
         const action = findAgentAction(atStart(ctx, ['steps', 'implement']))
         if (action !== null) {
           if (action.action['agent'] !== answer) {
             changes.push({ path: ['steps', 'implement', action.index, 'agent'], value: answer })
           }
+          const declared = (action.action['limits'] as { turns?: unknown } | undefined)?.turns
+          if (actionTurns !== null && (declared === undefined || declared === null)) {
+            changes.push({ path: ['steps', 'implement', action.index, 'limits', 'turns'], value: actionTurns })
+          } else if (answer !== before && !answerEnforcesTurns && declared !== undefined && declared !== null) {
+            // A runtime that cannot hold a count must not carry one: `doctor` counts it as a declaration (#1578).
+            changes.push({ path: ['steps', 'implement', action.index, 'limits', 'turns'], value: undefined })
+          }
         } else {
           changes.push({
             path: ['steps', 'implement'],
-            value: [{ name: 'write the change', agent: answer, prompt: '' }],
+            value: [
+              {
+                name: 'write the change',
+                agent: answer,
+                prompt: '',
+                ...(actionTurns === null ? {} : { limits: { turns: actionTurns } }),
+              },
+            ],
           })
         }
         // The schema's discuss agent is claude-code. Where that cannot run and the model-only Codex route is
@@ -1181,7 +1217,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   })
 
   const writerModel = entry('writer-model', {
-    name: 'which model the writer runs on',
+    name: 'which model the implement agent runs on',
     flag: "--model <name>, or --model ''",
     fromFlags: (flags) => flags['model'] ?? null,
     // A model belongs to the agent it was written beside: offered back only where the writer kept that agent.
@@ -1199,7 +1235,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
 
   const reviewer = entry('reviewer', {
     presentation: presentation(
-      'reviews',
+      'review agent',
       'attempt',
       agentPresentation('review'),
       agentText,
@@ -1207,7 +1243,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
       undefined,
       reviewerNotes,
     ),
-    name: 'a cold reviewer',
+    name: 'which review agent reads it cold',
     flag: '--reviewer <runtime|none>',
     fromFlags: (flags) => flags['reviewer'] ?? null,
     inForce: (ctx) => inForceOf(reviewerAtStart(ctx)),
@@ -1285,7 +1321,9 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
         }
         // Kept before the reviewer's model question, where it was said before (`init-golden` pins the place).
         if (answer !== 'none' && signedIn.filter((id) => id !== writerNow).length === 0) {
-          ctx.log.push("the reviewer runs the writer's runtime, on its own default model, unless a model is named here")
+          ctx.log.push(
+            "the review agent runs the implement agent's runtime, on its own default model, unless a model is named here",
+          )
         }
 
         const changes: RecipeChange[] = []
@@ -1303,7 +1341,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
   })
 
   const reviewerModel = entry('reviewer-model', {
-    name: "the reviewer's model",
+    name: "the review agent's model",
     flag: "--reviewer-model <name>, or --reviewer-model ''",
     applies: (ctx) => ctx.answers.reviewer !== undefined && ctx.answers.reviewer !== 'none',
     // The question asks nothing when no reviewer is chosen, but a flag beside `none` is never silently ignored (#391).
@@ -1741,7 +1779,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
 
   const findingsJudge = entry('findings-judge', {
     presentation: presentation(
-      'findings',
+      'when review finds problems',
       'attempt',
       (v) => {
         const r = v.resolved()
@@ -1749,28 +1787,43 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
           (a) => 'judge' in a && a.when === 'findings' && !isBuiltInJudge(String(a.judge)),
         )
         return {
+          implement: String(agentPresentation('implement')(v).agent ?? 'none'),
           judge: a !== undefined && 'judge' in a ? String(a.judge) : null,
           rounds: r === null ? null : ceilingOf(r.recipe).attempt.refusalFixes,
         }
       },
-      (v) =>
-        v.judge === null
-          ? 'no agent judge'
-          : v.rounds === 0
-            ? `no fix rounds — the ${v.judge} judge can still restart the attempt or hand a finding to you`
-            : `go back to the writer (${v.judge}) up to ${v.rounds} times — each is a judge call and another writer run`,
+      (v) => findingsSentence(v),
       7.5,
       (before, value) => {
-        // The judge goes with an implement-only writer: say so, not that the writer is gone back to (#1540).
-        if (value.judge === null) return `${before.judge ?? 'none'} → no agent judge`
-        const judge =
-          before.judge === value.judge ? value.judge : `${before.judge ?? 'none'} → ${value.judge ?? 'none'}`
-        const rounds = before.rounds === value.rounds ? value.rounds : `${before.rounds} → ${value.rounds}`
-        return `go back to the writer (${judge}) up to ${rounds} times — each is a judge call and another writer run`
+        // The judge goes with an implement-only writer, so the two runtimes are named apart (#1540).
+        const sent = (n: number | null) => n !== null && n > 0
+        if (
+          sent(before.rounds) !== sent(value.rounds) ||
+          (!sent(value.rounds) && (before.judge === null) !== (value.judge === null))
+        )
+          return `${findingsSentence(before)} → ${findingsSentence(value)}`
+        const diff = (a: string, b: string) => (a === b ? b : `${a} → ${b}`)
+        const who = diff(before.implement, value.implement)
+        const tail =
+          before.judge === null && value.judge === null
+            ? 'a person decides each time'
+            : before.judge === null
+              ? `a person → a judge (${value.judge}) decides each time`
+              : value.judge === null
+                ? `a judge (${before.judge}) → a person decides each time`
+                : `a judge (${diff(before.judge, value.judge)}) decides each time`
+        if (!sent(value.rounds)) {
+          const end =
+            before.judge === null && value.judge === null
+              ? 'a person decides what happens to the findings'
+              : `a judge (${diff(before.judge ?? 'none', value.judge ?? 'none')}) can restart the attempt or hand the findings to you`
+          return `never sent back — ${end}`
+        }
+        return `sent back to the implement agent (${who}) up to ${diff(String(before.rounds), String(value.rounds))} times — ${tail}`
       },
     ),
     name: 'the findings judge',
-    flag: '(derived from the writer)',
+    flag: '(derived from the implement agent)',
     // After the landing, so the hold stays first in `steps.proposed`. An entry with no question: it follows the writer.
     derive: (ctx) => ctx.answers.writer ?? '',
     write: (answer, _inForce, ctx) =>

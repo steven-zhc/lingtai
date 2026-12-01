@@ -90,7 +90,7 @@ const close = async (store: EventStore, n: number) =>
 /** PR 1 in progress, PR 2 a draft. */
 const reviewBelowDraft = async (store: EventStore) => {
   await addToDraft(store, 1, '1')
-  await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))
+  await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))
   await run(recordPrInProgress('lingtai', 1, frozen([{ ticket: '1', mergeCommit: 'm1', title: 't' }]), store))
   await addToDraft(store, 2, '2')
 }
@@ -115,7 +115,7 @@ describe('openPr, draftTarget and readDraft', () => {
   it('a draft asked to submit is still the draft stream, and is the open PR; no tickets are readable', async () => {
     const store = createMemoryEventStore()
     await addToDraft(store, 1, '1')
-    await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))
+    await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))
     expect(await run(draftTarget('lingtai', store))).toEqual({ n: 1, version: 2, state: 'requested' })
     expect((await run(openPr('lingtai', store)))?.status).toBe('requested')
     expect(await run(readDraft('lingtai', store))).toEqual([])
@@ -124,7 +124,7 @@ describe('openPr, draftTarget and readDraft', () => {
   it('a highest PR that ended: nothing open, and the draft is the next number', async () => {
     const store = createMemoryEventStore()
     await addToDraft(store, 1, '1')
-    await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))
+    await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))
     await close(store, 1)
     expect(await run(openPr('lingtai', store))).toBeNull()
     expect(await run(draftTarget('lingtai', store))).toEqual({ n: 2, version: 0, state: null })
@@ -135,14 +135,14 @@ describe('openPr, draftTarget and readDraft', () => {
 describe('requestPrSubmit', () => {
   it('is refused solo, and appends nothing', async () => {
     const store = createMemoryEventStore()
-    const answer = await run(requestPrSubmit('lingtai', 'solo', 'human:steven', store))
+    const answer = await run(requestPrSubmit('lingtai', 'solo', 'github', 'human:steven', store))
     expect(answer).toMatchObject({ kind: 'refused', reason: 'solo' })
     expect(await heads(store)).toEqual([0, 0, 0])
   })
 
   it('is refused nothing-landed with no draft stream, and appends nothing', async () => {
     const store = createMemoryEventStore()
-    expect(await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))).toMatchObject({
+    expect(await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))).toMatchObject({
       kind: 'refused',
       reason: 'nothing-landed',
     })
@@ -152,7 +152,10 @@ describe('requestPrSubmit', () => {
   it('appends PrSubmitRequested to the draft stream, and the number does not change', async () => {
     const store = createMemoryEventStore()
     await addToDraft(store, 1, '1')
-    expect(await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))).toEqual({ kind: 'requested', n: 1 })
+    expect(await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))).toEqual({
+      kind: 'requested',
+      n: 1,
+    })
     expect((await store.read(prStream('lingtai', 1))).map((e) => e.type)).toEqual([
       'PrDraftTicketAdded',
       'PrSubmitRequested',
@@ -164,38 +167,43 @@ describe('requestPrSubmit', () => {
     const store = createMemoryEventStore()
     await reviewBelowDraft(store)
     const before = await heads(store)
-    expect(await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))).toMatchObject({
+    expect(await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))).toMatchObject({
       kind: 'refused',
       reason: 'open-pr',
-      detail: expect.stringContaining('PR 1 of lingtai'),
+      detail: expect.stringContaining('the PR being submitted is open'),
     })
     expect(await heads(store)).toEqual(before)
 
     const other = createMemoryEventStore()
     await addToDraft(other, 1, '1')
-    await run(requestPrSubmit('lingtai', 'team', 'human:steven', other))
-    expect(await run(requestPrSubmit('lingtai', 'team', 'human:steven', other))).toMatchObject({ reason: 'open-pr' })
+    await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', other))
+    expect(await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', other))).toMatchObject({
+      reason: 'open-pr',
+    })
     expect(await heads(other)).toEqual([2, 0, 0])
   })
 
   it('numbers past a closed PR: a closed one is not open, and the draft above it is the next number', async () => {
     const store = createMemoryEventStore()
     await addToDraft(store, 1, '1')
-    await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))
+    await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))
     await close(store, 1)
-    expect(await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))).toMatchObject({
+    expect(await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))).toMatchObject({
       reason: 'nothing-landed',
     })
     await addToDraft(store, 2, '2')
-    expect(await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))).toEqual({ kind: 'requested', n: 2 })
+    expect(await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))).toEqual({
+      kind: 'requested',
+      n: 2,
+    })
   })
 
   it('two requests racing produce one PrSubmitRequested', async () => {
     const store = createMemoryEventStore()
     await addToDraft(store, 1, '1')
     const [a, b] = await Promise.all([
-      run(requestPrSubmit('lingtai', 'team', 'human:a', store)),
-      run(requestPrSubmit('lingtai', 'team', 'human:b', store)),
+      run(requestPrSubmit('lingtai', 'team', 'github', 'human:a', store)),
+      run(requestPrSubmit('lingtai', 'team', 'github', 'human:b', store)),
     ])
     expect([a.kind, b.kind].sort()).toEqual(['refused', 'requested'])
     const events = await store.read(prStream('lingtai', 1))
@@ -216,7 +224,10 @@ describe('requestPrSubmit', () => {
         return store.append(stream, version, events)
       },
     }
-    expect(await run(requestPrSubmit('lingtai', 'team', 'human:steven', racing))).toEqual({ kind: 'requested', n: 1 })
+    expect(await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', racing))).toEqual({
+      kind: 'requested',
+      n: 1,
+    })
     expect((await store.read(prStream('lingtai', 1))).map((e) => e.type)).toEqual([
       'PrDraftTicketAdded',
       'PrDraftTicketAdded',
@@ -235,14 +246,14 @@ describe('requestPrSubmit', () => {
         if (!moved && stream === prStream('lingtai', 1)) {
           moved = true
           // Another Submit, the freeze and a landing into a new draft, all after PR 1 was read as a draft.
-          await run(requestPrSubmit('lingtai', 'team', 'human:b', store))
+          await run(requestPrSubmit('lingtai', 'team', 'github', 'human:b', store))
           await run(recordPrInProgress('lingtai', 1, frozen([{ ticket: '1', mergeCommit: 'm1', title: 't' }]), store))
           await addToDraft(store, 2, '2')
         }
         return events
       },
     }
-    expect(await run(requestPrSubmit('lingtai', 'team', 'human:a', racing))).toMatchObject({
+    expect(await run(requestPrSubmit('lingtai', 'team', 'github', 'human:a', racing))).toMatchObject({
       kind: 'refused',
       reason: 'open-pr',
     })
@@ -320,7 +331,7 @@ describe('the draft (#1395)', () => {
   it('is empty when the highest PR is requested, and holds nothing a PR holds', async () => {
     const store = createMemoryEventStore()
     await addToDraft(store, 1, '1')
-    await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))
+    await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))
     expect(await run(readDraftTickets('lingtai', store))).toEqual([])
     await run(recordPrInProgress('lingtai', 1, frozen([{ ticket: '1', mergeCommit: 'm1', title: 't' }]), store))
     await addToDraft(store, 2, '2')
@@ -713,7 +724,7 @@ describe('the project records its PRs’ numbers (#1446)', () => {
   it('the freeze hand-off that opens n + 1 records n + 1', async () => {
     const store = createMemoryEventStore()
     await addToDraft(store, 1, '1')
-    await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))
+    await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))
     const state = await run(readPr('lingtai', 1, store))
     const handed = [{ ticket: '2', mergeCommit: 'm2', from: null }]
     await run(
@@ -782,7 +793,7 @@ describe('the project records its PRs’ numbers (#1446)', () => {
     const store = createMemoryEventStore()
     await unrecorded(store, 1, ['1'])
     await unrecorded(store, 2, ['2'])
-    await run(requestPrSubmit('lingtai', 'team', 'human:steven', store))
+    await run(requestPrSubmit('lingtai', 'team', 'github', 'human:steven', store))
     expect(reduceProject(await store.read(projectStream('lingtai'))).highestPr).toBe(2)
   })
 })

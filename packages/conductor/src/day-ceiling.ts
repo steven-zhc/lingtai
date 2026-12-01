@@ -15,6 +15,7 @@
  */
 import type { Usage } from '@lingtai/domain'
 import { unpricedReason, type RateRow } from '@lingtai/domain/rate-card'
+import { addUsage, narrowTokens } from '@lingtai/domain/spend'
 
 export interface DayRow {
   at: Date
@@ -35,6 +36,8 @@ export interface DaySpend {
   unknown: number
   /** Why each unknown run is, most runs first then by reason; the entries add up to `unknown`. */
   unknownWhy: { reason: string; runs: number }[]
+  /** The unknown runs' usage summed; `[]` when none reported any. Counts toward no ceiling. */
+  unknownUsage: Usage
 }
 
 /** Local midnight at the start of `now`'s day, correct across DST and in any `TZ`. */
@@ -54,6 +57,7 @@ export function daySpend(rows: readonly DayRow[], now: Date, snapshot: readonly 
     fetchedRuns: 0,
     unknown: 0,
     unknownWhy: [],
+    unknownUsage: [],
   }
   const why = new Map<string, number>()
   let estimatedUsd = 0
@@ -66,6 +70,7 @@ export function daySpend(rows: readonly DayRow[], now: Date, snapshot: readonly 
     }
     if (row.estimatedUsd === null) {
       day.unknown += 1
+      day.unknownUsage = addUsage(day.unknownUsage, row.usage)
       const reason = unpricedReason(row, snapshot)
       why.set(reason, (why.get(reason) ?? 0) + 1)
       continue
@@ -99,9 +104,15 @@ export function daySpendText(
   options: { fetchedNote?: boolean } = {},
 ): string {
   const figure = dayFigure(day)
-  const unknown = ` + ~${dollars(day.estimatedCents)} est.${options.fetchedNote ? fetchedNote(day) : ''} + ${day.unknown} unpriced${unknownWhyText(day)}`
+  const unknown = ` + ~${dollars(day.estimatedCents)} est.${options.fetchedNote ? fetchedNote(day) : ''} + ${unpricedWords(day)}${unknownWhyText(day)}`
   if (ceilingUsd === undefined) return `today ${figure}${unknown} — no daily ceiling (limits.day_usd)`
   return `today ${figure}${unknown} of a ${dollars(Math.round(ceilingUsd * 100))} ceiling — reported and estimated count, unpriced costs are not`
+}
+
+/** `588k in · 6.2k out unpriced`, or `N unpriced` when the unpriced runs reported no tokens. */
+export const unpricedWords = (day: Pick<DaySpend, 'unknown' | 'unknownUsage'>): string => {
+  const tokens = day.unknown === 0 ? undefined : narrowTokens(day.unknownUsage)
+  return tokens === undefined ? `${day.unknown} unpriced` : `${tokens} unpriced`
 }
 
 const WHY_SHOWN = 3

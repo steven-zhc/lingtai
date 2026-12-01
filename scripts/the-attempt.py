@@ -167,7 +167,7 @@ EN = dict(
        "in cleanly, which the system merges in itself (section 4).",
        "the card says which step refused, and why"),
       ("did not finish", "The step stopped without judging, and there is nothing "
-       "to answer — a reviewer crashed, a reply could not be read. <b>Not a refusal, "
+       "to answer — a review agent crashed, a reply could not be read. <b>Not a refusal, "
        "and it buys no fix.</b> A rule redoes the step whole from the head after 1, "
        "then 5, then 15 minutes, up to <code>stepRedos</code>; a run that met its "
        "turns or time goes to triage.",
@@ -240,7 +240,7 @@ EN = dict(
          "A step that did not finish buys no fix — a rule redoes it whole from "
          "the head, up to <code>stepRedos</code>. Nor does a "
          "review finding on a line your diff never touched: it is recorded as a "
-         "pre-existing minor, unless the reviewer says how the diff makes that "
+         "pre-existing minor, unless the review agent says how the diff makes that "
          "code reachable. A review after a fix reviews what the fix "
          "changed and rechecks the earlier findings: a new finding outside the "
          "fix is recorded as a minor, and a recheck never is. "
@@ -252,7 +252,7 @@ EN = dict(
     s4p2b="<b>A base that moved on your branch's files buys no fix "
           "either — if it merges in cleanly.</b> Lingtai merges it in itself and runs <code>build</code> "
           "and <code>review</code> again, with the base's new changes in front "
-          "of the reviewer — up to <code>baseBranchMerges</code> an attempt, then it "
+          "of the review agent — up to <code>baseBranchMerges</code> an attempt, then it "
           "waits for you. A base "
           "that changed the same lines incompatibly is a conflict instead, and "
           "is answered as one. A base that moved anywhere else lands after "
@@ -389,7 +389,7 @@ ZH = dict(
        "把活打回 agent，并花掉一次 <code>refusalFixes</code> —— 但能干净并入的 base 变动例外，"
        "系统会自己把它并入（见第 4 节）。", "卡片上会写是哪一步拒的、为什么"),
       ("did not finish 没跑完", "这一步停了，没有做出裁决，而且没有什么可回答的 —— "
-       "reviewer 崩了、回复读不出来。<b>这不是拒绝，它不买任何一次修复。</b>"
+       "review agent 崩了、回复读不出来。<b>这不是拒绝，它不买任何一次修复。</b>"
        "规则会从头把这一步整个重做，分别在 1、5、15 分钟之后，最多 <code>stepRedos</code> 次；"
        "跑到轮次或时间上限的那次运行则交给 triage。",
        "同一个地方，只是 reason 不同"),
@@ -443,7 +443,7 @@ ZH = dict(
     s4p2="<b>「你被问几次」也有上限：<code>personAsks</code>。</b>"
          "一个没跑完的步不买任何一次修复 —— 规则会从头把它整个重做，最多 <code>stepRedos</code> 次。"
          "review 里落在你的 diff 从未碰过的行上的 "
-         "finding 同样不买：它会被记为既有的 minor，除非 reviewer 说明这份 diff 如何让那段代码变得可达。"
+         "finding 同样不买：它会被记为既有的 minor，除非 review agent 说明这份 diff 如何让那段代码变得可达。"
          "修复之后的 review 只审查这次修复改动的部分，并复查之前的 finding："
          "修复之外的新 finding 记为 minor，复查的 finding 则从不降级。"
          "<code>implement</code> 以五种结果之一收尾 —— <code>Implemented</code>、"
@@ -452,7 +452,7 @@ ZH = dict(
          "会让这张票以 <code>satisfied</code> 结束。",
     s4p2b="<b>base 在你分支改过的文件上有了变动，同样不买任何一次修复 —— 只要能干净并入。</b>"
           "Lingtai 自己把它并进来，再跑一遍 <code>build</code> 和 "
-          "<code>review</code>，并把 base 带来的新改动摆在 reviewer 面前 —— "
+          "<code>review</code>，并把 base 带来的新改动摆在 review agent 面前 —— "
           "每次尝试最多 <code>baseBranchMerges</code> 次，之后停下来等你。base 改了相同的行而无法兼容时，则是冲突，按冲突处理。base 只在别处有变动时，"
           "则在 <code>merge</code> 的 verify 之后落地。base 是红的，不算这张票的错："
           "它会以 <code>base-red</code> 被跳过，等 base 变绿后从保存的 head 接着走。",

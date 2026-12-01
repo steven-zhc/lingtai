@@ -292,7 +292,7 @@ describe('the event store read seam', () => {
 describe('the PR pages', () => {
   it('load inside a page span, with pr.board and pr.detail under it', async () => {
     await loadPrBoard('p', async () => ({ kind: 'unknown' }))
-    await loadPrDetail('p', 1, async () => ({ kind: 'unknown' }))
+    await loadPrDetail('p', 1, {}, async () => ({ kind: 'unknown' }))
     const all = await spans()
     for (const [page, child] of [
       ['page /pr', 'pr.board'],

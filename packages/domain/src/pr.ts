@@ -147,6 +147,8 @@ export interface PrState {
   summaryNotWritten: string | null
   /** The PR was marked ready for review on the code host (`PrOpened` with a host): it is no longer a draft there, whatever a later pass does. */
   markedReady: boolean
+  /** The PR was opened with `host: 'none'` (`PrOpened`): no host number will come. Not reset by `PrInProgress` — `steps` is, so it cannot say this. */
+  openedWithoutHost: boolean
   /** The pr-fix tickets that joined the PR, each with the version of the `PrFixLanded` that said so. */
   fixesLanded: readonly {
     readonly ticket: string
@@ -197,6 +199,7 @@ export const emptyPr: PrState = {
   mergedExact: true,
   mergedBackTickets: [],
   host: null,
+  openedWithoutHost: false,
   pushedAt: null,
   checked: null,
   checks: null,
@@ -402,7 +405,14 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
         d.host === 'none'
           ? withStep(state, { step: 'open', headSha: state.target ?? '' })
           : withStep(state, { step: 'ready', headSha: state.following ?? state.target ?? '' })
-      return { ...stepped, ...at, status: 'in-review', wait: null, markedReady: state.markedReady || d.host !== 'none' }
+      return {
+        ...stepped,
+        ...at,
+        status: 'in-review',
+        wait: null,
+        markedReady: state.markedReady || d.host !== 'none',
+        openedWithoutHost: state.openedWithoutHost || d.host === 'none',
+      }
     }
     case 'BranchSynced': {
       const d = event.data as PayloadOf<'BranchSynced'>
@@ -612,6 +622,37 @@ export function reducePr(events: readonly Envelope[]): PrState {
   return events.reduce(reducePrEvent, emptyPr)
 }
 
+/** The PR streams a merge waited behind (`MergeLaneWaited.behind.pr`), so a page names them only when the log says there were some. */
+export function prStreamsWaitedBehind(events: readonly Envelope[]): string[] {
+  return events.flatMap((e) => {
+    if (e.type !== 'MergeLaneWaited') return []
+    const behind = (e.data as { behind?: { pr?: unknown } }).behind
+    return typeof behind?.pr === 'string' ? [behind.pr] : []
+  })
+}
+
+/**
+ * Whether a take-back preceded the PR's close (ADR 0131 §10): the events folded **up to, not including, the first
+ * `PrClosed`**, and the reducer's own `pending` read there. `closeTransition` appends `PrClosed` on a take-back only while
+ * `pending.kind === 'back'`, and the reducer clears `pending` on the close itself, so the state after the close cannot say.
+ * A PR with no `PrClosed` has not been closed, so nothing went back.
+ */
+export function wentBackBeforeClose(events: readonly Envelope[]): boolean {
+  const at = events.findIndex((e) => e.type === 'PrClosed')
+  return at >= 0 && reducePr(events.slice(0, at)).pending?.kind === 'back'
+}
+
+/**
+ * Whether this later PR's own stream records a ticket that `pr` handed back (`PrDraftTicketAdded.from`). It is history: the
+ * state's `draft` is emptied once the later PR freezes, so only its events still say it.
+ */
+export function tookTicketsFrom(pr: Pick<PrState, 'n'>, laterEvents: readonly Envelope[]): boolean {
+  return (
+    pr.n !== null &&
+    laterEvents.some((e) => e.type === 'PrDraftTicketAdded' && (e.data as { from?: number | null }).from === pr.n)
+  )
+}
+
 /** A PR that has not ended: requested, in progress, waiting on a person, or in review. */
 export function isOpen(state: PrState | null): boolean {
   return (
@@ -635,9 +676,36 @@ export function openAmong(prs: readonly PrState[]): PrState | null {
   return null
 }
 
-/** What a PR is called in a sentence. */
-export function prName(project: string, n: number): string {
-  return `PR ${n} of ${project}`
+/** Whether the project has a code host to open a PR on: `prHostOf(recipe)`'s answer, repeated here (domain must not import the conductor). */
+export type CodeHost = 'github' | 'none'
+
+/**
+ * What a PR is called in a sentence — the one name a person sees (ADR 0131 §10). `n` is internal, shown only where the
+ * PR has no number of the host's: opened on the host → `PR #5`; the draft → `Next PR`; submitted and not yet opened on
+ * a GitHub project → `the PR being submitted`; otherwise `PR 3` (no code host, or opened with `host: 'none'`).
+ */
+export function prName(pr: Pick<PrState, 'host' | 'n' | 'status' | 'openedWithoutHost'>, codeHost: CodeHost): string {
+  const address = prAddress(pr, codeHost)
+  if (pr.host !== null) return `PR #${pr.host.number}`
+  if (pr.status === 'draft') return 'Next PR'
+  if (address === 'next') return 'the PR being submitted'
+  return `PR ${pr.n ?? '?'}`
+}
+
+/**
+ * Where a PR lives under `/p/<project>/pr/` (ADR 0131 §10), decided beside `prName` so a name and an address cannot
+ * disagree: the host's number once it has one; `next` for the draft and for a submitted PR not yet opened on a GitHub
+ * project; else `n`, which only a PR on a project with no code host, or opened with `host: 'none'`, is known by.
+ */
+export function prAddress(
+  pr: Pick<PrState, 'host' | 'n' | 'status' | 'openedWithoutHost'>,
+  codeHost: CodeHost,
+): number | 'next' {
+  if (pr.host !== null) return pr.host.number
+  if (pr.status === 'draft') return 'next'
+  const submitted = pr.status === 'requested' || pr.status === 'in-progress' || pr.status === 'waiting'
+  if (codeHost === 'github' && submitted && !pr.openedWithoutHost) return 'next'
+  return pr.n ?? 0
 }
 
 export type SubmitRefusal = { kind: 'refused'; reason: 'solo' | 'open-pr' | 'nothing-landed'; detail: string }
@@ -651,6 +719,7 @@ export function requestSubmit(
   previous: PrState | null,
   mode: 'solo' | 'team',
   project: string,
+  codeHost: CodeHost,
   by: string,
   /** False when the caller found no draft to submit. */
   foundDraft = true,
@@ -662,7 +731,7 @@ export function requestSubmit(
     return {
       kind: 'refused',
       reason: 'open-pr',
-      detail: `${prName(project, previous.n)} is open (${previous.status}); submit again once it is merged or closed`,
+      detail: `${prName(previous, codeHost)} is open (${previous.status}); submit again once it is merged or closed`,
     }
   }
   if (!foundDraft) {
@@ -1268,12 +1337,13 @@ function notAskable(
   state: PrState | null,
   mode: 'solo' | 'team',
   project: string,
+  codeHost: CodeHost,
 ): { kind: 'refused'; detail: string } | null {
   if (mode === 'solo') return refused(`${project} lands on its main branch itself; there is no PR`)
   if (state === null || !isOpen(state) || state.n === null) return refused(`${project} has no PR open`)
   if (state.pending !== null) {
     return refused(
-      `${prName(project, state.n)} already has a ${state.pending.kind} asked for by ${state.pending.by}; lingtai pr says when it is served`,
+      `${prName(state, codeHost)} already has a ${state.pending.kind} asked for by ${state.pending.by}; lingtai pr says when it is served`,
     )
   }
   return null
@@ -1299,13 +1369,14 @@ export function grantTransition(
   state: PrState | null,
   mode: 'solo' | 'team',
   project: string,
+  codeHost: CodeHost,
   grant: { by: string; merging: 'main' | 'back' | 'outside'; commit: string },
 ): PrRequest<PayloadOf<'PrRoundsGranted'>> {
   const waitingOnCatchUp = mode === 'team' && state !== null && state.n !== null && catchUpWaits(state)
-  const no = waitingOnCatchUp && state?.pending === null ? null : notAskable(state, mode, project)
+  const no = waitingOnCatchUp && state?.pending === null ? null : notAskable(state, mode, project, codeHost)
   if (no !== null) return no
   if (state === null || state.n === null) return refused(`${project} has no PR open`)
-  const name = prName(project, state.n)
+  const name = prName(state, codeHost)
   const granted: PrRequest<PayloadOf<'PrRoundsGranted'>> = {
     kind: 'request',
     event: {
@@ -1362,12 +1433,13 @@ export function summaryEditTransition(
   state: PrState | null,
   mode: 'solo' | 'team',
   project: string,
+  codeHost: CodeHost,
   edit: { by: string; summary: string },
 ): PrRequest<PayloadOf<'PrSummaryEdited'>> {
   if (mode === 'solo') return refused(`${project} lands on its main branch itself; there is no PR`)
   if (state === null || state.n === null) return refused(`${project} has no PR`)
   if (!isOpen(state)) {
-    return refused(`${prName(project, state.n)} is ${state.status}; there is nothing open to push a summary to`)
+    return refused(`${prName(state, codeHost)} is ${state.status}; there is nothing open to push a summary to`)
   }
   const summary = edit.summary.trim()
   if (summary === '') return refused('the summary is empty')
@@ -1379,16 +1451,15 @@ export function retryRequestTransition(
   state: PrState | null,
   mode: 'solo' | 'team',
   project: string,
+  codeHost: CodeHost,
   by: string,
 ): PrRequest<PayloadOf<'PrRetryRequested'>> {
   const waitingOnCatchUp = mode === 'team' && state !== null && state.n !== null && catchUpWaits(state)
-  const no = waitingOnCatchUp && state?.pending === null ? null : notAskable(state, mode, project)
+  const no = waitingOnCatchUp && state?.pending === null ? null : notAskable(state, mode, project, codeHost)
   if (no !== null) return no
   if (state === null || state.n === null) return refused(`${project} has no PR open`)
   if (!waitingOnCatchUp && state.status !== 'waiting') {
-    return refused(
-      `${prName(project, state.n)} is ${state.status}, not waiting on you; there is nothing to check again`,
-    )
+    return refused(`${prName(state, codeHost)} is ${state.status}, not waiting on you; there is nothing to check again`)
   }
   return { kind: 'request', event: { type: 'PrRetryRequested', actor: by, data: { by } } }
 }
@@ -1398,13 +1469,14 @@ export function backRequestTransition(
   state: PrState | null,
   mode: 'solo' | 'team',
   project: string,
+  codeHost: CodeHost,
   by: string,
 ): PrRequest<PayloadOf<'PrBackRequested'>> {
-  const no = notAskable(state, mode, project)
+  const no = notAskable(state, mode, project, codeHost)
   if (no !== null) return no
   if (state === null || state.n === null) return refused(`${project} has no PR open`)
   if (state.status === 'requested' || state.status === 'in-progress') {
-    return refused(`${prName(project, state.n)} is ${state.status}: wait for it, or for it to wait on you`)
+    return refused(`${prName(state, codeHost)} is ${state.status}: wait for it, or for it to wait on you`)
   }
   return { kind: 'request', event: { type: 'PrBackRequested', actor: by, data: { by } } }
 }

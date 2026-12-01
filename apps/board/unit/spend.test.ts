@@ -10,6 +10,7 @@ import {
   billHasAny,
   billOf,
   billText,
+  billTitle,
   emptyBill,
   PURPOSES,
   spendChip,
@@ -107,17 +108,23 @@ describe('billOf sorts every row into exactly one of six purposes', () => {
 describe('billOf splits a row into reported, estimated or unknown', () => {
   it('counts a row with a reported figure as reported, rounded to the cent once', () => {
     const bills = billOf([row({ costUsd: 0.1 }), row({ costUsd: 0.2 })])
-    expect(bills.Work).toEqual({ reportedCents: 30, reportedRuns: 2, estimates: [], unknown: 0 })
+    expect(bills.Work).toEqual({ ...emptyBill(), reportedCents: 30, reportedRuns: 2 })
   })
 
   it('counts a row with no reported figure and no rate card as unknown, never as $0', () => {
     const bills = billOf([row({ costUsd: null })])
-    expect(bills.Work).toEqual({ reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 1 })
+    expect(bills.Work).toMatchObject({
+      reportedCents: 0,
+      reportedRuns: 0,
+      estimates: [],
+      unknown: 1,
+      why: ['no usage reported'],
+    })
   })
 
   it('reads the stored estimate of a row with no reported figure, never into reportedCents', () => {
     const bills = billOf([row({ costUsd: null, runtime: 'codex', estimatedUsd: 0.42, estimateFetched: false })])
-    expect(bills.Work).toEqual({ reportedCents: 0, reportedRuns: 0, estimates: [0.42], unknown: 0 })
+    expect(bills.Work).toEqual({ ...emptyBill(), estimates: [0.42] })
   })
 
   it('counts a row with no stored estimate as unknown and never invents a price', () => {
@@ -129,9 +136,16 @@ describe('billOf splits a row into reported, estimated or unknown', () => {
 
 describe('addBill and totalBill', () => {
   it('adds two bills field by field', () => {
-    const a = { reportedCents: 100, reportedRuns: 1, estimates: [0.5], unknown: 2 }
-    const b = { reportedCents: 50, reportedRuns: 1, estimates: [0.25], unknown: 1 }
-    expect(addBill(a, b)).toEqual({ reportedCents: 150, reportedRuns: 2, estimates: [0.5, 0.25], unknown: 3 })
+    const a = { ...emptyBill(), reportedCents: 100, reportedRuns: 1, estimates: [0.5], unknown: 2, why: ['x', 'y'] }
+    const b = { ...emptyBill(), reportedCents: 50, reportedRuns: 1, estimates: [0.25], unknown: 1, why: ['z'] }
+    expect(addBill(a, b)).toEqual({
+      ...emptyBill(),
+      reportedCents: 150,
+      reportedRuns: 2,
+      estimates: [0.5, 0.25],
+      unknown: 3,
+      why: ['x', 'y', 'z'],
+    })
   })
 
   it('reduces every purpose into one bill', () => {
@@ -140,7 +154,7 @@ describe('addBill and totalBill', () => {
       row({ round: 1, costUsd: 2 }),
       row({ purpose: 'Judge', round: null, costUsd: 3 }),
     ])
-    expect(totalBill(bills)).toEqual({ reportedCents: 600, reportedRuns: 3, estimates: [], unknown: 0 })
+    expect(totalBill(bills)).toEqual({ ...emptyBill(), reportedCents: 600, reportedRuns: 3 })
   })
 
   it('an empty bill totals to nothing', () => {
@@ -171,7 +185,7 @@ describe('billText renders the one table every reader shows', () => {
   it('says unknown rather than $0.00 when nothing at all was reported', () => {
     const bills = billOf([row({ costUsd: null }), row({ costUsd: null })])
     const text = billText(bills.Work)
-    expect(text).toBe('unpriced (2 runs)')
+    expect(text).toBe('2 unpriced')
     expect(text).not.toContain('$0.00')
   })
 
@@ -181,7 +195,7 @@ describe('billText renders the one table every reader shows', () => {
   })
 
   it('pins the estimate arms with unknown runs', () => {
-    const est = { reportedCents: 310, reportedRuns: 1, estimates: [0.5], unknown: 2 }
+    const est = { ...emptyBill(), reportedCents: 310, reportedRuns: 1, estimates: [0.5], unknown: 2 }
     expect(billText(est)).toBe('$3.10 + ~$0.50 est. + 2 unpriced')
     expect(billText({ ...est, reportedCents: 0, reportedRuns: 0, estimates: [0.42] })).toBe('~$0.42 est. + 2 unpriced')
   })
@@ -202,7 +216,7 @@ describe('billText renders the one table every reader shows', () => {
    */
   it('shows the estimate alone when nothing was reported and nothing is unknown', () => {
     const bills = billOf([row({ costUsd: null, estimatedUsd: 0.42, estimateFetched: false })])
-    expect(bills.Work).toEqual({ reportedCents: 0, reportedRuns: 0, estimates: [0.42], unknown: 0 })
+    expect(bills.Work).toEqual({ ...emptyBill(), estimates: [0.42] })
     expect(billText(bills.Work)).toBe('~$0.42 est.')
     expect(billHasAny(bills.Work)).toBe(true)
   })
@@ -210,7 +224,11 @@ describe('billText renders the one table every reader shows', () => {
 
 describe('unknownBill and withNoSpendFallback', () => {
   it('unknownBill credits unknown runs and nothing else', () => {
-    expect(unknownBill(2)).toEqual({ reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 2 })
+    expect(unknownBill(2)).toEqual({
+      ...emptyBill(),
+      unknown: 2,
+      why: ['no spend recorded for this attempt', 'no spend recorded for this attempt'],
+    })
   })
 
   /**
@@ -222,7 +240,7 @@ describe('unknownBill and withNoSpendFallback', () => {
    */
   it('credits Work with one unknown run per attempt when spend has nothing at all', () => {
     const bills = withNoSpendFallback(billOf([]), 2, [])
-    expect(bills.Work).toEqual({ reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 2 })
+    expect(bills.Work).toEqual(unknownBill(2))
     expect(bills.Answering).toEqual(emptyBill())
   })
 
@@ -240,7 +258,7 @@ describe('unknownBill and withNoSpendFallback', () => {
   it('still credits every unaccounted attempt when another purpose already has data', () => {
     const rows = [row({ purpose: 'Judge', pass: null, round: null, costUsd: 1 })]
     const bills = withNoSpendFallback(billOf(rows), 3, rows)
-    expect(bills.Work).toEqual({ reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 3 })
+    expect(bills.Work).toMatchObject({ reportedCents: 0, reportedRuns: 0, estimates: [], unknown: 3 })
     expect(bills.Judge.reportedCents).toBe(100)
   })
 
@@ -253,7 +271,7 @@ describe('unknownBill and withNoSpendFallback', () => {
   it('credits only the attempts with no Action row of their own, when some attempts do have one', () => {
     const rows = [row({ pass: 'pass-1', round: 0, costUsd: 1 })]
     const bills = withNoSpendFallback(billOf(rows), 2, rows)
-    expect(bills.Work).toEqual({ reportedCents: 100, reportedRuns: 1, estimates: [], unknown: 1 })
+    expect(bills.Work).toMatchObject({ reportedCents: 100, reportedRuns: 1, estimates: [], unknown: 1 })
   })
 
   it('does nothing when every attempt already has its own Action row', () => {
@@ -273,7 +291,7 @@ describe('unknownBill and withNoSpendFallback', () => {
     const rows = [row({ pass: 'pass-A', round: 0, costUsd: 4.21 })]
     const bills = billOf(rows)
     expect(withNoSpendFallback(bills, 1, rows)).toEqual(bills)
-    expect(withNoSpendFallback(bills, 2, rows).Work).toEqual({
+    expect(withNoSpendFallback(bills, 2, rows).Work).toMatchObject({
       reportedCents: 421,
       reportedRuns: 1,
       estimates: [],
@@ -298,5 +316,80 @@ describe('spendChip', () => {
   it('still reads a bare null lag as a failure, when the reducer was not skipped', () => {
     const chip = spendChip({ lag: null })
     expect(chip).toMatchObject({ current: false, tone: 'warn', label: 'unknown' })
+  })
+})
+
+describe('an unpriced run shows its tokens, never $0 and never unknown (#1604)', () => {
+  const copilot = [{ tokens: { fresh: 71_596, cacheRead: 230_912, cacheWrite: 0, output: 3_401 } }]
+  const codex = [
+    {
+      model: 'gpt-6-sol',
+      modelFrom: 'config' as const,
+      tokens: { fresh: 24_394, cacheRead: 261_888, output: 1_196, reasoning: 1_621 },
+    },
+  ]
+
+  it('narrow: the tokens alone when nothing was priced', () => {
+    const bill = billOf([row({ costUsd: null, usage: copilot })]).Work
+    expect(bill.why).toEqual(['no model recorded'])
+    expect(billText(bill)).toBe('302k in · 3.4k out')
+  })
+
+  it('narrow: sums both unpriced runs, and keeps money apart in a mixed bill', () => {
+    const bills = billOf([
+      row({ costUsd: 3.1 }),
+      row({ costUsd: null, usage: [{ tokens: { fresh: 306_000, output: 4_000 } }] }),
+    ])
+    expect(billText(bills.Work)).toBe('$3.10 + 306k in · 4k out unpriced')
+    const two = billOf([
+      row({ costUsd: null, usage: copilot }),
+      row({ costUsd: null, runtime: 'codex', usage: codex }),
+    ]).Work
+    expect(billText(two)).toBe('588k in · 6.2k out')
+    expect(billText(two)).not.toContain('$0')
+    expect(billText(two)).not.toContain('unknown')
+  })
+
+  it('wide: the breakdown and the model', () => {
+    const bill = billOf([row({ costUsd: null, usage: copilot })]).Work
+    expect(billText(bill, { width: 'wide' })).toBe(
+      'fresh 71,596 · cache read 230,912 · cache write 0 · output 3,401 · model auto',
+    )
+  })
+
+  it('word: the word, with the figure and reason in the title', () => {
+    const bill = billOf([row({ costUsd: null, usage: copilot })]).Work
+    expect(billText(bill, { width: 'word' })).toBe('unpriced')
+    expect(billText({ ...bill, reportedCents: 310, reportedRuns: 1 }, { width: 'word' })).toBe('$3.10 + 1 unpriced')
+    expect(billTitle(bill)).toContain('model chosen by the agent; it does not say which')
+  })
+
+  it('names the model with no rate in the title, one line per entry', () => {
+    const bill = billOf([row({ costUsd: null, runtime: 'codex', usage: [...copilot, ...codex] })]).Work
+    const lines = billTitle(bill)!.split('\n')
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toContain('gpt-6-sol is not on the rate card, which refreshes daily')
+  })
+
+  it('does not say a listed model is off the card because another entry made the row unpriced', () => {
+    const sonnet = [{ model: 'claude-sonnet-5', tokens: { fresh: 5, output: 1 } }]
+    const bill = billOf([row({ costUsd: null, runtime: 'codex', usage: [...sonnet, ...codex] })]).Work
+    const lines = billTitle(bill)!.split('\n')
+    expect(lines[0]).toContain('claude-sonnet-5:')
+    expect(lines[0]).not.toContain('not on the rate card')
+    expect(lines[1]).toContain('gpt-6-sol is not on the rate card, which refreshes daily')
+  })
+
+  it('a run with no usage and a run with no row stay the word, beside the tokens as + N unpriced', () => {
+    const bill = addBill(billOf([row({ costUsd: null, usage: copilot })]).Work, unknownBill(1))
+    expect(billText(bill)).toBe('302k in · 3.4k out + 1 unpriced')
+    expect(billText(billOf([row({ costUsd: null, usage: [] })]).Work)).toBe('unpriced')
+    expect(billText(unknownBill(1))).toBe('unpriced')
+    expect(billTitle(unknownBill(1))).toBe('no spend recorded for this attempt')
+    expect(billTitle(billOf([row({ costUsd: null, usage: [] })]).Work)).toBe('no usage reported')
+  })
+
+  it('a bill with no unpriced run has no ⓘ', () => {
+    expect(billTitle(billOf([row({ costUsd: 1 })]).Work)).toBeUndefined()
   })
 })

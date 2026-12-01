@@ -50,6 +50,7 @@ const project: ProjectState = {
   recipe: null,
   sandboxObserved: null,
   highestPr: null,
+  hosted: new Map(),
   version: 1,
   lastSeq: null,
 }

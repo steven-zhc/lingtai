@@ -1,5 +1,5 @@
 /**
- * `/p/<project>/pr/<n>` starts its detail load alongside the bar's reads, not after them (#1439). Each read is a deferred
+ * The PR page starts its detail load alongside the bar's reads, not after them (#1439), once its address is resolved (#1588). Each read is a deferred
  * promise the test settles, so what is asserted is what has started and what has settled — never a duration.
  */
 import { isValidElement, type ReactNode } from 'react'
@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   views: vi.fn(),
   pause: vi.fn(),
   hostPull: vi.fn(),
+  resolve: vi.fn(),
 }))
 
 vi.mock('../src/lib/locks.ts', async (orig) => ({
@@ -24,6 +25,7 @@ vi.mock('../src/lib/board.ts', async (orig) => ({ ...(await orig<object>()), onB
 vi.mock('../src/lib/prs.ts', async (orig) => ({
   ...(await orig<object>()),
   loadPrDetail: m.load,
+  resolvePrRoute: m.resolve,
   placeViewsOf: m.views,
   readHostPull: m.hostPull,
 }))
@@ -108,6 +110,8 @@ function pendingBar() {
 
 beforeEach(() => {
   m.load.mockReset()
+  // A project the route knows nothing of reads as it always did: by the id typed.
+  m.resolve.mockReset().mockResolvedValue({ kind: 'direct' })
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -140,7 +144,7 @@ describe('the detail load starts with the bar', () => {
     const el = detailOf(await result)
     expect(m.load).not.toHaveBeenCalled()
     expect(el.props.load).toBeNull()
-    expect(textOf(await el.type(el.props))).toContain('There is no PR numbered like that.')
+    expect(textOf(await el.type(el.props))).toContain('There is no PR addressed like that.')
   })
 })
 
@@ -196,12 +200,13 @@ describe('the listing error', () => {
 
 describe('the breadcrumb tail streams in', () => {
   const tailOf = async (raw: string): Promise<unknown> => {
+    m.resolve.mockResolvedValue({ kind: 'render', pr: { n: 1 }, alsoMeant: null, name: 'PR #6' })
     const bar = pendingBar()
     bar.answer()
     const tree = await page(raw)
     let found: El | undefined
     walk(tree as ReactNode, (el) => {
-      if (found === undefined && 'load' in el.props && 'n' in el.props && !('project' in el.props)) found = el
+      if (found === undefined && 'load' in el.props && 'name' in el.props && !('project' in el.props)) found = el
     })
     if (found === undefined) throw new Error('no tail element in the tree')
     return found.type(found.props)
@@ -211,13 +216,13 @@ describe('the breadcrumb tail streams in', () => {
     m.load.mockReturnValue(Promise.resolve([{ kind: 'team', view: { kind: 'pr', header: { name: 'PR #6' } } }, []]))
     expect(await tailOf('1')).toBe('PR #6')
   })
-  it('falls back to the address when the read failed', async () => {
+  it('falls back to the name the route knew when the read failed', async () => {
     m.load.mockReturnValue(Promise.resolve([{ kind: 'failed', error: 'x' }, []]))
-    expect(await tailOf('1')).toBe('PR 1')
+    expect(await tailOf('1')).toBe('PR #6')
   })
-  it('falls back to the address when the load rejects', async () => {
+  it('falls back to the name the route knew when the load rejects', async () => {
     m.load.mockReturnValue(Promise.reject(new Error('boom')))
-    expect(await tailOf('1')).toBe('PR 1')
+    expect(await tailOf('1')).toBe('PR #6')
   })
 })
 

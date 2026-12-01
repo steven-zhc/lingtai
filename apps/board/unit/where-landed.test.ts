@@ -17,31 +17,32 @@ const held = (...ids: string[]) => ids.map((ticket) => ({ ticket }))
 const team = (prs: PrState[], draft: string[] | { error: string }): LandedWhereRead => ({
   kind: 'team',
   prs: prs.map((p) => ({ n: p.n ?? 0, pr: p })),
+  codeHost: 'none',
   draft: Array.isArray(draft) ? (held(...draft) as never) : draft,
 })
 
 describe('whereLanded', () => {
   it('a draft ticket is on your branch', () => {
-    expect(whereLanded('#1', team([], ['#1']))).toEqual({ tag: 'branch' })
+    expect(whereLanded('p', '#1', team([], ['#1']))).toEqual({ tag: 'branch' })
   })
   it('names the open PR by host number, or by n before one', () => {
     const open = { tickets: held('#1') }
-    expect(whereLanded('#1', team([pr({ ...open, host: { number: 88 } })], []))).toMatchObject({
+    expect(whereLanded('p', '#1', team([pr({ ...open, host: { number: 88 } })], []))).toMatchObject({
       tag: 'pr',
       name: 'PR #88',
     })
-    expect(whereLanded('#1', team([pr(open)], []))).toMatchObject({ tag: 'pr', name: 'PR 7', n: 7 })
+    expect(whereLanded('p', '#1', team([pr(open)], []))).toMatchObject({ tag: 'pr', name: 'PR 7', href: '/p/p/pr/7' })
   })
   it('merged only for what the merged head held', () => {
     const merged = pr({ status: 'merged', tickets: held('#1', '#2'), mergedTickets: ['#1'] })
-    expect(whereLanded('#1', team([merged], []))).toMatchObject({ tag: 'merged' })
-    expect(whereLanded('#2', team([merged], []))).toBeNull()
+    expect(whereLanded('p', '#1', team([merged], []))).toMatchObject({ tag: 'merged' })
+    expect(whereLanded('p', '#2', team([merged], []))).toBeNull()
   })
   it('in none, or on a failed read, has no tag', () => {
-    expect(whereLanded('#9', team([], ['#1']))).toBeNull()
-    expect(whereLanded('#1', { kind: 'failed', error: 'x' })).toBeNull()
-    expect(whereLanded('#1', team([], { error: 'x' }))).toBeNull()
-    expect(whereLanded('#1', { kind: 'solo' })).toBeNull()
+    expect(whereLanded('p', '#9', team([], ['#1']))).toBeNull()
+    expect(whereLanded('p', '#1', { kind: 'failed', error: 'x' })).toBeNull()
+    expect(whereLanded('p', '#1', team([], { error: 'x' }))).toBeNull()
+    expect(whereLanded('p', '#1', { kind: 'solo' })).toBeNull()
   })
 })
 

@@ -703,7 +703,7 @@ filter with two, and the only route left was this command or typing
 The gates, the priority order **and the base** are all the recipe's,
 in `~/.lingtai/<project>/recipe.yml` — which is why this command reads nothing
 from the repository to decide them. It does ask, once a recipe already exists:
-the writer and its model (`--agent`, `--model`, #398), the AI review and its
+the implement agent and its model (`--agent`, `--model`, #398), the AI review and its
 model (`--reviewer`, `--reviewer-model`, #398), where tickets come from and
 which labels are work (`--tickets`, `--kinds`, #396), the landing branch
 (`--land`), and the limits (`--refusal-fixes`, `--conflict-resolutions`, `--wall`, `--budget`, #399; `ticket.newAttempts` is written in the recipe). Each

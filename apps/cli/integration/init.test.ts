@@ -277,7 +277,7 @@ function world(home: string, script: Script, db = database()): { world: InitTest
       cwd: '/elsewhere',
       doctor: async () => ({
         report: { ok: 0, notChecked: 0, deferred: 0 },
-        toFix: { count: 0, failed: false },
+        toFix: { problems: 0, warnings: 0 },
         blocks: script.doctor ?? 'doctor: 0 ok, 0 not checked here, 0 not implemented yet, 0 failed',
       }),
     }),
@@ -375,6 +375,7 @@ describe('lingtai init (#186)', () => {
       recipe: null,
       sandboxObserved: null,
       highestPr: null,
+      hosted: new Map(),
       version: 1,
       lastSeq: 1n,
     }
@@ -406,6 +407,7 @@ describe('lingtai init (#186)', () => {
       recipe: null,
       sandboxObserved: null,
       highestPr: null,
+      hosted: new Map(),
       version: 1,
       lastSeq: 1n,
     }
@@ -431,6 +433,7 @@ describe('lingtai init (#186)', () => {
       recipe: null,
       sandboxObserved: null,
       highestPr: null,
+      hosted: new Map(),
       version: 1,
       lastSeq: 1n,
     }
@@ -466,6 +469,7 @@ describe('lingtai init (#186)', () => {
       recipe: null,
       sandboxObserved: null,
       highestPr: null,
+      hosted: new Map(),
       version: 1,
       lastSeq: 1n,
     }

@@ -86,7 +86,7 @@ branch, the review's changes, and the merge back. One topic, one ADR.
    | 3 | Build | the result is built before it is pushed | red after a merge → the conflict agent (§3); red with nothing merged → **waiting on you** |
    | 4 | Others' commits | fetches the remote PR branch and merges in what others pushed (§4); nothing to do on the first submit | a conflict or a red build → the conflict agent; a force-push or a deleted branch → **waiting on you** |
    | 5 | Title and summary | the `pr:` agent writes them (§5) | the project locked → no summary; the first ticket's title, and the PR says why |
-   | 6 | Push | pushes the PR branch named at the freeze in the merge lane's turn | an unknown answer → one look at the remote, never a second blind push (#1125) |
+   | 6 | Push | pushes the PR branch named at the freeze (`PrInProgress.prBranch`) in the merge lane's turn | an unknown answer → one look at the remote, never a second blind push (#1125) |
    | 7 | Open as a draft | opens the PR on the code host as a **draft** | a code host that cannot open drafts → **waiting on you**, never opened ready |
    | 8 | CI | reads the checks on the head (§6) | red, none started in 30 minutes, or timed out → **waiting on you**, the failing checks named |
    | 9 | Top up the summary | adds what happened since the summary was written (§5) | nothing new → skipped, nothing spent |
@@ -286,7 +286,8 @@ branch, the review's changes, and the merge back. One topic, one ADR.
     - **Merged: the personal branch catches up with `main`, once.** After the
       PR is recorded merged, the tip of `origin/<branch.main>`, read after a
       fetch in the landing lane's turn, is merged into `branch.personal` under
-      `Merge <main> at <sha7> into <personal> after PR <n>`, built, and pushed to
+      `Merge <main> at <sha7> into <personal> after <the PR's name>` (`after PR #5`,
+      or `after PR 3` with no code host: people read the commit on GitHub), built, and pushed to
       `refs/heads/<personal>` and nothing that names `branch.main`. It is the
       merge back's machinery with `main`'s tip as the commit: a push whose record
       was lost is found in the branch's history and recorded; a conflict or a red
@@ -356,6 +357,25 @@ branch, the review's changes, and the merge back. One topic, one ADR.
         first. When no PR has that host number and some PR's `n` is it, the
         page redirects there; when both match, the host number wins and the
         page says, in one line, which PR the address used to mean.
+      - **One function names a PR and one addresses it** (`prName`,
+        `prAddress`), so a name and an address cannot disagree. `/pr/next` shows the
+        PR being submitted when there is one, with a plain line saying how many
+        tickets Next PR is gathering, and the draft otherwise. A PR opened with
+        `host: 'none'` stays `PR 3` at `/pr/3`, even on a project that gained GitHub
+        later.
+      - **A redirect (307, resolved before the page streams) happens if and only
+        if the PR's own address is not what was typed**, so a bookmark by `n` heals
+        itself, a project with no code host never redirects, and a PR opened
+        without a host number is never sent to itself. A read that fails is the
+        error, never *no such PR* and never a redirect. *Known gap:* a project that
+        gained GitHub later can have an old `PR 2` (`host: 'none'`) whose address is
+        shadowed by a new `#2`; it has no reachable address of its own, and is named
+        without a link.
+      - **A closed PR says how it ended and who took its tickets**: *closed · went
+        back to the draft* where a take-back preceded the close, *closed on GitHub*
+        where the host closed it, *closed* with no code host; and it links the PR
+        now gathering the tickets it handed back (`from`), by that PR's name. Once
+        that PR freezes its tickets the reducer drops `from`, and the link goes.
 
 11. **How Lingtai learns what the team did** — no webhook needed:
     - **merged**: from git, when the PR's head is reachable from

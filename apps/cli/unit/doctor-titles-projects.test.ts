@@ -107,10 +107,11 @@ describe('runtime: <project> limits', () => {
   it('titles a runtime that ignores a limit, with the lever in the detail and no fix', () => {
     const recipe = { runtime: { limits: { run: { turns: 5, wall: '1h' } } }, steps: {} } as never
     const row = limitsRow('alpha', recipe, { id: 'codex', enforces: ['wall'] } as never)
-    expect(row).toMatchObject({ name: 'runtime: alpha limits', status: 'fail' })
+    expect(row).toMatchObject({ name: 'runtime: alpha limits', status: 'warn' })
+    expect(row.title).toBe('alpha: turns does not apply to codex')
     PLAIN(row.title)
     expect(row.fix).toBeUndefined()
-    expect(firstLine(row)).toMatch(/^codex carries turns and bounds nothing with it, so the recipe declares/)
+    expect(firstLine(row)).toMatch(/^codex carries turns and bounds nothing with it, and the runtime does not apply it/)
     expect(row.detail).toContain('The lever is runtime.agent')
   })
 })
@@ -230,6 +231,27 @@ describe('per-project rows through declaredEnvironment', () => {
     const row = rows.find((r) => r.name === 'env: alpha')!
     PLAIN(row.title)
     expect(row.fix).toBeUndefined()
+  })
+
+  it('every row a project makes names that project — env, extensions, runtime and steps sign-in', async () => {
+    const recipe = recipeOf(RECIPE.replace('steps: {}', 'steps: { review: [{ name: x, prompt: y, agent: codex }] }'))
+    const rows = await Effect.runPromise(
+      declaredEnvironment({}, () => Effect.succeed([state]), {
+        recipe,
+        agentEnv: agentEnv(['TOKEN_A']),
+        runtimes: (() => [signedOut('claude-code'), signedOut('codex')]) as never,
+      }),
+    )
+    const names = rows.map((r) => r.name)
+    for (const expected of [
+      'env: alpha',
+      'env: alpha extensions',
+      'runtime: alpha signed in',
+      'steps: alpha codex signed in',
+    ]) {
+      expect(names, expected).toContain(expected)
+    }
+    for (const row of rows) expect(row.project, row.name).toBe('alpha')
   })
 
   it('runtime and steps signed-in rows are titled and carry no fix', async () => {

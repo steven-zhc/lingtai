@@ -15,7 +15,7 @@ project is the default for every new project, even for one person, because the
 review you would want from a colleague is the review of one PR, and the
 history stays readable: one merge commit per PR.
 
-![A ticket's attempt lands on your branch, lingtai-base, with nobody asked; lingtai pr submit freezes it as lingtai-base-pr-<n>, and only a person's merge commit moves main.](img/team-flow.svg)
+![A ticket's attempt lands on your branch, lingtai-base, with nobody asked; lingtai pr submit freezes it as lingtai-base-pr-<sha7>, and only a person's merge commit moves main.](img/team-flow.svg)
 
 [Open the diagram at full size](img/team-flow.svg).
 
@@ -23,7 +23,7 @@ history stays readable: one merge commit per PR.
 
 Pick two other stories from the bookshelf, one for each ticket, so the two
 changes touch different files. Run each once: another run is another ticket and
-another paid attempt, a writer and a reviewer.
+another paid attempt, an implement agent and a review agent.
 
 ```sh
 lingtai ticket new --title "Add the next chapter to <first story>" --label feature \
@@ -69,16 +69,16 @@ leaves `in-progress`. The board shows the same PR as one of five states: Draft,
 In progress, Waiting on you, In review, Merged.
 
 ```text
-PR <n>: in-review — lingtai-base-pr-<n>
+PR 1: in-review — lingtai-base-pr-38c5b7e
 ```
 
-`<n>` is the PR's number, which `lingtai pr` prints. Your checkout is the
-remote, so the branch is pushed into it and no pull request is opened anywhere.
-Only once the PR is In review is the branch there, and the description `lingtai
-pr` prints under that line is there to read. You review the PR as a diff:
+The branch name ends that line: copy it from `lingtai pr`, since a clash adds a
+suffix. Your checkout is the remote, so the branch is pushed into it and no pull
+request is opened anywhere. Under the line, `lingtai pr` prints the commands
+that merge it. You review the PR as a diff:
 
 ```sh
-git -C chapter-garden diff main...lingtai-base-pr-<n>
+git -C chapter-garden diff main...lingtai-base-pr-<sha7>
 ```
 
 ## Merge it
@@ -88,7 +88,7 @@ belong to the next draft. Do it on `main`, with a merge commit:
 
 ```sh
 git -C chapter-garden switch main
-git -C chapter-garden merge --no-ff lingtai-base-pr-<n>
+git -C chapter-garden merge --no-ff lingtai-base-pr-<sha7>
 ```
 
 There is no `git push`, because your checkout's `main` is the remote's `main`.
@@ -107,7 +107,7 @@ lingtai pr
 ```
 
 ```text
-PR <n>: merged by git at 2026-11-24T10:00:00.000Z
+PR 1: merged by git at 2026-11-24T10:00:00.000Z
 ```
 
 That line means the PR is Merged, not yet that its tickets are closed. The

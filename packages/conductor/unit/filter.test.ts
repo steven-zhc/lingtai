@@ -23,6 +23,7 @@ import {
   type RecipeFor,
   describeAssignee,
   describeFilter,
+  filterFacts,
   ownerlessRefusal,
   attemptCeiling,
   projectClient,
@@ -425,6 +426,24 @@ describe('describeFilter', () => {
     // spends money next, and it was in none of the four places that describe a
     // project (#95).
     expect(lines[4]).toContain('retries      after 1h, unless a repair is pending')
+  })
+
+  it('the an-attempt row is one short line for a start that is not verbose, and the whole count by default (#1579)', async () => {
+    const filter = await projectFilter(project, async () => client(RECIPE), fromFile)
+    const whole = describeFilter(filter).find((l) => l.includes('an attempt'))!
+    const short = describeFilter(filter, { attempt: 'run' }).find((l) => l.includes('an attempt'))!
+    expect(whole).toContain('up to 53 implement runs')
+    expect(describeFilter(filter, { attempt: 'whole' }).find((l) => l.includes('an attempt'))).toBe(whole)
+    expect(short).toContain(' a run')
+    expect(short).not.toContain('implement runs a ticket')
+    // A narrowed `implement` is not the run's bound: the row reads `runtime.limits.run` (#1579).
+    const narrowed = {
+      ...filter,
+      limits: { ...(filter as { limits: object }).limits, wall: '1m', turns: 2 },
+    } as typeof filter
+    expect(describeFilter(narrowed, { attempt: 'run' }).find((l) => l.includes('an attempt'))).toBe(short)
+    // `lingtai status` reads `filterFacts`, which stays the whole count.
+    expect(filterFacts(filter).find(([key]) => key === 'an attempt')![1]).toContain('up to 53 implement runs')
   })
 
   /**

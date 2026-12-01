@@ -60,6 +60,7 @@ import {
   parsePayload,
   stripEvidence,
   waitWords,
+  prName,
   DIFF_FLAGS,
 } from '@lingtai/domain'
 import {
@@ -94,6 +95,7 @@ import {
   type ImplementOutcome,
   type ProjectState,
 } from '@lingtai/domain'
+import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
   continuationOf,
   grantCriterion,
@@ -235,6 +237,7 @@ import {
   numericTurns,
   parseDuration,
   queueOf,
+  remoteOf,
   selectionOf,
   submodulesOf,
   type QueueSettings,
@@ -377,8 +380,13 @@ function wallOf(detail: string): RuntimeId | null {
   return said?.kind === 'account-limit' ? said.runtime : null
 }
 
-export function spentWords(costUsd: number | null): string {
-  return costUsd === null ? 'unpriced' : `$${costUsd.toFixed(2)}`
+/** `$0.06`; for an unpriced run its tokens and model, or why there are none — never `$0.00` (0110 §7). */
+export function spentWords(outcome: { costUsd: number | null | undefined; usage?: Usage | undefined }): string {
+  if (outcome.costUsd !== null && outcome.costUsd !== undefined) return `$${outcome.costUsd.toFixed(2)}`
+  const usage = outcome.usage ?? []
+  const tokens = narrowTokens(usage)
+  if (tokens === undefined) return 'unpriced (no usage reported)'
+  return `${tokens} (model ${modelsOf(usage).join(', ')})`
 }
 
 /**
@@ -668,8 +676,8 @@ export type AttemptSummary = {
   title: string
   /** Visits that ran at least one action, or were declared — the ones `attemptLine` does not print as `skipped`. */
   ran: readonly { step: string; ending: string }[]
-  /** Dollars of every `RunSpent` the pass appended; `unknown` counts the runs that reported none. */
-  cost: { usd: number; unknown: number }
+  /** Dollars of every `RunSpent` the pass appended; `unknown` counts the runs that reported none, and `usage` sums those runs' tokens only. */
+  cost: { usd: number; unknown: number; usage: Usage }
   /** Why a held pass waits, whole: the commands it offers depend on more than the tag. Absent on any other ending. */
   wait?: WaitReason
 }
@@ -1187,6 +1195,18 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
      */
     let attemptCut = null as { readonly branch: string; readonly pr: number | null } | null
     const attemptBase = (): string => attemptCut?.branch ?? passBase
+    /** What the PR this attempt is cut from is called in a log line (`prName`); `pr` stays the internal key. */
+    let attemptPrName = null as string | null
+    const attemptPrNamed = (): Effect.Effect<string> =>
+      Effect.gen(function* () {
+        if (attemptPrName !== null) return attemptPrName
+        if (attemptCut === null || attemptCut.pr === null) return 'the PR'
+        // A continuation did not choose the cut in this process: the name is read once, and a failed read says no name.
+        const read = yield* Effect.result(readPr(project, attemptCut.pr, store))
+        if (Result.isFailure(read) || read.success === null) return 'the PR'
+        attemptPrName = prName(read.success, remoteOf(recipe) === null ? 'github' : 'none')
+        return attemptPrName
+      })
     /**
      * **A landing on `branch.personal` joins the draft in the same transaction** (ADR 0131 §1, `landTicketEffect`).
      * Null for a solo project and for a pr-fix, whose base is the PR's branch.
@@ -2246,7 +2266,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       /** What this pass's claim read of a split's children, for the return brief (#1263). */
       let splitRead: readonly SplitChildBrief[] | null = null
       /** What this pass has spent, for the summary a person is shown (#766). */
-      const spent = { usd: 0, unknown: 0 }
+      const spent = { usd: 0, unknown: 0, usage: [] as Usage }
       /**
        * The settings file every declared `agent:` runs under, once `admit`'s port
        * has written it.
@@ -3298,6 +3318,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // landing a review's fix on `branch.personal` would be landing it outside the PR.
           if (continuation === null) {
             attemptCut = null
+            attemptPrName = null
             if (modeOf(recipe) === 'team' && runnable.kind.toLowerCase().replace(/\s+/g, '-') === PR_FIX_LABEL) {
               const read = yield* Effect.result(openPr(project, store))
               if (Result.isFailure(read)) return { notClaimed: `the open PR could not be read: ${whyOf(read.failure)}` }
@@ -3305,8 +3326,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               if (open !== null) {
                 // A requested PR has no branch yet, and one not yet pushed has nothing on the remote to cut from.
                 if (open.n === null || open.prBranch === null || open.lastPushed === null)
-                  return { notClaimed: `the PR branch of PR ${open.n ?? '?'} is not on the remote yet` }
+                  return {
+                    notClaimed: `the PR branch of ${prName(open, remoteOf(recipe) === null ? 'github' : 'none')} is not on the remote yet`,
+                  }
                 attemptCut = { branch: open.prBranch, pr: open.n }
+                attemptPrName = prName(open, remoteOf(recipe) === null ? 'github' : 'none')
               } else {
                 attemptCut = { branch: passBase, pr: null }
               }
@@ -3565,8 +3589,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * it, `null` included, and is never defaulted to zero.
        */
       const runSpentFrom = (outcome: RunOutcome, forSpent: SpentFor, runtime: RuntimeId): ToAppend => {
-        if (outcome.costUsd === null || outcome.costUsd === undefined) spent.unknown += 1
-        else spent.usd += outcome.costUsd
+        if (outcome.costUsd === null || outcome.costUsd === undefined) {
+          spent.unknown += 1
+          spent.usage = addUsage(spent.usage, outcome.usage ?? [])
+        } else spent.usd += outcome.costUsd
         return runSpentRow(outcome, forSpent, runtime)
       }
       const runSpentRow = (outcome: RunOutcome, forSpent: SpentFor, runtime: RuntimeId): ToAppend => ({
@@ -4010,7 +4036,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             // it would refuse `pr-branch-moved` for a push nobody made and hand Lingtai's own to a person. Nothing is
             // merged; the lane's own retry asks again.
             if (Result.isFailure(mended)) {
-              log(`PR ${attemptCut.pr}: fixes not told of were not mended: ${whyOf(mended.failure)}`)
+              log(`${yield* attemptPrNamed()}: fixes not told of were not mended: ${whyOf(mended.failure)}`)
               return {
                 notMerged: {
                   reason: 'unreachable',
@@ -4066,10 +4092,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 ).pipe(Effect.retry({ times: 4 })),
               )
               if (Result.isFailure(answered))
-                log(`PR ${attemptCut.pr} was not told of the fix: ${whyOf(answered.failure)}`)
+                log(`${yield* attemptPrNamed()} was not told of the fix: ${whyOf(answered.failure)}`)
               else if (!answered.success)
                 log(
-                  `PR ${attemptCut.pr} holds ${options.issue} already or is no longer open: it stays on ${attemptBase()}`,
+                  `${yield* attemptPrNamed()} holds ${options.issue} already or is no longer open: it stays on ${attemptBase()}`,
                 )
             }
             return { merged: result.mergeCommit } as LandAnswer
@@ -5010,8 +5036,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // An action's dispatch bills through here (`runActionPipeline`), not `runSpentFrom`.
           if (event.type === 'RunSpent') {
             const costUsd = (event.data as { costUsd?: number | null }).costUsd
-            if (costUsd === null || costUsd === undefined) spent.unknown += 1
-            else spent.usd += costUsd
+            if (costUsd === null || costUsd === undefined) {
+              spent.unknown += 1
+              spent.usage = addUsage(spent.usage, (event.data as { usage?: Usage }).usage ?? [])
+            } else spent.usd += costUsd
           }
           // The version it landed at, which is what a `PassRouted` names (#931).
           return appendNow(runId, [
@@ -5396,8 +5424,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               dispatched.capabilities.id,
             ),
           ])
-          log(`run finished: ${outcome.turns} turns, ${spentWords(outcome.costUsd)}`)
-          runLog.note('run', `finished: ${outcome.turns} turns, ${spentWords(outcome.costUsd)}`)
+          log(`run finished: ${outcome.turns} turns, ${spentWords(outcome)}`)
+          runLog.note('run', `finished: ${outcome.turns} turns, ${spentWords(outcome)}`)
 
           const head = yield* gitOrDieEffect(['rev-parse', 'HEAD'])
           // **The commit is the receipt** (0057 §2), and it is *this* agent's commit:

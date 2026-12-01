@@ -1,4 +1,4 @@
-import { type PrState, isOpen } from '@lingtai/domain'
+import { type CodeHost, type PrState, isOpen, prName } from '@lingtai/domain'
 /**
  * `changeRecipe` (0128 §6, #1177): the one write of a project's recipe. The file first, then the event naming who.
  *
@@ -18,6 +18,8 @@ import {
   type SaveRecipeTextResult,
   type SignedIn,
   messageOf,
+  remoteOf,
+  resolveSource,
   sourceHashOf,
   sourceOf,
 } from '@lingtai/recipe'
@@ -75,17 +77,25 @@ function personalOf(source: string): string {
   return 'main'
 }
 
+/** The code host a recipe's text names: no `repo.remote` is GitHub (`prHostOf`'s own rule); the refusal's wording only. */
+export function codeHostOfText(source: string): CodeHost {
+  try {
+    return remoteOf(resolveSource(source, 'recipe.yml', 'recipe.yml').recipe) === null ? 'github' : 'none'
+  } catch {
+    return 'github'
+  }
+}
+
 /** The refusal's sentence: the switch, what holds it, and the way out. Both halves when both hold. */
 export function modeSwitchMessage(
   personal: string,
   open: readonly PrState[],
   draft: readonly { readonly ticket: string }[],
+  codeHost: CodeHost,
 ): string {
   const parts: string[] = []
   if (open.length > 0) {
-    const names = open.map(
-      (pr) => `PR #${pr.host?.number ?? pr.n} is open${pr.prBranch === null ? '' : ` on ${pr.prBranch}`}`,
-    )
+    const names = open.map((pr) => `${prName(pr, codeHost)} is open${pr.prBranch === null ? '' : ` on ${pr.prBranch}`}`)
     parts.push(
       `${names.join('; ')} — merge or close it first; if it merged on the code host, open its PR page so the merge is read`,
     )
@@ -104,10 +114,10 @@ export function modeSwitchMessage(
  * The team → solo refusal for these PRs, or null when nothing holds the switch: one rule for the question that asks it,
  * the local check and the recipe write, so the three cannot disagree.
  */
-export function modeSwitchRefusal(personal: string, prs: readonly PrState[]): string | null {
+export function modeSwitchRefusal(personal: string, prs: readonly PrState[], codeHost: CodeHost): string | null {
   const open = prs.filter(isOpen)
   const draft = draftIn(prs)
-  return open.length > 0 || draft.length > 0 ? modeSwitchMessage(personal, open, draft) : null
+  return open.length > 0 || draft.length > 0 ? modeSwitchMessage(personal, open, draft, codeHost) : null
 }
 
 /** The recipe is on disk and the log does not have it yet; the next read records it as `by: 'file'`. */
@@ -191,7 +201,7 @@ export const changeRecipe = Effect.fn('project.change-recipe')(function* (
     // A failed read fails the change: never *nothing open*.
     // One read of the PRs decides both halves: two reads could see two states (a Submit between them) and approve.
     const prs = yield* listPrs(project, store)
-    const refusal = modeSwitchRefusal(personal, prs)
+    const refusal = modeSwitchRefusal(personal, prs, codeHostOfText(current))
     if (refusal !== null) return { ok: false, reason: 'mode-switch', message: refusal } as SaveRecipeTextResult
   }
 

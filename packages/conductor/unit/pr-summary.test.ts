@@ -340,7 +340,7 @@ describe('the summary, at submit', () => {
     w.during = async () => {
       await Effect.runPromise(
         editPrSummary(
-          { project: 'lingtai', n: 1, mode: 'team' },
+          { project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' },
           { by: 'human:steven', summary: 'My own words.' },
           store,
         ),
@@ -449,7 +449,11 @@ describe('what a run saw, and what a push rendered', () => {
     await serve(ports(store, w))
     const stale = (await state(store)).version
     await Effect.runPromise(
-      editPrSummary({ project: 'lingtai', n: 1, mode: 'team' }, { by: 'human:steven', summary: 'B.' }, store),
+      editPrSummary(
+        { project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' },
+        { by: 'human:steven', summary: 'B.' },
+        store,
+      ),
     )
     await store.append(prStream('lingtai', 1), (await events(store)).length, [
       { type: 'PrDescriptionPushed', actor: 'conductor', data: { bodyHash: 'a'.repeat(64), basedOn: stale } },
@@ -468,7 +472,7 @@ describe('the person’s edit', () => {
     await serve(ports(store, w))
     const asked = await Effect.runPromise(
       editPrSummary(
-        { project: 'lingtai', n: 1, mode: 'team' },
+        { project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' },
         { by: 'human:steven', summary: 'Corrected words.' },
         store,
       ),
@@ -496,7 +500,11 @@ describe('the person’s edit', () => {
       { type: 'PrMerged', actor: 'conductor', data: { how: 'host', headSha: FROZEN, mergeSha: 'c'.repeat(40) } },
     ])
     const asked = await Effect.runPromise(
-      editPrSummary({ project: 'lingtai', n: 1, mode: 'team' }, { by: 'human:steven', summary: 'Too late.' }, store),
+      editPrSummary(
+        { project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' },
+        { by: 'human:steven', summary: 'Too late.' },
+        store,
+      ),
     )
     expect(asked.kind).toBe('refused')
     expect((asked as { detail: string }).detail).toContain('merged')

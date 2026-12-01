@@ -218,7 +218,9 @@ describe('the ci and ready steps', () => {
 
     // *Check again*: the PR goes through In progress again and the checks are read afresh.
     w.checks = [check('unit', 'success'), check('e2e / chromium', 'success')]
-    await Effect.runPromise(requestPrRetry({ project: 'lingtai', n: 1, mode: 'team' }, { by: 'human:steven' }, store))
+    await Effect.runPromise(
+      requestPrRetry({ project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' }, { by: 'human:steven' }, store),
+    )
     await serve(p)
     s = reducePr(await store.read(prStream('lingtai', 1)))
     expect(s.status).toBe('in-review')

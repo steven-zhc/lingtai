@@ -1,12 +1,25 @@
 /**
  * The PRs board as data (#1319, 0130 §5): five columns, each PR a card drawn as a branch.
  *
- * Pure: it imports types and the domain's pure folds, never a store, so a test reads every word the page draws
- * without rendering. The page and `lib/prs.ts` (which reads the log) share it. The step names are handed in — they
- * are the conductor's list, and the conductor stays out of this file so a client graph may import it.
+ * It does no IO: it imports types, the domain's pure folds and `./spend.ts`'s wording, and reads no store, so a test
+ * reads every word the page draws without rendering. The page and `lib/prs.ts` (which reads the log) share it. The step names are handed in — they
+ * are the conductor's list, handed in rather than imported here.
+ *
+ * **Not client-safe, since `./spend.ts` is imported for the bill's words**: that file imports `@lingtai/conductor` and
+ * `@lingtai/projector`, which a client graph must not reach. Import this module from server code only (the page and
+ * `lib/prs.ts` do); a client component takes the `CardView` it is handed as a prop.
  */
-import { type PayloadOf, type PrState, isOpen, openAmong, prStepRows, prWaitOf } from '@lingtai/domain'
-import { type Recipe, callForPr, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
+import {
+  type CodeHost,
+  type PayloadOf,
+  type PrState,
+  isOpen,
+  openAmong,
+  prName,
+  prStepRows,
+  prWaitOf,
+} from '@lingtai/domain'
+import { type Recipe, callForPr, ceilingOf, modeOf, prDestinationOf, remoteOf } from '@lingtai/recipe'
 
 import { prPath } from './paths.ts'
 import {
@@ -18,6 +31,7 @@ import {
   movesToProgress,
   unknownLine,
 } from './pr-fix.ts'
+import { type Bill, billText, billTitle, emptyBill } from './spend.ts'
 
 type WaitReason = PayloadOf<'PrWaiting'>['reason']
 
@@ -93,6 +107,8 @@ export interface CardView {
   readonly count: string | null
   readonly href: string | null
   readonly sub: readonly string[]
+  /** The ⓘ of a `sub` line, by the line: the spend's breakdown, model or `auto`, and why it is unpriced. */
+  readonly subTitles?: Readonly<Record<string, string>>
   readonly slips: readonly Slip[]
   /** Tickets past the three drawn. */
   readonly more: number
@@ -126,9 +142,11 @@ export interface ColumnView {
 }
 
 export interface PrBoardView {
-  /** The `✓ PR n submitted` line, drawn from the log while the latest PR is `requested`; null otherwise. */
+  /** The `✓ Submitted` line, drawn from the log while the latest PR is `requested`; null otherwise. */
   readonly submitted: {
     readonly n: number
+    /** The PR as a person names it: `the PR being submitted` on a GitHub project. */
+    readonly name: string
     readonly at: string | null
     readonly href: string
     /** Whether a daemon is known to be running, which decides the sentence after the time. */
@@ -182,9 +200,11 @@ export const waitWord = (reason: WaitReason, step: string): string =>
 
 const CI_WAITS: ReadonlySet<WaitReason> = new Set<WaitReason>(['ci-red', 'ci-none-started', 'ci-timeout'])
 
-/** `PR #<host number>` once the code host has one, else `PR <n>`: Lingtai's own id, never with a `#`. */
-export const prName = (pr: Pick<PrState, 'host' | 'n'>): string =>
-  pr.host !== null ? `PR #${pr.host.number}` : `PR ${pr.n ?? '?'}`
+/** Whether the PR is pushed to GitHub: the recipe names no remote of its own (`prHostOf`, 0130 §5). */
+export const githubHosted = (recipe: Recipe): boolean => remoteOf(recipe) === null
+
+/** The same answer as `prHostOf`, as the domain's `CodeHost`: read once wherever a project's PRs are read. */
+export const hostOf = (recipe: Recipe): CodeHost => (githubHosted(recipe) ? 'github' : 'none')
 
 /**
  * The PR that holds `ticket` by the store's own rules (a closed PR gives its tickets back; a merge holds what its
@@ -229,8 +249,6 @@ const shown = (all: readonly Slip[]): { slips: Slip[]; more: number } => ({
   slips: all.slice(-SLIPS_SHOWN),
   more: Math.max(0, all.length - SLIPS_SHOWN),
 })
-
-const usd = (n: number | null): string => (n === null ? 'unknown' : `$${n.toFixed(2)}`)
 
 /** The failing checks of the last read, picked as `lingtai pr` picks them: the flagged rows, else any not passing or pending. */
 export function failingChecks(pr: PrState): readonly NonNullable<PrState['checks']>['checks'][number][] {
@@ -315,7 +333,7 @@ export interface PrBoardInput {
   /** The conductor's own step list, in order. */
   readonly stepNames: readonly string[]
   /** Reported spend on each PR's stream, by `n`; absent is unknown. */
-  readonly spend: ReadonlyMap<number, number>
+  readonly spend: ReadonlyMap<number, Bill>
   /** Whether a daemon holds the conductor lock, for a submitted-and-unserved PR. */
   readonly daemon: Daemon
   /** The viewing actor, so a queued card says *by you*. */
@@ -338,10 +356,12 @@ export function prBoard(input: PrBoardInput): PrBoardView {
   const latest = good[good.length - 1]?.pr ?? null
   const open = openAmong(good.map((r) => r.pr))
   const call = callForPr(recipe)
+  const codeHost = hostOf(recipe)
+  const nameOf = (pr: PrState): string => prName(pr, codeHost)
 
   const unreadPrs = input.prs.flatMap((r) => ('pr' in r ? [] : [r.n]))
   const unread = unreadPrs.length > 0
-  const unreadEmpty = `PR ${unreadPrs.join(', ')} could not be read, so this may not be empty`
+  const unreadEmpty = `${unreadPrs.length === 1 ? 'a PR' : `${unreadPrs.length} PRs`} of ${project} could not be read, so this may not be empty`
   const draftTickets: readonly DraftTicket[] = 'error' in input.draft ? [] : input.draft
   const draftError = 'error' in input.draft ? input.draft.error : null
 
@@ -353,10 +373,10 @@ export function prBoard(input: PrBoardInput): PrBoardView {
       key: `pr-${n}`,
       n,
       tone,
-      name: prName(pr),
+      name: nameOf(pr),
       pill: null,
       count: all.length > SLIPS_SHOWN ? plural(all.length, 'ticket', 'tickets') : null,
-      href: href(project, n),
+      href: href(project, { pr, codeHost }),
       sub: [],
       slips,
       more,
@@ -385,7 +405,7 @@ export function prBoard(input: PrBoardInput): PrBoardView {
     const buttons: Button[] = []
     sub.push(
       open !== null
-        ? `landed on ${personal} since ${prName(open)} was submitted`
+        ? `landed on ${personal} since ${nameOf(open)} was submitted`
         : `landed on ${personal}, not yet on ${main}`,
     )
     if (refused?.refusal != null) sub.push(`the last submit was refused: ${refused.refusal.detail}`)
@@ -394,7 +414,7 @@ export function prBoard(input: PrBoardInput): PrBoardView {
       label: 'Submit PR',
       ...(open === null
         ? {}
-        : { disabled: `one PR at a time — submit opens once ${prName(open)} is merged or closed` }),
+        : { disabled: `one PR at a time — submit opens once ${nameOf(open)} is merged or closed` }),
     })
     if (open === null) {
       const where = prDestinationOf(recipe).kind
@@ -437,7 +457,7 @@ export function prBoard(input: PrBoardInput): PrBoardView {
         failed: true,
         key: `pr-${read.n}`,
         n: read.n,
-        text: `PR ${read.n} could not be read: ${read.error}`,
+        text: `a PR of ${project} could not be read: ${read.error}`,
       })
       continue
     }
@@ -485,7 +505,7 @@ export function prBoard(input: PrBoardInput): PrBoardView {
       const fix = pr.fixesLanded.length > 0 && pr.steps.length === 0
       progress.push(
         cardOf(pr, 'progress', {
-          name: fix ? `${prName(pr)} · pr-fix` : prName(pr),
+          name: fix ? `${nameOf(pr)} · pr-fix` : nameOf(pr),
           pill: 'in progress',
           sub: [
             [
@@ -575,17 +595,22 @@ export function prBoard(input: PrBoardInput): PrBoardView {
     const inFlight = fixing.tickets.length > 0
     const toProgress = movesToProgress(pr, fixing)
     const header = toProgress
-      ? `${prName(pr)} · fixing CI`
-      : `${prName(pr)} · ${view.kind === 'plain' ? waitWord(view.reason, view.step) : WAIT_WORDS[view.reason]}`
+      ? `${nameOf(pr)} · fixing CI`
+      : `${nameOf(pr)} · ${view.kind === 'plain' ? waitWord(view.reason, view.step) : WAIT_WORDS[view.reason]}`
     const fixLines = fixingLines(project, fixing)
     const unknown = fixing.unknown === null ? [] : [unknownLine(fixing.unknown)]
     const waitsLine = fixing.waitsOn === null ? [] : [`#${fixing.waitsOn.issue} is waiting on you`]
     if (view.kind === 'conflict') {
-      const spent = input.spend.get(n) ?? null
+      const bill = input.spend.get(n) ?? emptyBill()
+      const spent = billText(bill)
+      const spentTitle = billTitle(bill)
       const rounds =
         view.roundsUsed === null || view.roundsAllowed === null
           ? 'rounds: unknown'
           : `${view.roundsUsed} of ${view.roundsAllowed} rounds spent`
+      const atLine = `at ${view.merging === 'back' ? 'merge back' : 'submit'} · ${
+        view.paths === null ? 'files unknown' : view.paths.join(', ')
+      } · ${rounds} · ${spent}`
       const buttons: Button[] = []
       if (
         (view.reason === 'sync-conflict' || view.reason === 'outside-conflict' || view.reason === 'outside-red') &&
@@ -602,14 +627,8 @@ export function prBoard(input: PrBoardInput): PrBoardView {
       return cardOf(pr, 'waiting', {
         name: header,
         pill: 'waiting',
-        sub: [
-          ...stillDraft,
-          `at ${view.merging === 'back' ? 'merge back' : 'submit'} · ${
-            view.paths === null ? 'files unknown' : view.paths.join(', ')
-          } · ${rounds} · ${usd(spent)}`,
-          ...waitsLine,
-          ...unknown,
-        ],
+        sub: [...stillDraft, atLine, ...waitsLine, ...unknown],
+        ...(spentTitle === undefined ? {} : { subTitles: { [atLine]: spentTitle } }),
         meta: [
           view.ours === null
             ? 'ours: unknown'
@@ -664,12 +683,12 @@ export function prBoard(input: PrBoardInput): PrBoardView {
 
   const notInPr =
     requested !== null
-      ? `PR ${requested.n ?? 0} queued`
+      ? `${nameOf(requested)}, queued`
       : draftError !== null
         ? 'tickets not in a PR: unknown'
         : open !== null && draftTickets.length === 0
-          ? `${prName(open)} ${open.status === 'in-progress' ? 'in progress' : open.status === 'waiting' ? 'waiting on you' : 'in review'}`
-          : `${plural(draftTickets.length, 'ticket', 'tickets')} in Draft PR`
+          ? `${nameOf(open)} ${open.status === 'in-progress' ? 'in progress' : open.status === 'waiting' ? 'waiting on you' : 'in review'}`
+          : `${plural(draftTickets.length, 'ticket', 'tickets')} in Next PR`
 
   return {
     submitted:
@@ -677,8 +696,9 @@ export function prBoard(input: PrBoardInput): PrBoardView {
         ? null
         : {
             n: requested.n ?? 0,
+            name: nameOf(requested),
             at: requested.requestedAt === null ? null : clock(requested.requestedAt),
-            href: href(project, requested.n ?? 0),
+            href: href(project, { pr: requested, codeHost }),
             daemon: input.daemon,
           },
     strip: {
@@ -694,9 +714,9 @@ export function prBoard(input: PrBoardInput): PrBoardView {
         cards: draftCards,
         empty:
           requested !== null
-            ? `Nothing has landed since ${prName(requested)} was submitted. Tickets that land now join ${prName(requested)} until it starts, then the next PR.`
+            ? `Nothing has landed since the submit. Tickets that land now join ${nameOf(requested)} until it starts, then Next PR.`
             : open !== null && draftError === null
-              ? `Nothing has landed since ${prName(open)} started.`
+              ? `Nothing has landed since ${nameOf(open)} started.`
               : 'Lingtai keeps taking tickets; they gather here.',
         note: null,
       },

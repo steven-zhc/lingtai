@@ -73,3 +73,19 @@ describe('lingtai backlog', () => {
     expect(without).not.toMatch(/ {2}#49 {2}/)
   })
 })
+
+describe('a finding raised resolving a PR names it as a person does (ADR 0131 §10)', () => {
+  const onPr = { ...ENTRY, issue: null, taskId: null, pr: { stream: 'pr-lingtai-2', n: 2 } } as typeof ENTRY
+
+  it('uses the name the listing read, never Lingtai’s n', () => {
+    const line = describeEntry(onPr, null, 'PR #5')[0]!
+    expect(line).toContain("raised resolving PR #5's merge with main")
+    expect(line).not.toContain('PR 2')
+  })
+
+  it('says a PR the log no longer holds, rather than numbering it', () => {
+    const line = describeEntry(onPr)[0]!
+    expect(line).toContain(`a PR of ${onPr.project} that the log no longer holds`)
+    expect(line).not.toContain('PR 2')
+  })
+})

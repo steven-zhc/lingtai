@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { copilotTokenRow, readCopilotToken } from '../src/doctor.ts'
+import { copilotTokenRow, nextOf, readCopilotToken } from '../src/doctor.ts'
 
 describe('copilotTokenRow', () => {
   it('says set', async () => {
@@ -28,7 +28,7 @@ describe('copilotTokenRow', () => {
     const quiet = await Effect.runPromise(
       copilotTokenRow(
         () => Effect.succeed('unset'),
-        () => Effect.succeed(false),
+        () => Effect.succeed([]),
       ),
     )
     expect(quiet.status).toBe('ok')
@@ -36,11 +36,30 @@ describe('copilotTokenRow', () => {
     const named = await Effect.runPromise(
       copilotTokenRow(
         () => Effect.succeed('unset'),
-        () => Effect.succeed(true),
+        () => Effect.succeed(['a']),
       ),
     )
     expect(named.status).toBe('fail')
     expect(named.detail).toContain('LINGTAI_COPILOT_GITHUB_TOKEN')
+  })
+
+  it('the fail rows carry the command as their fix, and the doctor wording starts the classic detail', async () => {
+    const classic = await Effect.runPromise(copilotTokenRow(() => Effect.succeed('classic')))
+    expect(classic.detail.startsWith('the value is ')).toBe(true)
+    expect(classic.fix).toBe('lingtai token copilot')
+    expect(nextOf([classic])).toBe('lingtai token copilot')
+    const named = await Effect.runPromise(
+      copilotTokenRow(
+        () => Effect.succeed('unset'),
+        () => Effect.succeed(['a']),
+      ),
+    )
+    expect(named.fix).toBe('lingtai token copilot')
+    expect(named.detail).toContain('lingtai token copilot')
+    expect(nextOf([named])).toBe('lingtai token copilot')
+    const quiet = await Effect.runPromise(copilotTokenRow(() => Effect.succeed('unset')))
+    expect(quiet.detail).toContain('lingtai token copilot')
+    expect(quiet.fix).toBeUndefined()
   })
 
   it('classifies without leaving the value, and keeps the reader sentence for an unreadable file', async () => {

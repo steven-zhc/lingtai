@@ -12,29 +12,40 @@ import { describePr, inProgressStepNames, prHostOf } from '@lingtai/conductor'
 import { conductorLockHolder } from '@lingtai/daemon'
 import {
   type PrState,
+  attemptReducer,
   catchUpOwed,
   catchUpWaits,
   isOpen,
+  fixingOf,
   mergeCommands,
   openAmong,
+  prName,
   prStepRows,
   prWaitOf,
+  runStepOf,
+  ticketReducer,
+  ticketStream,
+  unknownLine,
 } from '@lingtai/domain'
-import { eventStore } from '@lingtai/event-store'
+import { eventStore, log, readThroughSnapshot } from '@lingtai/event-store'
 import type { EventStore } from '@lingtai/event-store/store'
 import {
   type PrDraftTicket,
+  type PrFixReads,
   type PrRequestAnswer,
   editPrSummary,
   grantPrRounds,
   listPrs,
   openPr,
+  prByAddress,
   readPr,
+  readPrFixes,
   readDraftTickets,
   requestPrBack,
   requestPrRetry,
   requestPrSubmit,
 } from '@lingtai/project'
+import { readTasksEffect } from '@lingtai/projector'
 import { type Recipe, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
@@ -79,11 +90,36 @@ export interface PrWorld {
   recipe(project: string): Effect.Effect<Recipe, Error>
   /** The PR's generated description — what a person opens by hand where Lingtai does not follow the remote. */
   describe(project: string, n: number): Effect.Effect<{ title: string; body: string }, Error>
+  /** The pr-fix reads, as `readPrFixes` takes them: no `listing`, so a ticket nobody has claimed is not named. */
+  readonly prFixes: PrFixReads
   /** `conductorLockHolder`: who conducts, null for nobody. */
   holder(): Promise<string | null>
   now(): number
   sleep(ms: number): Promise<void>
 }
+
+const failed = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))
+
+/** The board's window: a pr-fix that ended is still the projection's answer for its issue. */
+const ALL_TIME_DAYS = 36_500
+
+/** The pr-fix reads over the log's snapshots — Effects only, and no listing: the CLI asks no ticket source. */
+const livePrFixReads = (): PrFixReads => ({
+  tasks: (project) => readTasksEffect({ project, retentionDays: ALL_TIME_DAYS }).pipe(Effect.mapError(failed)),
+  claim: (project, issue) =>
+    readThroughSnapshot(eventStore, ticketReducer, ticketStream(project, issue), 'all', {
+      snapshots: log.snapshots,
+    }).pipe(
+      Effect.mapError(failed),
+      Effect.map((t) => ({ cutFromPr: t.cutFrom?.pr ?? null, claimedAt: t.claims[0]?.at.toISOString() ?? null })),
+    ),
+  // The board's own wording of the step (`runStepOf`): `running` while the agent is the live phase, `running · implement` once the step is.
+  step: (runId) =>
+    readThroughSnapshot(eventStore, attemptReducer, runId, 'all', { snapshots: log.snapshots }).pipe(
+      Effect.map(runStepOf),
+      Effect.orElseSucceed(() => null),
+    ),
+})
 
 export function livePrWorld(): PrWorld {
   const ports = livePrPorts(eventStore, () => {})
@@ -91,6 +127,7 @@ export function livePrWorld(): PrWorld {
     store: eventStore,
     recipe: ports.recipe,
     describe: (project, n) => describePr(ports, project, n),
+    prFixes: livePrFixReads(),
     holder: () => conductorLockHolder(),
     now: Date.now,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -172,6 +209,7 @@ export const prReport = (project: string, world: PrWorld): Effect.Effect<PrRepor
       const detail = solo(project, recipe)
       return { code: 1, lines: [detail], json: { outcome: 'refused', reason: 'solo', detail } }
     }
+    const codeHost = prHostOf(recipe)
     const prs = yield* listPrs(project, world.store)
     const latest = prs[prs.length - 1] ?? null
     const open = openAmong(prs)
@@ -180,30 +218,44 @@ export const prReport = (project: string, world: PrWorld): Effect.Effect<PrRepor
     let description: { title: string; body: string } | null = null
     const lines: string[] = [
       draft.length === 0
-        ? `draft: nothing has landed on ${recipe.branch.personal ?? recipe.branch.main} that a PR does not hold`
-        : `draft: ${draft.length} ticket(s) landed on ${recipe.branch.personal ?? recipe.branch.main}`,
+        ? `Next PR: nothing has landed on ${recipe.branch.personal ?? recipe.branch.main} that a PR does not hold`
+        : `Next PR: ${draft.length} ticket(s) landed on ${recipe.branch.personal ?? recipe.branch.main}`,
       ...draft.map((t) => `  #${t.ticket} ${t.title}`),
     ]
     const ended = latest !== null && (latest.status === 'merged' || latest.status === 'closed') ? latest : null
     if (ended !== null && ended.n !== null && ended.ended !== null) {
       const by = ended.ended.how === null ? '' : ended.ended.how === 'host' ? ' as the host reports' : ' by git'
-      lines.push(
-        `PR ${ended.n}: ${ended.status}${ended.host === null ? '' : ` (pull request #${ended.host.number})`}${by} at ${ended.ended.at.toISOString()}`,
-      )
+      lines.push(`${prName(ended, codeHost)}: ${ended.status}${by} at ${ended.ended.at.toISOString()}`)
     }
     if (ended !== null && ended.status === 'merged') lines.push(catchUpLine(ended))
-    // An older merged PR whose catch-up is still owed or waiting is not hidden by a newer PR (#1371): each is named by its number.
+    // An older merged PR whose catch-up is still owed or waiting is not hidden by a newer PR (#1371): each is named as `prName` names it.
     for (const older of prs) {
       if (older === latest || older.n === null || older.status !== 'merged') continue
-      if (catchUpOwed(older) || catchUpWaits(older)) lines.push(`PR ${older.n}: ${catchUpLine(older)}`)
+      if (catchUpOwed(older) || catchUpWaits(older)) lines.push(`${prName(older, codeHost)}: ${catchUpLine(older)}`)
     }
+    // The board's `fixesFor` guard: only a waiting or in-review PR can be fixed, so nothing else is read.
+    const fixing =
+      open !== null && (open.status === 'waiting' || open.status === 'in-review')
+        ? fixingOf(open, yield* readPrFixes(project, open, { listing: false }, world.prFixes))
+        : null
     if (open !== null && open.n !== null) {
+      // A wait that is only a pr-fix waiting on the person says so (`countsAsWaiting` holds: `waitsOn` is never set while it moves to In progress).
+      const status =
+        open.status === 'waiting' && fixing !== null && fixing.waitsOn !== null
+          ? `waiting on you — fixing #${fixing.waitsOn.issue} waits on you`
+          : open.status
       lines.push(
-        `PR ${open.n}: ${open.status}${open.prBranch === null ? '' : ` — ${open.prBranch}`}`,
+        `${prName(open, codeHost)}: ${status}${open.prBranch === null ? '' : ` — ${open.prBranch}`}`,
         ...waitLines(open, project, recipe),
         ...stepLines(open),
+        ...(fixing === null
+          ? []
+          : [
+              ...fixing.tickets.map((t) => `  fixing: #${t.issue} ${t.title} · ${t.word}`),
+              ...(fixing.unknown === null ? [] : [`  ${unknownLine(fixing.unknown)}`]),
+            ]),
       )
-      if (open.host !== null) lines.push(`  pull request #${open.host.number}: ${open.host.url}`)
+      if (open.host !== null) lines.push(`  ${open.host.url}`)
       lines.push(...ciLines(open))
       // On a remote Lingtai does not follow, the person opens the PR by hand: the description is theirs to paste.
       const checkout = localCheckout(recipe)
@@ -235,6 +287,7 @@ export const prReport = (project: string, world: PrWorld): Effect.Effect<PrRepor
             ? null
             : {
                 n: ended.n,
+                name: prName(ended, codeHost),
                 status: ended.status,
                 how: ended.ended.how,
                 host: ended.host,
@@ -246,6 +299,7 @@ export const prReport = (project: string, world: PrWorld): Effect.Effect<PrRepor
             ? null
             : {
                 n: open.n,
+                name: prName(open, codeHost),
                 status: open.status,
                 prBranch: open.prBranch,
                 frozenSha: open.frozenSha,
@@ -254,6 +308,13 @@ export const prReport = (project: string, world: PrWorld): Effect.Effect<PrRepor
                 host: open.host,
                 description,
                 steps: prStepRows(inProgressStepNames(), open),
+                fixing: (fixing?.tickets ?? []).map((t) => ({
+                  issue: t.issue,
+                  title: t.title,
+                  word: t.word,
+                  waitsOnYou: t.waitsOnYou,
+                })),
+                fixingUnknown: fixing?.unknown ?? null,
               },
       },
     }
@@ -272,25 +333,33 @@ export const prSubmitVerdict = (
     const subject = project
     if (mode !== 'team') return refusal(1, 'solo', solo(project, recipe), { subject })
 
-    const asked = yield* requestPrSubmit(project, mode, by, world.store)
+    const asked = yield* requestPrSubmit(project, mode, prHostOf(recipe), by, world.store)
     if (asked.kind === 'refused') return refusal(1, asked.reason, asked.detail, { subject })
 
     const n = asked.n
+    const codeHost = prHostOf(recipe)
     const until = world.now() + waitMs
     for (;;) {
       const state = yield* readPr(project, n, world.store)
       if (state !== null && state.status === 'refused' && state.refusal !== null) {
-        return refusal(1, state.refusal.reason, state.refusal.detail, { subject: `${project} PR ${n}` })
+        return refusal(1, state.refusal.reason, state.refusal.detail, { subject })
       }
       if (state !== null && state.status !== 'requested') {
         return {
           code: 0,
           verdict: {
             outcome: 'accepted',
-            subject: `${project} PR ${n}`,
+            subject,
             form: 'sentence',
-            detail: `in progress — ${state.prBranch ?? ''} frozen at ${(state.frozenSha ?? '').slice(0, 7)}`,
-            extra: { project, n, status: state.status, prBranch: state.prBranch, frozenSha: state.frozenSha },
+            detail: `${prName(state, codeHost)} — in progress, ${state.prBranch ?? ''} frozen at ${(state.frozenSha ?? '').slice(0, 7)}`,
+            extra: {
+              project,
+              n,
+              name: prName(state, codeHost),
+              status: state.status,
+              prBranch: state.prBranch,
+              frozenSha: state.frozenSha,
+            },
           },
         } satisfies Answered
       }
@@ -311,9 +380,9 @@ export const prSubmitVerdict = (
       code: 0,
       verdict: {
         outcome: 'accepted',
-        subject: `${project} PR ${n}`,
+        subject,
         form: 'sentence',
-        detail,
+        detail: `${prName({ host: null, n, status: 'requested', openedWithoutHost: false }, codeHost)} — ${detail}`,
         extra: { project, n, status: 'requested' },
       },
     } satisfies Answered
@@ -388,18 +457,44 @@ export const prRequestVerdict = (
     const recipe = yield* world.recipe(project)
     const mode = modeOf(recipe)
     if (mode !== 'team') return refusal(1, 'solo', solo(project, recipe), { subject: project })
+    const codeHost = prHostOf(recipe)
     const prs = yield* listPrs(project, world.store)
     const askable = (pr: PrState): boolean => pr.n !== null && (isOpen(pr) || catchUpWaits(pr))
-    const latest =
-      target !== null
-        ? (prs.find((pr) => pr.n === target) ?? null)
-        : (openAmong(prs) ?? prs.findLast((pr) => catchUpWaits(pr)) ?? prs[prs.length - 1] ?? null)
-    if (latest === null || latest.n === null || !askable(latest)) {
-      return refusal(1, 'no-pr', `${project} has no PR open`, { subject: project })
+    // `--pr <number>` is the number a person sees: the host's, else `n` (ADR 0131 §10). A failed lookup is the error.
+    let alsoMeant: PrState | null = null
+    let latest: PrState | null
+    if (target !== null) {
+      const address = yield* prByAddress(project, String(target), world.store)
+      latest = address.kind === 'pr' ? (prs.find((pr) => pr.n === address.n) ?? null) : null
+      if (address.kind === 'pr' && address.alsoN !== undefined) {
+        alsoMeant = prs.find((pr) => pr.n === address.alsoN) ?? null
+      }
+      if (latest === null) {
+        return refusal(1, 'no-pr', `${project} has no PR ${codeHost === 'github' ? '#' : ''}${target}`, {
+          subject: project,
+        })
+      }
+      if (latest.n === null || !askable(latest)) {
+        return refusal(1, 'no-pr', `${prName(latest, codeHost)} is ${latest.status}; there is nothing to ${ask}`, {
+          subject: project,
+        })
+      }
+    } else {
+      latest = openAmong(prs) ?? prs.findLast((pr) => catchUpWaits(pr)) ?? prs[prs.length - 1] ?? null
+      if (latest === null || latest.n === null || !askable(latest)) {
+        return refusal(1, 'no-pr', `${project} has no PR open`, { subject: project })
+      }
     }
     const n = latest.n
-    const subject = `${project} PR ${n}`
-    const ref = { project, n, mode }
+    const name = prName(latest, codeHost)
+    const subject = `${project} ${name}`
+    // The number used to mean another PR: one line, so a script written for the old meaning is not misled silently.
+    const also = alsoMeant === null ? '' : ` (\`--pr ${target}\` used to mean ${prName(alsoMeant, codeHost)})`
+    const alsoExtra =
+      alsoMeant === null || alsoMeant.n === null
+        ? {}
+        : { alsoMeant: { n: alsoMeant.n, name: prName(alsoMeant, codeHost) } }
+    const ref = { project, n, mode, codeHost: prHostOf(recipe) }
     const conflict = latest.wait?.conflict ?? null
     const rounds0 = latest.rounds.length
     const asked: PrRequestAnswer =
@@ -416,11 +511,17 @@ export const prRequestVerdict = (
               },
               world.store,
             )
-    if (asked.kind === 'refused') return refusal(1, 'refused', asked.detail, { subject })
+    if (asked.kind === 'refused') return refusal(1, 'refused', `${asked.detail}${also}`, { subject, extra: alsoExtra })
 
     const accepted = (detail: string, status: string | null): Answered => ({
       code: 0,
-      verdict: { outcome: 'accepted', subject, form: 'sentence', detail, extra: { project, n, status } },
+      verdict: {
+        outcome: 'accepted',
+        subject,
+        form: 'sentence',
+        detail: `${detail}${also}`,
+        extra: { project, n, name, status, ...alsoExtra },
+      },
     })
     const until = world.now() + waitMs
     for (;;) {
@@ -490,7 +591,7 @@ export const prSummaryVerdict = (
     if (latest === null || latest.n === null)
       return refusal(1, 'no-pr', `${project} has no PR open`, { subject: project })
     const n = latest.n
-    const subject = `${project} PR ${n}`
+    const subject = `${project} ${prName(latest, prHostOf(recipe))}`
     const said = (detail: string, extra: Record<string, unknown> = {}): Answered => ({
       code: 0,
       verdict: { outcome: 'accepted', subject, form: 'sentence', detail, extra: { project, n, ...extra } },
@@ -502,7 +603,11 @@ export const prSummaryVerdict = (
     const text = yield* Effect.tryPromise({ try: () => readFile(file, 'utf8'), catch: (e) => e as Error })
     // The boundary is taken before the edit is submitted: a daemon that pushes at once has acknowledged after it.
     const after = (yield* readPr(project, n, world.store))?.version ?? 0
-    const asked = yield* editPrSummary({ project, n, mode }, { by, summary: text }, world.store)
+    const asked = yield* editPrSummary(
+      { project, n, mode, codeHost: prHostOf(recipe) },
+      { by, summary: text },
+      world.store,
+    )
     if (asked.kind === 'refused') return refusal(1, 'refused', asked.detail, { subject })
     // A remote that is not GitHub has nowhere to push: the description is printed for the person to put where it goes.
     if (prHostOf(recipe) === 'none') {

@@ -110,6 +110,13 @@ describe('a sandboxed Copilot run', () => {
     expect(h.spawned[0]!.env['COPILOT_GITHUB_TOKEN']).toBeUndefined()
   })
 
+  it('neither sentence holds a token-shaped value', () => {
+    for (const s of [NO_COPILOT_TOKEN_SENTENCE, CLASSIC_COPILOT_TOKEN_SENTENCE]) {
+      expect(s).not.toMatch(/github_pat_\w/)
+      expect(s).toContain('lingtai token copilot')
+    }
+  })
+
   it.each([
     ['no token', { token: null }, NO_COPILOT_TOKEN_SENTENCE],
     ['a classic token', { token: 'ghp_CLASSIC' }, CLASSIC_COPILOT_TOKEN_SENTENCE],

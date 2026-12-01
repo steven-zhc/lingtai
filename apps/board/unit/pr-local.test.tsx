@@ -12,6 +12,7 @@ import { PrDetail } from '../src/app/pr-detail.tsx'
 import { summarise } from '../src/lib/history.ts'
 import { type CardView, type PrBoardInput, prBoard } from '../src/lib/pr-board.ts'
 import { type PrPageView, prPage } from '../src/lib/pr-page.ts'
+import { emptyBill } from '../src/lib/spend.ts'
 
 const base = {
   mode: 'team',
@@ -75,7 +76,7 @@ function page(specs: readonly Spec[], recipe: Recipe): PrPageView {
     events: evs,
     draft: [],
     open: null,
-    spend: 1,
+    spend: { ...emptyBill(), reportedCents: 100, reportedRuns: 1 },
     stepNames: STEPS,
     now: new Date(T0 + 3600_000),
   })

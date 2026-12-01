@@ -8,6 +8,7 @@
     "./judges": "./src/judges.ts",
     "./wait": "./src/wait.ts",
     "./rate-card": "./src/rate-card.ts",
+    "./spend": "./src/spend.ts",
     "./test/litellm-fixture": "./test/litellm-fixture.ts",
     "./test/events": "./test/events.ts",
     "./test/histories": "./test/histories.ts",

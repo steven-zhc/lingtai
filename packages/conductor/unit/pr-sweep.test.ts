@@ -64,7 +64,7 @@ function ports(store: EventStore, w: World, recipe: Recipe = team): PrPorts {
         number: 7,
         nodeId: 'PR_7',
         url: 'https://github.com/o/r/pull/7',
-        headRef: 'lingtai-team-pr-1',
+        headRef: 'lingtai-team-pr-fffffff',
         headSha: FROZEN,
         state: 'open',
         draft: true,
@@ -351,6 +351,16 @@ describe('every read the sweep makes is bounded, and only a timeout is called on
     await Effect.runPromise(makePrHandlers(p, undefined, 20).sweep())
     expect(lines.some((l) => l.includes('did not answer'))).toBe(false)
   })
+
+  it('a sweep line names the PR as the host does, never by Lingtai’s own number (ADR 0131 §10)', async () => {
+    const { store, w } = await inReview()
+    const lines: string[] = []
+    w.pull = new GitHubFailed(403, '/pulls/7', 'denied')
+    const p: PrPorts = { ...ports(store, w), log: (l) => void lines.push(l) }
+    await Effect.runPromise(makePrHandlers(p, undefined, 20).sweep())
+    expect(lines).toEqual([expect.stringMatching(/^pr sweep lingtai PR #7: read of #7 failed/)])
+    expect(lines.filter((l) => /PR \d/.test(l))).toEqual([])
+  })
 })
 
 describe('a pr-fix landing on the PR branch (#1341)', () => {
@@ -361,12 +371,12 @@ describe('a pr-fix landing on the PR branch (#1341)', () => {
       {
         type: 'TicketLanded',
         actor: 'conductor',
-        data: { mergeCommit: FIX, base: 'lingtai-team-pr-1' },
+        data: { mergeCommit: FIX, base: 'lingtai-team-pr-fffffff' },
       },
     ])
     // The integrator names the ticket by its stream id on the lane of the branch it landed on: that is where the sweep
     // finds the tickets to decide (#1395).
-    const lane = integrationStream('lingtai', 'lingtai-team-pr-1')
+    const lane = integrationStream('lingtai', 'lingtai-team-pr-fffffff')
     await store.append(lane, await store.head(lane), [
       {
         type: 'IntegrationSucceeded',
@@ -374,7 +384,7 @@ describe('a pr-fix landing on the PR branch (#1341)', () => {
         data: {
           ticketId: ticketStream('lingtai', '9' + issue),
           branch: 'agent/9' + issue,
-          base: 'lingtai-team-pr-1',
+          base: 'lingtai-team-pr-fffffff',
           mergeCommit: FIX,
         },
       },

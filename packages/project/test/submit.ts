@@ -21,5 +21,5 @@ export const submitPr = (project: string, mode: 'solo' | 'team', by: string, sto
       )
       yield* Effect.promise(() => recordPrNumber(store, project, target.n))
     }
-    return yield* requestPrSubmit(project, mode, by, store)
+    return yield* requestPrSubmit(project, mode, 'github', by, store)
   })

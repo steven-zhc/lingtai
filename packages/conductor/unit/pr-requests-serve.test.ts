@@ -24,7 +24,7 @@ import { type PrPorts, servePr } from '../src/pr.ts'
 const team = { mode: 'team', branch: { main: 'main', personal: 'lingtai-team' } } as unknown as Recipe
 const FROZEN = 'f'.repeat(40)
 const HAND = 'e'.repeat(40)
-const ref = { project: 'lingtai', n: 1, mode: 'team' as const }
+const ref = { project: 'lingtai', n: 1, mode: 'team' as const, codeHost: 'github' as const }
 const run = <A>(e: Effect.Effect<A, Error>) => Effect.runPromise(e)
 
 interface World {

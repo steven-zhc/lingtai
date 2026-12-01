@@ -345,6 +345,7 @@ describe('lingtai status says the conductor\'s recorded refusal instead of "no r
     recipe: null,
     sandboxObserved: null,
     highestPr: null,
+    hosted: new Map(),
     version: 1,
     lastSeq: null,
     ...over,

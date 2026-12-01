@@ -23,6 +23,7 @@ export const projectState = (name = 'repo', owner: string | null = null): Projec
   recipe: null,
   sandboxObserved: null,
   highestPr: null,
+  hosted: new Map(),
   version: 1,
   lastSeq: 1n,
 })
@@ -87,7 +88,7 @@ export function setupWorld(
   const doctor = () =>
     Effect.succeed({
       report: { ok: 3, notChecked: 0, deferred: 0 },
-      toFix: { count: 0, failed: false },
+      toFix: { problems: 0, warnings: 0 },
       blocks: 'doctor: 3 ok',
     })
   const project: FirstProjectWorld = {

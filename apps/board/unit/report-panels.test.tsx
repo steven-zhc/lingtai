@@ -43,6 +43,7 @@ const unread: DaySpendReading = {
   text: 'today’s spend could not be read: boom',
   day: null,
   figure: null,
+  unpriced: null,
   ceilingUsd: undefined,
 }
 const byPurpose = [

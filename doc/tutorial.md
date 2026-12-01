@@ -36,8 +36,8 @@ signed in on this machine, and proposes:
 | Codex only | Codex | Codex |
 | Both | Claude Code | Codex |
 
-One is enough: it writes the change, then reads it again cold. A reviewer from
-another vendor catches more of what the writer missed. To choose instead,
+One is enough: it writes the change, then reads it again cold. A review agent from
+another vendor catches more of what the implement agent missed. To choose instead,
 answer the two questions, or pass them:
 
 ```sh
@@ -49,7 +49,7 @@ it lands.
 
 Enter at the mode question makes a **team** project; [`solo`](solo.md) is the other.
 
-![A ticket's attempt lands on your branch, lingtai-base, with nobody asked; lingtai pr submit freezes it as lingtai-base-pr-<n>, and only a person's merge commit moves main.](img/team-flow.svg)
+![A ticket's attempt lands on your branch, lingtai-base, with nobody asked; lingtai pr submit freezes it as lingtai-base-pr-<sha7>, and only a person's merge commit moves main.](img/team-flow.svg)
 
 [Open the diagram at full size](img/team-flow.svg).
 
@@ -67,9 +67,9 @@ Continue when Lingtai prints `created #N`.
 
 ## Step 3 — Start
 
-Starting pays for at least two runs, writer and reviewer, on the accounts above.
-Each finding sent back to the writer costs one judge run, one more writer run and
-one more reviewer run, since the fix is reviewed again.
+Starting pays for at least two runs, implement agent and review agent, on the accounts above.
+Each finding sent back to the implement agent costs one judge run, one more implement-agent run and
+one more review-agent run, since the fix is reviewed again.
 
 ```sh
 lingtai start
@@ -79,8 +79,8 @@ Leave it running; `Ctrl+C` stops after the attempt in flight. In a second
 terminal run `lingtai board` to watch it. The board has no login and listens on every network address; `board.host: 127.0.0.1`
 in `~/.lingtai/config.yml` keeps it on this machine.
 
-If review raises findings, a judge sends them back to the writer, up to six
-times. The card stops in **Waiting on you** only when those rounds run out or
+When review finds problems, they go back to the implement agent, up to six
+times, and a judge — or you — decides each time. The card stops in **Waiting on you** only when those rounds run out or
 the judge cannot settle it.
 
 When review passes, the card is **Landed**:

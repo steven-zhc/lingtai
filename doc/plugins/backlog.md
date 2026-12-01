@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Does** | Would set the severity at or below which a reviewer's finding is filed instead of buying a fix round. |
+| **Does** | Would set the severity at or below which a review agent's finding is filed instead of buying a fix round. |
 | **Write it at** | **Nowhere.** No step reads it. |
 | **Needs** | `backlog`: `blocker` \| `major` \| `minor`, default `minor`. |
 | **Refuses** | Everything, at every step, with a sentence saying where the code is called instead. |

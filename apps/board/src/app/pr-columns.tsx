@@ -38,7 +38,7 @@ export function PrCard({ project, card }: { project: string; card: CardView }) {
       </header>
       <div className="pr-body">
         {card.sub.map((s) => (
-          <p key={s} className="pr-sub">
+          <p key={s} className="pr-sub" title={card.subTitles?.[s]}>
             {s}
           </p>
         ))}
@@ -119,9 +119,9 @@ export function PrColumns({ project, view }: { project: string; view: PrBoardVie
     <div className="pr-board">
       {view.submitted === null ? null : (
         <p className="pr-submitted" role="status">
-          ✓ PR {view.submitted.n} submitted{view.submitted.at === null ? '' : ` at ${view.submitted.at}`}
+          ✓ Submitted{view.submitted.at === null ? '' : ` at ${view.submitted.at}`}
           {view.submitted.daemon === 'running' ? ' — it starts when the daemon next looks for work. ' : '. '}
-          <Link href={view.submitted.href}>Open PR {view.submitted.n}</Link>
+          <Link href={view.submitted.href}>Open {view.submitted.name}</Link>
         </p>
       )}
       <p className="pr-strip">

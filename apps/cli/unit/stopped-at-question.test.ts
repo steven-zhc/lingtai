@@ -24,9 +24,18 @@ describe('stoppedAtQuestion', () => {
   })
 
   it('falls back on "run it" without a command, and on nothing was written', () => {
-    expect(stoppedAtQuestion({})).toBe(
-      'stopped at the question — nothing was written. run it again to start over; what was saved is the default.',
-    )
+    expect(stoppedAtQuestion({})).toBe('stopped at the question — nothing was written. run it again to start over.')
+  })
+
+  it('lower-cases a nothing-written sentence, drops its full stop and says nothing about what was saved', () => {
+    for (const kept of [
+      'Nothing was written',
+      'Nothing was written and nothing was registered',
+      'Nothing was registered.',
+    ])
+      expect(stoppedAtQuestion({ kept, command: 'lingtai add' })).toBe(
+        `stopped at the question — ${kept.replace(/^N/, 'n').replace(/\.$/, '')}. run lingtai add again to start over.`,
+      )
   })
 
   it('does not say what was saved is the default when the ceiling saved is none', () => {

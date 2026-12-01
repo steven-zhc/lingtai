@@ -44,13 +44,14 @@ import {
   waitWords,
 } from '@lingtai/domain'
 import type { SystemLine } from '@lingtai/domain'
-import { parsePrStream } from '@lingtai/domain'
 import type { ClaimShape } from '@lingtai/domain'
+import { unpricedModels, unpricedReason } from '@lingtai/domain/rate-card'
+import { Usage } from '@lingtai/domain/spend'
 import { adviceResolution } from '@lingtai/domain/wait'
 
 import { sourceOfPayloadDocument, type DocumentSource } from './markdown.ts'
 import { RESOLUTION_COPY } from './resolution-copy.ts'
-import { billText, unknownBill, type Bill } from './spend.ts'
+import { billText, billTitle, emptyBill, unknownBill, type Bill } from './spend.ts'
 import { presentCause } from './triage-cause.ts'
 
 /** One row: the four columns, plus everything the disclosure shows. */
@@ -133,11 +134,18 @@ export interface LineContext {
    * and the row then says *bound unknown* rather than dropping it.
    */
   systemLine?: (waitId: string) => SystemLine | undefined
+  /**
+   * What a PR is called, by its stream id (`pr-<project>-<n>`): the one name `prName` gives it, which needs the project's
+   * code host. Set by the caller that has read the project's PRs; absent or unknown, a row says *another PR*.
+   */
+  prNameOf?: (prStreamId: string) => string | undefined
 }
 
-/** What a formatter reads besides its payload; `unknown` collects the ids it could not name. */
+/** What a formatter reads besides its payload; `unknown` collects the ids it could not name, and the lines a title explains (a bill's ⓘ). */
 interface Reading extends LineContext {
   streamId: string
+  /** When the event happened — the date a rate is looked up at. */
+  at: Date
   unknown: Set<string>
 }
 type Formatter = (d: Payload, r: Reading) => string
@@ -181,6 +189,15 @@ function repoPath(path: string): string {
 
 function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`
+}
+
+/** `1.2 s` under a minute, then `4m 10s`, then `1h 02m`. */
+function runLength(ms: number): string {
+  if (ms < 60_000) return seconds(ms)
+  const total = Math.round(ms / 1000)
+  const m = Math.floor(total / 60)
+  if (m < 60) return `${m}m ${total % 60}s`
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
 /** What a row says when the sentence could not be built; the fields are in the open row. */
@@ -424,7 +441,8 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
       ? `${need(d, 'action')}: ${(read['entries'] as unknown[]).length} host(s) refused${read['complete'] === false ? ', at least' : ''}`
       : `${need(d, 'action')}: refusals could not be read`
   },
-  RunFinished: (d) => `${need(d, 'turns')} turns, $${Number(d['costUsd'] ?? 0).toFixed(2)}`,
+  // No dollar figure: `RunFinished` carries none since #502, and `RunSpent` beside it says what the run cost.
+  RunFinished: (d) => `${need(d, 'turns')} turns, ${runLength(Number(d['durationMs'] ?? 0))}`,
 
   // ----------------------------------------------------------------- gate --
   /**
@@ -469,13 +487,27 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
   },
   RunSpent: (d, r) => {
     const turns = Number(d['turns'] ?? 0)
+    const parsed = Usage.safeParse(d['usage'])
+    const usage = parsed.success ? parsed.data : []
+    // One run's bill. The event carries no estimate (it lives in the projection), so a run the rate card could price shows its tokens here.
     const bill: Bill =
       typeof d['costUsd'] === 'number'
-        ? { reportedCents: Math.round(d['costUsd'] * 100), reportedRuns: 1, estimates: [], unknown: 0 }
-        : unknownBill(1)
+        ? { ...emptyBill(), reportedCents: Math.round(d['costUsd'] * 100), reportedRuns: 1 }
+        : parsed.success
+          ? {
+              ...emptyBill(),
+              unknown: 1,
+              usage,
+              unlisted: unpricedModels({ at: r.at, usage }, []),
+              why: [unpricedReason({ at: r.at, usage }, [])],
+            }
+          : unknownBill(1)
+    // The ⓘ goes to the row's title: the breakdown, the model or `auto`, and why nothing priced it.
+    const title = billTitle(bill)
+    if (title !== undefined) r.unknown.add(title)
     return (
       `${upper(spentBy(d, r))}: ${turns} turn${turns === 1 ? '' : 's'}, ${seconds(Number(d['durationMs'] ?? 0))}` +
-      ` · cost ${billText(bill)}`
+      ` · cost ${billText(bill, { width: 'wide' })}`
     )
   },
 
@@ -490,11 +522,10 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
   FindingAccepted: (d, r) =>
     `Finding ${need(d, 'key')} accepted by ${byName(r, need(d, 'by'))} as a ${need(d, 'kind')}`,
   FindingDeclined: (d, r) => `Finding ${need(d, 'key')} declined by ${byName(r, need(d, 'by'))}: ${clip(d['reason'])}`,
-  MergeLaneWaited: (d) => {
+  MergeLaneWaited: (d, r) => {
     const behind = d['behind'] as { issue?: string; pr?: string } | undefined
     if (typeof behind?.pr === 'string') {
-      const named = parsePrStream(behind.pr)
-      return `Merge waited behind PR ${named === null ? behind.pr : named.n}`
+      return `Merge waited behind ${r.prNameOf?.(behind.pr) ?? 'another PR'}`
     }
     if (!behind?.issue) throw new Error('no behind')
     return `Merge waited behind ${behind.issue}`
@@ -513,7 +544,8 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
   ProjectRecovered: (d) => `${need(d, 'project')} recovered`,
   ProjectPaused: (d) => `${personName(need(d, 'by'))} paused ${need(d, 'project')}`,
   ProjectResumed: (d) => `${personName(need(d, 'by'))} resumed ${need(d, 'project')}`,
-  ProjectPrNumbered: (d) => `PR ${need(d, 'n')} is the highest the project records`,
+  ProjectPrNumbered: () => 'The project numbered a new PR',
+  ProjectPrHosted: (d) => `PR #${need(d, 'number')} opened on GitHub`,
   PrDraftTicketAdded: (d) => `${need(d, 'ticket')} joined the PR's draft`,
   PrSubmitRequested: (d) => `${personName(need(d, 'by'))} asked to submit the personal branch as a PR`,
   PrSubmitRefused: (d) => `The PR was not started (${need(d, 'reason')}): ${clip(d['detail'])}`,
@@ -941,7 +973,7 @@ function routedLine(d: Payload, { branch, endedAt }: Reading): string {
  */
 function read(event: Envelope, ctx: LineContext): { said: string; unknown: string[] } {
   const data = (event.data ?? {}) as Payload
-  const r: Reading = { ...ctx, streamId: event.streamId, unknown: new Set() }
+  const r: Reading = { ...ctx, streamId: event.streamId, at: event.at, unknown: new Set() }
   const done = (said: string) => ({ said, unknown: [...r.unknown] })
   try {
     const facts = boardFactOf(event, ctx.endedAt ?? (() => undefined))
@@ -1089,7 +1121,7 @@ export function toLine(event: Envelope, ctx: LineContext): HistoryLine {
     actor: event.actor,
     who: whoOf(event, ctx),
     summary: said,
-    summaryTitle: unknown.join(' '),
+    summaryTitle: unknown.join('\n'),
     seq: String(event.seq),
     streamId: event.streamId,
     version: event.version,

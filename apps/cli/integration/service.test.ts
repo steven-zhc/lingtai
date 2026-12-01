@@ -55,7 +55,7 @@ import {
  */
 type ServiceDrain = {
   ask: (by: string, reason: string) => Promise<Asking>
-  holding: () => Promise<string>
+  holding: () => Promise<string[]>
   queue: () => Effect.Effect<LockQueue, unknown>
 }
 type PromiseOptions = Omit<ServiceOptions, 'liveness' | 'shutdown' | 'drain' | 'started' | 'board' | 'sleep'> & {
@@ -187,7 +187,7 @@ function quietDrain() {
   let version = 0
   const drain: ServiceDrain = {
     ask: async (by, reason) => (said.push(`ask ${by} ${reason}`), { asked: true, version: ++version }),
-    holding: async () => 'nothing in flight',
+    holding: async () => [],
     queue: () =>
       Effect.sync(() => {
         said.push('queue')
@@ -671,7 +671,7 @@ describe('shutdown', () => {
     }
     const drain: ServiceDrain = {
       ask: (by, reason) => Effect.runPromise(requestShutdownUnlessStandingEffect(by, reason, null, store)),
-      holding: async () => (first.pass === 'in flight' ? '1 in flight: lingtai#174' : 'nothing in flight'),
+      holding: async () => (first.pass === 'in flight' ? ['lingtai#174'] : []),
       queue: () =>
         queueForTheLock({
           place,
@@ -697,7 +697,7 @@ describe('shutdown', () => {
     expect(w.lock.holder).toBeNull()
     expect((await readControl(w.store)).shutdown?.by).toBe('human:lingtai')
     const text = out.join('\n')
-    expect(text).toContain('draining — 1 in flight: lingtai#174')
+    expect(text).toContain('draining — finishing lingtai#174')
     expect(text).toContain('It is waiting, not hung')
   })
 
@@ -1505,7 +1505,7 @@ describe('one command to stop, one to start', () => {
     ])
     const drain: ServiceDrain = {
       ask: (by, reason) => Effect.runPromise(requestShutdownUnlessStandingEffect(by, reason, null, store)),
-      holding: async () => 'nothing in flight',
+      holding: async () => [],
       queue: () =>
         Effect.succeed({
           wait: () => Effect.succeed('held' as const),

@@ -274,7 +274,7 @@ This is a gap, not a decision. It is small and it is not ticketed.
 has the states). On GitHub:
 
 - **A team project never pushes `main`.** Lingtai pushes your personal branch and
-  a PR's own branch, `<branch.personal>-pr-<n>`, and nothing else.
+  a PR's own branch, `<branch.personal>-pr-<sha7>`, and nothing else.
 - **The PR is opened as a draft pull request**, so the project's own
   `pull_request` workflows run on it unchanged, and is marked ready only when
   the checks the project counts have passed on its head (`pr.ci.required`, or

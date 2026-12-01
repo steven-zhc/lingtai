@@ -65,6 +65,12 @@ export interface ProjectState {
    */
   highestPr: number | null
 
+  /**
+   * Which `n` each code-host number names (`ProjectPrHosted`): host number → `n`. A later record for the same host
+   * number replaces the earlier. Empty for PRs opened before the record (ADR 0131 §10).
+   */
+  hosted: ReadonlyMap<number, number>
+
   version: number
   lastSeq: bigint | null
 }
@@ -83,6 +89,7 @@ export const emptyProject: ProjectState = {
   recipe: null,
   sandboxObserved: null,
   highestPr: null,
+  hosted: new Map(),
   version: 0,
   lastSeq: null,
 }
@@ -150,6 +157,12 @@ export function reduceProjectEvent(state: ProjectState, event: Envelope): Projec
     case 'ProjectPrNumbered': {
       const d = event.data as PayloadOf<'ProjectPrNumbered'>
       return { ...state, ...at, highestPr: Math.max(state.highestPr ?? 0, d.n) }
+    }
+
+    case 'ProjectPrHosted': {
+      const d = event.data as PayloadOf<'ProjectPrHosted'>
+      // A new map: snapshots and callers may hold the old one.
+      return { ...state, ...at, hosted: new Map(state.hosted).set(d.number, d.n) }
     }
 
     default:

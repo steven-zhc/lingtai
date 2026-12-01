@@ -12,7 +12,6 @@ import {
   clientsForProjectsEffect,
   createStatusTableEffect,
   describeInFlight,
-  inFlightEffect,
   inFlightReadEffect,
   makeWorkLoop,
   readCodeVersionEffect,
@@ -82,7 +81,7 @@ import {
 } from './triage.ts'
 import { renderVerdict } from './verdict.ts'
 import { versionFacts } from './version.ts'
-import { wallLimit, wallLimitNow } from './wall-limit.ts'
+import { holdsAnAttempt, shutdownWaitSentence, wallLimit, wallLimitNow } from './wall-limit.ts'
 
 /** What `lingtai service` reads off the log, shared with the restart that starts through it. */
 export function serviceOptions(): ServiceOptions {
@@ -102,7 +101,12 @@ export function serviceOptions(): ServiceOptions {
       ask: (by, reason) => requestShutdownUnlessStandingEffect(by, reason),
       // Not caught here: a read that failed is not "nothing is in flight", and
       // `service shutdown` says it could not be read.
-      holding: () => inFlightEffect().pipe(Effect.map((items) => describeInFlight(items))),
+      holding: () =>
+        inFlightReadEffect().pipe(
+          Effect.flatMap((items) =>
+            items === null ? Effect.fail(new Error('task_view unread')) : Effect.succeed(items),
+          ),
+        ),
       queue: () => queueForTheLock(),
     },
     // A supervisor's exit code says the job was asked for, not that a daemon
@@ -228,12 +232,12 @@ export interface StoppingPorts {
   now?: () => number
 }
 
-/** Names each PR a drain waits for: `PR 1 of comic-r3 at sync`. */
+/** Names each PR a drain waits for: `PR #5 of comic-r3 at sync`. */
 export function describeWalks(walks: readonly PrWalking[]): string[] {
   return walks.map((w) =>
     w.unread
-      ? `PR ${w.n} of ${w.project} (its step could not be read)`
-      : `PR ${w.n} of ${w.project}${w.step === null ? '' : ` at ${w.step}`}`,
+      ? `${w.name} of ${w.project} (its step could not be read)`
+      : `${w.name} of ${w.project}${w.step === null ? '' : ` at ${w.step}`}`,
   )
 }
 
@@ -356,26 +360,15 @@ export function daemonStopping(ports: StoppingPorts) {
       // person's word, and a person's word is never the green one nor the red.
       console.log(paint.held(`draining — ${doing}, then stopping (${why}).`))
       console.log(paint.muted(`press ctrl-c again to stop now${leaves() === '' ? '' : ` — ${leaves()}`}.`))
-      console.log(
-        paint.muted(
-          timeoutMs === null
-            ? // **A pass is no longer one agent**, and this sentence has now been
-              // wrong twice for the same reason. It first said one
-              // `runtime.limits.run.wall`, which the fix loop made an understatement.
-              // It was then rewritten as *each with its own <wall>, so several
-              // times that* — a multiple, to avoid naming a number this line cannot
-              // know. `#141` then made `WALL_LIMIT` a whole sentence rather than a
-              // phrase, and the two collided into "each with its own the recipe's
-              // runtime.limits — by default, up to 3 agent runs".
-              //
-              // It says the product now, because `attemptCeiling` computes one and
-              // there is no longer anything to approximate: the multiple *is* the
-              // number, and asking the reader to multiply was only ever the cost of
-              // not having it.
-              `an attempt is the agents, the steps and the merge lane. What one may spend is ${ports.limits ?? wallLimit([])}. It is waiting, not hung.`
-            : `giving up after ${Math.round(timeoutMs / 1000)}s if it has not finished${leaves() === '' ? '' : `, which leaves things as the second ctrl-c would: ${leaves()}`}.`,
-        ),
-      )
+      // Nothing held is no limit to give (#1579): only an attempt, or one that could not be read, is what a bound is about.
+      // A walk alone is still waited on, so that much is said.
+      const waiting = !holdsAnAttempt(attempts) ? (held.walks ? 'it is waiting, not hung.' : '') : null
+      const wait =
+        timeoutMs === null
+          ? (waiting ??
+            `an attempt is the agents, the steps and the merge lane. What one may spend is ${ports.limits ?? wallLimit([])}. It is waiting, not hung.`)
+          : `giving up after ${Math.round(timeoutMs / 1000)}s if it has not finished${leaves() === '' ? '' : `, which leaves things as the second ctrl-c would: ${leaves()}`}.`
+      if (wait !== '') console.log(paint.muted(wait))
       yield* ports.beacon.say('draining')
 
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -590,7 +583,7 @@ export function daemonCommand(
       // block you are already reading while it starts.
       if (registered.length === 0) console.log('no project registered — run lingtai add <owner>/<repo>')
       const filters = yield* projectFiltersEffect(registered)
-      for (const line of describeFilters(filters)) console.log(line)
+      for (const line of describeFilters(filters, { attempt: verbose ? 'whole' : 'run' })) console.log(line)
 
       const { clients, unresolved } = yield* clientsForProjectsEffect(registered)
       // **Report, don't repair** (#389). A project whose client will not build —
@@ -1075,7 +1068,7 @@ export const controlCommand = (
         // Said up front, because the alternative is a command that has returned
         // and a daemon that looks hung (0030 §6). What is being waited for is the
         // *pass* — the agent, then the gates, then the merge lane.
-        const held = yield* inFlightEffect()
+        const held = yield* inFlightReadEffect()
         const limits = yield* wallLimitNow()
         detail = `${asked}\n${
           timeoutMs === null
@@ -1083,8 +1076,8 @@ export const controlCommand = (
               // request outlived the daemon it was aimed at; the next `lingtai start`
               // now needs nothing lifted, so saying otherwise would send a person to
               // a command that has nothing to do.
-              `the daemon finishes the attempt in flight first — ${describeInFlight(held)} — which can take as long as ${limits}.`
-            : `the daemon finishes the attempt in flight — ${describeInFlight(held)} — or gives up after ${Math.round(timeoutMs / 1000)}s and exits with the agent still running, for the next conductor to kill.`
+              shutdownWaitSentence(held, limits)
+            : `the daemon finishes the attempt in flight — ${held === null ? 'what is in flight could not be read' : describeInFlight(held)} — or gives up after ${Math.round(timeoutMs / 1000)}s and exits with the agent still running, for the next conductor to kill.`
         }`
       }
       for (const line of renderVerdict('shutdown asked', { outcome: 'accepted', detail })) console.log(line)

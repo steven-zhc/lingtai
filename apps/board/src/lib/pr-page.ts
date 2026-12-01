@@ -23,13 +23,15 @@ import {
   prWaitOf,
   reducePr,
   summaryEditTransition,
+  type CodeHost,
+  prName,
 } from '@lingtai/domain'
-import { type Recipe, assigneeTakenFor, ceilingOf, prDestinationOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
+import { type Recipe, assigneeTakenFor, ceilingOf, prDestinationOf, ticketSourceOf } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import type { Tone } from '../app/object-title.tsx'
 import { summarise } from './history.ts'
-import { prPath } from './paths.ts'
+import { prLink } from './paths.ts'
 import {
   type Button,
   DRAFT_NAME,
@@ -41,15 +43,16 @@ import {
   UNFOLLOWED_WHY,
   failingChecks,
   failingRun,
-  prName,
+  githubHosted,
+  hostOf,
   slipsOf,
   unfollowedRemote,
 } from './pr-board.ts'
 import { type Drawing, layoutBranches, prBranches } from './pr-branches.ts'
 import { type PrFixRead, claimedFixes, NOT_FIXING, fixingLines, fixingOf, unknownLine } from './pr-fix.ts'
+import { type Bill, billHasAny, billText, billTitle } from './spend.ts'
 
-/** Whether the PR is pushed to GitHub: the recipe names no remote of its own (`prHostOf`, 0130 §5). */
-export const githubHosted = (recipe: Recipe): boolean => remoteOf(recipe) === null
+export { githubHosted, hostOf }
 
 /** Whether the project's *tickets* are on GitHub (`source.tickets`): a different axis from where the PR is pushed. */
 export const ticketsOnGitHub = (recipe: Recipe): boolean => ticketSourceOf(recipe) === 'github'
@@ -337,6 +340,8 @@ export interface PrPageView {
     readonly host: { readonly label: string; readonly href: string } | null
   }
   readonly sub: string
+  /** The ⓘ of the spend `sub` carries: the breakdown, the model or `auto`, and why. Absent when it says nothing more. */
+  readonly subTitle?: string
   readonly poster: {
     readonly word: string
     /** The tag's colour, from the status and not the display word: `requested` says SUBMITTED but is the queued card. */
@@ -363,7 +368,7 @@ export interface PrPageView {
   readonly merge: { readonly main: string; readonly commands: readonly string[] } | null
   /** The `fixing:` lines: a link to each pr-fix ticket on this PR, in place of *New pr-fix ticket* (#1506). */
   readonly fixing?: readonly { readonly text: string; readonly href: string }[]
-  readonly facts: readonly { readonly label: string; readonly value: string }[]
+  readonly facts: readonly { readonly label: string; readonly value: string; readonly title?: string }[]
   readonly checks: { readonly head: string; readonly rows: readonly PageCheck[] }
   readonly history: readonly { readonly at: string; readonly text: string }[]
   /** An empty Next PR's first sentence: where the last tickets went. Null on every other page. */
@@ -378,6 +383,8 @@ export interface PrPageView {
 /** The newest submitted PR, for an empty Next PR: where its tickets went and the point the drawing marks. */
 export interface PreviousPr {
   readonly pr: PrState
+  /** The project's code host: the PR's name and address depend on it. */
+  readonly codeHost: CodeHost
   /** The commit the personal branch was frozen at (the PR's first `PrInProgress`); null where unknown or not wanted. */
   readonly frozenSha: string | null
   /** The newest caught-up point of any PR. */
@@ -395,13 +402,14 @@ export const previousOf = (
   draft: PrPageInput['draft'],
   reads: readonly PrRead[],
   readEvents: (n: number) => Effect.Effect<readonly Envelope[], Error>,
+  codeHost: CodeHost,
 ): Effect.Effect<PreviousPr | null, Error> =>
   Effect.gen(function* () {
     // Only an empty draft names a previous PR; a draft with tickets, or one that could not be read, reads nothing more.
     if ('error' in draft || draft.length > 0) return null
     const prs: PrState[] = []
     for (const r of reads) {
-      if ('error' in r) return yield* Effect.fail(new Error(`PR ${r.n} could not be read: ${r.error}`))
+      if ('error' in r) return yield* Effect.fail(new Error(`a PR of the project could not be read: ${r.error}`))
       prs.push(r.pr)
     }
     let pr: PrState | null = null
@@ -424,7 +432,7 @@ export const previousOf = (
     if (caughtUp === null && pr.n !== null && pr.status !== 'closed' && pr.status !== 'refused') {
       frozenSha = firstFrozenSha(yield* readEvents(pr.n))
     }
-    return { pr, frozenSha, caughtUp }
+    return { pr, codeHost, frozenSha, caughtUp }
   })
 
 export interface PrPageInput {
@@ -442,11 +450,11 @@ export interface PrPageInput {
   /** The newest PR that is not a draft; only the draft's page reads it. */
   readonly previous?: PreviousPr
   /** What the PR's stream cost, reported; null is unknown, never `$0`. */
-  readonly spend: number | null
-  /** What each ticket cost and whether it is still open, as the daemon's description reads them; absent is unknown. */
-  readonly facts?: readonly { readonly ticket: string; readonly open: boolean | null; readonly spend: number | null }[]
-  /** The two parts of `spend`, for Facts: what the tickets cost and what the PR's own runs cost. Null is unknown. */
-  readonly spendParts?: { readonly tickets: number | null; readonly pr: number | null }
+  readonly spend: Bill | null
+  /** Whether each ticket is still open, as the daemon's description reads it; absent is unknown. */
+  readonly facts?: readonly { readonly ticket: string; readonly open: boolean | null }[]
+  /** The two parts of `spend`, for Facts: what the tickets cost and what the PR's own runs cost. Null means the read failed. */
+  readonly spendParts?: { readonly tickets: Bill | null; readonly pr: Bill | null }
   /** The conductor's own step list, in order. */
   readonly stepNames: readonly string[]
   /** The pr-fix tickets read for this PR (#1506); null or absent where nothing was asked. */
@@ -485,12 +493,24 @@ const CHECK_WORDS: Record<string, string> = {
   'timed-out': 'timed out',
 }
 
-const money = (n: number | null): string => (n === null ? 'spend unknown' : `$${n.toFixed(2)}`)
-function spendFact(input: Pick<PrPageInput, 'spend' | 'spendParts'>): string {
+const UNREADABLE = 'spend could not be read'
+/** Facts' Spend: the total, then each part. A part that could not be read says so and the part that was read is still drawn. */
+function spendFact(input: Pick<PrPageInput, 'spend' | 'spendParts'>): { value: string; title?: string } {
   const parts = input.spendParts
-  if (input.spend === null || parts === undefined || parts.tickets === null || parts.pr === null)
-    return money(input.spend)
-  return `${money(input.spend)} · tickets ${money(parts.tickets)} · PR runs ${money(parts.pr)}`
+  // The total's own ⓘ; a total that could not be read leaves the parts that could, each explaining itself.
+  const title =
+    input.spend === null
+      ? [parts?.tickets, parts?.pr]
+          .flatMap((b) => (b === null || b === undefined ? [] : [billTitle(b)]))
+          .filter((t): t is string => t !== undefined)
+          .join('\n') || undefined
+      : billTitle(input.spend)
+  const withTitle = (value: string) => (title === undefined ? { value } : { value, title })
+  const named = (word: string, bill: Bill | null | undefined) =>
+    bill === undefined ? [] : [bill === null ? `${word} could not be read` : `${word} ${billText(bill)}`]
+  const rest = parts === undefined ? [] : [...named('tickets', parts.tickets), ...named('PR runs', parts.pr)]
+  if (input.spend === null) return withTitle([UNREADABLE, ...rest].join(' · '))
+  return withTitle([billText(input.spend), ...rest].join(' · '))
 }
 const short = (sha: string | null): string => (sha === null ? '?' : sha.slice(0, 7))
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
@@ -786,7 +806,7 @@ export function prPage(input: PrPageInput): PrPageView {
   const local = dest.kind === 'local' ? dest.checkout : null
   if (pr === null) return draftPage(input, main, personal)
 
-  const name = prName(pr)
+  const name = prName(pr, hostOf(recipe))
   const all = slipsOf(pr)
   const lastEvent = events[events.length - 1]?.at ?? null
   const hostOpen = github && pr.host !== null && isOpen(pr)
@@ -897,7 +917,7 @@ export function prPage(input: PrPageInput): PrPageView {
     doNote = doNote === null ? unknownLine(fixing.unknown) : `${doNote} — ${unknownLine(fixing.unknown)}`
 
   // The summary and the generated rest.
-  const edit = summaryEditTransition(pr, 'team', project, { by: 'page', summary: 'x' })
+  const edit = summaryEditTransition(pr, 'team', project, hostOf(recipe), { by: 'page', summary: 'x' })
   const editedAt = last(events, (e) => e.type === 'PrSummaryEdited')?.at ?? null
   const notes: string[] = []
   if (pr.summaryNotWritten !== null) notes.push(`no summary: ${pr.summaryNotWritten}`)
@@ -928,13 +948,13 @@ export function prPage(input: PrPageInput): PrPageView {
   const mb = pr.mergeBack
   const head = pr.lastPushed ?? pr.target ?? pr.frozenSha
   const synced = last(events, (e) => e.type === 'BranchSynced')
-  const facts: { label: string; value: string }[] = [
+  const facts: { label: string; value: string; title?: string }[] = [
     { label: 'Lingtai id', value: pr.n === null ? '?' : String(pr.n) },
     { label: 'Branch', value: pr.prBranch ?? '?' },
     { label: 'Base', value: pr.main ?? main },
     { label: 'Head', value: `${short(head)}${pr.lastPushed === null ? '' : ' · pushed by Lingtai'}` },
     { label: 'Main', value: synced === undefined ? 'not brought in yet' : `brought in ${day(synced.at)}` },
-    { label: 'Spend', value: spendFact(input) },
+    { label: 'Spend', ...spendFact(input) },
   ]
   if (mb !== null && mb.outcome === 'failed' && mb.prHead === head) {
     facts.push({
@@ -943,7 +963,12 @@ export function prPage(input: PrPageInput): PrPageView {
     })
   }
 
-  const spendNote = input.spend === null ? 'spend unknown' : `${money(input.spend)} so far`
+  const spendNote =
+    input.spend === null
+      ? UNREADABLE
+      : billHasAny(input.spend)
+        ? `${billText(input.spend)} so far`
+        : 'nothing spent so far'
   const rows = checkRows(pr)
   return {
     kind: 'pr',
@@ -961,6 +986,7 @@ export function prPage(input: PrPageInput): PrPageView {
     ]
       .filter((x): x is string => x !== null)
       .join(' · '),
+    ...(input.spend === null || billTitle(input.spend) === undefined ? {} : { subTitle: billTitle(input.spend)! }),
     poster,
     strip: stripOf(pr),
     drawing: drawingOf(pr, events, input, main, personal),
@@ -1016,12 +1042,15 @@ function draftPage(input: PrPageInput, main: string, personal: string): PrPageVi
       label: 'Submit PR',
       ...(open === null
         ? {}
-        : { disabled: `one PR at a time — submit opens once ${prName(open)} is merged or closed` }),
+        : {
+            disabled: `one PR at a time — submit opens once ${prName(open, hostOf(input.recipe))} is merged or closed`,
+          }),
     })
   }
   // A closed or refused PR gave its tickets back (or never held them): *went into* would be false.
   const prev = input.previous?.pr
   const named = empty && prev !== undefined && prev.status !== 'closed' && prev.status !== 'refused' ? prev : null
+  const link = named === null ? null : prLink(project, named, hostOf(input.recipe))
   const count = named === null ? 0 : named.status === 'requested' ? named.draft.length : slipsOf(named).length
   return {
     kind: 'draft',
@@ -1045,9 +1074,9 @@ function draftPage(input: PrPageInput, main: string, personal: string): PrPageVi
         ? null
         : {
             lead: `Nothing is waiting for the next PR. The ${plural(count, 'ticket', 'tickets')} before went into`,
-            name: prName(named),
+            name: link?.name ?? '',
             state: (POSTER[named.status ?? ''] ?? String(named.status)).toLowerCase(),
-            href: named.n === null ? null : prPath(project, named.n),
+            href: link?.href ?? null,
           },
     strip: stripOf(null),
     drawing: drawingOf(null, [], input, main, personal),

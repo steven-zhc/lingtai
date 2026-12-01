@@ -1162,6 +1162,25 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
             // round a tree it did not leave, and the fixer's `git add -A` would
             // commit the leftovers as its own. Steps run one after another, so this
             // cannot overlap another step's use of the worktree.
+            // The answer is read first (#1599): a restore that fails must not take the
+            // verdict and the bill with it.
+            const answered =
+              thrown === undefined && outcome !== undefined
+                ? {
+                    ...reviewAnswer(
+                      outcome,
+                      deps.runtime.capabilities.id,
+                      diff,
+                      context.log,
+                      deltaHunks,
+                      recheck,
+                      approvedClipped ? { read: deps.limits.diffBytes, of: diff.length } : undefined,
+                      merged !== undefined && context.reviewedSha === undefined ? new Set(merged.overlap) : undefined,
+                      check !== undefined,
+                    ),
+                    spent: spentOf(outcome, deps.runtime),
+                  }
+                : undefined
             const restored = yield* deps.restore(context.onSha)
             let restoredNote: string | undefined
             if ('restored' in restored) {
@@ -1170,6 +1189,14 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
             } else if ('failed' in restored) {
               const failure = `the worktree could not be restored to ${context.onSha.slice(0, 7)} after the review: ${restored.failed}`
               context.log?.note('review', failure)
+              // A verdict exists: keep it, say the failure, and let the conductor reset
+              // the tree before whatever runs next (#587, #1599).
+              if (answered !== undefined)
+                return {
+                  ...answered,
+                  evidence: boundedEvidence(`${answered.evidence}\n${failure}`),
+                  restoreFailed: failure,
+                }
               throw new Error(
                 thrown === undefined
                   ? failure
@@ -1187,20 +1214,8 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
             }
             if (outcome === undefined) throw new Error('the review returned no outcome')
 
-            const result = {
-              ...reviewAnswer(
-                outcome,
-                deps.runtime.capabilities.id,
-                diff,
-                context.log,
-                deltaHunks,
-                recheck,
-                approvedClipped ? { read: deps.limits.diffBytes, of: diff.length } : undefined,
-                merged !== undefined && context.reviewedSha === undefined ? new Set(merged.overlap) : undefined,
-                check !== undefined,
-              ),
-              spent: spentOf(outcome, deps.runtime),
-            }
+            const result = answered
+            if (result === undefined) throw new Error('the review returned no outcome')
             // Appended after `reviewAnswer`, so `evidence`'s own shape is unchanged
             // and `verdict`, `findings` and `because` are not touched: a reviewer
             // that edited the tree has not refused the diff.

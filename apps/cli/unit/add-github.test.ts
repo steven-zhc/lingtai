@@ -490,4 +490,25 @@ describe('askBeforeGithubAdd (#402)', () => {
     expect(counted.writes).toBe(0)
     expect(counted.asks).toBe(0)
   })
+
+  it('draws a refusal after the list through the frame when it has one, and with console.error when it has not (#1577)', async () => {
+    delete process.env['LINGTAI_GITHUB_APP_ID']
+    delete process.env['LINGTAI_GITHUB_APP_PRIVATE_KEY']
+    const counted = countedDeps(async () => FULLY_PERMISSIONED)
+    counted.deps.interactive = () => false
+    const drawn: string[] = []
+    counted.deps.refuse = (line) => {
+      drawn.push(line)
+      return true
+    }
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const code = await askBeforeGithubAdd(SLUG, { mode: 'solo' }, counted.deps)
+    const bare = spy.mock.calls.length
+    spy.mockRestore()
+
+    expect(code).toBe(1)
+    expect(drawn.join('\n')).toContain("could not read the repository's default branch")
+    expect(bare).toBe(0)
+  })
 })

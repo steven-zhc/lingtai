@@ -22,8 +22,8 @@ To stop for a person, declare a [`human:`](plugins/human.md) or [`watch:`](plugi
 A recipe names an agent and a model per action, not once. `agent:` and `model:` sit beside each step's action, and `runtime.agent` is only the default a step's `agent:` overrides.
 
 - Write down, per role, which runtime and model you run and why, in one line in the recipe. Ours are in [`examples/lingtai-recipe.yml`](examples/lingtai-recipe.yml).
-- Review with another model family than the writer's, so the reviewer's blind spots are not the writer's.
-- Write the review prompt yourself, from your own repository's history. The generic checklist is already built in. What a reviewer lacks is what your codebase keeps getting wrong.
+- Review with another model family than the implement agent's, so the review agent's blind spots are not the implement agent's.
+- Write the review prompt yourself, from your own repository's history. The generic checklist is already built in. What a review agent lacks is what your codebase keeps getting wrong.
 - Check that every runtime a role names is installed and signed in before the first attempt. [Requirements](requirements.md#accounts-you-must-sign-in-to) lists each sign-in.
 
 GitHub Copilot and Antigravity can be named at `implement` and nowhere else, and neither reports a cost. For spend that means `runtime.limits.run.usd` never stops a run on Copilot, and the day's ceiling cannot see it. [Where each agent may be named](reference.md#where-each-agent-may-be-named) has the rest.

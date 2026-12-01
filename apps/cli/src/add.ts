@@ -5,7 +5,8 @@ import { githubAuthKind, machineDayCeiling, storeChoice, type StoreChoice } from
 import { parseSlug } from '@lingtai/github'
 import { ghStatusEffect } from '@lingtai/github'
 import { recipePath, recipeText } from '@lingtai/project'
-import { branchOf, type Recipe, resolveSource } from '@lingtai/recipe'
+import { branchOf, type Recipe, resolveSource, ticketSourceOf } from '@lingtai/recipe'
+import type { CeilingRead } from '@lingtai/recipe/settings'
 import { type SetupRow } from '@lingtai/setup'
 import {
   alreadyAdded,
@@ -86,7 +87,7 @@ export interface AddWorld {
   /** Closes the frame where the card is about to be drawn. */
   endFrame?: () => void
   /** The report `init` runs, against the same home. */
-  doctor: () => Effect.Effect<SetupDoctor, unknown>
+  doctor: (project?: string) => Effect.Effect<SetupDoctor, unknown>
   /** The store this machine answers with, read the way `init` reads it. */
   store: () => StoreChoice
   /** For the card's `~` substitution. */
@@ -247,8 +248,13 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
       return 1
     }
   }
+  // Read once, before the list: the list and the card both say `at once` from this one read (#1580).
+  const ceiling = readCeiling(world)
   const result = yield* chooseFirstProjectEffect(
-    holdsBack ? { ...world.project, asksProjectQuestionsAfterThePick: true } : world.project,
+    {
+      ...(holdsBack ? { ...world.project, asksProjectQuestionsAfterThePick: true as const } : world.project),
+      ...(ceiling === undefined ? {} : { ceiling }),
+    },
     flags,
     buildFlags,
   )
@@ -309,9 +315,7 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
         machine: world.machine === undefined ? [] : yield* world.machine(result.recipe),
         runtimes: result.runtimes,
         rows: result.rows,
-        ...(world.configuredCeiling === undefined
-          ? {}
-          : { atOnce: result.card.atOnceFor(ceilingReadOf(world.configuredCeiling)) }),
+        ...(ceiling === undefined ? {} : { atOnce: result.card.atOnceFor(ceiling) }),
         ...nextRow(first),
         recipePath: recipePath(result.name, world.project.home),
       },
@@ -399,6 +403,8 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
     return { exit: 1 }
   }
 
+  // Read once, before the list: the list and the card both say `at once` from this one read (#1580).
+  const ceiling = readCeiling(world)
   let asked: GithubAnswers | null = null
   if (!ownerRepair) {
     const stopped = yield* githubProjectAnswersEffect(
@@ -407,6 +413,7 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
       world.githubDeps,
       buildFlags,
       entry.command === 'add' ? KEPT : world.project.kept,
+      ceiling,
     )
     if (typeof stopped === 'number') return { exit: stopped }
     asked = stopped
@@ -438,6 +445,7 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
       unchanged: true,
       reach: asked.reach ?? { kind: 'app', slug: null },
       warnings: [],
+      ...(ceiling === undefined ? {} : { ceiling }),
     })
   }
 
@@ -476,6 +484,7 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
       updated: result.updated,
       reach: result.reach,
       warnings: result.warnings ?? [],
+      ...(ceiling === undefined ? {} : { ceiling }),
     })
   }
   if (asked !== null && (result.updated === undefined || result.reach === undefined)) {
@@ -489,6 +498,10 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
   return { exit: 0 }
 })
 
+/** The daily ceiling, read once; `undefined` where the world has no port, so no `at once` row is drawn anywhere. */
+const readCeiling = (world: AddWorld): CeilingRead | undefined =>
+  world.configuredCeiling === undefined ? undefined : ceilingReadOf(world.configuredCeiling)
+
 /** The card a GitHub project ends on: the recipe read back as written, the labels put right, and what to do next. */
 const drawGithubCard = Effect.fn('add.githubCard')(function* (
   world: AddWorld,
@@ -501,6 +514,8 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
     unchanged?: boolean
     reach: GithubReach
     warnings: readonly string[]
+    /** The ceiling as read before the list, so the card says what the list said. */
+    ceiling?: CeilingRead
   },
 ): Effect.fn.Return<GithubProjectDone, unknown> {
   const { owner, repo, asked, reach } = card
@@ -522,10 +537,14 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
   }
   const recipeCard: CardRecipe = read.ok.card
   // Never fails the add: a label that could not be made is on the card with the line that makes it (#1486).
-  const labels = yield* ensureLabelsEffect(
-    Effect.suspend(() => (world.labels ?? liveLabelClient)(owner, repo, reach)),
-    labelNames(read.ok.recipe),
-  )
+  // Only a GitHub ticket source reads labels, and the list says `makes …` under the same check (#1580).
+  const labels =
+    ticketSourceOf(read.ok.recipe) === 'github'
+      ? yield* ensureLabelsEffect(
+          Effect.suspend(() => (world.labels ?? liveLabelClient)(owner, repo, reach)),
+          labelNames(read.ok.recipe),
+        )
+      : undefined
   const forms = yield* Effect.suspend(() => (world.issueForms ?? githubIssueForms)(owner, repo, reach)).pipe(
     Effect.catchCause(() => Effect.succeed<IssueForms>({ kind: 'none' })),
   )
@@ -550,11 +569,18 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
       machine: entry.machine ?? (world.machine === undefined ? [] : yield* world.machine(read.ok.recipe)),
       runtimes: asked.runtimes,
       rows: asked.rows,
-      ...(world.configuredCeiling === undefined
-        ? {}
-        : { atOnce: recipeCard.atOnceFor(ceilingReadOf(world.configuredCeiling)) }),
+      ...(card.ceiling === undefined ? {} : { atOnce: recipeCard.atOnceFor(card.ceiling) }),
       ...nextRow(firstTicketStep(closing)),
-      labels: { slug: `${owner}/${repo}`, created: labels.created, missing: labels.missing },
+      ...(labels === undefined
+        ? {}
+        : {
+            labels: {
+              slug: `${owner}/${repo}`,
+              created: labels.created,
+              missing: labels.missing,
+              existed: labels.existed,
+            },
+          }),
       recipePath: path,
       ...(left.length === 0 ? {} : { leftBehind: left }),
     },
@@ -676,7 +702,7 @@ export function liveAddWorld(): AddWorld {
       if (!liveFrame.refuse(line)) console.error(line)
     },
     log: liveFrame.log,
-    endFrame: liveFrame.end,
+    endFrame: liveFrame.close,
     doctor: liveSetupDoctorEffect,
     store: () => storeChoice(process.env),
     userHome: process.env['HOME'] ?? '',

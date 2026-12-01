@@ -27,17 +27,27 @@ const landing = (over: Partial<OnBranchLanding> = {}): OnBranchLanding => ({
   ...over,
 })
 const run = (l: OnBranchLanding, read: OnBranchRead, github = true) =>
-  whereOnBranch({ ticket: '5', landing: l, project: 'p', owner: 'o', github, assignee: null, branch, read })
+  whereOnBranch({
+    ticket: '5',
+    landing: l,
+    project: 'p',
+    owner: 'o',
+    github,
+    codeHost: 'github',
+    assignee: null,
+    branch,
+    read,
+  })
 
 describe('whereOnBranch', () => {
   it('is null for a landing on main, whatever the project is today', () => {
     expect(run(landing({ base: 'main' }), { prs: [], draft: [] })).toBeNull()
   })
 
-  it('reads the draft as Draft PR, not submitted yet', () => {
+  it('reads the draft as Next PR, not submitted yet', () => {
     const w = run(landing(), { prs: [], draft: [tk('5')] })
     expect(w?.small).toBe('on your branch')
-    expect(w?.in.text).toMatch(/Draft PR · not submitted yet/)
+    expect(w?.in.text).toMatch(/Next PR · not submitted yet/)
     expect(w?.sketch.box).toBe('draft')
     expect(w?.in.page).toBe('/p/p/pr/next')
   })
@@ -115,7 +125,7 @@ describe('whereOnBranch', () => {
 
   it('gives a closed PR’s ticket back to the draft', () => {
     const w = run(landing(), { prs: [{ n: 7, pr: pr({ status: 'closed' }) }], draft: [tk('5')] })
-    expect(w?.in.text).toMatch(/Draft PR · not submitted yet/)
+    expect(w?.in.text).toMatch(/Next PR · not submitted yet/)
   })
 
   it('says a person-closed ticket goes in without Closes', () => {
@@ -144,7 +154,7 @@ describe('whereOnBranch', () => {
       prs: [{ n: 7, pr: pr({ status: 'closed', tickets: [] }) }],
       draft: [tk('5')],
     })
-    expect(w?.in.text).toMatch(/Draft PR · not submitted yet/)
+    expect(w?.in.text).toMatch(/Next PR · not submitted yet/)
   })
 
   it('names the ticket in the Closes clause and the PR state truthfully', () => {
@@ -244,7 +254,7 @@ describe('OnYourBranchView', () => {
     const w = run(landing(), { prs: [], draft: [tk('5')] }, false)!
     const html = renderToStaticMarkup(<OnYourBranchView where={w} />)
     expect(html).not.toContain('Closes #')
-    expect(html).toContain('Draft PR · not submitted yet')
+    expect(html).toContain('Next PR · not submitted yet')
   })
 })
 
@@ -258,6 +268,7 @@ describe('BranchSketch', () => {
           personal: 'foundry',
           label,
           box: 'draft',
+          pr: null,
           dots: [{ ticket: '5', title: 't', this: true, fix: false }],
           more: 2,
         }}
@@ -265,6 +276,72 @@ describe('BranchSketch', () => {
     )
     const width = Number(/<rect[^>]*width="([\d.]+)"/.exec(html)?.[1])
     expect(width).toBeGreaterThan(`${label} · + 2 more`.length * 6.2 + 20)
+  })
+})
+
+describe('a landing on a PR’s branch (#1591)', () => {
+  const onPr = landing({ base: 'lingtai-pr-7', isFix: true })
+  const holds = { tickets: [tk('5')], fixesLanded: [{ ...tk('5'), version: 1 }] }
+  const cases: [string, OnBranchRead][] = [
+    ['open', { prs: [{ n: 7, pr: pr(holds) }], draft: [] }],
+    ['merged', { prs: [{ n: 7, pr: pr({ ...holds, status: 'merged', mergedTickets: ['5'] }) }], draft: [] }],
+    ['merging', { prs: [{ n: 7, pr: pr({ ...holds, status: 'merged', mergedExact: false }) }], draft: [] }],
+    [
+      'unread',
+      {
+        prs: [
+          { n: 7, pr: pr({ tickets: [] }) },
+          { n: 8, error: 'unreadable' },
+        ],
+        draft: [],
+      },
+    ],
+    ['none', { prs: [{ n: 7, pr: pr({ tickets: [] }) }], draft: [] }],
+    ['after-end', { prs: [{ n: 7, pr: pr({ status: 'merged', tickets: [], mergedTickets: [] }) }], draft: [] }],
+  ]
+  it.each(cases)('never says on your branch, and draws the PR rail: %s', (_name, read) => {
+    const w = run(onPr, read)
+    expect(w).not.toBeNull()
+    expect(w?.small).not.toBe('on your branch')
+    expect(w?.sketch.pr).toBe('lingtai-pr-7')
+  })
+  it('draws this ticket on the PR rail after the PR ended', () => {
+    const w = run(onPr, cases[5]![1])!
+    expect(w.sketch.box).toBe('pr')
+    expect(w.sketch.dots).toEqual([expect.objectContaining({ ticket: '5', this: true })])
+    const html = renderToStaticMarkup(<BranchSketch sketch={w.sketch} />)
+    expect(html).toContain('this ticket')
+    expect(html).toContain('>lingtai-pr-7<')
+  })
+  it('keeps the personal label inside the viewBox', () => {
+    const html = renderToStaticMarkup(<BranchSketch sketch={run(onPr, cases[0]![1])!.sketch} />)
+    const h = Number(/viewBox="0 0 640 (\d+)"/.exec(html)![1])
+    const y = Number(/<text x="8" y="(\d+)"[^>]*>foundry</.exec(html)![1])
+    expect(y).toBeLessThan(h)
+  })
+  it('says in PR #n while a merge is unproven', () => {
+    expect(run(onPr, cases[2]![1])?.small).toBe('in PR #88')
+    expect(run(onPr, cases[3]![1])?.small).toBe('in PR #88')
+  })
+  it('keeps a fix merged back into the draft on your branch, on the personal rail', () => {
+    const w = run(onPr, { prs: [{ n: 7, pr: pr({ tickets: [] }) }], draft: [tk('5')] })
+    expect(w?.small).toBe('on your branch')
+    expect(w?.sketch.pr).toBeNull()
+  })
+  it('draws a personal-branch landing on the personal rail', () => {
+    expect(run(landing(), { prs: [{ n: 7, pr: pr({}) }], draft: [] })?.sketch.pr).toBeNull()
+  })
+  it('draws the PR branch as a rail label beside this ticket, and two rails otherwise', () => {
+    const on = run(onPr, cases[0]![1])!
+    const html = renderToStaticMarkup(<BranchSketch sketch={on.sketch} />)
+    expect(html).toContain('>lingtai-pr-7<')
+    expect(html).toContain('this ticket')
+    const off = run(landing(), { prs: [{ n: 7, pr: pr({}) }], draft: [] })!
+    const plain = renderToStaticMarkup(<BranchSketch sketch={off.sketch} />)
+    expect(plain.match(/<text[^>]*prp-svg-t[^>]*>[^<]*<\/text>/g)?.filter((t) => /main|foundry/.test(t))).toHaveLength(
+      2,
+    )
+    expect(plain).not.toContain('lingtai-pr-7')
   })
 })
 
