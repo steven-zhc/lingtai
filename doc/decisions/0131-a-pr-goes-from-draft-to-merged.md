@@ -1,6 +1,6 @@
 # 0131 — A PR goes from draft to merged in ten steps, and waits on a person only where Lingtai cannot go on by itself
 
-**Status** proposed · 2026-11-22 · not yet built (0.16.0) · revised 2026-12-01 (§6: a failed check's log is read by Lingtai, 0.17). Takes over [0130](0130-a-project-is-solo-or-team.md) §5 and §6, which now point here.
+**Status** proposed · 2026-11-22 · not yet built (0.16.0) · revised 2026-12-01 (§6: a red CI is reported by the CI; Lingtai shows the failed log where it can read it, 0.17). Takes over [0130](0130-a-project-is-solo-or-team.md) §5 and §6, which now point here.
 
 In team mode a ticket lands on the person's own branch, `branch.personal`
 (0130). What happens between that branch and `main` is a **PR**: a person
@@ -201,20 +201,25 @@ branch, the review's changes, and the merge back. One topic, one ADR.
      run is the person's in 0.16: they re-run it on the code host and *check
      again*; Lingtai never re-runs a workflow (that would need `actions:
      write`).
-   - **A failed check's log is read by Lingtai, never by the agent** (0.17).
-     The `github-actions` provider reads a failed job's log through Lingtai's
-     own GitHub client, on the machine's credential. Under `gh` the `repo`
-     scope already allows it. Under the App it needs `Actions: read`, which
-     joins 0114 §3's table in the same change as the code that reads the log;
-     an installation that has not approved it is named as a gap, as `checks`
-     is. `failureExcerpt` answers the failing tests and their assertions
-     (vitest's `FAIL` and assertion lines, at most 40), and for a log it cannot
-     read that way, the failed step's last 60 lines. A pr-fix claimed while the
-     PR waits on a red CI carries that excerpt in its brief and in its ticket's
-     body, whoever opened the ticket, so the agent, which has no GitHub
-     credential (0127 §5), never needs one to learn what failed. A log that
-     cannot be read (a 403, an expired log, a timeout) is said in the brief
-     with the check's link, never taken as *nothing failed*.
+   - **Reporting a red CI is the CI's job; Lingtai shows what it can read**
+     (0.17). A project whose CI should open a ticket for its own failure does
+     so in its CI, with the failure in the ticket. Lingtai opens no ticket for
+     a red check and gives a pr-fix no special handling when it is claimed: it
+     is taken like any ticket, and one whose body does not say enough reaches
+     a person through the implementer's question, as every ticket does. What
+     Lingtai adds is the page: where it can read a failed job's log, the PR page
+     shows the failing tests and their assertions under the check, and the
+     pr-fix button carries them into the ticket it drafts, so a person opening
+     one starts with the failure rather than a link. The `github-actions`
+     provider reads the log through Lingtai's own GitHub client on the
+     machine's credential, best effort: under `gh` the `repo` scope allows it;
+     under the App it needs `Actions: read`, which is not required — an
+     installation without it, a 403, an expired log or a timeout shows the
+     check's link alone, never *nothing failed*. `failureExcerpt` answers the
+     failing tests and their assertions (vitest's `FAIL` and assertion lines,
+     at most 40), and for a log it cannot read that way, the failed step's
+     last 60 lines. The agent never reads the log: it has no GitHub credential
+     (0127 §5).
    - **CI is a provider behind one interface**, as runtimes are
      (`packages/agent/src/runtime.ts`): `CiProvider` declares its capabilities
      (triggered by the push, or started through an API; can re-run; can read
