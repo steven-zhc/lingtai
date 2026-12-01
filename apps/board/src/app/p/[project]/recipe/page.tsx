@@ -119,7 +119,9 @@ export function ModeCard({ recipe }: { recipe: Extract<ProjectRecipe, { ok: true
       </h3>
       <ModeGraph mode={mode.mode} main={mode.main} personal={mode.personal} />
       {mode.named ? null : (
-        <p className="rcard-lede">No mode in the recipe reads as solo, so a project made before 0.16 runs as it did.</p>
+        <p className="rcard-lede">
+          No <code>mode:</code> in the recipe, so it runs as solo.
+        </p>
       )}
       {mode.lines.map((line) => (
         <div className="step-set" key={line.label}>

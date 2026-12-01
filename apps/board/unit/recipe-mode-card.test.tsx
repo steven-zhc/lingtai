@@ -52,6 +52,27 @@ describe('the CI row (#1338)', () => {
   })
 })
 
+describe('a recipe that names no mode (#1593)', () => {
+  it('says it runs as solo and does not date the project', () => {
+    const html = clean(
+      renderToStaticMarkup(
+        <ModeCard
+          recipe={RecipeSchema.parse({
+            version: 2,
+            branch: { main: 'main' },
+            source: { kinds: ['bug'] },
+            repo: { submodules: false },
+            env: { plantAt: '.env.local' },
+            runtime: {},
+          })}
+        />,
+      ),
+    )
+    expect(html).toContain('No <code>mode:</code> in the recipe, so it runs as solo.')
+    expect(html).not.toContain('0.16')
+  })
+})
+
 describe('the card heading (#1456)', () => {
   it('is a sec-h', () => {
     const html = renderToStaticMarkup(

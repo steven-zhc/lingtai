@@ -794,8 +794,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
       Effect.sync(() => {
         const next = answer as Mode
         ctx.answers.mode = next
-        // The schema's mode is solo: a first run that answers solo has nothing to write.
-        const before = valueOf(inForce) ?? 'solo'
+        const before = valueOf(inForce)
         if (before === next) return append(ctx, [])
         const changes: RecipeChange[] = [{ path: ['mode'], value: next }]
         if (next === 'solo' && before === 'team') {
