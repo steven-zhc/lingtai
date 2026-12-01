@@ -123,7 +123,9 @@ export default async function NotFound() {
             <ul>
               {names.map((name) => (
                 <li key={name}>
-                  <Link href={homePath(name)}>{name}</Link>
+                  <ProjectLink href={homePath(name)} choice={name}>
+                    {name}
+                  </ProjectLink>
                 </li>
               ))}
             </ul>

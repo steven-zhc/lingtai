@@ -1,4 +1,5 @@
 /** The 404 page (#1573): the title from the address and the registry, and the list a failed read replaces with a sentence. */
+import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -20,6 +21,21 @@ vi.mock('../src/lib/locks.ts', () => ({ readRegistered: h.readRegistered }))
 vi.mock('@lingtai/event-store', () => ({ eventStore: { read: h.read } }))
 vi.mock('@lingtai/github', () => new Proxy({}, { get: () => h.github }))
 vi.mock('@lingtai/conductor/filter', () => new Proxy({}, { get: () => h.github }))
+
+// The click's write is `rememberProject`'s own test; here only which choice each link carries is read.
+vi.mock('../src/app/project-link.tsx', () => ({
+  ProjectLink: ({
+    choice,
+    href,
+    className,
+    children,
+  }: {
+    choice?: string
+    href: string
+    className?: string
+    children: unknown
+  }) => createElement('a', { className, href, 'data-choice': choice ?? '' }, children as string),
+}))
 
 import NotFound from '../src/app/not-found.tsx'
 
@@ -43,6 +59,13 @@ describe('NotFound', () => {
     expect(out).toContain('All projects')
     expect(out).toContain('href="/?all"')
     expect(out).toContain('href="/setup"')
+  })
+
+  it('draws each listed project as a remembered choice of that project (#1608)', async () => {
+    h.path = '/p/gone'
+    const out = await page()
+    expect(out).toContain('data-choice="alpha">alpha')
+    expect(out).toContain('data-choice="beta">beta')
   })
 
   it('says nothing about a project when the address names a registered one', async () => {
