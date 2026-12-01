@@ -140,6 +140,8 @@ export interface LineContext {
 /** What a formatter reads besides its payload; `unknown` collects the ids it could not name, and the lines a title explains (a bill's ⓘ). */
 interface Reading extends LineContext {
   streamId: string
+  /** When the event happened — the date a rate is looked up at. */
+  at: Date
   unknown: Set<string>
 }
 type Formatter = (d: Payload, r: Reading) => string
@@ -492,8 +494,8 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
               ...emptyBill(),
               unknown: 1,
               usage,
-              unlisted: unpricedModels({ at: new Date(0), usage }, []),
-              why: [unpricedReason({ at: new Date(0), usage }, [])],
+              unlisted: unpricedModels({ at: r.at, usage }, []),
+              why: [unpricedReason({ at: r.at, usage }, [])],
             }
           : unknownBill(1)
     // The ⓘ goes to the row's title: the breakdown, the model or `auto`, and why nothing priced it.
@@ -967,7 +969,7 @@ function routedLine(d: Payload, { branch, endedAt }: Reading): string {
  */
 function read(event: Envelope, ctx: LineContext): { said: string; unknown: string[] } {
   const data = (event.data ?? {}) as Payload
-  const r: Reading = { ...ctx, streamId: event.streamId, unknown: new Set() }
+  const r: Reading = { ...ctx, streamId: event.streamId, at: event.at, unknown: new Set() }
   const done = (said: string) => ({ said, unknown: [...r.unknown] })
   try {
     const facts = boardFactOf(event, ctx.endedAt ?? (() => undefined))

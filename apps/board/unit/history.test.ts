@@ -511,6 +511,24 @@ describe('a line of history', () => {
       expect(line(e('RunFinished', { exitCode: 0, turns: 22, durationMs: 250_000 })).summary).toBe('22 turns, 4m 10s')
     })
 
+    it('does not call a listed model unlisted in the title of a mixed RunSpent: rates are looked up at the event date', () => {
+      const spent = line(
+        e('RunSpent', {
+          for: { _tag: 'Triage', waitId: 'w' },
+          runtime: 'claude-code',
+          turns: 3,
+          durationMs: 1000,
+          costUsd: null,
+          usage: [
+            { model: 'claude-sonnet-5', tokens: { fresh: 100, output: 10 } },
+            { model: 'gpt-6-sol', tokens: { fresh: 100, output: 10 } },
+          ],
+        }),
+      )
+      expect(spent.summaryTitle).toContain('gpt-6-sol')
+      expect(spent.summaryTitle).not.toContain('claude-sonnet-5 is not on the rate card')
+    })
+
     it('prints the money of a RunSpent as a bill, and an unknown cost as unknown', () => {
       const judge = {
         for: { _tag: 'Triage', waitId: 'w' },
