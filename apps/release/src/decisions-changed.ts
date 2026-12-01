@@ -1,7 +1,8 @@
 /**
  * The release notes' *Decisions* section (#777): the ADRs touched by an
- * `NNNN: <sentence>` commit directly on the first-parent line since the
- * previous release. ADR edits inside an agent branch are in the tickets section.
+ * `NNNN: <sentence>` commit in `PREV..TAG`, every non-merge commit in the
+ * range, because a team project's ADR commits reach `main` behind a PR merge's
+ * second parent (#777, #1624).
  */
 import { readFileSync } from 'node:fs'
 
@@ -10,7 +11,7 @@ const ADR_FILE = /^doc\/decisions\/(\d{4})-[^/]+\.md$/
 
 export type DecisionCommit = { adr: string; sentence: string }
 
-/** ADR commits from first-parent subjects: anchored, in log order. */
+/** ADR commits from the subjects of every non-merge commit in the range: anchored, in log order. */
 export function decisionCommits(subjects: string[]): DecisionCommit[] {
   const out: DecisionCommit[] = []
   for (const s of subjects) {
@@ -37,7 +38,11 @@ export function renderDecisions(input: {
     if (m && !fileOf.has(m[1]!)) fileOf.set(m[1]!, f)
   }
   const sentences = new Map<string, string[]>()
-  for (const c of commits) sentences.set(c.adr, [c.sentence, ...(sentences.get(c.adr) ?? [])]) // log is newest first
+  // log is newest first, so prepending leaves each list oldest first; a sentence
+  // repeated under one ADR is dropped from the list before it is prepended again,
+  // which keeps its oldest position (the last occurrence in `commits`).
+  for (const c of commits)
+    sentences.set(c.adr, [c.sentence, ...(sentences.get(c.adr) ?? []).filter((s) => s !== c.sentence)])
   const out = ['## Decisions', '']
   for (const adr of [...sentences.keys()].sort()) {
     const file = fileOf.get(adr)
