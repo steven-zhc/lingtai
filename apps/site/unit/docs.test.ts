@@ -284,9 +284,12 @@ describe('the tutorial stays a first-run path', () => {
         .map((h) => h.text),
     ).toEqual([
       'Before you start',
-      'Step 1 — Set up this machine',
-      'Step 2 — Open one ticket',
-      'Step 3 — Start',
+      'Step 1 — Fork Chapter Garden',
+      'Step 2 — Set up this machine',
+      'Step 3 — Open one issue',
+      'Step 4 — Start',
+      'Step 5 — Submit and merge your PR',
+      'Step 6 — Offer it upstream',
       'Next',
     ])
   })
