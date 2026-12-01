@@ -1,6 +1,6 @@
 # 0106 — Agents and runtimes: the recipe picks the runtime for each role, and the role keeps its powers whichever runtime it gets
 
-**Status** accepted · 2026-10-01 · amended 2026-11-13: containment is 0127's
+**Status** accepted · 2026-10-01 · amended 2026-11-13: containment is 0127's · amended 2026-12-01: a discussion runs on any signed-in runtime, inside the sandbox (§6)
 
 Lingtai drives two coding-agent CLIs, Claude Code and Codex, behind one
 `Runtime` port. The recipe names which runtime does each piece of work. The
@@ -76,7 +76,7 @@ on that path is paid for thousands of times per run.
    | designer | `agent:` at `design` | write the design document, or decline to |
    | cold reviewer | `agent:` at `review` (and `merge` for re-verification) | read the ticket, the diff and the tree, run checks, report findings; a fresh session per round, keyed on the commit, never the implementer's |
    | judge | `judge:` at `proposed` | `same-worktree` is a built-in function that spends nothing; a runtime judge is a paid one-turn answer, *the lines* or *the approach* |
-   | discussion | `discuss.agent` | analyse the log, the ticket and the mirror files Lingtai serves it; **no tools, no commands, no writes** |
+   | discussion | `discuss.agent` | analyse the log, the ticket and the mirror files Lingtai serves it; **no writes**, and as few tools as its runtime allows (§6) |
 
    Pushing, merging and closing issues are always the conductor's effects, and
    no agent configuration grants them to an agent.
@@ -88,15 +88,33 @@ on that path is paid for thousands of times per run.
    Codex CLI's `-s read-only` still leaves a shell able to read the whole
    machine, so it never implements `none`. Triage alone may select
    `tools: full`, which runs the CLI under [0118](0118-a-hold-explains-itself.md)
-   §3's boundary; Discussion has no such key. Otherwise Codex uses a separate model-only
+   §3's boundary; a discussion is bounded as the next paragraph says. Otherwise Codex uses a separate model-only
    Responses API call with `tools: []` and `tool_choice: "none"` only after a
    person approves separately billed API use and configures `codex_text` with
    an API key, model, output ceiling, and conservative token prices and USD
    ceiling. Without complete configuration it throws `ToolsCannotBeDenied`
    before dispatch. Each call reserves its full preflight spend bound; Waiting
    triage debits that reservation across read rounds while preserving unknown
-   reported dollars as `costUsd: null`. `DiscussAgent` accepts `claude-code`
-   and `codex`; its parity test uses explicit test-only API configuration.
+   reported dollars as `costUsd: null`.
+
+   **A discussion runs on whichever runtime this machine has signed in, with
+   as few tools as that runtime lets Lingtai take away** (amended 2026-12-01,
+   round-5 acceptance L1; built in 0.17). A person must not need Claude Code
+   to use Lingtai, nor carry a standing warning for lacking it. The bound is
+   best effort, and the sandbox is what holds:
+   - `claude-code`: `tools: none`, as above.
+   - `copilot`: every `session/request_permission` is answered *reject*, the
+     one place a discussion answers it differently from an implementer.
+   - `codex`: the Codex CLI on its own login, read-only. It is never given a
+     write, and `codex_text` is not needed for a discussion.
+   - On every runtime the prompt says the discussion uses no tools, and the
+     run is always inside the sandbox (0127): the keys, logins and
+     `~/.lingtai` stay unreadable and only the built-in hosts are reachable,
+     whatever a tool call the runtime ran anyway tried.
+   - `discuss.agent` defaults to the first of `claude-code`, `codex`,
+     `copilot` that is signed in with a valid credential, and setup asks it
+     as a question after the reviewer (0125 §9). Doctor warns only when none
+     is.
 
 7. **The recipe chooses the runtime per step, and a choice is binding.**
    `runtime.agent`, written in the recipe beside `steps:`, is the default for a
@@ -190,8 +208,8 @@ on that path is paid for thousands of times per run.
   dollars (see [0110](0110-tokens-on-the-event-money-at-display.md)), and a
   Codex project's doctor fails `turns` until the recipe says `turns: unbounded`,
   which `init` writes.
-- A discussion can run only on a runtime that can be given no tools, which
-  today means Claude Code alone.
+- A discussion runs on any signed-in runtime. Only on Claude Code is it
+  certain to call no tool; on Codex and Copilot the sandbox is the boundary.
 - Every limit a runtime cannot honour shows up as a refusal before the
   claim, not as an overspend found afterwards.
 
