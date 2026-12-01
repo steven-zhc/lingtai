@@ -46,9 +46,9 @@ const UNDER: Record<string, string[]> = {
   claim: ['tickets', 'kinds', 'held by'],
   admit: ['base'],
   prepared: ['stack', 'install'],
-  implement: ['agent'],
+  implement: ['implement agent'],
   build: ['checks'],
-  review: ['reviewer'],
+  review: ['review agent'],
   end: ['end'],
 }
 

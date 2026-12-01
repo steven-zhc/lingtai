@@ -305,7 +305,7 @@ export function SetupForm({ view }: { view: ReadView }) {
     implement: (
       <>
         <Line
-          label="agent"
+          label="implement agent"
           note={view.writer.note}
           known={view.writer.known}
           changing={open === 'agent'}
@@ -364,7 +364,7 @@ export function SetupForm({ view }: { view: ReadView }) {
     review: (
       <>
         <Line
-          label="reviewer"
+          label="review agent"
           note={view.reviewer.note}
           known={view.reviewer.known}
           changing={open === 'reviewer'}
