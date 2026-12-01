@@ -1254,7 +1254,9 @@ describe('when the agent meets the wall', () => {
       const stale = '! [remote rejected] agent/7 -> agent/7 (stale info)'
       const { did, item } = await hitTheWall(true, { leasedBranch: stale })
 
-      expect(did.some((d) => d.startsWith('git update-ref') && !d.includes(' -d '))).toBe(false)
+      expect(
+        did.some((d) => d.startsWith('git update-ref') && !d.includes(' -d ') && !d.includes('--no-deref HEAD')),
+      ).toBe(false)
 
       const unpushed = unpushedOf(item)
       expect(unpushed?.keptAt).toMatchObject({

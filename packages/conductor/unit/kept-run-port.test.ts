@@ -149,7 +149,7 @@ describe('restoreAfterReview (#587)', () => {
     expect(asked).toEqual([
       ['rev-parse', 'HEAD'],
       ['status', '--porcelain', '-z', '--untracked-files=all'],
-      ['update-ref', '--no-deref', 'HEAD', 'abc123'],
+      ['symbolic-ref', '-q', 'HEAD'],
     ])
   })
 
