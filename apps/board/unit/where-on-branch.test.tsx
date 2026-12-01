@@ -27,17 +27,27 @@ const landing = (over: Partial<OnBranchLanding> = {}): OnBranchLanding => ({
   ...over,
 })
 const run = (l: OnBranchLanding, read: OnBranchRead, github = true) =>
-  whereOnBranch({ ticket: '5', landing: l, project: 'p', owner: 'o', github, assignee: null, branch, read })
+  whereOnBranch({
+    ticket: '5',
+    landing: l,
+    project: 'p',
+    owner: 'o',
+    github,
+    codeHost: 'github',
+    assignee: null,
+    branch,
+    read,
+  })
 
 describe('whereOnBranch', () => {
   it('is null for a landing on main, whatever the project is today', () => {
     expect(run(landing({ base: 'main' }), { prs: [], draft: [] })).toBeNull()
   })
 
-  it('reads the draft as Draft PR, not submitted yet', () => {
+  it('reads the draft as Next PR, not submitted yet', () => {
     const w = run(landing(), { prs: [], draft: [tk('5')] })
     expect(w?.small).toBe('on your branch')
-    expect(w?.in.text).toMatch(/Draft PR · not submitted yet/)
+    expect(w?.in.text).toMatch(/Next PR · not submitted yet/)
     expect(w?.sketch.box).toBe('draft')
     expect(w?.in.page).toBe('/p/p/pr/next')
   })
@@ -115,7 +125,7 @@ describe('whereOnBranch', () => {
 
   it('gives a closed PR’s ticket back to the draft', () => {
     const w = run(landing(), { prs: [{ n: 7, pr: pr({ status: 'closed' }) }], draft: [tk('5')] })
-    expect(w?.in.text).toMatch(/Draft PR · not submitted yet/)
+    expect(w?.in.text).toMatch(/Next PR · not submitted yet/)
   })
 
   it('says a person-closed ticket goes in without Closes', () => {
@@ -144,7 +154,7 @@ describe('whereOnBranch', () => {
       prs: [{ n: 7, pr: pr({ status: 'closed', tickets: [] }) }],
       draft: [tk('5')],
     })
-    expect(w?.in.text).toMatch(/Draft PR · not submitted yet/)
+    expect(w?.in.text).toMatch(/Next PR · not submitted yet/)
   })
 
   it('names the ticket in the Closes clause and the PR state truthfully', () => {
@@ -244,7 +254,7 @@ describe('OnYourBranchView', () => {
     const w = run(landing(), { prs: [], draft: [tk('5')] }, false)!
     const html = renderToStaticMarkup(<OnYourBranchView where={w} />)
     expect(html).not.toContain('Closes #')
-    expect(html).toContain('Draft PR · not submitted yet')
+    expect(html).toContain('Next PR · not submitted yet')
   })
 })
 

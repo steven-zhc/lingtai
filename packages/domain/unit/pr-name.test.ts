@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Envelope } from '../src/envelope.ts'
-import { prName, reducePr } from '../src/pr.ts'
+import { prAddress, prName, reducePr } from '../src/pr.ts'
 
 const base = { host: null, n: 3, status: 'in-progress', openedWithoutHost: false } as const
 const host = { number: 5, nodeId: 'N', url: 'https://x/5' }
@@ -65,5 +65,20 @@ describe('a PR opened with host none, read back from the log', () => {
     expect(again.steps).toEqual([])
     expect(again.openedWithoutHost).toBe(true)
     expect(prName({ ...again, n: 3 }, 'github')).toBe('PR 3')
+  })
+})
+
+describe('prAddress and prName agree (ADR 0131 §10)', () => {
+  const cases = [
+    { pr: { ...base, host, status: 'in-review' }, codeHost: 'github', name: 'PR #5', address: 5 },
+    { pr: { ...base, status: 'draft' }, codeHost: 'none', name: 'Next PR', address: 'next' },
+    { pr: { ...base, status: 'requested' }, codeHost: 'github', name: 'the PR being submitted', address: 'next' },
+    { pr: { ...base, status: 'in-progress' }, codeHost: 'none', name: 'PR 3', address: 3 },
+    { pr: { ...base, status: 'waiting', openedWithoutHost: true }, codeHost: 'github', name: 'PR 3', address: 3 },
+    { pr: { ...base, status: 'closed' }, codeHost: 'github', name: 'PR 3', address: 3 },
+  ] as const
+  it.each(cases)('$name', ({ pr, codeHost, name, address }) => {
+    expect(prName(pr, codeHost)).toBe(name)
+    expect(prAddress(pr, codeHost)).toBe(address)
   })
 })

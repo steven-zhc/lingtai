@@ -5,18 +5,22 @@ import { type SearchPr, buildIndex, fuzzy, paletteKey, search } from '../src/lib
 const card = (issue: string, title: string, project = 'lingtai') =>
   ({ taskId: `ticket-${project}-${issue}`, project, issue, title, state: 'running' }) as never
 
-const pr = (over: Partial<SearchPr>): SearchPr => ({
-  project: 'lingtai',
-  n: 1,
-  host: null,
-  name: 'PR 1',
-  title: null,
-  branch: null,
-  status: 'in-review',
-  tickets: [],
-  holding: [],
-  ...over,
-})
+const pr = (over: Partial<SearchPr>): SearchPr => {
+  const base: Omit<SearchPr, 'href' | 'addressedByN'> = {
+    project: 'lingtai',
+    n: 1,
+    host: null,
+    name: 'PR 1',
+    title: null,
+    branch: null,
+    status: 'in-review',
+    tickets: [],
+    holding: [],
+    ...over,
+  }
+  // The address a PR has is its host number, else its `n`, as `prPath` builds it.
+  return { ...base, href: `/p/${base.project}/pr/${base.host ?? base.n}`, addressedByN: base.host === null, ...over }
+}
 
 const p88 = pr({
   n: 3,
@@ -39,10 +43,10 @@ describe('search by number', () => {
   it.each(['88', '#88', 'pr 88', 'PR88', 'pr #88'])('%s lists both tickets and the PR', (q) => {
     const r = search(index, q)
     expect(r.filter((e) => e.group === 'Tickets').length).toBe(q.toLowerCase().startsWith('pr') ? 0 : 2)
-    expect(r.some((e) => e.href === '/p/lingtai/pr/3')).toBe(true)
+    expect(r.some((e) => e.href === '/p/lingtai/pr/88')).toBe(true)
   })
   it('pr 88 puts the PR first', () => {
-    expect(search(index, 'pr 88')[0]?.href).toBe('/p/lingtai/pr/3')
+    expect(search(index, 'pr 88')[0]?.href).toBe('/p/lingtai/pr/88')
   })
   it('#7 does not find a PR known only as 7; pr 7 does', () => {
     expect(search(index, '#7').some((e) => e.group === 'PRs')).toBe(false)
@@ -53,7 +57,7 @@ describe('search by number', () => {
     expect(search(index, 'board gets').some((e) => e.group === 'PRs')).toBe(true)
     const r = search(index, '#43')
     expect(r[0]?.group).toBe('Tickets')
-    expect(r[1]?.href).toBe('/p/lingtai/pr/3')
+    expect(r[1]?.href).toBe('/p/lingtai/pr/88')
   })
   it('says which PR holds a ticket', () => {
     expect(index.entries.find((e) => e.href === '/p/lingtai/ticket/43')?.detail).toContain('in PR #88')
@@ -103,7 +107,7 @@ describe('ranking regressions', () => {
       projects: [],
       prs: new Map([['lingtai', [p88]]]),
     })
-    expect(search(i, 'pr 88')[0]?.href).toBe('/p/lingtai/pr/3')
+    expect(search(i, 'pr 88')[0]?.href).toBe('/p/lingtai/pr/88')
   })
   it('a bare number ranks the holding PR above an unrelated one', () => {
     const i = buildIndex({
@@ -111,7 +115,11 @@ describe('ranking regressions', () => {
       projects: [],
       prs: new Map([['lingtai', [pr({ n: 1, host: 143, name: 'PR #143' }), p88]]]),
     })
-    expect(search(i, '43').map((e) => e.href)).toEqual(['/p/lingtai/ticket/43', '/p/lingtai/pr/3', '/p/lingtai/pr/1'])
+    expect(search(i, '43').map((e) => e.href)).toEqual([
+      '/p/lingtai/ticket/43',
+      '/p/lingtai/pr/88',
+      '/p/lingtai/pr/143',
+    ])
   })
   it('fuzzy finds the tightest window, not the first start', () => {
     const i = buildIndex({

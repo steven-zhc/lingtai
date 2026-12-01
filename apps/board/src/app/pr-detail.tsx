@@ -1,14 +1,15 @@
-/**
- * One PR's page, drawn (#1320): `prPage`'s view as the mock's panels — header, where it is, what Lingtai did, its tickets,
- * the summary, Do, Facts, CI and History. Markup over the view and nothing else, so a unit test renders it; the code
- * host's one word arrives as `host`, a slot the page streams in.
- */
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { ticketPath } from '@/lib/paths'
 import { laneName } from '@/lib/pr-branches.ts'
 import type { PageFix, PrPageView } from '@/lib/pr-page.ts'
+/**
+ * One PR's page, drawn (#1320): `prPage`'s view as the mock's panels — header, where it is, what Lingtai did, its tickets,
+ * the summary, Do, Facts, CI and History. Markup over the view and nothing else, so a unit test renders it; the code
+ * host's one word arrives as `host`, a slot the page streams in.
+ */
+import type { PrLine } from '@/lib/pr-route.ts'
 
 import { ObjectTitle, joinMeta } from './object-title.tsx'
 import { PrButtons } from './pr-buttons.tsx'
@@ -186,9 +187,12 @@ export function PrDetail({
   host,
   generated,
   fix,
+  lines = [],
 }: {
   project: string
   view: PrPageView
+  /** The sentences under the header: what an old address meant, Next PR beside a submitted PR, how a closed PR ended. */
+  lines?: readonly PrLine[]
   /** The code host's one word, streamed; absent where nothing is asked. */
   host: ReactNode
   /** The generated description, streamed; absent draws the view's own. */
@@ -223,6 +227,12 @@ export function PrDetail({
           view.subTitle === undefined ? view.sub : <span title={view.subTitle}>{view.sub}</span>,
         ])}
       />
+      {lines.map((l) => (
+        <p key={`${l.lead}|${l.link?.href ?? ''}`} className="prp-prev">
+          {l.lead} {l.link === null ? null : <a href={l.link.href}>{l.link.name}</a>}
+          {l.tail}
+        </p>
+      ))}
       <div className="prp-grid">
         <div className="prp-main">
           <section className="prp-panel" aria-label="Where it is">

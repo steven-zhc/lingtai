@@ -6,6 +6,7 @@ import {
   historyPath,
   homePath,
   landedHref,
+  prLink,
   prPath,
   recipePath,
   sandboxTabPath,
@@ -28,7 +29,16 @@ describe('the address of every project page (#1498)', () => {
     expect(tabPath(ref, 'ticket')).toBe('/p/lingtai/ticket/1474/history')
     expect(prPath('lingtai')).toBe('/p/lingtai/pr')
     expect(prPath('lingtai', 'next')).toBe('/p/lingtai/pr/next')
-    expect(prPath('lingtai', 7)).toBe('/p/lingtai/pr/7')
+    const pr = { host: null, n: 7, status: 'in-review', openedWithoutHost: false } as const
+    const hosted = { ...pr, host: { number: 5, nodeId: 'N', url: 'u' } }
+    expect(prPath('lingtai', { pr: hosted, codeHost: 'github' })).toBe('/p/lingtai/pr/5')
+    expect(prPath('lingtai', { pr: { ...pr, status: 'draft' }, codeHost: 'github' })).toBe('/p/lingtai/pr/next')
+    expect(prPath('lingtai', { pr: { ...pr, status: 'requested' }, codeHost: 'github' })).toBe('/p/lingtai/pr/next')
+    expect(prPath('lingtai', { pr, codeHost: 'none' })).toBe('/p/lingtai/pr/7')
+    expect(prPath('lingtai', { pr: { ...pr, openedWithoutHost: true, status: 'waiting' }, codeHost: 'github' })).toBe(
+      '/p/lingtai/pr/7',
+    )
+    expect(prLink('lingtai', hosted, 'github')).toEqual({ name: 'PR #5', href: '/p/lingtai/pr/5' })
     expect(recipePath('lingtai')).toBe('/p/lingtai/recipe')
     expect(backlogPath('lingtai')).toBe('/p/lingtai/backlog')
     expect(backlogPath()).toBe('/backlog')

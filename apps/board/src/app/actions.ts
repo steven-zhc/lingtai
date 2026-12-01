@@ -721,7 +721,7 @@ export async function submitPrNow(input: { project: string }): Promise<ActionRes
     revalidatePath('/', 'layout')
     return answer.kind === 'refused'
       ? { ok: false, detail: answer.detail }
-      : { ok: true, detail: `PR ${answer.n} submitted` }
+      : { ok: true, detail: 'the PR being submitted' }
   } catch (err) {
     return { ok: false, detail: (err as Error).message }
   }

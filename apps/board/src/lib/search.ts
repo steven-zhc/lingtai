@@ -10,7 +10,7 @@
 import type { PrStatus } from '@lingtai/domain'
 import type { TaskCard, TaskState } from '@lingtai/projector/task-view'
 
-import { homePath, prPath, recipePath, ticketPath } from './paths.ts'
+import { homePath, recipePath, ticketPath } from './paths.ts'
 
 export type Group = 'Pages' | 'Projects' | 'Recipes' | 'Tickets' | 'PRs'
 
@@ -31,8 +31,12 @@ export interface Entry {
 /** A PR as the route hands it over: plain data, so this file imports no PR code. */
 export interface SearchPr {
   project: string
-  /** Lingtai's id: the href, and what `pr <n>` finds before the host has a number. */
+  /** Lingtai's id: what `pr <n>` finds before the host has a number. Never shown unless it is the PR's address. */
   n: number
+  /** Where the PR lives (`prPath`), decided with its name. */
+  href: string
+  /** Whether `n` is the PR's own address: a project with no code host, or a PR opened with `host: 'none'`. */
+  addressedByN: boolean
   /** The code host's number; `#<n>` names only this. */
   host: number | null
   name: string
@@ -167,14 +171,18 @@ export function buildIndex({
         group: 'PRs',
         label: title === '' ? pr.name : `${pr.name} ${title}`,
         detail: `${project} · ${PR_WORD[pr.status] ?? pr.status} · ${k} ${k === 1 ? 'ticket' : 'tickets'}`,
-        href: prPath(project, pr.n),
+        href: pr.href,
         keys: [
-          ...(pr.host === null ? [] : [String(pr.host)]),
+          ...(pr.host === null ? [] : [String(pr.host), `#${pr.host}`]),
           title,
           pr.branch ?? '',
           ...pr.tickets.flatMap((t) => [t, `#${t}`]),
         ],
-        number: pr.host === null ? { value: String(pr.n), hash: false } : { value: String(pr.host), hash: true },
+        ...(pr.host !== null
+          ? { number: { value: String(pr.host), hash: true } }
+          : pr.addressedByN
+            ? { number: { value: String(pr.n), hash: false } }
+            : {}),
       })
     }
   }

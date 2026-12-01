@@ -8,7 +8,7 @@
  * is always `encodeURIComponent`ed here and decoded once by the page that reads
  * it, so no caller encodes.
  */
-import { parseTicketStream, ticketStream } from '@lingtai/domain'
+import { type CodeHost, type PrState, parseTicketStream, prAddress, prName, ticketStream } from '@lingtai/domain'
 
 import type { TabKey } from './tabs.ts'
 
@@ -80,9 +80,22 @@ export function tabPath(t: TicketTarget, key: TabKey): string {
 export const homePath = (project: string | undefined): string =>
   project === undefined || project === '' ? '/' : `/p/${enc(project)}/ticket`
 
-/** The PR board, one PR, or the next one. */
-export const prPath = (project: string, n?: number | 'next'): string =>
-  n === undefined ? `/p/${enc(project)}/pr` : `/p/${enc(project)}/pr/${n}`
+/** A PR as an address is made from it: the fields `prAddress` and `prName` read, and the project's code host. */
+export type PrTarget = { pr: Pick<PrState, 'host' | 'n' | 'status' | 'openedWithoutHost'>; codeHost: CodeHost }
+
+/** The PR board (no target), the Next PR (`'next'`), or one PR — at its host's number, `next`, or its `n` (ADR 0131 §10). */
+export const prPath = (project: string, target?: 'next' | PrTarget): string => {
+  if (target === undefined) return `/p/${enc(project)}/pr`
+  const address = target === 'next' ? 'next' : prAddress(target.pr, target.codeHost)
+  return `/p/${enc(project)}/pr/${address}`
+}
+
+/** A PR's name and where it lives, decided together so no page builds one from a number. */
+export const prLink = (
+  project: string,
+  pr: Pick<PrState, 'host' | 'n' | 'status' | 'openedWithoutHost'>,
+  codeHost: CodeHost,
+): { name: string; href: string } => ({ name: prName(pr, codeHost), href: prPath(project, { pr, codeHost }) })
 
 export const recipePath = (project: string): string => `/p/${enc(project)}/recipe`
 
