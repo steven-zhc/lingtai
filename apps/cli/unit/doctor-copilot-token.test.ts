@@ -28,7 +28,7 @@ describe('copilotTokenRow', () => {
     const quiet = await Effect.runPromise(
       copilotTokenRow(
         () => Effect.succeed('unset'),
-        () => Effect.succeed(false),
+        () => Effect.succeed([]),
       ),
     )
     expect(quiet.status).toBe('ok')
@@ -36,7 +36,7 @@ describe('copilotTokenRow', () => {
     const named = await Effect.runPromise(
       copilotTokenRow(
         () => Effect.succeed('unset'),
-        () => Effect.succeed(true),
+        () => Effect.succeed(['a']),
       ),
     )
     expect(named.status).toBe('fail')
@@ -51,7 +51,7 @@ describe('copilotTokenRow', () => {
     const named = await Effect.runPromise(
       copilotTokenRow(
         () => Effect.succeed('unset'),
-        () => Effect.succeed(true),
+        () => Effect.succeed(['a']),
       ),
     )
     expect(named.fix).toBe('lingtai token copilot')

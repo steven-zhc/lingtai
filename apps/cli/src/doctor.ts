@@ -237,6 +237,16 @@ export interface CheckResult {
    * the project's real name, never a placeholder. A row with no remedy has none invented.
    */
   fix?: string
+  /**
+   * The project this row is about, when it is about one. Setup's end (`init`, `add`) counts only the rows of the
+   * project just set up and the rows with none (#1592); plain `lingtai doctor` ignores it. Never parsed out of `name`.
+   */
+  project?: string
+  /**
+   * The projects whose need made this machine-wide row fail (`claude: long-lived token`, `copilot: token`):
+   * a setup counts it only when its project is among them. Absent, the row is the machine's own.
+   */
+  projects?: readonly string[]
   /** Milliseconds the call that produced this row took — rows from one call share it. Set by `runDoctor`. */
   ms?: number
 }
@@ -2569,7 +2579,11 @@ export function recipeSpellings(filters: readonly ProjectFilter[] | null): Check
   if (filters === null) {
     return [{ name: 'recipe: spelling', status: 'skip', detail: 'the project streams could not be read' }]
   }
-  return filters.map((f): CheckResult => {
+  return filters.map((f): CheckResult => ({ ...recipeSpellingRow(f), project: f.project }))
+}
+
+function recipeSpellingRow(f: ProjectFilter): CheckResult {
+  {
     const name = `recipe: ${f.project} spelling`
     if (f.ok) return { name, status: 'ok', detail: 'no old spelling' }
     if (f.oldSpellings === undefined || f.oldSpellings.length === 0) {
@@ -2586,7 +2600,7 @@ export function recipeSpellings(filters: readonly ProjectFilter[] | null): Check
       detail: spellingLines(f.oldSpellings).join('\n'),
       fix: 'lingtai doctor --fix',
     }
-  })
+  }
 }
 
 /** What `--fix` did to one project. */
@@ -2818,6 +2832,7 @@ export function holdLabelRow(f: ProjectFilter): CheckResult | null {
   if (!names.includes(OLD_HOLD_LABEL) || names.includes(HOLD_LABEL)) return null
   return {
     name: `hold label: ${f.project}`,
+    project: f.project,
     status: 'warn',
     title: `every hold Lingtai writes is now \`${HOLD_LABEL}\`; add it to \`exclude\``,
     detail:
@@ -2841,6 +2856,7 @@ export function recipeRow(f: ProjectFilter, dispatched: string, signedIn: readon
   if (f.ok && wrongAgent !== null) {
     return {
       name: `recipe: ${f.project}`,
+      project: f.project,
       status: 'fail',
       title: `${f.project} names an agent this conductor will not dispatch`,
       detail:
@@ -2852,6 +2868,7 @@ export function recipeRow(f: ProjectFilter, dispatched: string, signedIn: readon
   return f.ok
     ? {
         name: `recipe: ${f.project}`,
+        project: f.project,
         status: 'ok' as const,
         detail:
           `${f.configHash.slice(0, 12)} for ${f.ref} · picks up ${f.kinds.join(' > ')} · ` +
@@ -2869,6 +2886,7 @@ export function recipeRow(f: ProjectFilter, dispatched: string, signedIn: readon
       }
     : {
         name: `recipe: ${f.project}`,
+        project: f.project,
         status: 'fail' as const,
         title: `${f.project}'s recipe does not resolve`,
         detail:
@@ -2944,6 +2962,7 @@ export function unpricedRow(project: string, agent: RuntimeId, recipe: Recipe, k
   const ceiling = ceilingOf(recipe).run
   return {
     name: `runtime: ${project} ${agent} unpriced`,
+    project,
     status: 'info',
     title: `${project}: ${agent} runs unpriced`,
     detail:
@@ -2960,6 +2979,7 @@ export function unsandboxedRow(project: string, agent: RuntimeId, recipe: Recipe
   const on = recipe.sandbox?.enabled === true
   return {
     name: `runtime: ${project} ${agent} unsandboxed`,
+    project,
     status: 'info',
     title: `${project}: ${agent} runs unsandboxed`,
     detail: on
@@ -2973,6 +2993,10 @@ export function unsandboxedRow(project: string, agent: RuntimeId, recipe: Recipe
 }
 
 export function limitsRow(project: string, recipe: Recipe, capabilities: RuntimeCapabilities): CheckResult {
+  return { ...limitsRowOf(project, recipe, capabilities), project }
+}
+
+function limitsRowOf(project: string, recipe: Recipe, capabilities: RuntimeCapabilities): CheckResult {
   const name = `runtime: ${project} limits`
   // `usd` has no default (recipe.ts), so unlike `turns` and `wall` it can be
   // genuinely absent — and absent is never "ignored": a Codex project with no
@@ -3160,6 +3184,15 @@ function extensionOutcome(
   recipe: Recipe,
   agentEnv: { names: readonly { name: string; layer: string }[]; merged: Record<string, string>; file: string },
 ): { result: CheckResult; short: Record<DeclaredExtension['where'], string[]> } {
+  const outcome = extensionOutcomeOf(project, recipe, agentEnv)
+  return { ...outcome, result: { ...outcome.result, project } }
+}
+
+function extensionOutcomeOf(
+  project: string,
+  recipe: Recipe,
+  agentEnv: { names: readonly { name: string; layer: string }[]; merged: Record<string, string>; file: string },
+): { result: CheckResult; short: Record<DeclaredExtension['where'], string[]> } {
   const name = `env: ${project} extensions`
   const short: Record<DeclaredExtension['where'], string[]> = { step: [], subscriber: [] }
   const extensions = declaredExtensions(recipe)
@@ -3333,6 +3366,16 @@ function authRow(
   label: string,
   keys: readonly string[],
 ): CheckResult {
+  return { ...authRowOf(project, agent, status, label, keys), project }
+}
+
+function authRowOf(
+  project: string,
+  agent: RuntimeId,
+  status: AuthStatus | null,
+  label: string,
+  keys: readonly string[],
+): CheckResult {
   const name = `${label}: ${project} signed in`
   if (status === null) {
     return { name, status: 'skip', detail: `${agent} cannot be asked cheaply` }
@@ -3373,6 +3416,15 @@ function capitalise(s: string): string {
 
 /** Check the separately billed, tool-free route named by a recipe role. */
 export function codexRoleRow(
+  project: string,
+  role: 'discuss' | 'triage',
+  model: string | undefined,
+  configured: () => CodexTextConfig | undefined,
+): CheckResult {
+  return { ...codexRoleRowOf(project, role, model, configured), project }
+}
+
+function codexRoleRowOf(
   project: string,
   role: 'discuss' | 'triage',
   model: string | undefined,
@@ -3435,6 +3487,7 @@ export function invalidCodexText(
   } catch (err) {
     return {
       name: `discuss: ${project} codex_text`,
+      project,
       status: 'fail',
       title: `codex_text configuration for ${project} is invalid`,
       detail: err instanceof Error ? err.message : String(err),
@@ -3473,7 +3526,7 @@ const NO_CLAUDE_TOKEN_REMEDY =
  */
 export function claudeTokenRow(
   read: () => Effect.Effect<boolean, unknown> = () => readClaudeToken(),
-  sandboxedNamed: () => Effect.Effect<boolean> = () => Effect.succeed(false),
+  sandboxedNamed: () => Effect.Effect<readonly string[]> = () => Effect.succeed([]),
 ): Effect.Effect<CheckResult> {
   const name = 'claude: long-lived token'
   return read().pipe(
@@ -3482,8 +3535,10 @@ export function claudeTokenRow(
       return sandboxedNamed().pipe(
         Effect.map((named): CheckResult => ({
           name,
-          status: named ? 'fail' : 'ok',
+          status: named.length > 0 ? 'fail' : 'ok',
           detail: NO_CLAUDE_TOKEN_REMEDY,
+          // The projects whose need made it fail: a setup counts the row only when its own project is among them.
+          ...(named.length > 0 ? { projects: named } : {}),
         })),
       )
     }),
@@ -3515,7 +3570,7 @@ export const readCopilotToken = (env?: NodeJS.ProcessEnv): Effect.Effect<Copilot
  */
 export function copilotTokenRow(
   read: () => Effect.Effect<CopilotTokenKind, unknown> = () => readCopilotToken(),
-  sandboxedNamed: () => Effect.Effect<boolean> = () => Effect.succeed(false),
+  sandboxedNamed: () => Effect.Effect<readonly string[]> = () => Effect.succeed([]),
 ): Effect.Effect<CheckResult> {
   const name = 'copilot: token'
   return read().pipe(
@@ -3531,12 +3586,13 @@ export function copilotTokenRow(
       }
       return sandboxedNamed().pipe(
         Effect.map((named): CheckResult =>
-          named
+          named.length > 0
             ? {
                 name,
                 status: 'fail',
                 detail: `not set — ${NO_COPILOT_TOKEN_SENTENCE}`,
                 fix: 'lingtai token copilot',
+                projects: named,
               }
             : {
                 name,
@@ -3620,6 +3676,7 @@ export function declaredEnvironment(
           if (agentEnv.names.length === 0) {
             results.push({
               name: label,
+              project: project.project!,
               status: 'ok',
               detail: `nothing required · ${basename(agentEnv.file)} is where a value would go`,
             })
@@ -3640,12 +3697,13 @@ export function declaredEnvironment(
               missing > 0
                 ? {
                     name: label,
+                    project: project.project!,
                     status: 'fail',
                     title: `${project.project} is missing ${missing} required ${missing === 1 ? 'value' : 'values'}`,
                     detail: `${missing} required ${missing === 1 ? 'name is' : 'names are'} not set\n${listed}`,
                     fix: agentEnv.missing.map((n) => `lingtai env set ${project.project} ${n}`).join('\n'),
                   }
-                : { name: label, status: 'ok', detail: listed },
+                : { name: label, project: project.project!, status: 'ok', detail: listed },
             )
           }
           results.push(extensionRow(project.project!, resolved.recipe, agentEnv))
@@ -3727,6 +3785,7 @@ export function declaredEnvironment(
               })
               results.push({
                 name: `triage: ${project.project} limits`,
+                project: project.project!,
                 status: 'warn',
                 title: `${project.project}: Codex triage ignores some limits`,
                 detail:
@@ -3758,6 +3817,7 @@ export function declaredEnvironment(
           // pattern it matched and no part of the value.
           results.push({
             name: label,
+            project: project.project!,
             status: 'fail',
             title: `${project.project}'s environment could not be read`,
             detail: (err as Error).message,
@@ -3944,6 +4004,10 @@ function sandboxHostRow(verdict: HostVerdict): CheckResult {
 
 /** `sandbox: <project>`: sandboxed, off by choice, degraded or stopped, from the recipe's block and the host verdict. */
 function sandboxProjectRow(project: string, block: Recipe['sandbox'], verdict: HostVerdict): CheckResult {
+  return { ...sandboxProjectRowOf(project, block, verdict), project }
+}
+
+function sandboxProjectRowOf(project: string, block: Recipe['sandbox'], verdict: HostVerdict): CheckResult {
   const name = `sandbox: ${project}`
   const decision = sandboxDecision(block, verdict, homedir())
   if (decision.kind === 'sandboxed') return { name, status: 'ok', detail: 'sandboxed' }
@@ -4003,6 +4067,7 @@ export function sandboxRows(
           asked = true
           rows.push({
             name: `sandbox: ${state.project}`,
+            project: state.project,
             status: 'skip',
             detail: 'its recipe does not resolve — see recipe: resolves for every project',
           })
@@ -4399,7 +4464,7 @@ export function runDoctor(
     yield* step('settings', settingsSources(reach.settings).pipe(Effect.map(push)))
     yield* step('runtimes', runtimeAuth(reach.runtimes).pipe(Effect.map(push)))
     // Does a registered project with a sandbox name this runtime among its attempts'? Unresolvable counts as no.
-    const sandboxedProjectNames = (runtime: RuntimeId): Effect.Effect<boolean> => {
+    const sandboxedProjectNames = (runtime: RuntimeId): Effect.Effect<readonly string[]> => {
       const recipeFor = recipeLookup({ ...reach, sandboxHost: 'skip' })
       return recovering(
         loadE().pipe(
@@ -4407,18 +4472,19 @@ export function runDoctor(
             Effect.forEach(projects, (p) =>
               recovering(
                 recipeFor(p, undefined).pipe(
-                  Effect.map(
-                    (resolved) =>
-                      resolved.recipe.sandbox?.enabled === true && runtimesOf(resolved.recipe).includes(runtime),
+                  Effect.map((resolved) =>
+                    resolved.recipe.sandbox?.enabled === true && runtimesOf(resolved.recipe).includes(runtime)
+                      ? p.project
+                      : null,
                   ),
                 ),
-                () => false,
+                () => null,
               ),
             ),
           ),
-          Effect.map((named) => named.some(Boolean)),
+          Effect.map((named) => named.filter((n): n is string => typeof n === 'string')),
         ),
-        () => false,
+        (): readonly string[] => [],
       )
     }
     yield* step(
@@ -4689,9 +4755,35 @@ interface ToFix {
   areas: string[]
 }
 
+/**
+ * Whether a row counts for a setup of `project` (#1592): a machine row always does, a row about another project
+ * does not, and a machine-wide row that fails because of some projects (`projects`) does only when this one is among them.
+ * With no `project` — plain `lingtai doctor`, a machine-only init — nothing is left out.
+ */
+export function inScope(row: CheckResult, project?: string): boolean {
+  if (project === undefined) return true
+  if (row.project !== undefined && row.project !== project) return false
+  if (row.projects !== undefined && !row.projects.includes(project)) return false
+  return true
+}
+
+/** The rows a setup of `project` counts, and the rows it leaves out. */
+export function splitByScope(
+  results: readonly CheckResult[],
+  project?: string,
+): { mine: CheckResult[]; others: CheckResult[] } {
+  const mine: CheckResult[] = []
+  const others: CheckResult[] = []
+  for (const r of results) (inScope(r, project) ? mine : others).push(r)
+  return { mine, others }
+}
+
 /** How many problem blocks and how many warning blocks the short view draws — what the ready line is decided on; only a problem is a thing to fix. */
-export function toFixSummary(report: DoctorReport): { problems: number; warnings: number } {
-  const todo = toFix(report.results)
+export function toFixSummary(
+  report: Pick<DoctorReport, 'results'>,
+  project?: string,
+): { problems: number; warnings: number } {
+  const todo = toFix(splitByScope(report.results, project).mine)
   const problems = todo.filter((t) => t.status === 'fail').length
   return { problems, warnings: todo.length - problems }
 }
@@ -4700,8 +4792,8 @@ export function toFixSummary(report: DoctorReport): { problems: number; warnings
  * What the short view closes on: the first line of the first drawn block that has a fix, else
  * `lingtai doctor --verbose`; `undefined` when there is nothing to fix and so no closing line.
  */
-export function nextOf(results: readonly CheckResult[]): string | undefined {
-  const todo = toFix(results)
+export function nextOf(results: readonly CheckResult[], project?: string): string | undefined {
+  const todo = toFix(splitByScope(results, project).mine)
   if (todo.length === 0) return undefined
   for (const t of todo) {
     const first = t.fix?.trim().split('\n')[0]?.trim()
@@ -4739,8 +4831,10 @@ function toFix(results: readonly CheckResult[]): ToFix[] {
 }
 
 /** The report as one string: what `lingtai init` shows after it has set up — the short view, and no closing `next:` (init owns its closing line). */
-export function formatReport(report: DoctorReport): string {
-  return renderDoctor(report, { next: false }).join('\n')
+export function formatReport(report: DoctorReport, project?: string): string {
+  if (project === undefined) return renderDoctor(report, { next: false }).join('\n')
+  const { mine } = splitByScope(report.results, project)
+  return renderDoctor({ results: mine, ...tally(mine) }, { next: false }).join('\n')
 }
 
 /**

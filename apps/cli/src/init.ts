@@ -285,7 +285,7 @@ export interface InitWorld {
    * `./doctor.ts` dynamically; this file's header warns why an eager one would
    * break a fresh machine.
    */
-  doctor: () => Effect.Effect<SetupDoctor, unknown>
+  doctor: (project?: string) => Effect.Effect<SetupDoctor, unknown>
   /**
    * What `--github <owner>/<repo>` reaches GitHub with — the live ones where absent. `deps` and `labels` are
    * `AddWorld`'s own; `add` and `picker` are `FirstProjectWorld.github`'s.

@@ -23,7 +23,7 @@ describe('claudeTokenRow', () => {
     const row = await Effect.runPromise(
       claudeTokenRow(
         () => Effect.succeed(false),
-        () => Effect.succeed(true),
+        () => Effect.succeed(['a']),
       ),
     )
     expect(row.status).toBe('fail')
@@ -34,7 +34,7 @@ describe('claudeTokenRow', () => {
     const row = await Effect.runPromise(
       claudeTokenRow(
         () => Effect.succeed(false),
-        () => Effect.succeed(false),
+        () => Effect.succeed([]),
       ),
     )
     expect(row.status).toBe('ok')
@@ -46,7 +46,7 @@ describe('claudeTokenRow', () => {
     const row = await Effect.runPromise(
       claudeTokenRow(
         () => Effect.succeed(true),
-        () => Effect.sync(() => ++calls > 0),
+        () => Effect.sync(() => (++calls, [])),
       ),
     )
     expect(row).toMatchObject({ status: 'ok', detail: 'set' })
