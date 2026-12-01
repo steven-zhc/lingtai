@@ -12,8 +12,9 @@
  * PR is in review.
  */
 import { type Envelope, type PayloadOf, type PrState, prStepRows } from '@lingtai/domain'
+import { prName } from '@lingtai/domain'
 
-import { type DraftTicket, prName, waitWord } from './pr-board.ts'
+import { type DraftTicket, waitWord } from './pr-board.ts'
 import type { PreviousPr } from './pr-page.ts'
 
 export type BranchLane = 'main' | 'pr' | 'personal'
@@ -123,7 +124,7 @@ interface Walk {
 function emptyDraft(lanes: BranchModel['lanes'], previous?: PreviousPr): BranchModel {
   const pr = previous?.pr
   const named = pr !== undefined && pr.status !== 'closed' && pr.status !== 'refused' ? pr : undefined
-  const k = named === undefined ? null : prName(named)
+  const k = named === undefined ? null : prName(named, previous!.codeHost)
   let node: RawNode
   if (previous?.caughtUp != null) {
     node = {

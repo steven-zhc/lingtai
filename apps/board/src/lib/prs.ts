@@ -19,8 +19,11 @@ import {
   openAmong,
   prStream,
   reducePr,
+  tookTicketsFrom,
   ticketReducer,
   ticketStream,
+  prAddress,
+  prName,
 } from '@lingtai/domain'
 import { githubClientAuth, hasGitHubAuth } from '@lingtai/env'
 import type { EventStore } from '@lingtai/event-store/store'
@@ -33,6 +36,7 @@ import {
   readDraftTickets,
   readPr,
   readPrEvents,
+  prByAddress,
 } from '@lingtai/project'
 import { type SpendRow, readSpendEffect, readTasksEffect } from '@lingtai/projector'
 import { type Recipe, modeOf } from '@lingtai/recipe'
@@ -44,7 +48,8 @@ import { cache } from 'react'
 import { viewsFor, type PlaceView } from '@/app/place-line.tsx'
 import { actor } from '@/lib/actor.ts'
 
-import { type FixTicket, MERGED_SHOWN, type PrBoardView, type PrRead, prBoard, prHolding, prName } from './pr-board.ts'
+import { prLink, prPath } from './paths.ts'
+import { type FixTicket, MERGED_SHOWN, type PrBoardView, type PrRead, hostOf, prBoard, prHolding } from './pr-board.ts'
 import { type PrFixRead, type PrFixTicket, countsAsWaiting, fixingOf } from './pr-fix.ts'
 import {
   type HostRead,
@@ -56,6 +61,17 @@ import {
   prPage,
   ticketsOnGitHub,
 } from './pr-page.ts'
+import {
+  type HandedTo,
+  type PrLine,
+  type Route,
+  type RouteView,
+  alsoMeantLine,
+  alsoMeantUnreadLine,
+  closedLines,
+  nextPrLine,
+  routeOf,
+} from './pr-route.ts'
 import { progressOf, stepOf } from './progress.ts'
 import { projectOf, recipeOf } from './request-reads.ts'
 import { requestStore } from './request-store.ts'
@@ -135,6 +151,48 @@ export const prsOf = cache((project: string) => {
     ),
   )
 })
+
+/** Every PR of a project by its stream id, named by `prName`; a project whose PRs cannot be read names none. */
+export async function prNamesOf(project: string): Promise<(prStreamId: string) => string | undefined> {
+  try {
+    const { recipe } = await recipeOf(project)
+    const codeHost = hostOf(recipe)
+    const names = new Map(
+      (await prsOf(project)).flatMap((r) =>
+        'pr' in r ? [[prStream(project, r.n), prName(r.pr, codeHost)] as const] : [],
+      ),
+    )
+    return (stream) => names.get(stream)
+  } catch {
+    return () => undefined
+  }
+}
+
+/**
+ * The name and address of PRs a page knows only by `(project, n)` — a backlog entry's subject. Read once per project, with
+ * the project's code host; a project whose PRs cannot be read leaves its entries `null`, and the page says *a PR of <project>*
+ * rather than print `n`.
+ */
+export async function prLinksOf(
+  refs: readonly { readonly project: string; readonly n: number }[],
+): Promise<Map<string, { name: string; href: string } | null>> {
+  const links = new Map<string, { name: string; href: string } | null>()
+  for (const project of new Set(refs.map((r) => r.project))) {
+    try {
+      const { recipe } = await recipeOf(project)
+      const reads = await prsOf(project)
+      const codeHost = hostOf(recipe)
+      for (const r of refs) {
+        if (r.project !== project) continue
+        const read = reads.find((p) => p.n === r.n)
+        links.set(`${project}:${r.n}`, read !== undefined && 'pr' in read ? prLink(project, read.pr, codeHost) : null)
+      }
+    } catch {
+      for (const r of refs) if (r.project === project) links.set(`${project}:${r.n}`, null)
+    }
+  }
+  return links
+}
 
 /** The reads `readPrFixes` makes, as a seam: a test hands in plain ones and needs no store. */
 export interface PrFixReads {
@@ -391,7 +449,7 @@ export async function readPrPage(project: string): Promise<PrsRead> {
           daemon: holder === null ? 'none' : holder === 'unknown' ? 'unknown' : 'running',
           viewer: actor(),
           newFixHref: fixHref(null, null),
-          newFixFor: (pr) => fixHref(prName(pr), pr),
+          newFixFor: (pr) => fixHref(prName(pr, hostOf(recipe)), pr),
         })
       }).pipe(Effect.withTracer(boardTracer), Effect.provideService(ApiContext, active)),
     )
@@ -418,7 +476,7 @@ export async function readLandedWhere(project: string): Promise<LandedWhereRead>
           [Effect.tryPromise({ try: () => prsOf(project), catch: failed }), readDraftOf(project)],
           { concurrency: 2 },
         )
-        return { kind: 'team', prs, draft } as const
+        return { kind: 'team', prs, draft, codeHost: hostOf(recipe) } as const
       }),
     )
   } catch (err) {
@@ -528,13 +586,69 @@ export type PrDetailRead =
       readonly status: PrState['status']
       /** The host's number, only while the log says the PR is open there: the one thing the render asks the host. */
       readonly ask: number | null
+      /** The lines under the header: what the address used to mean, Next PR beside a submitted PR, how a closed PR ended. */
+      readonly lines: readonly PrLine[]
     }
+
+/** What the route knew that the read does not: the PR an address used to mean, and whether Next PR is said beside this one. */
+export interface PrDetailOptions {
+  readonly alsoMeant?: PrState | null
+  /** Why the PR the address used to mean could not be named. */
+  readonly alsoMeantError?: string | null
+  readonly nextBeside?: boolean
+}
+
+/** What the address a person typed resolved to before anything renders: a `Route`, or the read's own answer where it is not a team project. */
+export type PrRouteRead = Route | { readonly kind: 'direct' } | { readonly kind: 'failed'; readonly error: string }
+
+/**
+ * Resolve what a person typed (ADR 0131 §10), *before* the page streams, so a redirect is an HTTP 307 and not a client-side
+ * one. A project that is not a team project, or is not registered, answers `direct` and the detail read says so as it did.
+ * **A failed read is `failed` with its words, never `none`, and is never a redirect.**
+ */
+export async function resolvePrRoute(project: string, typed: string, view?: RouteView): Promise<PrRouteRead> {
+  try {
+    const state = await projectOf(project)
+    if (state === null || state === undefined) return { kind: 'direct' }
+    const { recipe } = await traced('recipe.resolve', () => recipeOf(project))
+    if (modeOf(recipe) !== 'team') return { kind: 'direct' }
+    const address = await Effect.runPromise(prByAddress(project, typed, requestStore()))
+    const reads = await prsOf(project)
+    return routeOf(project, typed, address, reads, hostOf(recipe), view)
+  } catch (err) {
+    return { kind: 'failed', error: (err as Error).message }
+  }
+}
+
+/**
+ * The PR that took a closed PR's tickets, read from the later PRs' own streams (`PrDraftTicketAdded.from`), in number order
+ * and up to the first that records them: a PR's `draft` field is cleared once it freezes and the drafts are not in `prsOf`,
+ * so neither can say it. A stream that cannot be read is said, never taken for one that holds nothing.
+ */
+const whoTookTicketsOf = (project: string, pr: PrState): Effect.Effect<HandedTo, Error> =>
+  Effect.gen(function* () {
+    const top = (yield* highestPr(project, requestStore())).highest ?? 0
+    let unread: string | null = null
+    for (let n = (pr.n ?? top) + 1; n <= top; n++) {
+      const read = yield* readPrEvents(project, n, requestStore()).pipe(Effect.result)
+      if (read._tag === 'Failure') {
+        unread = unread ?? read.failure.message
+        continue
+      }
+      if (tookTicketsFrom(pr, read.success)) return { pr: reducePr(read.success), unread: null }
+    }
+    return { pr: null, unread }
+  })
 
 /**
  * The page's one read: `n` is Lingtai's id, or `next` for the draft. The PR's events are read once and folded, and kept —
  * the history and each step's duration need them. **A failed read is `failed` with its words, never *no such PR*.**
  */
-export async function readPrDetail(project: string, n: number | 'next'): Promise<PrDetailRead> {
+export async function readPrDetail(
+  project: string,
+  n: number | 'next',
+  opts: PrDetailOptions = {},
+): Promise<PrDetailRead> {
   let state: Awaited<ReturnType<typeof projectOf>>
   try {
     state = await projectOf(project)
@@ -555,7 +669,12 @@ export async function readPrDetail(project: string, n: number | 'next'): Promise
           const prs = yield* Effect.tryPromise({ try: () => prsOf(project), catch: failed })
           const draft = yield* readDraftOf(project)
           const open = openAmong(prs.flatMap((r) => ('pr' in r ? [r.pr] : [])))
-          const previous = yield* previousOf(draft, prs, (pn) => readPrEvents(project, pn, requestStore()))
+          const previous = yield* previousOf(
+            draft,
+            prs,
+            (pn) => readPrEvents(project, pn, requestStore()),
+            hostOf(recipe),
+          )
           const view = prPage({
             project,
             recipe,
@@ -569,11 +688,26 @@ export async function readPrDetail(project: string, n: number | 'next'): Promise
             stepNames,
             now,
           })
-          return { kind: 'team', recipe, view, status: null, ask: null } as const
+          return { kind: 'team', recipe, view, status: null, ask: null, lines: [] } as const
         }
         const events = yield* readPrEvents(project, n, requestStore())
         if (events.length === 0) return { kind: 'none' } as const
         const pr = reducePr(events)
+        const codeHost = hostOf(recipe)
+        const reads = yield* Effect.tryPromise({ try: () => prsOf(project), catch: failed })
+        const states = reads.flatMap((r) => ('pr' in r ? [r.pr] : []))
+        // Next PR is read for the PR being submitted only: the draft is the page's own subject everywhere else.
+        const gathering =
+          opts.nextBeside === true
+            ? yield* readDraftOf(project).pipe(Effect.map((d) => ('error' in d ? null : d.length)))
+            : undefined
+        const handed = pr.status === 'closed' ? yield* whoTookTicketsOf(project, pr) : { pr: null, unread: null }
+        const lines: PrLine[] = [
+          ...(opts.alsoMeant == null ? [] : [alsoMeantLine(project, opts.alsoMeant, codeHost)]),
+          ...(opts.alsoMeantError == null ? [] : [alsoMeantUnreadLine(opts.alsoMeantError)]),
+          ...(gathering === undefined ? [] : [nextPrLine(project, gathering)]),
+          ...closedLines(project, pr, events, states, handed, codeHost),
+        ]
         // The spend the page says is the PR's whole: its tickets' runs and its own. A part that could not be read leaves the
         // total unknown — never `$0`, and never one part presented as the sum.
         // Only the log here: whether a ticket is still open is GitHub's, and `readGeneratedBody` asks it in a streamed part, so
@@ -612,7 +746,7 @@ export async function readPrDetail(project: string, n: number | 'next'): Promise
           now,
         })
         const ask = githubHosted(recipe) && pr.host !== null && isOpen(pr) ? pr.host.number : null
-        return { kind: 'team', recipe, view, status: pr.status, ask } as const
+        return { kind: 'team', recipe, view, status: pr.status, ask, lines } as const
       }).pipe(Effect.withTracer(boardTracer), Effect.provideService(ApiContext, active)),
     )
   } catch (err) {
@@ -713,8 +847,9 @@ export const readSearchPrs = (
     const { recipe } = yield* Effect.tryPromise({ try: () => recipeOf(project), catch: failed })
     if (modeOf(recipe) !== 'team') return 'solo' as const
     const reads = yield* Effect.tryPromise({ try: () => prsOf(project), catch: failed })
+    const codeHost = hostOf(recipe)
     const states = reads.flatMap((r) => ('pr' in r ? [r.pr] : []))
-    const problems = reads.flatMap((r) => ('pr' in r ? [] : [`PR ${r.n} of ${project} could not be read`]))
+    const problems = reads.flatMap((r) => ('pr' in r ? [] : [`a PR of ${project} could not be read`]))
     const prs = states.flatMap((pr): SearchPr[] =>
       pr.status === null
         ? []
@@ -723,7 +858,9 @@ export const readSearchPrs = (
               project,
               n: pr.n ?? 0,
               host: pr.host?.number ?? null,
-              name: prName(pr),
+              addressedByN: typeof prAddress(pr, codeHost) === 'number' && pr.host === null,
+              name: prName(pr, codeHost),
+              href: prPath(project, { pr, codeHost }),
               title: pr.summary?.title ?? null,
               branch: pr.prBranch ?? null,
               status: pr.status,
@@ -749,5 +886,6 @@ export const loadPrBoard = (project: string, read: (project: string) => Promise<
 export const loadPrDetail = (
   project: string,
   n: number | 'next',
-  read: (project: string, n: number | 'next') => Promise<PrDetailRead> = readPrDetail,
-) => measure(() => timed('pr.detail', () => read(project, n)), { label: '/pr detail' })
+  opts: PrDetailOptions = {},
+  read: (project: string, n: number | 'next', opts?: PrDetailOptions) => Promise<PrDetailRead> = readPrDetail,
+) => measure(() => timed('pr.detail', () => read(project, n, opts)), { label: '/pr detail' })

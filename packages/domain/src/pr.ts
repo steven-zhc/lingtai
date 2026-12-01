@@ -622,6 +622,37 @@ export function reducePr(events: readonly Envelope[]): PrState {
   return events.reduce(reducePrEvent, emptyPr)
 }
 
+/** The PR streams a merge waited behind (`MergeLaneWaited.behind.pr`), so a page names them only when the log says there were some. */
+export function prStreamsWaitedBehind(events: readonly Envelope[]): string[] {
+  return events.flatMap((e) => {
+    if (e.type !== 'MergeLaneWaited') return []
+    const behind = (e.data as { behind?: { pr?: unknown } }).behind
+    return typeof behind?.pr === 'string' ? [behind.pr] : []
+  })
+}
+
+/**
+ * Whether a take-back preceded the PR's close (ADR 0131 §10): the events folded **up to, not including, the first
+ * `PrClosed`**, and the reducer's own `pending` read there. `closeTransition` appends `PrClosed` on a take-back only while
+ * `pending.kind === 'back'`, and the reducer clears `pending` on the close itself, so the state after the close cannot say.
+ * A PR with no `PrClosed` has not been closed, so nothing went back.
+ */
+export function wentBackBeforeClose(events: readonly Envelope[]): boolean {
+  const at = events.findIndex((e) => e.type === 'PrClosed')
+  return at >= 0 && reducePr(events.slice(0, at)).pending?.kind === 'back'
+}
+
+/**
+ * Whether this later PR's own stream records a ticket that `pr` handed back (`PrDraftTicketAdded.from`). It is history: the
+ * state's `draft` is emptied once the later PR freezes, so only its events still say it.
+ */
+export function tookTicketsFrom(pr: Pick<PrState, 'n'>, laterEvents: readonly Envelope[]): boolean {
+  return (
+    pr.n !== null &&
+    laterEvents.some((e) => e.type === 'PrDraftTicketAdded' && (e.data as { from?: number | null }).from === pr.n)
+  )
+}
+
 /** A PR that has not ended: requested, in progress, waiting on a person, or in review. */
 export function isOpen(state: PrState | null): boolean {
   return (
@@ -654,11 +685,27 @@ export type CodeHost = 'github' | 'none'
  * a GitHub project → `the PR being submitted`; otherwise `PR 3` (no code host, or opened with `host: 'none'`).
  */
 export function prName(pr: Pick<PrState, 'host' | 'n' | 'status' | 'openedWithoutHost'>, codeHost: CodeHost): string {
+  const address = prAddress(pr, codeHost)
   if (pr.host !== null) return `PR #${pr.host.number}`
   if (pr.status === 'draft') return 'Next PR'
-  const submitted = pr.status === 'requested' || pr.status === 'in-progress' || pr.status === 'waiting'
-  if (codeHost === 'github' && submitted && !pr.openedWithoutHost) return 'the PR being submitted'
+  if (address === 'next') return 'the PR being submitted'
   return `PR ${pr.n ?? '?'}`
+}
+
+/**
+ * Where a PR lives under `/p/<project>/pr/` (ADR 0131 §10), decided beside `prName` so a name and an address cannot
+ * disagree: the host's number once it has one; `next` for the draft and for a submitted PR not yet opened on a GitHub
+ * project; else `n`, which only a PR on a project with no code host, or opened with `host: 'none'`, is known by.
+ */
+export function prAddress(
+  pr: Pick<PrState, 'host' | 'n' | 'status' | 'openedWithoutHost'>,
+  codeHost: CodeHost,
+): number | 'next' {
+  if (pr.host !== null) return pr.host.number
+  if (pr.status === 'draft') return 'next'
+  const submitted = pr.status === 'requested' || pr.status === 'in-progress' || pr.status === 'waiting'
+  if (codeHost === 'github' && submitted && !pr.openedWithoutHost) return 'next'
+  return pr.n ?? 0
 }
 
 export type SubmitRefusal = { kind: 'refused'; reason: 'solo' | 'open-pr' | 'nothing-landed'; detail: string }

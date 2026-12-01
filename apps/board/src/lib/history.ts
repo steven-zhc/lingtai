@@ -44,7 +44,6 @@ import {
   waitWords,
 } from '@lingtai/domain'
 import type { SystemLine } from '@lingtai/domain'
-import { parsePrStream } from '@lingtai/domain'
 import type { ClaimShape } from '@lingtai/domain'
 import { unpricedModels, unpricedReason } from '@lingtai/domain/rate-card'
 import { Usage } from '@lingtai/domain/spend'
@@ -135,6 +134,11 @@ export interface LineContext {
    * and the row then says *bound unknown* rather than dropping it.
    */
   systemLine?: (waitId: string) => SystemLine | undefined
+  /**
+   * What a PR is called, by its stream id (`pr-<project>-<n>`): the one name `prName` gives it, which needs the project's
+   * code host. Set by the caller that has read the project's PRs; absent or unknown, a row says *another PR*.
+   */
+  prNameOf?: (prStreamId: string) => string | undefined
 }
 
 /** What a formatter reads besides its payload; `unknown` collects the ids it could not name, and the lines a title explains (a bill's ⓘ). */
@@ -518,11 +522,10 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
   FindingAccepted: (d, r) =>
     `Finding ${need(d, 'key')} accepted by ${byName(r, need(d, 'by'))} as a ${need(d, 'kind')}`,
   FindingDeclined: (d, r) => `Finding ${need(d, 'key')} declined by ${byName(r, need(d, 'by'))}: ${clip(d['reason'])}`,
-  MergeLaneWaited: (d) => {
+  MergeLaneWaited: (d, r) => {
     const behind = d['behind'] as { issue?: string; pr?: string } | undefined
     if (typeof behind?.pr === 'string') {
-      const named = parsePrStream(behind.pr)
-      return `Merge waited behind PR ${named === null ? behind.pr : named.n}`
+      return `Merge waited behind ${r.prNameOf?.(behind.pr) ?? 'another PR'}`
     }
     if (!behind?.issue) throw new Error('no behind')
     return `Merge waited behind ${behind.issue}`
@@ -541,8 +544,8 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
   ProjectRecovered: (d) => `${need(d, 'project')} recovered`,
   ProjectPaused: (d) => `${personName(need(d, 'by'))} paused ${need(d, 'project')}`,
   ProjectResumed: (d) => `${personName(need(d, 'by'))} resumed ${need(d, 'project')}`,
-  ProjectPrNumbered: (d) => `PR ${need(d, 'n')} is the highest the project records`,
-  ProjectPrHosted: (d) => `PR ${need(d, 'n')} is #${need(d, 'number')} on the code host`,
+  ProjectPrNumbered: () => 'The project numbered a new PR',
+  ProjectPrHosted: (d) => `PR #${need(d, 'number')} opened on GitHub`,
   PrDraftTicketAdded: (d) => `${need(d, 'ticket')} joined the PR's draft`,
   PrSubmitRequested: (d) => `${personName(need(d, 'by'))} asked to submit the personal branch as a PR`,
   PrSubmitRefused: (d) => `The PR was not started (${need(d, 'reason')}): ${clip(d['detail'])}`,

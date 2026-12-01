@@ -2,7 +2,7 @@ import { assigneeTakenFor } from '@lingtai/recipe/settings'
 import { Effect } from 'effect'
 import type { ReactNode } from 'react'
 
-import { ticketsOnGitHub } from '@/lib/pr-page'
+import { hostOf, ticketsOnGitHub } from '@/lib/pr-page'
 import { readOnBranch } from '@/lib/prs'
 import { whereOnBranch, type OnBranchLanding, type WhereOnBranch } from '@/lib/task'
 
@@ -107,6 +107,7 @@ export async function whereItIs(
     project,
     owner: read.owner,
     github: ticketsOnGitHub(read.recipe),
+    codeHost: hostOf(read.recipe),
     assignee: assigneeTakenFor(read.recipe),
     branch: { main: read.recipe.branch.main, personal: read.recipe.branch.personal ?? read.recipe.branch.main },
     read: read.read,

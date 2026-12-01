@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { type PrState, emptyPr, prStream } from '@lingtai/domain'
+import { type PrState, emptyPr, prName, prStream } from '@lingtai/domain'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { recordPrNumber } from '@lingtai/project/test/pr-numbers'
 import type { Recipe } from '@lingtai/recipe'
@@ -22,7 +22,6 @@ import {
   PR_COLUMNS,
   WAIT_WORDS,
   prBoard,
-  prName,
   soloSentence,
   unfollowedRemote,
 } from '../src/lib/pr-board.ts'
@@ -243,7 +242,7 @@ describe('prBoard', () => {
     expect(draft.sub.join(' ')).toContain('landed on foundry, not yet on main')
     expect(draft.sub.join(' ')).toContain('≤ 20 turns, 5 min')
     expect(v.strip.branches).toBe('foundry → main')
-    expect(v.strip.notInPr).toBe('2 tickets in Draft PR')
+    expect(v.strip.notInPr).toBe('2 tickets in Next PR')
   })
 
   it('links the draft card to the page listing every draft ticket', () => {
@@ -271,16 +270,22 @@ describe('prBoard', () => {
   it('draws a requested PR as a queued card in In progress, every step pending, with an empty Draft', () => {
     const v = prBoard(input([{ n: 3, pr: queuedPr() }]))
     const card = cards(v, 'progress')[0]!
-    expect(card).toMatchObject({ pill: 'queued', tone: 'queued', name: 'PR 3' })
+    expect(card).toMatchObject({ pill: 'queued', tone: 'queued', name: 'the PR being submitted' })
     expect(card.sub).toEqual(['submitted 19:55 by you · waiting for the daemon to start it'])
     expect(card.chips.every((c) => c.status === 'pending')).toBe(true)
     expect(card.slips.map((x) => x.ticket)).toEqual(['1', '2'])
     expect(col(v, 'draft')).toMatchObject({ count: 0, cards: [] })
     expect(col(v, 'draft').empty).toBe(
-      'Nothing has landed since PR 3 was submitted. Tickets that land now join PR 3 until it starts, then the next PR.',
+      'Nothing has landed since the submit. Tickets that land now join the PR being submitted until it starts, then Next PR.',
     )
-    expect(v.submitted).toEqual({ n: 3, at: '19:55', href: '/p/p/pr/3', daemon: 'running' })
-    expect(v.strip.notInPr).toBe('PR 3 queued')
+    expect(v.submitted).toEqual({
+      n: 3,
+      name: 'the PR being submitted',
+      at: '19:55',
+      href: '/p/p/pr/next',
+      daemon: 'running',
+    })
+    expect(v.strip.notInPr).toBe('the PR being submitted, queued')
     expect(JSON.stringify(v)).not.toMatch(/pid|freezing/)
   })
 
@@ -322,13 +327,13 @@ describe('prBoard', () => {
     expect(card.pill).toBe('in progress')
     expect(card.sub[0]).toBe('submitted 19:55 · started 19:57 · frozen at 5ca19bf')
     expect(v.submitted).toBeNull()
-    expect(col(v, 'draft').empty).toBe('Nothing has landed since PR 3 started.')
-    expect(v.strip.notInPr).toBe('PR 3 in progress')
+    expect(col(v, 'draft').empty).toBe('Nothing has landed since the PR being submitted started.')
+    expect(v.strip.notInPr).toBe('the PR being submitted in progress')
   })
 
   it('does not call a waiting or in-review PR in progress on the strip', () => {
     for (const [status, words] of [
-      ['waiting', 'PR 3 waiting on you'],
+      ['waiting', 'the PR being submitted waiting on you'],
       ['in-review', 'PR 3 in review'],
     ] as const) {
       const v = prBoard(input([{ n: 3, pr: pr(3, { status, tickets: [tk(1)] }) }], []))
@@ -366,7 +371,7 @@ describe('prBoard', () => {
       tickets: [tk(1)],
     })
     const card = cards(prBoard(input([{ n: 2, pr: p }])), 'progress')[0]!
-    expect(card.name).toBe('PR 2')
+    expect(card.name).toBe('the PR being submitted')
     expect(card.chips.map((c) => c.step)).toEqual(STEPS.filter((s) => s !== 'topup'))
     expect(card.chips[0]).toMatchObject({ step: 'sync', status: 'done' })
     expect(card.chips[2]).toMatchObject({ step: 'summary', status: 'running' })
@@ -474,7 +479,7 @@ describe('prBoard', () => {
       },
     })
     const card = cards(prBoard(input([{ n: 1, pr: p }])), 'waiting')[0]!
-    expect(card.name).toBe('PR 1 · Merge what others pushed: could not tell')
+    expect(card.name).toBe('the PR being submitted · Merge what others pushed: could not tell')
     expect(card.name).not.toContain('sync')
   })
 
@@ -540,8 +545,9 @@ describe('prBoard', () => {
   })
 
   it('names a PR without a host number PR <n>, never PR #<n>', () => {
-    expect(prName({ host: null, n: 12 })).toBe('PR 12')
-    expect(prName({ host: { number: 88, nodeId: '', url: '' }, n: 12 })).toBe('PR #88')
+    const pr = { host: null, n: 12, status: 'in-review', openedWithoutHost: false } as const
+    expect(prName(pr, 'none')).toBe('PR 12')
+    expect(prName({ ...pr, host: { number: 88, nodeId: '', url: '' } }, 'github')).toBe('PR #88')
   })
 
   it('draws an unreadable stream as its own failure and the others still', () => {
@@ -551,13 +557,13 @@ describe('prBoard', () => {
         { n: 2, pr: pr(2, { status: 'in-review' }) },
       ]),
     )
-    expect(col(v, 'progress').cards[0]).toMatchObject({ failed: true, text: 'PR 1 could not be read: disk gone' })
+    expect(col(v, 'progress').cards[0]).toMatchObject({ failed: true, text: 'a PR of p could not be read: disk gone' })
     expect(cards(v, 'review')).toHaveLength(1)
     expect(col(v, 'waiting').empty).not.toBe('Nothing is waiting on you.')
     expect(col(v, 'waiting')).toMatchObject({ unread: true })
-    expect(col(v, 'waiting').empty).toContain('PR 1 could not be read')
+    expect(col(v, 'waiting').empty).toContain('a PR of p could not be read')
     const html = renderToStaticMarkup(<PrColumns project="p" view={v} />)
-    expect(html).toContain('PR 1 could not be read: disk gone')
+    expect(html).toContain('a PR of p could not be read: disk gone')
   })
 
   it('draws a pr-fix once, labelled, though the reducer holds it in tickets and fixesLanded', () => {

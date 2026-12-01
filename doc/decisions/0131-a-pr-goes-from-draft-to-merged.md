@@ -325,6 +325,30 @@ branch, the review's changes, and the merge back. One topic, one ADR.
       hold a branch and a directory of the same name. The code host's number
       (GitHub's `#88`) exists once it is opened, and is recorded beside it. Cards
       show the code host's number once there is one.
+    - **A person sees one name and one address for a PR, and never `n` unless
+      there is nothing else.** An opened PR is `PR #88` at `/p/<project>/pr/88`; the
+      draft is **Next PR**; a PR submitted and not yet opened on a GitHub project is
+      **the PR being submitted**; both are at `/p/<project>/pr/next` (a project has
+      at most one PR not yet opened, so `/pr/next` shows it when there is one, with
+      a plain line saying how many tickets Next PR is gathering, and the draft
+      otherwise). A project with no code host, and a PR opened with `host: 'none'`,
+      show `PR 3` at `/pr/3`. One function decides the name and the address
+      (`prName`, `prAddress`), so they cannot disagree.
+    - **An old address still lands.** `/pr/<typed>` is a host number first, else a
+      PR's `n`. The host wins when both match, and the page says under the header
+      which PR the number used to mean. **A redirect (307, resolved before the page
+      streams) happens if and only if the PR's own address is not what was typed**,
+      so a bookmark by `n` heals itself, a project with no code host never
+      redirects, and a PR opened without a host number is never sent to itself.
+      A read that fails is the error, never *no such PR* and never a redirect.
+      *Known gap:* a project that gained GitHub later can have an old `PR 2`
+      (`host: 'none'`) whose address is shadowed by a new `#2`; it has no
+      reachable address of its own, and is named without a link.
+    - **A closed PR says how it ended and who took its tickets**: *closed · went
+      back to the draft* where a take-back preceded the close, *closed on GitHub*
+      where the host closed it, *closed* with no code host; and it links the PR
+      now gathering the tickets it handed back (`from`), by that PR's name. Once
+      that PR freezes its tickets the reducer drops `from`, and the link goes.
 
 11. **How Lingtai learns what the team did** — no webhook needed:
     - **merged**: from git, when the PR's head is reachable from

@@ -611,7 +611,7 @@ export function LandedRow({
           ) : where.tag === 'merged' ? (
             <span className="ltag ltag-merged">merged</span>
           ) : (
-            <Link className="ltag ltag-pr" href={prPath(card.project, where.n)}>
+            <Link className="ltag ltag-pr" href={where.href}>
               in {where.name}
             </Link>
           )}
@@ -653,7 +653,7 @@ export function LandedFoot({
             {showProject ? <span className="proj">{project}</span> : null}
             {foot.kind === 'unread' ? 'where these are could not be read' : null}
             {foot.kind === 'line' && foot.draft !== null ? (
-              <Link href={prPath(project, 'next')}>{foot.draft} in Draft PR</Link>
+              <Link href={prPath(project, 'next')}>{foot.draft} in Next PR</Link>
             ) : null}
             {foot.kind === 'line' && foot.draft !== null && foot.open !== null ? ' · ' : null}
             {foot.kind === 'line' ? foot.open : null}
@@ -701,7 +701,7 @@ export function Landed({
           card={c}
           showProject={showProject}
           issue={issue(c)}
-          where={whereLanded(c.ref, reads.get(c.project))}
+          where={whereLanded(c.project, c.ref, reads.get(c.project))}
         />
       ))}
     </ul>

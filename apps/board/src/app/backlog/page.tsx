@@ -21,13 +21,15 @@ import { RecipeBar } from '@/app/p/[project]/recipe/recipe-bar.tsx'
 import { backlogChip, currentBacklog } from '@/lib/backlog'
 import { ticketPath } from '@/lib/paths'
 import { readPlaceBar } from '@/lib/place-bar.ts'
+import { prLinksOf } from '@/lib/prs.ts'
 
 import { FooterFetched } from '../footer-fetched'
 import { DecideFinding, OpenAccepted } from './decide-finding.tsx'
 
 export const dynamic = 'force-dynamic'
 
-function Entry({ entry }: { entry: BacklogEntry }) {
+function Entry({ entry, prs }: { entry: BacklogEntry; prs: Map<string, { name: string; href: string } | null> }) {
+  const pr = entry.pr ? (prs.get(`${entry.project}:${entry.pr.n}`) ?? null) : null
   const where = entry.line === null ? entry.file : `${entry.file}:${entry.line}`
   return (
     <li>
@@ -37,7 +39,11 @@ function Entry({ entry }: { entry: BacklogEntry }) {
       <p className="why">fails when: {entry.failureScenario}</p>
       <p className="why">
         {entry.pr ? (
-          <>PR {entry.pr.n}</>
+          pr === null ? (
+            <>a PR of {entry.project}</>
+          ) : (
+            <Link href={pr.href}>{pr.name}</Link>
+          )
         ) : entry.taskId !== null ? (
           <Link href={ticketPath(entry.taskId)}>#{entry.issue}</Link>
         ) : (
@@ -88,6 +94,7 @@ export async function BacklogBody({ project }: { project: string | undefined }) 
   const owed = (e: BacklogEntry) => e.status === 'open' || (e.status === 'accepted' && e.proposedRef === null)
   const open = entries.filter(owed)
   const decided = entries.filter((e) => !owed(e))
+  const prs = await prLinksOf(entries.flatMap((e) => (e.pr ? [{ project: e.project, n: e.pr.n }] : [])))
 
   return (
     <>
@@ -122,7 +129,7 @@ export async function BacklogBody({ project }: { project: string | undefined }) 
             ) : (
               <ul>
                 {open.map((e) => (
-                  <Entry key={`${e.project}:${e.key}`} entry={e} />
+                  <Entry key={`${e.project}:${e.key}`} entry={e} prs={prs} />
                 ))}
               </ul>
             )}
@@ -134,7 +141,7 @@ export async function BacklogBody({ project }: { project: string | undefined }) 
             ) : (
               <ul>
                 {decided.map((e) => (
-                  <Entry key={`${e.project}:${e.key}`} entry={e} />
+                  <Entry key={`${e.project}:${e.key}`} entry={e} prs={prs} />
                 ))}
               </ul>
             )}
