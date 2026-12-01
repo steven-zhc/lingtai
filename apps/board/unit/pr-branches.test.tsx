@@ -385,6 +385,75 @@ describe('the edges of the builder', () => {
     expect(lines(m)).toContain('back/todo pr→personal')
   })
 
+  it('a pr-fix that finds the commit already in again leaves one already-in line on the main dot', () => {
+    const m = model([
+      started(),
+      ...sync('already', '590940cdddd', '6266142aaaa'),
+      pushed('6266142aaaa'),
+      started('pr-fix'),
+      ...sync('already', '590940cdddd', 'f1f1f1f1f1f1'),
+      pushed('f1f1f1f1f1f1'),
+    ])
+    const mains = m.nodes.filter((n) => n.lane === 'main' && n.sha === '590940cdddd')
+    expect(mains).toHaveLength(1)
+    expect(mains[0]!.lines.map((l) => l.text)).toEqual(['590940c — already in your branch'])
+    expect(mains[0]!.lines[0]!.walks).toEqual(expect.arrayContaining([1, 2]))
+    expectNoCollisions(layoutBranches(m, 1000))
+  })
+
+  it('keeps the one already-in line when the cap drops the first walk', () => {
+    const start = (n: number): Spec => [
+      'PrInProgress',
+      {
+        because: n === 0 ? 'submit' : 'retry',
+        branch: 'studio',
+        main: 'main',
+        frozenSha: 'f0f0f0f',
+        prBranch: 'studio-pr-2',
+        tickets: [{ ticket: '1', mergeCommit: 'a1a1a1a', title: 't' }],
+      },
+    ]
+    const m = model([
+      start(0),
+      bs('already', 'dcce6cdaaaa', '1111111aaaa'),
+      start(1),
+      bs('already', 'dcce6cdaaaa', '2222222aaaa'),
+      start(2),
+      ...sync('clean', '3333333aaaa', '3333333bbbb'),
+      start(3),
+      ...sync('clean', '4444444aaaa', '4444444bbbb'),
+    ])
+    const mains = m.nodes.filter((n) => n.lane === 'main' && n.sha === 'dcce6cdaaaa')
+    expect(mains).toHaveLength(1)
+    expect(mains[0]!.lines).toHaveLength(1)
+    expect(mains[0]!.lines[0]!.walks.some((w) => w > 1)).toBe(true)
+  })
+
+  it('names the first walk of the already-in lines when walk 1 is not among them', () => {
+    const start = (n: number): Spec => [
+      'PrInProgress',
+      {
+        because: n === 0 ? 'submit' : 'retry',
+        branch: 'studio',
+        main: 'main',
+        frozenSha: 'f0f0f0f',
+        prBranch: 'studio-pr-2',
+        tickets: [{ ticket: '1', mergeCommit: 'a1a1a1a', title: 't' }],
+      },
+    ]
+    const m = model([
+      start(0),
+      ...sync('clean', '2222222aaaa', '2222222bbbb'),
+      start(1),
+      bs('already', 'dcce6cdaaaa', '1111111aaaa'),
+      start(2),
+      bs('already', 'dcce6cdaaaa', '3333333aaaa'),
+    ])
+    const mains = m.nodes.filter((n) => n.lane === 'main' && n.sha === 'dcce6cdaaaa')
+    expect(mains).toHaveLength(1)
+    expect(mains[0]!.lines.map((l) => l.text)).toEqual(['dcce6cd — already in this PR'])
+  })
+
   it('a failure that was recovered from is not where now stands', () => {
     const m = model([
       ...inReview,
@@ -647,7 +716,7 @@ describe('PR 1 with a failed catch-up first, and walks that repeat themselves', 
     expect(m.words).toContain('earlier walks: 2')
     const at = (lane: string, sha: string) => m.nodes.find((n) => n.lane === lane && n.sha === sha)!
     expect(at('pr', '0ab635bffff').lines.map((l) => l.text)).toEqual(['sync: nothing to merge'])
-    expect(at('main', '856398cdddd').lines.map((l) => l.text)).toEqual(['856398c — already in this PR'])
+    expect(at('main', '856398cdddd').lines.map((l) => l.text)).toEqual(['856398c — already in your branch'])
   })
 })
 

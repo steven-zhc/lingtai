@@ -90,6 +90,13 @@ export interface BranchOptions {
 const TICKET_DOTS = 5
 const WALKS_SHOWN = 3
 const short = (sha: string | null): string => (sha === null ? '?' : sha.slice(0, 7))
+
+/** The words of a main commit a sync found already merged: walk 1 is the submit, so it is the personal branch's. */
+const alreadyIn = (sha: string | null, walk: number): string =>
+  `${short(sha)} — already in ${walk === 1 ? 'your branch' : 'this PR'}`
+
+/** Whether a line is one `alreadyIn` wrote for this commit, in whichever walk. */
+const isAlreadyIn = (text: string, sha: string | null): boolean => text.startsWith(`${short(sha)} — already in `)
 const STEP_WORD: Record<string, string> = {
   sync: 'sync',
   build: 'build',
@@ -388,7 +395,7 @@ export function prBranches(
               {
                 lane: 'main',
                 kind: 'main',
-                label: `${short(d.mainCommit)} — already in ${w.n === 1 ? 'your branch' : 'this PR'}`,
+                label: alreadyIn(d.mainCommit, w.n),
                 sha: d.mainCommit,
               },
               w.n,
@@ -680,6 +687,22 @@ function foldWith(
       ...(n.title === undefined ? {} : { title: n.title }),
       walk: n.walk,
       lines,
+    }
+  }
+  // A main commit found already merged by several walks is one line: the first walk's words, every walk's walks, or the cap
+  // forgets the commit when the first walk goes.
+  for (const [i, n] of out.entries()) {
+    if (n.lane !== 'main' || n.sha === null) continue
+    const sha = n.sha
+    const already = n.lines.filter((l) => isAlreadyIn(l.text, sha))
+    if (already.length < 2) continue
+    const first = already[0]!
+    const walks = [...new Set(already.flatMap((l) => l.walks))]
+    out[i] = {
+      ...n,
+      lines: n.lines
+        .filter((l) => l === first || !isAlreadyIn(l.text, sha))
+        .map((l) => (l === first ? { ...l, walks } : l)),
     }
   }
   // A bare `short(sha)` line says nothing a line that names the same commit does not, in whatever order they arrived.
