@@ -247,6 +247,11 @@ export interface CheckResult {
    * a setup counts it only when its project is among them. Absent, the row is the machine's own.
    */
   projects?: readonly string[]
+  /**
+   * What an aggregate row was made of, per project (`conductor: refusals on the log`): a setup rebuilds the row from
+   * its own project's reads alone, so another project's refusal never shapes the title, the detail or the remedy (#1592).
+   */
+  refusals?: readonly { project: string; read: ReturnType<typeof describeRefusal> }[]
   /** Milliseconds the call that produced this row took — rows from one call share it. Set by `runDoctor`. */
   ms?: number
 }
@@ -1783,8 +1788,8 @@ export function refusalsRow(read: ReturnType<typeof describeRefusal>[], projects
     // refused by code older than this checkout. A refusal by the code here
     // would refuse again after the restart, and still gates it.
     ...(restarts ? { restartAnswers: true, fix: RESTART_FIX } : {}),
-    // The refused projects: a setup counts the row only when its own project is among them (#1592).
-    ...(projects !== undefined ? { projects } : {}),
+    // Each project's read, so a setup can rebuild the row from its own project's alone (#1592).
+    ...(projects !== undefined ? { refusals: read.map((r, i) => ({ project: projects[i]!, read: r })) } : {}),
   }
 }
 
@@ -4779,7 +4784,22 @@ export function splitByScope(
 ): { mine: CheckResult[]; others: CheckResult[] } {
   const mine: CheckResult[] = []
   const others: CheckResult[] = []
-  for (const r of results) (inScope(r, project) ? mine : others).push(r)
+  for (const r of results) {
+    if (project !== undefined && r.refusals !== undefined) {
+      // An aggregate is scoped before it is a row: this project's reads make its row, each other's make one of its own.
+      const own = r.refusals.filter((x) => x.project === project)
+      if (own.length > 0)
+        mine.push(
+          refusalsRow(
+            own.map((x) => x.read),
+            own.map((x) => x.project),
+          ),
+        )
+      for (const x of r.refusals.filter((y) => y.project !== project)) others.push(refusalsRow([x.read], [x.project]))
+      continue
+    }
+    ;(inScope(r, project) ? mine : others).push(r)
+  }
   return { mine, others }
 }
 

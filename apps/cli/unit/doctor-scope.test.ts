@@ -14,6 +14,7 @@ import {
   recipeRow,
   recipeSpellings,
   refusalsRow,
+  splitByScope,
   tally,
   toFixSummary,
   unpricedRow,
@@ -76,17 +77,35 @@ describe('scoping the summary and the next step', () => {
 })
 
 describe('a recorded refusal belongs to the projects it names', () => {
-  const read = [{ status: 'fail', title: 'b is refused', detail: 'b: bad', restartAnswers: false }] as never
-  it("another project's refusal leaves a setup at zero problems, no next and no block", () => {
-    const row = refusalsRow(read, ['b'])
-    expect(row.projects).toEqual(['b'])
-    expect(toFixSummary({ results: [row] }, 'a')).toEqual({ problems: 0, warnings: 0 })
-    expect(nextOf([row], 'a')).toBeUndefined()
-    const report = { results: [row], ...tally([row]) }
-    expect(formatReport(report, 'a')).not.toContain('b is refused')
-    expect(toFixSummary({ results: [row] }, 'b').problems).toBe(1)
-    expect(formatReport(report, 'b')).toContain('b is refused')
-    expect(toFixSummary({ results: [row] }).problems).toBe(1)
+  const older = { status: 'fail', title: 'a is refused', detail: 'a: old code', restartAnswers: true } as never
+  const current = { status: 'fail', title: 'b is refused', detail: 'b: bad recipe', restartAnswers: false } as never
+  const both = (first: 'a' | 'b') =>
+    first === 'a' ? refusalsRow([older, current], ['a', 'b']) : refusalsRow([current, older], ['b', 'a'])
+
+  it("another project's refusal does not take this project's restart remedy", () => {
+    for (const first of ['a', 'b'] as const) {
+      const row = both(first)
+      expect(row.fix).toBeUndefined()
+      expect(nextOf([row], 'a')).toBe('lingtai restart "picking up main"')
+      expect(toFixSummary({ results: [row] }, 'a').problems).toBe(1)
+      const { mine, others } = splitByScope([row], 'a')
+      const report = { results: mine, ...tally(mine) }
+      expect(formatReport({ results: [row], ...tally([row]) }, 'a')).not.toContain('b: bad recipe')
+      expect(formatReport(report)).toContain('a: old code')
+      expect(toFixSummary({ results: others }).problems).toBe(1)
+    }
+  })
+
+  it('a project with no refusal of its own sees none, no next and no block', () => {
+    const row = both('b')
+    expect(toFixSummary({ results: [row] }, 'c')).toEqual({ problems: 0, warnings: 0 })
+    expect(nextOf([row], 'c')).toBeUndefined()
+    expect(toFixSummary({ results: splitByScope([row], 'c').others }).problems).toBe(2)
+  })
+
+  it('plain doctor keeps the whole row', () => {
+    expect(toFixSummary({ results: [both('a')] }).problems).toBe(1)
+    expect(nextOf([both('a')])).toBe('lingtai doctor --verbose')
   })
 })
 
