@@ -87,7 +87,7 @@ export interface AddWorld {
   /** Closes the frame where the card is about to be drawn. */
   endFrame?: () => void
   /** The report `init` runs, against the same home. */
-  doctor: () => Effect.Effect<SetupDoctor, unknown>
+  doctor: (project?: string) => Effect.Effect<SetupDoctor, unknown>
   /** The store this machine answers with, read the way `init` reads it. */
   store: () => StoreChoice
   /** For the card's `~` substitution. */
