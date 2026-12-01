@@ -126,7 +126,7 @@ import { describeHeld, progressOf, spentOf, type AttemptProgress } from './progr
 import { outgoingFor, refused as refusedOutgoing, type OutgoingView } from './prompt.ts'
 import { typicalAttemptMs, type StartEstimate } from './queued-estimate.ts'
 import { inFlightOf, queuedFor, refused as refusedQueued, type InFlight, type QueuedView } from './queued.ts'
-import { recipeOfAttempt, type AttemptRecipe } from './recipe.ts'
+import { attemptsAskGitHub, recipeOfAttempt, type AttemptRecipe } from './recipe.ts'
 import { runningPanelOf, type RunningPanelView } from './running.ts'
 import { sandboxViewOf, type PathRoots, type SandboxView } from './sandbox-view.ts'
 import { savedFixWork, rerunWorkFromState } from './saved-fix-work.ts'
@@ -2097,9 +2097,14 @@ async function recipesFor(project: string, runs: readonly AttemptView[]): Promis
   try {
     const state = await readProject(project)
     if (!state) throw new Error('it is not a registered project')
-    const client = await githubClientFor(state)
     let head: ReturnType<typeof currentRecipe> | null = null
     const atHead = () => (head ??= currentRecipe(state))
+    // A local project has no owner and no repository copy of its recipe: ask
+    // GitHub only when there is an owner, or when the recipe is not a local one.
+    const client =
+      state.owner !== null || attemptsAskGitHub(project, state.owner, (await atHead()).recipe)
+        ? await githubClientFor(state)
+        : null
     recipes = await timed('recipe.run', () => Promise.all(runs.map((r) => recipeOfAttempt(r, client, atHead))))
   } catch (err) {
     const why = `no recipe could be read for ${project}: ${(err as Error).message}`
