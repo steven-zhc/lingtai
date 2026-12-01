@@ -1,15 +1,15 @@
-import { type CodeHost, type Envelope, type PrState, emptyPr, prAddress, wentBackBeforeClose } from '@lingtai/domain'
+import {
+  type CodeHost,
+  type Envelope,
+  type PrState,
+  emptyPr,
+  prAddress,
+  tookTicketsFrom,
+  wentBackBeforeClose,
+} from '@lingtai/domain'
 import { describe, expect, it } from 'vitest'
 
-import {
-  type Addressed,
-  type PrReadOf,
-  alsoMeantLine,
-  closedLines,
-  nextPrLine,
-  routeOf,
-  tookTicketsFrom,
-} from '../src/lib/pr-route.ts'
+import { type Addressed, type PrReadOf, alsoMeantLine, closedLines, nextPrLine, routeOf } from '../src/lib/pr-route.ts'
 
 const host = (number: number) => ({ number, nodeId: `N${number}`, url: `https://github.com/o/p/pull/${number}` })
 const pr = (n: number, over: Partial<PrState> = {}): PrState =>

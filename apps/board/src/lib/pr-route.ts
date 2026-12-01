@@ -21,7 +21,7 @@ export type PrReadOf = { readonly n: number; readonly pr: PrState } | { readonly
 
 /**
  * The address a person may ask for beyond the PR's own (`?view=`): `n` is the older PR a host number shadows, `draft` is Next
- * PR while a PR being submitted holds `/pr/next`. Neither redirects, so neither can loop.
+ * PR while a PR being submitted holds the `next` address. Neither redirects, so neither can loop.
  */
 export type RouteView = 'n' | 'draft'
 
@@ -122,7 +122,7 @@ export const alsoMeantUnreadLine = (error: string): PrLine => ({
 })
 
 /**
- * The line under the PR being submitted: Next PR is what `/pr/next` would show were nothing submitted, and it is linked
+ * The line under the PR being submitted: Next PR is what the `next` address would show were nothing submitted, and it is linked
  * (`?view=draft`) because the plain address is the submission.
  */
 export const nextPrLine = (project: string, gathering: number | null): PrLine => ({
@@ -135,11 +135,6 @@ export const nextPrLine = (project: string, gathering: number | null): PrLine =>
         ? ' · nothing in it yet'
         : ` · ${gathering} ${gathering === 1 ? 'ticket' : 'tickets'} gathering`,
 })
-
-/** Whether this later PR's own stream records a ticket that `pr` handed back (`PrDraftTicketAdded.from`): history, which a freeze does not erase. */
-export const tookTicketsFrom = (pr: PrState, laterEvents: readonly Envelope[]): boolean =>
-  pr.n !== null &&
-  laterEvents.some((e) => e.type === 'PrDraftTicketAdded' && (e.data as { from?: number | null }).from === pr.n)
 
 /** The PR that took a closed PR's tickets: found, none, or why it could not be looked for. */
 export interface HandedTo {
@@ -171,7 +166,7 @@ export function closedLines(
         ]
   }
   const link = prLink(project, handed.pr, codeHost)
-  // A draft shares `/pr/next` with a PR being submitted, which holds it: the draft is asked for by `?view=draft`.
+  // A draft shares the `next` address with a PR being submitted, which holds it: the draft is asked for by `?view=draft`.
   const shadowed = handed.pr.status === 'draft' && submittedOf(prs, codeHost) !== null
   return [
     {

@@ -19,6 +19,7 @@ import {
   openAmong,
   prStream,
   reducePr,
+  tookTicketsFrom,
   ticketReducer,
   ticketStream,
   prAddress,
@@ -70,7 +71,6 @@ import {
   closedLines,
   nextPrLine,
   routeOf,
-  tookTicketsFrom,
 } from './pr-route.ts'
 import { progressOf, stepOf } from './progress.ts'
 import { projectOf, recipeOf } from './request-reads.ts'

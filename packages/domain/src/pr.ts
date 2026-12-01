@@ -642,6 +642,17 @@ export function wentBackBeforeClose(events: readonly Envelope[]): boolean {
   return at >= 0 && reducePr(events.slice(0, at)).pending?.kind === 'back'
 }
 
+/**
+ * Whether this later PR's own stream records a ticket that `pr` handed back (`PrDraftTicketAdded.from`). It is history: the
+ * state's `draft` is emptied once the later PR freezes, so only its events still say it.
+ */
+export function tookTicketsFrom(pr: Pick<PrState, 'n'>, laterEvents: readonly Envelope[]): boolean {
+  return (
+    pr.n !== null &&
+    laterEvents.some((e) => e.type === 'PrDraftTicketAdded' && (e.data as { from?: number | null }).from === pr.n)
+  )
+}
+
 /** A PR that has not ended: requested, in progress, waiting on a person, or in review. */
 export function isOpen(state: PrState | null): boolean {
   return (
