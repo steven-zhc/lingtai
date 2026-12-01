@@ -4,7 +4,7 @@
  * installation. The sentence is `@lingtai/conductor`'s, the one `lingtai status`
  * prints, so the surfaces cannot disagree about how much cost is unknown.
  */
-import { type DaySpend, dayFigure, daySpend, daySpendText, startOfLocalDay } from '@lingtai/conductor'
+import { type DaySpend, dayFigure, daySpend, daySpendText, startOfLocalDay, unpricedWords } from '@lingtai/conductor'
 import { type CeilingFacts, type ControlState, ceilingFacts } from '@lingtai/domain'
 import { machineDayCeiling } from '@lingtai/env'
 import { readRateSnapshot, readSpend } from '@lingtai/projector'
@@ -31,6 +31,8 @@ export interface DaySpendReading {
   day: DaySpend | null
   /** `dayFigure(day)` — the reported figure, never `$0.00` over unknown rows; null when `day` is. */
   figure: string | null
+  /** The unpriced part's words (`588k in · 6.2k out unpriced`); null when none is unpriced or the read failed. Data, so the footer imports nothing. */
+  unpriced: string | null
   /** The daily ceiling in dollars; undefined where none is set. */
   ceilingUsd: number | undefined
   /** Absent where nobody asked (no control state handed in). */
@@ -71,6 +73,7 @@ export function dayReading(day: DaySpend, ceilingUsd: number | undefined, ceilin
     text: daySpendText(day, ceilingUsd),
     day,
     figure: dayFigure(day),
+    unpriced: day.unknown > 0 ? unpricedWords(day) : null,
     ceilingUsd,
     ...(ceiling === undefined ? {} : { ceiling }),
   }
@@ -104,6 +107,7 @@ export async function readDayReading(
       text: `today's spend could not be read: ${(err as Error).message}`,
       day: null,
       figure: null,
+      unpriced: null,
       ceilingUsd: undefined,
       ...(ceiling === undefined ? {} : { ceiling }),
     }
@@ -119,6 +123,6 @@ export function nearCeiling(day: DaySpend | null, ceilingUsd: number | undefined
   if (day === null || ceilingUsd === undefined) return null
   const ceilingCents = Math.round(ceilingUsd * 100)
   if ((day.reportedCents + day.estimatedCents) * 5 < ceilingCents * 4) return null
-  const unknown = day.unknown > 0 ? ` + ${day.unknown} unpriced` : ''
+  const unknown = day.unknown > 0 ? ` + ${unpricedWords(day)}` : ''
   return `today ${dayFigure(day)} + ~${dollars(day.estimatedCents)} of ${dollars(ceilingCents)}${unknown}`
 }

@@ -102,6 +102,7 @@ const reach: DoctorReach = {
         estimatedRuns: 0,
         fetchedRuns: 0,
         unknown: 0,
+        unknownUsage: [],
         unknownWhy: [],
       },
       ceilingUsd: undefined,
@@ -576,6 +577,7 @@ describe('spendToday names the unknown runs', () => {
     estimatedRuns: 0,
     fetchedRuns: 0,
     unknown: 2,
+    unknownUsage: [],
     unknownWhy: [
       { reason: 'gpt-x', runs: 1 },
       { reason: 'no usage reported', runs: 1 },
