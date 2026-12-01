@@ -253,8 +253,8 @@ describe('runtimeOffers (#1540)', () => {
     const o = runtimeOffers(all, { sandboxRequired: false })
     expect(o.writer).toEqual(['claude-code', 'codex', 'copilot', 'antigravity'])
     expect(o.reviewer).toEqual(['claude-code', 'codex'])
-    expect(o.line).toContain('copilot is offered as the writer only')
-    expect(o.line).toContain('antigravity is offered as the writer only')
+    expect(o.line).toContain('copilot is offered as the implement agent only')
+    expect(o.line).toContain('antigravity is offered as the implement agent only')
     expect(o.line).toContain('outside the sandbox')
   })
   it('leaves antigravity out where the sandbox is required', () => {

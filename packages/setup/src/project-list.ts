@@ -1775,7 +1775,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
 
   const findingsJudge = entry('findings-judge', {
     presentation: presentation(
-      'findings',
+      'when review finds problems',
       'attempt',
       (v) => {
         const r = v.resolved()
