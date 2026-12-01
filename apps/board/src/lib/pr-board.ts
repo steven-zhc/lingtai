@@ -9,7 +9,15 @@
  * `@lingtai/projector`, which a client graph must not reach. Import this module from server code only (the page and
  * `lib/prs.ts` do); a client component takes the `CardView` it is handed as a prop.
  */
-import { type PayloadOf, type PrState, isOpen, openAmong, prStepRows, prWaitOf } from '@lingtai/domain'
+import {
+  type PayloadOf,
+  type PrState,
+  isOpen,
+  openAmong,
+  prName as domainPrName,
+  prStepRows,
+  prWaitOf,
+} from '@lingtai/domain'
 import { type Recipe, callForPr, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
 
 import { prPath } from './paths.ts'
@@ -189,9 +197,12 @@ export const waitWord = (reason: WaitReason, step: string): string =>
 
 const CI_WAITS: ReadonlySet<WaitReason> = new Set<WaitReason>(['ci-red', 'ci-none-started', 'ci-timeout'])
 
-/** `PR #<host number>` once the code host has one, else `PR <n>`: Lingtai's own id, never with a `#`. */
+/**
+ * `PR #<host number>` once the code host has one, else `PR <n>`: the domain's `prName` for a PR that has begun on a
+ * project with no code host to ask. The pages that know the code host call the domain's own (#1588).
+ */
 export const prName = (pr: Pick<PrState, 'host' | 'n'>): string =>
-  pr.host !== null ? `PR #${pr.host.number}` : `PR ${pr.n ?? '?'}`
+  domainPrName({ host: pr.host, n: pr.n, status: 'in-review', openedWithoutHost: false }, 'none')
 
 /**
  * The PR that holds `ticket` by the store's own rules (a closed PR gives its tickets back; a merge holds what its

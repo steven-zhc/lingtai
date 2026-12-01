@@ -23,6 +23,7 @@ export const projectState = (name = 'repo', owner: string | null = null): Projec
   recipe: null,
   sandboxObserved: null,
   highestPr: null,
+  hosted: new Map(),
   version: 1,
   lastSeq: 1n,
 })

@@ -272,7 +272,7 @@ export const prSubmitVerdict = (
     const subject = project
     if (mode !== 'team') return refusal(1, 'solo', solo(project, recipe), { subject })
 
-    const asked = yield* requestPrSubmit(project, mode, by, world.store)
+    const asked = yield* requestPrSubmit(project, mode, prHostOf(recipe), by, world.store)
     if (asked.kind === 'refused') return refusal(1, asked.reason, asked.detail, { subject })
 
     const n = asked.n
@@ -399,7 +399,7 @@ export const prRequestVerdict = (
     }
     const n = latest.n
     const subject = `${project} PR ${n}`
-    const ref = { project, n, mode }
+    const ref = { project, n, mode, codeHost: prHostOf(recipe) }
     const conflict = latest.wait?.conflict ?? null
     const rounds0 = latest.rounds.length
     const asked: PrRequestAnswer =
@@ -502,7 +502,11 @@ export const prSummaryVerdict = (
     const text = yield* Effect.tryPromise({ try: () => readFile(file, 'utf8'), catch: (e) => e as Error })
     // The boundary is taken before the edit is submitted: a daemon that pushes at once has acknowledged after it.
     const after = (yield* readPr(project, n, world.store))?.version ?? 0
-    const asked = yield* editPrSummary({ project, n, mode }, { by, summary: text }, world.store)
+    const asked = yield* editPrSummary(
+      { project, n, mode, codeHost: prHostOf(recipe) },
+      { by, summary: text },
+      world.store,
+    )
     if (asked.kind === 'refused') return refusal(1, 'refused', asked.detail, { subject })
     // A remote that is not GitHub has nowhere to push: the description is printed for the person to put where it goes.
     if (prHostOf(recipe) === 'none') {

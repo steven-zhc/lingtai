@@ -122,7 +122,9 @@ describe('a request on a merged PR waiting on its catch-up', () => {
 
   it('a retry releases the wait: the line is no longer waiting while the attempt runs', async () => {
     const store = await waiting()
-    await Effect.runPromise(requestPrRetry({ project: 'lingtai', n: 1, mode: 'team' }, { by: 'human:steven' }, store))
+    await Effect.runPromise(
+      requestPrRetry({ project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' }, { by: 'human:steven' }, store),
+    )
     const was = await Effect.runPromise(readPr('lingtai', 1, store))
     expect(catchUpLine(was!)).not.toContain('waiting')
   })

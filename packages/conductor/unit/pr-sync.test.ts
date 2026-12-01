@@ -21,6 +21,7 @@ import {
   recordPrCaughtUp,
   recordPrCatchUpFailed,
   recordPrMerged,
+  recordPrDraftOpened,
   recordPrOpened,
   recordPrPushed,
   grantPrRounds,
@@ -45,7 +46,7 @@ const MERGE = 'c'.repeat(40)
 const BACK = 'd'.repeat(40)
 const OTHER = 'e'.repeat(40)
 const PR_BRANCH_REF = 'refs/heads/lingtai-team'
-const PR_REF = 'refs/heads/lingtai-team-pr-1'
+const PR_REF = 'refs/heads/lingtai-team-pr-fffffff'
 
 type Merge = { name: string; at: string; theirs: string; message: string }
 
@@ -187,8 +188,8 @@ describe('sync and build', () => {
     expect(w.merges).toHaveLength(1)
     expect(w.merges[0]).toMatchObject({ at: FROZEN, theirs: MAIN })
     expect(w.merges[0]!.name).toMatch(/^pr-sync-1-\d+$/)
-    expect(w.merges[0]!.message).toBe(`Merge main at ${MAIN.slice(0, 7)} into lingtai-team-pr-1`)
-    expect(w.builds).toEqual([{ sha: MERGE, base: 'lingtai-team-pr-1', checkId: 'pr-1-sync' }])
+    expect(w.merges[0]!.message).toBe(`Merge main at ${MAIN.slice(0, 7)} into lingtai-team-pr-fffffff`)
+    expect(w.builds).toEqual([{ sha: MERGE, base: 'lingtai-team-pr-fffffff', checkId: 'pr-1-sync' }])
     // The ref that keeps the merge's objects until it is pushed.
     expect(w.gitCalls).toContainEqual(['update-ref', 'refs/lingtai/pr/1/target', MERGE])
     const s = await state(store)
@@ -353,10 +354,10 @@ describe('the merge back', () => {
     expect(w.merges[0]).toMatchObject({
       at: PERSONAL,
       theirs: FROZEN,
-      message: 'Merge lingtai-team-pr-1 into lingtai-team',
+      message: 'Merge lingtai-team-pr-fffffff into lingtai-team',
     })
     expect(w.merges[0]!.name).toMatch(/^pr-back-1-\d+$/)
-    expect(w.builds).toEqual([{ sha: BACK, base: 'lingtai-team-pr-1', checkId: 'pr-1-back' }])
+    expect(w.builds).toEqual([{ sha: BACK, base: 'lingtai-team-pr-fffffff', checkId: 'pr-1-back' }])
     expect(pushesOf(w)).toEqual([['push', 'origin', `${BACK}:refs/heads/lingtai-team`]])
     // 0130 §7: nothing is pushed to branch.main, and nothing is forced.
     expect(w.remoteCalls.flat().join(' ')).not.toContain('refs/heads/main')
@@ -741,6 +742,76 @@ async function merged(): Promise<EventStore> {
   return store
 }
 
+/** A PR opened on the code host as #5, then merged: its branch was named by an earlier version, `-pr-1`. */
+async function mergedOnHost(): Promise<EventStore> {
+  const store = createMemoryEventStore()
+  const seed = (type: string, data: object) => [{ type, actor: 'conductor', data }] as never
+  await store.append(prStream('lingtai', 1), 0, seed('PrSubmitRequested', { by: 'human:steven' }))
+  await store.append(
+    prStream('lingtai', 1),
+    1,
+    seed('PrInProgress', {
+      because: 'submit',
+      branch: 'lingtai-team',
+      main: 'main',
+      frozenSha: FROZEN,
+      prBranch: 'lingtai-team-pr-1',
+      tickets: [],
+    }),
+  )
+  await Effect.runPromise(recordPrPushed('lingtai', 1, { headSha: FROZEN, found: 'pushed' }, store))
+  await Effect.runPromise(
+    recordPrDraftOpened('lingtai', 1, { number: 5, nodeId: 'N', url: 'https://x/5', found: 'opened' }, store),
+  )
+  await Effect.runPromise(recordPrOpened('lingtai', 1, { host: 'github', number: 5, url: 'https://x/5' }, store))
+  await Effect.runPromise(recordPrMerged('lingtai', 1, { how: 'host', headSha: FROZEN, mergeSha: MERGE }, store))
+  return store
+}
+
+describe('a PR opened on the code host, branch named by an earlier version', () => {
+  it('the catch-up subject names it `PR #5`, and the build base is the recorded `-pr-1`', async () => {
+    const store = await mergedOnHost()
+    const w = aWorld()
+    w.ancestor = (a, b) => a === b
+    await Effect.runPromise(catchUpPersonal(ports(store, w), 'lingtai', 1))
+    expect(w.merges[0]).toMatchObject({ message: `Merge main at ${MAIN.slice(0, 7)} into lingtai-team after PR #5` })
+    expect(w.builds).toEqual([{ sha: BACK, base: 'lingtai-team-pr-1', checkId: 'pr-1-catch-up' }])
+  })
+
+  it.each([
+    ['the internal number it was written under before the name', 'PR 1'],
+    ['the name it carries now', 'PR #5'],
+  ])('a push whose record was lost is found under %s, never merged again', async (_label, name) => {
+    const store = await mergedOnHost()
+    const w = aWorld()
+    w.ancestor = (a, b) => a === b
+    const p = ports(store, w)
+    await Effect.runPromise(
+      catchUpPersonal(
+        {
+          ...p,
+          git: (project, args) =>
+            args[0] === 'log'
+              ? Effect.succeed({
+                  code: 0,
+                  stdout: `${BACK} ${PERSONAL} ${MAIN}\tMerge main at ${MAIN.slice(0, 7)} into lingtai-team after ${name}\n`,
+                  stderr: '',
+                })
+              : p.git(project, args),
+        },
+        'lingtai',
+        1,
+      ),
+    )
+    expect(w.merges).toEqual([])
+    expect(pushesOf(w)).toEqual([])
+    expect((await store.read(prStream('lingtai', 1))).at(-1)).toMatchObject({
+      type: 'PrCaughtUp',
+      data: { mainSha: MAIN, mergeCommit: BACK },
+    })
+  })
+})
+
 describe('the catch-up', () => {
   const run = (store: EventStore, w: World, extra: Partial<PrPorts> = {}) =>
     Effect.runPromise(catchUpPersonal(ports(store, w, extra), 'lingtai', 1))
@@ -758,7 +829,7 @@ describe('the catch-up', () => {
       theirs: MAIN,
       message: `Merge main at ${MAIN.slice(0, 7)} into lingtai-team after PR 1`,
     })
-    expect(w.builds).toEqual([{ sha: BACK, base: 'lingtai-team-pr-1', checkId: 'pr-1-catch-up' }])
+    expect(w.builds).toEqual([{ sha: BACK, base: 'lingtai-team-pr-fffffff', checkId: 'pr-1-catch-up' }])
     expect(pushesOf(w)).toEqual([['push', 'origin', `${BACK}:refs/heads/lingtai-team`]])
     expect(pushesOf(w).flat().join(' ')).not.toContain('refs/heads/main')
     const last = (await store.read(prStream('lingtai', 1))).at(-1)!
@@ -969,7 +1040,7 @@ describe('the catch-up', () => {
 
   it('the same failure after a retry or a grant is a new answer: released clears, the wait returns', async () => {
     const store = await merged()
-    const ref = { project: 'lingtai', n: 1, mode: 'team' as const }
+    const ref = { project: 'lingtai', n: 1, mode: 'team' as const, codeHost: 'github' as const }
     const failure = { mainSha: MAIN, why: 'conflict' as const, detail: 'x' }
     await Effect.runPromise(recordPrCatchUpFailed('lingtai', 1, failure, store))
     expect(catchUpWaits(await state(store))).toBe(true)
