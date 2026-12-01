@@ -8,7 +8,6 @@
  */
 import { inProgressStepNames } from '@lingtai/conductor'
 import { projectClientEffect } from '@lingtai/conductor/filter'
-import { PR_FIX_LABEL } from '@lingtai/conductor/labels'
 import { readState } from '@lingtai/conductor/snapshot-state'
 import { type Tickets, ticketsForEffect } from '@lingtai/conductor/ticket-store'
 import { conductorLockHolder } from '@lingtai/daemon'
@@ -24,12 +23,14 @@ import {
   ticketStream,
   prAddress,
   prName,
+  runStepOf,
 } from '@lingtai/domain'
 import { githubClientAuth, hasGitHubAuth } from '@lingtai/env'
 import type { EventStore } from '@lingtai/event-store/store'
 import { type GitHub, makeGitHub } from '@lingtai/github'
 import {
   type PrDraftTicket,
+  type PrFixReads,
   READ_CONCURRENCY,
   highestPr,
   openPr,
@@ -37,6 +38,7 @@ import {
   readPr,
   readPrEvents,
   prByAddress,
+  readPrFixes as readPrFixesOf,
 } from '@lingtai/project'
 import { type SpendRow, readSpendEffect, readTasksEffect } from '@lingtai/projector'
 import { type Recipe, modeOf } from '@lingtai/recipe'
@@ -50,7 +52,7 @@ import { actor } from '@/lib/actor.ts'
 
 import { prLink, prPath } from './paths.ts'
 import { type FixTicket, MERGED_SHOWN, type PrBoardView, type PrRead, hostOf, prBoard, prHolding } from './pr-board.ts'
-import { type PrFixRead, type PrFixTicket, countsAsWaiting, fixingOf } from './pr-fix.ts'
+import { type PrFixRead, countsAsWaiting, fixingOf } from './pr-fix.ts'
 import {
   type HostRead,
   type PrPageView,
@@ -72,7 +74,6 @@ import {
   nextPrLine,
   routeOf,
 } from './pr-route.ts'
-import { progressOf, stepOf } from './progress.ts'
 import { projectOf, recipeOf } from './request-reads.ts'
 import { requestStore } from './request-store.ts'
 import type { SearchPr } from './search.ts'
@@ -194,27 +195,7 @@ export async function prLinksOf(
   return links
 }
 
-/** The reads `readPrFixes` makes, as a seam: a test hands in plain ones and needs no store. */
-export interface PrFixReads {
-  readonly tasks: (
-    project: string,
-  ) => Effect.Effect<
-    readonly { issue: string; title: string; kind: string; state: string; runId: string | null }[],
-    Error
-  >
-  readonly claim: (
-    project: string,
-    issue: string,
-  ) => Effect.Effect<{ cutFromPr: number | null | undefined; claimedAt: string | null }, Error>
-  /** The step a run is at; null where there is none or the run's stream could not be read. */
-  readonly step: (runId: string) => Effect.Effect<string | null>
-  /** The open issues on the ticket source. */
-  readonly listing: (
-    project: string,
-  ) => Effect.Effect<readonly { number: number; title: string; labels: readonly { name: string }[] }[], Error>
-}
-
-const liveReads = (store: EventStore): PrFixReads => ({
+const liveReads = (store: EventStore): Required<PrFixReads> => ({
   // No retention window: a pr-fix that ended is still the projection's answer for its issue, and the listing must
   // not re-add it as unclaimed nor History lose it after two days.
   tasks: (project) => readTasksEffect({ project, retentionDays: ALL_TIME_DAYS }).pipe(Effect.mapError(failed)),
@@ -231,8 +212,7 @@ const liveReads = (store: EventStore): PrFixReads => ({
   step: (runId) =>
     Effect.tryPromise({ try: () => readState(store, attemptReducer, runId, 'all'), catch: failed }).pipe(
       Effect.map((a) => {
-        const label = progressOf(a)?.now?.label
-        return label === undefined ? null : stepOf(label)
+        return runStepOf(a)
       }),
       Effect.orElseSucceed(() => null),
     ),
@@ -252,80 +232,18 @@ const liveReads = (store: EventStore): PrFixReads => ({
 
 const ALL_TIME_DAYS = 36_500
 
-const normal = (kind: string): string => kind.toLowerCase().replace(/\s+/g, '-')
+export type { PrFixReads }
 
 /**
- * The pr-fix tickets that may be fixing `pr`, as plain data for `fixingOf` (#1506). The projection first: the rows whose
- * kind is the pr-fix label and that have not ended; then, for those only, the ticket stream (the claim's `cutFrom` and
- * time) and, for a running one, the run's step. **The ticket source is asked only with `listing`, and only when the
- * projection found nothing**, because only it knows a ticket nobody has claimed. A failure is `{ kind: 'failed' }`,
- * never an empty list; a run whose stream cannot be read is a ticket with no step.
+ * The pr-fix tickets that may be fixing `pr` (#1506), through the board's live reads: the read itself is
+ * `@lingtai/project`'s, shared with `lingtai pr`; what stays here is the IO wiring.
  */
 export const readPrFixes = (
   project: string,
   pr: PrState,
   options: { listing: boolean; history?: boolean; steps?: boolean },
   reads: PrFixReads = liveReads(requestStore()),
-): Effect.Effect<PrFixRead> =>
-  Effect.gen(function* () {
-    // Every pr-fix row, ended ones too: `fixingOf` excludes them, but they are authoritative for which issues the
-    // projection already knows (the listing must not re-add them) and they carry the claim time History needs.
-    const all = yield* reads.tasks(project).pipe(Effect.timeout(ISSUE_READ_BUDGET))
-    const rows = all.filter((t) => normal(t.kind) === PR_FIX_LABEL)
-    const claimed = yield* Effect.forEach(
-      rows,
-      (t) =>
-        Effect.gen(function* () {
-          const ended = ['landed', 'satisfied', 'closed'].includes(t.state)
-          // An ended row's claim is read only for History; a failed read fails the whole read (said on the card), never drops the entry.
-          const claim = ended
-            ? options.history === true
-              ? yield* reads.claim(project, t.issue).pipe(Effect.timeout(ISSUE_READ_BUDGET))
-              : { cutFromPr: undefined, claimedAt: null }
-            : yield* reads.claim(project, t.issue).pipe(Effect.timeout(ISSUE_READ_BUDGET))
-          const running = ['running', 'verifying', 'approved'].includes(t.state)
-          // A slow or failed run read is a ticket with no step, never a stalled page.
-          const step =
-            running && t.runId !== null && options.steps !== false
-              ? yield* reads.step(t.runId).pipe(
-                  Effect.timeout(ISSUE_READ_BUDGET),
-                  Effect.orElseSucceed(() => null),
-                )
-              : null
-          // A row with no run yet is queued, whatever the row says.
-          const state = running && t.runId === null ? 'queued' : t.state
-          return {
-            issue: Number(t.issue),
-            title: t.title,
-            source: 'claim',
-            state,
-            cutFromPr: claim.cutFromPr,
-            labels: [],
-            step,
-            claimedAt: claim.claimedAt,
-          } satisfies PrFixTicket
-        }),
-      { concurrency: 4 },
-    )
-    const mine = fixingOf(pr, { kind: 'read', tickets: claimed })
-    if (!options.listing || mine.tickets.length > 0) return { kind: 'read', tickets: claimed } as PrFixRead
-    const open = yield* reads.listing(project).pipe(Effect.timeout(ISSUE_READ_BUDGET))
-    // Every projection row, of any kind: a ticket the conductor has claimed is not unclaimed because its row says `bug`.
-    const seen = new Set(all.map((c) => Number(c.issue)))
-    const listed = open
-      .filter((i) => !seen.has(i.number) && i.labels.some((l) => normal(l.name) === PR_FIX_LABEL))
-      .map((i): PrFixTicket => ({
-        issue: i.number,
-        title: i.title,
-        source: 'listing',
-        state: 'queued',
-        cutFromPr: undefined,
-        labels: i.labels.map((l) => l.name),
-        step: null,
-        claimedAt: null,
-      }))
-    return { kind: 'read', tickets: [...claimed, ...listed] } as PrFixRead
-  }).pipe(Effect.catch((err) => Effect.succeed({ kind: 'failed', error: failed(err).message } as PrFixRead)))
+): Effect.Effect<PrFixRead> => readPrFixesOf(project, pr, options, reads)
 
 /**
  * The count of PRs waiting on the person: the open PR is the only one that can wait. **A PR a pr-fix is on is not
