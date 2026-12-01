@@ -32,7 +32,6 @@ import {
   CLAUDE_CODE_CAPABILITIES,
   CODEX_CAPABILITIES,
   INTERSECTION_HOOKS,
-  PROMPT_ELIDED,
   RUN_LIMITS,
   TRACE_LINE_CHARS,
   createClaudeCodeRuntime,
@@ -269,7 +268,7 @@ describe('run', () => {
    * flag added to `run` and not to the recorded list — so this asserts them
    * against each other rather than against a copy of the flags.
    */
-  it('describes the invocation as the same list it spawns, minus the prompt', async () => {
+  it('describes the invocation as the same list it spawns', async () => {
     const dump = join(root, 'invocation-args.txt')
     const binary = await fakeClaude(`printf '%s\n' "$@" > "${dump}"; echo '{}'`)
     const runtime = createClaudeCodeRuntime({ binary })
@@ -280,11 +279,8 @@ describe('run', () => {
     const described = runtime.invocation!(req)
 
     expect(described.command).toBe(binary)
-    // The one difference, and the only one: the document itself is on the run's
-    // stream as `RunPrompted` rather than repeated here.
-    expect(spawned[1]).toBe('fix the thing')
-    expect(described.args[1]).toBe(PROMPT_ELIDED)
-    expect([...described.args].toSpliced(1, 1)).toEqual(spawned.toSpliced(1, 1))
+    // The prompt rides stdin, so the recorded argv is the spawned argv outright (#1629).
+    expect([...described.args]).toEqual(spawned)
   })
 
   /** The old loop's failures produced no event at all. Every ending has a kind. */
