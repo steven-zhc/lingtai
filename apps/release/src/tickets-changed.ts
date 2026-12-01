@@ -1,6 +1,7 @@
 /**
  * The release notes' *Tickets landed* section (#776): the tickets the merge
  * lane landed between the previous release and this tag, grouped by kind.
+ * Read from every merge in that range, not only those on the first-parent line.
  * GitHub's generated notes list pull requests and the lane opens none.
  */
 import { readFileSync } from 'node:fs'
@@ -10,7 +11,7 @@ import { ticketOfLandingSubject } from '@lingtai/repo/landing-subject'
 /** Priority order, which is also the order the groups print in. */
 export const KINDS = ['bug', 'tech-debt', 'feature', 'documentation'] as const
 
-/** Ticket numbers from first-parent subjects: anchored, deduplicated, in first-landing order. */
+/** Ticket numbers from the subjects of every merge in the range: anchored, deduplicated, in the order of the input lines. */
 export function landedTickets(subjects: string[]): number[] {
   const seen = new Set<number>()
   for (const s of subjects) {

@@ -22,6 +22,17 @@ describe('landedTickets', () => {
       ]),
     ).toEqual([])
   })
+  it('takes only the landings from a log of every merge in the range', () => {
+    expect(
+      landedTickets([
+        landingSubject('agent/1'),
+        'Merge pull request #1503 from steven-zhc/steven-zhc/studio-pr-8',
+        'Merge steven-zhc/studio at 28c6991 into agent/1523',
+        'Merge steven-zhc/studio-pr-5 into steven-zhc/studio',
+        landingSubject('agent/2'),
+      ]),
+    ).toEqual([1, 2])
+  })
   it('lists a duplicate once, in first-landing order', () => {
     expect(landedTickets([landingSubject('agent/3'), landingSubject('agent/1'), landingSubject('agent/3')])).toEqual([
       3, 1,

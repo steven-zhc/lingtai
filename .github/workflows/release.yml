@@ -202,7 +202,9 @@ jobs:
           cat events-changed.md
       - name: Tickets landed
         # The merge lane lands without a pull request, so GitHub's generated
-        # notes miss it (#776). `git log` runs here so a failure fails the step
+        # notes miss it (#776). The log reads every merge in the range, because
+        # a team project's landings reach `main` behind a PR merge's second
+        # parent; the subject pattern keeps the other merges out. `git log` runs here so a failure fails the step
         # under -e before the script runs; with no previous release the range
         # would be `..<tag>`, a different range, so it is skipped.
         env:
@@ -210,7 +212,7 @@ jobs:
           PREV: ${{ steps.prev.outputs.tag }}
         run: |
           if [ -n "$PREV" ]; then
-            git log --first-parent --merges --format=%s "$PREV..${{ github.ref_name }}" > landings.txt
+            git log --merges --format=%s "$PREV..${{ github.ref_name }}" > landings.txt
           fi
           node apps/release/src/tickets-changed.ts "${{ github.repository }}" "${{ github.ref_name }}" ${PREV:+landings.txt "$PREV"} > tickets-changed.md
           cat tickets-changed.md
