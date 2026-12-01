@@ -18,8 +18,13 @@ import { countLanded, takeBooks, titleKey, type MergeRead } from './take-books.t
  * the point: `snapshot.ts` deletes `snapshot.json` on every build, on purpose,
  * and this is a different file.
  *
- *     LINGTAI_DATABASE_URL=… LINGTAI_SITE_PUBLIC_PROJECTS=owner/repo \
+ *     LINGTAI_SITE_PUBLIC_PROJECTS=lingtai \
  *       pnpm --filter @lingtai/site books --from 2026-10-02 --to 2026-10-31
+ *
+ * `LINGTAI_SITE_PUBLIC_PROJECTS` is a comma-separated list of **Lingtai project names**, as `lingtai status`
+ * prints them (`lingtai`), never `owner/repo`: a name that matches no project counts nothing and the books come
+ * out empty. The store is read as `lingtai report` reads it (`config.yml`); `LINGTAI_DATABASE_URL` is needed
+ * only to read another store.
  *
  * **It refuses and writes nothing**, rather than a partial file: a read that fails, a projection that is behind or has no
  * checkpoint. `lingtai report` is the
