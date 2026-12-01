@@ -3559,6 +3559,45 @@ describe('a run a transient API error cut off is run again in place (#1201)', ()
     expect(result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed' } })
   })
 
+  it('stops a redo of a review whose reset left HEAD somewhere other than the reviewed head (#1599)', async () => {
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    let reviews = 0
+    const actionsAt: AttemptOptions['actionsAt'] = (step, actions) =>
+      step === 'review'
+        ? [
+            {
+              name: 'cold review',
+              kind: 'agent',
+              yields: 'verdict',
+              run: async () => {
+                reviews += 1
+                return {
+                  ...crashed('crash: API Error: 503 upstream', 'crash'),
+                  runtime: 'claude-code',
+                  restoreFailed: 'the worktree could not be restored to abc1234 after the review: index.lock exists',
+                }
+              },
+            },
+          ]
+        : base(step, actions)
+    const { emit } = events()
+
+    const result = await walkOnTestClock({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt,
+      resetToHead: async () => ({ head: 'f'.repeat(40) }),
+    } as unknown as AttemptOptions)
+
+    expect(reviews).toBe(1)
+    expect(result.stopped).toMatchObject({
+      ending: { because: 'redo-not-started', detail: expect.stringMatching(/index\.lock exists.*fffffff/) },
+    })
+  })
+
   it('never reruns a timeout, whatever its detail says', async () => {
     const { bodies } = watching()
     const { actionsAt } = implementing(['API Error: 503'], 'timeout')

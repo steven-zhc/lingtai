@@ -282,6 +282,13 @@ export function resetToHead(options: {
     if (Result.isFailure(cleaned)) return { failed: `git clean refused it: ${cleaned.failure.detail}` }
     const head = yield* git(['rev-parse', 'HEAD'])
     if (Result.isFailure(head)) return { failed: `git rev-parse refused it: ${head.failure.detail}` }
+    // The worktree is cut detached. A branch a reviewer left checked out is not the attempt's to advance: the
+    // reset kept it attached, so detach where HEAD is, as `restoreAfterReview` does (#1599).
+    const symbolic = yield* git(['symbolic-ref', '-q', 'HEAD'])
+    if (Result.isSuccess(symbolic) && symbolic.success.trim() !== '') {
+      const detached = yield* git(['update-ref', '--no-deref', 'HEAD', head.success.trim()])
+      if (Result.isFailure(detached)) return { failed: `git update-ref refused it: ${detached.failure.detail}` }
+    }
     return { head: head.success.trim() }
   })
 }

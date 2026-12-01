@@ -313,9 +313,30 @@ describe('resetToHead (#1245)', () => {
       ['checkout', '--', '.'],
       ['clean', '-ffd', '-e', `/${PLANT}`],
       ['rev-parse', 'HEAD'],
+      ['symbolic-ref', '-q', 'HEAD'],
     ])
     // Ignored files stay: nothing here may pass -x or -X.
     expect(asked.flat().some((arg) => /^-\w*[xX]/.test(arg))).toBe(false)
+  })
+
+  it('detaches a branch the reviewer left checked out, where HEAD already is (#1599)', async () => {
+    const { git, asked } = fakeGit({
+      'rev-parse HEAD': Result.succeed('abc123\n'),
+      'symbolic-ref -q HEAD': Result.succeed('refs/heads/shared\n'),
+    })
+    expect(await Effect.runPromise(resetToHead({ git, plantAt: PLANT }))).toEqual({ head: 'abc123' })
+    expect(asked.at(-1)).toEqual(['update-ref', '--no-deref', 'HEAD', 'abc123'])
+  })
+
+  it('stops when the branch cannot be detached (#1599)', async () => {
+    const { git } = fakeGit({
+      'rev-parse HEAD': Result.succeed('abc123\n'),
+      'symbolic-ref -q HEAD': Result.succeed('refs/heads/shared\n'),
+      'update-ref --no-deref HEAD abc123': Result.fail({ detail: 'no' }),
+    })
+    expect(await Effect.runPromise(resetToHead({ git, plantAt: PLANT }))).toEqual({
+      failed: 'git update-ref refused it: no',
+    })
   })
 
   it('escapes the planted path as a gitignore pattern', async () => {

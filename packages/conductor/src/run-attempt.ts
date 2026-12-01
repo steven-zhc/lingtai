@@ -1591,6 +1591,13 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
     let onSha = options.context.onSha
     /** The sentence of a review's failed restore, until a reset has put the tree back (#1599). */
     let unrestored: string | null = null
+    /** What is wrong with a reset after a failed restore, or null when the tree is back at the head that was reviewed (#1599). */
+    const resetProblem = (back: { readonly head: string } | { readonly failed: string }): string | null =>
+      'failed' in back
+        ? `the reset also failed: ${back.failed}`
+        : back.head === onSha
+          ? null
+          : `the reset left HEAD at ${back.head.slice(0, 7)} and the review was of ${onSha.slice(0, 7)}`
     let recheck: readonly ActionFinding[] = options.from?.findings ?? options.context.recheck ?? []
     /** What landed on the base, for the review after a `base-moved` merge (#594); cleared by the first fix round after a review has seen it. */
     let landedOnBase: {
@@ -1867,6 +1874,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             : yield* options.resetToHead()
         if ('failed' in reset)
           return cannot(`the worktree could not be put back to the attempt's head — ${reset.failed}`)
+        // A review's failed restore may have left the reviewer's commit: the reset keeps it, so HEAD must be the reviewed one.
+        const problem = unrestored === null ? null : resetProblem(reset)
+        if (problem !== null) return cannot(`${unrestored}; ${problem}`)
         unrestored = null
         // A conflict round's fixer stands in a `--no-commit` merge, which the reset just aborted: stand it up again.
         const merging = redo.visit.context.conflictMerge
@@ -2528,12 +2538,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           options.resetToHead === undefined
             ? { failed: 'this attempt was handed no way to reset the worktree' }
             : yield* options.resetToHead()
-        const problem =
-          'failed' in back
-            ? `the reset also failed: ${back.failed}`
-            : back.head === onSha
-              ? null
-              : `the reset left HEAD at ${back.head.slice(0, 7)} and the review was of ${onSha.slice(0, 7)}`
+        const problem = resetProblem(back)
         if (problem !== null) {
           const ending: StepDidNotFinish = {
             ending: 'did-not-finish',

@@ -1224,7 +1224,22 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         }
       }
 
-      if (result.verdict === 'passed') continue
+      if (result.verdict === 'passed') {
+        // **A passed review whose restore failed leaves the reviewer's tree, and the next action must not read
+        // it** (#587, #1599): a second reviewer would approve code the restore then removes. The pipeline stops;
+        // the verdict stays in `results`, and the conductor puts the tree back before anything runs again.
+        if (result.restoreFailed === undefined || index === actions.length - 1) continue
+        return {
+          ok: false,
+          failedAt: null,
+          heldAt: null,
+          neverRanAt: null,
+          didNotFinishAt: { action: action.name, detail: result.restoreFailed, because: 'worktree-not-restored' },
+          askedAt: null,
+          results,
+          skipped: actions.slice(index + 1).map((a) => a.name),
+        }
+      }
 
       if (result.verdict === 'never-ran') {
         // No verdict here, because there is no verdict: `outcomeOf` (`run-attempt.ts`)
