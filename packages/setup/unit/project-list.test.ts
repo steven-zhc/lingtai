@@ -324,7 +324,7 @@ describe('where, mode and login', () => {
       const { p } = counting(() => Effect.succeed(landed))
       const { result } = await walk(p, { start: TEAM, seeds: [], flags: { ...DEFAULTS, mode: 'solo' } })
       expect(result.refused).toBe(
-        `${modeSwitchMessage('work', [], [{ ticket: '1' }, { ticket: '2' }])}. Nothing was written`,
+        `${modeSwitchMessage('work', [], [{ ticket: '1' }, { ticket: '2' }], 'github')}. Nothing was written`,
       )
       expect(result.failedId).toBe('mode')
       // Nothing after the mode was answered or asked.

@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto'
  */
 import {
   type CiCheck,
+  type CodeHost,
   type ConflictEnd,
   type Envelope,
   type PayloadOf,
@@ -21,6 +22,7 @@ import {
   parsePrStream,
   parseTicketStream,
   prDescription,
+  prName,
   prStream,
   catchUpOwed,
   ciVerdict,
@@ -85,7 +87,10 @@ export interface PrPorts {
    */
   readonly stopping?: () => boolean
   /** The PRs `servePr` is walking now, keyed `project#n`; `makePrHandlers` owns it and `walking()` reads it (#1542). */
-  readonly walks?: Map<string, { readonly project: string; readonly n: number }>
+  readonly walks?: Map<
+    string,
+    { readonly project: string; readonly n: number; readonly codeHost: CodeHost; readonly name: string }
+  >
   /** The project's resolved recipe: its mode and its two branches. */
   recipe(project: string): Effect.Effect<Recipe, Error>
   /** Brings the project's mirror up to date with the remote. */
@@ -420,7 +425,9 @@ export const pushDescription = (ports: PrPorts, project: string, n: number): Eff
         Effect.as(true),
         Effect.catch((err: unknown) => {
           if (err instanceof GitHubFailed && notThePersons(err)) {
-            ports.log?.(`pr ${project} PR ${n}: the description was not pushed (${err.message}); it is owed still`)
+            ports.log?.(
+              `pr ${project} PR #${number}: the description was not pushed (${err.message}); it is owed still`,
+            )
             return Effect.succeed(false)
           }
           return Effect.fail(asError(err))
@@ -666,7 +673,7 @@ const ciStep: PrStep = {
         Effect.catch((err: unknown): Effect.Effect<StepAnswer, Error> => {
           if (err instanceof PermissionDenied) return Effect.fail(err)
           // Any other failed read is no verdict: nothing is appended and the next sweep reads again.
-          ports.log?.(`pr ${project} PR ${n}: the CI read failed: ${asError(err).message}`)
+          ports.log?.(`pr ${project} PR #${hostNumber}: the CI read failed: ${asError(err).message}`)
           return Effect.succeed({ kind: 'again' })
         }),
       )
@@ -1090,9 +1097,11 @@ export const servePr = (
       if (ports.stopping?.() === true) return
       const state = yield* readPr(project, n, ports.store)
       if (state === null) return
+      // The code host is read here, once: the drain names the walk from it and never reads a recipe while stopping.
+      const codeHost = prHostOf(yield* ports.recipe(project))
       // Walking from here, and not while queued on the permit; each of the trailing calls is owed again by the resume.
       const key = `${project}#${n}`
-      yield* Effect.sync(() => void ports.walks?.set(key, { project, n }))
+      yield* Effect.sync(() => void ports.walks?.set(key, { project, n, codeHost, name: prName(state, codeHost) }))
       yield* servePrWalk(ports, project, n, steps, state)
     }).pipe(Effect.ensuring(Effect.sync(() => void ports.walks?.delete(`${project}#${n}`)))),
   )
@@ -1133,6 +1142,11 @@ export const servePendingPrs = (
       const prs = yield* listPrs(project, ports.store).pipe(
         Effect.catch((err: Error) => Effect.sync(() => (say(`pr resume ${project}: ${err.message}`), [] as PrState[]))),
       )
+      // Named from the recipe as it stands; a recipe that cannot be read names the PR as a project with no host would.
+      const codeHost = yield* ports.recipe(project).pipe(
+        Effect.map(prHostOf),
+        Effect.orElseSucceed((): CodeHost => 'none'),
+      )
       for (const pr of prs) {
         if (
           (pr.status === 'requested' ||
@@ -1145,7 +1159,9 @@ export const servePendingPrs = (
           pr.n !== null
         ) {
           yield* servePr(ports, project, pr.n, steps).pipe(
-            Effect.catch((err: Error) => Effect.sync(() => say(`pr resume ${project} PR ${pr.n}: ${err.message}`))),
+            Effect.catch((err: Error) =>
+              Effect.sync(() => say(`pr resume ${project} ${prName(pr, codeHost)}: ${err.message}`)),
+            ),
           )
         }
       }
@@ -1268,9 +1284,9 @@ const learnOnePr = (
   Effect.gen(function* () {
     const n = state.n
     if (n === null) return false
-    const say = (line: string) => ports.log?.(`pr sweep ${project} PR ${n}: ${line}`)
     const recipe = yield* ports.recipe(project)
     const onGitHub = prHostOf(recipe) === 'github'
+    const say = (line: string) => ports.log?.(`pr sweep ${project} ${prName(state, prHostOf(recipe))}: ${line}`)
 
     let host: PullState | null = null
     let key: string | null = null
@@ -1455,7 +1471,10 @@ export const learnPrEnds = (
 /** One PR a drain is waiting for: where its walk is, or that it could not be read. */
 export interface PrWalking {
   readonly project: string
+  /** Lingtai's own number: the daemon keys on it and no sentence shows it. */
   readonly n: number
+  /** What a sentence calls the PR (`prName`), from the walk's own code host: nothing reads a recipe during a shutdown. */
+  readonly name: string
   /** The step the walk will run next (`freeze` for a PR still requested); null when it is past them or unread. */
   readonly step: string | null
   readonly unread: boolean
@@ -1501,15 +1520,17 @@ export const makePrHandlers = (
      * picks it. A PR past its steps has none; one whose read failed has the step `null` and `unread: true`.
      */
     walking: (): Effect.Effect<readonly PrWalking[]> =>
-      Effect.forEach([...walks.values()], ({ project, n }) =>
+      Effect.forEach([...walks.values()], ({ project, n, codeHost, name: started }) =>
         readPr(project, n, ports.store).pipe(
           Effect.map((state): PrWalking => {
+            // The name changes mid-walk (`the PR being submitted` becomes `PR #5` once the host number is recorded).
+            const name = state === null ? started : prName(state, codeHost)
             if (state === null || state.status === 'requested')
-              return { project, n, step: state === null ? null : 'freeze', unread: false }
-            if (state.status !== 'in-progress') return { project, n, step: null, unread: false }
-            return { project, n, step: nextStepOf(steps, state)?.name ?? null, unread: false }
+              return { project, n, name, step: state === null ? null : 'freeze', unread: false }
+            if (state.status !== 'in-progress') return { project, n, name, step: null, unread: false }
+            return { project, n, name, step: nextStepOf(steps, state)?.name ?? null, unread: false }
           }),
-          Effect.catch(() => Effect.succeed<PrWalking>({ project, n, step: null, unread: true })),
+          Effect.catch(() => Effect.succeed<PrWalking>({ project, n, name: started, step: null, unread: true })),
         ),
       ),
     /**

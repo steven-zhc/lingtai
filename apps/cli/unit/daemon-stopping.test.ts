@@ -118,6 +118,7 @@ describe('a PR walk in flight (#1542)', () => {
   const walk = (over: Record<string, unknown> = {}) => ({
     project: 'comic-r3',
     n: 1,
+    name: 'PR #5',
     step: 'sync',
     unread: false,
     ...over,
@@ -131,7 +132,7 @@ describe('a PR walk in flight (#1542)', () => {
     })
     stopping.onSignal('SIGINT')
     await ticks()
-    expect(lines.find((l) => l.startsWith('draining —'))).toContain('PR 1 of comic-r3 at sync')
+    expect(lines.find((l) => l.startsWith('draining —'))).toContain('PR #5 of comic-r3 at sync')
     expect(lines.find((l) => l.startsWith('draining —'))).not.toContain('nothing is in flight')
     t = 600
     stopping.onSignal('SIGINT')
@@ -148,7 +149,7 @@ describe('a PR walk in flight (#1542)', () => {
     const { stopping, release } = world(() => t, { prWalks: () => Effect.succeed([walk()]) })
     stopping.onSignal('SIGINT')
     await ticks()
-    expect(lines.find((l) => l.startsWith('draining —'))).toContain('PR 1 of comic-r3 at sync')
+    expect(lines.find((l) => l.startsWith('draining —'))).toContain('PR #5 of comic-r3 at sync')
     t = 600
     stopping.onSignal('SIGINT')
     await ticks()
@@ -210,7 +211,7 @@ describe('a PR walk in flight (#1542)', () => {
     const { stopping, release } = world(undefined, {
       limits: 'THE-RECIPES-CEILING',
       inFlight: () => Effect.succeed([]),
-      prWalks: () => Effect.succeed([{ project: 'p', n: 1, step: 'sync', unread: false }]),
+      prWalks: () => Effect.succeed([{ project: 'p', n: 1, name: 'PR #5', step: 'sync', unread: false }]),
     })
     stopping.onSignal('SIGINT')
     await ticks()
@@ -233,7 +234,7 @@ describe('a PR walk in flight (#1542)', () => {
 
 describe('an attempt list that cannot be read (#1542)', () => {
   const unreadAttempts = () => Effect.fail(new Error('task_view down'))
-  const walk = { project: 'comic-r3', n: 1, step: 'sync', unread: false }
+  const walk = { project: 'comic-r3', n: 1, name: 'PR #5', step: 'sync', unread: false }
 
   it('is said so, and the second press still says the next conductor kills its agent', async () => {
     let t = 0
@@ -255,7 +256,7 @@ describe('an attempt list that cannot be read (#1542)', () => {
     const { stopping, release } = world(() => t, { inFlight: unreadAttempts, prWalks: () => Effect.succeed([walk]) })
     stopping.onSignal('SIGINT')
     await ticks()
-    expect(lines.find((l) => l.startsWith('draining —'))).toContain('PR 1 of comic-r3 at sync')
+    expect(lines.find((l) => l.startsWith('draining —'))).toContain('PR #5 of comic-r3 at sync')
     t = 600
     stopping.onSignal('SIGINT')
     await ticks()

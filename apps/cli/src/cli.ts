@@ -386,7 +386,7 @@ const now = Command.make(
 
 const prProject = Argument.String('project').pipe(Argument.optional)
 
-/** `--pr <n>`: which PR a request is about, when a newer one is open and an older merged one waits on its catch-up. */
+/** `--pr <number>`: which PR a request is about — the number `lingtai pr` shows (the host's, else the project's own) — when a newer one is open and an older merged one waits on its catch-up. */
 const prNumber = Flag.Int('pr').pipe(Flag.optional)
 
 const prSubmit = Command.make('submit', { project: prProject, json, noColor }, (args) =>

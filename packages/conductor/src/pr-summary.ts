@@ -17,9 +17,9 @@
  *
  * Where no `summarizer` is wired nothing here runs and nothing is appended.
  */
-import { type PrState, prStream } from '@lingtai/domain'
+import { type PrState, prName, prStream } from '@lingtai/domain'
 import { readPr, recordPrRunSpent, recordPrSummaryNotWritten, recordPrSummaryWritten } from '@lingtai/project'
-import { callForPr } from '@lingtai/recipe'
+import { callForPr, remoteOf } from '@lingtai/recipe'
 import { Effect, Result } from 'effect'
 
 import type { PrDispatch, PrDispatched, PrPorts, PrStep, StepAnswer } from './pr.ts'
@@ -234,7 +234,11 @@ const runSummary = (context: {
       ports.store,
     ).pipe(
       Effect.catch((err: Error) =>
-        Effect.sync(() => ports.log?.(`pr ${project} PR ${n}: the summary's RunSpent was lost: ${err.message}`)),
+        Effect.sync(() =>
+          ports.log?.(
+            `pr ${project} ${prName(first, remoteOf(recipe) === null ? 'github' : 'none')}: the summary's RunSpent was lost: ${err.message}`,
+          ),
+        ),
       ),
     )
     if (ran.failure !== null) {

@@ -1,4 +1,4 @@
-import { prStream, projectStream, ticketStream } from '@lingtai/domain'
+import { type PrState, prStream, projectStream, ticketStream } from '@lingtai/domain'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import type { EventStore } from '@lingtai/event-store/store'
 import { type RecipeFiles } from '@lingtai/recipe'
@@ -117,7 +117,7 @@ describe('team → solo', () => {
     await Effect.runPromise(submitPr('app', 'team', 'human:me', w.store))
     const r = await w.save(SOLO)
     expect(r).toMatchObject({ ok: false, reason: 'mode-switch' })
-    expect((r as { message: string }).message).toContain('PR #1 is open')
+    expect((r as { message: string }).message).toContain('the PR being submitted is open')
     await Effect.runPromise(recordPrInProgress('app', 1, frozen(['43']), w.store))
     expect(await w.save(SOLO)).toMatchObject({ ok: false, reason: 'mode-switch' })
   })
@@ -201,9 +201,17 @@ describe('every other change reads no ticket or PR stream', () => {
 describe('modeSwitchMessage', () => {
   const tickets = ['1', '2', '3', '4', '5', '6', '7'].map((ticket) => ({ ticket, mergeCommit: 'm', title: 't' }))
   it('names at most five tickets, then how many more', () => {
-    const m = modeSwitchMessage('team', [], tickets)
+    const m = modeSwitchMessage('team', [], tickets, 'github')
     expect(m).toContain('#1, #2, #3, #4, #5 and 2 more')
     expect(m).not.toContain('#6')
+  })
+  const open = (host: { number: number } | null, n: number) =>
+    ({ host, n, status: 'in-review', prBranch: 'pr-branch', openedWithoutHost: false }) as unknown as PrState
+  it("names an open PR as the person sees it: the host number with a #, Lingtai's own number without", () => {
+    expect(modeSwitchMessage('team', [open({ number: 5 }, 3)], [], 'github')).toContain('PR #5 is open')
+    const none = modeSwitchMessage('team', [open(null, 3)], [], 'none')
+    expect(none).toContain('PR 3 is open')
+    expect(none).not.toContain('PR #3')
   })
 })
 
