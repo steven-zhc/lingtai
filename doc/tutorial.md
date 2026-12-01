@@ -8,8 +8,8 @@ issue on your fork, merge your own pull request, then offer the change upstream.
 
 ## Before you start
 
-You need Git, Claude Code, Codex or Copilot signed in, Node.js 26.13.0 with npm,
-and the GitHub CLI signed in with `repo` and `workflow`:
+You need Git, Claude Code or Codex signed in (Copilot may join them, but cannot
+review on its own), Node.js 26.13.0 with npm, and the GitHub CLI signed in with `repo` and `workflow`:
 
 ```sh
 gh auth login --hostname github.com --scopes repo,workflow
@@ -57,7 +57,8 @@ the agents signed in on this machine, and proposes:
 | Both | Claude Code | Codex |
 | Copilot and one other | Copilot or the other | the other |
 
-Copilot is offered as the implement agent only: it cannot review. One agent is
+Copilot is offered as the implement agent only: it cannot review, so setup
+refuses a machine with only Copilot. Otherwise one agent is
 enough: it writes the change, then reads it again cold. A review agent from
 another vendor catches more of what the implement agent missed.
 
