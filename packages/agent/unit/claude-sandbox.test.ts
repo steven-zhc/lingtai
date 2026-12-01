@@ -37,6 +37,7 @@ const fakeFs = () => {
 const child = () => {
   const c = Object.assign(new EventEmitter(), {
     pid: undefined,
+    stdin: new PassThrough(),
     stdout: new PassThrough(),
     stderr: new PassThrough(),
     kill: vi.fn(),
@@ -132,6 +133,9 @@ describe('a sandboxed Claude Code run (#1150)', () => {
     expect(s.args.slice(0, 2)).toEqual(['--', 'claude'])
     expect(s.options.env).toMatchObject({ XDG: 'x', CLAUDE_CODE_OAUTH_TOKEN: TOKEN })
     expect(s.options.shell).toBeUndefined()
+    // The prompt rides stdin through the wrapper (#1629), not argv.
+    expect(s.options.stdio).toEqual(['pipe', 'pipe', 'pipe'])
+    expect(s.args).not.toContain('do it')
     // The directory is the run's own and is removed when the run ends.
     expect(h.files.removed).toEqual(['/state/runs/r1/claude'])
   })
