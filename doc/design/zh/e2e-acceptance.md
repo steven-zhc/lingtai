@@ -239,7 +239,7 @@ verify:
 
 ### 0.17：脚本 → AI 跑 → 判定
 
-1. **原型**：挑一张已经落地的看板票，手写一份验收脚本，用一个最小的 `act` / `extract`（`claude -p` 加 Playwright）在本地跑通。记下每步多慢、花多少、准备数据多麻烦、看板冷启动多慢，写成实验记录，参照 018。
+1. **原型**：挑一张已经落地的看板票，手写一份验收脚本，用一个最小的 `act` / `extract`（`claude -p` 加 Playwright）在本地跑通。记下每步多慢、花多少、准备数据多麻烦、看板冷启动多慢，写成实验记录，参照 018。**12-01 做完**：[022](../../experiments/022-an-acceptance-script-run-by-claude-p.md)，#1547 在 base 上 3/3 红、落地后 4/4 绿，一次 29–58 秒、约 $0.02。
 2. **`verify` 子系统**：脚本解析、快照、`act` / `extract` / `observe` / `judge`、模型接口（`claude -p`）、缓存、JUnit 和证据、自评任务集（§六）。
 3. **`e2e/` 骨架和 recipe 的 `verify:`**：`runs-on: local`、准备数据函数、示例脚本。
 4. **票模板加 `## Use cases`**，write-ticket 跟着改。
