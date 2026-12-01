@@ -16,7 +16,7 @@ export function BranchSketch({ sketch }: { sketch: OnBranchSketch }) {
   return (
     <svg
       className="obs-sketch"
-      viewBox={`0 0 640 ${onPr ? 230 : 170}`}
+      viewBox={`0 0 640 ${onPr ? 250 : 170}`}
       preserveAspectRatio="xMinYMin meet"
       role="img"
       aria-label={`${sketch.personal} branching from ${sketch.main}${sketch.pr === null ? '' : `; ${sketch.pr} between them`}${sketch.label === '' ? '' : `; ${sketch.label}`}`}

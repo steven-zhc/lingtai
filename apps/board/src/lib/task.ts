@@ -1226,7 +1226,11 @@ export function whereOnBranch(input: {
         alsoCloses: null,
         change: null,
         notes,
-        sketch: sketchOf(null, '', { dots: [], more: 0 }),
+        // The ticket is not in `pr.tickets` (it landed after the end), so the dot carries where it landed in place of a title.
+        sketch: sketchOf('pr', `landed after ${name} was ${pr.status === 'merged' ? 'merged' : 'closed'}`, {
+          dots: [{ ticket, title: 'landed after the PR ended', fix: landing.isFix, this: true }],
+          more: 0,
+        }),
       }
     }
   }

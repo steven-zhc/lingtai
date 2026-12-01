@@ -295,6 +295,20 @@ describe('a landing on a PR’s branch (#1591)', () => {
     expect(w?.small).not.toBe('on your branch')
     expect(w?.sketch.pr).toBe('lingtai-pr-7')
   })
+  it('draws this ticket on the PR rail after the PR ended', () => {
+    const w = run(onPr, cases[5]![1])!
+    expect(w.sketch.box).toBe('pr')
+    expect(w.sketch.dots).toEqual([expect.objectContaining({ ticket: '5', this: true })])
+    const html = renderToStaticMarkup(<BranchSketch sketch={w.sketch} />)
+    expect(html).toContain('this ticket')
+    expect(html).toContain('>lingtai-pr-7<')
+  })
+  it('keeps the personal label inside the viewBox', () => {
+    const html = renderToStaticMarkup(<BranchSketch sketch={run(onPr, cases[0]![1])!.sketch} />)
+    const h = Number(/viewBox="0 0 640 (\d+)"/.exec(html)![1])
+    const y = Number(/<text x="8" y="(\d+)"[^>]*>foundry</.exec(html)![1])
+    expect(y).toBeLessThan(h)
+  })
   it('says in PR #n while a merge is unproven', () => {
     expect(run(onPr, cases[2]![1])?.small).toBe('in PR #88')
     expect(run(onPr, cases[3]![1])?.small).toBe('in PR #88')
