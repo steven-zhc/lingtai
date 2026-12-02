@@ -58,12 +58,10 @@ describe('init and add use the same project list (#1526)', () => {
         path: config,
         interactive: true,
         env: { ...w.init.env, ...(source === 'environment' ? { LINGTAI_LIMITS_DAY_USD: 'invalid' } : {}) },
-        run: () => Promise.reject(new Error('the snapshot must not obtain a token')),
-        recipes: () => Effect.succeed([]),
       },
       { githubRequired: false },
     )
-    w.add.machine = (recipe) => setup.machineSnapshotRows(machine.ports, recipe)
+    w.add.machine = () => setup.machineSnapshotRows(machine.ports)
     expect(await runAdd(w)).toBe(0)
     expect(w.registered).toHaveLength(1)
     const card = w.logged.find((line) => line.includes('each attempt'))!

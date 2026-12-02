@@ -32,7 +32,9 @@ export interface CopilotTokenWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
 const COPILOT_TOKEN_URL = sandboxFactsOf('copilot')?.credentialSteps?.url ?? ''
 
 /** `copilotTokenState` over this world's file; a read that threw is `unreadable`, never *not set*. */
-const stateOf = (world: Pick<CopilotTokenWorld, 'machine' | 'path' | 'env'>): ReturnType<typeof copilotTokenState> => {
+export const stateOf = (
+  world: Pick<CopilotTokenWorld, 'machine' | 'path' | 'env'>,
+): ReturnType<typeof copilotTokenState> => {
   try {
     return copilotTokenState(world.env, world.path, world.machine.read(world.path))
   } catch {
@@ -65,6 +67,12 @@ export const copilotTokenCommand = (world: CopilotTokenWorld): Effect.Effect<0 |
         return 0 as const
       }
     }
+    return yield* copilotTokenFlow(world)
+  })
+
+/** The flow `lingtai token copilot` runs once it has decided to: the steps, the browser, the paste, the write. Exit code 0 saved or skipped, 1 refused. */
+export const copilotTokenFlow = (world: CopilotTokenWorld): Effect.Effect<0 | 1, unknown> =>
+  Effect.gen(function* () {
     printCredentialSteps(world, 'copilot')
     const browser = yield* Effect.tryPromise(() =>
       world.ask('', { message: 'open it in your browser? (yes / no)', defaultValue: 'yes', choices: ['yes', 'no'] }),

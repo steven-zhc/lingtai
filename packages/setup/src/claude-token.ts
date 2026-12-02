@@ -163,3 +163,44 @@ export const setClaudeTokenEffect = (
 /** The sentence said after a save while the variable is exported; `whose` names the process that was asked. */
 export const environmentWinsSentence = (whose: string): string =>
   `LINGTAI_CLAUDE_OAUTH_TOKEN is set in ${whose} environment, and a run reads it before the file — unset it for this token to be used`
+
+/** The three runtimes a recipe may run whose sign-in `lingtai init` and `lingtai add` offer to set up (#1613). */
+export type CredentialRuntime = 'claude-code' | 'copilot' | 'codex'
+
+/**
+ * What one credential is, read by the caller from its own reader. `classic` is *set but useless*: a `ghp_`
+ * Copilot token, which Copilot ignores. `unknown` carries the one sentence saying why it could not be read.
+ */
+export type CredentialState = 'set' | 'missing' | 'classic' | { unknown: string }
+
+/**
+ * The runtimes the recipe runs that need a credential of this machine's, in `runtimesOf` order, each once:
+ * Claude Code and Copilot only when the recipe is sandboxed (an unsandboxed launch never receives the token),
+ * Codex always (its login stays readable in the sandbox).
+ */
+export function credentialRuntimesOf(
+  recipe: Parameters<typeof runtimesOf>[0] & { sandbox?: { enabled: boolean } | undefined },
+): CredentialRuntime[] {
+  const sandboxed = recipe.sandbox !== undefined && recipe.sandbox.enabled
+  const out: CredentialRuntime[] = []
+  for (const runtime of runtimesOf(recipe)) {
+    if (runtime === 'codex' || (sandboxed && (runtime === 'claude-code' || runtime === 'copilot'))) {
+      if (!out.includes(runtime)) out.push(runtime)
+    }
+  }
+  return out
+}
+
+/**
+ * The runtimes to offer *set it up now?* for: needed by the recipe, and `missing` or `classic`. A `set` one is
+ * never offered; an `unknown` or absent state is never *missing*. Pure — the caller reads the states.
+ */
+export function missingCredentials(
+  recipe: Parameters<typeof runtimesOf>[0] & { sandbox?: { enabled: boolean } | undefined },
+  states: Partial<Record<CredentialRuntime, CredentialState>>,
+): CredentialRuntime[] {
+  return credentialRuntimesOf(recipe).filter((r) => {
+    const state = states[r]
+    return state === 'missing' || state === 'classic'
+  })
+}

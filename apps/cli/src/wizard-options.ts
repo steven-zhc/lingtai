@@ -71,7 +71,6 @@ export const initOptions = {
   'github-app': text('github-app'),
   'github-auth': text('github-auth'),
   'day-usd': text('day-usd'),
-  'claude-token': text('claude-token'),
   ...recipeOptions,
 }
 

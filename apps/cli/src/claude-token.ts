@@ -1,7 +1,7 @@
 /**
  * `claude.oauth_token` asked for at a terminal (#1169, 0127 §8). The write is
  * `@lingtai/setup`'s (`setClaudeTokenEffect`); this file is how a person at a
- * terminal gets the token into it, for `init`, `add` and `lingtai token claude`.
+ * terminal gets the token into it, for `lingtai token claude` and the credentials step of `init` and `add`.
  *
  * **The token is a secret.** It is `Redacted` from the moment it is read off the
  * child's stdout or the paste prompt, no flag carries it (argv is readable in
@@ -15,20 +15,17 @@ import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 
 import { claudeTokenState, stateDir } from '@lingtai/env'
-import { paint } from '@lingtai/env/colour'
 import {
   CLAUDE_TOKEN_SKIPPED,
   type ClaudeTokenSetAt,
   environmentWinsSentence,
-  needsClaudeToken,
-  type Asker,
   type MachineText,
   setClaudeTokenEffect,
 } from '@lingtai/setup'
 import { Effect, Redacted } from 'effect'
 
 import { printCredentialSteps } from './credential-steps.ts'
-import { questionEffect, type QuestionWorld } from './question.ts'
+import type { QuestionWorld } from './question.ts'
 
 /** What `claude setup-token` prints a token as. Global, so a line with two is two matches. */
 const TOKEN_RUN = /sk-ant-oat01-[A-Za-z0-9_-]+/g
@@ -86,7 +83,7 @@ export const echoLine = (raw: string, shown: Set<string>): string | null => {
 }
 
 /** How the child ended: its code, or that there is no `claude` to run. Chunks go to `onChunk` as they arrive. */
-export type SetupTokenRun = { code: number | null } | { missing: true }
+export type SetupTokenRun = { code: number | null; signal?: string } | { missing: true }
 
 export interface ClaudeTokenWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
   /** Spawns `claude setup-token` with stdin and stderr inherited and stdout piped. */
@@ -98,6 +95,8 @@ export interface ClaudeTokenWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
   env: NodeJS.ProcessEnv
   /** Whether there is a terminal to ask at. */
   interactive: boolean
+  /** What stops the command when `claude setup-token` was ended by a signal; absent, that falls back to a paste. */
+  interrupted?: () => Error
 }
 
 /** `claude setup-token` over `node:child_process`; stdout is piped, which Claude Code 2.1.325 completes its sign-in with. */
@@ -106,10 +105,17 @@ export const liveSetupTokenRun = (): ClaudeTokenWorld['run'] => (onChunk) =>
     const child = spawn('claude', ['setup-token'], { stdio: ['inherit', 'pipe', 'inherit'] })
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => onChunk(chunk))
-    child.on('error', (err: NodeJS.ErrnoException) =>
-      resolve(err.code === 'ENOENT' ? { missing: true } : { code: null }),
+    // Ctrl+C reaches the child through the terminal; this process stays up to say what it leaves.
+    const hold = (): void => {}
+    process.on('SIGINT', hold)
+    const done = (run: SetupTokenRun): void => {
+      process.off('SIGINT', hold)
+      resolve(run)
+    }
+    child.on('error', (err: NodeJS.ErrnoException) => done(err.code === 'ENOENT' ? { missing: true } : { code: null }))
+    child.on('close', (code, signal) =>
+      done(signal !== null ? { code: null, signal } : code === 130 ? { code: null, signal: 'SIGINT' } : { code }),
     )
-    child.on('close', (code) => resolve({ code }))
   })
 
 /**
@@ -118,8 +124,8 @@ export const liveSetupTokenRun = (): ClaudeTokenWorld['run'] => (onChunk) =>
  * masked, so a token split across two chunks is never printed half unmasked.
  */
 export const takeFromSetupToken = (
-  world: Pick<ClaudeTokenWorld, 'run' | 'log'>,
-): Effect.Effect<{ token: Redacted.Redacted<string> } | { fallback: string }> =>
+  world: Pick<ClaudeTokenWorld, 'run' | 'log' | 'interrupted'>,
+): Effect.Effect<{ token: Redacted.Redacted<string> } | { fallback: string } | { interrupted: true }> =>
   Effect.promise(() => {
     const found: string[] = []
     const shown = new Set<string>()
@@ -135,14 +141,17 @@ export const takeFromSetupToken = (
       pending = parts.pop() ?? ''
       for (const part of parts) line(part)
     }
-    return world.run(onChunk).then((ended): { token: Redacted.Redacted<string> } | { fallback: string } => {
-      if (pending !== '') line(pending)
-      if ('missing' in ended) return { fallback: '`claude` is not on PATH' }
-      if (ended.code !== 0) return { fallback: '`claude setup-token` did not finish' }
-      if (found.length === 0) return { fallback: 'no token was in what `claude setup-token` printed' }
-      if (found.length > 1) return { fallback: 'more than one token was in what `claude setup-token` printed' }
-      return { token: Redacted.make(found[0]!) }
-    })
+    return world
+      .run(onChunk)
+      .then((ended): { token: Redacted.Redacted<string> } | { fallback: string } | { interrupted: true } => {
+        if (pending !== '') line(pending)
+        if ('missing' in ended) return { fallback: '`claude` is not on PATH' }
+        if (ended.signal !== undefined && world.interrupted !== undefined) return { interrupted: true }
+        if (ended.code !== 0) return { fallback: '`claude setup-token` did not finish' }
+        if (found.length === 0) return { fallback: 'no token was in what `claude setup-token` printed' }
+        if (found.length > 1) return { fallback: 'more than one token was in what `claude setup-token` printed' }
+        return { token: Redacted.make(found[0]!) }
+      })
   })
 
 /** The token from `claude setup-token`, else pasted at a hidden prompt; null is a skip (an empty answer). */
@@ -166,6 +175,7 @@ export const obtainClaudeToken = (
     }
     world.log('running `claude setup-token` — finish the sign-in in the browser')
     const taken = yield* takeFromSetupToken(world)
+    if ('interrupted' in taken) return yield* Effect.fail(world.interrupted!())
     if ('token' in taken) return taken.token
     world.log(`${taken.fallback} — paste the token instead (run \`claude setup-token\` in another terminal)`)
     const pasted = yield* Effect.tryPromise(() =>
@@ -202,34 +212,19 @@ const save = (world: ClaudeTokenWorld, token: Redacted.Redacted<string>): Effect
   )
 
 /**
- * The terminal's asker for the machine list's token entry (#1522). A token that is set is shown as set and
- * `keep` is the default; where none is, the choices are `run` (`claude setup-token`) and `skip`.
+ * The flow `lingtai token claude` runs once it has decided to: the steps, the sign-in (or the paste), the write.
+ * `askFirst` is the command's own *run now, or skip?*; the credentials step has already asked its question.
+ * Exit code 0 saved or skipped, 1 refused.
  */
-export const claudeTokenAsker =
-  (world: ClaudeTokenWorld & QuestionWorld): Asker =>
-  (d) =>
-    Effect.gen(function* () {
-      const set = d.inForce !== null
-      if (set) {
-        world.log(
-          `claude token   set${d.inForce !== null && d.inForce.from === 'environment' ? ' in the environment' : ` in ${world.path}`}`,
-        )
-      }
-      return yield* questionEffect(world, {
-        name: d.question.name,
-        flag: d.question.flag,
-        given: null,
-        prompt: set
-          ? 'a Claude Code token is set — keep it, or run `claude setup-token` for another'
-          : 'run `claude setup-token` now, or skip and set the token later',
-        fallback: d.default ?? (set ? 'keep' : 'skip'),
-        choices: set ? ['keep', 'run'] : ['run', 'skip'],
-        kept: d.kept,
-        validate: d.question.validate,
-        ...(d.startOver === undefined ? {} : { startOver: d.startOver }),
-        command: 'lingtai init',
-      })
-    })
+export const claudeTokenFlow = (world: ClaudeTokenWorld, askFirst = false): Effect.Effect<0 | 1, unknown> =>
+  Effect.gen(function* () {
+    const token = yield* obtainClaudeToken(world, askFirst)
+    if (token === null) {
+      world.log('skipped — nothing was changed')
+      return 0 as const
+    }
+    return (yield* save(world, token)) ? (0 as const) : (1 as const)
+  })
 
 /** `lingtai token claude`: runs whenever asked. Exit code 0 saved or kept, 1 refused. */
 export const claudeTokenCommand = (world: ClaudeTokenWorld): Effect.Effect<0 | 1, unknown> =>
@@ -256,12 +251,7 @@ export const claudeTokenCommand = (world: ClaudeTokenWorld): Effect.Effect<0 | 1
         return 0 as const
       }
     }
-    const token = yield* obtainClaudeToken(world)
-    if (token === null) {
-      world.log('skipped — nothing was changed')
-      return 0 as const
-    }
-    return (yield* save(world, token)) ? (0 as const) : (1 as const)
+    return yield* claudeTokenFlow(world, true)
   })
 
 /** The live world for `lingtai token claude` and the add flows. */
@@ -269,56 +259,3 @@ export const liveClaudeTokenWorld = (
   base: Pick<ClaudeTokenWorld, 'ask' | 'log' | 'machine' | 'interactive'>,
   env: NodeJS.ProcessEnv = process.env,
 ): ClaudeTokenWorld => ({ ...base, run: liveSetupTokenRun(), path: join(stateDir(env), 'config.yml'), env })
-
-/**
- * The one question `lingtai add` asks about the machine (ADR 0125 §9's exception, `6860e1459`): the recipe it is
- * about to write runs `claude-code` sandboxed and no usable token is set. A token that is set, a recipe that does
- * not need one, an unreadable file, no terminal and `--defaults` all ask nothing — the card says the command.
- * Never refuses: a skipped or failed token is the machine's to set later, so the add goes on.
- *
- * Not `claudeTokenAsker`: that is the machine list's entry, which judges as if none were set and offers
- * `keep / run` beside a set token (#1538 removed that from `add`).
- */
-export const addClaudeTokenAsk =
-  (base: ClaudeTokenWorld & { kept: string }) =>
-  (recipe: Parameters<typeof needsClaudeToken>[0], flags: Record<string, string>): Effect.Effect<void, unknown> =>
-    Effect.gen(function* () {
-      // Before the reason line: `liveAsk` answers null with no terminal, and that would be a refusal naming a flag `add` refuses.
-      if (!base.interactive || flags['defaults'] !== undefined) return
-      const state = stateOf(base)
-      if (!needsClaudeToken(recipe, state)) return
-      // A Ctrl+C anywhere in the ask names `lingtai add`, not `init`, including at the paste prompt.
-      const world: ClaudeTokenWorld = {
-        ...base,
-        ask: (prompt, shape) =>
-          base.ask(
-            prompt,
-            shape === undefined
-              ? shape
-              : { ...shape, command: shape.command ?? 'lingtai add', kept: shape.kept ?? base.kept },
-          ),
-      }
-      world.log(
-        paint.muted('this recipe runs Claude Code in the sandbox, which needs a long-lived token, and none is set'),
-      )
-      const answered = yield* questionEffect(world, {
-        name: 'the Claude Code token',
-        flag: '`lingtai token claude`',
-        given: null,
-        prompt: 'run lingtai token claude now? (yes / no)',
-        fallback: 'yes',
-        choices: ['yes', 'no'],
-        kept: base.kept,
-        command: 'lingtai add',
-      })
-      if ('refused' in answered || answered.answer !== 'yes') {
-        world.log(CLAUDE_TOKEN_SKIPPED)
-        return
-      }
-      const token = yield* obtainClaudeToken(world, false)
-      if (token === null) {
-        world.log(CLAUDE_TOKEN_SKIPPED)
-        return
-      }
-      yield* save(world, token)
-    })
