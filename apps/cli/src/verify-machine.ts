@@ -91,6 +91,8 @@ export const unavailableOf = (answer: ModelAnswer, read: string | undefined): st
   return answer.failure
 }
 
+const locked = (said: string): VerifyRunAnswer => ({ _tag: 'Locked', said })
+
 const environmentFailed = (said: string): VerifyRunAnswer => ({ _tag: 'EnvironmentFailed', said })
 
 const failureSaid = (f: EnvironmentFailed): string => `${f.step} — ${f.message}${f.tail === '' ? '' : `\n${f.tail}`}`
@@ -127,7 +129,7 @@ export const makeVerifyMachine =
         // Before an environment is started: a run, and the rerun of a red, begin only where nothing is locked.
         const lockedAtStart = request.locked === undefined ? null : yield* request.locked()
         if (lockedAtStart !== null)
-          return environmentFailed(`the run was stopped unfinished: the project is locked — ${lockedAtStart}`)
+          return locked(`the run was stopped unfinished: the project is locked — ${lockedAtStart}`)
         const dir = yield* claimDir(request.runDir, request.round)
         const results = yield* prepareResultsDir(dir)
         const abort = new AbortController()
@@ -339,7 +341,7 @@ export const makeVerifyMachine =
         if (gone !== null) return environmentFailed(`the application ended under the run: ${failureSaid(gone)}`)
         if (request.signal?.aborted) return { _tag: 'Interrupted' } satisfies VerifyRunAnswer
         const held = lockedBy as string | null
-        if (held !== null) return environmentFailed(`the run was stopped unfinished: the project is locked — ${held}`)
+        if (held !== null) return locked(`the run was stopped unfinished: the project is locked — ${held}`)
         const down = unavailable as string | null
         if (down !== null) return environmentFailed(`the model did not answer: ${down}`)
         if (summary.end === 'interrupted') return { _tag: 'Interrupted' } satisfies VerifyRunAnswer

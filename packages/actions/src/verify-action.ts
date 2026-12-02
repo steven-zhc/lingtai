@@ -52,6 +52,11 @@ export type VerifyRunAnswer =
   | { readonly _tag: 'Read'; readonly useCases: readonly VerifyUseCaseRead[] }
   /** The run was cut off by an abort or a drain: not a verdict. */
   | { readonly _tag: 'Interrupted' }
+  /**
+   * The project was locked — the day's ceiling, a usage limit, a person's pause — before or between the model calls:
+   * the run stopped unfinished, as an agent run stopped by a ceiling is, and judged nothing (0132, #1648).
+   */
+  | { readonly _tag: 'Locked'; readonly said: string }
   /** The environment did not work — it would not start, a step could not be written, a model did not answer. */
   | { readonly _tag: 'EnvironmentFailed'; readonly said: string }
 
@@ -192,6 +197,14 @@ const environmentFailure = (said: string): ActionResult => ({
   environment: said,
 })
 
+/** Judged nothing and bought nothing: `never-ran` is `NeverStarted` at `build`, requeued rather than a person's wait. */
+const stoppedByLock = (said: string): ActionResult => ({
+  verdict: 'never-ran',
+  runtime: 'claude-code',
+  evidence: said,
+  findings: [],
+})
+
 export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): ActionPort {
   return {
     name: spec.name,
@@ -245,6 +258,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
 
         const first = yield* runOnce(1)
         if (first._tag === 'Interrupted') return yield* Effect.interrupt
+        if (first._tag === 'Locked') return stoppedByLock(first.said)
         if (first._tag === 'EnvironmentFailed') return environmentFailure(first.said)
         // Any use case broken is the environment's, never the diff's: the whole action is an environment failure.
         const brokenOf = (useCases: readonly VerifyUseCaseRead[]) => useCases.filter((u) => u.status === 'broken')
@@ -257,6 +271,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         // A red is run twice (0108 §17): the whole port again, a fresh environment and a fresh results directory.
         const second = yield* runOnce(2)
         if (second._tag === 'Interrupted') return yield* Effect.interrupt
+        if (second._tag === 'Locked') return stoppedByLock(second.said)
         if (second._tag === 'EnvironmentFailed') return environmentFailure(second.said)
         const brokenSecond = brokenOf(second.useCases)
         if (brokenSecond.length > 0) return environmentFailure(brokenSaid(brokenSecond))

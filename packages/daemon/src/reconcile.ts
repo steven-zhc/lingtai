@@ -73,6 +73,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
 import {
+  forgetPendingOf,
   groupsDirOf,
   isPendingFile,
   parseGroup,
@@ -792,10 +793,13 @@ const settleEnvironmentsEffect = Effect.fn('daemon.settleEnvironments')(function
       const group = text === null ? null : parseGroup(text)
       if (group !== null) recorded.push(group)
     }
+    // The pending records removed along with the group they announced, so that the loop does not meet them again.
+    const spentPending = new Set<string>()
     for (const file of files) {
       if (!file.endsWith('.json')) continue
       const path = join(dir, file)
       if (isPendingFile(file)) {
+        if (spentPending.has(file)) continue
         // A spawn announced and never followed by a group's record: the conductor died between the spawn and the
         // write, so whether a group exists, and which, cannot be known. The claim is not released over it.
         const text = yield* attempt(() => readFile(path, 'utf8')).pipe(Effect.catch(() => Effect.succeed(null)))
@@ -808,8 +812,14 @@ const settleEnvironmentsEffect = Effect.fn('daemon.settleEnvironments')(function
               g.step === pending.step && g.tmp === pending.tmp && g.owner === pending.owner && g.host === pending.host,
           )
         ) {
-          // The group was recorded: its own record is what is killed or left, and this one is spent.
-          yield* attempt(() => rm(path, { force: true })).pipe(Effect.ignore)
+          // The group was recorded: its own record is what is killed or left, and this one is spent. One that cannot
+          // be removed is said and holds the claim, rather than outliving the record that explains it.
+          const removed = yield* attempt(() => rm(path, { force: true })).pipe(Effect.result)
+          if (removed._tag === 'Failure') {
+            const fate = `${path} is spent but could not be removed (${(removed.failure as Error).message}) — reported`
+            sentences.push(fate)
+            left.push(fate)
+          }
           continue
         }
         const fate = `${path} names a ${pending?.step ?? 'step'} spawned and never recorded — its group cannot be found, reported, not killed`
@@ -834,6 +844,20 @@ const settleEnvironmentsEffect = Effect.fn('daemon.settleEnvironments')(function
       if (isAbsolute(group.tmp) && basename(group.tmp).startsWith('lingtai-env-')) {
         yield* attempt(() => rm(group.tmp, { recursive: true, force: true })).pipe(Effect.ignore)
       }
+      // **The pending record that announced this group goes first, and the group's own record last**: the group's
+      // record is what explains the pending one, and a restart between the two deletions must not find a pending
+      // record with nothing beside it, which no scan could ever account for.
+      const cleared = yield* Effect.try({
+        try: () => forgetPendingOf(dir, group),
+        catch: (e) => e as Error,
+      }).pipe(Effect.result)
+      if (cleared._tag === 'Failure') {
+        const fate = `${group.step} group ${group.pgid}'s pending record could not be removed (${cleared.failure.message}) — its record is kept`
+        sentences.push(fate)
+        left.push(fate)
+        continue
+      }
+      spentPending.add(`pending-${group.step}.json`)
       yield* attempt(() => rm(path, { force: true })).pipe(Effect.ignore)
     }
   }

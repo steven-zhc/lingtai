@@ -131,13 +131,18 @@ export const commandSeed = (
       // Recorded before anything else is asked of the system, then completed with the start time: a record with none
       // is read by a restart as "left, named, claim not released" while the leader is there.
       let unrecorded: string | null = null
+      // A start time `ps` could not give is not yet a seed that cannot be recorded: a seed that has already exited
+      // has no process to ask about. It is decided when the leader's exit is seen: a group that is gone needs no
+      // record, and one that outlives its leader unrecorded is stopped. Until then the record, with no start time, is
+      // what a restart reads as "left, named, claim not released".
+      let startUnknown = false
       if (record !== null && pgid !== undefined) {
         const group = { step, command: `sh -c ${command}`, tmp: record.tmp }
         try {
           record.onGroup?.({ ...group, pgid, started: null })
           record.onSpawned?.(step)
           const started = (record.startedOf ?? startedOf)(pgid)
-          if (started === null) unrecorded = 'its start time could not be read'
+          if (started === null) startUnknown = true
           else record.onGroup?.({ ...group, pgid, started })
         } catch (e) {
           unrecorded = messageOf(e)
@@ -168,6 +173,18 @@ export const commandSeed = (
         resume(Effect.fail(new SeedFailed({ message: `seed ${name} did not start: ${e.message}` })))
       })
       child.once('close', (code) => {
+        if (startUnknown && groupAlive(pgid!)) {
+          kill()
+          forget()
+          resume(
+            Effect.fail(
+              new SeedFailed({
+                message: `seed ${name} was stopped: its process group could not be recorded: its start time could not be read`,
+              }),
+            ),
+          )
+          return
+        }
         forget()
         resume(
           code === 0

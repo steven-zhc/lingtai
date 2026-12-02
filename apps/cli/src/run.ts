@@ -82,7 +82,7 @@ import { startRates } from './rates.ts'
 import { processSandbox } from './sandbox.ts'
 import { releaseSandbox } from './sandbox.ts'
 import { flushTracing, startTracing, tracedPorts } from './tracing.ts'
-import { verifyMachineLazy } from './verify-lane.ts'
+import { verifyMachineFor } from './verify-lane.ts'
 
 /** Lingtai's own checkout — the hook binary and the prompt template. */
 const root = repoRoot()
@@ -544,7 +544,7 @@ export function run(
           merge: options.merge,
           hookBinary,
           sandbox: processSandbox,
-          verify: verifyMachineLazy,
+          verify: verifyMachineFor(options.project, locked),
           promptVersion: `ticket@${prompt.length}`,
           log,
           remote,
@@ -587,7 +587,7 @@ export function run(
           merge: options.merge,
           hookBinary,
           sandbox: processSandbox,
-          verify: verifyMachineLazy,
+          verify: verifyMachineFor(options.project, locked),
           promptVersion: `ticket@${prompt.length}`,
           log,
           // A team project's `branch.personal` the remote has none of is made at `branch.main`'s tip (#1358).

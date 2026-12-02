@@ -10,7 +10,7 @@
  * Written **synchronously**, in the same turn the group is spawned in: an asynchronous write is a window in which the
  * daemon can die with a group nobody has recorded.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export interface RecordedGroup {
@@ -53,8 +53,35 @@ export const recordGroup = (
   writeFileSync(fileOf(dir, group.pgid), `${JSON.stringify(recorded)}\n`)
 }
 
+/**
+ * Forgets a group's record — **after** the pending record that announced it, never before: a group record gone with
+ * its pending record left behind is a spawn nobody can account for, and a restart would hold the claim over it for
+ * good. A pending record that cannot be removed throws, and the group's own record stays to be read.
+ */
 export const forgetGroup = (dir: string, pgid: number): void => {
-  rmSync(fileOf(dir, pgid), { force: true })
+  const file = fileOf(dir, pgid)
+  let group: RecordedGroup | null = null
+  try {
+    group = parseGroup(readFileSync(file, 'utf8'))
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+  }
+  if (group !== null) forgetPendingOf(dir, group)
+  rmSync(file, { force: true })
+}
+
+/** The pending record that announced this group, when there is one: same step, `{tmp}`, owner and host. */
+export const forgetPendingOf = (dir: string, group: Pick<RecordedGroup, 'step' | 'tmp' | 'owner' | 'host'>): void => {
+  const file = pendingFileOf(dir, group.step)
+  let pending: PendingSpawn | null = null
+  try {
+    pending = parsePending(readFileSync(file, 'utf8'))
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw e
+  }
+  if (pending !== null && pending.tmp === group.tmp && pending.owner === group.owner && pending.host === group.host)
+    rmSync(file, { force: true })
 }
 
 /** A recorded group as the file holds it, or null when it is not one. */

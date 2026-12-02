@@ -240,13 +240,13 @@ describe('a receipt is recorded when the call is answered, not when the run ends
 })
 
 describe('the day’s lock stops the spending', () => {
-  it('a ceiling reached mid-script is met at the next call: no more calls, no rerun, an environment failure', async () => {
+  it('a ceiling reached mid-script is met at the next call: no more calls, no rerun, unfinished and not an environment failure', async () => {
     const seen = seenOf()
     let calls = 0
     const answer = await run(seen, parts(seen, [act, read, read, read]), {
       locked: () => Effect.sync(() => (calls++ === 2 ? 'the day’s ceiling of $5 is reached' : null)),
     })
-    expect(answer._tag).toBe('EnvironmentFailed')
+    expect(answer._tag).toBe('Locked')
     expect((answer as { said: string }).said).toContain('locked')
     expect((answer as { said: string }).said).toContain('ceiling')
     // The call before the lock was made and recorded; the one after it was never made.
@@ -267,7 +267,7 @@ describe('the day’s lock stops the spending', () => {
       }),
       { locked: () => Effect.succeed('paused by a person') },
     )
-    expect(answer._tag).toBe('EnvironmentFailed')
+    expect(answer._tag).toBe('Locked')
     expect(starts).toBe(0)
     expect(seen.asked).toBe(0)
   })

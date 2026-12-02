@@ -1104,37 +1104,48 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
       // pass rather than being read as the action failing: it is kept here, the receipts after it are still tried,
       // and it is raised once the action's run is over.
       let appendRefused: { readonly error: unknown } | null = null
+      // Receipts not yet in the log, oldest first: a refused append leaves its receipt here, and every later append
+      // and the end of the action ask again before anything newer is written, so none is lost to a transient refusal.
+      const unwritten: Array<Parameters<typeof emit>[0]> = []
+      const writeUnwritten: Effect.Effect<boolean> = Effect.gen(function* () {
+        while (unwritten.length > 0) {
+          const next = unwritten[0]!
+          const wrote = yield* Effect.tryPromise({
+            try: () => new Promise<void>((resolve) => resolve(emit(next))),
+            catch: (e) => e,
+          }).pipe(Effect.result)
+          if (wrote._tag === 'Failure') {
+            appendRefused ??= { error: wrote.failure }
+            return false
+          }
+          unwritten.shift()
+        }
+        return true
+      })
       const handed: ActionContext = {
         ...handedBase,
         spentAt: (at, spent) =>
           Effect.uninterruptible(
-            Effect.promise(
-              () =>
-                new Promise<void>((resolve) =>
-                  resolve(
-                    emit({
-                      type: 'RunSpent',
-                      data: {
-                        for: {
-                          _tag: 'Acceptance',
-                          step,
-                          name: action.name,
-                          round: context.round ?? 0,
-                          useCase: at.useCase,
-                          line: at.line,
-                        },
-                        ...spent,
-                      },
-                    }),
-                  ),
-                ),
-            ).pipe(
-              Effect.catchCause((cause) =>
-                Effect.sync(() => {
-                  appendRefused ??= { error: Cause.squash(cause) }
-                }),
-              ),
-            ),
+            Effect.gen(function* () {
+              unwritten.push({
+                type: 'RunSpent',
+                data: {
+                  for: {
+                    _tag: 'Acceptance',
+                    step,
+                    name: action.name,
+                    round: context.round ?? 0,
+                    useCase: at.useCase,
+                    line: at.line,
+                  },
+                  ...spent,
+                },
+              } as Parameters<typeof emit>[0])
+              // A refused append stops the spending: the run dies here, so no later call is paid for on top of a
+              // receipt that is not recorded, and the pipeline asks again for what is left once the run is over.
+              if (!(yield* writeUnwritten))
+                return yield* Effect.die((appendRefused as { error: unknown } | null)?.error)
+            }),
           ),
       }
       // A rerun after an account limit names the action it re-runs (`recorded`): it is not spent on an action
@@ -1183,7 +1194,9 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
             (r.verdict === 'needs-approval' && action.yields !== 'verdict' && action.yields !== 'signoff'),
         ),
       )
-      // A receipt the pass refused to append: the pass's, and not the action's, so it is raised and not judged.
+      // A receipt the pass refused to append: asked again, so that what the action paid for is recorded if the log
+      // will take it now; the refusal is the pass's, and not the action's, so it is raised and not judged.
+      if (unwritten.length > 0) yield* writeUnwritten
       const refused = appendRefused as { readonly error: unknown } | null
       if (refused !== null) return yield* Effect.die(refused.error)
       let result: ActionResult
