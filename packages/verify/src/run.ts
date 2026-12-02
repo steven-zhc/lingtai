@@ -414,13 +414,14 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
       const start = yield* Clock.currentTimeMillis
       // The steps are kept here so that an interrupt, which abandons whatever is pending, still reports them.
       const done: StepOutcome[] = []
-      const ran = yield* Effect.raceFirst(
-        deps.browser.useCase(uc.name, (page) => runSteps(uc, page, deps, state, done)).pipe(Effect.result),
-        whenAborted(deps.signal),
-      )
+      // Only the steps are raced against the abort, inside the use case: the browser's own cleanup (saving
+      // `trace.zip`) then runs to completion and the trace comes back with the interrupted result.
+      const ran = yield* deps.browser
+        .useCase(uc.name, (page) => Effect.raceFirst(runSteps(uc, page, deps, state, done), whenAborted(deps.signal)))
+        .pipe(Effect.result)
       const stop = yield* Clock.currentTimeMillis
       let outcome: UseCaseOutcome
-      if (ran === 'aborted') {
+      if (ran._tag === 'Success' && ran.success.value === 'aborted') {
         const rest = uc.steps.slice(done.length).map((s, k): StepOutcome => ({
           line: s.line,
           name: stepName(s),
@@ -437,7 +438,7 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
           status: 'broken',
           message: 'interrupted',
           steps,
-          trace: null,
+          trace: ran.success.trace,
           start,
           stop,
         }
@@ -451,7 +452,7 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
         outcome = skippedUseCase(uc, ran.failure.message, start)
         outcome.stop = stop
       } else {
-        const steps = ran.success.value
+        const steps = ran.success.value as StepOutcome[]
         const traceError = ran.success.traceError
         const status = traceError !== null && statusOf(steps) === 'passed' ? 'broken' : statusOf(steps)
         const bad = steps.find((s) => s.status === 'broken' || s.status === 'failed')

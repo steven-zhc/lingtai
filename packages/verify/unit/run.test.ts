@@ -274,6 +274,8 @@ describe('evidence', () => {
     const summary = await p
     expect(summary.end).toBe('interrupted')
     expect(written[0]!.steps.map((s) => s.status)).toEqual(['broken', 'skipped'])
+    // The trace the browser saved on the way out is kept with the interrupted result.
+    expect(written[0]!.trace).not.toBeNull()
   })
 })
 

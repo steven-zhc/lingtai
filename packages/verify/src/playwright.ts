@@ -122,7 +122,10 @@ export function launchBrowser(): Effect.Effect<
     yield* Effect.addFinalizer(() =>
       Effect.forEach(launched, (b) => pw(() => b.close()).pipe(Effect.ignore), { discard: true }),
     )
-    const launchTracked = launch.pipe(Effect.tap((b) => Effect.sync(() => void launched.push(b))))
+    // Uninterruptible: an interrupt while Chromium is starting must not leave a browser nobody registered.
+    const launchTracked = Effect.uninterruptible(
+      launch.pipe(Effect.tap((b) => Effect.sync(() => void launched.push(b)))),
+    )
     current = yield* launchTracked
     const browser: Browser = {
       useCase: (_name, body) =>
