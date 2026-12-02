@@ -352,6 +352,12 @@ describe('check: style', () => {
     expect(r.log).toContain('style e1 color var(--accent)')
     expect(r.receipts).toHaveLength(1)
   })
+  it('passes when the two sides are one colour written in two spaces', async () => {
+    const r = await styleOf(computed('color(srgb 1 0 0)', 'rgb(255, 0, 0)'))
+    expect(r.summary.results[0]!.steps[1]).toMatchObject({ status: 'passed' })
+    const other = await styleOf(computed('color(display-p3 1 0 0)', 'rgb(255, 0, 0)'))
+    expect(other.summary.results[0]!.steps[1]).toMatchObject({ status: 'failed' })
+  })
   it('fails with both values, and tries twice', async () => {
     const r = await styleOf(computed('rgb(0, 0, 0)', 'rgb(59, 130, 246)'))
     const step = r.summary.results[0]!.steps[1]!

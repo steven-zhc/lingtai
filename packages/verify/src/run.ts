@@ -5,6 +5,7 @@
  */
 import { Clock, Effect } from 'effect'
 
+import { sameColor } from './color.ts'
 import {
   type Browser,
   type JsonSchema,
@@ -528,7 +529,8 @@ function runSteps(
           if (actual === '' || expected === '') {
             return broken(`${step.property} has no computed value of its own (a shorthand?): check a longhand instead`)
           }
-          if (actual === expected) return ok
+          // Equal as text, or the same colour written in another space (`color(srgb 1 0 0)` and `rgb(255, 0, 0)`).
+          if (actual === expected || sameColor(actual, expected)) return ok
           last = fail(`${step.property}: got "${actual}", want "${expected}" (from "${step.expected}")`)
         }
         return last

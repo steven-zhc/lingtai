@@ -74,7 +74,7 @@ export interface Boxes {
   scroll: { w: number; h: number }
   client: { w: number; h: number }
   rect: Rect
-  /** The nearest ancestor that has a box; null for the root element. */
+  /** The nearest ancestor that has a box, as its client box (inside its border) where it has one; null for the root element. */
   parent: Rect | null
 }
 

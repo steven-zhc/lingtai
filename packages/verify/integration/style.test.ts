@@ -43,11 +43,17 @@ const PAGE = `<!doctype html><title>style</title>
   #fits { width: 200px }
   #clipped { width: 50px; white-space: nowrap; overflow: hidden }
   #hidden { display: none }
+  #clamped { width: 100px; max-width: 100px }
+  #frame { width: 100px; border: 10px solid; padding: 0; overflow: hidden }
+  #wide { width: 110px; height: 10px }
 </style>
 <h1 id="title">Title</h1>
 <h2 id="card">Card</h2>
 <div id="box"><h3 id="fits">Fits</h3><h3 id="clipped">Clipped text that is far too long</h3></div>
-<h3 id="hidden">Gone</h3>`
+<h3 id="hidden">Gone</h3>
+<h3 id="inline" style="color: red">Inline</h3>
+<h3 id="clamped">Clamped</h3>
+<div id="frame"><h3 id="wide">Wide</h3></div>`
 
 describe.skipIf(!chromiumInstalled)('check: style in a real Chromium', () => {
   let dir = ''
@@ -119,6 +125,24 @@ describe.skipIf(!chromiumInstalled)('check: style in a real Chromium', () => {
     expect(await status('style color of the Title = notacolour')).toBe('broken')
     expect(await status('style color of the Title = #3b82f6')).toBe('passed')
   })
+  it('a value the browser rejects is broken even where the element already declares that property inline', async () => {
+    expect(await status('style color of the Inline = notacolour')).toBe('broken')
+    expect(await status('style color of the Inline = red')).toBe('passed')
+    expect(await status('style color of the Inline = blue')).toBe('failed')
+  })
+  it('a size the element is clamped away from is not the size expected', async () => {
+    expect(await status('style width of the Clamped = 100px')).toBe('passed')
+    expect(await status('style width of the Clamped = 200px')).toBe('failed')
+  })
+  it('a colour in another space is the same colour', async () => {
+    expect(await status('style color of the Inline = color(srgb 1 0 0)')).toBe('passed')
+    expect(await status('style color of the Inline = oklch(0.627955 0.257683 29.2339)')).toBe('passed')
+  })
+  it('a child clipped by its parent border is overflow, though it is inside the border box', async () => {
+    const [wide] = await run('style overflow of the Wide = none')
+    expect(wide![0]).toBe('failed')
+    expect(wide![1]).toContain('extends 10px past its parent right')
+  })
   it('a length that depends on layout resolves like the rendered element', async () => {
     expect(await status('style width of the Fits = 200px')).toBe('passed')
     expect(await status('style width of the Fits = 50%')).toBe('failed')
@@ -139,14 +163,14 @@ describe.skipIf(!chromiumInstalled)('check: style in a real Chromium', () => {
     try {
       const page = await browser.newPage()
       const unknown = await page.evaluate(
-        (names) => {
-          const probe = (
-            globalThis as unknown as { document: { createElement(t: string): { style: object } } }
-          ).document.createElement('div').style
-          return names.filter(
-            (n) => !(n in probe) && !(n.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()) in probe),
-          )
-        },
+        (names) =>
+          names.filter(
+            (n) =>
+              !(globalThis as unknown as { CSS: { supports(p: string, v: string): boolean } }).CSS.supports(
+                n,
+                'initial',
+              ),
+          ),
         [...CSS_PROPERTIES],
       )
       expect(unknown).toEqual([])

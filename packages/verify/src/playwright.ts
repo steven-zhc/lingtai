@@ -91,15 +91,34 @@ function adapt(page: PwPage): Page {
             const missing = [...names].filter((n) => live.getPropertyValue(n).trim() === '')
             if (missing.length > 0) return { kind: 'undefined-vars', names: missing }
             // The expected value is computed on the element itself, so custom properties, inheritance, the
-            // selectors that match it and layout-dependent lengths are all the target's own. `important` beats a
-            // page rule's, `transition: none` keeps the change from animating, and the attribute is put back before
+            // selectors that match it and relative lengths are all the target's own. `important` beats a page
+            // rule's, `transition: none` keeps the change from animating, and the attribute is put back before
             // anything can paint.
             const style = (el as unknown as { style: DomStyle }).style
+            // Whether the browser takes the value at all is asked of a declaration with nothing in it: on the
+            // element a rejected value would leave a declaration already there (`style="color:red"`) standing,
+            // and the check would read it back as if it had been accepted.
+            const bare = (
+              globalThis as unknown as { document: { createElement(t: string): { style: DomStyle } } }
+            ).document.createElement('div').style
+            bare.setProperty(a.property, a.expected)
+            if (bare.getPropertyValue(a.property) === '') return { kind: 'invalid-expected' }
             const saved = el.getAttribute('style')
             try {
               style.setProperty('transition', 'none', 'important')
+              // The element's own size limits would clamp the value being asked about (`max-width: 100px` turns
+              // an expected `200px` into `100px`), so they are lifted for the read. The property itself is set
+              // after them, so checking one of these properties still asks about that property.
+              for (const [limit, none] of [
+                ['min-width', '0'],
+                ['max-width', 'none'],
+                ['min-height', '0'],
+                ['max-height', 'none'],
+                ['flex-shrink', '0'],
+              ] as const) {
+                style.setProperty(limit, none, 'important')
+              }
               style.setProperty(a.property, a.expected, 'important')
-              if (style.getPropertyValue(a.property) === '') return { kind: 'invalid-expected' }
               return { kind: 'computed', actual, expected: live.getPropertyValue(a.property) }
             } finally {
               if (saved === null) el.removeAttribute('style')
@@ -120,7 +139,15 @@ function adapt(page: PwPage): Page {
             const rects = [el, parent].map((e) => {
               if (e === null) return null
               const b = e.getBoundingClientRect()
-              return { top: b.top, right: b.right, bottom: b.bottom, left: b.left }
+              // What a child is clipped by is the parent's client box, inside its border (and scrollbar): a
+              // child 10px past `overflow: hidden` is still within the border box. An inline parent has no client
+              // box, so its own rect stands.
+              const border = e === el || e.clientWidth + e.clientHeight === 0
+              const left = border ? b.left : b.left + e.clientLeft
+              const top = border ? b.top : b.top + e.clientTop
+              return border
+                ? { top: b.top, right: b.right, bottom: b.bottom, left: b.left }
+                : { top, right: left + e.clientWidth, bottom: top + e.clientHeight, left }
             })
             return {
               hasBox: el.getClientRects().length > 0,
