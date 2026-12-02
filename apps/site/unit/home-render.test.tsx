@@ -24,3 +24,18 @@ export function renderHome(): string {
 it('renders the front page exactly as the snapshot taken before the words moved', async () => {
   await expect(renderHome()).toMatchFileSnapshot(path.resolve(import.meta.dirname, 'home-render.snap.html'))
 })
+
+it('says the slogan and the lede the operator wrote, character for character', () => {
+  const html = renderHome()
+  expect(html).toContain('id="hero-title">Agents play. Lingtai conducts.</h1>')
+  expect(html).toContain(
+    'Lingtai runs each ticket&#x27;s whole life: it hands the work to an agent, sends a failure back to be fixed, lands it only past your checks and an AI review, and leaves a receipt you can check.',
+  )
+})
+
+it('the link preview carries the new slogan and names Copilot', async () => {
+  const { HOME_COPY } = await import('@/lib/home-copy')
+  expect(HOME_COPY.en.og.alt).toBe('Lingtai — agents play, Lingtai conducts')
+  expect(HOME_COPY.en.og.kicker).toBe('FOR CLAUDE CODE, CODEX AND COPILOT')
+  expect(HOME_COPY.en.og.slogan).toBe('Agents play. Lingtai conducts.')
+})

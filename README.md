@@ -15,7 +15,7 @@ English · [中文](README.zh-CN.md)
 [![Website](https://img.shields.io/badge/website-lingtai.hczhang.com-7c3aed)](https://lingtai.hczhang.com/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-**Agents do the work. Lingtai keeps the books.**
+**Agents play. Lingtai conducts.**
 
 Lingtai takes a queue of tickets, hands them to coding agents — several at
 once, each in a worktree of its own — and holds each change at checks and a
