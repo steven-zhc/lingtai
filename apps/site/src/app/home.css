@@ -612,3 +612,25 @@ a.r-row:hover .r-v::after { content: " →"; color: var(--accent-ink); }
   .mode-rows > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .mg-label, .mg-cap { font-size: 10px; }
 }
+
+/* The Chinese front page (#1663). Everything here is `:lang(zh-CN)`, so `/` is untouched.
+   The slogan is two lines of ten characters, so it is set by the width of its column and
+   never wrapped: a `ch` is about half a Chinese character, and `12ch` would break it in four. */
+.home .hero h1:lang(zh-CN), .home .hero-row .hero h1:lang(zh-CN) {
+  max-width: none; white-space: nowrap; font-size: clamp(24px, 3.6vw, 48px); line-height: 1.25; letter-spacing: 0;
+  margin-bottom: 12px;
+}
+@media (max-width: 1100px) { .home .hero h1:lang(zh-CN) { max-width: none; } }
+@media (max-width: 600px) { .home .hero h1:lang(zh-CN) { font-size: clamp(24px, 7.5vw, 40px); } }
+.home .hero-source:lang(zh-CN), .home .hero-subtitle:lang(zh-CN) { max-width: var(--hero-measure); }
+.home .hero-source:lang(zh-CN) { margin: 0 0 14px; color: var(--muted); font-weight: 600; letter-spacing: .11em; font-size: 13px; }
+.home .hero-source:lang(zh-CN) cite { font-style: normal; }
+.home .hero-subtitle:lang(zh-CN) { margin: 0 0 18px; color: var(--ink); font-size: 20px; line-height: 1.4; }
+/* English words that live in CSS rather than the dictionary. */
+.fp-chips:lang(zh-CN)::before { content: "试试看 →"; }
+.fp-bound:lang(zh-CN)::before { content: "上限 "; }
+.fp-table .fp-bound:lang(zh-CN)::before { content: none; }
+@media (max-width: 700px) {
+  .ledger td.lg-a:lang(zh-CN)::before { content: "只用 agent："; }
+  .ledger td.lg-b:lang(zh-CN)::before { content: "✓ 用 Lingtai："; }
+}
