@@ -814,6 +814,11 @@ export interface FakeTree {
    * fails when `ancestor` is false. Also makes `did` record each call's full arguments.
    */
   inTree?: { conflicts: string[]; ancestor: boolean; failing?: string; log?: string }
+  /**
+   * Opt-in (#1647): what `diff --name-only --no-renames <from>...HEAD` answers when the head has moved past
+   * `from` — the paths, or `'fail'` for a list git cannot produce; `undefined` falls through to `src/fix.ts`.
+   */
+  changed?: (from: string) => string[] | 'fail' | undefined
 }
 
 export function fakePorts(
@@ -902,6 +907,9 @@ export function fakePorts(
           // (#465).
           if (args[0] === 'diff' && args[1] === '--name-only') {
             const [from] = (args.at(-1) ?? '').split('...')
+            const asked = from === tree.at ? undefined : tree.changed?.(from!)
+            if (asked === 'fail') return refuse('injected', 128)
+            if (asked !== undefined) return Effect.succeed(asked.join('\n') + '\n')
             return Effect.succeed(from === tree.at ? '' : 'src/fix.ts\n')
           }
           // `base...HEAD`, which is what a reviewer is shown. Non-empty on

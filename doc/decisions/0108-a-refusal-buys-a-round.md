@@ -527,7 +527,7 @@ fixes the actions, their bounds and the endings that router works inside.
       `AgentFailed`, `AlreadyDone` with a moved head is `Implemented`, and any
       outcome whose commits change the ticket's acceptance script
       (at `verify.scripts`, [0132](0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §7)
-      is `AgentFailed` — in the first run and in every fix round (not yet built).
+      is `AgentFailed` — in the first run and in every fix round.
     - **`AlreadyDone` is checked, not taken on trust.** It skips `build` and
       `merge`, having nothing to land, but not `review`: the reviewer is given
       the ticket's `## Done when` as written, the agent's per-item evidence and
