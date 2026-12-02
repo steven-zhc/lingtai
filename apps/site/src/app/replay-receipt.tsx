@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react'
 
+import { HOME_COPY, type HomeCopy } from '@/lib/home-copy'
+
+import { DEMO_TICKET } from './demo-ticket'
 import { Receipt, type ReceiptProps, type ReceiptStatus } from './receipt'
 
 /**
@@ -32,105 +35,72 @@ export interface ReceiptState {
 }
 
 const DASH = '—'
-const COMBINED = '✓ auto-combined, re-tested'
-const FIXED = '✗ → ✓ auto-fixed'
-const IMPL = '3 files changed'
-const MERGED = '03:20, on its own'
-const HANDLED = '3 problems · 0 needed you'
 
 export const STEPS = 5
 
-// Every step is `running` or later: `--signal` means a person is being waited on now (site.css),
-// and no step is that. Nothing waits on a click: the change lands on its own in scene 5.
-const STATES: readonly ReceiptState[] = [
-  {
-    statusKind: 'queued',
-    status: 'Queued',
-    impl: DASH,
-    checks: DASH,
-    review: DASH,
-    main: DASH,
-    merged: DASH,
-    handled: DASH,
-    cents: 0,
-    stamped: false,
-    hint: 'Scroll down to fill in the receipt.',
-  },
-  {
-    statusKind: 'running',
-    status: 'Taken · 22:40',
-    impl: IMPL,
-    checks: DASH,
-    review: DASH,
-    main: DASH,
-    merged: DASH,
-    handled: DASH,
-    cents: 14,
-    stamped: false,
-    hint: 'The agent picked up the ticket.',
-  },
-  {
-    statusKind: 'running',
-    status: 'Fix round 1',
-    impl: IMPL,
-    checks: FIXED,
-    review: DASH,
-    main: DASH,
-    merged: DASH,
-    handled: DASH,
-    cents: 23,
-    stamped: false,
-    hint: 'Tests failed. Fixed on its own.',
-  },
-  {
-    statusKind: 'running',
-    status: 'Fix round 2',
-    impl: IMPL,
-    checks: FIXED,
-    review: FIXED,
-    main: DASH,
-    merged: DASH,
-    handled: DASH,
-    cents: 38,
-    stamped: false,
-    hint: 'The AI review found a bug. Fixed on its own.',
-  },
-  {
-    statusKind: 'running',
-    status: 'Main moved',
-    impl: IMPL,
-    checks: FIXED,
-    review: FIXED,
-    main: COMBINED,
-    merged: DASH,
-    handled: DASH,
-    cents: 39,
-    stamped: false,
-    hint: 'Main moved. Combined and re-tested.',
-  },
-  {
-    statusKind: 'landed',
-    status: '✓ Landed',
-    impl: IMPL,
-    checks: FIXED,
-    review: FIXED,
-    main: COMBINED,
-    merged: MERGED,
-    handled: HANDLED,
-    cents: 40,
-    stamped: true,
-    hint: 'Landed. Click a line to see that step.',
-  },
+type ReceiptCopy = HomeCopy['replay']['receipt']
+
+/**
+ * What each step is, apart from its words: the status kind, the cost so far and whether the stamp is on.
+ * Every step is `running` or later: `--signal` means a person is being waited on now (site.css),
+ * and no step is that. Nothing waits on a click: the change lands on its own in scene 5.
+ */
+const SHAPES: readonly {
+  statusKind: ReceiptStatus
+  impl: boolean
+  checks: boolean
+  review: boolean
+  main: boolean
+  landed: boolean
+  cents: number
+}[] = [
+  { statusKind: 'queued', impl: false, checks: false, review: false, main: false, landed: false, cents: 0 },
+  { statusKind: 'running', impl: true, checks: false, review: false, main: false, landed: false, cents: 14 },
+  { statusKind: 'running', impl: true, checks: true, review: false, main: false, landed: false, cents: 23 },
+  { statusKind: 'running', impl: true, checks: true, review: true, main: false, landed: false, cents: 38 },
+  { statusKind: 'running', impl: true, checks: true, review: true, main: true, landed: false, cents: 39 },
+  { statusKind: 'landed', impl: true, checks: true, review: true, main: true, landed: true, cents: 40 },
 ]
 
-export function receiptAt(step: number): ReceiptState {
-  return STATES[Math.max(0, Math.min(STEPS, Math.trunc(step)))]!
+/** The six states of one dictionary, built once: a step asks for the same object every time it is read. */
+const STATES = new WeakMap<ReceiptCopy, readonly ReceiptState[]>()
+
+function statesOf(copy: ReceiptCopy): readonly ReceiptState[] {
+  const known = STATES.get(copy)
+  if (known) return known
+  const v = copy.values
+  const built = SHAPES.map((shape, at): ReceiptState => {
+    const words = copy.steps[at]!
+    return {
+      statusKind: shape.statusKind,
+      status: words.status,
+      impl: shape.impl ? v.impl : DASH,
+      checks: shape.checks ? v.fixed : DASH,
+      review: shape.review ? v.fixed : DASH,
+      main: shape.main ? v.combined : DASH,
+      merged: shape.landed ? v.merged : DASH,
+      handled: shape.landed ? v.handled : DASH,
+      cents: shape.cents,
+      stamped: shape.landed,
+      hint: words.hint,
+    }
+  })
+  STATES.set(copy, built)
+  return built
 }
+
+/** The state at a step, in the dictionary's words; a step outside 0–5 is the nearest one. */
+function stateAt(copy: ReceiptCopy, step: number): ReceiptState {
+  return statesOf(copy)[Math.max(0, Math.min(STEPS, Math.trunc(step)))]!
+}
+
+/** The English receipt's state at a step. */
+export const receiptAt = (step: number): ReceiptState => stateAt(HOME_COPY.en.replay.receipt, step)
 
 export const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`
 
-function propsAt(step: number): ReceiptProps {
-  const s = receiptAt(step)
+function propsAt(step: number, copy: ReceiptCopy): ReceiptProps {
+  const s = stateAt(copy, step)
   const row = (key: string, value: string, n: number, muted = false) => ({
     key,
     value,
@@ -142,23 +112,24 @@ function propsAt(step: number): ReceiptProps {
     live: true,
     announce: true,
     current: step,
-    issue: 'ISSUE #1 · CHAPTER-GARDEN',
-    title: 'Add a reading-time badge',
+    label: copy.label,
+    issue: copy.issue,
+    title: DEMO_TICKET.title,
     status: { kind: s.statusKind, text: s.status },
     rows: [
-      row('Implementation', s.impl, 1),
-      row('Tests', s.checks, 2),
-      row('AI review', s.review, 3),
-      row('Main moved', s.main, 4),
-      row('Merged', s.merged, 5),
-      row('Handled for you', s.handled, 5),
+      row(copy.rows.impl, s.impl, 1),
+      row(copy.rows.checks, s.checks, 2),
+      row(copy.rows.review, s.review, 3),
+      row(copy.rows.main, s.main, 4),
+      row(copy.rows.merged, s.merged, 5),
+      row(copy.rows.handled, s.handled, 5),
     ],
-    costLabel: 'RECORDED COST',
+    costLabel: copy.costLabel,
     cost: dollars(s.cents),
-    stamp: { text: 'LANDED', shown: s.stamped },
+    stamp: { kind: 'landed', text: copy.stamp, shown: s.stamped },
     footnote: (
       <>
-        <span className="tag ill">ILLUSTRATION</span> <span>{s.hint}</span>
+        <span className="tag ill">{copy.tag}</span> <span>{s.hint}</span>
       </>
     ),
   }
@@ -167,7 +138,7 @@ function propsAt(step: number): ReceiptProps {
 /** Pixels from the window's top: a scene's command crossing this line is that step reached. */
 const READ_LINE = 340
 
-export function ReplayReceipt() {
+export function ReplayReceipt({ copy }: { copy: ReceiptCopy }) {
   const [step, setStep] = useState(0)
 
   useEffect(() => {
@@ -201,8 +172,8 @@ export function ReplayReceipt() {
   }, [])
 
   return (
-    <aside className="tale-side" id="rp-side" aria-label="The receipt for this ticket, filling in as you scroll">
-      <Receipt {...propsAt(step)} />
+    <aside className="tale-side" id="rp-side" aria-label={copy.aside}>
+      <Receipt {...propsAt(step, copy)} />
     </aside>
   )
 }

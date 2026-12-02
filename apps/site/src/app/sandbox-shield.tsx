@@ -7,12 +7,23 @@
    the edge's tangent there — computed from the shield's path, so move a tag by moving the far end
    of its line and leave the mark alone. Classes and ids are prefixed because the site also loads
    the board's stylesheet, which owns `.chip`. */
-export function SandboxShield() {
+export type ShieldCopy = {
+  label: string
+  title: string
+  writes: string
+  checks: string
+  reviews: string
+  worktree: string
+  allowlist: string
+  blocked: string
+  stopped: string
+  allowed: string
+  tag: string
+}
+
+export function SandboxShield({ copy }: { copy: ShieldCopy }) {
   return (
-    <figure
-      className="home-shield"
-      aria-label="A shield around the agent's run; the hosts on the allowlist are reached from it, and the keys and config on the machine stay outside it"
-    >
+    <figure className="home-shield" aria-label={copy.label}>
       <svg viewBox="0 0 560 490" aria-hidden="true">
         <defs>
           <linearGradient id="home-shield-fill" x1="0" y1="0" x2="0" y2="1">
@@ -77,32 +88,32 @@ export function SandboxShield() {
           transform="translate(280 231) scale(.93) translate(-280 -231)"
         />
         <text className="home-shield-title" x="280" y="146" textAnchor="middle">
-          #42 &middot; ATTEMPT 1
+          {copy.title}
         </text>
         <circle className="home-shield-dot home-shield-d1" cx="198" cy="180" r="3.5" />
         <text className="home-shield-run" x="209" y="184">
           Claude Code
         </text>
         <text className="home-shield-role" x="364" y="184" textAnchor="end">
-          writes
+          {copy.writes}
         </text>
         <circle className="home-shield-dot home-shield-d2" cx="198" cy="212" r="3.5" />
         <text className="home-shield-run" x="209" y="216">
           pnpm test
         </text>
         <text className="home-shield-role" x="364" y="216" textAnchor="end">
-          checks
+          {copy.checks}
         </text>
         <circle className="home-shield-dot home-shield-d3" cx="198" cy="244" r="3.5" />
         <text className="home-shield-run" x="209" y="248">
           Codex
         </text>
         <text className="home-shield-role" x="364" y="248" textAnchor="end">
-          reviews
+          {copy.reviews}
         </text>
         <line className="home-shield-sep" x1="214" y1="268" x2="346" y2="268" />
         <text className="home-shield-title" x="280" y="292" textAnchor="middle">
-          IN ITS WORKTREE
+          {copy.worktree}
         </text>
         <g className="home-shield-chip home-shield-allowed">
           <rect x="0" y="40" width="167" height="30" rx="8" />
@@ -149,7 +160,7 @@ export function SandboxShield() {
           <rect className="home-shield-under-1" x="5" y="452" width="146" height="30" rx="8" />
           <rect x="0" y="448" width="146" height="30" rx="8" />
           <text className="home-shield-file" x="73" y="467.5" textAnchor="middle">
-            + your allowlist
+            {copy.allowlist}
           </text>
         </g>
         <g className="home-shield-chip">
@@ -207,18 +218,20 @@ export function SandboxShield() {
           <rect className="home-shield-under-1" x="379" y="452" width="176" height="30" rx="8" />
           <rect x="384" y="448" width="176" height="30" rx="8" />
           <text className="home-shield-file" x="472" y="467.5" textAnchor="middle">
-            + blocked by default
+            {copy.blocked}
           </text>
         </g>
       </svg>
       <div className="home-shield-legend" aria-hidden="true">
         <span>
-          <b className="home-shield-r">✕</b>stopped by the sandbox
+          <b className="home-shield-r">✕</b>
+          {copy.stopped}
         </span>
         <span>
-          <b className="home-shield-g">✓</b>on the allowlist
+          <b className="home-shield-g">✓</b>
+          {copy.allowed}
         </span>
-        <span className="home-shield-t">ILLUSTRATION</span>
+        <span className="home-shield-t">{copy.tag}</span>
       </div>
     </figure>
   )
