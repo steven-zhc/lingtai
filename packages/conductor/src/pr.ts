@@ -624,8 +624,8 @@ const FIX_SKEW_MS = 60 * 60_000
  * **A red that survived the re-run opens one `lingtai:pr-fix` ticket for the head** (0131 §6 items 3 and 4), carrying the
  * failure that was read. Answers the words to add to the `ci-red` wait's detail: empty when a ticket exists or was opened,
  * and the reason when none can be (a project without GitHub issues, a log that could not be read). A look or a create that
- * *failed* answers `{ retry }` instead: that is not a reason to wait, and the step answers `again`, so the next sweep —
- * the PR is still In progress — walks `ci` and lands here again. It never fails.
+ * *failed* answers `{ retry }` instead: the step puts it in the `ci-red` wait's detail, and *Check again* walks `ci`
+ * and lands here again. It never fails.
  *
  * **Once per head**: `PrFixOpening` is recorded before anything is created and `PrFixOpened` after; from the create to the
  * append nothing can interrupt, since a create already sent cannot be taken back. A restart between the two finds the
@@ -871,13 +871,13 @@ const ciStep: PrStep = {
             }`
             // Here and not after the wait: a PR that waits is no longer walked, so *Check again* is what comes back to this.
             const opened = yield* openPrFix({ project, n, target, recipe, github, ports, detail })
-            // A failed look or create is no verdict on the head: nothing waits, so the next sweep walks `ci` again and
-            // lands here, where the recorded intent finds an issue created meanwhile by its marker.
-            if (typeof opened !== 'string') {
-              ports.log?.(`pr ${project} PR #${hostNumber}: ${opened.retry}; the next sweep tries again`)
-              return { kind: 'again' } as StepAnswer
-            }
-            const opening = opened
+            // A failed look or create still waits on `ci-red`, with the failure in the detail: a PR that is not waiting would
+            // show In progress and offer nobody *Check again*, and a denied create would be retried on every sweep, in silence.
+            // *Check again* (`lingtai pr retry`) walks `ci` again and lands here, where the recorded intent finds an issue
+            // created meanwhile by its marker.
+            if (typeof opened !== 'string')
+              ports.log?.(`pr ${project} PR #${hostNumber}: ${opened.retry}; Check again tries once more`)
+            const opening = typeof opened === 'string' ? opened : ` — no pr-fix opened, ${opened.retry}`
             return { kind: 'wait', reason: 'ci-red', detail: `${detail}${opening}`, headSha: target } as StepAnswer
           }
           case 'none-started':

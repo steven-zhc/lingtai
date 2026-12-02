@@ -821,17 +821,19 @@ describe('a red that survives the re-run opens a pr-fix, once per head (0131 §6
     expect(opened?.data).toEqual({ headSha: FROZEN, issue: 100 })
   })
 
-  it('a create the host refuses, with nothing found, waits on nothing and the next sweep tries once more', async () => {
+  it('a create the host refuses, with nothing found, waits on ci-red naming the failure, and Check again tries once more', async () => {
     const store = await frozen()
     const w = read([withId('unit', 'failure')])
     w.issues.createMode = 'refused'
     await serve(ports(store, w, recipeWith()))
     let s = reducePr(await store.read(prStream('lingtai', 1)))
-    expect(s.status).toBe('in-progress')
-    expect(s.wait).toBeNull()
+    expect(s.status).toBe('waiting')
+    expect(s.wait).toMatchObject({ step: 'ci', reason: 'ci-red' })
+    expect(s.wait?.detail).toContain('could not open the pr-fix')
     expect(await events(store, 'PrFixOpened')).toHaveLength(0)
 
     w.issues.createMode = undefined
+    await again(store)
     await serve(ports(store, w, recipeWith()))
     s = reducePr(await store.read(prStream('lingtai', 1)))
     expect(s.prFixes[FROZEN]?.issue).toBe(100)
@@ -840,17 +842,19 @@ describe('a red that survives the re-run opens a pr-fix, once per head (0131 §6
     expect(await events(store, 'PrFixOpening')).toHaveLength(1)
   })
 
-  it('a look that fails creates nothing, waits on nothing, and the next sweep opens the pr-fix', async () => {
+  it('a look that fails creates nothing, waits on ci-red naming the failure, and Check again opens the pr-fix', async () => {
     const store = await frozen()
     const w = read([withId('unit', 'failure')])
     w.issues.listFails = 'rate limited'
     await serve(ports(store, w, recipeWith()))
     let s = reducePr(await store.read(prStream('lingtai', 1)))
-    expect(s.status).toBe('in-progress')
-    expect(s.wait).toBeNull()
+    expect(s.status).toBe('waiting')
+    expect(s.wait).toMatchObject({ step: 'ci', reason: 'ci-red' })
+    expect(s.wait?.detail).toContain('could not look for an existing pr-fix')
     expect(w.issues.creates).toBe(0)
 
     w.issues.listFails = undefined
+    await again(store)
     await serve(ports(store, w, recipeWith()))
     s = reducePr(await store.read(prStream('lingtai', 1)))
     expect(s.prFixes[FROZEN]?.issue).toBe(100)
@@ -875,8 +879,13 @@ describe('a red that survives the re-run opens a pr-fix, once per head (0131 §6
     w.issues.createMode = 'denied'
     await serve(ports(store, w, recipeWith()))
     const s = reducePr(await store.read(prStream('lingtai', 1)))
-    expect(s.status).toBe('in-progress')
-    expect(s.wait).toBeNull()
+    expect(s.status).toBe('waiting')
+    expect(s.wait).toMatchObject({ step: 'ci', reason: 'ci-red' })
+    expect(s.wait?.detail).toContain('could not open the pr-fix')
+    // Not retried by the sweep: the wait ends the walk until Check again.
+    const creates = w.issues.creates
+    await serve(ports(store, w, recipeWith()))
+    expect(w.issues.creates).toBe(creates)
   })
 
   it('one unread check: no PrFixOpening, no create, and the wait names the check and its reason', async () => {
