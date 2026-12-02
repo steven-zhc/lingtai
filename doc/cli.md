@@ -712,7 +712,7 @@ lingtai account lift github
 | remove orphan worktrees and run logs no longer owed | [lingtai clean](#lingtai-clean) |
 | how far projections lag, and rebuild one | [lingtai projection](#lingtai-projection) |
 | the events this version writes, by step | [lingtai events](#lingtai-events) |
-| set the token a sandboxed Claude Code or Copilot run holds | [lingtai token](#lingtai-token) |
+| set the Claude, Copilot or Codex credential a sandboxed run holds | [lingtai token](#lingtai-token) |
 
 ### lingtai init
 
@@ -935,13 +935,14 @@ lingtai events TicketReleased --json
 
 ### lingtai token
 
-Set the token a sandboxed Claude Code or Copilot run holds.
+Set the Claude, Copilot or Codex credential a sandboxed run holds.
 
 Changes state.
 
 ```text
 lingtai token claude
-  Runs `claude setup-token` for you and writes what it prints to
+  Prints how to get the token first, then runs `claude setup-token` for
+  you and writes what it prints to
   claude.oauth_token in ~/.lingtai/config.yml (0600), keeping every other
   key. If that cannot be read from its output, asks you to paste the
   token at a hidden prompt. A token already set is asked about: replace
@@ -952,15 +953,23 @@ lingtai token claude
   user-level CLAUDE.md, skills/ and agents/, but no MCP servers, plugins,
   settings.json or login.
 lingtai token copilot
-  Asks, at a hidden prompt, for a fine-grained personal access token
+  Prints how to get the token first and offers to open the GitHub new-token
+  page in your browser. Asks, at a hidden prompt, for a fine-grained
+  personal access token
   (github_pat_…) with the Copilot Requests permission and writes it to
   copilot.github_token in ~/.lingtai/config.yml (0600), keeping every other
   key. A classic ghp_ token, which Copilot ignores, is refused by name.
   LINGTAI_COPILOT_GITHUB_TOKEN, when exported, wins over the file. Needs a
   terminal. The token is never printed, logged or put on a command line.
+lingtai token codex
+  Prints how Codex signs in, runs `codex login` with your terminal, then
+  reads `codex login status` and says whether you are signed in. Codex
+  keeps the login; Lingtai stores nothing. Asks first when already signed
+  in. Needs a terminal.
 ```
 
 ```sh
 lingtai token claude
 lingtai token copilot
+lingtai token codex
 ```

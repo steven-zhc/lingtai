@@ -34,6 +34,7 @@ const PID = 4242
 const stubChild = (pid: number | null = PID) =>
   Object.assign(new EventEmitter(), {
     pid: pid ?? undefined,
+    stdin: new PassThrough(),
     stdout: new PassThrough(),
     stderr: new PassThrough(),
     kill: vi.fn(),

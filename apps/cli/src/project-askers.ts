@@ -399,18 +399,18 @@ const askRegister = (
     kept: string
   },
 ): Effect.Effect<Answered, unknown> => {
-  const lands = `an attempt lands on ${input.base || 'the base branch'} with no one asking`
+  const lands = `each change lands on ${input.base || 'the base branch'} without anyone approving it`
   const asks =
     input.unseenEmptyBuild && input.unseenUnattended
-      ? `nothing checks a diff before review, and ${lands}`
+      ? `no checks run on a change before review, and ${lands}`
       : input.unseenEmptyBuild
-        ? 'nothing checks a diff before review'
+        ? 'no checks run on a change before review'
         : lands
   return questionEffect(world, {
     name: 'registering with these defaults',
     flag: '--defaults, or --build <cmd>|none and --land <branch>|hold to choose explicitly',
     given: input.given,
-    prompt: `${asks} — register anyway?`,
+    prompt: `${asks} — add this project anyway?`,
     choices: ['yes', 'no'],
     fallback: 'yes',
     kept: input.kept,

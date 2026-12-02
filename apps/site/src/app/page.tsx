@@ -70,7 +70,7 @@ export function HomePage({ books }: { books: Books | null }) {
           <div className="hero-row">
             <section className="hero" aria-labelledby="hero-title">
               <div className="hero-copy">
-                <p className="kicker">For Claude Code and Codex</p>
+                <p className="kicker">For Claude Code, Codex and Copilot</p>
                 <h1 id="hero-title">Agents do the work. Lingtai keeps the books.</h1>
                 <p className="lede">
                   The agent writes the change. Your checks and an AI review decide whether it lands &mdash; and every
@@ -189,7 +189,7 @@ export function HomePage({ books }: { books: Books | null }) {
                   Every run is sandboxed. <span className="accent">Your keys stay yours.</span>
                 </h2>
                 <p className="sandbox-sub">
-                  Claude Code, Codex and your checks run in one sandbox, so you can leave it overnight.
+                  Claude Code, Codex, Copilot and your checks run in one sandbox, so you can leave it overnight.
                 </p>
                 <ul className="sandbox-labels">
                   <li>No keys</li>
@@ -228,6 +228,7 @@ export function HomePage({ books }: { books: Books | null }) {
                     <span className="why-alone">THE AGENT ALONE</span>
                     <span className="why-chip">Claude Code</span>
                     <span className="why-chip">Codex</span>
+                    <span className="why-chip">Copilot</span>
                   </figcaption>
                   <div className="vsm">
                     <p className="vsm-k">You file a ticket…</p>
@@ -269,6 +270,7 @@ export function HomePage({ books }: { books: Books | null }) {
                     <span className="why-with">WITH LINGTAI</span>
                     <span className="why-chip">Claude Code</span>
                     <span className="why-chip">Codex</span>
+                    <span className="why-chip">Copilot</span>
                     <span className="why-chip">+ your rules</span>
                   </figcaption>
                   <div className="vsm">
@@ -307,7 +309,7 @@ export function HomePage({ books }: { books: Books | null }) {
                   <thead>
                     <tr>
                       <td />
-                      <th scope="col">Claude Code · Codex alone</th>
+                      <th scope="col">Claude Code · Codex · Copilot alone</th>
                       <th scope="col">With Lingtai</th>
                     </tr>
                   </thead>
@@ -344,88 +346,150 @@ export function HomePage({ books }: { books: Books | null }) {
                 You decide when <code>main</code> moves.
               </h2>
               <p className="sub">
-                <code>lingtai add</code> asks <em>Does anyone else work on this repository?</em> Press Enter for team —
+                <code>lingtai init</code> asks <em>Does anyone else work on this repository?</em> Press Enter for team —
                 the default, even when it is only you.
               </p>
             </div>
             <div className="mode-pair">
               <article className="mode-card">
-                <h3 className="mode-name">Solo</h3>
-                <ol className="mode-flow">
-                  <li>
-                    <code>ticket</code>
-                  </li>
-                  <li>
-                    <code>main</code>
-                  </li>
-                </ol>
-                <p className="mode-note">
-                  <code>lingtai-base</code> for a local project
-                </p>
-                <p>Each ticket lands by itself once its checks pass, and the ticket closes.</p>
-                <p className="mode-for">
-                  <b>For:</b> just you, and you trust the checks.
-                </p>
+                <div className="mode-title-row">
+                  <h3 className="mode-name">Solo</h3>
+                  <code className="mode-flag">--mode solo</code>
+                </div>
+                <p className="mode-promise">Each ticket lands on main by itself.</p>
+                <div className="mode-graph">
+                  <svg viewBox="0 0 520 150" aria-hidden="true" focusable="false">
+                    <line x1="30" y1="60" x2="490" y2="60" className="mg-rail" />
+                    <circle cx="60" cy="60" r="7" className="mg-dot-hollow" />
+                    <circle cx="200" cy="60" r="9" className="mg-dot" />
+                    <circle cx="330" cy="60" r="9" className="mg-dot" />
+                    <circle cx="460" cy="60" r="9" className="mg-dot" />
+                    <path
+                      d="M195.500 60.500l3 3 5.500-6M325.500 60.500l3 3 5.500-6M455.500 60.500l3 3 5.500-6"
+                      className="mg-check"
+                    />
+                  </svg>
+                  <span className="mg-label mg-mono" style={{ left: '5.8%', top: '22%' }}>
+                    main
+                  </span>
+                  <span className="mg-label mg-tick" style={{ left: '38.5%', top: '50%' }}>
+                    #1
+                  </span>
+                  <span className="mg-label mg-tick" style={{ left: '63.5%', top: '50%' }}>
+                    #2
+                  </span>
+                  <span className="mg-label mg-tick" style={{ left: '88.5%', top: '50%' }}>
+                    #3
+                  </span>
+                  <span className="mg-cap" style={{ left: '5.8%', top: '78%' }}>
+                    checks and an AI review pass → it lands, and the ticket closes
+                  </span>
+                </div>
+                <dl className="mode-rows">
+                  <div>
+                    <dt>You review</dt>
+                    <dd>nothing per ticket — your checks and the review decide</dd>
+                  </div>
+                  <div>
+                    <dt>For</dt>
+                    <dd>just you, on a project whose checks you trust</dd>
+                  </div>
+                </dl>
               </article>
               <article className="mode-card mode-card-team">
-                <h3 className="mode-name">
-                  Team <span className="mode-tag">default</span>
-                </h3>
-                <ol className="mode-flow">
-                  <li>
-                    <code>ticket</code>
-                  </li>
-                  <li>
-                    <code>your branch</code>
-                  </li>
-                  <li>
-                    <code>draft</code>
-                  </li>
-                  <li>
-                    <code>PR</code>
-                  </li>
-                  <li>
-                    <code>main</code>
-                  </li>
-                </ol>
-                <p>
-                  Tickets land on your own branch with nobody watching. You submit what has gathered there as one PR,
-                  and <code>main</code> moves only when you merge it.
-                </p>
-                <p className="mode-for">
-                  <b>For:</b> reviewing one PR, as you would a colleague&rsquo;s, and a <code>main</code> whose history
-                  is one merge commit per PR.
-                </p>
+                <div className="mode-title-row">
+                  <h3 className="mode-name">Team</h3>
+                  <span className="mode-tag">default</span>
+                  <code className="mode-flag">--mode team</code>
+                </div>
+                <p className="mode-promise">Tickets gather on your branch. main moves when you merge one PR.</p>
+                <div className="mode-graph mode-graph-team">
+                  <svg viewBox="0 0 520 180" aria-hidden="true" focusable="false">
+                    <line x1="30" y1="36" x2="490" y2="36" className="mg-rail" />
+                    <line x1="90" y1="100" x2="400" y2="100" className="mg-rail mg-rail-branch" />
+                    <path d="M60 36 C60 76 70 100 100 100" className="mg-curve" />
+                    <rect x="150" y="76" width="240" height="62" rx="12" className="mg-box" />
+                    <path d="M390 100 C430 100 460 80 460 36" className="mg-curve mg-curve-merge" />
+                    <circle cx="60" cy="36" r="7" className="mg-dot-hollow" />
+                    <circle cx="190" cy="100" r="9" className="mg-dot" />
+                    <circle cx="270" cy="100" r="9" className="mg-dot" />
+                    <circle cx="350" cy="100" r="9" className="mg-dot" />
+                    <circle cx="460" cy="36" r="13" className="mg-dot-merge" />
+                  </svg>
+                  <span className="mg-label mg-mono" style={{ left: '5.8%', top: '5%' }}>
+                    main
+                  </span>
+                  <span className="mg-label mg-mono mg-accent" style={{ left: '5.8%', top: '59%' }}>
+                    your branch
+                  </span>
+                  <span className="mg-label mg-tick" style={{ left: '36.5%', top: '63%' }}>
+                    #1
+                  </span>
+                  <span className="mg-label mg-tick" style={{ left: '51.9%', top: '63%' }}>
+                    #2
+                  </span>
+                  <span className="mg-label mg-tick" style={{ left: '67.3%', top: '63%' }}>
+                    #3
+                  </span>
+                  <span className="mg-label mg-box-label" style={{ left: '29%', top: '31%' }}>
+                    one PR · 3 tickets
+                  </span>
+                  <span className="mg-cap" style={{ left: '29%', top: '79%' }}>
+                    landed, nobody watching
+                  </span>
+                  <span className="mg-label mg-merge" style={{ left: '88.5%', top: '5%' }}>
+                    you merge
+                  </span>
+                </div>
+                <dl className="mode-rows">
+                  <div>
+                    <dt>You review</dt>
+                    <dd>one PR, as you would a colleague&rsquo;s</dd>
+                  </div>
+                  <div>
+                    <dt>For</dt>
+                    <dd>any shared repository, and a main with one merge commit per PR</dd>
+                  </div>
+                </dl>
               </article>
             </div>
-            <div className="mode-use">
-              <h3 className="mode-use-title">Team, in use</h3>
-              <ul className="mode-use-list">
+            <div className="mode-day">
+              <div className="mode-day-head">
+                <h3 className="mode-day-title">A day in team mode</h3>
+                <a className="link" href="/docs/team/">
+                  How team mode works →
+                </a>
+              </div>
+              <ol className="mode-steps">
                 <li>
-                  <b>Take.</b> On GitHub a ticket is taken once it is assigned to you; in a local project every ticket
-                  is yours.
+                  <span className="mode-step-n">1</span>
+                  <b>Take</b>
+                  <p>An issue assigned to you is taken. Nobody else&rsquo;s.</p>
                 </li>
                 <li>
-                  <b>Submit.</b> Read your branch, then <code>lingtai pr submit</code>; Lingtai writes the PR&rsquo;s
-                  title and summary.
+                  <span className="mode-step-n">2</span>
+                  <b>Land</b>
+                  <p>Checks and review pass; it lands on your branch.</p>
                 </li>
                 <li>
-                  <b>Change.</b> On the PR&rsquo;s page choose <em>New pr-fix ticket</em>; the fix is another commit on
-                  the same PR.
+                  <span className="mode-step-n">3</span>
+                  <b>Submit</b> <code>lingtai pr submit</code>
+                  <p>Lingtai writes the PR&rsquo;s title and summary.</p>
                 </li>
                 <li>
-                  <b>Red.</b> A conflict with <code>main</code>, or a build that fails after merging it, goes to an
-                  agent first and to you only when the agent cannot mend it. A red CI run comes straight to you: fix it,
-                  then run <code>lingtai pr retry</code>.
+                  <span className="mode-step-n mode-step-last">4</span>
+                  <b>Merge</b>
+                  <p>You merge it on GitHub, with a merge commit.</p>
                 </li>
-                <li>
-                  <b>Merge.</b> With a merge commit, never a squash: Lingtai cannot see a squashed PR as merged, so it
-                  would stay <em>In review</em>.
-                </li>
-              </ul>
-              <a className="link" href="/docs/team/">
-                How team mode works →
-              </a>
+              </ol>
+              <p className="mode-day-foot">
+                <span>
+                  <b>Want a change?</b> <em>New pr-fix ticket</em> on the PR page — another commit on the same PR.
+                </span>
+                <span>
+                  <b>CI red?</b> Fix it, then <code>lingtai pr retry</code>.
+                </span>
+              </p>
             </div>
           </section>
 

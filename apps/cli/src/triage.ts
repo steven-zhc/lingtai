@@ -12,9 +12,11 @@
  * test needs none of the real ones. `daemonTriagePorts` wires the production
  * ports for the daemon in this file.
  */
-import { createRuntime, runtimeVersionOfEffect, type Runtime, type RunOutcome } from '@lingtai/agent'
+import { homedir } from 'node:os'
+
+import { createRuntime, runtimeVersionOfEffect, type RunSandbox, type Runtime, type RunOutcome } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
-import { diffBaseShaOf } from '@lingtai/conductor'
+import { decidePassSandbox, diffBaseShaOf, runtimesOf } from '@lingtai/conductor'
 import type { TicketListing } from '@lingtai/conductor/discover'
 import { readingFor } from '@lingtai/conductor/discuss'
 import { githubClientForEffect, projectClientEffect } from '@lingtai/conductor/filter'
@@ -70,7 +72,7 @@ import {
   type TriageResult,
   type WaitReason,
 } from '@lingtai/domain/wait'
-import { hasGitHubAuth } from '@lingtai/env'
+import { hasGitHubAuth, stateDir } from '@lingtai/env'
 import {
   eventStore,
   log as processLog,
@@ -96,6 +98,8 @@ import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, Semaphore } from
 
 import { prepare } from './discuss.ts'
 import { lift } from './exit.ts'
+import { runSandboxOf } from './run-sandbox.ts'
+import { processSandbox } from './sandbox.ts'
 import { catchUpSplits, onSplitStarted, type SplitPorts } from './split-run.ts'
 import { prepareTriageCheckout, type Checkout } from './triage-checkout.ts'
 
@@ -705,6 +709,22 @@ export function daemonTriagePorts(
           snapshots: processLog.snapshots,
           writer,
           runtime: createRuntime,
+          sandboxFor: (project, runtime, cwd, runId) =>
+            Effect.gen(function* () {
+              const state = yield* readProjectEffect(project)
+              if (state === null) return yield* Effect.fail(new Error(`${project} has no registered project`))
+              const { recipe } = yield* currentRecipeEffect(state)
+              const pass = yield* decidePassSandbox(recipe.sandbox, processSandbox)
+              return runSandboxOf(pass, {
+                project,
+                runtime,
+                codexNamed: runtimesOf(recipe).includes('codex'),
+                worktree: cwd,
+                runId,
+                home: stateDir(),
+                hostHome: homedir(),
+              })
+            }).pipe(Effect.mapError((e) => (e instanceof Error ? e : new Error(String(e))))),
           remote: { refSha: remoteRefSha },
           mirror: {
             refSha: refShaStrictEffect,
@@ -790,6 +810,18 @@ const clip = (text: string): string => cut(text)
 export interface TriagePorts extends SnapshotReadOptions {
   store: EventStore
   runtime(agent: DiscussAgent, options: { tools: 'none' | 'full' }): Runtime
+  /**
+   * The recipe's own sandbox decision for one round's run (0127), as the PR summary's is: `undefined` only where the
+   * recipe turned the sandbox off or the runtime cannot be wrapped. **Required, and never answering `undefined` for a
+   * failure** — an unregistered project or an unreadable recipe fails, because `undefined` here is an unsandboxed run.
+   * `cwd` is the chat directory or the checkout, `runId` that round's run id.
+   */
+  sandboxFor(
+    project: string,
+    runtime: DiscussAgent,
+    cwd: string,
+    runId: string,
+  ): Effect.Effect<RunSandbox | undefined, unknown>
   /** The remote itself, read when an answer is acted on: a failed read fails the act, and is never "unchanged". */
   remote: { refSha(input: { project: string; ref: string }): Effect.Effect<string, unknown> }
   mirror: {
@@ -1424,6 +1456,11 @@ const waitTriageWithin = (
                   ? '\n\nInspect the checked-out files directly with your CLI tools before answering. This checkout is disposable; give one final triage answer without requesting mirror-served files.'
                   : '')
 
+              const runId = `${containmentId(request.waitId)}:${attempt}:${round}`
+              // Decided before the `Prompted` record, so a failing port leaves no prompt without a `RunSpent`. A failure
+              // here ends the triage `crashed`; it is never answered as "unsandboxed".
+              const sandbox = yield* guard(deps.sandboxFor(project, request.triage.agent, cwd, runId))
+
               // Before the call, so a crash or a kill still leaves the prompt on the log
               // (#923). Tagged as the round's `RunSpent` is.
               const triageEnv = checkout?.env ?? runnableEnv({})
@@ -1443,7 +1480,8 @@ const waitTriageWithin = (
               // The wall reaches the runtime as `request.signal` (#1065), not as an interruption.
               const outcome = yield* runtime
                 .run({
-                  runId: `${containmentId(request.waitId)}:${attempt}:${round}`,
+                  ...(sandbox === undefined ? {} : { sandbox }),
+                  runId,
                   cwd,
                   prompt,
                   ...(call.model === undefined ? {} : { model: call.model }),

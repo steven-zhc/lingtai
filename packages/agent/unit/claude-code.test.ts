@@ -240,6 +240,7 @@ describe('a stopped run signals its whole process group (#606)', () => {
   const harness = () => {
     const child = Object.assign(new EventEmitter(), {
       pid: PID,
+      stdin: new PassThrough(),
       stdout: new PassThrough(),
       stderr: new PassThrough(),
       kill: vi.fn(),
@@ -337,5 +338,78 @@ describe('a stopped run signals its whole process group (#606)', () => {
     await h.started
     expect(h.calls).toEqual([])
     expect(h.outcome()?.failure).toBeNull()
+  })
+})
+
+describe('the prompt reaches claude on stdin, not in argv (#1629)', () => {
+  const drive = async (prompt: string, over: (child: EventEmitter & { stdin: PassThrough }) => void) => {
+    const stdin = new PassThrough()
+    const child = Object.assign(new EventEmitter(), {
+      pid: 4242,
+      stdin,
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      kill: vi.fn(),
+    })
+    const written: Buffer[] = []
+    stdin.on('data', (d: Buffer) => written.push(d))
+    let stdinEnded = false
+    stdin.on('end', () => (stdinEnded = true))
+    const notes: Array<[string, string]> = []
+    let spawnArgs: readonly string[] = []
+    let stdio: unknown
+    const runtime = createClaudeCodeRuntime({
+      spawn: ((_c: string, a: readonly string[], o: { stdio: unknown }) => {
+        spawnArgs = a
+        stdio = o.stdio
+        setImmediate(() => over(child))
+        return child
+      }) as unknown as typeof spawn,
+    })
+    const req = {
+      runId: 'r1',
+      cwd: '/tmp',
+      prompt,
+      settingsPath: '/tmp/s.json',
+      env: {},
+      limits: { wallMs: 1_000 },
+      log: { note: (k: string, line: string) => void notes.push([k, line]) },
+    } as unknown as Parameters<typeof runtime.run>[0]
+    const outcome = await Effect.runPromise(runtime.run(req))
+    return {
+      outcome,
+      spawnArgs,
+      stdio,
+      notes,
+      stdinEnded: () => stdinEnded,
+      written: () => Buffer.concat(written).toString('utf8'),
+      described: runtime.invocation!(req).args,
+    }
+  }
+
+  it('spawns with a stdin pipe, flags only in argv, and writes the whole prompt then ends it', async () => {
+    const r = await drive('fix the thing', (c) => c.emit('close', 0, null))
+    expect(r.stdio).toEqual(['pipe', 'pipe', 'pipe'])
+    expect(r.spawnArgs).toContain('-p')
+    expect(r.spawnArgs).not.toContain('fix the thing')
+    expect(r.written()).toBe('fix the thing')
+    expect(r.stdinEnded()).toBe(true)
+    expect([...r.described]).toEqual([...r.spawnArgs])
+    expect(r.described).not.toContain('<prompt: recorded as RunPrompted>')
+  })
+
+  it('writes a 200 KB prompt whole', async () => {
+    const prompt = 'x'.repeat(200 * 1024)
+    const r = await drive(prompt, (c) => c.emit('close', 0, null))
+    expect(r.written()).toBe(prompt)
+  })
+
+  it('does not throw when the child closes stdin early; the outcome is the child exit', async () => {
+    const r = await drive('p', (c) => {
+      c.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))
+      c.emit('close', 1, null)
+    })
+    expect(r.outcome.failure?.kind).toBe('crash')
+    expect(r.notes.filter(([k]) => k === 'stdin')).toHaveLength(1)
   })
 })

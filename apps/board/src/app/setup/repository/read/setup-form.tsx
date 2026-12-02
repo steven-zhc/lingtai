@@ -328,7 +328,7 @@ export function SetupForm({ view }: { view: ReadView }) {
               {checks
                 .filter((c) => c.ticked)
                 .map((c) => c.run)
-                .join(' · ') || 'none — nothing checks a diff before review'}
+                .join(' · ') || 'none — no checks run on a change before review'}
             </span>
           }
           editor={

@@ -102,12 +102,12 @@ describe("the home page's argument", () => {
     expect(bar).toMatch(/<summary>Docs<\/summary>/)
     const menu = bar.slice(bar.indexOf('<details'), bar.indexOf('</details>'))
     const hrefs = [...menu.matchAll(/href="([^"]*)"/g)].map((m) => m[1])
-    // #1061: tutorial-more is public but is reached from the tutorial, not the menu; #1295: so is when-it-fails, listed in the Guides; #1330: and upgrading-to-0.16; #1343: and team, which the tutorial ends on; #1380: and board, reached through the book; #1383: and tickets, the same; #1410: and solo; #1382: and connect-github; #1386: and checks-and-spend; #1539: and agents.
+    // #1061: tutorial-more is public but is reached from the tutorial, not the menu; #1295: so is when-it-fails, listed in the Guides; #1330: and upgrading-to-0.16; #1343: and team, which the tutorial ends on; #1380: and board, reached through the book; #1383: and tickets, the same; #1410: and solo; #1626: and local, which replaced connect-github (#1382) as chapter 3; #1386: and checks-and-spend; #1539: and agents.
     const inMenu = PUBLIC_SLUGS.filter(
       (s) =>
         s !== 'tutorial-more' &&
         s !== 'team' &&
-        s !== 'connect-github' &&
+        s !== 'local' &&
         s !== 'when-it-fails' &&
         s !== 'upgrading-to-0.16' &&
         s !== 'board' &&
@@ -140,7 +140,7 @@ describe("the home page's argument", () => {
       'tutorial',
       'tutorial-more',
       'team',
-      'connect-github',
+      'local',
       'concepts',
       'board',
       'tickets',
@@ -243,6 +243,13 @@ describe("the home page's argument", () => {
     expect(text).not.toContain('creates the GitHub App')
     expect(text).not.toContain('touch the same file')
     expect(text).not.toMatch(/\b0\.11\b/)
+  })
+
+  it('names Copilot beside Claude Code and Codex, and never names ACP', async () => {
+    const text = flat(await prose())
+    expect(text).toContain('For Claude Code, Codex and Copilot')
+    expect(text).toContain('Claude Code · Codex · Copilot alone')
+    expect(text).not.toContain('ACP')
   })
 
   it('says the slogan in the title and the description, and not "one at a time"', async () => {

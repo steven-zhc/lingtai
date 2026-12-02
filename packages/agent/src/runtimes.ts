@@ -111,6 +111,10 @@ export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> 
     createClaudeCodeRuntime({
       ...(options.binary === undefined ? {} : { binary: options.binary }),
       permissionMode: options.tools === 'none' ? 'default' : 'bypassPermissions',
+      // #1628: a tool-free run reads only its `--settings` file and its prompt. Without
+      // this the operator's user-level hooks can rewrite the prompt (a 105 KB brief
+      // reached the model as a 2 KB preview). `full` is left alone.
+      ...(options.tools === 'none' ? { extraArgs: ['--setting-sources', 'project,local', '--strict-mcp-config'] } : {}),
     }),
   codex: (options = {}) => {
     /**

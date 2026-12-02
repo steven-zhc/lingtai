@@ -8,3 +8,8 @@
 /doc/the-pass.zh.html  /doc/the-attempt.zh.html  301
 /doc/the-pass          /doc/the-attempt          301
 /doc/the-pass.zh       /doc/the-attempt.zh       301
+#
+# `connect-github` was chapter 3 until #1626; chapter 1 now holds its sign-in
+# lines and chapter 2 its reviews and CI.
+/docs/connect-github/  /docs/tutorial/  301
+/docs/connect-github   /docs/tutorial/  301
