@@ -278,6 +278,25 @@ export function TaskBody({
             compareUrl={task.ticket?.compareUrl ?? null}
             taskId={task.taskId}
             discussions={task.discussions}
+            record={
+              <section className="record" data-rank="record">
+                <RecordTabRow
+                  taskId={task.taskId}
+                  attempts={task.runs.map((r) => ({
+                    attempt: r.attempt,
+                    outcome: r.outcome.state,
+                    cost: billText(r.costUsd, { width: 'word' }),
+                    costTitle: [`${billText(r.costUsd)}`, billTitle(r.costUsd)]
+                      .filter((x): x is string => x !== undefined)
+                      .join('\n'),
+                  }))}
+                  deciding={task.standing.state === 'blocked' ? (task.standing.deciding?.attempt ?? null) : null}
+                  events={task.events}
+                  fallback={defaultTabOf(task.standing, task.runs)}
+                />
+                <div className="rbody">{children}</div>
+              </section>
+            }
             totals={task.totals}
             firstClaimAt={task.runs[0]?.at ?? null}
             spend={spendCurrency}
@@ -293,24 +312,6 @@ export function TaskBody({
             held={task.held}
             now={now}
           />
-
-          <section className="record" data-rank="record">
-            <RecordTabRow
-              taskId={task.taskId}
-              attempts={task.runs.map((r) => ({
-                attempt: r.attempt,
-                outcome: r.outcome.state,
-                cost: billText(r.costUsd, { width: 'word' }),
-                costTitle: [`${billText(r.costUsd)}`, billTitle(r.costUsd)]
-                  .filter((x): x is string => x !== undefined)
-                  .join('\n'),
-              }))}
-              deciding={task.standing.state === 'blocked' ? (task.standing.deciding?.attempt ?? null) : null}
-              events={task.events}
-              fallback={defaultTabOf(task.standing, task.runs)}
-            />
-            <div className="rbody">{children}</div>
-          </section>
         </div>
       </main>
       <FooterFetched />

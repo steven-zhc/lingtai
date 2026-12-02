@@ -2045,19 +2045,21 @@ describe('the moves the column ends in', () => {
     )
 
     expect(html).toContain('class="sreading sreading--advised"')
-    expect(html.indexOf('repair this line')).toBeLessThan(html.indexOf('class="spair" data-rank="discussion"'))
-    expect(html.indexOf('class="spair" data-rank="discussion"')).toBeLessThan(html.indexOf('class="sresolutiongrid"'))
+    expect(html.indexOf('repair this line')).toBeLessThan(html.indexOf('class="sresolutiongrid"'))
     expect(html.indexOf('class="sresolutiongrid"')).toBeLessThan(html.indexOf('next attempt from base'))
+    // Discussion is the right column's last block, after the moves and the prompt (0118 §2).
+    expect(html.indexOf('next attempt from base')).toBeLessThan(html.indexOf('data-column="right"'))
+    expect(html.indexOf('data-column="right"')).toBeLessThan(html.indexOf('data-rank="discussion"'))
     expect(html.match(/class="chat /g)).toHaveLength(1)
   })
 
-  it('keeps Discussion before moves without inventing triage when none was declared', () => {
+  it('keeps Discussion in the right column without inventing triage when none was declared', () => {
     const html = render({ ...HELD, triageStatus: { _tag: 'NotDeclared' } }, OUTGOING)
 
     expect(html).not.toContain('class="triage-band')
     expect(html).not.toContain('sreading--advised')
     expect(html).toContain('No triage analysis for this decision')
-    expect(html.indexOf('class="spair" data-rank="discussion"')).toBeLessThan(html.indexOf('class="sresolutiongrid"'))
+    expect(html.indexOf('class="sresolutiongrid"')).toBeLessThan(html.indexOf('data-rank="discussion"'))
   })
 })
 

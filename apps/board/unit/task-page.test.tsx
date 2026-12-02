@@ -289,7 +289,8 @@ describe('after the move', () => {
     expect(html).not.toContain('waiting for a conductor to take it')
     expect(html).not.toContain('data-resolution=')
     expect(html.indexOf('data-rank="subject"')).toBeLessThan(html.indexOf('data-rank="after-move"'))
-    expect(html.indexOf('data-rank="after-move"')).toBeLessThan(html.indexOf('data-rank="where"'))
+    expect(html.indexOf('data-rank="after-move"')).toBeLessThan(html.indexOf('data-column="right"'))
+    expect(html.indexOf('data-column="right"')).toBeLessThan(html.indexOf('data-rank="where"'))
     expect(html).toContain('data-rank="record"')
   })
 
@@ -323,7 +324,7 @@ describe('after the move', () => {
     expect(html).toContain('Decided: Answer the question · by steven')
     expect(html).toContain('Note: Use the smaller change')
     expect(html).toContain('The ticket returned to the queue for a new attempt from base.')
-    expect(html.indexOf('data-rank="after-move"')).toBeLessThan(html.indexOf('data-rank="where"'))
+    expect(html.indexOf('data-rank="after-move"')).toBeLessThan(html.indexOf('data-column="right"'))
   })
 
   it('draws no body update record once the ticket has moved on', () => {
@@ -472,27 +473,82 @@ describe('unpushed work', () => {
 })
 
 /**
- * Each rank, in page order, with the words in it. The record is its row names
- * only: the record is consulted, and what is in it is not the arrangement.
+ * Each rank, in page order, with the words in it, cut at the two columns (0118 §2): the title's marks, then a
+ * `left:` group and a `right:` group, each in document order. The record is its row names only: the record is
+ * consulted, and what is in it is not the arrangement.
  */
 function arrangement(html: string): string {
+  const leftAt = html.indexOf('data-column="left"')
+  const rightAt = html.indexOf('data-column="right"')
   const marks = [...html.matchAll(/data-rank="([a-z-]+)"/g)]
-  return marks
-    .map((mark, i) => {
-      const next = marks[i + 1]?.index
-      // Up to the opening of the next rank's own element, not into it.
-      const chunk = html.slice(mark.index, next === undefined ? html.length : html.lastIndexOf('<', next))
-      if (mark[1] === 'record') {
-        return `record: ${[...chunk.matchAll(/class="rname">([^<]+)</g)].map((m) => m[1]).join(' · ')}`
+  const lines = marks.map((mark, i) => {
+    const next = marks[i + 1]?.index
+    // Up to the opening of the next rank's own element, not into it.
+    const at = mark.index ?? 0
+    // A column's own opening ends the chunk before it, so the title's line is the title's alone.
+    const edge = [leftAt, rightAt].find((x) => x > at)
+    const end = next === undefined ? html.length : html.lastIndexOf('<', next)
+    const chunk = html.slice(at, edge === undefined ? end : Math.min(end, html.lastIndexOf('<', edge)))
+    const group = leftAt < 0 || at < leftAt ? 'title' : at < rightAt ? 'left' : 'right'
+    if (mark[1] === 'record') {
+      return {
+        group,
+        line: `record: ${[...chunk.matchAll(/class="rname">([^<]+)</g)].map((m) => m[1]).join(' · ')}`,
       }
-      const text = chunk
-        .slice(chunk.indexOf('>') + 1)
-        .replace(/<[^>]*>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-      return `${mark[1]}: ${text}`
-    })
-    .join('\n')
+    }
+    const text = chunk
+      .slice(chunk.indexOf('>') + 1)
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    return { group, line: `${mark[1]}: ${text}` }
+  })
+  const of = (group: string) => lines.filter((l) => l.group === group).map((l) => l.line)
+  return [
+    ...of('title'),
+    'left:',
+    ...of('left').map((l) => `  ${l}`),
+    'right:',
+    ...of('right').map((l) => `  ${l}`),
+  ].join('\n')
+}
+
+/** The ranks in one column, in order, without their words. */
+function column(html: string, which: 'left' | 'right'): string[] {
+  const parts = arrangement(html).split(/\nleft:\n|\nright:\n/)
+  return (parts[which === 'left' ? 1 : 2] ?? '').split('\n').map((l) => l.trim().split(':')[0] ?? '')
+}
+
+function landedPage(): Page {
+  const events = [
+    e(RUN, 'RunStarted', { baseSha: BASE }),
+    e(RUN, 'RunFinished', { turns: 12, durationMs: 600_000, exitCode: 0 }),
+  ]
+  const own = [
+    e(ITEM, 'TicketClaimed', { runId: RUN }, '2026-09-14T04:00:00Z'),
+    e(ITEM, 'TicketLanded', { mergeCommit: HEAD, base: 'main' }, '2026-09-14T04:30:00Z'),
+  ]
+  return task(own, [presentAttemptEvents(claim, 1, events, { over: 'landed' })])
+}
+
+function queuedPage(): Page {
+  return task([], [], {
+    queued: {
+      position: 1,
+      inLine: 1,
+      notOffered: null,
+      runnableAt: null,
+      paused: false,
+      project: 'lingtai',
+      locks: [],
+      dependenciesUnread: null,
+      plan: null,
+      kind: null,
+      kinds: [],
+      behind: null,
+      problem: null,
+    },
+  })
 }
 
 /** Every class this palette paints brass. See `globals.css`'s `--signal`. */
@@ -512,15 +568,17 @@ describe('a blocked task', () => {
     expect(html).not.toMatch(/<summary[^>]*>prompt · /)
   })
 
-  it('puts Discussion between the reason and the moves on a blocked page', () => {
+  it('puts the reason, the moves and the record on the left and Discussion last on the right', () => {
     const html = page(blocked())
     const at = (rank: string) => html.indexOf(`data-rank="${rank}"`)
-    const order = ['state', 'why', 'discussion', 'moves', 'pair', 'record'].map(at)
-    expect(order.every((i) => i > -1)).toBe(true)
-    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    const left = ['why', 'moves', 'pair', 'record'].map(at)
+    expect(left.every((i) => i > -1)).toBe(true)
+    expect([...left].sort((a, b) => a - b)).toEqual(left)
+    expect(column(html, 'left')).toEqual(['why', 'resolutions', 'moves', 'pair', 'record'])
+    expect(column(html, 'right')).toEqual(['ticket', 'so-far', 'where', 'discussion'])
   })
 
-  it('reads an advised wait as ticket, where, triage, resolutions, record', () => {
+  it('reads an advised wait as triage, resolutions, record on the left and ticket, where on the right', () => {
     const t = blocked()
     const standing: TaskDetail['standing'] = {
       ...t.standing,
@@ -536,11 +594,18 @@ describe('a blocked task', () => {
       },
     }
     const html = page({ ...t, standing, want: 'Get the reviewer running' })
-    const positions = ['subject', 'where', 'triage', 'resolutions', 'record'].map((rank) =>
-      html.indexOf(`data-rank="${rank}"`),
-    )
-    expect(positions.every((position) => position >= 0)).toBe(true)
-    expect(positions).toEqual([...positions].sort((a, b) => a - b))
+    const orderOf = (ranks: string[], from: number, to: number) => {
+      const positions = ranks.map((rank) => html.indexOf(`data-rank="${rank}"`, from))
+      expect(positions.every((position) => position >= 0 && position < to)).toBe(true)
+      expect(positions).toEqual([...positions].sort((a, b) => a - b))
+    }
+    const rightAt = html.indexOf('data-column="right"')
+    // The left column is the state's panel, then the record; the right is the ticket, then where it is.
+    orderOf(['triage', 'resolutions', 'record'], html.indexOf('data-column="left"'), rightAt)
+    // An advised wait says what stopped in the triage panel, so *Where it is* has nothing to add (#1513).
+    orderOf(['ticket', 'so-far', 'discussion'], rightAt, html.length)
+    expect(html).not.toContain('data-rank="where"')
+    expect(html.indexOf('data-rank="subject"')).toBeLessThan(html.indexOf('data-column="left"'))
     expect(html.indexOf('Send Attempt 2')).toBeLessThan(html.indexOf('>Close</button>'))
     // The raw refusal is the deciding attempt's, in its tab, and not in the layout.
     expect(html).not.toContain('<pre class="sraw"')
@@ -575,7 +640,7 @@ describe('a blocked task', () => {
     const html = page(t)
     // No recommendation on this fixture, so there is no so-what element to end the slice on.
     expect(html).not.toContain('data-rank="so-what"')
-    const why = html.slice(html.indexOf('data-rank="why"'), html.indexOf('data-rank="discussion"'))
+    const why = html.slice(html.indexOf('data-rank="why"'), html.indexOf('data-rank="resolutions"'))
     expect(why).not.toContain('<pre class="sraw"')
     // The refusal is the attempt's: it is in that attempt's tab and not in the layout.
     expect(html).not.toContain('<pre class="sraw"')
@@ -656,7 +721,7 @@ describe('a running task', () => {
 
   it("follows the run's log inside the running panel, open, in the slot and the teal", () => {
     const html = page(running())
-    const panel = html.slice(html.indexOf('data-rank="running"'), html.indexOf('data-rank="discussion"'))
+    const panel = html.slice(html.indexOf('data-rank="running"'), html.indexOf('data-rank="record"'))
     expect(panel).toContain('class="alog slog running-log"')
     expect(panel).not.toContain('<details')
     expect(panel).not.toContain('no limit')
@@ -787,11 +852,12 @@ describe('the rail on the task page', () => {
     return task([e(ITEM, 'TicketClaimed', { runId: RUN }, '2026-09-14T08:40:00Z')], [run])
   }
 
-  const why = (html: string) => html.slice(html.indexOf('class="swhere"'), html.indexOf('data-rank="so-what"'))
-  const opening = (html: string) => {
-    const start = html.indexOf('class="swaiting-head"')
-    return html.slice(start, html.indexOf('</header>', start) + 9)
-  }
+  const why = (html: string) =>
+    html.slice(html.indexOf('class="swhere swhere--state'), html.indexOf('data-rank="so-what"'))
+  /** The title and the left column: where the rail is drawn (0118 §2). */
+  const opening = (html: string) => html.slice(html.indexOf('data-rank="subject"'), html.indexOf('data-column="right"'))
+  /** The right column: the ticket, its figures, where it is and Discussion. */
+  const rightColumn = (html: string) => html.slice(html.indexOf('data-column="right"'))
   /** The attempt's tab: where the record draws its rail now (#885). */
   const record = (t: Page) =>
     renderToStaticMarkup(
@@ -827,7 +893,7 @@ describe('the rail on the task page', () => {
     expect(rank).toMatch(/class="snow"[^>]*>\s*2m34s</)
     expect(rank).not.toContain(' / ')
     // The rail itself is not inside a disclosure.
-    const before = rank.slice(rank.lastIndexOf('<header'), rank.indexOf('class="seq"'))
+    const before = rank.slice(0, rank.indexOf('class="seq"'))
     expect(before).not.toMatch(/<details(?![^>]*open)(?:(?!<\/details>).)*$/s)
   })
 
@@ -872,7 +938,7 @@ describe('the rail on the task page', () => {
     expect(why(html)).not.toContain('class="seq"')
   })
 
-  it('places recognized context before the rail and keeps the generic link when context is absent', () => {
+  it('draws recognized context in the right column and keeps the generic link when context is absent', () => {
     const body = [
       '| | |',
       '|---|---|',
@@ -881,16 +947,17 @@ describe('the rail on the task page', () => {
       '| **Fix** | Put the rail below the context. |',
       '| **Watch out** | Keep the whole issue. |',
     ].join('\n')
-    const withContext = opening(page(blocked(), { body }))
+    // The context is the right column's ticket panel, and the rail is the left column's (0118 §2).
+    const withContext = rightColumn(page(blocked(), { body }))
     expect(withContext.indexOf('>Problem</h2>')).toBeLessThan(withContext.indexOf('>Want</h2>'))
     expect(withContext.indexOf('>Want</h2>')).toBeLessThan(withContext.indexOf('>Watch out</h2>'))
-    expect(withContext.indexOf('>Watch out</h2>')).toBeLessThan(withContext.indexOf('class="seq"'))
+    expect(withContext).not.toContain('class="seq"')
+    expect(opening(page(blocked(), { body }))).toContain('class="seq"')
 
-    const generic = opening(page(blocked()))
+    const generic = rightColumn(page(blocked()))
     expect(generic).not.toContain('The ticket’s context is in the complete issue.')
     expect(generic).toContain(`href="${historyPath(ITEM)}"`)
     expect(generic).not.toContain('class="tcontext"')
-    expect(generic.indexOf(`href="${historyPath(ITEM)}"`)).toBeLessThan(generic.indexOf('class="seq"'))
   })
 
   /**
@@ -1473,5 +1540,79 @@ describe('what a pending page cannot lose or hide', () => {
   it('draws a skeleton rail in the header of an untouched queued ticket', () => {
     const html = renderToStaticMarkup(<TaskBody task={task([], [])} github={never()} />)
     expect(html).toContain('sk-cells')
+  })
+})
+
+describe('the task page is two columns (0118 §2)', () => {
+  const STATES: [string, () => Page][] = [
+    ['blocked', blocked],
+    ['running', running],
+    ['queued', queuedPage],
+    ['landed', landedPage],
+  ]
+
+  it.each(STATES)('draws Discussion once, and last in the right column, on a %s page', (_name, make) => {
+    const html = page(make())
+    expect(html.split('data-rank="discussion"')).toHaveLength(2)
+    const right = column(html, 'right')
+    expect(right.at(-1)).toBe('discussion')
+    expect(column(html, 'left')).not.toContain('discussion')
+    expect(column(html, 'left').at(-1)).toBe('record')
+  })
+
+  it.each(STATES)('draws the ticket and its figures on the right of a %s page', (_name, make) => {
+    const right = column(page(make()), 'right')
+    expect(right).toContain('so-far')
+    expect(right.indexOf('so-far')).toBeLessThan(right.indexOf('discussion'))
+  })
+
+  it('draws no Where it is on a running or queued page, and one before Discussion on the rest', () => {
+    expect(column(page(running()), 'right')).not.toContain('where')
+    expect(column(page(queuedPage()), 'right')).not.toContain('where')
+    for (const make of [blocked, landedPage]) {
+      const right = column(page(make()), 'right')
+      expect(right.indexOf('where')).toBeGreaterThan(-1)
+      expect(right.indexOf('where')).toBeLessThan(right.indexOf('discussion'))
+    }
+  })
+
+  it('stacks the columns under 1000px, left above right', () => {
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/\.tcols \{[^}]*grid-template-columns: minmax\(0, 1fr\) 360px/)
+    expect(css).toMatch(/@media \(max-width: 1000px\) \{\s*\.tcols \{ grid-template-columns: minmax\(0, 1fr\)/)
+    const html = page(blocked())
+    expect(html.indexOf('data-column="left"')).toBeLessThan(html.indexOf('data-column="right"'))
+  })
+
+  it("floors Discussion's height cap at the room its fixed parts need, so a short viewport scrolls instead of clipping Ask and Close", () => {
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8')
+    expect(css).toMatch(
+      /\.tright \.sdiscussion > \.chat \{[^}]*max-height: max\(24rem, min\(36rem, calc\(100dvh - 10rem\)\)\)/,
+    )
+  })
+
+  it('keeps the same tree around Discussion when a page moves from running to blocked', () => {
+    const pathOf = (html: string) => {
+      const at = html.indexOf('data-rank="discussion"')
+      expect(at).toBeGreaterThan(-1)
+      const open: string[] = []
+      for (const m of html.slice(0, at).matchAll(/<(\/?)([a-zA-Z][\w-]*)([^>]*?)(\/?)>/g)) {
+        const [, closing, name, attrs, selfClosed] = m
+        if (selfClosed || ['input', 'br', 'hr', 'img', 'meta', 'link'].includes(name!.toLowerCase())) continue
+        if (closing) open.pop()
+        else open.push(`${name}.${/class="([^"]*)"/.exec(attrs!)?.[1] ?? ''}`)
+      }
+      return open
+    }
+    const states = [running(), blocked(), queuedPage(), landedPage()].map((t) => pathOf(page(t)))
+    // The page's own classes follow the state (the same elements, restyled); everything from the columns down
+    // is the same tag and class, so a live refresh moves nothing and remounts nothing.
+    const tags = (path: string[]) => path.map((x) => x.split('.')[0])
+    const below = (path: string[]) => path.slice(path.findIndex((x) => x.startsWith('div.tcols')))
+    for (const path of states) {
+      expect(tags(path)).toEqual(tags(states[0]!))
+      expect(below(path)).toEqual(below(states[0]!))
+      expect(below(path)).toEqual(['div.tcols', 'aside.tright'])
+    }
   })
 })
