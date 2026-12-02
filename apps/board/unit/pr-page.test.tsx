@@ -1056,14 +1056,14 @@ describe('an empty Next PR', () => {
     const fail = (why: string): Spec => ['PrCatchUpFailed', { mainSha: 'm', why, detail: `reason ${why}` }]
     const lead = (...more: Spec[]) => empty(reducePr(events([...merged, ...more] as Spec[]))).previous?.lead
     expect(lead()).toBe(
-      "The previous PR's catch-up is still owed and retried automatically. The 1 ticket before went into",
+      "The previous PR's catch-up is still owed and retried automatically. The 2 tickets before went into",
     )
     expect(lead(fail('locked'))).toBe(
-      "The previous PR's catch-up is still owed and retried automatically, because reason locked. The 1 ticket before went into",
+      "The previous PR's catch-up is still owed and retried automatically, because reason locked. The 2 tickets before went into",
     )
-    expect(lead(fail('conflict'))).toBe("The previous PR's catch-up is waiting on you. The 1 ticket before went into")
+    expect(lead(fail('conflict'))).toBe("The previous PR's catch-up is waiting on you. The 2 tickets before went into")
     expect(lead(['PrCaughtUp', { mainSha: 'm', mergeCommit: 'c' }])).toBe(
-      'Nothing is waiting for the next PR. The 1 ticket before went into',
+      'Nothing is waiting for the next PR. The 2 tickets before went into',
     )
   })
   it('links the PR it names, to its page', () => {

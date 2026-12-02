@@ -344,14 +344,14 @@ describe('the mock frames, as events', () => {
         const n = nowOf(m)
         expect(n.lines.map((l) => l.text)).toEqual(['merge back owed, retried automatically, because because'])
         expect(n.lines.every((l) => l.tone === undefined)).toBe(true)
-        expect(lines(m)).toContain('back/todo personal→personal')
+        expect(m.edges.filter((e) => e.kind === 'back').map((e) => e.state)).toEqual(['todo'])
       })
     }
     for (const why of ['conflict', 'red', 'lost-push'] as const) {
       it(`a ${why} merge back waits on a person: red`, () => {
         const m = model([...inReview, ['PrMergeBackFailed', { prHead: '0ab635bffff', why, detail: 'x' }]])
         expect(nowOf(m).lines.some((l) => l.tone === 'red')).toBe(true)
-        expect(lines(m).some((l) => l.startsWith('back/red'))).toBe(true)
+        expect(m.edges.filter((e) => e.kind === 'back').map((e) => e.state)).toEqual(['red'])
       })
     }
   })
