@@ -12,15 +12,15 @@ two halves, what each step hands you.
 prefixes, `runtime.limits`. The recipe on your own machine,
 `~/.lingtai/<project>/recipe.yml`, is one example of each with nothing saying
 what the keys mean. The operator's question — *I want a check at `build`; what
-do I write, and what does it take* — is what the fifteen pages under this one
+do I write, and what does it take* — is what the sixteen pages under this one
 answer.
 
-## The fifteen
+## The sixteen
 
 **This table is read off `PLUGINS` and not kept by hand.**
 `packages/recipe/unit/plugin-pages.test.ts` walks the closed set and fails when
 a plugin is missing a row here, when a row names a plugin that is not in the
-set, or when a row's steps are not that plugin's own `at` keys. A sixteenth
+set, or when a row's steps are not that plugin's own `at` keys. A seventeenth
 plugin is a red test rather than something somebody has to remember.
 
 | key | may be declared at | what it is for |
@@ -36,6 +36,7 @@ plugin is a red test rather than something somebody has to remember.
 | [`queue`](queue.md) | `claim` | Picks which ticket the pass is about. |
 | [`merge`](merge.md) | `merge` | Lands the branch on the base, with the base's own verify. |
 | [`verify`](verify.md) | `build` | Runs the ticket's acceptance script in a named environment: green passes, red buys a fix round, a broken environment goes to a person. |
+| [`acceptance`](acceptance.md) | `design` | Has an agent write the ticket's acceptance script from its body and commits it alone, before `implement` starts. |
 | [`close`](close.md) | `end` | Closes the issue the pass was about. |
 | [`labels`](labels.md) | `end` | Sets the issue's labels, replacing Lingtai's own and keeping everybody else's. |
 | [`refs`](refs.md) | `end` | Deletes the history refs a landed ticket left on `origin`. |
@@ -63,13 +64,13 @@ Two consequences an operator feels:
   `lingtai doctor` both resolve without running anything, so you see it before
   a run rather than during one.
 - **A plugin's `at` key, default, body and refusal sentence live together**, which
-  is why these fourteen rows can be read off the code instead of being a promise
+  is why these sixteen rows can be read off the code instead of being a promise
   about it.
 
 ## The shape a page under here follows
 
-One template, so the fourteen are one document in fourteen parts rather than
-fourteen documents: [`_template.md`](_template.md), which is in the repository and not on
+One template, so the sixteen are one document in sixteen parts rather than
+sixteen documents: [`_template.md`](_template.md), which is in the repository and not on
 this site — a leading underscore is how a file in a published directory says it
 is a shape and not a page.
 

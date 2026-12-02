@@ -96,6 +96,6 @@ worktree, before an agent, before any money.
 ## Related
 
 - [`human.md`](human.md) — the hold that goes at `proposed`, before the lane.
-- [`plugins/index.md`](index.md) — the fourteen, and which step each serves.
+- [`plugins/index.md`](index.md) — the sixteen, and which step each serves.
 - [writing-a-plugin.md](../writing-a-plugin.md) — authoring one, rather than
   declaring one.

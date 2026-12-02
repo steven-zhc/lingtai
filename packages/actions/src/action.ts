@@ -747,7 +747,18 @@ export interface Action {
    * Which action shape produced it: `run`, `agent`, `watch`, `human`, `worktree`,
    * `queue`, `merge`, `file` or `file-brief`.
    */
-  readonly kind: 'run' | 'agent' | 'watch' | 'human' | 'worktree' | 'queue' | 'merge' | 'file' | 'file-brief' | 'verify'
+  readonly kind:
+    | 'run'
+    | 'agent'
+    | 'watch'
+    | 'human'
+    | 'worktree'
+    | 'queue'
+    | 'merge'
+    | 'file'
+    | 'file-brief'
+    | 'verify'
+    | 'acceptance'
   /**
    * **What this action yields to its step** (`#466`, 0120 §1) — the domain's
    * own seven, so a factory and `packages/conductor/src/adapters.ts`'s

@@ -452,10 +452,16 @@ export function headOf(outcome: StepOutcome): string | null {
   return head
 }
 
-/** The design of the step's last `Drafted` — a `file:` after an agent wins, with its locator. */
+/**
+ * The design of the step's last `Drafted` — a `file:` after an agent wins, with its locator.
+ *
+ * **An `acceptance:` is skipped** (#1646): it yields `design` for `Asked` and `AnswerUnreadable`, but what it
+ * drafts is a script it committed and not a design, so written after the agent it would otherwise answer `''`.
+ */
 export function designOf(outcome: StepOutcome): Design | null {
   let design: Design | null = null
   for (const action of outcome.actions) {
+    if (action.plugin === 'acceptance') continue
     if (action.yields === 'design' && action.result._tag === 'Drafted') design = action.result.design
   }
   return design

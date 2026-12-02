@@ -113,7 +113,7 @@ A `run:` after the lane at `merge` is refused: *… Write it before the lane.*
 
 ## Related
 
-- [`plugins/index.md`](index.md) — the fourteen, and which step each serves.
+- [`plugins/index.md`](index.md) — the sixteen, and which step each serves.
 - [`watch.md`](watch.md) — a hold on a glob over the diff at `proposed`, where a `run:` cannot.
 - [`human.md`](human.md) — asking a person at `proposed`.
 - [`reference.md`](../reference.md) — `env` and the recipe's environment files.

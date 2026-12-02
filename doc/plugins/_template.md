@@ -6,7 +6,7 @@
 > skips an underscore-prefixed file, and `unpublished()` then names it on the
 > docs index with a link to it on GitHub — skipped, never hidden.
 >
-> **Fifteen pages, one shape.** The sections below are in this order and none of
+> **Sixteen pages, one shape.** The sections below are in this order and none of
 > them is optional; a page missing one is a page a reader has to read
 > differently from the last one. If a section has nothing true to say, say that
 > — `backlog:` serves no step and its *Where it may be declared* is the most
@@ -135,6 +135,6 @@ step:
 > each with a few words on why a reader would follow it. NEVER ADR numbers,
 > ticket numbers or history.
 
-- [`plugins/index.md`](index.md) — the fifteen, and which step each serves.
+- [`plugins/index.md`](index.md) — the sixteen, and which step each serves.
 - [writing-a-plugin.md](../writing-a-plugin.md) — authoring one, rather than
   declaring one.

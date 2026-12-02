@@ -92,7 +92,7 @@ import { demoteOutsideDiff, demoteOutsideFix, hunksOf, type DiffHunks } from './
  * `[]`, and `costUsd` is copied through as reported, `null` included, and
  * never defaulted to zero.
  */
-function spentOf(outcome: RunOutcome, runtime: Runtime): ActionSpent {
+export function spentOf(outcome: RunOutcome, runtime: Runtime): ActionSpent {
   return {
     runtime: runtime.capabilities.id,
     turns: outcome.turns,
@@ -1779,7 +1779,7 @@ export function makeDraftAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
  * sake** (`#494`) — `reviewAnswer`'s reason, one function up. Moved
  * unchanged.
  */
-function draftAnswer(outcome: RunOutcome, runtime: RuntimeId): ActionResult {
+export function draftAnswer(outcome: RunOutcome, runtime: RuntimeId): ActionResult {
   if (outcome.failure) {
     // The adapter's classification and never a second reading of it
     // (0031 §1), exactly as the reviewer above: at most one turn, no cost

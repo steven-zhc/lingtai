@@ -723,6 +723,13 @@ export function describeAction(
     // were here to be drawn on the day it happened — the closed set is read here,
     // so the set is what this answers, and a reading with no case for a kind is a
     // `switch` that returns `undefined` on a page nobody would think to re-test.
+    case 'acceptance': {
+      const a = action as Extract<StepAction, { acceptance: string }>
+      return {
+        does: `${a.acceptance} writes the ticket's acceptance script from its body, and it is committed alone`,
+        bound: "one redo if the script does not parse; a person's script already at the path is kept",
+      }
+    }
     case 'verify': {
       const a = action as Extract<StepAction, { verify: string }>
       return {

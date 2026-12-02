@@ -68,6 +68,14 @@ export {
   type LandedTitle,
 } from './agent-action.ts'
 export {
+  makeAcceptanceAction,
+  acceptancePortDepsFrom,
+  scriptTextOf,
+  type AcceptanceActionDeps,
+  type AcceptancePortDeps,
+  type WhoWrote,
+} from './acceptance-action.ts'
+export {
   makeFileAction,
   filePortDepsFrom,
   type FilePortDeps,

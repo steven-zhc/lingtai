@@ -109,4 +109,4 @@ build:
 
 - [`run`](run.md) — the checks it follows, and why a script is not one of them.
 - [`judge`](judge.md) — answers a red; an environment failure is never offered to one.
-- [`plugins/index.md`](index.md) — the fifteen, and which step each serves.
+- [`plugins/index.md`](index.md) — the sixteen, and which step each serves.
