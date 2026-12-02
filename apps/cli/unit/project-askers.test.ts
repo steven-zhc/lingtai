@@ -155,12 +155,15 @@ const draftOf = (text: string | null): RecipeDraft => ({
 })
 
 /** The list, walked through `projectAskers`, over a terminal that answers from `script`. */
-async function walkList(shape: Shape, script: Script, trial: Trial) {
+async function walkList(shape: Shape, script: Script, trial: Trial, over: Partial<ProjectPorts> = {}) {
   const world = terminal([...script, { match: /does anyone else work/i, answers: [shape.mode] }])
-  const ports = portsFor(
-    shape,
-    trialPortOver(world, { project: PROJECT, home: HOME }, () => trial),
-  )
+  const ports = {
+    ...portsFor(
+      shape,
+      trialPortOver(world, { project: PROJECT, home: HOME }, () => trial),
+    ),
+    ...over,
+  }
   const ctx = projectContext({
     start: draftOf(shape.start),
     buildFlags: [],
@@ -250,6 +253,40 @@ describe('the project list through the terminal askers', () => {
     expect(list.ctx.pending.find((c) => c.path.join('.') === 'branch.personal')?.value).toBe(
       defaultPersonalBranch('alice', 'laptop.local'),
     )
+  })
+})
+
+describe('the discuss asker where nothing can be offered (#1616)', () => {
+  const shape = { local: false, mode: 'solo' } as const
+
+  it('keeps the agent the recipe declares rather than answering none', async () => {
+    const start = editRecipe(await recipeFor(shape), [{ path: ['discuss', 'agent'], value: 'codex' }])
+    const list = await walkList({ ...shape, start }, RUNS.b, fakeTrial(), {
+      discussAgents: Effect.succeed({ usable: [], reasons: ['codex is signed out'], unreadable: false }),
+    })
+    expect(list.result.refused).toBeUndefined()
+    expect(list.result.entries.find((e) => e.id === 'discuss')).toMatchObject({ after: 'codex', wrote: false })
+    expect(list.ctx.pending.some((c) => c.path[0] === 'discuss')).toBe(false)
+  })
+
+  it('answers none, and writes nothing, where no agent is declared either', async () => {
+    const list = await walkList({ ...shape, start: null }, RUNS.b, fakeTrial(), {
+      discussAgents: Effect.succeed({ usable: [], reasons: ['claude-code is signed out'], unreadable: false }),
+    })
+    expect(list.result.refused).toBeUndefined()
+    expect(list.result.entries.find((e) => e.id === 'discuss')).toMatchObject({ after: 'none', wrote: false })
+    expect(list.ctx.pending.some((c) => c.path[0] === 'discuss')).toBe(false)
+  })
+
+  it('refuses by name where nothing is usable and a probe failed, or the read itself fails', async () => {
+    const unreadable = await walkList({ ...shape, start: null }, RUNS.b, fakeTrial(), {
+      discussAgents: Effect.succeed({ usable: [], reasons: ['codex could not be probed'], unreadable: true }),
+    })
+    expect(unreadable.result.refused).toContain('codex could not be probed')
+    const failed = await walkList({ ...shape, start: null }, RUNS.b, fakeTrial(), {
+      discussAgents: Effect.fail(new Error('probe broke')),
+    })
+    expect(failed.result.refused).toContain('probe broke')
   })
 })
 

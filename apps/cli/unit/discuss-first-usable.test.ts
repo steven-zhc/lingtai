@@ -3,7 +3,13 @@
  * injected probes and token states. Nothing here spawns a runtime.
  */
 import type { AuthStatus } from '@lingtai/agent'
-import { firstUsableDiscussAgent, type FirstUsablePorts, unrunnableSentence } from '@lingtai/setup'
+import {
+  discussAgentsOf,
+  firstUsableDiscussAgent,
+  type FirstUsablePorts,
+  unrunnableSentence,
+  usableDiscussAgents,
+} from '@lingtai/setup'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -130,5 +136,32 @@ describe('firstUsableDiscussAgent', () => {
     if (!('none' in none) || !('none' in unreadable)) throw new Error('expected failures')
     expect(unrunnableSentence(none)).toContain('lingtai token claude, codex login, or lingtai token copilot')
     expect(unrunnableSentence(unreadable)).toContain('could not read which runtime is signed in')
+  })
+})
+
+describe('usableDiscussAgents, the same rule read whole for setup (#1616)', () => {
+  const none = { ...ok, usable: false }
+  const noCopilot = { ...copilotOk, usable: false }
+
+  it('says a failed read where nothing is usable, as firstUsableDiscussAgent does', async () => {
+    const p = ports({ codex: 'throws' }, { claudeToken: () => none, copilotToken: () => noCopilot })
+    expect(await run(p)).toMatchObject({ none: 'unreadable' })
+    expect(await Effect.runPromise(usableDiscussAgents(p))).toMatchObject({ usable: [], unreadable: true })
+  })
+
+  it('is not a failed read when every runtime says no', async () => {
+    const found = await Effect.runPromise(usableDiscussAgents(ports({ 'claude-code': 'signed-out' })))
+    expect(found).toMatchObject({ usable: [], unreadable: false })
+  })
+
+  it('reads the host check it is handed: a host that cannot sandbox offers claude-code and never codex', async () => {
+    const make = (sandboxed: boolean) =>
+      ports({ 'claude-code': 'signed-in', codex: 'signed-in' }, { sandboxed, claudeToken: () => none })
+    const cannot = await Effect.runPromise(discussAgentsOf({ answer: Effect.die('no srt') }, make))
+    expect(cannot.usable).toEqual(['claude-code'])
+    // The discussion's own rule, over the same host and credentials, picks the same runtime.
+    expect(await run(make(false))).toEqual({ agent: 'claude-code' })
+    const can = await Effect.runPromise(discussAgentsOf({ answer: Effect.void }, make))
+    expect(can.usable).toEqual(['codex'])
   })
 })

@@ -950,6 +950,47 @@ describe('the writer and the reviewer', () => {
       expect(result.refused).toContain('probe broke')
       expect(ctx.view.get(['discuss', 'agent'])).toBeNull()
     })
+
+    it('refuses by name where nothing is usable and a read failed, and never settles it as none usable', async () => {
+      const p = ports({
+        discussAgents: Effect.succeed({
+          usable: [],
+          reasons: ['claude-code is signed out', 'codex did not start, so whether it is signed in cannot be read'],
+          unreadable: true,
+        }),
+      })
+      const { result, ctx } = await walk(p, { flags: DEFAULTS })
+      expect(result.refused).toContain('could not read which agents can answer a discussion')
+      expect(result.refused).toContain('codex did not start')
+      expect(ctx.view.get(['discuss', 'agent'])).toBeNull()
+      const named = await walk(p, { flags: { ...DEFAULTS, discuss: 'codex' } })
+      expect(named.result.refused).toContain('could not read which agents can answer a discussion')
+    })
+
+    it('does not take none as an answer where nothing is usable: only the default settles on it', async () => {
+      const p = ports({
+        discussAgents: Effect.succeed({ usable: [], reasons: ['claude-code is signed out'], unreadable: false }),
+      })
+      const named = await walk(p, { flags: { ...DEFAULTS, discuss: 'none' } })
+      expect(named.result.refused).toContain('none cannot answer a discussion')
+      const defaulted = await walk(p, { flags: DEFAULTS })
+      expect(defaulted.result.refused).toBeUndefined()
+      expect(defaulted.entry('discuss')).toMatchObject({ after: 'none', wrote: false })
+    })
+
+    it('keeps the agent the recipe declares where nothing is usable, and says so on the row', async () => {
+      const p = ports({
+        discussAgents: Effect.succeed({ usable: [], reasons: ['codex is signed out'], unreadable: false }),
+      })
+      const start = editRecipe(await firstRunText(usable('claude-code', 'codex')), [
+        { path: ['discuss', 'agent'], value: 'codex' },
+      ])
+      const { ctx, result, entry } = await walk(p, { start, flags: DEFAULTS })
+      expect(result.refused).toBeUndefined()
+      expect(entry('discuss')).toMatchObject({ after: 'codex', wrote: false })
+      expect(ctx.view.get(['discuss', 'agent'])).toBe('codex')
+      expect(setupRows(projectList(p), ctx).find((r) => r.id === 'discuss')?.text).not.toContain('none usable')
+    })
   })
 
   it('writes an unbounded turn ceiling for a runtime that cannot hold one, once', async () => {

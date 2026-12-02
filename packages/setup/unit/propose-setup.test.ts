@@ -293,5 +293,13 @@ describe('the discuss line (#1616)', () => {
     expect(none.discuss).toMatchObject({ known: true, value: { usable: [], chosen: null } })
     const failed = await run(target, readers({ discussAgents: () => Effect.fail(new Error('probe broke')) }))
     expect(failed.discuss).toMatchObject({ known: false, default: { usable: [], chosen: null } })
+    const unreadable = await run(
+      target,
+      readers({
+        discussAgents: () => Effect.succeed({ usable: [], reasons: ['codex could not be probed'], unreadable: true }),
+      }),
+    )
+    expect(unreadable.discuss).toMatchObject({ known: false, default: { usable: [], chosen: null } })
+    expect(unreadable.discuss.known === false && unreadable.discuss.reason).toContain('codex could not be probed')
   })
 })
