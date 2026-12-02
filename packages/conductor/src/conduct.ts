@@ -1,7 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, posix } from 'node:path'
-import { isDeepStrictEqual } from 'node:util'
 
 import {
   NO_DESIGN,
@@ -263,6 +262,7 @@ import { standInExcludes, type SandboxApi } from '@lingtai/sandbox'
 import { Cause, type Duration, Effect, Exit, Result } from 'effect'
 
 import { reachAccountLimit, readAccount } from './account.ts'
+import { appendOnce } from './append-once.ts'
 import { armsOnOriginEffect } from './arms.ts'
 import {
   type Brief,
@@ -5129,7 +5129,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       // refusal does not say the append did not commit: the acknowledgement may be what was lost. So each event
       // remembers the head it was appended at, and a later ask for the same event looks past that head for it
       // before writing, and the money it carries is counted once.
-      const appendedAt = new WeakMap<AttemptEvent, number>()
+      const appendedAt = new WeakMap<object, number>()
       const counted = new WeakSet<AttemptEvent>()
       const emit = (event: AttemptEvent): Effect.Effect<number> =>
         remembered(
@@ -5144,18 +5144,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               } else spent.usd += costUsd
             }
             const data = parsePayload(event.type, event.data)
-            const before = appendedAt.get(event)
-            if (before !== undefined) {
-              const landed = yield* Effect.promise(() => store.read(runId))
-              const same = landed
-                .slice(before)
-                .find((e) => e.type === event.type && e.actor === 'conductor' && isDeepStrictEqual(e.data, data))
-              if (same !== undefined) return same.version
-            }
-            // The version it landed at, which is what a `PassRouted` names (#931).
-            const head = (yield* Effect.promise(() => store.read(runId))).length
-            appendedAt.set(event, head)
-            return yield* appendNow(runId, [{ type: event.type, actor: 'conductor', data } as ToAppend])
+            return yield* appendOnce(store, runId, appendedAt, event, {
+              type: event.type,
+              actor: 'conductor',
+              data,
+            } as ToAppend)
           }),
         )
 
