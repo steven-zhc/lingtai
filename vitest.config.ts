@@ -69,7 +69,7 @@ export default defineConfig({
         ...shared,
         test: {
           name: 'unit',
-          include: ['{apps,packages}/*/unit/**/*.test.ts?(x)'],
+          include: ['{apps,packages}/*/unit/**/*.test.ts?(x)', 'e2e/unit/**/*.test.ts'],
           exclude,
           // Chosen, rather than vitest's 5000ms default — which is what refused
           // #215 and #196 on a loaded machine. Nothing here leaves the system,
