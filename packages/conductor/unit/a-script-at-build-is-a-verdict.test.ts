@@ -1,5 +1,11 @@
 import type { Action, ActionContext } from '@lingtai/actions'
-import { type VerifyActionDeps, type VerifyRunAnswer, type VerifyUseCaseRead } from '@lingtai/actions'
+import {
+  type VerifyActionDeps,
+  type VerifyFlakyAnswer,
+  type VerifyFlakyAsk,
+  type VerifyRunAnswer,
+  type VerifyUseCaseRead,
+} from '@lingtai/actions'
 import { actionsFromRecipe } from '@lingtai/actions/promise-actions'
 import { STEPS, type Step } from '@lingtai/domain'
 import { StepMap } from '@lingtai/recipe'
@@ -9,12 +15,12 @@ import { StepMap } from '@lingtai/recipe'
  *
  * - green passes;
  * - red twice is `BuildRed` and a fix round whose brief carries the failing line;
- * - red then green passes, and files a minor finding for the first run's red;
+ * - red then green is red unless §17's conditions are met, and then passes with a minor finding for the first red;
  * - a use case that is `broken`, an environment that failed and a port that throws are a person's, with **no
  *   round bought** — and no `BuildRed` — and the base check is never asked.
  */
 import { Effect } from 'effect'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   runAttemptEffect,
@@ -122,7 +128,13 @@ type Ended = { outcome: { step: string; actions: { evidence: string; result: { _
 const buildEnded = (events: { type: string; data: unknown }[]): Ended[] =>
   events.filter((e) => e.type === 'StepEnded' && (e.data as Ended).outcome.step === 'build').map((e) => e.data as Ended)
 
+const captured: { type: string; data: unknown }[] = []
+
 describe('the ticket’s script at build', () => {
+  beforeEach(() => {
+    captured.length = 0
+  })
+
   it('green passes', async () => {
     const { deps, asked } = port([read(useCase('passed'))])
     const { result } = await run(deps, 2)
@@ -157,12 +169,55 @@ describe('the ticket’s script at build', () => {
     })
   })
 
-  it('red then green passes, and the first run’s red is filed as a minor finding', async () => {
+  it('red then green is still red when nothing says it is not this diff’s (0108 §17)', async () => {
     const { deps, asked } = port([read(useCase('failed', 'flaked')), read(useCase('passed'))])
-    const { result } = await run(deps, 2)
+    const baseIsRed = vi.fn(async () => ({ notRed: 'green' as const }))
+    const { events } = await run(deps, 0, { baseIsRed })
     expect(asked).toEqual([1, 2])
+    const evidence = buildEnded(events)[0]!.outcome.actions[0]!.evidence
+    expect(evidence).toContain('red then green; not let through')
+    expect(evidence).toContain('e2e/tickets/1648.md:6')
+  })
+
+  it('red then green passes with the first red filed, once §17’s conditions are met', async () => {
+    const { deps, apart } = (() => {
+      const made = port([read(useCase('failed', 'flaked')), read(useCase('passed'))])
+      const flaky = vi.fn(async (ask: VerifyFlakyAsk): Promise<VerifyFlakyAnswer> => ({
+        passed: true,
+        findings: ask.red.map((u) => ({
+          file: ask.scriptPath,
+          line: u.line,
+          claim: `flaky: ${ask.scriptPath} > ${u.name} failed then passed on a rerun of \`verify: ${ask.environment}\``,
+          failureScenario: 'red then green',
+          severity: 'minor' as const,
+        })),
+      }))
+      return { deps: { ...made.deps, flaky }, apart: { asked: made.asked, flaky } }
+    })()
+    const { result } = await run(deps, 2)
+    expect(apart.asked).toEqual([1, 2])
+    expect(apart.flaky).toHaveBeenCalledOnce()
+    expect(apart.flaky.mock.calls[0]![0]).toMatchObject({ scriptPath: 'e2e/tickets/1648.md', environment: 'web' })
     expect(result.steps.filter((s) => s.step === 'implement')).toHaveLength(1)
     expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
+  })
+
+  it('a refused append of the acceptance spend is the pass’s, never a failed verdict', async () => {
+    const { deps } = port([read(useCase('passed'))])
+    let refused = 0
+    const { result, events } = await run(deps, 2, {
+      emit: (e: { type: string; data: unknown }) => {
+        captured.push(e)
+        if (e.type === 'RunSpent' && refused++ === 0) throw new Error('append refused')
+      },
+    })
+    // The refusal ends the pass at `build` as the pass's own fault, naming it — and not as a refusal of the diff:
+    // the build step never ended, so no `BuildRed` was recorded and no fix round bought on a spend that was understated.
+    expect(result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed', step: 'build' } })
+    expect(JSON.stringify(result.end)).toContain('append refused')
+    expect(buildEnded(captured)).toHaveLength(0)
+    expect(result.steps.filter((s) => s.step === 'implement')).toHaveLength(1)
+    void events
   })
 
   it.each([

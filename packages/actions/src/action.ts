@@ -1133,32 +1133,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           captured,
           `action ${action.kind}`,
           { 'lingtai.index': index },
-          Effect.suspend(() => action.run(handed.log ? { ...handed, log: taggedTrace(handed.log, tag) } : handed)).pipe(
-            // However it ends — a success, a defect or an interruption — what it spent is billed (#1648).
-            Effect.onExit(() =>
-              Effect.forEach(
-                acceptance.splice(0),
-                ({ at, spent }) => {
-                  const event: ActionEvent = {
-                    type: 'RunSpent',
-                    data: {
-                      for: {
-                        _tag: 'Acceptance',
-                        step,
-                        name: action.name,
-                        round: context.round ?? 0,
-                        useCase: at.useCase,
-                        line: at.line,
-                      },
-                      ...spent,
-                    },
-                  }
-                  return Effect.promise(() => new Promise<void>((resolve) => resolve(emit(event))))
-                },
-                { discard: true },
-              ),
-            ),
-          ),
+          Effect.suspend(() => action.run(handed.log ? { ...handed, log: taggedTrace(handed.log, tag) } : handed)),
           // 0120 §1's reading of the *domain* result, not the raw verdict: what
           // `commitResultOf` / `worktreeResultOf` make of it. `asked` — a
           // `NEEDS_INPUT` question, or a `needs-approval` from a `verdict` or
@@ -1173,6 +1148,34 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
               (action.yields === 'commit' || action.yields === 'worktree') &&
               r.head === undefined) ||
             (r.verdict === 'needs-approval' && action.yields !== 'verdict' && action.yields !== 'signoff'),
+        ),
+      ).pipe(
+        // However the action ends — a success, a defect or an interruption — what it spent is billed (#1648).
+        // Around `Effect.exit` and not inside it: `emit` is the pass's own append, and a refusal from it
+        // re-raises the pass rather than being read as the action failing. Each receipt leaves the buffer
+        // only once it is appended, so one refused append loses neither it nor the receipts after it.
+        Effect.onExit(() =>
+          Effect.gen(function* () {
+            while (acceptance.length > 0) {
+              const { at, spent } = acceptance[0]!
+              const event: ActionEvent = {
+                type: 'RunSpent',
+                data: {
+                  for: {
+                    _tag: 'Acceptance',
+                    step,
+                    name: action.name,
+                    round: context.round ?? 0,
+                    useCase: at.useCase,
+                    line: at.line,
+                  },
+                  ...spent,
+                },
+              }
+              yield* Effect.promise(() => new Promise<void>((resolve) => resolve(emit(event))))
+              acceptance.shift()
+            }
+          }),
         ),
       )
       let result: ActionResult

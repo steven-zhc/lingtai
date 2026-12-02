@@ -21,8 +21,16 @@ fixer believes is wrong is answered with `Disputed`, naming its line.
 `verify.scripts` for this ticket from the worktree, parses it, and hands it to the
 conductor's port, which starts the environment (`setup`, `start`, `ready`, `seed`), runs the
 script, and stops the environment whatever happened. A red result runs the whole port once
-more, in a fresh environment, before it refuses; red twice refuses, and red then green
-passes with one minor finding per use case that was red the first time.
+more, in a fresh environment, before it refuses; red twice refuses. Red then green is
+[0108](../decisions-archive/0108-a-refusal-buys-a-round.md) §17's: it passes **only when no red use
+case's script is in this diff and each is already named flaky in the backlog**, and then with one
+minor finding per use case. A ticket's own script is always in its diff, so a red the second run did
+not repeat is still red, and the first run's evidence is the fixer's brief. A read that cannot be made
+is red.
+
+The conductor's host supplies the machine (`RunOnceOptions.verify`, `apps/cli/src/verify-machine.ts`)
+and the action's reads (the script from the worktree, the ticket's `lingtai:brief` label, the diff and
+the backlog). A host that supplies none refuses a declared `verify:` by name.
 
 **It never throws and never says `did-not-finish`.** A failure that is not a judged red —
 the environment would not start, Chromium is missing, the script could not be read, a model

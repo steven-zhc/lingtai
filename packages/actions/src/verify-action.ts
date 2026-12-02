@@ -9,8 +9,11 @@
  * - **Green passes.** Red is `failed`, which at `build` is `BuildRed` and buys a fix round. The evidence is the
  *   fixer's brief (`outputHalf` quotes it whole), so each failed use case names its script line, the step as written,
  *   the model's reason and the screenshot's path.
- * - **A red runs once more, in a fresh environment** (0108 §17). Red twice refuses. Red then green passes, with one
- *   minor finding per use case that was red the first time, which is a filed finding and not a refusal.
+ * - **A red runs once more, in a fresh environment** (0108 §17). Red twice refuses. Red then green passes **only when
+ *   §17's conditions hold**: no use case that was red is in this diff's script, and each is already named as flaky in
+ *   the backlog (`flaky` below). Then it passes with one minor finding per such use case. A script is the ticket's own
+ *   and sits in its diff, so a red the second run did not repeat is, until a person says otherwise, still red — the
+ *   first run's evidence is the fixer's brief, and a use case never seen failing before is this diff's.
  * - **It never throws and never says `did-not-finish`.** At `build` an action that throws is `failed` and a
  *   `did-not-finish` stops the pass with nothing to route, so every failure that is not a judged red is an
  *   *environment failure*: `failed` with `environment` set, which the conductor reads as a person's, with no round.
@@ -18,7 +21,7 @@
  * - **It is not a `run:`.** A refused `run:` is rerun on the base to see whether the base is red too, and a script is
  *   red on the base by design — `baseIsRed` answers *not a run: action in the recipe* for a `verify:`.
  */
-import { thePathForThisTicket } from '@lingtai/recipe'
+import { thePathForThisTicket, type VerifyEnvironment } from '@lingtai/recipe'
 import { parseScript, type UseCase } from '@lingtai/verify'
 import { Cause, Effect } from 'effect'
 
@@ -71,7 +74,35 @@ export interface VerifyRunSpec {
   readonly signal?: AbortSignal
 }
 
+/**
+ * What the machine that runs a script is asked (#1648): the action's own `VerifyRunSpec` and where it happens. The
+ * machine is the host's — a browser, a runtime and a process group are not the actions package's — and the conductor
+ * hands it the recipe's environment and the worktree the script is read from.
+ */
+export interface VerifyMachineRequest extends VerifyRunSpec {
+  /** The recipe's definition of `environment`. */
+  readonly definition: VerifyEnvironment
+  /** The ticket's worktree: the environment's `workdir` is a path in it. */
+  readonly worktree: string
+  /** `~/.lingtai/runs/<project>/<runId>/verify`: the machine claims one directory in it per run (design 1648 §6). */
+  readonly runDir: string
+}
+
+/** Runs one script in one fresh environment, and says what it read back. Never fails: a fault is `EnvironmentFailed`. */
+export type VerifyMachine = (request: VerifyMachineRequest) => Effect.Effect<VerifyRunAnswer>
+
 /** What the action needs from the conductor: the worktree's file, and a machine to run the script on. */
+/** What a red then green asks (0108 §17): which use cases were red the first time, in which script. */
+export interface VerifyFlakyAsk {
+  readonly scriptPath: string
+  readonly environment: string
+  readonly red: readonly VerifyUseCaseRead[]
+}
+/** *Let through* with the findings to file, or red and why. A read that could not be made is red, never *not flaky*. */
+export type VerifyFlakyAnswer =
+  | { readonly passed: true; readonly findings: ReadonlyArray<ActionResult['findings'][number]> }
+  | { readonly passed: false; readonly why: string }
+
 export interface VerifyActionDeps {
   readScript(path: string): Promise<VerifyScriptRead>
   run(spec: VerifyRunSpec): Promise<VerifyRunAnswer>
@@ -84,6 +115,8 @@ export interface VerifyActionDeps {
   scripts: string
   /** The ticket's reference, for the placeholder. */
   issue: string
+  /** Answers a red then green. Absent: nothing can say it is not this diff's, so it is red (0108 §17). */
+  flaky?: (ask: VerifyFlakyAsk) => Promise<VerifyFlakyAnswer>
 }
 
 export interface VerifyPortDeps {
@@ -92,6 +125,7 @@ export interface VerifyPortDeps {
   brief: boolean | null
   scripts: string
   issue: string
+  flaky?: (ask: VerifyFlakyAsk) => Effect.Effect<VerifyFlakyAnswer>
 }
 
 export const verifyPortDepsFrom = (deps: VerifyActionDeps): VerifyPortDeps => ({
@@ -102,6 +136,7 @@ export const verifyPortDepsFrom = (deps: VerifyActionDeps): VerifyPortDeps => ({
   },
   scripts: deps.scripts,
   issue: deps.issue,
+  ...(deps.flaky === undefined ? {} : { flaky: (ask: VerifyFlakyAsk) => liftPromise(() => deps.flaky!(ask)) }),
 })
 
 export interface VerifyActionSpec {
@@ -222,8 +257,25 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             findings: [],
           } satisfies ActionResult
         }
-        // Red, then green: passes, and the first run's reds are filed rather than lost.
-        return passed(path, second.useCases, redFirst)
+        // Red, then green (0108 §17): the second run being green is the first of three conditions. The other two —
+        // no red use case's script is in this diff, and each is already named flaky — are asked of the port, and
+        // the answer decides. Without one, or when a read failed, it is red.
+        const answer: VerifyFlakyAnswer =
+          deps.flaky === undefined
+            ? { passed: false, why: 'nothing could say whether it is flaky' }
+            : yield* deps.flaky({ scriptPath: path, environment: spec.environment, red: redFirst })
+        if (!answer.passed) {
+          return {
+            verdict: 'failed',
+            evidence: [
+              `red then green; not let through because ${answer.why} (0108 §17).`,
+              'The first run:',
+              evidenceOfRed(path, redFirst, false),
+            ].join('\n'),
+            findings: [],
+          } satisfies ActionResult
+        }
+        return passed(path, second.useCases, answer.findings)
       })
 
       // Never a throw, and never a verdict the action did not judge: whatever is left is an environment failure.
@@ -255,18 +307,12 @@ function brokenSaid(broken: readonly VerifyUseCaseRead[]): string {
 function passed(
   path: string,
   useCases: readonly VerifyUseCaseRead[],
-  flaked: readonly VerifyUseCaseRead[],
+  findings: ReadonlyArray<ActionResult['findings'][number]>,
 ): ActionResult {
   const lines = useCases.map((u) => `${u.status === 'skipped' ? 'skipped' : 'passed'}  ${u.name} (line ${u.line})`)
   return {
     verdict: 'passed',
     evidence: [`${path}`, ...lines].join('\n'),
-    findings: flaked.map((u) => ({
-      file: path,
-      line: u.line,
-      claim: `the use case "${u.name}" was red on the first run and green on the second`,
-      failureScenario: '',
-      severity: 'minor' as const,
-    })),
+    findings: [...findings],
   }
 }
