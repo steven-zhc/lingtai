@@ -1,5 +1,6 @@
 'use client'
 
+import { usePathname } from 'next/navigation'
 import { useEffect, type ReactNode } from 'react'
 
 import { LANG_KEY, t, twinOf, type Lang } from '@/lib/lang'
@@ -68,8 +69,13 @@ export function EnglishLink({ href, children }: { href: string; children: ReactN
  * carried; on `/` alone, a reader who chose Chinese last time is sent to
  * `/zh/`. Nothing else redirects, and nothing reads the browser's language — a
  * first visit is English. Storage may be disabled: then nothing is remembered.
+ *
+ * It runs on every path change, not once per mount: the layout persists across
+ * client navigation, so a brand click from a docs page back to `/` mounts
+ * nothing, and a stored `zh` would otherwise go unread.
  */
 export function RememberedLang() {
+  const pathname = usePathname()
   useEffect(() => {
     try {
       const act = onArrival(location.pathname, location.search, localStorage.getItem(LANG_KEY))
@@ -78,6 +84,6 @@ export function RememberedLang() {
     } catch {
       // Storage disabled: stay on the English page.
     }
-  }, [])
+  }, [pathname])
   return null
 }
