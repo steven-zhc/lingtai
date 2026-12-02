@@ -42,7 +42,7 @@ lingtai pr
 ```
 
 ```text
-Next PR: 1 ticket(s) landed on <you>/chapter-garden
+Next PR: 2 ticket(s) landed on <you>/<machine>
 ```
 
 The draft is the project's next PR, not yet submitted. It holds everything
@@ -62,14 +62,16 @@ ready, on the head they passed. Run `lingtai pr` to follow it.
 ## Check again
 
 A check that failed for a reason outside the change, a flaky test or a runner
-that timed out, does not need a new ticket. Choose *Check again* on the PR's
-page on the board, or run the same thing from a terminal:
+that timed out, does not need a new ticket. Lingtai never reruns a workflow, so
+rerun the failed job on GitHub first. Then choose *Check again* on the PR's page
+on the board, or run the same thing from a terminal:
 
 ```sh
 lingtai pr retry
 ```
 
-It asks for the checks on the same head again, and nothing is pushed.
+It resumes watching the checks on the same head, and nothing is pushed. Without
+the rerun it reads the same failed result and waits again.
 
 ## A review asks for a change
 
@@ -97,8 +99,8 @@ step runs.
 ## Merge
 
 Merge the PR on GitHub with a merge commit, never a squash. Lingtai marks a PR
-Merged when the PR's last pushed commit is an ancestor of `main`, and a squash
-commit does not contain it, so the PR would stay in review for good. The
+Merged when GitHub reports it merged, so a squash-only repository still
+completes; a merge commit keeps your branch's history in `main`. The
 conductor then closes the PR's tickets and catches your branch up with `main`.
 Each new ticket from here is one more paid attempt, and each submit one more
 paid summary, so the cost follows the tickets you open.

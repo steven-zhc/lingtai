@@ -22,17 +22,19 @@ that should stay on one machine until you decide otherwise.
 
 ## Set up
 
-Clone Chapter Garden and register the clone with `--local`. `init` asks the
-same questions as in chapter 1, and you answer them the same way.
+Clone Chapter Garden into a directory of its own and register the clone with
+`--local`. `init` asks the same questions as in chapter 1, and you answer them
+the same way.
 
 ```sh
-git clone https://github.com/steven-zhc/chapter-garden.git
-lingtai init --local chapter-garden
+git clone https://github.com/steven-zhc/chapter-garden.git chapter-garden-local
+lingtai init --local chapter-garden-local
 ```
 
-If you already followed chapters 1 and 2 in this home, this is a second
-project, and `lingtai pr` alone is refused with two projects registered: name
-the project, as in `lingtai pr <project>`.
+A project is named by its directory, so the new name keeps this one apart from
+the fork you registered in chapters 1 and 2: with two projects in one home,
+`ticket` and `pr` commands are refused until you name one. Below, the project is
+`chapter-garden-local`.
 
 ## A ticket, made by hand
 
@@ -40,7 +42,7 @@ Pick a story from the [bookshelf](https://cg.hczhang.com/en/). Run once; a
 second run is a second paid ticket.
 
 ```sh
-lingtai ticket new --title "Add the next chapter to The Sun's Ninth Minute" --label feature \
+lingtai ticket new --project chapter-garden-local --title "Add the next chapter to The Sun's Ninth Minute" --label feature \
   --body "Find the latest chapter of this story and write one new chapter that continues it. Follow the story's existing language, chapter numbering, and Markdown layout. Keep earlier chapters unchanged. Done when the new chapter appears on the site."
 ```
 
@@ -49,16 +51,16 @@ second terminal, `lingtai board`, as in chapter 1. When review passes, the card
 is **Landed** on `lingtai-base`, not yet on `main`. Look at what landed:
 
 ```sh
-git -C chapter-garden log -1 --stat lingtai-base
-git -C chapter-garden diff main...lingtai-base
+git -C chapter-garden-local log -1 --stat lingtai-base
+git -C chapter-garden-local diff main...lingtai-base
 ```
 
 To read it on the site, start it from a second clone, since Lingtai keeps
 landing into the first:
 
 ```sh
-git clone -b lingtai-base chapter-garden garden-preview
-cd garden-preview && npm ci && npm run dev
+git clone -b lingtai-base chapter-garden-local garden-preview
+(cd garden-preview && npm ci && npm run dev)
 ```
 
 Open `http://localhost:4321/en/` and the story you picked.
@@ -68,24 +70,24 @@ Open `http://localhost:4321/en/` and the story you picked.
 The flow is the one chapter 2 draws, with `lingtai-base` for your branch.
 
 ```sh
-lingtai pr submit
+lingtai pr submit chapter-garden-local
 ```
 
 This needs a running conductor, so leave `lingtai start` up. It freezes
 `lingtai-base` at one commit, pushes that commit to a branch of its own and
 runs the build. It also buys one more paid agent run, which writes the PR's
-title and summary. Run `lingtai pr` until the PR leaves `in-progress`.
+title and summary. Run `lingtai pr chapter-garden-local` until the PR leaves `in-progress`.
 
 ```text
 PR 1: in-review — lingtai-base-pr-38c5b7e
 ```
 
-The branch name ends that line: copy it from `lingtai pr`, since a clash adds a
+The branch name ends that line: copy it from `lingtai pr chapter-garden-local`, since a clash adds a
 suffix. Your checkout is the remote, so the branch is pushed into it and no pull
 request is opened anywhere. You review the PR as a diff:
 
 ```sh
-git -C chapter-garden diff main...lingtai-base-pr-<sha7>
+git -C chapter-garden-local diff main...lingtai-base-pr-<sha7>
 ```
 
 ## Merge it
@@ -94,15 +96,15 @@ Merge the PR's branch, not `lingtai-base`, which may already hold landings that
 belong to the next draft. Do it on `main`, with a merge commit:
 
 ```sh
-git -C chapter-garden switch main
-git -C chapter-garden merge --no-ff lingtai-base-pr-<sha7>
+git -C chapter-garden-local switch main
+git -C chapter-garden-local merge --no-ff lingtai-base-pr-<sha7>
 ```
 
 There is no `git push`, because your checkout's `main` is the remote's `main`.
 Stay on `main` afterwards: Lingtai then merges `main` back into `lingtai-base`,
 and a push into a branch you have checked out is refused. Never squash, for the
 reason chapter 2 gives. Keep `lingtai start` running: the conductor notices the
-merge on a later sweep, so run `lingtai pr` until it reports it.
+merge on a later sweep, so run `lingtai pr chapter-garden-local` until it reports it.
 
 ```text
 PR 1: merged by git at 2026-11-24T10:00:00.000Z
@@ -112,7 +114,7 @@ That line means the PR is Merged, not yet that its tickets are closed. Ask for
 the tickets themselves:
 
 ```sh
-lingtai ticket list
+lingtai ticket list --project chapter-garden-local
 ```
 
 They are closed once none of them is listed; if one still is, run it again
