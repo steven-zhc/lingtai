@@ -735,6 +735,8 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
       // log, the App — is the one this test or process was
       // handed, never `checkApp`, `loadAllProjects`, a bare `stateDir()`
       // reached for underneath it.
+      let loggedIn = false
+      const credentialsStep = world.credentials
       const firstProjectWorld: FirstProjectWorld = {
         ask: world.ask,
         log: world.log,
@@ -748,10 +750,22 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
         signedIn: world.signedIn,
         // Already probed above, for the "look" lines — a second probe for the
         // same run would ask every runtime whether it is signed in twice.
-        runtimes: () => Effect.succeed(runtimes),
+        // The probe above, until a credential flow ran: that changed what the card reads, so it is asked again then.
+        runtimes: () => (loggedIn ? world.runtimes() : Effect.succeed(runtimes)),
         ...(world.sandboxHost === undefined ? {} : { sandboxHost: world.sandboxHost }),
         // The credentials step, run by this command just before the card (#1613); absent asks nothing.
-        ...(world.credentials === undefined ? {} : { credentials: world.credentials }),
+        ...(credentialsStep === undefined
+          ? {}
+          : {
+              credentials: (recipe, flags) =>
+                credentialsStep(recipe, flags).pipe(
+                  Effect.tap((offered) =>
+                    Effect.sync(() => {
+                      if (offered === true) loggedIn = true
+                    }),
+                  ),
+                ),
+            }),
         setupReader: world.setupReader,
         exists: world.exists,
         register: world.registerLocal,

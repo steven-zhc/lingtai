@@ -215,7 +215,8 @@ export const liveCredentialsStep = (
             ...w,
             interactive: base.interactive,
             status: () => codexAuthEffect('codex', runnableEnv({})),
-            login: liveCodexLogin,
+            // Written where it is read: the same environment as `status`, so `CODEX_HOME` never splits the two.
+            login: () => liveCodexLogin(runnableEnv({})),
           }),
       },
     },

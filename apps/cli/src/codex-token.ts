@@ -85,9 +85,9 @@ export const codexLoginFlow = (world: CodexTokenWorld): Effect.Effect<0 | 1, unk
   })
 
 /** `codex login` over `node:child_process`, the terminal inherited. */
-export const liveCodexLogin = (): Promise<CodexLoginRun> =>
+export const liveCodexLogin = (env?: Record<string, string>): Promise<CodexLoginRun> =>
   new Promise((resolve) => {
-    const child = spawn('codex', ['login'], { stdio: 'inherit' })
+    const child = spawn('codex', ['login'], env === undefined ? { stdio: 'inherit' } : { stdio: 'inherit', env })
     // Ctrl+C reaches the child through the terminal; this process stays up to say what it leaves.
     const hold = (): void => {}
     process.on('SIGINT', hold)
