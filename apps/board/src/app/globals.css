@@ -2290,14 +2290,14 @@ details[open] > summary::before { content: "▾"; }
   padding: 8px 12px;
 }
 .stepper .arr {
-  font: 600 13px var(--mono);
+  font: 600 var(--fs-md) var(--mono);
   color: var(--accent);
   border: 1px solid var(--rule-2);
   border-radius: var(--radius);
   padding: 0 7px;
 }
 .stepper .arr.off { color: var(--rule-2); }
-.stepper .now { font-weight: 700; font-size: 14px; }
+.stepper .now { font-weight: 700; font-size: var(--fs-md); }
 .stepper .k { font: var(--fs-2xs) var(--mono); color: var(--muted); }
 .stepper .now .k { font-weight: 400; }
 .stepper .what { font-size: var(--fs-xs); }
@@ -2307,7 +2307,7 @@ details[open] > summary::before { content: "▾"; }
 .stepper .what.hold { color: var(--held); }
 .stepper .chips { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .chip {
-  font: 600 11px var(--mono);
+  font: 600 var(--fs-xs) var(--mono);
   width: 26px;
   height: 22px;
   display: grid;

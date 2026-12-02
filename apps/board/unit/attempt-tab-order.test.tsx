@@ -132,8 +132,10 @@ describe('the stepper', () => {
     )
   const base = '/p/lingtai/ticket/885/attempt/'
   /** The one `<a>` whose href is `path`. */
-  const anchor = (html: string, path: string) =>
-    [...html.matchAll(/<a [^>]*>/g)].map((m) => m[0]).find((a) => a.includes(`href="${path}"`))
+  const anchor = (html: string, path: string, kind = 'chip') =>
+    [...html.matchAll(/<a [^>]*>/g)]
+      .map((m) => m[0])
+      .find((a) => a.includes(`href="${path}"`) && a.includes(`class="${kind}`))
 
   it('marks the chosen chip current, and only that one, where the router names none', () => {
     const html = stepper(3, 3)
@@ -171,8 +173,8 @@ describe('the stepper', () => {
 
   it('links the arrows to the neighbours, and draws a disabled end as a span in the same box', () => {
     const mid = stepper(3, 2)
-    expect(anchor(mid, `${base}1`)).toContain('aria-label="previous attempt"')
-    expect(anchor(mid, `${base}3`)).toContain('aria-label="next attempt"')
+    expect(anchor(mid, `${base}1`, 'arr')).toContain('aria-label="previous attempt"')
+    expect(anchor(mid, `${base}3`, 'arr')).toContain('aria-label="next attempt"')
     expect(mid).not.toContain('arr off')
 
     const first = stepper(3, 1)
@@ -193,7 +195,7 @@ describe('the stepper', () => {
   it('folds the oldest of ten into earlier, a link inside a details', () => {
     const html = stepper(10, 10)
     const details = html.slice(html.indexOf('<details'), html.indexOf('</details>'))
-    expect(details).toContain('earlier (<!-- -->1<!-- -->)')
+    expect(details).toContain('earlier (1)')
     expect(anchor(details, `${base}1`)).toBeDefined()
     expect(html.slice(html.indexOf('</details>'))).not.toContain(`${base}1"`)
   })

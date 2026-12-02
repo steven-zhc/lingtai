@@ -1032,9 +1032,9 @@ describe('the rail on the task page', () => {
 })
 
 describe('the record', () => {
-  const tabsOf = (html: string) => [...html.matchAll(/<a class="rtab"[^>]*href="([^"]+)"/g)].map((r) => r[1])
+  const tabsOf = (html: string) => [...html.matchAll(/<a class="chip [a-z]+"[^>]*href="([^"]+)"/g)].map((r) => r[1])
 
-  it('is one tab per attempt, newest first, each its own link, and no tab for the ticket or the sandbox', () => {
+  it('is one chip per attempt, oldest first, each its own link, and none for the ticket or the sandbox', () => {
     const second = { ...running().runs[0]!, runId: 'pass-2', attempt: 2 }
     const t = task([], [{ ...blocked().runs[0]!, attempt: 1 }, second])
     const html = renderToStaticMarkup(
@@ -1042,7 +1042,7 @@ describe('the record', () => {
         child
       </TaskBody>,
     )
-    expect(tabsOf(html)).toEqual([attemptTabPath(ITEM, 2), attemptTabPath(ITEM, 1)])
+    expect(tabsOf(html)).toEqual([attemptTabPath(ITEM, 1), attemptTabPath(ITEM, 2)])
     // Labelled by the board's word, `Attempt N`, with no run id as text.
     expect(html).toContain('Attempt 2')
     expect(html).not.toContain('>pass-')
