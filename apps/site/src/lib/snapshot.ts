@@ -231,8 +231,11 @@ export function spendByTicket(
     tasks.map((t) => {
       const ticketRows = byTicket.get(t.taskId) ?? []
       const bill = billOf(ticketRows)
-      const accounted = new Set(ticketRows.filter((r) => r.purpose === 'Action' && r.pass !== null).map((r) => r.pass))
-        .size
+      const accounted = new Set(
+        ticketRows
+          .filter((r) => (r.purpose === 'Action' || r.purpose === 'Acceptance') && r.pass !== null)
+          .map((r) => r.pass),
+      ).size
       const unaccounted = t.attempts - accounted
       return [
         t.taskId,

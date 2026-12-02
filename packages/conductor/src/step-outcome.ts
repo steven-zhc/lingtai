@@ -122,6 +122,9 @@ function notReachedOf(action: ActionIdentity, onSha: string): DomainAction {
   }
 }
 
+/** The `NeverStarted` scope that requeues the item and says nothing of any account: a pass that ended without landing, a project's own lock. */
+export const REQUEUE_THIS_ITEM = 'work-item' as const
+
 /** No `default` — a new `ActionVerdict` must be given a cell here. */
 function verdictResultOf(outcome: ActionOutcomeEntry): ResultOf<'verdict'> {
   // Spread, so no summary is an absent key and not `summary: undefined` (#890).
@@ -142,6 +145,8 @@ function verdictResultOf(outcome: ActionOutcomeEntry): ResultOf<'verdict'> {
       // `diffTooLarge` first: it is `failed` with no findings, which is
       // `Completed{refused, []}` and so `ReviewEmpty`, and a declared judge is
       // paid for that. No reviewer ran (0108 §14).
+      // An environment that did not work judged nothing: it is a person's, never a refusal (#1648, 0108 §18).
+      if (outcome.environment !== undefined) return { _tag: 'EnvironmentFailed', said: outcome.environment }
       if (outcome.diffTooLarge !== undefined) {
         return { _tag: 'DiffTooLarge', size: outcome.diffTooLarge.size, limit: outcome.diffTooLarge.limit }
       }
@@ -149,7 +154,8 @@ function verdictResultOf(outcome: ActionOutcomeEntry): ResultOf<'verdict'> {
         ? { _tag: 'AnswerUnreadable', raw: outcome.evidence }
         : { _tag: 'Completed', assessment: { verdict: 'refused', findings: outcome.findings, ...summary } }
     case 'never-ran':
-      return { _tag: 'NeverStarted', scope: 'conductor' }
+      // A project's own lock requeues the item and says nothing about the account (#1648).
+      return { _tag: 'NeverStarted', scope: outcome.projectLocked === undefined ? 'conductor' : REQUEUE_THIS_ITEM }
     case 'did-not-finish':
       // Every `did-not-finish` a `verdict`-yielding action reports is an
       // agent's crash, timeout, abort or ceiling (`agent-action.ts:576-580`);

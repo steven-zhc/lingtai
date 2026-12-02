@@ -1830,7 +1830,8 @@ export function totalsOf(
   const byPurpose = billOf(rows)
   let inFlight = 0
   for (const run of runs) {
-    if (rows.some((row) => row.pass === run.runId && row.purpose === 'Action')) continue
+    if (rows.some((row) => row.pass === run.runId && (row.purpose === 'Action' || row.purpose === 'Acceptance')))
+      continue
     // Not ended is not unpriced: an attempt in flight has no receipt yet.
     if (run.outcome.state === 'running' || run.outcome.state === 'claimed') {
       inFlight += 1
@@ -1839,7 +1840,9 @@ export function totalsOf(
     byPurpose.Work = addBill(byPurpose.Work, unknownBill(1))
   }
   const fixRounds = new Set(
-    rows.filter((r) => r.purpose === 'Action' && r.round !== null && r.round >= 1).map((r) => `${r.pass}:${r.round}`),
+    rows
+      .filter((r) => (r.purpose === 'Action' || r.purpose === 'Acceptance') && r.round !== null && r.round >= 1)
+      .map((r) => `${r.pass}:${r.round}`),
   )
   return {
     attempts: runs.length,

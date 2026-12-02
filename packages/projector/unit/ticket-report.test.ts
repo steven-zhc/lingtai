@@ -140,6 +140,27 @@ describe('ticket_report', () => {
     expect(cost.Answering).toMatchObject({ reportedCents: 50 })
   })
 
+  it('classes a script’s model calls by round as an action’s are, and counts the fix round they were made in', async () => {
+    const t = makeStream(T)
+    const a = makeStream('pass-pin-a')
+    const acceptance = (round: number): PayloadOf<'RunSpent'>['for'] => ({
+      _tag: 'Acceptance',
+      step: 'build',
+      name: 'acceptance',
+      round,
+      useCase: 'Saving',
+      line: 3,
+    })
+    const row = await reduce([
+      [claim(t, 'pass-pin-a', 'bug', 0), spent(a, acceptance(0), 1), spent(a, acceptance(1), 2, { costUsd: 2 })],
+    ])
+    const cost = parse(row?.cost)
+    expect(cost.Work).toMatchObject({ reportedCents: 50 })
+    expect(cost.Answering).toMatchObject({ reportedCents: 200 })
+    expect(cost.Acceptance).toBeUndefined()
+    expect(row).toMatchObject({ fix_rounds: 1 })
+  })
+
   it('adds one unknown per claim with no Action RunSpent, and none for a continuation', async () => {
     const t = makeStream(T)
     const a = makeStream('pass-pin-a')

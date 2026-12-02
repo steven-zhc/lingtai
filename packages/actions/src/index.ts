@@ -11,6 +11,7 @@ export {
   type ActionEvent,
   type ActionFinding,
   type ActionResult,
+  type ActionSpent,
   type ActionVerdict,
   type InterruptedCause,
   type PipelineOptions,
@@ -107,6 +108,22 @@ export {
   type MergeActionSpec,
   type MergeStrategy,
 } from './merge-action.ts'
+export {
+  makeVerifyAction,
+  verifyPortDepsFrom,
+  type VerifyActionDeps,
+  type VerifyActionSpec,
+  type VerifyFlakyAnswer,
+  type VerifyFlakyAsk,
+  type VerifyMachine,
+  type VerifyMachineRequest,
+  type VerifyPortDeps,
+  type VerifyRunAnswer,
+  type VerifyRunSpec,
+  type VerifyScriptRead,
+  type VerifyStepRead,
+  type VerifyUseCaseRead,
+} from './verify-action.ts'
 export {
   makeQueueAction,
   queuePortDepsFrom,

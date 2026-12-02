@@ -116,6 +116,17 @@ export const DiffTooLarge = z.object({
 })
 export type DiffTooLarge = z.infer<typeof DiffTooLarge>
 
+/**
+ * The environment a `verify:` runs the ticket's script in did not work (0132, #1648): it would not start, a
+ * step could not be read, a model did not answer. It judged nothing about the change, so it is not a refusal
+ * and buys no round: it goes to a person. `said` is the sentence they read.
+ */
+export const EnvironmentFailed = z.object({
+  _tag: z.literal('EnvironmentFailed'),
+  said: z.string(),
+})
+export type EnvironmentFailed = z.infer<typeof EnvironmentFailed>
+
 /** A mechanical operation did not happen: a file not kept, a tree not cut or not restored. */
 export const NotDone = z.object({ _tag: z.literal('NotDone') })
 export type NotDone = z.infer<typeof NotDone>
@@ -146,6 +157,7 @@ const VerdictAction = ActionBase.extend({
     z.object({ _tag: z.literal('Completed'), assessment: Assessment }),
     AnswerUnreadable,
     DiffTooLarge,
+    EnvironmentFailed,
     Interrupted,
     NeverStarted,
     Waived,
@@ -296,6 +308,7 @@ export function cleared(action: Action): boolean {
           return true
         case 'AnswerUnreadable':
         case 'DiffTooLarge':
+        case 'EnvironmentFailed':
         case 'Interrupted':
         case 'NeverStarted':
         case 'NotReached':

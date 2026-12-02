@@ -1,0 +1,360 @@
+/**
+ * The machine a `verify:` action runs a ticket's script on (#1648, ADR 0132): one fresh environment from the
+ * recipe, one browser, the claude-code runtime for the model calls, and the results as the action reads them.
+ *
+ * It is `lingtai verify run --env`'s own composition (`verify.ts`) with the printing taken out: `runScript` is
+ * `@lingtai/verify`'s, and the outcomes it hands each use case are what the action judges, so nothing here reads
+ * `allure-results/` back — the same outcome is written there for a person and mapped here for the action. Never
+ * fails: whatever stops a run from being read — the browser, the environment, a write — is `EnvironmentFailed`.
+ * An abort or a drain is `Interrupted`, which the action turns into an interruption and never a verdict.
+ */
+import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { resolve, join } from 'node:path'
+
+import type {
+  ActionSpent,
+  VerifyMachine,
+  VerifyMachineRequest,
+  VerifyRunAnswer,
+  VerifyStepRead,
+  VerifyUseCaseRead,
+} from '@lingtai/actions'
+import { createRuntime, type Runtime } from '@lingtai/agent'
+import { runnableEnv } from '@lingtai/agent-env'
+import {
+  forgetGroup,
+  forgetPending,
+  groupsDirOf,
+  recordGroup,
+  recordPending,
+} from '@lingtai/conductor/environment-groups'
+import {
+  type Model,
+  type ModelAnswer,
+  type ResultWriter,
+  type UseCaseOutcome,
+  fsStash,
+  prepareResultsDir,
+  runScript,
+  toAllure,
+} from '@lingtai/verify'
+import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
+import { launchBrowser } from '@lingtai/verify/playwright'
+import { Cause, Effect } from 'effect'
+
+import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { commandSeed, runtimeModel } from './verify.ts'
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+const asError = (e: unknown): Error => new Error(messageOf(e))
+const quoted = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`
+
+/** The first of `<round>-1`, `<round>-2`, … that this call made: the exclusive `mkdir` is the claim (design 1648 §6). */
+const claimDir = (runDir: string, round: number): Effect.Effect<string, Error> =>
+  Effect.gen(function* () {
+    yield* Effect.tryPromise({ try: () => mkdir(runDir, { recursive: true }), catch: asError })
+    for (let k = 1; ; k++) {
+      const dir = join(runDir, `${round}-${k}`)
+      const made = yield* Effect.tryPromise({ try: () => mkdir(dir), catch: (e) => e as NodeJS.ErrnoException }).pipe(
+        Effect.result,
+      )
+      if (made._tag === 'Success') return dir
+      if (made.failure.code !== 'EEXIST') return yield* Effect.fail(asError(made.failure))
+    }
+  })
+
+/** One use case as the action reads it, with each step's screenshot as the path it was written to. */
+export const readOf = (outcome: UseCaseOutcome, screenshots: ReadonlyArray<string | null>): VerifyUseCaseRead => ({
+  name: outcome.name,
+  line: outcome.line,
+  status: outcome.status,
+  message: outcome.message,
+  steps: outcome.steps.map((s, i): VerifyStepRead => ({
+    line: s.line,
+    name: s.name,
+    status: s.status,
+    message: s.message,
+    screenshot: screenshots[i] ?? null,
+  })),
+})
+
+/**
+ * Why a model call that decides a verdict did not answer, when the reason is the runtime's and not the page's: an
+ * account limit, a crash, a timeout, a spend bound. `null` for an answer, and for the ones that are a verdict about
+ * the page — an answer outside the schema, and the machine's own refusal of a path. A `look:` is an observation that
+ * always passes (ADR 0132 §10), so a call that read a screenshot is never asked about here.
+ */
+export const unavailableOf = (answer: ModelAnswer, read: string | undefined): string | null => {
+  if (read !== undefined || answer.answer !== null || answer.failure === null) return null
+  const kind = answer.failure.split(':', 1)[0]
+  if (kind === 'no-structured-answer' || kind === 'refused' || kind === 'permission-denied') return null
+  return answer.failure
+}
+
+const locked = (said: string): VerifyRunAnswer => ({ _tag: 'Locked', said })
+
+const environmentFailed = (said: string): VerifyRunAnswer => ({ _tag: 'EnvironmentFailed', said })
+
+const failureSaid = (f: EnvironmentFailed): string => `${f.step} — ${f.message}${f.tail === '' ? '' : `\n${f.tail}`}`
+
+/** What the machine reaches for outside itself, so that a test hands in a script run that needs no browser or model. */
+export interface MachineParts {
+  readonly launchBrowser: typeof launchBrowser
+  readonly startEnvironment: typeof startEnvironment
+  readonly runScript: typeof runScript
+  /** When a seed's leader started, as `ps` says it; the real one unless a test has no `ps` to ask. */
+  readonly startedOf?: (pid: number) => string | null
+  /** The model port over the runtime that answers `do:` and `check:`, and the one that may read `results`. */
+  readonly model: (
+    ask: { runtime: Runtime; where: Where },
+    look: { runtime: Runtime; where: Where },
+    results: string,
+  ) => Model
+}
+
+type Where = { cwd: string; settingsPath: string }
+
+const realParts: MachineParts = {
+  launchBrowser,
+  startEnvironment,
+  runScript,
+  model: (ask, look, results) => runtimeModel(ask.runtime, ask.where, runnableEnv({}), { ...look, results }),
+}
+
+export const makeVerifyMachine =
+  (parts: MachineParts): VerifyMachine =>
+  (request: VerifyMachineRequest) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // Before an environment is started: a run, and the rerun of a red, begin only where nothing is locked.
+        const lockedAtStart = request.locked === undefined ? null : yield* request.locked()
+        if (lockedAtStart !== null)
+          return locked(`the run was stopped unfinished: the project is locked — ${lockedAtStart}`)
+        const dir = yield* claimDir(request.runDir, request.round)
+        const results = yield* prepareResultsDir(dir)
+        const abort = new AbortController()
+        const onAbort = (): void => abort.abort()
+        request.signal?.addEventListener('abort', onAbort, { once: true })
+        yield* Effect.addFinalizer(() => Effect.sync(() => request.signal?.removeEventListener('abort', onAbort)))
+        if (request.signal?.aborted) abort.abort()
+
+        let died: EnvironmentFailed | null = null
+        const browser = yield* parts.launchBrowser()
+        const root = request.worktree
+        const envLog: string[] = []
+        yield* Effect.addFinalizer(() =>
+          Effect.tryPromise({
+            try: () => writeFile(join(dir, 'environment.log'), `${envLog.join('\n')}\n`),
+            catch: (e) => e,
+          }).pipe(Effect.ignore),
+        )
+
+        // The environment's process groups are written down where a restart reads them, before anything else can
+        // happen to this process: `SIGKILL` runs no finalizer, and the claim names the worker and never a group.
+        // An environment that cannot be recorded is not run: it stops, and the run is an environment failure.
+        const groups = groupsDirOf(request.runDir)
+        let unrecorded: string | null = null
+        const started = yield* parts
+          .startEnvironment(request.definition, {
+            cwd: resolve(root, request.definition.workdir),
+            root,
+            signal: abort.signal,
+            log: (line) => envLog.push(line),
+            onExit: (failure) => {
+              died = failure
+              abort.abort()
+            },
+            onSpawning: (spawning) => recordPending(groups, spawning),
+            onSpawned: (step) => {
+              try {
+                forgetPending(groups, step)
+              } catch {
+                // A pending record left beside a recorded group is read by `reconcile` as the group's own.
+              }
+            },
+            onGroup: (group) => {
+              try {
+                recordGroup(groups, group)
+              } catch (e) {
+                unrecorded ??= messageOf(e)
+                abort.abort()
+              }
+            },
+            onGroupGone: (pgid) => {
+              try {
+                forgetGroup(groups, pgid)
+              } catch {
+                // A record left behind names a group that is gone; `reconcile` says so and removes it.
+              }
+            },
+          })
+          .pipe(Effect.result)
+        if (unrecorded !== null)
+          return environmentFailed(`the environment's process group could not be recorded: ${unrecorded}`)
+        if (started._tag === 'Failure') {
+          return started.failure.interrupted
+            ? ({ _tag: 'Interrupted' } satisfies VerifyRunAnswer)
+            : environmentFailed(failureSaid(started.failure))
+        }
+        const environment = started.success
+
+        const runtime = createRuntime('claude-code', { tools: 'none' })
+        const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+        const chatId = `verify-${stamp}`
+        const where = yield* prepare(chatId)
+        yield* Effect.addFinalizer(() =>
+          Effect.tryPromise({ try: () => rm(chatDir(chatId), { recursive: true, force: true }), catch: (e) => e }).pipe(
+            Effect.ignore,
+          ),
+        )
+        const realResults = yield* Effect.tryPromise({ try: () => realpath(results), catch: (e) => e })
+        const lookRuntime = createRuntime('claude-code', { tools: { read: realResults } })
+        const lookChatId = `verify-${stamp}-look`
+        const lookWhere = yield* prepare(lookChatId)
+        yield* Effect.addFinalizer(() =>
+          Effect.tryPromise({
+            try: () => rm(chatDir(lookChatId), { recursive: true, force: true }),
+            catch: (e) => e,
+          }).pipe(Effect.ignore),
+        )
+        yield* Effect.tryPromise({
+          try: () => writeFile(lookWhere.settingsPath, `${JSON.stringify(readerSettings(realResults), null, 2)}\n`),
+          catch: (e) => e,
+        })
+
+        // **A model call is recorded the moment it is answered**, against the use case that is running: a daemon
+        // killed in a later call runs no finalizer, so a receipt held until the run ends is money spent and never
+        // written down. The use case is the one the next `write` closes, and `reads` is how many that has been.
+        const reads: VerifyUseCaseRead[] = []
+        const running = (): { useCase: string; line: number } => {
+          const at = request.useCases[reads.length] ?? request.useCases[request.useCases.length - 1]
+          return at === undefined ? { useCase: '', line: 0 } : { useCase: at.name, line: at.line }
+        }
+        const bill = (r: { costUsd: number | null; usage?: unknown; ms: number }): Effect.Effect<void> =>
+          Effect.uninterruptible(
+            request.spent(running(), {
+              runtime: 'claude-code',
+              turns: 0,
+              durationMs: Math.round(r.ms),
+              usage: Array.isArray(r.usage) ? (r.usage as ActionSpent['usage']) : [],
+              costUsd: r.costUsd,
+            }),
+          )
+        const write: ResultWriter = (outcome) =>
+          Effect.gen(function* () {
+            const { result, files } = toAllure(outcome, request.scriptPath, () => crypto.randomUUID())
+            for (const f of files)
+              yield* Effect.tryPromise({ try: () => writeFile(join(results, f.name), f.content), catch: (e) => e })
+            const screenshots = result.steps.map((s) => {
+              const shot = s.attachments?.find((a) => a.name === 'screenshot')
+              return shot?.source === undefined ? null : join(realResults, shot.source)
+            })
+            reads.push(readOf(outcome, screenshots))
+          }).pipe(Effect.orDie) as ReturnType<ResultWriter>
+
+        // A model that is not there is the environment's failure and not the page's: the first call that decides a
+        // verdict and gets no answer from the runtime stops the run, so nothing more is spent at a wall and the
+        // script is not repeated for it.
+        let unavailable: string | null = null
+        // **A lock stops the run the same way** (the day's ceiling, a usage limit, a pause): asked before every call,
+        // so a ceiling this run or another pass reaches is met at the next call and not at the end of the script.
+        let lockedBy: string | null = null
+        // The receipts `spent` is to drop: an ask answered here unmade, and an answer this watcher already took the
+        // receipt of, because the runner may be stopped between the answer and its own `spent` call.
+        let unmade = 0
+        const model = parts.model({ runtime, where }, { runtime: lookRuntime, where: lookWhere }, realResults)
+        const watched: Model = {
+          ask: (q) =>
+            Effect.gen(function* () {
+              if (unavailable !== null) {
+                unmade += 1
+                return { answer: null, costUsd: null, failure: unavailable } satisfies ModelAnswer
+              }
+              const lock = request.locked === undefined ? null : yield* request.locked()
+              if (lock !== null) {
+                lockedBy = lock
+                unavailable = `the project is locked — ${lock}`
+                unmade += 1
+                abort.abort()
+                return { answer: null, costUsd: null, failure: unavailable } satisfies ModelAnswer
+              }
+              const t0 = Date.now()
+              const answer = yield* model.ask(q)
+              // The receipt is taken first, before anything here can stop the runner: an abort interrupts its
+              // race ahead of its own `spent`, and an answer that was paid for must not be lost with it.
+              yield* bill({
+                costUsd: answer.costUsd,
+                ...(answer.usage === undefined ? {} : { usage: answer.usage }),
+                ms: Date.now() - t0,
+              })
+              unmade += 1
+              if (abort.signal.aborted) return answer
+              const why = unavailableOf(answer, q.read)
+              if (why === null) return answer
+              unavailable = why
+              abort.abort()
+              return answer
+            }),
+        }
+
+        const summary = yield* parts.runScript(request.useCases, {
+          browser,
+          model: watched,
+          ...(environment.seed === null
+            ? {}
+            : {
+                // The seed is a detached group of its own, and a restart can find only what is written down.
+                seed: commandSeed(
+                  quoted(environment.seed),
+                  { cwd: environment.cwd, env: environment.processEnv },
+                  {
+                    tmp: environment.tmp,
+                    ...(parts.startedOf === undefined ? {} : { startedOf: parts.startedOf }),
+                    onSpawning: (spawning) => recordPending(groups, spawning),
+                    onSpawned: (step) => {
+                      try {
+                        forgetPending(groups, step)
+                      } catch {
+                        // A pending record left beside a recorded group is read by `reconcile` as the group's own.
+                      }
+                    },
+                    onGroup: (group) => recordGroup(groups, group),
+                    onGroupGone: (pgid) => forgetGroup(groups, pgid),
+                  },
+                ),
+              }),
+          spent: (r) => {
+            if (unmade > 0) {
+              unmade -= 1
+              return Effect.void
+            }
+            return bill(r)
+          },
+          stash: fsStash(realResults),
+          write,
+          base: environment.base,
+          signal: abort.signal,
+          runStamp: stamp,
+        })
+
+        const gone = died as EnvironmentFailed | null
+        if (gone !== null) return environmentFailed(`the application ended under the run: ${failureSaid(gone)}`)
+        if (request.signal?.aborted) return { _tag: 'Interrupted' } satisfies VerifyRunAnswer
+        const held = lockedBy as string | null
+        if (held !== null) return locked(`the run was stopped unfinished: the project is locked — ${held}`)
+        const down = unavailable as string | null
+        if (down !== null) return environmentFailed(`the model did not answer: ${down}`)
+        if (summary.end === 'interrupted') return { _tag: 'Interrupted' } satisfies VerifyRunAnswer
+        if (summary.end === 'unreachable')
+          return environmentFailed(`the application was not reachable at ${environment.base}`)
+        return { _tag: 'Read', useCases: reads } satisfies VerifyRunAnswer
+      }),
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.succeed<VerifyRunAnswer>({ _tag: 'Interrupted' })
+          : Effect.succeed(environmentFailed(`the verify machine failed: ${messageOf(Cause.squash(cause))}`)),
+      ),
+    )
+
+export const verifyMachine: VerifyMachine = makeVerifyMachine(realParts)

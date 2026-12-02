@@ -1153,7 +1153,7 @@ failure, not a number nobody was watching.
 | `apps/cli/src/source.ts` | `work-items` ×1 |
 | `apps/site/src/app/snapshot-board.tsx` | `work-items` ×1 |
 | `packages/conductor/src/discuss.ts` | `work-item` ×2 |
-| `packages/conductor/src/run-attempt.ts` | `work-item` ×1 |
+| `packages/conductor/src/step-outcome.ts` | `work-item` ×1 |
 | `packages/conductor/src/ticket-store.ts` | `work-items` ×1 |
 | `packages/domain/src/action.ts` | `work-item` ×1 |
 | `packages/domain/src/attempt-next.ts` | `work-item` ×2 |
@@ -1193,10 +1193,10 @@ English one, there is a row to put it in and three numbers that must agree.
 | file | token | of which English | the sentence |
 |---|---|---|---|
 
-## gate action — 14 keys, of which 4 produce a verdict
+## gate action — 15 keys, of which 5 produce a verdict
 
 What runs at a point. Source: `PLUGINS` and `kindOfAction` in
-`packages/recipe/src/recipe.ts`, each of the fourteen declared with
+`packages/recipe/src/recipe.ts`, each of the fifteen declared with
 `definePlugin` from `plugin.ts`.
 
 **Each one owns its schema and validates its own fields**
@@ -1214,7 +1214,7 @@ that stopped at the first bad field would make a person fix one thing per
 attempt, which is [#222](https://github.com/steven-zhc/lingtai/issues/222)'s
 lesson about the build step applied to configuration.
 
-A field may be marked `no_log`, and **none of the fourteen is today**: every field
+A field may be marked `no_log`, and **none of the fifteen is today**: every field
 they have is a name, a command, a prompt, a runtime, a model, a glob, a path, a
 branch, a strategy, a label, a flag,
 a severity or a GitHub login — and a login is not a credential, which is the distinction
@@ -1256,8 +1256,9 @@ written as a stand-in.
 | `worktree:` | — it cuts the branch the attempt owns, at `admit`, and reports the head the rest of the attempt is judged against. Two fields: `base`, which is the branch the work is cut from and lands on, and `submodules`, which is **required** — a block that named only the base would take `false` from a schema and override `repo.submodules` in silence | the mirror, and the cut (`provisionWorktree`), which the conductor hands it |
 | `merge:` | — it lands that branch. **`merge` reads it** (`#270`): one field, `strategy`, whose enum has one legal value because `integrate.ts` offers one, and the step reports the lane's own `reason` and decides nothing. **A legal list is checks, then the lane** — `merge: [{name: smoke, run: pnpm smoke}, {name: land it, merge: {strategy: merge-commit}}]`, and the lane alone is legal too. Both ways of getting it wrong are refused when the recipe resolves (0065 §8): anything written *after* a lane would run on a change already on the base, and a step written with checks and **no** lane would pass having landed nothing — releasing the ticket and buying a second agent for the same diff. `merge: []` is neither of those, so it resolves — and **it still merges**: the conductor sees an empty list and an omitted key as the same thing, so the default lane runs (`conduct.ts`'s `defaultsAt`, and `conduct-a-whole-attempt.test.ts`'s *lands onto main with `merge: []`*). 0065 §6's *`[]` runs nothing* is decided and not built, so an empty `merge:` is **not** the way to stop landing unattended — that is a `human:` at `proposed:` | the mirror, and the `base` it is *handed* |
 | `queue:` | — it picks which ticket is taken, and whether this machine may take it. **`claim` reads it** (`#269`): four fields, `kinds` `exclude` `backoff` `assignee`, all four of which are `source:`'s own (`source.assignee` since #1356) — and **all four are required**, because a block naming only its kinds would replace the other three in silence (`submodules`' rule on `worktree:`). One entry per step — a second `queue:` is refused by name, because the pipeline stops at the first action that did *not* pass and so two would read as *both must agree* rather than *first wins*. `backoff` rides on the block without being read here: it is the **queue turn**'s field, and that turn runs before an attempt exists to have steps | a GitHub client, the labels its `kinds` names, and for `assignee` this machine's login |
-| `judge:` | — it says which step is next when something refuses. **`proposed` reads it** (`#274`): one entry per `when:`, and the router takes the one whose direction matches | the set of steps the workflow offers it, and for nine of the fourteen directions an agent — `red` and `verify-failed` are answered by the `same-worktree` built-in and `base-moved` by `merge-the-base` (#593), which spend nothing, `already-done` is a rule's move (`check-done`, #1251: `review` checks the implementer's evidence at the base) and never asks a judge, and `sandbox-refused` is never judged at all (#1157): allowing a host or installing the sandbox is the operator's, so a `judge:` at it is refused when the recipe resolves. **The other nine cost a run each time they arrive**, and only where you declare a runtime for them — `#471`'s seven included, since `#472` wires `nextOf` to propose all of them: declare nothing and they reach a person, free, as they always did; declare one and it is asked every time the direction arrives. See §`judge:` below |
+| `judge:` | — it says which step is next when something refuses. **`proposed` reads it** (`#274`): one entry per `when:`, and the router takes the one whose direction matches | the set of steps the workflow offers it, and for nine of the fifteen directions an agent — `red` and `verify-failed` are answered by the `same-worktree` built-in and `base-moved` by `merge-the-base` (#593), which spend nothing, `already-done` is a rule's move (`check-done`, #1251: `review` checks the implementer's evidence at the base) and never asks a judge, `sandbox-refused` is never judged at all (#1157): allowing a host or installing the sandbox is the operator's, so a `judge:` at it is refused when the recipe resolves, and `environment` (#1648) is the same for the environment a `verify:` ran its script in. **The other nine cost a run each time they arrive**, and only where you declare a runtime for them — `#471`'s seven included, since `#472` wires `nextOf` to propose all of them: declare nothing and they reach a person, free, as they always did; declare one and it is asked every time the direction arrives. See §`judge:` below |
 | `backlog:` | — it says what a severity costs: at or below the bar a finding is filed and buys no round. No step reads it yet | nothing, and that is the reading to budget from — filing spends no agent |
+| `verify:` | — it runs the ticket's acceptance script in a named environment at `build`: green passes, red buys a fix round, and an environment that did not work goes to a person with no round bought | one environment name, a key of `verify.environments`; the script is the ticket's and is not the fixer's to change | what the model calls inside the script cost, billed one `RunSpent` per call, and a red is run once more in a fresh environment before it refuses |
 
 **`agent:` is the one key that changed meaning rather than arriving** (`#245`,
 [0063](decisions-archive/0063-every-setting-is-the-recipes.md) §2). It carried the

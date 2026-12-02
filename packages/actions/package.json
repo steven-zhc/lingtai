@@ -17,6 +17,7 @@
     "@lingtai/sandbox": "workspace:*",
     "@lingtai/domain": "workspace:*",
     "@lingtai/agent": "workspace:*",
+    "@lingtai/verify": "workspace:*",
     "@opentelemetry/api": "^1.10.0",
     "effect": "^4.1.2"
   },

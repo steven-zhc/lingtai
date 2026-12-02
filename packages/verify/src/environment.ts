@@ -51,6 +51,23 @@ export interface StartOptions {
   onExit?: (failure: EnvironmentFailed) => void
   /** Every line of every step's output, as `[step] line`; and the stop's own notes. */
   log?: (line: string) => void
+  /**
+   * Called synchronously, the moment a step's detached process group exists, so that whoever hosts this can record
+   * it somewhere a restart can read: a `SIGKILL` of this process runs no finalizer and no `exit` listener, and the
+   * group outlives it. `command` is the group leader's command line as `ps` prints it; `tmp` is the `{tmp}` to remove
+   * with it.
+   */
+  onGroup?: (group: { pgid: number; step: string; command: string; started: string | null; tmp: string }) => void
+  /**
+   * Called **before** a group is spawned, with the step and `{tmp}`. A `SIGKILL` between the spawn and the first
+   * `onGroup` leaves a group no record names; this is the record that exists first, and a restart that finds it
+   * with no group beside it does not release the claim. It may throw: the step then fails and nothing is spawned.
+   */
+  onSpawning?: (spawning: { step: string; tmp: string }) => void
+  /** Called once `onGroup` has named the group the preceding `onSpawning` announced, or the spawn gave none. */
+  onSpawned?: (step: string) => void
+  /** Called once a group `onGroup` named is stopped, or its step has ended with nothing left in it. */
+  onGroupGone?: (pgid: number) => void
   /** The names of the variables to carry from this process; the default is `PATH HOME TMPDIR LANG USER LOGNAME`. */
   carry?: readonly string[]
 }
@@ -132,6 +149,25 @@ const alive = (pgid: number): boolean => {
   }
 }
 
+/** When a process started, as `ps -o lstart=` prints it: unchanged by an `exec`, unlike its command line. */
+export const startedOf = (pid: number): string | null => {
+  // A few asks: a `ps` that fails once is not a process that has no start time, and a group recorded without one
+  // cannot be told from a stranger's by a restart, which then leaves it running.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+        encoding: 'utf8',
+        env: { ...process.env, LC_ALL: 'C' },
+      })
+      const said = out.trim().replace(/\s+/g, ' ')
+      if (said !== '') return said
+    } catch {
+      // asked again
+    }
+  }
+  return null
+}
+
 const killGroup = (pgid: number, signal: NodeJS.Signals): void => {
   try {
     process.kill(-pgid, signal)
@@ -186,9 +222,25 @@ const runStep = (
   where: { cwd: string; env: Record<string, string> },
   timeoutMs: number,
   options: StartOptions,
+  tmp: string,
 ): Effect.Effect<void, EnvironmentFailed> =>
   Effect.callback<void, EnvironmentFailed>((resume) => {
     const tail = new Tail()
+    try {
+      options.onSpawning?.({ step, tmp })
+    } catch (e) {
+      resume(
+        Effect.fail(
+          new EnvironmentFailed({
+            step,
+            message: `${step} was not started: its process group could not be recorded first: ${e instanceof Error ? e.message : String(e)}`,
+            tail: '',
+            interrupted: false,
+          }),
+        ),
+      )
+      return Effect.void
+    }
     const child = spawn('sh', ['-c', command], {
       cwd: where.cwd,
       env: where.env,
@@ -196,6 +248,22 @@ const runStep = (
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const pgid = child.pid
+    // Recorded before anything else is asked of the system: `startedOf` runs `ps`, and a `SIGKILL` of this process
+    // during it must leave a record for a restart to find. The record has no start time yet, which a restart reads as
+    // "left, named, claim not released" while the leader is there; the second call completes it.
+    const group = { step, command: `sh -c ${command}`, tmp }
+    if (pgid !== undefined) options.onGroup?.({ ...group, pgid, started: null })
+    options.onSpawned?.(step)
+    // A group whose start time cannot be read is one a restart could not safely stop, so it is stopped now and the
+    // step fails: nothing is left running that the record could not name.
+    const started = pgid === undefined ? null : startedOf(pgid)
+    const unrecordable = pgid !== undefined && started === null
+    if (pgid !== undefined && started !== null) options.onGroup?.({ ...group, pgid, started })
+    if (unrecordable) killGroup(pgid, 'SIGKILL')
+    // The group is only forgotten once nothing is left in it: a setup that backgrounds a worker still owns it.
+    const forget = (): void => {
+      if (pgid !== undefined && !alive(pgid)) options.onGroupGone?.(pgid)
+    }
     let timedOut = false
     const feed = (chunk: Buffer): void => {
       const text = chunk.toString()
@@ -210,6 +278,8 @@ const runStep = (
           new EnvironmentFailed({ step, message, tail: tail.tail(), interrupted: options.signal?.aborted === true }),
         ),
       )
+    if (unrecordable)
+      fail(`${step} was stopped: its start time could not be read, so a restart could not tell its group`)
     const timer = setTimeout(() => {
       timedOut = true
       if (pgid !== undefined) killGroup(pgid, 'SIGKILL')
@@ -230,6 +300,7 @@ const runStep = (
       ended = true
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', onAbort)
+      forget()
       if (code === 0) resume(Effect.void)
       else if (timedOut) fail(`${step} did not finish within ${timeoutMs / 1000}s`)
       else fail(`${step} exited ${code === null ? 'on a signal' : code}`)
@@ -242,6 +313,7 @@ const runStep = (
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', onAbort)
       if (pgid !== undefined) killGroup(pgid, 'SIGKILL')
+      forget()
     })
   })
 
@@ -280,7 +352,7 @@ export const startEnvironment = (
     for (const [key, value] of Object.entries(spec.env ?? {})) env[key] = expand(value, vars)
     const where = { cwd: options.cwd, env }
 
-    if (spec.setup !== undefined) yield* runStep('setup', expand(spec.setup, vars), where, timeoutMs, options)
+    if (spec.setup !== undefined) yield* runStep('setup', expand(spec.setup, vars), where, timeoutMs, options, tmp)
 
     const ready = expand(spec.ready, vars)
     const base = baseOf(ready)
@@ -308,6 +380,16 @@ export const startEnvironment = (
         tail: startTail.tail(),
         interrupted: false,
       })
+    yield* Effect.try({
+      try: () => options.onSpawning?.({ step: 'start', tmp }),
+      catch: (e) =>
+        new EnvironmentFailed({
+          step: 'start',
+          message: `start was not started: its process group could not be recorded first: ${e instanceof Error ? e.message : String(e)}`,
+          tail: '',
+          interrupted: false,
+        }),
+    })
     const child: ChildProcess = yield* Effect.acquireRelease(
       Effect.sync(() => {
         const c = spawn('sh', ['-c', expand(spec.start, vars)], {
@@ -323,6 +405,19 @@ export const startEnvironment = (
         }
         c.stdout?.on('data', feed)
         c.stderr?.on('data', feed)
+        if (c.pid === undefined) options.onSpawned?.('start')
+        if (c.pid !== undefined) {
+          // Recorded before `ps` is run, as in `runStep`: the record exists the moment the group does.
+          const group = { pgid: c.pid, step: 'start', command: `sh -c ${expand(spec.start, vars)}`, tmp }
+          options.onGroup?.({ ...group, started: null })
+          options.onSpawned?.('start')
+          const started = startedOf(c.pid)
+          if (started === null) {
+            // Not recordable, so not left running: a restart could not tell this group from a stranger's.
+            killGroup(c.pid, 'SIGKILL')
+            exit = { code: null, error: 'its start time could not be read, so a restart could not tell its group' }
+          } else options.onGroup?.({ ...group, started })
+        }
         // A spawn that fails (ENOENT for a missing workdir) emits `error` and `close` but never `exit`.
         c.once('error', (e) => {
           startTail.push(`${e.message}\n`)
@@ -341,7 +436,7 @@ export const startEnvironment = (
       (c) => {
         const pgid = c.pid
         if (pgid === undefined) return Effect.void
-        return stopGroup(pgid, port, note)
+        return stopGroup(pgid, port, note).pipe(Effect.ensuring(Effect.sync(() => options.onGroupGone?.(pgid))))
       },
     )
     // A hard `process.exit` does not close the scope: this listener is what kills the group then.

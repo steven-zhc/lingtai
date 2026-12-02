@@ -265,9 +265,10 @@ export const spendProjectionWith = (ports: SpendPorts): Projection => ({
                   : null
                 : (parseTicketStream(ticket)?.project ?? null)
             const pass = isAttemptStream(event.streamId) ? event.streamId : null
-            const step = d.for._tag === 'Action' ? d.for.step : null
-            const action = d.for._tag === 'Action' ? d.for.name : null
-            const round = d.for._tag === 'Action' ? d.for.round : null
+            const acted = d.for._tag === 'Action' || d.for._tag === 'Acceptance' ? d.for : null
+            const step = acted === null ? null : acted.step
+            const action = acted === null ? null : acted.name
+            const round = acted === null ? null : acted.round
 
             yield* ctx.query(
               `insert into spend

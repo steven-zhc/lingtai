@@ -55,6 +55,24 @@ describe('spend stores the estimate when it reduces the run', () => {
     expect(row?.estimatedUsd).toBeGreaterThan(0)
   })
 
+  it('folds a call billed to a use case of the ticket’s script like an action’s, with its step and round', async () => {
+    const [row] = await reduce([
+      spent(
+        makeStream('pass-pin-acc'),
+        { costUsd: 0.25, runtime: 'claude-code' },
+        {
+          _tag: 'Acceptance',
+          step: 'build',
+          name: 'acceptance',
+          round: 1,
+          useCase: 'A closed PR sits in the last column',
+          line: 3,
+        },
+      ),
+    ])
+    expect(row).toMatchObject({ costUsd: 0.25, step: 'build', action: 'acceptance', round: 1 })
+  })
+
   it('stores a reported cost and leaves the estimate null', async () => {
     const [row] = await reduce([spent(makeStream('pass-pin-b'), { costUsd: 0.5, runtime: 'claude-code' })])
     expect(row).toMatchObject({ costUsd: 0.5, estimatedUsd: null, estimateFetched: null })
