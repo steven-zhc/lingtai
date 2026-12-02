@@ -491,6 +491,12 @@ export interface DiscussionTurnOptions {
    * type-checks straight through.
    */
   runtime: RuntimeId
+  /**
+   * Set when no runtime could be chosen (#1615): the turn is asked and answered as failed with this
+   * sentence, and `version`, `recordPrompt` and `ask` are never called — a prompt nobody was sent is not
+   * recorded. `runtime` is then only a placeholder.
+   */
+  unrunnable?: string
 }
 
 /** What one question cost and what it concluded. */
@@ -533,6 +539,19 @@ export function holdDiscussionEffect(ports: DiscussionPorts, options: Discussion
       question: options.question,
       reading: [...options.evidence.reading],
     })
+
+    if (options.unrunnable !== undefined) {
+      yield* appendEvent(ports.store, stream, -1, `agent:${options.chatId}`, 'DiscussionAnswered', {
+        text: '',
+        read: [],
+        cannot: [],
+        proposal: null,
+        turns: 0,
+        durationMs: 0,
+        failure: options.unrunnable,
+      })
+      return { costUsd: null, answered: false, proposal: null }
+    }
 
     const history = reduceChat(before).turns
     const served: { at: string; text: string | null }[] = []

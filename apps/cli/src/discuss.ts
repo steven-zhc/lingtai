@@ -44,6 +44,7 @@
  * the meter never updates. It is the recipe's `discuss.limits` now (`#243`),
  * not a constant here — see `@lingtai/recipe`'s `Discuss`.
  */
+import { readFileSync } from 'node:fs'
 import { mkdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -54,10 +55,12 @@ import {
   openRunLogEffect,
   RUN_LOG_BEAT_MS,
   runtimeVersionOfEffect,
+  type AuthStatus,
   type RunSandbox,
   type RunTrace,
   type Runtime,
 } from '@lingtai/agent'
+import { AUTH_PROBES } from '@lingtai/agent/auth'
 import { runnableEnv } from '@lingtai/agent-env'
 import { decidePassSandbox, type PassSandbox, type SandboxService } from '@lingtai/conductor'
 import {
@@ -85,12 +88,12 @@ import {
   type Envelope,
   type ProjectState,
 } from '@lingtai/domain'
-import { stateDir } from '@lingtai/env'
+import { claudeTokenState, copilotGithubToken, copilotTokenState, stateDir, type ClaudeTokenState, type CopilotTokenState } from '@lingtai/env'
 import { eventStore } from '@lingtai/event-store'
 import { readProjectEffect } from '@lingtai/project'
-import { callFor, DISCUSS_DEFAULTS, SandboxBlock, type Discuss } from '@lingtai/recipe'
+import { callFor, DISCUSS_DEFAULTS, DiscussionAgent, SandboxBlock, type Discuss } from '@lingtai/recipe'
 import { listAtEffect, readAtEffect, refShaEffect } from '@lingtai/repo'
-import { Effect, Semaphore } from 'effect'
+import { Effect, Redacted, Semaphore } from 'effect'
 
 import { lift, recovering } from './exit.ts'
 import { runSandboxOf, type RunSandboxAt } from './run-sandbox.ts'
@@ -398,6 +401,133 @@ export function discussionVersion(runtime: Runtime | (() => Runtime), cwd?: stri
     )
 }
 
+/** What `firstUsableDiscussAgent` walks over; each is a read and none of them fails the Effect. */
+export interface FirstUsablePorts {
+  /** Whether the discussion will be inside the sandbox (#1614); false is a host that cannot sandbox. */
+  sandboxed: boolean
+  /** The runtime's sign-in probe. `env` is added to what a run gets, e.g. `COPILOT_GITHUB_TOKEN`. */
+  probe(id: DiscussionAgent, env?: Record<string, string>): Effect.Effect<AuthStatus>
+  claudeToken(): ClaudeTokenState
+  copilotToken(): CopilotTokenState
+  /** The Copilot token itself, for the probe a sandboxed run's credential is checked by. */
+  copilotSecret?(): string | undefined
+}
+
+export type FirstUsable =
+  | { agent: DiscussionAgent }
+  | { none: 'none-usable' | 'unreadable'; reasons: string[] }
+
+type Verdict = { usable: true } | { usable: false; unreadable: boolean; why: string }
+
+const no = (why: string): Verdict => ({ usable: false, unreadable: false, why })
+const cannotRead = (why: string): Verdict => ({ usable: false, unreadable: true, why })
+
+const probed = (id: DiscussionAgent, status: AuthStatus): Verdict => {
+  if (status.state === 'signed-in') return { usable: true }
+  if (status.state === 'not-installed') return no(`${id} is not installed`)
+  if (status.state === 'signed-out') return no(`${id} is signed out`)
+  return cannotRead(`${id} did not start, so whether it is signed in cannot be read`)
+}
+
+/**
+ * The first of `DiscussionAgent.options` a discussion can run on, for a recipe that names none (#1615,
+ * 0106 §6). Never fails: a port that throws is that runtime's *unreadable* reason, and unknown is not usable —
+ * nothing here answers `claude-code` without a usable answer. The credential is read before the probe, so a
+ * runtime with none costs no spawn, and the walk stops at the first usable one.
+ */
+export const firstUsableDiscussAgent = (ports: FirstUsablePorts): Effect.Effect<FirstUsable> =>
+  Effect.gen(function* () {
+    const reasons: string[] = []
+    let failedRead = false
+    const probe = (id: DiscussionAgent, env?: Record<string, string>): Effect.Effect<Verdict> =>
+      Effect.suspend(() => ports.probe(id, env)).pipe(
+        Effect.map((status) => probed(id, status)),
+        Effect.catchCause(() => Effect.succeed(cannotRead(`${id} could not be probed`))),
+      )
+    const token = <T>(read: () => T, name: string): { value: T } | { why: string } => {
+      try {
+        return { value: read() }
+      } catch {
+        return { why: `${name} could not be read` }
+      }
+    }
+    for (const id of DiscussionAgent.options) {
+      let verdict: Verdict
+      if (id === 'claude-code') {
+        if (!ports.sandboxed) verdict = yield* probe(id)
+        else {
+          const read = token(ports.claudeToken, 'claude.oauth_token')
+          const state = 'value' in read ? read.value : { unreadable: read.why }
+          if ('unreadable' in state) verdict = cannotRead(state.unreadable)
+          else if (!state.usable) verdict = no('claude.oauth_token is not set')
+          else verdict = yield* probe(id)
+        }
+      } else if (!ports.sandboxed) {
+        verdict = no(`${id} is refused on a host that cannot sandbox`)
+      } else if (id === 'codex') {
+        verdict = yield* probe(id)
+      } else {
+        const read = token(ports.copilotToken, 'copilot.github_token')
+        const state = 'value' in read ? read.value : { unreadable: read.why }
+        if ('unreadable' in state) verdict = cannotRead(state.unreadable)
+        else if (!state.usable) verdict = no('copilot.github_token is not set')
+        else if (state.classic) verdict = no('copilot.github_token is a classic ghp_ token, which Copilot ignores')
+        else {
+          const secret = token(() => ports.copilotSecret?.(), 'copilot.github_token')
+          const value = 'value' in secret ? secret.value : undefined
+          verdict = yield* probe(id, value === undefined ? undefined : { COPILOT_GITHUB_TOKEN: value })
+        }
+      }
+      if (verdict.usable) return { agent: id }
+      if (verdict.unreadable) failedRead = true
+      reasons.push(verdict.why)
+    }
+    return { none: failedRead ? 'unreadable' : 'none-usable', reasons } as const
+  })
+
+/** The refusal a turn records when `firstUsableDiscussAgent` found nothing (#1615). */
+export const unrunnableSentence = (found: Extract<FirstUsable, { none: unknown }>): string =>
+  found.none === 'unreadable'
+    ? `unavailable: could not read which runtime is signed in — ${found.reasons.join('; ')}`
+    : `unavailable: no discussion runtime is usable on this machine — ${found.reasons.join('; ')}; ` +
+      'run lingtai token claude, codex login, or lingtai token copilot'
+
+const machineText = (): { path: string; text: string | null } => {
+  const path = join(stateDir(), 'config.yml')
+  try {
+    return { path, text: readFileSync(path, 'utf8') }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { path, text: null }
+    throw err
+  }
+}
+
+/** The production ports: one probe for the one id asked, credentials read from `~/.lingtai/config.yml`. */
+export const discussionFirstUsablePorts = (sandboxed: boolean): FirstUsablePorts => ({
+  sandboxed,
+  probe: (id, env) => AUTH_PROBES[id]({ ...runnableEnv({}), ...env }),
+  claudeToken: () => {
+    try {
+      const { path, text } = machineText()
+      return claudeTokenState(process.env, path, text)
+    } catch {
+      return { unreadable: 'config.yml could not be read, so claude.oauth_token is unknown' }
+    }
+  },
+  copilotToken: () => {
+    try {
+      const { path, text } = machineText()
+      return copilotTokenState(process.env, path, text)
+    } catch {
+      return { unreadable: 'config.yml could not be read, so copilot.github_token is unknown' }
+    }
+  },
+  copilotSecret: () => {
+    const read = copilotGithubToken()
+    return read === undefined ? undefined : Redacted.value(read)
+  },
+})
+
 /**
  * Answer one question.
  *
@@ -449,12 +579,23 @@ export const answerDiscussion = (
     const call = callFor(discuss)
     // One decision per question (#1614): the built-in block, whatever the recipe says, and what a host that
     // cannot sandbox means depends on the runtime.
-    const pass = discussionDecision(yield* decidePassSandbox(DISCUSSION_SANDBOX, sandboxService), discuss.agent)
+    const decided = yield* decidePassSandbox(DISCUSSION_SANDBOX, sandboxService)
+    // An absent `discuss.agent` is resolved here, once per question, so every round uses the same runtime (#1615).
+    // A declared one calls nothing. `DISCUSSION_SANDBOX` is always enabled, so anything but `sandboxed` is a host
+    // that cannot sandbox.
+    const resolved: FirstUsable =
+      discuss.agent !== undefined
+        ? { agent: discuss.agent }
+        : yield* firstUsableDiscussAgent(discussionFirstUsablePorts(decided.decision.kind === 'sandboxed'))
+    // With nothing usable no runtime is built or asked; `runtime` below is only a type's placeholder.
+    const agent: DiscussionAgent = 'agent' in resolved ? resolved.agent : 'claude-code'
+    const unrunnable = 'agent' in resolved ? undefined : unrunnableSentence(resolved)
+    const pass = discussionDecision(decided, agent)
     const sandboxAt = (runId: string) =>
       discussionSandboxOf(pass, {
         project,
-        runtime: discuss.agent,
-        codexNamed: discuss.agent === 'codex',
+        runtime: agent,
+        codexNamed: agent === 'codex',
         worktree: cwd,
         runId,
         home: stateDir(),
@@ -527,6 +668,7 @@ export const answerDiscussion = (
             trace.note('chat', line)
           }
           say(`discussion ${request.chatId} on ${request.ticketId}: ${evidence.reading.join(' · ')}`)
+          if (discuss.agent === undefined && 'agent' in resolved) say(`discussion ${request.chatId}: ${agent} (first usable)`)
           const unsandboxed = unsandboxedLine(pass)
           if (unsandboxed !== undefined) say(unsandboxed)
 
@@ -539,7 +681,7 @@ export const answerDiscussion = (
                 if (sha === undefined) return Effect.succeed(null)
                 return readAtEffect({ project, ref: sha, path, limitBytes: FILE_BYTES })
               },
-              ask: discussionAsk(() => createRuntime(discuss.agent, { tools: 'discussion' }), {
+              ask: discussionAsk(() => createRuntime(agent, { tools: 'discussion' }), {
                 // Its own id per round, so nothing resumes a session. `sessionIdFor`
                 // is a function of the run id, and reusing one would make a second
                 // question a continuation of the first one's transcript rather than a
@@ -553,7 +695,7 @@ export const answerDiscussion = (
                 log: trace,
                 sandbox: sandboxAt,
               }),
-              version: discussionVersion(() => createRuntime(discuss.agent, { tools: 'discussion' }), cwd),
+              version: discussionVersion(() => createRuntime(agent, { tools: 'discussion' }), cwd),
             },
             {
               chatId: request.chatId,
@@ -561,7 +703,8 @@ export const answerDiscussion = (
               question: request.question,
               by: request.by,
               call,
-              runtime: discuss.agent,
+              runtime: agent,
+              ...(unrunnable === undefined ? {} : { unrunnable }),
               ...(discuss.prompt === undefined ? {} : { prompt: discuss.prompt }),
             },
           )
