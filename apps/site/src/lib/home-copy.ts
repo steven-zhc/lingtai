@@ -28,11 +28,11 @@ type PathCopy = { chip: string; say: string; what: string; bound: string; ext?: 
 const en = {
   hero: {
     kicker: 'For Claude Code, Codex and Copilot',
-    title: 'Agents do the work. Lingtai keeps the books.',
+    title: 'Agents play. Lingtai conducts.',
     /** Only the Chinese page fills these two (#1663); `null` renders nothing. */
     source: null as string | null,
     subtitle: null as string | null,
-    lede: 'The agent writes the change. Your checks and an AI review decide whether it lands — and every ticket ends in a receipt you can check.',
+    lede: "Lingtai runs each ticket's whole life: it hands the work to an agent, sends a failure back to be fixed, lands it only past your checks and an AI review, and leaves a receipt you can check.",
     installNote: 'macOS and Linux · runs on your machine · no signup',
     setup: 'Set up Lingtai',
     watch: 'Watch an example',
@@ -555,10 +555,10 @@ const en = {
 
   /** The link preview's own words; it has no props, so it imports `HOME_COPY.en`. */
   og: {
-    alt: 'Lingtai — agents do the work, Lingtai keeps the books',
+    alt: 'Lingtai — agents play, Lingtai conducts',
     wordmark: 'Lingtai',
-    kicker: 'FOR CLAUDE CODE AND CODEX',
-    slogan: 'Agents do the work. Lingtai keeps the books.',
+    kicker: 'FOR CLAUDE CODE, CODEX AND COPILOT',
+    slogan: 'Agents play. Lingtai conducts.',
   },
 
   /** What the snapshot board says when no snapshot was taken. */

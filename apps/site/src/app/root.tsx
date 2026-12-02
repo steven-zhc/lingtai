@@ -47,7 +47,7 @@ const mono = IBM_Plex_Mono({
 export const SITE_METADATA: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'Lingtai — agents do the work, Lingtai keeps the books',
+    default: 'Lingtai — agents play, Lingtai conducts',
     template: '%s — Lingtai',
   },
   description:

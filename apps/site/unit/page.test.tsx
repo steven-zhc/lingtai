@@ -84,7 +84,7 @@ describe("the home page's argument", () => {
   it('explains the benefit, then how to start', async () => {
     const text = await prose()
     const order = [
-      'Agents do the work',
+      'Agents play',
       'One ticket, filed to landed.',
       'You slept. It shipped.',
       'Every run is sandboxed.',
@@ -262,7 +262,7 @@ describe("the home page's argument", () => {
 
   it('says the slogan in the title and the description, and not "one at a time"', async () => {
     const layout = flat(await readFile(path.resolve(import.meta.dirname, '../src/app/root.tsx'), 'utf8'))
-    expect(layout).toContain("default: 'Lingtai — agents do the work, Lingtai keeps the books'")
+    expect(layout).toContain("default: 'Lingtai — agents play, Lingtai conducts'")
     expect(layout).toContain(
       'Lingtai hands your tickets to Claude Code or Codex, runs your checks and an AI review, and ends every ticket in a receipt you can check',
     )
@@ -484,7 +484,7 @@ describe('the replay receipt', () => {
 
   it('puts the replay heading after the hero in the page source', async () => {
     const text = await prose()
-    expect(text.indexOf('You slept. It shipped.')).toBeGreaterThan(text.indexOf('Agents do the work'))
+    expect(text.indexOf('You slept. It shipped.')).toBeGreaterThan(text.indexOf('Agents play'))
     expect(text.indexOf('You slept. It shipped.')).toBeLessThan(text.indexOf('Three steps to your first receipt.'))
   })
 })

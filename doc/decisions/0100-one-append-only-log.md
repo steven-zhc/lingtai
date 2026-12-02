@@ -204,7 +204,7 @@ same URL can be visible from a checkout and invisible to a daemon started from
 
 ## Consequences
 
-- *Agents do the work. Lingtai keeps the books.* is a claim §1 and §14 make
+- the receipt the front page promises is a claim §1 and §14 make
   true: every result is on the log with what it was given and the evidence for
   it, and it holds only while a new event keeps that shape.
 - The board, the CLI and `doctor` cannot disagree: none of them holds state.
