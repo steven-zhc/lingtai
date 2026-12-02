@@ -7,13 +7,13 @@ import { LANG_KEY, t, twinOf, type Lang } from '@/lib/lang'
 /**
  * The choice travels in the link, not in a click handler: a middle click or
  * "Open link in new tab" never runs `onClick`, so the English page they open
- * would find `zh` still stored and be sent back. A link to an English page
- * carries `?lang=en`, and the English layout's `RememberedLang` records it on
+ * would find `zh` still stored and be sent back. A link to either language
+ * carries `?lang=<target>`, and each layout's `RememberedLang` records it on
  * arrival — however the link was opened, and with scripts off the link is still
  * a plain link to the same page.
  */
 export function withChoice(href: string, lang: Lang): string {
-  return lang === 'en' ? `${href}?${LANG_KEY_PARAM}=en` : href
+  return `${href}?${LANG_KEY_PARAM}=${lang}`
 }
 
 const LANG_KEY_PARAM = 'lang'
@@ -24,15 +24,16 @@ export function onArrival(
   search: string,
   stored: string | null,
 ): { store?: Lang; redirect?: string } {
-  if (new URLSearchParams(search).get(LANG_KEY_PARAM) === 'en') return { store: 'en' }
+  const chosen = new URLSearchParams(search).get(LANG_KEY_PARAM)
+  if (chosen === 'en' || chosen === 'zh') return { store: chosen }
   if (pathname === '/' && stored === 'zh') return { redirect: '/zh/' }
   return {}
 }
 
 /**
  * The header's switch: a plain link to the same page in the other language.
- * Going to English it carries the choice (`withChoice`), since a reader who
- * switched back must not be sent to `/zh/` again by what they chose before.
+ * It carries the choice (`withChoice`) in both directions, so a reader who
+ * switched is not sent back by what they chose before.
  */
 export function LangSwitch({ lang, here }: { lang: Lang; here: string }) {
   const target: Lang = lang === 'en' ? 'zh' : 'en'

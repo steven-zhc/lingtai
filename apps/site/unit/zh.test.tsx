@@ -85,7 +85,7 @@ describe('the chrome in Chinese', () => {
   it('switches to the English twin, and the English bar to the Chinese one', () => {
     expect(bar).toMatch(/<a href="\/docs\/tutorial\/\?lang=en"[^>]*>English<\/a>/)
     expect(renderToStaticMarkup(<Bar lang="en" here="/docs/tutorial/" />)).toMatch(
-      /<a href="\/zh\/docs\/tutorial\/"[^>]*>中文<\/a>/,
+      /<a href="\/zh\/docs\/tutorial\/\?lang=zh"[^>]*>中文<\/a>/,
     )
   })
 
@@ -131,6 +131,8 @@ describe('what an English page does on arrival', () => {
     expect(onArrival('/', '', 'zh')).toEqual({ redirect: '/zh/' })
     expect(onArrival('/docs/tutorial/', '', 'zh')).toEqual({})
     expect(onArrival('/', '', null)).toEqual({})
+    expect(onArrival('/zh/', '?lang=zh', null)).toEqual({ store: 'zh' })
+    expect(onArrival('/zh/', '?lang=zh', 'en').redirect).toBeUndefined()
     expect(onArrival('/', '?lang=en', 'zh').redirect).toBeUndefined()
   })
 })
