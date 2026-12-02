@@ -245,6 +245,13 @@ describe("the home page's argument", () => {
     expect(text).not.toMatch(/\b0\.11\b/)
   })
 
+  it('names Copilot beside Claude Code and Codex, and never names ACP', async () => {
+    const text = flat(await prose())
+    expect(text).toContain('For Claude Code, Codex and Copilot')
+    expect(text).toContain('Claude Code · Codex · Copilot alone')
+    expect(text).not.toContain('ACP')
+  })
+
   it('says the slogan in the title and the description, and not "one at a time"', async () => {
     const layout = flat(await readFile(path.resolve(import.meta.dirname, '../src/app/layout.tsx'), 'utf8'))
     expect(layout).toContain("default: 'Lingtai — agents do the work, Lingtai keeps the books'")
