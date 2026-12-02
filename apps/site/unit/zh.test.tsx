@@ -107,11 +107,26 @@ describe('the front page twin', () => {
     expect(zh).toContain('href="/zh/docs/tutorial/"')
     expect(renderToStaticMarkup(<HomePage books={null} lang="en" />)).not.toContain('本页尚未翻译')
   })
+
+  it('keeps every body link to a docs page inside /zh/', () => {
+    const zh = renderToStaticMarkup(<HomePage books={null} lang="zh" />)
+    const docs = [...zh.matchAll(/href="(\/(?:zh\/)?docs\/[^"]*)"/g)].map((m) => m[1])
+    expect(docs.length).toBeGreaterThan(0)
+    expect(docs.filter((h) => !h.startsWith('/zh/docs/'))).toEqual([])
+    for (const slug of ['safety', 'team', 'tutorial', 'requirements']) expect(zh).toContain(`href="/zh/docs/${slug}/"`)
+  })
+
+  it('the English-page link records English, so the front page does not send the reader back', () => {
+    const html = renderToStaticMarkup(<LangNotice lang="zh" kind="pending" english="/" />)
+    expect(html).toContain('href="/"')
+    // The link is the client component that writes `en` on click.
+    expect(html).toContain('hrefLang="en"')
+  })
 })
 
 describe('which line a /zh/ page shows', () => {
   it('is pending for the book and the three reference pages, English only for the rest', () => {
-    for (const slug of ['tutorial', 'agents', 'requirements', 'upgrading-to-0.16', 'plugins', 'plugins/run'])
+    for (const slug of ['tutorial', 'safety', 'agents', 'requirements', 'upgrading-to-0.16', 'plugins', 'plugins/run'])
       expect(isBilingual(slug), slug).toBe(true)
     for (const slug of ['cli', 'events', 'tutorial-more', 'from-symphony', 'why'])
       expect(isBilingual(slug), slug).toBe(false)

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 
 import { LANG_KEY, t, twinOf, type Lang } from '@/lib/lang'
 
@@ -30,6 +30,30 @@ export function LangSwitch({ lang, here }: { lang: Lang; here: string }) {
       }}
     >
       {t(lang).switchTo}
+    </a>
+  )
+}
+
+/**
+ * A link to an English page that remembers the choice: followed from a `/zh/`
+ * page, a plain link to `/` would be sent straight back by `RememberedLang`
+ * while `zh` is stored. Same best-effort write as the header's switch.
+ */
+export function EnglishLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      hrefLang="en"
+      lang="en"
+      onClick={() => {
+        try {
+          localStorage.setItem(LANG_KEY, 'en')
+        } catch {
+          // Storage disabled: the choice is simply not remembered.
+        }
+      }}
+    >
+      {children}
     </a>
   )
 }

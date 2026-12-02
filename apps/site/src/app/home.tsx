@@ -1,6 +1,6 @@
 import type { Books } from '@/lib/books'
 import { docImageSrc } from '@/lib/docs'
-import type { Lang } from '@/lib/lang'
+import { localise, type Lang } from '@/lib/lang'
 
 import { BooksSection } from './books-section'
 import { Bar, Foot, INSTALL_URL, LangNotice } from './chrome'
@@ -200,7 +200,7 @@ export function HomePage({ books, lang }: { books: Books | null; lang: Lang }) {
                 <p className="sandbox-small">
                   On for new projects &middot; one <code>sandbox</code> block in the recipe.
                 </p>
-                <a className="link" href="/docs/safety/">
+                <a className="link" href={localise(lang, '/docs/safety/')}>
                   What an agent can touch →
                 </a>
               </div>
@@ -457,7 +457,7 @@ export function HomePage({ books, lang }: { books: Books | null; lang: Lang }) {
             <div className="mode-day">
               <div className="mode-day-head">
                 <h3 className="mode-day-title">A day in team mode</h3>
-                <a className="link" href="/docs/team/">
+                <a className="link" href={localise(lang, '/docs/team/')}>
                   How team mode works →
                 </a>
               </div>
@@ -542,7 +542,7 @@ export function HomePage({ books, lang }: { books: Books | null; lang: Lang }) {
               <p className="kicker">Start</p>
               <h2 id="setup-title">Three steps to your first receipt.</h2>
               <p>
-                <a className="link" href="/docs/tutorial/">
+                <a className="link" href={localise(lang, '/docs/tutorial/')}>
                   The tutorial →
                 </a>
               </p>
@@ -580,7 +580,7 @@ export function HomePage({ books, lang }: { books: Books | null; lang: Lang }) {
 
           <p className="home-edges">
             Runs on one machine &middot; not yet 1.0 &mdash;{' '}
-            <a className="link" href="/docs/requirements/">
+            <a className="link" href={localise(lang, '/docs/requirements/')}>
               what it needs, and what it doesn&apos;t do yet →
             </a>
           </p>

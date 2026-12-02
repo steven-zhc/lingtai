@@ -3,7 +3,7 @@ import { Fragment } from 'react'
 
 import { localise, t, type Lang } from '@/lib/lang'
 
-import { LangSwitch } from './lang-switch'
+import { EnglishLink, LangSwitch } from './lang-switch'
 
 export const REPO = 'https://github.com/steven-zhc/lingtai'
 export const SITE_URL = 'https://lingtai.hczhang.com'
@@ -123,9 +123,7 @@ export function LangNotice({
       {kind === 'pending' && english !== null && (
         <>
           {' '}
-          <a href={english} hrefLang="en" lang="en">
-            {words.englishPage}
-          </a>
+          <EnglishLink href={english}>{words.englishPage}</EnglishLink>
         </>
       )}
     </p>
