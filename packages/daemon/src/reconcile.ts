@@ -695,25 +695,34 @@ const realProcessTable: ProcessTable = () =>
  * group and the start time and replaces the command line the record holds. A record with no start time (`ps` could
  * not be read when it was made) is left and named when its leader is there. SIGKILL, for `killWorker`'s reason: nobody is waiting for this one to drain.
  */
-const killGroupEffect = (group: RecordedGroup, ps: ProcessTable): Effect.Effect<string> =>
+const killGroupEffect = (group: RecordedGroup, ps: ProcessTable): Effect.Effect<{ fate: string; left: boolean }> =>
   Effect.gen(function* () {
     const named = `${group.step} group ${group.pgid}`
-    if (group.host !== thisHost()) return `${named} is on ${group.host}, not this machine — reported, not killed`
+    // `left` is a group that may still be ours and is running: the claim is not released over it. A stranger's group
+    // and another machine's are not ours to wait on.
+    const settled = (fate: string) => ({ fate, left: false })
+    const unsettled = (fate: string) => ({ fate, left: true })
+    if (group.host !== thisHost())
+      return settled(`${named} is on ${group.host}, not this machine — reported, not killed`)
     const members = yield* membersOf(group.pgid, ps)
-    if (members === null) return `${named} could not be read — reported, not killed`
-    if (!members.any) return `${named} is gone`
+    if (members === null) return unsettled(`${named} could not be read — reported, not killed`)
+    if (!members.any) return settled(`${named} is gone`)
     if (members.leader !== null) {
       if (group.started === null)
-        return `${named} has a leader, "${members.leader.command}", and no start time to tell it by — reported, not killed`
+        return unsettled(
+          `${named} has a leader, "${members.leader.command}", and no start time to tell it by — reported, not killed`,
+        )
       if (members.leader.started !== group.started)
-        return `${named} is now "${members.leader.command}", started ${members.leader.started}, which is not ours — reported, not killed`
+        return settled(
+          `${named} is now "${members.leader.command}", started ${members.leader.started}, which is not ours — reported, not killed`,
+        )
     }
     return yield* Effect.sync(() => {
       try {
         process.kill(-group.pgid, 'SIGKILL')
-        return `killed ${named} — "${group.command}"`
+        return settled(`killed ${named} — "${group.command}"`)
       } catch (err) {
-        return `${named} could not be killed: ${(err as Error).message}`
+        return unsettled(`${named} could not be killed: ${(err as Error).message}`)
       }
     })
   })
@@ -726,12 +735,17 @@ const killGroupEffect = (group: RecordedGroup, ps: ProcessTable): Effect.Effect<
  * group. Each recorded group is killed and its `{tmp}` removed, and its record with them. A record that cannot be
  * acted on is left and named. Never fails.
  */
-export const killEnvironmentsEffect = Effect.fn('daemon.killEnvironments')(function* (
+export const killEnvironmentsEffect = (home: string, runId: string, ps: ProcessTable = realProcessTable) =>
+  settleEnvironmentsEffect(home, runId, ps).pipe(Effect.map((settled) => settled.sentences))
+
+/** `killEnvironmentsEffect`, and whether any group it could not act on may still be ours and running (`left`). */
+const settleEnvironmentsEffect = Effect.fn('daemon.settleEnvironments')(function* (
   home: string,
   runId: string,
-  ps: ProcessTable = realProcessTable,
+  ps: ProcessTable,
 ) {
   const sentences: string[] = []
+  const left: string[] = []
   const projects = yield* attempt(() => readdir(join(home, 'runs'), { withFileTypes: true })).pipe(
     Effect.catch(() => Effect.succeed([] as { name: string; isDirectory(): boolean }[])),
   )
@@ -746,11 +760,13 @@ export const killEnvironmentsEffect = Effect.fn('daemon.killEnvironments')(funct
       const group = text === null ? null : parseGroup(text)
       if (group === null) {
         sentences.push(`${path} is not a recorded group — reported, not killed`)
+        left.push(path)
         continue
       }
       if (group.owner === process.pid) continue
-      const fate = yield* killGroupEffect(group, ps)
+      const { fate, left: stillThere } = yield* killGroupEffect(group, ps)
       sentences.push(fate)
+      if (stillThere) left.push(fate)
       // Only a group that is over is forgotten; a record naming a stranger or another host stays to be read.
       if (!/gone$|^killed /.test(fate)) continue
       // `{tmp}` is the environment's own directory, named by `startEnvironment`; nothing else is removed on its say.
@@ -760,7 +776,7 @@ export const killEnvironmentsEffect = Effect.fn('daemon.killEnvironments')(funct
       yield* attempt(() => rm(path, { force: true })).pipe(Effect.ignore)
     }
   }
-  return sentences
+  return { sentences, left }
 })
 
 /** Host and pid, as `conductorWorker` writes them. Null when it is not that. */
@@ -825,22 +841,27 @@ const releaseOne = (f: Finding, store: EventStore, options: ReconcileOptions, lo
           // is one with something still spending against it — and releasing the
           // ticket while that runs is how two agents end up on one branch.
           //
-          // Whichever way it goes, the claim is released: what changes is whether
-          // the sentence says `killed` or names a process nobody dared touch.
+          // Whichever way the worker goes, the claim is released: what changes is whether the sentence says
+          // `killed` or names a process nobody dared touch. The environment it started is the exception: see below.
           beforeAppend: (held) =>
             Effect.gen(function* () {
               const fate = yield* killWorkerEffect(held.worker)
               f.actual = `${f.actual} — ${fate}`
               log(paint.pass(`reconciled: ${f.stream} worker ${held.worker} — ${fate}`))
               // The environment a `verify:` started under that run: a group of its own, which the worker's death left.
-              for (const ended of yield* killEnvironmentsEffect(
+              const settled = yield* settleEnvironmentsEffect(
                 options.home ?? defaultHome(),
                 held.runId,
-                options.ps,
-              )) {
+                options.ps ?? realProcessTable,
+              )
+              for (const ended of settled.sentences) {
                 f.actual = `${f.actual} — ${ended}`
                 log(paint.pass(`reconciled: ${f.stream} environment — ${ended}`))
               }
+              // An environment that may still be running is not abandoned by releasing the claim: another attempt
+              // would start beside it. The claim stays, and the next reconcile asks again.
+              if (settled.left.length > 0)
+                return yield* Effect.fail(new Error(`its environment is not stopped — ${settled.left.join('; ')}`))
             }),
         },
       )

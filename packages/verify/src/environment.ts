@@ -143,16 +143,21 @@ const alive = (pgid: number): boolean => {
 
 /** When a process started, as `ps -o lstart=` prints it: unchanged by an `exec`, unlike its command line. */
 export const startedOf = (pid: number): string | null => {
-  try {
-    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
-      encoding: 'utf8',
-      env: { ...process.env, LC_ALL: 'C' },
-    })
-    const said = out.trim().replace(/\s+/g, ' ')
-    return said === '' ? null : said
-  } catch {
-    return null
+  // A few asks: a `ps` that fails once is not a process that has no start time, and a group recorded without one
+  // cannot be told from a stranger's by a restart, which then leaves it running.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+        encoding: 'utf8',
+        env: { ...process.env, LC_ALL: 'C' },
+      })
+      const said = out.trim().replace(/\s+/g, ' ')
+      if (said !== '') return said
+    } catch {
+      // asked again
+    }
   }
+  return null
 }
 
 const killGroup = (pgid: number, signal: NodeJS.Signals): void => {
@@ -220,8 +225,13 @@ const runStep = (
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const pgid = child.pid
-    if (pgid !== undefined)
-      options.onGroup?.({ pgid, step, command: `sh -c ${command}`, started: startedOf(pgid), tmp })
+    // A group whose start time cannot be read is one a restart could not safely stop, so it is stopped now and the
+    // step fails: nothing is left running that the record could not name.
+    const started = pgid === undefined ? null : startedOf(pgid)
+    const unrecordable = pgid !== undefined && started === null
+    if (pgid !== undefined && started !== null)
+      options.onGroup?.({ pgid, step, command: `sh -c ${command}`, started, tmp })
+    if (unrecordable) killGroup(pgid, 'SIGKILL')
     // The group is only forgotten once nothing is left in it: a setup that backgrounds a worker still owns it.
     const forget = (): void => {
       if (pgid !== undefined && !alive(pgid)) options.onGroupGone?.(pgid)
@@ -240,6 +250,8 @@ const runStep = (
           new EnvironmentFailed({ step, message, tail: tail.tail(), interrupted: options.signal?.aborted === true }),
         ),
       )
+    if (unrecordable)
+      fail(`${step} was stopped: its start time could not be read, so a restart could not tell its group`)
     const timer = setTimeout(() => {
       timedOut = true
       if (pgid !== undefined) killGroup(pgid, 'SIGKILL')
@@ -355,14 +367,21 @@ export const startEnvironment = (
         }
         c.stdout?.on('data', feed)
         c.stderr?.on('data', feed)
-        if (c.pid !== undefined)
-          options.onGroup?.({
-            pgid: c.pid,
-            step: 'start',
-            command: `sh -c ${expand(spec.start, vars)}`,
-            started: startedOf(c.pid),
-            tmp,
-          })
+        if (c.pid !== undefined) {
+          const started = startedOf(c.pid)
+          if (started === null) {
+            // Not recordable, so not left running: a restart could not tell this group from a stranger's.
+            killGroup(c.pid, 'SIGKILL')
+            exit = { code: null, error: 'its start time could not be read, so a restart could not tell its group' }
+          } else
+            options.onGroup?.({
+              pgid: c.pid,
+              step: 'start',
+              command: `sh -c ${expand(spec.start, vars)}`,
+              started,
+              tmp,
+            })
+        }
         // A spawn that fails (ENOENT for a missing workdir) emits `error` and `close` but never `exit`.
         c.once('error', (e) => {
           startTail.push(`${e.message}\n`)

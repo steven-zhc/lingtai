@@ -175,6 +175,32 @@ describe('the environment a dead conductor left', () => {
     rmSync(join(tmpdir(), `lingtai-env-${group.pgid}`), { recursive: true, force: true })
   })
 
+  it('a claim is not released over an environment that could not be stopped', async () => {
+    const group = serve()
+    const file = record(group, { started: null })
+    const store = createMemoryEventStore()
+    await store.append(STREAM, 0, aClaim(makeStream(STREAM), RUN, 'dead'))
+    const daemonStore = { streams: () => Effect.succeed([STREAM]) } as unknown as DaemonStore
+    const found = await Effect.runPromise(
+      reconcileEffect({
+        store,
+        daemonStore,
+        projects: [project],
+        worker: 'elsewhere:1',
+        home,
+        ps: table(STARTED, group),
+      }),
+    )
+    const held = found.find((f) => f.stream === STREAM)!
+    expect(held.action).toBe('reported')
+    expect(held.actual).toContain('its environment is not stopped')
+    expect((await store.read(STREAM)).map((e) => e.type)).not.toContain('TicketReleased')
+    expect(groupAlive(group.pgid)).toBe(true)
+    expect(existsSync(file)).toBe(true)
+    process.kill(-group.pgid, 'SIGKILL')
+    rmSync(join(tmpdir(), `lingtai-env-${group.pgid}`), { recursive: true, force: true })
+  })
+
   it('a group on another machine is reported and left', async () => {
     const group = serve()
     const file = record(group, { host: 'some-other-host' })
