@@ -71,7 +71,7 @@ lingtai pr <repo>
 ```
 
 ```text
-draft: 1 ticket(s) landed on <login>/<machine>
+Next PR: 1 ticket(s) landed on <login>/<machine>
 ```
 
 `<repo>` is the repository's name, `chapter-garden` being the other project in this home: with two projects registered, `lingtai pr` alone is refused. The draft is the project's next PR, not yet submitted. It holds the tickets landed
