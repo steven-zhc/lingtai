@@ -266,7 +266,11 @@ const countKinds = (kinds: readonly (string | null)[]): KindCount[] => {
 
 /** The board's split of `Action` into the work and answering a refusal (`ticket-report.ts`'s `purposeOf`). */
 const spendPurpose = (r: ReportSpendRow): string =>
-  r.purpose === 'Action' ? (r.round !== null && r.round > 0 ? 'Answering' : 'Work') : r.purpose
+  r.purpose === 'Action' || r.purpose === 'Acceptance'
+    ? r.round !== null && r.round > 0
+      ? 'Answering'
+      : 'Work'
+    : r.purpose
 
 const dayKey = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`

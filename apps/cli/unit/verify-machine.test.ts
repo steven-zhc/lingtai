@@ -4,7 +4,7 @@
  * the receipts, the model and the process groups when the run does not go the ordinary way.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -89,7 +89,7 @@ const request = (seen: Seen, over: Partial<VerifyMachineRequest> = {}): VerifyMa
   scriptPath: 'script.md',
   attempt: 1,
   round: 0,
-  spent: (at, spent) => void seen.spent.push({ at, spent }),
+  spent: (at, spent) => Effect.sync(() => void seen.spent.push({ at, spent })),
   definition: { workdir: '.', start: 'x', ready: 'http://127.0.0.1:1/', timeout: '1s' } as never,
   worktree: root,
   runDir: join(root, 'run', 'verify'),
@@ -215,6 +215,64 @@ describe('every paid call reaches request.spent, whichever way the run ends', ()
   })
 })
 
+describe('a receipt is recorded when the call is answered, not when the run ends', () => {
+  it('a daemon killed during a later call has already recorded the calls that finished', async () => {
+    const seen = seenOf()
+    // The second call never returns: where a `SIGKILL` leaves the machine, with no finalizer run.
+    const fiber = Effect.runFork(
+      makeVerifyMachine(
+        parts(seen, [], {
+          model: (): Model => ({
+            ask: () =>
+              Effect.suspend(() => {
+                seen.asked += 1
+                return seen.asked === 1 ? Effect.succeed(act) : Effect.never
+              }),
+          }),
+        }),
+      )(request(seen)),
+    )
+    await new Promise((r) => setTimeout(r, 300))
+    expect(seen.asked).toBe(2)
+    expect(seen.spent.map((s) => [s.at.useCase, s.spent.costUsd])).toEqual([['Saving', 0.01]])
+    Effect.runFork(Fiber.interrupt(fiber))
+  })
+})
+
+describe('the day’s lock stops the spending', () => {
+  it('a ceiling reached mid-script is met at the next call: no more calls, no rerun, an environment failure', async () => {
+    const seen = seenOf()
+    let calls = 0
+    const answer = await run(seen, parts(seen, [act, read, read, read]), {
+      locked: () => Effect.sync(() => (calls++ === 2 ? 'the day’s ceiling of $5 is reached' : null)),
+    })
+    expect(answer._tag).toBe('EnvironmentFailed')
+    expect((answer as { said: string }).said).toContain('locked')
+    expect((answer as { said: string }).said).toContain('ceiling')
+    // The call before the lock was made and recorded; the one after it was never made.
+    expect(seen.asked).toBe(1)
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.01])
+  })
+
+  it('a project locked at the start starts no environment', async () => {
+    const seen = seenOf()
+    let starts = 0
+    const answer = await run(
+      seen,
+      parts(seen, [act], {
+        startEnvironment: (() => {
+          starts += 1
+          return Effect.never
+        }) as unknown as MachineParts['startEnvironment'],
+      }),
+      { locked: () => Effect.succeed('paused by a person') },
+    )
+    expect(answer._tag).toBe('EnvironmentFailed')
+    expect(starts).toBe(0)
+    expect(seen.asked).toBe(0)
+  })
+})
+
 describe('a model that does not answer because the runtime is down is not a red', () => {
   it('bills the answer that stopped the run, though the model answers asynchronously', async () => {
     for (const failure of ['out-of-usd: $0.50', 'crash: boom']) {
@@ -321,5 +379,85 @@ describe('the environment’s process groups are recorded where a restart reads 
     expect((answer as { said: string }).said).toContain('could not be recorded')
     expect(seen.asked).toBe(0)
     expect(seen.stopped).toEqual([424242])
+  })
+})
+
+describe('a seed’s process group is recorded where a restart reads it', () => {
+  it('records the group the seed runs in, with nothing pending beside it, and forgets it when the run is stopped', async () => {
+    const seen = seenOf()
+    const seed = join(root, 'seed.sh')
+    await writeFile(seed, '#!/bin/sh\nsleep 30\n')
+    await chmod(seed, 0o755)
+    const groups = join(root, 'run', 'verify', 'groups')
+    const fiber = Effect.runFork(
+      makeVerifyMachine(
+        parts(seen, [], {
+          startedOf: () => 'Wed Dec 2 12:00:00 2026',
+          startEnvironment: (() =>
+            Effect.succeed({
+              base: 'http://127.0.0.1:1',
+              seed,
+              tmp: join(tmpdir(), 'lingtai-env-x'),
+              port: 1,
+              processEnv: { PATH: process.env['PATH'] ?? '' },
+              cwd: root,
+            })) as unknown as MachineParts['startEnvironment'],
+          runScript: ((_cases: readonly UseCase[], deps: Parameters<typeof runScript>[1]) =>
+            (deps.seed === undefined ? Effect.die('no seed') : deps.seed('given', {})).pipe(
+              Effect.andThen(Effect.never),
+            )) as unknown as typeof runScript,
+        }),
+      )(request(seen)),
+    )
+    await new Promise((r) => setTimeout(r, 500))
+    const files = readdirSync(groups)
+    expect(files.filter((f) => f.startsWith('pending-'))).toEqual([])
+    const recorded = files.map((f) => parseGroup(readFileSync(join(groups, f), 'utf8')))
+    expect(recorded).toHaveLength(1)
+    expect(recorded[0]).toMatchObject({ step: 'seed-1', owner: process.pid, tmp: join(tmpdir(), 'lingtai-env-x') })
+    expect(recorded[0]!.started).not.toBeNull()
+    const pgid = recorded[0]!.pgid
+    expect(() => process.kill(-pgid, 0)).not.toThrow()
+    await Effect.runPromise(Fiber.interrupt(fiber))
+    expect(readdirSync(groups)).toEqual([])
+    expect(() => process.kill(-pgid, 0)).toThrow()
+  })
+
+  it('a seed that cannot be recorded is not run', async () => {
+    const seen = seenOf()
+    const seed = join(root, 'seed.sh')
+    const marker = join(root, 'ran')
+    await writeFile(seed, `#!/bin/sh\ntouch ${marker}\n`)
+    await chmod(seed, 0o755)
+    mkdirSync(join(root, 'run', 'verify'), { recursive: true })
+    const answer = await run(
+      seen,
+      parts(seen, [], {
+        startEnvironment: ((_spec: unknown, options: StartOptions) =>
+          Effect.sync(() => {
+            // The groups directory becomes a file once the environment is up, so the seed's own record cannot be made.
+            rmSync(join(root, 'run', 'verify', 'groups'), { recursive: true, force: true })
+            writeFileSync(join(root, 'run', 'verify', 'groups'), '')
+            void options
+            return {
+              base: 'http://127.0.0.1:1',
+              seed,
+              tmp: join(tmpdir(), 'lingtai-env-x'),
+              port: 1,
+              processEnv: { PATH: process.env['PATH'] ?? '' },
+              cwd: root,
+            }
+          })) as unknown as MachineParts['startEnvironment'],
+        runScript: ((_cases: readonly UseCase[], deps: Parameters<typeof runScript>[1]) =>
+          Effect.gen(function* () {
+            const r = yield* (deps.seed === undefined ? Effect.die('no seed') : deps.seed('given', {})).pipe(
+              Effect.result,
+            )
+            return { end: 'finished', results: [], seeded: r._tag } as never
+          })) as unknown as typeof runScript,
+      }),
+    )
+    expect(answer._tag).toBe('Read')
+    expect(existsSync(marker)).toBe(false)
   })
 })

@@ -146,7 +146,9 @@ export function withNoSpendFallback(
   rows: readonly SpendRow[],
 ): Record<Purpose, Bill> {
   if (attempts === 0) return bills
-  const accounted = new Set(rows.filter((r) => r.purpose === 'Action' && r.pass !== null).map((r) => r.pass)).size
+  const accounted = new Set(
+    rows.filter((r) => (r.purpose === 'Action' || r.purpose === 'Acceptance') && r.pass !== null).map((r) => r.pass),
+  ).size
   const unaccounted = attempts - accounted
   if (unaccounted <= 0) return bills
   return { ...bills, Work: addBill(bills.Work, unknownBill(unaccounted)) }

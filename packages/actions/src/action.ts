@@ -541,11 +541,14 @@ export interface ActionContext {
    */
   prompted?: (promptVersion: string, prompt: string | ComposedPrompt, runtimeVersion: string | null) => Promise<void>
   /**
-   * **One model call inside a `verify:` script run, as it is made** (#1648). The pipeline fills it in beside
-   * `prompted`, from the same step, name and round, and appends one `RunSpent{for: Acceptance}` per call when the
-   * action ends — **however it ends**, so an aborted run still bills the calls it made. Absent where nothing bills.
+   * **One model call inside a `verify:` script run, appended the moment it is made** (#1648). The pipeline fills it
+   * in beside `prompted`, from the same step, name and round, and the effect it returns has appended one
+   * `RunSpent{for: Acceptance}` to the log when it completes — **not when the action ends**: a daemon killed
+   * during a later call runs no finalizer, and a receipt held in memory until then is money spent and never
+   * recorded. Absent where nothing bills. It never fails: a refused append is the pass's own and is re-raised once
+   * the action's run is over.
    */
-  spentAt?: (at: { useCase: string; line: number }, spent: ActionSpent) => void
+  spentAt?: (at: { useCase: string; line: number }, spent: ActionSpent) => Effect.Effect<void>
   /** The commit this verdict is about, and the only thing that makes it stale. */
   onSha: string
   /**
@@ -1096,13 +1099,43 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
               prompted: (promptVersion, prompt, runtimeVersion) =>
                 recordPrompt({ for: spentFor, promptVersion, runtimeVersion, prompt }),
             }
-      // The calls a `verify:` made, kept in the order they were made and appended when the action ends (#1648).
-      const acceptance: Array<{ at: { useCase: string; line: number }; spent: ActionSpent }> = []
+      // Each model call a `verify:` makes is appended as it is made (#1648), so a daemon killed in a later call has
+      // already recorded the ones that finished. `emit` is the pass's own append and a refusal from it re-raises the
+      // pass rather than being read as the action failing: it is kept here, the receipts after it are still tried,
+      // and it is raised once the action's run is over.
+      let appendRefused: { readonly error: unknown } | null = null
       const handed: ActionContext = {
         ...handedBase,
-        spentAt: (at, spent) => {
-          acceptance.push({ at, spent })
-        },
+        spentAt: (at, spent) =>
+          Effect.uninterruptible(
+            Effect.promise(
+              () =>
+                new Promise<void>((resolve) =>
+                  resolve(
+                    emit({
+                      type: 'RunSpent',
+                      data: {
+                        for: {
+                          _tag: 'Acceptance',
+                          step,
+                          name: action.name,
+                          round: context.round ?? 0,
+                          useCase: at.useCase,
+                          line: at.line,
+                        },
+                        ...spent,
+                      },
+                    }),
+                  ),
+                ),
+            ).pipe(
+              Effect.catchCause((cause) =>
+                Effect.sync(() => {
+                  appendRefused ??= { error: Cause.squash(cause) }
+                }),
+              ),
+            ),
+          ),
       }
       // A rerun after an account limit names the action it re-runs (`recorded`): it is not spent on an action
       // before that one, whose own dispatch id must not be the cut-off one's.
@@ -1149,35 +1182,10 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
               r.head === undefined) ||
             (r.verdict === 'needs-approval' && action.yields !== 'verdict' && action.yields !== 'signoff'),
         ),
-      ).pipe(
-        // However the action ends — a success, a defect or an interruption — what it spent is billed (#1648).
-        // Around `Effect.exit` and not inside it: `emit` is the pass's own append, and a refusal from it
-        // re-raises the pass rather than being read as the action failing. Each receipt leaves the buffer
-        // only once it is appended, so one refused append loses neither it nor the receipts after it.
-        Effect.onExit(() =>
-          Effect.gen(function* () {
-            while (acceptance.length > 0) {
-              const { at, spent } = acceptance[0]!
-              const event: ActionEvent = {
-                type: 'RunSpent',
-                data: {
-                  for: {
-                    _tag: 'Acceptance',
-                    step,
-                    name: action.name,
-                    round: context.round ?? 0,
-                    useCase: at.useCase,
-                    line: at.line,
-                  },
-                  ...spent,
-                },
-              }
-              yield* Effect.promise(() => new Promise<void>((resolve) => resolve(emit(event))))
-              acceptance.shift()
-            }
-          }),
-        ),
       )
+      // A receipt the pass refused to append: the pass's, and not the action's, so it is raised and not judged.
+      const refused = appendRefused as { readonly error: unknown } | null
+      if (refused !== null) return yield* Effect.die(refused.error)
       let result: ActionResult
       if (exit._tag === 'Success') {
         result = exit.value

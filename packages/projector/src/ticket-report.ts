@@ -481,7 +481,11 @@ function ticketOf(ctx: ProjectionContextPort, streamId: string): Effect.Effect<s
 
 /** The board's split of `Action` into the work and answering a refusal (`apps/board/src/lib/spend.ts`'s `purposeOf`). */
 const purposeOf = (spentFor: PayloadOf<'RunSpent'>['for']): string =>
-  spentFor._tag !== 'Action' ? spentFor._tag : spentFor.round > 0 ? 'Answering' : 'Work'
+  spentFor._tag !== 'Action' && spentFor._tag !== 'Acceptance'
+    ? spentFor._tag
+    : spentFor.round > 0
+      ? 'Answering'
+      : 'Work'
 
 const emptyCost = (): PurposeCost => ({
   reportedCents: 0,
@@ -756,7 +760,7 @@ export const ticketReportProjectionWith = (ports: TicketReportPorts): Projection
                 bill.estimatedRuns += 1
               } else bill.unknown += 1
 
-              if (d.for._tag !== 'Action') return
+              if (d.for._tag !== 'Action' && d.for._tag !== 'Acceptance') return
               if (onPass && !s.paid.includes(event.streamId)) s.paid.push(event.streamId)
               if (d.for.round >= 1) {
                 const key = `${event.streamId}:${d.for.round}`

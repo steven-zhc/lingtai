@@ -75,7 +75,7 @@ import { recovering } from './exit.ts'
 import { symbol } from './output.ts'
 import { processSandbox } from './sandbox.ts'
 import { tracedPorts } from './tracing.ts'
-import { verifyMachineLazy } from './verify-lane.ts'
+import { verifyMachineFor } from './verify-lane.ts'
 import { waitCommand } from './wait-command.ts'
 
 /** Lingtai's own checkout — the hook binary and the prompt template. */
@@ -308,7 +308,7 @@ export function conductWork(
           runtime: createRuntime(resolved.recipe.runtime.agent),
           hookBinary: options.hookBinary,
           sandbox: processSandbox,
-          verify: verifyMachineLazy,
+          verify: verifyMachineFor(name, options.locked),
           prompt: options.prompt,
           promptVersion: `ticket@${options.prompt.length}`,
           remote,
@@ -375,7 +375,7 @@ export function conductWork(
             ),
           hookBinary: options.hookBinary,
           sandbox: processSandbox,
-          verify: verifyMachineLazy,
+          verify: verifyMachineFor(name, options.locked),
           prompt: options.prompt,
           promptVersion: `ticket@${options.prompt.length}`,
           ...(options.merge === undefined ? {} : { merge: options.merge }),

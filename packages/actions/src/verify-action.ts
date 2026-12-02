@@ -69,8 +69,12 @@ export interface VerifyRunSpec {
   /** 1, or 2 for the §17 rerun: the port starts a fresh environment and results directory for each. */
   readonly attempt: 1 | 2
   readonly round: number
-  /** One model call, as it is made. The pipeline bills each as `RunSpent{for: Acceptance}`. */
-  readonly spent: (at: { useCase: string; line: number }, spent: ActionSpent) => void
+  /**
+   * One model call, as it is made. The pipeline appends each as `RunSpent{for: Acceptance}` and the effect
+   * completes once it has: **a machine runs it the moment the answer arrives**, since a receipt held until the run
+   * ends is lost to a daemon that is killed in a later call.
+   */
+  readonly spent: (at: { useCase: string; line: number }, spent: ActionSpent) => Effect.Effect<void>
   readonly signal?: AbortSignal
 }
 
@@ -84,6 +88,13 @@ export interface VerifyMachineRequest extends VerifyRunSpec {
   readonly definition: VerifyEnvironment
   /** The ticket's worktree: the environment's `workdir` is a path in it. */
   readonly worktree: string
+  /**
+   * The sentence that says the project is locked now — the day's spend ceiling, a usage limit, a person's pause —
+   * or null (`lockedEffect`). **Asked before each model call and before each run**, so that a ceiling reached
+   * mid-script, by this run or another pass, stops the spending instead of being found at the end. Absent where
+   * nothing can lock.
+   */
+  readonly locked?: () => Effect.Effect<string | null>
   /** `~/.lingtai/runs/<project>/<runId>/verify`: the machine claims one directory in it per run (design 1648 §6). */
   readonly runDir: string
 }
@@ -219,8 +230,8 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           } satisfies ActionResult
         }
 
-        const spent = (at: { useCase: string; line: number }, receipt: ActionSpent): void =>
-          context.spentAt?.(at, receipt)
+        const spent = (at: { useCase: string; line: number }, receipt: ActionSpent): Effect.Effect<void> =>
+          context.spentAt?.(at, receipt) ?? Effect.void
         const runOnce = (attempt: 1 | 2) =>
           deps.run({
             environment: spec.environment,

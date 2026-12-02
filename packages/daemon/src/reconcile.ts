@@ -753,13 +753,45 @@ const settleEnvironmentsEffect = Effect.fn('daemon.settleEnvironments')(function
 ) {
   const sentences: string[] = []
   const left: string[] = []
+  // **Only a path that is not there is empty.** A directory that cannot be read — `EACCES`, `EIO` — may hold the
+  // record of a group that is still running, and an empty list is how a claim would be released over it.
+  const unreadable = (what: string, err: unknown): void => {
+    const code = (err as { code?: unknown } | null)?.code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return
+    const fate = `${what} could not be read (${(err as Error | null)?.message ?? String(err)}) — whether an environment is still running cannot be known`
+    sentences.push(fate)
+    left.push(fate)
+  }
   const projects = yield* attempt(() => readdir(join(home, 'runs'), { withFileTypes: true })).pipe(
-    Effect.catch(() => Effect.succeed([] as { name: string; isDirectory(): boolean }[])),
+    Effect.catch((err) =>
+      Effect.sync(() => {
+        unreadable(join(home, 'runs'), err)
+        return [] as { name: string; isDirectory(): boolean }[]
+      }),
+    ),
   )
   for (const project of projects) {
     if (!project.isDirectory()) continue
     const dir = groupsDirOf(verifyRunDirOf(home, project.name, runId))
-    const files = yield* attempt(() => readdir(dir)).pipe(Effect.catch(() => Effect.succeed([] as string[])))
+    const files = yield* attempt(() => readdir(dir)).pipe(
+      Effect.catch((err) =>
+        Effect.sync(() => {
+          unreadable(dir, err)
+          return [] as string[]
+        }),
+      ),
+    )
+    // The groups this directory records, by step and `{tmp}`: a pending record beside the group it announced is that
+    // group's own and says nothing more (`onSpawned` removes it, and may be the thing that did not happen).
+    const recorded: Array<{ step: string; tmp: string; owner: number; host: string }> = []
+    for (const file of files) {
+      if (!file.endsWith('.json') || isPendingFile(file)) continue
+      const text = yield* attempt(() => readFile(join(dir, file), 'utf8')).pipe(
+        Effect.catch(() => Effect.succeed(null)),
+      )
+      const group = text === null ? null : parseGroup(text)
+      if (group !== null) recorded.push(group)
+    }
     for (const file of files) {
       if (!file.endsWith('.json')) continue
       const path = join(dir, file)
@@ -769,6 +801,17 @@ const settleEnvironmentsEffect = Effect.fn('daemon.settleEnvironments')(function
         const text = yield* attempt(() => readFile(path, 'utf8')).pipe(Effect.catch(() => Effect.succeed(null)))
         const pending = text === null ? null : parsePending(text)
         if (pending !== null && (pending.owner === process.pid || pending.host !== thisHost())) continue
+        if (
+          pending !== null &&
+          recorded.some(
+            (g) =>
+              g.step === pending.step && g.tmp === pending.tmp && g.owner === pending.owner && g.host === pending.host,
+          )
+        ) {
+          // The group was recorded: its own record is what is killed or left, and this one is spent.
+          yield* attempt(() => rm(path, { force: true })).pipe(Effect.ignore)
+          continue
+        }
         const fate = `${path} names a ${pending?.step ?? 'step'} spawned and never recorded — its group cannot be found, reported, not killed`
         sentences.push(fate)
         left.push(fate)

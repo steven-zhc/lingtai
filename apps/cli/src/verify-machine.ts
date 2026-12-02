@@ -100,6 +100,8 @@ export interface MachineParts {
   readonly launchBrowser: typeof launchBrowser
   readonly startEnvironment: typeof startEnvironment
   readonly runScript: typeof runScript
+  /** When a seed's leader started, as `ps` says it; the real one unless a test has no `ps` to ask. */
+  readonly startedOf?: (pid: number) => string | null
   /** The model port over the runtime that answers `do:` and `check:`, and the one that may read `results`. */
   readonly model: (
     ask: { runtime: Runtime; where: Where },
@@ -122,6 +124,10 @@ export const makeVerifyMachine =
   (request: VerifyMachineRequest) =>
     Effect.scoped(
       Effect.gen(function* () {
+        // Before an environment is started: a run, and the rerun of a red, begin only where nothing is locked.
+        const lockedAtStart = request.locked === undefined ? null : yield* request.locked()
+        if (lockedAtStart !== null)
+          return environmentFailed(`the run was stopped unfinished: the project is locked — ${lockedAtStart}`)
         const dir = yield* claimDir(request.runDir, request.round)
         const results = yield* prepareResultsDir(dir)
         const abort = new AbortController()
@@ -214,35 +220,26 @@ export const makeVerifyMachine =
           catch: (e) => e,
         })
 
-        // A model call is billed against the use case it was made for, which is the one the next `write` closes.
-        const pending: Array<{ costUsd: number | null; usage?: unknown; ms: number; model: string }> = []
+        // **A model call is recorded the moment it is answered**, against the use case that is running: a daemon
+        // killed in a later call runs no finalizer, so a receipt held until the run ends is money spent and never
+        // written down. The use case is the one the next `write` closes, and `reads` is how many that has been.
         const reads: VerifyUseCaseRead[] = []
-        const bill = (at: { useCase: string; line: number }): void => {
-          for (const r of pending.splice(0)) {
-            const spent: ActionSpent = {
+        const running = (): { useCase: string; line: number } => {
+          const at = request.useCases[reads.length] ?? request.useCases[request.useCases.length - 1]
+          return at === undefined ? { useCase: '', line: 0 } : { useCase: at.name, line: at.line }
+        }
+        const bill = (r: { costUsd: number | null; usage?: unknown; ms: number }): Effect.Effect<void> =>
+          Effect.uninterruptible(
+            request.spent(running(), {
               runtime: 'claude-code',
               turns: 0,
               durationMs: Math.round(r.ms),
               usage: Array.isArray(r.usage) ? (r.usage as ActionSpent['usage']) : [],
               costUsd: r.costUsd,
-            }
-            request.spent(at, spent)
-          }
-        }
-        // **Every receipt is billed, whichever way this scope ends**: a write that fails, a defect, an interruption.
-        // The model was paid for and the receipt is the only record of it. What is still pending when the scope
-        // closes was made for the use case that never finished, or for the last one when none is left.
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            const at = request.useCases[reads.length] ?? request.useCases[request.useCases.length - 1]
-            if (at !== undefined) bill({ useCase: at.name, line: at.line })
-          }),
-        )
+            }),
+          )
         const write: ResultWriter = (outcome) =>
           Effect.gen(function* () {
-            // First: the calls were made and paid for before the outcome could be written, and a write that fails
-            // (a full disk) must not take their receipts with it.
-            bill({ useCase: outcome.name, line: outcome.line })
             const { result, files } = toAllure(outcome, request.scriptPath, () => crypto.randomUUID())
             for (const f of files)
               yield* Effect.tryPromise({ try: () => writeFile(join(results, f.name), f.content), catch: (e) => e })
@@ -257,38 +254,45 @@ export const makeVerifyMachine =
         // verdict and gets no answer from the runtime stops the run, so nothing more is spent at a wall and the
         // script is not repeated for it.
         let unavailable: string | null = null
+        // **A lock stops the run the same way** (the day's ceiling, a usage limit, a pause): asked before every call,
+        // so a ceiling this run or another pass reaches is met at the next call and not at the end of the script.
+        let lockedBy: string | null = null
         // The receipts `spent` is to drop: an ask answered here unmade, and an answer this watcher already took the
         // receipt of, because the runner may be stopped between the answer and its own `spent` call.
         let unmade = 0
         const model = parts.model({ runtime, where }, { runtime: lookRuntime, where: lookWhere }, realResults)
         const watched: Model = {
-          ask: (q) => {
-            if (unavailable !== null) {
+          ask: (q) =>
+            Effect.gen(function* () {
+              if (unavailable !== null) {
+                unmade += 1
+                return { answer: null, costUsd: null, failure: unavailable } satisfies ModelAnswer
+              }
+              const lock = request.locked === undefined ? null : yield* request.locked()
+              if (lock !== null) {
+                lockedBy = lock
+                unavailable = `the project is locked — ${lock}`
+                unmade += 1
+                abort.abort()
+                return { answer: null, costUsd: null, failure: unavailable } satisfies ModelAnswer
+              }
+              const t0 = Date.now()
+              const answer = yield* model.ask(q)
+              // The receipt is taken first, before anything here can stop the runner: an abort interrupts its
+              // race ahead of its own `spent`, and an answer that was paid for must not be lost with it.
+              yield* bill({
+                costUsd: answer.costUsd,
+                ...(answer.usage === undefined ? {} : { usage: answer.usage }),
+                ms: Date.now() - t0,
+              })
               unmade += 1
-              return Effect.succeed<ModelAnswer>({ answer: null, costUsd: null, failure: unavailable })
-            }
-            const t0 = Date.now()
-            return model.ask(q).pipe(
-              Effect.tap((answer) =>
-                Effect.sync(() => {
-                  // The receipt is taken first, before anything here can stop the runner: an abort interrupts its
-                  // race ahead of its own `spent`, and an answer that was paid for must not be lost with it.
-                  pending.push({
-                    costUsd: answer.costUsd,
-                    ...(answer.usage === undefined ? {} : { usage: answer.usage }),
-                    ms: Date.now() - t0,
-                    model: q.model,
-                  })
-                  unmade += 1
-                  if (abort.signal.aborted) return
-                  const why = unavailableOf(answer, q.read)
-                  if (why === null) return
-                  unavailable = why
-                  abort.abort()
-                }),
-              ),
-            )
-          },
+              if (abort.signal.aborted) return answer
+              const why = unavailableOf(answer, q.read)
+              if (why === null) return answer
+              unavailable = why
+              abort.abort()
+              return answer
+            }),
         }
 
         const summary = yield* parts.runScript(request.useCases, {
@@ -296,12 +300,34 @@ export const makeVerifyMachine =
           model: watched,
           ...(environment.seed === null
             ? {}
-            : { seed: commandSeed(quoted(environment.seed), { cwd: environment.cwd, env: environment.processEnv }) }),
-          spent: (r) =>
-            Effect.sync(() => {
-              if (unmade > 0) unmade -= 1
-              else pending.push(r)
-            }),
+            : {
+                // The seed is a detached group of its own, and a restart can find only what is written down.
+                seed: commandSeed(
+                  quoted(environment.seed),
+                  { cwd: environment.cwd, env: environment.processEnv },
+                  {
+                    tmp: environment.tmp,
+                    ...(parts.startedOf === undefined ? {} : { startedOf: parts.startedOf }),
+                    onSpawning: (spawning) => recordPending(groups, spawning),
+                    onSpawned: (step) => {
+                      try {
+                        forgetPending(groups, step)
+                      } catch {
+                        // A pending record left beside a recorded group is read by `reconcile` as the group's own.
+                      }
+                    },
+                    onGroup: (group) => recordGroup(groups, group),
+                    onGroupGone: (pgid) => forgetGroup(groups, pgid),
+                  },
+                ),
+              }),
+          spent: (r) => {
+            if (unmade > 0) {
+              unmade -= 1
+              return Effect.void
+            }
+            return bill(r)
+          },
           stash: fsStash(realResults),
           write,
           base: environment.base,
@@ -312,6 +338,8 @@ export const makeVerifyMachine =
         const gone = died as EnvironmentFailed | null
         if (gone !== null) return environmentFailed(`the application ended under the run: ${failureSaid(gone)}`)
         if (request.signal?.aborted) return { _tag: 'Interrupted' } satisfies VerifyRunAnswer
+        const held = lockedBy as string | null
+        if (held !== null) return environmentFailed(`the run was stopped unfinished: the project is locked — ${held}`)
         const down = unavailable as string | null
         if (down !== null) return environmentFailed(`the model did not answer: ${down}`)
         if (summary.end === 'interrupted') return { _tag: 'Interrupted' } satisfies VerifyRunAnswer

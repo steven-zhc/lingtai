@@ -26,7 +26,7 @@ import {
   prepareResultsDir,
   runScript,
 } from '@lingtai/verify'
-import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
+import { type EnvironmentFailed, type StartOptions, startEnvironment, startedOf } from '@lingtai/verify/environment'
 import { launchBrowser } from '@lingtai/verify/playwright'
 import { Cause, Effect, type Scope } from 'effect'
 
@@ -59,13 +59,58 @@ const liveWorld: VerifyWorld = { log: (l) => console.log(l), err: (l) => console
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 /**
+ * Where a seed's process group is written down for a restart to read (#1648): the environment's own callbacks, the
+ * same ones `startEnvironment` records `setup` and `start` with, and the `{tmp}` the group belongs to. A seed is a
+ * detached group of its own, and a `SIGKILL` of this process runs no cleanup, so what is not recorded here is a
+ * process that keeps modifying the environment's database while the next attempt starts beside it.
+ */
+export type SeedRecord = Pick<StartOptions, 'onSpawning' | 'onSpawned' | 'onGroup' | 'onGroupGone'> & {
+  readonly tmp: string
+  /** When the leader started, as `ps` says; `startedOf` unless a test says otherwise. */
+  readonly startedOf?: (pid: number) => string | null
+}
+
+const groupAlive = (pgid: number): boolean => {
+  try {
+    process.kill(-pgid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/**
  * The `--seed` port: `sh -c '<command> "$@"' sh <name> <json>`. The JSON is an argument and never part of the
  * shell text, so a `'` in it is data. stdio is inherited, as 022 did.
+ *
+ * With `record`, each seed is announced before it is spawned, its group recorded the moment it exists, and the
+ * record forgotten once nothing is left in the group — as `startEnvironment` does for `setup` and `start`. A seed
+ * that cannot be recorded is not run, and one whose start time cannot be read is stopped.
  */
-export const commandSeed =
-  (command: string, where: { cwd: string; env: Record<string, string> } | null = null): Seed =>
-  (name, args) =>
+export const commandSeed = (
+  command: string,
+  where: { cwd: string; env: Record<string, string> } | null = null,
+  record: SeedRecord | null = null,
+): Seed => {
+  let spawned = 0
+  return (name, args) =>
     Effect.callback<void, SeedFailed>((resume) => {
+      // One step name per spawn, so that a record of one seed is never taken for another's.
+      const step = `seed-${(spawned += 1)}`
+      if (record !== null) {
+        try {
+          record.onSpawning?.({ step, tmp: record.tmp })
+        } catch (e) {
+          resume(
+            Effect.fail(
+              new SeedFailed({
+                message: `seed ${name} was not started: its process group could not be recorded first: ${messageOf(e)}`,
+              }),
+            ),
+          )
+          return Effect.void
+        }
+      }
       const child = spawn('sh', ['-c', `${command} "$@"`, 'sh', name, JSON.stringify(args)], {
         stdio: 'inherit',
         // A group of its own, so that a worker the seed launched dies with it when the run is interrupted.
@@ -73,26 +118,73 @@ export const commandSeed =
         // `--base` inherits this process's environment, as it always did; an environment brings its own.
         ...(where === null ? {} : { cwd: where.cwd, env: where.env }),
       })
-      child.once('error', (e) =>
-        resume(Effect.fail(new SeedFailed({ message: `seed ${name} did not start: ${e.message}` }))),
-      )
-      child.once('close', (code) =>
+      const pgid = child.pid
+      const kill = (): void => {
+        if (pgid === undefined) child.kill()
+        else
+          try {
+            process.kill(-pgid, 'SIGKILL')
+          } catch {
+            child.kill()
+          }
+      }
+      // Recorded before anything else is asked of the system, then completed with the start time: a record with none
+      // is read by a restart as "left, named, claim not released" while the leader is there.
+      let unrecorded: string | null = null
+      if (record !== null && pgid !== undefined) {
+        const group = { step, command: `sh -c ${command}`, tmp: record.tmp }
+        try {
+          record.onGroup?.({ ...group, pgid, started: null })
+          record.onSpawned?.(step)
+          const started = (record.startedOf ?? startedOf)(pgid)
+          if (started === null) unrecorded = 'its start time could not be read'
+          else record.onGroup?.({ ...group, pgid, started })
+        } catch (e) {
+          unrecorded = messageOf(e)
+        }
+      }
+      const forget = (): void => {
+        if (record === null || pgid === undefined || groupAlive(pgid)) return
+        try {
+          record.onGroupGone?.(pgid)
+        } catch {
+          // A record left behind names a group that is gone; `reconcile` says so and removes it.
+        }
+      }
+      if (unrecorded !== null) {
+        kill()
+        forget()
+        resume(
+          Effect.fail(
+            new SeedFailed({
+              message: `seed ${name} was stopped: its process group could not be recorded: ${unrecorded}`,
+            }),
+          ),
+        )
+        return Effect.void
+      }
+      child.once('error', (e) => {
+        forget()
+        resume(Effect.fail(new SeedFailed({ message: `seed ${name} did not start: ${e.message}` })))
+      })
+      child.once('close', (code) => {
+        forget()
         resume(
           code === 0
             ? Effect.void
             : Effect.fail(new SeedFailed({ message: `seed ${name} exited ${code === null ? 'on a signal' : code}` })),
-        ),
-      )
-      return Effect.sync(() => {
-        if (child.pid === undefined) child.kill()
-        else
-          try {
-            process.kill(-child.pid, 'SIGKILL')
-          } catch {
-            child.kill()
-          }
+        )
+      })
+      // Interrupted: the group is killed and, once nothing is left in it, forgotten. A group a `SIGKILL` has not yet
+      // finished is still there for a moment, so it is waited for rather than left recorded.
+      return Effect.gen(function* () {
+        kill()
+        if (pgid !== undefined)
+          for (let waited = 0; waited < 2_000 && groupAlive(pgid); waited += 25) yield* Effect.sleep(25)
+        forget()
       })
     })
+}
 
 type Where = { cwd: string; settingsPath: string }
 
