@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import { HomePage } from '@/app/page'
+import { HomePage } from '@/app/home'
 import { parseBooks, readBooks, type Books } from '@/lib/books'
 
 import { BOOKS_FILE_FIXTURE as FILE } from './books-fixture'
@@ -14,7 +14,7 @@ const books = (patch: (b: Books) => void = () => {}): Books => {
   patch(b)
   return b
 }
-const render = (b: Books | null) => renderToStaticMarkup(<HomePage books={b} />)
+const render = (b: Books | null) => renderToStaticMarkup(<HomePage books={b} lang="en" />)
 const text = (html: string) =>
   html
     .replace(/<[^>]*>/g, ' ')

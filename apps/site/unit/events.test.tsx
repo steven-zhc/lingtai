@@ -8,7 +8,7 @@ import type { EventsDoc } from '../../../packages/domain/scripts/events.ts'
 import { Bar } from '../src/app/chrome'
 import { EventsBody, label } from '../src/app/docs/events/events-body'
 import { EventsFilter } from '../src/app/docs/events/events-filter'
-import EventsPage from '../src/app/docs/events/page'
+import { EventsPage } from '../src/app/docs/events/events-page'
 import { byGroup, byStream, parseBy, counts, groupId, matches, parseStep, shownGroups } from '../src/lib/event-filter'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -133,7 +133,7 @@ describe('/docs/events/', () => {
 
   it('names no event in its own source', () => {
     const sources = [
-      '../src/app/docs/events/page.tsx',
+      '../src/app/docs/events/events-page.tsx',
       '../src/app/docs/events/events-body.tsx',
       '../src/lib/events.ts',
       '../src/app/docs/events/events-filter.tsx',
@@ -146,14 +146,14 @@ describe('/docs/events/', () => {
   })
 
   it('draws the docs sidebar with Events current', async () => {
-    const page = renderToStaticMarkup(await EventsPage())
+    const page = renderToStaticMarkup(await EventsPage({ lang: 'en' }))
     expect(page).toContain('aria-label="Documentation"')
     const links = [...page.matchAll(/<a [^>]*href="\/docs\/events"[^>]*>/g)].map((m) => m[0])
     expect(links.some((a) => a.includes('aria-current="page"'))).toBe(true)
   })
 
   it('links Events in the bar between Plugins and GitHub', () => {
-    const bar = renderToStaticMarkup(<Bar />)
+    const bar = renderToStaticMarkup(<Bar lang="en" here="/" />)
     const at = (href: string) => bar.indexOf(`href="${href}"`)
     expect(at('/docs/events/')).toBeGreaterThan(at('/docs/plugins/'))
     expect(at('/docs/events/')).toBeLessThan(bar.indexOf('>GitHub<'))

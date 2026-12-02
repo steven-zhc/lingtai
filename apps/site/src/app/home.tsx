@@ -1,10 +1,9 @@
-import type { Metadata } from 'next'
-
-import { readBooks, type Books } from '@/lib/books'
+import type { Books } from '@/lib/books'
 import { docImageSrc } from '@/lib/docs'
+import type { Lang } from '@/lib/lang'
 
 import { BooksSection } from './books-section'
-import { Bar, Foot, INSTALL_URL } from './chrome'
+import { Bar, Foot, INSTALL_URL, LangNotice } from './chrome'
 import { CopyCommand } from './copy-command'
 import { FailurePaths, FailurePathsTable } from './failure-paths'
 import { Film } from './film'
@@ -59,13 +58,15 @@ const PROMPTS: [string, string][] = [
   ['Run the tests again, then open a PR.', 'Tests pass. PR opened.'],
 ]
 
-export const metadata: Metadata = { alternates: { canonical: '/' } }
-
-export function HomePage({ books }: { books: Books | null }) {
+export function HomePage({ books, lang }: { books: Books | null; lang: Lang }) {
   return (
     <>
-      <Bar />
+      <Bar lang={lang} here="/" />
       <main className="home">
+        {/* The page itself is English until #1662 and #1663 translate it. */}
+        <div className="wrap">
+          <LangNotice lang={lang} kind="pending" english="/" />
+        </div>
         <div className="wrap">
           <div className="hero-row">
             <section className="hero" aria-labelledby="hero-title">
@@ -585,11 +586,7 @@ export function HomePage({ books }: { books: Books | null }) {
           </p>
         </div>
       </main>
-      <Foot />
+      <Foot lang={lang} />
     </>
   )
-}
-
-export default async function Home() {
-  return <HomePage books={await readBooks()} />
 }
