@@ -41,8 +41,8 @@ describe('parseScript', () => {
     const r = parseScript(
       ['# t', '## a', 'Do this first.', 'given that x', 'do: open the menu', 'do: open /x'].join('\n'),
     )
-    expect(r).toMatchObject({ ok: true })
-    if (r.ok) expect(r.useCases[0]!.steps.map((s) => s.kind)).toEqual(['do', 'open'])
+    if (!r.ok) throw new Error('refused')
+    expect(r.useCases[0]!.steps.map((s) => s.kind)).toEqual(['do', 'open'])
   })
 
   it('refuses a script with no heading, with line null', () => {
@@ -66,7 +66,8 @@ describe('parseScript', () => {
   it('refuses bad JSON in given at its line, and defaults args to {}', () => {
     expect(refusalsOf('## a\ngiven: seed {nope')[0]).toMatchObject({ line: 2 })
     const r = parseScript('## a\ngiven: seed')
-    if (r.ok) expect(r.useCases[0]!.steps[0]).toMatchObject({ args: {} })
+    if (!r.ok) throw new Error('refused')
+    expect(r.useCases[0]!.steps[0]).toMatchObject({ args: {} })
   })
 
   it('refuses a check with no operator, listing the four', () => {
@@ -86,7 +87,8 @@ describe('parseScript', () => {
     expect(refusalsOf('## a\ncheck: t matches (')[0]).toMatchObject({ line: 2 })
     expect(refusalsOf('## a\ncheck: rows count = many')[0]).toMatchObject({ line: 2 })
     const r = parseScript('## a\ncheck: rows count = 3')
-    if (r.ok) expect(r.useCases[0]!.steps[0]).toMatchObject({ op: 'count =', description: 'rows' })
+    if (!r.ok) throw new Error('refused')
+    expect(r.useCases[0]!.steps[0]).toMatchObject({ op: 'count =', description: 'rows' })
   })
 
   it('takes the rightmost operator', () => {
@@ -112,6 +114,15 @@ describe('parseScript', () => {
     expect(refusalsOf('## a\ncheck: style color of the pill contains red')[0]).toMatchObject({
       line: 2,
     })
+  })
+
+  it('refuses a style check with no description, at its line', () => {
+    expect(refusalsOf('## a\ncheck: style color of = red')[0]).toMatchObject({ line: 2 })
+  })
+
+  it('refuses an empty use case heading at its line', () => {
+    expect(refusalsOf('## a\ndo: first\n## \ndo: second')[0]).toMatchObject({ line: 3 })
+    expect(refusalsOf('## a\ndo: first\n##\ndo: second')[0]).toMatchObject({ line: 3 })
   })
 
   it('collects every refusal', () => {

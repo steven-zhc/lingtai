@@ -70,7 +70,10 @@ function parseCheck(line: number, rest: string): Parsed {
     if (found.op !== '=') {
       return { reason: `a style check takes "=" only: style <property> of <description> = <value>` }
     }
-    const description = before.replace(/^style [a-z-]+ of /, '').trim()
+    const description = rest
+      .slice(0, found.start)
+      .replace(/^style [a-z-]+ of /, '')
+      .trim()
     if (description === '') return { reason: 'a style check needs a description after "of"' }
     if ('reason' in exp) return { reason: exp.reason }
     return {
@@ -128,8 +131,8 @@ export function parseScript(text: string): ParseResult {
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = i + 1
     const trimmed = raw.trim()
-    if (trimmed.startsWith('## ')) {
-      const name = trimmed.slice(3).trim()
+    if (/^##(\s|$)/.test(trimmed)) {
+      const name = trimmed.slice(2).trim()
       current = { name, line, steps: [] }
       useCases.push(current)
       if (name === '') refusals.push({ line, text: trimmed, reason: 'a use case heading needs a name' })
