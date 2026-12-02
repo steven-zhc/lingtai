@@ -101,8 +101,14 @@ const parts = (
   seen: Seen,
   answers: ModelAnswer[],
   over: Partial<MachineParts> = {},
-  groups: Array<{ pgid: number; step: string; command: string; tmp: string }> = [
-    { pgid: 424242, step: 'start', command: 'sh -c serve', tmp: join(tmpdir(), 'lingtai-env-x') },
+  groups: Array<{ pgid: number; step: string; command: string; started: string | null; tmp: string }> = [
+    {
+      pgid: 424242,
+      step: 'start',
+      command: 'sh -c serve',
+      started: 'Wed Dec 2 12:00:00 2026',
+      tmp: join(tmpdir(), 'lingtai-env-x'),
+    },
   ],
 ): MachineParts => ({
   launchBrowser: (() => Effect.succeed(browser())) as unknown as MachineParts['launchBrowser'],

@@ -21,8 +21,14 @@ export interface RecordedGroup {
   readonly pgid: number
   /** `setup` or `start`. */
   readonly step: string
-  /** The leader's command line as `ps` prints it. A recycled pid is told from the group by this. */
+  /** The leader's command line as `ps` printed it when it was spawned. For the person reading: an `exec` changes it. */
   readonly command: string
+  /**
+   * When the leader started, as `ps -o lstart=` prints it (`startedOf`). **This** tells the group from a stranger's
+   * that took the number: a start command may `exec` into the application, which changes the command line and
+   * keeps the pid, the group and the start time. Null when `ps` could not be read.
+   */
+  readonly started: string | null
   /** The environment's `{tmp}`, removed with the group when it is not under the system's temp directory's own name. */
   readonly tmp: string
 }
@@ -38,9 +44,12 @@ const hostName = (): string => process.env['HOSTNAME'] ?? 'local'
 
 const fileOf = (dir: string, pgid: number): string => join(dir, `${pgid}.json`)
 
-export const recordGroup = (dir: string, group: Omit<RecordedGroup, 'host' | 'owner'>): void => {
+export const recordGroup = (
+  dir: string,
+  group: Omit<RecordedGroup, 'host' | 'owner' | 'started'> & { started?: string | null },
+): void => {
   mkdirSync(dir, { recursive: true })
-  const recorded: RecordedGroup = { host: hostName(), owner: process.pid, ...group }
+  const recorded: RecordedGroup = { host: hostName(), owner: process.pid, ...group, started: group.started ?? null }
   writeFileSync(fileOf(dir, group.pgid), `${JSON.stringify(recorded)}\n`)
 }
 
@@ -52,6 +61,9 @@ export const forgetGroup = (dir: string, pgid: number): void => {
 export const parseGroup = (text: string): RecordedGroup | null => {
   try {
     const v = JSON.parse(text) as Partial<Record<keyof RecordedGroup, unknown>>
+    // A record from before the start time was kept has none, and says so.
+    if (v.started === undefined) v.started = null
+    if (v.started !== null && typeof v.started !== 'string') return null
     if (
       typeof v.host === 'string' &&
       typeof v.owner === 'number' &&

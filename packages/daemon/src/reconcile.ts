@@ -640,21 +640,27 @@ export const killWorkerEffect = Effect.fn('daemon.killWorker')(function* (worker
   })
 })
 
-/** The leader's command line, and whether anything at all is in the group, from `ps -ax -o pid=,pgid=,command=`. */
-export const groupMembersOf = (stdout: string, pgid: number): { leader: string | null; any: boolean } => {
+/** The leader's start time and command, and whether anything at all is in the group, from `ps -ax -o pid=,pgid=,lstart=,command=`. */
+export const groupMembersOf = (
+  stdout: string,
+  pgid: number,
+): { leader: { started: string; command: string } | null; any: boolean } => {
   const inGroup = stdout
     .split('\n')
-    .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(line))
     .filter((m): m is RegExpExecArray => m !== null && Number(m[2]) === pgid)
   const leader = inGroup.find((m) => Number(m[1]) === pgid)
-  return { leader: leader === undefined ? null : leader[3]!.trim(), any: inGroup.length > 0 }
+  return {
+    leader: leader === undefined ? null : { started: leader[3]!.replace(/\s+/g, ' '), command: leader[4]!.trim() },
+    any: inGroup.length > 0,
+  }
 }
 
 /**
  * Whether a group has members, and its leader's command. Signal 0 answers *is there a group* without `ps`; `ps` is
  * asked only for the leader's command, and a group whose command cannot be read is reported and left.
  */
-const membersOf = (pgid: number, ps: ProcessTable): Effect.Effect<{ leader: string | null; any: boolean } | null> =>
+const membersOf = (pgid: number, ps: ProcessTable): Effect.Effect<ReturnType<typeof groupMembersOf> | null> =>
   Effect.gen(function* () {
     const there = yield* Effect.sync((): boolean => {
       try {
@@ -671,19 +677,23 @@ const membersOf = (pgid: number, ps: ProcessTable): Effect.Effect<{ leader: stri
     )
   })
 
-/** The process table as `ps -ax -o pid=,pgid=,command=` prints it. */
+/** The process table as `ps -ax -o pid=,pgid=,lstart=,command=` prints it, under `LC_ALL=C`. */
 export type ProcessTable = () => Promise<string>
 
 const realProcessTable: ProcessTable = () =>
-  execFile('ps', ['-ax', '-o', 'pid=,pgid=,command=']).then(({ stdout }) => stdout)
+  execFile('ps', ['-ax', '-o', 'pid=,pgid=,lstart=,command='], { env: { ...process.env, LC_ALL: 'C' } }).then(
+    ({ stdout }) => stdout,
+  )
 
 /**
  * Stops one environment group a dead conductor recorded, or says why it did not.
  *
  * The identity check is the kernel's: a pid is not handed out again while a process group of that number exists, so
- * a group with members and no leader is the recorded one. A **leader** is checked against the command line recorded
+ * a group with members and no leader is the recorded one. A **leader** is checked against the **start time** recorded
  * for it, because a group that has fully died leaves its number to be reused, and killing a stranger's group is not
- * survivable. SIGKILL, for `killWorker`'s reason: nobody is waiting for this one to drain.
+ * survivable. Never against the command line: `start` may `exec` into the application, which keeps the pid, the
+ * group and the start time and replaces the command line the record holds. A record with no start time (`ps` could
+ * not be read when it was made) is left and named when its leader is there. SIGKILL, for `killWorker`'s reason: nobody is waiting for this one to drain.
  */
 const killGroupEffect = (group: RecordedGroup, ps: ProcessTable): Effect.Effect<string> =>
   Effect.gen(function* () {
@@ -693,8 +703,10 @@ const killGroupEffect = (group: RecordedGroup, ps: ProcessTable): Effect.Effect<
     if (members === null) return `${named} could not be read — reported, not killed`
     if (!members.any) return `${named} is gone`
     if (members.leader !== null) {
-      const same = members.leader.startsWith(group.command) || group.command.startsWith(members.leader)
-      if (!same) return `${named} is now "${members.leader}", which is not ours — reported, not killed`
+      if (group.started === null)
+        return `${named} has a leader, "${members.leader.command}", and no start time to tell it by — reported, not killed`
+      if (members.leader.started !== group.started)
+        return `${named} is now "${members.leader.command}", started ${members.leader.started}, which is not ours — reported, not killed`
     }
     return yield* Effect.sync(() => {
       try {

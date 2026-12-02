@@ -73,18 +73,23 @@ const settled = async (done: () => boolean): Promise<void> => {
 }
 
 /** A detached group of its own, as an environment's `start` is: the leader is a `sh -c`. */
-const serve = (): { pgid: number; command: string } => {
+const STARTED = 'Wed Dec 2 12:00:00 2026'
+
+const serve = (): { pgid: number; command: string; live?: string } => {
   const child = spawn('sh', ['-c', 'sleep 300'], { detached: true, stdio: 'ignore' })
   child.unref()
   spawned.push(child.pid!)
   return { pgid: child.pid!, command: 'sh -c sleep 300' }
 }
 
-/** The process table as `ps` prints it, for the groups this test made: `ps` itself is not reachable from every sandbox. */
+/**
+ * The process table as `ps` prints it, for the groups this test made: `ps` itself is not reachable from every sandbox.
+ * `live` is the command the leader runs now, which an `exec` makes other than the one recorded.
+ */
 const table =
-  (...groups: Array<{ pgid: number; command: string }>) =>
+  (started: string, ...groups: Array<{ pgid: number; command: string; live?: string }>) =>
   (): Promise<string> =>
-    Promise.resolve(groups.map((g) => `${g.pgid} ${g.pgid} ${g.command}`).join('\n'))
+    Promise.resolve(groups.map((g) => `${g.pgid} ${g.pgid} ${started} ${g.live ?? g.command}`).join('\n'))
 
 /** A record as a conductor that is gone wrote it: owned by another pid. */
 const record = (group: { pgid: number; command: string }, over: Record<string, unknown> = {}): string => {
@@ -101,6 +106,7 @@ const record = (group: { pgid: number; command: string }, over: Record<string, u
       pgid: group.pgid,
       step: 'start',
       command: group.command,
+      started: STARTED,
       tmp,
       ...over,
     }),
@@ -119,7 +125,14 @@ describe('the environment a dead conductor left', () => {
     await store.append(STREAM, 0, aClaim(makeStream(STREAM), RUN, 'dead'))
     const daemonStore = { streams: () => Effect.succeed([STREAM]) } as unknown as DaemonStore
     const found = await Effect.runPromise(
-      reconcileEffect({ store, daemonStore, projects: [project], worker: 'elsewhere:1', home, ps: table(group) }),
+      reconcileEffect({
+        store,
+        daemonStore,
+        projects: [project],
+        worker: 'elsewhere:1',
+        home,
+        ps: table(STARTED, group),
+      }),
     )
 
     const released = found.find((f) => f.stream === STREAM)!
@@ -134,9 +147,29 @@ describe('the environment a dead conductor left', () => {
 
   it('a pid that has been reused by something else is not killed', async () => {
     const group = serve()
-    const file = record(group, { command: 'sh -c the-environment-this-was' })
-    const said = await Effect.runPromise(killEnvironmentsEffect(home, RUN, table(group)))
+    const file = record(group, { started: 'Tue Dec 1 09:00:00 2026' })
+    const said = await Effect.runPromise(killEnvironmentsEffect(home, RUN, table(STARTED, group)))
     expect(said.join('\n')).toContain('not ours')
+    expect(groupAlive(group.pgid)).toBe(true)
+    expect(existsSync(file)).toBe(true)
+    rmSync(join(tmpdir(), `lingtai-env-${group.pgid}`), { recursive: true, force: true })
+  })
+
+  it('a start that exec’d into the application is still killed, though its command line is no longer the recorded one', async () => {
+    const group = { ...serve(), command: 'sh -c exec node server.js', live: 'node server.js' }
+    const file = record(group)
+    const said = await Effect.runPromise(killEnvironmentsEffect(home, RUN, table(STARTED, group)))
+    expect(said.join('\n')).toContain(`killed start group ${group.pgid}`)
+    await settled(() => !groupAlive(group.pgid))
+    expect(groupAlive(group.pgid)).toBe(false)
+    expect(existsSync(file)).toBe(false)
+  })
+
+  it('a leader that cannot be told by a start time is reported and left', async () => {
+    const group = serve()
+    const file = record(group, { started: null })
+    const said = await Effect.runPromise(killEnvironmentsEffect(home, RUN, table(STARTED, group)))
+    expect(said.join('\n')).toContain('no start time')
     expect(groupAlive(group.pgid)).toBe(true)
     expect(existsSync(file)).toBe(true)
     rmSync(join(tmpdir(), `lingtai-env-${group.pgid}`), { recursive: true, force: true })

@@ -57,7 +57,7 @@ export interface StartOptions {
    * group outlives it. `command` is the group leader's command line as `ps` prints it; `tmp` is the `{tmp}` to remove
    * with it.
    */
-  onGroup?: (group: { pgid: number; step: string; command: string; tmp: string }) => void
+  onGroup?: (group: { pgid: number; step: string; command: string; started: string | null; tmp: string }) => void
   /** Called once a group `onGroup` named is stopped, or its step has ended with nothing left in it. */
   onGroupGone?: (pgid: number) => void
   /** The names of the variables to carry from this process; the default is `PATH HOME TMPDIR LANG USER LOGNAME`. */
@@ -141,6 +141,20 @@ const alive = (pgid: number): boolean => {
   }
 }
 
+/** When a process started, as `ps -o lstart=` prints it: unchanged by an `exec`, unlike its command line. */
+export const startedOf = (pid: number): string | null => {
+  try {
+    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C' },
+    })
+    const said = out.trim().replace(/\s+/g, ' ')
+    return said === '' ? null : said
+  } catch {
+    return null
+  }
+}
+
 const killGroup = (pgid: number, signal: NodeJS.Signals): void => {
   try {
     process.kill(-pgid, signal)
@@ -206,7 +220,8 @@ const runStep = (
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const pgid = child.pid
-    if (pgid !== undefined) options.onGroup?.({ pgid, step, command: `sh -c ${command}`, tmp })
+    if (pgid !== undefined)
+      options.onGroup?.({ pgid, step, command: `sh -c ${command}`, started: startedOf(pgid), tmp })
     // The group is only forgotten once nothing is left in it: a setup that backgrounds a worker still owns it.
     const forget = (): void => {
       if (pgid !== undefined && !alive(pgid)) options.onGroupGone?.(pgid)
@@ -341,7 +356,13 @@ export const startEnvironment = (
         c.stdout?.on('data', feed)
         c.stderr?.on('data', feed)
         if (c.pid !== undefined)
-          options.onGroup?.({ pgid: c.pid, step: 'start', command: `sh -c ${expand(spec.start, vars)}`, tmp })
+          options.onGroup?.({
+            pgid: c.pid,
+            step: 'start',
+            command: `sh -c ${expand(spec.start, vars)}`,
+            started: startedOf(c.pid),
+            tmp,
+          })
         // A spawn that fails (ENOENT for a missing workdir) emits `error` and `close` but never `exit`.
         c.once('error', (e) => {
           startTail.push(`${e.message}\n`)
