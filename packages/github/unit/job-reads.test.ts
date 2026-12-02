@@ -188,4 +188,42 @@ describe('the job reads', () => {
     const j = await Effect.runPromise(Effect.flip(Effect.flatMap(github(forbidden), (g) => g.job(1))))
     expect((j as PermissionDenied).permission).toBe('actions')
   })
+  describe('rerunFailedJobs', () => {
+    const rerun = (answer: (url: string, init: Init) => Response) =>
+      Effect.mapError(
+        Effect.flatMap(github(answer), (g) => g.rerunFailedJobs(11)),
+        (e) => e as GitHubFailed,
+      )
+
+    it('posts to the run and a 201 with a body or none is success', async () => {
+      await Effect.runPromise(rerun(() => json({}, 201)))
+      expect(calls[0]!.init.method).toBe('POST')
+      expect(calls[0]!.url).toMatch(/\/actions\/runs\/11\/rerun-failed-jobs$/)
+      await Effect.runPromise(rerun(() => new Response(null, { status: 201 })))
+    })
+
+    it('a 403 is PermissionDenied naming actions at write', async () => {
+      const err = await Effect.runPromise(Effect.flip(rerun(() => json({ message: 'Resource not accessible' }, 403))))
+      expect(err).toBeInstanceOf(PermissionDenied)
+      expect((err as PermissionDenied).permission).toBe('actions')
+      expect((err as PermissionDenied).level).toBe('write')
+    })
+
+    it('a 403 for a run not completed is a plain failure with GitHub message', async () => {
+      // The wording is GitHub's, not ours: pinned here from the ticket, to be settled by #1633's first refused re-run.
+      const err = await Effect.runPromise(
+        Effect.flip(rerun(() => json({ message: 'This workflow run is not completed' }, 403))),
+      )
+      expect(err).not.toBeInstanceOf(PermissionDenied)
+      expect(err.status).toBe(403)
+      expect(err.message).toContain('not completed')
+    })
+
+    it('a 422 and a 5xx fail with their status', async () => {
+      for (const status of [422, 502]) {
+        const err = await Effect.runPromise(Effect.flip(rerun(() => json({ message: 'no' }, status))))
+        expect(err.status).toBe(status)
+      }
+    })
+  })
 })

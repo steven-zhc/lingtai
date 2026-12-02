@@ -165,7 +165,8 @@ const appJwtEffect = (auth: AppAuth, path: string): Effect.Effect<string, GitHub
 /**
  * One request to GitHub — the only place a header is built or a non-2xx is
  * turned into a `GitHubFailed`. A rejection from `fetch`, or a 2xx whose body
- * does not parse, is a `GitHubFailed` with status 0.
+ * does not parse, is a `GitHubFailed` with status 0. An empty 2xx body is not a parse failure: it reads as `undefined`,
+ * as a 204 does (a 201 from `rerun-failed-jobs` can come with none).
  */
 export const githubJson = <T>(
   method: string,
@@ -211,7 +212,10 @@ export const githubJson = <T>(
                     }))
                   : response.status === 204
                     ? Promise.resolve({ ok: true, data: undefined })
-                    : response.json().then((data: unknown) => ({ ok: true, data }))
+                    : response.text().then((text) => ({
+                        ok: true,
+                        data: text === '' ? undefined : (JSON.parse(text) as unknown),
+                      }))
               },
             ),
           (result) => !result.ok,
@@ -390,6 +394,7 @@ export const REQUIRED_PERMISSIONS: { name: string; level: 'read' | 'write'; why:
   { name: 'contents', level: 'write', why: 'cloning, pushing agent/*, merging into base' },
   { name: 'pull_requests', level: 'write', why: 'opening and reading pull requests' },
   { name: 'workflows', level: 'write', why: 'pushing changes to .github/workflows' },
+  { name: 'actions', level: 'write', why: "reading a job and its log, and re-running a run's failed jobs" },
   { name: 'checks', level: 'read', why: "reading a PR's check runs" },
   { name: 'statuses', level: 'read', why: "reading a PR's commit statuses" },
   { name: 'metadata', level: 'read', why: 'required by GitHub for any App' },
