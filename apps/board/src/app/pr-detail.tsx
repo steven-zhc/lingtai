@@ -389,6 +389,20 @@ export function PrDetail({
                         ↗
                       </a>
                     )}
+                    {c.unread === undefined ? null : <span className="prp-unread">{` not read: ${c.unread}`}</span>}
+                    {c.failure === undefined ? null : (
+                      <div className="prp-failure">
+                        {c.failure.step === null && c.failure.command === null ? null : (
+                          <code className="prp-failure-cmd">
+                            {[c.failure.step, c.failure.command].filter((x) => x !== null).join(' · ')}
+                          </code>
+                        )}
+                        {c.failure.annotations.map((a, i) => (
+                          <div key={i} className="prp-failure-note">{`${a.path}:${a.line} ${a.message}`}</div>
+                        ))}
+                        <pre>{c.failure.excerpt}</pre>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
