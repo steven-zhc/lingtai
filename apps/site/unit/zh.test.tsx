@@ -110,7 +110,7 @@ describe('the front page twin', () => {
 
   it('keeps every body link to a docs page inside /zh/', () => {
     const zh = renderToStaticMarkup(<HomePage books={null} lang="zh" />)
-    const docs = [...zh.matchAll(/href="(\/(?:zh\/)?docs\/[^"]*)"/g)].map((m) => m[1])
+    const docs = [...zh.matchAll(/href="(\/(?:zh\/)?docs\/[^"]*)"/g)].map((m) => m[1] ?? '')
     expect(docs.length).toBeGreaterThan(0)
     expect(docs.filter((h) => !h.startsWith('/zh/docs/'))).toEqual([])
     for (const slug of ['safety', 'team', 'tutorial', 'requirements']) expect(zh).toContain(`href="/zh/docs/${slug}/"`)
