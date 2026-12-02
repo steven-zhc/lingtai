@@ -145,7 +145,33 @@ describe('the step rows', () => {
   })
 })
 
+describe('the step rows keep each action’s provenance', () => {
+  const v = (step: string, state: string, stale: boolean, evidence: string) =>
+    ({ step, state, stale, evidence, findings: [] }) as never
+  it('summarises a step by its current action, not a stale one the round did not reach', () => {
+    const html = renderToStaticMarkup(
+      <StepRows
+        verdicts={[v('build:test', 'failed', false, 'test boom'), v('build:lint', 'failed', true, 'old lint output')]}
+        progress={null}
+      />,
+    )
+    expect(html).toContain('<span class="said1">test boom</span>')
+    expect(html).toContain('build:lint, about an earlier commit')
+  })
+  it('says so when the only evidence is stale', () => {
+    const html = renderToStaticMarkup(
+      <StepRows verdicts={[v('build:lint', 'failed', true, 'old lint output')]} progress={null} />,
+    )
+    expect(html).toContain('old lint output · about an earlier commit')
+  })
+})
+
 describe('why an attempt exists', () => {
+  it('does not drop the step a finished attempt was stopped at', () => {
+    expect(whyOf({ attempt: 1, outcome: { state: 'finished', detail: null }, stoppedAt: 'review' })).toBe(
+      'a fresh start after attempt 1 finished, then stopped at review',
+    )
+  })
   it('has none for the first attempt', () => {
     expect(whyOf(null)).toBeNull()
   })
@@ -178,7 +204,12 @@ describe('the step an attempt stopped at', () => {
     expect(stoppedAtOf([verdict('build:test', 'failed'), verdict('design:q', 'asked')])).toBe('design')
   })
   it('is the last step that failed otherwise', () => {
-    expect(stoppedAtOf([verdict('build:test', 'failed'), verdict('review:review', 'failed', true)])).toBe('review')
+    expect(stoppedAtOf([verdict('build:test', 'failed', true), verdict('review:review', 'failed')])).toBe('review')
+  })
+  it('is the fresh build failure, not the stale review refusal recorded after it', () => {
+    const v = [verdict('build:test', 'failed'), verdict('review:review', 'failed', true)]
+    // Recorded in this order: a later round's build failure sits before the review it superseded.
+    expect(stoppedAtOf(v)).toBe('build')
   })
   it('is null when nothing refused', () => {
     expect(stoppedAtOf([verdict('build:test', 'passed')])).toBeNull()

@@ -17,15 +17,21 @@ export interface PreviousAttempt {
 /**
  * The step an attempt stopped at, by the rule `refusalOn` (task.ts) uses for the
  * same question: a step that never ran, else one that did not finish, else one
- * that asked, else the last one that failed. The ranking and not commit freshness
- * is what tells the ending from history — a gate that never ran or did not finish
- * is always the last thing a pass did, so any refusal beside it is an earlier
- * round's, whether or not that round's commit is still the head.
+ * that asked, else one that failed. The ranking is what tells the ending from
+ * history — a gate that never ran or did not finish is always the last thing a
+ * pass did, so any refusal beside it is an earlier round's.
+ *
+ * **Within a rank, freshness before position.** `verdicts` is in the order each
+ * step was first recorded, not the order it last ran, so the last entry may be an
+ * earlier round's: a build that fails after a review refused sits *before* the
+ * review's stale refusal. A verdict about the current head (`stale: false`) wins
+ * over one about a commit that has moved; position only breaks a tie.
  */
 export function stoppedAtOf(verdicts: AttemptView['steps']): string | null {
   const stepOf = (name: string): string => name.split(':')[0] ?? name
   for (const state of ['never-ran', 'did-not-finish', 'asked', 'failed'] as const) {
-    const last = [...verdicts].reverse().find((v) => v.state === state)
+    const of = verdicts.filter((v) => v.state === state)
+    const last = [...of].reverse().find((v) => !v.stale) ?? of[of.length - 1]
     if (last) return stepOf(last.step)
   }
   return null
@@ -39,12 +45,18 @@ export function previousOf(run: AttemptView | undefined): PreviousAttempt | null
 export function whyOf(previous: PreviousAttempt | null): string | null {
   if (previous === null) return null
   const { outcome, stoppedAt } = previous
+  // `finished` is the agent's exit and says nothing of the gates after it: a run
+  // that finished and then met a refusal or a crash was stopped, and that is why
+  // the next attempt exists.
+  const at = stoppedAt === null ? '' : ` at ${stoppedAt}`
   const how =
     outcome.state === 'failed'
-      ? `went red${stoppedAt === null ? '' : ` at ${stoppedAt}`}`
+      ? `went red${at}`
       : outcome.state === 'finished'
-        ? 'finished'
-        : (outcome.detail ?? outcome.state)
+        ? stoppedAt === null
+          ? 'finished'
+          : `finished, then stopped${at}`
+        : `${outcome.detail ?? outcome.state}${at}`
   const detail = outcome.state === 'failed' && outcome.detail ? ` (${outcome.detail})` : ''
   return `a fresh start after attempt ${previous.attempt} ${how}${detail}`
 }
