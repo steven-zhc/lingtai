@@ -258,10 +258,37 @@ const normalPath = (p: string): string =>
     .filter((s) => s !== '' && s !== '.')
     .join('/')
 
+/**
+ * Git quotes a path with non-ASCII or control bytes (`core.quotePath`, on by default) as `"..."` with C escapes
+ * and three-digit octal bytes; this is the path it names, so `"\351\252\214.md"` equals `验.md`.
+ */
+export function unquoteGitPath(line: string): string {
+  if (line.length < 2 || !line.startsWith('"') || !line.endsWith('"')) return line
+  const named: Record<string, number> = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, '"': 34, '\\': 92 }
+  const bytes: number[] = []
+  const body = line.slice(1, -1)
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i]!
+    if (c !== '\\') {
+      bytes.push(...new TextEncoder().encode(c))
+      continue
+    }
+    const octal = /^[0-7]{3}/.exec(body.slice(i + 1))
+    if (octal) {
+      bytes.push(parseInt(octal[0], 8))
+      i += 3
+    } else if (named[body[i + 1]!] !== undefined) {
+      bytes.push(named[body[i + 1]!]!)
+      i += 1
+    } else bytes.push(92)
+  }
+  return new TextDecoder().decode(new Uint8Array(bytes))
+}
+
 /** `git diff --name-only --no-renames` names a renamed script as its own path, so equality is the whole rule. */
 export function scriptCheckOf(scriptPath: string, changed: readonly string[]): ScriptCheck {
   const want = normalPath(scriptPath)
-  return changed.some((line) => normalPath(line.trim()) === want)
+  return changed.some((line) => normalPath(unquoteGitPath(line.trim())) === want)
     ? { _tag: 'Touched', path: want }
     : { _tag: 'Untouched' }
 }

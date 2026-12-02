@@ -4,6 +4,7 @@
  */
 import type { Runtime } from '@lingtai/agent'
 import { stepOutcomesOf } from '@lingtai/domain'
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -25,13 +26,13 @@ const SCRIPT = 'e2e/tickets/7.md'
 const WITH_BLOCK = (recipe: string) =>
   recipe.replace('steps:', 'verify: { scripts: "e2e/tickets/{{issue}}.md" }\nsteps:')
 
-const firstImplement = async (recipe: string, changed: FakeTree['changed']) => {
+const firstImplement = async (recipe: string, changed: FakeTree['changed'], using: Runtime = runtime) => {
   const store = memoryStore()
   await once(
     {
       project,
       client: fakeGitHub([], recipe),
-      runtime,
+      runtime: using,
       issue: 7,
       hookBinary: '/tmp/fake/lingtai-hook',
       prompt: 'fix {{issue}}',
@@ -75,6 +76,27 @@ describe('an implementer that commits the acceptance script, in the first run', 
   it('keeps its outcome when the recipe has no verify block, whatever the list says', async () => {
     const r = await firstImplement(RECIPE, () => [SCRIPT])
     expect(r.outcome).toEqual({ _tag: 'Implemented' })
+  })
+})
+
+describe('an implementer that commits the acceptance script and then hits its turn limit', () => {
+  it('is AgentFailed with the file named, not the generic abnormal ending', async () => {
+    const outOfTurns = {
+      ...runtime,
+      run: () =>
+        Effect.succeed({
+          exitCode: 1,
+          turns: 9,
+          durationMs: 1000,
+          costUsd: 1,
+          failure: { kind: 'out-of-turns', detail: 'limit' },
+          text: null,
+          sessionId: 'sess',
+        }),
+    } as unknown as Runtime
+    const r = await firstImplement(WITH_BLOCK(RECIPE), () => [SCRIPT], outOfTurns)
+    expect(r.outcome).toMatchObject({ _tag: 'AgentFailed' })
+    expect(r.outcome?.why).toContain(SCRIPT)
   })
 })
 

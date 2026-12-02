@@ -5425,9 +5425,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     findingsOffered: 0,
                   })
             if (failedRun !== null) {
+              // A commit that changed the acceptance script is named in the `why` the redo reads (#1647),
+              // though the run ended abnormally.
+              const checkedRun = withScriptCheck(
+                failedRun,
+                left === startedAt ? { _tag: 'Untouched' } : yield* acceptanceScriptCheck(brief.ticket.ref, startedAt),
+              )
               return {
                 stopped: `${outcome.failure.kind}: ${outcome.failure.detail}`,
-                declared: failedRun,
+                declared: checkedRun,
                 ...kept,
               }
             }

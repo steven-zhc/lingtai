@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { scriptCheckOf, withScriptCheck, type ImplementOutcome } from '../src/implement-outcome.ts'
+import { scriptCheckOf, unquoteGitPath, withScriptCheck, type ImplementOutcome } from '../src/implement-outcome.ts'
 
 const SCRIPT = 'e2e/tickets/7.md'
 
@@ -36,5 +36,14 @@ describe('withScriptCheck', () => {
         _tag: 'AgentFailed',
         why: expect.stringContaining('could not list the changed files'),
       })
+  })
+})
+
+describe('git-quoted file names', () => {
+  it('matches a script whose name Git printed quoted and octal-escaped', () => {
+    const quoted = '"\\351\\252\\214\\346\\224\\266/7.md"'
+    expect(scriptCheckOf('验收/7.md', ['src/a.ts', quoted])).toEqual({ _tag: 'Touched', path: '验收/7.md' })
+    expect(unquoteGitPath('"a\\"b\\\\c\\n"')).toBe('a"b\\c\n')
+    expect(unquoteGitPath('plain.md')).toBe('plain.md')
   })
 })
