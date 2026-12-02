@@ -7,7 +7,7 @@
  * each verdict does to the PR are Lingtai's (`ciVerdict` in `@lingtai/domain`, the `ci` step in `pr.ts`) and are shared
  * by every provider. Nothing here imports an adapter.
  */
-import type { CiCheck } from '@lingtai/domain'
+import type { CiCheck, CiFailure } from '@lingtai/domain'
 import { Context, type Effect } from 'effect'
 
 export interface CiCapabilities {
@@ -32,8 +32,11 @@ export interface CiProviderShape {
   start(head: CiHead): Effect.Effect<void, Error>
   /** The checks the CI reports on `sha`. A failed read fails: never *no checks*. */
   observe(sha: string): Effect.Effect<{ readonly checks: readonly CiCheck[] }, Error>
-  /** A short excerpt of why a check failed, where the provider can read logs. */
-  failureExcerpt?(check: CiCheck): Effect.Effect<string | null, Error>
+  /**
+   * Why a check failed, where the provider can read logs (#1609): `null` only means *no log for this check*; a read
+   * that fails fails with its reason. Defined when `capabilities.canReadLogs` is true.
+   */
+  failureOf?(check: CiCheck): Effect.Effect<CiFailure | null, Error>
 }
 
 export class CiProvider extends Context.Service<CiProvider, CiProviderShape>()('@lingtai/conductor/CiProvider') {}

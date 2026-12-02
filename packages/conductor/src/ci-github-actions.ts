@@ -2,11 +2,12 @@
  * The `github-actions` adapter of `CiProvider` (#1339): two reads on the `GitHub` Effect face for `observe`, and the
  * workflow files at the PR's head for `detect`. It decides nothing — the verdict is `ciVerdict`'s.
  */
-import type { CiCheck, CiCheckState } from '@lingtai/domain'
+import type { CiCheck, CiCheckState, CiFailure } from '@lingtai/domain'
 import type { CheckRun, GitHub } from '@lingtai/github'
 import { Effect } from 'effect'
 import { parse as parseYaml } from 'yaml'
 
+import { failureOfLog } from './ci-failure-log.ts'
 import type { CiProviderShape } from './ci.ts'
 
 export interface GithubActionsDeps {
@@ -67,7 +68,7 @@ export function runsOnPullRequest(source: string): boolean {
 export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape {
   const { github, git } = deps
   return {
-    capabilities: { trigger: 'on-push', canRerun: false, canReadLogs: false },
+    capabilities: { trigger: 'on-push', canRerun: false, canReadLogs: true },
     detect: (head) =>
       Effect.gen(function* () {
         const listed = yield* git(['ls-tree', '-z', '--name-only', head.sha, '.github/workflows/'])
@@ -91,12 +92,16 @@ export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape 
         const runs = yield* github.checkRunsAt(sha)
         const combined = yield* github.combinedStatusAt(sha)
         const checks: CiCheck[] = runs.map((r) => ({
+          // A GitHub Actions check run's id is its job's id; another App's check run has no job to read.
+          ...(r.app === 'github-actions' ? { id: String(r.id) } : {}),
           name: r.name,
           state: checkRunState(r),
           url: r.url,
           startedAt: asDate(r.startedAt),
           endedAt: asDate(r.completedAt),
-          // Listing a run's uploaded artifacts needs `actions: read`, which 0.16 does not ask for: the check's `details_url` as its log link only.
+          // Listing a run's uploaded artifacts, and reading a job and its log, need the App's `actions` permission, which
+          // 0.16 does not ask for: reading is #1609 and re-running is #1632, which adds `actions: write` with its code.
+          // Until then the check's `details_url` is its log link only.
           artifacts: r.detailsUrl === '' ? [] : [{ kind: 'log' as const, name: 'log', url: r.detailsUrl }],
         }))
         // `total_count: 0` is *no statuses*: the combined state reads `pending` then, and that is not a check.
@@ -106,6 +111,27 @@ export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape 
           }
         }
         return { checks }
+      }),
+    failureOf: (check) =>
+      Effect.gen(function* () {
+        if (check.id === undefined) return null // no log for this check
+        const id = Number(check.id)
+        const job = yield* github.job(id)
+        const failed = job.steps.find((s) => s.conclusion === 'failure') ?? null
+        const annotations = (yield* github.annotations(id))
+          .filter((a) => !a.message.startsWith('Process completed with exit code'))
+          // GitHub's own notices on the workflow files (a deprecated runtime); a warning on a file of the project is its own.
+          .filter((a) => !(a.level === 'warning' && a.path === '.github'))
+          .map((a) => ({ path: a.path, line: a.startLine, message: a.message }))
+        const read = failureOfLog(yield* github.jobLog(id), failed?.name ?? null)
+        if (read.excerpt === '') return yield* Effect.fail(new Error(`the log of job ${id} was empty`))
+        return {
+          job: job.name,
+          step: failed?.name ?? null,
+          command: read.command,
+          annotations,
+          excerpt: read.excerpt,
+        } satisfies CiFailure
       }),
   }
 }
