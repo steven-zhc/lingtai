@@ -1210,6 +1210,35 @@ describe('owed and failing for an hour', () => {
     expect((await state(store)).catchUp?.owedSince).toEqual(since)
   })
 
+  it('an unknown after an unlocked locked failure starts its own hour', async () => {
+    const store = await merged()
+    const failed = (why: 'unknown' | 'locked') =>
+      Effect.runPromise(recordPrCatchUpFailed('lingtai', 1, { mainSha: MAIN, why, detail: why }, store))
+    await failed('locked')
+    await failed('unknown')
+    const since = (await state(store)).catchUp?.owedSince
+    expect(since).toBeInstanceOf(Date)
+    // The locked failure's own time never stands in for a run: the hour starts at the unknown one.
+    expect(since).toEqual((await store.read(prStream('lingtai', 1))).at(-1)!.at)
+  })
+
+  it('a merge back failure of one head is not evidence against the next', async () => {
+    const store = await inReview()
+    const w = world()
+    await Effect.runPromise(
+      recordPrMergeBackFailed('lingtai', 1, { prHead: FROZEN, why: 'unknown', detail: 'down' }, store),
+    )
+    const log = await store.read(prStream('lingtai', 1))
+    await store.append(prStream('lingtai', 1), log.at(-1)!.version, [
+      { type: 'PrPushed', actor: 'conductor', data: { headSha: OTHER, found: 'pushed' } } as never,
+    ])
+    w.mergeAnswer = () => ({ kind: 'failed', text: 'down again' })
+    await after(61, mergePrBack(ports(store, w), 'lingtai', 1))
+    const events = await store.read(prStream('lingtai', 1))
+    expect(events.map((e) => e.data)).not.toContainEqual(expect.objectContaining({ why: 'environment' }))
+    expect(mergeBackOwed(await state(store))).toBe(true)
+  })
+
   it('a state without owedSince counts the hour from its latest failing event', () => {
     const at = new Date('2026-12-01T10:00:00Z')
     const was = { outcome: 'failed', why: 'unknown', at } as const
@@ -1219,6 +1248,7 @@ describe('owed and failing for an hour', () => {
     const since = { ...was, owedSince: new Date(at.getTime() - 2 * 60 * MIN) }
     expect(owedFailingTooLong(since, at.getTime())).toBe(true)
     expect(owedFailingTooLong({ ...was, why: 'locked' }, at.getTime() + 600 * MIN)).toBe(false)
+    expect(owedFailingTooLong({ ...was, owedSince: null }, at.getTime() + 600 * MIN)).toBe(false)
     expect(owedFailingTooLong(null, at.getTime() + 600 * MIN)).toBe(false)
   })
 })

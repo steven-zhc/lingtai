@@ -397,7 +397,9 @@ const mergeIntoPersonal = (
     // Owed and failing for an hour is the environment's, not the next pass's (#1583, 0108 §24): it is recorded as such, with the
     // last failure's own words, and not tried again. The catch-up reaches here only past its own lock check, so a person's
     // pause never counts; a `locked` latest failure is not `unknown` and never escalates.
-    const lastFailure = back ? first.mergeBack : first.catchUp
+    // A merge back's failure is the evidence of its own head only: a new head starts afresh. The catch-up has one owed run, whatever `main`'s tip.
+    const lastRun = back ? first.mergeBack : first.catchUp
+    const lastFailure = back && first.mergeBack?.prHead !== owedHead ? null : lastRun
     if (owedFailingTooLong(lastFailure, yield* Clock.currentTimeMillis)) {
       const detail = lastFailure?.detail ?? ''
       yield* back

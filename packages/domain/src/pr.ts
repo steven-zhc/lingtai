@@ -699,15 +699,30 @@ const releaseCatchUp = (state: PrState, asked: boolean): PrState['catchUp'] =>
  * through as it stood, never starting or extending one; any other failure waits on a person and ends it.
  */
 const nextOwedSince = (
-  was: { readonly outcome: string; readonly owedSince?: Date | null; readonly at?: Date } | null,
+  was: {
+    readonly outcome: string
+    readonly why: string | null
+    readonly owedSince?: Date | null
+    readonly at?: Date
+  } | null,
   why: string | null,
   at: Date,
 ): Date | null => {
-  const running = was === null || was.outcome !== 'failed' ? null : (was.owedSince ?? was.at ?? null)
+  const running = was === null || was.outcome !== 'failed' ? null : runStart(was)
   if (why === 'unknown') return running ?? at
   if (why === 'locked') return running
   return null
 }
+
+/**
+ * When a failed state's run began: its `owedSince` — where an explicit `null` is *no run*, not a missing value — and, on a state
+ * that predates the field (`undefined`), the latest failure's `at` only if that failure was `unknown`.
+ */
+const runStart = (was: {
+  readonly why: string | null
+  readonly owedSince?: Date | null
+  readonly at?: Date
+}): Date | null => (was.owedSince !== undefined ? was.owedSince : was.why === 'unknown' ? (was.at ?? null) : null)
 
 /** How long a catch-up or a merge back may stay owed and failing before it is an environment failure (0108 §24). */
 export const OWED_FAILING_MS = 60 * 60 * 1000
@@ -727,8 +742,8 @@ export const owedFailingTooLong = (
   now: number,
 ): boolean => {
   if (was === null || was.outcome !== 'failed' || was.why !== 'unknown') return false
-  const since = was.owedSince ?? was.at
-  return since !== undefined && now - since.getTime() >= OWED_FAILING_MS
+  const since = runStart(was)
+  return since !== null && now - since.getTime() >= OWED_FAILING_MS
 }
 
 /**
