@@ -134,6 +134,32 @@ third paragraph, where a tired reader never reached it: *this opens a second
 discussion and buys a second agent*, *tail-only fixes vitest and breaks tsc*.
 Leave the row out when there is no trap; never leave the trap in the prose.
 
+**A `feature` ticket carries a `## Use cases` section**, after the four-row
+table and before the rule. It holds one `###` heading per use case, each a
+sentence or two for something a person does on a page and what they see —
+written for the person reading and for the acceptance agent. At `admit`
+Lingtai labels a ticket by a fixed rule (0132 §8): kind `bug`, or no
+`## Use cases` section, is `brief`; anything else is `spec`. A person's label
+wins, and Lingtai never removes one. `brief` costs something: red after the fix
+rounds lands anyway, and the PR's body says *acceptance not passed*. The trap:
+**no `given:`/`do:`/`check:`/`look:` lines in a ticket.** The acceptance agent
+writes those into the script file at `design` (0132 §1, §7); a ticket that
+carries them has written the script instead of the agent, and the expected
+values come from whoever wrote the ticket rather than being derived from it.
+Example, from #1547:
+
+    ## Use cases
+
+    ### A closed PR sits in the last column beside the merged one, newest first
+    On a project with one merged PR and one closed without merging, the PR page's
+    last column is *Merged* and holds both, the closed one first. Its pill says
+    *closed*, is muted rather than red, and its card says its tickets are back in
+    the draft.
+
+    ### A closed PR's card opens its page
+    Clicking the closed card opens that PR's page, which says it was closed
+    without merging.
+
 Then, under a rule, the evidence — house style as in #52, #55, #58:
 
 - Lead with the evidence — the seq numbers, the log excerpt, the exact output.

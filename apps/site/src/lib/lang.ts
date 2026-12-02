@@ -79,6 +79,7 @@ const en = {
   // The line a /zh/ page carries until it has a translation.
   notTranslated: 'This page is not translated yet; the English original follows.',
   englishOnly: 'This page is English only.',
+  behind: 'The English original has changed since this translation was made; the English page governs.',
   englishPage: 'English page',
 }
 
@@ -143,6 +144,7 @@ const zh: Dictionary = {
   section_experiments_note: '在真实数据上实际跑过的东西及其结果。有实验支撑的设计主张，比只靠论证的更有分量。',
   notTranslated: '本页尚未翻译，以下为英文原文。',
   englishOnly: '本页只有英文版。',
+  behind: '英文原文在本译文之后有更新，以英文版为准。',
   englishPage: '英文页面',
 }
 
