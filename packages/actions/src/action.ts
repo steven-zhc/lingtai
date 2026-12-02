@@ -768,13 +768,10 @@ export type AcceptanceLookedAt = Omit<PayloadOf<'AcceptanceLooked'>, 'mode' | 'a
 
 export type ActionEvent =
   /** What a `look:` in an acceptance script saw (#1649). Appended by the `verify` action, an observation only. */
-  { type: 'AcceptanceLooked'; data: PayloadOf<'AcceptanceLooked'> }
-/** What a dispatch billed, on every branch that ran a process (#494). Never
- *  a step event's field: spend is `RunSpent` and nothing else (0110 §2). */
-{
-  type: 'RunSpent'
-  data: PayloadOf<'RunSpent'>
-}
+  | { type: 'AcceptanceLooked'; data: PayloadOf<'AcceptanceLooked'> }
+  /** What a dispatch billed, on every branch that ran a process (#494). Never
+   *  a step event's field: spend is `RunSpent` and nothing else (0110 §2). */
+  | { type: 'RunSpent'; data: PayloadOf<'RunSpent'> }
 
 export interface PipelineResult {
   /** True when every action passed. Never true when one is waiting on a person. */
