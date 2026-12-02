@@ -243,20 +243,27 @@ export const makeVerifyMachine =
         // verdict and gets no answer from the runtime stops the run, so nothing more is spent at a wall and the
         // script is not repeated for it.
         let unavailable: string | null = null
+        // The runner asks again before it notices it was stopped; those asks are answered here, unmade and unbilled.
+        let unmade = 0
         const model = parts.model({ runtime, where }, { runtime: lookRuntime, where: lookWhere }, realResults)
         const watched: Model = {
-          ask: (q) =>
-            model.ask(q).pipe(
+          ask: (q) => {
+            if (unavailable !== null) {
+              unmade += 1
+              return Effect.succeed<ModelAnswer>({ answer: null, costUsd: null, failure: unavailable })
+            }
+            return model.ask(q).pipe(
               Effect.tap((answer) =>
                 Effect.sync(() => {
-                  if (unavailable !== null || abort.signal.aborted) return
+                  if (abort.signal.aborted) return
                   const why = unavailableOf(answer, q.read)
                   if (why === null) return
                   unavailable = why
                   abort.abort()
                 }),
               ),
-            ),
+            )
+          },
         }
 
         const summary = yield* parts.runScript(request.useCases, {
@@ -265,7 +272,11 @@ export const makeVerifyMachine =
           ...(environment.seed === null
             ? {}
             : { seed: commandSeed(quoted(environment.seed), { cwd: environment.cwd, env: environment.processEnv }) }),
-          spent: (r) => Effect.sync(() => void pending.push(r)),
+          spent: (r) =>
+            Effect.sync(() => {
+              if (unmade > 0) unmade -= 1
+              else pending.push(r)
+            }),
           stash: fsStash(realResults),
           write,
           base: environment.base,
