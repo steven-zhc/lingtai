@@ -47,16 +47,12 @@ const probed = (id: DiscussionAgent, status: AuthStatus): Verdict => {
 }
 
 /**
- * The first of `DiscussionAgent.options` a discussion can run on, for a recipe that names none (#1615,
- * 0106 §6). Never fails: a port that throws is that runtime's *unreadable* reason, and unknown is not usable —
- * nothing here answers `claude-code` without a usable answer. The credential is read before the probe, so a
- * runtime with none costs no spawn, and the walk stops at the first usable one.
+ * Whether a discussion can run on one runtime. Never fails: a port that throws is that runtime's *unreadable*
+ * reason, and unknown is not usable. The credential is read before the probe, so a runtime with none costs no spawn.
  */
-export const firstUsableDiscussAgent = (ports: FirstUsablePorts): Effect.Effect<FirstUsable> =>
+export const discussVerdict = (id: DiscussionAgent, ports: FirstUsablePorts): Effect.Effect<Verdict> =>
   Effect.gen(function* () {
-    const reasons: string[] = []
-    let failedRead = false
-    const probe = (id: DiscussionAgent, env?: Record<string, string>): Effect.Effect<Verdict> =>
+    const probe = (env?: Record<string, string>): Effect.Effect<Verdict> =>
       Effect.suspend(() => ports.probe(id, env)).pipe(
         Effect.map((status) => probed(id, status)),
         Effect.catchCause(() => Effect.succeed(cannotRead(`${id} could not be probed`))),
@@ -68,42 +64,64 @@ export const firstUsableDiscussAgent = (ports: FirstUsablePorts): Effect.Effect<
         return { why: `${name} could not be read` }
       }
     }
+    if (id === 'claude-code') {
+      if (!ports.sandboxed) return yield* probe()
+      const read = token(ports.claudeToken, 'claude.oauth_token')
+      const state = 'value' in read ? read.value : { unreadable: read.why }
+      if ('unreadable' in state) return cannotRead(state.unreadable)
+      if (!state.usable) return no('claude.oauth_token is not set')
+      return yield* probe()
+    }
+    if (!ports.sandboxed) return no(`${id} is refused on a host that cannot sandbox`)
+    if (id === 'codex') return yield* probe()
+    const read = token(ports.copilotToken, 'copilot.github_token')
+    const state = 'value' in read ? read.value : { unreadable: read.why }
+    if ('unreadable' in state) return cannotRead(state.unreadable)
+    if (!state.usable) return no('copilot.github_token is not set')
+    if (state.classic) return no('copilot.github_token is a classic ghp_ token, which Copilot ignores')
+    // The state said the token is usable, so a secret that cannot be read now, or is gone, is a failed
+    // read and never an absent one: probing without it would check the host login, not the run's credential.
+    const secret = token(() => ports.copilotSecret?.(), 'copilot.github_token')
+    if (!('value' in secret)) return cannotRead(secret.why)
+    if (ports.copilotSecret === undefined) return yield* probe()
+    if (secret.value === undefined) return cannotRead('copilot.github_token could not be read')
+    return yield* probe({ COPILOT_GITHUB_TOKEN: secret.value })
+  })
+
+/**
+ * The first of `DiscussionAgent.options` a discussion can run on, for a recipe that names none (#1615,
+ * 0106 §6). Never fails; nothing here answers `claude-code` without a usable answer. The walk stops at the
+ * first usable one.
+ */
+export const firstUsableDiscussAgent = (ports: FirstUsablePorts): Effect.Effect<FirstUsable> =>
+  Effect.gen(function* () {
+    const reasons: string[] = []
+    let failedRead = false
     for (const id of DiscussionAgent.options) {
-      let verdict: Verdict
-      if (id === 'claude-code') {
-        if (!ports.sandboxed) verdict = yield* probe(id)
-        else {
-          const read = token(ports.claudeToken, 'claude.oauth_token')
-          const state = 'value' in read ? read.value : { unreadable: read.why }
-          if ('unreadable' in state) verdict = cannotRead(state.unreadable)
-          else if (!state.usable) verdict = no('claude.oauth_token is not set')
-          else verdict = yield* probe(id)
-        }
-      } else if (!ports.sandboxed) {
-        verdict = no(`${id} is refused on a host that cannot sandbox`)
-      } else if (id === 'codex') {
-        verdict = yield* probe(id)
-      } else {
-        const read = token(ports.copilotToken, 'copilot.github_token')
-        const state = 'value' in read ? read.value : { unreadable: read.why }
-        if ('unreadable' in state) verdict = cannotRead(state.unreadable)
-        else if (!state.usable) verdict = no('copilot.github_token is not set')
-        else if (state.classic) verdict = no('copilot.github_token is a classic ghp_ token, which Copilot ignores')
-        else {
-          // The state said the token is usable, so a secret that cannot be read now, or is gone, is a failed
-          // read and never an absent one: probing without it would check the host login, not the run's credential.
-          const secret = token(() => ports.copilotSecret?.(), 'copilot.github_token')
-          if (!('value' in secret)) verdict = cannotRead(secret.why)
-          else if (ports.copilotSecret === undefined) verdict = yield* probe(id)
-          else if (secret.value === undefined) verdict = cannotRead('copilot.github_token could not be read')
-          else verdict = yield* probe(id, { COPILOT_GITHUB_TOKEN: secret.value })
-        }
-      }
+      const verdict = yield* discussVerdict(id, ports)
       if (verdict.usable) return { agent: id }
       if (verdict.unreadable) failedRead = true
       reasons.push(verdict.why)
     }
     return { none: failedRead ? 'unreadable' : 'none-usable', reasons } as const
+  })
+
+/**
+ * Every runtime a discussion can run on, in `DiscussionAgent.options` order, with why each other one cannot
+ * (#1616). The same rule as `firstUsableDiscussAgent`, read whole: setup offers the list and defaults to its head.
+ */
+export const usableDiscussAgents = (
+  ports: FirstUsablePorts,
+): Effect.Effect<{ usable: DiscussionAgent[]; reasons: string[] }> =>
+  Effect.gen(function* () {
+    const usable: DiscussionAgent[] = []
+    const reasons: string[] = []
+    for (const id of DiscussionAgent.options) {
+      const verdict = yield* discussVerdict(id, ports)
+      if (verdict.usable) usable.push(id)
+      else reasons.push(verdict.why)
+    }
+    return { usable, reasons }
   })
 
 /** The refusal a turn records when `firstUsableDiscussAgent` found nothing (#1615). */
