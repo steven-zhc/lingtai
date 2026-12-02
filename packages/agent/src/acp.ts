@@ -314,6 +314,12 @@ export interface AcpOptions {
   killWaitMs?: number
   /** The ports a sandboxed run reads through; a test replaces them (#1301). */
   sandbox?: CopilotSandboxPorts
+  /**
+   * A discussion (#1614, 0106 §6): every `session/request_permission` is answered *reject*, and the run
+   * does not need the hook socket. Only `RUNTIMES.copilot` sets it, and only for `tools: 'discussion'`;
+   * an implement run never does.
+   */
+  discussion?: boolean
 }
 
 export function createAcpRuntime(options: AcpOptions = {}): Runtime {
@@ -436,10 +442,13 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
   const cancelWaitMs = options.cancelWaitMs ?? CANCEL_WAIT_MS
   const killWaitMs = options.killWaitMs ?? TERM_TO_KILL_MS
   const started = Date.now()
-  const socketPath = request.env['LINGTAI_HOOK_SOCKET']
-  const hookRunId = request.env['LINGTAI_HOOK_RUN_ID']
+  const discussion = options.discussion === true
+  const socketPath = request.env['LINGTAI_HOOK_SOCKET'] ?? ''
+  const hookRunId = request.env['LINGTAI_HOOK_RUN_ID'] ?? ''
 
-  if (!socketPath || !hookRunId) {
+  // `canFailClosed` (header) does not hold for a discussion: nothing is recorded per tool call, every
+  // permission request is refused, and the sandbox is the boundary. So it needs no hook socket.
+  if (!discussion && (!socketPath || !hookRunId)) {
     // Wiring that is wrong, as `lingtai-hook` reads it: never a run that is exempt.
     return outcomeOf(started, {
       turns: 0,
@@ -507,6 +516,11 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
         stderrTail.trim() === '' ? message : `${message}\nstderr: ${stderrTail.trim()}`
 
       const record = (payload: Record<string, unknown>) => {
+        if (discussion) {
+          // No socket for a discussion: the trace note is the only record.
+          note('tool', String(payload['tool_name']))
+          return
+        }
         const sent = send(socketPath, hookRunId, { session_id: sessionId, ...payload }).then(
           (reply) => {
             if (reply.allow) return
@@ -604,6 +618,14 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
         .onRequest('session/request_permission', ({ params }) => {
           // *Allow once*, never a reject and never an auto mode (0.16.md): Lingtai
           // refuses no tool call, it writes down that one was asked.
+          if (discussion) {
+            // A discussion uses no tools: every request is refused (0106 §6).
+            const reject = params.options.find((o) => o.kind === 'reject_once')
+            note('permission', `asked ${params.toolCall.title ?? params.toolCall.toolCallId}: rejected`)
+            return reject
+              ? { outcome: { outcome: 'selected' as const, optionId: reject.optionId } }
+              : { outcome: { outcome: 'cancelled' as const } }
+          }
           const allow = params.options.find((o) => o.kind === 'allow_once')
           note(
             'permission',
@@ -641,7 +663,9 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
             })
             .then(() => unlessWall())
             .then(() =>
-              send(socketPath, hookRunId, {
+              discussion
+                ? undefined
+                : send(socketPath, hookRunId, {
                 hook_event_name: 'UserPromptSubmit',
                 session_id: sessionId,
                 prompt,
