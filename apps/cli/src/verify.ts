@@ -4,13 +4,16 @@
  *
  * Imported lazily by the command, and `playwright` lazily inside the adapter.
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, relative } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 
 import { createRuntime, type RunOutcome, type Runtime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
+import { currentRecipeEffect } from '@lingtai/conductor/projects'
+import { readProjectEffect } from '@lingtai/project'
+import { verifyOf } from '@lingtai/recipe/settings'
 import {
   type Model,
   type ModelAnswer,
@@ -23,15 +26,24 @@ import {
   prepareResultsDir,
   runScript,
 } from '@lingtai/verify'
+import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
 import { launchBrowser } from '@lingtai/verify/playwright'
-import { Cause, Effect } from 'effect'
+import { Cause, Effect, type Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { chooseProject, registeredProjects } from './pr.ts'
 
 export interface VerifyOptions {
   script: string
-  base: string
-  /** A shell command run as `<command> <name> '<json>'` for each `given:`. */
+  /** The application somebody started by hand; exactly one of `base` and `env` is set. */
+  base: string | null
+  /** The name of a `verify.environments` entry of the machine's recipe: set up, run against, stopped. */
+  env: string | null
+  /** The project `--env` reads the recipe of; null is the only registered one. */
+  project: string | null
+  /** Keep the environment's `{tmp}` instead of removing it at stop. */
+  keep: boolean
+  /** A shell command run as `<command> <name> '<json>'` for each `given:`. Only with `base`. */
   seed: string | null
   /** The directory the results directory goes into; null is a new one under the system temp. */
   out: string | null
@@ -51,10 +63,14 @@ const messageOf = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * shell text, so a `'` in it is data. stdio is inherited, as 022 did.
  */
 export const commandSeed =
-  (command: string): Seed =>
+  (command: string, where: { cwd: string; env: Record<string, string> } | null = null): Seed =>
   (name, args) =>
     Effect.callback<void, SeedFailed>((resume) => {
-      const child = spawn('sh', ['-c', `${command} "$@"`, 'sh', name, JSON.stringify(args)], { stdio: 'inherit' })
+      const child = spawn('sh', ['-c', `${command} "$@"`, 'sh', name, JSON.stringify(args)], {
+        stdio: 'inherit',
+        // `--base` inherits this process's environment, as it always did; an environment brings its own.
+        ...(where === null ? {} : { cwd: where.cwd, env: where.env }),
+      })
       child.once('error', (e) =>
         resume(Effect.fail(new SeedFailed({ message: `seed ${name} did not start: ${e.message}` }))),
       )
@@ -144,15 +160,94 @@ export const runtimeModel = (runtime: Runtime, where: Where, env: Record<string,
   },
 })
 
+/** What an environment gives a run: where the application is, and how to seed it. */
+export interface StartedEnvironment {
+  base: string
+  seed: Seed | null
+}
+
+/**
+ * Sets an environment up inside the caller's scope: its release stops it. `log` takes every line of the
+ * environment's output and the stop's own notes.
+ */
+export type EnvironmentPort = (run: {
+  signal: AbortSignal
+  log: (line: string) => void
+}) => Effect.Effect<StartedEnvironment, EnvironmentFailed, Scope.Scope>
+
+const quoted = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`
+
+/**
+ * The machine's recipe for `--env`: the project, its `verify.environments.<name>`, and where it runs. A string is
+ * the refusal to print.
+ */
+export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<EnvironmentPort | string> =>
+  Effect.gen(function* () {
+    const chosen = yield* chooseProject(options.project ?? undefined, registeredProjects)
+    if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
+    const state = yield* readProjectEffect(chosen.project)
+    if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`
+    const resolved = yield* currentRecipeEffect(state)
+    const environments = verifyOf(resolved.recipe).environments
+    const spec = environments[options.env ?? '']
+    if (spec === undefined) {
+      const names = Object.keys(environments)
+      return (
+        `${chosen.project}'s recipe has no environment named ${options.env} under verify.environments — ` +
+        (names.length === 0 ? 'it names none' : `it names ${names.join(', ')}`)
+      )
+    }
+    const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+    const cwd = resolve(root, spec.workdir)
+    return (run: Parameters<EnvironmentPort>[0]): Effect.Effect<StartedEnvironment, EnvironmentFailed, Scope.Scope> =>
+      startEnvironment(spec, { cwd, root, keep: options.keep, signal: run.signal, log: run.log }).pipe(
+        Effect.map((e) => ({
+          base: e.base,
+          seed: e.seed === null ? null : commandSeed(quoted(e.seed), { cwd: e.cwd, env: e.processEnv }),
+        })),
+      )
+  }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`)))
+
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b)
   if (s.length === 0) return 0
   return s.length % 2 === 1 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2
 }
 
-export function verifyRun(options: VerifyOptions, world: VerifyWorld = liveWorld): Effect.Effect<number, unknown> {
+export function verifyRun(
+  options: VerifyOptions,
+  world: VerifyWorld = liveWorld,
+  /** The environment port; absent, `--env` reads the machine's recipe. A test gives a fake that records its stop. */
+  environment?: EnvironmentPort,
+): Effect.Effect<number, unknown> {
   return Effect.scoped(
     Effect.gen(function* () {
+      if ((options.base === null) === (options.env === null)) {
+        world.err(
+          options.base === null
+            ? 'say where the application is: --base <url> for one you started, or --env <name> for a recipe environment'
+            : '--base and --env are two answers to one question: give one',
+        )
+        return 2
+      }
+      if (options.env !== null && options.seed !== null) {
+        world.err('--seed is for --base: an environment brings its own seed (verify.environments.<name>.seed)')
+        return 2
+      }
+      if (options.env === null && (options.project !== null || options.keep)) {
+        world.err('--project and --keep are for --env')
+        return 2
+      }
+      let port: EnvironmentPort | null = null
+      if (options.env !== null) {
+        const found = environment ?? (yield* environmentFromRecipe(options))
+        if (typeof found === 'string') {
+          world.err(found)
+          return 2
+        }
+        port = found
+      }
+
       const text = yield* Effect.tryPromise({ try: () => readFile(options.script, 'utf8'), catch: (e) => e }).pipe(
         Effect.result,
       )
@@ -175,20 +270,51 @@ export function verifyRun(options: VerifyOptions, world: VerifyWorld = liveWorld
         return 2
       }
 
-      const browser = yield* launchBrowser().pipe(Effect.result)
-      if (browser._tag === 'Failure') {
-        world.err(browser.failure.message)
-        return 2
-      }
-
       // Ctrl+C: `entry.ts` does not interrupt the fiber, so a listener of our own aborts the run, which
-      // closes its use case, its context (saving the trace) and the browser through this scope.
+      // closes its use case, its context (saving the trace) and the browser through this scope. Installed before
+      // the environment starts: before this point Ctrl+C takes Node's default and a detached group outlives it.
       const abort = new AbortController()
       const onSignal = (): void => abort.abort()
       yield* Effect.acquireRelease(
         Effect.sync(() => process.on('SIGINT', onSignal)),
         () => Effect.sync(() => process.off('SIGINT', onSignal)),
       )
+
+      const browser = yield* launchBrowser().pipe(Effect.result)
+      if (browser._tag === 'Failure') {
+        world.err(browser.failure.message)
+        return 2
+      }
+
+      let base = options.base ?? ''
+      let seedPort: Seed | null = options.seed === null ? null : commandSeed(options.seed)
+      if (port !== null) {
+        // The whole log goes to `<out>/environment.log`, because `{tmp}` is removed at stop. This finalizer is
+        // registered before the environment's, so it runs after the stop and holds the stop's notes too.
+        const envLog: string[] = []
+        yield* Effect.addFinalizer(() =>
+          Effect.tryPromise({
+            try: () => writeFile(join(outDir, 'environment.log'), `${envLog.join('\n')}\n`),
+            catch: (e) => e,
+          }).pipe(Effect.ignore),
+        )
+        const started = yield* port({
+          signal: abort.signal,
+          log: (line) => {
+            envLog.push(line)
+            if (!line.startsWith('[')) world.err(line)
+          },
+        }).pipe(Effect.result)
+        if (started._tag === 'Failure') {
+          const f = started.failure
+          world.err(`environment failure: ${f.step} — ${f.message}`)
+          if (f.tail !== '') world.err(f.tail)
+          world.err(`the whole log: ${join(outDir, 'environment.log')}`)
+          return f.interrupted ? 130 : 2
+        }
+        base = started.success.base
+        seedPort = started.success.seed
+      }
 
       const runtime = yield* Effect.try({ try: () => createRuntime('claude-code', { tools: 'none' }), catch: (e) => e })
       const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -231,7 +357,7 @@ export function verifyRun(options: VerifyOptions, world: VerifyWorld = liveWorld
           where: lookWhere,
           results: realResults,
         }),
-        ...(options.seed === null ? {} : { seed: commandSeed(options.seed) }),
+        ...(seedPort === null ? {} : { seed: seedPort }),
         spent: (r) =>
           Effect.sync(() => {
             const m = byModel.get(r.model) ?? { calls: 0, usd: 0, unpriced: 0 }
@@ -243,7 +369,7 @@ export function verifyRun(options: VerifyOptions, world: VerifyWorld = liveWorld
           }),
         stash: fsStash(realResults),
         write: fsResultWriter(results.success, options.script),
-        base: options.base,
+        base,
         signal: abort.signal,
         runStamp: stamp,
       })
@@ -261,7 +387,7 @@ export function verifyRun(options: VerifyOptions, world: VerifyWorld = liveWorld
       )
       const path = join(outDir, 'allure-results')
       if (summary.end === 'interrupted') world.log(`interrupted — results so far in ${path}`)
-      if (summary.end === 'unreachable') world.err(`base not reachable: ${options.base}`)
+      if (summary.end === 'unreachable') world.err(`base not reachable: ${base}`)
       world.log(`results: ${path}`)
       world.log(`npx allure serve ${path}`)
       return exitCodeOf(summary)
