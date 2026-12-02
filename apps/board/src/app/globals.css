@@ -160,7 +160,7 @@ a, a:where(:visited) {
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
 }
-.bar a, .place .view, .tab, .addp, .navlink, .rtab, .sbswitch a, .ld-filter a, .rp-seg a,
+.bar a, .place .view, .tab, .addp, .navlink, .stepper .arr, .chip, .sbswitch a, .ld-filter a, .rp-seg a,
 .ti, .heldlist .ti, .pr-name, .pr-head a, .lmeta, .pr-slip-id, .pr-slip-title, .rp-table td.t a, .eg-n,
 .iss, .ltag, .bk, .lspend, a.btn { text-decoration: none; }
 
@@ -2274,46 +2274,72 @@ details[open] > summary::before { content: "▾"; }
 
 /* --- the record -----------------------------------------------------------
    Rank 7 (#152, 0118 §2, #885). Everything the first screen does not need, as
-   one tab per subject — the Ticket, then each attempt, newest first. One frame
-   and a hairline under the tab strip; every tab is a link to its own URL and
-   only the open one is in the page. */
+   one attempt at a time, chosen with the stepper. One frame; every control is a
+   link to its own URL and only the open attempt is in the page. */
 .record {
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
 }
-.rtabs {
+/* The attempt stepper (0118 §2, #1654): the top edge of the record. The hairline under it is the body's. */
+.stepper {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  border-bottom: 1px solid var(--rule);
+  gap: 10px;
+  padding: 8px 12px;
 }
-.rtab {
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  padding: 0.55rem 0.85rem;
-  font-family: var(--mono);
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
+.stepper .arr {
+  font: 600 var(--fs-md) var(--mono);
+  color: var(--accent);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius);
+  padding: 0 7px;
+}
+.stepper .arr.off { color: var(--rule-2); }
+.stepper .now { font-weight: 700; font-size: var(--fs-md); }
+.stepper .k { font: var(--fs-2xs) var(--mono); color: var(--muted); }
+.stepper .now .k { font-weight: 400; }
+.stepper .what { font-size: var(--fs-xs); }
+.stepper .what.pass { color: var(--pass); }
+.stepper .what.fail { color: var(--fail); }
+.stepper .what.run { color: var(--accent-ink); }
+.stepper .what.hold { color: var(--held); }
+.stepper .chips { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.chip {
+  font: 600 var(--fs-xs) var(--mono);
+  width: 26px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  border: 1px solid var(--rule-2);
   color: var(--muted);
-  cursor: pointer;
 }
-.rtab:hover { color: var(--ink); }
-/* The selected tab, read off the same attribute a screen reader does rather
-   than a class a click could forget to also set. */
-.rtab[aria-current='page'] { color: var(--ink); border-bottom-color: var(--accent); }
-.rearlier { display: flex; flex-direction: column; }
-.rearlier > summary {
+.chip.pass { border-color: var(--pass); color: var(--pass); }
+.chip.fail { border-color: var(--fail); color: var(--fail); }
+.chip.run { border-color: var(--accent); color: var(--accent-ink); }
+.chip.hold { border-color: var(--held); color: var(--held); }
+.chip[aria-current='page'] { color: var(--surface); }
+.chip.pass[aria-current='page'] { background: var(--pass); }
+.chip.fail[aria-current='page'] { background: var(--fail); }
+.chip.run[aria-current='page'] { background: var(--accent); }
+.chip.hold[aria-current='page'] { background: var(--held); }
+.stepper .earlier { position: relative; }
+.stepper .earlier > summary { cursor: pointer; padding: 0 4px; }
+.stepper .earlierlist {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 1;
   display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  padding: 0.55rem 0.85rem;
-  font-family: var(--mono);
-  color: var(--muted);
-  cursor: pointer;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
 }
-.rearlierlist { display: flex; flex-direction: column; }
+.record > .rbody { border-top: 1px solid var(--rule); }
 /* One attempt's tab: a summary line, its steps, then five closed sections. */
 /* Capped for the reason `.swhy` gives (above, "The track is capped"): an `auto`
    track is as wide as its longest `pre`, so `.sraw` never gets to scroll. A new
@@ -2331,24 +2357,6 @@ details[open] > summary::before { content: "▾"; }
 }
 .asechead { margin: 0.2rem 0 0; }
 .asec > summary { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.15rem 0; font-size: var(--fs-xs); }
-.rname {
-  font-size: var(--fs-sm);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-/* The tab's one fact, at the right of its own button. A ticket title is the
-   longest of them and is clipped here rather than widening the tab strip. */
-.rfact {
-  margin-left: auto;
-  min-width: 0;
-  max-width: 24ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-sm);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
 /* Capped for the reason `.swhy` gives; see `.atab`. */
 .rbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; padding: 0.85rem; scroll-margin-top: 1rem; }
 .rbody[hidden] { display: none; }
