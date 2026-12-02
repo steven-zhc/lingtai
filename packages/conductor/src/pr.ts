@@ -25,6 +25,8 @@ import {
   parsePrStream,
   parseTicketStream,
   prDescription,
+  prFixLimitReached,
+  prFixLimitSentence,
   prFixDraft,
   prName,
   prStream,
@@ -647,6 +649,8 @@ const openPrFix = (input: {
     if (ticketSourceOf(recipe) !== 'github') return " — no pr-fix opened: this project's tickets are not GitHub issues"
     const state = yield* readPr(project, n, ports.store)
     if (state === null || state.failureRead?.headSha !== target) return ''
+    // Two were opened already: a third red head waits on the person. Nothing is appended and nothing is sent.
+    if (prFixLimitReached(state, target)) return ` — no pr-fix opened: ${prFixLimitSentence(state)}`
     const unread = state.failureRead.checks.flatMap((c) => ('unread' in c ? [`${c.name}: ${c.unread}`] : []))
     if (unread.length > 0) return ` — no pr-fix opened: ${unread.join('; ')}`
     if (state.prFixes[target]?.issue != null) return ''

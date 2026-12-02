@@ -11,6 +11,7 @@
  */
 import type { Envelope, ToAppend } from './envelope.ts'
 import type { PayloadOf } from './events.ts'
+import { prFixLimitReached } from './pr-fix.ts'
 import { parsePrStream } from './streams.ts'
 
 export type PrStatus = 'draft' | 'requested' | 'in-progress' | 'waiting' | 'in-review' | 'refused' | 'merged' | 'closed'
@@ -1104,6 +1105,8 @@ export function prFixOpeningTransition(
   if (!walking(state)) return null
   if (opening.headSha !== state.following) return null
   if (state.prFixes[opening.headSha] !== undefined) return null
+  // At most two for the PR's whole life (0131 §6 item 4): a third head has no entry to resume.
+  if (prFixLimitReached(state, opening.headSha)) return null
   return { type: 'PrFixOpening', actor: 'conductor', data: opening }
 }
 

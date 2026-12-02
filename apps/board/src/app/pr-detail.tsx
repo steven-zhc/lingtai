@@ -343,6 +343,17 @@ export function PrDetail({
                       {l}
                     </p>
                   ))}
+                  {view.fixLimit === undefined ? null : (
+                    <p className="prp-small">
+                      {view.fixLimit.text}
+                      {view.fixLimit.links.map((l) => (
+                        <span key={l.href}>
+                          {' · '}
+                          <Link href={l.href}>{l.text}</Link>
+                        </span>
+                      ))}
+                    </p>
+                  )}
                   {view.wait.byHand.length === 0 ? null : (
                     <details className="pr-hand" open>
                       <summary>or resolve it by hand</summary>

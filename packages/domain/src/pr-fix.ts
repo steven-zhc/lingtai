@@ -122,3 +122,36 @@ export const claimedFixes = (pr: PrState, read: PrFixRead | null): { readonly is
           ? [{ issue: t.issue, at: t.claimedAt }]
           : [],
       )
+
+/** How many pr-fixes Lingtai opens for one PR's red CI over its whole life (0131 §6 item 4); a third red waits on the person. */
+export const PR_FIX_LIMIT = 2
+
+/** One pr-fix Lingtai opened (or began to open) for the PR; `issue` is null while only the intent was recorded. */
+export interface SpentPrFix {
+  readonly headSha: string
+  readonly issue: number | null
+}
+
+/**
+ * The pr-fixes Lingtai has spent on this PR, oldest first: one per `prFixes` entry, so an opened issue counts and an
+ * intent whose number was never recorded counts as one. A person's own pr-fix is no entry and is never counted.
+ */
+export const spentPrFixes = (pr: PrState): readonly SpentPrFix[] =>
+  Object.entries(pr.prFixes)
+    .sort(([, a], [, b]) => a.at.getTime() - b.at.getTime())
+    .map(([headSha, f]) => ({ headSha, issue: f.issue }))
+
+/**
+ * Whether Lingtai may not open a pr-fix for `headSha`: the limit is reached and this head has no entry of its own. A
+ * head that already has an entry is finishing its own create, which a restart must be able to do.
+ */
+export const prFixLimitReached = (pr: PrState, headSha: string): boolean =>
+  pr.prFixes[headSha] === undefined && Object.keys(pr.prFixes).length >= PR_FIX_LIMIT
+
+/** How one spent pr-fix is named in words: by ticket number, or by head when no number was recorded. */
+export const spentPrFixName = (f: SpentPrFix): string =>
+  f.issue === null ? `a pr-fix for ${f.headSha.slice(0, 7)} whose number was not recorded` : `#${f.issue}`
+
+/** The sentence the wait's detail and the PR page share, so the words cannot drift apart. */
+export const prFixLimitSentence = (pr: PrState): string =>
+  `Lingtai opened two pr-fixes and CI is still red: ${spentPrFixes(pr).map(spentPrFixName).join(' and ')}`
