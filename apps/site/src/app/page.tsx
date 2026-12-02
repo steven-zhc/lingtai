@@ -372,13 +372,13 @@ export function HomePage({ books }: { books: Books | null }) {
                   <span className="mg-label mg-mono" style={{ left: '5.8%', top: '22%' }}>
                     main
                   </span>
-                  <span className="mg-label" style={{ left: '38.5%', top: '58%' }}>
+                  <span className="mg-label mg-tick" style={{ left: '38.5%', top: '50%' }}>
                     #1
                   </span>
-                  <span className="mg-label" style={{ left: '63.5%', top: '58%' }}>
+                  <span className="mg-label mg-tick" style={{ left: '63.5%', top: '50%' }}>
                     #2
                   </span>
-                  <span className="mg-label" style={{ left: '88.5%', top: '58%' }}>
+                  <span className="mg-label mg-tick" style={{ left: '88.5%', top: '50%' }}>
                     #3
                   </span>
                   <span className="mg-cap" style={{ left: '5.8%', top: '78%' }}>
@@ -403,12 +403,12 @@ export function HomePage({ books }: { books: Books | null }) {
                   <code className="mode-flag">--mode team</code>
                 </div>
                 <p className="mode-promise">Tickets gather on your branch. main moves when you merge one PR.</p>
-                <div className="mode-graph">
-                  <svg viewBox="0 0 520 150" aria-hidden="true" focusable="false">
+                <div className="mode-graph mode-graph-team">
+                  <svg viewBox="0 0 520 180" aria-hidden="true" focusable="false">
                     <line x1="30" y1="36" x2="490" y2="36" className="mg-rail" />
                     <line x1="90" y1="100" x2="400" y2="100" className="mg-rail mg-rail-branch" />
                     <path d="M60 36 C60 76 70 100 100 100" className="mg-curve" />
-                    <rect x="150" y="76" width="240" height="48" rx="12" className="mg-box" />
+                    <rect x="150" y="76" width="240" height="62" rx="12" className="mg-box" />
                     <path d="M390 100 C430 100 460 80 460 36" className="mg-curve mg-curve-merge" />
                     <circle cx="60" cy="36" r="7" className="mg-dot-hollow" />
                     <circle cx="190" cy="100" r="9" className="mg-dot" />
@@ -416,28 +416,28 @@ export function HomePage({ books }: { books: Books | null }) {
                     <circle cx="350" cy="100" r="9" className="mg-dot" />
                     <circle cx="460" cy="36" r="13" className="mg-dot-merge" />
                   </svg>
-                  <span className="mg-label mg-mono" style={{ left: '5.8%', top: '6%' }}>
+                  <span className="mg-label mg-mono" style={{ left: '5.8%', top: '5%' }}>
                     main
                   </span>
-                  <span className="mg-label mg-mono mg-accent" style={{ left: '5.8%', top: '71%' }}>
+                  <span className="mg-label mg-mono mg-accent" style={{ left: '5.8%', top: '59%' }}>
                     your branch
                   </span>
-                  <span className="mg-label" style={{ left: '36.5%', top: '58%' }}>
+                  <span className="mg-label mg-tick" style={{ left: '36.5%', top: '63%' }}>
                     #1
                   </span>
-                  <span className="mg-label" style={{ left: '52%', top: '58%' }}>
+                  <span className="mg-label mg-tick" style={{ left: '51.9%', top: '63%' }}>
                     #2
                   </span>
-                  <span className="mg-label" style={{ left: '67.3%', top: '58%' }}>
+                  <span className="mg-label mg-tick" style={{ left: '67.3%', top: '63%' }}>
                     #3
                   </span>
-                  <span className="mg-label mg-box-label" style={{ left: '29%', top: '37%' }}>
+                  <span className="mg-label mg-box-label" style={{ left: '29%', top: '31%' }}>
                     one PR · 3 tickets
                   </span>
-                  <span className="mg-cap" style={{ left: '29%', top: '84%' }}>
+                  <span className="mg-cap" style={{ left: '29%', top: '79%' }}>
                     landed, nobody watching
                   </span>
-                  <span className="mg-label mg-merge" style={{ left: '88.5%', top: '6%' }}>
+                  <span className="mg-label mg-merge" style={{ left: '88.5%', top: '5%' }}>
                     you merge
                   </span>
                 </div>
