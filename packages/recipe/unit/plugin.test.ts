@@ -1655,7 +1655,7 @@ describe('replay (0108 §23)', () => {
       PLUGINS.filter((p) => p.replay === 'safe')
         .map((p) => p.key)
         .sort(),
-    ).toEqual(['agent', 'backlog', 'file', 'file-brief', 'judge', 'run', 'verify', 'watch', 'worktree'])
+    ).toEqual(['acceptance', 'agent', 'backlog', 'file', 'file-brief', 'judge', 'run', 'verify', 'watch', 'worktree'])
   })
 
   it('refuses an external plugin at a redo step or "*" at import, and accepts one at end', () => {

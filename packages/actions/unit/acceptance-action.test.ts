@@ -1,0 +1,213 @@
+/**
+ * The acceptance action (#1646): the agent answers with the script, the action parses it and commits it alone, and
+ * the design the drafter wrote is never touched.
+ */
+import type { RunOutcome, RunRequest, Runtime } from '@lingtai/agent'
+import { Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import { makeAcceptanceAction, scriptTextOf, type WhoWrote } from '../src/acceptance-action.ts'
+import { NEEDS_INPUT, runActionPipelineEffect, type ActionContext } from '../src/action.ts'
+import { makeDraftAction, type AgentPortDeps } from '../src/agent-action.ts'
+import type { KeptAnswer } from '../src/file-action.ts'
+
+const ISSUE = { ref: '58', title: 'a title', body: 'the ticket body, in full' }
+const GOOD = ['# 58: a title', '', '## it shows', 'do: open /x', 'check: the heading = "Hi"', ''].join('\n')
+const BAD = ['# 58: a title', '', '## it shows', 'check: this has no operator', ''].join('\n')
+const HEAD = 'b'.repeat(40)
+
+const outcome = (text: string | null, turns = 5, costUsd: number | null = 0.5): RunOutcome => ({
+  exitCode: 0,
+  turns,
+  durationMs: 1000,
+  costUsd,
+  text,
+  failure: null,
+  sessionId: 's',
+})
+
+function runtimeReplying(...replies: RunOutcome[]): Runtime & { seen: RunRequest[] } {
+  const seen: RunRequest[] = []
+  return {
+    seen,
+    capabilities: {
+      id: 'claude-code',
+      hooks: [],
+      canFailClosed: true,
+      canRewriteToolCall: false,
+      enforces: ['turns', 'wall'],
+    },
+    run: (request) => {
+      seen.push(request)
+      return Effect.succeed(replies[seen.length - 1] ?? outcome(null))
+    },
+  }
+}
+
+const context = { runId: 'pass-abc', onSha: 'a'.repeat(40), cwd: '/tmp/wt', env: {} } as unknown as ActionContext
+
+function agentOver(runtime: Runtime): AgentPortDeps {
+  return {
+    runtime,
+    issue: () => Effect.succeed(ISSUE),
+    diff: () => Effect.succeed(''),
+    restore: () => Effect.succeed({ untouched: true as const }),
+    settingsPath: '/tmp/settings.json',
+    limits: { turns: 40, wallMs: 60_000, diffBytes: 400_000 },
+  }
+}
+
+/** `who` is what the history says on each ask, the last one repeating: before the agent runs, then after. */
+function build(runtime: Runtime, who: readonly WhoWrote[] = [{ _tag: 'nobody' }], keep?: () => KeptAnswer) {
+  let asked = 0
+  const kept: { path: string; document: string }[] = []
+  const action = makeAcceptanceAction({ name: 'the script' }, agentOver(runtime), {
+    keep: (spec) =>
+      Effect.sync((): KeptAnswer => {
+        kept.push(spec)
+        return keep?.() ?? { at: spec.path, head: HEAD }
+      }),
+    whoWrote: () => Effect.sync(() => who[Math.min(asked++, who.length - 1)]!),
+    scripts: 'e2e/tickets/{{issue}}.md',
+    example: () => Effect.succeed('## an example\ndo: open /\n'),
+    seeds: [{ name: 'web', seed: 'e2e/seed.ts' }],
+  })
+  return { action, kept }
+}
+
+describe('the acceptance action', () => {
+  it("commits the parsed script at the ticket's path, answering a head and no document", async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('passed')
+    expect(kept).toEqual([{ path: 'e2e/tickets/58.md', document: GOOD.trim() }])
+    expect(result.head).toBe(HEAD)
+    // Either of these would replace the design `implement` is briefed with (`designFrom`).
+    expect(result.document).toBeUndefined()
+    expect(result.locator).toBeUndefined()
+    expect(runtime.seen).toHaveLength(1)
+    expect(runtime.seen[0]!.prompt).toContain('the ticket body, in full')
+    expect(runtime.seen[0]!.prompt).toContain('## an example')
+    expect(runtime.seen[0]!.prompt).toContain('e2e/seed.ts')
+  })
+
+  it('takes one whole-answer code fence off before parsing', async () => {
+    const { action, kept } = build(runtimeReplying(outcome('```md\n' + GOOD.trim() + '\n```')))
+    expect((await Effect.runPromise(action.run(context))).verdict).toBe('passed')
+    expect(kept[0]!.document).toBe(GOOD.trim())
+    expect(scriptTextOf('no fence')).toBe('no fence')
+  })
+
+  it('runs once more, quoting the refusals, in a session of its own, and bills both as one', async () => {
+    const runtime = runtimeReplying(outcome(BAD, 5, 0.5), outcome(GOOD, 7, 0.25))
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('passed')
+    expect(runtime.seen).toHaveLength(2)
+    expect(runtime.seen[1]!.runId).not.toBe(runtime.seen[0]!.runId)
+    expect(runtime.seen[1]!.prompt).toContain('check needs one of')
+    expect(kept).toHaveLength(1)
+    expect(result.spent).toMatchObject({ turns: 12, durationMs: 2000, costUsd: 0.75 })
+  })
+
+  it('an unparsable script twice is AnswerUnreadable material: failed, unreadable, nothing kept, one spend', async () => {
+    const runtime = runtimeReplying(outcome(BAD, 5, 0.5), outcome('', 3, null))
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen).toHaveLength(2)
+    expect(result.verdict).toBe('failed')
+    expect(result.unreadable).toBe(true)
+    expect(kept).toEqual([])
+    // A cost that left a run out would understate the spend.
+    expect(result.spent).toMatchObject({ turns: 8, costUsd: null })
+  })
+
+  it('an empty answer is a parse refusal like any other', async () => {
+    const runtime = runtimeReplying(outcome(''), outcome(GOOD))
+    const { action } = build(runtime)
+    expect((await Effect.runPromise(action.run(context))).verdict).toBe('passed')
+    expect(runtime.seen).toHaveLength(2)
+  })
+
+  it('a question ends the step asking, and keeps nothing', async () => {
+    const question =
+      '```question\n[{"id":"q1","text":"which page?","answers":[{"id":"a","text":"x"},{"id":"b","text":"y"}],"recommended":"a"}]\n```'
+    const { action, kept } = build(runtimeReplying(outcome(question)))
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.because).toBe(NEEDS_INPUT)
+    expect(kept).toEqual([])
+  })
+
+  it("a person's script is kept as it is: no agent, no write", async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action, kept } = build(runtime, [{ _tag: 'a-person' }])
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('passed')
+    expect(result.evidence).toContain('a script was already written')
+    expect(runtime.seen).toEqual([])
+    expect(kept).toEqual([])
+  })
+
+  it('our own script from an earlier run is written again', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action, kept } = build(runtime, [{ _tag: 'ours' }])
+    expect((await Effect.runPromise(action.run(context))).verdict).toBe('passed')
+    expect(runtime.seen).toHaveLength(1)
+    expect(kept).toHaveLength(1)
+  })
+
+  it('a history that cannot be read does not finish, and is never taken for absent', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action, kept } = build(runtime, [{ _tag: 'unreadable', detail: 'not a git repository' }])
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('did-not-finish')
+    expect(runtime.seen).toEqual([])
+    expect(kept).toEqual([])
+  })
+
+  it('a person who committed a script while the agent worked is not overwritten', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action, kept } = build(runtime, [{ _tag: 'nobody' }, { _tag: 'a-person' }])
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('passed')
+    expect(result.evidence).toContain('a script was already written')
+    expect(kept).toEqual([])
+  })
+
+  it('a keep that was refused does not finish', async () => {
+    const { action } = build(runtimeReplying(outcome(GOOD)), [{ _tag: 'nobody' }], () => ({
+      notKept: 'git commit refused it',
+    }))
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.evidence).toContain('git commit refused it')
+  })
+
+  /**
+   * **The ticket's Watch out, end to end through the pipeline:** the drafter's document is the last one that
+   * exists, whichever order the two are written in.
+   */
+  it('beside a drafter, in either order, no result after the drafter carries a document', async () => {
+    for (const acceptanceFirst of [false, true]) {
+      const drafter = makeDraftAction(
+        { name: 'draft', prompt: '', step: 'design' },
+        agentOver(runtimeReplying(outcome('## The shape\n\nit goes in x.ts'))),
+      )
+      const { action } = build(runtimeReplying(outcome(GOOD)))
+      const result = await Effect.runPromise(
+        runActionPipelineEffect({
+          step: 'design',
+          actions: acceptanceFirst ? [action, drafter] : [drafter, action],
+          context,
+          emit: () => {},
+          putBack: () => Effect.succeed(null),
+        }),
+      )
+      expect(result.ok).toBe(true)
+      const withDocument = result.results.filter((each) => each.document !== undefined)
+      expect(withDocument.map((each) => each.document)).toEqual(['## The shape\n\nit goes in x.ts'])
+    }
+  })
+})

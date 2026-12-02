@@ -409,6 +409,7 @@ const ANSWERED_BY_THE_KIND: readonly ActionKind[] = [
   'refs',
   'backlog',
   'verify',
+  'acceptance',
 ]
 
 /**
@@ -993,7 +994,7 @@ describe('every step × kind cell runs or refuses', () => {
     // checks** (`#300`): one makes the document and one keeps it, which is the pair
     // 0066 §5 asks for and the reason a destination is a plugin rather than a field
     // on the drafter.
-    expect(serving.get('design')).toEqual(['agent', 'file'])
+    expect(serving.get('design')).toEqual(['agent', 'file', 'acceptance'])
     // **And `implement` is the third, on the same terms read backwards** (`#301`):
     // one reads the design back off the locator and one is briefed with it, which
     // is the same destination as `design`'s pair at the other end. Two keys and not
