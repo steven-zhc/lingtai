@@ -30,23 +30,58 @@ type Ref = { getByRef(ref: string): ReturnType<PwPage['locator']> }
 /**
  * Runs inside the page (Playwright serialises it), so it is self-contained and synchronous: nothing is painted
  * between the probe going in and coming out. The element itself is never written to. The expected value is
- * set on a throwaway child, so the browser's own serialiser makes `#0a7`, `var(--accent)` and `rgb(0, 170, 119)`
- * one string, `bold` and `700` one, `0` and `0px` one. The probe is a block, a child of the element, so it
- * inherits the element's custom properties and font; a `%` or `em` in the expected value therefore resolves
- * against the element, not its parent (write px). Another observer of the document can still see the child
- * come and go (a MutationObserver on the element's children gets two records).
+ * set on a throwaway sibling, so the browser's own serialiser makes `#0a7`, `var(--accent)` and `rgb(0, 170, 119)`
+ * one string, `bold` and `700` one, `0` and `0px` one.
+ *
+ * The probe is read in a clean context: `all: initial`, no transition and the expected value, all inline and
+ * `!important`, so neither the page's rules (a `*` rule, a `div` rule, `!important` ones) nor the user agent's
+ * defaults reach it. It sits beside the element, so a `%` resolves against the element's own containing block;
+ * what else a length is relative to (font size and family, box sizing, writing mode) is copied from the element,
+ * and a border or outline width gets a `solid` style, since a style of `none` computes every width to 0.
+ * A `var(--x)` is replaced by the element's own value of `--x`, so the browser then checks the substituted text:
+ * a value that is invalid after substitution is `invalid`, never the property's inherited or initial value.
+ * Another observer of the document can still see the probe come and go.
  */
 const readComputedStyle = (el: Element, a: { property: string; expected: string }): ComputedStyle => {
   const own = getComputedStyle(el)
-  for (const m of a.expected.matchAll(/var\(\s*(--[^\s,)]+)/g)) {
-    if (own.getPropertyValue(m[1]!).trim() === '') return { kind: 'missingVar', name: m[1]! }
+  let expected = a.expected
+  for (let guard = 0; guard < 100; guard++) {
+    const at = expected.indexOf('var(')
+    if (at < 0) break
+    let depth = 0
+    let end = -1
+    for (let i = at + 3; i < expected.length; i++) {
+      if (expected[i] === '(') depth++
+      else if (expected[i] === ')' && --depth === 0) {
+        end = i
+        break
+      }
+    }
+    if (end < 0) return { kind: 'invalid', value: a.expected }
+    const name = expected
+      .slice(at + 4, end)
+      .split(',')[0]!
+      .trim()
+    if (!name.startsWith('--')) return { kind: 'invalid', value: a.expected }
+    const value = own.getPropertyValue(name).trim()
+    if (value === '') return { kind: 'missingVar', name }
+    expected = `${expected.slice(0, at)}${value}${expected.slice(end + 1)}`
   }
   const actual = own.getPropertyValue(a.property)
   const probe = document.createElement('lingtai-probe')
-  probe.style.setProperty('display', 'block')
-  probe.style.setProperty(a.property, a.expected)
+  const set = (k: string, v: string): void => probe.style.setProperty(k, v, 'important')
+  set('all', 'initial')
+  set('transition', 'none')
+  set('display', 'block')
+  for (const k of ['font-size', 'font-family', 'box-sizing', 'writing-mode', 'direction']) {
+    if (k !== a.property) set(k, own.getPropertyValue(k))
+  }
+  const widthOf = /^(.*)-width$/.exec(a.property)
+  if (widthOf !== null && /^(border-.+|outline|column-rule)$/.test(widthOf[1]!)) set(`${widthOf[1]}-style`, 'solid')
+  set(a.property, expected)
   if (probe.style.getPropertyValue(a.property) === '') return { kind: 'invalid', value: a.expected }
-  el.appendChild(probe)
+  const host = el.parentElement ?? el
+  host.appendChild(probe)
   try {
     return { kind: 'read', actual, expected: getComputedStyle(probe).getPropertyValue(a.property) }
   } finally {
@@ -58,13 +93,16 @@ const readComputedStyle = (el: Element, a: { property: string; expected: string 
  * Also runs inside the page. The parent's padding box is taken in the viewport's coordinates, as the element's
  * rectangle is: its border box from `getBoundingClientRect`, less the border (`clientLeft`/`clientTop`), the
  * border and the padding both scaled by the parent's own transform (its rendered width over its layout width).
- * A rotated parent is not undone, so its box is its bounding rectangle.
+ * A rotated parent is not undone, so its box is its bounding rectangle. A parent that exists is always compared
+ * against, a 0×0 one included; only an ancestor with no box at all (`display: inline` or `contents`) is passed
+ * over for the next one up, and no ancestor is `null`.
  */
 const readBoxes = (el: Element): OverflowBoxes => {
   const r = el.getBoundingClientRect()
-  const p = el.parentElement
+  let p = el.parentElement
+  while (p !== null && /^(inline|contents)$/.test(getComputedStyle(p).display)) p = p.parentElement
   let parent: OverflowBoxes['parent'] = null
-  if (p !== null && (p.clientWidth > 0 || p.clientHeight > 0)) {
+  if (p !== null) {
     const pr = p.getBoundingClientRect()
     const layoutW = p instanceof HTMLElement ? p.offsetWidth : 0
     const layoutH = p instanceof HTMLElement ? p.offsetHeight : 0

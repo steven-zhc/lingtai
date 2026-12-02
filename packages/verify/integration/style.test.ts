@@ -44,11 +44,21 @@ const PAGE = `<!doctype html><title>style</title>
   .clipped { white-space: nowrap; margin: 0; }
   .fits { margin: 0; }
   .scoped { --accent: #123456; color: var(--accent); }
+  .badvar { color: red; --accent: 20px; margin: 0; }
+  .bordered { border-top: 5px solid red; margin: 0; }
+  .plain { margin: 0; }
+  .zero { width: 0; height: 0; overflow: visible; }
+  .spill { width: 100px; height: 30px; margin: 0; }
+  .half { width: 50%; margin: 0; }
 </style>
 <h1>Good</h1><h2>Plain</h2>
-<div class="card"><h3 class="clipped">A very long heading that spills out of its card</h3></div>
-<div class="card"><h3 class="fits">Short</h3></div>
-<p class="scoped">Scoped</p>`
+<div class="card" role="group" aria-label="card"><h3 class="clipped">A very long heading that spills out of its card</h3></div>
+<div class="card" role="group" aria-label="spare"><h3 class="fits">Short</h3></div>
+<p class="scoped">Scoped</p>
+<p class="badvar">Badvar</p>
+<h4 class="bordered">Bordered</h4><h4 class="plain">Borderless</h4>
+<div class="zero"><h5 class="spill">Spilling</h5></div>
+<div style="width: 400px"><p class="half">Half</p></div>`
 
 const CASES: ReadonlyArray<[label: string, property: string, name: string, expected: string, message: RegExp | null]> =
   [
@@ -80,6 +90,17 @@ const CASES: ReadonlyArray<[label: string, property: string, name: string, expec
       /overflows its own box: scroll \d+×\d+ > client 100×\d+$/,
     ],
     ['overflow = none: a fitting element', 'overflow', 'Short', 'none', null],
+    ['overflow = none: a parent with a 0×0 box', 'overflow', 'Spilling', 'none', /overflows its parent by/],
+    [
+      'a value invalid after var() substitution',
+      'color',
+      'Badvar',
+      'var(--accent)',
+      /^"var\(--accent\)" is not a value of color$/,
+    ],
+    ['a real border width', 'border-top-width', 'Bordered', '5px', null],
+    ['a border width on a borderless element', 'border-top-width', 'Borderless', '5px', /^got "0px", want "5px"/],
+    ["a percentage of the element's own containing block", 'width', 'Half', '50%', null],
   ]
 
 describe.skipIf(!chromiumInstalled)('check: style against a static page', () => {

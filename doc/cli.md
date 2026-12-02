@@ -383,7 +383,7 @@ lingtai verify run <script> --env <name> [--project <p>] [--keep] [--out <d>]
   Writes <dir>/allure-results/ — one result per use case, a step per line, a
   screenshot per step, a trace.zip per use case — and prints the path and
   `npx allure serve <path>`. Prints the model calls and their spend; appends
-  no event. `look:` steps are skipped for now.
+  no event. A `look:` step screenshots the page and has a model judge it.
   --base <url>      an application you started; `do: open /path` joins it
   --env <name>      a recipe environment (verify.environments):
                     sets up {tmp} and {port}, runs setup and start, waits for
