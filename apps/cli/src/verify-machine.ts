@@ -75,6 +75,7 @@ export const readOf = (outcome: UseCaseOutcome, screenshots: ReadonlyArray<strin
     status: s.status,
     message: s.message,
     screenshot: screenshots[i] ?? null,
+    ...(s.look === undefined ? {} : { look: { verdict: s.look.verdict, reason: s.look.reason, model: s.look.model } }),
   })),
 })
 

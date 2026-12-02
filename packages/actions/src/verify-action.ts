@@ -35,6 +35,8 @@ export interface VerifyStepRead {
   readonly message: string | null
   /** Absolute path of that step's screenshot, where there is one. */
   readonly screenshot: string | null
+  /** Only a `look:` that got as far as an answer (#1649): what the model saw, as `StepOutcome.look` has it. */
+  readonly look?: { readonly verdict: 'YES' | 'NO' | 'INVALID'; readonly reason: string; readonly model: string | null }
 }
 
 /** One use case, read back from `allure-results/`. */
@@ -217,6 +219,10 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
     yields: 'verdict',
 
     run(context: ActionContext): Effect.Effect<ActionResult> {
+      // The observations the log refused, said in whatever verdict comes: a lost observation is not a red (#1649).
+      const lostLooks: string[] = []
+      const withLost = (r: ActionResult): ActionResult =>
+        lostLooks.length === 0 ? r : { ...r, evidence: [r.evidence, ...lostLooks].join('\n') }
       const body = Effect.gen(function* () {
         const placed = thePathForThisTicket(deps.scripts, deps.issue)
         if ('escapes' in placed) {
@@ -261,7 +267,34 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             ...(context.signal === undefined ? {} : { signal: context.signal }),
           })
 
+        // Each `look:` the run reached is an observation, appended whatever the verdict is (#1649). A refusal is
+        // said in the evidence and never changes the verdict: a lost observation is not a red.
+        const looked = (answer: VerifyRunAnswer, attempt: 1 | 2): Effect.Effect<string[]> =>
+          Effect.gen(function* () {
+            const lost: string[] = []
+            if (answer._tag !== 'Read' || context.looked === undefined) return lost
+            for (const u of answer.useCases) {
+              for (const s of u.steps) {
+                if (s.look === undefined) continue
+                const said = yield* context.looked({
+                  script: path,
+                  useCase: u.name,
+                  line: s.line,
+                  step: s.name,
+                  verdict: s.look.verdict,
+                  reason: s.look.reason,
+                  screenshot: s.screenshot,
+                  model: s.look.model,
+                  attempt,
+                })
+                if (said !== null) lost.push(said)
+              }
+            }
+            return lost
+          })
+
         const first = yield* runOnce(1)
+        lostLooks.push(...(yield* looked(first, 1)))
         if (first._tag === 'Interrupted') return yield* Effect.interrupt
         if (first._tag === 'Locked') return stoppedByLock(first.said)
         if (first._tag === 'EnvironmentFailed') return environmentFailure(first.said)
@@ -275,6 +308,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
 
         // A red is run twice (0108 §17): the whole port again, a fresh environment and a fresh results directory.
         const second = yield* runOnce(2)
+        lostLooks.push(...(yield* looked(second, 2)))
         if (second._tag === 'Interrupted') return yield* Effect.interrupt
         if (second._tag === 'Locked') return stoppedByLock(second.said)
         if (second._tag === 'EnvironmentFailed') return environmentFailure(second.said)
@@ -312,6 +346,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
       // Never a throw, and never a verdict the action did not judge: whatever is left is an environment failure.
       // An interruption alone passes through, so an abort or a drain is never turned into a refusal.
       return body.pipe(
+        Effect.map(withLost),
         Effect.catchCause((cause) =>
           Cause.hasInterrupts(cause)
             ? Effect.failCause(cause)

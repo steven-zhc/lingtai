@@ -555,6 +555,13 @@ export interface ActionContext {
    * the action's run is over.
    */
   spentAt?: (at: { useCase: string; line: number }, spent: ActionSpent) => Effect.Effect<void>
+  /**
+   * Appends one `AcceptanceLooked` for a `look:` the script run reached (#1649). The pipeline fills it in beside
+   * `spentAt`, from the same step, name and round. **Its refusal is the opposite of `spentAt`'s:** an observation
+   * lost is not a red, so a refused append is returned as the sentence that says so (`null` when it landed) and
+   * never raised as the pass's own. Absent where nothing records.
+   */
+  looked?: (look: AcceptanceLookedAt) => Effect.Effect<string | null>
   /** The commit this verdict is about, and the only thing that makes it stale. */
   onSha: string
   /**
@@ -756,10 +763,18 @@ export interface Action {
  * gone. `ApprovalRequested` is gone with them: a `signoff` action's live
  * `requested` rides on the `StepEnded` outcome itself now.
  */
+/** What the `verify` action hands `looked`: the observation, before the pipeline adds the action, round and mode. */
+export type AcceptanceLookedAt = Omit<PayloadOf<'AcceptanceLooked'>, 'mode' | 'action' | 'round'>
+
 export type ActionEvent =
-  /** What a dispatch billed, on every branch that ran a process (#494). Never
-   *  a step event's field: spend is `RunSpent` and nothing else (0110 §2). */
-  { type: 'RunSpent'; data: PayloadOf<'RunSpent'> }
+  /** What a `look:` in an acceptance script saw (#1649). Appended by the `verify` action, an observation only. */
+  { type: 'AcceptanceLooked'; data: PayloadOf<'AcceptanceLooked'> }
+/** What a dispatch billed, on every branch that ran a process (#494). Never
+ *  a step event's field: spend is `RunSpent` and nothing else (0110 §2). */
+{
+  type: 'RunSpent'
+  data: PayloadOf<'RunSpent'>
+}
 
 export interface PipelineResult {
   /** True when every action passed. Never true when one is waiting on a person. */
@@ -1132,6 +1147,28 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
       })
       const handed: ActionContext = {
         ...handedBase,
+        looked: (look) =>
+          Effect.uninterruptible(
+            Effect.tryPromise({
+              try: () =>
+                new Promise<void>((resolve) =>
+                  resolve(
+                    emit({
+                      type: 'AcceptanceLooked',
+                      data: { ...look, mode: 'observe', action: action.name, round: context.round ?? 0 },
+                    } as Parameters<typeof emit>[0]),
+                  ),
+                ),
+              catch: (e) => e,
+            }).pipe(
+              Effect.result,
+              Effect.map((r) =>
+                r._tag === 'Success'
+                  ? null
+                  : `AcceptanceLooked not recorded: ${(r.failure as Error)?.message ?? String(r.failure)}`,
+              ),
+            ),
+          ),
         spentAt: (at, spent) =>
           Effect.uninterruptible(
             Effect.gen(function* () {
