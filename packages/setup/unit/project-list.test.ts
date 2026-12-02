@@ -62,7 +62,7 @@ function ports(over: Partial<ProjectPorts> = {}): ProjectPorts {
     runtimes: Effect.succeed([found('claude-code'), found('codex')]),
     history: () => Effect.succeed([]),
     prs: () => Effect.succeed([]),
-    codexText: Effect.succeed(false),
+    discussAgents: Effect.succeed({ usable: ['claude-code', 'codex'], reasons: [] }),
     onPath: () => Effect.succeed(true),
     proposal: proposal(),
     ...over,
@@ -143,8 +143,8 @@ async function firstRunText(over: Partial<ProjectPorts> = {}, flags: Record<stri
 }
 
 describe('the list', () => {
-  it('has the 25 ids in design order', () => {
-    expect(PROJECT_QUESTION_IDS).toHaveLength(25)
+  it('has the 26 ids in design order', () => {
+    expect(PROJECT_QUESTION_IDS).toHaveLength(26)
     expect(projectList(ports()).map((q) => q.id)).toEqual([...PROJECT_QUESTION_IDS])
     expect(PROJECT_QUESTION_IDS.slice(0, 7)).toEqual([
       'where',
@@ -887,19 +887,63 @@ describe('the writer and the reviewer', () => {
     expect(ctx.log.length).toBe(2)
   })
 
-  it('names Codex as the first run’s discuss agent only where claude-code cannot run and codex_text is set', async () => {
-    const codexOnly = (text: Effect.Effect<boolean, unknown>) =>
-      ports({ runtimes: Effect.succeed([found('claude-code', 'signed-out'), found('codex')]), codexText: text })
-    const yes = await walk(codexOnly(Effect.succeed(true)), { flags: DEFAULTS })
-    expect(yes.ctx.view.get(['discuss', 'agent'])).toBe('codex')
-    const no = await walk(codexOnly(Effect.succeed(false)), { flags: DEFAULTS })
-    expect(no.ctx.view.get(['discuss', 'agent'])).toBeNull()
-    // A read that throws answers false.
-    const threw = await walk(codexOnly(Effect.fail(new Error('unreadable'))), { flags: DEFAULTS })
-    expect(threw.result.refused).toBeUndefined()
-    expect(threw.ctx.view.get(['discuss', 'agent'])).toBeNull()
-    const signed = await walk(ports({ codexText: Effect.succeed(true) }), { flags: DEFAULTS })
-    expect(signed.ctx.view.get(['discuss', 'agent'])).toBeNull()
+  describe('the discuss agent (#1616)', () => {
+    const usable = (...ids: string[]) => ({ discussAgents: Effect.succeed({ usable: ids as never, reasons: [] }) })
+
+    it('is the first usable runtime by default, and is written', async () => {
+      const claude = await walk(ports(usable('claude-code', 'codex')), { flags: DEFAULTS })
+      expect(claude.ctx.view.get(['discuss', 'agent'])).toBe('claude-code')
+      const codex = await walk(ports(usable('codex')), { flags: DEFAULTS })
+      expect(codex.ctx.view.get(['discuss', 'agent'])).toBe('codex')
+      expect(codex.entry('discuss')).toMatchObject({ after: 'codex', wrote: true })
+    })
+
+    it('writes no discuss key where none is usable, and the row and notes name the three commands', async () => {
+      const p = ports({
+        discussAgents: Effect.succeed({ usable: [], reasons: ['claude-code is signed out', 'codex is not installed'] }),
+      })
+      const { ctx, result } = await walk(p, { flags: DEFAULTS })
+      expect(result.refused).toBeUndefined()
+      expect(ctx.view.get(['discuss', 'agent'])).toBeNull()
+      const row = setupRows(projectList(p), ctx).find((r) => r.id === 'discuss')
+      expect(row?.label).toBe('discuss agent')
+      expect(row?.text).toBe('none usable — discussions wait for one')
+      expect(row?.notes?.join('\n')).toContain('lingtai token claude, codex login, lingtai token copilot')
+    })
+
+    it('is answered by --discuss, and refuses an unusable runtime and antigravity by name', async () => {
+      const p = ports(usable('claude-code', 'codex'))
+      const named = await walk(p, { flags: { ...DEFAULTS, discuss: 'codex' } })
+      expect(named.ctx.view.get(['discuss', 'agent'])).toBe('codex')
+      const copilot = await walk(p, { flags: { ...DEFAULTS, discuss: 'copilot' } })
+      expect(copilot.result.refused).toContain('copilot')
+      const anti = await walk(p, { flags: { ...DEFAULTS, discuss: 'antigravity' } })
+      expect(anti.result.refused).toContain('antigravity')
+      const none = await walk(p, { flags: { ...DEFAULTS, discuss: 'none' } })
+      expect(none.result.refused).toContain('none')
+    })
+
+    it('is left alone by the writer question, and an answer equal to the declared one writes nothing', async () => {
+      const p = ports(usable('claude-code', 'codex'))
+      const only = await walk(p, { flags: { agent: 'codex' } })
+      expect(paths(only.ctx.pending).some((x) => x.startsWith('discuss'))).toBe(false)
+      const start = editRecipe(await firstRunText(usable('claude-code', 'codex')), [
+        { path: ['discuss', 'agent'], value: 'codex' },
+      ])
+      const again = await walk(p, { start, flags: { ...DEFAULTS, discuss: 'codex' } })
+      expect(again.entry('discuss')).toMatchObject({ after: 'codex', wrote: false })
+      // A rerun keeps what the recipe declares even when the default would now differ.
+      const kept = await walk(p, { start, flags: DEFAULTS })
+      expect(kept.ctx.view.get(['discuss', 'agent'])).toBe('codex')
+      expect(paths(kept.ctx.pending).some((x) => x.startsWith('discuss'))).toBe(false)
+    })
+
+    it('refuses by name where the read fails, and never writes claude-code as a guess', async () => {
+      const p = ports({ discussAgents: Effect.fail(new Error('probe broke')) })
+      const { result, ctx } = await walk(p, { flags: DEFAULTS })
+      expect(result.refused).toContain('probe broke')
+      expect(ctx.view.get(['discuss', 'agent'])).toBeNull()
+    })
   })
 
   it('writes an unbounded turn ceiling for a runtime that cannot hold one, once', async () => {
@@ -1522,7 +1566,7 @@ describe('the notes under writes and reviews (#1554)', () => {
     expect(writes?.[0]).toBe(
       'claude-code is installed and signed out, so codex was chosen — sign in to it and run setup again to be offered it',
     )
-    expect(writes?.some((n) => n.includes('discuss:'))).toBe(true)
+    expect(writes?.some((n) => n.includes('discuss:'))).toBe(false)
     expect(reviews?.some((n) => n.includes('claude-code'))).toBeFalsy()
     expect(reviews).toContain('the review agent is the same runtime as the implement agent')
   })
