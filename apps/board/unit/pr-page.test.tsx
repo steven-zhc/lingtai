@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { type Envelope, type PrState, catchUpOwed, catchUpWaits, reducePr } from '@lingtai/domain'
+import { type Envelope, type PrState, catchUpOwed, reducePr } from '@lingtai/domain'
 import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -22,6 +22,7 @@ import {
   prFixTicketLink,
   prPage,
   previousOf,
+  catchUpWaitsOnPerson,
 } from '../src/lib/pr-page.ts'
 import { addBill, emptyBill } from '../src/lib/spend.ts'
 
@@ -1027,7 +1028,7 @@ describe('an empty Next PR', () => {
               frozenSha: null,
               caughtUp: null,
               catchUpOwed: catchUpOwed(previous),
-              catchUpWaits: catchUpWaits(previous),
+              catchUpWaits: catchUpWaitsOnPerson(previous),
             },
           }),
       spend: null,
@@ -1062,6 +1063,9 @@ describe('an empty Next PR', () => {
       "The previous PR's catch-up is still owed and retried automatically, because reason locked. The 2 tickets before went into",
     )
     expect(lead(fail('conflict'))).toBe("The previous PR's catch-up is waiting on you. The 2 tickets before went into")
+    expect(lead(fail('from-a-later-board'))).toBe(
+      "The previous PR's catch-up is waiting on you. The 2 tickets before went into",
+    )
     expect(lead(['PrCaughtUp', { mainSha: 'm', mergeCommit: 'c' }])).toBe(
       'Nothing is waiting for the next PR. The 2 tickets before went into',
     )

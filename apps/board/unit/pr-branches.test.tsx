@@ -310,6 +310,7 @@ describe('the mock frames, as events', () => {
         const n = nowOf(m)
         expect(n.lines.map((l) => l.text)).toEqual([`catch-up owed, retried automatically, because the ${why} reason`])
         expect(n.lines.every((l) => l.tone === undefined)).toBe(true)
+        expect(n.kind).not.toBe('waiting')
         expect(lines(m)).toContain('catch-up/todo main→personal')
       })
     }
@@ -317,13 +318,34 @@ describe('the mock frames, as events', () => {
       it(`a ${why} catch-up waits on a person: red`, () => {
         const m = model([...merged, ['PrCatchUpFailed', { mainSha: '7654321bbbb', why, detail: 'x' }]])
         expect(nowOf(m).lines.some((l) => l.tone === 'red')).toBe(true)
+        expect(nowOf(m).kind).toBe('waiting')
         expect(nowOf(m).lines[0]!.text).not.toContain('owed')
         expect(lines(m)).toContain('catch-up/red main→personal')
       })
     }
     it('a lost-push catch-up is red until released, then owed again', () => {
       const failed: Spec = ['PrCatchUpFailed', { mainSha: '7654321bbbb', why: 'lost-push', detail: 'x' }]
-      expect(lines(model([...merged, failed]))).toContain('catch-up/red main→personal')
+      const red = model([...merged, failed])
+      expect(lines(red)).toContain('catch-up/red main→personal')
+      expect(nowOf(red).kind).toBe('waiting')
+      for (const release of [
+        ['PrRetryRequested', { by: 'h' }],
+        ['PrRoundsGranted', { by: 'h', merging: 'back', commit: '7654321bbbb', rounds: 3 }],
+      ] as Spec[]) {
+        const m = model([...merged, failed, release])
+        expect(lines(m)).toContain('catch-up/todo main→personal')
+        expect(nowOf(m).kind).not.toBe('waiting')
+        expect(nowOf(m).lines.every((l) => l.tone === undefined)).toBe(true)
+      }
+    })
+    it('successive merge-back failures on one head: the latest decides the connector', () => {
+      const m = model([
+        ...inReview,
+        ['PrMergeBackFailed', { prHead: '0ab635bffff', why: 'unknown', detail: 'a' }],
+        ['PrMergeBackFailed', { prHead: '0ab635bffff', why: 'environment', detail: 'b' }],
+      ])
+      expect(m.edges.filter((e) => e.kind === 'back').map((e) => e.state)).toEqual(['red'])
+      expect(nowOf(m).kind).toBe('waiting')
     })
     it('an earlier locked catch-up stays ordinary once a later one caught up or failed otherwise', () => {
       const locked: Spec = ['PrCatchUpFailed', { mainSha: '7654321bbbb', why: 'locked', detail: 'the lock' }]
@@ -344,6 +366,7 @@ describe('the mock frames, as events', () => {
         const n = nowOf(m)
         expect(n.lines.map((l) => l.text)).toEqual(['merge back owed, retried automatically, because because'])
         expect(n.lines.every((l) => l.tone === undefined)).toBe(true)
+        expect(n.kind).not.toBe('waiting')
         expect(m.edges.filter((e) => e.kind === 'back').map((e) => e.state)).toEqual(['todo'])
       })
     }

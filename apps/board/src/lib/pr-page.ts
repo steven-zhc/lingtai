@@ -297,6 +297,11 @@ const previousLead = (previous: PreviousPr, count: number): string => {
   return `Nothing is waiting for the next PR. ${went}`
 }
 
+/** A merged PR's catch-up waits on a person: a known wait, or a failure that is neither owed nor known (a later board's reason). */
+export const catchUpWaitsOnPerson = (pr: PrState): boolean =>
+  catchUpWaits(pr) ||
+  (pr.status === 'merged' && pr.catchUp?.outcome === 'failed' && !pr.catchUp.released && !catchUpOwed(pr))
+
 /** The newest submitted PR, for an empty Next PR: where its tickets went and the point the drawing marks. */
 export interface PreviousPr {
   readonly pr: PrState
@@ -353,7 +358,7 @@ export const previousOf = (
     if (caughtUp === null && pr.n !== null && pr.status !== 'closed' && pr.status !== 'refused') {
       frozenSha = firstFrozenSha(yield* readEvents(pr.n))
     }
-    return { pr, codeHost, frozenSha, caughtUp, catchUpOwed: catchUpOwed(pr), catchUpWaits: catchUpWaits(pr) }
+    return { pr, codeHost, frozenSha, caughtUp, catchUpOwed: catchUpOwed(pr), catchUpWaits: catchUpWaitsOnPerson(pr) }
   })
 
 export interface PrPageInput {
