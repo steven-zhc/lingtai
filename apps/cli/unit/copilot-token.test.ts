@@ -1,3 +1,4 @@
+import { RUNTIME_SANDBOX_FACTS } from '@lingtai/agent/sandbox-facts'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -14,18 +15,32 @@ function world(
     env?: NodeJS.ProcessEnv
     interactive?: boolean
     choice?: string
+    browser?: string
+    opens?: boolean
   } = {},
 ) {
   const logs: string[] = []
   const asked: string[] = []
+  /** Everything said and asked, in order. */
+  const transcript: string[] = []
+  const opened: string[] = []
   const state = { file: opts.file ?? null, writes: 0 }
   const w: CopilotTokenWorld = {
     ask: (_p, shape) => {
       asked.push(shape?.message ?? '')
+      transcript.push(`ask:${shape?.message ?? ''}`)
+      if (shape?.message?.includes('browser')) return Promise.resolve(opts.browser ?? 'yes')
       if (shape?.choices !== undefined) return Promise.resolve(opts.choice ?? 'keep')
       return Promise.resolve(opts.pasted === undefined ? null : opts.pasted)
     },
-    log: (line) => logs.push(line),
+    log: (line) => {
+      logs.push(line)
+      transcript.push(`log:${line}`)
+    },
+    open: (url) => {
+      opened.push(url)
+      return Promise.resolve(opts.opens ?? true)
+    },
     machine: {
       read: () => state.file,
       write: (_p, t) => {
@@ -37,13 +52,59 @@ function world(
     env: opts.env ?? {},
     interactive: opts.interactive ?? true,
   }
-  return { w, logs, asked, state }
+  return { w, logs, asked, state, transcript, opened }
 }
 
 const go = (w: CopilotTokenWorld) => Effect.runPromise(copilotTokenCommand(w))
 const heard = (x: { logs: string[]; asked: string[] }) => JSON.stringify([x.logs, x.asked])
 
+const STEPS = RUNTIME_SANDBOX_FACTS.copilot.credentialSteps!
+const at = (t: string[], part: string) => t.findIndex((l) => l.includes(part))
+
 describe('lingtai token copilot', () => {
+  it('prints the steps, then offers the browser, then shows the hidden prompt', async () => {
+    const x = world({ pasted: GOOD })
+    expect(await go(x.w)).toBe(0)
+    const steps = at(x.transcript, STEPS.lines[0]!)
+    const browser = at(x.transcript, 'open it in your browser')
+    const prompt = at(x.transcript, 'ask:a fine-grained')
+    expect(steps).toBeGreaterThanOrEqual(0)
+    expect(steps).toBeLessThan(browser)
+    expect(browser).toBeLessThan(prompt)
+    expect(x.transcript.join('\n')).toContain(STEPS.url)
+    expect(x.opened).toEqual([STEPS.url])
+  })
+
+  it('no, or a world that cannot open a browser, prints the URL and still reaches the prompt', async () => {
+    const no = world({ pasted: GOOD, browser: 'no' })
+    expect(await go(no.w)).toBe(0)
+    expect(no.opened).toEqual([])
+    expect(no.logs.join('\n')).toContain(`open ${STEPS.url}`)
+    const failed = world({ pasted: GOOD, opens: false })
+    expect(await go(failed.w)).toBe(0)
+    expect(failed.logs.join('\n')).toContain(`no browser could be opened here — open ${STEPS.url}`)
+    expect(failed.asked.at(-1)).toContain('github_pat_…')
+  })
+
+  it('keep prints no steps; replace prints them', async () => {
+    const file = 'copilot:\n  github_token: github_pat_SENTINEL_old\n'
+    const kept = world({ file, choice: 'keep' })
+    await go(kept.w)
+    expect(kept.logs.join('\n')).not.toContain(STEPS.lines[0]!)
+    const replaced = world({ file, choice: 'replace', pasted: GOOD })
+    await go(replaced.w)
+    expect(replaced.logs.join('\n')).toContain(STEPS.lines[0]!)
+  })
+
+  it('without a terminal prints the steps, then refuses, and opens nothing', async () => {
+    const x = world({ interactive: false })
+    expect(await go(x.w)).toBe(1)
+    expect(x.logs[0]).toContain(STEPS.lines[0]!)
+    expect(x.logs.at(-1)).toContain('needs a terminal')
+    expect(x.opened).toEqual([])
+    expect(x.asked).toEqual([])
+  })
+
   it('saves a github_pat_ value and never says it', async () => {
     const x = world({ pasted: ` ${GOOD} ` })
     expect(await go(x.w)).toBe(0)
