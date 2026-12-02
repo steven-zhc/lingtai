@@ -26,6 +26,7 @@ const FORM: SetupForm = {
   checks: [{ name: 'test', run: 'pnpm test' }],
   writer: 'claude-code',
   reviewer: 'none',
+  discuss: '',
   tickets: 'github',
   kinds: ['bug', 'feature'],
   heldBy: '',

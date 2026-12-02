@@ -63,6 +63,7 @@ describe('the answers write the block', () => {
     checks: [],
     writer: 'claude-code',
     reviewer: 'none',
+    discuss: '',
     tickets: 'github',
     kinds: ['bug'],
     heldBy: '',
