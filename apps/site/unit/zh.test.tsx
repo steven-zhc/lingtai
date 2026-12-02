@@ -8,6 +8,7 @@ import { onArrival } from '@/app/lang-switch'
 import { RootHtml, SITE_METADATA } from '@/app/root'
 import { sitemapPages, withTwins } from '@/app/sitemap'
 import { isBilingual, servable, slugOf } from '@/lib/docs'
+import { HOME_COPY } from '@/lib/home-copy'
 import { DICTIONARIES, englishPath, HTML_LANG, localise, twinOf } from '@/lib/lang'
 
 import { generateStaticParams as englishParams } from '../src/app/(en)/docs/[...slug]/page'
@@ -102,15 +103,16 @@ describe('the chrome in Chinese', () => {
 })
 
 describe('the front page twin', () => {
-  it('carries the not-translated line under the Chinese chrome, and the English page carries none', () => {
-    const zh = renderToStaticMarkup(<HomePage books={null} lang="zh" />)
-    expect(zh).toContain('本页尚未翻译，以下为英文原文。')
+  it('carries no not-translated line on the front page, under the Chinese chrome or the English one', () => {
+    const zh = renderToStaticMarkup(<HomePage books={null} lang="zh" copy={HOME_COPY.zh} />)
+    expect(zh).not.toContain('本页尚未翻译')
+    expect(zh).not.toContain('lang-note')
     expect(zh).toContain('href="/zh/docs/tutorial/"')
     expect(renderToStaticMarkup(<HomePage books={null} lang="en" />)).not.toContain('本页尚未翻译')
   })
 
   it('keeps every body link to a docs page inside /zh/', () => {
-    const zh = renderToStaticMarkup(<HomePage books={null} lang="zh" />)
+    const zh = renderToStaticMarkup(<HomePage books={null} lang="zh" copy={HOME_COPY.zh} />)
     const docs = [...zh.matchAll(/href="(\/(?:zh\/)?docs\/[^"]*)"/g)].map((m) => m[1] ?? '')
     expect(docs.length).toBeGreaterThan(0)
     expect(docs.filter((h) => !h.startsWith('/zh/docs/'))).toEqual([])

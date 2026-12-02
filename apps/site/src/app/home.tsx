@@ -1,10 +1,12 @@
+import { Fragment } from 'react'
+
 import type { Books } from '@/lib/books'
 import { docImageSrc } from '@/lib/docs'
 import { HOME_COPY, type HomeCopy } from '@/lib/home-copy'
 import { localise, type Lang } from '@/lib/lang'
 
 import { BooksSection } from './books-section'
-import { Bar, Foot, INSTALL_URL, LangNotice } from './chrome'
+import { Bar, Foot, INSTALL_URL } from './chrome'
 import { CopyCommand } from './copy-command'
 import { DEMO_TICKET } from './demo-ticket'
 import { FailurePaths, FailurePathsTable } from './failure-paths'
@@ -27,16 +29,27 @@ export function HomePage({ books, lang, copy = HOME_COPY.en }: { books: Books | 
     <>
       <Bar lang={lang} here="/" />
       <main className="home">
-        {/* The page itself is English until #1662 and #1663 translate it. */}
-        <div className="wrap">
-          <LangNotice lang={lang} kind="pending" english="/" />
-        </div>
+        {/* Empty, and kept: `/` has always drawn it, and the #1662 snapshot holds it. */}
+        <div className="wrap" />
         <div className="wrap">
           <div className="hero-row">
             <section className="hero" aria-labelledby="hero-title">
               <div className="hero-copy">
                 <p className="kicker">{copy.hero.kicker}</p>
-                <h1 id="hero-title">{copy.hero.title}</h1>
+                <h1 id="hero-title">
+                  {copy.hero.title.split('\n').map((line, i) => (
+                    <Fragment key={i}>
+                      {i > 0 ? <br /> : null}
+                      {line}
+                    </Fragment>
+                  ))}
+                </h1>
+                {copy.hero.source === null ? null : (
+                  <p className="hero-source">
+                    <cite>{copy.hero.source}</cite>
+                  </p>
+                )}
+                {copy.hero.subtitle === null ? null : <p className="hero-subtitle">{copy.hero.subtitle}</p>}
                 <p className="lede">{copy.hero.lede}</p>
                 <div className="install">
                   <CopyCommand command={`curl -fsSL ${INSTALL_URL} | sh`} copy={copy.copyCommand} />
