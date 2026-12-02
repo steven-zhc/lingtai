@@ -51,8 +51,8 @@ const render = (discussions: DiscussionView[], discussionTotal: string | null = 
     <Discussion
       taskId="ticket-lingtai-89"
       state="blocked"
-      attempts={2}
-      attempt={2}
+      attemptsShown={[1, 2]}
+      fallback={{ attempt: 2 }}
       discussions={discussions}
       discussionTotal={discussionTotal}
     />,

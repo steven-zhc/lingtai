@@ -3,6 +3,7 @@ import type { SandboxInvocation } from '@lingtai/domain'
 import { describeWaitLines } from '@lingtai/projector/task-view'
 import { selectionOf } from '@lingtai/recipe/settings'
 
+import { stoppedAtOf, whyOf } from '@/lib/attempt-why'
 import { leadOf } from '@/lib/markdown'
 import { elapsed } from '@/lib/progress'
 import { describeAction, readRecipe, type FromHead } from '@/lib/recipe'
@@ -10,13 +11,14 @@ import { markOfAction } from '@/lib/sandbox-view'
 import { billText, billTitle } from '@/lib/spend'
 import type { AttemptTabDetail, AttemptView } from '@/lib/task'
 
-import { Evidence, RunDiff } from './evidence.tsx'
+import { RunDiff, StepRows } from './evidence.tsx'
 import { HistoryRow } from './history-row.tsx'
 import { LandingLineView } from './landing-line.tsx'
 import { DocumentBody } from './markdown.tsx'
 import { Segs } from './rail.tsx'
+import { AttemptRecord, type RecordEntry } from './record-row.tsx'
 import { RunLog } from './run-log.tsx'
-import { SandboxMark } from './sandbox-panel.tsx'
+import { SandboxMark, SandboxPanel } from './sandbox-panel.tsx'
 import { ShownPrompt } from './shown-prompt.tsx'
 import { RawEvidence } from './standing.tsx'
 
@@ -65,7 +67,19 @@ function ReviewSummary({ review }: { review: NonNullable<AttemptView['review']> 
   )
 }
 
-export function AttemptTab({ detail, now = Date.now() }: { detail: AttemptTabDetail; now?: number }) {
+export function AttemptTab({
+  detail,
+  now = Date.now(),
+  recipeOpen = false,
+  open,
+}: {
+  detail: AttemptTabDetail
+  now?: number
+  /** Open the Recipe entry, for a link that points at the sandbox it holds (#1653). */
+  recipeOpen?: boolean
+  /** The record entry open at first paint, by key; a seam for a page that links to one. */
+  open?: 'changes' | 'prompt' | 'recipe' | 'runlog' | 'events'
+}) {
   const { run, standing, project, sandbox } = detail
   const running = run.outcome.state === 'running'
   // The page is deciding on this attempt only while the ticket is blocked at it;
@@ -73,9 +87,12 @@ export function AttemptTab({ detail, now = Date.now() }: { detail: AttemptTabDet
   // nothing once the ticket has moved on.
   const deciding = standing.state === 'blocked' && standing.deciding?.attempt === run.attempt
   // Where the item is running and this is the attempt in flight, its log is the
-  // page's rank 2 and this section says so rather than following the file twice.
+  // page's rank 2 and the record row says so rather than following the file twice.
   const followed = standing.state === 'running' && standing.runId === run.runId
   const proposed = run.baseSha !== null && run.headSha !== null
+  // The step the attempt stopped at: the one open row, and the one the line names.
+  const stoppedAt = stoppedAtOf(run.steps)
+  const why = whyOf(detail.previous ?? null)
 
   // What the diagnosis said beyond rank 3's sentence: what was already done, and
   // the recommendation with the whole of its why.
@@ -83,10 +100,123 @@ export function AttemptTab({ detail, now = Date.now() }: { detail: AttemptTabDet
     ? describeWaitLines({ diagnosis: standing.diagnosis }).filter((line) => line.part === 'did' || line.part === 'rec')
     : []
 
+  const runLog: RecordEntry = followed
+    ? { key: 'runlog', name: 'Run log', fact: 'followed above', body: null }
+    : run.landing != null
+      ? { key: 'runlog', name: 'Run log', fact: 'removed at landing', body: null }
+      : { key: 'runlog', name: 'Run log', fact: running ? 'live' : '', body: <RunLog runId={run.runId} /> }
+
+  const entries: RecordEntry[] = [
+    {
+      key: 'changes',
+      name: 'Changes',
+      fact: changesFact(run),
+      body: (
+        <>
+          {run.diff !== null && run.diff.files > 0 ? (
+            <p>
+              {plural(run.diff.files, 'file')}, +{run.diff.insertions} −{run.diff.deletions}
+              {run.diff.branch !== '' ? `, on ${run.diff.branch}` : ''}
+            </p>
+          ) : null}
+          {run.files.length > 0 ? (
+            <ul className="flist">
+              {run.files.map((f) => (
+                <li key={f.path}>
+                  <span className="pill">{f.op}</span>
+                  <span className="fpath">{f.path}</span>
+                </li>
+              ))}
+            </ul>
+          ) : run.diff !== null && run.diff.files > 0 ? null : (
+            <p className="empty">This attempt touched no files.</p>
+          )}
+          {/* Never `headSha ?? ''`: a run that never proposed anything has no
+              commit to diff against (#417). The diff is read when the button is
+              pressed. */}
+          {proposed ? (
+            <RunDiff
+              key={`${run.baseSha}...${run.headSha}`}
+              project={project}
+              baseSha={run.baseSha!}
+              headSha={run.headSha!}
+            />
+          ) : null}
+        </>
+      ),
+    },
+    {
+      key: 'prompt',
+      name: 'Prompt',
+      fact: run.prompt === null ? 'none recorded' : `${run.prompt.bytes} bytes`,
+      factTitle: run.prompt?.version,
+      body:
+        run.prompt === null ? (
+          <p className="empty">No prompt was recorded for this attempt.</p>
+        ) : run.prompt.text === null ? (
+          <p className="empty">
+            This attempt predates the prompt being recorded, so the log has its length and not the document (#88).
+          </p>
+        ) : detail.promptShown !== null ? (
+          // The record stays raw in the event's payload (#88); what is drawn
+          // here is the prompt as handed, its markers expanded (#933).
+          <ShownPrompt shown={detail.promptShown.shown} lines={detail.promptShown.lines} />
+        ) : (
+          // Recorded whole, so the record is already what was handed.
+          <DocumentBody source="prompt" text={run.prompt.text} rawClass="hdoctext" />
+        ),
+    },
+    {
+      key: 'recipe',
+      name: 'Recipe',
+      fact: run.recipe === undefined || run.recipe.of === 'none' ? 'not shown' : run.recipe.configHash.slice(0, 7),
+      body: (
+        <>
+          <RecipeGiven run={run} sandbox={sandbox} />
+          {/* The sandbox this attempt ran in (#1161, #1653): what each run could reach and what it was refused. */}
+          {detail.sandboxProblem ? (
+            <p className="refusal">{detail.sandboxProblem}</p>
+          ) : !detail.sandboxView ? null : (
+            <SandboxPanel view={detail.sandboxView} roots={detail.roots} attempt={run.attempt} />
+          )}
+        </>
+      ),
+    },
+    runLog,
+    {
+      key: 'events',
+      name: 'Events',
+      fact: String(detail.events.length),
+      body:
+        detail.events.length === 0 ? (
+          <p className="empty">Nothing is on this attempt&apos;s stream.</p>
+        ) : (
+          <ol className="history">
+            {detail.events.map((h) => (
+              // Keyed by seq, which the store assigns and nothing reuses.
+              <li key={h.seq}>
+                <HistoryRow line={h} expanded={detail.expanded.get(`${h.streamId}@${h.version}`)} />
+              </li>
+            ))}
+          </ol>
+        ),
+    },
+  ]
+  // A running attempt opens its log with it, unless the page follows it above.
+  const live = running && runLog.body !== null
+  const initial = open ?? (recipeOpen ? 'recipe' : live ? 'runlog' : null)
+
   return (
     <div className="atab" data-attempt={run.attempt}>
-      <p className="asum">
-        <span className={`pill ${outcomeClass(run.outcome.state)}`}>{run.outcome.state}</span>
+      {/* The run id is in the title only: the tab is the attempt's name. */}
+      <p className="ahead" title={run.runId}>
+        <span
+          className={`pill ${outcomeClass(run.outcome.state)}`}
+          title={`${run.at} · ${inWords(now - Date.parse(run.at))} ago`}
+        >
+          {run.outcome.state}
+        </span>
+        {stoppedAt === null ? null : <span className="mono">at {stoppedAt}</span>}
         {run.outcome.detail ? <span className="adetail">{run.outcome.detail}</span> : null}
         <span className="afig">{run.turns === null ? '—' : `${run.turns} turns`}</span>
         <span className="afig">{run.durationMs === null ? '—' : elapsed(run.durationMs)}</span>
@@ -96,22 +226,19 @@ export function AttemptTab({ detail, now = Date.now() }: { detail: AttemptTabDet
         <span className="afig">
           {run.diff === null ? '—' : `${run.diff.files}f +${run.diff.insertions} −${run.diff.deletions}`}
         </span>
-        {/* Dated *and* relative. `04:12:15` alone cannot tell a run from three
-            days ago apart from one ten minutes old (#102). */}
-        <span className="aage" title={run.at}>
-          {run.at.slice(0, 10)} · {inWords(now - Date.parse(run.at))} ago
-        </span>
-      </p>
-
-      {run.review === null ? null : <ReviewSummary review={run.review} />}
-
-      {/* The run id is in the title only: the tab is the attempt's name. */}
-      <p className="ameta" title={run.runId}>
-        {run.baseSha ? <span className="mono">base {run.baseSha.slice(0, 7)}</span> : null}
-        {run.headSha ? <span className="mono">head {run.headSha.slice(0, 7)}</span> : null}
-        {run.diff ? <span className="mono">{run.diff.branch}</span> : null}
+        {run.baseSha || run.headSha || run.diff ? (
+          <span className="mono">
+            {run.baseSha ? `base ${run.baseSha.slice(0, 7)}` : ''}
+            {run.baseSha && run.headSha ? ' → ' : ''}
+            {run.headSha ? `head ${run.headSha.slice(0, 7)}` : ''}
+            {run.diff ? ` · ${run.diff.branch}` : ''}
+          </span>
+        ) : null}
+        {why === null ? null : <span className="why">{why}</span>}
       </p>
       {run.landing == null ? null : <LandingLineView line={run.landing} />}
+
+      {run.review === null ? null : <ReviewSummary review={run.review} />}
 
       <h3 className="asechead sec-h">Steps</h3>
       {/* All ten, always — including the ones nothing was configured at. A step
@@ -126,7 +253,7 @@ export function AttemptTab({ detail, now = Date.now() }: { detail: AttemptTabDet
           <Segs steps={run.progress.steps} at={null} labels />
         </div>
       )}
-      {run.steps.length > 0 ? <Evidence steps={run.steps} /> : null}
+      <StepRows verdicts={run.steps} progress={run.progress} open={stoppedAt} />
 
       {deciding && standing.diagnosis?.raw?.trim() ? (
         <RawEvidence raw={standing.diagnosis.raw} said={standing.saidBy?.replace(':', ' / ') ?? null} />
@@ -137,98 +264,7 @@ export function AttemptTab({ detail, now = Date.now() }: { detail: AttemptTabDet
         </p>
       ))}
 
-      <details className="asec">
-        <summary>
-          <span className="hdocname">Changes</span>
-          <span className="hdocsize">{changesFact(run)}</span>
-        </summary>
-        {run.diff !== null && run.diff.files > 0 ? (
-          <p>
-            {plural(run.diff.files, 'file')}, +{run.diff.insertions} −{run.diff.deletions}
-            {run.diff.branch !== '' ? `, on ${run.diff.branch}` : ''}
-          </p>
-        ) : null}
-        {run.files.length > 0 ? (
-          <ul className="flist">
-            {run.files.map((f) => (
-              <li key={f.path}>
-                <span className="pill">{f.op}</span>
-                <span className="fpath">{f.path}</span>
-              </li>
-            ))}
-          </ul>
-        ) : run.diff !== null && run.diff.files > 0 ? null : (
-          <p className="empty">This attempt touched no files.</p>
-        )}
-        {/* Never `headSha ?? ''`: a run that never proposed anything has no
-            commit to diff against (#417). The diff is read when the button is
-            pressed. */}
-        {proposed ? (
-          <RunDiff
-            key={`${run.baseSha}...${run.headSha}`}
-            project={project}
-            baseSha={run.baseSha!}
-            headSha={run.headSha!}
-          />
-        ) : null}
-      </details>
-
-      <details className="asec aprompt">
-        <summary>
-          <span className="hdocname">Prompt</span>
-          <span className="hdocsize" title={run.prompt?.version}>
-            {run.prompt === null ? 'none recorded' : `${run.prompt.bytes} bytes`}
-          </span>
-        </summary>
-        {run.prompt === null ? (
-          <p className="empty">No prompt was recorded for this attempt.</p>
-        ) : run.prompt.text === null ? (
-          <p className="empty">
-            This attempt predates the prompt being recorded, so the log has its length and not the document (#88).
-          </p>
-        ) : detail.promptShown !== null ? (
-          // The record stays raw in the event's payload (#88); what is drawn
-          // here is the prompt as handed, its markers expanded (#933).
-          <ShownPrompt shown={detail.promptShown.shown} lines={detail.promptShown.lines} />
-        ) : (
-          // Recorded whole, so the record is already what was handed.
-          <DocumentBody source="prompt" text={run.prompt.text} rawClass="hdoctext" />
-        )}
-      </details>
-
-      <details className="asec">
-        <summary>
-          <span className="hdocname">Recipe</span>
-          <span className="hdocsize">
-            {run.recipe === undefined || run.recipe.of === 'none' ? 'not shown' : run.recipe.configHash.slice(0, 12)}
-          </span>
-        </summary>
-        <RecipeGiven run={run} sandbox={sandbox} />
-      </details>
-
-      {/* `RunLog` is its own `<details>`: a second one around it would close
-          under the reader when a run ends. A running attempt's opens with it and
-          follows; every other stays closed and reads nothing (#110, #132). */}
-      {followed ? null : <RunLog runId={run.runId} live={running} />}
-
-      <details className="asec">
-        <summary>
-          <span className="hdocname">Events</span>
-          <span className="hdocsize">{detail.events.length}</span>
-        </summary>
-        {detail.events.length === 0 ? (
-          <p className="empty">Nothing is on this attempt&apos;s stream.</p>
-        ) : (
-          <ol className="history">
-            {detail.events.map((h) => (
-              // Keyed by seq, which the store assigns and nothing reuses.
-              <li key={h.seq}>
-                <HistoryRow line={h} expanded={detail.expanded.get(`${h.streamId}@${h.version}`)} />
-              </li>
-            ))}
-          </ol>
-        )}
-      </details>
+      <AttemptRecord key={run.runId} entries={entries} initial={initial} openWhen={live ? 'runlog' : null} />
     </div>
   )
 }

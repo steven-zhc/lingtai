@@ -1,6 +1,10 @@
 import Link from 'next/link'
 import { Fragment } from 'react'
 
+import { localise, t, type Lang } from '@/lib/lang'
+
+import { EnglishLink, LangSwitch } from './lang-switch'
+
 export const REPO = 'https://github.com/steven-zhc/lingtai'
 export const SITE_URL = 'https://lingtai.hczhang.com'
 
@@ -20,7 +24,7 @@ export const INSTALL_URL = `${SITE_URL}/install.sh`
  * "the site extends the product's palette" a fact the build enforces instead of
  * an intention somebody has to keep.
  */
-/** The public docs, in the order the Docs menu lists them. A rule is drawn after `rule`. */
+/** The public docs, in the order the Docs menu lists them. A rule is drawn after `rule`. Words are `menu_<slug>` and `menu_<slug>_note` in the dictionaries. */
 export const DOCS_MENU: { slug: string; label: string; note?: string; rule?: boolean }[] = [
   { slug: 'tutorial', label: 'Tutorial', note: 'One ticket, start to finish' },
   { slug: 'concepts', label: 'Concepts', note: 'The steps of an attempt' },
@@ -38,50 +42,90 @@ export const DOCS_MENU: { slug: string; label: string; note?: string; rule?: boo
  * DOM, so a client navigation between docs pages would leave the menu open over
  * the page just reached. A full load comes back closed, and no script is needed.
  */
-export function Bar() {
+export function Bar({ lang, here }: { lang: Lang; here: string | null }) {
+  const words = t(lang) as Record<string, string>
   return (
     <header className="bar">
-      <Link href="/" className="brand">
+      <Link href={localise(lang, '/')} className="brand">
         <span className="mark" aria-hidden />
         Lingtai
       </Link>
       <details className="docs-menu">
-        <summary>Docs</summary>
+        <summary>{words.docs}</summary>
         <div className="docs-menu-list">
-          {DOCS_MENU.map((d) => (
-            <Fragment key={d.slug}>
-              <a href={`/docs/${d.slug}/`}>
-                {d.label}
-                {d.note !== undefined && <small>{d.note}</small>}
-              </a>
-              {d.rule === true && <hr />}
-            </Fragment>
-          ))}
+          {DOCS_MENU.map((d) => {
+            const key = `menu_${d.slug.replaceAll('-', '_')}`
+            const note = d.note === undefined ? undefined : words[`${key}_note`]
+            return (
+              <Fragment key={d.slug}>
+                <a href={localise(lang, `/docs/${d.slug}/`)}>
+                  {words[key]}
+                  {note !== undefined && <small>{note}</small>}
+                </a>
+                {d.rule === true && <hr />}
+              </Fragment>
+            )
+          })}
         </div>
       </details>
       <span className="spacer" />
-      <a href={REPO}>GitHub</a>
+      {here !== null && <LangSwitch lang={lang} here={here} />}
+      <a href={REPO}>{words.github}</a>
     </header>
   )
 }
 
-export function Foot() {
+export function Foot({ lang }: { lang: Lang }) {
+  const words = t(lang)
   return (
     <footer className="foot">
       <div className="wrap foot-layout">
         <p>
-          <b>Lingtai runs on one machine of yours.</b> It keeps its state in a local SQLite file by default, alongside a
-          clone of each repository it manages and the agent processes it starts. There is no hosted service and nothing
-          to sign up for — install the CLI and run <code>lingtai init</code>.
+          <b>{words.footRunsBold}</b>
+          {words.footRunsBefore}
+          <code>lingtai init</code>
+          {words.footRunsAfter}
         </p>
         <p>
-          <b>Built in the open.</b> Source, releases, and issues live on{' '}
+          <b>{words.footOpenBold}</b>
+          {words.footOpenBefore}
           <a className="link" href={REPO}>
-            GitHub
+            {words.github}
           </a>
-          .
+          {words.footOpenAfter}
         </p>
       </div>
     </footer>
+  )
+}
+
+/**
+ * The one line a `/zh/` page carries while it has no translation: the page is
+ * the English one, and a reader is told so rather than left to wonder. A page
+ * ADR 0112 §22 means to translate says it is not translated *yet* and links to
+ * its English twin; a page that will stay English says so plainly. An English
+ * page carries none.
+ */
+export function LangNotice({
+  lang,
+  kind,
+  english,
+}: {
+  lang: Lang
+  kind: 'pending' | 'english-only' | 'behind'
+  english: string | null
+}) {
+  if (lang === 'en') return null
+  const words = t(lang)
+  return (
+    <p className="lang-note" lang="zh-CN">
+      {kind === 'pending' ? words.notTranslated : kind === 'behind' ? words.behind : words.englishOnly}
+      {kind !== 'english-only' && english !== null && (
+        <>
+          {' '}
+          <EnglishLink href={english}>{words.englishPage}</EnglishLink>
+        </>
+      )}
+    </p>
   )
 }

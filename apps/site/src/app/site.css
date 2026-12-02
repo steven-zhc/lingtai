@@ -664,3 +664,12 @@ footer.foot a { color: var(--ink-2); }
 .ev-meta a { white-space: nowrap; }
 .ev-meta code { background: var(--surface-2); padding: 1px 5px; border-radius: 3px; }
 .ev-count a, .contents .ev-count { margin-left: 4px; }
+
+/* The one line a /zh/ page carries until it has a translation. */
+.lang-note {
+  margin: 14px 0 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--ink-3, currentColor);
+  color: var(--ink-2);
+  font-size: 14px;
+}

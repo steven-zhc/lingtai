@@ -2045,19 +2045,21 @@ describe('the moves the column ends in', () => {
     )
 
     expect(html).toContain('class="sreading sreading--advised"')
-    expect(html.indexOf('repair this line')).toBeLessThan(html.indexOf('class="spair" data-rank="discussion"'))
-    expect(html.indexOf('class="spair" data-rank="discussion"')).toBeLessThan(html.indexOf('class="sresolutiongrid"'))
+    expect(html.indexOf('repair this line')).toBeLessThan(html.indexOf('class="sresolutiongrid"'))
     expect(html.indexOf('class="sresolutiongrid"')).toBeLessThan(html.indexOf('next attempt from base'))
+    // Discussion is the right column's last block, after the moves and the prompt (0118 §2).
+    expect(html.indexOf('next attempt from base')).toBeLessThan(html.indexOf('data-column="right"'))
+    expect(html.indexOf('data-column="right"')).toBeLessThan(html.indexOf('data-rank="discussion"'))
     expect(html.match(/class="chat /g)).toHaveLength(1)
   })
 
-  it('keeps Discussion before moves without inventing triage when none was declared', () => {
+  it('keeps Discussion in the right column without inventing triage when none was declared', () => {
     const html = render({ ...HELD, triageStatus: { _tag: 'NotDeclared' } }, OUTGOING)
 
     expect(html).not.toContain('class="triage-band')
     expect(html).not.toContain('sreading--advised')
     expect(html).toContain('No triage analysis for this decision')
-    expect(html.indexOf('class="spair" data-rank="discussion"')).toBeLessThan(html.indexOf('class="sresolutiongrid"'))
+    expect(html.indexOf('class="sresolutiongrid"')).toBeLessThan(html.indexOf('data-rank="discussion"'))
   })
 })
 
@@ -2182,7 +2184,7 @@ describe('the subject, at the top', () => {
     expect(html).toContain('**bold** &lt;b&gt;literal&lt;/b&gt;')
     // No table to promote: the link alone, not a sentence saying so.
     expect(html).not.toContain('The ticket’s context is in the complete issue.')
-    expect(html).toContain('href="/p/lingtai/ticket/159/history"')
+    expect(html).toContain('href="/p/lingtai/ticket/159?whole=1"')
     expect(html).not.toContain('alert(1)')
     expect(ticketOpening('one\ntwo')).toBeNull()
   })
@@ -2222,7 +2224,7 @@ describe('the subject, at the top', () => {
     expect(html.indexOf('>Problem</h2>')).toBeLessThan(html.indexOf('>Want</h2>'))
     expect(html.indexOf('>Want</h2>')).toBeLessThan(html.indexOf('>Watch out</h2>'))
     expect(html.indexOf('>Watch out</h2>')).toBeLessThan(html.indexOf('data-rank="where"'))
-    expect(html).toContain('href="/p/lingtai/ticket/159/history"')
+    expect(html).toContain('href="/p/lingtai/ticket/159?whole=1"')
     const withoutWatch = renderToStaticMarkup(
       <Standing
         subject={{ ref: '159', title: 'A ticket', url: null, askedGitHub: false }}
@@ -2264,7 +2266,7 @@ describe('the subject, at the top', () => {
         queued={null}
       />,
     )
-    const context = html.slice(html.indexOf('class="tcontext"'), html.indexOf('href="/p/lingtai/ticket/159/history"'))
+    const context = html.slice(html.indexOf('class="tcontext"'), html.indexOf('href="/p/lingtai/ticket/159?whole=1"'))
     expect(context).toContain('>Problem</h2>')
     expect(context).toContain('>Want</h2>')
     expect(context).toContain('>Watch out</h2>')
@@ -2297,12 +2299,12 @@ describe('the subject, at the top', () => {
     for (const html of [a, b]) {
       const panel = html.slice(html.indexOf('class="tcontext"'))
       expect(panel.indexOf('tcontext-more')).toBeGreaterThan(panel.indexOf('>Watch out</h2>'))
-      expect(panel.indexOf('tcontext-more')).toBeLessThan(panel.indexOf('href="/p/lingtai/ticket/159/history"'))
+      expect(panel.indexOf('tcontext-more')).toBeLessThan(panel.indexOf('href="/p/lingtai/ticket/159?whole=1"'))
     }
     expect(classes(draw(base, HELD)).join(' ')).not.toContain('tcontext-field--watch')
     const none = draw('no table here', HELD)
     expect(none).not.toContain('class="tcontext"')
-    expect(none).toContain('href="/p/lingtai/ticket/159/history"')
+    expect(none).toContain('href="/p/lingtai/ticket/159?whole=1"')
   })
 
   it('does not promote malformed, hostile, or long cells into facts', () => {

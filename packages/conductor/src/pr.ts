@@ -31,6 +31,7 @@ import {
   prName,
   prStream,
   catchUpOwed,
+  mergeBackOwed,
   ciVerdict,
   reduceTicket,
   ticketStream,
@@ -78,7 +79,7 @@ import { type LandingLane, landingLane } from './landing-lane.ts'
 import { asError, dropRef, fetchInto, fetchedRef, gitSaid, remoteSha, targetRef } from './pr-git.ts'
 import { outsideStep } from './pr-outside.ts'
 import { type PrSummarizer, summaryStep, topupStep } from './pr-summary.ts'
-import { buildStep, catchUpPersonal, mergeBackOwed, mergePrBack, syncStep } from './pr-sync.ts'
+import { buildStep, catchUpPersonal, mergePrBack, syncStep } from './pr-sync.ts'
 import { type IssueChannel, tellGitHubEffect } from './tell.ts'
 
 /** `git`'s answer in the project's mirror: its exit code (null when it never ran to one) and its stdout, trimmed. */

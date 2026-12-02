@@ -160,7 +160,7 @@ a, a:where(:visited) {
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
 }
-.bar a, .place .view, .tab, .addp, .navlink, .rtab, .sbswitch a, .ld-filter a, .rp-seg a,
+.bar a, .place .view, .tab, .addp, .navlink, .stepper .arr, .chip, .sbswitch a, .ld-filter a, .rp-seg a,
 .ti, .heldlist .ti, .pr-name, .pr-head a, .lmeta, .pr-slip-id, .pr-slip-title, .rp-table td.t a, .eg-n,
 .iss, .ltag, .bk, .lspend, a.btn { text-decoration: none; }
 
@@ -1183,6 +1183,70 @@ details[open] > summary::before { content: "▾"; }
 }
 .standing.onyou { border-left-color: var(--signal); }
 
+/* The task page is two columns under its title (0118 §2, the-board-style.md): the state's panel and the record
+   on the left, the ticket, its figures, where it is and Discussion on the right, which stays in view. Stacked
+   below 1000px, left above right, which is also the tab order. */
+.tcols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+.tleft { display: grid; gap: 0.4rem; min-width: 0; }
+/* Taller than the room, the column scrolls on its own, so Discussion at its foot is never out of reach
+   (`.rfile` below does the same; the footer is itself sticky at the bottom). */
+.tright {
+  position: sticky;
+  top: 12px;
+  display: grid;
+  gap: 12px;
+  align-self: start;
+  min-width: 0;
+  max-height: calc(100vh - 24px - var(--footer-h, 0px));
+  max-height: calc(100dvh - 24px - var(--footer-h, 0px));
+  overflow-y: auto;
+}
+.tright > * { min-width: 0; }
+@media (max-width: 1000px) {
+  .tcols { grid-template-columns: minmax(0, 1fr); }
+  .tright { position: static; max-height: none; overflow-y: visible; }
+}
+/* The right column's blocks are panels. `.tcols` raises these past the per-state `.detail--waiting`/`--framed` `.sticket`/`.swhere` rules further down, which would otherwise strip the panel on blocked, queued and running pages. */
+.tcols .tright .sticket,
+.tcols .tright .ssofar,
+.tcols .tright .swhere {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+.tcols .tright .sticket { gap: 0.85rem; }
+.tright .tcontext, .tright .tcontext:not(:has(> .tcontext-field--watch)) { grid-template-columns: minmax(0, 1fr); }
+.tright .tcontext-field + .tcontext-field { border-left: 0; border-top: 1px solid var(--surface-2); }
+/* The figures as a two-column list. */
+.tright .meters.facts[data-totals] {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 0;
+  background: transparent;
+}
+.tright .meters.facts[data-totals] .meter { padding: 8px 0; }
+.tright .meters.facts[data-totals] .meter + .meter { border-left: 0; }
+.tright .meters.facts[data-totals] .meter:nth-child(n+3) { border-top: 1px solid var(--surface-2); }
+.tright .ssofar > .sec-h { margin: 0; }
+.tright .sdiscussion > .chat {
+  margin-top: 0;
+  min-height: 0;
+  /* The floor is the discussion's fixed parts (about 17.5rem with the input grown to its 12rem bound), because
+     `.chat > *` does not shrink and `overflow: hidden` would clip the Ask and Close buttons on a short viewport; the column scrolls instead. */
+  max-height: max(24rem, min(36rem, calc(100dvh - 10rem)));
+  overflow: hidden;
+}
+
 /* **Running is teal, and it is teal for a reason the palette already gave.**
    A third strong hue is refused at the top of this file, so the choice was
    between the two that exist. Amber is out: it means *you are being waited on*,
@@ -1367,8 +1431,6 @@ details[open] > summary::before { content: "▾"; }
   border: 1px solid var(--rule);
 }
 :is(.detail--waiting, .detail--resolved) .sticket { gap: 0.85rem; margin: 0; }
-.detail--framed .swaiting-head,
-.detail--waiting .swaiting-head { display: grid; gap: 0.75rem; min-width: 0; }
 .detail--waiting .swhere {
   padding: 0;
   border: 0;
@@ -1386,14 +1448,14 @@ details[open] > summary::before { content: "▾"; }
 .detail--waiting .topening { padding: 0; border: 0; }
 .detail--framed .topening > p,
 .detail--waiting .topening > p { margin-bottom: 0; }
-.detail--framed .swaiting-head .segs,
-.detail--waiting .swaiting-head .segs { margin: 0; }
-.detail--framed .swaiting-head .slab,
-.detail--waiting .swaiting-head .slab { font-size: var(--fs-sm); }
-.detail--framed .swaiting-head .sbar,
-.detail--waiting .swaiting-head .sbar { height: 6px; }
-.detail--framed .swaiting-head .snow,
-.detail--waiting .swaiting-head .snow { font-size: var(--fs-sm); }
+.detail--framed .tleft .segs,
+.detail--waiting .tleft .segs { margin: 0; }
+.detail--framed .tleft .slab,
+.detail--waiting .tleft .slab { font-size: var(--fs-sm); }
+.detail--framed .tleft .sbar,
+.detail--waiting .tleft .sbar { height: 6px; }
+.detail--framed .tleft .snow,
+.detail--waiting .tleft .snow { font-size: var(--fs-sm); }
 .detail--waiting .swhere { padding-top: 0.75rem; border-top: 1px solid var(--rule); }
 .detail--waiting .swhere--quiet { padding-top: 0; border-top: 0; }
 .detail--waiting .swhere--quiet .sbody { padding-top: 0; }
@@ -1559,20 +1621,6 @@ details[open] > summary::before { content: "▾"; }
   border: 0;
   background: transparent;
 }
-.detail--waiting .sreading--advised .spair,
-.detail--queued .sreading--advised .spair,
-.detail--running .sreading--advised .spair {
-  min-width: 0;
-  padding-top: 1rem;
-  border-top: 1px solid var(--rule-2);
-}
-.detail--waiting .sreading--advised .chat,
-.detail--queued .sreading--advised .chat,
-.detail--running .sreading--advised .chat {
-  background: transparent;
-  border: 0;
-  padding-inline: 0;
-}
 .detail--queued .sreading--advised .triage-band:last-child { padding-bottom: 0; }
 /* The queued panel's facts: new names, so scoped to the band they sit in. */
 .band-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.8rem 1.5rem; min-width: 0; }
@@ -1660,7 +1708,7 @@ details[open] > summary::before { content: "▾"; }
   .detail--waiting .triage-hunk { grid-template-columns: 2rem minmax(0, 1fr); gap: 0.35rem 0.7rem; }
   .detail--waiting .triage-fixes li > span:last-child,
   .detail--waiting .triage-hunk > :last-child { grid-column: 2; }
-  .detail--waiting .swaiting-head .segs {
+  .detail--waiting .tleft .segs {
     grid-template-columns: repeat(10, minmax(3.5rem, 1fr));
     overflow-x: auto;
     padding-bottom: 0.35rem;
@@ -2226,46 +2274,72 @@ details[open] > summary::before { content: "▾"; }
 
 /* --- the record -----------------------------------------------------------
    Rank 7 (#152, 0118 §2, #885). Everything the first screen does not need, as
-   one tab per subject — the Ticket, then each attempt, newest first. One frame
-   and a hairline under the tab strip; every tab is a link to its own URL and
-   only the open one is in the page. */
+   one attempt at a time, chosen with the stepper. One frame; every control is a
+   link to its own URL and only the open attempt is in the page. */
 .record {
   background: var(--surface);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
 }
-.rtabs {
+/* The attempt stepper (0118 §2, #1654): the top edge of the record. The hairline under it is the body's. */
+.stepper {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  border-bottom: 1px solid var(--rule);
+  gap: 10px;
+  padding: 8px 12px;
 }
-.rtab {
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  padding: 0.55rem 0.85rem;
-  font-family: var(--mono);
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
+.stepper .arr {
+  font: 600 var(--fs-md) var(--mono);
+  color: var(--accent);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius);
+  padding: 0 7px;
+}
+.stepper .arr.off { color: var(--rule-2); }
+.stepper .now { font-weight: 700; font-size: var(--fs-md); }
+.stepper .k { font: var(--fs-2xs) var(--mono); color: var(--muted); }
+.stepper .now .k { font-weight: 400; }
+.stepper .what { font-size: var(--fs-xs); }
+.stepper .what.pass { color: var(--pass); }
+.stepper .what.fail { color: var(--fail); }
+.stepper .what.run { color: var(--accent-ink); }
+.stepper .what.hold { color: var(--held); }
+.stepper .chips { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.chip {
+  font: 600 var(--fs-xs) var(--mono);
+  width: 26px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  border: 1px solid var(--rule-2);
   color: var(--muted);
-  cursor: pointer;
 }
-.rtab:hover { color: var(--ink); }
-/* The selected tab, read off the same attribute a screen reader does rather
-   than a class a click could forget to also set. */
-.rtab[aria-current='page'] { color: var(--ink); border-bottom-color: var(--accent); }
-.rearlier { display: flex; flex-direction: column; }
-.rearlier > summary {
+.chip.pass { border-color: var(--pass); color: var(--pass); }
+.chip.fail { border-color: var(--fail); color: var(--fail); }
+.chip.run { border-color: var(--accent); color: var(--accent-ink); }
+.chip.hold { border-color: var(--held); color: var(--held); }
+.chip[aria-current='page'] { color: var(--surface); }
+.chip.pass[aria-current='page'] { background: var(--pass); }
+.chip.fail[aria-current='page'] { background: var(--fail); }
+.chip.run[aria-current='page'] { background: var(--accent); }
+.chip.hold[aria-current='page'] { background: var(--held); }
+.stepper .earlier { position: relative; }
+.stepper .earlier > summary { cursor: pointer; padding: 0 4px; }
+.stepper .earlierlist {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 1;
   display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  padding: 0.55rem 0.85rem;
-  font-family: var(--mono);
-  color: var(--muted);
-  cursor: pointer;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
 }
-.rearlierlist { display: flex; flex-direction: column; }
+.record > .rbody { border-top: 1px solid var(--rule); }
 /* One attempt's tab: a summary line, its steps, then five closed sections. */
 /* Capped for the reason `.swhy` gives (above, "The track is capped"): an `auto`
    track is as wide as its longest `pre`, so `.sraw` never gets to scroll. A new
@@ -2283,24 +2357,6 @@ details[open] > summary::before { content: "▾"; }
 }
 .asechead { margin: 0.2rem 0 0; }
 .asec > summary { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.15rem 0; font-size: var(--fs-xs); }
-.rname {
-  font-size: var(--fs-sm);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-/* The tab's one fact, at the right of its own button. A ticket title is the
-   longest of them and is clipped here rather than widening the tab strip. */
-.rfact {
-  margin-left: auto;
-  min-width: 0;
-  max-width: 24ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-sm);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
 /* Capped for the reason `.swhy` gives; see `.atab`. */
 .rbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; padding: 0.85rem; scroll-margin-top: 1rem; }
 .rbody[hidden] { display: none; }
@@ -2638,6 +2694,11 @@ details[open] > summary::before { content: "▾"; }
   color: inherit;
 }
 .history summary:hover { background: var(--surface); }
+/* The right column is 360px at every viewport above the stack breakpoint, so the events panel there is stacked by
+   its container and not by the viewport: the five desktop tracks total more than the column and would clip the
+   actor and type. */
+.tevents .history summary { grid-template-columns: 1rem 1fr; gap: 0.1rem 0.75rem; padding: 0.5rem 0; }
+.tevents .history summary > span { grid-column: 2; }
 .history .when { color: var(--muted); font-variant-numeric: tabular-nums; }
 /* The age, beside the stamp rather than instead of it: the stamp is what a
    finding cites and the age is what a reader actually asks. */
@@ -3442,19 +3503,21 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 @media (max-width: 900px) { .pr-cols { grid-template-columns: 1fr; } }
 
 /* The task page's *on your branch* part (#1323). */
-/* The panel is #1515's frame: the graph on the left, the facts on the right (#1513). */
+/* The panel is #1515's frame: the facts, then the graph behind a disclosure, in the right column (#1513). */
 .obs {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--surface);
   min-width: 0;
 }
-.obs-sketch { width: 100%; height: auto; padding: 16px 20px; box-sizing: border-box; }
+.obs-sketch { width: 100%; min-width: 680px; height: auto; padding: 16px 20px; box-sizing: border-box; }
 .obs-box { fill: none; stroke: var(--pr-teal); stroke-width: 1.5; }
 .obs-ring { fill: none; stroke: var(--pr-amber); stroke-width: 2; }
-.obs-side { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 16px 20px; border-left: 1px solid var(--surface-2); }
+.obs-side { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 16px 20px; }
+.obs-pic { border-top: 1px solid var(--surface-2); min-width: 0; overflow-x: auto; }
+.obs-pic > summary { padding: 8px 20px; cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
 .obs-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; font-size: var(--fs-md); }
 .obs-facts dt { color: var(--muted); font-size: var(--fs-sm); }
 .obs-facts dd { margin: 0; overflow-wrap: anywhere; color: var(--ink); }
@@ -3467,10 +3530,6 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .obs-tag--off { background: var(--fail-soft); color: var(--fail); }
 /* The panel's own border divides the section, so the sentence's rule goes. */
 .swhere:has(> .obs) > .sbody { border-top: 0; padding-top: 0; }
-@media (max-width: 46rem) {
-  .obs { grid-template-columns: minmax(0, 1fr); }
-  .obs-side { border-left: 0; border-top: 1px solid var(--surface-2); }
-}
 
 /* The error page (#1573, the-board-style.md § Error pages): one centred column for a 404, a 500 and a 503. */
 .errpage { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 560px; margin: 0 auto; padding: 48px 16px; text-align: center; }
@@ -3486,6 +3545,32 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .errhelp { padding: 0 12px; }
 .errhelp ul { margin: 6px 0; padding-left: 18px; }
 .errfacts { margin: 0; padding: 8px 12px 10px; font: var(--fs-2xs)/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+
+/* An attempt: one line of what it was, a row per step, one record row (#1655, 0118 §2). */
+.ahead { display: flex; gap: 16px; padding: 8px 0; border-top: 1px solid var(--surface-2); border-bottom: 1px solid var(--surface-2); font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-2); flex-wrap: wrap; align-items: baseline; }
+.ahead .why { font-family: var(--sans); color: var(--muted); }
+.steprows { display: grid; }
+.srow { border-top: 1px solid var(--surface-2); font-size: var(--fs-sm); color: var(--ink-2); }
+.srow > summary { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; cursor: pointer; list-style: none; }
+.srow > summary::before { content: "▸"; font-size: var(--fs-2xs); color: var(--muted); width: 8px; }
+.srow[open] > summary::before { content: "▾"; }
+.srow .n { font-family: var(--mono); font-weight: 600; font-size: var(--fs-sm); width: 76px; flex: none; }
+.srow .n.pass { color: var(--pass); }
+.srow .n.fail { color: var(--fail); }
+.srow .n.hold { color: var(--hold, var(--muted)); }
+.srow .said1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chips2 { margin-left: auto; display: flex; gap: 4px; flex: none; }
+.c2 { font-family: var(--mono); font-size: var(--fs-2xs); padding: 0 5px; border-radius: var(--radius); color: var(--pass); background: var(--pass-soft); }
+.c2.fail { color: var(--fail); background: transparent; border: 1px solid var(--fail); }
+.steprows .silent { margin: 0; padding: 8px 0; border-top: 1px solid var(--surface-2); font-size: var(--fs-sm); color: var(--muted); }
+.rec-tabs { display: flex; gap: 18px; padding: 8px 0; font-size: var(--fs-sm); color: var(--muted); border-top: 1px solid var(--rule); align-items: baseline; flex-wrap: wrap; }
+.rec-tabs b { color: var(--ink-2); font-weight: 600; margin-right: 4px; }
+.rec-tabs small { font-family: var(--mono); font-size: var(--fs-2xs); }
+.rec-tabs .lbl { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.rec-entry { background: none; border: 0; padding: 0; font: inherit; color: inherit; }
+button.rec-entry { cursor: pointer; }
+button.rec-entry[aria-expanded="true"] b { color: var(--signal, var(--ink)); text-decoration: underline; }
+.rec-body { padding: 8px 0 0; }
 
 /* /report (#689). Everything is prefixed `rp-`; series wear --s1..--s4 and
    --muted, never the board's state hues. */
@@ -3780,7 +3865,6 @@ svg.mode-graph text { font-size: var(--fs-xs); }
   border: 1px solid var(--rule);
   border-radius: var(--radius);
 }
-.standing > .meters.facts[data-totals] { margin-bottom: 0.35rem; }
 .meters.facts[data-totals] .meter { min-width: 0; padding: 12px 16px; }
 .meters.facts[data-totals] .meter + .meter { border-left: 1px solid var(--surface-2); }
 .meters.facts[data-totals] .meter dt { font-weight: 600; letter-spacing: 0.08em; }

@@ -118,7 +118,7 @@ function fake(files: Record<string, string | Error>) {
   return { client, asked, atHead, heads: () => heads }
 }
 
-const render = (run: AttemptView) => renderToStaticMarkup(<Attempt run={run} />)
+const render = (run: AttemptView) => renderToStaticMarkup(<Attempt run={run} open="recipe" />)
 
 beforeEach(() => forgetAttemptRecipes())
 

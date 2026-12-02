@@ -302,7 +302,8 @@ describe('a ticket the log has nothing on (#1620)', () => {
       queued: null,
     }))
     const html = await drawn()
-    expect(html).toContain('<p id="the-page">the ticket page</p>')
+    // A ticket with no attempt has no record, and the child page is drawn inside the record (#1653).
+    expect(html).toContain('class="tright"')
     expect(html).toContain('Not in Lingtai yet')
     expect(html).not.toContain('Nothing on ticket')
   })
