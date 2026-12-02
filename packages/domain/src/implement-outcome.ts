@@ -270,10 +270,11 @@ export function unquoteGitPath(line: string): string {
   for (let i = 0; i < body.length; i++) {
     const c = body[i]!
     if (c !== '\\') {
-      // A whole code point, so a literal supplementary character is not split into lone surrogates.
-      const ch = String.fromCodePoint(body.codePointAt(i)!)
-      bytes.push(...new TextEncoder().encode(ch))
-      i += ch.length - 1
+      // The run up to the next escape is encoded whole, so a supplementary character is never split in two.
+      const end = body.indexOf('\\', i)
+      const run = body.slice(i, end === -1 ? body.length : end)
+      bytes.push(...new TextEncoder().encode(run))
+      i += run.length - 1
       continue
     }
     const octal = /^[0-7]{3}/.exec(body.slice(i + 1))
@@ -285,7 +286,6 @@ export function unquoteGitPath(line: string): string {
       i += 1
     } else bytes.push(92)
   }
-  // `ignoreBOM`: a leading U+FEFF is part of the name, not a byte-order mark to drop.
   return new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array(bytes))
 }
 
