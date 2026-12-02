@@ -234,7 +234,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
                 verdict: 'passed',
                 evidence: `acceptance not passed\n${failed.evidence}`,
                 findings: [],
-                acceptance: notPassed('red', path, null, useCases),
+                acceptance: notPassed(spec.environment, 'red', path, null, useCases),
               }
             : failed
 
@@ -247,9 +247,9 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             ? ({
                 verdict: 'passed',
                 // Nothing in this tree records the agent's reason yet (#1646 writes the script): the slot is the field.
-                evidence: `no acceptance script: the acceptance agent gave no reason (${path})`,
+                evidence: `no acceptance script: no reason is recorded (${path})`,
                 findings: [],
-                acceptance: notPassed('no-script', path, null, []),
+                acceptance: notPassed(spec.environment, 'no-script', path, null, []),
               } satisfies ActionResult)
             : ({ verdict: 'failed', evidence: `no script was written at ${path}`, findings: [] } satisfies ActionResult)
         }
@@ -352,12 +352,14 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
 }
 
 function notPassed(
+  environment: string,
   why: AcceptanceNotPassed['why'],
   scriptPath: string,
   reason: string | null,
   useCases: readonly VerifyUseCaseRead[],
 ): AcceptanceNotPassed {
   return {
+    environment,
     why,
     scriptPath,
     reason,

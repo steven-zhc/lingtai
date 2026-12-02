@@ -136,7 +136,7 @@ export interface PrPorts {
       readonly open: boolean | null
       readonly spend: number | null
       /** What its landing pass's `build` recorded about acceptance (#1658); `'unread'` where that could not be read. Absent: nothing known. */
-      readonly acceptance?: AcceptanceNotPassed | null | 'unread'
+      readonly acceptance?: readonly AcceptanceNotPassed[] | null | 'unread'
     }[]
   >
   /**
@@ -398,6 +398,17 @@ export const describePr = (
   project: string,
   n: number,
 ): Effect.Effect<{ title: string; body: string }, Error> =>
+  describeRead(ports, project, n).pipe(Effect.map(({ title, body }) => ({ title, body })))
+
+/**
+ * `describePr` and whether every fact it needed was read. **A description with an unread fact in it is for a person to
+ * see and is never taken as what the PR should say** (#1658): it is not recorded as pushed, so the next serve reads again.
+ */
+const describeRead = (
+  ports: PrPorts,
+  project: string,
+  n: number,
+): Effect.Effect<{ title: string; body: string; unread: boolean }, Error> =>
   Effect.gen(function* () {
     const state = yield* readPr(project, n, ports.store)
     const tickets = state?.tickets ?? []
@@ -406,7 +417,8 @@ export const describePr = (
       tickets.map((t) => t.ticket),
     )
     const recipe = yield* ports.recipe(project)
-    return prDescription({
+    const unread = facts.some((f) => f.acceptance === 'unread')
+    const described = prDescription({
       title: state?.summary?.title ?? null,
       summary: state?.summary?.text ?? null,
       ticketsAreIssues: ticketSourceOf(recipe) === 'github',
@@ -415,6 +427,7 @@ export const describePr = (
         return { ...t, open: read?.open ?? null, acceptance: read?.acceptance ?? null }
       }),
     })
+    return { ...described, unread }
   })
 
 /** What names a description: the hash of the title and the body, so one that has not changed is not pushed again. */
@@ -435,7 +448,13 @@ export const pushDescription = (ports: PrPorts, project: string, n: number): Eff
     const recipe = yield* ports.recipe(project)
     // On a remote that is not GitHub there is nothing to push to: `lingtai pr` prints the description.
     if (prHostOf(recipe) !== 'github') return
-    const described = yield* describePr(ports, project, n)
+    const described = yield* describeRead(ports, project, n)
+    if (described.unread) {
+      ports.log?.(
+        `pr ${project} PR #${state.host.number}: a ticket's acceptance could not be read; the description is owed still`,
+      )
+      return
+    }
     const hash = descriptionHash(described)
     if (hash !== state.descriptionPushed) {
       const github = yield* ports.github(project)
@@ -523,7 +542,9 @@ const openStep: PrStep = {
       if ('kind' in found) return found
       if (found.pulls[0] !== undefined) return existing('existing', found.pulls[0])
 
-      const described = yield* describePr(ports, project, n)
+      const described = yield* describeRead(ports, project, n)
+      // A body with an unread fact in it is not what the PR should open with: try again at the next serve (#1658).
+      if (described.unread) return { kind: 'again' } as StepAnswer
       const opened = yield* github
         .openDraftPull({ title: described.title, head: prBranch, base: recipe.branch.main, body: described.body })
         .pipe(

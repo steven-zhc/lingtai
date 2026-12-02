@@ -133,7 +133,10 @@ export function livePrPorts(
    * `StepEnded`, off the pass's own stream, read by `acceptanceNotPassedOf`. Null where the ticket has no pass or no
    * `build` on record; **`'unread'` where a read fails**, because an unreadable record is never taken as a pass.
    */
-  const acceptanceOf = (project: string, ticket: string): Effect.Effect<AcceptanceNotPassed | null | 'unread'> =>
+  const acceptanceOf = (
+    project: string,
+    ticket: string,
+  ): Effect.Effect<readonly AcceptanceNotPassed[] | null | 'unread'> =>
     Effect.gen(function* () {
       const claims = yield* Effect.tryPromise({ try: () => store.read(ticketStream(project, ticket)), catch: asError })
       const runId = claims
@@ -143,7 +146,7 @@ export function livePrPorts(
         .at(-1)
       if (runId === undefined) return null
       const events = yield* Effect.tryPromise({ try: () => store.read(runId), catch: asError })
-      let found: AcceptanceNotPassed | null = null
+      let found: AcceptanceNotPassed[] | null = null
       for (const e of events) {
         if (e.type !== 'StepEnded') continue
         const ended = StepEnded.safeParse(e.data)

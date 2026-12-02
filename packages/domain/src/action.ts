@@ -34,6 +34,8 @@ export type WaitId = z.infer<typeof WaitId>
  * `reason` is `null` where nothing recorded one. A screenshot is an absolute path, not a URL.
  */
 export const AcceptanceNotPassed = z.object({
+  /** The `verify.environments` name it ran in: a ticket may carry several `verify` actions, one flag each. */
+  environment: z.string(),
   why: z.enum(['red', 'no-script']),
   scriptPath: z.string(),
   reason: z.string().nullable(),
@@ -484,15 +486,15 @@ export function reviewSummaryOf(
 }
 
 /**
- * Whether the acceptance script passed without being green at this step (#1658): the last `verdict` action that
- * carries it. `null` when none does. Every reader calls this and none walks the actions itself.
+ * Every acceptance that passed without being green at this step (#1658): one per `verify` action that carries it, in the
+ * order they ran. Empty when none does. Every reader calls this and none walks the actions itself.
  */
-export function acceptanceNotPassedOf(outcome: StepOutcome): AcceptanceNotPassed | null {
-  let found: AcceptanceNotPassed | null = null
+export function acceptanceNotPassedOf(outcome: StepOutcome): AcceptanceNotPassed[] {
+  const found: AcceptanceNotPassed[] = []
   for (const action of outcome.actions) {
     if (action.yields === 'verdict' && action.result._tag === 'Completed') {
       const a = action.result.assessment.acceptance
-      if (a !== undefined) found = a
+      if (a !== undefined) found.push(a)
     }
   }
   return found

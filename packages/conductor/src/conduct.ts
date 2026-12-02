@@ -344,7 +344,13 @@ import {
 } from './sandbox-record.ts'
 import { smokeWhere as smokeWhereOf } from './smoke-where.ts'
 import { stepsResolved } from './steps-resolved.ts'
-import { type RefChannel, admitAcceptanceEffect, tellGitHubAboutEffect, tellGitHubEffect } from './tell.ts'
+import {
+  type RefChannel,
+  admitAcceptanceEffect,
+  briefAfterAdmit,
+  tellGitHubAboutEffect,
+  tellGitHubEffect,
+} from './tell.ts'
 import { githubTicketStore, type Tickets } from './ticket-store.ts'
 import {
   claimTicketEffect,
@@ -6058,7 +6064,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   })
                   if (told === null) return
                   // The decision `verify` reads is the one recorded here, not the claim's own read of the labels.
-                  if (!('unread' in told)) ticketIsBrief = told.decided.mode === 'brief'
+                  // A read that failed recorded an unknown mode, and unknown is `spec`: the claim's label is not kept.
+                  ticketIsBrief = briefAfterAdmit(told)
                   const data =
                     'unread' in told
                       ? { mode: null, by: 'unread', found: [], reason: null, write: null, error: told.error }

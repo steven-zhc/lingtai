@@ -18,7 +18,7 @@ export interface DescribedTicket {
    * Acceptance that passed without being green (#1658), null where it was green or nothing was recorded, `'unread'`
    * where the log could not be read: an unreadable record is listed, never taken as a pass.
    */
-  readonly acceptance?: AcceptanceNotPassed | null | 'unread'
+  readonly acceptance?: readonly AcceptanceNotPassed[] | null | 'unread'
 }
 
 export interface DescribedPr {
@@ -43,22 +43,33 @@ const summarySection: PrSection = (pr) => (hasSummary(pr) ? (pr.summary ?? '').t
 const label = (t: DescribedTicket, pr: DescribedPr): string =>
   pr.ticketsAreIssues && isGithubTicket(t.ticket) ? `#${t.ticket}` : t.ticket
 
+/** A screenshot as a reader on the code host can use it: a link where it is one, else said to be on the machine. */
+const shotOf = (screenshot: string): string =>
+  /^https?:\/\//.test(screenshot)
+    ? `[screenshot](${screenshot})`
+    : `screenshot (on the conducting machine, not linked): \`${screenshot}\``
+
 /** What the person reading the PR must see first (0132 §8): a ticket that landed with its acceptance not passed. */
 const acceptanceSection: PrSection = (pr) => {
-  const flagged = pr.tickets.filter((t) => t.acceptance !== null && t.acceptance !== undefined)
+  const flagged = pr.tickets.filter((t) => t.acceptance === 'unread' || (t.acceptance ?? []).length > 0)
   if (flagged.length === 0) return null
   const blocks = flagged.map((t) => {
-    const a = t.acceptance
-    if (a === 'unread' || a === null || a === undefined) return `- ${label(t, pr)} — acceptance could not be read`
-    const head =
-      a.why === 'no-script'
-        ? `${label(t, pr)} — no acceptance script: ${a.reason ?? 'the acceptance agent gave no reason'}`
-        : `${label(t, pr)} — acceptance not passed`
-    const lines = a.useCases.map(
-      (u) =>
-        `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — screenshot: \`${u.screenshot}\``}`,
-    )
-    return [`- ${head}`, ...lines].join('\n')
+    const all = t.acceptance
+    if (all === 'unread' || all === null || all === undefined) return `- ${label(t, pr)} — acceptance could not be read`
+    return all
+      .map((a) => {
+        const env = all.length > 1 ? ` (${a.environment})` : ''
+        const head =
+          a.why === 'no-script'
+            ? `${label(t, pr)}${env} — no acceptance script: ${a.reason ?? 'no reason is recorded'}`
+            : `${label(t, pr)}${env} — acceptance not passed`
+        const lines = a.useCases.map(
+          (u) =>
+            `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot)}`}`,
+        )
+        return [`- ${head}`, ...lines].join('\n')
+      })
+      .join('\n')
   })
   return ['**Acceptance not passed**', ...blocks].join('\n')
 }
