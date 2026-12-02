@@ -43,7 +43,7 @@ lingtai pr
 ```
 
 ```text
-draft: 3 ticket(s) landed on lingtai-base
+Next PR: 3 ticket(s) landed on lingtai-base
 ```
 
 The draft is the project's next PR, not yet submitted. It holds the tickets
