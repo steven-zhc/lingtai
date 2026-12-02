@@ -390,10 +390,19 @@ export interface GitHub {
   checkRunsAt(sha: string): E<readonly CheckRun[]>
 
   /**
-   * A workflow job, its steps and their conclusions (#1609). Needs the App's `actions` permission at `read`, which 0.16
-   * does not ask for (#1632 adds it): until then a 403 is `PermissionDenied` naming `actions`. Bounded at 60 s per attempt.
+   * A workflow job, its steps and their conclusions (#1609). Needs the App's `actions` permission at `read`; a 403 is
+   * `PermissionDenied` naming `actions`. Bounded at 60 s per attempt.
    */
   job(id: number): E<JobRun>
+
+  /**
+   * Re-runs the failed jobs of a workflow run (#1632): `POST /actions/runs/{runId}/rerun-failed-jobs`; any 2xx is
+   * success, with or without a body. Needs `actions: write`: a 403 that is not a rate limit is `PermissionDenied` naming
+   * `actions` at `write`, except GitHub's *not completed* 403 for a run still in progress, which is passed on with
+   * GitHub's message (a permission page would be the wrong place to send a person). 422 and 5xx fail with their status.
+   * Bounded at 60 s per attempt; a POST that timed out may already have been accepted, so a timeout means *unknown*.
+   */
+  rerunFailedJobs(runId: number): E<void>
 
   /** A check run's annotations, the first 50 (#1609). Needs `checks: read`; a 403 names `checks`. Bounded at 60 s. */
   annotations(checkRunId: number): E<readonly CheckAnnotation[]>
@@ -844,7 +853,7 @@ export const makeGitHub = (
           ),
         )
 
-      /** One attempt bounded at 60 s, inside the rate-limit lock so a wait for a limit is not counted as a timeout. */
+      /** One attempt (a read or a write) bounded at 60 s, inside the rate-limit lock so a wait for a limit is not counted as a timeout. */
       const bounded = <T>(path: string, call: (t: string) => E<T>): E<T> =>
         locking(
           Effect.tapError(
@@ -892,6 +901,17 @@ export const makeGitHub = (
           call,
           (err) => err.status === 403 && !isRateLimited(err),
           (err) => Effect.fail(new PermissionDenied(err, permission, 'read', isGh(auth) ? 'gh' : 'app')),
+        )
+
+      /**
+       * A 403 that is a missing `actions` permission at `write` is `PermissionDenied`; a rate limit is passed on, and so
+       * is a 403 whose message says the run is not completed (the wording is GitHub's, not ours).
+       */
+      const asActionsWrite = <A>(call: E<A>): E<A> =>
+        Effect.catchIf(
+          call,
+          (err) => err.status === 403 && !isRateLimited(err) && !/not completed/i.test(err.message),
+          (err) => Effect.fail(new PermissionDenied(err, 'actions', 'write', isGh(auth) ? 'gh' : 'app')),
         )
 
       /** A 403 that is a missing `actions` or `checks` permission at `read` is `PermissionDenied`; a rate limit is passed on. */
@@ -1242,6 +1262,11 @@ export const makeGitHub = (
               conclusion: typeof st['conclusion'] === 'string' ? st['conclusion'] : null,
             })),
           } satisfies JobRun
+        }),
+
+        rerunFailedJobs: Effect.fn('github.rerunFailedJobs')(function* (runId: number) {
+          const path = `${repoPath}/actions/runs/${runId}/rerun-failed-jobs`
+          yield* asActionsWrite(bounded<unknown>(path, (t) => githubJson('POST', path, t)))
         }),
 
         annotations: Effect.fn('github.annotations')(function* (checkRunId: number) {

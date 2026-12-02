@@ -78,9 +78,26 @@ describe('permissionGaps', () => {
       ),
     ).toEqual([
       { name: 'workflows', need: 'write', have: 'none' },
+      { name: 'actions', need: 'write', have: 'none' },
       { name: 'checks', need: 'read', have: 'none' },
       { name: 'statuses', need: 'read', have: 'none' },
     ])
+  })
+
+  it('names actions when an installation grants the seven old permissions only', () => {
+    expect(
+      permissionGaps(
+        installed({
+          issues: 'write',
+          contents: 'write',
+          pull_requests: 'write',
+          workflows: 'write',
+          checks: 'read',
+          statuses: 'read',
+          metadata: 'read',
+        }),
+      ).map(({ name, need, have }) => ({ name, need, have })),
+    ).toEqual([{ name: 'actions', need: 'write', have: 'none' }])
   })
 
   it('sends the owner to the App page before the installation page, with fallbacks for both', () => {
@@ -100,6 +117,7 @@ describe('permissionGaps', () => {
           contents: 'write',
           pull_requests: 'write',
           workflows: 'write',
+          actions: 'write',
           checks: 'read',
           statuses: 'read',
           metadata: 'read',
@@ -117,7 +135,14 @@ describe('permissionGaps', () => {
   it('names each missing permission, what it has, and what it is for', () => {
     const gaps = permissionGaps(installed({ issues: 'read', contents: 'write', metadata: 'read' }))
 
-    expect(gaps.map((g) => g.name).sort()).toEqual(['checks', 'issues', 'pull_requests', 'statuses', 'workflows'])
+    expect(gaps.map((g) => g.name).sort()).toEqual([
+      'actions',
+      'checks',
+      'issues',
+      'pull_requests',
+      'statuses',
+      'workflows',
+    ])
     const issues = gaps.find((g) => g.name === 'issues')!
     expect(issues.have).toBe('read')
     expect(issues.need).toBe('write')
@@ -133,6 +158,7 @@ describe('permissionGaps', () => {
           contents: 'write',
           pull_requests: 'write',
           workflows: 'write',
+          actions: 'write',
           checks: 'write',
           statuses: 'write',
           metadata: 'write',

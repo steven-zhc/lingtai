@@ -73,7 +73,7 @@ export function runsOnPullRequest(source: string): boolean {
 export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape {
   const { github, git } = deps
   return {
-    capabilities: { trigger: 'on-push', canRerun: false, canReadLogs: true },
+    capabilities: { trigger: 'on-push', canRerun: true, canReadLogs: true },
     detect: (head) =>
       Effect.gen(function* () {
         const listed = yield* git(['ls-tree', '-z', '--name-only', head.sha, '.github/workflows/'])
@@ -104,9 +104,7 @@ export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape 
           url: r.url,
           startedAt: asDate(r.startedAt),
           endedAt: asDate(r.completedAt),
-          // Listing a run's uploaded artifacts, and reading a job and its log, need the App's `actions` permission, which
-          // 0.16 does not ask for: reading is #1609 and re-running is #1632, which adds `actions: write` with its code.
-          // Until then the check's `details_url` is its log link only.
+          // Listing a run's uploaded artifacts is not built: the check's `details_url` is its log link only.
           artifacts: r.detailsUrl === '' ? [] : [{ kind: 'log' as const, name: 'log', url: r.detailsUrl }],
         }))
         // `total_count: 0` is *no statuses*: the combined state reads `pending` then, and that is not a check.
@@ -116,6 +114,27 @@ export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape 
           }
         }
         return { checks }
+      }),
+    rerun: (checks) =>
+      Effect.gen(function* () {
+        const ids = checks.flatMap((c) => (c.id === undefined ? [] : [Number(c.id)]))
+        if (ids.length === 0) return yield* Effect.fail(new Error('nothing here can be re-run'))
+        // Read every job first: a read that fails re-runs nothing.
+        const jobs = yield* Effect.forEach(ids, (id) => github.job(id))
+        const runs = new Set<number>()
+        for (const j of jobs) {
+          if (j.runId === 0) return yield* Effect.fail(new Error(`the job names no run (job ${j.id})`))
+          runs.add(j.runId)
+        }
+        const accepted: number[] = []
+        for (const run of runs) {
+          yield* Effect.mapError(github.rerunFailedJobs(run), (e) =>
+            accepted.length === 0
+              ? e
+              : new Error(`re-ran run ${accepted.join(', ')}; run ${run}: ${e.message}`, { cause: e }),
+          )
+          accepted.push(run)
+        }
       }),
     failureOf: (check) =>
       Effect.gen(function* () {

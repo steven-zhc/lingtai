@@ -37,6 +37,12 @@ export interface CiProviderShape {
    * that fails fails with its reason. Defined when `capabilities.canReadLogs` is true.
    */
   failureOf?(check: CiCheck): Effect.Effect<CiFailure | null, Error>
+  /**
+   * Re-runs the failed jobs of the runs `checks` belong to, once per run (#1632). Defined when `capabilities.canRerun`
+   * is true. Fails with its reason, and never reads as success when nothing could be re-run. A failure after some runs
+   * were accepted names them; a timeout means *unknown*, not *not started*: GitHub may have accepted the request.
+   */
+  rerun?(checks: readonly CiCheck[]): Effect.Effect<void, Error>
 }
 
 export class CiProvider extends Context.Service<CiProvider, CiProviderShape>()('@lingtai/conductor/CiProvider') {}
