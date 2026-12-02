@@ -2686,6 +2686,11 @@ details[open] > summary::before { content: "▾"; }
   color: inherit;
 }
 .history summary:hover { background: var(--surface); }
+/* The right column is 360px at every viewport above the stack breakpoint, so the events panel there is stacked by
+   its container and not by the viewport: the five desktop tracks total more than the column and would clip the
+   actor and type. */
+.tevents .history summary { grid-template-columns: 1rem 1fr; gap: 0.1rem 0.75rem; padding: 0.5rem 0; }
+.tevents .history summary > span { grid-column: 2; }
 .history .when { color: var(--muted); font-variant-numeric: tabular-nums; }
 /* The age, beside the stamp rather than instead of it: the stamp is what a
    finding cites and the age is what a reader actually asks. */

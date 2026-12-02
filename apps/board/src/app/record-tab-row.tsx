@@ -1,8 +1,8 @@
 'use client'
 
 /**
- * The record's tab row: the Ticket, then one tab per attempt, newest first
- * (0118 §2, #885). Every tab is a link to its own URL, so each opens without
+ * The record's tab row: one tab per attempt, newest first
+ * (0118 §2, #885, #1653). Every tab is a link to its own URL, so each opens without
  * JavaScript and a tab switch renders only the child segment.
  *
  * **The visible set is decided here, on the client.** The layout does not
@@ -15,7 +15,7 @@ import Link from 'next/link'
 import { useSelectedLayoutSegments } from 'next/navigation'
 import { useEffect } from 'react'
 
-import { tabPath, ticketPath } from '@/lib/paths'
+import { tabPath, ticketPanelPath, ticketPath } from '@/lib/paths'
 import { attemptOfSegment, sameTab, tabOfFragment, visibleAttempts, type TabKey } from '@/lib/tabs'
 
 export interface AttemptTabFact {
@@ -29,10 +29,8 @@ export interface AttemptTabFact {
 }
 
 /** The tab the router has selected; the default's key at `/p/<project>/ticket/<n>`. */
-function selectedOf(segments: readonly string[] | null, fallback: TabKey): TabKey {
+function selectedOf(segments: readonly string[] | null, fallback: TabKey | null): TabKey | null {
   const [kind, n] = segments ?? []
-  if (kind === 'ticket') return 'ticket'
-  if (kind === 'sandbox') return 'sandbox'
   const attempt = kind === 'attempt' && n !== undefined ? attemptOfSegment(n) : null
   return attempt === null ? fallback : { attempt }
 }
@@ -41,16 +39,13 @@ export function RecordTabRow({
   taskId,
   attempts,
   deciding,
-  events,
   fallback,
 }: {
   taskId: string
   attempts: readonly AttemptTabFact[]
   deciding: number | null
-  /** The ticket stream's event count: the Ticket tab's fact. */
-  events: number
   /** The tab `/p/<project>/ticket/<n>` itself shows — the same function the default page uses. */
-  fallback: TabKey
+  fallback: TabKey | null
 }) {
   const selected = selectedOf(useSelectedLayoutSegments(), fallback)
   const { shown, earlier } = visibleAttempts({ attempts: attempts.map((a) => a.attempt), deciding, selected })
@@ -58,11 +53,11 @@ export function RecordTabRow({
 
   const link = (key: TabKey, name: string, fact: string | null, factTitle?: string) => (
     <Link
-      key={typeof key === 'string' ? key : key.attempt}
+      key={key.attempt}
       href={tabPath(taskId, key)}
       scroll={false}
       className="rtab"
-      aria-current={sameTab(key, selected) ? 'page' : undefined}
+      aria-current={selected !== null && sameTab(key, selected) ? 'page' : undefined}
     >
       <span className="rname">{name}</span>
       {fact ? (
@@ -79,8 +74,6 @@ export function RecordTabRow({
 
   return (
     <nav className="rtabs" aria-label="The record">
-      {link('ticket', 'Ticket', events === 0 ? null : `${events} event${events === 1 ? '' : 's'}`)}
-      {link('sandbox', 'Sandbox', null)}
       {shown.map(attemptLink)}
       {earlier.length === 0 ? null : (
         <details className="rearlier">
@@ -106,7 +99,13 @@ export function LegacyFragment({ taskId }: { taskId: string }) {
     const translate = () => {
       const tab = tabOfFragment(window.location.hash)
       if (tab === null) return
-      window.location.replace(tab === 'default' ? ticketPath(taskId) : tabPath(taskId, tab))
+      window.location.replace(
+        tab === 'default'
+          ? ticketPath(taskId)
+          : tab === 'whole'
+            ? ticketPanelPath(taskId, 'whole')
+            : tabPath(taskId, tab),
+      )
     }
     translate()
     // A hash-only navigation on an open page fires `hashchange` and no mount.

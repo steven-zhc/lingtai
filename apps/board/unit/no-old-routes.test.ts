@@ -69,3 +69,79 @@ describe('an old board address is not a page (#1501)', () => {
     expect(deep.headers.get('x-middleware-request-x-lingtai-path')).toBe('/p/x/t/1')
   })
 })
+
+describe('the Ticket and Sandbox routes are gone and their addresses move (#1653)', () => {
+  const at = (path: string) => proxy(new NextRequest(new URL(path, 'http://board.test')))
+  const to = (path: string) => {
+    const res = at(path)
+    const location = res.headers.get('location')
+    return { status: res.status, location: location === null ? null : location.replace('http://board.test', '') }
+  }
+
+  it('resolves no page for /history or /sandbox, and still the ticket page and an attempt', () => {
+    expect(resolves(['p', 'lingtai', 'ticket', '1', 'history'])).toBe(false)
+    expect(resolves(['p', 'lingtai', 'ticket', '1', 'sandbox'])).toBe(false)
+    expect(resolves(['p', 'lingtai', 'ticket', '1', 'attempt', '2'])).toBe(true)
+  })
+
+  it('sends /history to the ticket with the whole ticket open, and /history?events=1 to its events', () => {
+    expect(to('/p/lingtai/ticket/7/history')).toEqual({ status: 307, location: '/p/lingtai/ticket/7?whole=1' })
+    expect(to('/p/lingtai/ticket/7/history?events=1')).toEqual({
+      status: 307,
+      location: '/p/lingtai/ticket/7?events=1',
+    })
+  })
+
+  it('sends /sandbox?attempt=k to that attempt with its Recipe open', () => {
+    expect(to('/p/lingtai/ticket/7/sandbox?attempt=3')).toEqual({
+      status: 307,
+      location: '/p/lingtai/ticket/7/attempt/3?recipe=1',
+    })
+  })
+
+  it('sends /sandbox with no attempt, or one that does not parse, to the default attempt with its Recipe open', () => {
+    for (const path of [
+      '/p/lingtai/ticket/7/sandbox',
+      '/p/lingtai/ticket/7/sandbox?attempt=x',
+      '/p/lingtai/ticket/7/sandbox?attempt=0',
+    ]) {
+      expect(to(path), path).toEqual({ status: 307, location: '/p/lingtai/ticket/7?recipe=1' })
+    }
+  })
+
+  it('leaves every other ticket address alone', () => {
+    for (const path of ['/p/lingtai/ticket/7', '/p/lingtai/ticket/7/attempt/2', '/p/lingtai/ticket/7/history/x']) {
+      expect(at(path).headers.get('location'), path).toBeNull()
+    }
+  })
+})
+
+describe('the ticket page’s panel slots (#1653)', () => {
+  const TICKET = new URL('../src/app/p/[project]/ticket/[n]/', import.meta.url)
+  const dirs = (dir: URL) => readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())
+  const pagesUnder = (dir: URL, at = ''): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() && !e.name.startsWith('@')
+        ? pagesUnder(new URL(`${e.name}/`, dir), `${at}/${e.name}`)
+        : e.isFile() && e.name === 'page.tsx'
+          ? [at]
+          : [],
+    )
+  const slots = dirs(TICKET).filter((e) => e.name.startsWith('@'))
+
+  it('has the two slots', () => {
+    expect(slots.map((s) => s.name).sort()).toEqual(['@events', '@whole'])
+  })
+
+  // Next rejects a slot with no `default.tsx` at build time, and only the integration half runs the build.
+  it('gives every slot a default.tsx', () => {
+    for (const slot of slots) expect(readdirSync(new URL(`${slot.name}/`, TICKET)), slot.name).toContain('default.tsx')
+  })
+
+  it('gives every slot a page wherever the children have one, so a soft navigation never leaves a stale slot', () => {
+    const children = pagesUnder(TICKET)
+    expect(children).toContain('')
+    expect(children).toContain('/attempt/[k]')
+    for (const slot of slots) expect(pagesUnder(new URL(`${slot.name}/`, TICKET)), slot.name).toEqual(children)
+  })
+})

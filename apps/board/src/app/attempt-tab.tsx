@@ -16,7 +16,7 @@ import { LandingLineView } from './landing-line.tsx'
 import { DocumentBody } from './markdown.tsx'
 import { Segs } from './rail.tsx'
 import { RunLog } from './run-log.tsx'
-import { SandboxMark } from './sandbox-panel.tsx'
+import { SandboxMark, SandboxPanel } from './sandbox-panel.tsx'
 import { ShownPrompt } from './shown-prompt.tsx'
 import { RawEvidence } from './standing.tsx'
 
@@ -65,7 +65,16 @@ function ReviewSummary({ review }: { review: NonNullable<AttemptView['review']> 
   )
 }
 
-export function AttemptTab({ detail, now = Date.now() }: { detail: AttemptTabDetail; now?: number }) {
+export function AttemptTab({
+  detail,
+  now = Date.now(),
+  recipeOpen = false,
+}: {
+  detail: AttemptTabDetail
+  now?: number
+  /** Open the Recipe section, for a link that points at the sandbox it holds (#1653). */
+  recipeOpen?: boolean
+}) {
   const { run, standing, project, sandbox } = detail
   const running = run.outcome.state === 'running'
   // The page is deciding on this attempt only while the ticket is blocked at it;
@@ -196,7 +205,7 @@ export function AttemptTab({ detail, now = Date.now() }: { detail: AttemptTabDet
         )}
       </details>
 
-      <details className="asec">
+      <details className="asec" open={recipeOpen}>
         <summary>
           <span className="hdocname">Recipe</span>
           <span className="hdocsize">
@@ -204,6 +213,12 @@ export function AttemptTab({ detail, now = Date.now() }: { detail: AttemptTabDet
           </span>
         </summary>
         <RecipeGiven run={run} sandbox={sandbox} />
+        {/* The sandbox this attempt ran in (#1161, #1653): what each run could reach and what it was refused. */}
+        {detail.sandboxProblem ? (
+          <p className="refusal">{detail.sandboxProblem}</p>
+        ) : !detail.sandboxView ? null : (
+          <SandboxPanel view={detail.sandboxView} roots={detail.roots} attempt={run.attempt} />
+        )}
       </details>
 
       {/* `RunLog` is its own `<details>`: a second one around it would close
