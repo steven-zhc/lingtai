@@ -1,0 +1,150 @@
+/**
+ * Which runtime answers a discussion, for a recipe that names none (#1615, 0106 §6) — and the same rule
+ * setup asks its question by (#1616), so setup never offers an agent the discussion then refuses.
+ * Lives here, the lowest package the daemon, the CLI and the board can all reach.
+ */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import type { AuthStatus } from '@lingtai/agent'
+import { runnableEnv } from '@lingtai/agent-env'
+import { AUTH_PROBES } from '@lingtai/agent/auth'
+import {
+  claudeTokenState,
+  copilotGithubToken,
+  copilotTokenState,
+  stateDir,
+  type ClaudeTokenState,
+  type CopilotTokenState,
+} from '@lingtai/env'
+import { DiscussionAgent } from '@lingtai/recipe'
+import { Effect, Redacted } from 'effect'
+
+/** What `firstUsableDiscussAgent` walks over; each is a read and none of them fails the Effect. */
+export interface FirstUsablePorts {
+  /** Whether the discussion will be inside the sandbox (#1614); false is a host that cannot sandbox. */
+  sandboxed: boolean
+  /** The runtime's sign-in probe. `env` is added to what a run gets, e.g. `COPILOT_GITHUB_TOKEN`. */
+  probe(id: DiscussionAgent, env?: Record<string, string>): Effect.Effect<AuthStatus>
+  claudeToken(): ClaudeTokenState
+  copilotToken(): CopilotTokenState
+  /** The Copilot token itself, for the probe a sandboxed run's credential is checked by. */
+  copilotSecret?(): string | undefined
+}
+
+export type FirstUsable = { agent: DiscussionAgent } | { none: 'none-usable' | 'unreadable'; reasons: string[] }
+
+export type Verdict = { usable: true } | { usable: false; unreadable: boolean; why: string }
+
+const no = (why: string): Verdict => ({ usable: false, unreadable: false, why })
+const cannotRead = (why: string): Verdict => ({ usable: false, unreadable: true, why })
+
+const probed = (id: DiscussionAgent, status: AuthStatus): Verdict => {
+  if (status.state === 'signed-in') return { usable: true }
+  if (status.state === 'not-installed') return no(`${id} is not installed`)
+  if (status.state === 'signed-out') return no(`${id} is signed out`)
+  return cannotRead(`${id} did not start, so whether it is signed in cannot be read`)
+}
+
+/**
+ * The first of `DiscussionAgent.options` a discussion can run on, for a recipe that names none (#1615,
+ * 0106 §6). Never fails: a port that throws is that runtime's *unreadable* reason, and unknown is not usable —
+ * nothing here answers `claude-code` without a usable answer. The credential is read before the probe, so a
+ * runtime with none costs no spawn, and the walk stops at the first usable one.
+ */
+export const firstUsableDiscussAgent = (ports: FirstUsablePorts): Effect.Effect<FirstUsable> =>
+  Effect.gen(function* () {
+    const reasons: string[] = []
+    let failedRead = false
+    const probe = (id: DiscussionAgent, env?: Record<string, string>): Effect.Effect<Verdict> =>
+      Effect.suspend(() => ports.probe(id, env)).pipe(
+        Effect.map((status) => probed(id, status)),
+        Effect.catchCause(() => Effect.succeed(cannotRead(`${id} could not be probed`))),
+      )
+    const token = <T>(read: () => T, name: string): { value: T } | { why: string } => {
+      try {
+        return { value: read() }
+      } catch {
+        return { why: `${name} could not be read` }
+      }
+    }
+    for (const id of DiscussionAgent.options) {
+      let verdict: Verdict
+      if (id === 'claude-code') {
+        if (!ports.sandboxed) verdict = yield* probe(id)
+        else {
+          const read = token(ports.claudeToken, 'claude.oauth_token')
+          const state = 'value' in read ? read.value : { unreadable: read.why }
+          if ('unreadable' in state) verdict = cannotRead(state.unreadable)
+          else if (!state.usable) verdict = no('claude.oauth_token is not set')
+          else verdict = yield* probe(id)
+        }
+      } else if (!ports.sandboxed) {
+        verdict = no(`${id} is refused on a host that cannot sandbox`)
+      } else if (id === 'codex') {
+        verdict = yield* probe(id)
+      } else {
+        const read = token(ports.copilotToken, 'copilot.github_token')
+        const state = 'value' in read ? read.value : { unreadable: read.why }
+        if ('unreadable' in state) verdict = cannotRead(state.unreadable)
+        else if (!state.usable) verdict = no('copilot.github_token is not set')
+        else if (state.classic) verdict = no('copilot.github_token is a classic ghp_ token, which Copilot ignores')
+        else {
+          // The state said the token is usable, so a secret that cannot be read now, or is gone, is a failed
+          // read and never an absent one: probing without it would check the host login, not the run's credential.
+          const secret = token(() => ports.copilotSecret?.(), 'copilot.github_token')
+          if (!('value' in secret)) verdict = cannotRead(secret.why)
+          else if (ports.copilotSecret === undefined) verdict = yield* probe(id)
+          else if (secret.value === undefined) verdict = cannotRead('copilot.github_token could not be read')
+          else verdict = yield* probe(id, { COPILOT_GITHUB_TOKEN: secret.value })
+        }
+      }
+      if (verdict.usable) return { agent: id }
+      if (verdict.unreadable) failedRead = true
+      reasons.push(verdict.why)
+    }
+    return { none: failedRead ? 'unreadable' : 'none-usable', reasons } as const
+  })
+
+/** The refusal a turn records when `firstUsableDiscussAgent` found nothing (#1615). */
+export const unrunnableSentence = (found: Extract<FirstUsable, { none: unknown }>): string =>
+  found.none === 'unreadable'
+    ? `unavailable: could not read which runtime is signed in — ${found.reasons.join('; ')}`
+    : `unavailable: no discussion runtime is usable on this machine — ${found.reasons.join('; ')}; ` +
+      'run lingtai token claude, codex login, or lingtai token copilot'
+
+const machineText = (): { path: string; text: string | null } => {
+  const path = join(stateDir(), 'config.yml')
+  try {
+    return { path, text: readFileSync(path, 'utf8') }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { path, text: null }
+    throw err
+  }
+}
+
+/** The production ports: one probe for the one id asked, credentials read from `~/.lingtai/config.yml`. */
+export const discussionFirstUsablePorts = (sandboxed: boolean): FirstUsablePorts => ({
+  sandboxed,
+  probe: (id, env) => AUTH_PROBES[id]({ ...runnableEnv({}), ...env }),
+  claudeToken: () => {
+    try {
+      const { path, text } = machineText()
+      return claudeTokenState(process.env, path, text)
+    } catch {
+      return { unreadable: 'config.yml could not be read, so claude.oauth_token is unknown' }
+    }
+  },
+  copilotToken: () => {
+    try {
+      const { path, text } = machineText()
+      return copilotTokenState(process.env, path, text)
+    } catch {
+      return { unreadable: 'config.yml could not be read, so copilot.github_token is unknown' }
+    }
+  },
+  copilotSecret: () => {
+    const read = copilotGithubToken()
+    return read === undefined ? undefined : Redacted.value(read)
+  },
+})

@@ -3,10 +3,9 @@
  * injected probes and token states. Nothing here spawns a runtime.
  */
 import type { AuthStatus } from '@lingtai/agent'
+import { firstUsableDiscussAgent, type FirstUsablePorts, unrunnableSentence } from '@lingtai/setup'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
-
-import { firstUsableDiscussAgent, type FirstUsablePorts, unrunnableSentence } from '../src/discuss.ts'
 
 type State = AuthStatus['state'] | 'throws'
 
