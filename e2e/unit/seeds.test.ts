@@ -36,6 +36,13 @@ describe('prHistory', () => {
     expect(draft.map((t) => t.ticket).sort()).toEqual(['101', '102'])
   })
 
+  it('accepts a closed PR whose tickets a later merged PR took', async () => {
+    const { store, done } = run('prHistory', { project: 'demo', closed: [1], merged: [2] })
+    await done
+    const draft = await Effect.runPromise(readDraft('demo', store))
+    expect(draft.map((t) => t.ticket)).toEqual([])
+  })
+
   it('fails by name when a record function refuses', async () => {
     const { done } = run('prHistory', { project: 'twice', merged: [1, 1] })
     await expect(done).rejects.toThrow(/prHistory/)

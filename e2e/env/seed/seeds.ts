@@ -62,6 +62,9 @@ const prHistory = (
       ...(args.merged ?? []).map((n) => [n, 'merged'] as const),
       ...(args.closed ?? []).map((n) => [n, 'closed'] as const),
     ].sort((a, b) => a[0] - b[0])
+    // What the draft must hold after the last PR: each PR freezes the whole draft, a merge takes it all out of the
+    // draft and a close hands it all back, so only the last PR's end decides.
+    let expected: string[] = []
     for (const [n, how] of all) {
       const issue = String(100 + n)
       const mergeCommit = sha(n, 'c')
@@ -102,11 +105,13 @@ const prHistory = (
           ? yield* recordPrMerged(p, n, { how: 'host', headSha: head, mergeSha: sha(n, 'd') }, store)
           : yield* recordPrClosed(p, n, { headSha: head }, store)
       if (!ended) return yield* refused('prHistory', how === 'merged' ? 'recordPrMerged' : 'recordPrClosed', p, n)
+      expected = how === 'merged' ? [] : held.map((t) => t.ticket)
     }
-    // Read back what the page will read: every ticket of a closed PR is back in the draft, or the seed fails by name.
+    // Read back what the page will read: the tickets the last PR handed back (none, if it merged) are in the draft,
+    // or the seed fails by name. A ticket a later merged PR took has left the draft legitimately.
     const draft = yield* readDraft(p, store)
     const held = new Set(draft.map((t) => t.ticket))
-    const lost = (args.closed ?? []).map((n) => String(100 + n)).filter((t) => !held.has(t))
+    const lost = expected.filter((t) => !held.has(t))
     if (lost.length > 0) {
       return yield* Effect.fail(new Error(`seed prHistory: ${p}'s draft lost ${lost.join(', ')} that closed PRs handed back`))
     }
