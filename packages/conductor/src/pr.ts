@@ -616,13 +616,18 @@ const ciStep: PrStep = {
         const current = yield* readPr(project, n, ports.store)
         // The head's one re-run (0131 §6): a re-run that started something restarts the clock for this head, a refused one did not.
         const rerun = current?.ciReruns[target]
+        const rerunAt = rerun !== undefined && rerun.refused === null ? rerun.at : undefined
         const verdict = ciVerdict({
-          checks,
+          // `ciVerdict` anchors its timeout on the oldest counted `startedAt`, so a check that survives from before the re-run
+          // must not carry an earlier start into the clock this head was given.
+          checks:
+            rerunAt === undefined
+              ? checks
+              : checks.map((c) =>
+                  c.startedAt !== undefined && c.startedAt < rerunAt ? { ...c, startedAt: rerunAt } : c,
+                ),
           required: settings.required,
-          pushedAt:
-            (rerun !== undefined && rerun.refused === null ? rerun.at : undefined) ??
-            current?.pushedAt ??
-            new Date(now),
+          pushedAt: rerunAt ?? current?.pushedAt ?? new Date(now),
           now: new Date(now),
           timeoutMs: settings.timeoutMs,
         })

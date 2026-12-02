@@ -449,6 +449,8 @@ describe('a red head is re-run once (0131 §6)', () => {
   const rerunWorld = (checks: CiCheck[]): World => ({ ...aWorld(checks), canRerun: true, rerunCalls: [] })
   const events = async (store: EventStore) => store.read(prStream('lingtai', 1))
   const state = async (store: EventStore) => reducePr(await events(store))
+  // Event times are the wall clock's: let it move on, so two appends never share a millisecond.
+  const later = () => new Promise<void>((done) => setTimeout(done, 5))
 
   it('red, re-run, green: PrCiRerun and no PrChecked red; green is recorded and the head was flaky', async () => {
     const store = await frozen()
@@ -552,10 +554,26 @@ describe('a red head is re-run once (0131 §6)', () => {
     expect(Object.keys((await state(store)).ciReruns).sort()).toEqual([B, FROZEN].sort())
   })
 
+  it('a check kept from before the re-run does not carry its old start into the timeout', async () => {
+    const store = await frozen()
+    const old = { ...withId('unit', 'success'), startedAt: new Date(Date.now() - 61 * 60_000) }
+    const w = rerunWorld([old, withId('e2e', 'failure')])
+    const p = ports(store, w, recipeWith())
+    await serve(p)
+    expect((await types(store)).at(-1)).toBe('PrCiRerun')
+    // The re-run is still running, 61 minutes after `unit` started and moments after the re-run.
+    w.checks = [old, withId('e2e', 'running')]
+    await serve(p)
+    const s = await state(store)
+    expect(s.status).toBe('in-progress')
+    expect(s.wait).toBeNull()
+  })
+
   it('the timeout counts from the re-run’s time, unless the re-run was refused', async () => {
     const accepted = await frozen()
     const w = rerunWorld([withId('e2e', 'failure')])
     const p = ports(accepted, w, recipeWith())
+    await later()
     await serve(p)
     const s = await state(accepted)
     const at = s.ciReruns[FROZEN]!.at
@@ -569,6 +587,7 @@ describe('a red head is re-run once (0131 §6)', () => {
     r.rerunFails = 'no'
     const q = ports(refused, r, recipeWith())
     await serve(q)
+    await later()
     verdictCalls.length = 0
     await Effect.runPromise(
       requestPrRetry({ project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' }, { by: 'human:steven' }, refused),
