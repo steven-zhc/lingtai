@@ -210,6 +210,27 @@ describe('every paid call reaches request.spent, whichever way the run ends', ()
 })
 
 describe('a model that does not answer because the runtime is down is not a red', () => {
+  it('bills the answer that stopped the run, though the model answers asynchronously', async () => {
+    for (const failure of ['out-of-usd: $0.50', 'crash: boom']) {
+      const seen = seenOf()
+      const down: ModelAnswer = { answer: null, costUsd: 0.5, failure }
+      const answer = await run(
+        seen,
+        parts(seen, [], {
+          model: (): Model => ({
+            ask: () =>
+              Effect.promise(() => new Promise<ModelAnswer>((r) => setTimeout(() => r(down), 20))).pipe(
+                Effect.tap(() => Effect.sync(() => void (seen.asked += 1))),
+              ),
+          }),
+        }),
+      )
+      expect(answer._tag).toBe('EnvironmentFailed')
+      expect(seen.asked).toBe(1)
+      expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.5])
+    }
+  })
+
   it('is an environment failure on the first such call, with nothing repeated', async () => {
     const seen = seenOf()
     const answer = await run(seen, parts(seen, [limit, limit, limit, limit]))

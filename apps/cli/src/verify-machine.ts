@@ -243,7 +243,8 @@ export const makeVerifyMachine =
         // verdict and gets no answer from the runtime stops the run, so nothing more is spent at a wall and the
         // script is not repeated for it.
         let unavailable: string | null = null
-        // The runner asks again before it notices it was stopped; those asks are answered here, unmade and unbilled.
+        // The receipts `spent` is to drop: an ask answered here unmade, and an answer this watcher already took the
+        // receipt of, because the runner may be stopped between the answer and its own `spent` call.
         let unmade = 0
         const model = parts.model({ runtime, where }, { runtime: lookRuntime, where: lookWhere }, realResults)
         const watched: Model = {
@@ -252,9 +253,19 @@ export const makeVerifyMachine =
               unmade += 1
               return Effect.succeed<ModelAnswer>({ answer: null, costUsd: null, failure: unavailable })
             }
+            const t0 = Date.now()
             return model.ask(q).pipe(
               Effect.tap((answer) =>
                 Effect.sync(() => {
+                  // The receipt is taken first, before anything here can stop the runner: an abort interrupts its
+                  // race ahead of its own `spent`, and an answer that was paid for must not be lost with it.
+                  pending.push({
+                    costUsd: answer.costUsd,
+                    ...(answer.usage === undefined ? {} : { usage: answer.usage }),
+                    ms: Date.now() - t0,
+                    model: q.model,
+                  })
+                  unmade += 1
                   if (abort.signal.aborted) return
                   const why = unavailableOf(answer, q.read)
                   if (why === null) return
