@@ -12,6 +12,8 @@ import type { CiProviderShape } from './ci.ts'
 
 const MAX_ANNOTATION_CHARS = 1000
 const MAX_COMMAND_CHARS = 401
+const MAX_NAME_CHARS = 200
+const cut = (s: string): string => (s.length > MAX_NAME_CHARS ? `${s.slice(0, MAX_NAME_CHARS)}…` : s)
 
 export interface GithubActionsDeps {
   readonly github: GitHub
@@ -135,16 +137,14 @@ export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape 
           annotations.push({ path: a.path, line: a.startLine, message })
         }
         // The command is a log line, cut at 400 characters (+ the cut mark): reserved before the excerpt is known.
-        const fixed = job.name.length + (failed?.name.length ?? 0) + MAX_COMMAND_CHARS
-        const read = failureOfLog(
-          yield* github.jobLog(id),
-          failed?.name ?? null,
-          Math.max(1, MAX_EXCERPT_CHARS - used - fixed),
-        )
+        const jobName = cut(job.name)
+        const stepName = failed === null ? null : cut(failed.name)
+        const fixed = jobName.length + (stepName?.length ?? 0) + MAX_COMMAND_CHARS
+        const read = failureOfLog(yield* github.jobLog(id), stepName, Math.max(1, MAX_EXCERPT_CHARS - used - fixed))
         if (read.excerpt === '') return yield* Effect.fail(new Error(`the log of job ${id} was empty`))
         return {
-          job: job.name,
-          step: failed?.name ?? null,
+          job: jobName,
+          step: stepName,
           command: read.command,
           annotations,
           excerpt: read.excerpt,

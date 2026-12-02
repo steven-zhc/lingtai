@@ -184,6 +184,29 @@ describe('failureOf (#1609)', () => {
     expect(f!.excerpt).toContain('FAIL')
   })
 
+  it('bounds the answer at 4 000 characters when the step name is huge too', async () => {
+    const p = provider({
+      job: () =>
+        Effect.succeed({
+          id: 7,
+          runId: 1,
+          name: 'check',
+          conclusion: 'failure',
+          steps: [{ number: 1, name: 's'.repeat(3800), conclusion: 'failure' }],
+        }),
+      annotations: () => Effect.succeed([annotation('failure', 'a.test.ts', 'x'.repeat(5019))]),
+    })
+    const f = await Effect.runPromise(p.failureOf!({ id: '7', name: 'check', state: 'failure', url: '' }))
+    const total =
+      f!.annotations.reduce((n, a) => n + a.path.length + a.message.length, 0) +
+      f!.excerpt.length +
+      f!.job.length +
+      (f!.step?.length ?? 0) +
+      (f!.command?.length ?? 0)
+    expect(total).toBeLessThanOrEqual(4000)
+    expect(f!.excerpt).toContain('FAIL')
+  })
+
   it('observe sets id for a github-actions check run only', async () => {
     const run = (id: number, app: string | null) => ({
       id,

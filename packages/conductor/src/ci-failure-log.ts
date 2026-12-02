@@ -34,6 +34,11 @@ const withinChars = (lines: readonly string[], keep: 'head' | 'tail', max: numbe
     if (keep === 'head') out.pop()
     else out.shift()
   }
+  // A single line left over the cap is cut: the cap holds for every input.
+  const only = out[0]
+  if (out.length === 1 && only !== undefined && only.length > max) {
+    return [keep === 'head' ? only.slice(0, max) : only.slice(only.length - max)]
+  }
   return out
 }
 
