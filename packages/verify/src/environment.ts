@@ -225,12 +225,16 @@ const runStep = (
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const pgid = child.pid
+    // Recorded before anything else is asked of the system: `startedOf` runs `ps`, and a `SIGKILL` of this process
+    // during it must leave a record for a restart to find. The record has no start time yet, which a restart reads as
+    // "left, named, claim not released" while the leader is there; the second call completes it.
+    const group = { step, command: `sh -c ${command}`, tmp }
+    if (pgid !== undefined) options.onGroup?.({ ...group, pgid, started: null })
     // A group whose start time cannot be read is one a restart could not safely stop, so it is stopped now and the
     // step fails: nothing is left running that the record could not name.
     const started = pgid === undefined ? null : startedOf(pgid)
     const unrecordable = pgid !== undefined && started === null
-    if (pgid !== undefined && started !== null)
-      options.onGroup?.({ pgid, step, command: `sh -c ${command}`, started, tmp })
+    if (pgid !== undefined && started !== null) options.onGroup?.({ ...group, pgid, started })
     if (unrecordable) killGroup(pgid, 'SIGKILL')
     // The group is only forgotten once nothing is left in it: a setup that backgrounds a worker still owns it.
     const forget = (): void => {
@@ -368,19 +372,15 @@ export const startEnvironment = (
         c.stdout?.on('data', feed)
         c.stderr?.on('data', feed)
         if (c.pid !== undefined) {
+          // Recorded before `ps` is run, as in `runStep`: the record exists the moment the group does.
+          const group = { pgid: c.pid, step: 'start', command: `sh -c ${expand(spec.start, vars)}`, tmp }
+          options.onGroup?.({ ...group, started: null })
           const started = startedOf(c.pid)
           if (started === null) {
             // Not recordable, so not left running: a restart could not tell this group from a stranger's.
             killGroup(c.pid, 'SIGKILL')
             exit = { code: null, error: 'its start time could not be read, so a restart could not tell its group' }
-          } else
-            options.onGroup?.({
-              pgid: c.pid,
-              step: 'start',
-              command: `sh -c ${expand(spec.start, vars)}`,
-              started,
-              tmp,
-            })
+          } else options.onGroup?.({ ...group, started })
         }
         // A spawn that fails (ENOENT for a missing workdir) emits `error` and `close` but never `exit`.
         c.once('error', (e) => {

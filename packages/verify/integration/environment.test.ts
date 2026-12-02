@@ -202,6 +202,34 @@ describe('an environment', () => {
     }
   }, 60_000)
 
+  it('records each group the moment it exists, before its start time is read, then completes the record', async () => {
+    const seen: { step: string; started: string | null; leaderAlive: boolean }[] = []
+    const alive = (pgid: number): boolean => {
+      try {
+        process.kill(-pgid, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    await Effect.runPromise(
+      Effect.scoped(
+        startEnvironment(spec({ setup: 'sleep 0.5' }), {
+          cwd: process.cwd(),
+          root: process.cwd(),
+          onGroup: (g) => seen.push({ step: g.step, started: g.started, leaderAlive: alive(g.pgid) }),
+        }),
+      ),
+    )
+    for (const step of ['setup', 'start']) {
+      const mine = seen.filter((g) => g.step === step)
+      // The first call carries no start time: a SIGKILL while `ps` runs leaves this record, and no other.
+      expect(mine[0]?.started).toBeNull()
+      expect(mine[0]?.leaderAlive).toBe(true)
+      expect(mine.at(-1)?.started).not.toBeNull()
+    }
+  }, 60_000)
+
   it('names setup when setup fails', async () => {
     const r = await Effect.runPromise(
       Effect.scoped(
