@@ -21,7 +21,13 @@ import type {
 } from '@lingtai/actions'
 import { createRuntime, type Runtime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
-import { forgetGroup, groupsDirOf, recordGroup } from '@lingtai/conductor/environment-groups'
+import {
+  forgetGroup,
+  forgetPending,
+  groupsDirOf,
+  recordGroup,
+  recordPending,
+} from '@lingtai/conductor/environment-groups'
 import {
   type Model,
   type ModelAnswer,
@@ -149,6 +155,14 @@ export const makeVerifyMachine =
             onExit: (failure) => {
               died = failure
               abort.abort()
+            },
+            onSpawning: (spawning) => recordPending(groups, spawning),
+            onSpawned: (step) => {
+              try {
+                forgetPending(groups, step)
+              } catch {
+                // A pending record left beside a recorded group is read by `reconcile` as the group's own.
+              }
             },
             onGroup: (group) => {
               try {

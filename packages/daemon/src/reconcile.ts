@@ -72,7 +72,14 @@ import { readdir, readFile, rm, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
-import { groupsDirOf, parseGroup, type RecordedGroup, verifyRunDirOf } from '@lingtai/conductor/environment-groups'
+import {
+  groupsDirOf,
+  isPendingFile,
+  parseGroup,
+  parsePending,
+  type RecordedGroup,
+  verifyRunDirOf,
+} from '@lingtai/conductor/environment-groups'
 import { claudeConfigDirFor } from '@lingtai/conductor/run-log'
 // A subpath, never the barrel — the rule `converge.ts` states and for the same
 // reason: `@lingtai/conductor`'s index pulls in the gate pipeline and its
@@ -756,6 +763,17 @@ const settleEnvironmentsEffect = Effect.fn('daemon.settleEnvironments')(function
     for (const file of files) {
       if (!file.endsWith('.json')) continue
       const path = join(dir, file)
+      if (isPendingFile(file)) {
+        // A spawn announced and never followed by a group's record: the conductor died between the spawn and the
+        // write, so whether a group exists, and which, cannot be known. The claim is not released over it.
+        const text = yield* attempt(() => readFile(path, 'utf8')).pipe(Effect.catch(() => Effect.succeed(null)))
+        const pending = text === null ? null : parsePending(text)
+        if (pending !== null && (pending.owner === process.pid || pending.host !== thisHost())) continue
+        const fate = `${path} names a ${pending?.step ?? 'step'} spawned and never recorded — its group cannot be found, reported, not killed`
+        sentences.push(fate)
+        left.push(fate)
+        continue
+      }
       const text = yield* attempt(() => readFile(path, 'utf8')).pipe(Effect.catch(() => Effect.succeed(null)))
       const group = text === null ? null : parseGroup(text)
       if (group === null) {

@@ -80,3 +80,43 @@ export const parseGroup = (text: string): RecordedGroup | null => {
     return null
   }
 }
+
+/** A spawn that was announced and may not have been recorded: the record that exists before the group does. */
+export interface PendingSpawn {
+  readonly host: string
+  readonly owner: number
+  readonly step: string
+  readonly tmp: string
+}
+
+const pendingFileOf = (dir: string, step: string): string => join(dir, `pending-${step}.json`)
+
+/** Written synchronously, **before** the spawn: a `SIGKILL` after it leaves this for a restart to find. */
+export const recordPending = (dir: string, pending: { step: string; tmp: string }): void => {
+  mkdirSync(dir, { recursive: true })
+  const recorded: PendingSpawn = { host: hostName(), owner: process.pid, ...pending }
+  writeFileSync(pendingFileOf(dir, pending.step), `${JSON.stringify(recorded)}\n`)
+}
+
+export const forgetPending = (dir: string, step: string): void => {
+  rmSync(pendingFileOf(dir, step), { force: true })
+}
+
+/** Whether a file name in the groups directory is a pending-spawn record. */
+export const isPendingFile = (name: string): boolean => /^pending-.+\.json$/.test(name)
+
+export const parsePending = (text: string): PendingSpawn | null => {
+  try {
+    const v = JSON.parse(text) as Partial<Record<keyof PendingSpawn, unknown>>
+    if (
+      typeof v.host === 'string' &&
+      typeof v.owner === 'number' &&
+      typeof v.step === 'string' &&
+      typeof v.tmp === 'string'
+    )
+      return v as PendingSpawn
+    return null
+  } catch {
+    return null
+  }
+}

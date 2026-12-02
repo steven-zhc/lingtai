@@ -58,6 +58,14 @@ export interface StartOptions {
    * with it.
    */
   onGroup?: (group: { pgid: number; step: string; command: string; started: string | null; tmp: string }) => void
+  /**
+   * Called **before** a group is spawned, with the step and `{tmp}`. A `SIGKILL` between the spawn and the first
+   * `onGroup` leaves a group no record names; this is the record that exists first, and a restart that finds it
+   * with no group beside it does not release the claim. It may throw: the step then fails and nothing is spawned.
+   */
+  onSpawning?: (spawning: { step: string; tmp: string }) => void
+  /** Called once `onGroup` has named the group the preceding `onSpawning` announced, or the spawn gave none. */
+  onSpawned?: (step: string) => void
   /** Called once a group `onGroup` named is stopped, or its step has ended with nothing left in it. */
   onGroupGone?: (pgid: number) => void
   /** The names of the variables to carry from this process; the default is `PATH HOME TMPDIR LANG USER LOGNAME`. */
@@ -218,6 +226,21 @@ const runStep = (
 ): Effect.Effect<void, EnvironmentFailed> =>
   Effect.callback<void, EnvironmentFailed>((resume) => {
     const tail = new Tail()
+    try {
+      options.onSpawning?.({ step, tmp })
+    } catch (e) {
+      resume(
+        Effect.fail(
+          new EnvironmentFailed({
+            step,
+            message: `${step} was not started: its process group could not be recorded first: ${e instanceof Error ? e.message : String(e)}`,
+            tail: '',
+            interrupted: false,
+          }),
+        ),
+      )
+      return Effect.void
+    }
     const child = spawn('sh', ['-c', command], {
       cwd: where.cwd,
       env: where.env,
@@ -230,6 +253,7 @@ const runStep = (
     // "left, named, claim not released" while the leader is there; the second call completes it.
     const group = { step, command: `sh -c ${command}`, tmp }
     if (pgid !== undefined) options.onGroup?.({ ...group, pgid, started: null })
+    options.onSpawned?.(step)
     // A group whose start time cannot be read is one a restart could not safely stop, so it is stopped now and the
     // step fails: nothing is left running that the record could not name.
     const started = pgid === undefined ? null : startedOf(pgid)
@@ -356,6 +380,16 @@ export const startEnvironment = (
         tail: startTail.tail(),
         interrupted: false,
       })
+    yield* Effect.try({
+      try: () => options.onSpawning?.({ step: 'start', tmp }),
+      catch: (e) =>
+        new EnvironmentFailed({
+          step: 'start',
+          message: `start was not started: its process group could not be recorded first: ${e instanceof Error ? e.message : String(e)}`,
+          tail: '',
+          interrupted: false,
+        }),
+    })
     const child: ChildProcess = yield* Effect.acquireRelease(
       Effect.sync(() => {
         const c = spawn('sh', ['-c', expand(spec.start, vars)], {
@@ -371,10 +405,12 @@ export const startEnvironment = (
         }
         c.stdout?.on('data', feed)
         c.stderr?.on('data', feed)
+        if (c.pid === undefined) options.onSpawned?.('start')
         if (c.pid !== undefined) {
           // Recorded before `ps` is run, as in `runStep`: the record exists the moment the group does.
           const group = { pgid: c.pid, step: 'start', command: `sh -c ${expand(spec.start, vars)}`, tmp }
           options.onGroup?.({ ...group, started: null })
+          options.onSpawned?.('start')
           const started = startedOf(c.pid)
           if (started === null) {
             // Not recordable, so not left running: a restart could not tell this group from a stranger's.

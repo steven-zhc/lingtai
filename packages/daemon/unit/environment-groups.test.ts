@@ -2,7 +2,7 @@
  * What `reconcile` makes of a recorded environment group (#1648): the parts that need no process.
  * The group killed and the claim released after it are `integration/reconcile-environments.test.ts`'s.
  */
-import { parseGroup } from '@lingtai/conductor/environment-groups'
+import { isPendingFile, parseGroup, parsePending } from '@lingtai/conductor/environment-groups'
 import { describe, expect, it } from 'vitest'
 
 import { groupMembersOf } from '../src/reconcile.ts'
@@ -58,5 +58,19 @@ describe('parseGroup', () => {
     expect(parseGroup(JSON.stringify({ ...good, pgid: -5 }))).toBeNull()
     expect(parseGroup(JSON.stringify({ ...good, command: 3 }))).toBeNull()
     expect(parseGroup(JSON.stringify({ ...good, started: 3 }))).toBeNull()
+  })
+})
+
+describe('a spawn announced before its group is recorded', () => {
+  const pending = { host: 'h', owner: 7, step: 'start', tmp: '/tmp/lingtai-env-a' }
+  it('is told from a group record by its name, so reconcile never takes it for one', () => {
+    expect(isPendingFile('pending-start.json')).toBe(true)
+    expect(isPendingFile('pending-setup.json')).toBe(true)
+    expect(isPendingFile('500.json')).toBe(false)
+  })
+  it('reads what recordPending writes, and refuses what is not one', () => {
+    expect(parsePending(JSON.stringify(pending))).toEqual(pending)
+    expect(parsePending('not json')).toBeNull()
+    expect(parsePending(JSON.stringify({ ...pending, owner: 'x' }))).toBeNull()
   })
 })
