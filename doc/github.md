@@ -46,6 +46,7 @@ Permissions, as installed:
 | Contents | read + write | cloning, pushing `agent/*`, merging into base |
 | Pull requests | read + write | opening and reading pull requests |
 | Workflows | read + write | pushing changes to `.github/workflows` |
+| Actions | read + write | reading a job and its log, and re-running a run's failed jobs (0.17) |
 | Checks | read | reading a PR's check runs (0.16) |
 | Statuses | read | reading a PR's commit statuses (0.16) |
 | Metadata | read | required |
@@ -60,6 +61,13 @@ refuses a repository whose installation has not accepted them, naming them. An
 installation can only accept what the App already asks for, so the order is: add
 the two on the App's own permissions page, then accept them on the installation.
 [Upgrading to 0.16](upgrading-to-0.16.md) walks through it.
+
+**Actions is new in 0.17, and every installation is asked to approve it once —
+solo projects too.** `lingtai add` refuses a repository whose installation has not
+accepted it, naming it, and the order is the same: add it on the App's own
+permissions page, then accept it on the installation. Under `gh` nothing changes,
+because the `repo` scope already allows reading jobs and logs and re-running them;
+a `GH_TOKEN` that is a fine-grained token needs Actions at read and write.
 
 **Rate limit is not a reason.** An installation and a PAT both start at 5,000
 requests an hour; the App's scales with repository and user count, and 15,000 is
