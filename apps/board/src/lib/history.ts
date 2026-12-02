@@ -560,6 +560,10 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
     d['verdict'] === 'green'
       ? `CI is green on ${sha(d, 'headSha')}`
       : `CI is red on ${sha(d, 'headSha')}: ${failingChecks(d['checks'])}`,
+  PrCiRerun: (d) =>
+    d['refused'] === undefined
+      ? `CI re-ran the failing checks on ${sha(d, 'headSha')} once`
+      : `CI was not re-run on ${sha(d, 'headSha')}: ${clip(d['refused'])}`,
   PrOpened: (d, r) =>
     d['host'] === 'github'
       ? `The PR is in review on GitHub as #${need(d, 'number')}`

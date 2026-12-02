@@ -2715,6 +2715,19 @@ export const PrCiSkipped = z.object({ headSha: z.string().min(1), why: z.string(
 export const PrCiFollowing = z.object({ headSha: z.string().min(1) })
 
 /**
+ * The `ci` step re-ran the failing checks of a red head once, through the provider, and keeps following it (0131 §6).
+ * Recorded **once per head**, before the step answers: with `refused` when the provider would not (the reason), so a
+ * later sweep neither re-runs nor retries a re-run the host refused. A green `PrChecked` on a head with one is a flaky check.
+ *
+ * @summary A PR's CI re-ran the failing checks of a red head once: green on the re-run is flaky, refused names why.
+ */
+export const PrCiRerun = z.object({
+  headSha: z.string().min(1),
+  checks: z.array(z.string()),
+  refused: z.string().optional(),
+})
+
+/**
  * The project's CI finished on the PR's head: `green` (the `ci` step is done) or `red` (the PR then waits on a person).
  * `checks` are the ones read, by name, state and link; a check's `artifacts` are links to what it left on the CI platform.
  *
@@ -3318,6 +3331,7 @@ export const EVENTS = {
   PrCiSkipped,
   PrCiFollowing,
   PrChecked,
+  PrCiRerun,
   PrOpened,
   BranchSynced,
   PrOutsideMerged,
@@ -3462,6 +3476,7 @@ export const EVENT_AT = {
   PrCiSkipped: ['outside'],
   PrCiFollowing: ['outside'],
   PrChecked: ['outside'],
+  PrCiRerun: ['outside'],
   PrOpened: ['outside'],
   BranchSynced: ['outside'],
   PrOutsideMerged: ['outside'],

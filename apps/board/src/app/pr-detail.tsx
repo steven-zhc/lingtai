@@ -377,6 +377,9 @@ export function PrDetail({
           {view.kind === 'draft' ? null : (
             <section className="prp-panel" aria-label="CI">
               <h2 className="sec-h">{`CI · ${view.checks.head}`}</h2>
+              {view.checks.flaky === null ? null : (
+                <p className="prp-flaky">{`flaky, re-run: ${view.checks.flaky.join(', ')}`}</p>
+              )}
               <ul className="prp-checks">
                 {view.checks.rows.map((c) => (
                   <li key={c.name} className={c.failing ? 'failing' : ''}>

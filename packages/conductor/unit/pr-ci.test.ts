@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-import { type CiCheck, prStepRows, prStream, reducePr, ticketStream } from '@lingtai/domain'
+import { type CiCheck, flakyOn, prStepRows, prStream, reducePr, ticketStream } from '@lingtai/domain'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import type { EventStore } from '@lingtai/event-store/store'
 import { type GitHub, GitHubFailed, type PullState } from '@lingtai/github'
@@ -13,7 +13,20 @@ import { submitPr } from '@lingtai/project/test/submit'
 import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+// Every `ciVerdict` call is recorded, and still answers: the timeout test reads the `pushedAt` the step handed it.
+const verdictCalls = vi.hoisted(() => [] as { pushedAt: Date }[])
+vi.mock('@lingtai/domain', async (original) => {
+  const domain = await original<typeof import('@lingtai/domain')>()
+  return {
+    ...domain,
+    ciVerdict: (input: Parameters<typeof domain.ciVerdict>[0]) => {
+      verdictCalls.push({ pushedAt: input.pushedAt })
+      return domain.ciVerdict(input)
+    },
+  }
+})
 
 import type { CiProviderShape } from '../src/ci.ts'
 import { IN_PROGRESS_STEPS, type PrPorts, servePr } from '../src/pr.ts'
@@ -50,6 +63,10 @@ interface World {
   readFails: boolean
   markFails: boolean
   observed: number
+  /** A provider that can re-run: `rerun` is called with these checks; `rerunFails` is its failure's reason. */
+  canRerun?: boolean
+  rerunCalls?: (readonly CiCheck[])[]
+  rerunFails?: string
 }
 
 async function frozen(): Promise<EventStore> {
@@ -82,7 +99,17 @@ async function frozen(): Promise<EventStore> {
 
 const ports = (store: EventStore, w: World, recipe: Recipe): PrPorts => {
   const provider: CiProviderShape = {
-    capabilities: { trigger: 'on-push', canRerun: false, canReadLogs: false },
+    capabilities: { trigger: 'on-push', canRerun: w.canRerun === true, canReadLogs: false },
+    ...(w.canRerun === true
+      ? {
+          rerun: (checks: readonly CiCheck[]) => {
+            w.rerunCalls?.push(checks)
+            return Effect.sleep('10 millis').pipe(
+              Effect.andThen(w.rerunFails === undefined ? Effect.void : Effect.fail(new Error(w.rerunFails))),
+            )
+          },
+        }
+      : {}),
     detect: () => Effect.succeed(w.detect),
     start: () => Effect.void,
     observe: (sha) => {
@@ -414,5 +441,161 @@ describe('a head that moves while it is observed', () => {
     })
     expect(calls.indexOf('fetch')).toBeLessThan(calls.indexOf('detect'))
     expect(w.observed).toBeGreaterThan(0)
+  })
+})
+
+describe('a red head is re-run once (0131 §6)', () => {
+  const withId = (name: string, state: CiCheck['state']): CiCheck => ({ ...check(name, state), id: `id-${name}` })
+  const rerunWorld = (checks: CiCheck[]): World => ({ ...aWorld(checks), canRerun: true, rerunCalls: [] })
+  const events = async (store: EventStore) => store.read(prStream('lingtai', 1))
+  const state = async (store: EventStore) => reducePr(await events(store))
+  // Event times are the wall clock's: let it move on, so two appends never share a millisecond.
+  const later = () => new Promise<void>((done) => setTimeout(done, 5))
+
+  it('red, re-run, green: PrCiRerun and no PrChecked red; green is recorded and the head was flaky', async () => {
+    const store = await frozen()
+    const w = rerunWorld([withId('unit', 'success'), withId('e2e', 'failure'), check('status', 'failure')])
+    const p = ports(store, w, recipeWith())
+    await serve(p)
+    expect(w.rerunCalls).toHaveLength(1)
+    expect(w.rerunCalls?.[0]?.map((c) => c.name)).toEqual(['e2e'])
+    const t = await types(store)
+    expect(t.at(-1)).toBe('PrCiRerun')
+    expect(t).not.toContain('PrChecked')
+    let s = await state(store)
+    expect(s.status).toBe('in-progress')
+    expect(s.ciReruns[FROZEN]).toMatchObject({ checks: ['e2e'], refused: null })
+    expect(flakyOn(s)).toBeNull()
+
+    w.checks = [withId('unit', 'success'), withId('e2e', 'success'), check('status', 'success')]
+    await serve(p)
+    s = await state(store)
+    expect(s.status).toBe('in-review')
+    expect((await types(store)).filter((x) => x === 'PrChecked')).toHaveLength(1)
+    expect(s.checks?.verdict).toBe('green')
+    expect(prStepRows(['ci'], s)).toEqual([{ step: 'ci', status: 'done', headSha: FROZEN }])
+    expect(flakyOn(s)).toEqual(['e2e'])
+    expect(w.rerunCalls).toHaveLength(1)
+  })
+
+  it('red again after the re-run: PrChecked red and the ci-red wait, with rerun called once in all', async () => {
+    const store = await frozen()
+    const w = rerunWorld([withId('e2e', 'failure')])
+    const p = ports(store, w, recipeWith())
+    await serve(p)
+    await serve(p)
+    const s = await state(store)
+    expect(s.status).toBe('waiting')
+    expect(s.wait).toMatchObject({ step: 'ci', reason: 'ci-red' })
+    expect(s.wait?.detail).not.toContain('not re-run')
+    expect((await types(store)).filter((x) => x === 'PrChecked')).toHaveLength(1)
+
+    // *Check again* walks the same head again and does not re-run it a second time.
+    await Effect.runPromise(
+      requestPrRetry({ project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' }, { by: 'human:steven' }, store),
+    )
+    await serve(p)
+    expect(w.rerunCalls).toHaveLength(1)
+    expect((await state(store)).wait).toMatchObject({ reason: 'ci-red' })
+  })
+
+  it('a re-run the provider refuses is recorded, the red waits with the reason, and a later sweep does not re-run', async () => {
+    const store = await frozen()
+    const w = rerunWorld([withId('e2e', 'failure')])
+    w.rerunFails = 'Resource not accessible by integration'
+    const p = ports(store, w, recipeWith())
+    await serve(p)
+    const s = await state(store)
+    expect(s.ciReruns[FROZEN]).toMatchObject({ checks: ['e2e'], refused: 'Resource not accessible by integration' })
+    expect(s.status).toBe('waiting')
+    expect(s.wait?.reason).toBe('ci-red')
+    expect(s.wait?.detail.endsWith('— not re-run: Resource not accessible by integration')).toBe(true)
+    expect((await types(store)).filter((x) => x === 'PrCiRerun')).toHaveLength(1)
+
+    await Effect.runPromise(
+      requestPrRetry({ project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' }, { by: 'human:steven' }, store),
+    )
+    await serve(p)
+    expect(w.rerunCalls).toHaveLength(1)
+    expect((await state(store)).wait?.detail).toContain('— not re-run: Resource not accessible by integration')
+    // A green after a refused re-run is a person's, not flaky.
+    w.checks = [withId('e2e', 'success')]
+    await Effect.runPromise(
+      requestPrRetry({ project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' }, { by: 'human:steven' }, store),
+    )
+    await serve(p)
+    expect(flakyOn(await state(store))).toBeNull()
+  })
+
+  it('a provider that cannot re-run, or only commit statuses failing: today’s behaviour, no PrCiRerun', async () => {
+    const none = await frozen()
+    await serve(ports(none, aWorld([withId('e2e', 'failure')]), recipeWith()))
+    expect(await types(none)).not.toContain('PrCiRerun')
+    expect((await state(none)).wait).toMatchObject({ reason: 'ci-red' })
+
+    const statuses = await frozen()
+    const w = rerunWorld([check('status', 'failure')])
+    await serve(ports(statuses, w, recipeWith()))
+    expect(w.rerunCalls).toEqual([])
+    expect(await types(statuses)).not.toContain('PrCiRerun')
+    expect((await state(statuses)).wait).toMatchObject({ reason: 'ci-red' })
+  })
+
+  it('a new head gets its own one re-run', async () => {
+    const store = await frozen()
+    const B = 'b'.repeat(40)
+    const w = rerunWorld([withId('e2e', 'failure')])
+    const p = ports(store, w, recipeWith())
+    await serve(p)
+    expect(w.rerunCalls).toHaveLength(1)
+    w.pullHead = B
+    await serve(p)
+    expect(w.rerunCalls).toHaveLength(2)
+    expect(Object.keys((await state(store)).ciReruns).sort()).toEqual([B, FROZEN].sort())
+  })
+
+  it('a check kept from before the re-run does not carry its old start into the timeout', async () => {
+    const store = await frozen()
+    const old = { ...withId('unit', 'success'), startedAt: new Date(Date.now() - 61 * 60_000) }
+    const w = rerunWorld([old, withId('e2e', 'failure')])
+    const p = ports(store, w, recipeWith())
+    await serve(p)
+    expect((await types(store)).at(-1)).toBe('PrCiRerun')
+    // The re-run is still running, 61 minutes after `unit` started and moments after the re-run.
+    w.checks = [old, withId('e2e', 'running')]
+    await serve(p)
+    const s = await state(store)
+    expect(s.status).toBe('in-progress')
+    expect(s.wait).toBeNull()
+  })
+
+  it('the timeout counts from the re-run’s time, unless the re-run was refused', async () => {
+    const accepted = await frozen()
+    const w = rerunWorld([withId('e2e', 'failure')])
+    const p = ports(accepted, w, recipeWith())
+    await later()
+    await serve(p)
+    const s = await state(accepted)
+    const at = s.ciReruns[FROZEN]!.at
+    expect(s.pushedAt!.getTime()).toBeLessThan(at.getTime())
+    verdictCalls.length = 0
+    await serve(p)
+    expect(verdictCalls.at(-1)?.pushedAt).toEqual(at)
+
+    const refused = await frozen()
+    const r = rerunWorld([withId('e2e', 'failure')])
+    r.rerunFails = 'no'
+    const q = ports(refused, r, recipeWith())
+    await serve(q)
+    await later()
+    verdictCalls.length = 0
+    await Effect.runPromise(
+      requestPrRetry({ project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' }, { by: 'human:steven' }, refused),
+    )
+    await serve(q)
+    // The retry's own `PrCiFollowing` restarted the push clock; the refused re-run's `at` is not what is handed over.
+    const after = await state(refused)
+    expect(verdictCalls.at(-1)?.pushedAt).toEqual(after.pushedAt)
+    expect(verdictCalls.at(-1)?.pushedAt).not.toEqual(after.ciReruns[FROZEN]!.at)
   })
 })

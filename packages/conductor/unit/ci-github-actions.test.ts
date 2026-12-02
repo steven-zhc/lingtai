@@ -100,7 +100,7 @@ describe('failureOf (#1609)', () => {
     title: '',
     message,
   })
-  const provider = (over: Partial<Record<'job' | 'annotations' | 'jobLog', unknown>> = {}) =>
+  const provider = (over: Partial<Record<'job' | 'annotations' | 'jobLog' | 'rerunFailedJobs', unknown>> = {}) =>
     githubActionsProvider({
       github: {
         job: () =>
@@ -229,5 +229,83 @@ describe('failureOf (#1609)', () => {
     })
     const { checks } = await Effect.runPromise(p.observe('abc'))
     expect(checks.map((c) => c.id)).toEqual(['5', undefined, undefined, undefined])
+  })
+  describe('rerun', () => {
+    const jobIn = (runId: number) => () => Effect.succeed({ id: 1, runId, name: 'c', conclusion: 'failure', steps: [] })
+    const run = (checks: { id?: string }[], over: Parameters<typeof provider>[0] = {}) => {
+      const posted: number[] = []
+      const p = provider({
+        rerunFailedJobs: (id: number) => {
+          posted.push(id)
+          return Effect.void
+        },
+        ...over,
+      })
+      const result = Effect.runPromise(
+        Effect.result(p.rerun!(checks.map((c) => ({ name: 'n', state: 'failure', url: '', ...c })) as never)),
+      )
+      return { posted, result }
+    }
+
+    it('is declared', () => {
+      expect(provider().capabilities.canRerun).toBe(true)
+    })
+
+    it('two checks of one run make one call', async () => {
+      const { posted, result } = run([{ id: '1' }, { id: '2' }], { job: jobIn(11) })
+      expect((await result)._tag).toBe('Success')
+      expect(posted).toEqual([11])
+    })
+
+    it('checks of two runs make two calls', async () => {
+      const { posted, result } = run([{ id: '1' }, { id: '2' }], {
+        job: (id: number) => Effect.succeed({ id, runId: 10 + id, name: 'c', conclusion: 'failure', steps: [] }),
+      })
+      expect((await result)._tag).toBe('Success')
+      expect(posted).toEqual([11, 12])
+    })
+
+    it('only id-less checks fail, and read no job', async () => {
+      let reads = 0
+      const { posted, result } = run([{}], {
+        job: () => {
+          reads++
+          return Effect.die('unused')
+        },
+      })
+      const r = await result
+      expect(String(r._tag === 'Failure' ? r.failure : '')).toContain('nothing here can be re-run')
+      expect(reads).toBe(0)
+      expect(posted).toEqual([])
+    })
+
+    it('a failed job read makes no post', async () => {
+      const { posted, result } = run([{ id: '1' }, { id: '2' }], {
+        job: (id: number) =>
+          id === 2
+            ? Effect.fail(new Error('boom'))
+            : Effect.succeed({ id, runId: 11, name: 'c', conclusion: null, steps: [] }),
+      })
+      expect((await result)._tag).toBe('Failure')
+      expect(posted).toEqual([])
+    })
+
+    it('a job that names no run fails with that reason', async () => {
+      const { posted, result } = run([{ id: '1' }], { job: jobIn(0) })
+      const r = await result
+      expect(String(r._tag === 'Failure' ? r.failure : '')).toContain('names no run')
+      expect(posted).toEqual([])
+    })
+
+    it('a second post failing names the first run as re-run', async () => {
+      const { result } = run([{ id: '1' }, { id: '2' }], {
+        job: (id: number) => Effect.succeed({ id, runId: 10 + id, name: 'c', conclusion: 'failure', steps: [] }),
+        rerunFailedJobs: (id: number) => (id === 12 ? Effect.fail(new Error('nope')) : Effect.void),
+      })
+      const r = await result
+      const message = r._tag === 'Failure' ? (r.failure as Error).message : ''
+      expect(message).toContain('re-ran run 11')
+      expect(message).toContain('run 12')
+    })
   })
 })
