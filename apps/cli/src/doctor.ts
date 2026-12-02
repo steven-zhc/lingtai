@@ -1459,6 +1459,35 @@ export function daemonLiveness(
 }
 
 /**
+ * Whether `lingtai verify` can run here: Playwright in this build, and Chromium installed. **Never `fail`**:
+ * `lingtai restart` refuses on a failed doctor, and a machine that never runs `verify` must not have its
+ * restarts blocked by a browser it does not use. Nothing downloads Chromium.
+ */
+export function chromiumCheck(): Effect.Effect<CheckResult> {
+  const name = 'verify: chromium'
+  return Effect.gen(function* () {
+    const verify = yield* Effect.tryPromise({ try: () => import('@lingtai/verify/playwright'), catch: (e) => e })
+    const pw = yield* verify.loadPlaywright
+    const there = yield* verify.chromiumInstalled(pw)
+    return there
+      ? ({ name, status: 'ok', detail: 'Chromium is installed for `lingtai verify`' } satisfies CheckResult)
+      : ({
+          name,
+          status: 'info',
+          detail: 'Chromium is not installed, so `lingtai verify` will refuse — pnpm exec playwright install chromium',
+        } satisfies CheckResult)
+  }).pipe(
+    Effect.catch(() =>
+      Effect.succeed<CheckResult>({
+        name,
+        status: 'info',
+        detail: 'Playwright is not in this build, so `lingtai verify` will refuse',
+      }),
+    ),
+  )
+}
+
+/**
  * The projects a person has paused (#992). A paused project is a fact and not a
  * failure, so it is `info` and takes no part in the exit code; with none paused
  * there is no row at all.
@@ -4335,6 +4364,7 @@ export function runDoctor(
       yield* step('the daemon', daemonLiveness(reach.status, reach.pause).pipe(Effect.orDie, Effect.map(push)))
       yield* step('daemon currency', daemonCurrency(reach.status).pipe(Effect.orDie, Effect.map(push)))
       yield* step('paused projects', pausedProjects(loadE).pipe(Effect.map(pushAll)))
+      yield* step('verify: chromium', chromiumCheck().pipe(Effect.map(push)))
       yield* step(
         'account limits',
         (
@@ -4407,6 +4437,7 @@ export function runDoctor(
       // for thirty-nine minutes only one of them was measured.
       yield* step('daemon currency', daemonCurrency().pipe(Effect.orDie, Effect.map(push)))
       yield* step('paused projects', pausedProjects(loadE).pipe(Effect.map(pushAll)))
+      yield* step('verify: chromium', chromiumCheck().pipe(Effect.map(push)))
       yield* step(
         'account limits',
         accountLimits(undefined, loadE, (state) => recipeLookup(reach)(state, undefined)).pipe(Effect.map(pushAll)),

@@ -1553,6 +1553,36 @@ const service = Command.make('service').pipe(
   ]),
 )
 
+const verifyRunCommand = Command.make(
+  'run',
+  {
+    script: Argument.String('script'),
+    base: Flag.String('base'),
+    seed: Flag.String('seed').pipe(Flag.optional),
+    out: Flag.String('out').pipe(Flag.optional),
+    noColor,
+  },
+  (args) =>
+    daemonHandler(args, () =>
+      Effect.gen(function* () {
+        const { verifyRun } = yield* lift(() => import('./verify.ts'))
+        return yield* verifyRun({
+          script: args.script,
+          base: args.base,
+          seed: args.seed._tag === 'Some' ? args.seed.value : null,
+          out: args.out._tag === 'Some' ? args.out.value : null,
+        })
+      }),
+    ),
+).pipe(Command.withDescription('run an acceptance script in Chromium, step by step, and write Allure results'))
+
+const verifyCommand = Command.make('verify', {}, () =>
+  Effect.suspend(() => {
+    console.error(commandHelp('verify'))
+    return exitWith(2)
+  }),
+).pipe(Command.withDescription(definitionOf('verify').task), Command.withSubcommands([verifyRunCommand]))
+
 export const root = Command.make('lingtai').pipe(
   Command.withSubcommands([
     version,
@@ -1593,6 +1623,7 @@ export const root = Command.make('lingtai').pipe(
     resume,
     ceilingCommand,
     tokenCommand,
+    verifyCommand,
   ]),
 )
 

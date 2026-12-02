@@ -770,6 +770,32 @@ export const COMMANDS = [
     ],
     examples: ['lingtai token claude', 'lingtai token copilot', 'lingtai token codex'],
   }),
+  define({
+    name: 'verify',
+    group: 'everyday',
+    task: 'run an acceptance script in Chromium, step by step, and write Allure results',
+    effect: 'reads',
+    usage: [
+      'lingtai verify run <script> --base <url> [--seed <command>] [--out <dir>]',
+      '  Runs each use case of an acceptance script (ADR 0132) in Chromium: `do:` and',
+      '  text `check:` steps, one model call each to pick an element or read a value;',
+      '  code checks the value came from that element and does every comparison.',
+      '  Writes <dir>/allure-results/ — one result per use case, a step per line, a',
+      '  screenshot per step, a trace.zip per use case — and prints the path and',
+      '  `npx allure serve <path>`. Prints the model calls and their spend; appends',
+      '  no event. `look:` and `check: style` steps are skipped for now.',
+      '  --base <url>      the application, which `do: open /path` is joined to',
+      "  --seed <command>  run as `<command> <name> '<json>'` for each `given:`;",
+      '                    without it a `given:` is broken',
+      '  --out <dir>       where allure-results/ goes (default: a new directory under',
+      '                    the system temp); refused when it already holds results',
+      '  Exits 0 when every use case passed, 1 when one failed or was broken, 2 when',
+      '  the run could not start (a script that does not parse, Chromium not',
+      '  installed, the base not reachable) and 130 when interrupted. Chromium is',
+      '  never downloaded for you: pnpm exec playwright install chromium',
+    ],
+    examples: ['lingtai verify run e2e/tickets/1547.md --base http://localhost:3000'],
+  }),
 ] as const
 
 export type CommandName = (typeof COMMANDS)[number]['name']
