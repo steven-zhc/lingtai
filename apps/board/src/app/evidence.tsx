@@ -181,7 +181,8 @@ export function silentSteps(
   for (const name of names) {
     const g = by.get(name)
     const st = progress?.steps.find((p) => p.step === name)?.state ?? g?.state ?? ''
-    if ((g !== undefined && (g.evidence || g.findings.length > 0)) || SAYS.has(st)) rows.push(name)
+    const earlierSays = g?.earlier.some((v) => v.evidence || v.findings.length > 0) ?? false
+    if ((g !== undefined && (g.evidence || g.findings.length > 0)) || earlierSays || SAYS.has(st)) rows.push(name)
     else if (st === 'passed') silent.push(name)
   }
   return { rows, silent }
@@ -242,10 +243,11 @@ export function StepRows({
             {/* What the actions the latest round did not reach said last time, kept
                 apart so it is never read as the step's present state. */}
             {g?.earlier.map((v) =>
-              v.evidence ? (
+              v.evidence || v.findings.length > 0 ? (
                 <div key={v.step} className="note">
                   {v.step}, about an earlier commit:
-                  <pre className="gevidence">{v.evidence}</pre>
+                  {v.findings.length > 0 ? <Findings findings={v.findings} /> : null}
+                  {v.evidence ? <pre className="gevidence">{v.evidence}</pre> : null}
                 </div>
               ) : null,
             )}

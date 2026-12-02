@@ -215,3 +215,45 @@ describe('the step an attempt stopped at', () => {
     expect(stoppedAtOf([verdict('build:test', 'passed')])).toBeNull()
   })
 })
+
+describe('the step rows keep structured findings of earlier verdicts', () => {
+  const finding = { file: 'a.ts', line: 1, claim: 'the claim', failureScenario: 'the scenario', severity: 'major' }
+  it('shows the failure scenario of a stale action beneath the fresh one', () => {
+    const html = renderToStaticMarkup(
+      <StepRows
+        verdicts={[
+          { step: 'review:second', state: 'failed', stale: true, evidence: 'old text', findings: [finding] },
+          { step: 'review:first', state: 'failed', stale: false, evidence: 'new text', findings: [] },
+        ]}
+        progress={null}
+      />,
+    )
+    expect(html).toContain('the scenario')
+    expect(html).toContain('review:second, about an earlier commit')
+  })
+  it('opens a row for a stale verdict that has findings and no evidence', () => {
+    const html = renderToStaticMarkup(
+      <StepRows
+        verdicts={[
+          { step: 'review:second', state: 'failed', stale: true, evidence: null, findings: [finding] },
+          { step: 'review:first', state: 'passed', stale: false, evidence: null, findings: [] },
+        ]}
+        progress={null}
+      />,
+    )
+    expect(html).toContain('the scenario')
+  })
+  it('summarises a same-head retry by the action that ran last', () => {
+    // `steps` is in the order each action last ran: lint ran, then test was retried.
+    const html = renderToStaticMarkup(
+      <StepRows
+        verdicts={[
+          { step: 'build:lint', state: 'failed', stale: false, evidence: 'lint boom', findings: [] },
+          { step: 'build:test', state: 'failed', stale: false, evidence: 'test boom', findings: [] },
+        ]}
+        progress={null}
+      />,
+    )
+    expect(html).toContain('<span class="said1">test boom</span>')
+  })
+})
