@@ -68,10 +68,11 @@
  * than leaving a dead one.
  */
 import { execFile as execFileCb } from 'node:child_process'
-import { readdir, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readdir, readFile, rm, stat } from 'node:fs/promises'
+import { basename, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
+import { groupsDirOf, parseGroup, type RecordedGroup, verifyRunDirOf } from '@lingtai/conductor/environment-groups'
 import { claudeConfigDirFor } from '@lingtai/conductor/run-log'
 // A subpath, never the barrel — the rule `converge.ts` states and for the same
 // reason: `@lingtai/conductor`'s index pulls in the gate pipeline and its
@@ -637,6 +638,90 @@ export const killWorkerEffect = Effect.fn('daemon.killWorker')(function* (worker
   })
 })
 
+/** The processes of one process group, `pid command` each, and whether its leader is among them. */
+const membersOf = (pgid: number): Effect.Effect<{ leader: string | null; any: boolean } | null> =>
+  attempt(() => execFile('ps', ['-ax', '-o', 'pid=,pgid=,command='])).pipe(
+    Effect.map(({ stdout }) => {
+      const inGroup = stdout
+        .split('\n')
+        .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
+        .filter((m): m is RegExpExecArray => m !== null && Number(m[2]) === pgid)
+      const leader = inGroup.find((m) => Number(m[1]) === pgid)
+      return { leader: leader === undefined ? null : leader[3]!.trim(), any: inGroup.length > 0 }
+    }),
+    Effect.catch(() => Effect.succeed(null)),
+  )
+
+/**
+ * Stops one environment group a dead conductor recorded, or says why it did not.
+ *
+ * The identity check is the kernel's: a pid is not handed out again while a process group of that number exists, so
+ * a group with members and no leader is the recorded one. A **leader** is checked against the command line recorded
+ * for it, because a group that has fully died leaves its number to be reused, and killing a stranger's group is not
+ * survivable. SIGKILL, for `killWorker`'s reason: nobody is waiting for this one to drain.
+ */
+const killGroupEffect = (group: RecordedGroup): Effect.Effect<string> =>
+  Effect.gen(function* () {
+    const named = `${group.step} group ${group.pgid}`
+    if (group.host !== thisHost()) return `${named} is on ${group.host}, not this machine — reported, not killed`
+    const members = yield* membersOf(group.pgid)
+    if (members === null) return `${named} could not be read — reported, not killed`
+    if (!members.any) return `${named} is gone`
+    if (members.leader !== null) {
+      const same = members.leader.startsWith(group.command) || group.command.startsWith(members.leader)
+      if (!same) return `${named} is now "${members.leader}", which is not ours — reported, not killed`
+    }
+    return yield* Effect.sync(() => {
+      try {
+        process.kill(-group.pgid, 'SIGKILL')
+        return `killed ${named} — "${group.command}"`
+      } catch (err) {
+        return `${named} could not be killed: ${(err as Error).message}`
+      }
+    })
+  })
+
+/**
+ * The environment a `verify:` action started for a run, stopped before that run's claim is released.
+ *
+ * The groups are what `startEnvironment` recorded under `<run>/verify/groups/` (`@lingtai/conductor/environment-groups`):
+ * the daemon that started them was killed outright, so no finalizer ran, and the claim names a worker and not a
+ * group. Each recorded group is killed and its `{tmp}` removed, and its record with them. A record that cannot be
+ * acted on is left and named. Never fails.
+ */
+export const killEnvironmentsEffect = Effect.fn('daemon.killEnvironments')(function* (home: string, runId: string) {
+  const sentences: string[] = []
+  const projects = yield* attempt(() => readdir(join(home, 'runs'), { withFileTypes: true })).pipe(
+    Effect.catch(() => Effect.succeed([] as { name: string; isDirectory(): boolean }[])),
+  )
+  for (const project of projects) {
+    if (!project.isDirectory()) continue
+    const dir = groupsDirOf(verifyRunDirOf(home, project.name, runId))
+    const files = yield* attempt(() => readdir(dir)).pipe(Effect.catch(() => Effect.succeed([] as string[])))
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue
+      const path = join(dir, file)
+      const text = yield* attempt(() => readFile(path, 'utf8')).pipe(Effect.catch(() => Effect.succeed(null)))
+      const group = text === null ? null : parseGroup(text)
+      if (group === null) {
+        sentences.push(`${path} is not a recorded group — reported, not killed`)
+        continue
+      }
+      if (group.owner === process.pid) continue
+      const fate = yield* killGroupEffect(group)
+      sentences.push(fate)
+      // Only a group that is over is forgotten; a record naming a stranger or another host stays to be read.
+      if (!/gone$|^killed /.test(fate)) continue
+      // `{tmp}` is the environment's own directory, named by `startEnvironment`; nothing else is removed on its say.
+      if (isAbsolute(group.tmp) && basename(group.tmp).startsWith('lingtai-env-')) {
+        yield* attempt(() => rm(group.tmp, { recursive: true, force: true })).pipe(Effect.ignore)
+      }
+      yield* attempt(() => rm(path, { force: true })).pipe(Effect.ignore)
+    }
+  }
+  return sentences
+})
+
 /** Host and pid, as `conductorWorker` writes them. Null when it is not that. */
 function parseWorker(worker: string): { host: string; pid: number } | null {
   const at = worker.lastIndexOf(':')
@@ -706,6 +791,11 @@ const releaseOne = (f: Finding, store: EventStore, options: ReconcileOptions, lo
               const fate = yield* killWorkerEffect(held.worker)
               f.actual = `${f.actual} — ${fate}`
               log(paint.pass(`reconciled: ${f.stream} worker ${held.worker} — ${fate}`))
+              // The environment a `verify:` started under that run: a group of its own, which the worker's death left.
+              for (const ended of yield* killEnvironmentsEffect(options.home ?? defaultHome(), held.runId)) {
+                f.actual = `${f.actual} — ${ended}`
+                log(paint.pass(`reconciled: ${f.stream} environment — ${ended}`))
+              }
             }),
         },
       )

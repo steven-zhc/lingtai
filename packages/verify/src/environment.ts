@@ -51,6 +51,15 @@ export interface StartOptions {
   onExit?: (failure: EnvironmentFailed) => void
   /** Every line of every step's output, as `[step] line`; and the stop's own notes. */
   log?: (line: string) => void
+  /**
+   * Called synchronously, the moment a step's detached process group exists, so that whoever hosts this can record
+   * it somewhere a restart can read: a `SIGKILL` of this process runs no finalizer and no `exit` listener, and the
+   * group outlives it. `command` is the group leader's command line as `ps` prints it; `tmp` is the `{tmp}` to remove
+   * with it.
+   */
+  onGroup?: (group: { pgid: number; step: string; command: string; tmp: string }) => void
+  /** Called once a group `onGroup` named is stopped, or its step has ended with nothing left in it. */
+  onGroupGone?: (pgid: number) => void
   /** The names of the variables to carry from this process; the default is `PATH HOME TMPDIR LANG USER LOGNAME`. */
   carry?: readonly string[]
 }
@@ -186,6 +195,7 @@ const runStep = (
   where: { cwd: string; env: Record<string, string> },
   timeoutMs: number,
   options: StartOptions,
+  tmp: string,
 ): Effect.Effect<void, EnvironmentFailed> =>
   Effect.callback<void, EnvironmentFailed>((resume) => {
     const tail = new Tail()
@@ -196,6 +206,11 @@ const runStep = (
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const pgid = child.pid
+    if (pgid !== undefined) options.onGroup?.({ pgid, step, command: `sh -c ${command}`, tmp })
+    // The group is only forgotten once nothing is left in it: a setup that backgrounds a worker still owns it.
+    const forget = (): void => {
+      if (pgid !== undefined && !alive(pgid)) options.onGroupGone?.(pgid)
+    }
     let timedOut = false
     const feed = (chunk: Buffer): void => {
       const text = chunk.toString()
@@ -230,6 +245,7 @@ const runStep = (
       ended = true
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', onAbort)
+      forget()
       if (code === 0) resume(Effect.void)
       else if (timedOut) fail(`${step} did not finish within ${timeoutMs / 1000}s`)
       else fail(`${step} exited ${code === null ? 'on a signal' : code}`)
@@ -242,6 +258,7 @@ const runStep = (
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', onAbort)
       if (pgid !== undefined) killGroup(pgid, 'SIGKILL')
+      forget()
     })
   })
 
@@ -280,7 +297,7 @@ export const startEnvironment = (
     for (const [key, value] of Object.entries(spec.env ?? {})) env[key] = expand(value, vars)
     const where = { cwd: options.cwd, env }
 
-    if (spec.setup !== undefined) yield* runStep('setup', expand(spec.setup, vars), where, timeoutMs, options)
+    if (spec.setup !== undefined) yield* runStep('setup', expand(spec.setup, vars), where, timeoutMs, options, tmp)
 
     const ready = expand(spec.ready, vars)
     const base = baseOf(ready)
@@ -323,6 +340,8 @@ export const startEnvironment = (
         }
         c.stdout?.on('data', feed)
         c.stderr?.on('data', feed)
+        if (c.pid !== undefined)
+          options.onGroup?.({ pgid: c.pid, step: 'start', command: `sh -c ${expand(spec.start, vars)}`, tmp })
         // A spawn that fails (ENOENT for a missing workdir) emits `error` and `close` but never `exit`.
         c.once('error', (e) => {
           startTail.push(`${e.message}\n`)
@@ -341,7 +360,7 @@ export const startEnvironment = (
       (c) => {
         const pgid = c.pid
         if (pgid === undefined) return Effect.void
-        return stopGroup(pgid, port, note)
+        return stopGroup(pgid, port, note).pipe(Effect.ensuring(Effect.sync(() => options.onGroupGone?.(pgid))))
       },
     )
     // A hard `process.exit` does not close the scope: this listener is what kills the group then.

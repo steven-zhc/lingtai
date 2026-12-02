@@ -289,6 +289,7 @@ import { baseStateEffect, buildRunsOf } from './base-red.ts'
 import { agentBranch } from './branches.ts'
 import { landedFor, linksOfClient, runnableNowEffect, type TicketSource } from './discover.ts'
 import type { TerminalOutcome } from './end-step.ts'
+import { verifyRunDirOf } from './environment-groups.ts'
 import { readWhatAFileKept } from './file-port.ts'
 import { fixBriefParts, grantedAdviceFromState } from './fix.ts'
 import { flakyPortOf, verifyFlakyPortOf } from './flaky-port.ts'
@@ -4745,7 +4746,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     ...spec,
                     definition,
                     worktree: worktree.path,
-                    runDir: join(home, 'runs', project, runId, 'verify'),
+                    runDir: verifyRunDirOf(home, project, runId),
                   })
                 },
                 get brief() {

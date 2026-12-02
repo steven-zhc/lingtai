@@ -19,9 +19,12 @@ import type {
   VerifyStepRead,
   VerifyUseCaseRead,
 } from '@lingtai/actions'
-import { createRuntime } from '@lingtai/agent'
+import { createRuntime, type Runtime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
+import { forgetGroup, groupsDirOf, recordGroup } from '@lingtai/conductor/environment-groups'
 import {
+  type Model,
+  type ModelAnswer,
   type ResultWriter,
   type UseCaseOutcome,
   fsStash,
@@ -69,132 +72,223 @@ export const readOf = (outcome: UseCaseOutcome, screenshots: ReadonlyArray<strin
   })),
 })
 
+/**
+ * Why a model call that decides a verdict did not answer, when the reason is the runtime's and not the page's: an
+ * account limit, a crash, a timeout, a spend bound. `null` for an answer, and for the ones that are a verdict about
+ * the page — an answer outside the schema, and the machine's own refusal of a path. A `look:` is an observation that
+ * always passes (ADR 0132 §10), so a call that read a screenshot is never asked about here.
+ */
+export const unavailableOf = (answer: ModelAnswer, read: string | undefined): string | null => {
+  if (read !== undefined || answer.answer !== null || answer.failure === null) return null
+  const kind = answer.failure.split(':', 1)[0]
+  if (kind === 'no-structured-answer' || kind === 'refused' || kind === 'permission-denied') return null
+  return answer.failure
+}
+
 const environmentFailed = (said: string): VerifyRunAnswer => ({ _tag: 'EnvironmentFailed', said })
 
 const failureSaid = (f: EnvironmentFailed): string => `${f.step} — ${f.message}${f.tail === '' ? '' : `\n${f.tail}`}`
 
-export const verifyMachine: VerifyMachine = (request: VerifyMachineRequest) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const dir = yield* claimDir(request.runDir, request.round)
-      const results = yield* prepareResultsDir(dir)
-      const abort = new AbortController()
-      const onAbort = (): void => abort.abort()
-      request.signal?.addEventListener('abort', onAbort, { once: true })
-      yield* Effect.addFinalizer(() => Effect.sync(() => request.signal?.removeEventListener('abort', onAbort)))
-      if (request.signal?.aborted) abort.abort()
+/** What the machine reaches for outside itself, so that a test hands in a script run that needs no browser or model. */
+export interface MachineParts {
+  readonly launchBrowser: typeof launchBrowser
+  readonly startEnvironment: typeof startEnvironment
+  readonly runScript: typeof runScript
+  /** The model port over the runtime that answers `do:` and `check:`, and the one that may read `results`. */
+  readonly model: (
+    ask: { runtime: Runtime; where: Where },
+    look: { runtime: Runtime; where: Where },
+    results: string,
+  ) => Model
+}
 
-      let died: EnvironmentFailed | null = null
-      const browser = yield* launchBrowser()
-      const root = request.worktree
-      const envLog: string[] = []
-      yield* Effect.addFinalizer(() =>
-        Effect.tryPromise({
-          try: () => writeFile(join(dir, 'environment.log'), `${envLog.join('\n')}\n`),
-          catch: (e) => e,
-        }).pipe(Effect.ignore),
-      )
-      const started = yield* startEnvironment(request.definition, {
-        cwd: resolve(root, request.definition.workdir),
-        root,
-        signal: abort.signal,
-        log: (line) => envLog.push(line),
-        onExit: (failure) => {
-          died = failure
-          abort.abort()
-        },
-      }).pipe(Effect.result)
-      if (started._tag === 'Failure') {
-        return started.failure.interrupted
-          ? ({ _tag: 'Interrupted' } satisfies VerifyRunAnswer)
-          : environmentFailed(failureSaid(started.failure))
-      }
-      const environment = started.success
+type Where = { cwd: string; settingsPath: string }
 
-      const runtime = createRuntime('claude-code', { tools: 'none' })
-      const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-      const chatId = `verify-${stamp}`
-      const where = yield* prepare(chatId)
-      yield* Effect.addFinalizer(() =>
-        Effect.tryPromise({ try: () => rm(chatDir(chatId), { recursive: true, force: true }), catch: (e) => e }).pipe(
-          Effect.ignore,
-        ),
-      )
-      const realResults = yield* Effect.tryPromise({ try: () => realpath(results), catch: (e) => e })
-      const lookRuntime = createRuntime('claude-code', { tools: { read: realResults } })
-      const lookChatId = `verify-${stamp}-look`
-      const lookWhere = yield* prepare(lookChatId)
-      yield* Effect.addFinalizer(() =>
-        Effect.tryPromise({
-          try: () => rm(chatDir(lookChatId), { recursive: true, force: true }),
-          catch: (e) => e,
-        }).pipe(Effect.ignore),
-      )
-      yield* Effect.tryPromise({
-        try: () => writeFile(lookWhere.settingsPath, `${JSON.stringify(readerSettings(realResults), null, 2)}\n`),
-        catch: (e) => e,
-      })
+const realParts: MachineParts = {
+  launchBrowser,
+  startEnvironment,
+  runScript,
+  model: (ask, look, results) => runtimeModel(ask.runtime, ask.where, runnableEnv({}), { ...look, results }),
+}
 
-      // A model call is billed against the use case it was made for, which is the one the next `write` closes.
-      const pending: Array<{ costUsd: number | null; usage?: unknown; ms: number; model: string }> = []
-      const reads: VerifyUseCaseRead[] = []
-      const bill = (at: { useCase: string; line: number }): void => {
-        for (const r of pending.splice(0)) {
-          const spent: ActionSpent = {
-            runtime: 'claude-code',
-            turns: 0,
-            durationMs: Math.round(r.ms),
-            usage: Array.isArray(r.usage) ? (r.usage as ActionSpent['usage']) : [],
-            costUsd: r.costUsd,
-          }
-          request.spent(at, spent)
-        }
-      }
-      const write: ResultWriter = (outcome) =>
-        Effect.gen(function* () {
-          const { result, files } = toAllure(outcome, request.scriptPath, () => crypto.randomUUID())
-          for (const f of files)
-            yield* Effect.tryPromise({ try: () => writeFile(join(results, f.name), f.content), catch: (e) => e })
-          const screenshots = result.steps.map((s) => {
-            const shot = s.attachments?.find((a) => a.name === 'screenshot')
-            return shot?.source === undefined ? null : join(realResults, shot.source)
+export const makeVerifyMachine =
+  (parts: MachineParts): VerifyMachine =>
+  (request: VerifyMachineRequest) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dir = yield* claimDir(request.runDir, request.round)
+        const results = yield* prepareResultsDir(dir)
+        const abort = new AbortController()
+        const onAbort = (): void => abort.abort()
+        request.signal?.addEventListener('abort', onAbort, { once: true })
+        yield* Effect.addFinalizer(() => Effect.sync(() => request.signal?.removeEventListener('abort', onAbort)))
+        if (request.signal?.aborted) abort.abort()
+
+        let died: EnvironmentFailed | null = null
+        const browser = yield* parts.launchBrowser()
+        const root = request.worktree
+        const envLog: string[] = []
+        yield* Effect.addFinalizer(() =>
+          Effect.tryPromise({
+            try: () => writeFile(join(dir, 'environment.log'), `${envLog.join('\n')}\n`),
+            catch: (e) => e,
+          }).pipe(Effect.ignore),
+        )
+
+        // The environment's process groups are written down where a restart reads them, before anything else can
+        // happen to this process: `SIGKILL` runs no finalizer, and the claim names the worker and never a group.
+        // An environment that cannot be recorded is not run: it stops, and the run is an environment failure.
+        const groups = groupsDirOf(request.runDir)
+        let unrecorded: string | null = null
+        const started = yield* parts
+          .startEnvironment(request.definition, {
+            cwd: resolve(root, request.definition.workdir),
+            root,
+            signal: abort.signal,
+            log: (line) => envLog.push(line),
+            onExit: (failure) => {
+              died = failure
+              abort.abort()
+            },
+            onGroup: (group) => {
+              try {
+                recordGroup(groups, group)
+              } catch (e) {
+                unrecorded ??= messageOf(e)
+                abort.abort()
+              }
+            },
+            onGroupGone: (pgid) => {
+              try {
+                forgetGroup(groups, pgid)
+              } catch {
+                // A record left behind names a group that is gone; `reconcile` says so and removes it.
+              }
+            },
           })
-          reads.push(readOf(outcome, screenshots))
-          bill({ useCase: outcome.name, line: outcome.line })
-        }).pipe(Effect.orDie) as ReturnType<ResultWriter>
+          .pipe(Effect.result)
+        if (unrecorded !== null)
+          return environmentFailed(`the environment's process group could not be recorded: ${unrecorded}`)
+        if (started._tag === 'Failure') {
+          return started.failure.interrupted
+            ? ({ _tag: 'Interrupted' } satisfies VerifyRunAnswer)
+            : environmentFailed(failureSaid(started.failure))
+        }
+        const environment = started.success
 
-      const summary = yield* runScript(request.useCases, {
-        browser,
-        model: runtimeModel(runtime, where, runnableEnv({}), {
-          runtime: lookRuntime,
-          where: lookWhere,
-          results: realResults,
-        }),
-        ...(environment.seed === null
-          ? {}
-          : { seed: commandSeed(quoted(environment.seed), { cwd: environment.cwd, env: environment.processEnv }) }),
-        spent: (r) => Effect.sync(() => void pending.push(r)),
-        stash: fsStash(realResults),
-        write,
-        base: environment.base,
-        signal: abort.signal,
-        runStamp: stamp,
-      })
-      // Calls made for a use case that was cut off are billed to the first one that never finished.
-      const unfinished = request.useCases[reads.length]
-      if (unfinished !== undefined) bill({ useCase: unfinished.name, line: unfinished.line })
+        const runtime = createRuntime('claude-code', { tools: 'none' })
+        const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+        const chatId = `verify-${stamp}`
+        const where = yield* prepare(chatId)
+        yield* Effect.addFinalizer(() =>
+          Effect.tryPromise({ try: () => rm(chatDir(chatId), { recursive: true, force: true }), catch: (e) => e }).pipe(
+            Effect.ignore,
+          ),
+        )
+        const realResults = yield* Effect.tryPromise({ try: () => realpath(results), catch: (e) => e })
+        const lookRuntime = createRuntime('claude-code', { tools: { read: realResults } })
+        const lookChatId = `verify-${stamp}-look`
+        const lookWhere = yield* prepare(lookChatId)
+        yield* Effect.addFinalizer(() =>
+          Effect.tryPromise({
+            try: () => rm(chatDir(lookChatId), { recursive: true, force: true }),
+            catch: (e) => e,
+          }).pipe(Effect.ignore),
+        )
+        yield* Effect.tryPromise({
+          try: () => writeFile(lookWhere.settingsPath, `${JSON.stringify(readerSettings(realResults), null, 2)}\n`),
+          catch: (e) => e,
+        })
 
-      const gone = died as EnvironmentFailed | null
-      if (gone !== null) return environmentFailed(`the application ended under the run: ${failureSaid(gone)}`)
-      if (summary.end === 'interrupted') return { _tag: 'Interrupted' } satisfies VerifyRunAnswer
-      if (summary.end === 'unreachable')
-        return environmentFailed(`the application was not reachable at ${environment.base}`)
-      return { _tag: 'Read', useCases: reads } satisfies VerifyRunAnswer
-    }),
-  ).pipe(
-    Effect.catchCause((cause) =>
-      Cause.hasInterruptsOnly(cause)
-        ? Effect.succeed<VerifyRunAnswer>({ _tag: 'Interrupted' })
-        : Effect.succeed(environmentFailed(`the verify machine failed: ${messageOf(Cause.squash(cause))}`)),
-    ),
-  )
+        // A model call is billed against the use case it was made for, which is the one the next `write` closes.
+        const pending: Array<{ costUsd: number | null; usage?: unknown; ms: number; model: string }> = []
+        const reads: VerifyUseCaseRead[] = []
+        const bill = (at: { useCase: string; line: number }): void => {
+          for (const r of pending.splice(0)) {
+            const spent: ActionSpent = {
+              runtime: 'claude-code',
+              turns: 0,
+              durationMs: Math.round(r.ms),
+              usage: Array.isArray(r.usage) ? (r.usage as ActionSpent['usage']) : [],
+              costUsd: r.costUsd,
+            }
+            request.spent(at, spent)
+          }
+        }
+        // **Every receipt is billed, whichever way this scope ends**: a write that fails, a defect, an interruption.
+        // The model was paid for and the receipt is the only record of it. What is still pending when the scope
+        // closes was made for the use case that never finished, or for the last one when none is left.
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            const at = request.useCases[reads.length] ?? request.useCases[request.useCases.length - 1]
+            if (at !== undefined) bill({ useCase: at.name, line: at.line })
+          }),
+        )
+        const write: ResultWriter = (outcome) =>
+          Effect.gen(function* () {
+            // First: the calls were made and paid for before the outcome could be written, and a write that fails
+            // (a full disk) must not take their receipts with it.
+            bill({ useCase: outcome.name, line: outcome.line })
+            const { result, files } = toAllure(outcome, request.scriptPath, () => crypto.randomUUID())
+            for (const f of files)
+              yield* Effect.tryPromise({ try: () => writeFile(join(results, f.name), f.content), catch: (e) => e })
+            const screenshots = result.steps.map((s) => {
+              const shot = s.attachments?.find((a) => a.name === 'screenshot')
+              return shot?.source === undefined ? null : join(realResults, shot.source)
+            })
+            reads.push(readOf(outcome, screenshots))
+          }).pipe(Effect.orDie) as ReturnType<ResultWriter>
+
+        // A model that is not there is the environment's failure and not the page's: the first call that decides a
+        // verdict and gets no answer from the runtime stops the run, so nothing more is spent at a wall and the
+        // script is not repeated for it.
+        let unavailable: string | null = null
+        const model = parts.model({ runtime, where }, { runtime: lookRuntime, where: lookWhere }, realResults)
+        const watched: Model = {
+          ask: (q) =>
+            model.ask(q).pipe(
+              Effect.tap((answer) =>
+                Effect.sync(() => {
+                  if (unavailable !== null || abort.signal.aborted) return
+                  const why = unavailableOf(answer, q.read)
+                  if (why === null) return
+                  unavailable = why
+                  abort.abort()
+                }),
+              ),
+            ),
+        }
+
+        const summary = yield* parts.runScript(request.useCases, {
+          browser,
+          model: watched,
+          ...(environment.seed === null
+            ? {}
+            : { seed: commandSeed(quoted(environment.seed), { cwd: environment.cwd, env: environment.processEnv }) }),
+          spent: (r) => Effect.sync(() => void pending.push(r)),
+          stash: fsStash(realResults),
+          write,
+          base: environment.base,
+          signal: abort.signal,
+          runStamp: stamp,
+        })
+
+        const gone = died as EnvironmentFailed | null
+        if (gone !== null) return environmentFailed(`the application ended under the run: ${failureSaid(gone)}`)
+        if (request.signal?.aborted) return { _tag: 'Interrupted' } satisfies VerifyRunAnswer
+        const down = unavailable as string | null
+        if (down !== null) return environmentFailed(`the model did not answer: ${down}`)
+        if (summary.end === 'interrupted') return { _tag: 'Interrupted' } satisfies VerifyRunAnswer
+        if (summary.end === 'unreachable')
+          return environmentFailed(`the application was not reachable at ${environment.base}`)
+        return { _tag: 'Read', useCases: reads } satisfies VerifyRunAnswer
+      }),
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.succeed<VerifyRunAnswer>({ _tag: 'Interrupted' })
+          : Effect.succeed(environmentFailed(`the verify machine failed: ${messageOf(Cause.squash(cause))}`)),
+      ),
+    )
+
+export const verifyMachine: VerifyMachine = makeVerifyMachine(realParts)
