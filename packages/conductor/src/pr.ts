@@ -36,7 +36,7 @@ import {
   reduceTicket,
   ticketStream,
 } from '@lingtai/domain'
-import type { RuntimeId, Usage } from '@lingtai/domain'
+import type { AcceptanceNotPassed, RuntimeId, Usage } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store/store'
 import { type GitHub, GitHubFailed, PermissionDenied, type PullState } from '@lingtai/github'
 import {
@@ -130,7 +130,15 @@ export interface PrPorts {
   facts(
     project: string,
     tickets: readonly string[],
-  ): Effect.Effect<readonly { readonly ticket: string; readonly open: boolean | null; readonly spend: number | null }[]>
+  ): Effect.Effect<
+    readonly {
+      readonly ticket: string
+      readonly open: boolean | null
+      readonly spend: number | null
+      /** What its landing pass's `build` recorded about acceptance (#1658); `'unread'` where that could not be read. Absent: nothing known. */
+      readonly acceptance?: AcceptanceNotPassed | null | 'unread'
+    }[]
+  >
   /**
    * The merge lane. **The conductor's own** (`landingLane`) by default and never a second one: a lane of its own would
    * order the push against nothing, and a pr-fix landing (#1341) and this push are the PR branch's two writers.
@@ -404,7 +412,7 @@ export const describePr = (
       ticketsAreIssues: ticketSourceOf(recipe) === 'github',
       tickets: tickets.map((t) => {
         const read = facts.find((f) => f.ticket === t.ticket)
-        return { ...t, open: read?.open ?? null }
+        return { ...t, open: read?.open ?? null, acceptance: read?.acceptance ?? null }
       }),
     })
   })

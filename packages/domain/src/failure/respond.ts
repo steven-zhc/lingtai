@@ -649,6 +649,14 @@ function bornAtOrAfterImplement(step: Step): boolean {
 }
 
 /**
+ * How many fix rounds `offerFor` would still offer: the one count that decides it, so the `verify` action (#1658)
+ * and the router cannot disagree about whether a round is left.
+ */
+export function fixRoundsLeft(policy: Pick<RoutingPolicy, 'refusalFixes'>, spent: Pick<Spent, 'rounds'>): number {
+  return Math.max(0, policy.refusalFixes - spent.rounds)
+}
+
+/**
  * **0120 §3's offer, built from the proposal, the two ceilings and what this
  * pass has already spent.**
  *
@@ -675,7 +683,7 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
       unavailable.push({ id, because: { _tag: 'NoCriterion' } })
       return
     }
-    if (spent.rounds >= policy.refusalFixes) {
+    if (fixRoundsLeft(policy, spent) === 0) {
       unavailable.push({
         id,
         because: {

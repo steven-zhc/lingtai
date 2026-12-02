@@ -20,7 +20,7 @@ import { ciProviderFor } from '@lingtai/conductor/ci-providers'
 import { projectClientEffect } from '@lingtai/conductor/filter'
 import { ownerlessClientEffect } from '@lingtai/conductor/ownerless'
 import { currentRecipeEffect } from '@lingtai/conductor/projects'
-import { ticketStream } from '@lingtai/domain'
+import { type AcceptanceNotPassed, acceptanceNotPassedOf, StepEnded, ticketStream } from '@lingtai/domain'
 import { githubClientAuth, stateDir } from '@lingtai/env'
 import type { EventStore } from '@lingtai/event-store/store'
 import { createGitHubClient, makeGitHub } from '@lingtai/github'
@@ -128,6 +128,30 @@ export function livePrPorts(
           : Effect.succeed(body)
       }),
     )
+  /**
+   * Whether the pass that landed a ticket passed its acceptance without being green (#1658): its last `build`
+   * `StepEnded`, off the pass's own stream, read by `acceptanceNotPassedOf`. Null where the ticket has no pass or no
+   * `build` on record; **`'unread'` where a read fails**, because an unreadable record is never taken as a pass.
+   */
+  const acceptanceOf = (project: string, ticket: string): Effect.Effect<AcceptanceNotPassed | null | 'unread'> =>
+    Effect.gen(function* () {
+      const claims = yield* Effect.tryPromise({ try: () => store.read(ticketStream(project, ticket)), catch: asError })
+      const runId = claims
+        .filter((e) => e.type === 'TicketClaimed' || e.type === 'TicketContinued')
+        .map((e) => (e.data as { runId?: string }).runId)
+        .filter((id): id is string => typeof id === 'string')
+        .at(-1)
+      if (runId === undefined) return null
+      const events = yield* Effect.tryPromise({ try: () => store.read(runId), catch: asError })
+      let found: AcceptanceNotPassed | null = null
+      for (const e of events) {
+        if (e.type !== 'StepEnded') continue
+        const ended = StepEnded.safeParse(e.data)
+        if (!ended.success) return 'unread' as const
+        if (ended.data.outcome.step === 'build') found = acceptanceNotPassedOf(ended.data.outcome)
+      }
+      return found
+    }).pipe(Effect.orElseSucceed(() => 'unread' as const))
   /**
    * The `pr:` agent (#1318): **no tools**, as a discussion's is — an empty directory and a settings file that denies
    * everything (`prepare`), a runtime built with `tools: 'none'`, and nothing but what it needs to authenticate. Without
@@ -331,7 +355,8 @@ export function livePrPorts(
               rows === null || rows.length === 0 || rows.some((r) => r.costUsd === null)
                 ? null
                 : rows.reduce((sum, r) => sum + (r.costUsd ?? 0), 0)
-            return { ticket, open, spend }
+            const acceptance = yield* acceptanceOf(project, ticket)
+            return { ticket, open, spend, acceptance }
           }),
         )
       }),

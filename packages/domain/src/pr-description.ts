@@ -6,12 +6,19 @@
  * listed here. Nothing about the body is stored: it is written when the PR is opened and when `lingtai pr` prints it.
  */
 
+import type { AcceptanceNotPassed } from './action.ts'
+
 /** One ticket the PR holds, with the fact read for it: `open` is null where it could not be read. */
 export interface DescribedTicket {
   readonly ticket: string
   readonly title: string
   /** Whether the ticket is still open on GitHub; null when that could not be read. */
   readonly open: boolean | null
+  /**
+   * Acceptance that passed without being green (#1658), null where it was green or nothing was recorded, `'unread'`
+   * where the log could not be read: an unreadable record is listed, never taken as a pass.
+   */
+  readonly acceptance?: AcceptanceNotPassed | null | 'unread'
 }
 
 export interface DescribedPr {
@@ -32,6 +39,29 @@ const isGithubTicket = (ticket: string): boolean => /^\d+$/.test(ticket)
 const hasSummary = (pr: DescribedPr): boolean => pr.summary !== null && pr.summary.trim() !== ''
 
 const summarySection: PrSection = (pr) => (hasSummary(pr) ? (pr.summary ?? '').trim() : null)
+
+const label = (t: DescribedTicket, pr: DescribedPr): string =>
+  pr.ticketsAreIssues && isGithubTicket(t.ticket) ? `#${t.ticket}` : t.ticket
+
+/** What the person reading the PR must see first (0132 §8): a ticket that landed with its acceptance not passed. */
+const acceptanceSection: PrSection = (pr) => {
+  const flagged = pr.tickets.filter((t) => t.acceptance !== null && t.acceptance !== undefined)
+  if (flagged.length === 0) return null
+  const blocks = flagged.map((t) => {
+    const a = t.acceptance
+    if (a === 'unread' || a === null || a === undefined) return `- ${label(t, pr)} — acceptance could not be read`
+    const head =
+      a.why === 'no-script'
+        ? `${label(t, pr)} — no acceptance script: ${a.reason ?? 'the acceptance agent gave no reason'}`
+        : `${label(t, pr)} — acceptance not passed`
+    const lines = a.useCases.map(
+      (u) =>
+        `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — screenshot: \`${u.screenshot}\``}`,
+    )
+    return [`- ${head}`, ...lines].join('\n')
+  })
+  return ['**Acceptance not passed**', ...blocks].join('\n')
+}
 
 const ticketsSection: PrSection = (pr) => {
   if (pr.tickets.length === 0) return null
@@ -60,9 +90,9 @@ const footerSection: PrSection = (pr) =>
   `Made with Lingtai · ${pr.tickets.length} ticket${pr.tickets.length === 1 ? '' : 's'}`
 
 /** The sections Lingtai writes itself, under the person's or the agent's summary. */
-export const GENERATED_SECTIONS: readonly PrSection[] = [ticketsSection, footerSection]
+export const GENERATED_SECTIONS: readonly PrSection[] = [acceptanceSection, ticketsSection, footerSection]
 
-/** In the order they are rendered: the summary, the tickets, the footer. */
+/** In the order they are rendered: the summary, acceptance not passed, the tickets, the footer. */
 export const PR_SECTIONS: readonly PrSection[] = [summarySection, ...GENERATED_SECTIONS]
 
 /** The title and body of a PR. The title is the summary run's, or else the first ticket's (0131 §5). */

@@ -132,6 +132,8 @@ function verdictResultOf(outcome: ActionOutcomeEntry): ResultOf<'verdict'> {
     ...(outcome.summary === undefined ? {} : { summary: outcome.summary }),
     // Likewise (#892): not clipped is an absent key.
     ...(outcome.clipped === undefined ? {} : { clipped: outcome.clipped }),
+    // Likewise (#1658): acceptance that was green is an absent key.
+    ...(outcome.acceptance === undefined ? {} : { acceptance: outcome.acceptance }),
   }
   switch (outcome.verdict) {
     case 'waived':
