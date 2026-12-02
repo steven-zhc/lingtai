@@ -12,7 +12,15 @@
  * Every answer a step cannot give is a wait the person reads; a step never fails (0130 §6: *the PR waits on you,
  * saying why, and nothing else stops*). This file imports `pr.ts`'s types and nothing of its values.
  */
-import { type ConflictEnd, type PrState, catchUpOwed, integrationStream, prName, prStream } from '@lingtai/domain'
+import {
+  type ConflictEnd,
+  type PrState,
+  catchUpOwed,
+  integrationStream,
+  owedFailingTooLong,
+  prName,
+  prStream,
+} from '@lingtai/domain'
 import { PermissionDenied } from '@lingtai/github'
 import {
   readPr,
@@ -23,7 +31,7 @@ import {
   recordPrMergedBack,
 } from '@lingtai/project'
 import { remoteOf } from '@lingtai/recipe'
-import { Effect, Result } from 'effect'
+import { Clock, Effect, Result } from 'effect'
 
 import { landingLane } from './landing-lane.ts'
 import { asError, backRef, dropRef, fetchInto, fetchedRef, gitSaid, remoteSha, targetRef } from './pr-git.ts'
@@ -386,6 +394,24 @@ const mergeIntoPersonal = (
     // The commit being merged: the PR's last pushed head, or — for the catch-up — `main`'s tip once it is read.
     const owedHead = back ? first.lastPushed : main
     if (owedHead === null) return
+    // Owed and failing for an hour is the environment's, not the next pass's (#1583, 0108 §24): it is recorded as such, with the
+    // last failure's own words, and not tried again. The catch-up reaches here only past its own lock check, so a person's
+    // pause never counts; a `locked` latest failure is not `unknown` and never escalates.
+    // A merge back's failure is the evidence of its own head only: a new head starts afresh. The catch-up has one owed run, whatever `main`'s tip.
+    const lastRun = back ? first.mergeBack : first.catchUp
+    const lastFailure = back && first.mergeBack?.prHead !== owedHead ? null : lastRun
+    if (owedFailingTooLong(lastFailure, yield* Clock.currentTimeMillis)) {
+      const detail = lastFailure?.detail ?? ''
+      yield* back
+        ? recordPrMergeBackFailed(project, n, { prHead: owedHead, why: 'environment', detail }, ports.store)
+        : recordPrCatchUpFailed(
+            project,
+            n,
+            { mainSha: first.catchUp?.mainSha ?? main, why: 'environment', detail },
+            ports.store,
+          )
+      return
+    }
     let theirs: string = owedHead
     const fromName = back ? prBranch : main
     const checkId = back ? `pr-${n}-back` : `pr-${n}-catch-up`

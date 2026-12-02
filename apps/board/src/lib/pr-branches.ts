@@ -735,12 +735,13 @@ function foldWith(
   return { nodes: out, edges: kept, into }
 }
 
-const WAIT_WORDS_BACK: Record<'conflict' | 'red' | 'unknown' | 'lost-push' | 'locked', string> = {
+const WAIT_WORDS_BACK: Record<'conflict' | 'red' | 'unknown' | 'lost-push' | 'locked' | 'environment', string> = {
   conflict: 'conflicts',
   red: 'build red',
   unknown: 'could not tell',
   'lost-push': 'push lost',
   locked: 'agent locked out',
+  environment: 'environment failing',
 }
 
 // ── Where it goes ───────────────────────────────────────────────────────────────────────────────────────────────────

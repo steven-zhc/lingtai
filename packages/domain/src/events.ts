@@ -2861,13 +2861,14 @@ export const PrMergedBack = z.object({
 
 /**
  * The merge of a PR's branch back into `branch.personal` did not complete; with `unknown` it is not known whether the push landed, and the head stays owed. **The PR's own state
- * does not change**: it is in review either way, and what conflicts is met at the next submit's sync.
+ * does not change**: it is in review either way, and what conflicts is met at the next submit's sync. `environment` is an `unknown`
+ * that stayed owed for an hour (#1583, 0108 §24): a wait on a person, tried again only once the PR has a new head.
  *
  * @summary Merging a PR's branch back into the personal branch did not complete; with why unknown, whether the push landed is not known.
  */
 export const PrMergeBackFailed = z.object({
   prHead: z.string().min(1),
-  why: z.enum(['conflict', 'red', 'unknown', 'lost-push', 'locked']),
+  why: z.enum(['conflict', 'red', 'unknown', 'lost-push', 'locked', 'environment']),
   detail: z.string(),
   /** Set when the merge back conflicted and the agent did not resolve it (#1313). */
   conflict: ConflictEnd.nullable().optional(),
@@ -2886,13 +2887,14 @@ export const PrCaughtUp = z.object({
 
 /**
  * The catch-up of the personal branch with `main` did not complete; `unknown` and `locked` stay owed and are tried again, any
- * other waits on a person's grant or retry. The same `why` set as `PrMergeBackFailed`.
+ * other waits on a person's grant or retry. The same `why` set as `PrMergeBackFailed`; `environment` is an `unknown` that stayed owed
+ * for an hour (#1583), and a person's retry releases it.
  *
  * @summary Catching the personal branch up with main did not complete.
  */
 export const PrCatchUpFailed = z.object({
   mainSha: z.string().min(1),
-  why: z.enum(['conflict', 'red', 'unknown', 'lost-push', 'locked']),
+  why: z.enum(['conflict', 'red', 'unknown', 'lost-push', 'locked', 'environment']),
   detail: z.string(),
   conflict: ConflictEnd.nullable().optional(),
 })

@@ -111,6 +111,15 @@ export interface PrState {
     readonly outcome: 'merged' | 'failed'
     /** Why it failed. `unknown` is a failure that proves nothing was pushed or not pushed: it is tried again. */
     readonly why: string | null
+    /** The latest failure's own words, and when it was recorded (#1583): what an `environment` failure repeats. */
+    readonly detail?: string | null
+    readonly at?: Date
+    /**
+     * When the current run of owed failures began (#1583): the first failing event's `at` for this head, kept by every
+     * later `unknown` and `locked` (a person's own lock neither starts nor extends it), cleared by anything else. Absent
+     * on a state that predates it: the latest failing event's `at` stands in.
+     */
+    readonly owedSince?: Date | null
   } | null
   /**
    * What the catch-up of `branch.personal` with `main` after the merge came to (`PrCaughtUp`, `PrCatchUpFailed`, #1371).
@@ -120,6 +129,10 @@ export interface PrState {
     readonly outcome: 'caught-up' | 'failed'
     readonly why: string | null
     readonly mergeCommit: string | null
+    /** The latest failure's own words, and when it was recorded; `owedSince` as in `mergeBack` (#1583). */
+    readonly detail?: string | null
+    readonly at?: Date
+    readonly owedSince?: Date | null
     readonly conflict?: PayloadOf<'PrCatchUpFailed'>['conflict']
     /** A failure that waited on a person, and has since been granted rounds or asked to retry: owed again. */
     readonly released: boolean
@@ -520,13 +533,22 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
     }
     case 'PrMergedBack':
     case 'PrMergeBackFailed': {
-      const d = event.data as { prHead: string; why?: string }
+      const d = event.data as { prHead: string; why?: string; detail?: string }
       const merged = event.type === 'PrMergedBack'
       const carried = merged ? state.tickets.slice(0, heldAt(state, d.prHead)).map((t) => t.ticket) : []
       return {
         ...state,
         ...at,
-        mergeBack: { prHead: d.prHead, outcome: merged ? 'merged' : 'failed', why: merged ? null : (d.why ?? null) },
+        mergeBack: {
+          prHead: d.prHead,
+          outcome: merged ? 'merged' : 'failed',
+          why: merged ? null : (d.why ?? null),
+          detail: merged ? null : (d.detail ?? null),
+          at: event.at,
+          owedSince: merged
+            ? null
+            : nextOwedSince(state.mergeBack?.prHead === d.prHead ? state.mergeBack : null, d.why ?? null, event.at),
+        },
         mergedBackTickets: [...new Set([...state.mergedBackTickets, ...carried])],
       }
     }
@@ -544,6 +566,11 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
           outcome: ok ? 'caught-up' : 'failed',
           why: ok ? null : (d.why ?? null),
           mergeCommit: ok ? (d.mergeCommit ?? null) : null,
+          detail: ok ? null : (d.detail ?? null),
+          at: event.at,
+          owedSince: ok
+            ? null
+            : nextOwedSince(state.catchUp?.released === true ? null : state.catchUp, d.why ?? null, event.at),
           ...(d.conflict === undefined || d.conflict === null ? {} : { conflict: d.conflict }),
           released: false,
         },
@@ -663,8 +690,61 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
 /** A merged PR whose catch-up failed on a person is owed it again once they have granted rounds or asked to retry. */
 const releaseCatchUp = (state: PrState, asked: boolean): PrState['catchUp'] =>
   asked && state.status === 'merged' && state.catchUp?.outcome === 'failed'
-    ? { ...state.catchUp, released: true }
+    ? { ...state.catchUp, released: true, owedSince: null }
     : state.catchUp
+
+/**
+ * The start of the run of owed failures a new failure belongs to (#1583). Only `unknown` is a failure that is owed and failing,
+ * so it starts a run at its own `at` or continues the one in `was`; `locked` is a person's own lock (0126) and passes the run
+ * through as it stood, never starting or extending one; any other failure waits on a person and ends it.
+ */
+const nextOwedSince = (
+  was: {
+    readonly outcome: string
+    readonly why: string | null
+    readonly owedSince?: Date | null
+    readonly at?: Date
+  } | null,
+  why: string | null,
+  at: Date,
+): Date | null => {
+  const running = was === null || was.outcome !== 'failed' ? null : runStart(was)
+  if (why === 'unknown') return running ?? at
+  if (why === 'locked') return running
+  return null
+}
+
+/**
+ * When a failed state's run began: its `owedSince` — where an explicit `null` is *no run*, not a missing value — and, on a state
+ * that predates the field (`undefined`), the latest failure's `at` only if that failure was `unknown`.
+ */
+const runStart = (was: {
+  readonly why: string | null
+  readonly owedSince?: Date | null
+  readonly at?: Date
+}): Date | null => (was.owedSince !== undefined ? was.owedSince : was.why === 'unknown' ? (was.at ?? null) : null)
+
+/** How long a catch-up or a merge back may stay owed and failing before it is an environment failure (0108 §24). */
+export const OWED_FAILING_MS = 60 * 60 * 1000
+
+/**
+ * Whether the latest failure of a catch-up or a merge back is `unknown` and has been owed for an hour at `now`: it is then
+ * recorded as `environment`, a wait on a person (#1583). A `locked` latest failure never is. Measured from `owedSince`, the
+ * first failure's `at`, because a repeat of the same failure appends nothing; a state without it counts from the latest `at`.
+ */
+export const owedFailingTooLong = (
+  was: {
+    readonly outcome: string
+    readonly why: string | null
+    readonly owedSince?: Date | null
+    readonly at?: Date
+  } | null,
+  now: number,
+): boolean => {
+  if (was === null || was.outcome !== 'failed' || was.why !== 'unknown') return false
+  const since = runStart(was)
+  return since !== null && now - since.getTime() >= OWED_FAILING_MS
+}
 
 /**
  * The commit the personal branch was frozen at: the **first** `PrInProgress`'s. `PrState.frozenSha` is the latest walk's, which
@@ -1479,7 +1559,10 @@ function notAskable(
 export const catchUpWaits = (state: PrState): boolean =>
   state.status === 'merged' &&
   state.catchUp?.outcome === 'failed' &&
-  (state.catchUp.why === 'conflict' || state.catchUp.why === 'red' || state.catchUp.why === 'lost-push') &&
+  (state.catchUp.why === 'conflict' ||
+    state.catchUp.why === 'red' ||
+    state.catchUp.why === 'lost-push' ||
+    state.catchUp.why === 'environment') &&
   !state.catchUp.released
 
 /** The rounds a person gave for one commit: the sum of the grants that name it. */
