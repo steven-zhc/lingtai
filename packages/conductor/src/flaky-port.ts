@@ -4,8 +4,8 @@
  * The decision is `flakyVerdict` in the domain and is pure; this is the IO around it, as Effects whose failures
  * are values. A read that fails is `null` to the verdict, and a `null` is red — never *not flaky*.
  */
-import type { FlakyPort } from '@lingtai/actions'
-import { type BacklogRow, type BaseRecord, flakyVerdict } from '@lingtai/domain'
+import type { FlakyPort, VerifyFlakyAnswer, VerifyFlakyAsk } from '@lingtai/actions'
+import { type BacklogRow, type BaseRecord, flakyClaim, flakyEntryOf, flakyVerdict } from '@lingtai/domain'
 import { failingTestsOf } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
 import { Effect, Result } from 'effect'
@@ -68,5 +68,44 @@ export function flakyPortOf(reads: FlakyReads): FlakyPort {
         head,
       })
       return verdict
+    })
+}
+
+/**
+ * **A script's red then green** (0108 §17, #1648): the same three conditions `flakyPortOf` asks of a test, asked of the
+ * use cases the first run had red. (1) is the action's own — the second run was green. (2) the script is not in this
+ * ticket's diff. (3) the backlog already names the use case as flaky. A read that fails is red, never *not flaky*.
+ *
+ * A ticket's script is committed in its own diff, so (2) holds for none of its own, and a red the second run did not
+ * repeat stays red: a use case this diff added is this diff's until shown otherwise.
+ */
+export function verifyFlakyPortOf(
+  reads: Pick<FlakyReads, 'diffPaths' | 'backlog'>,
+): (ask: VerifyFlakyAsk) => Effect.Effect<VerifyFlakyAnswer> {
+  return (ask) =>
+    Effect.gen(function* () {
+      const diffPaths = yield* orNull(reads.diffPaths())
+      if (diffPaths === null) return { passed: false as const, why: 'the diff could not be read' }
+      if (diffPaths.some((p) => p === ask.scriptPath || p.endsWith(`/${ask.scriptPath}`))) {
+        return { passed: false as const, why: `${ask.scriptPath} is in this diff` }
+      }
+      const backlog = yield* orNull(reads.backlog())
+      if (backlog === null) return { passed: false as const, why: 'the backlog could not be read' }
+      const command = `verify: ${ask.environment}`
+      const findings = []
+      for (const useCase of ask.red) {
+        const entry = `${ask.scriptPath} > ${useCase.name}`
+        if (!backlog.some((row: BacklogRow) => flakyEntryOf(row.claim) === entry)) {
+          return { passed: false as const, why: `${useCase.name} has not failed before` }
+        }
+        findings.push({
+          file: ask.scriptPath,
+          line: useCase.line,
+          claim: flakyClaim(entry, command),
+          failureScenario: `red on the first run, green on the second (line ${useCase.line})`,
+          severity: 'minor' as const,
+        })
+      }
+      return { passed: true as const, findings }
     })
 }

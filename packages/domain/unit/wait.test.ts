@@ -396,6 +396,15 @@ describe('allowedResolutions', () => {
       )
     })
 
+    it('EnvironmentFailed: Requeue, Close — the environment is the operator’s, and no round is on offer', () => {
+      const reason = parseProposed({
+        _tag: 'EnvironmentFailed',
+        from: 'build',
+        said: 'the dev server did not answer on the port',
+      })
+      expect(allowedResolutions(reason)).toEqual(['StartNewAttempt', 'Close'])
+    })
+
     it('SandboxRefused: Requeue, Close — allow the host or install the sandbox, then requeue', () => {
       const reason = parseProposed({
         _tag: 'SandboxRefused',

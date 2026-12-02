@@ -705,6 +705,19 @@ export const SpentFor = z.discriminatedUnion('_tag', [
     round: z.number().int().nonnegative(),
     grant: WaitId.optional(),
   }),
+  /**
+   * One model call inside a `verify:`'s script run (0132, #1648): `step`, `name` and `round` find the action,
+   * and `useCase` and `line` find the call, since N calls would otherwise share an `Action`'s key. Billed
+   * as an `Action` is: the work at round 0, an answer to a refusal after.
+   */
+  z.object({
+    _tag: z.literal('Acceptance'),
+    step: Step,
+    name: z.string(),
+    round: z.number().int().nonnegative(),
+    useCase: z.string(),
+    line: z.number().int().nonnegative(),
+  }),
   z.object({ _tag: z.literal('Judge'), when: StoredJudgeWhen }),
   z.object({ _tag: z.literal('Triage'), waitId: WaitId }),
   z.object({ _tag: z.literal('Discussion') }),

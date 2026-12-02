@@ -26,7 +26,7 @@ import {
   afterOpeningLines,
   rerunId,
 } from '@lingtai/actions'
-import type { LandedCommit, LandedPath, LandedTitle } from '@lingtai/actions'
+import type { LandedCommit, LandedPath, LandedTitle, VerifyMachine, VerifyRunAnswer } from '@lingtai/actions'
 import { FAILED, markFailed } from '@lingtai/actions/spans'
 import {
   NO_RUN_LOG,
@@ -247,6 +247,7 @@ import {
   type StepAction,
 } from '@lingtai/recipe'
 import { DEFAULT_ACTION, invocationDecision, isBuiltInJudge, type SandboxDecision } from '@lingtai/recipe'
+import { verifyOf } from '@lingtai/recipe/settings'
 import {
   mirrorPathFor,
   mirrorWrite,
@@ -290,9 +291,10 @@ import { baseStateEffect, buildRunsOf } from './base-red.ts'
 import { agentBranch } from './branches.ts'
 import { landedFor, linksOfClient, runnableNowEffect, type TicketSource } from './discover.ts'
 import type { TerminalOutcome } from './end-step.ts'
+import { verifyRunDirOf } from './environment-groups.ts'
 import { readWhatAFileKept } from './file-port.ts'
 import { fixBriefParts, grantedAdviceFromState } from './fix.ts'
-import { flakyPortOf } from './flaky-port.ts'
+import { flakyPortOf, verifyFlakyPortOf } from './flaky-port.ts'
 import { causeIn, chosenIn, judgePrompt, judgePromptParts } from './judge-agent.ts'
 import { type Declared, judgeDeclaredAt } from './judge.ts'
 import {
@@ -353,6 +355,7 @@ import {
   type SplitChildBrief,
 } from './ticket/commands.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
+import { readScriptIn } from './verify-script.ts'
 
 /** How many times a person asked for `RedoStep` on `runId`'s waits: one summand of a rerun's dispatch suffix (#1218). */
 /** The releases of `runId` that each started a rerun of it: an account limit's lift and a redo a stop interrupted (#1398). */
@@ -568,6 +571,13 @@ export interface RunOnceOptions {
   /** The recipe this run obeys. `currentRecipe` — the machine's file — unless a test says otherwise. */
   recipe?: () => Promise<ResolvedRecipe>
   runtime: Runtime
+  /**
+   * **The machine a `verify:` action runs a ticket's script on** (#1648): a fresh environment, a browser and the
+   * claude-code runtime for the model calls. The host's, built at its edge like `sandbox:`, because a browser and a
+   * process group are not the conductor's. Absent, a recipe that declares a `verify:` is refused by name when the
+   * step is built (`no verify lane was supplied`), as it is for every other kind a host did not supply.
+   */
+  verify?: VerifyMachine
   /**
    * **How a runtime a *step* named is built** — `createRuntime` unless a test
    * says otherwise (`#314`, 0070 §7).
@@ -2239,6 +2249,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       const landedAt = (): string | null => mergeCommit
       /** The tree, once `admit`'s `worktree:` action has cut it. */
       let worktree: Worktree | null = null
+      /** Whether the ticket is `lingtai:brief` (0132 §8): `null` until the claim read its labels, and when it has neither. */
+      let ticketIsBrief: boolean | null = null
       /**
        * That tree, for the step that briefs an agent on it — or a throw naming
        * what did not run.
@@ -3377,6 +3389,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // implementer's brief and the cold reviewer both want it, and a run still
           // costs one call for it.
           const issue = yield* Effect.promise(() => tickets.getIssue(options.issue))
+          // 0132 §8: a person's label wins, and a ticket with neither is *unknown*, which is never a pass.
+          const labelNames = issue.labels.map((l) => (typeof l === 'string' ? l : l.name))
+          ticketIsBrief = labelNames.includes('lingtai:brief')
+            ? true
+            : labelNames.includes('lingtai:spec')
+              ? false
+              : null
           // **One uninterruptible region, from the claim call to the assignment of
           // `onStream`** (#1056). The claim's append may have committed by the time
           // the call returns, and `onStream` is the whole of *this run may hold the
@@ -4744,6 +4763,43 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               Result.isSuccess(got) ? got.success.trim() : undefined,
             ),
         }),
+        ...(options.verify === undefined
+          ? {}
+          : {
+              verify: {
+                readScript: (path) => readScriptIn(worktree?.path ?? '', path),
+                run: (spec) => {
+                  const definition = verifyOf(recipe).environments[spec.environment]
+                  if (definition === undefined || worktree === null) {
+                    return Effect.succeed<VerifyRunAnswer>({
+                      _tag: 'EnvironmentFailed',
+                      said:
+                        definition === undefined
+                          ? `the recipe has no verify.environments.${spec.environment}`
+                          : 'the ticket has no worktree to run in',
+                    })
+                  }
+                  return options.verify!({
+                    ...spec,
+                    definition,
+                    worktree: worktree.path,
+                    runDir: verifyRunDirOf(home, project, runId),
+                  })
+                },
+                get brief() {
+                  return ticketIsBrief
+                },
+                scripts: verifyOf(recipe).scripts,
+                issue: String(options.issue),
+                flaky: verifyFlakyPortOf({
+                  diffPaths: () => {
+                    const baseSha = continuation?.diffBaseSha ?? worktree?.baseSha ?? null
+                    return baseSha === null ? Effect.succeed(null) : pathsBetween(`${baseSha}...HEAD`)
+                  },
+                  backlog: () => readBacklogEffect({ project }),
+                }),
+              },
+            }),
         agent: {
           runtime: options.runtime,
           issue,

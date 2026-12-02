@@ -241,6 +241,11 @@ function verdictFellShort(step: Step, action: OfYields<'verdict'>, run: AttemptR
       return answerUnreadable(step, action.result.raw)
     case 'DiffTooLarge':
       return diffTooLarge(step, action.result.size, action.result.limit)
+    case 'EnvironmentFailed':
+      // Only the `verify:` at `build` yields one, and it judged nothing: a person, with no round bought (0108 §18).
+      if (step !== 'build')
+        throw new ImpossibleOutcomeError(step, 'verdict', `EnvironmentFailed cannot happen at ${step}`)
+      return { _tag: 'Propose', proposal: { _tag: 'EnvironmentFailed', from: step, said: action.result.said } }
     case 'Interrupted':
       return interruptedAs(step, action.result.cause, action.evidence, run)
     case 'Waived':

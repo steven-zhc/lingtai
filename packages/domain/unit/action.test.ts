@@ -77,6 +77,15 @@ describe('cleared', () => {
     expect(cleared(action)).toBe(false)
   })
 
+  it('verdict/EnvironmentFailed: not cleared', () => {
+    const action = parseAction({
+      ...base,
+      yields: 'verdict',
+      result: { _tag: 'EnvironmentFailed', said: 'start exited 1' },
+    })
+    expect(cleared(action)).toBe(false)
+  })
+
   it('verdict/Interrupted: not cleared', () => {
     const action = parseAction({ ...base, yields: 'verdict', result: { _tag: 'Interrupted', cause: 'crash' } })
     expect(cleared(action)).toBe(false)

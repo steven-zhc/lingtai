@@ -357,6 +357,9 @@ importers:
       '@lingtai/sandbox':
         specifier: workspace:*
         version: link:../sandbox
+      '@lingtai/verify':
+        specifier: workspace:*
+        version: link:../verify
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0

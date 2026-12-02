@@ -21,6 +21,7 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
+import type { VerifyMachine } from '@lingtai/actions'
 import { createRuntime, type Runtime } from '@lingtai/agent'
 import {
   currentRecipe,
@@ -74,6 +75,7 @@ import { recovering } from './exit.ts'
 import { symbol } from './output.ts'
 import { processSandbox } from './sandbox.ts'
 import { tracedPorts } from './tracing.ts'
+import { verifyMachineLazy } from './verify-lane.ts'
 import { waitCommand } from './wait-command.ts'
 
 /** Lingtai's own checkout — the hook binary and the prompt template. */
@@ -228,6 +230,8 @@ interface CommonPassOptions {
   hookBinary: string
   /** The process's one sandbox service, built on first ask (#1150). */
   sandbox?: typeof processSandbox
+  /** The machine a `verify:` action runs a ticket's script on (#1648). */
+  verify?: VerifyMachine
   prompt: string
   promptVersion: string
   log: (line: string) => void
@@ -304,6 +308,7 @@ export function conductWork(
           runtime: createRuntime(resolved.recipe.runtime.agent),
           hookBinary: options.hookBinary,
           sandbox: processSandbox,
+          verify: verifyMachineLazy,
           prompt: options.prompt,
           promptVersion: `ticket@${options.prompt.length}`,
           remote,
@@ -370,6 +375,7 @@ export function conductWork(
             ),
           hookBinary: options.hookBinary,
           sandbox: processSandbox,
+          verify: verifyMachineLazy,
           prompt: options.prompt,
           promptVersion: `ticket@${options.prompt.length}`,
           ...(options.merge === undefined ? {} : { merge: options.merge }),

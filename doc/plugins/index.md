@@ -12,15 +12,15 @@ two halves, what each step hands you.
 prefixes, `runtime.limits`. The recipe on your own machine,
 `~/.lingtai/<project>/recipe.yml`, is one example of each with nothing saying
 what the keys mean. The operator's question — *I want a check at `build`; what
-do I write, and what does it take* — is what the fourteen pages under this one
+do I write, and what does it take* — is what the fifteen pages under this one
 answer.
 
-## The fourteen
+## The fifteen
 
 **This table is read off `PLUGINS` and not kept by hand.**
 `packages/recipe/unit/plugin-pages.test.ts` walks the closed set and fails when
 a plugin is missing a row here, when a row names a plugin that is not in the
-set, or when a row's steps are not that plugin's own `at` keys. A fifteenth
+set, or when a row's steps are not that plugin's own `at` keys. A sixteenth
 plugin is a red test rather than something somebody has to remember.
 
 | key | may be declared at | what it is for |
@@ -35,6 +35,7 @@ plugin is a red test rather than something somebody has to remember.
 | [`worktree`](worktree.md) | `admit` | Cuts the branch and the worktree this pass owns. |
 | [`queue`](queue.md) | `claim` | Picks which ticket the pass is about. |
 | [`merge`](merge.md) | `merge` | Lands the branch on the base, with the base's own verify. |
+| [`verify`](verify.md) | `build` | Runs the ticket's acceptance script in a named environment: green passes, red buys a fix round, a broken environment goes to a person. |
 | [`close`](close.md) | `end` | Closes the issue the pass was about. |
 | [`labels`](labels.md) | `end` | Sets the issue's labels, replacing Lingtai's own and keeping everybody else's. |
 | [`refs`](refs.md) | `end` | Deletes the history refs a landed ticket left on `origin`. |
