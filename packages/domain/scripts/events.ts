@@ -357,6 +357,12 @@ export const ELSEWHERE: readonly { event: EventType; why: string; file: string; 
     anchor: "type: 'PrChecked',",
   },
   {
+    event: 'PrCiRerun',
+    why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
+    file: 'packages/domain/src/pr.ts',
+    anchor: "type: 'PrCiRerun',",
+  },
+  {
     event: 'PrOpened',
     why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
     file: 'packages/domain/src/pr.ts',
@@ -657,6 +663,7 @@ export const STREAMS = {
   PrCiSkipped: ['pr-'],
   PrCiFollowing: ['pr-'],
   PrChecked: ['pr-'],
+  PrCiRerun: ['pr-'],
   PrOpened: ['pr-'],
   BranchSynced: ['pr-'],
   PrOutsideMerged: ['pr-'],

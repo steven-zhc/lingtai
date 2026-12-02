@@ -326,6 +326,7 @@ const SAMPLES = {
       checks: [{ name: 'e2e / chromium', state: 'failure', url: 'https://github.com/o/r/runs/1' }],
     },
   ],
+  PrCiRerun: [{ headSha: 'a'.repeat(40), checks: ['e2e / chromium'] }],
   PrOpened: [{ host: 'none', number: null, url: null }],
   BranchSynced: [
     { mainCommit: 'b'.repeat(40), head: 'a'.repeat(40), how: 'already' },

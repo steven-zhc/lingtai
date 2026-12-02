@@ -288,7 +288,7 @@ describe('what Lingtai did', () => {
     expect(v.summary?.notes).toContain('no summary: the day ceiling')
   })
   it('a PR that never reached CI says no checks ran', () => {
-    expect(page([requested, started]).checks).toEqual({ head: 'no checks ran', rows: [] })
+    expect(page([requested, started]).checks).toEqual({ head: 'no checks ran', rows: [], flaky: null })
   })
 })
 
@@ -587,6 +587,27 @@ describe('where New pr-fix ticket goes follows the ticket source, not the remote
     const away = { ...recipe, repo: { remote: '/srv/x.git' }, source: { tickets: 'github' } } as unknown as Recipe
     const v = page(review, { recipe: away })
     expect(v.fix?.kind).toBe('link')
+  })
+})
+
+describe('the CI section says a re-run head was flaky', () => {
+  const rerun = (extra: object = {}): Spec => ['PrCiRerun', { headSha: 'f0f0f0f0', checks: ['e2e', 'unit'], ...extra }]
+  const following: Spec = ['PrCiFollowing', { headSha: 'f0f0f0f0' }]
+  const html = (specs: readonly Spec[]) => renderToStaticMarkup(<PrDetail project="p" view={page(specs)} host={null} />)
+
+  it('green on a head that was re-run: flaky, re-run, with the names', () => {
+    const view = page([requested, started, draftOpened, following, rerun(), green])
+    expect(view.checks.flaky).toEqual(['e2e', 'unit'])
+    expect(html([requested, started, draftOpened, following, rerun(), green])).toContain('flaky, re-run: e2e, unit')
+  })
+
+  it('green with no re-run, a refused re-run, or a red head: not flaky', () => {
+    expect(page([requested, started, draftOpened, following, green]).checks.flaky).toBeNull()
+    expect(
+      page([requested, started, draftOpened, following, rerun({ refused: 'denied' }), green]).checks.flaky,
+    ).toBeNull()
+    expect(page([requested, started, draftOpened, following, rerun(), red]).checks.flaky).toBeNull()
+    expect(html([requested, started, draftOpened, following, green])).not.toContain('flaky')
   })
 })
 

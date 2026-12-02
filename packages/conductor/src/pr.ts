@@ -43,6 +43,7 @@ import {
   recordPrCiSkipped,
   recordPrCiFollowing,
   recordPrChecked,
+  recordPrCiRerun,
   recordPrDraftOpened,
   recordPrDescriptionPushed,
   recordPrHeadAdopted,
@@ -554,7 +555,8 @@ const checkRows = (checks: readonly CiCheck[], failing?: readonly { name: string
  * PR is served — the sweep's `resume` serves every PR In progress on its timer — and answers `again` while the checks
  * run, so there is one append path and one fence (`walkPr`'s target check). A read that fails appends nothing and is
  * read again; a missing permission is `PermissionDenied`, which `walkPr` turns into a wait `denied`.
- * Every CI wait is ended by *check again* (`lingtai pr retry`, #1314): Lingtai never re-runs a workflow.
+ * A red head's failing checks are re-run once through the provider first (0131 §6); a red that stays red, a refused
+ * re-run and a head with nothing to re-run wait on *check again* (`lingtai pr retry`, #1314).
  */
 const ciStep: PrStep = {
   name: 'ci',
@@ -611,10 +613,16 @@ const ciStep: PrStep = {
         // An `api` provider is started by Lingtai; an on-push one is started by the push, and `start` is a no-op.
         if (ci.capabilities.trigger === 'api' && checks.length === 0) yield* ci.start(head)
         const now = yield* Clock.currentTimeMillis
+        const current = yield* readPr(project, n, ports.store)
+        // The head's one re-run (0131 §6): a re-run that started something restarts the clock for this head, a refused one did not.
+        const rerun = current?.ciReruns[target]
         const verdict = ciVerdict({
           checks,
           required: settings.required,
-          pushedAt: (yield* readPr(project, n, ports.store))?.pushedAt ?? new Date(now),
+          pushedAt:
+            (rerun !== undefined && rerun.refused === null ? rerun.at : undefined) ??
+            current?.pushedAt ??
+            new Date(now),
           now: new Date(now),
           timeoutMs: settings.timeoutMs,
         })
@@ -635,6 +643,21 @@ const ciStep: PrStep = {
                 recordPrChecked(project, n, { headSha: target, verdict: 'green', checks: checkRows(checks) }, store),
             } as StepAnswer
           case 'red': {
+            // Once per head the failing checks are re-run through the provider and followed on; **recorded before the
+            // answer**, refused or not, so a sweep never re-runs (or retries a refused re-run) on the same head.
+            let notRerun = rerun?.refused ?? null
+            const names = new Set(verdict.failing.map((f) => f.name))
+            const rerunnable = checks.filter((c) => c.id !== undefined && names.has(c.name))
+            if (rerun === undefined && ci.capabilities.canRerun && ci.rerun !== undefined && rerunnable.length > 0) {
+              const sent = [...new Set(rerunnable.map((c) => c.name))]
+              const result = yield* Effect.result(ci.rerun(rerunnable))
+              if (Result.isSuccess(result)) {
+                yield* recordPrCiRerun(project, n, { headSha: target, checks: sent }, ports.store)
+                return { kind: 'again' } as StepAnswer
+              }
+              notRerun = asError(result.failure).message
+              yield* recordPrCiRerun(project, n, { headSha: target, checks: sent, refused: notRerun }, ports.store)
+            }
             // The verdict is recorded once per head; the wait that follows is `walkPr`'s own record.
             yield* recordPrChecked(
               project,
@@ -649,7 +672,9 @@ const ciStep: PrStep = {
             return {
               kind: 'wait',
               reason: 'ci-red',
-              detail: `CI failed on ${target.slice(0, 7)}: ${verdict.failing.map(failingLine).join('; ')}`,
+              detail: `CI failed on ${target.slice(0, 7)}: ${verdict.failing.map(failingLine).join('; ')}${
+                notRerun === null ? '' : ` — not re-run: ${notRerun}`
+              }`,
               headSha: target,
             } as StepAnswer
           }

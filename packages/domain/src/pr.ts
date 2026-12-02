@@ -77,6 +77,14 @@ export interface PrState {
   checks: PayloadOf<'PrChecked'> | null
   /** The head CI is following (`PrCiFollowing`): reset by `PrInProgress`, moved when the pull request's head moves. */
   following: string | null
+  /**
+   * The one re-run each head had (`PrCiRerun`), keyed by head: when it was recorded, the names of the checks sent, and why
+   * the provider refused it (null when it was accepted). **Nothing clears it** — not `PrInProgress`, not `PrCiFollowing`,
+   * the way `covers` is kept — so *Check again* on a head that was re-run does not re-run it a second time.
+   */
+  ciReruns: Readonly<
+    Record<string, { readonly at: Date; readonly checks: readonly string[]; readonly refused: string | null }>
+  >
   /** The latest `PrCiSkipped`: *no CI step*, and why. */
   ciSkipped: PayloadOf<'PrCiSkipped'> | null
   /** The steps recorded since the latest `PrInProgress`: a later pass through In progress starts empty. */
@@ -203,6 +211,7 @@ export const emptyPr: PrState = {
   pushedAt: null,
   checked: null,
   checks: null,
+  ciReruns: {},
   ciSkipped: null,
   following: null,
   steps: [],
@@ -391,6 +400,14 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
     case 'PrCiSkipped': {
       const d = event.data as PayloadOf<'PrCiSkipped'>
       return { ...withStep(state, { step: 'ci', headSha: d.headSha }), ...at, ciSkipped: d }
+    }
+    case 'PrCiRerun': {
+      const d = event.data as PayloadOf<'PrCiRerun'>
+      return {
+        ...state,
+        ...at,
+        ciReruns: { ...state.ciReruns, [d.headSha]: { at: event.at, checks: d.checks, refused: d.refused ?? null } },
+      }
     }
     case 'PrChecked': {
       const d = event.data as PayloadOf<'PrChecked'>
@@ -1007,6 +1024,31 @@ export function ciSkippedTransition(
   if (!walking(state) || state.steps.some((s) => s.step === 'ci')) return null
   if (skipped.headSha !== state.following) return null
   return { type: 'PrCiSkipped', actor: 'conductor', data: skipped }
+}
+
+/**
+ * The failing checks of a red head were re-run once (0131 §6). **One per head**: nothing is appended while the head has
+ * one, whether the provider accepted it or refused it, so a sweep or a *Check again* never re-runs the same head twice.
+ */
+export function ciRerunTransition(
+  state: PrState,
+  rerun: PayloadOf<'PrCiRerun'>,
+): ToAppend<PayloadOf<'PrCiRerun'>> | null {
+  if (!walking(state)) return null
+  if (rerun.headSha !== state.following) return null
+  if (state.ciReruns[rerun.headSha] !== undefined) return null
+  return { type: 'PrCiRerun', actor: 'conductor', data: rerun }
+}
+
+/**
+ * The names of the checks that were re-run when the latest verdict is a green on a head Lingtai re-ran: the head was
+ * flaky. A re-run the provider refused re-ran nothing, so a green after it is a person's re-run and not flaky. One rule
+ * for the PR page and `lingtai pr`.
+ */
+export function flakyOn(state: PrState): readonly string[] | null {
+  if (state.checks === null || state.checks.verdict !== 'green') return null
+  const rerun = state.ciReruns[state.checks.headSha]
+  return rerun === undefined || rerun.refused !== null ? null : rerun.checks
 }
 
 /**
