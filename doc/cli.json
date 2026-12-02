@@ -442,7 +442,7 @@
       "usage": [
         "lingtai verify run <script> --base <url> [--seed <command>] [--out <dir>]",
         "  Runs each use case of an acceptance script (ADR 0132) in Chromium: `do:` and",
-        "  `check:` steps (text and style), one model call each to pick an element or read a value;",
+        "  `check:` steps, one model call each to pick an element or read a value;",
         "  code checks the value came from that element and does every comparison.",
         "  Writes <dir>/allure-results/ — one result per use case, a step per line, a",
         "  screenshot per step, a trace.zip per use case — and prints the path and",
