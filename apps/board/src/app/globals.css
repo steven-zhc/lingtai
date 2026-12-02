@@ -1212,10 +1212,10 @@ details[open] > summary::before { content: "▾"; }
   .tcols { grid-template-columns: minmax(0, 1fr); }
   .tright { position: static; max-height: none; overflow-y: visible; }
 }
-/* The right column's blocks are panels. */
-.tright .sticket,
-.tright .ssofar,
-.tright .swhere {
+/* The right column's blocks are panels. `.tcols` raises these past the per-state `.detail--waiting`/`--framed` `.sticket`/`.swhere` rules further down, which would otherwise strip the panel on blocked, queued and running pages. */
+.tcols .tright .sticket,
+.tcols .tright .ssofar,
+.tcols .tright .swhere {
   display: grid;
   gap: 0.6rem;
   margin: 0;
@@ -1224,7 +1224,7 @@ details[open] > summary::before { content: "▾"; }
   border: 1px solid var(--rule);
   border-radius: var(--radius);
 }
-.tright .sticket { gap: 0.85rem; }
+.tcols .tright .sticket { gap: 0.85rem; }
 .tright .tcontext, .tright .tcontext:not(:has(> .tcontext-field--watch)) { grid-template-columns: minmax(0, 1fr); }
 .tright .tcontext-field + .tcontext-field { border-left: 0; border-top: 1px solid var(--surface-2); }
 /* The figures as a two-column list. */
@@ -1238,7 +1238,12 @@ details[open] > summary::before { content: "▾"; }
 .tright .meters.facts[data-totals] .meter + .meter { border-left: 0; }
 .tright .meters.facts[data-totals] .meter:nth-child(n+3) { border-top: 1px solid var(--surface-2); }
 .tright .ssofar > .sec-h { margin: 0; }
-.tright .sdiscussion > .chat { margin-top: 0; max-height: none; }
+.tright .sdiscussion > .chat {
+  margin-top: 0;
+  min-height: 0;
+  max-height: min(36rem, calc(100dvh - 10rem));
+  overflow: hidden;
+}
 
 /* **Running is teal, and it is teal for a reason the palette already gave.**
    A third strong hue is refused at the top of this file, so the choice was
@@ -3492,7 +3497,7 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
   background: var(--surface);
   min-width: 0;
 }
-.obs-sketch { width: 100%; height: auto; padding: 16px 20px; box-sizing: border-box; }
+.obs-sketch { width: 100%; min-width: 680px; height: auto; padding: 16px 20px; box-sizing: border-box; }
 .obs-box { fill: none; stroke: var(--pr-teal); stroke-width: 1.5; }
 .obs-ring { fill: none; stroke: var(--pr-amber); stroke-width: 2; }
 .obs-side { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 16px 20px; }

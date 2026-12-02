@@ -2150,11 +2150,10 @@ export function Standing({
                   )
                 ) : null}
 
-                {/* ---- rank 5: the outgoing prompt and nonblocked discussion ---------- */}
+                {/* ---- rank 5: the outgoing prompt ---------- */}
 
-                {/* On blocked pages Discussion follows triage, before these moves. The
-          prompt stays below the moves it belongs to. Other states retain the
-          pair: prompt first, then Discussion in reading and tab order. */}
+                {/* Discussion is the right column's alone (`.tright`, last), in every state; this pair
+          is the outgoing prompt only. */}
                 {standing.state === 'queued' ? null : (
                   <div className="spair" data-rank="pair">
                     {/* The document that will actually run, beside the discussion and under
