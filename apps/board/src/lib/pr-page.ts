@@ -21,6 +21,7 @@ import {
   prDescription,
   prStepRows,
   prWaitOf,
+  flakyOn,
   reducePr,
   summaryEditTransition,
   type CodeHost,
@@ -369,7 +370,12 @@ export interface PrPageView {
   /** The `fixing:` lines: a link to each pr-fix ticket on this PR, in place of *New pr-fix ticket* (#1506). */
   readonly fixing?: readonly { readonly text: string; readonly href: string }[]
   readonly facts: readonly { readonly label: string; readonly value: string; readonly title?: string }[]
-  readonly checks: { readonly head: string; readonly rows: readonly PageCheck[] }
+  /** `flaky`: the names of the checks Lingtai re-ran on a head that then went green (`flakyOn`); null otherwise. */
+  readonly checks: {
+    readonly head: string
+    readonly rows: readonly PageCheck[]
+    readonly flaky: readonly string[] | null
+  }
   readonly history: readonly { readonly at: string; readonly text: string }[]
   /** An empty Next PR's first sentence: where the last tickets went. Null on every other page. */
   readonly previous: {
@@ -1011,6 +1017,7 @@ export function prPage(input: PrPageInput): PrPageView {
               ? `no CI step — ${local === null ? UNFOLLOWED_WHY : LOCAL_NO_CI}`
               : 'no checks ran',
       rows,
+      flaky: flakyOn(pr),
     },
     history: [
       ...events.map((e) => ({
@@ -1094,7 +1101,7 @@ function draftPage(input: PrPageInput, main: string, personal: string): PrPageVi
       { label: 'Base', value: main },
       { label: 'Project', value: project },
     ],
-    checks: { head: 'no checks ran', rows: [] },
+    checks: { head: 'no checks ran', rows: [], flaky: null },
     history: [],
   }
 }
