@@ -13,7 +13,6 @@ export function OnYourBranchView({ where }: { where: WhereOnBranch }) {
   const { change } = where
   return (
     <div className="obs" data-part="on-your-branch">
-      <BranchSketch sketch={where.sketch} />
       <div className="obs-side">
         <dl className="obs-facts">
           <dt>In</dt>
@@ -85,6 +84,12 @@ export function OnYourBranchView({ where }: { where: WhereOnBranch }) {
           </p>
         ))}
       </div>
+      {/* The picture is one click away rather than squeezed into a 360px column (0118 §2); it is drawn at its
+          own size and never scaled down. */}
+      <details className="obs-pic">
+        <summary>the branch picture ▸</summary>
+        <BranchSketch sketch={where.sketch} />
+      </details>
     </div>
   )
 }

@@ -340,15 +340,7 @@ function runningFacts(view: RunningPanelView, serverNow: number): ReactNode[] {
   ]
 }
 
-function RunningPanel({
-  view,
-  held,
-  serverNow,
-}: {
-  view: RunningPanelView
-  held: string | null
-  serverNow: number
-}) {
+function RunningPanel({ view, held, serverNow }: { view: RunningPanelView; held: string | null; serverNow: number }) {
   const { line } = view
   return (
     <div className="sreading sreading--advised">
@@ -1526,91 +1518,93 @@ export function Standing({
               live refresh moves the page from one state to another, and nothing typed into it is remounted. */}
           <div className="tcols">
             <div className="tleft" data-column="left">
-          {isFramed ? (
-            <Gh
-              g={g}
-              pending={pending}
-              fallback={
-                progress !== null ? (
-                  <Rail progress={progress} live={false} held={budget} />
-                ) : standing.state === 'queued' ? (
-                  <Skeleton shape="cells" count={STEPS.length} />
-                ) : null
-              }
-            >
-              {(a) =>
-                progress !== null || a.queued !== null ? (
-                  <div className="arrive">
-                    <Rail
-                      progress={progress}
-                      live={standing.state === 'running'}
-                      held={budget}
-                      plan={a.queued?.plan}
-                      times={standing.state === 'running' ? standing.running?.stepTimes : undefined}
-                    />
-                  </div>
-                ) : null
-              }
-            </Gh>
-          ) : null}
-          {standing.afterMove ? (
-            <section
-              className={`saftermove saftermove--${standing.afterMove.result}`}
-              aria-label="After the move"
-              data-rank="after-move"
-            >
-              <h2 className="sec-h">After the move</h2>
-              <p className="saftermove-title">
-                <strong>
-                  {standing.afterMove.result === 'closed'
-                    ? 'Closed'
-                    : standing.afterMove.result === 'continued'
-                      ? 'Continued saved work'
-                      : 'Started over from base'}
-                </strong>
-                <span>
-                  {standing.afterMove.result === 'closed'
-                    ? 'The ticket was closed.'
-                    : standing.afterMove.result === 'continued'
-                      ? standing.afterMove.ref
-                        ? `Continued ${standing.afterMove.ref} at ${standing.afterMove.head}.`
-                        : `Reran the step on ${standing.afterMove.head}.`
-                      : 'The ticket returned to the queue for a new attempt from base.'}
-                </span>
-              </p>
-              <p>
-                Decided: {moveTitle(standing.afterMove.resolution)} · by {standing.afterMove.by}
-              </p>
-              {standing.afterMove.note ? <p>Note: {standing.afterMove.note}</p> : null}
-              <p>Result: {standing.afterMove.reason}</p>
-            </section>
-          ) : null}
-          {standing.bodyWriteFailed ? (
-            <p className="refusal">
-              The issue on GitHub was not updated: {standing.bodyWriteFailed.detail.replace(/[.\s]+$/, '')}. It still
-              waits on your answer.
-            </p>
-          ) : null}
-          {/* The readout. Two values at one weight, and the age is `inWords` — the
+              {isFramed ? (
+                <Gh
+                  g={g}
+                  pending={pending}
+                  fallback={
+                    progress !== null ? (
+                      <Rail progress={progress} live={false} held={budget} />
+                    ) : standing.state === 'queued' ? (
+                      <Skeleton shape="cells" count={STEPS.length} />
+                    ) : null
+                  }
+                >
+                  {(a) =>
+                    progress !== null || a.queued !== null ? (
+                      <div className="arrive">
+                        <Rail
+                          progress={progress}
+                          live={standing.state === 'running'}
+                          held={budget}
+                          plan={a.queued?.plan}
+                          times={standing.state === 'running' ? standing.running?.stepTimes : undefined}
+                        />
+                      </div>
+                    ) : null
+                  }
+                </Gh>
+              ) : null}
+              {standing.afterMove ? (
+                <section
+                  className={`saftermove saftermove--${standing.afterMove.result}`}
+                  aria-label="After the move"
+                  data-rank="after-move"
+                >
+                  <h2 className="sec-h">After the move</h2>
+                  <p className="saftermove-title">
+                    <strong>
+                      {standing.afterMove.result === 'closed'
+                        ? 'Closed'
+                        : standing.afterMove.result === 'continued'
+                          ? 'Continued saved work'
+                          : 'Started over from base'}
+                    </strong>
+                    <span>
+                      {standing.afterMove.result === 'closed'
+                        ? 'The ticket was closed.'
+                        : standing.afterMove.result === 'continued'
+                          ? standing.afterMove.ref
+                            ? `Continued ${standing.afterMove.ref} at ${standing.afterMove.head}.`
+                            : `Reran the step on ${standing.afterMove.head}.`
+                          : 'The ticket returned to the queue for a new attempt from base.'}
+                    </span>
+                  </p>
+                  <p>
+                    Decided: {moveTitle(standing.afterMove.resolution)} · by {standing.afterMove.by}
+                  </p>
+                  {standing.afterMove.note ? <p>Note: {standing.afterMove.note}</p> : null}
+                  <p>Result: {standing.afterMove.reason}</p>
+                </section>
+              ) : null}
+              {standing.bodyWriteFailed ? (
+                <p className="refusal">
+                  The issue on GitHub was not updated: {standing.bodyWriteFailed.detail.replace(/[.\s]+$/, '')}. It
+                  still waits on your answer.
+                </p>
+              ) : null}
+              {/* The readout. Two values at one weight, and the age is `inWords` — the
           same arithmetic and the same words the card uses for the same
           question, so `4h 12m` means there as it does here. */}
-          {/* A queued page's place is the panel below, so the section is not drawn
+              {/* A queued page's place is the panel below, so the section is not drawn
         as *Where it is* there. `FollowedLog` is the provider around the whole
         page and so is in the same place in every state: a page that follows a run
         into a requeue keeps the tail it had (a live refresh changes the state,
         never the tree). A running page does not draw this section at all (#917):
         its log is in the running panel. */}
-          {standing.state === 'running' ? null : (
-            <section className={`swhere swhere--state${quiet || standing.state === 'queued' ? ' swhere--quiet' : ''}`}>
-              {!isFramed && (standing.state === 'blocked' || standing.afterMove) && progress !== null ? (
-                <Rail progress={progress} live={false} held={budget} />
-              ) : null}
+              {standing.state === 'running' ? null : (
+                <section
+                  className={`swhere swhere--state${quiet || standing.state === 'queued' ? ' swhere--quiet' : ''}`}
+                >
+                  {!isFramed && (standing.state === 'blocked' || standing.afterMove) && progress !== null ? (
+                    <Rail progress={progress} live={false} held={budget} />
+                  ) : null}
 
-              {/* The reason and what it means, under one neutral rule. Always drawn:
+                  {/* The reason and what it means, under one neutral rule. Always drawn:
           rank 3 has a sentence in every state, so there is no block with
           nothing under the readout. */}
-              <div className="sbody">
-                {/* ---- what was asked, in one line (see `subject`) ------------------
+                  <div className="sbody">
+                    {/* ---- what was asked, in one line (see `subject`) ------------------
             The number is the way out to GitHub, which is where the ticket is
             edited and where a reader goes to argue with it; the title is the
             sentence. The title is null either because GitHub could not be
@@ -1619,9 +1613,9 @@ export function Standing({
             because only the first may say GitHub did not answer. The number
             still stands on its own either way, because *which ticket this is*
             is a fact the log holds and does not need GitHub to answer. */}
-                {/* ---- rank 2: why it stopped, or what it is doing ------------------ */}
-                <div className="swhy" data-rank="why">
-                  {/* Above the log, because it is the answer the log is the detail of:
+                    {/* ---- rank 2: why it stopped, or what it is doing ------------------ */}
+                    <div className="swhy" data-rank="why">
+                      {/* Above the log, because it is the answer the log is the detail of:
               *proposed, build 2m34s / 20m* is read in a glance, and the tail
               under it is what that build is printing. `live`, because the
               state is `running` — the lane's word, which is what `Rail` asks
@@ -1633,544 +1627,561 @@ export function Standing({
               missing on every card that actually needed it. `live` stays tied
               to `running` alone: a blocked item's pass is not in flight,
               whatever its last phase was. */}
-                  {/* The run in flight, following (#152). The `RunLog` the attempt row
+                      {/* The run in flight, following (#152). The `RunLog` the attempt row
               had, moved and not changed — latched open, tailing, pinned to its
               last line — and told so by its class, which is the slot's size and
               the teal the running state already wears. It stays, no longer
               following, when the run ends under a reader: see `heldRun` — and
               goes under the lines below, which are its children so that it
               can, because the refusal is the answer then (`logBelow`). */}
-                  <>
-                    {/* The sentence a 404 was standing in for. Lingtai has nothing on this
+                      <>
+                        {/* The sentence a 404 was standing in for. Lingtai has nothing on this
               stream *and* could not ask GitHub, so what it knows is that it does
               not know — which is not the same claim as "there is no such
               ticket", and is the whole of #113's first requirement. */}
-                    <Gh g={g} pending={pending}>
-                      {(a) => {
-                        const why = unknownOf(a)
-                        return why ? (
-                          <p className="refusal">
-                            Lingtai has never touched this ticket and GitHub could not be asked, so whether it exists is
-                            not known here: {why}
-                          </p>
-                        ) : null
-                      }}
-                    </Gh>
+                        <Gh g={g} pending={pending}>
+                          {(a) => {
+                            const why = unknownOf(a)
+                            return why ? (
+                              <p className="refusal">
+                                Lingtai has never touched this ticket and GitHub could not be asked, so whether it
+                                exists is not known here: {why}
+                              </p>
+                            ) : null
+                          }}
+                        </Gh>
 
-                    {/* Verbatim, and only where nothing better was written down — see
+                        {/* Verbatim, and only where nothing better was written down — see
               `question` above. It is what the conductor wrote, and a page that
               paraphrases it is a second version of the question. */}
-                    {question !== null && !quiet ? <p className="squestion">{codeSpans(question)}</p> : null}
+                        {question !== null && !quiet ? <p className="squestion">{codeSpans(question)}</p> : null}
 
-                    {/* What happened, in the diagnosis' own sentence. Absent until #83
+                        {/* What happened, in the diagnosis' own sentence. Absent until #83
               writes one, which is every block written before it. */}
-                    {what !== null && !quiet ? <p className={HELD_CLASS[what.part]}>{codeSpans(what.text)}</p> : null}
+                        {what !== null && !quiet ? (
+                          <p className={HELD_CLASS[what.part]}>{codeSpans(what.text)}</p>
+                        ) : null}
 
-                    {conflict !== null ? <ConflictEvidence conflict={conflict} compareUrl={compareUrl} /> : null}
+                        {conflict !== null ? <ConflictEvidence conflict={conflict} compareUrl={compareUrl} /> : null}
 
-                    {standing.state === 'queued' ? null : standing.state !== 'blocked' || !raw?.trim() ? (
-                      <Reason
-                        raw={raw}
-                        said={said}
-                        diagnosed={standing.diagnosis !== null}
-                        refused={standing.failed}
-                        deciding={standing.deciding}
-                        attempt={standing.attempt}
-                        taskId={taskId}
-                      />
-                    ) : null}
-                    <RawRunLog where="ended" />
-                  </>
-                </div>
+                        {standing.state === 'queued' ? null : standing.state !== 'blocked' || !raw?.trim() ? (
+                          <Reason
+                            raw={raw}
+                            said={said}
+                            diagnosed={standing.diagnosis !== null}
+                            refused={standing.failed}
+                            deciding={standing.deciding}
+                            attempt={standing.attempt}
+                            taskId={taskId}
+                          />
+                        ) : null}
+                        <RawRunLog where="ended" />
+                      </>
+                    </div>
 
-                {/* ---- rank 3: so what ---------------------------------------------- */}
+                    {/* ---- rank 3: so what ---------------------------------------------- */}
 
-                {/* One sentence in one element. `soWhat` returns a string or null, so there is
+                    {/* One sentence in one element. `soWhat` returns a string or null, so there is
             no path by which a second paragraph lands here; a sentence a later
             ticket wants on this page goes to rank 2 or to the record, and the
             snapshots in `task-page.test.tsx` make it say which (#152). */}
-                {standing.state === 'queued' ? null : (
-                  <Gh
-                    g={g}
-                    pending={pending}
-                    fallback={
-                      panelRead === null ? (
-                        soWhatLine()
-                      ) : (
-                        <Suspense fallback={null}>
-                          <SentenceUnlessPanel read={panelRead}>{soWhatLine()}</SentenceUnlessPanel>
-                        </Suspense>
-                      )
-                    }
-                  >
-                    {(a) =>
-                      unactable(a) ? null : panelRead === null ? (
-                        soWhatLine()
-                      ) : (
-                        <Suspense fallback={null}>
-                          <SentenceUnlessPanel read={panelRead}>{soWhatLine()}</SentenceUnlessPanel>
-                        </Suspense>
-                      )
-                    }
-                  </Gh>
-                )}
-              </div>
-            </section>
-          )}
+                    {standing.state === 'queued' ? null : (
+                      <Gh
+                        g={g}
+                        pending={pending}
+                        fallback={
+                          panelRead === null ? (
+                            soWhatLine()
+                          ) : (
+                            <Suspense fallback={null}>
+                              <SentenceUnlessPanel read={panelRead}>{soWhatLine()}</SentenceUnlessPanel>
+                            </Suspense>
+                          )
+                        }
+                      >
+                        {(a) =>
+                          unactable(a) ? null : panelRead === null ? (
+                            soWhatLine()
+                          ) : (
+                            <Suspense fallback={null}>
+                              <SentenceUnlessPanel read={panelRead}>{soWhatLine()}</SentenceUnlessPanel>
+                            </Suspense>
+                          )
+                        }
+                      </Gh>
+                    )}
+                  </div>
+                </section>
+              )}
 
-          {standing.state === 'queued' ? (
-            <QueuedPanel
-              g={g}
-              pending={pending}
-              inFlight={inFlight}
-              startEstimate={startEstimate}
-              now={now}
-              project={project}
-              missing={unactable}
-              next={standing.attempts + 1}
-            >
-              <LastAttempt deciding={standing.deciding} attempts={standing.attempts} taskId={taskId} />
-            </QueuedPanel>
-          ) : null}
-
-          {standing.state === 'running' && standing.running ? (
-            <>
-              {/* An attempt continued after its ask was answered: the answer is history, the panel is live (#1495). */}
-              {standing.deciding?.answered !== undefined ? (
-                <AnsweredAsk
-                  deciding={standing.deciding}
-                  pointer={standing.deciding.attempt !== standing.attempt}
-                  taskId={taskId}
-                />
+              {standing.state === 'queued' ? (
+                <QueuedPanel
+                  g={g}
+                  pending={pending}
+                  inFlight={inFlight}
+                  startEstimate={startEstimate}
+                  now={now}
+                  project={project}
+                  missing={unactable}
+                  next={standing.attempts + 1}
+                >
+                  <LastAttempt deciding={standing.deciding} attempts={standing.attempts} taskId={taskId} />
+                </QueuedPanel>
               ) : null}
-              <RunningPanel view={standing.running} held={budget} serverNow={now} />
-            </>
-          ) : null}
 
-          {standing.state === 'blocked' ? (
-            <div className={`sreading${advisedSurface ? ' sreading--advised' : ''}`}>
-              {standing.reason !== null && standing.triageStatus !== null ? (
-                <TriageBand
-                  reason={standing.reason}
-                  status={standing.triageStatus}
-                  headLine={standing.triageHeadLine}
-                  savedHead={savedHead}
-                  split={standing.split}
-                />
-              ) : null}
-            </div>
-          ) : null}
-
-          <section
-            className={standing.state === 'blocked' || standing.state === 'queued' ? 'sresolutions' : 'sactions'}
-            aria-label={
-              standing.state === 'blocked' ? 'Your decision' : standing.state === 'queued' ? 'Moves' : 'Actions'
-            }
-            data-rank={standing.state === 'blocked' || standing.state === 'queued' ? 'resolutions' : undefined}
-            // Never inert on the strength of a split: *writing* is inferred from recent log activity, which a writer
-            // that died quietly still leaves behind. The decision lock refuses a move while a writer really runs.
-          >
-            {standing.state === 'blocked' ? <h2 className="ssectiontitle sec-h">Your decision</h2> : null}
-            {standing.reason?._tag === 'SatisfiedUnconfirmed' ? (
-              <div className="ssatisfiedreading">
-                <p>{standing.reason.reading}</p>
-                <SatisfiedItems
-                  items={standing.reason.items}
-                  base={standing.satisfiedContext?.base ?? null}
-                  children={standing.satisfiedContext?.children}
-                />
-              </div>
-            ) : null}
-            {standing.state === 'satisfied' && standing.satisfied != null ? (
-              <div className="ssatisfiedreading">
-                <p>
-                  {standing.satisfied.byConductor
-                    ? 'Ended by the system — a split parent.'
-                    : `Confirmed by ${standing.satisfied.actor}.`}
-                </p>
-                <SatisfiedItems
-                  items={standing.satisfied.items}
-                  base={standing.satisfiedContext?.base ?? null}
-                  children={standing.satisfiedContext?.children}
-                />
-              </div>
-            ) : null}
-            {standing.state === 'queued' ? <h2 className="ssectiontitle sec-h">Moves</h2> : null}
-
-            {/* ---- rank 4: the moves ---------------------------------------------- */}
-
-            {open((ids) => {
-              if (ids === null) return null
-              const { project, issue } = ids
-              return (
+              {standing.state === 'running' && standing.running ? (
                 <>
-                  {standing.state === 'blocked' && (standing.waitId === null || standing.reason === null) ? (
-                    <p className="refusal">the decision on this card could not be read — reload and read it again</p>
+                  {/* An attempt continued after its ask was answered: the answer is history, the panel is live (#1495). */}
+                  {standing.deciding?.answered !== undefined ? (
+                    <AnsweredAsk
+                      deciding={standing.deciding}
+                      pointer={standing.deciding.attempt !== standing.attempt}
+                      taskId={taskId}
+                    />
                   ) : null}
-                  {
-                    <div className="sresolutiongrid" data-rank="moves">
-                      {resolutionCards.map((tag) => {
-                        const visible = standing.state === 'blocked' && allowed.includes(tag)
-                        const waitId = standing.waitId
-                        const copy = resolutionCopyFor(tag, standing.reason)
-                        const fixUnavailable = tag === 'FixRefusal' && !(standing.fixWork && 'head' in standing.fixWork)
-                        const rerunUnavailable =
-                          tag === 'RedoStep' && !(standing.rerunWork && 'head' in standing.rerunWork)
-                        const consequenceOf = (sendable: number | null) =>
-                          rerunUnavailable
-                            ? 'The saved head must be available before this step can be redone.'
-                            : fixUnavailable
-                              ? 'The saved branch and head must be available before a refusal fix can be granted.'
-                              : tag === 'StartNewAttempt' && sendable !== null
-                                ? `Send the composed prompt for attempt ${sendable}; the new attempt starts from base with the recipe’s rounds. ${NO_RESTART_EFFECT}`
-                                : copy.consequence
-                        return (
-                          <ResolutionCard
-                            key={tag}
-                            recommended={triageRecommended === tag || satisfiedAdvised === tag}
-                            badge={satisfiedAdvised === tag ? 'Review found every item met' : undefined}
-                            className={`sresolution${!visible ? ' sresolution--draft' : ''}`}
-                            data-resolution={visible ? tag : undefined}
-                            id={visible ? `resolution-${tag}` : undefined}
-                            hidden={!visible && tag !== 'EditBodyAndStartNewAttempt'}
-                            head={
-                              visible ? (
-                                <h3>
-                                  {rerunUnavailable
-                                    ? 'Cannot redo on saved work'
-                                    : fixUnavailable
-                                      ? 'Cannot continue saved work'
-                                      : copy.title}
-                                </h3>
-                              ) : null
-                            }
-                          >
-                            {visible ? (
-                              <>
-                                <p className="sresolutionconsequence">
-                                  {tag === 'StartNewAttempt' ? (
-                                    <Gh g={g} pending={pending} fallback={consequenceOf(null)}>
-                                      {(a) => consequenceOf(sendableOf(a.outgoing))}
-                                    </Gh>
-                                  ) : (
-                                    consequenceOf(null)
-                                  )}
-                                </p>
-                                {tag === 'AnswerQuestion' || tag === 'EditBodyAndStartNewAttempt' || tag === 'Close' ? (
-                                  <p className="sresolutioninput">
-                                    {tag === 'AnswerQuestion'
-                                      ? 'An answer is required to continue; withdrawing needs no answer.'
-                                      : tag === 'Close'
-                                        ? 'A closing reason is required.'
-                                        : 'Enter the text to add before this can run.'}
-                                  </p>
-                                ) : null}
-                              </>
-                            ) : null}
-                            <div className="sresolutionaction">
-                              {visible &&
-                              tag === 'FixRefusal' &&
-                              standing.fixWork &&
-                              'head' in standing.fixWork &&
-                              waitId !== null ? (
-                                <ContinueFixing
-                                  project={project}
-                                  issue={issue}
-                                  waitId={waitId}
-                                  onSha={standing.fixWork.head}
-                                  primary={recommended === 'FixRefusal'}
-                                />
-                              ) : null}
-                              {visible &&
-                              tag === 'FixRefusal' &&
-                              (!standing.fixWork || 'refusal' in standing.fixWork) ? (
-                                <p className="refusal">
-                                  {standing.fixWork && 'refusal' in standing.fixWork
-                                    ? standing.fixWork.refusal
-                                    : 'Saved work could not be verified; reload this page before continuing.'}
-                                </p>
-                              ) : null}
-                              {visible &&
-                              tag === 'RedoStep' &&
-                              standing.rerunWork &&
-                              'head' in standing.rerunWork &&
-                              waitId !== null ? (
-                                <RerunStepButton
-                                  project={project}
-                                  issue={issue}
-                                  waitId={waitId}
-                                  onSha={standing.rerunWork.head}
-                                />
-                              ) : null}
-                              {visible &&
-                              tag === 'RedoStep' &&
-                              (!standing.rerunWork || 'refusal' in standing.rerunWork) ? (
-                                <p className="refusal">
-                                  {standing.rerunWork && 'refusal' in standing.rerunWork
-                                    ? standing.rerunWork.refusal
-                                    : 'Saved work could not be verified; reload this page before continuing.'}
-                                </p>
-                              ) : null}
-                              {visible && tag === 'Approve' && waitId !== null && standing.awaitingSha !== null ? (
-                                <Decide
-                                  project={project}
-                                  issue={issue}
-                                  onSha={standing.awaitingSha}
-                                  waitId={waitId}
-                                  refusing={
-                                    standing.failed.length > 0 &&
-                                    !(
-                                      standing.reason?._tag === 'ProposedEscalated' &&
-                                      standing.reason.proposal._tag === 'DiffTooLarge'
-                                    )
-                                  }
-                                  recommended={recommended === 'Approve' ? 'approve' : null}
-                                  clippedLimit={
-                                    standing.reason?._tag === 'ProposedEscalated' &&
-                                    standing.reason.proposal._tag === 'DiffTooLarge'
-                                      ? standing.reason.proposal.limit
-                                      : undefined
-                                  }
-                                />
-                              ) : null}
-                              {visible && tag === 'Approve' && standing.awaitingSha === null ? (
-                                <p className="refusal">
-                                  nothing to approve — this attempt recorded no commit to continue from
-                                </p>
-                              ) : null}
-                              {visible && tag === 'AnswerQuestion' && waitId !== null ? (
-                                <Requeue
-                                  project={project}
-                                  issue={issue}
-                                  waitId={waitId}
-                                  asked={true}
-                                  question={standing.askedQuestion}
-                                  recommended={recommended === 'AnswerQuestion' ? 'answer' : null}
-                                />
-                              ) : null}
-                              {visible && tag === 'StartNewAttempt' && waitId !== null ? (
-                                allowed.includes('AnswerQuestion') ? (
-                                  // Never sendable (#147): the form needs nothing of GitHub's.
-                                  requeueForm(
-                                    { project, issue, waitId },
-                                    recommended === 'StartNewAttempt' ? 'requeue' : null,
-                                  )
-                                ) : (
-                                  // Send needs the body, and the body is GitHub's: drawn disabled,
-                                  // and said why, until the answer is in.
-                                  <Gh
-                                    g={g}
-                                    pending={pending}
-                                    fallback={
-                                      <button type="button" className="btn" disabled title="waiting for GitHub">
-                                        Send · waiting for GitHub
-                                      </button>
-                                    }
-                                  >
-                                    {(a) => {
-                                      const sendable = sendableOf(a.outgoing)
-                                      return sendable !== null ? (
-                                        <Send
-                                          taskId={taskId}
-                                          attempt={sendable}
-                                          primary={recommended === 'StartNewAttempt'}
-                                        />
-                                      ) : (
-                                        requeueForm(
-                                          { project, issue, waitId },
-                                          recommended === 'StartNewAttempt' ? 'requeue' : null,
-                                        )
-                                      )
-                                    }}
-                                  </Gh>
-                                )
-                              ) : null}
-                              {tag === 'EditBodyAndStartNewAttempt' || tag === 'AnswerQuestions' ? (
-                                <EditBodyAndRequeue
-                                  answerOnly={
-                                    tag === 'AnswerQuestions' && !allowed.includes('EditBodyAndStartNewAttempt')
-                                  }
-                                  part={tag === 'AnswerQuestions' ? 'answer' : 'edit'}
-                                  project={project}
-                                  issue={issue}
-                                  waitId={visible ? waitId : null}
-                                  reason={standing.reason}
-                                  triaged={triageAdvised}
-                                  primary={
-                                    tag === 'EditBodyAndStartNewAttempt' && recommended === 'EditBodyAndStartNewAttempt'
-                                  }
-                                />
-                              ) : null}
-                              {visible && tag === 'ConfirmSatisfied' && waitId !== null ? (
-                                <ConfirmSatisfied
-                                  project={project}
-                                  issue={issue}
-                                  waitId={waitId}
-                                  primary={recommended === 'ConfirmSatisfied'}
-                                />
-                              ) : null}
-                              {visible && tag === 'Close' && waitId !== null ? (
-                                <Close
-                                  key={closePrefill ?? ''}
-                                  project={project}
-                                  issue={issue}
-                                  waitId={waitId}
-                                  primary={recommended === 'Close'}
-                                  prefill={closePrefill}
-                                />
-                              ) : null}
-                            </div>
-                          </ResolutionCard>
-                        )
-                      })}
-                    </div>
-                  }
+                  <RunningPanel view={standing.running} held={budget} serverNow={now} />
+                </>
+              ) : null}
 
-                  {/* The one control an `approved` item offers (#465's board-recovery
+              {standing.state === 'blocked' ? (
+                <div className={`sreading${advisedSurface ? ' sreading--advised' : ''}`}>
+                  {standing.reason !== null && standing.triageStatus !== null ? (
+                    <TriageBand
+                      reason={standing.reason}
+                      status={standing.triageStatus}
+                      headLine={standing.triageHeadLine}
+                      savedHead={savedHead}
+                      split={standing.split}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+
+              <section
+                className={standing.state === 'blocked' || standing.state === 'queued' ? 'sresolutions' : 'sactions'}
+                aria-label={
+                  standing.state === 'blocked' ? 'Your decision' : standing.state === 'queued' ? 'Moves' : 'Actions'
+                }
+                data-rank={standing.state === 'blocked' || standing.state === 'queued' ? 'resolutions' : undefined}
+                // Never inert on the strength of a split: *writing* is inferred from recent log activity, which a writer
+                // that died quietly still leaves behind. The decision lock refuses a move while a writer really runs.
+              >
+                {standing.state === 'blocked' ? <h2 className="ssectiontitle sec-h">Your decision</h2> : null}
+                {standing.reason?._tag === 'SatisfiedUnconfirmed' ? (
+                  <div className="ssatisfiedreading">
+                    <p>{standing.reason.reading}</p>
+                    <SatisfiedItems
+                      items={standing.reason.items}
+                      base={standing.satisfiedContext?.base ?? null}
+                      children={standing.satisfiedContext?.children}
+                    />
+                  </div>
+                ) : null}
+                {standing.state === 'satisfied' && standing.satisfied != null ? (
+                  <div className="ssatisfiedreading">
+                    <p>
+                      {standing.satisfied.byConductor
+                        ? 'Ended by the system — a split parent.'
+                        : `Confirmed by ${standing.satisfied.actor}.`}
+                    </p>
+                    <SatisfiedItems
+                      items={standing.satisfied.items}
+                      base={standing.satisfiedContext?.base ?? null}
+                      children={standing.satisfiedContext?.children}
+                    />
+                  </div>
+                ) : null}
+                {standing.state === 'queued' ? <h2 className="ssectiontitle sec-h">Moves</h2> : null}
+
+                {/* ---- rank 4: the moves ---------------------------------------------- */}
+
+                {open((ids) => {
+                  if (ids === null) return null
+                  const { project, issue } = ids
+                  return (
+                    <>
+                      {standing.state === 'blocked' && (standing.waitId === null || standing.reason === null) ? (
+                        <p className="refusal">
+                          the decision on this card could not be read — reload and read it again
+                        </p>
+                      ) : null}
+                      {
+                        <div className="sresolutiongrid" data-rank="moves">
+                          {resolutionCards.map((tag) => {
+                            const visible = standing.state === 'blocked' && allowed.includes(tag)
+                            const waitId = standing.waitId
+                            const copy = resolutionCopyFor(tag, standing.reason)
+                            const fixUnavailable =
+                              tag === 'FixRefusal' && !(standing.fixWork && 'head' in standing.fixWork)
+                            const rerunUnavailable =
+                              tag === 'RedoStep' && !(standing.rerunWork && 'head' in standing.rerunWork)
+                            const consequenceOf = (sendable: number | null) =>
+                              rerunUnavailable
+                                ? 'The saved head must be available before this step can be redone.'
+                                : fixUnavailable
+                                  ? 'The saved branch and head must be available before a refusal fix can be granted.'
+                                  : tag === 'StartNewAttempt' && sendable !== null
+                                    ? `Send the composed prompt for attempt ${sendable}; the new attempt starts from base with the recipe’s rounds. ${NO_RESTART_EFFECT}`
+                                    : copy.consequence
+                            return (
+                              <ResolutionCard
+                                key={tag}
+                                recommended={triageRecommended === tag || satisfiedAdvised === tag}
+                                badge={satisfiedAdvised === tag ? 'Review found every item met' : undefined}
+                                className={`sresolution${!visible ? ' sresolution--draft' : ''}`}
+                                data-resolution={visible ? tag : undefined}
+                                id={visible ? `resolution-${tag}` : undefined}
+                                hidden={!visible && tag !== 'EditBodyAndStartNewAttempt'}
+                                head={
+                                  visible ? (
+                                    <h3>
+                                      {rerunUnavailable
+                                        ? 'Cannot redo on saved work'
+                                        : fixUnavailable
+                                          ? 'Cannot continue saved work'
+                                          : copy.title}
+                                    </h3>
+                                  ) : null
+                                }
+                              >
+                                {visible ? (
+                                  <>
+                                    <p className="sresolutionconsequence">
+                                      {tag === 'StartNewAttempt' ? (
+                                        <Gh g={g} pending={pending} fallback={consequenceOf(null)}>
+                                          {(a) => consequenceOf(sendableOf(a.outgoing))}
+                                        </Gh>
+                                      ) : (
+                                        consequenceOf(null)
+                                      )}
+                                    </p>
+                                    {tag === 'AnswerQuestion' ||
+                                    tag === 'EditBodyAndStartNewAttempt' ||
+                                    tag === 'Close' ? (
+                                      <p className="sresolutioninput">
+                                        {tag === 'AnswerQuestion'
+                                          ? 'An answer is required to continue; withdrawing needs no answer.'
+                                          : tag === 'Close'
+                                            ? 'A closing reason is required.'
+                                            : 'Enter the text to add before this can run.'}
+                                      </p>
+                                    ) : null}
+                                  </>
+                                ) : null}
+                                <div className="sresolutionaction">
+                                  {visible &&
+                                  tag === 'FixRefusal' &&
+                                  standing.fixWork &&
+                                  'head' in standing.fixWork &&
+                                  waitId !== null ? (
+                                    <ContinueFixing
+                                      project={project}
+                                      issue={issue}
+                                      waitId={waitId}
+                                      onSha={standing.fixWork.head}
+                                      primary={recommended === 'FixRefusal'}
+                                    />
+                                  ) : null}
+                                  {visible &&
+                                  tag === 'FixRefusal' &&
+                                  (!standing.fixWork || 'refusal' in standing.fixWork) ? (
+                                    <p className="refusal">
+                                      {standing.fixWork && 'refusal' in standing.fixWork
+                                        ? standing.fixWork.refusal
+                                        : 'Saved work could not be verified; reload this page before continuing.'}
+                                    </p>
+                                  ) : null}
+                                  {visible &&
+                                  tag === 'RedoStep' &&
+                                  standing.rerunWork &&
+                                  'head' in standing.rerunWork &&
+                                  waitId !== null ? (
+                                    <RerunStepButton
+                                      project={project}
+                                      issue={issue}
+                                      waitId={waitId}
+                                      onSha={standing.rerunWork.head}
+                                    />
+                                  ) : null}
+                                  {visible &&
+                                  tag === 'RedoStep' &&
+                                  (!standing.rerunWork || 'refusal' in standing.rerunWork) ? (
+                                    <p className="refusal">
+                                      {standing.rerunWork && 'refusal' in standing.rerunWork
+                                        ? standing.rerunWork.refusal
+                                        : 'Saved work could not be verified; reload this page before continuing.'}
+                                    </p>
+                                  ) : null}
+                                  {visible && tag === 'Approve' && waitId !== null && standing.awaitingSha !== null ? (
+                                    <Decide
+                                      project={project}
+                                      issue={issue}
+                                      onSha={standing.awaitingSha}
+                                      waitId={waitId}
+                                      refusing={
+                                        standing.failed.length > 0 &&
+                                        !(
+                                          standing.reason?._tag === 'ProposedEscalated' &&
+                                          standing.reason.proposal._tag === 'DiffTooLarge'
+                                        )
+                                      }
+                                      recommended={recommended === 'Approve' ? 'approve' : null}
+                                      clippedLimit={
+                                        standing.reason?._tag === 'ProposedEscalated' &&
+                                        standing.reason.proposal._tag === 'DiffTooLarge'
+                                          ? standing.reason.proposal.limit
+                                          : undefined
+                                      }
+                                    />
+                                  ) : null}
+                                  {visible && tag === 'Approve' && standing.awaitingSha === null ? (
+                                    <p className="refusal">
+                                      nothing to approve — this attempt recorded no commit to continue from
+                                    </p>
+                                  ) : null}
+                                  {visible && tag === 'AnswerQuestion' && waitId !== null ? (
+                                    <Requeue
+                                      project={project}
+                                      issue={issue}
+                                      waitId={waitId}
+                                      asked={true}
+                                      question={standing.askedQuestion}
+                                      recommended={recommended === 'AnswerQuestion' ? 'answer' : null}
+                                    />
+                                  ) : null}
+                                  {visible && tag === 'StartNewAttempt' && waitId !== null ? (
+                                    allowed.includes('AnswerQuestion') ? (
+                                      // Never sendable (#147): the form needs nothing of GitHub's.
+                                      requeueForm(
+                                        { project, issue, waitId },
+                                        recommended === 'StartNewAttempt' ? 'requeue' : null,
+                                      )
+                                    ) : (
+                                      // Send needs the body, and the body is GitHub's: drawn disabled,
+                                      // and said why, until the answer is in.
+                                      <Gh
+                                        g={g}
+                                        pending={pending}
+                                        fallback={
+                                          <button type="button" className="btn" disabled title="waiting for GitHub">
+                                            Send · waiting for GitHub
+                                          </button>
+                                        }
+                                      >
+                                        {(a) => {
+                                          const sendable = sendableOf(a.outgoing)
+                                          return sendable !== null ? (
+                                            <Send
+                                              taskId={taskId}
+                                              attempt={sendable}
+                                              primary={recommended === 'StartNewAttempt'}
+                                            />
+                                          ) : (
+                                            requeueForm(
+                                              { project, issue, waitId },
+                                              recommended === 'StartNewAttempt' ? 'requeue' : null,
+                                            )
+                                          )
+                                        }}
+                                      </Gh>
+                                    )
+                                  ) : null}
+                                  {tag === 'EditBodyAndStartNewAttempt' || tag === 'AnswerQuestions' ? (
+                                    <EditBodyAndRequeue
+                                      answerOnly={
+                                        tag === 'AnswerQuestions' && !allowed.includes('EditBodyAndStartNewAttempt')
+                                      }
+                                      part={tag === 'AnswerQuestions' ? 'answer' : 'edit'}
+                                      project={project}
+                                      issue={issue}
+                                      waitId={visible ? waitId : null}
+                                      reason={standing.reason}
+                                      triaged={triageAdvised}
+                                      primary={
+                                        tag === 'EditBodyAndStartNewAttempt' &&
+                                        recommended === 'EditBodyAndStartNewAttempt'
+                                      }
+                                    />
+                                  ) : null}
+                                  {visible && tag === 'ConfirmSatisfied' && waitId !== null ? (
+                                    <ConfirmSatisfied
+                                      project={project}
+                                      issue={issue}
+                                      waitId={waitId}
+                                      primary={recommended === 'ConfirmSatisfied'}
+                                    />
+                                  ) : null}
+                                  {visible && tag === 'Close' && waitId !== null ? (
+                                    <Close
+                                      key={closePrefill ?? ''}
+                                      project={project}
+                                      issue={issue}
+                                      waitId={waitId}
+                                      primary={recommended === 'Close'}
+                                      prefill={closePrefill}
+                                    />
+                                  ) : null}
+                                </div>
+                              </ResolutionCard>
+                            )
+                          })}
+                        </div>
+                      }
+
+                      {/* The one control an `approved` item offers (#465's board-recovery
           finding). `WaitResolved{Approve}` already landed, so there is
           nothing left to decide — the only thing that can still be missing
           is the continuation itself, and this is the only way to ask again
           without shell access to the conducting machine. See
           `ScheduleContinuation`'s own comment for what the click now sends
           and why that is what makes it safe (#508). */}
-                  {standing.state === 'approved' && standing.waitId !== null && standing.approvedSha !== null ? (
-                    <div className="btnrow smoves" data-rank="moves">
-                      <ScheduleContinuation
-                        project={project}
-                        issue={issue}
-                        onSha={standing.approvedSha}
-                        waitId={standing.waitId}
-                        grant={standing.afterMove?.resolution === 'FixRefusal'}
-                        rerun={standing.afterMove?.resolution === 'RedoStep'}
-                      />
-                    </div>
-                  ) : null}
-                </>
-              )
-            })}
+                      {standing.state === 'approved' && standing.waitId !== null && standing.approvedSha !== null ? (
+                        <div className="btnrow smoves" data-rank="moves">
+                          <ScheduleContinuation
+                            project={project}
+                            issue={issue}
+                            onSha={standing.approvedSha}
+                            waitId={standing.waitId}
+                            grant={standing.afterMove?.resolution === 'FixRefusal'}
+                            rerun={standing.afterMove?.resolution === 'RedoStep'}
+                          />
+                        </div>
+                      ) : null}
+                    </>
+                  )
+                })}
 
-            {/* A queued ticket's moves: three cards, none recommended, none amber. Every
+                {/* A queued ticket's moves: three cards, none recommended, none amber. Every
   head and sentence is drawn at once; only the action that needs GitHub's
   answer waits for it. `lingtai now` was the only control this state ever
   had and it lived in a terminal (0028 §3). */}
-            {standing.state === 'queued' ? (
-              untouched ? (
-                // A ticket the log has nothing on has nothing to move until GitHub says it exists (#1620).
-                <Gh g={g} pending={pending}>
-                  {(a) =>
-                    a.ticket.found === true ? (
-                      <div className="sresolutiongrid" data-rank="moves">
-                        <ResolutionCard recommended={false} className="sresolution" head={<h3>Run it now</h3>}>
-                          <p className="sresolutionconsequence">
-                            Taken on the conductor’s next turn, ahead of the queue. It still waits for a free slot.
-                          </p>
-                          <div className="sresolutionaction">
-                            <Gh g={g} pending={pending} fallback={<Skeleton shape="lines" count={1} />}>
-                              {(a) =>
-                                a.queued === null || project === null || !actable || unactable(a) ? (
-                                  <p className="empty">Its place in the queue could not be read.</p>
-                                ) : (
-                                  <RunNow
-                                    project={project}
-                                    issue={String(issue)}
-                                    holding={runNowCaption(a.queued)}
-                                    primary
-                                  />
-                                )
-                              }
-                            </Gh>
+                {standing.state === 'queued' ? (
+                  untouched ? (
+                    // A ticket the log has nothing on has nothing to move until GitHub says it exists (#1620).
+                    <Gh g={g} pending={pending}>
+                      {(a) =>
+                        a.ticket.found === true ? (
+                          <div className="sresolutiongrid" data-rank="moves">
+                            <ResolutionCard recommended={false} className="sresolution" head={<h3>Run it now</h3>}>
+                              <p className="sresolutionconsequence">
+                                Taken on the conductor’s next turn, ahead of the queue. It still waits for a free slot.
+                              </p>
+                              <div className="sresolutionaction">
+                                <Gh g={g} pending={pending} fallback={<Skeleton shape="lines" count={1} />}>
+                                  {(a) =>
+                                    a.queued === null || project === null || !actable || unactable(a) ? (
+                                      <p className="empty">Its place in the queue could not be read.</p>
+                                    ) : (
+                                      <RunNow
+                                        project={project}
+                                        issue={String(issue)}
+                                        holding={runNowCaption(a.queued)}
+                                        primary
+                                      />
+                                    )
+                                  }
+                                </Gh>
+                              </div>
+                            </ResolutionCard>
+                            <ResolutionCard recommended={false} className="sresolution" head={<h3>Edit the prompt</h3>}>
+                              <p className="sresolutionconsequence">
+                                Change what Attempt {standing.attempts + 1} is sent. The edit applies to Attempt{' '}
+                                {standing.attempts + 1} only.
+                              </p>
+                              <div className="sresolutionaction">
+                                <EditPromptAction g={g} pending={pending} taskId={taskId} />
+                              </div>
+                            </ResolutionCard>
+                            <ResolutionCard
+                              recommended={false}
+                              className="sresolution"
+                              head={<h3>Close the ticket</h3>}
+                            >
+                              <p className="sresolutionconsequence">{RESOLUTION_COPY.Close.consequence}</p>
+                              <div className="sresolutionaction">
+                                {actable && project !== null ? (
+                                  <Close project={project} issue={issue} waitId={null} />
+                                ) : null}
+                              </div>
+                            </ResolutionCard>
                           </div>
-                        </ResolutionCard>
-                        <ResolutionCard recommended={false} className="sresolution" head={<h3>Edit the prompt</h3>}>
-                          <p className="sresolutionconsequence">
-                            Change what Attempt {standing.attempts + 1} is sent. The edit applies to Attempt{' '}
-                            {standing.attempts + 1} only.
-                          </p>
-                          <div className="sresolutionaction">
-                            <EditPromptAction g={g} pending={pending} taskId={taskId} />
-                          </div>
-                        </ResolutionCard>
-                        <ResolutionCard recommended={false} className="sresolution" head={<h3>Close the ticket</h3>}>
-                          <p className="sresolutionconsequence">{RESOLUTION_COPY.Close.consequence}</p>
-                          <div className="sresolutionaction">
-                            {actable && project !== null ? (
-                              <Close project={project} issue={issue} waitId={null} />
-                            ) : null}
-                          </div>
-                        </ResolutionCard>
-                      </div>
-                    ) : null
-                  }
-                </Gh>
-              ) : (
-                <div className="sresolutiongrid" data-rank="moves">
-                  <ResolutionCard recommended={false} className="sresolution" head={<h3>Run it now</h3>}>
-                    <p className="sresolutionconsequence">
-                      Taken on the conductor’s next turn, ahead of the queue. It still waits for a free slot.
-                    </p>
-                    <div className="sresolutionaction">
-                      <Gh g={g} pending={pending} fallback={<Skeleton shape="lines" count={1} />}>
-                        {(a) =>
-                          a.queued === null || project === null || !actable || unactable(a) ? (
-                            <p className="empty">Its place in the queue could not be read.</p>
-                          ) : (
-                            <RunNow project={project} issue={String(issue)} holding={runNowCaption(a.queued)} primary />
-                          )
-                        }
-                      </Gh>
+                        ) : null
+                      }
+                    </Gh>
+                  ) : (
+                    <div className="sresolutiongrid" data-rank="moves">
+                      <ResolutionCard recommended={false} className="sresolution" head={<h3>Run it now</h3>}>
+                        <p className="sresolutionconsequence">
+                          Taken on the conductor’s next turn, ahead of the queue. It still waits for a free slot.
+                        </p>
+                        <div className="sresolutionaction">
+                          <Gh g={g} pending={pending} fallback={<Skeleton shape="lines" count={1} />}>
+                            {(a) =>
+                              a.queued === null || project === null || !actable || unactable(a) ? (
+                                <p className="empty">Its place in the queue could not be read.</p>
+                              ) : (
+                                <RunNow
+                                  project={project}
+                                  issue={String(issue)}
+                                  holding={runNowCaption(a.queued)}
+                                  primary
+                                />
+                              )
+                            }
+                          </Gh>
+                        </div>
+                      </ResolutionCard>
+                      <ResolutionCard recommended={false} className="sresolution" head={<h3>Edit the prompt</h3>}>
+                        <p className="sresolutionconsequence">
+                          Change what Attempt {standing.attempts + 1} is sent. The edit applies to Attempt{' '}
+                          {standing.attempts + 1} only.
+                        </p>
+                        <div className="sresolutionaction">
+                          <EditPromptAction g={g} pending={pending} taskId={taskId} />
+                        </div>
+                      </ResolutionCard>
+                      <ResolutionCard recommended={false} className="sresolution" head={<h3>Close the ticket</h3>}>
+                        <p className="sresolutionconsequence">{RESOLUTION_COPY.Close.consequence}</p>
+                        <div className="sresolutionaction">
+                          {actable && project !== null ? <Close project={project} issue={issue} waitId={null} /> : null}
+                        </div>
+                      </ResolutionCard>
                     </div>
-                  </ResolutionCard>
-                  <ResolutionCard recommended={false} className="sresolution" head={<h3>Edit the prompt</h3>}>
-                    <p className="sresolutionconsequence">
-                      Change what Attempt {standing.attempts + 1} is sent. The edit applies to Attempt{' '}
-                      {standing.attempts + 1} only.
-                    </p>
-                    <div className="sresolutionaction">
-                      <EditPromptAction g={g} pending={pending} taskId={taskId} />
-                    </div>
-                  </ResolutionCard>
-                  <ResolutionCard recommended={false} className="sresolution" head={<h3>Close the ticket</h3>}>
-                    <p className="sresolutionconsequence">{RESOLUTION_COPY.Close.consequence}</p>
-                    <div className="sresolutionaction">
-                      {actable && project !== null ? <Close project={project} issue={issue} waitId={null} /> : null}
-                    </div>
-                  </ResolutionCard>
-                </div>
-              )
-            ) : null}
+                  )
+                ) : null}
 
-            {/* ---- rank 5: the outgoing prompt and nonblocked discussion ---------- */}
+                {/* ---- rank 5: the outgoing prompt and nonblocked discussion ---------- */}
 
-            {/* On blocked pages Discussion follows triage, before these moves. The
+                {/* On blocked pages Discussion follows triage, before these moves. The
           prompt stays below the moves it belongs to. Other states retain the
           pair: prompt first, then Discussion in reading and tab order. */}
-            {standing.state === 'queued' ? null : (
-              <div className="spair" data-rank="pair">
-                {/* The document that will actually run, beside the discussion and under
+                {standing.state === 'queued' ? null : (
+                  <div className="spair" data-rank="pair">
+                    {/* The document that will actually run, beside the discussion and under
             the buttons that send it. Only where there is a next attempt to be
             handed one — a run in flight has already been given its prompt
             (`loadTask`). */}
-                <Gh g={g} pending={pending}>
-                  {(a) =>
-                    a.outgoing === null ? null : (
-                      <Outgoing
-                        taskId={taskId}
-                        outgoing={a.outgoing}
-                        // The editor offers Send only where the row above it does. A
-                        // sentence typed and not staged is otherwise lost to the click that
-                        // was meant to send it.
-                        sendable={actable && standing.state === 'blocked' && sendableOf(a.outgoing) !== null}
-                        // Reduced where the opening above already says it; open on blocked,
-                        // where Send is the move.
-                        reduced={standing.state === 'queued' || standing.state === 'approved'}
-                      />
-                    )
-                  }
-                </Gh>
-              </div>
-            )}
-          </section>
-          {record}
+                    <Gh g={g} pending={pending}>
+                      {(a) =>
+                        a.outgoing === null ? null : (
+                          <Outgoing
+                            taskId={taskId}
+                            outgoing={a.outgoing}
+                            // The editor offers Send only where the row above it does. A
+                            // sentence typed and not staged is otherwise lost to the click that
+                            // was meant to send it.
+                            sendable={actable && standing.state === 'blocked' && sendableOf(a.outgoing) !== null}
+                            // Reduced where the opening above already says it; open on blocked,
+                            // where Send is the move.
+                            reduced={standing.state === 'queued' || standing.state === 'approved'}
+                          />
+                        )
+                      }
+                    </Gh>
+                  </div>
+                )}
+              </section>
+              {record}
             </div>
             <aside className="tright" data-column="right" aria-label="The ticket">
               {subject !== null ? (

@@ -1227,7 +1227,7 @@ details[open] > summary::before { content: "▾"; }
 .tright .sticket { gap: 0.85rem; }
 .tright .tcontext, .tright .tcontext:not(:has(> .tcontext-field--watch)) { grid-template-columns: minmax(0, 1fr); }
 .tright .tcontext-field + .tcontext-field { border-left: 0; border-top: 1px solid var(--surface-2); }
-/* The figures, as a two-column list. */
+/* The figures as a two-column list. */
 .tright .meters.facts[data-totals] {
   grid-auto-flow: row;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3483,10 +3483,10 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 @media (max-width: 900px) { .pr-cols { grid-template-columns: 1fr; } }
 
 /* The task page's *on your branch* part (#1323). */
-/* The panel is #1515's frame: the graph on the left, the facts on the right (#1513). */
+/* The panel is #1515's frame: the facts, then the graph behind a disclosure, in the right column (#1513). */
 .obs {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--surface);
@@ -3495,7 +3495,9 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .obs-sketch { width: 100%; height: auto; padding: 16px 20px; box-sizing: border-box; }
 .obs-box { fill: none; stroke: var(--pr-teal); stroke-width: 1.5; }
 .obs-ring { fill: none; stroke: var(--pr-amber); stroke-width: 2; }
-.obs-side { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 16px 20px; border-left: 1px solid var(--surface-2); }
+.obs-side { display: flex; flex-direction: column; justify-content: center; min-width: 0; padding: 16px 20px; }
+.obs-pic { border-top: 1px solid var(--surface-2); min-width: 0; overflow-x: auto; }
+.obs-pic > summary { padding: 8px 20px; cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
 .obs-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; font-size: var(--fs-md); }
 .obs-facts dt { color: var(--muted); font-size: var(--fs-sm); }
 .obs-facts dd { margin: 0; overflow-wrap: anywhere; color: var(--ink); }
@@ -3508,10 +3510,6 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .obs-tag--off { background: var(--fail-soft); color: var(--fail); }
 /* The panel's own border divides the section, so the sentence's rule goes. */
 .swhere:has(> .obs) > .sbody { border-top: 0; padding-top: 0; }
-@media (max-width: 46rem) {
-  .obs { grid-template-columns: minmax(0, 1fr); }
-  .obs-side { border-left: 0; border-top: 1px solid var(--surface-2); }
-}
 
 /* The error page (#1573, the-board-style.md § Error pages): one centred column for a 404, a 500 and a 503. */
 .errpage { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 560px; margin: 0 auto; padding: 48px 16px; text-align: center; }
