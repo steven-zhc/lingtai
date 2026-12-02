@@ -38,8 +38,13 @@ did not answer — is an *environment failure*: the step ends with `EnvironmentF
 pass waits for a person with nothing offered, and no round is bought. An abort ends the
 action without a verdict, and the pass redoes it.
 
-Each model call is billed as its own `RunSpent`, `for: Acceptance`, naming the use case and
-line, and an aborted run still bills the calls it made.
+Each model call is appended as its own `RunSpent`, `for: Acceptance`, naming the use case and
+line, **the moment the call is answered** — a daemon killed in a later call has already
+recorded the ones that finished, and the report counts them as an action's: work at round 0,
+answering after. The day's lock (the spend ceiling, a usage limit, a pause) is asked before
+each run and before each call: a script that meets it stops there, unfinished, and that is an
+environment failure — a person, no round, no rerun. A `given:` seed is a process group of its
+own, recorded for a restart to kill as `setup` and `start` are.
 
 ## Where it may be declared
 

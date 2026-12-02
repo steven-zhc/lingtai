@@ -73,13 +73,15 @@ function port(answers: (VerifyRunAnswer | Error)[], script: string | null = SCRI
     readScript: async () => (script === null ? { _tag: 'Absent' } : { _tag: 'Text', text: script }),
     run: async (spec) => {
       asked.push(spec.attempt)
-      spec.spent({ useCase: 'A closed PR sits in the last column', line: 3 }, {
-        runtime: 'claude-code',
-        turns: 1,
-        usage: [],
-        costUsd: 0.01,
-        durationMs: 5,
-      } as never)
+      await Effect.runPromise(
+        spec.spent({ useCase: 'A closed PR sits in the last column', line: 3 }, {
+          runtime: 'claude-code',
+          turns: 1,
+          usage: [],
+          costUsd: 0.01,
+          durationMs: 5,
+        } as never),
+      )
       const answer = answers[asked.length - 1] ?? answers.at(-1)!
       if (answer instanceof Error) throw answer
       return answer
@@ -167,6 +169,41 @@ describe('the ticket’s script at build', () => {
       useCase: 'A closed PR sits in the last column',
       line: 3,
     })
+  })
+
+  it('a receipt is appended the moment it is made, while a later call has not returned', async () => {
+    // The port makes one paid call and then never answers: where a `SIGKILL` of the daemon leaves the run, with no
+    // finalizer and no ending. What was spent has to be in the log already.
+    const { deps } = port([read(useCase('passed'))])
+    const hung: VerifyActionDeps = {
+      ...deps,
+      run: async (spec) => {
+        await Effect.runPromise(
+          spec.spent({ useCase: 'First', line: 3 }, {
+            runtime: 'claude-code',
+            turns: 0,
+            usage: [],
+            costUsd: 0.02,
+            durationMs: 5,
+          } as never),
+        )
+        return await new Promise<VerifyRunAnswer>(() => {})
+      },
+    }
+    void run(hung, 0, {
+      emit: (e: { type: string; data: unknown }) => {
+        captured.push(e)
+      },
+    })
+    for (let i = 0; i < 100 && !captured.some((e) => e.type === 'RunSpent'); i++)
+      await new Promise((r) => setTimeout(r, 10))
+    const spent = captured.filter((e) => e.type === 'RunSpent')
+    expect(spent).toHaveLength(1)
+    expect(spent[0]!.data).toMatchObject({
+      for: { _tag: 'Acceptance', step: 'build', name: 'acceptance', round: 0, useCase: 'First', line: 3 },
+      costUsd: 0.02,
+    })
+    expect(buildEnded(captured)).toHaveLength(0)
   })
 
   it('red then green is still red when nothing says it is not this diff’s (0108 §17)', async () => {

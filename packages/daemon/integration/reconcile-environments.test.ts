@@ -6,7 +6,7 @@
  * the group the dead conductor's run recorded under `<run>/verify/groups/` and that nothing else names.
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -219,6 +219,106 @@ describe('the environment a dead conductor left', () => {
     const said = await Effect.runPromise(killEnvironmentsEffect(home, RUN))
     expect(said.join('\n')).toContain('is gone')
     expect(existsSync(file)).toBe(false)
+  })
+
+  const claimed = async () => {
+    const store = createMemoryEventStore()
+    await store.append(STREAM, 0, aClaim(makeStream(STREAM), RUN, 'dead'))
+    const daemonStore = { streams: () => Effect.succeed([STREAM]) } as unknown as DaemonStore
+    return { store, daemonStore }
+  }
+  const reconciled = (held: Awaited<ReturnType<typeof claimed>>, ps?: () => Promise<string>) =>
+    Effect.runPromise(
+      reconcileEffect({
+        store: held.store,
+        daemonStore: held.daemonStore,
+        projects: [project],
+        worker: 'elsewhere:1',
+        home,
+        ...(ps === undefined ? {} : { ps }),
+      }),
+    )
+  const pendingFor = (group: { pgid: number }, over: Record<string, unknown> = {}): string => {
+    const dir = groupsDirOf(verifyRunDirOf(home, PROJECT, RUN))
+    const file = join(dir, 'pending-start.json')
+    writeFileSync(
+      file,
+      JSON.stringify({
+        host: process.env['HOSTNAME'] ?? 'local',
+        owner: 1,
+        step: 'start',
+        tmp: join(tmpdir(), `lingtai-env-${group.pgid}`),
+        ...over,
+      }),
+    )
+    return file
+  }
+
+  // A directory that cannot be read is not a directory with nothing in it: a mode of 0 is how `EACCES` is made.
+  it.skipIf(process.getuid?.() === 0)(
+    'a groups directory that cannot be read is not an empty one: the claim is not released over it',
+    async () => {
+      const group = serve()
+      record(group)
+      const dir = groupsDirOf(verifyRunDirOf(home, PROJECT, RUN))
+      const held = await claimed()
+      chmodSync(dir, 0o000)
+      try {
+        const found = await reconciled(held, table(STARTED, group))
+        const f = found.find((x) => x.stream === STREAM)!
+        expect(f.action).toBe('reported')
+        expect(f.actual).toContain('could not be read')
+        expect((await held.store.read(STREAM)).map((e) => e.type)).not.toContain('TicketReleased')
+        expect(groupAlive(group.pgid)).toBe(true)
+      } finally {
+        chmodSync(dir, 0o755)
+      }
+      rmSync(join(tmpdir(), `lingtai-env-${group.pgid}`), { recursive: true, force: true })
+    },
+  )
+
+  it.skipIf(process.getuid?.() === 0)(
+    'a runs directory that cannot be read is said so, not taken for none',
+    async () => {
+      const group = serve()
+      record(group)
+      chmodSync(join(home, 'runs'), 0o000)
+      try {
+        const said = await Effect.runPromise(killEnvironmentsEffect(home, RUN, table(STARTED, group)))
+        expect(said.join('\n')).toContain('could not be read')
+      } finally {
+        chmodSync(join(home, 'runs'), 0o755)
+      }
+      expect(groupAlive(group.pgid)).toBe(true)
+      process.kill(-group.pgid, 'SIGKILL')
+      rmSync(join(tmpdir(), `lingtai-env-${group.pgid}`), { recursive: true, force: true })
+    },
+  )
+
+  it('a pending record beside the group it announced is that group’s own: the group is killed, the claim released', async () => {
+    const group = serve()
+    record(group)
+    const pending = pendingFor(group)
+    const held = await claimed()
+    const found = await reconciled(held, table(STARTED, group))
+    expect(found.find((x) => x.stream === STREAM)!.action).toBe('released')
+    expect((await held.store.read(STREAM)).map((e) => e.type)).toContain('TicketReleased')
+    await settled(() => !groupAlive(group.pgid))
+    expect(groupAlive(group.pgid)).toBe(false)
+    expect(existsSync(pending)).toBe(false)
+  })
+
+  it('a pending record with no group beside it still holds the claim, and a pending record of another spawn does too', async () => {
+    const group = serve()
+    record(group)
+    const other = pendingFor(group, { tmp: join(tmpdir(), 'lingtai-env-not-this-one') })
+    const held = await claimed()
+    const found = await reconciled(held, table(STARTED, group))
+    const f = found.find((x) => x.stream === STREAM)!
+    expect(f.action).toBe('reported')
+    expect(f.actual).toContain('spawned and never recorded')
+    expect((await held.store.read(STREAM)).map((e) => e.type)).not.toContain('TicketReleased')
+    expect(existsSync(other)).toBe(true)
   })
 
   it('nothing recorded for the run is nothing to do', async () => {

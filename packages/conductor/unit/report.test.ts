@@ -537,6 +537,18 @@ describe('report().handled (#1284)', () => {
     expect(h.answeringCost).toEqual({ reportedCents: 250, estimatedCents: 25, unknown: 1 })
   })
 
+  it('prices a script’s model calls with the round they were made in: a fix round’s are answering, the first’s are work', () => {
+    const t = ticket({ problems: [p('build', 'system', day(28))] })
+    const r = run([t], {
+      window: resolveWindow('7d', now),
+      spend: [
+        spend({ purpose: 'Acceptance', round: 1, costUsd: 2 }),
+        spend({ purpose: 'Acceptance', round: 0, costUsd: 9 }),
+      ],
+    })
+    expect(r.handled.answeringCost).toEqual({ reportedCents: 200, estimatedCents: 0, unknown: 0 })
+  })
+
   it('breaks each day into its kinds, and lists every problem newest first with the ticket’s outcome', () => {
     const t = ticket({
       outcome: 'landed',
