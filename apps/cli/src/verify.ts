@@ -208,6 +208,39 @@ export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<Env
       )
   }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`)))
 
+/**
+ * Starts the environment in the caller's scope — its release stops it, however the scope closes — and says why
+ * it could not as an exit code (2, or 130 when Ctrl+C came first). The whole log goes to
+ * `<out>/environment.log`, because `{tmp}` is removed at stop: that finalizer is registered before the
+ * environment's, so it runs after the stop and holds the stop's notes too.
+ */
+export const enterEnvironment = (
+  port: EnvironmentPort,
+  run: { signal: AbortSignal; outDir: string; world: VerifyWorld },
+): Effect.Effect<StartedEnvironment | number, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const envLog: string[] = []
+    yield* Effect.addFinalizer(() =>
+      Effect.tryPromise({
+        try: () => writeFile(join(run.outDir, 'environment.log'), `${envLog.join('\n')}\n`),
+        catch: (e) => e,
+      }).pipe(Effect.ignore),
+    )
+    const started = yield* port({
+      signal: run.signal,
+      log: (line) => {
+        envLog.push(line)
+        if (!line.startsWith('[')) run.world.err(line)
+      },
+    }).pipe(Effect.result)
+    if (started._tag === 'Success') return started.success
+    const f = started.failure
+    run.world.err(`environment failure: ${f.step} — ${f.message}`)
+    if (f.tail !== '') run.world.err(f.tail)
+    run.world.err(`the whole log: ${join(run.outDir, 'environment.log')}`)
+    return f.interrupted ? 130 : 2
+  })
+
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b)
   if (s.length === 0) return 0
@@ -289,31 +322,10 @@ export function verifyRun(
       let base = options.base ?? ''
       let seedPort: Seed | null = options.seed === null ? null : commandSeed(options.seed)
       if (port !== null) {
-        // The whole log goes to `<out>/environment.log`, because `{tmp}` is removed at stop. This finalizer is
-        // registered before the environment's, so it runs after the stop and holds the stop's notes too.
-        const envLog: string[] = []
-        yield* Effect.addFinalizer(() =>
-          Effect.tryPromise({
-            try: () => writeFile(join(outDir, 'environment.log'), `${envLog.join('\n')}\n`),
-            catch: (e) => e,
-          }).pipe(Effect.ignore),
-        )
-        const started = yield* port({
-          signal: abort.signal,
-          log: (line) => {
-            envLog.push(line)
-            if (!line.startsWith('[')) world.err(line)
-          },
-        }).pipe(Effect.result)
-        if (started._tag === 'Failure') {
-          const f = started.failure
-          world.err(`environment failure: ${f.step} — ${f.message}`)
-          if (f.tail !== '') world.err(f.tail)
-          world.err(`the whole log: ${join(outDir, 'environment.log')}`)
-          return f.interrupted ? 130 : 2
-        }
-        base = started.success.base
-        seedPort = started.success.seed
+        const started = yield* enterEnvironment(port, { signal: abort.signal, outDir, world })
+        if (typeof started === 'number') return started
+        base = started.base
+        seedPort = started.seed
       }
 
       const runtime = yield* Effect.try({ try: () => createRuntime('claude-code', { tools: 'none' }), catch: (e) => e })
