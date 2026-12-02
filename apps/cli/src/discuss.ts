@@ -60,8 +60,8 @@ import {
   type RunTrace,
   type Runtime,
 } from '@lingtai/agent'
-import { AUTH_PROBES } from '@lingtai/agent/auth'
 import { runnableEnv } from '@lingtai/agent-env'
+import { AUTH_PROBES } from '@lingtai/agent/auth'
 import { decidePassSandbox, type PassSandbox, type SandboxService } from '@lingtai/conductor'
 import {
   FILE_BYTES,
@@ -88,7 +88,14 @@ import {
   type Envelope,
   type ProjectState,
 } from '@lingtai/domain'
-import { claudeTokenState, copilotGithubToken, copilotTokenState, stateDir, type ClaudeTokenState, type CopilotTokenState } from '@lingtai/env'
+import {
+  claudeTokenState,
+  copilotGithubToken,
+  copilotTokenState,
+  stateDir,
+  type ClaudeTokenState,
+  type CopilotTokenState,
+} from '@lingtai/env'
 import { eventStore } from '@lingtai/event-store'
 import { readProjectEffect } from '@lingtai/project'
 import { callFor, DISCUSS_DEFAULTS, DiscussionAgent, SandboxBlock, type Discuss } from '@lingtai/recipe'
@@ -413,9 +420,7 @@ export interface FirstUsablePorts {
   copilotSecret?(): string | undefined
 }
 
-export type FirstUsable =
-  | { agent: DiscussionAgent }
-  | { none: 'none-usable' | 'unreadable'; reasons: string[] }
+export type FirstUsable = { agent: DiscussionAgent } | { none: 'none-usable' | 'unreadable'; reasons: string[] }
 
 type Verdict = { usable: true } | { usable: false; unreadable: boolean; why: string }
 
@@ -668,7 +673,8 @@ export const answerDiscussion = (
             trace.note('chat', line)
           }
           say(`discussion ${request.chatId} on ${request.ticketId}: ${evidence.reading.join(' · ')}`)
-          if (discuss.agent === undefined && 'agent' in resolved) say(`discussion ${request.chatId}: ${agent} (first usable)`)
+          if (discuss.agent === undefined && 'agent' in resolved)
+            say(`discussion ${request.chatId}: ${agent} (first usable)`)
           const unsandboxed = unsandboxedLine(pass)
           if (unsandboxed !== undefined) say(unsandboxed)
 

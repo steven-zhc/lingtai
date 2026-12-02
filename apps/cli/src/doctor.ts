@@ -179,6 +179,7 @@ import { probeBunVersion, type BunAnswer } from './bun-version.ts'
 import { ceilingUnreadLine, raisedLine, reachedLine } from './ceiling-words.ts'
 import { type CleanListing, cleanListingEffect } from './clean.ts'
 import { readDaySpend } from './day-ceiling.ts'
+import { discussionFirstUsablePorts, firstUsableDiscussAgent } from './discuss.ts'
 import { lift } from './exit.ts'
 import { heading, LABEL_COLUMN, labelled, renderNextLine, section, symbol, width } from './output.ts'
 import { RUN_UNDER_A_PAUSE } from './run.ts'
@@ -3503,48 +3504,6 @@ function codexRoleRowOf(
   }
 }
 
-/**
- * The discuss row of a recipe that never wrote `discuss:` (#1476): the agent is the schema's default, nobody chose
- * it, so a default that cannot run is a warning — a pass needs no discussion. A declared one keeps its `fail`.
- */
-export function defaultDiscussRow(row: CheckResult, declared: boolean): CheckResult {
-  if (declared || row.status !== 'fail') return row
-  return {
-    ...row,
-    status: 'warn',
-    title: 'discussions need claude-code signed in, or codex_text configured',
-  }
-}
-
-/** A `codex_text` that is configured but wrong is a failure of its own, never the same as none configured. */
-export function invalidCodexText(
-  project: string,
-  configured: () => CodexTextConfig | undefined,
-): CheckResult | undefined {
-  try {
-    configured()
-    return undefined
-  } catch (err) {
-    return {
-      name: `discuss: ${project} codex_text`,
-      project,
-      status: 'fail',
-      title: `codex_text configuration for ${project} is invalid`,
-      detail: err instanceof Error ? err.message : String(err),
-    }
-  }
-}
-
-/** Whether the recipe's own text has a top-level `discuss:` key; a preset cannot supply one. */
-function declaresDiscuss(source: string): boolean {
-  try {
-    const doc: unknown = parseYaml(source)
-    return typeof doc === 'object' && doc !== null && !Array.isArray(doc) && 'discuss' in doc
-  } catch {
-    return true
-  }
-}
-
 /** `claudeOauthToken` as a boolean Effect that keeps the reader's own sentence, which `Effect.try` alone would replace. */
 export const readClaudeToken = (env?: NodeJS.ProcessEnv): Effect.Effect<boolean, Error> =>
   Effect.try({
@@ -3654,6 +3613,68 @@ class NoCodexText extends Error {
     super(cause.message)
     this.cause = cause
   }
+}
+
+/**
+ * The discuss row of a recipe that names no `discuss.agent` (#1615): the first of claude-code, codex, copilot a
+ * discussion can run on, by the same function a question resolves with. `ok` names it; none is a `warn`, because a
+ * pass needs no discussion. Probes share `asked`, so each runtime is spawned once across every project.
+ */
+function firstUsableDiscussRow(
+  project: string,
+  asked: Map<RuntimeId, AuthStatus | null>,
+  runtimes: readonly Pick<Runtime, 'capabilities' | 'checkAuth'>[],
+  sandboxHost: LookupReach['sandboxHost'],
+): Effect.Effect<CheckResult> {
+  return Effect.gen(function* () {
+    const name = `discuss: ${project} signed in`
+    // An absent or skipped host check is read as able: the `sandbox: host` row already reports one that cannot.
+    const sandboxed = sandboxHost === undefined || sandboxHost === 'skip' ? true : (yield* verdictOf(sandboxHost)).can
+    const said = new Map<string, AuthStatus>()
+    const base = discussionFirstUsablePorts(sandboxed)
+    const found = yield* firstUsableDiscussAgent({
+      ...base,
+      probe: (id, extra) =>
+        Effect.gen(function* () {
+          const runtime = runtimes.find((r) => r.capabilities.id === id)
+          let status: AuthStatus | null
+          if (extra !== undefined) {
+            status = runtime?.checkAuth ? yield* lift(() => runtime.checkAuth!({ ...runnableEnv({}), ...extra })) : null
+          } else {
+            if (!asked.has(id)) {
+              asked.set(id, runtime?.checkAuth ? yield* lift(() => runtime.checkAuth!(runnableEnv({}))) : null)
+            }
+            status = asked.get(id) ?? null
+          }
+          if (status === null)
+            return { state: 'did-not-start', loggedIn: false, detail: 'it cannot be asked' } as AuthStatus
+          said.set(id, status)
+          return status
+        }).pipe(Effect.catchCause(() => Effect.die('probe failed'))),
+    })
+    if ('agent' in found) {
+      return {
+        name,
+        project,
+        status: 'ok' as const,
+        detail: `${found.agent} (first usable) — ${said.get(found.agent)?.detail ?? 'signed in'}`,
+      }
+    }
+    return {
+      name,
+      project,
+      status: 'warn' as const,
+      title:
+        found.none === 'unreadable'
+          ? `${project}: could not read which discussion runtime is signed in`
+          : `${project}: no discussion runtime is usable`,
+      detail:
+        `${found.reasons.join('; ')}\n` +
+        (found.none === 'unreadable'
+          ? 'nothing was assumed; fix what could not be read'
+          : 'run lingtai token claude, codex login, or lingtai token copilot'),
+    }
+  })
 }
 
 export function declaredEnvironment(
@@ -3834,18 +3855,27 @@ export function declaredEnvironment(
               results.push(
                 codexRoleRow(project.project!, role, selected.model, reach.codexText ?? (() => codexTextConfig(env))),
               )
-            } else if (selected) {
-              const row = yield* dispatchedAuthRow(project.project!, selected.agent, asked, runtimes, role, [
-                `${role}.agent`,
-              ])
-              const declared = role === 'discuss' && declaresDiscuss(resolved.source)
-              results.push(role === 'discuss' ? defaultDiscussRow(row, declared) : row)
-              // `init` treats an invalid codex_text as absent and so names no Codex discuss agent; this is where the
-              // configuration error is reported, since the Codex row above runs only for a recipe that selects Codex.
-              if (role === 'discuss' && !declared && row.status === 'fail') {
-                const invalid = invalidCodexText(project.project!, reach.codexText ?? (() => codexTextConfig(env)))
-                if (invalid) results.push(invalid)
+            } else if (role === 'discuss') {
+              const sandboxNote =
+                resolved.recipe.sandbox === undefined || !resolved.recipe.sandbox.enabled
+                  ? "discussions are sandboxed anyway, with the built-in defaults and none of this project's additions"
+                  : undefined
+              const declaredAgent = resolved.recipe.discuss.agent
+              if (declaredAgent !== undefined) {
+                const row = yield* dispatchedAuthRow(project.project!, declaredAgent, asked, runtimes, role, [
+                  'discuss.agent',
+                ])
+                results.push(sandboxNote === undefined ? row : { ...row, detail: `${row.detail}\n${sandboxNote}` })
+              } else {
+                const row = yield* firstUsableDiscussRow(project.project!, asked, runtimes, reach.sandboxHost)
+                results.push(sandboxNote === undefined ? row : { ...row, detail: `${row.detail}\n${sandboxNote}` })
               }
+            } else if (role === 'triage' && resolved.recipe.triage) {
+              results.push(
+                yield* dispatchedAuthRow(project.project!, resolved.recipe.triage.agent, asked, runtimes, role, [
+                  `${role}.agent`,
+                ]),
+              )
             }
           }
         }),
