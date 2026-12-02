@@ -34,7 +34,20 @@ type Op = {
   alt?: boolean
   dotLabel?: string
 }
+type Labels = Record<string, string>
 type Path = { base: Op[]; keep?: number; ext?: Op[] }
+/** The drawing's own words: the page hands them in, so the drawing says them in the page's language. */
+export type StageWords = {
+  pick: string
+  title: string
+  endsAt: string
+  stopsAt: string
+  more: string
+  nothingMore: string
+  laneName: readonly [string, string, string]
+  laneSub: readonly [readonly string[], readonly string[], readonly string[]]
+  labels: Record<string, string>
+}
 /** What the page hands the drawing for one path: a subset of the constant the FAQ table is mapped over. */
 export type PathItem = {
   key: string
@@ -69,8 +82,8 @@ const RUN = [
   [66, 78],
 ]
 
-function flaky(): Op[] {
-  const o: Op[] = [{ mark: [R, 18], kind: 'fail', label: 'red again', side: 'above', alt: true }]
+function flaky(LB: Labels): Op[] {
+  const o: Op[] = [{ mark: [R, 18], kind: 'fail', label: LB.redAgain, side: 'above', alt: true }]
   let u = 26
   o.push({
     line: [
@@ -87,17 +100,17 @@ function flaky(): Op[] {
       twin: -7,
     })
     o.push({ mark: [R, u + 3.5, -7], kind: 'tick', label: String(k), side: 'above' })
-    if (k === 3) o.push({ mark: [R, u + 3.5], kind: 'none', label: 'agent fixes on top · 1–6' })
+    if (k === 3) o.push({ mark: [R, u + 3.5], kind: 'none', label: LB.agentFixesOnTop16 })
     u += 7
   }
-  o.push({ mark: [R, u], kind: 'fail', label: 'still red' })
+  o.push({ mark: [R, u], kind: 'fail', label: LB.stillRed })
   o.push({
     line: [
       [R, u],
       [L, u + 6],
     ],
   })
-  o.push({ mark: [L, u + 6], kind: 'look', label: 'closer look' })
+  o.push({ mark: [L, u + 6], kind: 'look', label: LB.closerLook })
   o.push({
     line: [
       [L, u + 6],
@@ -108,7 +121,7 @@ function flaky(): Op[] {
     mark: [Y, u + 16],
     kind: 'you',
     glyph: '!',
-    label: 'asks you',
+    label: LB.asksYou,
     pre: [
       [Y, u + 12],
       [Y, u + 16],
@@ -117,7 +130,7 @@ function flaky(): Op[] {
   return o
 }
 
-function review(): Op[] {
+function review(LB: Labels): Op[] {
   const o: Op[] = []
   let u = 48
   for (let k = 2; k <= 6; k++) {
@@ -153,7 +166,7 @@ function review(): Op[] {
   o.push({
     mark: [R, u + 1],
     kind: 'fail',
-    label: 'still refused',
+    label: LB.stillRefused,
     pre: [
       [R, u],
       [R, u + 1],
@@ -165,7 +178,7 @@ function review(): Op[] {
       [L, u + 5],
     ],
   })
-  o.push({ mark: [L, u + 5], kind: 'look', label: 'closer look' })
+  o.push({ mark: [L, u + 5], kind: 'look', label: LB.closerLook })
   o.push({
     line: [
       [L, u + 5],
@@ -176,7 +189,7 @@ function review(): Op[] {
     mark: [Y, u + 12],
     kind: 'you',
     glyph: '!',
-    label: 'asks you',
+    label: LB.asksYou,
     pre: [
       [Y, u + 9],
       [Y, u + 12],
@@ -185,7 +198,7 @@ function review(): Op[] {
   return o
 }
 
-function unclear(): Op[] {
+function unclear(LB: Labels): Op[] {
   const o: Op[] = []
   let u = 28
   for (let k = 2; k <= 5; k++) {
@@ -195,7 +208,7 @@ function unclear(): Op[] {
         [Y, u + 12],
       ],
     })
-    o.push({ mark: [Y, u + 12], kind: 'ask', n: k, label: k === 2 ? 'asks again' : '' })
+    o.push({ mark: [Y, u + 12], kind: 'ask', n: k, label: k === 2 ? LB.asksAgain : '' })
     o.push({ pause: 500 })
     o.push({ mark: [Y, u + 12], kind: 'answered', label: '' })
     u += 12
@@ -206,11 +219,11 @@ function unclear(): Op[] {
       [Y, u + 12],
     ],
   })
-  o.push({ mark: [Y, u + 12], kind: 'you', glyph: '!', label: 'stops asking · 5 of 5' })
+  o.push({ mark: [Y, u + 12], kind: 'you', glyph: '!', label: LB.stopsAsking5Of5 })
   return o
 }
 
-function mainExt(): Op[] {
+function mainExt(LB: Labels): Op[] {
   const o: Op[] = []
   let u = 30
   for (let k = 2; k <= 10; k++) {
@@ -235,7 +248,7 @@ function mainExt(): Op[] {
   o.push({
     mark: [R, u + 3],
     kind: 'fail',
-    label: 'still moving',
+    label: LB.stillMoving,
     pre: [
       [R, u],
       [R, u + 3],
@@ -251,7 +264,7 @@ function mainExt(): Op[] {
     mark: [Y, u + 14],
     kind: 'you',
     glyph: '!',
-    label: 'asks you',
+    label: LB.asksYou,
     pre: [
       [Y, u + 10],
       [Y, u + 14],
@@ -261,46 +274,46 @@ function mainExt(): Op[] {
 }
 
 /** Lanes: R = Rule, L = One look, Y = You. A point is [lane, u, o]: u is progress 0–100 along time, o a pixel offset across it. */
-const P: Record<string, Path> = {
+const paths = (LB: Labels): Record<string, Path> => ({
   api: {
     base: [
-      { mark: [R, 2], kind: 'start', label: 'working' },
+      { mark: [R, 2], kind: 'start', label: LB.working },
       {
         line: [
           [R, 2],
           [R, 15],
         ],
       },
-      { mark: [R, 15], kind: 'fail', label: 'API down' },
+      { mark: [R, 15], kind: 'fail', label: LB.apiDown },
       {
         line: [
           [R, 15],
           [R, 27],
         ],
       },
-      { mark: [R, 27], kind: 'commit', label: 'work saved' },
+      { mark: [R, 27], kind: 'commit', label: LB.workSaved },
       {
         line: [
           [R, 27],
           [R, 40],
         ],
       },
-      { loop: [R, 40], clock: true, label: 'wait 1 min', n: 1 },
-      { mark: [R, 40], kind: 'none', label: 'redo from save' },
+      { loop: [R, 40], clock: true, label: LB.wait1Min, n: 1 },
+      { mark: [R, 40], kind: 'none', label: LB.redoFromSave },
       {
         line: [
           [R, 40],
           [R, 66],
         ],
       },
-      { mark: [R, 66], kind: 'ok', label: 'checks ✓ review ✓' },
+      { mark: [R, 66], kind: 'ok', label: LB.checksReview },
       {
         line: [
           [R, 66],
           [R, 94],
         ],
       },
-      { mark: [R, 94], kind: 'land', label: 'landed' },
+      { mark: [R, 94], kind: 'land', label: LB.landed },
     ],
     keep: 7,
     ext: [
@@ -310,21 +323,21 @@ const P: Record<string, Path> = {
           [R, 52],
         ],
       },
-      { loop: [R, 52], clock: true, label: 'wait 5 min', n: 2 },
+      { loop: [R, 52], clock: true, label: LB.wait5Min, n: 2 },
       {
         line: [
           [R, 52],
           [R, 64],
         ],
       },
-      { loop: [R, 64], clock: true, label: 'wait 15 min', n: 3 },
+      { loop: [R, 64], clock: true, label: LB.wait15Min, n: 3 },
       {
         line: [
           [R, 64],
           [R, 74],
         ],
       },
-      { mark: [R, 74], kind: 'fail', label: 'down again' },
+      { mark: [R, 74], kind: 'fail', label: LB.downAgain },
       {
         line: [
           [R, 74],
@@ -335,7 +348,7 @@ const P: Record<string, Path> = {
         mark: [Y, 90],
         kind: 'you',
         glyph: '!',
-        label: 'asks you · 3 of 3 used',
+        label: LB.asksYou3Of3Used,
         pre: [
           [Y, 84],
           [Y, 90],
@@ -345,15 +358,15 @@ const P: Record<string, Path> = {
   },
   flaky: {
     base: [
-      { mark: [R, 2], kind: 'start', label: 'working' },
+      { mark: [R, 2], kind: 'start', label: LB.working },
       {
         line: [
           [R, 2],
           [R, 18],
         ],
       },
-      { mark: [R, 18], kind: 'fail', label: 'checks red' },
-      { mark: [R, 18], kind: 'rerun', label: 'rerun at once', side: 'above' },
+      { mark: [R, 18], kind: 'fail', label: LB.checksRed },
+      { mark: [R, 18], kind: 'rerun', label: LB.rerunAtOnce, side: 'above' },
       { mark: [R, 18], kind: 'ok', label: '' },
       {
         line: [
@@ -363,35 +376,35 @@ const P: Record<string, Path> = {
         cls: 'thin',
         who: null,
       },
-      { mark: [R, 30, 34], kind: 'pin', label: 'flaky test noted', side: 'right' },
+      { mark: [R, 30, 34], kind: 'pin', label: LB.flakyTestNoted, side: 'right' },
       {
         line: [
           [R, 18],
           [R, 62],
         ],
       },
-      { mark: [R, 62], kind: 'ok', label: 'review ✓' },
+      { mark: [R, 62], kind: 'ok', label: LB.reviewOk },
       {
         line: [
           [R, 62],
           [R, 94],
         ],
       },
-      { mark: [R, 94], kind: 'land', label: 'landed' },
+      { mark: [R, 94], kind: 'land', label: LB.landed },
     ],
     keep: 4,
-    ext: flaky(),
+    ext: flaky(LB),
   },
   review: {
     base: [
-      { mark: [R, 2], kind: 'start', label: 'working' },
+      { mark: [R, 2], kind: 'start', label: LB.working },
       {
         line: [
           [R, 2],
           [R, 14],
         ],
       },
-      { mark: [R, 14], kind: 'fail', label: 'review: a bug' },
+      { mark: [R, 14], kind: 'fail', label: LB.reviewABug },
       {
         line: [
           [R, 14],
@@ -409,7 +422,7 @@ const P: Record<string, Path> = {
       {
         mark: [L, 24],
         kind: 'look',
-        label: 'names the lines',
+        label: LB.namesTheLines,
         pre: [
           [L, 22],
           [L, 24],
@@ -427,7 +440,7 @@ const P: Record<string, Path> = {
           [R, 48],
         ],
         twin: -7,
-        label: 'fix on top',
+        label: LB.fixOnTop,
         labelAt: [R, 40, -7],
       },
       {
@@ -436,28 +449,28 @@ const P: Record<string, Path> = {
           [R, 64],
         ],
       },
-      { mark: [R, 64], kind: 'ok', label: 'checks ✓ review ✓' },
+      { mark: [R, 64], kind: 'ok', label: LB.checksReview },
       {
         line: [
           [R, 64],
           [R, 94],
         ],
       },
-      { mark: [R, 94], kind: 'land', label: 'landed' },
+      { mark: [R, 94], kind: 'land', label: LB.landed },
     ],
     keep: 8,
-    ext: review(),
+    ext: review(LB),
   },
   unclear: {
     base: [
-      { mark: [R, 2], kind: 'start', label: 'planning' },
+      { mark: [R, 2], kind: 'start', label: LB.planning },
       {
         line: [
           [R, 2],
           [R, 14],
         ],
       },
-      { mark: [R, 14], kind: 'fail', glyph: '?', label: 'ticket unclear' },
+      { mark: [R, 14], kind: 'fail', glyph: '?', label: LB.ticketUnclear },
       {
         line: [
           [R, 14],
@@ -475,49 +488,49 @@ const P: Record<string, Path> = {
       {
         mark: [Y, 28],
         kind: 'ask',
-        label: 'asks you 1 question',
+        label: LB.asksYou1Question,
         pre: [
           [Y, 24],
           [Y, 28],
         ],
       },
       { pause: 1500 },
-      { mark: [Y, 28], kind: 'answered', label: 'you answered', side: 'above' },
+      { mark: [Y, 28], kind: 'answered', label: LB.youAnswered, side: 'above' },
       {
         line: [
           [Y, 28],
           [R, 40],
         ],
       },
-      { mark: [R, 40], kind: 'none', label: 'carries on' },
+      { mark: [R, 40], kind: 'none', label: LB.carriesOn },
       {
         line: [
           [R, 40],
           [R, 64],
         ],
       },
-      { mark: [R, 64], kind: 'ok', label: 'checks ✓ review ✓' },
+      { mark: [R, 64], kind: 'ok', label: LB.checksReview },
       {
         line: [
           [R, 64],
           [R, 94],
         ],
       },
-      { mark: [R, 94], kind: 'land', label: 'landed' },
+      { mark: [R, 94], kind: 'land', label: LB.landed },
     ],
     keep: 8,
-    ext: unclear(),
+    ext: unclear(LB),
   },
   big: {
     base: [
-      { mark: [R, 2], kind: 'start', label: 'working' },
+      { mark: [R, 2], kind: 'start', label: LB.working },
       {
         line: [
           [R, 2],
           [R, 12],
         ],
       },
-      { mark: [R, 12], kind: 'fail', label: 'out of time' },
+      { mark: [R, 12], kind: 'fail', label: LB.outOfTime },
       {
         line: [
           [R, 12],
@@ -527,7 +540,7 @@ const P: Record<string, Path> = {
       {
         mark: [L, 23],
         kind: 'look',
-        label: 'split into 3',
+        label: LB.splitInto3,
         pre: [
           [L, 20],
           [L, 23],
@@ -577,7 +590,7 @@ const P: Record<string, Path> = {
       { mark: [R, RUN[0]![0]!, BR[0]], kind: 'none', label: '#1', side: 'left' },
       { mark: [R, RUN[1]![0]!, BR[1]], kind: 'none', label: '#2', side: 'left' },
       { mark: [R, RUN[2]![0]!, BR[2]], kind: 'none', label: '#3', side: 'left' },
-      { mark: [R, 58], kind: 'none', label: 'your ticket waits' },
+      { mark: [R, 58], kind: 'none', label: LB.yourTicketWaits },
       {
         line: [
           [R, RUN[0]![0]!, BR[0]],
@@ -629,7 +642,7 @@ const P: Record<string, Path> = {
         ],
         hide: ['b0', 'b1', 'b2'],
       },
-      { mark: [R, 84], kind: 'none', label: 'back together' },
+      { mark: [R, 84], kind: 'none', label: LB.backTogether },
       { jump: [R, 84] },
       {
         line: [
@@ -637,14 +650,14 @@ const P: Record<string, Path> = {
           [R, 90],
         ],
       },
-      { mark: [R, 90], kind: 'ok', label: 'checks its own list', side: 'above' },
+      { mark: [R, 90], kind: 'ok', label: LB.checksItsOwnList, side: 'above' },
       {
         line: [
           [R, 90],
           [R, 96],
         ],
       },
-      { mark: [R, 96], kind: 'land', label: 'landed' },
+      { mark: [R, 96], kind: 'land', label: LB.landed },
     ],
     keep: 13,
     ext: [
@@ -655,7 +668,7 @@ const P: Record<string, Path> = {
         ],
         who: 'b1',
       },
-      { mark: [R, 59, BR[1]], kind: 'failSm', label: '#2 too big too', side: 'right' },
+      { mark: [R, 59, BR[1]], kind: 'failSm', label: LB.l2TooBigToo, side: 'right' },
       {
         line: [
           [R, 59, BR[1]],
@@ -667,7 +680,7 @@ const P: Record<string, Path> = {
         mark: [Y, 76],
         kind: 'you',
         glyph: '!',
-        label: 'asks you · split once',
+        label: LB.asksYouSplitOnce,
         pre: [
           [Y, 70],
           [Y, 76],
@@ -678,14 +691,14 @@ const P: Record<string, Path> = {
   },
   main: {
     base: [
-      { mark: [R, 2], kind: 'start', label: 'working' },
+      { mark: [R, 2], kind: 'start', label: LB.working },
       {
         line: [
           [R, 2],
           [R, 22],
         ],
       },
-      { mark: [R, 12, -46], kind: 'none', label: 'someone merged to main', side: 'above' },
+      { mark: [R, 12, -46], kind: 'none', label: LB.someoneMergedToMain, side: 'above' },
       {
         line: [
           [R, 6, -46],
@@ -701,35 +714,35 @@ const P: Record<string, Path> = {
           [R, 30],
         ],
       },
-      { mark: [R, 30], kind: 'merge', label: 'merged in', hide: ['m'] },
+      { mark: [R, 30], kind: 'merge', label: LB.mergedIn, hide: ['m'] },
       {
         line: [
           [R, 30],
           [R, 46],
         ],
       },
-      { mark: [R, 46], kind: 'ok', label: 'checks again ✓' },
+      { mark: [R, 46], kind: 'ok', label: LB.checksAgain },
       {
         line: [
           [R, 46],
           [R, 94],
         ],
       },
-      { mark: [R, 94], kind: 'land', label: 'landed' },
+      { mark: [R, 94], kind: 'land', label: LB.landed },
     ],
     keep: 6,
-    ext: mainExt(),
+    ext: mainExt(LB),
   },
   limit: {
     base: [
-      { mark: [R, 2], kind: 'start', label: 'queued' },
+      { mark: [R, 2], kind: 'start', label: LB.queued },
       {
         line: [
           [R, 2],
           [R, 14],
         ],
       },
-      { mark: [R, 14], kind: 'lock', label: 'limit reached' },
+      { mark: [R, 14], kind: 'lock', label: LB.limitReached },
       {
         line: [
           [R, 14],
@@ -738,34 +751,28 @@ const P: Record<string, Path> = {
         cls: 'dash',
         slow: true,
       },
-      { mark: [R, 32], kind: 'none', label: 'waits for reset · $0' },
-      { mark: [R, 50], kind: 'unlock', label: 'resumes here' },
+      { mark: [R, 32], kind: 'none', label: LB.waitsForReset0 },
+      { mark: [R, 50], kind: 'unlock', label: LB.resumesHere },
       {
         line: [
           [R, 50],
           [R, 68],
         ],
       },
-      { mark: [R, 68], kind: 'ok', label: 'checks ✓ review ✓' },
+      { mark: [R, 68], kind: 'ok', label: LB.checksReview },
       {
         line: [
           [R, 68],
           [R, 94],
         ],
       },
-      { mark: [R, 94], kind: 'land', label: 'landed' },
+      { mark: [R, 94], kind: 'land', label: LB.landed },
     ],
   },
-}
+})
 
 const NS = 'http://www.w3.org/2000/svg'
 const LANE = ['rule', 'look', 'you']
-const LANE_NAME = ['Rule', 'One look', 'You']
-const LANE_SUB = [
-  ['Free.', 'No AI decides.'],
-  ['One quick look,', 'cents.'],
-  ['Only when', 'it must.'],
-]
 const RAD = 14
 
 type Geo = {
@@ -794,7 +801,10 @@ function text(parent: Element, tag: string, className: string, content: string, 
 }
 
 /** Mounts the picker and the drawing into `host`, from the paths it is given. Returns what undoes it. */
-function mount(host: HTMLElement, paths: PathItem[]): () => void {
+function mount(host: HTMLElement, pathItems: PathItem[], words: StageWords): () => void {
+  const P = paths(words.labels)
+  const LANE_NAME = words.laneName
+  const LANE_SUB = words.laneSub
   const chipsBox = host.querySelector<HTMLElement>('.fp-chips')!
   const stage = host.querySelector<HTMLElement>('.fp-stage')!
   const svg = host.querySelector<SVGSVGElement>('.fp-svg')!
@@ -803,7 +813,7 @@ function mount(host: HTMLElement, paths: PathItem[]): () => void {
   const out = host.querySelector<HTMLElement>('.fp-out')!
   const card = host.querySelector('.fp-ask-template .fp-ask')
 
-  const items: Item[] = paths.map((p) => ({
+  const items: Item[] = pathItems.map((p) => ({
     key: p.key,
     say: p.say,
     chip: p.chip,
@@ -978,7 +988,7 @@ function mount(host: HTMLElement, paths: PathItem[]): () => void {
   function frame() {
     svg.replaceChildren()
     const title = el('title', { id: 'fp-svg-title' }, svg)
-    title.textContent = 'The path this failure takes'
+    title.textContent = words.title
     size()
     const g = el('g', {}, svg)
     if (G.wide) {
@@ -1421,23 +1431,18 @@ function mount(host: HTMLElement, paths: PathItem[]): () => void {
   function render(it: Item, ext: boolean) {
     const lane = endLane(opsFor(it.key, ext).ops)
     result.replaceChildren()
-    const where = text(result, 'p', 'fp-where', ext ? 'Past the limit, it stops at ' : 'It ends at ')
+    const where = text(result, 'p', 'fp-where', ext ? words.stopsAt : words.endsAt)
     text(where, 'b', 'fp-' + LANE[lane]!, LANE_NAME[lane]!)
     text(result, 'p', 'fp-what', ext ? it.extText : it.what)
     text(result, 'p', 'fp-bound', it.bound)
     if (P[it.key]!.ext && !ext) {
-      const more = text(result, 'button', 'fp-more', 'And if it keeps happening? →', { type: 'button' })
+      const more = text(result, 'button', 'fp-more', words.more, { type: 'button' })
       more.addEventListener('click', () => {
         state!.ext = true
         go(true)
       })
     } else if (!P[it.key]!.ext) {
-      text(
-        result,
-        'p',
-        'fp-nomore',
-        'Nothing to repeat here: waiting costs nothing, and it resumes at the reset on its own.',
-      )
+      text(result, 'p', 'fp-nomore', words.nothingMore)
     }
     askSlot.replaceChildren()
     const ask = it.key === 'unclear' && !ext && it.ask
@@ -1506,16 +1511,24 @@ function mount(host: HTMLElement, paths: PathItem[]): () => void {
   }
 }
 
-export function FailurePathsStage({ items, children }: { items: PathItem[]; children?: ReactNode }) {
+export function FailurePathsStage({
+  items,
+  words,
+  children,
+}: {
+  items: PathItem[]
+  words: StageWords
+  children?: ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const host = ref.current
     if (!host) return
-    return mount(host, items)
-  }, [items])
+    return mount(host, items, words)
+  }, [items, words])
   return (
     <div className="fp-live" ref={ref} hidden>
-      <div className="fp-chips" role="group" aria-label="Pick a failure" />
+      <div className="fp-chips" role="group" aria-label={words.pick} />
       <div className="fp-stage">
         <svg className="fp-svg" role="img" aria-labelledby="fp-svg-title" />
       </div>

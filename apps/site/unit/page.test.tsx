@@ -16,10 +16,18 @@ import { BOOKS_FILE_FIXTURE } from './books-fixture'
 
 /** The home page leads with a visitor's outcome and keeps its proof honest. */
 
-/** The page, with the comments taken out: they are not what a reader reads. */
+/**
+ * The page and its words, with the comments taken out: they are not what a reader reads. The words live in
+ * `home-copy.ts` since #1662, written in the order the page says them; the page comes first so that the
+ * whole of its source is still above the books' kicker.
+ */
 async function prose(): Promise<string> {
-  const page = await readFile(path.resolve(import.meta.dirname, '../src/app/home.tsx'), 'utf8')
-  return page.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
+  const sources = ['../src/app/home.tsx', '../src/lib/home-copy.ts']
+  const files = await Promise.all(sources.map((f) => readFile(path.resolve(import.meta.dirname, f), 'utf8')))
+  return files
+    .join('\n')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
 }
 
 /** The source with its line breaks and indentation reduced to single spaces, so a sentence can be looked for whole. */
@@ -333,13 +341,21 @@ describe('the replay receipt', () => {
       cost: '$1.00',
     }
     const landed = renderToStaticMarkup(
-      <Receipt {...base} status={{ kind: 'landed', text: 'Landed' }} stamp={{ text: 'LANDED', shown: true }} />,
+      <Receipt
+        {...base}
+        status={{ kind: 'landed', text: 'Landed' }}
+        stamp={{ kind: 'landed', text: 'LANDED', shown: true }}
+      />,
     )
     expect(landed).toContain('r-status landed')
     expect(landed).toContain('r-stamp on')
     expect(landed).toContain('<span class="no">✗</span>')
     const closed = renderToStaticMarkup(
-      <Receipt {...base} status={{ kind: 'closed', text: 'Closed' }} stamp={{ text: 'NOT LANDED', shown: true }} />,
+      <Receipt
+        {...base}
+        status={{ kind: 'closed', text: 'Closed' }}
+        stamp={{ kind: 'closed', text: 'NOT LANDED', shown: true }}
+      />,
     )
     expect(closed).toContain('r-status closed')
     expect(closed).toContain('r-stamp closed on')

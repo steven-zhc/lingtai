@@ -59,7 +59,7 @@ function measure(box: HTMLElement): Geo | null {
   return { w: n(b.width), h: n(bottom + 10), line, head, bracket, noteX: n(lane + 10), noteY: n(y0 + 86) }
 }
 
-export function RouteArrow() {
+export function RouteArrow({ note }: { note: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const [geo, setGeo] = useState<Geo | null>(null)
 
@@ -107,7 +107,7 @@ export function RouteArrow() {
           </g>
           {geo.line ? (
             <text className="ra-note" x={geo.noteX} y={geo.noteY}>
-              here&apos;s how
+              {note}
             </text>
           ) : null}
         </svg>

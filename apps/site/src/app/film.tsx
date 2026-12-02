@@ -18,7 +18,9 @@ const EMBED_URL = `https://www.youtube-nocookie.com/embed/${VIDEO_ID}?autoplay=1
  * second click. Muted autoplay is allowed everywhere; the subtitles carry the
  * narration until the visitor unmutes.
  */
-export function Film() {
+export type FilmCopy = { frameTitle: string; play: string; playLabel: string }
+
+export function Film({ copy }: { copy: FilmCopy }) {
   const [playing, setPlaying] = useState(false)
   const player = useRef<HTMLIFrameElement>(null)
 
@@ -32,14 +34,14 @@ export function Film() {
         <iframe
           ref={player}
           src={EMBED_URL}
-          title="Lingtai — the film"
+          title={copy.frameTitle}
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
           allowFullScreen
         />
       ) : (
         <a
           href={WATCH_URL}
-          aria-label="Play the film (2:11, starts muted with subtitles)"
+          aria-label={copy.playLabel}
           onClick={(e) => {
             e.preventDefault()
             setPlaying(true)
@@ -47,7 +49,7 @@ export function Film() {
         >
           <img src="/img/film-poster.jpg" alt="" width={1920} height={1080} loading="lazy" />
           <span className="film-play" aria-hidden="true">
-            Play <span>2:11</span>
+            {copy.play} <span>2:11</span>
           </span>
         </a>
       )}
