@@ -16,7 +16,7 @@ describe('parseScript', () => {
     if (!r.ok) throw new Error(JSON.stringify(r.refusals))
     expect(r.title).toBe('1547: a PR closed without merging is in the Merged column, marked closed')
     expect(r.useCases.map((u) => [u.name.slice(0, 3), u.steps.length])).toEqual([
-      ['UC1', 6],
+      ['UC1', 8],
       ['UC2', 5],
     ])
     const [uc1, uc2] = r.useCases
@@ -32,7 +32,7 @@ describe('parseScript', () => {
       op: '=',
       expected: 'PR 2, PR 1',
     })
-    expect(uc1!.steps[5]!.kind).toBe('look')
+    expect(uc1!.steps[7]!.kind).toBe('look')
     expect(uc2!.steps.map((s) => s.kind)).toEqual(['given', 'open', 'do', 'check', 'check'])
     expect(uc2!.steps[3]).toMatchObject({ op: 'matches', expected: '/pr/2$' })
   })
