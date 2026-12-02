@@ -655,3 +655,56 @@ describe('an id-less chunk breaks the id comparison', () => {
     expect(parseImplementOutcome(text)).toEqual({ declared: { _tag: 'Implemented' }, form: 'last-line' })
   })
 })
+
+describe('a discussion run (#1614)', () => {
+  const discussion = (h: Harness): AcpOptions => ({ ...h.options, discussion: true })
+
+  it('answers every permission request reject-once, calls no hook and needs no socket', async () => {
+    const h = harness(goodTurn)
+    const notes: string[] = []
+    const request = h.request({
+      env: {},
+      log: { note: (l: string, d?: string) => void notes.push(`${l}: ${d}`) },
+    })
+    const outcome = await Effect.runPromise(acpRun(discussion(h), request))
+
+    expect(outcome.failure).toBeNull()
+    expect(outcome.text).toBe('hello')
+    expect(h.agent.received.find((m) => m['answered'])?.['answered']).toEqual({
+      outcome: { outcome: 'selected', optionId: 'no' },
+    })
+    expect(h.hook.payloads).toEqual([])
+    expect(notes).toContain('permission: asked Edit a.ts: rejected')
+  })
+
+  it('answers cancelled when no reject option is offered', async () => {
+    const h = harness((message, agent) => {
+      if (message['method'] !== 'session/prompt') return
+      const sessionId = message['params']['sessionId']
+      void agent
+        .ask('session/request_permission', {
+          sessionId,
+          toolCall: { toolCallId: 't1', title: 'Read' },
+          options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }],
+        })
+        .then((answer) => {
+          agent.received.push({ answered: answer['result'] })
+          agent.respond(message['id'], { stopReason: 'end_turn' })
+        })
+      return true
+    })
+    await Effect.runPromise(acpRun(discussion(h), h.request({ env: {} })))
+    expect(h.agent.received.find((m) => m['answered'])?.['answered']).toEqual({ outcome: { outcome: 'cancelled' } })
+  })
+
+  it('leaves an implement run as it was: allow-once, and no socket refuses', async () => {
+    const h = harness(goodTurn)
+    await run(h)
+    expect(h.agent.received.find((m) => m['answered'])?.['answered']).toEqual({
+      outcome: { outcome: 'selected', optionId: 'yes' },
+    })
+    const bare = harness(goodTurn)
+    const outcome = await run(bare, bare.request({ env: {} }))
+    expect(outcome.failure?.detail).toContain('refusing to run unrecorded')
+  })
+})

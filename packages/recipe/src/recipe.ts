@@ -2856,10 +2856,10 @@ const Version = z
   })
 
 /**
- * The subset of `RuntimeId` a discussion may name — every runtime that can be
- * held to `tools: "none"` — and not `RuntimeId` itself, so a name nothing can
+ * The runtimes `tools: "none"` does not throw on — what `triage.agent` and the
+ * `pr:` summary may name — and not `RuntimeId` itself, so a name nothing can
  * run is refused when the recipe resolves rather than at the call a person is
- * watching (0070 §3, `#243`).
+ * watching (0070 §3, `#243`). A discussion has its own enum, `DiscussionAgent`.
  *
  * Codex qualifies through its separately configured model-only API route.
  * Without explicit API approval and configuration its row throws
@@ -2878,6 +2878,16 @@ const Version = z
  */
 export const DiscussAgent = z.enum(['claude-code', 'codex'])
 export type DiscussAgent = z.infer<typeof DiscussAgent>
+
+/**
+ * The runtimes a discussion may name (#1614, 0106 §6): each has a `tools: 'discussion'`
+ * row in `RUNTIMES`, and a discussion is always inside the sandbox (0127), which is
+ * the boundary for the two runtimes that cannot be given no tools. Not `DiscussAgent`:
+ * widening that would make Copilot legal for triage and the PR summary, where nothing
+ * bounds it. `apps/cli/unit/discuss-agent.test.ts` pins this list against the rows.
+ */
+export const DiscussionAgent = z.enum(['claude-code', 'codex', 'copilot'])
+export type DiscussionAgent = z.infer<typeof DiscussionAgent>
 
 /**
  * **`discuss:`, a top-level node beside `steps:` and `subscribers:`, not a
@@ -2927,8 +2937,8 @@ export type DiscussAgent = z.infer<typeof DiscussAgent>
  * call may spend*.
  */
 export const Discuss = z.strictObject({
-  /** Which runtime answers. Enum-refused rather than `RuntimeId` — see `DiscussAgent`. */
-  agent: DiscussAgent.default('claude-code'),
+  /** Which runtime answers. Enum-refused rather than `RuntimeId` — see `DiscussionAgent`. */
+  agent: DiscussionAgent.default('claude-code'),
   /** `DISPATCH.model`'s meaning: absent is the runtime's own default. */
   model: DISPATCH.model,
   /** Appended after the fixed brief, never substituted for it. Absent adds nothing. */

@@ -228,7 +228,7 @@ describe('declaredEnvironment, a project with no owner', () => {
         codexText: () => configured,
       }),
     )
-    expect(rows.find((row) => row.name === 'discuss: esctest codex ready')?.status).toBe('ok')
+    expect(rows.find((row) => row.name === 'discuss: esctest codex ready')).toBeUndefined()
     expect(rows.find((row) => row.name === 'triage: esctest codex ready')).toMatchObject({
       status: 'fail',
       detail: 'triage.model differs from codex_text.model and its configured prices',
@@ -243,7 +243,7 @@ describe('declaredEnvironment, a project with no owner', () => {
         codexText: () => undefined,
       }),
     )
-    expect(missing.filter((row) => row.name.endsWith('codex ready')).map((row) => row.status)).toEqual(['fail', 'fail'])
+    expect(missing.filter((row) => row.name.endsWith('codex ready')).map((row) => row.status)).toEqual(['fail'])
   })
 
   it('gives every row ok, by name, and builds no GitHub client', async () => {

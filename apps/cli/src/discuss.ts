@@ -11,20 +11,28 @@
  *
  * The assistant has no worktree, no hook and no gates
  * ([0033](../../../doc/decisions-archive/0033-the-third-kind-of-agent.md) §1), so it
- * must have no tools either. Three things stand behind that, and none of them
- * is a flag read off `--help`:
+ * must have no tools either — as far as its runtime lets Lingtai take them away
+ * (#1614, 0106 §6). What holds for every runtime is the last two; the first is
+ * Claude Code's alone:
  *
- * 1. **The permission mode is `default`, not `bypassPermissions`.** Under `-p`
- *    there is nothing to grant a permission with — `claude-code.ts` records the
- *    measurement: every Write, Edit and most Bash calls come back as *"you
- *    haven't granted it yet"* and there is no prompt to answer. That behaviour
- *    is what makes a run agent useless and is exactly what contains a reader.
- * 2. **The settings file denies every tool**, and it lives outside anything the
- *    assistant can see, for the reason `hook-config.ts` puts the run's settings
- *    outside the worktree.
+ * 1. **Claude Code only: the permission mode is `default`, and the settings file
+ *    denies every tool.** Under `-p` there is nothing to grant a permission
+ *    with — `claude-code.ts` records the measurement: every Write, Edit and most
+ *    Bash calls come back as *"you haven't granted it yet"*. The settings file
+ *    lives outside anything the assistant can see, for the reason `hook-config.ts`
+ *    puts the run's settings outside the worktree. Codex runs its CLI and
+ *    Copilot is told to reject every permission; neither can be denied its
+ *    tools, and Copilot has been measured reading without asking (019).
+ * 2. **The run is inside the sandbox (0127), on the built-in block.** That is
+ *    the boundary for Codex and Copilot: the working directory is the only
+ *    writable project path, and the project's mirror is read-only (see
+ *    `discussionSandboxOf`). Where the host cannot sandbox, Claude Code runs
+ *    unwrapped and Codex and Copilot are refused.
  * 3. **The working directory is an empty directory Lingtai owns**, holding
  *    nothing, in no repository. The code it reads is served to it from the bare
  *    mirror, where there is no working tree to run anything in.
+ *
+ * Nothing is recorded per tool call: a discussion has no hook.
  *
  * ## No spend limit
  *
@@ -37,6 +45,7 @@
  * not a constant here — see `@lingtai/recipe`'s `Discuss`.
  */
 import { mkdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import {
@@ -45,10 +54,12 @@ import {
   openRunLogEffect,
   RUN_LOG_BEAT_MS,
   runtimeVersionOfEffect,
+  type RunSandbox,
   type RunTrace,
   type Runtime,
 } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
+import { decidePassSandbox, type PassSandbox, type SandboxService } from '@lingtai/conductor'
 import {
   FILE_BYTES,
   holdDiscussionEffect,
@@ -77,11 +88,60 @@ import {
 import { stateDir } from '@lingtai/env'
 import { eventStore } from '@lingtai/event-store'
 import { readProjectEffect } from '@lingtai/project'
-import { callFor, DISCUSS_DEFAULTS, type Discuss } from '@lingtai/recipe'
+import { callFor, DISCUSS_DEFAULTS, SandboxBlock, type Discuss } from '@lingtai/recipe'
 import { listAtEffect, readAtEffect, refShaEffect } from '@lingtai/repo'
 import { Effect, Semaphore } from 'effect'
 
 import { lift, recovering } from './exit.ts'
+import { runSandboxOf, type RunSandboxAt } from './run-sandbox.ts'
+import { processSandbox } from './sandbox.ts'
+
+/**
+ * The block every discussion is sandboxed by (#1614, 0127): the built-in defaults, enabled and not
+ * required, with no `network.allow`, `write` or `deny`. Never `recipe.sandbox`, so none of the project's own
+ * entries reach a discussion's sandbox, and a recipe with no `sandbox:` block is sandboxed all the same.
+ */
+export const DISCUSSION_SANDBOX = SandboxBlock.parse({})
+
+/**
+ * What a host that cannot sandbox means for one runtime (#1614). `claude-code` runs unwrapped, `tools: none`
+ * being its own boundary, and the reason is said in the run log. `codex` and `copilot` have no such boundary:
+ * the decision is `refused`, which each runtime turns into a crash before it spawns anything.
+ */
+export const discussionDecision = (pass: PassSandbox, agent: string): PassSandbox => {
+  const decision = pass.decision
+  if (decision.kind === 'sandboxed') return pass
+  const why =
+    decision.kind === 'refused'
+      ? decision.why
+      : decision.kind === 'unsandboxed' && decision.reason === 'degraded'
+        ? decision.why
+        : 'the sandbox is off'
+  return {
+    ...pass,
+    decision: agent === 'claude-code' ? { kind: 'unsandboxed', reason: 'degraded', why } : { kind: 'refused', why },
+  }
+}
+
+/**
+ * The `RunSandbox` of one discussion round, or `undefined` for an unwrapped run (#1614).
+ *
+ * `runSandboxOf` is what an implementer is given, and srt's policy makes the project's mirror writable for it.
+ * A discussion is not an implementer: the mirror is what every later pass clones from, so it is listed under
+ * `read`, which the policy puts on `denyWrite` (and denyWrite overrides allowWrite). It stays readable and no
+ * ref or object in it can be changed by a discussion that followed an instruction in the ticket's evidence.
+ */
+export const discussionSandboxOf = (pass: PassSandbox, at: RunSandboxAt): RunSandbox | undefined => {
+  const sandbox = runSandboxOf(pass, at)
+  return sandbox === undefined ? undefined : { ...sandbox, read: [...sandbox.read, sandbox.mirror] }
+}
+
+/** The one line the run log gets when a discussion runs unwrapped, or `undefined` when it is wrapped. */
+export const unsandboxedLine = (pass: PassSandbox): string | undefined => {
+  if (pass.decision.kind !== 'unsandboxed') return undefined
+  const why = pass.decision.reason === 'degraded' ? pass.decision.why : pass.decision.reason
+  return `discussion runs unsandboxed: ${why}; tools: none is its boundary`
+}
 
 /**
  * Every tool, denied.
@@ -289,15 +349,24 @@ function bySeq(a: Envelope, b: Envelope): number {
  */
 export function discussionAsk(
   runtime: Runtime | (() => Runtime),
-  fixed: { runId: (round: number) => Effect.Effect<string, unknown>; cwd: string; settingsPath: string; log: RunTrace },
+  fixed: {
+    runId: (round: number) => Effect.Effect<string, unknown>
+    cwd: string
+    settingsPath: string
+    log: RunTrace
+    /** The round's sandbox, from its run id; absent is an unwrapped run. */
+    sandbox?: (runId: string) => RunSandbox | undefined
+  },
 ): DiscussionPorts['ask'] {
   return (prompt, round, call) =>
     // Suspended, so a factory that throws is a defect inside the turn and not at the call site.
     Effect.suspend(() => {
       const selected = typeof runtime === 'function' ? runtime() : runtime
       return fixed.runId(round).pipe(
-        Effect.flatMap((runId) =>
-          selected.run({
+        Effect.flatMap((runId) => {
+          const sandbox = fixed.sandbox?.(runId)
+          return selected.run({
+            ...(sandbox === undefined ? {} : { sandbox }),
             runId,
             cwd: fixed.cwd,
             prompt,
@@ -311,8 +380,8 @@ export function discussionAsk(
             // writes its own stream here (`traceOf`), which is the whole of what
             // makes the box on the board move.
             log: fixed.log,
-          }),
-        ),
+          })
+        }),
       )
     })
 }
@@ -338,6 +407,7 @@ export function discussionVersion(runtime: Runtime | (() => Runtime), cwd?: stri
 export const answerDiscussion = (
   request: DiscussionRequest,
   log: (line: string) => void = () => {},
+  sandboxService: SandboxService | undefined = processSandbox,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
     const project = parseTicketStream(request.ticketId)?.project ?? ''
@@ -369,14 +439,27 @@ export const answerDiscussion = (
     /**
      * **Contained by construction, not by fallback** (`#243`).
      *
-     * The three layers above are what a discussion has instead of a hook and the
-     * steps a run passes, and the first two are a Claude Code settings file. So
-     * `tools: "none"` is not a preference here, it is the containment: a runtime
-     * that cannot be given it must not be handed this prompt. Construction
+     * The layers above are what a discussion has instead of a hook and the steps a
+     * run passes, and the first is Claude Code's alone. So `tools: 'discussion'` plus
+     * the sandbox is the containment (#1614): a runtime that cannot be given it must
+     * not be handed this prompt. Construction
      * happens inside the async ask port so an unconfigured Codex route is
      * recorded as a failed answer instead of leaving this question outstanding.
      */
     const call = callFor(discuss)
+    // One decision per question (#1614): the built-in block, whatever the recipe says, and what a host that
+    // cannot sandbox means depends on the runtime.
+    const pass = discussionDecision(yield* decidePassSandbox(DISCUSSION_SANDBOX, sandboxService), discuss.agent)
+    const sandboxAt = (runId: string) =>
+      discussionSandboxOf(pass, {
+        project,
+        runtime: discuss.agent,
+        codexNamed: discuss.agent === 'codex',
+        worktree: cwd,
+        runId,
+        home: stateDir(),
+        hostHome: homedir(),
+      })
     // Names to shas. The assistant reads `main` and `attempt-2`; the mirror is
     // asked for the commit, so what it was shown cannot drift under it mid-answer.
     const shas = new Map(evidence.refs.map((r) => [r.ref, r.sha]))
@@ -444,6 +527,8 @@ export const answerDiscussion = (
             trace.note('chat', line)
           }
           say(`discussion ${request.chatId} on ${request.ticketId}: ${evidence.reading.join(' · ')}`)
+          const unsandboxed = unsandboxedLine(pass)
+          if (unsandboxed !== undefined) say(unsandboxed)
 
           const held = yield* holdDiscussionEffect(
             {
@@ -454,7 +539,7 @@ export const answerDiscussion = (
                 if (sha === undefined) return Effect.succeed(null)
                 return readAtEffect({ project, ref: sha, path, limitBytes: FILE_BYTES })
               },
-              ask: discussionAsk(() => createRuntime(discuss.agent, { tools: 'none' }), {
+              ask: discussionAsk(() => createRuntime(discuss.agent, { tools: 'discussion' }), {
                 // Its own id per round, so nothing resumes a session. `sessionIdFor`
                 // is a function of the run id, and reusing one would make a second
                 // question a continuation of the first one's transcript rather than a
@@ -466,8 +551,9 @@ export const answerDiscussion = (
                 cwd,
                 settingsPath,
                 log: trace,
+                sandbox: sandboxAt,
               }),
-              version: discussionVersion(() => createRuntime(discuss.agent, { tools: 'none' }), cwd),
+              version: discussionVersion(() => createRuntime(discuss.agent, { tools: 'discussion' }), cwd),
             },
             {
               chatId: request.chatId,

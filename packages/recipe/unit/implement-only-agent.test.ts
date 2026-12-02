@@ -62,10 +62,19 @@ describe('an agent that runs only at implement', () => {
     ).resolves.toBeDefined()
   })
 
-  it('is refused at a discussion, by the discussion enum', async () => {
-    await expect(resolve(`${HEAD}discuss:\n  agent: copilot\nruntime:\n  agent: claude-code\n`)).rejects.toThrow(
-      /discuss\.agent/,
-    )
+  it('is accepted at a discussion, by the discussion enum (#1614)', async () => {
+    for (const agent of ['copilot', 'codex']) {
+      const { recipe } = await resolve(`${HEAD}discuss:\n  agent: ${agent}\nruntime:\n  agent: claude-code\n`)
+      expect(recipe.discuss?.agent).toBe(agent)
+    }
+  })
+
+  it('is still refused at triage and pr, which keep the old enum', async () => {
+    for (const block of ['triage', 'pr']) {
+      await expect(resolve(`${HEAD}${block}:\n  agent: copilot\nruntime:\n  agent: claude-code\n`)).rejects.toThrow(
+        new RegExp(`${block}\\.agent`),
+      )
+    }
   })
 
   const antigravity = (sandbox: string) =>

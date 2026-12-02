@@ -53,8 +53,13 @@ export interface RuntimeOptions {
    * `{ read }` is `none` plus one absolute directory the agent may read (#1643), and nothing else: only
    * the claude-code row can promise it, the others refuse by name. The caller's settings file carries the
    * allow rule that scopes `Read` to that directory.
+   *
+   * `discussion` (#1614, 0106 §6) is what a discussion asks for: no tools as far as the runtime can take
+   * them away, inside the sandbox (0127) as the boundary. Claude Code is `none`; Codex runs the CLI
+   * read-only (never `codex_text`); Copilot is told to reject every permission and not to need the hook.
+   * `antigravity` refuses it.
    */
-  tools?: 'full' | 'none' | { read: string }
+  tools?: 'full' | 'none' | { read: string } | 'discussion'
 }
 
 /**
@@ -94,21 +99,26 @@ export class ToolsCannotBeDenied extends Error {
   }
 }
 
+const toolless = (tools: RuntimeOptions['tools']): boolean =>
+  tools === 'none' || tools === 'discussion' || isRead(tools)
+
 const isRead = (tools: RuntimeOptions['tools']): tools is { read: string } =>
   typeof tools === 'object' && tools !== null
 
 export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> = {
   copilot: (options = {}) => {
-    // 019 E2: neither ACP agent can be given no tools, so a discussion is refused by `DiscussAgent`.
+    // 019 E2: neither ACP agent can be given no tools, so `none` and `{ read }` throw and `DiscussAgent` (triage,
+    // the PR summary) excludes it. A discussion asks for `discussion` instead (#1614): every permission rejected, the sandbox the boundary.
     if (options.tools === 'none' || isRead(options.tools)) throw new ToolsCannotBeDenied('copilot')
     return createAcpRuntime({
       profile: COPILOT_PROFILE,
+      ...(options.tools === 'discussion' ? { discussion: true } : {}),
       ...(options.binary === undefined ? {} : { binary: options.binary }),
     })
   },
   antigravity: (options = {}) => {
     // 019 E2: no tool-free mode either.
-    if (options.tools === 'none' || isRead(options.tools)) throw new ToolsCannotBeDenied('antigravity')
+    if (toolless(options.tools)) throw new ToolsCannotBeDenied('antigravity')
     return createAcpRuntime({
       profile: ANTIGRAVITY_PROFILE,
       ...(options.binary === undefined ? {} : { binary: options.binary }),
@@ -117,14 +127,12 @@ export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> 
   'claude-code': (options = {}) =>
     createClaudeCodeRuntime({
       ...(options.binary === undefined ? {} : { binary: options.binary }),
-      permissionMode: options.tools === 'none' || isRead(options.tools) ? 'default' : 'bypassPermissions',
+      permissionMode: toolless(options.tools) ? 'default' : 'bypassPermissions',
       ...(isRead(options.tools) ? { readDir: options.tools.read } : {}),
       // #1628: a tool-free run reads only its `--settings` file and its prompt. Without
       // this the operator's user-level hooks can rewrite the prompt (a 105 KB brief
       // reached the model as a 2 KB preview). `full` is left alone.
-      ...(options.tools === 'none' || isRead(options.tools)
-        ? { extraArgs: ['--setting-sources', 'project,local', '--strict-mcp-config'] }
-        : {}),
+      ...(toolless(options.tools) ? { extraArgs: ['--setting-sources', 'project,local', '--strict-mcp-config'] } : {}),
     }),
   codex: (options = {}) => {
     /**
@@ -146,7 +154,17 @@ export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> 
      * did not restrict reads under `-s` when tried, and `enabled_tools` /
      * `disabled_tools` are MCP server keys and not the built-in shell.
      * The model-only Responses path below never launches this binary.
+     *
+     * `tools: 'discussion'` is the mode that accepts this: the run is always inside the sandbox
+     * (0127), which is the boundary, so the CLI is run read-only and `codex_text` is never read.
+     * Under srt `codex.ts` replaces `read-only` with `danger-full-access`; unwrapped never happens.
      */
+    if (options.tools === 'discussion') {
+      return createCodexRuntime({
+        ...(options.binary === undefined ? {} : { binary: options.binary }),
+        sandbox: 'read-only',
+      })
+    }
     // The text route has no Read and the CLI route reads the whole host: neither can be scoped to a directory.
     if (isRead(options.tools)) throw new ToolsCannotBeDenied('codex')
     if (options.tools === 'none') {
@@ -188,9 +206,10 @@ export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> 
  *
  * **Total over ids and not over options**: `ToolsCannotBeDenied` is thrown where
  * the runtime named cannot keep the promise the options asked for. A caller that
- * asks for `tools: "none"` has to say what it does when the answer is no — for a
- * discussion, that is `@lingtai/recipe`'s `DiscussAgent`, the subset of
- * `RuntimeId` this table's `tools: "none"` does not throw on (`#243`).
+ * asks for `tools: "none"` has to say what it does when the answer is no — for triage
+ * and the PR summary, that is `@lingtai/recipe`'s `DiscussAgent`, the subset of
+ * `RuntimeId` this table's `tools: "none"` does not throw on (`#243`). A discussion asks for
+ * `tools: 'discussion'` and is bounded by `DiscussionAgent` instead (#1614).
  */
 export function createRuntime(id: RuntimeId, options?: RuntimeOptions): Runtime {
   return RUNTIMES[id](options)
