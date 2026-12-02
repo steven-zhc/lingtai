@@ -197,10 +197,15 @@ const environmentFailure = (said: string): ActionResult => ({
   environment: said,
 })
 
-/** Judged nothing and bought nothing: `never-ran` is `NeverStarted` at `build`, requeued rather than a person's wait. */
+/**
+ * Judged nothing and bought nothing: `never-ran` is `NeverStarted`, requeued rather than a person's wait. **Marked
+ * `projectLocked`, because the lock is the project's** (a pause, the day's ceiling) and the conductor must not
+ * read it as the account's wall and lock every other project on the runtime for the backoff.
+ */
 const stoppedByLock = (said: string): ActionResult => ({
   verdict: 'never-ran',
   runtime: 'claude-code',
+  projectLocked: true,
   evidence: said,
   findings: [],
 })

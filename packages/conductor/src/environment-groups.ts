@@ -70,18 +70,27 @@ export const forgetGroup = (dir: string, pgid: number): void => {
   rmSync(file, { force: true })
 }
 
-/** The pending record that announced this group, when there is one: same step, `{tmp}`, owner and host. */
-export const forgetPendingOf = (dir: string, group: Pick<RecordedGroup, 'step' | 'tmp' | 'owner' | 'host'>): void => {
+/**
+ * The pending record that announced this group, when there is one: same step, `{tmp}`, owner and host. **True when
+ * there is none now** — it was removed or was never there — and false when one is left standing because it is
+ * another spawn's or is not readable, which a caller must not take for the group's own having been cleared.
+ */
+export const forgetPendingOf = (
+  dir: string,
+  group: Pick<RecordedGroup, 'step' | 'tmp' | 'owner' | 'host'>,
+): boolean => {
   const file = pendingFileOf(dir, group.step)
   let pending: PendingSpawn | null = null
   try {
     pending = parsePending(readFileSync(file, 'utf8'))
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return true
     throw e
   }
-  if (pending !== null && pending.tmp === group.tmp && pending.owner === group.owner && pending.host === group.host)
-    rmSync(file, { force: true })
+  if (pending === null || pending.tmp !== group.tmp || pending.owner !== group.owner || pending.host !== group.host)
+    return false
+  rmSync(file, { force: true })
+  return true
 }
 
 /** A recorded group as the file holds it, or null when it is not one. */

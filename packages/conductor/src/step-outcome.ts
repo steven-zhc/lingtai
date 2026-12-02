@@ -151,7 +151,8 @@ function verdictResultOf(outcome: ActionOutcomeEntry): ResultOf<'verdict'> {
         ? { _tag: 'AnswerUnreadable', raw: outcome.evidence }
         : { _tag: 'Completed', assessment: { verdict: 'refused', findings: outcome.findings, ...summary } }
     case 'never-ran':
-      return { _tag: 'NeverStarted', scope: 'conductor' }
+      // A project's own lock requeues the item and says nothing about the account (#1648).
+      return { _tag: 'NeverStarted', scope: outcome.projectLocked === undefined ? 'conductor' : 'work-item' }
     case 'did-not-finish':
       // Every `did-not-finish` a `verdict`-yielding action reports is an
       // agent's crash, timeout, abort or ceiling (`agent-action.ts:576-580`);

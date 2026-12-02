@@ -478,6 +478,8 @@ export interface StepNeverRan extends LeftTheTreeAt {
   /** The runtime that was dispatched and met the wall (#1011); `at` is the action's name, or the judge's runtime. */
   readonly runtime: RuntimeId
   readonly detail: string
+  /** The wall is this project's (a pause, the day's ceiling) and not the account's: nothing is locked for it (#1648). */
+  readonly projectLocked?: true
 }
 
 /**
@@ -3421,6 +3423,7 @@ function endingOf(spec: StepSpec, result: PipelineResult): StepReport {
       at: result.neverRanAt.action,
       runtime: result.neverRanAt.runtime,
       detail: result.neverRanAt.detail,
+      ...(result.neverRanAt.projectLocked === undefined ? {} : { projectLocked: result.neverRanAt.projectLocked }),
     }
   }
   // **Asked before did-not-finish, and neither reads a string** (`#296`). The

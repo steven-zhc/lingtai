@@ -857,7 +857,9 @@ const settleEnvironmentsEffect = Effect.fn('daemon.settleEnvironments')(function
         left.push(fate)
         continue
       }
-      spentPending.add(`pending-${group.step}.json`)
+      // Spent only when it was this group's own and is gone: a record that names another spawn is left standing
+      // and is read on its own turn, since its group was never recorded and the claim is not released over it.
+      if (cleared.success) spentPending.add(`pending-${group.step}.json`)
       yield* attempt(() => rm(path, { force: true })).pipe(Effect.ignore)
     }
   }

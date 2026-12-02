@@ -6,7 +6,7 @@
 | **Write it at** | `build` — the last action there. |
 | **Needs** | `verify: <name>`, the name of an environment under the recipe's own `verify.environments`. |
 | **Refuses** | A name the recipe does not declare, any step but `build`, and `sandbox.required: true`. |
-| **Watch out** | A broken environment is **not** a red: it goes to a person and buys no round. A script that is red on the base is normal, so it is never a `run:`. |
+| **Watch out** | A broken environment is **not** a red: it goes to a person and buys no round. A pause or the day's ceiling met mid-run is neither: the ticket is requeued. A script that is red on the base is normal, so it is never a `run:`. |
 
 Reads the script the ticket's agent wrote, starts the environment, has a model do each
 use case's steps in a browser, and reads the verdict back from the results the run left.
@@ -42,8 +42,12 @@ Each model call is appended as its own `RunSpent`, `for: Acceptance`, naming the
 line, **the moment the call is answered** — a daemon killed in a later call has already
 recorded the ones that finished, and the report counts them as an action's: work at round 0,
 answering after. The day's lock (the spend ceiling, a usage limit, a pause) is asked before
-each run and before each call: a script that meets it stops there, unfinished, and that is an
-environment failure — a person, no round, no rerun. A `given:` seed is a process group of its
+each run and before each call: a script that meets it stops there, unfinished, and that is **not** an
+environment failure — nothing was judged and no round is bought, so the action ends `never-ran` and
+the ticket goes back to the queue, to be taken again once the lock lifts. It is marked as the
+project's own, so **no account is locked for it**: a pause or the ceiling stops this project and no
+other, and resuming or raising the ceiling is all that is needed. (A usage limit is the account's and
+already stands as its own lock.) A `given:` seed is a process group of its
 own, recorded for a restart to kill as `setup` and `start` are.
 
 ## Where it may be declared

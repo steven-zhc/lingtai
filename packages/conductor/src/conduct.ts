@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, posix } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 
 import {
   NO_DESIGN,
@@ -5124,25 +5125,39 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * `PipelineOptions` gives — *an action that ran but whose verdict was never
        * recorded is the failure this design exists to remove.*
        */
+      // An event is asked of `emit` again when its append was refused (a receipt the pipeline kept, #1648), and a
+      // refusal does not say the append did not commit: the acknowledgement may be what was lost. So each event
+      // remembers the head it was appended at, and a later ask for the same event looks past that head for it
+      // before writing, and the money it carries is counted once.
+      const appendedAt = new WeakMap<AttemptEvent, number>()
+      const counted = new WeakSet<AttemptEvent>()
       const emit = (event: AttemptEvent): Effect.Effect<number> =>
-        Effect.suspend(() => {
-          // An action's dispatch bills through here (`runActionPipeline`), not `runSpentFrom`.
-          if (event.type === 'RunSpent') {
-            const costUsd = (event.data as { costUsd?: number | null }).costUsd
-            if (costUsd === null || costUsd === undefined) {
-              spent.unknown += 1
-              spent.usage = addUsage(spent.usage, (event.data as { usage?: Usage }).usage ?? [])
-            } else spent.usd += costUsd
-          }
-          // The version it landed at, which is what a `PassRouted` names (#931).
-          return appendNow(runId, [
-            {
-              type: event.type,
-              actor: 'conductor',
-              data: parsePayload(event.type, event.data),
-            } as ToAppend,
-          ])
-        })
+        remembered(
+          Effect.gen(function* () {
+            // An action's dispatch bills through here (`runActionPipeline`), not `runSpentFrom`.
+            if (event.type === 'RunSpent' && !counted.has(event)) {
+              counted.add(event)
+              const costUsd = (event.data as { costUsd?: number | null }).costUsd
+              if (costUsd === null || costUsd === undefined) {
+                spent.unknown += 1
+                spent.usage = addUsage(spent.usage, (event.data as { usage?: Usage }).usage ?? [])
+              } else spent.usd += costUsd
+            }
+            const data = parsePayload(event.type, event.data)
+            const before = appendedAt.get(event)
+            if (before !== undefined) {
+              const landed = yield* Effect.promise(() => store.read(runId))
+              const same = landed
+                .slice(before)
+                .find((e) => e.type === event.type && e.actor === 'conductor' && isDeepStrictEqual(e.data, data))
+              if (same !== undefined) return same.version
+            }
+            // The version it landed at, which is what a `PassRouted` names (#931).
+            const head = (yield* Effect.promise(() => store.read(runId))).length
+            appendedAt.set(event, head)
+            return yield* appendNow(runId, [{ type: event.type, actor: 'conductor', data } as ToAppend])
+          }),
+        )
 
       /**
        * `implement`, the first time — the hook, the agent, and the receipt.
@@ -6976,7 +6991,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       // `never-ran` met something account-wide, so every queued item on that runtime would meet it
       // identically: the item is released like any other failure and nothing else
       // on that runtime is taken until the lock lifts.
-      if (stopped?.ending.ending === 'never-ran') {
+      if (stopped?.ending.ending === 'never-ran' && stopped.ending.projectLocked === undefined) {
         const at = stopped.ending.at
         const round = wallMetBy()
         yield* standDownAccount(

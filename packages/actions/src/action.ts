@@ -148,6 +148,12 @@ interface ActionResultFields {
    * a refusal that buys a round — the conductor reads it into `EnvironmentFailed` and a person is asked.
    */
   environment?: string
+  /**
+   * Set beside `verdict: 'never-ran'` where what stopped the action is **this project's** (a person's pause, the
+   * day's ceiling) and not the runtime's account (#1648): the item goes back to the queue, and no account is
+   * locked, because every other project on that runtime is free to run.
+   */
+  projectLocked?: true
   /** The cold reviewer's summary of the change, where it wrote one (0103 §3, #890). */
   summary?: string
   /** Set when the reviewer read only the first `read` of `of` characters of an oversized diff, approved to (#892). */
@@ -771,7 +777,7 @@ export interface PipelineResult {
    * ending that is about the account rather than about the diff, and the caller
    * has to be able to tell them apart without reading a sentence.
    */
-  neverRanAt: { action: string; detail: string; runtime: RuntimeId } | null
+  neverRanAt: { action: string; detail: string; runtime: RuntimeId; projectLocked?: true } | null
   /**
    * The action whose agent started and did not finish
    * ([0057](../../../doc/decisions-archive/0057-a-gate-that-did-not-finish.md) §1).
@@ -820,6 +826,8 @@ export interface PipelineResult {
     restoreFailed?: string
     /** That the environment a script ran in did not work, with the sentence. `ActionResult.environment`. */
     environment?: string
+    /** `ActionResult.projectLocked`. */
+    projectLocked?: true
     /** `ActionResult.clipped`. */
     clipped?: { read: number; of: number }
     /** Where the action left the worktree, where it moved it. `ActionResult.head`. */
@@ -1245,6 +1253,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         ...(result.sandboxUnavailable === undefined ? {} : { sandboxUnavailable: result.sandboxUnavailable }),
         ...(result.restoreFailed === undefined ? {} : { restoreFailed: result.restoreFailed }),
         ...(result.environment === undefined ? {} : { environment: result.environment }),
+        ...(result.projectLocked === undefined ? {} : { projectLocked: result.projectLocked }),
         // Spread for `head`'s reason, read by `becauseFrom` in `run-attempt.ts` with the
         // same `?? "action-refused"` fallback: an explicit `undefined` would be a
         // kind claiming to have a word for its refusal and then not having one.
@@ -1338,7 +1347,12 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           ok: false,
           failedAt: null,
           heldAt: null,
-          neverRanAt: { action: action.name, detail: result.evidence, runtime: result.runtime },
+          neverRanAt: {
+            action: action.name,
+            detail: result.evidence,
+            runtime: result.runtime,
+            ...(result.projectLocked === undefined ? {} : { projectLocked: result.projectLocked }),
+          },
           didNotFinishAt: null,
           askedAt: null,
           results,
