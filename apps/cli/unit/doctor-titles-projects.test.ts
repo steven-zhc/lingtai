@@ -316,23 +316,25 @@ describe('per-project rows through declaredEnvironment', () => {
     expect(await statusOf(`${RECIPE}\ndiscuss: { agent: claude-code }\n`)).toBe('fail')
   })
 
-  it('discuss: an invalid codex_text is reported when the default agent cannot run (#1476)', async () => {
-    const rowsOf = async (text: string) =>
-      Effect.runPromise(
-        declaredEnvironment({}, () => Effect.succeed([state]), {
-          recipe: recipeOf(text),
-          agentEnv: agentEnv([]),
-          runtimes: (() => [signedOut('claude-code')]) as never,
-          codexText: () => {
-            throw new Error('codex_text.max_usd must be positive')
-          },
-        } as never),
-      )
-    const rows = await rowsOf(RECIPE)
-    const invalid = rows.find((r) => r.name === 'discuss: alpha codex_text')
-    expect(invalid?.status).toBe('fail')
-    expect(invalid?.detail).toContain('max_usd')
-    expect(rows.find((r) => r.name === 'discuss: alpha signed in')?.status).toBe('warn')
+  it('discuss: an absent agent with no usable runtime is a warn naming the three commands, never a fail (#1615)', async () => {
+    const rows = await Effect.runPromise(
+      declaredEnvironment({}, () => Effect.succeed([state]), {
+        recipe: recipeOf(RECIPE),
+        agentEnv: agentEnv([]),
+        runtimes: (() => [signedOut('claude-code'), signedOut('codex'), signedOut('copilot')]) as never,
+        discussPorts: (sandboxed: boolean) => ({
+          sandboxed,
+          probe: () => Effect.die('unused'),
+          claudeToken: () => ({ environment: false, file: true, usable: true }),
+          copilotToken: () => ({ environment: false, file: true, usable: true, classic: false }),
+        }),
+      } as never),
+    )
+    const row = rows.find((r) => r.name === 'discuss: alpha signed in')
+    expect(row?.status).toBe('warn')
+    expect(row?.detail).toContain('lingtai token claude, codex login, or lingtai token copilot')
+    expect(row?.detail).toContain('sandboxed anyway')
+    expect(JSON.stringify(rows)).not.toContain('discussions need claude-code signed in')
   })
 
   it('triage and discuss: signed out, limits and codex-ready rows are titled', async () => {

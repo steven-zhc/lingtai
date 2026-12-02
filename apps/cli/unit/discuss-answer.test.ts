@@ -9,7 +9,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ closed: [] as string[], store: null as unknown }))
+const world = vi.hoisted(() => ({ closed: [] as string[], store: null as unknown, runtimes: [] as string[] }))
 
 vi.mock('node:fs/promises', async (importActual) => ({
   ...(await importActual<typeof import('node:fs/promises')>()),
@@ -30,10 +30,13 @@ vi.mock('@lingtai/agent', async (importActual) => {
             world.closed.push(how)
           }),
       }),
-    createRuntime: () => ({
-      capabilities: {},
-      run: () => E.die(new Error('boom')),
-    }),
+    createRuntime: (agent: string) => {
+      world.runtimes.push(agent)
+      return {
+        capabilities: {},
+        run: () => E.die(new Error('boom')),
+      }
+    },
   }
 })
 vi.mock('@lingtai/project', async (importActual) => ({
@@ -60,7 +63,8 @@ vi.mock('@lingtai/event-store', async (importActual) => {
 })
 
 import type { AuthStatus } from '@lingtai/agent'
-import type { DiscussionRequest } from '@lingtai/domain'
+import { chatStream, type DiscussionRequest } from '@lingtai/domain'
+import type { EventStore } from '@lingtai/event-store'
 
 import { answerDiscussion, answerOutstandingQueued, type FirstUsablePorts } from '../src/discuss.ts'
 
@@ -108,5 +112,51 @@ describe('answerDiscussion', () => {
 
     expect(out).toEqual({ answered: 1, heldBack: 0 })
     expect(world.closed).toEqual(['delete'])
+  })
+})
+
+describe('answerDiscussion, an absent discuss.agent (#1615)', () => {
+  const only =
+    (id: 'claude-code' | 'codex' | 'copilot', probed: string[] = []) =>
+    (sandboxed: boolean): FirstUsablePorts => ({
+      sandboxed,
+      probe: (probe) => {
+        probed.push(probe)
+        const signedIn = probe === id
+        return Effect.succeed({
+          state: signedIn ? 'signed-in' : 'signed-out',
+          loggedIn: signedIn,
+          detail: 'x',
+          method: null,
+        } as AuthStatus)
+      },
+      claudeToken: () => ({ environment: false, file: false, usable: false }),
+      copilotToken: () => ({ environment: false, file: false, usable: false, classic: false }),
+    })
+  const eventsOf = async (chatId: string) =>
+    (await (world.store as EventStore).read(chatStream(chatId))).map((e) => (e as unknown as { type: string }).type)
+
+  it('with only Codex usable dispatches codex', async () => {
+    world.runtimes.length = 0
+    const lines: string[] = []
+    await Effect.runPromise(answerDiscussion(request(), (l) => lines.push(l), undefined, only('codex')))
+    expect(world.runtimes.length).toBeGreaterThan(0)
+    expect(new Set(world.runtimes)).toEqual(new Set(['codex']))
+    expect(lines.some((l) => l.includes('codex (first usable)'))).toBe(true)
+  })
+
+  it('with none usable records a failed answer naming the three commands and starts no run', async () => {
+    world.runtimes.length = 0
+    const req = request()
+    await Effect.runPromise(answerDiscussion(req, () => {}, undefined, only('antigravity' as never)))
+    expect(world.runtimes).toEqual([])
+    const events = await eventsOf(req.chatId)
+    expect(events).toEqual(['DiscussionAsked', 'DiscussionAnswered'])
+    const answered = (await (world.store as EventStore).read(chatStream(req.chatId))).at(-1) as unknown as {
+      payload?: { failure?: string }
+      data?: { failure?: string }
+    }
+    const failure = answered.payload?.failure ?? answered.data?.failure
+    expect(failure).toContain('lingtai token claude, codex login, or lingtai token copilot')
   })
 })

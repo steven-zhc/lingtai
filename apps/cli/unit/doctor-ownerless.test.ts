@@ -82,6 +82,14 @@ runtime: { name: x, prompt: y, agent: claude-code }
 steps: {}
 `
 
+/** A machine whose Claude token is set, so an absent `discuss.agent` resolves to Claude Code if its probe says so. */
+const discussPorts: NonNullable<DoctorReach['discussPorts']> = (sandboxed) => ({
+  sandboxed,
+  probe: () => Effect.die('the doctor probes through its own cache'),
+  claudeToken: () => ({ environment: false, file: true, usable: true }),
+  copilotToken: () => ({ environment: false, file: false, usable: false, classic: false }),
+})
+
 /** Claude Code and Codex, each counting how often it was asked. */
 function twoRuntimes(codexSignedIn = true) {
   const asks = { 'claude-code': 0, codex: 0 }
@@ -104,7 +112,12 @@ describe('declaredEnvironment, every agent a recipe dispatches', () => {
     const { asks, runtimes } = twoRuntimes(codexSignedIn)
     const recipe = recipeOf(RECIPE_OK.replace('steps: {}', steps))
     return Effect.runPromise(
-      declaredEnvironment({}, () => Effect.succeed([state]), { recipe, agentEnv: agentEnvStub, runtimes }),
+      declaredEnvironment({}, () => Effect.succeed([state]), {
+        recipe,
+        agentEnv: agentEnvStub,
+        runtimes,
+        discussPorts,
+      }),
     ).then((rows) => ({
       asks,
       rows: rows.filter((r) => /^(runtime|steps): .* signed in$/.test(r.name)),
@@ -141,7 +154,7 @@ describe('declaredEnvironment, every agent a recipe dispatches', () => {
 
 describe('declaredEnvironment, a project with no owner', () => {
   it('asks the Codex CLI route about the CODEX_HOME a triage run is given', async () => {
-    const recipe = recipeOf(`${RECIPE_OK}\ntriage: { agent: codex, tools: full }\n`)
+    const recipe = recipeOf(`${RECIPE_OK}\ndiscuss: { agent: claude-code }\ntriage: { agent: codex, tools: full }\n`)
     const state = { project: 'esctest', owner: null, base: 'main' } as ProjectState
     const seen: Array<string | undefined> = []
     const saved = process.env['CODEX_HOME']
@@ -170,7 +183,7 @@ describe('declaredEnvironment, a project with no owner', () => {
   })
 
   it('names the Codex CLI route for triage.tools: full, without reading codex_text', async () => {
-    const recipe = recipeOf(`${RECIPE_OK}\ntriage: { agent: codex, tools: full }\n`)
+    const recipe = recipeOf(`${RECIPE_OK}\ndiscuss: { agent: claude-code }\ntriage: { agent: codex, tools: full }\n`)
     const state = { project: 'esctest', owner: null, base: 'main' } as ProjectState
     let probes = 0
     let textReads = 0
@@ -256,6 +269,7 @@ describe('declaredEnvironment, a project with no owner', () => {
         recipe,
         agentEnv: agentEnvStub,
         runtimes: runtimesStub,
+        discussPorts,
       } satisfies Partial<DoctorReach>),
     )
 
