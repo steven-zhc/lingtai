@@ -341,13 +341,21 @@ describe('the replay receipt', () => {
       cost: '$1.00',
     }
     const landed = renderToStaticMarkup(
-      <Receipt {...base} status={{ kind: 'landed', text: 'Landed' }} stamp={{ text: 'LANDED', shown: true }} />,
+      <Receipt
+        {...base}
+        status={{ kind: 'landed', text: 'Landed' }}
+        stamp={{ kind: 'landed', text: 'LANDED', shown: true }}
+      />,
     )
     expect(landed).toContain('r-status landed')
     expect(landed).toContain('r-stamp on')
     expect(landed).toContain('<span class="no">✗</span>')
     const closed = renderToStaticMarkup(
-      <Receipt {...base} status={{ kind: 'closed', text: 'Closed' }} stamp={{ text: 'NOT LANDED', shown: true }} />,
+      <Receipt
+        {...base}
+        status={{ kind: 'closed', text: 'Closed' }}
+        stamp={{ kind: 'closed', text: 'NOT LANDED', shown: true }}
+      />,
     )
     expect(closed).toContain('r-status closed')
     expect(closed).toContain('r-stamp closed on')

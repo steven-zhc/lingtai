@@ -126,7 +126,7 @@ function propsAt(step: number, copy: ReceiptCopy): ReceiptProps {
     ],
     costLabel: copy.costLabel,
     cost: dollars(s.cents),
-    stamp: { text: 'LANDED', shown: s.stamped },
+    stamp: { kind: 'landed', text: copy.stamp, shown: s.stamped },
     footnote: (
       <>
         <span className="tag ill">{copy.tag}</span> <span>{s.hint}</span>

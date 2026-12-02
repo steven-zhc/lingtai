@@ -11,7 +11,7 @@ import { HOME_COPY } from '@/lib/home-copy'
  */
 
 export type ReceiptStatus = 'queued' | 'running' | 'waiting' | 'landed' | 'closed'
-export type ReceiptStamp = 'LANDED' | 'NOT LANDED' | 'TYPICAL'
+export type ReceiptStamp = 'landed' | 'closed' | 'typical'
 
 export interface ReceiptRow {
   key: string
@@ -33,7 +33,7 @@ export interface ReceiptProps {
   costLabel: string
   cost: string
   /** Shown or not; absent means no stamp is rendered at all. */
-  stamp?: { text: ReceiptStamp; shown: boolean }
+  stamp?: { kind: ReceiptStamp; text: string; shown: boolean }
   footnote?: ReactNode
   /** The step in view, for a live receipt: its row is highlighted, rows after it are muted. */
   current?: number
@@ -64,7 +64,7 @@ function Value({ text }: { text: string }) {
 
 export function Receipt(props: ReceiptProps) {
   const { stamp, current, live } = props
-  const landed = stamp?.shown === true && stamp.text === 'LANDED'
+  const landed = stamp?.shown === true && stamp.kind === 'landed'
   const announce = props.announce ? ({ 'aria-live': 'polite' } as const) : {}
   return (
     <div className={`rcpt${live ? ' live' : ''}${landed ? ' landed' : ''}`}>
@@ -119,7 +119,7 @@ export function Receipt(props: ReceiptProps) {
         </div>
         {stamp ? (
           <span
-            className={`r-stamp${stamp.text === 'NOT LANDED' ? ' closed' : ''}${stamp.shown ? ' on' : ''}`}
+            className={`r-stamp${stamp.kind === 'closed' ? ' closed' : ''}${stamp.shown ? ' on' : ''}`}
             aria-hidden={stamp.shown ? undefined : true}
           >
             {stamp.text}

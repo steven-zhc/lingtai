@@ -123,6 +123,7 @@ const en = {
       label: 'LINGTAI / ENGINEERING RECEIPT',
       issue: 'ISSUE #1 · CHAPTER-GARDEN',
       tag: 'ILLUSTRATION',
+      stamp: 'LANDED',
       costLabel: 'RECORDED COST',
       rows: {
         impl: 'Implementation',
@@ -333,12 +334,12 @@ const en = {
       stopsAt: 'Past the limit, it stops at ',
       more: 'And if it keeps happening? →',
       nothingMore: 'Nothing to repeat here: waiting costs nothing, and it resumes at the reset on its own.',
-      laneName: ['Rule', 'One look', 'You'] as const,
+      laneName: ['Rule', 'One look', 'You'] as [string, string, string],
       laneSub: [
         ['Free.', 'No AI decides.'],
         ['One quick look,', 'cents.'],
         ['Only when', 'it must.'],
-      ] as const,
+      ] as [string[], string[], string[]],
       labels: {
         redAgain: 'red again',
         agentFixesOnTop16: 'agent fixes on top · 1–6',
@@ -509,6 +510,7 @@ const en = {
     times: { once: 'once', twice: 'twice', many: (n: string) => `${n} times` },
     receiptLabel: 'LINGTAI / ENGINEERING RECEIPT',
     receiptRows: { fixRounds: 'Fix rounds', machine: 'Machine time', asked: 'Asked you', attempts: 'Attempts' },
+    stamps: { typical: 'TYPICAL', landed: 'LANDED', notLanded: 'NOT LANDED' },
     landedStatus: '✓ Landed',
     closedStatus: 'Closed',
     openStatus: 'Open',

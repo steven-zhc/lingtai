@@ -100,7 +100,7 @@ function receiptCard(r: MedianReceipt | RealReceipt, landed: number, copy: Books
         rows={rows}
         costLabel={copy.medianTicket.costLabel}
         cost={cost}
-        stamp={{ text: 'TYPICAL', shown: true }}
+        stamp={{ kind: 'typical', text: copy.stamps.typical, shown: true }}
         footnote={
           <>
             <span className="r-real">{copy.real}</span> {copy.medianTicket.note}
@@ -118,9 +118,9 @@ function receiptCard(r: MedianReceipt | RealReceipt, landed: number, copy: Books
         : ({ kind: 'waiting', text: copy.openStatus } as const)
   const stamp =
     r.outcome === 'landed'
-      ? { text: 'LANDED' as const, shown: true }
+      ? { kind: 'landed' as const, text: copy.stamps.landed, shown: true }
       : r.outcome === 'closed'
-        ? { text: 'NOT LANDED' as const, shown: true }
+        ? { kind: 'closed' as const, text: copy.stamps.notLanded, shown: true }
         : undefined
   return (
     <Receipt

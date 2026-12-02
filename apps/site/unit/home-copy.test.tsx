@@ -97,6 +97,40 @@ describe('the front page says nothing that is not in the dictionary', () => {
   })
 })
 
+describe('another dictionary can say different words', () => {
+  it('takes translated lane names and subtitles, and stamps, without a cast', () => {
+    const en = HOME_COPY.en
+    const other: HomeCopy = {
+      ...en,
+      books: { ...en.books, stamps: { typical: 'a', landed: 'b', notLanded: 'c' } },
+      replay: { ...en.replay, receipt: { ...en.replay.receipt, stamp: 'b' } },
+      failurePaths: {
+        ...en.failurePaths,
+        stage: {
+          ...en.failurePaths.stage,
+          laneName: ['x', 'y', 'z'],
+          laneSub: [
+            ['1', '2'],
+            ['3', '4'],
+            ['5', '6'],
+          ],
+        },
+      },
+    }
+    expect(other.failurePaths.stage.laneName).toEqual(['x', 'y', 'z'])
+  })
+
+  it('renders the stamps from the dictionary, so no stamp is English', () => {
+    const html = renderToStaticMarkup(
+      <HomePage books={parseBooks(structuredClone(BOOKS_FILE_FIXTURE))} copy={TEST_COPY} />,
+    )
+    expect(html).toContain('「books.stamps.typical」')
+    expect(html).toContain('「books.stamps.landed」')
+    expect(html).toContain('「books.stamps.notLanded」')
+    expect(html).toContain('「replay.receipt.stamp」')
+  })
+})
+
 describe('what a script writes is not English inline either', () => {
   const dir = path.resolve(import.meta.dirname, '../src/app')
 
@@ -112,7 +146,7 @@ describe('what a script writes is not English inline either', () => {
     [...source.matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)]
       .filter((m) => !/(?:className|class|id|role|type)=$/.test(source.slice(0, m.index)) && m[2] !== 'use client')
       .map((m) => m[2]!)
-      .filter((s) => /^[A-Z][a-z]+$/.test(s) || /^[A-Za-z]+( [A-Za-z]+)+$/.test(s))
+      .filter((s) => /^[A-Z][a-z]+$/.test(s) || /^[A-Za-z]+( [A-Za-z]+)+$/.test(s) || /^[A-Z]{3,}( [A-Z]+)*$/.test(s))
 
   it.each([
     'failure-paths-stage.tsx',
@@ -121,6 +155,8 @@ describe('what a script writes is not English inline either', () => {
     'shots.tsx',
     'route-arrow.tsx',
     'replay-receipt.tsx',
+    'books-section.tsx',
+    'receipt.tsx',
   ])('%s has no quoted literal that reads as words', async (file) => {
     const hits = spoken(await code(file))
     expect(hits, `English in ${file}:\n${hits.join('\n')}`).toEqual([])
