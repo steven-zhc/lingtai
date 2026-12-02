@@ -543,6 +543,8 @@ export const answerDiscussion = (
   request: DiscussionRequest,
   log: (line: string) => void = () => {},
   sandboxService: SandboxService | undefined = processSandbox,
+  // The reads an absent `discuss.agent` is resolved by; injected so a test spawns no runtime.
+  firstUsablePorts: (sandboxed: boolean) => FirstUsablePorts = discussionFirstUsablePorts,
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
     const project = parseTicketStream(request.ticketId)?.project ?? ''
@@ -591,7 +593,7 @@ export const answerDiscussion = (
     const resolved: FirstUsable =
       discuss.agent !== undefined
         ? { agent: discuss.agent }
-        : yield* firstUsableDiscussAgent(discussionFirstUsablePorts(decided.decision.kind === 'sandboxed'))
+        : yield* firstUsableDiscussAgent(firstUsablePorts(decided.decision.kind === 'sandboxed'))
     // With nothing usable no runtime is built or asked; `runtime` below is only a type's placeholder.
     const agent: DiscussionAgent = 'agent' in resolved ? resolved.agent : 'claude-code'
     const unrunnable = 'agent' in resolved ? undefined : unrunnableSentence(resolved)

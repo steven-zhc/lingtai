@@ -540,19 +540,6 @@ export function holdDiscussionEffect(ports: DiscussionPorts, options: Discussion
       reading: [...options.evidence.reading],
     })
 
-    if (options.unrunnable !== undefined) {
-      yield* appendEvent(ports.store, stream, -1, `agent:${options.chatId}`, 'DiscussionAnswered', {
-        text: '',
-        read: [],
-        cannot: [],
-        proposal: null,
-        turns: 0,
-        durationMs: 0,
-        failure: options.unrunnable,
-      })
-      return { costUsd: null, answered: false, proposal: null }
-    }
-
     const history = reduceChat(before).turns
     const served: { at: string; text: string | null }[] = []
     let turns = 0
@@ -582,6 +569,12 @@ export function holdDiscussionEffect(ports: DiscussionPorts, options: Discussion
         durationMs,
         failure: data.failure,
       })
+
+    // No runtime could be chosen (#1615): asked and answered as failed, and nothing is built, recorded or run.
+    if (options.unrunnable !== undefined) {
+      yield* answer({ text: '', cannot: [], proposal: null, failure: options.unrunnable })
+      return { costUsd: null, answered: false, proposal: null }
+    }
 
     for (let round = 0; round <= MAX_READ_ROUNDS; round += 1) {
       const prompt = buildBrief({

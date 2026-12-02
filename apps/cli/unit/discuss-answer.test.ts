@@ -59,9 +59,10 @@ vi.mock('@lingtai/event-store', async (importActual) => {
   return { ...(await importActual<typeof import('@lingtai/event-store')>()), eventStore }
 })
 
+import type { AuthStatus } from '@lingtai/agent'
 import type { DiscussionRequest } from '@lingtai/domain'
 
-import { answerDiscussion, answerOutstandingQueued } from '../src/discuss.ts'
+import { answerDiscussion, answerOutstandingQueued, type FirstUsablePorts } from '../src/discuss.ts'
 
 const request = (): DiscussionRequest => ({
   chatId: crypto.randomUUID(),
@@ -71,12 +72,20 @@ const request = (): DiscussionRequest => ({
   by: 'human:test',
 })
 
+/** Claude Code is signed in with a token: what every case here ran on before an absent agent was resolved. */
+const claudeUsable = (sandboxed: boolean): FirstUsablePorts => ({
+  sandboxed,
+  probe: () => Effect.succeed({ state: 'signed-in', loggedIn: true, detail: 'ok', method: null } as AuthStatus),
+  claudeToken: () => ({ environment: false, file: true, usable: true }),
+  copilotToken: () => ({ unreadable: 'unused' }),
+})
+
 describe('answerDiscussion', () => {
   it('deletes the run log and logs the crash once when the runtime dies', async () => {
     world.closed.length = 0
     const lines: string[] = []
 
-    await Effect.runPromise(answerDiscussion(request(), (line) => lines.push(line)))
+    await Effect.runPromise(answerDiscussion(request(), (line) => lines.push(line), undefined, claudeUsable))
 
     expect(world.closed).toEqual(['delete'])
     expect(lines.filter((l) => l.includes('crash — boom'))).toHaveLength(1)
@@ -93,7 +102,7 @@ describe('answerDiscussion', () => {
       answerOutstandingQueued({
         log: (line) => lines.push(line),
         control: () => Effect.succeed({ discussions: [req] } as never),
-        answer: answerDiscussion,
+        answer: (r, l) => answerDiscussion(r, l, undefined, claudeUsable),
       }),
     )
 

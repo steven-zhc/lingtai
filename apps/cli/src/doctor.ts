@@ -179,7 +179,7 @@ import { probeBunVersion, type BunAnswer } from './bun-version.ts'
 import { ceilingUnreadLine, raisedLine, reachedLine } from './ceiling-words.ts'
 import { type CleanListing, cleanListingEffect } from './clean.ts'
 import { readDaySpend } from './day-ceiling.ts'
-import { discussionFirstUsablePorts, firstUsableDiscussAgent } from './discuss.ts'
+import { discussionFirstUsablePorts, firstUsableDiscussAgent, type FirstUsablePorts } from './discuss.ts'
 import { lift } from './exit.ts'
 import { heading, LABEL_COLUMN, labelled, renderNextLine, section, symbol, width } from './output.ts'
 import { RUN_UNDER_A_PAUSE } from './run.ts'
@@ -1264,6 +1264,8 @@ export const DEFERRED: { name: string; detail: string }[] = [
  * `reach` are unchanged (#242, #349).
  */
 export interface DoctorReach {
+  /** The credential reads behind an absent `discuss.agent`'s row; a test injects them. */
+  discussPorts?: (sandboxed: boolean) => FirstUsablePorts
   /** Told when each step starts and ends; `lingtai doctor` draws a spinner from it. */
   onProgress?: (p: DoctorProgress) => void
   /** As `daemonLiveness` and `daemonCurrency` already take it. */
@@ -3625,13 +3627,14 @@ function firstUsableDiscussRow(
   asked: Map<RuntimeId, AuthStatus | null>,
   runtimes: readonly Pick<Runtime, 'capabilities' | 'checkAuth'>[],
   sandboxHost: LookupReach['sandboxHost'],
+  discussPorts: (sandboxed: boolean) => FirstUsablePorts = discussionFirstUsablePorts,
 ): Effect.Effect<CheckResult> {
   return Effect.gen(function* () {
     const name = `discuss: ${project} signed in`
     // An absent or skipped host check is read as able: the `sandbox: host` row already reports one that cannot.
     const sandboxed = sandboxHost === undefined || sandboxHost === 'skip' ? true : (yield* verdictOf(sandboxHost)).can
     const said = new Map<string, AuthStatus>()
-    const base = discussionFirstUsablePorts(sandboxed)
+    const base = discussPorts(sandboxed)
     const found = yield* firstUsableDiscussAgent({
       ...base,
       probe: (id, extra) =>
@@ -3867,7 +3870,13 @@ export function declaredEnvironment(
                 ])
                 results.push(sandboxNote === undefined ? row : { ...row, detail: `${row.detail}\n${sandboxNote}` })
               } else {
-                const row = yield* firstUsableDiscussRow(project.project!, asked, runtimes, reach.sandboxHost)
+                const row = yield* firstUsableDiscussRow(
+                  project.project!,
+                  asked,
+                  runtimes,
+                  reach.sandboxHost,
+                  reach.discussPorts,
+                )
                 results.push(sandboxNote === undefined ? row : { ...row, detail: `${row.detail}\n${sandboxNote}` })
               }
             } else if (role === 'triage' && resolved.recipe.triage) {
