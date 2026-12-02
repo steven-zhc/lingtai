@@ -298,7 +298,7 @@ Go to **Settings → Developer settings → GitHub Apps → New GitHub App**
 | **Webhook → Active** | **Uncheck it.** Webhooks arrive with [#28](https://github.com/steven-zhc/lingtai/issues/28); until then there is nothing listening and a failing delivery is noise. |
 | **Where can this App be installed** | *Only on this account.* |
 
-Then, under **Repository permissions**, set exactly these seven:
+Then, under **Repository permissions**, set exactly these eight:
 
 | Permission | Level | What Lingtai does with it |
 |---|---|---|
@@ -306,11 +306,12 @@ Then, under **Repository permissions**, set exactly these seven:
 | **Contents** | Read and write | cloning, pushing `agent/*`, merging into the base branch |
 | **Pull requests** | Read and write | opening and reading pull requests |
 | **Workflows** | Read and write | pushing changes to `.github/workflows` |
+| **Actions** | Read and write | reading a job and its log, and re-running a run's failed jobs (0.17) |
 | **Checks** | Read-only | reading a PR's check runs (0.16) |
 | **Statuses** | Read-only | reading a PR's commit statuses (0.16) |
 | **Metadata** | Read-only | mandatory; GitHub selects it for you |
 
-Leave every other permission at *No access*. `lingtai add` checks these seven by name
+Leave every other permission at *No access*. `lingtai add` checks these eight by name
 and refuses to onboard a repository that is missing one, so a gap becomes a
 message at onboarding rather than a 403 in the middle of a merge.
 
