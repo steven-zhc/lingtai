@@ -140,7 +140,7 @@ function portsFor(shape: Shape, trial: ProjectPorts['trial']): ProjectPorts {
     history: () => Effect.succeed([]),
     prs: () => Effect.succeed([]),
     proposal: PROPOSAL,
-    codexText: Effect.succeed(false),
+    discussAgents: Effect.succeed({ usable: ['claude-code', 'codex'], reasons: [] }),
     onPath: () => Effect.succeed(true),
     ...(trial === undefined ? {} : { trial }),
   }

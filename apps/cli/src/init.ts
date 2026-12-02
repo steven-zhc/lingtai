@@ -139,7 +139,7 @@ import { loadAllProjectsEffect, projectsOnDisk, recipePath, recipeText, recipeVa
 import { kindsOf, type Recipe, resolveSource, ticketSourceOf, type SignedIn } from '@lingtai/recipe'
 import { machineRows, savedPhrases } from '@lingtai/setup'
 import { runSetupList, writeGithubAuth, writeStore, type SetupReader } from '@lingtai/setup'
-import { askRuntimesEffect, runtimeStateSentence, type RuntimeFound } from '@lingtai/setup'
+import { askRuntimesEffect, discussAgentsOf, runtimeStateSentence, type RuntimeFound } from '@lingtai/setup'
 import { Effect } from 'effect'
 import { Document, isMap, parseDocument } from 'yaml'
 
@@ -279,6 +279,8 @@ export interface InitWorld {
   history: (project: string) => Effect.Effect<readonly string[], unknown>
   /** `FirstProjectWorld.sandboxHost` (#1160): absent asks no sandbox question. */
   sandboxHost?: FirstProjectWorld['sandboxHost']
+  /** The discussion runtimes usable here (#1616); absent reads the machine. A test names its own. */
+  discussAgents?: FirstProjectWorld['discussAgents']
   /**
    * The report `lingtai doctor` would print, formatted — printed at the end
    * and never allowed to set the exit code (#434). The live one imports
@@ -753,6 +755,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
         // The probe above, until a credential flow ran: that changed what the card reads, so it is asked again then.
         runtimes: () => (loggedIn ? world.runtimes() : Effect.succeed(runtimes)),
         ...(world.sandboxHost === undefined ? {} : { sandboxHost: world.sandboxHost }),
+        discussAgents: world.discussAgents ?? ((host) => discussAgentsOf(host)),
         // The credentials step, run by this command just before the card (#1613); absent asks nothing.
         ...(credentialsStep === undefined
           ? {}

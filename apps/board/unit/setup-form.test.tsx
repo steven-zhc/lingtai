@@ -24,6 +24,7 @@ const view = (target: ReadView['target']): ReadView => ({
   runtimes: [{ id: 'claude-code', signedIn: true, remedy: null, noTurnCeiling: false }],
   writer: line('claude-code'),
   reviewer: line('claude-code'),
+  discuss: line(['claude-code', 'codex']),
   tickets: line('github' as const),
   ticketsLocked: false,
   kinds: line(['bug']),
@@ -157,5 +158,13 @@ describe('the mode block (#1325)', () => {
     const html = await render({ kind: 'local', path: '/tmp/x' })
     expect(html).not.toContain('your GitHub login')
     expect(html).toContain('every ticket in this project')
+  })
+})
+
+describe('the discuss agent line (#1616)', () => {
+  it('shows who answers a discussion, beside the review agent', async () => {
+    const html = await render({ kind: 'github', owner: 'acme', repo: 'p' })
+    expect(label(html, 'discuss agent')).toBeGreaterThan(label(html, 'review agent'))
+    expect(html).toContain('<span class="mono">claude-code</span>')
   })
 })

@@ -17,7 +17,7 @@ import {
   type ClaudeTokenState,
   type CopilotTokenState,
 } from '@lingtai/env'
-import { DiscussionAgent } from '@lingtai/recipe'
+import { DiscussionAgent, verdictOf, type HostAnswer } from '@lingtai/recipe'
 import { Effect, Redacted } from 'effect'
 
 /** What `firstUsableDiscussAgent` walks over; each is a read and none of them fails the Effect. */
@@ -166,3 +166,18 @@ export const discussionFirstUsablePorts = (sandboxed: boolean): FirstUsablePorts
     return read === undefined ? undefined : Redacted.value(read)
   },
 })
+
+/**
+ * The runtimes a discussion can run on, for setup (#1616). Whether the discussion will be sandboxed is the host
+ * reader's verdict where there is one, and *able* where there is not: the host is read only for a recipe that is new
+ * (#1160), and doctor reads an absent or skipped host check the same way (`sandbox: host` already reports a host that
+ * cannot). `ports` is injected so a test spawns no runtime.
+ */
+export const discussAgentsOf = (
+  host: { answer: HostAnswer } | undefined,
+  ports: (sandboxed: boolean) => FirstUsablePorts = discussionFirstUsablePorts,
+): Effect.Effect<{ usable: DiscussionAgent[]; reasons: string[] }> =>
+  Effect.gen(function* () {
+    const sandboxed = host === undefined ? true : (yield* verdictOf(host.answer)).can
+    return yield* usableDiscussAgents(ports(sandboxed))
+  })

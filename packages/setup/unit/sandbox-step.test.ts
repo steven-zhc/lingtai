@@ -16,6 +16,7 @@ const readers = (host?: ProposalReaders['host']): ProposalReaders => ({
   setupReader: { has: () => Effect.succeed(false), read: () => Effect.succeed(null) },
   defaultBranch: () => Effect.succeed('main'),
   runtimes: () => Effect.succeed([]),
+  discussAgents: () => Effect.succeed({ usable: [], reasons: [] }),
   history: () => Effect.succeed([]),
   origin: () => Effect.succeed(null),
   ...(host === undefined ? {} : { host }),

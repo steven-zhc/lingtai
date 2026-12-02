@@ -15,7 +15,7 @@ import { repositoryList } from '@lingtai/conductor/repository-list'
 import { liveHistoryEffect } from '@lingtai/conductor/ticket-history'
 import { held } from '@lingtai/daemon'
 import type { ProjectState } from '@lingtai/domain'
-import { boardHost, boardPort, boardReachHost, codexTextConfig, githubAuthKind, stateDir } from '@lingtai/env'
+import { boardHost, boardPort, boardReachHost, githubAuthKind, stateDir } from '@lingtai/env'
 import { paint } from '@lingtai/env/colour'
 import type { Locker } from '@lingtai/env/lock'
 import type { EventStore } from '@lingtai/event-store/store'
@@ -32,11 +32,18 @@ import {
   resolveDraftRecipeEffect,
 } from '@lingtai/project'
 import { readTasksEffect } from '@lingtai/projector'
-import { branchOf, resolveSource, type Recipe, type ResolvedRecipe, type SignedIn } from '@lingtai/recipe'
+import {
+  branchOf,
+  resolveSource,
+  type DiscussionAgent,
+  type Recipe,
+  type ResolvedRecipe,
+  type SignedIn,
+} from '@lingtai/recipe'
 import { attemptsAtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import { mirrorPathFor } from '@lingtai/repo'
 import { type Picker, type ProposalReaders, type RepositoryList, type SetupReader } from '@lingtai/setup'
-import { askRuntimesEffect, NO_GITHUB_ORIGIN, proposeSetup, type RuntimeFound } from '@lingtai/setup'
+import { askRuntimesEffect, discussAgentsOf, NO_GITHUB_ORIGIN, proposeSetup, type RuntimeFound } from '@lingtai/setup'
 import { applySetup, keptSentence, liveTrialBuild, SetupWriteError } from '@lingtai/setup'
 import {
   END_ACTIONS,
@@ -175,6 +182,10 @@ export interface FirstProjectWorld extends QuestionWorld {
   credentials?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<boolean | void, unknown>
   /** The host check for the sandbox step (#1160), read only for a recipe that is new; absent asks no sandbox question. */
   sandboxHost?: () => NonNullable<ProposalReaders['host']>
+  /** Which discussion runtimes are usable here (#1616): the host answer is the sandbox step's, and absent reads as able. */
+  discussAgents: (
+    host: ProposalReaders['host'],
+  ) => Effect.Effect<{ usable: DiscussionAgent[]; reasons: string[] }, unknown>
   signedIn: SignedIn
   /** Every runtime, asked whether it is installed and signed in — never probed twice (`AskAgentsAt`'s own rule). */
   runtimes: () => Effect.Effect<readonly RuntimeFound[], unknown>
@@ -616,14 +627,18 @@ function runLocalBranch(
     }
     const runtimes = yield* world.runtimes()
     const reader = world.setupReader(toplevel)
+    const host = world.sandboxHost === undefined ? undefined : world.sandboxHost()
+    // Read once: the proposal's line and the list's question are one answer.
+    const discussAgents = yield* Effect.cached(world.discussAgents(host))
     const proposal = yield* proposeSetup(
       { kind: 'local', path: toplevel },
       {
         setupReader: reader,
+        discussAgents: () => discussAgents,
         defaultBranch: () => Effect.succeed(LINGTAI_BASE),
         runtimes: () => Effect.succeed(runtimes),
         history: world.history,
-        ...(world.sandboxHost === undefined ? {} : { host: world.sandboxHost() }),
+        ...(host === undefined ? {} : { host }),
         origin: (dir) =>
           Effect.gen(function* () {
             const remotes = yield* world.git(dir, ['remote'])
@@ -685,7 +700,7 @@ function runLocalBranch(
         (world.store === undefined ? defaultStore() : Effect.succeed(world.store)).pipe(
           Effect.flatMap((store) => listPrs(project, store)),
         ),
-      codexText: Effect.try(() => codexTextConfig() !== undefined),
+      discussAgents,
       onPath: (tool) => lift(() => toolOnPath(tool)),
       defaultBranch: Effect.gen(function* () {
         const head = yield* world.git(toplevel, ['symbolic-ref', '--short', '-q', 'HEAD'])
@@ -1265,6 +1280,7 @@ export function liveFirstProjectWorld(options: LiveFirstProjectOptions): FirstPr
     by: `human:${userInfo().username}`,
     home,
     sandboxHost: () => sandboxHostHere(),
+    discussAgents: (host) => discussAgentsOf(host),
     signedIn: signedInHere,
     runtimes: askRuntimesEffect,
     setupReader: liveSetupReader,

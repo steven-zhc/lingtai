@@ -32,7 +32,7 @@ import {
 } from '@lingtai/setup'
 import { Effect } from 'effect'
 
-import { askReviewer, askReviewerModel, askWriter, askWriterModel } from './agents.ts'
+import { askDiscuss, askReviewer, askReviewerModel, askWriter, askWriterModel } from './agents.ts'
 import { lift } from './exit.ts'
 import { askBudget, askConflictResolutions, askLandingChoice, askRefusalFixes, askWall } from './landing.ts'
 import { questionEffect, type Answered, type QuestionWorld } from './question.ts'
@@ -212,6 +212,23 @@ export function projectAskers(world: QuestionWorld): ProjectAskers {
 
     'reviewer-model': (d) =>
       askReviewerModel(world, { given: null, current: currentOf(d), validate: d.question.validate, kept: d.kept }),
+
+    discuss: (d) =>
+      Effect.gen(function* () {
+        const read = yield* Effect.suspend(() => d.ctx.ports.discussAgents).pipe(
+          Effect.catch(() => Effect.succeed({ usable: [] as string[], reasons: [] as string[] })),
+        )
+        // Nothing usable asks nothing: the card says so, and a login heals it (#1616).
+        if (read.usable.length === 0) return { answer: 'none' }
+        return yield* askDiscuss(world, {
+          given: null,
+          offered: read.usable,
+          current: currentOf(d),
+          fallback: fallbackOf(d),
+          validate: d.question.validate,
+          kept: d.kept,
+        })
+      }),
 
     sandbox: (d) =>
       askSandboxMode(world, {

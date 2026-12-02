@@ -12,7 +12,7 @@
  */
 import { everyRuntime } from '@lingtai/agent'
 import { isUnsandboxableRuntime, RuntimeId } from '@lingtai/domain'
-import { isImplementOnlyAgent, SETUP_KINDS, verdictOf, type HostAnswer } from '@lingtai/recipe'
+import { isImplementOnlyAgent, SETUP_KINDS, verdictOf, type DiscussionAgent, type HostAnswer } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import { detectSetupEffect, type DetectedSetup, type SetupReader } from './detect-setup.ts'
@@ -51,6 +51,8 @@ export interface Proposal {
   runtimes: Line<ProposalRuntime[]>
   writer: Line<string | null>
   reviewer: Line<string | null>
+  /** The discussion runtimes usable here, and the first of them, which is the default (#1616). */
+  discuss: Line<{ usable: DiscussionAgent[]; chosen: DiscussionAgent | null; reasons: string[] }>
   tickets: Line<TicketsProposal>
   kinds: Line<string[]>
   /** The label a new recipe excludes: null, because `source.exclude` defaults to `[]`. */
@@ -73,6 +75,8 @@ export interface ProposalReaders {
   /** The default branch; for a local path, the one the caller already worked out. */
   defaultBranch: () => Effect.Effect<string | null, unknown>
   runtimes: () => Effect.Effect<readonly RuntimeFound[], unknown>
+  /** Which discussion runtimes are usable here (#1615's rule); the caller reads it once. */
+  discussAgents: () => Effect.Effect<{ usable: DiscussionAgent[]; reasons: string[] }, unknown>
   /** `ticket-<project>-*` streams already in the log — the caller's `liveHistory`. */
   history: (project: string) => Effect.Effect<readonly string[], unknown>
   /** `git remote get-url origin` of a local path: null where there is no `origin`. */
@@ -277,6 +281,16 @@ export function proposeSetup(target: SetupTarget, readers: ProposalReaders): Eff
           ? { known: false, reason: unsureReason, default: value }
           : { known: true, value, because: value === null ? 'no runtime is signed in' : 'a signed-in runtime' }
 
+    const discussRead = yield* settle(readers.discussAgents)
+    const discuss: Proposal['discuss'] = discussRead.ok
+      ? {
+          known: true,
+          value: { ...discussRead.value, chosen: discussRead.value.usable[0] ?? null },
+          because:
+            discussRead.value.usable.length === 0 ? 'no discussion runtime is usable' : 'the first usable runtime',
+        }
+      : { known: false, reason: discussRead.reason, default: { usable: [], chosen: null, reasons: [] } }
+
     // History overrides `origin`: another source would number its own tickets
     // into the same streams (`DIFFERENT_SOURCE_CLASH`, packages/setup/src/project-checks.ts).
     const history = yield* settle(() => readers.history(project))
@@ -337,6 +351,7 @@ export function proposeSetup(target: SetupTarget, readers: ProposalReaders): Eff
       runtimes,
       writer: fromRuntimes(agents.writer),
       reviewer: fromRuntimes(agents.reviewer),
+      discuss,
       tickets,
       kinds: { known: true, value: [...SETUP_KINDS], because: 'the default, in priority order' },
       heldBy: { known: true, value: DEFAULT_HELD_BY, because: 'a new recipe excludes no label' },

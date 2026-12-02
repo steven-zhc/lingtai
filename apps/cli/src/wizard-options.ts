@@ -24,6 +24,7 @@ export const recipeOptions = {
   model: text('model'),
   reviewer: text('reviewer'),
   'reviewer-model': text('reviewer-model'),
+  discuss: text('discuss'),
   install: text('install'),
   build: Flag.String('build').pipe(Flag.atLeast(0)),
   'check-build': text('check-build'),

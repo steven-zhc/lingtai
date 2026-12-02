@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parseDocument } from 'yaml'
 
 import { type AddWorld, addFlowEffect, githubProjectEffect } from '../src/add.ts'
+import { fakeDiscussAgents } from '../test/discuss-fakes.ts'
 
 const fx = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => e })
 type AddTestWorld = AddWorld & { project: FirstProjectTestWorld }
@@ -336,6 +337,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
     h.world.githubDeps = {
       check: () => Effect.succeed(null),
       auth: () => 'gh',
+      discussAgents: fakeDiscussAgents(),
       interactive: () => true,
       ghAccess: () => Effect.succeed({ login: 'sam', defaultBranch: 'main' }),
       picker: () => fx(async () => ({ installations: [], installUrl: null })),
