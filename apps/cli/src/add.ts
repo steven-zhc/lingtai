@@ -303,7 +303,10 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
     }
     const first = firstTicketStep(source)
     // The recipe is written and the project registered: offer each missing credential before the card says what is left.
-    if (world.project.credentials !== undefined) yield* world.project.credentials(result.recipe, flags)
+    const offered =
+      world.project.credentials === undefined ? undefined : yield* world.project.credentials(result.recipe, flags)
+    // A flow that ran changed what the card reads: probe the runtimes again rather than print the earlier answer.
+    const runtimes = offered === true ? yield* world.project.runtimes() : result.runtimes
     const end = yield* printSetupEndEffect(
       world,
       {
@@ -315,7 +318,7 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
         homeIsNew: false,
         userHome: world.userHome,
         machine: world.machine === undefined ? [] : yield* world.machine(result.recipe),
-        runtimes: result.runtimes,
+        runtimes,
         rows: result.rows,
         ...(ceiling === undefined ? {} : { atOnce: result.card.atOnceFor(ceiling) }),
         ...nextRow(first),
@@ -564,7 +567,9 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
   }
   const left = [...(entry.leftBehind ?? []), ...(asked.leftBehind ?? [])]
   // The recipe is written and the project registered: offer each missing credential before the card says what is left.
-  if (world.project.credentials !== undefined) yield* world.project.credentials(read.ok.recipe, card.flags)
+  const offered =
+    world.project.credentials === undefined ? undefined : yield* world.project.credentials(read.ok.recipe, card.flags)
+  const runtimes = offered === true ? yield* world.project.runtimes() : asked.runtimes
   const end = yield* printSetupEndEffect(
     world,
     {
@@ -575,7 +580,7 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
       homeIsNew: entry.homeIsNew,
       userHome: world.userHome,
       machine: entry.machine ?? (world.machine === undefined ? [] : yield* world.machine(read.ok.recipe)),
-      runtimes: asked.runtimes,
+      runtimes,
       rows: asked.rows,
       ...(card.ceiling === undefined ? {} : { atOnce: recipeCard.atOnceFor(card.ceiling) }),
       ...nextRow(firstTicketStep(closing)),

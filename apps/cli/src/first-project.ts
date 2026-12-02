@@ -172,7 +172,7 @@ export interface FirstProjectWorld extends QuestionWorld {
    * The credentials step (#1613, 0125 §9): offered once the recipe is written and the project registered, by the
    * command just before it draws the card — never from inside the write. Absent asks nothing. It never refuses the add.
    */
-  credentials?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<void, unknown>
+  credentials?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<boolean | void, unknown>
   /** The host check for the sandbox step (#1160), read only for a recipe that is new; absent asks no sandbox question. */
   sandboxHost?: () => NonNullable<ProposalReaders['host']>
   signedIn: SignedIn

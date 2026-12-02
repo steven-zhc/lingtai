@@ -302,7 +302,7 @@ export interface InitWorld {
    * The credentials step (#1613, 0125 §9), run just before the card is drawn — after the recipe is written and the
    * project registered. The live one is `liveCredentialsStep`; absent asks nothing.
    */
-  credentials?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<void, unknown>
+  credentials?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<boolean | void, unknown>
   /** The directory `init` was run in (live: `process.cwd()`) — asked about when this machine already has projects (#756). */
   cwd: string
 }
@@ -860,12 +860,17 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
           }
           held.length = 0
           // The recipe is written and the project registered: offer each missing credential before the card says what is left.
+          let shown = runtimes
           if (interactive && world.credentials !== undefined) {
             const text = yield* recipeText(chosen.name, {
               home,
               ...(world.store === undefined ? {} : { store: world.store }),
             })
-            if (text !== null) yield* world.credentials(resolveSource(text, recipeFile, recipeFile).recipe, flags)
+            if (text !== null) {
+              const offered = yield* world.credentials(resolveSource(text, recipeFile, recipeFile).recipe, flags)
+              // A flow that ran changed what the card reads: probe the runtimes again rather than print the earlier answer.
+              if (offered === true) shown = yield* world.runtimes()
+            }
           }
           const end = yield* printSetupEndEffect(
             world,
@@ -876,7 +881,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
               home,
               homeIsNew,
               userHome: world.env['HOME'] ?? '',
-              runtimes,
+              runtimes: shown,
               ...machineFact,
               rows: chosen.rows,
               ...(ceiling === undefined ? {} : { atOnce: chosen.card.atOnceFor(ceiling) }),

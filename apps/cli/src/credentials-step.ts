@@ -82,10 +82,12 @@ export const credentialsStep =
   (
     recipe: Parameters<typeof credentialRuntimesOf>[0],
     flags: Readonly<Record<string, string>>,
-  ): Effect.Effect<void, unknown> =>
+  ): Effect.Effect<boolean, unknown> =>
     Effect.gen(function* () {
+      // Whether a flow ran: the card's runtime facts were read before it and may be stale after.
+      let ran = false
       // First, before anything is read: `liveAsk` answers null with no terminal, and that would be a refusal.
-      if (!world.interactive || flags['defaults'] !== undefined) return
+      if (!world.interactive || flags['defaults'] !== undefined) return false
       const states: Partial<Record<CredentialRuntime, CredentialState>> = {}
       for (const runtime of credentialRuntimesOf(recipe)) {
         const state = yield* world.ports[runtime].state()
@@ -139,6 +141,7 @@ export const credentialsStep =
         if (still !== 'missing' && still !== 'classic') continue
         // Success is the credential being set afterwards, which doctor reads; a failed flow has said why itself, and
         // one that failed outright leaves the other runtimes and the card to go on.
+        ran = true
         yield* port
           .flow(asking)
           .pipe(
@@ -155,6 +158,7 @@ export const credentialsStep =
             ),
           )
       }
+      return ran
     })
 
 /** What the live step is built from. */
