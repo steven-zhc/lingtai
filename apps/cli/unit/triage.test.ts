@@ -1,4 +1,4 @@
-import { createRuntime, type Runtime, type RunOutcome, type RunRequest } from '@lingtai/agent'
+import { createRuntime, type RunSandbox, type Runtime, type RunOutcome, type RunRequest } from '@lingtai/agent'
 import { reduceTicket, ticketStream, type Envelope, type WaitId } from '@lingtai/domain'
 import { aClaim, anAttemptRef, aWait, aWaitId } from '@lingtai/domain/test/events'
 import { makeStream } from '@lingtai/domain/test/support'
@@ -234,6 +234,7 @@ function fakeDeps(store: EventStore, runtime: Runtime, overrides: DepsOverrides 
               })),
             ),
         }),
+    sandboxFor: () => Effect.succeed(undefined),
     log: () => {},
     ...rest,
   }
@@ -967,6 +968,85 @@ describe('waitTriage', () => {
         requestOn(ticketStream('lingtai', 5), aWaitId()),
       )
       expect(held.result._tag).toBe('TriageFailed')
+    })
+  })
+
+  describe('the recipe sandbox (#1630)', () => {
+    const aSandbox = (why?: string): RunSandbox =>
+      ({
+        decision: why === undefined ? { kind: 'sandboxed', project_additions: {} } : { kind: 'refused', why },
+        project: 'lingtai',
+      }) as unknown as RunSandbox
+    const readThenAnswer = (_: RunRequest, call: number): RunOutcome =>
+      outcomeOf({
+        structured:
+          call === 0 ? { read: ['main:a.ts'], answer: null } : { read: null, answer: JSON.parse(ADVICE_TEXT) },
+      })
+    const schemaful = (runtime: Runtime): Runtime => ({
+      ...runtime,
+      capabilities: { ...runtime.capabilities, acceptsOutputSchema: true },
+    })
+
+    it("hands the runtime the port's sandbox, built with the chat dir and each round's run id", async () => {
+      const store = createMemoryEventStore()
+      const sandbox = aSandbox()
+      const asked: { project: string; agent: string; cwd: string; runId: string }[] = []
+      const { runtime, requests } = stubRuntime(readThenAnswer)
+      const held = await waitTriage(
+        fakeDeps(store, schemaful(runtime), {
+          sandboxFor: (project, agent, cwd, runId) => {
+            asked.push({ project, agent, cwd, runId })
+            return Effect.succeed(sandbox)
+          },
+        }),
+        requestOn(ticketStream('lingtai', 40), aWaitId()),
+      )
+      expect(held.result._tag).toBe('TriageAnswered')
+      expect(requests).toHaveLength(2)
+      expect(requests.map((r) => r.sandbox)).toEqual([sandbox, sandbox])
+      expect(asked.map((a) => a.cwd)).toEqual(['/tmp/triage', '/tmp/triage'])
+      expect(asked.map((a) => a.project)).toEqual(['lingtai', 'lingtai'])
+      expect(asked.map((a) => a.runId)).toEqual(requests.map((r) => r.runId))
+      expect(asked[0]!.runId).toMatch(new RegExp(`:${held.attempt}:0$`))
+      expect(asked[1]!.runId).toMatch(new RegExp(`:${held.attempt}:1$`))
+    })
+
+    it('passes no sandbox key where the port answers undefined', async () => {
+      const store = createMemoryEventStore()
+      const { runtime, requests } = stubRuntime(() => ADVISED)
+      await waitTriage(fakeDeps(store, runtime), requestOn(ticketStream('lingtai', 41), aWaitId()))
+      expect(requests).toHaveLength(1)
+      expect('sandbox' in requests[0]!).toBe(false)
+    })
+
+    it('a refused decision reaches the runtime, and its crash ends the triage with the sentence', async () => {
+      const store = createMemoryEventStore()
+      const sentence = 'sandbox required and unavailable on this host: x'
+      const refused = aSandbox('x')
+      const { runtime, requests } = stubRuntime(() =>
+        outcomeOf({ exitCode: null, failure: { kind: 'crash', detail: sentence } }),
+      )
+      const held = await waitTriage(
+        fakeDeps(store, runtime, { sandboxFor: () => Effect.succeed(refused) }),
+        requestOn(ticketStream('lingtai', 42), aWaitId()),
+      )
+      expect(requests[0]!.sandbox).toBe(refused)
+      expect(held.result._tag).toBe('TriageFailed')
+      expect((held.result as { why: string }).why).toBe(`crash: ${sentence}`)
+    })
+
+    it('a failing port ends the triage crashed and never runs the runtime, nor leaves a prompt', async () => {
+      const store = createMemoryEventStore()
+      const ticketId = ticketStream('lingtai', 43)
+      const { runtime, requests } = stubRuntime(() => ADVISED)
+      const held = await waitTriage(
+        fakeDeps(store, runtime, { sandboxFor: () => Effect.fail(new Error('project has no recipe')) }),
+        requestOn(ticketId, aWaitId()),
+      )
+      expect(requests).toHaveLength(0)
+      expect(held.result._tag).toBe('TriageFailed')
+      expect((held.result as { why: string }).why).toContain('project has no recipe')
+      expect(typesOf(await store.read(ticketId))).toEqual(['TriageStarted', 'WaitTriaged'])
     })
   })
 

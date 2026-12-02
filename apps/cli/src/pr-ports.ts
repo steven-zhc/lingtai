@@ -1,5 +1,4 @@
 import { homedir } from 'node:os'
-import { join } from 'node:path'
 
 /**
  * The daemon's ports for serving a PR (0130 §5): the log, the project's recipe, the tickets that may be in the draft,
@@ -7,7 +6,6 @@ import { join } from 'node:path'
  *
  * Every IO is an `Effect` (0101 §6). `packages/conductor/src/pr.ts` is the serve; this is only what it is handed.
  */
-import type { RunSandbox } from '@lingtai/agent'
 import { NO_RUN_LOG, createRuntime, runtimeVersionOfEffect, writeUnhookedSettingsEffect } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
 import {
@@ -15,7 +13,6 @@ import {
   type PrPorts,
   type PrSummarizer,
   buildAt,
-  claudeConfigDirFor,
   decidePassSandbox,
   runtimesOf,
 } from '@lingtai/conductor'
@@ -47,6 +44,7 @@ import { standInExcludes } from '@lingtai/sandbox'
 import { Effect } from 'effect'
 
 import { prepare } from './discuss.ts'
+import { runSandboxOf } from './run-sandbox.ts'
 import { processSandbox } from './sandbox.ts'
 import { tracedPorts } from './tracing.ts'
 
@@ -195,31 +193,15 @@ export function livePrPorts(
               // where it must and cannot, and unwrapped where the recipe turned it off or the runtime cannot be wrapped.
               const recipe = yield* recipeOf(project)
               const pass = yield* decidePassSandbox(recipe.sandbox, processSandbox)
-              const decision = invocationDecision(pass.decision, request.runtime)
-              const home = stateDir()
-              const service = pass.service
-              const sandbox: RunSandbox | undefined =
-                decision.kind === 'unsandboxed'
-                  ? undefined
-                  : {
-                      decision:
-                        decision.kind === 'sandboxed'
-                          ? { kind: 'sandboxed', project_additions: decision.project_additions }
-                          : { kind: 'refused', why: decision.why },
-                      project,
-                      mirror: mirrorPathFor(project, home),
-                      cache: join(home, 'cache', project),
-                      worktree: request.cwd,
-                      runDir: claudeConfigDirFor(home, request.runId),
-                      operatorClaudeDir: join(homedir(), '.claude'),
-                      hostHome: homedir(),
-                      codexNamed: runtimesOf(recipe).includes('codex'),
-                      read: [],
-                      wrap: (input) =>
-                        service === undefined
-                          ? Effect.fail({ message: 'no sandbox service in this process' })
-                          : service.wrap(input).pipe(Effect.mapError((e) => ({ message: String(e) }))),
-                    }
+              const sandbox = runSandboxOf(pass, {
+                project,
+                runtime: request.runtime,
+                codexNamed: runtimesOf(recipe).includes('codex'),
+                worktree: request.cwd,
+                runId: request.runId,
+                home: stateDir(),
+                hostHome: homedir(),
+              })
               const outcome = yield* runtime.run({
                 ...(sandbox === undefined ? {} : { sandbox }),
                 runId: request.runId,
