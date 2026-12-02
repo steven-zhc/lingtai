@@ -19,7 +19,7 @@ import { StepMap } from '@lingtai/recipe'
  * - a use case that is `broken`, an environment that failed and a port that throws are a person's, with **no
  *   round bought** — and no `BuildRed` — and the base check is never asked.
  */
-import { Effect } from 'effect'
+import { Cause, Effect, Fiber } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -231,6 +231,41 @@ describe('the ticket’s script at build', () => {
     const build = result.steps.find((s) => s.step === 'build')
     expect(build?.ending.ending).toBe('did-not-finish')
     expect(JSON.stringify(result)).toContain('AcceptanceLooked not recorded: log said no')
+  })
+
+  it('a refused append of an observation is not lost when the caller aborts while it is pending', async () => {
+    const { deps } = port([{ _tag: 'Interrupted', completed: [withLooks()] } as VerifyRunAnswer])
+    let reject: (e: Error) => void = () => {}
+    let reached: () => void = () => {}
+    const atEmit = new Promise<void>((r) => (reached = r))
+    const pending = new Promise<void>((_, rej) => (reject = rej))
+    const fiber = Effect.runFork(
+      runAttemptEffect(
+        attemptPortsFrom({
+          recipe: { steps: StepMap.parse({}) },
+          context,
+          emit: (e: { type: string }) => {
+            if (e.type !== 'AcceptanceLooked') return
+            reached()
+            return pending
+          },
+          bodies,
+          actionsAt: actionsAt(deps),
+          ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+          judge: async () => ({ noJudge: true as const }),
+        }),
+      ),
+    )
+    await atEmit
+    const stopped = Effect.runPromise(Fiber.interrupt(fiber))
+    reject(new Error('log said no'))
+    await stopped
+    const exit = await Effect.runPromise(Fiber.await(fiber))
+    expect(exit._tag).toBe('Failure')
+    if (exit._tag === 'Failure') {
+      expect(Cause.hasInterruptsOnly(exit.cause)).toBe(false)
+      expect(JSON.stringify(Cause.pretty(exit.cause))).toContain('AcceptanceLooked not recorded: log said no')
+    }
   })
 
   it('red twice is BuildRed and a fix round whose brief carries the failing line', async () => {

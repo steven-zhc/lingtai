@@ -1237,6 +1237,11 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
               (action.yields === 'commit' || action.yields === 'worktree') &&
               r.head === undefined) ||
             (r.verdict === 'needs-approval' && action.yields !== 'verdict' && action.yields !== 'signoff'),
+        ).pipe(
+          // The caller's own abort never reaches the check below: the pipeline fiber is cut here, and a refused
+          // observation would go with it (#1649). The refusal is raised from the finalizer, so the cause carries
+          // it beside the interruption and it is not the generic one.
+          Effect.onInterrupt(() => (lostLooks.length > 0 ? Effect.die(new Error(lostLooks.join('\n'))) : Effect.void)),
         ),
       )
       // A receipt the pass refused to append: asked again, so that what the action paid for is recorded if the log
