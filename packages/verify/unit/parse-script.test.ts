@@ -116,6 +116,17 @@ describe('parseScript', () => {
     })
   })
 
+  it('knows the names the browser knows, and refuses the rest by name', () => {
+    for (const p of ['color', 'font-weight', 'overflow', '-webkit-line-clamp']) {
+      expect(parseScript(`## a\ncheck: style ${p} of the card = none`).ok).toBe(true)
+    }
+    for (const p of ['colour', 'Color', '--accent']) {
+      expect(refusalsOf(`## a\ncheck: style ${p} of the card = red`)[0]).toMatchObject({
+        line: 2,
+        reason: `${p} is not a CSS property`,
+      })
+    }
+  })
   it('refuses a style check with no description, at its line', () => {
     expect(refusalsOf('## a\ncheck: style color of = red')[0]).toMatchObject({ line: 2 })
   })

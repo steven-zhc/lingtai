@@ -2,6 +2,8 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
+  type Boxes,
+  type StyleRead,
   type Browser,
   type Model,
   type ModelAnswer,
@@ -25,6 +27,8 @@ interface PageOpts {
   elements?: Record<string, { text: string; href?: string }>
   url?: string
   gotoFails?: string
+  style?: StyleRead
+  boxes?: Boxes
 }
 
 function fakePage(opts: PageOpts = {}) {
@@ -42,6 +46,12 @@ function fakePage(opts: PageOpts = {}) {
         ? Effect.fail(new PageError({ message: 'no such element' }))
         : Effect.succeed({ text: el.text, href: el.href ?? '' })
     },
+    style: (ref, property, expected) => {
+      log.push(`style ${ref} ${property} ${expected}`)
+      return opts.style === undefined ? Effect.fail(new PageError({ message: 'no style' })) : Effect.succeed(opts.style)
+    },
+    boxes: () =>
+      opts.boxes === undefined ? Effect.fail(new PageError({ message: 'no boxes' })) : Effect.succeed(opts.boxes),
     act: (ref, action, value) => {
       log.push(`act ${action} ${ref} ${value}`)
       return Effect.void
@@ -328,13 +338,130 @@ describe('do:', () => {
     })
     expect(r.receipts).toHaveLength(1)
   })
-  it('style is skipped and does not change the result', async () => {
-    const r = await run('## a\n- do: open /x\n- check: style color of the title = "red"', {})
-    const uc = r.summary.results[0]!
-    expect(uc.steps[1]).toMatchObject({ status: 'skipped', message: 'not run before #1642' })
-    expect(uc.status).toBe('passed')
-    expect(uc.steps[1]!.screenshot).toBeNull()
-    expect(uc.steps[0]!.screenshot).not.toBeNull()
+})
+
+describe('check: style', () => {
+  const script = '## a\n- do: open /x\n- check: style color of the title = var(--accent)'
+  const pick = answer({ found: true, ref: 'e1', reason: '' })
+  const computed = (actual: string, expected: string): StyleRead => ({ kind: 'computed', actual, expected })
+  const styleOf = (style: StyleRead, answers = [pick, pick]) => run(script, { page: { style }, answers })
+
+  it('passes when both sides compute to the same value, and asks the page for the raw expected text', async () => {
+    const r = await styleOf(computed('rgb(59, 130, 246)', 'rgb(59, 130, 246)'))
+    expect(r.summary.results[0]!.steps[1]).toMatchObject({ status: 'passed' })
+    expect(r.log).toContain('style e1 color var(--accent)')
+    expect(r.receipts).toHaveLength(1)
+  })
+  it('fails with both values, and tries twice', async () => {
+    const r = await styleOf(computed('rgb(0, 0, 0)', 'rgb(59, 130, 246)'))
+    const step = r.summary.results[0]!.steps[1]!
+    expect(step.status).toBe('failed')
+    expect(step.message).toContain('rgb(0, 0, 0)')
+    expect(step.message).toContain('rgb(59, 130, 246)')
+    expect(r.receipts).toHaveLength(2)
+    expect(r.summary.results[0]!.status).toBe('failed')
+  })
+  it('never shows the model the property or the expected value', async () => {
+    const r = await styleOf(computed('a', 'a'))
+    expect(r.prompts[0]).toContain('the title')
+    expect(r.prompts[0]).not.toContain('var(--accent)')
+    expect(r.prompts[0]).not.toContain('color')
+  })
+  it('a variable the page does not define fails and names it, after two tries', async () => {
+    const r = await styleOf({ kind: 'undefined-vars', names: ['--accent'] })
+    const step = r.summary.results[0]!.steps[1]!
+    expect(step.status).toBe('failed')
+    expect(step.message).toContain('--accent')
+    expect(r.receipts).toHaveLength(2)
+  })
+  it('a value the browser rejects is broken, not retried, and ends the use case', async () => {
+    const r = await styleOf({ kind: 'invalid-expected' })
+    expect(r.summary.results[0]!.steps[1]).toMatchObject({ status: 'broken' })
+    expect(r.receipts).toHaveLength(1)
+  })
+  it('an empty computed value is never compared with another', async () => {
+    const r = await styleOf(computed('', ''))
+    expect(r.summary.results[0]!.steps[1]).toMatchObject({ status: 'broken' })
+  })
+  it('a ref outside the snapshot, and an element not found, fail', async () => {
+    const r = await run(script, {
+      answers: [
+        answer({ found: true, ref: 'url', reason: '' }),
+        answer({ found: false, ref: null, reason: 'no title' }),
+      ],
+    })
+    const step = r.summary.results[0]!.steps[1]!
+    expect(step.status).toBe('failed')
+    expect(step.message).toContain('not found: no title')
+  })
+  it('a read that fails (a stale ref) is retried', async () => {
+    const r = await run(script, { answers: [pick, pick] })
+    expect(r.summary.results[0]!.steps[1]!.status).toBe('failed')
+    expect(r.receipts).toHaveLength(2)
+  })
+  it('a failed style check does not stop the use case', async () => {
+    const r = await run(`${script}\n- check: the title = "Merged"`, {
+      page: { style: computed('a', 'b'), elements: { e1: { text: 'Merged' } } },
+      answers: [pick, pick, MERGED],
+    })
+    expect(r.summary.results[0]!.steps[2]!.status).toBe('passed')
+  })
+})
+
+describe('overflow … = none', () => {
+  const script = '## a\n- do: open /x\n- check: style overflow of the card = none'
+  const pick = answer({ found: true, ref: 'e1', reason: '' })
+  const rect = { top: 0, left: 0, right: 100, bottom: 50 }
+  const box = (o: Partial<Boxes> = {}): Boxes => ({
+    hasBox: true,
+    inline: false,
+    scroll: { w: 100, h: 50 },
+    client: { w: 100, h: 50 },
+    rect,
+    parent: { top: 0, left: 0, right: 200, bottom: 100 },
+    ...o,
+  })
+  const check = (b: Boxes) => run(script, { page: { boxes: b }, answers: [pick, pick] })
+  const step = async (b: Boxes) => (await check(b)).summary.results[0]!.steps[1]!
+
+  it('a fitting element passes', async () => {
+    expect(await step(box())).toMatchObject({ status: 'passed' })
+  })
+  it('one pixel of scroll is rounding, two are overflow', async () => {
+    expect((await step(box({ scroll: { w: 101, h: 51 } }))).status).toBe('passed')
+    const s = await step(box({ scroll: { w: 137, h: 50 } }))
+    expect(s.status).toBe('failed')
+    expect(s.message).toContain('overflows its own box by 37px right')
+  })
+  it('a block with zero client size and clipped content is overflow, not inline', async () => {
+    const s = await step(
+      box({ client: { w: 0, h: 0 }, scroll: { w: 80, h: 20 }, rect: { top: 0, left: 0, right: 2, bottom: 2 } }),
+    )
+    expect(s.status).toBe('failed')
+  })
+  it('an inline element is judged by its parent alone', async () => {
+    expect((await step(box({ inline: true, client: { w: 0, h: 0 }, scroll: { w: 0, h: 0 } }))).status).toBe('passed')
+  })
+  it('sticking out of the parent fails and names the side', async () => {
+    const s = await step(
+      box({ rect: { top: 0, left: 0, right: 100, bottom: 112 }, parent: { top: 0, left: 0, right: 200, bottom: 100 } }),
+    )
+    expect(s.message).toContain('extends 12px past its parent bottom')
+  })
+  it('no parent means no parent comparison', async () => {
+    expect((await step(box({ parent: null }))).status).toBe('passed')
+  })
+  it('an element with no box fails', async () => {
+    const s = await step(box({ hasBox: false }))
+    expect(s.status).toBe('failed')
+    expect(s.message).toContain('no box')
+  })
+  it('overflow = hidden is an ordinary style check', async () => {
+    const r = await run('## a\n- do: open /x\n- check: style overflow of the card = hidden', {
+      page: { style: { kind: 'computed', actual: 'hidden', expected: 'hidden' } },
+      answers: [pick],
+    })
+    expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
   })
 })
 

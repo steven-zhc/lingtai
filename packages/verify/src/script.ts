@@ -3,6 +3,8 @@
  * errors. A malformed line is a `Refusal` naming its line number; every one is collected.
  */
 
+import { CSS_PROPERTIES } from './css-properties.ts'
+
 export type CheckOp = '=' | 'contains' | 'matches' | 'count ='
 
 export type Step =
@@ -61,7 +63,7 @@ function expectedValue(raw: string): { value: string } | { reason: string } {
 const OPERATORS_SENTENCE = 'check needs one of =, contains, matches, count ='
 
 function parseCheck(line: number, rest: string): Parsed {
-  const style = /^style ([a-z-]+) of (.*)$/.exec(rest)
+  const style = /^style (\S+) of (.*)$/.exec(rest)
   const found = findOperator(rest)
   if (!found) return { reason: OPERATORS_SENTENCE }
   const before = rest.slice(0, found.start).trim()
@@ -72,8 +74,9 @@ function parseCheck(line: number, rest: string): Parsed {
     }
     const description = rest
       .slice(0, found.start)
-      .replace(/^style [a-z-]+ of /, '')
+      .replace(/^style \S+ of /, '')
       .trim()
+    if (!CSS_PROPERTIES.has(style[1]!)) return { reason: `${style[1]} is not a CSS property` }
     if (description === '') return { reason: 'a style check needs a description after "of"' }
     if ('reason' in exp) return { reason: exp.reason }
     return {

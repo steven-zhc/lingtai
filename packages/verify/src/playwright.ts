@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright'
 
-import { type Browser, type Page, PageError } from './ports.ts'
+import { type Boxes, type Browser, type Page, PageError, type StyleRead } from './ports.ts'
 
 type Pw = typeof import('playwright')
 
@@ -23,6 +23,13 @@ const pageError = (e: unknown): PageError =>
 const pw = <A>(f: () => Promise<A>): Effect.Effect<A, PageError> => Effect.tryPromise({ try: f, catch: pageError })
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
+
+/** The slice of the DOM the in-page functions touch; this package's tsconfig carries no `dom` lib. */
+interface DomStyle {
+  getPropertyValue(name: string): string
+  setProperty(name: string, value: string, priority?: string): void
+}
+type DomWindow = { getComputedStyle(el: unknown): DomStyle }
 
 type Ref = { getByRef(ref: string): ReturnType<PwPage['locator']> }
 
@@ -68,6 +75,67 @@ function adapt(page: PwPage): Page {
         const href = yield* pw(() => loc.getAttribute('href', { timeout: 2000 })).pipe(Effect.orElseSucceed(() => null))
         return { text: norm(text ?? ''), href: href ?? '' }
       }),
+    // The functions handed to `evaluate` are plain and synchronous, and carry no helper of their own: Playwright
+    // sends their source text to the page, so nothing here may close over this module.
+    style: (ref, property, expected) =>
+      pw(() =>
+        locate(ref).evaluate(
+          (el, a): StyleRead => {
+            // The actual value first, as a string: nothing below may change which rules match the element.
+            const live = (globalThis as unknown as DomWindow).getComputedStyle(el)
+            const actual = live.getPropertyValue(a.property)
+            // A var() the element does not define would be invalid at computed-value time and quietly become the
+            // inherited value, so it is named before anything is computed. Read on the element: a card may override it.
+            const names = new Set<string>()
+            for (const m of a.expected.matchAll(/var\(\s*(--[^\s,)]+)/g)) names.add(m[1] as string)
+            const missing = [...names].filter((n) => live.getPropertyValue(n).trim() === '')
+            if (missing.length > 0) return { kind: 'undefined-vars', names: missing }
+            // The expected value is computed on the element itself, so custom properties, inheritance, the
+            // selectors that match it and layout-dependent lengths are all the target's own. `important` beats a
+            // page rule's, `transition: none` keeps the change from animating, and the attribute is put back before
+            // anything can paint.
+            const style = (el as unknown as { style: DomStyle }).style
+            const saved = el.getAttribute('style')
+            try {
+              style.setProperty('transition', 'none', 'important')
+              style.setProperty(a.property, a.expected, 'important')
+              if (style.getPropertyValue(a.property) === '') return { kind: 'invalid-expected' }
+              return { kind: 'computed', actual, expected: live.getPropertyValue(a.property) }
+            } finally {
+              if (saved === null) el.removeAttribute('style')
+              else el.setAttribute('style', saved)
+            }
+          },
+          { property, expected },
+          { timeout: 2000 },
+        ),
+      ),
+    boxes: (ref) =>
+      pw(() =>
+        locate(ref).evaluate(
+          (el): Boxes => {
+            let parent = el.parentElement
+            // `display: contents` has no box to compare with: the nearest ancestor that has one.
+            while (parent !== null && parent.getClientRects().length === 0) parent = parent.parentElement
+            const rects = [el, parent].map((e) => {
+              if (e === null) return null
+              const b = e.getBoundingClientRect()
+              return { top: b.top, right: b.right, bottom: b.bottom, left: b.left }
+            })
+            return {
+              hasBox: el.getClientRects().length > 0,
+              inline:
+                (globalThis as unknown as DomWindow).getComputedStyle(el).getPropertyValue('display') === 'inline',
+              scroll: { w: el.scrollWidth, h: el.scrollHeight },
+              client: { w: el.clientWidth, h: el.clientHeight },
+              rect: rects[0] as Boxes['rect'],
+              parent: rects[1] ?? null,
+            }
+          },
+          undefined,
+          { timeout: 2000 },
+        ),
+      ),
     act: (ref, action, value) =>
       Effect.gen(function* () {
         if (action === 'fill') yield* pw(() => locate(ref).fill(value))

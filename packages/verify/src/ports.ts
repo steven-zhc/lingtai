@@ -52,6 +52,32 @@ export type Spent = (receipt: {
 /** Writes bytes into the results directory under their final name, before the use case ends (`look:` needs the file on disk for the call). */
 export type Stash = (bytes: Uint8Array, ext: string) => Effect.Effect<{ source: string; path: string }, WriteFailed>
 
+export interface Rect {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+/** What one in-page style read found: both sides computed by the browser, or why it could not be. */
+export type StyleRead =
+  | { kind: 'computed'; actual: string; expected: string }
+  | { kind: 'undefined-vars'; names: string[] }
+  | { kind: 'invalid-expected' }
+
+/** The element's boxes, as numbers: the comparison is `run.ts`'s, where a unit test can reach it. */
+export interface Boxes {
+  /** Whether the element renders a box at all (`display: none` does not). */
+  hasBox: boolean
+  /** `display: inline`: it has no client box of its own, so only its parent can say it overflows. */
+  inline: boolean
+  scroll: { w: number; h: number }
+  client: { w: number; h: number }
+  rect: Rect
+  /** The nearest ancestor that has a box; null for the root element. */
+  parent: Rect | null
+}
+
 export type PageAction = 'click' | 'fill' | 'press' | 'hover'
 
 /** One page, as narrow as the runner's rules need: readiness lives inside `goto` and `act`. */
@@ -61,6 +87,12 @@ export interface Page {
   url(): string
   /** The element's `textContent` (not `innerText`: CSS `text-transform` changes that) and its `href`. */
   textContent(ref: string): Effect.Effect<{ text: string; href: string }, PageError>
+  /**
+   * The element's computed `property`, and `expected` computed the same way on the same element (so a `var(--x)`
+   * resolves in that element's own cascade). Decides nothing: the comparison is the runner's.
+   */
+  style(ref: string, property: string, expected: string): Effect.Effect<StyleRead, PageError>
+  boxes(ref: string): Effect.Effect<Boxes, PageError>
   act(ref: string, action: PageAction, value: string): Effect.Effect<void, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
 }

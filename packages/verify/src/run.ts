@@ -11,6 +11,7 @@ import {
   type Model,
   type ModelAnswer,
   type Page,
+  type Boxes,
   type PageAction,
   type Seed,
   type Spent,
@@ -61,6 +62,18 @@ export const EXTRACT_SCHEMA: JsonSchema = {
     reason: { type: 'string' },
   },
   required: ['found', 'value', 'ref'],
+}
+
+/** The model only finds the element. It is never shown the property or the expected value (ADR 0132 §3). */
+export const PICK_SYSTEM = `You find one element on a web page for an acceptance test.
+You get a description and an accessibility snapshot of the page, where elements carry [ref=eN].
+Answer with the ref of the one element the description names, or found: false when it is not on the page.
+Never invent a ref: the ref must be one that appears in the snapshot.`
+
+export const PICK_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { found: { type: 'boolean' }, ref: { type: ['string', 'null'] }, reason: { type: 'string' } },
+  required: ['found', 'ref'],
 }
 
 export const JUDGE_SYSTEM = `You judge a screenshot for an acceptance test. Read the image file you are given with the Read tool,
@@ -167,6 +180,44 @@ function asRead(a: unknown): Read | null {
   if (ref !== null && typeof ref !== 'string') return null
   if (reason !== undefined && typeof reason !== 'string') return null
   return { found: a['found'], value, ref: ref === '' ? null : ref, reason: reason ?? '' }
+}
+
+function asPick(a: unknown): { found: boolean; ref: string | null; reason: string } | null {
+  if (!isRecord(a)) return null
+  const ref = a['ref']
+  const reason = a['reason']
+  if (typeof a['found'] !== 'boolean') return null
+  if (ref !== null && typeof ref !== 'string') return null
+  if (reason !== undefined && typeof reason !== 'string') return null
+  return { found: a['found'], ref: ref === '' ? null : ref, reason: reason ?? '' }
+}
+
+/** One pixel of slack: scroll and client sizes are rounded integers, and a rect is fractional. */
+const SLACK = 1
+
+/** How an element overflows its own box or its parent's, as sentences; empty when it fits. */
+export function overflowOf(b: Boxes): string[] {
+  if (!b.hasBox) return ['has no box, so it cannot be said to fit']
+  const out: string[] = []
+  // An inline element has no client box: its parent is the only box that can be overflowed.
+  if (!b.inline) {
+    const w = b.scroll.w - b.client.w
+    const h = b.scroll.h - b.client.h
+    if (w > SLACK) out.push(`overflows its own box by ${w}px right`)
+    if (h > SLACK) out.push(`overflows its own box by ${h}px bottom`)
+  }
+  if (b.parent !== null) {
+    const sides = [
+      ['top', b.parent.top - b.rect.top],
+      ['right', b.rect.right - b.parent.right],
+      ['bottom', b.rect.bottom - b.parent.bottom],
+      ['left', b.parent.left - b.rect.left],
+    ] as const
+    for (const [side, px] of sides) {
+      if (px > SLACK) out.push(`extends ${Math.round(px)}px past its parent ${side}`)
+    }
+  }
+  return out
 }
 
 /** Every part, in order, each after the one before it: a reordered or repeated list is not in the text. */
@@ -328,7 +379,7 @@ function runSteps(
           case 'check':
             return yield* checkValue(step)
           case 'style':
-            return { status: 'skipped', message: 'not run before #1642' } as Done
+            return yield* checkStyle(step)
           case 'look':
             // Taken by the loop below, which owns this step's one screenshot.
             return ok
@@ -416,6 +467,69 @@ function runSteps(
           if (read.ref !== 'url') actual = read.value
           if (compare(step.op, actual, step.expected)) return ok
           last = fail(`got "${actual}", want ${step.op} "${step.expected}"`)
+        }
+        return last
+      })
+
+    const checkStyle = (step: Extract<Step, { kind: 'style' }>): Effect.Effect<Done> =>
+      Effect.gen(function* () {
+        let last: Done = fail('not run')
+        for (let tries = 1; tries <= 2; tries++) {
+          const snapshot = yield* page.snapshot().pipe(Effect.result)
+          if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
+          // Neither the property nor the expected value is in this prompt: the model finds, code reads and compares.
+          const got = yield* ask(
+            `${PICK_SYSTEM}\n\nDescribe: ${step.description}\n\nSnapshot:\n${snapshot.success}`,
+            PICK_SCHEMA,
+            step.line,
+            tries,
+          )
+          const pick = asPick(got.answer)
+          if (pick === null) {
+            last = fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
+            continue
+          }
+          if (!pick.found || pick.ref === null) {
+            last = fail(`not found: ${pick.reason}`)
+            continue
+          }
+          const ref = pick.ref
+          if (!inSnapshot(snapshot.success, ref)) {
+            last = fail(`ref ${ref} is not in the snapshot`)
+            continue
+          }
+          // `none` is not a value of the CSS `overflow` property, so this reading takes nothing from it.
+          if (step.property === 'overflow' && step.expected === 'none') {
+            const boxes = yield* page.boxes(ref).pipe(Effect.result)
+            if (boxes._tag === 'Failure') {
+              last = fail(`ref ${ref}: ${boxes.failure.message}`)
+              continue
+            }
+            const over = overflowOf(boxes.success)
+            if (over.length === 0) return ok
+            last = fail(`${step.description} ${over.join(' and ')}`)
+            continue
+          }
+          const read = yield* page.style(ref, step.property, step.expected).pipe(Effect.result)
+          if (read._tag === 'Failure') {
+            last = fail(`ref ${ref}: ${read.failure.message}`)
+            continue
+          }
+          if (read.success.kind === 'undefined-vars') {
+            last = fail(`the page does not define ${read.success.names.join(', ')} on ${step.description}`)
+            continue
+          }
+          // The parser has no browser, so this is a script it could not check: the application is not at fault.
+          if (read.success.kind === 'invalid-expected') {
+            return broken(`"${step.expected}" is not a value of ${step.property}`)
+          }
+          const actual = norm(read.success.actual)
+          const expected = norm(read.success.expected)
+          if (actual === '' || expected === '') {
+            return broken(`${step.property} has no computed value of its own (a shorthand?): check a longhand instead`)
+          }
+          if (actual === expected) return ok
+          last = fail(`${step.property}: got "${actual}", want "${expected}" (from "${step.expected}")`)
         }
         return last
       })
