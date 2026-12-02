@@ -257,6 +257,37 @@ describe('the ticket’s script at build', () => {
     void events
   })
 
+  it('a receipt whose append was refused is asked again as the same event, so the log can tell it from a new one', async () => {
+    // The refusal may be a lost acknowledgement: the append committed. What is retried must be the very event
+    // first appended, which is what lets `conduct.ts`'s `emit` look for it past the head it was first appended at
+    // instead of writing a second `RunSpent` for the one call.
+    const { deps } = port([read(useCase('passed'))])
+    const seen: unknown[] = []
+    await run(deps, 0, {
+      emit: (e: { type: string; data: unknown }) => {
+        if (e.type !== 'RunSpent') return
+        seen.push(e)
+        if (seen.length === 1) throw new Error('acknowledgement lost')
+      },
+    })
+    expect(seen.length).toBeGreaterThan(1)
+    expect(seen[1]).toBe(seen[0])
+  })
+
+  it('a lock met mid-run is the project’s: never-ran and marked, so no account is stood down for it', async () => {
+    const { deps } = port([{ _tag: 'Locked', said: 'the run was stopped unfinished: the project is paused' }])
+    const { result, events } = await run(deps, 2)
+    const build = result.steps.find((s) => s.step === 'build')!
+    expect(build.ending).toMatchObject({ ending: 'never-ran', projectLocked: true })
+    expect(result.end).toEqual({ _tag: 'Requeued', cause: { _tag: 'NeverStarted', scope: 'work-item' } })
+    // Nothing was judged, so no round was bought and no person was asked.
+    expect(result.steps.filter((s) => s.step === 'implement')).toHaveLength(1)
+    expect(buildEnded(events)[0]!.outcome.actions[0]!.result).toMatchObject({
+      _tag: 'NeverStarted',
+      scope: 'work-item',
+    })
+  })
+
   it.each([
     ['a broken use case', [read(useCase('broken', 'the model did not answer'))]],
     ['an environment that did not start', [{ _tag: 'EnvironmentFailed', said: 'start exited 1' } as VerifyRunAnswer]],

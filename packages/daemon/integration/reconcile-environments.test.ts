@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { groupsDirOf, verifyRunDirOf } from '@lingtai/conductor/environment-groups'
+import { forgetPendingOf, groupsDirOf, verifyRunDirOf } from '@lingtai/conductor/environment-groups'
 import { ticketStream } from '@lingtai/domain'
 import type { ProjectState } from '@lingtai/domain'
 import { aClaim } from '@lingtai/domain/test/events'
@@ -319,6 +319,25 @@ describe('the environment a dead conductor left', () => {
     expect(f.actual).toContain('spawned and never recorded')
     expect((await held.store.read(STREAM)).map((e) => e.type)).not.toContain('TicketReleased')
     expect(existsSync(other)).toBe(true)
+  })
+
+  it('forgetPendingOf says whether the record is gone: another spawn’s is left standing and is not reported as removed', () => {
+    const group = serve()
+    const dir = groupsDirOf(verifyRunDirOf(home, PROJECT, RUN))
+    mkdirSync(dir, { recursive: true })
+    const own = {
+      step: 'start',
+      tmp: join(tmpdir(), `lingtai-env-${group.pgid}`),
+      owner: 1,
+      host: process.env['HOSTNAME'] ?? 'local',
+    }
+    expect(forgetPendingOf(dir, own)).toBe(true) // none there at all
+    const other = pendingFor(group, { tmp: join(tmpdir(), 'lingtai-env-not-this-one') })
+    expect(forgetPendingOf(dir, own)).toBe(false)
+    expect(existsSync(other)).toBe(true)
+    const mine = pendingFor(group)
+    expect(forgetPendingOf(dir, own)).toBe(true)
+    expect(existsSync(mine)).toBe(false)
   })
 
   it('nothing recorded for the run is nothing to do', async () => {
