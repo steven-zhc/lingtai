@@ -391,7 +391,7 @@ export const findIssueDriftEffect = (options: ConvergeOptions = {}): Effect.Effe
       // comment (#750) is attempted once and never repaired, so it is no
       // divergence and no reason to read the issue — excluded here, once.
       const failed = (c: keyof typeof item.github.last) =>
-        c !== 'comment-edited' && item.github.last[c]?.outcome === 'failed'
+        c !== 'comment-edited' && c !== 'labels-added' && item.github.last[c]?.outcome === 'failed'
       // And what it last said it *wrote*. An item that should carry no label but
       // was given one is drift the log can see on its own, without a request.
       const lastWrote: readonly string[] = item.github.labels ?? []

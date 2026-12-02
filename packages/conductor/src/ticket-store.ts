@@ -60,10 +60,11 @@ export type Ticket = TicketDetail & { url: string | null }
  * not typecheck and a `Pick` or a narrowed method here would otherwise drift
  * silently until `pnpm typecheck` next ran.
  *
- * **Not every write Lingtai makes against GitHub goes through a verb here.**
- * GitHub's additive label write is `GitHubClient.addLabels`, and has no
- * equivalent here, because this interface's `setLabels` replaces, which is
- * wrong for a caller that must add a label to whatever is already there.
+ * **`addLabels` is the additive write, `setLabels` the replacing one.** A caller
+ * that must add a label to whatever is already there (the acceptance mode at
+ * `admit`, #1657) uses the first: a `setLabels` from a snapshot drops a
+ * `lingtai:hold` somebody added since. It is a verb here so a project whose
+ * tickets live in the database is not sent to GitHub for an issue that is not there.
  *
  * `dependencies` on a `Ticket` or a `TicketListing` is `{ blockedBy: number }
  * | null`, same as `GitHubClient`'s — `discover.ts`'s `runnableNow` reads
@@ -85,6 +86,7 @@ export interface Tickets {
   editComment(issue: number, commentId: number, body: string): Promise<void>
   /** Replaces the whole label set. */
   setLabels(issue: number, labels: readonly string[]): Promise<void>
+  addLabels(issue: number, labels: readonly string[]): Promise<void>
   closeIssue(issue: number, reason?: 'completed' | 'not_planned'): Promise<void>
   /**
    * Replaces the whole body.
@@ -344,6 +346,7 @@ export function ticketedClientOf(client: GitHubClient, tickets: Tickets): Ticket
     comment: tickets.comment,
     editComment: tickets.editComment,
     setLabels: tickets.setLabels,
+    addLabels: tickets.addLabels,
     closeIssue: tickets.closeIssue,
     updateBody: tickets.updateBody,
   }

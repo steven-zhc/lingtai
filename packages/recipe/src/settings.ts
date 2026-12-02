@@ -194,6 +194,14 @@ export function concurrencyOf(recipe: Recipe): number {
 }
 
 /**
+ * Whether the recipe turned acceptance on (#1648): it has a `verify:` block. `verifyOf` always answers
+ * defaults, so it cannot say; this is the one place the question is asked.
+ */
+export function acceptanceOn(recipe: Recipe): boolean {
+  return recipe.verify !== undefined
+}
+
+/**
  * Where acceptance scripts live and the environments they run in (#1644): the recipe's `verify:` block, with
  * the defaults 0132 §1 names applied here and never in the schema.
  */

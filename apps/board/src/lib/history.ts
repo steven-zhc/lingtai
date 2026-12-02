@@ -530,6 +530,14 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
     if (!behind?.issue) throw new Error('no behind')
     return `Merge waited behind ${behind.issue}`
   },
+  AcceptanceModeDecided: (d) => {
+    const mode = d['mode']
+    if (d['by'] === 'unread') return 'Acceptance was not decided: the ticket could not be read'
+    if (mode !== 'spec' && mode !== 'brief') throw new Error('no mode')
+    return d['by'] === 'label'
+      ? `Acceptance is ${mode}, by the label on the ticket`
+      : `Acceptance is ${mode}, by the rule`
+  },
   BaseChecked: (d) =>
     `Base ${need(d, 'base')} at ${sha(d, 'baseSha')} ${d['ok'] === true ? 'passed' : 'failed'} ${need(d, 'command')}`,
   BaseFixProposed: (d) => `Ticket #${need(d, 'externalRef')} was opened to make ${need(d, 'base')} green`,

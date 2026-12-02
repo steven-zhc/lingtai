@@ -1,4 +1,4 @@
-import { HOLD_LABEL, PR_FIX_LABEL } from '@lingtai/conductor/labels'
+import { BRIEF_LABEL, HOLD_LABEL, PR_FIX_LABEL, SPEC_LABEL } from '@lingtai/conductor/labels'
 import type { GithubReach } from '@lingtai/conductor/onboard'
 /**
  * The labels a GitHub project's queue reads, made at `add` (#1486).
@@ -11,7 +11,7 @@ import type { GithubReach } from '@lingtai/conductor/onboard'
  */
 import { githubApp } from '@lingtai/env'
 import { createGitHubClient, type GitHubClient, installationForRepo } from '@lingtai/github'
-import { kindsOf, modeOf, type Recipe } from '@lingtai/recipe'
+import { acceptanceOn, kindsOf, modeOf, type Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import { attempt } from './add-github.ts'
@@ -31,7 +31,12 @@ export type LabelClient = Pick<GitHubClient, 'createLabel'>
 
 /** The names to make, in order: the kinds, the hold label, and `pr-fix` in team mode — one per lower-cased name. */
 export function labelNames(recipe: Recipe): string[] {
-  const all = [...kindsOf(recipe), HOLD_LABEL, ...(modeOf(recipe) === 'team' ? [PR_FIX_LABEL] : [])]
+  const all = [
+    ...kindsOf(recipe),
+    HOLD_LABEL,
+    ...(modeOf(recipe) === 'team' ? [PR_FIX_LABEL] : []),
+    ...(acceptanceOn(recipe) ? [SPEC_LABEL, BRIEF_LABEL] : []),
+  ]
   const seen = new Set<string>()
   const names: string[] = []
   for (const name of all) {

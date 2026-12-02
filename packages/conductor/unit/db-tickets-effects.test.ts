@@ -67,3 +67,34 @@ describe('createIssue retry', () => {
     expect(calls.insert).toBe(8)
   })
 })
+
+describe('addLabels', () => {
+  it('reads again when a concurrent edit changed the labels, and keeps its label', async () => {
+    let stored = '["feature"]'
+    let selects = 0
+    const writes: string[] = []
+    const sql: TicketSql = {
+      dialect: 'sqlite',
+      exec: async () => {},
+      query: (async (text: string, params: unknown[]) => {
+        if (text.startsWith('SELECT labels')) {
+          selects++
+          const seen = stored
+          // a person's edit lands right after the first read
+          if (selects === 1) stored = '["feature","lingtai:hold"]'
+          return [{ labels: seen }]
+        }
+        if (text.startsWith('UPDATE tickets SET labels')) {
+          if (params[4] !== stored) return []
+          stored = params[2] as string
+          writes.push(stored)
+          return [{ number: 1 }]
+        }
+        return []
+      }) as TicketSql['query'],
+    }
+    await dbTickets(sql, 'p').addLabels(1, ['lingtai:spec'])
+    expect(JSON.parse(stored)).toEqual(['feature', 'lingtai:hold', 'lingtai:spec'])
+    expect(writes).toHaveLength(1)
+  })
+})
