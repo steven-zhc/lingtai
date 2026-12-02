@@ -235,6 +235,7 @@ import {
   backoffOf,
   branchOf,
   ceilingOf,
+  acceptanceOn,
   modeOf,
   numericTurns,
   parseDuration,
@@ -302,7 +303,7 @@ import {
   resetToHead,
   restoreAfterReview,
 } from './kept-run-port.ts'
-import { PR_FIX_LABEL, labelsFor } from './labels.ts'
+import { BRIEF_LABEL, PR_FIX_LABEL, SPEC_LABEL, acceptanceModeOf, labelsFor } from './labels.ts'
 import { type LandingLane, landingLane } from './landing-lane.ts'
 import { type PersonalBranchPort } from './personal-branch.ts'
 import { AgentHost, Repo } from './ports.ts'
@@ -340,7 +341,7 @@ import {
 } from './sandbox-record.ts'
 import { smokeWhere as smokeWhereOf } from './smoke-where.ts'
 import { stepsResolved } from './steps-resolved.ts'
-import { type RefChannel, tellGitHubAboutEffect, tellGitHubEffect } from './tell.ts'
+import { type RefChannel, addLabelsEffect, tellGitHubAboutEffect, tellGitHubEffect } from './tell.ts'
 import { githubTicketStore, type Tickets } from './ticket-store.ts'
 import {
   claimTicketEffect,
@@ -3459,6 +3460,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             // Both claims above were handed `body: issue.body`, so the event at this
             // version holds exactly the string the prompts will paste (#927).
             claimVersion: claim.claim.version,
+            labels: issue.labels.map((l) => l.name),
           }
           // The issue says what the log says, from here on. Inline rather than
           // queued (0022): a call that does not land is written down and converged
@@ -5981,6 +5983,37 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         readEnd,
         mode: modeOf(recipe),
         recordEnd,
+        // Acceptance is on only where the recipe has a `verify:` block (#1657): with none, `admit` is what it was.
+        ...(acceptanceOn(recipe)
+          ? {
+              admitMode: () =>
+                Effect.gen(function* () {
+                  if (took === null) return
+                  const decided = acceptanceModeOf({
+                    kind: took.kind,
+                    body: took.ticket.body,
+                    labels: took.labels ?? [],
+                  })
+                  let write: 'added' | 'failed' | null = null
+                  if (decided.by === 'rule') {
+                    const told = yield* addLabelsEffect({
+                      store,
+                      github: options.client,
+                      ticketId: took.ticketId,
+                      labels: [decided.mode === 'spec' ? SPEC_LABEL : BRIEF_LABEL],
+                    })
+                    write = told.recorded === 'IssueUpdated' ? 'added' : 'failed'
+                  }
+                  yield* appendNow(runId, [
+                    {
+                      type: 'AcceptanceModeDecided',
+                      actor: 'conductor',
+                      data: parsePayload('AcceptanceModeDecided', { ...decided, write }),
+                    },
+                  ])
+                }),
+            }
+          : {}),
       }
 
       // ---- the pass ----------------------------------------------------------

@@ -302,6 +302,8 @@ export interface DbTicketsEffects {
   editComment(number: number, commentId: number, body: string): Effect.Effect<void, Error>
   commentBodies(number: number): Effect.Effect<readonly string[]>
   setLabels(number: number, labels: readonly string[]): Effect.Effect<void, Error>
+  /** The union of the stored labels and these; never removes one. */
+  addLabels(number: number, labels: readonly string[]): Effect.Effect<void, Error>
   closeIssue(number: number, reason?: Parameters<Tickets['closeIssue']>[1]): Effect.Effect<void, Error>
   updateBody(number: number, body: string, opts?: Parameters<Tickets['updateBody']>[2]): Effect.Effect<void, Error>
   updateFields(
@@ -479,6 +481,29 @@ export function makeDbTickets(sql: TicketSql, project: string, options: DbTicket
         if (rows.length === 0) return yield* Effect.fail(noSuchTicket(project, number))
       }),
 
+    addLabels: (number, labels) =>
+      Effect.gen(function* () {
+        yield* ensureReady
+        const found = yield* query<{ labels: unknown }>(
+          `SELECT labels FROM tickets WHERE project = $1 AND number = $2`,
+          [project, number],
+        )
+        if (found.length === 0) return yield* Effect.fail(noSuchTicket(project, number))
+        const raw = found[0]!.labels
+        const stored: string[] = Array.isArray(raw)
+          ? (raw as string[])
+          : typeof raw === 'string'
+            ? (JSON.parse(raw) as string[])
+            : []
+        const whole = [...new Set([...stored, ...labels])]
+        yield* query(`UPDATE tickets SET labels = $3, updated_at = $4 WHERE project = $1 AND number = $2`, [
+          project,
+          number,
+          JSON.stringify(whole),
+          now().toISOString(),
+        ])
+      }),
+
     closeIssue: (number) =>
       Effect.gen(function* () {
         yield* ensureReady
@@ -627,6 +652,7 @@ export function promiseDbTickets(t: DbTicketsEffects): DbTickets {
     editComment: (number, commentId, body) => runPort(t.editComment(number, commentId, body)),
     commentBodies: (number) => runPort(t.commentBodies(number)),
     setLabels: (number, labels) => runPort(t.setLabels(number, labels)),
+    addLabels: (number, labels) => runPort(t.addLabels(number, labels)),
     closeIssue: (number, reason) => runPort(t.closeIssue(number, reason)),
     updateBody: (number, body, opts) => runPort(t.updateBody(number, body, opts)),
     updateFields: (number, expected, next) => runPort(t.updateFields(number, expected, next)),

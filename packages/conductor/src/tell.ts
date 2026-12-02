@@ -222,6 +222,54 @@ export function tellGitHubEffect(options: TellOptions): Effect.Effect<Told> {
   )
 }
 
+/**
+ * The additive label write (#1657): add these and remove nothing, then record `IssueUpdated` or
+ * `IssueUpdateFailed` with `change: 'labels-added'`. Never throws.
+ *
+ * Apart from `tellGitHubEffect` so `IssueChannel` need not carry a verb `discuss.ts` and the board never
+ * call. A failed add is never converged (`converge.ts` excludes the kind): the next `admit` reads that the
+ * label is missing and adds it again.
+ */
+export function addLabelsEffect(options: {
+  store: EventStore
+  github: Pick<Tickets, 'addLabels'>
+  ticketId: string
+  labels: readonly string[]
+}): Effect.Effect<Told> {
+  return Effect.uninterruptible(
+    Effect.gen(function* () {
+      const { store, github, ticketId, labels } = options
+      const target = split(ticketId)
+      if (target === null) return { recorded: null } as const
+      const { project, issue } = target
+      const written = yield* Effect.result(
+        attempt(() => github.addLabels(issue, labels)).pipe(Effect.catchDefect((defect) => Effect.fail(defect))),
+      )
+      if (Result.isFailure(written)) {
+        const err = written.failure
+        yield* quietly(
+          recordIssueUpdate(store, ticketId, 'IssueUpdateFailed', {
+            project,
+            issue: String(issue),
+            change: 'labels-added',
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        )
+        return { recorded: 'IssueUpdateFailed', error: err } as const
+      }
+      yield* quietly(
+        recordIssueUpdate(store, ticketId, 'IssueUpdated', {
+          project,
+          issue: String(issue),
+          change: 'labels-added',
+          detail: labels.join(','),
+        }),
+      )
+      return { recorded: 'IssueUpdated' } as const
+    }),
+  )
+}
+
 /** A port's promise as an Effect whose failure is whatever it rejected with. */
 const attempt = <A>(call: () => Promise<A>): Effect.Effect<A, unknown> =>
   Effect.tryPromise({ try: () => call(), catch: (error) => error })

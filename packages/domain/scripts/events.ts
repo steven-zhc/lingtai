@@ -634,6 +634,7 @@ export const STREAMS = {
   FindingProposed: ['bkl-'],
   FindingDeclined: ['bkl-'],
   MergeLaneWaited: ['pass-'],
+  AcceptanceModeDecided: ['pass-'],
   IntegrationAttempted: ['int-'],
   IntegrationRefused: ['int-'],
   IntegrationSucceeded: ['int-'],

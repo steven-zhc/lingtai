@@ -131,6 +131,11 @@ export function memoryTickets(options: MemoryTicketsOptions = {}): MemoryTickets
       require(number).labels = [...labels]
     },
 
+    async addLabels(number, labels) {
+      const t = require(number)
+      t.labels = [...new Set([...t.labels, ...labels])]
+    },
+
     async closeIssue(number, reason) {
       const t = require(number)
       t.state = 'closed'

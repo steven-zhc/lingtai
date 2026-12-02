@@ -213,6 +213,7 @@ const SAMPLES = {
   FindingProposed: [{ project: 'lingtai', key: 'k1', by: 'agent:' + RUN, externalRef: '60', url: null }],
   FindingDeclined: [{ project: 'lingtai', key: 'k1', by: 'human:steven', reason: 'not a bug' }],
   MergeLaneWaited: [{ behind: { runId: RUN, issue: 'agent/58' } }, { behind: { pr: 'pr-lingtai-3' } }],
+  AcceptanceModeDecided: [{ mode: 'brief', by: 'rule', found: [], reason: 'bug', write: 'added' }],
   IntegrationAttempted: [{ ticketId: 'ticket-lingtai-59', branch: 'agent/59', headSha: SHA }],
   IntegrationRefused: [{ ticketId: 'ticket-lingtai-59', branch: 'agent/59', reason: 'conflict', detail: 'a.ts' }],
   IntegrationSucceeded: [{ ticketId: 'ticket-lingtai-59', branch: 'agent/59', base: 'main', mergeCommit: SHA }],

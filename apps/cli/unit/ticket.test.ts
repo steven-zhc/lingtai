@@ -59,6 +59,7 @@ const effectsOf = (t: DbTickets): DbTicketsEffects => ({
   editComment: (n, id, body) => typed(() => t.editComment(n, id, body)),
   commentBodies: (n) => Effect.promise(() => t.commentBodies(n)),
   setLabels: (n, labels) => typed(() => t.setLabels(n, labels)),
+  addLabels: (n, labels) => typed(() => t.addLabels(n, labels)),
   closeIssue: (n, reason) => typed(() => t.closeIssue(n, reason)),
   updateBody: (n, body, opts) => typed(() => t.updateBody(n, body, opts)),
   updateFields: (n, expected, next) => typed(() => t.updateFields(n, expected, next)),
