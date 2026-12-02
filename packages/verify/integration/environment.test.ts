@@ -6,6 +6,7 @@
  */
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -94,6 +95,55 @@ describe('an environment', () => {
     if (r._tag === 'Failure') {
       expect(r.failure.step).toBe('start')
       expect(r.failure.tail).toContain('boom')
+    }
+  }, 60_000)
+
+  it('fails when another process answers ready and start exits (EADDRINUSE-like)', async () => {
+    const other = createHttpServer((_q, r) => r.end('wrong app'))
+    await new Promise<void>((done) => other.listen(0, '127.0.0.1', done))
+    const otherPort = (other.address() as { port: number }).port
+    try {
+      const r = await Effect.runPromise(
+        Effect.scoped(
+          startEnvironment(
+            spec({ start: 'sleep 0.2; echo EADDRINUSE >&2; exit 1', ready: `http://127.0.0.1:${otherPort}/` }),
+            {
+              cwd: process.cwd(),
+              root: process.cwd(),
+            },
+          ),
+        ).pipe(Effect.result),
+      )
+      expect(r._tag).toBe('Failure')
+      if (r._tag === 'Failure') expect(r.failure.step).toBe('start')
+    } finally {
+      other.close()
+    }
+  }, 60_000)
+
+  it('tells the run when start exits after it was handed over', async () => {
+    const other = createHttpServer((_q, r) => r.end('ok'))
+    await new Promise<void>((done) => other.listen(0, '127.0.0.1', done))
+    const otherPort = (other.address() as { port: number }).port
+    let died: string | null = null
+    try {
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* startEnvironment(spec({ start: 'sleep 1.5', ready: `http://127.0.0.1:${otherPort}/` }), {
+              cwd: process.cwd(),
+              root: process.cwd(),
+              onExit: (f) => {
+                died = f.message
+              },
+            })
+            yield* Effect.sleep(2_500)
+          }),
+        ),
+      )
+      expect(died).toContain('while the run was using it')
+    } finally {
+      other.close()
     }
   }, 60_000)
 

@@ -327,7 +327,7 @@ Checked when the recipe resolves, in `packages/recipe/src/sandbox.ts` and
 ### where a script runs — `verify`, the recipe's
 
 Checked when the recipe resolves, in `packages/recipe/src/verify-block.ts`
-([ADR 0132](decisions/0132-an-acceptance-script-is-a-file-in-the-repository.md) §1 and §6). **Optional, and
+([ADR 0132](decisions/0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §1 and §6). **Optional, and
 nothing in it is defaulted by the schema**, so a recipe without the block keeps the `configHash` it had;
 `verifyOf` in `settings.ts` supplies the defaults.
 

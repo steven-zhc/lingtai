@@ -68,6 +68,8 @@ export const commandSeed =
     Effect.callback<void, SeedFailed>((resume) => {
       const child = spawn('sh', ['-c', `${command} "$@"`, 'sh', name, JSON.stringify(args)], {
         stdio: 'inherit',
+        // A group of its own, so that a worker the seed launched dies with it when the run is interrupted.
+        detached: true,
         // `--base` inherits this process's environment, as it always did; an environment brings its own.
         ...(where === null ? {} : { cwd: where.cwd, env: where.env }),
       })
@@ -82,7 +84,13 @@ export const commandSeed =
         ),
       )
       return Effect.sync(() => {
-        child.kill()
+        if (child.pid === undefined) child.kill()
+        else
+          try {
+            process.kill(-child.pid, 'SIGKILL')
+          } catch {
+            child.kill()
+          }
       })
     })
 
@@ -172,6 +180,8 @@ export interface StartedEnvironment {
  */
 export type EnvironmentPort = (run: {
   signal: AbortSignal
+  /** Called when the application's own process ends after the environment was handed over. */
+  died: (failure: EnvironmentFailed) => void
   log: (line: string) => void
 }) => Effect.Effect<StartedEnvironment, EnvironmentFailed, Scope.Scope>
 
@@ -200,7 +210,14 @@ export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<Env
     const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
     const cwd = resolve(root, spec.workdir)
     return (run: Parameters<EnvironmentPort>[0]): Effect.Effect<StartedEnvironment, EnvironmentFailed, Scope.Scope> =>
-      startEnvironment(spec, { cwd, root, keep: options.keep, signal: run.signal, log: run.log }).pipe(
+      startEnvironment(spec, {
+        cwd,
+        root,
+        keep: options.keep,
+        signal: run.signal,
+        log: run.log,
+        onExit: run.died,
+      }).pipe(
         Effect.map((e) => ({
           base: e.base,
           seed: e.seed === null ? null : commandSeed(quoted(e.seed), { cwd: e.cwd, env: e.processEnv }),
@@ -216,7 +233,7 @@ export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<Env
  */
 export const enterEnvironment = (
   port: EnvironmentPort,
-  run: { signal: AbortSignal; outDir: string; world: VerifyWorld },
+  run: { signal: AbortSignal; died: (failure: EnvironmentFailed) => void; outDir: string; world: VerifyWorld },
 ): Effect.Effect<StartedEnvironment | number, never, Scope.Scope> =>
   Effect.gen(function* () {
     const envLog: string[] = []
@@ -228,6 +245,7 @@ export const enterEnvironment = (
     )
     const started = yield* port({
       signal: run.signal,
+      died: run.died,
       log: (line) => {
         envLog.push(line)
         if (!line.startsWith('[')) run.world.err(line)
@@ -307,11 +325,23 @@ export function verifyRun(
       // closes its use case, its context (saving the trace) and the browser through this scope. Installed before
       // the environment starts: before this point Ctrl+C takes Node's default and a detached group outlives it.
       const abort = new AbortController()
+      // SIGTERM and SIGHUP too: Node's default for them ends the process without closing this scope.
       const onSignal = (): void => abort.abort()
+      const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
       yield* Effect.acquireRelease(
-        Effect.sync(() => process.on('SIGINT', onSignal)),
-        () => Effect.sync(() => process.off('SIGINT', onSignal)),
+        Effect.sync(() => {
+          for (const s of signals) process.on(s, onSignal)
+        }),
+        () =>
+          Effect.sync(() => {
+            for (const s of signals) process.off(s, onSignal)
+          }),
       )
+      let died: EnvironmentFailed | null = null
+      const onDied = (failure: EnvironmentFailed): void => {
+        died = failure
+        abort.abort()
+      }
 
       const browser = yield* launchBrowser().pipe(Effect.result)
       if (browser._tag === 'Failure') {
@@ -322,7 +352,7 @@ export function verifyRun(
       let base = options.base ?? ''
       let seedPort: Seed | null = options.seed === null ? null : commandSeed(options.seed)
       if (port !== null) {
-        const started = yield* enterEnvironment(port, { signal: abort.signal, outDir, world })
+        const started = yield* enterEnvironment(port, { signal: abort.signal, died: onDied, outDir, world })
         if (typeof started === 'number') return started
         base = started.base
         seedPort = started.seed
@@ -402,6 +432,13 @@ export function verifyRun(
       if (summary.end === 'unreachable') world.err(`base not reachable: ${base}`)
       world.log(`results: ${path}`)
       world.log(`npx allure serve ${path}`)
+      // The application ended under the run: whatever the use cases said was said about a dead or wrong server.
+      const gone = died as EnvironmentFailed | null
+      if (gone !== null) {
+        world.err(`environment failure: ${gone.step} — ${gone.message}`)
+        if (gone.tail !== '') world.err(gone.tail)
+        return 2
+      }
       return exitCodeOf(summary)
     }),
   )

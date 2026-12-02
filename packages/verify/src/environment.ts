@@ -47,6 +47,8 @@ export interface StartOptions {
   /** Keep `{tmp}` instead of removing it at stop. */
   keep?: boolean
   signal?: AbortSignal
+  /** Called when `start`'s process ends after the environment was handed over: the application is gone. */
+  onExit?: (failure: EnvironmentFailed) => void
   /** Every line of every step's output, as `[step] line`; and the stop's own notes. */
   log?: (line: string) => void
   /** The names of the variables to carry from this process; the default is `PATH HOME TMPDIR LANG USER LOGNAME`. */
@@ -286,6 +288,14 @@ export const startEnvironment = (
 
     const startTail = new Tail()
     let exit: { code: number | null } | null = null
+    let handedOver = false
+    const exitFailure = (code: number | null, where: string): EnvironmentFailed =>
+      new EnvironmentFailed({
+        step: 'start',
+        message: `start exited ${code === null ? 'on a signal' : code} ${where}`,
+        tail: startTail.tail(),
+        interrupted: false,
+      })
     const child: ChildProcess = yield* Effect.acquireRelease(
       Effect.sync(() => {
         const c = spawn('sh', ['-c', expand(spec.start, vars)], {
@@ -304,6 +314,7 @@ export const startEnvironment = (
         c.once('error', (e) => startTail.push(`${e.message}\n`))
         c.once('close', (code) => {
           exit = { code }
+          if (handedOver) options.onExit?.(exitFailure(code, 'while the run was using it'))
         })
         return c
       }),
@@ -328,17 +339,8 @@ export const startEnvironment = (
           new EnvironmentFailed({ step: 'ready', message: 'interrupted', tail: startTail.tail(), interrupted: true }),
         )
       }
-      if (exit !== null) {
-        const code = (exit as { code: number | null }).code
-        return yield* Effect.fail(
-          new EnvironmentFailed({
-            step: 'start',
-            message: `start exited ${code === null ? 'on a signal' : code} before ready answered`,
-            tail: startTail.tail(),
-            interrupted: false,
-          }),
-        )
-      }
+      if (exit !== null)
+        return yield* Effect.fail(exitFailure((exit as { code: number | null }).code, 'before ready answered'))
       const answered = yield* Effect.tryPromise({
         try: () => fetch(ready, { signal: AbortSignal.timeout(2_000), redirect: 'manual' }),
         catch: (e) => e,
@@ -346,7 +348,15 @@ export const startEnvironment = (
         Effect.map(() => true),
         Effect.catch(() => Effect.succeed(false)),
       )
-      if (answered) break
+      if (answered) {
+        // An answer is only the application's if `start` is still running once it has had a moment to lose a
+        // port race (EADDRINUSE): whoever answered may be another process, so exit during or just after the
+        // request fails the start.
+        yield* Effect.sleep(300)
+        if (exit !== null)
+          return yield* Effect.fail(exitFailure((exit as { code: number | null }).code, 'as ready answered'))
+        break
+      }
       if (Date.now() >= deadline) {
         return yield* Effect.fail(
           new EnvironmentFailed({
@@ -360,6 +370,7 @@ export const startEnvironment = (
       yield* Effect.sleep(500)
     }
 
+    handedOver = true
     return {
       base,
       seed: spec.seed === undefined ? null : resolve(options.root, spec.seed),

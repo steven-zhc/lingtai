@@ -78,7 +78,12 @@ describe('an environment is stopped on every exit', () => {
     await rm(dir, { recursive: true, force: true })
   })
   const enter = (events: string[], w: ReturnType<typeof world>['w'], fail?: EnvironmentFailed) =>
-    enterEnvironment(fakePort(events, fail), { signal: new AbortController().signal, outDir: dir, world: w })
+    enterEnvironment(fakePort(events, fail), {
+      signal: new AbortController().signal,
+      died: () => {},
+      outDir: dir,
+      world: w,
+    })
 
   it('after a green body', async () => {
     const events: string[] = []
