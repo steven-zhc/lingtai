@@ -709,7 +709,7 @@ const openPrFix = (input: {
         yield* recordPrFixOpened(project, n, { headSha: target, issue }, ports.store).pipe(
           Effect.mapError(failedAt('create')),
         )
-        // A refusal here would leave the issue unrecorded and unreconciled: the marker lookup on the next sweep finds it.
+        // A refusal here would leave the issue unrecorded and unreconciled: the marker lookup on Check again finds it.
         const recorded = (yield* readPr(project, n, ports.store).pipe(Effect.mapError(failedAt('create'))))?.prFixes[
           target
         ]?.issue
