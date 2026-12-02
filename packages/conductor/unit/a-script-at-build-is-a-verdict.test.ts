@@ -22,6 +22,7 @@ import { StepMap } from '@lingtai/recipe'
 import { Cause, Effect, Fiber } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { interruptedReasonOf } from '../src/conduct.ts'
 import {
   runAttemptEffect,
   attemptPortsFrom,
@@ -266,6 +267,8 @@ describe('the ticket’s script at build', () => {
       expect(Cause.hasInterruptsOnly(exit.cause)).toBe(false)
       expect(JSON.stringify(Cause.pretty(exit.cause))).toContain('AcceptanceLooked not recorded: log said no')
     }
+    // The conductor's release is the only record that outlives the run: it names the refusal, not just the abort.
+    expect(interruptedReasonOf(exit)).toContain('the run was interrupted; AcceptanceLooked not recorded: log said no')
   })
 
   it('red twice is BuildRed and a fix round whose brief carries the failing line', async () => {

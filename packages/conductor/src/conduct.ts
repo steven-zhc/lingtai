@@ -878,6 +878,19 @@ function approvalOf(
 const causeText = (cause: unknown): string =>
   cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : 'no explanation was given'
 
+/**
+ * What the release says when the pass was cut off: an interruption whose cause also carries a defect (an observation
+ * the log refused while the caller aborted, #1649) names it, since the release is all that outlives the run.
+ */
+export function interruptedReasonOf(exit: Exit.Exit<unknown, unknown>): string {
+  const lost = Exit.isFailure(exit)
+    ? exit.cause.reasons
+        .filter(Cause.isDieReason)
+        .map((r) => (r.defect instanceof Error ? r.defect.message : String(r.defect)))
+    : []
+  return lost.length === 0 ? 'the run was interrupted' : `the run was interrupted; ${lost.join('; ')}`
+}
+
 export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, never, Repo | AgentHost> {
   const run: Effect.Effect<RunOnceResult, never, Repo | AgentHost> = Effect.gen(function* () {
     // Asked for, not threaded through, which is the half of 0023 the `RunPorts`
@@ -7085,7 +7098,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       }),
       // A run that was interrupted still has to give the item back. `release` is
       // idempotent, so the paths above that already released are unaffected.
-      Effect.ensuring(
+      // The exit is read too: an interruption whose cause carries a defect (an observation the log refused while the
+      // caller aborted, #1649) says so in the release, because the claim's own record is all that outlives the run.
+      Effect.onExit((exit) =>
         Effect.gen(function* () {
           // Interrupted while a step waited to be redone: the next claim redoes it and quotes what it was to (#1398).
           // A stream that cannot be read is not a stream with no redo in it: the read is asked again, and where it
@@ -7102,7 +7117,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           }
           const pending = continuableRedoOf(events.success)
           yield* release(
-            'the run was interrupted',
+            interruptedReasonOf(exit),
             pending === null ? null : { _tag: 'StepRedoPending', runId, step: pending.step },
           )
         }),
