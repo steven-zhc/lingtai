@@ -288,6 +288,8 @@ export function TaskBody({
             whole={whole}
             events={events}
             eventCount={task.events}
+            attemptsShown={task.runs.map((r) => r.attempt)}
+            fallback={defaultTabOf(task.standing, task.runs)}
             record={
               task.runs.length === 0 ? null : (
                 <section className="record" data-rank="record">

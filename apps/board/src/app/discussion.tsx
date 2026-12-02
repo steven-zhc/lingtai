@@ -55,8 +55,10 @@ import type { TriageStatus, WaitReason } from '@lingtai/domain/wait'
  * that did not happen is worse than no result, so every action reverts on
  * refusal and says the server's own sentence.
  */
+import { useSelectedLayoutSegments } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition } from 'react'
 
+import { shownAttemptOf, type TabKey } from '@/lib/tabs'
 import type { DiscussionView, StandingState } from '@/lib/task'
 
 import { askDiscussion, concludeChat } from './actions.ts'
@@ -433,45 +435,23 @@ export function discussionContext(
 }
 
 /**
- * The example question in the empty box: about the state the page is in, and
- * naming only an attempt that exists (0118 §2). `attempt` is the attempt that
- * produced the state and is null when none has; a queued ticket's next attempt
- * is `attempts + 1`, never `attempt`.
+ * The example question in the empty box: about the attempt the stepper shows, and naming only an attempt that
+ * exists (0118 §2). `shown` is null when there is none, or the URL names one that does not exist (#1656).
  */
-export function askPlaceholder({
-  state,
-  attempt,
-  attempts,
-  reason,
-}: {
-  state: StandingState
-  attempt: number | null
-  attempts: number
-  reason: WaitReason | null
-}): string {
-  if (state === 'closed') return 'why was this ticket closed?'
-  if (state === 'queued') return `what will Attempt ${attempts + 1} change first?`
-  if (state === 'blocked' && reason?._tag === 'OwnQuestion') return 'what does the code say about this question?'
-  if (attempt === null) return 'what is this ticket asking for?'
-  switch (state) {
-    case 'running':
-      return `what is Attempt ${attempt} doing now?`
-    case 'blocked':
-      return `why did Attempt ${attempt} stop?`
-    case 'approved':
-      return `what will Attempt ${attempt} do once it continues?`
-    case 'landed':
-      return `what did Attempt ${attempt} change?`
-    case 'satisfied':
-      return `what on the base satisfied this ticket?`
-  }
+export function askPlaceholder(shown: number | null): string {
+  return shown === null ? 'ask about this ticket…' : `ask about attempt ${shown}…`
+}
+
+/** The attempt a new question carries: a chat already open keeps its own, else the one the stepper shows (#1656). */
+export function questionAttempt(open: { attempt: number | null } | null, shown: number | null): number | null {
+  return open === null ? shown : open.attempt
 }
 
 export function Discussion({
   taskId,
   state,
-  attempt,
-  attempts,
+  attemptsShown,
+  fallback,
   reason = null,
   triageStatus = null,
   discussions,
@@ -482,10 +462,10 @@ export function Discussion({
   taskId: string
   /** The state the page is in; the example question follows it. */
   state: StandingState
-  /** How many attempts there have been, so a queued page can name the next. */
-  attempts: number
-  /** The attempt a new question is about — the newest one, or null. */
-  attempt: number | null
+  /** The attempts the record has, so the one the URL names can be checked against them. */
+  attemptsShown: number[]
+  /** The attempt the bare page opens on; the stepper's own fallback. */
+  fallback: TabKey | null
   reason?: WaitReason | null
   triageStatus?: TriageStatus | null
   discussions: DiscussionView[]
@@ -542,6 +522,9 @@ export function Discussion({
   // question when there is none open, which is why there is no New button: the
   // box is the New button.
   const open = discussions.find((d) => d.held === null) ?? null
+  // The attempt the stepper shows, read where the stepper reads it: the layout does not re-render on a soft
+  // navigation, so the child segment is known only here on the client (#1656). Null outside a router.
+  const asking = shownAttemptOf(useSelectedLayoutSegments(), attemptsShown, fallback)
   const echoed = echoing(discussions, echo)
   const context = discussionContext(reason, triageStatus)
   const compact = !expanded && question === '' && open === null && echoed === null && reason?._tag === 'SignoffRequired'
@@ -642,7 +625,7 @@ export function Discussion({
     run(() =>
       askDiscussion({
         taskId,
-        attempt: open?.attempt ?? attempt,
+        attempt: questionAttempt(open, asking),
         question,
         ...(open === null ? {} : { chatId: open.chatId }),
       }),
@@ -867,8 +850,9 @@ export function Discussion({
                   ask,
                 )
               }
-              placeholder={open === null ? askPlaceholder({ state, attempt, attempts, reason }) : 'ask a follow-up'}
+              placeholder={open === null ? askPlaceholder(asking) : 'ask a follow-up'}
             />
+            {open === null && asking !== null ? <p className="chatheld">follows the stepper</p> : null}
             <div className="btnrow">
               <button className={pri} disabled={!canAsk(busy, question)} onClick={ask}>
                 {busy ? 'asking…' : 'Ask'}
