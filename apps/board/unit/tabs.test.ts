@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { attemptTabPath, ticketPanelPath } from '../src/lib/paths.ts'
-import { attemptOfSegment, defaultTabOf, chipClass, stepperOf, tabOfFragment } from '../src/lib/tabs.ts'
+import { attemptOfSegment, defaultTabOf, chipClass, shownAttemptOf, stepperOf, tabOfFragment } from '../src/lib/tabs.ts'
 import { relativeTo } from '../src/lib/task.ts'
 
 const runs = (n: number) => Array.from({ length: n }, (_, i) => ({ attempt: i + 1 }))
@@ -75,6 +75,25 @@ describe('the attempt stepper (#1654)', () => {
     expect(chipClass('running')).toBe('run')
     expect(chipClass('claimed')).toBe('run')
     expect(chipClass('awaiting')).toBe('hold')
+  })
+})
+
+describe('the attempt Discussion asks about (#1656)', () => {
+  const attempts = [1, 2, 3]
+  const fallback = defaultTabOf({ state: 'blocked', deciding: { attempt: 2 } }, runs(3))
+
+  it('is the one the URL names', () => {
+    expect(shownAttemptOf(['attempt', '2'], attempts, { attempt: 3 })).toBe(2)
+  })
+
+  it('is the default attempt on the bare page', () => {
+    expect(shownAttemptOf([], attempts, fallback)).toBe(2)
+    expect(shownAttemptOf(null, attempts, fallback)).toBe(2)
+  })
+
+  it('is null for an attempt that does not exist, and when there are none', () => {
+    expect(shownAttemptOf(['attempt', '9'], attempts, fallback)).toBeNull()
+    expect(shownAttemptOf([], [], null)).toBeNull()
   })
 })
 

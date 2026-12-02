@@ -96,3 +96,22 @@ export function tabOfFragment(hash: string): TabKey | 'whole' | 'default' | null
 export function attemptOfSegment(n: string): number | null {
   return /^[1-9]\d*$/.test(n) && Number.isSafeInteger(Number(n)) ? Number(n) : null
 }
+
+/** The tab the router has selected, from the child segments under the ticket layout; the default's key at `/p/<project>/ticket/<n>`. */
+export function selectedOf(segments: readonly string[] | null, fallback: TabKey | null): TabKey | null {
+  const [kind, n] = segments ?? []
+  const attempt = kind === 'attempt' && n !== undefined ? attemptOfSegment(n) : null
+  return attempt === null ? fallback : { attempt }
+}
+
+/**
+ * The attempt the stepper shows: the one the URL names when it exists, the default on the bare page, and null
+ * when there is none or the one named does not exist (0118 §2) — the same rule the stepper draws by.
+ */
+export function shownAttemptOf(
+  segments: readonly string[] | null,
+  attempts: readonly number[],
+  fallback: TabKey | null,
+): number | null {
+  return stepperOf({ attempts, selected: selectedOf(segments, fallback) }).chosen
+}
