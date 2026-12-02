@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { RECIPE_PATH, resolveRecipe, verifyOf } from '../src/index.ts'
+import { RECIPE_PATH, acceptanceOn, resolveRecipe, verifyOf } from '../src/index.ts'
 
 const BASE = `
 version: 2
@@ -66,6 +66,8 @@ describe('the verify block', () => {
       environments: {},
     })
     expect(verifyOf(r.recipe).scripts).toBe('e2e/tickets/{{issue}}.md')
+    expect(acceptanceOn(bare.recipe)).toBe(false)
+    expect(acceptanceOn(r.recipe)).toBe(true)
   })
 
   it('leaves the hash of a recipe without the block where it was', async () => {
