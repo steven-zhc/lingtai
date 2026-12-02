@@ -107,3 +107,10 @@ describe('the figures and ticket panels (#1515)', () => {
     }
   })
 })
+
+describe('the events panel in the right column', () => {
+  it('stacks its rows by its own selector, since the column is 360px at every viewport above the stack breakpoint', () => {
+    expect(css).toMatch(/\n\.tevents \.history summary \{ grid-template-columns: 1rem 1fr;/)
+    expect(css).toContain('\n.tevents .history summary > span { grid-column: 2; }')
+  })
+})

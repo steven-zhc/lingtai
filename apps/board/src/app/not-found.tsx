@@ -14,11 +14,11 @@ import Link from 'next/link'
 import { connection } from 'next/server'
 
 import { readRegistered } from '@/lib/locks.ts'
-import { attemptTabPath, homePath, sandboxTabPath, ticketPath } from '@/lib/paths'
+import { attemptTabPath, homePath, ticketPath } from '@/lib/paths'
 import { ALL_PARAM } from '@/lib/remember'
 
 import { type AddressKind, addressKind } from '../lib/address-kind.ts'
-import { PATH_HEADER, projectNamed, SEARCH_HEADER } from '../lib/address.ts'
+import { PATH_HEADER, projectNamed } from '../lib/address.ts'
 import { Bar } from './bar.tsx'
 import { ErrorPage } from './error-page.tsx'
 import { ProjectLink } from './project-link.tsx'
@@ -43,7 +43,7 @@ async function wordsFor(a: Exclude<AddressKind, { kind: 'other' }>): Promise<Wor
       explanation: 'Ticket numbers are whole numbers from 1.',
       primary: tickets,
     }
-  const asked = a.kind === 'attempt' ? a.attempt : a.kind === 'sandbox' ? a.attempt : null
+  const asked = a.kind === 'attempt' ? a.attempt : null
   const title =
     a.kind === 'attempt-segment'
       ? 'No attempt at this address'
@@ -62,9 +62,6 @@ async function wordsFor(a: Exclude<AddressKind, { kind: 'other' }>): Promise<Wor
       primary: { href: attemptTabPath({ project: a.project, issue: a.n }, asked), label: `Attempt ${asked}` },
     }
   const has = `Ticket #${a.n} has ${plural(log.claims, 'attempt')}.`
-  const target = { project: a.project, issue: a.n }
-  if (a.kind === 'sandbox' && asked === null)
-    return { title, explanation: has, primary: { href: sandboxTabPath(target), label: 'Sandbox' } }
   return { title, explanation: has, primary: ticket }
 }
 
@@ -75,7 +72,7 @@ export default async function NotFound() {
   const seen = await headers()
   const address = seen.get(PATH_HEADER)
   const named = projectNamed(address)
-  const kind = addressKind(address, seen.get(SEARCH_HEADER))
+  const kind = addressKind(address)
   const names = await readRegistered().then(
     (projects) => projects.map((p) => p.project).filter((p): p is string => p !== null),
     () => null,

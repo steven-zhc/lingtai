@@ -40,7 +40,7 @@ import { kindDot } from '@/lib/kind-colour'
 import { everyPaused, type LockMap, lockMap } from '@/lib/lock-marks.ts'
 import { readControlOnce, readProjectLocks, readRegistered } from '@/lib/locks.ts'
 import { modeMarks } from '@/lib/mode-mark.ts'
-import { historyPath, landedLink, prPath, recipePath, ticketPath } from '@/lib/paths'
+import { landedLink, prPath, recipePath, ticketPanelPath, ticketPath } from '@/lib/paths'
 import { elapsed } from '@/lib/progress'
 import { placeViewsOf, readLandedWhere } from '@/lib/prs.ts'
 import { currentReport, reportHref, reportQuery } from '@/lib/report'
@@ -321,7 +321,7 @@ export function Card({
           does not carry it. */}
       {card.system ? (
         <p className="system-line" data-testid="system-line">
-          <Link href={`${historyPath(card.taskId)}?events=1`}>
+          <Link href={ticketPanelPath(card.taskId, 'events')}>
             {[
               card.system.because === null ? card.system.action : `${card.system.because}; ${card.system.action}`,
               card.system.bound,
