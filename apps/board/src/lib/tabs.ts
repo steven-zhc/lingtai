@@ -1,7 +1,7 @@
 /**
- * The task page's record is one tab per attempt, newest first (0118 §2, #885); the whole ticket and its events
- * open in the right column. This is the pure half of it: which tab opens by default, and which attempts get a tab of their own.
- * No React and no reads, so the layout, the pages and the tab row share one
+ * The task page's record is one attempt at a time, chosen with a stepper (0118 §2, #885, #1654); the whole ticket and its events
+ * open in the right column. This is the pure half of it: which attempt opens by default, and the stepper's rules.
+ * No React and no reads, so the layout, the pages and the stepper share one
  * implementation of each rule.
  */
 
@@ -30,31 +30,53 @@ export function defaultTabOf(
   return newest === undefined ? null : { attempt: newest.attempt }
 }
 
-/** How many of the newest attempts always get a tab. */
-export const NEWEST_TABS = 3
+/** How many attempts get a chip of their own; the older ones are folded into *earlier* (0118 §2). */
+export const CHIPS_SHOWN = 9
+
+export interface Stepper {
+  /** The chosen attempt, or null when none is chosen or the one named does not exist. */
+  chosen: number | null
+  /** The attempt `←` goes to, in the whole list, folded attempts included; null at the oldest or when none is chosen. */
+  prev: number | null
+  /** The attempt `→` goes to; null at the newest or when none is chosen. */
+  next: number | null
+  /** The chips drawn, oldest at the left. */
+  shown: number[]
+  /** The attempts folded into *earlier*, oldest first. */
+  earlier: number[]
+  /** The chosen attempt when it is folded: one more chip, directly after *earlier*. */
+  extra: number | null
+}
 
 /**
- * Which attempts get a tab of their own, and which are under *earlier
- * attempts*: the three newest, the one the page is deciding on, and the one
- * open. Both lists are newest first.
+ * The attempt stepper's rules (0118 §2): chips run oldest to newest, the nine newest are drawn and the rest
+ * are folded, and the arrows step by one through the whole list, folded attempts too.
  */
-export function visibleAttempts({
-  attempts,
-  deciding,
-  selected,
-}: {
-  attempts: readonly number[]
-  deciding: number | null
-  selected: TabKey | null
-}): { shown: number[]; earlier: number[] } {
-  const newestFirst = [...attempts].sort((a, b) => b - a)
-  const keep = new Set(newestFirst.slice(0, NEWEST_TABS))
-  if (deciding !== null) keep.add(deciding)
-  if (selected !== null) keep.add(selected.attempt)
+export function stepperOf({ attempts, selected }: { attempts: readonly number[]; selected: TabKey | null }): Stepper {
+  const all = [...attempts].sort((a, b) => a - b)
+  const at = selected === null ? -1 : all.indexOf(selected.attempt)
+  const fold = Math.max(0, all.length - CHIPS_SHOWN)
+  const chosen = at < 0 ? null : all[at]!
   return {
-    shown: newestFirst.filter((n) => keep.has(n)),
-    earlier: newestFirst.filter((n) => !keep.has(n)),
+    chosen,
+    prev: at > 0 ? all[at - 1]! : null,
+    next: at >= 0 && at < all.length - 1 ? all[at + 1]! : null,
+    shown: all.slice(fold),
+    earlier: all.slice(0, fold),
+    extra: at >= 0 && at < fold ? all[at]! : null,
   }
+}
+
+/**
+ * The colour of an attempt's chip and of its state in the stepper: the pill's own classes. A running (or
+ * claimed) attempt is `run`, which `attempt-tab.tsx`'s `outcomeClass` does not give it. Kept here so the
+ * client component never imports that file's server-only graph.
+ */
+export function chipClass(state: string): 'pass' | 'fail' | 'run' | 'hold' {
+  if (state === 'failed') return 'fail'
+  if (state === 'finished') return 'pass'
+  if (state === 'running' || state === 'claimed') return 'run'
+  return 'hold'
 }
 
 /**

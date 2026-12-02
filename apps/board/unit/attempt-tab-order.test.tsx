@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { AttemptTab } from '../src/app/attempt-tab.tsx'
-import { RecordTabRow } from '../src/app/record-tab-row.tsx'
+import { AttemptStepper } from '../src/app/record-tab-row.tsx'
 import type { AttemptTabDetail, AttemptView, StandingView } from '../src/lib/task.ts'
 
 const run = (attempt: number, over: Partial<AttemptView> = {}): AttemptView =>
@@ -114,40 +114,103 @@ describe("an attempt's tab (#885)", () => {
   })
 })
 
-describe('the tab row', () => {
-  const facts = (n: number) =>
-    Array.from({ length: n }, (_, i) => ({ attempt: i + 1, outcome: 'finished', cost: '$4.38' }))
-  const row = (n: number, deciding: number | null, fallback: number | null) =>
+describe('the stepper', () => {
+  const facts = (n: number, outcomes: Record<number, string> = {}) =>
+    Array.from({ length: n }, (_, i) => ({
+      attempt: i + 1,
+      outcome: outcomes[i + 1] ?? 'finished',
+      cost: '$4.38',
+      time: '9m00s',
+    }))
+  const stepper = (n: number, fallback: number | null, outcomes: Record<number, string> = {}) =>
     renderToStaticMarkup(
-      <RecordTabRow
+      <AttemptStepper
         taskId="ticket-lingtai-885"
-        attempts={facts(n)}
-        deciding={deciding}
+        attempts={facts(n, outcomes)}
         fallback={fallback === null ? null : { attempt: fallback }}
       />,
     )
+  const base = '/p/lingtai/ticket/885/attempt/'
+  /** The one `<a>` whose href is `path`. */
+  const anchor = (html: string, path: string) =>
+    [...html.matchAll(/<a [^>]*>/g)].map((m) => m[0]).find((a) => a.includes(`href="${path}"`))
 
-  it('marks the default tab selected at /p/<project>/ticket/<n>, where the router names none', () => {
-    const html = row(3, null, 3)
-    expect(html).toMatch(
-      /href="\/p\/lingtai\/ticket\/885\/attempt\/3"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/p\/lingtai\/ticket\/885\/attempt\/3"/,
-    )
+  it('marks the chosen chip current, and only that one, where the router names none', () => {
+    const html = stepper(3, 3)
     expect(html.match(/aria-current="page"/g)).toHaveLength(1)
+    expect(anchor(html, `${base}3`)).toContain('aria-current="page"')
+    expect(anchor(html, `${base}3`)).toContain('class="chip pass"')
   })
 
-  it('labels a tab with its outcome and cost', () => {
-    const html = row(1, null, 1)
-    expect(html).toContain('Attempt 1')
-    expect(html).toContain('finished · $4.38')
-    expect(html).not.toContain('events')
+  it('draws a chip per attempt, oldest first, coloured by its outcome', () => {
+    const html = stepper(3, 3, { 1: 'failed', 2: 'failed', 3: 'running' })
+    expect(anchor(html, `${base}1`)).toContain('class="chip fail"')
+    expect(anchor(html, `${base}2`)).toContain('class="chip fail"')
+    expect(anchor(html, `${base}3`)).toContain('class="chip run"')
+    const chips = html.slice(html.indexOf('class="chips"'))
+    expect(chips.indexOf(`${base}1"`)).toBeLessThan(chips.indexOf(`${base}3"`))
   })
 
-  it('puts attempts beyond the three newest, the deciding one apart, under earlier attempts', () => {
-    const html = row(6, 2, 6)
-    expect(html.indexOf('Attempt 2')).toBeLessThan(html.indexOf('Earlier attempts'))
-    const earlier = html.slice(html.indexOf('Earlier attempts'))
-    expect(earlier).toContain('Attempt 3')
-    expect(earlier).toContain('Attempt 1')
-    expect(earlier).not.toContain('Attempt 2')
+  it('says Attempt N of M, the state, and the cost and time', () => {
+    const html = stepper(3, 3, { 3: 'running' })
+    expect(html).toMatch(/Attempt (<!-- -->)?3<span class="k"> of (<!-- -->)?3<\/span>/)
+    expect(html).toContain('<span class="what run">running</span>')
+    expect(html).toContain('$4.38 · 9m00s')
+  })
+
+  it('leaves out the time of an attempt that has none, rather than a dash', () => {
+    const html = renderToStaticMarkup(
+      <AttemptStepper
+        taskId="ticket-lingtai-885"
+        attempts={[{ attempt: 1, outcome: 'running', cost: '$1.00' }]}
+        fallback={{ attempt: 1 }}
+      />,
+    )
+    expect(html).toContain('>$1.00<')
+  })
+
+  it('links the arrows to the neighbours, and draws a disabled end as a span in the same box', () => {
+    const mid = stepper(3, 2)
+    expect(anchor(mid, `${base}1`)).toContain('aria-label="previous attempt"')
+    expect(anchor(mid, `${base}3`)).toContain('aria-label="next attempt"')
+    expect(mid).not.toContain('arr off')
+
+    const first = stepper(3, 1)
+    expect(first).toMatch(/<span class="arr off" aria-disabled="true" aria-label="previous attempt">/)
+    expect(first).not.toContain('aria-label="next attempt" aria-disabled')
+    const last = stepper(3, 3)
+    expect(last).toMatch(/<span class="arr off" aria-disabled="true" aria-label="next attempt">/)
+  })
+
+  it('draws one attempt as a line with no controls', () => {
+    const html = stepper(1, 1)
+    expect(html).not.toContain('<a')
+    expect(html).toContain('Attempt')
+    expect(html).not.toContain(' of ')
+    expect(html).toContain('finished')
+  })
+
+  it('folds the oldest of ten into earlier, a link inside a details', () => {
+    const html = stepper(10, 10)
+    const details = html.slice(html.indexOf('<details'), html.indexOf('</details>'))
+    expect(details).toContain('earlier (<!-- -->1<!-- -->)')
+    expect(anchor(details, `${base}1`)).toBeDefined()
+    expect(html.slice(html.indexOf('</details>'))).not.toContain(`${base}1"`)
+  })
+
+  it('draws a folded chosen attempt as a chip beside earlier', () => {
+    const html = stepper(10, 1)
+    const after = html.slice(html.indexOf('</details>'))
+    expect(anchor(after, `${base}1`)).toContain('aria-current="page"')
+  })
+
+  it('has no current chip and no label for an attempt that does not exist, and still draws the chips', () => {
+    const html = renderToStaticMarkup(
+      <AttemptStepper taskId="ticket-lingtai-885" attempts={facts(1)} fallback={{ attempt: 7 }} />,
+    )
+    expect(html).not.toContain('aria-current')
+    expect(html).not.toContain('class="now"')
+    expect(html.match(/arr off/g)).toHaveLength(2)
+    expect(anchor(html, `${base}1`)).toBeDefined()
   })
 })

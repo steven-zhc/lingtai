@@ -11,6 +11,7 @@ import { lockMap, type LockMap } from '@/lib/lock-marks.ts'
 import { readProjectLocks, readRegistered } from '@/lib/locks.ts'
 import { modeMarks, type ModeMark } from '@/lib/mode-mark.ts'
 import { ticketIdOf, ticketPath, ticketRefOf } from '@/lib/paths'
+import { elapsed } from '@/lib/progress'
 import { placeViewsOf } from '@/lib/prs.ts'
 import { sandboxStates, type SandboxState } from '@/lib/sandbox-state.ts'
 import { billText, billTitle, spendChip } from '@/lib/spend'
@@ -25,7 +26,7 @@ import { FooterFetched } from '../../../../footer-fetched'
 import { Follow, Following } from '../../../../live.tsx'
 import { PlaceLine, viewsFor, type PlaceView } from '../../../../place-line.tsx'
 import { filterSummary, filterTitle, ProjectRows } from '../../../../projects.tsx'
-import { LegacyFragment, RecordTabRow } from '../../../../record-tab-row.tsx'
+import { AttemptStepper, LegacyFragment } from '../../../../record-tab-row.tsx'
 import { DeferredStanding, detailClass } from '../../../../standing.tsx'
 
 /**
@@ -290,17 +291,17 @@ export function TaskBody({
             record={
               task.runs.length === 0 ? null : (
                 <section className="record" data-rank="record">
-                  <RecordTabRow
+                  <AttemptStepper
                     taskId={task.taskId}
                     attempts={task.runs.map((r) => ({
                       attempt: r.attempt,
                       outcome: r.outcome.state,
                       cost: billText(r.costUsd, { width: 'word' }),
+                      time: r.durationMs === null ? undefined : elapsed(r.durationMs),
                       costTitle: [`${billText(r.costUsd)}`, billTitle(r.costUsd)]
                         .filter((x): x is string => x !== undefined)
                         .join('\n'),
                     }))}
-                    deciding={task.standing.state === 'blocked' ? (task.standing.deciding?.attempt ?? null) : null}
                     fallback={defaultTabOf(task.standing, task.runs)}
                   />
                   <div className="rbody">{children}</div>

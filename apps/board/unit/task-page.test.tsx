@@ -496,7 +496,7 @@ function arrangement(html: string): string {
     if (mark[1] === 'record') {
       return {
         group,
-        line: `record: ${[...chunk.matchAll(/class="rname">([^<]+)</g)].map((m) => m[1]).join(' · ')}`,
+        line: `record: ${[...chunk.matchAll(/class="now">([^<]+)</g)].map((m) => m[1]).join(' · ')}`,
       }
     }
     const text = chunk

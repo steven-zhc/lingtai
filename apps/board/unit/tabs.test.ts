@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { attemptTabPath, ticketPanelPath } from '../src/lib/paths.ts'
-import { attemptOfSegment, defaultTabOf, tabOfFragment, visibleAttempts } from '../src/lib/tabs.ts'
+import { attemptOfSegment, defaultTabOf, chipClass, stepperOf, tabOfFragment } from '../src/lib/tabs.ts'
 import { relativeTo } from '../src/lib/task.ts'
 
 const runs = (n: number) => Array.from({ length: n }, (_, i) => ({ attempt: i + 1 }))
@@ -23,31 +23,58 @@ describe('the default tab (#885)', () => {
   })
 })
 
-describe('which attempts get a tab of their own', () => {
-  const all = [1, 2, 3, 4, 5, 6, 7]
+describe('the attempt stepper (#1654)', () => {
+  const n = (k: number) => Array.from({ length: k }, (_, i) => i + 1)
 
-  it('gives every attempt a tab up to three', () => {
-    expect(visibleAttempts({ attempts: [1, 2, 3], deciding: null, selected: null })).toEqual({
-      shown: [3, 2, 1],
-      earlier: [],
-    })
+  it('draws every attempt up to nine, oldest first, and folds none', () => {
+    const got = stepperOf({ attempts: n(9), selected: { attempt: 9 } })
+    expect(got.shown).toEqual(n(9))
+    expect(got.earlier).toEqual([])
+    expect(got.extra).toBeNull()
   })
 
-  it('shows the three newest, and puts the rest under earlier attempts', () => {
-    expect(visibleAttempts({ attempts: all, deciding: null, selected: null })).toEqual({
-      shown: [7, 6, 5],
-      earlier: [4, 3, 2, 1],
-    })
+  it('folds the oldest of ten into earlier', () => {
+    const got = stepperOf({ attempts: n(10), selected: { attempt: 10 } })
+    expect(got.shown).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(got.earlier).toEqual([1])
+    expect(got.extra).toBeNull()
   })
 
-  it('keeps the deciding attempt and the open one even when older, at most five', () => {
-    const got = visibleAttempts({ attempts: all, deciding: 2, selected: { attempt: 4 } })
-    expect(got.shown).toEqual([7, 6, 5, 4, 2])
-    expect(got.earlier).toEqual([3, 1])
+  it('does not keep the deciding attempt: only the nine newest, and the chosen one', () => {
+    const got = stepperOf({ attempts: n(12), selected: { attempt: 12 } })
+    expect(got.earlier).toEqual([1, 2, 3])
   })
 
-  it('does not count the same attempt twice', () => {
-    expect(visibleAttempts({ attempts: all, deciding: 7, selected: { attempt: 6 } }).shown).toEqual([7, 6, 5])
+  it('draws a folded chosen attempt as one more chip', () => {
+    const got = stepperOf({ attempts: n(10), selected: { attempt: 1 } })
+    expect(got.extra).toBe(1)
+    expect(got.chosen).toBe(1)
+    expect(got.shown).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10])
+  })
+
+  it('steps by one through the list: both ends are disabled, and the fold is crossed', () => {
+    expect(stepperOf({ attempts: n(3), selected: { attempt: 1 } })).toMatchObject({ prev: null, next: 2 })
+    expect(stepperOf({ attempts: n(3), selected: { attempt: 3 } })).toMatchObject({ prev: 2, next: null })
+    expect(stepperOf({ attempts: n(10), selected: { attempt: 2 } })).toMatchObject({ prev: 1, next: 3 })
+    expect(stepperOf({ attempts: n(10), selected: { attempt: 1 } })).toMatchObject({ prev: null, next: 2 })
+  })
+
+  it('steps by position, not by number, when attempts are not contiguous', () => {
+    expect(stepperOf({ attempts: [1, 4, 7], selected: { attempt: 4 } })).toMatchObject({ prev: 1, next: 7 })
+  })
+
+  it('has no chosen attempt, and no arrows, for one that does not exist or none', () => {
+    const missing = stepperOf({ attempts: n(3), selected: { attempt: 9 } })
+    expect(missing).toMatchObject({ chosen: null, prev: null, next: null, extra: null, shown: [1, 2, 3] })
+    expect(stepperOf({ attempts: n(3), selected: null }).chosen).toBeNull()
+  })
+
+  it('colours a chip by its outcome, a running attempt in the running colour', () => {
+    expect(chipClass('failed')).toBe('fail')
+    expect(chipClass('finished')).toBe('pass')
+    expect(chipClass('running')).toBe('run')
+    expect(chipClass('claimed')).toBe('run')
+    expect(chipClass('awaiting')).toBe('hold')
   })
 })
 
