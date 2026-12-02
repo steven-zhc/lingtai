@@ -353,8 +353,10 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           Cause.hasInterrupts(cause)
             ? Effect.failCause(cause)
             : Effect.succeed(
-                environmentFailure(
-                  `the acceptance run failed: ${(Cause.squash(cause) as Error)?.message ?? String(Cause.squash(cause))}`,
+                withLost(
+                  environmentFailure(
+                    `the acceptance run failed: ${(Cause.squash(cause) as Error)?.message ?? String(Cause.squash(cause))}`,
+                  ),
                 ),
               ),
         ),

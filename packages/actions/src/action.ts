@@ -1142,6 +1142,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         }
         return true
       })
+      const lostLooks: string[] = []
       const handed: ActionContext = {
         ...handedBase,
         // An observation is not a receipt (#1649): the pass's `emit` does not keep its refusal as the pass's defect,
@@ -1162,9 +1163,10 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
                   ),
                 catch: (e) => e,
               }).pipe(Effect.result)
-              return wrote._tag === 'Success'
-                ? null
-                : `AcceptanceLooked not recorded: ${(wrote.failure as Error | undefined)?.message ?? String(wrote.failure)}`
+              if (wrote._tag === 'Success') return null
+              const said = `AcceptanceLooked not recorded: ${(wrote.failure as Error | undefined)?.message ?? String(wrote.failure)}`
+              lostLooks.push(said)
+              return said
             }),
           ),
         spentAt: (at, spent) =>
@@ -1248,6 +1250,9 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
       } else if (Cause.hasInterrupts(exit.cause)) {
         // An interruption is not a defect and is never a verdict: the pipeline
         // ends here, with no further action run and no `RunSpent` for this one.
+        // An interrupted run has no evidence to say a refused observation in, and that refusal must not vanish
+        // with it (#1649): it is raised as the pass's own, as a refused receipt is.
+        if (lostLooks.length > 0) return yield* Effect.die(new Error(lostLooks.join('\n')))
         return yield* Effect.failCause(exit.cause)
       } else {
         // An action that throws is an action that failed. The alternative is an

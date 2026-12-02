@@ -221,6 +221,18 @@ describe('the ticket’s script at build', () => {
     ])
   })
 
+  it('a refused append of an observation is not lost when the run is interrupted', async () => {
+    const { deps } = port([{ _tag: 'Interrupted', completed: [withLooks()] } as VerifyRunAnswer])
+    const { result } = await run(deps, 2, {
+      emit: (e: { type: string }) => {
+        if (e.type === 'AcceptanceLooked') throw new Error('log said no')
+      },
+    })
+    const build = result.steps.find((s) => s.step === 'build')
+    expect(build?.ending.ending).toBe('did-not-finish')
+    expect(JSON.stringify(result)).toContain('AcceptanceLooked not recorded: log said no')
+  })
+
   it('red twice is BuildRed and a fix round whose brief carries the failing line', async () => {
     const { deps, asked } = port([read(useCase('failed', 'the title says Open'))])
     const baseIsRed = vi.fn(async () => ({ notRed: 'green' as const }))
