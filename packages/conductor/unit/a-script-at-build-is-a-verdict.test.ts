@@ -29,6 +29,7 @@ import {
   type StepBodies,
   type StepEnding,
 } from '../src/run-attempt.ts'
+import { REQUEUE_THIS_ITEM } from '../src/step-outcome.ts'
 
 const context: ActionContext = { runId: 'pass-1', onSha: 'abc1234def', cwd: '/nowhere', env: {} }
 const PASSED = { verdict: 'passed' as const, evidence: 'green', findings: [] }
@@ -279,12 +280,12 @@ describe('the ticket’s script at build', () => {
     const { result, events } = await run(deps, 2)
     const build = result.steps.find((s) => s.step === 'build')!
     expect(build.ending).toMatchObject({ ending: 'never-ran', projectLocked: true })
-    expect(result.end).toEqual({ _tag: 'Requeued', cause: { _tag: 'NeverStarted', scope: 'work-item' } })
+    expect(result.end).toEqual({ _tag: 'Requeued', cause: { _tag: 'NeverStarted', scope: REQUEUE_THIS_ITEM } })
     // Nothing was judged, so no round was bought and no person was asked.
     expect(result.steps.filter((s) => s.step === 'implement')).toHaveLength(1)
     expect(buildEnded(events)[0]!.outcome.actions[0]!.result).toMatchObject({
       _tag: 'NeverStarted',
-      scope: 'work-item',
+      scope: REQUEUE_THIS_ITEM,
     })
   })
 

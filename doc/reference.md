@@ -1153,7 +1153,7 @@ failure, not a number nobody was watching.
 | `apps/cli/src/source.ts` | `work-items` ×1 |
 | `apps/site/src/app/snapshot-board.tsx` | `work-items` ×1 |
 | `packages/conductor/src/discuss.ts` | `work-item` ×2 |
-| `packages/conductor/src/run-attempt.ts` | `work-item` ×1 |
+| `packages/conductor/src/step-outcome.ts` | `work-item` ×1 |
 | `packages/conductor/src/ticket-store.ts` | `work-items` ×1 |
 | `packages/domain/src/action.ts` | `work-item` ×1 |
 | `packages/domain/src/attempt-next.ts` | `work-item` ×2 |

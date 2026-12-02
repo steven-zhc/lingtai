@@ -142,7 +142,7 @@ import { causeBoundsFor, ceilingOf, routedVisit, replyFor } from './proposed-rou
 // than over a step's actions — two functions with one name would be exactly
 // the collision #466's own header warns against (`step-outcome.ts`'s own doc
 // comment).
-import { outcomeOf as stepOutcomeOf } from './step-outcome.ts'
+import { outcomeOf as stepOutcomeOf, REQUEUE_THIS_ITEM } from './step-outcome.ts'
 
 // ------------------------------------------------------- the ten, as data ----
 
@@ -2905,7 +2905,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
     const settled: AttemptEnd =
       end ??
       (landed === null
-        ? { _tag: 'Requeued', cause: { _tag: 'NeverStarted', scope: 'work-item' } }
+        ? { _tag: 'Requeued', cause: { _tag: 'NeverStarted', scope: REQUEUE_THIS_ITEM } }
         : { _tag: 'Landed', integrated: landed })
     const outcome = outcomeOf(settled)
     record(
