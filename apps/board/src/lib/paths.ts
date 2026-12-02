@@ -58,23 +58,13 @@ function base(t: TicketTarget): string | null {
 
 export const ticketPath = (t: TicketTarget): string => base(t) ?? '/'
 
-/** The record tab, `/history`. */
-export const historyPath = (t: TicketTarget): string => `${ticketPath(t)}/history`
+/** The ticket page with one of its right-column panels open: the whole ticket (`?whole=1`) or its events (`?events=1`). */
+export const ticketPanelPath = (t: TicketTarget, panel: 'whole' | 'events'): string => `${ticketPath(t)}?${panel}=1`
 
 /** Absolute, because a relative `attempt/N` resolves to `…/attempt/attempt/N` from inside an attempt's tab. */
 export const attemptTabPath = (t: TicketTarget, attempt: number): string => `${ticketPath(t)}/attempt/${attempt}`
 
-/** `…/sandbox`, with `?attempt=<n>` to name the attempt: a link per attempt, so a reload keeps the choice. */
-export function sandboxTabPath(t: TicketTarget, attempt?: number): string {
-  const path = `${ticketPath(t)}/sandbox`
-  return attempt === undefined ? path : `${path}?attempt=${attempt}`
-}
-
-export function tabPath(t: TicketTarget, key: TabKey): string {
-  if (key === 'ticket') return historyPath(t)
-  if (key === 'sandbox') return sandboxTabPath(t)
-  return attemptTabPath(t, key.attempt)
-}
+export const tabPath = (t: TicketTarget, key: TabKey): string => attemptTabPath(t, key.attempt)
 
 /** A project's home, or all projects' (`/`) for `undefined`. */
 export const homePath = (project: string | undefined): string =>

@@ -21,7 +21,7 @@ import Link from 'next/link'
 import { Fragment, Suspense, type ReactNode } from 'react'
 
 import { personName } from '@/lib/history'
-import { attemptTabPath, historyPath, homePath, ticketPath } from '@/lib/paths'
+import { attemptTabPath, homePath, ticketPath } from '@/lib/paths'
 import type { AttemptProgress } from '@/lib/progress'
 import type { OutgoingView } from '@/lib/prompt'
 import {
@@ -474,6 +474,7 @@ import { DocumentBody } from './markdown.tsx'
 import { ObjectTitle, joinMeta, taskTone } from './object-title.tsx'
 import { OnYourBranch, SentenceUnlessPanel, WhereHeading, whereItIs } from './on-your-branch.tsx'
 import { Outgoing, OutgoingPrompt } from './outgoing.tsx'
+import { PanelToggle } from './panel-toggle.tsx'
 import { PlanStep, Rail, UNREADABLE, limits } from './rail.tsx'
 import { FollowedLog, LiveLog, RawRunLog } from './run-log.tsx'
 import { SatisfiedItems } from './satisfied-items.tsx'
@@ -767,6 +768,7 @@ function TicketContext({
   opening,
   body,
   taskId,
+  whole = null,
   pending = false,
   expectsOpening = true,
   problem = null,
@@ -774,6 +776,8 @@ function TicketContext({
   opening: ReturnType<typeof ticketOpening>
   body: string | null
   taskId: string
+  /** *The whole ticket*, opened in place (#1653): the slot's content, null while closed. */
+  whole?: ReactNode
   /** GitHub has not answered: the opening is not known yet, which is not the same as there being none. */
   pending?: boolean
   /** The claim-time body has no table: the answer will be the link, so the placeholder is the link (no jump). */
@@ -790,9 +794,9 @@ function TicketContext({
         </p>
       ) : null}
       {opening === null && (!pending || !expectsOpening) ? (
-        <Link href={historyPath(taskId)} scroll={false}>
+        <PanelToggle panel="whole" base={ticketPath(taskId)}>
           The whole ticket ↓
-        </Link>
+        </PanelToggle>
       ) : (
         <div className="tcontext">
           {pending || opening === null ? (
@@ -820,12 +824,13 @@ function TicketContext({
               ))
           )}
           <div className="tcontext-more">
-            <Link href={historyPath(taskId)} scroll={false}>
+            <PanelToggle panel="whole" base={ticketPath(taskId)}>
               The whole ticket ↓
-            </Link>
+            </PanelToggle>
           </div>
         </div>
       )}
+      {whole}
     </div>
   )
 }
@@ -968,6 +973,9 @@ export function Standing({
   taskId,
   discussions,
   record = null,
+  whole = null,
+  events = null,
+  eventCount = 0,
   totals = EMPTY_TOTALS,
   firstClaimAt = null,
   spend = CURRENT_SPEND,
@@ -1021,6 +1029,11 @@ export function Standing({
   discussions: DiscussionView[]
   /** The record, drawn by the layout and ending the left column (0118 §2); inside the tree so it shares the columns. */
   record?: ReactNode
+  /** *The whole ticket* and the ticket's events, the right column's two panels (#1653): the slots' content, null while closed. */
+  whole?: ReactNode
+  events?: ReactNode
+  /** The ticket stream's event count: the events link's fact. */
+  eventCount?: number
   /**
    * Every closed conversation's own total, already reduced — `task.totals.byPurpose.Discussion`,
    * `spend`'s Discussion rows for this ticket — so the box's meter agrees with
@@ -1394,6 +1407,7 @@ export function Standing({
           opening={null}
           body={null}
           taskId={taskId}
+          whole={whole}
           pending
           expectsOpening={standing.claimBody == null || ticketOpening(standing.claimBody) !== null}
         />
@@ -1407,6 +1421,7 @@ export function Standing({
             opening={text === null ? null : ticketOpening(text)}
             body={text}
             taskId={taskId}
+            whole={whole}
             problem={
               text === null && a.ticket.problem && !unknownOf(a)
                 ? { text: a.ticket.problem, askedGitHub: a.ticket.askedGitHub }
@@ -2192,6 +2207,14 @@ export function Standing({
               <section className="ssofar" aria-label="The ticket so far" data-rank="so-far">
                 <h2 className="sec-h">The ticket so far</h2>
                 {strip}
+                <PanelToggle
+                  panel="events"
+                  base={ticketPath(taskId)}
+                  fact={eventCount === 0 ? null : `${eventCount} event${eventCount === 1 ? '' : 's'}`}
+                >
+                  Events
+                </PanelToggle>
+                {events}
               </section>
               {/* A queued page's place is its panel, and a running page draws no *Where it is* (#917): a block with
                   nothing to say is not drawn. A team's landing, said as such (#1323): streamed, so the rest draws
