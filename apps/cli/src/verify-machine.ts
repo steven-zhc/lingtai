@@ -75,6 +75,7 @@ export const readOf = (outcome: UseCaseOutcome, screenshots: ReadonlyArray<strin
     status: s.status,
     message: s.message,
     screenshot: screenshots[i] ?? null,
+    ...(s.look === undefined ? {} : { look: { verdict: s.look.verdict, reason: s.look.reason, model: s.look.model } }),
   })),
 })
 
@@ -91,9 +92,26 @@ export const unavailableOf = (answer: ModelAnswer, read: string | undefined): st
   return answer.failure
 }
 
-const locked = (said: string): VerifyRunAnswer => ({ _tag: 'Locked', said })
+/**
+ * The three stops carry the use cases that finished before the stop: their results are already written and their
+ * `look:` observations are owed to the log whatever stopped the run after them (#1649).
+ */
+const locked = (said: string, completed: readonly VerifyUseCaseRead[] = []): VerifyRunAnswer => ({
+  _tag: 'Locked',
+  said,
+  completed,
+})
 
-const environmentFailed = (said: string): VerifyRunAnswer => ({ _tag: 'EnvironmentFailed', said })
+const environmentFailed = (said: string, completed: readonly VerifyUseCaseRead[] = []): VerifyRunAnswer => ({
+  _tag: 'EnvironmentFailed',
+  said,
+  completed,
+})
+
+const interrupted = (completed: readonly VerifyUseCaseRead[] = []): VerifyRunAnswer => ({
+  _tag: 'Interrupted',
+  completed,
+})
 
 const failureSaid = (f: EnvironmentFailed): string => `${f.step} — ${f.message}${f.tail === '' ? '' : `\n${f.tail}`}`
 
@@ -123,8 +141,10 @@ const realParts: MachineParts = {
 
 export const makeVerifyMachine =
   (parts: MachineParts): VerifyMachine =>
-  (request: VerifyMachineRequest) =>
-    Effect.scoped(
+  (request: VerifyMachineRequest) => {
+    // Outside the run, so a failure of any kind after a use case finished still hands back what finished.
+    const reads: VerifyUseCaseRead[] = []
+    return Effect.scoped(
       Effect.gen(function* () {
         // Before an environment is started: a run, and the rerun of a red, begin only where nothing is locked.
         const lockedAtStart = request.locked === undefined ? null : yield* request.locked()
@@ -225,7 +245,6 @@ export const makeVerifyMachine =
         // **A model call is recorded the moment it is answered**, against the use case that is running: a daemon
         // killed in a later call runs no finalizer, so a receipt held until the run ends is money spent and never
         // written down. The use case is the one the next `write` closes, and `reads` is how many that has been.
-        const reads: VerifyUseCaseRead[] = []
         const running = (): { useCase: string; line: number } => {
           const at = request.useCases[reads.length] ?? request.useCases[request.useCases.length - 1]
           return at === undefined ? { useCase: '', line: 0 } : { useCase: at.name, line: at.line }
@@ -338,23 +357,24 @@ export const makeVerifyMachine =
         })
 
         const gone = died as EnvironmentFailed | null
-        if (gone !== null) return environmentFailed(`the application ended under the run: ${failureSaid(gone)}`)
-        if (request.signal?.aborted) return { _tag: 'Interrupted' } satisfies VerifyRunAnswer
+        if (gone !== null) return environmentFailed(`the application ended under the run: ${failureSaid(gone)}`, reads)
+        if (request.signal?.aborted) return interrupted(reads)
         const held = lockedBy as string | null
-        if (held !== null) return locked(`the run was stopped unfinished: the project is locked — ${held}`)
+        if (held !== null) return locked(`the run was stopped unfinished: the project is locked — ${held}`, reads)
         const down = unavailable as string | null
-        if (down !== null) return environmentFailed(`the model did not answer: ${down}`)
-        if (summary.end === 'interrupted') return { _tag: 'Interrupted' } satisfies VerifyRunAnswer
+        if (down !== null) return environmentFailed(`the model did not answer: ${down}`, reads)
+        if (summary.end === 'interrupted') return interrupted(reads)
         if (summary.end === 'unreachable')
-          return environmentFailed(`the application was not reachable at ${environment.base}`)
+          return environmentFailed(`the application was not reachable at ${environment.base}`, reads)
         return { _tag: 'Read', useCases: reads } satisfies VerifyRunAnswer
       }),
     ).pipe(
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
-          ? Effect.succeed<VerifyRunAnswer>({ _tag: 'Interrupted' })
-          : Effect.succeed(environmentFailed(`the verify machine failed: ${messageOf(Cause.squash(cause))}`)),
+          ? Effect.succeed<VerifyRunAnswer>(interrupted(reads))
+          : Effect.succeed(environmentFailed(`the verify machine failed: ${messageOf(Cause.squash(cause))}`, reads)),
       ),
     )
+  }
 
 export const verifyMachine: VerifyMachine = makeVerifyMachine(realParts)

@@ -557,6 +557,13 @@ export interface ActionContext {
    * the action's run is over.
    */
   spentAt?: (at: { useCase: string; line: number }, spent: ActionSpent) => Effect.Effect<void>
+  /**
+   * Appends one `AcceptanceLooked` for a `look:` the script run reached (#1649). The pipeline fills it in beside
+   * `spentAt`, from the same step, name and round. **Its refusal is the opposite of `spentAt`'s:** an observation
+   * lost is not a red, so a refused append is returned as the sentence that says so (`null` when it landed) and
+   * never raised as the pass's own. Absent where nothing records.
+   */
+  looked?: (look: AcceptanceLookedAt) => Effect.Effect<string | null>
   /** The commit this verdict is about, and the only thing that makes it stale. */
   onSha: string
   /**
@@ -763,10 +770,15 @@ export interface Action {
  * gone. `ApprovalRequested` is gone with them: a `signoff` action's live
  * `requested` rides on the `StepEnded` outcome itself now.
  */
+/** What the `verify` action hands `looked`: the observation, before the pipeline adds the action, round and mode. */
+export type AcceptanceLookedAt = Omit<PayloadOf<'AcceptanceLooked'>, 'mode' | 'action' | 'round'>
+
 export type ActionEvent =
+  /** What a `look:` in an acceptance script saw (#1649). Appended by the `verify` action, an observation only. */
+  | { type: 'AcceptanceLooked'; data: PayloadOf<'AcceptanceLooked'> }
   /** What a dispatch billed, on every branch that ran a process (#494). Never
    *  a step event's field: spend is `RunSpent` and nothing else (0110 §2). */
-  { type: 'RunSpent'; data: PayloadOf<'RunSpent'> }
+  | { type: 'RunSpent'; data: PayloadOf<'RunSpent'> }
 
 export interface PipelineResult {
   /** True when every action passed. Never true when one is waiting on a person. */
@@ -1139,8 +1151,33 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         }
         return true
       })
+      const lostLooks: string[] = []
       const handed: ActionContext = {
         ...handedBase,
+        // An observation is not a receipt (#1649): the pass's `emit` does not keep its refusal as the pass's defect,
+        // so a refused append is returned as the sentence that says so, and the verdict stands. It is written on its
+        // own, apart from the receipts, so a refusal here neither holds a receipt back nor is raised as theirs.
+        looked: (look) =>
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              const wrote = yield* Effect.tryPromise({
+                try: () =>
+                  new Promise<void>((resolve) =>
+                    resolve(
+                      emit({
+                        type: 'AcceptanceLooked',
+                        data: { ...look, mode: 'observe', action: action.name, round: context.round ?? 0 },
+                      } as Parameters<typeof emit>[0]),
+                    ),
+                  ),
+                catch: (e) => e,
+              }).pipe(Effect.result)
+              if (wrote._tag === 'Success') return null
+              const said = `AcceptanceLooked not recorded: ${(wrote.failure as Error | undefined)?.message ?? String(wrote.failure)}`
+              lostLooks.push(said)
+              return said
+            }),
+          ),
         spentAt: (at, spent) =>
           Effect.uninterruptible(
             Effect.gen(function* () {
@@ -1209,6 +1246,11 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
               (action.yields === 'commit' || action.yields === 'worktree') &&
               r.head === undefined) ||
             (r.verdict === 'needs-approval' && action.yields !== 'verdict' && action.yields !== 'signoff'),
+        ).pipe(
+          // The caller's own abort never reaches the check below: the pipeline fiber is cut here, and a refused
+          // observation would go with it (#1649). The refusal is raised from the finalizer, so the cause carries
+          // it beside the interruption and it is not the generic one.
+          Effect.onInterrupt(() => (lostLooks.length > 0 ? Effect.die(new Error(lostLooks.join('\n'))) : Effect.void)),
         ),
       )
       // A receipt the pass refused to append: asked again, so that what the action paid for is recorded if the log
@@ -1222,6 +1264,9 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
       } else if (Cause.hasInterrupts(exit.cause)) {
         // An interruption is not a defect and is never a verdict: the pipeline
         // ends here, with no further action run and no `RunSpent` for this one.
+        // An interrupted run has no evidence to say a refused observation in, and that refusal must not vanish
+        // with it (#1649): it is raised as the pass's own, as a refused receipt is.
+        if (lostLooks.length > 0) return yield* Effect.die(new Error(lostLooks.join('\n')))
         return yield* Effect.failCause(exit.cause)
       } else {
         // An action that throws is an action that failed. The alternative is an
