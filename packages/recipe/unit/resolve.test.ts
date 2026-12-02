@@ -401,7 +401,7 @@ env:
   it('gives a v2 recipe a digest nothing recomputes it from', async () => {
     const a = await resolveRecipe(reader({ [`develop:${RECIPE_PATH}`]: VALID }), 'develop')
 
-    expect(a.configHash).toBe('0b9a2b39dfc6925dbd4216ff7108ec9994d17139858119a49e56ca37cc645ffc')
+    expect(a.configHash).toBe('cd638722e44dc55e38102d04664e6fc0a780fd9c7b55f18cab7fbb86c0df38ee')
     // And the body on the event is the document that digest is of (0047 §2),
     // so the five are out of both or neither — a strip on one side only makes
     // `hashRecipe(StepsResolved.recipe) === configHash` false.
@@ -554,9 +554,21 @@ describe('a recipe that still writes runtime.tier', () => {
 describe('the hash of a recipe that does not write runtime.tier', () => {
   it('is the hash it had on main, when the defaulted tier was inside it (#1158)', async () => {
     const resolved = await resolveRecipe(reader({ [`develop:${RECIPE_PATH}`]: VALID }), 'develop')
-    // Recorded from `main` before the key left the schema.
-    expect(resolved.configHash).toBe('0b9a2b39dfc6925dbd4216ff7108ec9994d17139858119a49e56ca37cc645ffc')
+    // Not the hash recorded on `main` before `discuss.agent` lost its default (#1615): that hash had `claude-code`
+    // written in for a recipe that never named one, which is the one thing the body must not claim.
+    expect(resolved.configHash).toBe('cd638722e44dc55e38102d04664e6fc0a780fd9c7b55f18cab7fbb86c0df38ee')
     // And the body the event records still verifies against it: `forHash` is idempotent.
     expect(hashRecipe(canonicalRecipe(resolved.recipe) as never)).toBe(resolved.configHash)
+  })
+
+  it('an absent discuss.agent and an explicit claude-code are two documents, and the body invents no agent (#1615)', async () => {
+    const absent = await resolveRecipe(reader({ [`develop:${RECIPE_PATH}`]: VALID }), 'develop')
+    const explicit = await resolveRecipe(
+      reader({ [`develop:${RECIPE_PATH}`]: `${VALID}\ndiscuss: { agent: claude-code }\n` }),
+      'develop',
+    )
+    expect(absent.configHash).not.toBe(explicit.configHash)
+    expect((canonicalRecipe(absent.recipe)['discuss'] as { agent?: string }).agent).toBeUndefined()
+    expect((canonicalRecipe(explicit.recipe)['discuss'] as { agent?: string }).agent).toBe('claude-code')
   })
 })

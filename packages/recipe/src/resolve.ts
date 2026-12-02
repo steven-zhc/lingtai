@@ -197,12 +197,10 @@ function forHash(recipe: Recipe, plugins: readonly Plugin[]): Record<string, unk
   // and `open` are refused), so putting it back keeps every recipe's hash. Set
   // unconditionally so it stays idempotent over a body already through here.
   //
-  // `discuss.agent` (#1615) is the same case: the schema no longer defaults it, but
-  // `claude-code` was inside every recorded hash of a recipe that never wrote one, so
-  // it is written back when absent. The cost is that no agent and `claude-code` hash
-  // alike; nothing dispatches a discussion from the recorded body.
-  const discuss = { ...recipe.discuss, agent: recipe.discuss.agent ?? 'claude-code' }
-  return { ...recipe, runtime: { ...recipe.runtime, tier: 'guarded' }, discuss, steps }
+  // `discuss.agent` (#1615) is *not* written back: absent means "the first usable runtime", which is not
+  // `claude-code`, and a body that said so would record an agent the recipe never declared and hash an absent
+  // agent and an explicit `claude-code` as one document. A recipe that never wrote one hashes once differently.
+  return { ...recipe, runtime: { ...recipe.runtime, tier: 'guarded' }, steps }
 }
 
 /**

@@ -3625,6 +3625,9 @@ class NoCodexText extends Error {
 function firstUsableDiscussRow(
   project: string,
   asked: Map<RuntimeId, AuthStatus | null>,
+  // The probe a sandboxed run's credential is checked by. The credential is the machine's, the same for every
+  // project, so it is asked once across projects as `asked` is.
+  askedWithCredential: Map<RuntimeId, AuthStatus | null>,
   runtimes: readonly Pick<Runtime, 'capabilities' | 'checkAuth'>[],
   sandboxHost: LookupReach['sandboxHost'],
   discussPorts: (sandboxed: boolean) => FirstUsablePorts = discussionFirstUsablePorts,
@@ -3642,7 +3645,13 @@ function firstUsableDiscussRow(
           const runtime = runtimes.find((r) => r.capabilities.id === id)
           let status: AuthStatus | null
           if (extra !== undefined) {
-            status = runtime?.checkAuth ? yield* lift(() => runtime.checkAuth!({ ...runnableEnv({}), ...extra })) : null
+            if (!askedWithCredential.has(id)) {
+              askedWithCredential.set(
+                id,
+                runtime?.checkAuth ? yield* lift(() => runtime.checkAuth!({ ...runnableEnv({}), ...extra })) : null,
+              )
+            }
+            status = askedWithCredential.get(id) ?? null
           } else {
             if (!asked.has(id)) {
               asked.set(id, runtime?.checkAuth ? yield* lift(() => runtime.checkAuth!(runnableEnv({}))) : null)
@@ -3706,6 +3715,7 @@ export function declaredEnvironment(
     const results: CheckResult[] = []
     /** One spawn per runtime across every project — see `dispatchedAuthRow`. */
     const asked = new Map<RuntimeId, AuthStatus | null>()
+    const askedWithCredential = new Map<RuntimeId, AuthStatus | null>()
     const askedTriageCli = new Map<RuntimeId, AuthStatus | null>()
     for (const project of projects) {
       if (!project.project) {
@@ -3873,6 +3883,7 @@ export function declaredEnvironment(
                 const row = yield* firstUsableDiscussRow(
                   project.project!,
                   asked,
+                  askedWithCredential,
                   runtimes,
                   reach.sandboxHost,
                   reach.discussPorts,

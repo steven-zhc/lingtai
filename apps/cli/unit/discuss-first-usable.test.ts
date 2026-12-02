@@ -105,6 +105,22 @@ describe('firstUsableDiscussAgent', () => {
     expect(found).toMatchObject({ none: 'unreadable' })
   })
 
+  it('a copilot secret that cannot be read is unreadable, never a probe of the host login', async () => {
+    const throwing = ports(
+      { copilot: 'signed-in' },
+      {
+        copilotSecret: () => {
+          throw new Error('config.yml changed')
+        },
+      },
+    )
+    expect(await run(throwing)).toMatchObject({ none: 'unreadable' })
+    expect(throwing.probed).not.toContain('copilot')
+    expect(await run(ports({ copilot: 'signed-out' }, { copilotSecret: () => undefined }))).toMatchObject({
+      none: 'unreadable',
+    })
+  })
+
   it('a later usable runtime still wins over an earlier unreadable one', async () => {
     expect(await run(ports({ 'claude-code': 'did-not-start', codex: 'signed-in' }))).toEqual({ agent: 'codex' })
   })

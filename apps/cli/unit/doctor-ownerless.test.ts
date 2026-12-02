@@ -152,6 +152,43 @@ describe('declaredEnvironment, every agent a recipe dispatches', () => {
   })
 })
 
+describe('declaredEnvironment, an absent discuss.agent across projects (#1615)', () => {
+  it('asks Copilot with its credential once, however many projects omit discuss.agent', async () => {
+    const asks: Array<{ id: string; credentialed: boolean }> = []
+    const runtimes = (() =>
+      (['claude-code', 'codex', 'copilot'] as const).map((id) => ({
+        capabilities: { id, enforces: ['wall'] },
+        checkAuth: async (env: Record<string, string>) => {
+          const credentialed = env['COPILOT_GITHUB_TOKEN'] !== undefined
+          asks.push({ id, credentialed })
+          const signedIn = id === 'copilot' && credentialed
+          return { state: signedIn ? 'signed-in' : 'signed-out', loggedIn: signedIn, method: null, detail: id }
+        },
+      })) as unknown as ReturnType<DoctorReach['runtimes']>) as DoctorReach['runtimes']
+    const states = [
+      { project: 'one', owner: null, base: 'main' },
+      { project: 'two', owner: null, base: 'main' },
+    ] as ProjectState[]
+    const rows = await Effect.runPromise(
+      declaredEnvironment({}, () => Effect.succeed(states), {
+        recipe: recipeOf(RECIPE_OK),
+        agentEnv: agentEnvStub,
+        runtimes,
+        discussPorts: (sandboxed: boolean) => ({
+          sandboxed,
+          probe: () => Effect.die('the doctor probes through its own cache'),
+          claudeToken: () => ({ environment: false, file: false, usable: false }),
+          copilotToken: () => ({ environment: false, file: true, usable: true, classic: false }),
+          copilotSecret: () => 'github_pat_x',
+        }),
+      }),
+    )
+    const discuss = rows.filter((r) => /^discuss: .* signed in$/.test(r.name))
+    expect(discuss.map((r) => r.status)).toEqual(['ok', 'ok'])
+    expect(asks.filter((a) => a.id === 'copilot' && a.credentialed)).toHaveLength(1)
+  })
+})
+
 describe('declaredEnvironment, a project with no owner', () => {
   it('asks the Codex CLI route about the CODEX_HOME a triage run is given', async () => {
     const recipe = recipeOf(`${RECIPE_OK}\ndiscuss: { agent: claude-code }\ntriage: { agent: codex, tools: full }\n`)

@@ -478,9 +478,13 @@ export const firstUsableDiscussAgent = (ports: FirstUsablePorts): Effect.Effect<
         else if (!state.usable) verdict = no('copilot.github_token is not set')
         else if (state.classic) verdict = no('copilot.github_token is a classic ghp_ token, which Copilot ignores')
         else {
+          // The state said the token is usable, so a secret that cannot be read now, or is gone, is a failed
+          // read and never an absent one: probing without it would check the host login, not the run's credential.
           const secret = token(() => ports.copilotSecret?.(), 'copilot.github_token')
-          const value = 'value' in secret ? secret.value : undefined
-          verdict = yield* probe(id, value === undefined ? undefined : { COPILOT_GITHUB_TOKEN: value })
+          if (!('value' in secret)) verdict = cannotRead(secret.why)
+          else if (ports.copilotSecret === undefined) verdict = yield* probe(id)
+          else if (secret.value === undefined) verdict = cannotRead('copilot.github_token could not be read')
+          else verdict = yield* probe(id, { COPILOT_GITHUB_TOKEN: secret.value })
         }
       }
       if (verdict.usable) return { agent: id }
