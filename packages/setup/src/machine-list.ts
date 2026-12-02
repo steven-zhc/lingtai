@@ -16,17 +16,10 @@
  */
 import { ghScopeGap, type GhStatus } from '@lingtai/github'
 import type { Recipe } from '@lingtai/recipe'
-import { Effect, Redacted } from 'effect'
+import { Effect } from 'effect'
 import { isMap, parseDocument } from 'yaml'
 
-import {
-  CLAUDE_TOKEN_SKIPPED,
-  type ClaudeTokenSetAt,
-  environmentWinsSentence,
-  type MachineText,
-  needsClaudeToken,
-  setClaudeTokenEffect,
-} from './claude-token.ts'
+import type { MachineText } from './claude-token.ts'
 import type { Entry, InForce, SetupQuestion, SetupRow } from './setup-list.ts'
 
 // ------------------------------------------------------------ the descriptor --
@@ -117,19 +110,14 @@ export interface MachinePorts {
   store: () => StoreReading
   githubAuth: () => AuthReading
   dayCeiling: () => CeilingReading
-  tokenState: () => ClaudeTokenSetAt
   database: (url: string) => Effect.Effect<DatabaseCheck, unknown>
   ghStatus: () => Effect.Effect<GhStatus, unknown>
   app: () => Effect.Effect<AppReading, unknown>
-  /** Every registered project's resolved recipe; one that cannot be read is left out. */
-  recipes: () => Effect.Effect<readonly Recipe[], unknown>
-  /** `claude setup-token`, or a paste; null is a skip. */
-  obtainToken: () => Effect.Effect<Redacted.Redacted<string> | null, unknown>
   env: NodeJS.ProcessEnv
   say: (line: string) => void
 }
 
-export const MACHINE_QUESTION_IDS = ['store', 'github', 'ceiling', 'claude-token'] as const
+export const MACHINE_QUESTION_IDS = ['store', 'github', 'ceiling'] as const
 export type MachineQuestionId = (typeof MACHINE_QUESTION_IDS)[number]
 
 const LOGIN = 'gh auth login --hostname github.com --scopes repo,workflow'
@@ -357,89 +345,7 @@ export function machineQuestions(
     row: (value) => (value === 'none' ? 'no ceiling' : `up to ${dollarsText(Number(value))} a day`),
   }
 
-  const claudeToken: SetupQuestion<RunContext> = {
-    id: 'claude-token',
-    card: {
-      label: 'claude token',
-      environment: 'LINGTAI_CLAUDE_OAUTH_TOKEN',
-      absent: 'skip',
-      effective: (entry) => (entry.wrote ? 'set' : (entry.before?.value ?? 'skip')),
-    },
-    name: 'the sandboxed Claude Code token',
-    flag: '--claude-token keep, or --claude-token skip',
-    fromFlags: (flags) => {
-      const given = flags['claude-token']
-      if (given === undefined) return null
-      if (given !== 'keep' && given !== 'skip') {
-        return { refused: `--claude-token ${given} is not keep or skip — the token itself is never a flag` }
-      }
-      // `skip` beside a token that is set is `keep`: nothing is written and nothing is said.
-      return given
-    },
-    needed: (ctx) =>
-      Effect.gen(function* () {
-        const state = ports.tokenState()
-        if ('unreadable' in state) {
-          // Said once the recipe is final, where the add goes on past it; before that it would be said twice.
-          if ((ctx.draft ?? null) !== null) ports.say(`${state.unreadable}. ${CLAUDE_TOKEN_SKIPPED}`)
-          return false
-        }
-        const recipes = yield* ports.recipes()
-        const all = ctx.draft == null ? recipes : [...recipes, ctx.draft]
-        return all.some((r) => needsClaudeToken(r, { environment: false, file: false, usable: false }))
-      }),
-    inForce: () =>
-      Effect.sync((): InForce => {
-        const state = ports.tokenState()
-        if ('unreadable' in state || !state.usable) return null
-        return { value: 'set', from: state.environment ? 'environment' : 'file' }
-      }),
-    answerOf: () => 'keep',
-    // `skip` beside a token that is set is `keep`: nothing is written either way.
-    sameAsEnvironment: (answer) => answer === 'keep' || answer === 'skip',
-    systemDefault: () => Effect.succeed('skip'),
-    validate: (answer) =>
-      Effect.sync(() => {
-        const set = (() => {
-          const s = ports.tokenState()
-          return !('unreadable' in s) && s.usable
-        })()
-        if (answer === 'keep' && !set)
-          return '--claude-token keep, but no token is set — pass --claude-token skip, or run lingtai token claude'
-        return answer === 'keep' || answer === 'skip' || answer === 'run'
-          ? null
-          : `${answer} is not one of keep, run, skip`
-      }),
-    write: (answer, inForce) =>
-      Effect.gen(function* () {
-        if (answer === 'keep') return { wrote: false }
-        if (answer === 'skip') {
-          if (inForce === null) ports.say(CLAUDE_TOKEN_SKIPPED)
-          return { wrote: false }
-        }
-        const token = yield* ports.obtainToken()
-        if (token === null) {
-          ports.say(CLAUDE_TOKEN_SKIPPED)
-          return { wrote: false }
-        }
-        const saved = yield* setClaudeTokenEffect(ports.machine, ports.path, token, ports.env).pipe(
-          Effect.map((done) => ({ done }) as const),
-          Effect.catch(
-            (refused: { say: string }) => Effect.succeed({ refused }) as Effect.Effect<{ refused: { say: string } }>,
-          ),
-        )
-        if ('refused' in saved) {
-          ports.say(`${saved.refused.say}. ${CLAUDE_TOKEN_SKIPPED}`)
-          return { wrote: false }
-        }
-        ports.say(`saved claude.oauth_token in ${ports.path}`)
-        if (saved.done.environmentWins) ports.say(environmentWinsSentence("this process's"))
-        return { wrote: true }
-      }),
-    row: (value) => (value === 'set' || value === 'run' || value === 'keep' ? 'set' : 'skipped'),
-  }
-
-  return [store, github, ceiling, claudeToken]
+  return [store, github, ceiling]
 }
 
 /** Rows from the same machine descriptors and answer records, with no credential snapshots.
@@ -508,36 +414,7 @@ export function machineSnapshotRows(ports: MachinePorts, draft?: Recipe): Effect
   const list = machineQuestions(ports, { githubRequired: false })
   return Effect.gen(function* () {
     const entries: Entry[] = []
-    const tokenRows: SetupRow[] = []
     for (const q of list) {
-      if (q.id === 'claude-token') {
-        // Read first: `needed` is `false` for an unreadable file, and would say nothing of it.
-        const state = ports.tokenState()
-        const label = q.card?.label ?? q.id
-        if ('unreadable' in state) {
-          tokenRows.push({
-            id: q.id,
-            group: 'machine',
-            label,
-            changed: false,
-            text: `could not read — ${state.unreadable}`,
-          })
-          continue
-        }
-        const needed = q.needed === undefined ? true : yield* q.needed(draft === undefined ? {} : { draft })
-        if (!needed) continue
-        const before = q.inForce === undefined ? null : yield* q.inForce({})
-        if (before === null) {
-          tokenRows.push({ id: q.id, group: 'machine', label, changed: false, text: 'not set — lingtai token claude' })
-          continue
-        }
-        tokenRows.push(
-          ...machineRows(list, [
-            { id: q.id, before, after: null, wrote: false, pending: false, asked: false, applies: true },
-          ]),
-        )
-        continue
-      }
       const before = q.inForce === undefined ? null : yield* q.inForce({})
       entries.push({
         id: q.id,
@@ -549,6 +426,6 @@ export function machineSnapshotRows(ports: MachinePorts, draft?: Recipe): Effect
         applies: true,
       })
     }
-    return [...machineRows(list, entries), ...tokenRows]
+    return machineRows(list, entries)
   })
 }

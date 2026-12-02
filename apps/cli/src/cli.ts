@@ -1796,10 +1796,12 @@ export const cli = (
     }
     if (args.includes('--no-color')) applyNoColor()
     const json = args.some(jsonOn)
-    if (args[0] === 'add' && args.slice(1).some((a) => a === '--claude-token' || a.startsWith('--claude-token='))) {
-      // `add` asks the project list only (0125 §9). Refused by name rather than ignored, so a script that passed it learns.
-      const sentence =
-        "lingtai add: --claude-token is not a flag of add — the token is the machine's: lingtai token claude, or lingtai init --claude-token"
+    if (
+      (args[0] === 'init' || args[0] === 'add') &&
+      args.slice(1).some((a) => a === '--claude-token' || a.startsWith('--claude-token='))
+    ) {
+      // Setup offers each missing credential once the recipe is written (0125 §9), so there is no flag for it. Refused by name rather than ignored, so a script that passed it learns.
+      const sentence = `lingtai ${args[0]}: --claude-token is not a flag — the token is the machine's: lingtai token claude`
       if (args.some(jsonOn)) printJsonError(args[0], 'usage', sentence)
       else console.error(sentence)
       return 2

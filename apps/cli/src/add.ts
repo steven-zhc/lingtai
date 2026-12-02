@@ -302,6 +302,8 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
       takes: result.card.takes,
     }
     const first = firstTicketStep(source)
+    // The recipe is written and the project registered: offer each missing credential before the card says what is left.
+    if (world.project.credentials !== undefined) yield* world.project.credentials(result.recipe, flags)
     const end = yield* printSetupEndEffect(
       world,
       {
@@ -445,6 +447,7 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
       unchanged: true,
       reach: asked.reach ?? { kind: 'app', slug: null },
       warnings: [],
+      flags,
       ...(ceiling === undefined ? {} : { ceiling }),
     })
   }
@@ -484,6 +487,7 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
       updated: result.updated,
       reach: result.reach,
       warnings: result.warnings ?? [],
+      flags,
       ...(ceiling === undefined ? {} : { ceiling }),
     })
   }
@@ -516,6 +520,8 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
     warnings: readonly string[]
     /** The ceiling as read before the list, so the card says what the list said. */
     ceiling?: CeilingRead
+    /** The command's flags, for the credentials step (`--defaults` asks nothing). */
+    flags: Record<string, string>
   },
 ): Effect.fn.Return<GithubProjectDone, unknown> {
   const { owner, repo, asked, reach } = card
@@ -557,6 +563,8 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
     forms,
   }
   const left = [...(entry.leftBehind ?? []), ...(asked.leftBehind ?? [])]
+  // The recipe is written and the project registered: offer each missing credential before the card says what is left.
+  if (world.project.credentials !== undefined) yield* world.project.credentials(read.ok.recipe, card.flags)
   const end = yield* printSetupEndEffect(
     world,
     {

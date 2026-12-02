@@ -1,7 +1,7 @@
 import { Effect, Exit, Redacted } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { needsClaudeToken, setClaudeTokenEffect, type MachineText } from '../src/claude-token.ts'
+import { missingCredentials, needsClaudeToken, setClaudeTokenEffect, type MachineText } from '../src/claude-token.ts'
 
 const FAKE = 'sk-ant-oat01-FAKE_TOKEN_must_not_appear_0123456789'
 const PATH = '/home/x/.lingtai/config.yml'
@@ -107,4 +107,42 @@ describe('the environment and the file disagree', () => {
       expect(Exit.isFailure(exit) && JSON.stringify(exit)).not.toContain('Die')
     },
   )
+})
+
+describe('missingCredentials (#1613)', () => {
+  const recipe = (agent: string, sandbox: boolean, steps: Record<string, unknown[]> = {}) =>
+    ({ runtime: { agent }, steps, sandbox: { enabled: sandbox } }) as unknown as Parameters<
+      typeof missingCredentials
+    >[0]
+
+  it.each([
+    ['claude-code', true, 'missing', ['claude-code']],
+    ['claude-code', false, 'missing', []],
+    ['claude-code', true, 'set', []],
+    ['claude-code', true, { unknown: 'x' }, []],
+    ['copilot', true, 'missing', ['copilot']],
+    ['copilot', false, 'missing', []],
+    ['copilot', true, 'classic', ['copilot']],
+    ['copilot', true, 'set', []],
+    ['copilot', true, { unknown: 'x' }, []],
+    ['codex', true, 'missing', ['codex']],
+    ['codex', false, 'missing', ['codex']],
+    ['codex', false, 'set', []],
+    ['codex', false, { unknown: 'x' }, []],
+  ] as const)('%s sandbox=%s state=%j → %j', (agent, sandbox, state, expected) => {
+    expect(missingCredentials(recipe(agent, sandbox), { [agent]: state })).toEqual(expected)
+  })
+
+  it('answers in runtimesOf order, once each, and nothing for a state it was not given', () => {
+    const r = recipe('copilot', true, {
+      build: [{ agent: 'codex' }],
+      review: [{ agent: 'copilot' }, { agent: 'claude-code' }],
+    })
+    expect(missingCredentials(r, { copilot: 'missing', codex: 'missing', 'claude-code': 'missing' })).toEqual([
+      'copilot',
+      'codex',
+      'claude-code',
+    ])
+    expect(missingCredentials(r, { codex: 'missing' })).toEqual(['codex'])
+  })
 })

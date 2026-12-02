@@ -308,15 +308,25 @@ export function copilotGithubToken(
 }
 
 /** `ClaudeTokenState`'s twin for `copilot.github_token`: where it is set, never the value. */
-export type CopilotTokenState = { environment: boolean; file: boolean; usable: boolean } | { unreadable: string }
+export type CopilotTokenState =
+  | {
+      environment: boolean
+      file: boolean
+      usable: boolean
+      /** The token that wins is a classic `ghp_` one, which Copilot ignores (#1613). */
+      classic: boolean
+    }
+  | { unreadable: string }
 
 export function copilotTokenState(from: NodeJS.ProcessEnv, path: string, text: string | null): CopilotTokenState {
   const machine = machineFileFrom(path, text)
   if (machine.unreadable !== undefined) return { unreadable: machine.unreadable }
+  const winning = copilotGithubToken(from, machine)
   return {
     environment: stringAt(environmentProvider(from), 'copilot', 'github_token') !== undefined,
     file: copilotGithubToken({} as NodeJS.ProcessEnv, machine) !== undefined,
-    usable: copilotGithubToken(from, machine) !== undefined,
+    usable: winning !== undefined,
+    classic: winning !== undefined && Redacted.value(winning).startsWith('ghp_'),
   }
 }
 

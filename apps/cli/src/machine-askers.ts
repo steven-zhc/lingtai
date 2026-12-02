@@ -36,7 +36,6 @@ import { Effect } from 'effect'
 import { parseDocument } from 'yaml'
 
 import type { AppCheck } from './app-check.ts'
-import { claudeTokenAsker, liveSetupTokenRun, obtainClaudeToken, type ClaudeTokenWorld } from './claude-token.ts'
 import { githubAuthAsker, type GithubAuthAnswer } from './github-auth.ts'
 import { questionEffect, spunEffect, type QuestionWorld } from './question.ts'
 
@@ -53,35 +52,7 @@ export interface MachineWorld extends QuestionWorld {
   app: () => Effect.Effect<AppCheck, unknown>
   ghStatus: () => Effect.Effect<GhStatus, unknown>
   gh?: GhRun
-  /** Every registered project's recipe that can be read. */
-  recipes: () => Effect.Effect<readonly Recipe[], unknown>
-  run: ClaudeTokenWorld['run']
 }
-
-/** The registered projects' recipes, each read the way `lingtai add` does; one that cannot be read is left out. */
-export const registeredRecipes = (opts: {
-  projects: () => Effect.Effect<readonly { project: string | null }[], unknown>
-  home: string
-  store?: EventStore
-}): Effect.Effect<readonly Recipe[], unknown> =>
-  Effect.gen(function* () {
-    const found: Recipe[] = []
-    for (const p of yield* opts.projects()) {
-      if (typeof p.project !== 'string') continue
-      const path = recipePath(p.project, opts.home)
-      const text = yield* recipeText(p.project, {
-        home: opts.home,
-        ...(opts.store === undefined ? {} : { store: opts.store }),
-      }).pipe(Effect.catch(() => Effect.succeed(null)))
-      if (text === null) continue
-      try {
-        found.push(resolveSource(text, path, path).recipe)
-      } catch {
-        // A recipe that cannot be read is not one that needs the token; the project path refuses it (0125 §6).
-      }
-    }
-    return found
-  })
 
 /** `add`'s world, over the live machine: the process's environment, `~/.lingtai/config.yml`, a real `gh`. */
 export const liveMachineWorld = (
@@ -93,8 +64,6 @@ export const liveMachineWorld = (
   machine: liveMachineText(),
   path: join(stateDir(process.env), 'config.yml'),
   interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
-  recipes: () => registeredRecipes({ projects: () => loadAllProjectsEffect(), home: stateDir(process.env) }),
-  run: liveSetupTokenRun(),
   ...extra,
 })
 
@@ -118,15 +87,6 @@ export function machineSetup(world: MachineWorld, opts: { githubRequired: boolea
       appMemo ??= yield* world.app()
       return appMemo
     })
-  const tokenWorld: ClaudeTokenWorld & QuestionWorld = {
-    ask: world.ask,
-    log: world.log,
-    run: world.run,
-    machine: world.machine,
-    path: world.path,
-    env: world.env,
-    interactive: world.interactive,
-  }
   const fileNow = () => machineFileFrom(world.path, world.machine.read(world.path))
 
   const ports: MachinePorts = {
@@ -179,13 +139,6 @@ export function machineSetup(world: MachineWorld, opts: { githubRequired: boolea
         return { fault: (e as Error).message, environment }
       }
     },
-    tokenState: () => {
-      try {
-        return claudeTokenState(world.env, world.path, world.machine.read(world.path))
-      } catch {
-        return { unreadable: `${world.path} could not be read, so claude.oauth_token is unknown` }
-      }
-    },
     database: (url) =>
       world.database === undefined
         ? Effect.succeed({ ok: false, why: 'this command has no database to connect to' } as const)
@@ -200,8 +153,6 @@ export function machineSetup(world: MachineWorld, opts: { githubRequired: boolea
           ),
     ghStatus: world.ghStatus,
     app,
-    recipes: world.recipes,
-    obtainToken: () => obtainClaudeToken(tokenWorld, false),
   }
 
   const storeAsker: Asker = (d) =>
@@ -252,7 +203,6 @@ export function machineSetup(world: MachineWorld, opts: { githubRequired: boolea
       { command: opts.command ?? 'lingtai init' },
     ),
     ceiling: ceilingAsker,
-    'claude-token': claudeTokenAsker(tokenWorld),
   }
 
   return {
@@ -269,23 +219,6 @@ export function machineSetup(world: MachineWorld, opts: { githubRequired: boolea
     }),
   }
 }
-
-/**
- * The token's entry on its own, for a project path whose recipe has just been made — `init`'s deferred entries only;
- * `add` asks the project list, and GitHub's entry, and never this one (0125 §9). Never refuses the add: a refusal here is a line.
- */
-export const askTokenFor = (
-  setup: MachineSetup,
-  world: Pick<MachineWorld, 'log'>,
-  flags: Readonly<Record<string, string>>,
-  recipe: Recipe,
-  list: readonly SetupQuestion<RunContext>[] = setup.list.filter((q) => q.id === 'claude-token'),
-): Effect.Effect<void, unknown> =>
-  runSetupList(list, setup.input({ flags, defaults: flags['defaults'] !== undefined }), { draft: recipe }).pipe(
-    Effect.map((result) => {
-      if (result.refused !== undefined) world.log(result.refused)
-    }),
-  )
 
 /**
  * `lingtai add`'s GitHub question (#1487): the list's own GitHub entry, with `none` refused as an answer, run alone.

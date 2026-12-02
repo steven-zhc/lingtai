@@ -53,6 +53,12 @@ export const codexTokenCommand = (world: CodexTokenWorld): Effect.Effect<0 | 1, 
       )
       if (again !== 'yes') return 0 as const
     }
+    return yield* codexLoginFlow(world)
+  })
+
+/** The flow `lingtai token codex` runs once it has decided to: the steps, `codex login`, then `codex login status`. Exit code 0 signed in, 1 not. */
+export const codexLoginFlow = (world: CodexTokenWorld): Effect.Effect<0 | 1, unknown> =>
+  Effect.gen(function* () {
     printCredentialSteps(world, 'codex')
     const ended = yield* Effect.tryPromise(() => world.login())
     if ('missing' in ended) {
