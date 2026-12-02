@@ -343,12 +343,10 @@ function runningFacts(view: RunningPanelView, serverNow: number): ReactNode[] {
 function RunningPanel({
   view,
   held,
-  discussion,
   serverNow,
 }: {
   view: RunningPanelView
   held: string | null
-  discussion: ReactNode
   serverNow: number
 }) {
   const { line } = view
@@ -393,9 +391,6 @@ function RunningPanel({
         ) : null}
         <LiveLog />
       </section>
-      <div className="spair running-ask" data-rank="discussion">
-        {discussion}
-      </div>
     </div>
   )
 }
@@ -409,7 +404,6 @@ function QueuedPanel({
   project,
   missing,
   next,
-  discussion,
   children,
 }: {
   g: Answered<TaskAnswer>
@@ -420,8 +414,6 @@ function QueuedPanel({
   project: string | null
   missing: (a: TaskAnswer) => boolean
   next: number
-  /** Outside the `Gh`: an unsent question survives GitHub's answer. */
-  discussion: ReactNode
   children: ReactNode
 }) {
   return (
@@ -461,9 +453,6 @@ function QueuedPanel({
           )
         }
       </Gh>
-      <div className="spair" data-rank="discussion">
-        {discussion}
-      </div>
     </div>
   )
 }
@@ -986,6 +975,7 @@ export function Standing({
   issue,
   taskId,
   discussions,
+  record = null,
   totals = EMPTY_TOTALS,
   firstClaimAt = null,
   spend = CURRENT_SPEND,
@@ -1037,6 +1027,8 @@ export function Standing({
   issue: number | null
   taskId: string
   discussions: DiscussionView[]
+  /** The record, drawn by the layout and ending the left column (0118 §2); inside the tree so it shares the columns. */
+  record?: ReactNode
   /**
    * Every closed conversation's own total, already reduced — `task.totals.byPurpose.Discussion`,
    * `spend`'s Discussion rows for this ticket — so the box's meter agrees with
@@ -1528,54 +1520,39 @@ export function Standing({
         tags={standing.state === 'running' && standing.running ? standing.running.said : []}
       >
         <section className={`standing${mark}`}>
+          {objectTitle}
+          {/* Two columns under the title (0118 §2). Both elements are drawn in every state, never inside a
+              per-state branch, so that Discussion — the right column's last child — keeps its ancestry when a
+              live refresh moves the page from one state to another, and nothing typed into it is remounted. */}
+          <div className="tcols">
+            <div className="tleft" data-column="left">
           {isFramed ? (
-            <header className="swaiting-head">
-              {objectTitle}
-              {strip}
-              {subject !== null ? (
-                <div className="sticket">
-                  {want !== null ? <p className="swant">Triage’s reading: {want}</p> : null}
-                  {opening}
-                </div>
-              ) : null}
-              <Gh
-                g={g}
-                pending={pending}
-                fallback={
-                  progress !== null ? (
-                    <Rail progress={progress} live={false} held={budget} />
-                  ) : standing.state === 'queued' ? (
-                    <Skeleton shape="cells" count={STEPS.length} />
-                  ) : null
-                }
-              >
-                {(a) =>
-                  progress !== null || a.queued !== null ? (
-                    <div className="arrive">
-                      <Rail
-                        progress={progress}
-                        live={standing.state === 'running'}
-                        held={budget}
-                        plan={a.queued?.plan}
-                        times={standing.state === 'running' ? standing.running?.stepTimes : undefined}
-                      />
-                    </div>
-                  ) : null
-                }
-              </Gh>
-            </header>
-          ) : (
-            <>
-              {objectTitle}
-              {strip}
-              {subject !== null ? (
-                <div className="sticket">
-                  {want !== null ? <p className="swant">Triage’s reading: {want}</p> : null}
-                  {opening}
-                </div>
-              ) : null}
-            </>
-          )}
+            <Gh
+              g={g}
+              pending={pending}
+              fallback={
+                progress !== null ? (
+                  <Rail progress={progress} live={false} held={budget} />
+                ) : standing.state === 'queued' ? (
+                  <Skeleton shape="cells" count={STEPS.length} />
+                ) : null
+              }
+            >
+              {(a) =>
+                progress !== null || a.queued !== null ? (
+                  <div className="arrive">
+                    <Rail
+                      progress={progress}
+                      live={standing.state === 'running'}
+                      held={budget}
+                      plan={a.queued?.plan}
+                      times={standing.state === 'running' ? standing.running?.stepTimes : undefined}
+                    />
+                  </div>
+                ) : null
+              }
+            </Gh>
+          ) : null}
           {standing.afterMove ? (
             <section
               className={`saftermove saftermove--${standing.afterMove.result}`}
@@ -1624,21 +1601,7 @@ export function Standing({
         never the tree). A running page does not draw this section at all (#917):
         its log is in the running panel. */}
           {standing.state === 'running' ? null : (
-            <section
-              className={`swhere${quiet || standing.state === 'queued' ? ' swhere--quiet' : ''}`}
-              aria-label={standing.state === 'queued' ? undefined : 'Where it is'}
-              data-rank="where"
-            >
-              {/* A team's landing, said as such (#1323): streamed, so the readout above draws at once. The heading
-                  is inside the boundary with the panel, since its tag comes from the same read (#1513). */}
-              {panelRead !== null ? (
-                <Suspense fallback={<WhereHeading />}>
-                  <OnYourBranch read={panelRead} />
-                </Suspense>
-              ) : quiet || standing.state === 'queued' ? null : (
-                <WhereHeading />
-              )}
-
+            <section className={`swhere swhere--state${quiet || standing.state === 'queued' ? ' swhere--quiet' : ''}`}>
               {!isFramed && (standing.state === 'blocked' || standing.afterMove) && progress !== null ? (
                 <Rail progress={progress} live={false} held={budget} />
               ) : null}
@@ -1765,7 +1728,6 @@ export function Standing({
               project={project}
               missing={unactable}
               next={standing.attempts + 1}
-              discussion={discussion}
             >
               <LastAttempt deciding={standing.deciding} attempts={standing.attempts} taskId={taskId} />
             </QueuedPanel>
@@ -1781,7 +1743,7 @@ export function Standing({
                   taskId={taskId}
                 />
               ) : null}
-              <RunningPanel view={standing.running} held={budget} discussion={discussion} serverNow={now} />
+              <RunningPanel view={standing.running} held={budget} serverNow={now} />
             </>
           ) : null}
 
@@ -1796,9 +1758,6 @@ export function Standing({
                   split={standing.split}
                 />
               ) : null}
-              <div className="spair" data-rank="discussion">
-                {discussion}
-              </div>
             </div>
           ) : null}
 
@@ -2208,12 +2167,42 @@ export function Standing({
                     )
                   }
                 </Gh>
-
-                {/* Discussion is offered in every state; only its placement changes. */}
-                {standing.state === 'blocked' || standing.state === 'running' ? null : discussion}
               </div>
             )}
           </section>
+          {record}
+            </div>
+            <aside className="tright" data-column="right" aria-label="The ticket">
+              {subject !== null ? (
+                <div className="sticket" data-rank="ticket">
+                  {want !== null ? <p className="swant">Triage’s reading: {want}</p> : null}
+                  {opening}
+                </div>
+              ) : null}
+              <section className="ssofar" aria-label="The ticket so far" data-rank="so-far">
+                <h2 className="sec-h">The ticket so far</h2>
+                {strip}
+              </section>
+              {/* A queued page's place is its panel, and a running page draws no *Where it is* (#917): a block with
+                  nothing to say is not drawn. A team's landing, said as such (#1323): streamed, so the rest draws
+                  at once. The heading is inside the boundary with the panel, since its tag comes from the same read
+                  (#1513). */}
+              {standing.state === 'running' || standing.state === 'queued' || (panelRead === null && quiet) ? null : (
+                <section className="swhere swhere--branch" aria-label="Where it is" data-rank="where">
+                  {panelRead !== null ? (
+                    <Suspense fallback={<WhereHeading />}>
+                      <OnYourBranch read={panelRead} />
+                    </Suspense>
+                  ) : (
+                    <WhereHeading />
+                  )}
+                </section>
+              )}
+              <div className="sdiscussion" data-rank="discussion">
+                {discussion}
+              </div>
+            </aside>
+          </div>
         </section>
       </FollowedLog>
     </TriagePicks>

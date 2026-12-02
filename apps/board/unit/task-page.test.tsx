@@ -472,27 +472,45 @@ describe('unpushed work', () => {
 })
 
 /**
- * Each rank, in page order, with the words in it. The record is its row names
- * only: the record is consulted, and what is in it is not the arrangement.
+ * Each rank, in page order, with the words in it, cut at the two columns (0118 §2): the title's marks, then a
+ * `left:` group and a `right:` group, each in document order. The record is its row names only: the record is
+ * consulted, and what is in it is not the arrangement.
  */
 function arrangement(html: string): string {
+  const leftAt = html.indexOf('data-column="left"')
+  const rightAt = html.indexOf('data-column="right"')
   const marks = [...html.matchAll(/data-rank="([a-z-]+)"/g)]
-  return marks
-    .map((mark, i) => {
-      const next = marks[i + 1]?.index
-      // Up to the opening of the next rank's own element, not into it.
-      const chunk = html.slice(mark.index, next === undefined ? html.length : html.lastIndexOf('<', next))
-      if (mark[1] === 'record') {
-        return `record: ${[...chunk.matchAll(/class="rname">([^<]+)</g)].map((m) => m[1]).join(' · ')}`
+  const lines = marks.map((mark, i) => {
+    const next = marks[i + 1]?.index
+    // Up to the opening of the next rank's own element, not into it.
+    const chunk = html.slice(mark.index, next === undefined ? html.length : html.lastIndexOf('<', next))
+    const at = mark.index ?? 0
+    const group = leftAt < 0 || at < leftAt ? 'title' : at < rightAt ? 'left' : 'right'
+    if (mark[1] === 'record') {
+      return {
+        group,
+        line: `record: ${[...chunk.matchAll(/class="rname">([^<]+)</g)].map((m) => m[1]).join(' · ')}`,
       }
-      const text = chunk
-        .slice(chunk.indexOf('>') + 1)
-        .replace(/<[^>]*>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-      return `${mark[1]}: ${text}`
-    })
-    .join('\n')
+    }
+    const text = chunk
+      .slice(chunk.indexOf('>') + 1)
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    return { group, line: `${mark[1]}: ${text}` }
+  })
+  const of = (group: string) => lines.filter((l) => l.group === group).map((l) => l.line)
+  return [...of('title'), 'left:', ...of('left').map((l) => `  ${l}`), 'right:', ...of('right').map((l) => `  ${l}`)].join(
+    '\n',
+  )
+}
+
+/** The ranks in one column, in order, without their words. */
+function column(html: string, which: 'left' | 'right'): string[] {
+  return arrangement(html)
+    .split(/\nleft:\n|\nright:\n/)
+    [which === 'left' ? 1 : 2].split('\n')
+    .map((l) => l.trim().split(':')[0] ?? '')
 }
 
 /** Every class this palette paints brass. See `globals.css`'s `--signal`. */
