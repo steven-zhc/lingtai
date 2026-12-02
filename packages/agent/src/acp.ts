@@ -4,10 +4,15 @@
  * one process group and recorded the way a Claude Code run is.
  *
  * **The record, never the mediation.** Lingtai refuses no tool call (ADR 0016
- * §6), so every `session/request_permission` is answered *allow once* and noted;
- * the run's `UserPromptSubmit` goes to the hook socket before `session/prompt`,
- * and an unreachable socket means no prompt — the run is not allowed to be
- * unrecorded. That is what `canFailClosed: true` stands for here.
+ * §6), so for an implement run every `session/request_permission` is answered
+ * *allow once* and noted; the run's `UserPromptSubmit` goes to the hook socket
+ * before `session/prompt`, and an unreachable socket means no prompt — the run is
+ * not allowed to be unrecorded. That is what `canFailClosed: true` stands for here.
+ *
+ * **A discussion is the one exception** (`AcpOptions.discussion`, #1614, 0106 §6):
+ * every request is answered *reject once* (or `cancelled`), there is no hook
+ * socket and nothing is recorded per tool call — the trace notes are the whole
+ * record, and the sandbox is the boundary. `canFailClosed` does not hold for it.
  *
  * **A finished turn is not a success.** Copilot ends `end_turn` with the error
  * as the reply text when it cannot do the work (019 E9), so the profile names the
@@ -616,8 +621,9 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
 
       lingtaiClient()
         .onRequest('session/request_permission', ({ params }) => {
-          // *Allow once*, never a reject and never an auto mode (0.16.md): Lingtai
-          // refuses no tool call, it writes down that one was asked.
+          // An implement run: *allow once*, never a reject and never an auto mode (0.16.md):
+          // Lingtai refuses no tool call, it writes down that one was asked. A discussion
+          // is the exception, below, and its calls are not hooked.
           if (discussion) {
             // A discussion uses no tools: every request is refused (0106 §6).
             const reject = params.options.find((o) => o.kind === 'reject_once')

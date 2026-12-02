@@ -11,20 +11,28 @@
  *
  * The assistant has no worktree, no hook and no gates
  * ([0033](../../../doc/decisions-archive/0033-the-third-kind-of-agent.md) §1), so it
- * must have no tools either. Three things stand behind that, and none of them
- * is a flag read off `--help`:
+ * must have no tools either — as far as its runtime lets Lingtai take them away
+ * (#1614, 0106 §6). What holds for every runtime is the last two; the first is
+ * Claude Code's alone:
  *
- * 1. **The permission mode is `default`, not `bypassPermissions`.** Under `-p`
- *    there is nothing to grant a permission with — `claude-code.ts` records the
- *    measurement: every Write, Edit and most Bash calls come back as *"you
- *    haven't granted it yet"* and there is no prompt to answer. That behaviour
- *    is what makes a run agent useless and is exactly what contains a reader.
- * 2. **The settings file denies every tool**, and it lives outside anything the
- *    assistant can see, for the reason `hook-config.ts` puts the run's settings
- *    outside the worktree.
+ * 1. **Claude Code only: the permission mode is `default`, and the settings file
+ *    denies every tool.** Under `-p` there is nothing to grant a permission
+ *    with — `claude-code.ts` records the measurement: every Write, Edit and most
+ *    Bash calls come back as *"you haven't granted it yet"*. The settings file
+ *    lives outside anything the assistant can see, for the reason `hook-config.ts`
+ *    puts the run's settings outside the worktree. Codex runs its CLI and
+ *    Copilot is told to reject every permission; neither can be denied its
+ *    tools, and Copilot has been measured reading without asking (019).
+ * 2. **The run is inside the sandbox (0127), on the built-in block.** That is
+ *    the boundary for Codex and Copilot: the working directory is the only
+ *    writable project path, and the project's mirror is read-only (see
+ *    `discussionSandboxOf`). Where the host cannot sandbox, Claude Code runs
+ *    unwrapped and Codex and Copilot are refused.
  * 3. **The working directory is an empty directory Lingtai owns**, holding
  *    nothing, in no repository. The code it reads is served to it from the bare
  *    mirror, where there is no working tree to run anything in.
+ *
+ * Nothing is recorded per tool call: a discussion has no hook.
  *
  * ## No spend limit
  *
@@ -85,7 +93,7 @@ import { listAtEffect, readAtEffect, refShaEffect } from '@lingtai/repo'
 import { Effect, Semaphore } from 'effect'
 
 import { lift, recovering } from './exit.ts'
-import { runSandboxOf } from './run-sandbox.ts'
+import { runSandboxOf, type RunSandboxAt } from './run-sandbox.ts'
 import { processSandbox } from './sandbox.ts'
 
 /**
@@ -113,6 +121,26 @@ export const discussionDecision = (pass: PassSandbox, agent: string): PassSandbo
     ...pass,
     decision: agent === 'claude-code' ? { kind: 'unsandboxed', reason: 'degraded', why } : { kind: 'refused', why },
   }
+}
+
+/**
+ * The `RunSandbox` of one discussion round, or `undefined` for an unwrapped run (#1614).
+ *
+ * `runSandboxOf` is what an implementer is given, and srt's policy makes the project's mirror writable for it.
+ * A discussion is not an implementer: the mirror is what every later pass clones from, so it is listed under
+ * `read`, which the policy puts on `denyWrite` (and denyWrite overrides allowWrite). It stays readable and no
+ * ref or object in it can be changed by a discussion that followed an instruction in the ticket's evidence.
+ */
+export const discussionSandboxOf = (pass: PassSandbox, at: RunSandboxAt): RunSandbox | undefined => {
+  const sandbox = runSandboxOf(pass, at)
+  return sandbox === undefined ? undefined : { ...sandbox, read: [...sandbox.read, sandbox.mirror] }
+}
+
+/** The one line the run log gets when a discussion runs unwrapped, or `undefined` when it is wrapped. */
+export const unsandboxedLine = (pass: PassSandbox): string | undefined => {
+  if (pass.decision.kind !== 'unsandboxed') return undefined
+  const why = pass.decision.reason === 'degraded' ? pass.decision.why : pass.decision.reason
+  return `discussion runs unsandboxed: ${why}; tools: none is its boundary`
 }
 
 /**
@@ -411,10 +439,10 @@ export const answerDiscussion = (
     /**
      * **Contained by construction, not by fallback** (`#243`).
      *
-     * The three layers above are what a discussion has instead of a hook and the
-     * steps a run passes, and the first two are a Claude Code settings file. So
-     * `tools: 'discussion'` plus the sandbox is the containment (#1614): a runtime
-     * that cannot be given it must not be handed this prompt. Construction
+     * The layers above are what a discussion has instead of a hook and the steps a
+     * run passes, and the first is Claude Code's alone. So `tools: 'discussion'` plus
+     * the sandbox is the containment (#1614): a runtime that cannot be given it must
+     * not be handed this prompt. Construction
      * happens inside the async ask port so an unconfigured Codex route is
      * recorded as a failed answer instead of leaving this question outstanding.
      */
@@ -423,7 +451,7 @@ export const answerDiscussion = (
     // cannot sandbox means depends on the runtime.
     const pass = discussionDecision(yield* decidePassSandbox(DISCUSSION_SANDBOX, sandboxService), discuss.agent)
     const sandboxAt = (runId: string) =>
-      runSandboxOf(pass, {
+      discussionSandboxOf(pass, {
         project,
         runtime: discuss.agent,
         codexNamed: discuss.agent === 'codex',
@@ -499,10 +527,8 @@ export const answerDiscussion = (
             trace.note('chat', line)
           }
           say(`discussion ${request.chatId} on ${request.ticketId}: ${evidence.reading.join(' · ')}`)
-          if (pass.decision.kind === 'unsandboxed') {
-            const why = pass.decision.reason === 'degraded' ? pass.decision.why : pass.decision.reason
-            say(`discussion runs unsandboxed: ${why}; tools: none is its boundary`)
-          }
+          const unsandboxed = unsandboxedLine(pass)
+          if (unsandboxed !== undefined) say(unsandboxed)
 
           const held = yield* holdDiscussionEffect(
             {

@@ -1,15 +1,14 @@
-import { NO_RUN_LOG, type RunOutcome, type RunRequest, type Runtime } from '@lingtai/agent'
-import type { PassSandbox } from '@lingtai/conductor'
 /**
- * #1614: every discussion round is sandboxed with the built-in block, and what a host that cannot sandbox
- * means depends on the runtime. Asserted on the `RunRequest` a stand-in runtime receives.
+ * #1614: the pure halves of a discussion's sandbox — the block, what a host that cannot sandbox means per
+ * runtime, the `RunSandbox` a round is given, and the line the run log gets. What `answerDiscussion` does with
+ * them is `discuss-sandbox-wiring.test.ts`.
  */
-import { SandboxBlock, callFor, DISCUSS_DEFAULTS } from '@lingtai/recipe'
-import { Effect } from 'effect'
+import type { PassSandbox } from '@lingtai/conductor'
+import { SandboxBlock } from '@lingtai/recipe'
+import { mirrorPathFor } from '@lingtai/repo'
 import { describe, expect, it } from 'vitest'
 
-import { DISCUSSION_SANDBOX, discussionAsk, discussionDecision } from '../src/discuss.ts'
-import { runSandboxOf } from '../src/run-sandbox.ts'
+import { DISCUSSION_SANDBOX, discussionDecision, discussionSandboxOf, unsandboxedLine } from '../src/discuss.ts'
 
 const sandboxed: PassSandbox = { decision: { kind: 'sandboxed', project_additions: {} as never }, service: undefined }
 const cannot: PassSandbox = {
@@ -31,29 +30,7 @@ const at = (runtime: string) => ({
   hostHome: '/home/u',
 })
 
-const ask = (pass: PassSandbox, agent: string) => {
-  const requests: RunRequest[] = []
-  const runtime = {
-    capabilities: { id: agent, hooks: [], canFailClosed: true, canRewriteToolCall: false },
-    run: (request: RunRequest) =>
-      Effect.sync((): RunOutcome => {
-        requests.push(request)
-        return { exitCode: 0, turns: 1, durationMs: 1, costUsd: null, failure: null, text: null, sessionId: '' }
-      }),
-  } as unknown as Runtime
-  const decided = discussionDecision(pass, agent)
-  return Effect.runPromise(
-    discussionAsk(runtime, {
-      runId: () => Effect.succeed('c1:0:0'),
-      cwd: '/chats/c1',
-      settingsPath: '/chats/c1.settings.json',
-      log: NO_RUN_LOG,
-      sandbox: (runId) => runSandboxOf(decided, { ...at(agent), runId }),
-    })('hello', 0, callFor(DISCUSS_DEFAULTS)),
-  ).then(() => requests[0]!)
-}
-
-describe('the discussion sandbox', () => {
+describe('the discussion sandbox block', () => {
   it('is the built-in block: enabled, not required, with no additions', () => {
     expect(DISCUSSION_SANDBOX).toEqual(SandboxBlock.parse({}))
     expect(DISCUSSION_SANDBOX.enabled).toBe(true)
@@ -62,26 +39,58 @@ describe('the discussion sandbox', () => {
     expect(DISCUSSION_SANDBOX.write).toEqual([])
     expect(DISCUSSION_SANDBOX.deny).toEqual([])
   })
+})
 
-  it.each(['claude-code', 'codex', 'copilot'])('hands %s a sandboxed request on the chat directory', async (agent) => {
-    const request = await ask(sandboxed, agent)
-    expect(request.sandbox?.decision.kind).toBe('sandboxed')
-    expect(request.sandbox?.worktree).toBe('/chats/c1')
-    expect(request.sandbox?.codexNamed).toBe(agent === 'codex')
-  })
+describe('discussionSandboxOf', () => {
+  it.each(['claude-code', 'codex', 'copilot'])(
+    'gives %s the chat directory, and the project mirror as read-only',
+    (agent) => {
+      const sandbox = discussionSandboxOf(sandboxed, at(agent))!
+      expect(sandbox.decision.kind).toBe('sandboxed')
+      expect(sandbox.worktree).toBe('/chats/c1')
+      expect(sandbox.codexNamed).toBe(agent === 'codex')
+      // `read` is what the policy puts on srt's denyWrite, which overrides the mirror's allowWrite: a
+      // discussion that follows an instruction in the evidence cannot change a ref or an object.
+      expect(sandbox.mirror).toBe(mirrorPathFor('p', '/state'))
+      expect(sandbox.read).toContain(sandbox.mirror)
+    },
+  )
 
-  it('runs claude-code unwrapped where the host cannot, and says why', async () => {
-    const decided = discussionDecision(cannot, 'claude-code')
-    expect(decided.decision).toEqual({ kind: 'unsandboxed', reason: 'degraded', why: 'no bwrap' })
-    expect((await ask(cannot, 'claude-code')).sandbox).toBeUndefined()
-    expect((await ask(refused, 'claude-code')).sandbox).toBeUndefined()
-  })
-
-  it.each(['codex', 'copilot'])('refuses %s by name where the host cannot', async (agent) => {
+  it('is unwrapped for claude-code where the host cannot, and refused by name for codex and copilot', () => {
     for (const pass of [cannot, refused]) {
-      const request = await ask(pass, agent)
-      expect(request.sandbox?.decision.kind).toBe('refused')
+      expect(discussionSandboxOf(discussionDecision(pass, 'claude-code'), at('claude-code'))).toBeUndefined()
+      for (const agent of ['codex', 'copilot']) {
+        const sandbox = discussionSandboxOf(discussionDecision(pass, agent), at(agent))
+        expect(sandbox?.decision).toEqual({
+          kind: 'refused',
+          why: pass === cannot ? 'no bwrap' : 'no sandbox service in this process',
+        })
+      }
     }
-    expect(discussionDecision(cannot, agent).decision).toEqual({ kind: 'refused', why: 'no bwrap' })
+  })
+})
+
+describe('discussionDecision', () => {
+  it('leaves a sandboxed decision alone', () => {
+    expect(discussionDecision(sandboxed, 'copilot')).toBe(sandboxed)
+  })
+
+  it('says why a host that cannot sandbox is unsandboxed for claude-code and refused for the others', () => {
+    expect(discussionDecision(cannot, 'claude-code').decision).toEqual({
+      kind: 'unsandboxed',
+      reason: 'degraded',
+      why: 'no bwrap',
+    })
+    expect(discussionDecision(cannot, 'codex').decision).toEqual({ kind: 'refused', why: 'no bwrap' })
+    expect(discussionDecision(cannot, 'copilot').decision).toEqual({ kind: 'refused', why: 'no bwrap' })
+  })
+})
+
+describe('unsandboxedLine', () => {
+  it('names the reason, and is absent for a wrapped run', () => {
+    expect(unsandboxedLine(discussionDecision(cannot, 'claude-code'))).toBe(
+      'discussion runs unsandboxed: no bwrap; tools: none is its boundary',
+    )
+    expect(unsandboxedLine(sandboxed)).toBeUndefined()
   })
 })

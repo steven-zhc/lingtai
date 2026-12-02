@@ -107,7 +107,8 @@ const isRead = (tools: RuntimeOptions['tools']): tools is { read: string } =>
 
 export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> = {
   copilot: (options = {}) => {
-    // 019 E2: neither ACP agent can be given no tools, so a discussion is refused by `DiscussAgent`.
+    // 019 E2: neither ACP agent can be given no tools, so `none` and `{ read }` throw and `DiscussAgent` (triage,
+    // the PR summary) excludes it. A discussion asks for `discussion` instead (#1614): every permission rejected, the sandbox the boundary.
     if (options.tools === 'none' || isRead(options.tools)) throw new ToolsCannotBeDenied('copilot')
     return createAcpRuntime({
       profile: COPILOT_PROFILE,
@@ -205,10 +206,10 @@ export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> 
  *
  * **Total over ids and not over options**: `ToolsCannotBeDenied` is thrown where
  * the runtime named cannot keep the promise the options asked for. A caller that
- * asks for `tools: "none"` has to say what it does when the answer is no — for a
- * discussion, that is `@lingtai/recipe`'s `DiscussAgent`, the subset of
+ * asks for `tools: "none"` has to say what it does when the answer is no — for triage
+ * and the PR summary, that is `@lingtai/recipe`'s `DiscussAgent`, the subset of
  * `RuntimeId` this table's `tools: "none"` does not throw on (`#243`). A discussion asks for
- * `tools: 'discussion'` and is bounded by `DiscussionAgent` instead.
+ * `tools: 'discussion'` and is bounded by `DiscussionAgent` instead (#1614).
  */
 export function createRuntime(id: RuntimeId, options?: RuntimeOptions): Runtime {
   return RUNTIMES[id](options)
