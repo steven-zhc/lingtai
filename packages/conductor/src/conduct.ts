@@ -306,7 +306,7 @@ import {
   resetToHead,
   restoreAfterReview,
 } from './kept-run-port.ts'
-import { PR_FIX_LABEL, labelsFor } from './labels.ts'
+import { PR_FIX_LABEL, acceptanceModeOf, labelsFor } from './labels.ts'
 import { type LandingLane, landingLane } from './landing-lane.ts'
 import { type PersonalBranchPort } from './personal-branch.ts'
 import { AgentHost, Repo } from './ports.ts'
@@ -3393,11 +3393,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const issue = yield* Effect.promise(() => tickets.getIssue(options.issue))
           // 0132 §8: a person's label wins, and a ticket with neither is *unknown*, which is never a pass.
           const labelNames = issue.labels.map((l) => (typeof l === 'string' ? l : l.name))
-          ticketIsBrief = labelNames.includes('lingtai:brief')
-            ? true
-            : labelNames.includes('lingtai:spec')
-              ? false
-              : null
+          // Only the labels, and by `acceptanceModeOf`'s own precedence (spec first): `admit`'s decision overwrites this.
+          const labelled = acceptanceModeOf({ kind: null, body: '', labels: labelNames }).found[0]
+          ticketIsBrief = labelled === undefined ? null : labelled === 'brief'
           // **One uninterruptible region, from the claim call to the assignment of
           // `onStream`** (#1056). The claim's append may have committed by the time
           // the call returns, and `onStream` is the whole of *this run may hold the
@@ -6059,6 +6057,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     kind: took.kind,
                   })
                   if (told === null) return
+                  // The decision `verify` reads is the one recorded here, not the claim's own read of the labels.
+                  if (!('unread' in told)) ticketIsBrief = told.decided.mode === 'brief'
                   const data =
                     'unread' in told
                       ? { mode: null, by: 'unread', found: [], reason: null, write: null, error: told.error }
