@@ -27,10 +27,10 @@ const cleanLine = (raw: string): string => {
 }
 
 /** Keeps whole lines within the character cap: from the end for `from: 'start'`, from the start for `'end'`. */
-const withinChars = (lines: readonly string[], keep: 'head' | 'tail'): string[] => {
+const withinChars = (lines: readonly string[], keep: 'head' | 'tail', max: number): string[] => {
   const out = [...lines]
   const size = () => out.reduce((n, l) => n + l.length + 1, 0) - 1
-  while (out.length > 1 && size() > MAX_EXCERPT_CHARS) {
+  while (out.length > 1 && size() > max) {
     if (keep === 'head') out.pop()
     else out.shift()
   }
@@ -91,7 +91,11 @@ export interface FailureLog {
  * `failedStep` is the step the Jobs API named; it is not what finds the section, because a step's name is not in the log
  * (its `##[group]Run` line is its command) — the log's own `##[error]` markers are.
  */
-export function failureOfLog(log: string, _failedStep?: string | null): FailureLog {
+export function failureOfLog(
+  log: string,
+  _failedStep?: string | null,
+  maxChars: number = MAX_EXCERPT_CHARS,
+): FailureLog {
   const text = log.startsWith('\uFEFF') ? log.slice(1) : log
   const lines = text.split('\n').map(cleanLine)
   if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
@@ -129,6 +133,6 @@ export function failureOfLog(log: string, _failedStep?: string | null): FailureL
     picked = section.slice(-TAIL_LINES)
     keep = 'tail'
   }
-  const excerpt = withinChars(picked, keep).join('\n')
+  const excerpt = withinChars(picked, keep, maxChars).join('\n')
   return { command, excerpt: excerpt.trim() === '' ? '' : excerpt }
 }

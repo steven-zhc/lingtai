@@ -135,6 +135,20 @@ describe('the job reads', () => {
     expect(err.detail).toBe('timed out')
   })
 
+  it('a stalled token fetch fails as a timeout too', async () => {
+    vi.useFakeTimers()
+    calls.length = 0
+    vi.stubGlobal('fetch', (url: string) =>
+      String(url).includes('/access_tokens') ? new Promise<Response>(() => {}) : Promise.resolve(json({})),
+    )
+    const outcome = Effect.runPromise(
+      Effect.flip(Effect.flatMap(makeGitHub({ auth, owner: 'o', repo: 'r', installation }), (g) => g.job(9))),
+    )
+    await vi.advanceTimersByTimeAsync(61_000)
+    const err = (await outcome) as GitHubFailed
+    expect(err.detail).toBe('timed out')
+  })
+
   it('job and annotations parse the API shape', async () => {
     const job = await Effect.runPromise(
       Effect.flatMap(

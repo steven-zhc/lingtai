@@ -847,14 +847,16 @@ export const makeGitHub = (
       /** One attempt bounded at 60 s, inside the rate-limit lock so a wait for a limit is not counted as a timeout. */
       const bounded = <T>(path: string, call: (t: string) => E<T>): E<T> =>
         locking(
-          Effect.flatMap(token, (t) =>
-            Effect.tapError(
-              Effect.timeoutOrElse(call(t), {
+          Effect.tapError(
+            // The token's acquisition is inside the bound: a stalled access_tokens request times out too.
+            Effect.timeoutOrElse(
+              Effect.flatMap(token, (t) => call(t)),
+              {
                 duration: READ_TIMEOUT,
                 orElse: () => Effect.fail(new GitHubFailed(0, path, 'timed out')),
-              }),
-              (err) => (err.status === 401 ? Effect.sync(forget) : Effect.void),
+              },
             ),
+            (err) => (err.status === 401 ? Effect.sync(forget) : Effect.void),
           ),
         )
 

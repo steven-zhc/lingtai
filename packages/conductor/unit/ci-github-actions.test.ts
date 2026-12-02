@@ -164,6 +164,26 @@ describe('failureOf (#1609)', () => {
     expect(empty.message).toContain('empty')
   })
 
+  it('bounds the whole answer at 4 000 characters when an annotation is large', async () => {
+    const big = annotation('failure', 'a.test.ts', 'x'.repeat(5000))
+    const f = await Effect.runPromise(
+      provider({ annotations: () => Effect.succeed([big]) }).failureOf!({
+        id: '7',
+        name: 'check',
+        state: 'failure',
+        url: '',
+      }),
+    )
+    const total =
+      f!.annotations.reduce((n, a) => n + a.path.length + a.message.length, 0) +
+      f!.excerpt.length +
+      f!.job.length +
+      (f!.step?.length ?? 0) +
+      (f!.command?.length ?? 0)
+    expect(total).toBeLessThanOrEqual(4000)
+    expect(f!.excerpt).toContain('FAIL')
+  })
+
   it('observe sets id for a github-actions check run only', async () => {
     const run = (id: number, app: string | null) => ({
       id,

@@ -7,8 +7,11 @@ import type { CheckRun, GitHub } from '@lingtai/github'
 import { Effect } from 'effect'
 import { parse as parseYaml } from 'yaml'
 
-import { failureOfLog } from './ci-failure-log.ts'
+import { MAX_EXCERPT_CHARS, failureOfLog } from './ci-failure-log.ts'
 import type { CiProviderShape } from './ci.ts'
+
+const MAX_ANNOTATION_CHARS = 1000
+const MAX_COMMAND_CHARS = 401
 
 export interface GithubActionsDeps {
   readonly github: GitHub
@@ -118,12 +121,26 @@ export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape 
         const id = Number(check.id)
         const job = yield* github.job(id)
         const failed = job.steps.find((s) => s.conclusion === 'failure') ?? null
-        const annotations = (yield* github.annotations(id))
+        const wanted = (yield* github.annotations(id))
           .filter((a) => !a.message.startsWith('Process completed with exit code'))
           // GitHub's own notices on the workflow files (a deprecated runtime); a warning on a file of the project is its own.
           .filter((a) => !(a.level === 'warning' && a.path === '.github'))
-          .map((a) => ({ path: a.path, line: a.startLine, message: a.message }))
-        const read = failureOfLog(yield* github.jobLog(id), failed?.name ?? null)
+        // One check's answer is at most 4 000 characters in all: annotations take at most 1 000 of them, the excerpt the rest.
+        const annotations: { path: string; line: number; message: string }[] = []
+        let used = 0
+        for (const a of wanted) {
+          const message = a.message.length > 300 ? `${a.message.slice(0, 300)}…` : a.message
+          if (used + a.path.length + message.length > MAX_ANNOTATION_CHARS) break
+          used += a.path.length + message.length
+          annotations.push({ path: a.path, line: a.startLine, message })
+        }
+        // The command is a log line, cut at 400 characters (+ the cut mark): reserved before the excerpt is known.
+        const fixed = job.name.length + (failed?.name.length ?? 0) + MAX_COMMAND_CHARS
+        const read = failureOfLog(
+          yield* github.jobLog(id),
+          failed?.name ?? null,
+          Math.max(1, MAX_EXCERPT_CHARS - used - fixed),
+        )
         if (read.excerpt === '') return yield* Effect.fail(new Error(`the log of job ${id} was empty`))
         return {
           job: job.name,
