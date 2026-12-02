@@ -20,7 +20,7 @@ Generated from `apps/cli/src/commands.ts` and the parser; `lingtai --help` print
 | serve, stop or inspect the board | [lingtai board](#lingtai-board) |
 | the values a project’s agents are given | [lingtai env](#lingtai-env) |
 | replay the end step for items that landed | [lingtai end](#lingtai-end) |
-| run an acceptance script in Chromium, step by step, and write Allure results | [lingtai verify](#lingtai-verify) |
+| run an acceptance script in Chromium and write Allure results | [lingtai verify](#lingtai-verify) |
 
 ### lingtai add
 
@@ -368,7 +368,7 @@ lingtai end replay lingtai --issue <n>
 
 ### lingtai verify
 
-Run an acceptance script in Chromium, step by step, and write Allure results.
+Run an acceptance script in Chromium and write Allure results.
 
 Reads only.
 

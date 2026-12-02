@@ -1464,7 +1464,7 @@ export function daemonLiveness(
  * restarts blocked by a browser it does not use. Nothing downloads Chromium.
  */
 export function chromiumCheck(): Effect.Effect<CheckResult> {
-  const name = 'verify: chromium'
+  const name = 'runtime: chromium for verify'
   return Effect.gen(function* () {
     const verify = yield* Effect.tryPromise({ try: () => import('@lingtai/verify/playwright'), catch: (e) => e })
     const pw = yield* verify.loadPlaywright
@@ -4364,7 +4364,7 @@ export function runDoctor(
       yield* step('the daemon', daemonLiveness(reach.status, reach.pause).pipe(Effect.orDie, Effect.map(push)))
       yield* step('daemon currency', daemonCurrency(reach.status).pipe(Effect.orDie, Effect.map(push)))
       yield* step('paused projects', pausedProjects(loadE).pipe(Effect.map(pushAll)))
-      yield* step('verify: chromium', chromiumCheck().pipe(Effect.map(push)))
+      yield* step('chromium for verify', chromiumCheck().pipe(Effect.map(push)))
       yield* step(
         'account limits',
         (
@@ -4437,7 +4437,7 @@ export function runDoctor(
       // for thirty-nine minutes only one of them was measured.
       yield* step('daemon currency', daemonCurrency().pipe(Effect.orDie, Effect.map(push)))
       yield* step('paused projects', pausedProjects(loadE).pipe(Effect.map(pushAll)))
-      yield* step('verify: chromium', chromiumCheck().pipe(Effect.map(push)))
+      yield* step('chromium for verify', chromiumCheck().pipe(Effect.map(push)))
       yield* step(
         'account limits',
         accountLimits(undefined, loadE, (state) => recipeLookup(reach)(state, undefined)).pipe(Effect.map(pushAll)),

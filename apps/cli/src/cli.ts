@@ -1574,7 +1574,7 @@ const verifyRunCommand = Command.make(
         })
       }),
     ),
-).pipe(Command.withDescription('run an acceptance script in Chromium, step by step, and write Allure results'))
+).pipe(Command.withDescription('run an acceptance script in Chromium and write Allure results'))
 
 const verifyCommand = Command.make('verify', {}, () =>
   Effect.suspend(() => {

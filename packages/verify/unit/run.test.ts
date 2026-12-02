@@ -173,9 +173,9 @@ describe('check:', () => {
   })
 
   it('ref "url" is checked against the address', async () => {
-    const u = answer({ found: true, value: '/pr/2', ref: 'url', reason: '' })
-    const script = '## a\n- check: the address of the page now open matches /pr/2$'
-    const ok = await run(script, { page: { url: 'http://x/p/demo/pr/2' }, answers: [u] })
+    const u = answer({ found: true, value: '/card/2', ref: 'url', reason: '' })
+    const script = '## a\n- check: the address of the page now open matches /card/2$'
+    const ok = await run(script, { page: { url: 'http://x/p/demo/card/2' }, answers: [u] })
     expect(ok.summary.results[0]!.status).toBe('passed')
     const bad = await run(script, { page: { url: 'http://x/p/demo/pr' }, answers: [u, u] })
     expect(bad.summary.results[0]!.steps[0]!.message).toMatch(/^provenance:/)

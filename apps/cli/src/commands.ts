@@ -773,7 +773,7 @@ export const COMMANDS = [
   define({
     name: 'verify',
     group: 'everyday',
-    task: 'run an acceptance script in Chromium, step by step, and write Allure results',
+    task: 'run an acceptance script in Chromium and write Allure results',
     effect: 'reads',
     usage: [
       'lingtai verify run <script> --base <url> [--seed <command>] [--out <dir>]',
