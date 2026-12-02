@@ -3,13 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
   attemptTabPath,
   backlogPath,
-  historyPath,
   homePath,
   landedHref,
   prLink,
   prPath,
   recipePath,
-  sandboxTabPath,
+  ticketPanelPath,
   tabPath,
   ticketIdOf,
   ticketPath,
@@ -22,11 +21,10 @@ describe('the address of every project page (#1498)', () => {
     expect(homePath('lingtai')).toBe('/p/lingtai/ticket')
     expect(homePath(undefined)).toBe('/')
     expect(ticketPath(ref)).toBe('/p/lingtai/ticket/1474')
-    expect(historyPath(ref)).toBe('/p/lingtai/ticket/1474/history')
+    expect(ticketPanelPath(ref, 'whole')).toBe('/p/lingtai/ticket/1474?whole=1')
+    expect(ticketPanelPath(ref, 'events')).toBe('/p/lingtai/ticket/1474?events=1')
     expect(attemptTabPath(ref, 2)).toBe('/p/lingtai/ticket/1474/attempt/2')
-    expect(sandboxTabPath(ref)).toBe('/p/lingtai/ticket/1474/sandbox')
-    expect(sandboxTabPath(ref, 3)).toBe('/p/lingtai/ticket/1474/sandbox?attempt=3')
-    expect(tabPath(ref, 'ticket')).toBe('/p/lingtai/ticket/1474/history')
+    expect(tabPath(ref, { attempt: 3 })).toBe('/p/lingtai/ticket/1474/attempt/3')
     expect(prPath('lingtai')).toBe('/p/lingtai/pr')
     expect(prPath('lingtai', 'next')).toBe('/p/lingtai/pr/next')
     const pr = { host: null, n: 7, status: 'in-review', openedWithoutHost: false } as const

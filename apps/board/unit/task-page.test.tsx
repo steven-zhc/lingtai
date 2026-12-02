@@ -48,16 +48,18 @@ vi.mock('../src/app/deferred.tsx', async () => {
 })
 
 import { AttemptTab } from '../src/app/attempt-tab.tsx'
+import { Deferred } from '../src/app/deferred.tsx'
 import { TaskBody, UnpushedBanner } from '../src/app/p/[project]/ticket/[n]/layout.tsx'
 import type { PlaceView } from '../src/app/place-line.tsx'
-import { TicketTab } from '../src/app/ticket-tab.tsx'
-import { attemptTabPath, historyPath, sandboxTabPath } from '../src/lib/paths.ts'
+import { Ticket } from '../src/app/ticket-tab.tsx'
+import { attemptTabPath, ticketPanelPath } from '../src/lib/paths.ts'
 import type { OutgoingView } from '../src/lib/prompt.ts'
 import { planOf, type PlanView, type QueuedView } from '../src/lib/queued.ts'
 import {
   presentAttemptEvents,
   standingOf,
   totalsOf,
+  withAnswer,
   type DiscussionView,
   type AttemptView,
   type TaskAnswer,
@@ -291,7 +293,8 @@ describe('after the move', () => {
     expect(html.indexOf('data-rank="subject"')).toBeLessThan(html.indexOf('data-rank="after-move"'))
     expect(html.indexOf('data-rank="after-move"')).toBeLessThan(html.indexOf('data-column="right"'))
     expect(html.indexOf('data-column="right"')).toBeLessThan(html.indexOf('data-rank="where"'))
-    expect(html).toContain('data-rank="record"')
+    // No attempt, so no record (#1653).
+    expect(html).not.toContain('data-rank="record"')
   })
 
   it('states a recorded requeue without claiming a body write', () => {
@@ -956,7 +959,7 @@ describe('the rail on the task page', () => {
 
     const generic = rightColumn(page(blocked()))
     expect(generic).not.toContain('The ticket’s context is in the complete issue.')
-    expect(generic).toContain(`href="${historyPath(ITEM)}"`)
+    expect(generic).toContain(`href="${ticketPanelPath(ITEM, 'whole')}"`)
     expect(generic).not.toContain('class="tcontext"')
   })
 
@@ -1031,7 +1034,7 @@ describe('the rail on the task page', () => {
 describe('the record', () => {
   const tabsOf = (html: string) => [...html.matchAll(/<a class="rtab"[^>]*href="([^"]+)"/g)].map((r) => r[1])
 
-  it('is the Ticket, then one tab per attempt, newest first, each its own link', () => {
+  it('is one tab per attempt, newest first, each its own link, and no tab for the ticket or the sandbox', () => {
     const second = { ...running().runs[0]!, runId: 'pass-2', attempt: 2 }
     const t = task([], [{ ...blocked().runs[0]!, attempt: 1 }, second])
     const html = renderToStaticMarkup(
@@ -1039,12 +1042,7 @@ describe('the record', () => {
         child
       </TaskBody>,
     )
-    expect(tabsOf(html)).toEqual([
-      historyPath(ITEM),
-      sandboxTabPath(ITEM),
-      attemptTabPath(ITEM, 2),
-      attemptTabPath(ITEM, 1),
-    ])
+    expect(tabsOf(html)).toEqual([attemptTabPath(ITEM, 2), attemptTabPath(ITEM, 1)])
     // Labelled by the board's word, `Attempt N`, with no run id as text.
     expect(html).toContain('Attempt 2')
     expect(html).not.toContain('>pass-')
@@ -1062,30 +1060,31 @@ describe('the record', () => {
     expect(html).not.toContain('the run')
   })
 
-  it('has only the Ticket and the Sandbox tabs when nothing has been dispatched', () => {
+  it('is empty and not drawn when nothing has been dispatched; the right column holds what there is', () => {
     const html = renderToStaticMarkup(
       <TaskBody task={task([], [])} github={NOTHING}>
         x
       </TaskBody>,
     )
-    expect(tabsOf(html)).toEqual([historyPath(ITEM), sandboxTabPath(ITEM)])
+    expect(tabsOf(html)).toEqual([])
+    expect(html).not.toContain('class="record"')
+    expect(html).toContain('class="tright"')
   })
-})
 
-describe('the Ticket tab', () => {
-  it('shows the ticket, then the ticket stream as a closed Events section', () => {
+  it('draws the open panels in the right column and a link to each, which closes it where it is open', () => {
+    const t = { ...blocked(), events: 3 }
     const html = renderToStaticMarkup(
-      <TicketTab
-        detail={{
-          taskId: ITEM,
-          ticket: blocked().ticket,
-          events: [],
-        }}
-        answer={{ ...blocked().github.ticket, title: 'Fix the thing' }}
-      />,
+      <TaskBody task={t} github={t.github} whole={<p>WHOLE-PANEL</p>} events={<p>EVENTS-PANEL</p>} />,
     )
-    expect(html.indexOf('Fix the thing')).toBeLessThan(html.indexOf('Events'))
-    expect(html).not.toContain('open=""><summary><span class="hdocname">Events')
+    const right = html.slice(html.indexOf('class="tright"'))
+    expect(right).toContain('WHOLE-PANEL')
+    expect(right).toContain('EVENTS-PANEL')
+    expect(right).toContain(`href="${ticketPanelPath(ITEM, 'events')}"`)
+    expect(right).toContain('3 events')
+    // Closed: nothing but the links.
+    const closed = renderToStaticMarkup(<TaskBody task={t} github={t.github} />)
+    expect(closed).not.toContain('WHOLE-PANEL')
+    expect(closed).toContain(`href="${ticketPanelPath(ITEM, 'events')}"`)
   })
 })
 
@@ -1371,7 +1370,7 @@ describe('the places that wait for GitHub', () => {
   })
 })
 
-describe('the Ticket tab waits for GitHub in the body only', () => {
+describe('the whole ticket waits for GitHub in the body only', () => {
   const answered: TicketAnswer = {
     found: true,
     askedGitHub: true,
@@ -1381,9 +1380,23 @@ describe('the Ticket tab waits for GitHub in the body only', () => {
     body: 'The whole ticket, as written.',
     problem: null,
   }
-  const detail = { taskId: ITEM, ticket: blocked().ticket, events: [] }
+  const base = blocked().ticket
+  const nothing: TicketAnswer = {
+    found: null,
+    askedGitHub: false,
+    title: null,
+    labels: null,
+    url: null,
+    body: null,
+    problem: null,
+  }
+  // What `WholePanel` draws: the log's part at once, the body where the answer is read.
   const tab = (answer: TicketAnswer | Promise<TicketAnswer>) =>
-    renderToStaticMarkup(<TicketTab detail={detail} answer={answer} />)
+    renderToStaticMarkup(
+      <Deferred value={answer} fallback={<Ticket pending ticket={withAnswer(base!, nothing)} />}>
+        {(a) => <Ticket ticket={withAnswer(base!, a)} />}
+      </Deferred>,
+    )
 
   it('draws the log’s part and its shape until the answer arrives', () => {
     const html = tab(new Promise<TicketAnswer>(() => {}))
@@ -1392,7 +1405,6 @@ describe('the Ticket tab waits for GitHub in the body only', () => {
     expect(html).toContain('class="skeleton"')
     expect(html).not.toContain('asking GitHub')
     expect(html).not.toContain('arrive')
-    expect(html).toContain('Events')
     expect(html).not.toContain('The whole ticket, as written.')
   })
 
@@ -1445,7 +1457,7 @@ describe('what a pending page cannot lose or hide', () => {
     // Only what GitHub knows waits.
     expect(html).toContain('class="skeleton"')
     expect(out.replace(/<footer[\s\S]*<\/footer>/, '')).not.toContain('class="skeleton"')
-    expect(out).toContain('/p/lingtai/ticket/147/history')
+    expect(out).toContain('/p/lingtai/ticket/147?whole=1')
   })
 
   it('sizes the opening placeholder from the body recorded at claim, never from GitHub', () => {
@@ -1557,7 +1569,8 @@ describe('the task page is two columns (0118 §2)', () => {
     const right = column(html, 'right')
     expect(right.at(-1)).toBe('discussion')
     expect(column(html, 'left')).not.toContain('discussion')
-    expect(column(html, 'left').at(-1)).toBe('record')
+    // A queued ticket has no attempt, so its left column ends at its moves and has no record (#1653).
+    expect(column(html, 'left').at(-1)).toBe(_name === 'queued' ? 'moves' : 'record')
   })
 
   it.each(STATES)('draws the ticket and its figures on the right of a %s page', (_name, make) => {

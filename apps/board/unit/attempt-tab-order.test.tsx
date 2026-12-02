@@ -117,14 +117,13 @@ describe("an attempt's tab (#885)", () => {
 describe('the tab row', () => {
   const facts = (n: number) =>
     Array.from({ length: n }, (_, i) => ({ attempt: i + 1, outcome: 'finished', cost: '$4.38' }))
-  const row = (n: number, deciding: number | null, fallback: number | 'ticket') =>
+  const row = (n: number, deciding: number | null, fallback: number | null) =>
     renderToStaticMarkup(
       <RecordTabRow
         taskId="ticket-lingtai-885"
         attempts={facts(n)}
         deciding={deciding}
-        events={12}
-        fallback={fallback === 'ticket' ? 'ticket' : { attempt: fallback }}
+        fallback={fallback === null ? null : { attempt: fallback }}
       />,
     )
 
@@ -136,11 +135,11 @@ describe('the tab row', () => {
     expect(html.match(/aria-current="page"/g)).toHaveLength(1)
   })
 
-  it('labels a tab with its outcome and cost, and the Ticket with its event count', () => {
+  it('labels a tab with its outcome and cost', () => {
     const html = row(1, null, 1)
     expect(html).toContain('Attempt 1')
     expect(html).toContain('finished · $4.38')
-    expect(html).toContain('12 events')
+    expect(html).not.toContain('events')
   })
 
   it('puts attempts beyond the three newest, the deciding one apart, under earlier attempts', () => {

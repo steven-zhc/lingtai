@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { SandboxMark, SandboxPanel } from '@/app/sandbox-panel'
-import { sandboxTabPath, tabPath } from '@/lib/paths'
 import {
   allowHrefOf,
   chipsOf,
@@ -24,7 +23,6 @@ import {
   type PolicyGroup,
   type RunRow,
 } from '@/lib/sandbox-view'
-import { attemptOfQuery, defaultTabOf, sameTab } from '@/lib/tabs'
 
 const RUN = 'pass-sbx-1'
 const keys = (
@@ -460,30 +458,6 @@ describe('the mark on the attempt tab', () => {
     expect(renderToStaticMarkup(<SandboxMark mark={markOfAction(state.sandbox, 'implement', 'agent')!} />)).toContain(
       'sandboxed',
     )
-  })
-})
-
-describe('the Sandbox tab key', () => {
-  it('has its own path and compares only with itself', () => {
-    expect(tabPath('ticket-p-1', 'sandbox')).toBe('/p/p/ticket/1/sandbox')
-    expect(sandboxTabPath('ticket-p-1', 2)).toBe('/p/p/ticket/1/sandbox?attempt=2')
-    expect(sameTab('sandbox', 'sandbox')).toBe(true)
-    expect(sameTab('sandbox', 'ticket')).toBe(false)
-    expect(sameTab('sandbox', { attempt: 1 })).toBe(false)
-    expect(sameTab({ attempt: 1 }, { attempt: 1 })).toBe(true)
-  })
-
-  it('is never the default tab', () => {
-    for (const state of ['blocked', 'running', 'landed', 'queued']) {
-      for (const runs of [[], [{ attempt: 1 }], [{ attempt: 1 }, { attempt: 2 }]]) {
-        expect(defaultTabOf({ state, deciding: runs.length > 0 ? { attempt: 1 } : null }, runs)).not.toBe('sandbox')
-      }
-    }
-  })
-
-  it('reads ?attempt= as a whole number from 1 and otherwise means the newest', () => {
-    expect(attemptOfQuery('2')).toBe(2)
-    for (const bad of [undefined, '0', 'x', '1.5', ['1', '2']]) expect(attemptOfQuery(bad)).toBeNull()
   })
 })
 

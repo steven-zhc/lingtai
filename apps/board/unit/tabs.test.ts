@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { attemptTabPath, historyPath } from '../src/lib/paths.ts'
+import { attemptTabPath, ticketPanelPath } from '../src/lib/paths.ts'
 import { attemptOfSegment, defaultTabOf, tabOfFragment, visibleAttempts } from '../src/lib/tabs.ts'
 import { relativeTo } from '../src/lib/task.ts'
 
@@ -18,8 +18,8 @@ describe('the default tab (#885)', () => {
     expect(defaultTabOf({ state: 'running', deciding: { attempt: 1 } }, runs(2))).toEqual({ attempt: 2 })
   })
 
-  it('is the Ticket when nothing has been dispatched', () => {
-    expect(defaultTabOf({ state: 'queued', deciding: null }, [])).toBe('ticket')
+  it('is none when nothing has been dispatched: a ticket with no attempt has no record', () => {
+    expect(defaultTabOf({ state: 'queued', deciding: null }, [])).toBeNull()
   })
 })
 
@@ -27,14 +27,14 @@ describe('which attempts get a tab of their own', () => {
   const all = [1, 2, 3, 4, 5, 6, 7]
 
   it('gives every attempt a tab up to three', () => {
-    expect(visibleAttempts({ attempts: [1, 2, 3], deciding: null, selected: 'ticket' })).toEqual({
+    expect(visibleAttempts({ attempts: [1, 2, 3], deciding: null, selected: null })).toEqual({
       shown: [3, 2, 1],
       earlier: [],
     })
   })
 
   it('shows the three newest, and puts the rest under earlier attempts', () => {
-    expect(visibleAttempts({ attempts: all, deciding: null, selected: 'ticket' })).toEqual({
+    expect(visibleAttempts({ attempts: all, deciding: null, selected: null })).toEqual({
       shown: [7, 6, 5],
       earlier: [4, 3, 2, 1],
     })
@@ -54,12 +54,12 @@ describe('which attempts get a tab of their own', () => {
 describe('paths and old fragments', () => {
   it('builds absolute paths, so an attempt tab does not link to attempt/attempt/N', () => {
     expect(attemptTabPath('ticket-lingtai-885', 3)).toBe('/p/lingtai/ticket/885/attempt/3')
-    expect(historyPath('ticket-lingtai-885')).toBe('/p/lingtai/ticket/885/history')
+    expect(ticketPanelPath('ticket-lingtai-885', 'whole')).toBe('/p/lingtai/ticket/885?whole=1')
   })
 
   it('sends an old fragment to the tab it meant', () => {
     expect(tabOfFragment('#attempt-7')).toEqual({ attempt: 7 })
-    expect(tabOfFragment('#record-ticket')).toBe('ticket')
+    expect(tabOfFragment('#record-ticket')).toBe('whole')
     expect(tabOfFragment('#record-diff')).toBe('default')
     expect(tabOfFragment('#resolution-Close')).toBeNull()
     expect(tabOfFragment('')).toBeNull()
