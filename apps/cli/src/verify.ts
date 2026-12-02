@@ -129,10 +129,16 @@ export const runtimeModel = (runtime: Runtime, where: Where, env: Record<string,
           })
         }),
         Effect.map((o): ModelAnswer => ({
-          answer: o.structured ?? null,
+          // A refused Read leaves an answer that is not about the file: it is no answer at all.
+          answer: q.read !== undefined && o.deniedTools?.includes('Read') ? null : (o.structured ?? null),
           costUsd: o.costUsd,
           ...(o.usage === undefined ? {} : { usage: o.usage }),
-          failure: o.failure === null ? null : `${o.failure.kind}: ${o.failure.detail}`,
+          failure:
+            o.failure !== null
+              ? `${o.failure.kind}: ${o.failure.detail}`
+              : q.read !== undefined && o.deniedTools?.includes('Read')
+                ? `permission-denied: the Read of ${q.read} was refused`
+                : null,
         })),
       )
   },
@@ -235,7 +241,7 @@ export function verifyRun(options: VerifyOptions, world: VerifyWorld = liveWorld
             else m.usd += r.costUsd
             byModel.set(r.model, m)
           }),
-        stash: fsStash(results.success),
+        stash: fsStash(realResults),
         write: fsResultWriter(results.success, options.script),
         base: options.base,
         signal: abort.signal,

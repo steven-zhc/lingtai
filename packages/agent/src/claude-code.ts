@@ -143,6 +143,8 @@ interface ClaudeResult {
    * rather than recovered from `result` a second time.
    */
   structured_output?: unknown
+  /** Tool calls the permission rules refused; each names its tool (#1643). */
+  permission_denials?: { tool_name?: string }[]
 }
 
 /** One model's line in `modelUsage`. Extra fields the receipt carries are not read. */
@@ -732,6 +734,15 @@ const runChild = Effect.fn('agent.run')(function* (
         failure,
         sessionId,
         usage,
+        // The tools the run asked for and was refused, by name: an answer given after a refused Read is
+        // not an answer about the file (#1643).
+        ...(Array.isArray(parsed?.permission_denials) && parsed.permission_denials.length > 0
+          ? {
+              deniedTools: parsed.permission_denials.map((d) =>
+                typeof d?.tool_name === 'string' ? d.tool_name : 'unknown',
+              ),
+            }
+          : {}),
         // Only on a clean answer, and only where the flag was sent: the
         // forced tool call's own argument, handed back on the receipt
         // (`#369`). A failed run has nothing here either way —

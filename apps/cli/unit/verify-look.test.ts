@@ -70,3 +70,48 @@ describe('runtimeModel routing (#1643)', () => {
     expect(seen).toEqual([])
   })
 })
+
+describe('a refused Read is not an answer (#1643)', () => {
+  const denied = (tools: string[]): Runtime =>
+    ({
+      run: () =>
+        Effect.succeed({
+          exitCode: 0,
+          turns: 2,
+          durationMs: 1,
+          costUsd: 0,
+          failure: null,
+          text: null,
+          sessionId: '',
+          structured: { verdict: 'NO', reason: 'I could not read the screenshot.' },
+          deniedTools: tools,
+        }),
+    }) as unknown as Runtime
+  const ask = (tools: string[]) =>
+    Effect.runPromise(
+      runtimeModel(
+        denied([]),
+        { cwd: '/p', settingsPath: '/p.json' },
+        {},
+        { runtime: denied(tools), where: { cwd: '/l', settingsPath: '/l.json' }, results: '/res' },
+      ).ask({
+        prompt: 'p',
+        schema: {},
+        model: 'm',
+        signal: new AbortController().signal,
+        callId: 'c',
+        read: '/res/a-attachment.png',
+      }),
+    )
+
+  it('drops the schema-valid answer and says the Read was refused', async () => {
+    const a = await ask(['Read'])
+    expect(a.answer).toBeNull()
+    expect(a.failure).toContain('Read')
+  })
+  it('keeps the answer when nothing was refused', async () => {
+    const a = await ask([])
+    expect(a.answer).toEqual({ verdict: 'NO', reason: 'I could not read the screenshot.' })
+    expect(a.failure).toBeNull()
+  })
+})
