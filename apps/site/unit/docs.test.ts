@@ -377,7 +377,8 @@ describe('where a link inside a document goes', () => {
     const yes = () => true
     const no = () => false
     expect(docImageSrc('img/tutorial-site.png', yes)).toBe('/img/docs/tutorial-site.png')
-    expect(docImageSrc('milestone/0.16.0/pr.png', yes)).toBe(`${GITHUB_BLOB}doc/milestone/0.16.0/pr.png`)
+    expect(docImageSrc('milestone/0.16.0/pr.png', yes)).toBe(`${DOC_IMAGES_BASE}milestone/0.16.0/pr.png`)
+    expect(docImageSrc('screenshot.png', yes)).toBe(`${DOC_IMAGES_BASE}screenshot.png`)
     expect(docImageSrc('milestone/0.16.0/pr.png', no)).toBe(`${DOC_IMAGES_BASE}milestone/0.16.0/pr.png`)
     expect(docImageSrc('img/tutorial-site.png', no)).toBe(`${DOC_IMAGES_BASE}img/tutorial-site.png`)
     expect(docImageSrc('img/recipe.svg', yes)).toBe('/img/docs/recipe.svg')
@@ -388,8 +389,8 @@ describe('where a link inside a document goes', () => {
     expect(docImageSrc('img/tutorial-site.png', boom)).toBe(`${DOC_IMAGES_BASE}img/tutorial-site.png`)
     expect(docImageSrc('img/tutorial-site.png#preview', yes)).toBe('/img/docs/tutorial-site.png#preview')
     expect(docImageSrc('img/example.png?v=2', no)).toBe(`${DOC_IMAGES_BASE}img/example.png?v=2`)
-    // the route serves only a flat lower-case png/svg, so a present file it cannot serve is the GitHub link
-    expect(docImageSrc('img/016/x.png', yes)).toBe(`${GITHUB_BLOB}doc/img/016/x.png`)
+    // the route serves only a flat lower-case png/svg, so a present file it cannot serve is its R2 copy, never a GitHub link
+    expect(docImageSrc('img/016/x.png', yes)).toBe(`${DOC_IMAGES_BASE}img/016/x.png`)
   })
 
   it('sends a link to the events manifest to its page', () => {
