@@ -16,7 +16,14 @@ import {
   ticketSourceOf,
 } from '@lingtai/recipe'
 import { atOnceText, attemptsAtOnce, type AtOnce, type CeilingRead } from '@lingtai/recipe/settings'
-import { SETUP_GROUPS, formatTrialTime, type RuntimeFound, type SetupRow } from '@lingtai/setup'
+import {
+  DISCUSS_REMEDIES,
+  NONE_USABLE_SENTENCE,
+  SETUP_GROUPS,
+  formatTrialTime,
+  type RuntimeFound,
+  type SetupRow,
+} from '@lingtai/setup'
 
 import type { DoctorReport } from './doctor.ts'
 import type { IssueTakes } from './next-steps.ts'
@@ -265,8 +272,11 @@ export function renderSetupCard(facts: SetupCardFacts): string {
       ...(facts.atOnce === undefined ? {} : { atOnce: facts.atOnce }),
       ...(facts.labels === undefined ? {} : { labels: facts.labels }),
     })
+    // Where no discussion runtime is usable, what to do next is signing one in, so `next` names the three commands (#1616).
+    const noDiscussRuntime = facts.rows.some((r) => r.id === 'discuss' && r.text.endsWith(NONE_USABLE_SENTENCE))
+    const next = noDiscussRuntime ? DISCUSS_REMEDIES.join(' · ') : facts.next
     const extra = (group: SetupRow['group']): Row[] => [
-      ...(group === 'attempt' && facts.next !== undefined ? [['next', facts.next] as Row] : []),
+      ...(group === 'attempt' && next !== undefined ? [['next', next] as Row] : []),
       ...(derived[group] ?? []),
     ]
     for (const { group, title } of SETUP_GROUPS) {

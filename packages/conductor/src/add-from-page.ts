@@ -13,6 +13,7 @@ import { gitEffect } from '@lingtai/repo'
 import {
   alreadyAdded,
   alreadyAddedSentence,
+  discussAgentsOf,
   applySetup,
   personalFix,
   personalRefusal,
@@ -143,14 +144,23 @@ export function liveReaders(
   target: SetupTarget,
   options: { recipeIsNew?: boolean } = {},
 ): Effect.Effect<ProposalReaders> {
-  // The host is read only for a recipe that is new (#1160): an existing project is never asked, so never loads srt.
-  const host = options.recipeIsNew === true ? { host: sandboxHostHere() } : {}
+  // The sandbox step's host is handed to the proposal only for a recipe that is new (#1160); the discussion's reader below
+  // reads it for every recipe, so an existing project can still load srt there.
+  const hostRead = sandboxHostHere()
+  const host = options.recipeIsNew === true ? { host: hostRead } : {}
+  // One read of which discussion runtimes are usable, shared by the line and the write (#1616). A discussion decides its
+  // sandbox by the host check whatever the recipe is, so this reads it even where `host` is left out: an omitted check
+  // is not proof the host can sandbox, and offering what the discussion then refuses is what #1616 is there to stop.
+  const discuss = Effect.map(Effect.cached(discussAgentsOf(hostRead)), (cached) => ({
+    discussAgents: () => cached,
+  }))
   if (target.kind === 'github') {
     const { owner, repo } = target
     return Effect.gen(function* () {
       const client = yield* Effect.cached(githubFor(owner, repo))
       const ref = yield* Effect.cached(Effect.flatMap(client, (g) => g.defaultBranch()))
       return {
+        ...(yield* discuss),
         setupReader: githubReader(client, ref, owner, repo),
         defaultBranch: () => ref,
         runtimes: askRuntimesEffect,
@@ -160,7 +170,8 @@ export function liveReaders(
       }
     })
   }
-  return Effect.succeed({
+  return Effect.map(discuss, (discussReader) => ({
+    ...discussReader,
     setupReader: diskReader(target.path),
     // A directory lands on `lingtai-base`, made from the branch it is on (0104 §15), not on the branch checked out.
     defaultBranch: () => Effect.succeed(LINGTAI_BASE),
@@ -169,7 +180,7 @@ export function liveReaders(
     origin: (path) =>
       gitIn(path, ['remote', 'get-url', 'origin']).pipe(Effect.map((r) => (r.ok && r.out !== '' ? r.out : null))),
     ...host,
-  })
+  }))
 }
 
 /** Every line step 2 shows, read once; a failed read is a `known: false` line and not an error. */

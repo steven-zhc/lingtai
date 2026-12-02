@@ -63,6 +63,8 @@ export interface ReadView {
   runtimes: RuntimeView[]
   writer: LineView<string>
   reviewer: LineView<string>
+  /** The runtimes a discussion can run on, the first being the default; empty where none is usable (#1616). */
+  discuss: LineView<string[]>
   tickets: LineView<SetupForm['tickets']>
   /** The log already has tickets for this project, so the source is not a choice. */
   ticketsLocked: boolean

@@ -1,5 +1,4 @@
 import type { ProjectState } from '@lingtai/domain'
-/** In-memory machine, checkout, recipe and registrations for the init/add entry points. */
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import type { RecipeFiles } from '@lingtai/recipe'
 import { EMPTY_SETUP_READER } from '@lingtai/setup'
@@ -9,6 +8,8 @@ import type { AskBeforeGithubAddDeps } from '../src/add-github.ts'
 import type { AddWorld } from '../src/add.ts'
 import type { FirstProjectWorld, GitResult, RegisterLocalPayload } from '../src/first-project.ts'
 import type { InitWorld } from '../src/init.ts'
+/** In-memory machine, checkout, recipe and registrations for the init/add entry points. */
+import { fakeDiscussAgents } from './discuss-fakes.ts'
 
 export const HOME = '/home/me/.lingtai'
 export const PATH = `${HOME}/repo/recipe.yml`
@@ -93,6 +94,7 @@ export function setupWorld(
     })
   const project: FirstProjectWorld = {
     interactive: at.interactive ?? true,
+    discussAgents: fakeDiscussAgents(),
     ask,
     log,
     git,
@@ -140,6 +142,7 @@ export function setupWorld(
   }
   const githubDeps: AskBeforeGithubAddDeps = {
     auth: () => 'gh',
+    discussAgents: fakeDiscussAgents(),
     interactive: () => at.interactive ?? true,
     check: () => Effect.die('App not used'),
     ghAccess: () => Effect.succeed({ login: 'sam', defaultBranch: 'main' }),
@@ -172,6 +175,7 @@ export function setupWorld(
   const init: InitWorld = {
     env: { VITEST: '1', HOME: '/home/me', LINGTAI_HOME: HOME },
     interactive: at.interactive ?? true,
+    discussAgents: fakeDiscussAgents(),
     machine: {
       read: (p) => machineFiles.get(p) ?? null,
       write: (p, t) => {

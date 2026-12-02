@@ -97,6 +97,8 @@ export interface SetupForm {
   writer: string
   /** `none` for no cold reviewer. */
   reviewer: string
+  /** The runtime that answers a discussion; empty where none is usable, which writes nothing (#1616). */
+  discuss: string
   tickets: TicketsProposal['source']
   kinds: string[]
   /** A label that holds a ticket back; empty for none. */
@@ -228,6 +230,9 @@ export function setupChanges(
     path: ['steps', 'review'],
     value: form.reviewer === 'none' ? [] : [{ name: 'review', agent: form.reviewer, prompt: '' }],
   })
+
+  // The discussion agent: written as chosen, and nothing where no runtime is usable (#1615's absent rule decides then).
+  if (form.discuss !== '') changes.push({ path: ['discuss', 'agent'], value: form.discuss })
 
   // A recipe already on disk is never given the block (#1160): the step is asked of a new one only.
   if (!rewrite && form.sandbox !== null) changes.push(...sandboxChanges(form.sandbox))

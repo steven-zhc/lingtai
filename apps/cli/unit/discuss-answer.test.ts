@@ -65,8 +65,9 @@ vi.mock('@lingtai/event-store', async (importActual) => {
 import type { AuthStatus } from '@lingtai/agent'
 import { chatStream, type DiscussionRequest } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
+import { type FirstUsablePorts } from '@lingtai/setup'
 
-import { answerDiscussion, answerOutstandingQueued, type FirstUsablePorts } from '../src/discuss.ts'
+import { answerDiscussion, answerOutstandingQueued } from '../src/discuss.ts'
 
 const request = (): DiscussionRequest => ({
   chatId: crypto.randomUUID(),

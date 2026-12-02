@@ -146,12 +146,19 @@ export const provideHostAnswer = (answer: HostAnswer): void => {
 export const hostHere: HostAnswer = Effect.suspend(() => hostProvider ?? hostProgramsPresent())
 
 /**
+ * `hostHere`, and only once the host facts a pass reads can be read: `decidePassSandbox` turns an unreadable host
+ * (a relative `TMPDIR`, an unset `HOME`) into *cannot sandbox* before it asks the service, so the programs being
+ * installed is not proof (#1616). Setup's answer is this, so it offers what the discussion's own decision allows.
+ */
+const hostCanRunAPass: HostAnswer = Effect.flatMap(readHost, () => hostHere)
+
+/**
  * What the setup wizard reads of the host (#1160): the answer through `hostHere` (so srt is imported on the
  * first ask and never by a client graph), the install advice for `platform`, and the built-in allowlist.
  * Handed to `proposeSetup` only for a recipe that is new.
  */
 export const sandboxHostHere = (platform: string = process.platform) => ({
-  answer: hostHere,
+  answer: hostCanRunAPass,
   install: installFor(platform) ?? null,
   builtIns: BUILT_IN_DOMAINS,
 })

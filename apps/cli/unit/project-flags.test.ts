@@ -35,6 +35,7 @@ describe('the project flags', () => {
       'mode',
       'login',
       'personal',
+      'discuss',
     ]
     const given = Object.fromEntries([...PROJECT_FLAGS, 'github-auth', 'github'].map((n) => [n, 'x']))
     const kept = withoutProjectFlags(given)

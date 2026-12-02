@@ -7,7 +7,13 @@ import { recipePath, ProjectFiles } from '@lingtai/project'
  * run through `setupAnswers`; both are written by `applySetup` over a `Map`,
  * and their executable recipes are compared. The list names typed checks; the form keeps detection names.
  */
-import { LIMIT_DEFAULTS, type RecipeChange, type RecipeFiles, resolveSource } from '@lingtai/recipe'
+import {
+  type DiscussionAgent,
+  LIMIT_DEFAULTS,
+  type RecipeChange,
+  type RecipeFiles,
+  resolveSource,
+} from '@lingtai/recipe'
 import { SandboxUnavailable } from '@lingtai/sandbox'
 import {
   applySetup,
@@ -50,6 +56,13 @@ const RUNTIMES: readonly RuntimeFound[] = [
   { id: 'claude-code', state: 'signed-in', signedIn: true, detail: 'signed in' },
   { id: 'codex', state: 'signed-in', signedIn: true, detail: 'signed in' },
 ]
+/** The same machine with Claude signed out: the discussion's one usable runtime is Codex (#1616). */
+const CLAUDE_OUT: readonly RuntimeFound[] = [
+  { id: 'claude-code', state: 'signed-out', signedIn: false, detail: 'signed out' },
+  { id: 'codex', state: 'signed-in', signedIn: true, detail: 'signed in' },
+]
+/** One fake stands in for the probe, for both inputs: `discussVerdict` is held by `discuss-first-usable.test.ts`. */
+const USABLE = (...usable: DiscussionAgent[]) => ({ usable, reasons: [] as string[], unreadable: false })
 
 function mapFiles(): RecipeFiles & { store: Map<string, string> } {
   const store = new Map<string, string>()
@@ -75,14 +88,19 @@ const hostReader = (
     builtIns: ['api.example.com'],
   }) as const
 
-const proposalWith = (answer: Parameters<typeof hostReader>[0] | null) =>
+const proposalWith = (
+  answer: Parameters<typeof hostReader>[0] | null,
+  discuss: ReturnType<typeof USABLE> = USABLE('claude-code', 'codex'),
+  runtimes: readonly RuntimeFound[] = RUNTIMES,
+) =>
   Effect.runPromise(
     proposeSetup(
       { kind: 'github', owner: 'acme', repo: 'chapter-garden' },
       {
         setupReader: reader,
         defaultBranch: () => Effect.succeed('main'),
-        runtimes: () => Effect.succeed(RUNTIMES),
+        runtimes: () => Effect.succeed(runtimes),
+        discussAgents: () => Effect.succeed(discuss),
         history: () => Effect.succeed([]),
         origin: () => Effect.succeed(null),
         ...(answer === null ? {} : { host: hostReader(answer) }),
@@ -98,6 +116,8 @@ async function viaAdd(
     flags?: Record<string, string>
     proposal?: Awaited<ReturnType<typeof proposalWith>>
     files?: ReturnType<typeof mapFiles>
+    discuss?: ReturnType<typeof USABLE>
+    runtimes?: readonly RuntimeFound[]
   } = {},
 ) {
   const files = extra.files ?? mapFiles()
@@ -112,7 +132,8 @@ async function viaAdd(
         local,
         checkout: local ? '/work/chapter-garden' : null,
         reader,
-        runtimes: Effect.succeed(RUNTIMES),
+        runtimes: Effect.succeed(extra.runtimes ?? RUNTIMES),
+        discussAgents: Effect.succeed(extra.discuss ?? USABLE('claude-code', 'codex')),
         ...(extra.proposal === undefined ? {} : { proposal: extra.proposal }),
       },
     }),
@@ -186,6 +207,7 @@ describe('the page writes what lingtai add writes (#971)', () => {
       checks,
       writer: 'claude-code',
       reviewer: 'codex',
+      discuss: 'claude-code',
       tickets: 'github',
       kinds: ['bug', 'feature', 'tech-debt', 'documentation'],
       heldBy: '',
@@ -219,6 +241,7 @@ describe('the page writes what lingtai add writes (#971)', () => {
       checks,
       writer: 'claude-code',
       reviewer: 'codex',
+      discuss: 'claude-code',
       tickets: 'db',
       kinds: ['bug', 'feature', 'tech-debt', 'documentation'],
       heldBy: '',
@@ -231,6 +254,63 @@ describe('the page writes what lingtai add writes (#971)', () => {
       login: null,
       sandbox: null,
     }))
+    expect(recipeFacts(written)).toEqual(recipeFacts(expected))
+  })
+})
+
+describe('the discuss agent, both inputs (#1616)', () => {
+  const SEEDS = [
+    { path: ['branch', 'main'], value: 'main' },
+    { path: ['env', 'plantAt'], value: ENV_PLANT_AT },
+  ]
+  const form =
+    (writer: string, discuss: string) =>
+    (checks: { name: string; run: string }[], install: string): SetupForm => ({
+      project: 'chapter-garden',
+      target: { kind: 'github', owner: 'acme', repo: 'chapter-garden' },
+      base: 'main',
+      remote: null,
+      install,
+      checks,
+      writer,
+      reviewer: 'codex',
+      discuss,
+      tickets: 'github',
+      kinds: ['bug', 'feature', 'tech-debt', 'documentation'],
+      heldBy: '',
+      closeOnEnd: false,
+      personApprovesMerge: false,
+      limits: LIMITS,
+      turnsUnbounded: writer === 'codex',
+      mode: 'solo',
+      personal: '',
+      login: null,
+      sandbox: null,
+    })
+
+  it('Claude signed out, Codex signed in: both write discuss.agent: codex', async () => {
+    const discuss = USABLE('codex')
+    const proposal = await proposalWith(null, discuss, CLAUDE_OUT)
+    expect(proposal.discuss).toMatchObject({ known: true, value: { usable: ['codex'], chosen: 'codex' } })
+    const expected = await viaAdd('chapter-garden', false, SEEDS, { runtimes: CLAUDE_OUT, discuss })
+    const written = await viaPage(form('codex', proposal.discuss.known ? (proposal.discuss.value.chosen ?? '') : ''))
+    expect(recipeFacts(expected).discuss.agent).toBe('codex')
+    expect(recipeFacts(written)).toEqual(recipeFacts(expected))
+  })
+
+  it('both usable: both write claude-code', async () => {
+    const expected = await viaAdd('chapter-garden', false, SEEDS, {})
+    const written = await viaPage(form('claude-code', 'claude-code'))
+    expect(recipeFacts(expected).discuss.agent).toBe('claude-code')
+    expect(recipeFacts(written)).toEqual(recipeFacts(expected))
+  })
+
+  it('none usable: neither writes a discuss key', async () => {
+    const discuss = USABLE()
+    const expected = await viaAdd('chapter-garden', false, SEEDS, { discuss })
+    const written = await viaPage(form('claude-code', ''))
+    expect(expected).not.toContain('discuss:')
+    expect(written).not.toContain('discuss:')
     expect(recipeFacts(written)).toEqual(recipeFacts(expected))
   })
 })
@@ -251,6 +331,7 @@ describe('the sandbox step, new recipe (#1160)', () => {
       checks,
       writer: 'claude-code',
       reviewer: 'codex',
+      discuss: 'claude-code',
       tickets: 'github',
       kinds: ['bug', 'feature', 'tech-debt', 'documentation'],
       heldBy: '',
