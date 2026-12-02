@@ -144,6 +144,29 @@ describe('an environment', () => {
     }
   }, 60_000)
 
+  it('fails when start cannot spawn (missing workdir) though another process answers ready', async () => {
+    const other = createHttpServer((_q, r) => r.end('wrong app'))
+    await new Promise<void>((done) => other.listen(0, '127.0.0.1', done))
+    const otherPort = (other.address() as { port: number }).port
+    try {
+      const r = await Effect.runPromise(
+        Effect.scoped(
+          startEnvironment(spec({ start: 'sleep 30', ready: `http://127.0.0.1:${otherPort}/` }), {
+            cwd: join(tmpdir(), 'lingtai-no-such-workdir'),
+            root: process.cwd(),
+          }),
+        ).pipe(Effect.result),
+      )
+      expect(r._tag).toBe('Failure')
+      if (r._tag === 'Failure') {
+        expect(r.failure.step).toBe('start')
+        expect(r.failure.message).toContain('did not start')
+      }
+    } finally {
+      other.close()
+    }
+  }, 60_000)
+
   it('ends setup when it exits though a descendant holds its output', async () => {
     const r = await Effect.runPromise(
       Effect.scoped(

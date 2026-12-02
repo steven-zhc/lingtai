@@ -296,12 +296,15 @@ export const startEnvironment = (
     }
 
     const startTail = new Tail()
-    let exit: { code: number | null } | null = null
+    let exit: { code: number | null; error?: string } | null = null
     let handedOver = false
-    const exitFailure = (code: number | null, where: string): EnvironmentFailed =>
+    const exitFailure = (ended: { code: number | null; error?: string }, where: string): EnvironmentFailed =>
       new EnvironmentFailed({
         step: 'start',
-        message: `start exited ${code === null ? 'on a signal' : code} ${where}`,
+        message:
+          ended.error !== undefined
+            ? `start did not start: ${ended.error}`
+            : `start exited ${ended.code === null ? 'on a signal' : ended.code} ${where}`,
         tail: startTail.tail(),
         interrupted: false,
       })
@@ -320,11 +323,18 @@ export const startEnvironment = (
         }
         c.stdout?.on('data', feed)
         c.stderr?.on('data', feed)
-        c.once('error', (e) => startTail.push(`${e.message}\n`))
+        // A spawn that fails (ENOENT for a missing workdir) emits `error` and `close` but never `exit`.
+        c.once('error', (e) => {
+          startTail.push(`${e.message}\n`)
+          if (exit !== null) return
+          exit = { code: null, error: e.message }
+          if (handedOver) options.onExit?.(exitFailure(exit, 'while the run was using it'))
+        })
         // `exit`, not `close`: a descendant holding stdout or stderr open delays `close` past the process's end.
         c.once('exit', (code) => {
+          if (exit !== null) return
           exit = { code }
-          if (handedOver) options.onExit?.(exitFailure(code, 'while the run was using it'))
+          if (handedOver) options.onExit?.(exitFailure(exit, 'while the run was using it'))
         })
         return c
       }),
@@ -350,7 +360,7 @@ export const startEnvironment = (
         )
       }
       if (exit !== null)
-        return yield* Effect.fail(exitFailure((exit as { code: number | null }).code, 'before ready answered'))
+        return yield* Effect.fail(exitFailure(exit as { code: number | null; error?: string }, 'before ready answered'))
       const answered = yield* Effect.tryPromise({
         try: () => fetch(ready, { signal: AbortSignal.timeout(2_000), redirect: 'manual' }),
         catch: (e) => e,
@@ -364,7 +374,7 @@ export const startEnvironment = (
         // request fails the start.
         yield* Effect.sleep(300)
         if (exit !== null)
-          return yield* Effect.fail(exitFailure((exit as { code: number | null }).code, 'as ready answered'))
+          return yield* Effect.fail(exitFailure(exit as { code: number | null; error?: string }, 'as ready answered'))
         break
       }
       if (Date.now() >= deadline) {
