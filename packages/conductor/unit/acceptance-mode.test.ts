@@ -130,6 +130,7 @@ describe('addLabelsEffect when the audit append fails', () => {
     )
     expect(told.recorded).toBeNull()
     expect(told).toHaveProperty('error')
+    expect(told).toHaveProperty('wrote', true)
   })
 
   it('does not say IssueUpdateFailed for a failure record that did not land', async () => {
@@ -181,7 +182,40 @@ describe('admitAcceptanceEffect reads the ticket at admit', () => {
         kind: 'feature',
       }),
     )
-    expect(told).toBeNull()
+    expect(told).toEqual({ unread: true, error: 'down' })
+  })
+
+  it('says unrecorded, not failed, when the label landed and its audit append did not', async () => {
+    const added: string[][] = []
+    const told = await Effect.runPromise(
+      admitAcceptanceEffect({
+        store: rejecting(),
+        github: {
+          getIssue: async () => issue([]) as never,
+          addLabels: async (_n, l) => void added.push([...l]),
+        },
+        ticketId: 'ticket-lingtai-7',
+        kind: 'feature',
+      }),
+    )
+    expect(added).toEqual([[SPEC_LABEL]])
+    expect(told).toMatchObject({ decided: { by: 'rule', mode: 'spec' }, write: 'unrecorded' })
+    expect(told).toHaveProperty('error')
+  })
+
+  it('says failed when GitHub refused the label', async () => {
+    const told = await Effect.runPromise(
+      admitAcceptanceEffect({
+        store: rejecting(),
+        github: {
+          getIssue: async () => issue([]) as never,
+          addLabels: async () => Promise.reject(new Error('403')),
+        },
+        ticketId: 'ticket-lingtai-7',
+        kind: 'feature',
+      }),
+    )
+    expect(told).toMatchObject({ write: 'failed' })
   })
 })
 

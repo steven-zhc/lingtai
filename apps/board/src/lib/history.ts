@@ -532,6 +532,7 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
   },
   AcceptanceModeDecided: (d) => {
     const mode = d['mode']
+    if (d['by'] === 'unread') return 'Acceptance was not decided: the ticket could not be read'
     if (mode !== 'spec' && mode !== 'brief') throw new Error('no mode')
     return d['by'] === 'label'
       ? `Acceptance is ${mode}, by the label on the ticket`

@@ -5995,12 +5995,19 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     kind: took.kind,
                   })
                   if (told === null) return
-                  const { decided, write } = told
+                  const data =
+                    'unread' in told
+                      ? { mode: null, by: 'unread', found: [], reason: null, write: null, error: told.error }
+                      : {
+                          ...told.decided,
+                          write: told.write,
+                          ...(told.error === undefined ? {} : { error: told.error }),
+                        }
                   yield* appendNow(runId, [
                     {
                       type: 'AcceptanceModeDecided',
                       actor: 'conductor',
-                      data: parsePayload('AcceptanceModeDecided', { ...decided, write }),
+                      data: parsePayload('AcceptanceModeDecided', data),
                     },
                   ])
                 }),

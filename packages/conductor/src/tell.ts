@@ -155,7 +155,7 @@ export function split(ticketId: string): { project: string; issue: number } | nu
 export type Told =
   | { recorded: 'IssueUpdated' }
   | { recorded: 'IssueUpdateFailed'; error: unknown }
-  | { recorded: null; error?: unknown }
+  | { recorded: null; error?: unknown; wrote?: boolean }
 
 /**
  * Do it, and append what happened. Never throws.
@@ -270,7 +270,9 @@ export function addLabelsEffect(options: {
           detail: labels.join(','),
         }),
       )
-      if (Result.isFailure(appended)) return { recorded: null, error: appended.failure } as const
+      // The label is on the issue; only its record is missing. `wrote` says so, so a caller does not
+      // report a write that landed as one that failed.
+      if (Result.isFailure(appended)) return { recorded: null, error: appended.failure, wrote: true } as const
       return { recorded: 'IssueUpdated' } as const
     }),
   )
@@ -279,15 +281,21 @@ export function addLabelsEffect(options: {
 /**
  * `admit`'s decision (#1657), made from the ticket as it is now and not as the claim read it: a person
  * may have labelled it while the worktree was made. Reads the issue, decides, adds the mode label only
- * where the rule chose it, and records through `addLabelsEffect`. `null` where the issue could not be
- * read: nothing is decided on a snapshot, and the next attempt's `admit` asks again. Never throws.
+ * where the rule chose it, and records through `addLabelsEffect`. `unread` where the issue could not be
+ * read: nothing is decided on a snapshot, the caller records that it could not be read, and the next
+ * attempt's `admit` asks again. `write` is `unrecorded` where the label landed and its audit append did not,
+ * and `failed` only where GitHub refused. Never throws.
  */
 export function admitAcceptanceEffect(options: {
   store: EventStore
   github: Pick<Tickets, 'addLabels' | 'getIssue'>
   ticketId: string
   kind: string | null
-}): Effect.Effect<{ decided: ReturnType<typeof acceptanceModeOf>; write: 'added' | 'failed' | null } | null> {
+}): Effect.Effect<
+  | { decided: ReturnType<typeof acceptanceModeOf>; write: 'added' | 'failed' | 'unrecorded' | null; error?: string }
+  | { unread: true; error: string }
+  | null
+> {
   return Effect.gen(function* () {
     const { store, github, ticketId, kind } = options
     const target = split(ticketId)
@@ -295,7 +303,7 @@ export function admitAcceptanceEffect(options: {
     const read = yield* Effect.result(
       attempt(() => github.getIssue(target.issue)).pipe(Effect.catchDefect((defect) => Effect.fail(defect))),
     )
-    if (Result.isFailure(read)) return null
+    if (Result.isFailure(read)) return { unread: true, error: errorText(read.failure) }
     const live = read.success
     const decided = acceptanceModeOf({ kind, body: live.body, labels: live.labels.map((l) => l.name) })
     if (decided.by !== 'rule') return { decided, write: null }
@@ -305,9 +313,14 @@ export function admitAcceptanceEffect(options: {
       ticketId,
       labels: [decided.mode === 'spec' ? SPEC_LABEL : BRIEF_LABEL],
     })
-    return { decided, write: told.recorded === 'IssueUpdated' ? ('added' as const) : ('failed' as const) }
+    if (told.recorded === 'IssueUpdated') return { decided, write: 'added' as const }
+    const error = told.error === undefined ? {} : { error: errorText(told.error) }
+    if (told.recorded === null && told.wrote === true) return { decided, write: 'unrecorded' as const, ...error }
+    return { decided, write: 'failed' as const, ...error }
   })
 }
+
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** A port's promise as an Effect whose failure is whatever it rejected with. */
 const attempt = <A>(call: () => Promise<A>): Effect.Effect<A, unknown> =>

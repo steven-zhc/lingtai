@@ -2157,19 +2157,26 @@ export const IssueUpdateFailed = z.object({
  *
  * `by: 'label'` is a label already on the issue — a person's, or one an earlier attempt added and nobody
  * removed, which GitHub cannot tell apart. `by: 'rule'` is the fixed rule, and then `write` says whether the
- * additive label write landed. Absent where the recipe has no `verify:` block.
+ * additive label write landed. `by: 'unread'` is an issue `admit` could not read: no mode, nothing written.
+ * Absent where the recipe has no `verify:` block.
  *
  * @summary An attempt decided whether its ticket's acceptance is a contract (spec) or a best effort (brief).
  */
 export const AcceptanceModeDecided = z.object({
-  mode: z.enum(['spec', 'brief']),
-  by: z.enum(['label', 'rule']),
+  /** Null where the issue could not be read (`by: 'unread'`): nothing was decided. */
+  mode: z.enum(['spec', 'brief']).nullable(),
+  by: z.enum(['label', 'rule', 'unread']),
   /** The mode labels the issue carried, `[]` when none. */
   found: z.array(z.enum(['spec', 'brief'])),
   /** For the rule: why. Null when a label decided. */
   reason: z.enum(['bug', 'no-use-cases', 'use-cases']).nullable(),
-  /** For the rule: whether the label was written. Null when a label decided. */
-  write: z.enum(['added', 'failed']).nullable(),
+  /**
+   * For the rule: `added` (written and recorded), `failed` (GitHub refused), `unrecorded` (the label is on
+   * the issue, its `IssueUpdated` append did not land). Null when a label decided or nothing was read.
+   */
+  write: z.enum(['added', 'failed', 'unrecorded']).nullable(),
+  /** What went wrong: the read that failed, the write GitHub refused, or the append that did not land. */
+  error: z.string().optional(),
 })
 
 /** @summary GitHub reported a change to a project's issues, so the queue needs another look. */
