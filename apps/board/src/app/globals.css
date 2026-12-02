@@ -3816,3 +3816,10 @@ svg.mode-graph text { font-size: var(--fs-xs); }
 .mdf-editor, .mdf .cm-editor { min-height: calc(var(--mdf-rows, 3) * 1.5em); }
 .mdf .cm-content { min-height: calc(var(--mdf-rows, 3) * 1.5em); }
 .mdf-readonly .cm-content { cursor: default; }
+
+/* A ticket the log has nothing on (#1620): a plain note, not a refusal. */
+.notyet { display: grid; gap: 0.4rem; margin: 0 0 1rem; padding: 0.8rem 1rem; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); }
+.notyet .sec-h { margin: 0; }
+.notyet p { margin: 0; font-size: var(--fs-md); }
+.notyet .notyet-more { color: var(--muted); }
+.notyet .notyet-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.3rem; }
