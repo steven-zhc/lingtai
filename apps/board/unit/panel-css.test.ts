@@ -27,8 +27,6 @@ const BAND = [
   '.triage-recommendation',
   '.sreading--advised',
   '.sreading--advised .triage-band',
-  '.sreading--advised .spair',
-  '.sreading--advised .chat',
 ]
 
 describe('the panel rules', () => {
@@ -87,7 +85,7 @@ describe('the figures and ticket panels (#1515)', () => {
       .filter((x) => /\.meters\b/.test(x) && !OLD.includes(x))
     expect(meters.length).toBeGreaterThan(0)
     for (const x of meters) {
-      expect(x.startsWith('.meters.facts[data-totals]') || x.startsWith('.standing > .meters.facts[data-totals]')).toBe(
+      expect(x.startsWith('.meters.facts[data-totals]') || x.startsWith('.tright .meters.facts[data-totals]'), x).toBe(
         true,
       )
       expect(x).not.toContain('running-card')

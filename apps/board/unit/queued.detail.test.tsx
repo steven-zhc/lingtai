@@ -626,16 +626,18 @@ describe('the queued panel, filled (#912)', () => {
     return i
   }
 
-  it('draws the plan, the closed prompt, Discussion, then three cards, in that order', () => {
+  it('draws the plan, the closed prompt, then three cards, in that order, and Discussion in the right column', () => {
     const plan = at('What Attempt 1 will do')
     const prompt = at('<details class="asec closedrow">', plan)
     const reading = html.indexOf('sreading')
     expect(reading).toBeGreaterThan(-1)
-    const discussion = at('data-rank="discussion"', prompt)
-    const moves = at('Moves', discussion)
+    const moves = at('Moves', prompt)
     const run = at('Run it now', moves)
     const edit = at('Edit the prompt', run)
-    at('Close the ticket', edit)
+    const close = at('Close the ticket', edit)
+    // Discussion is the right column's last block (0118 §2), after everything the left column holds.
+    expect(at('data-column="right"', close)).toBeLessThan(at('data-rank="discussion"', close))
+    expect(html.split('data-rank="discussion"')).toHaveLength(2)
     expect(html.slice(prompt, html.indexOf('</details>', prompt))).toContain('12 bytes')
     expect(html).toContain('closed: read only to check or edit')
     expect(html).not.toContain('v-secret')
