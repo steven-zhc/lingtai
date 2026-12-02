@@ -1557,7 +1557,10 @@ const verifyRunCommand = Command.make(
   'run',
   {
     script: Argument.String('script'),
-    base: Flag.String('base'),
+    base: Flag.String('base').pipe(Flag.optional),
+    env: Flag.String('env').pipe(Flag.optional),
+    project: Flag.String('project').pipe(Flag.optional),
+    keep: Flag.Boolean('keep'),
     seed: Flag.String('seed').pipe(Flag.optional),
     out: Flag.String('out').pipe(Flag.optional),
     noColor,
@@ -1568,7 +1571,10 @@ const verifyRunCommand = Command.make(
         const { verifyRun } = yield* lift(() => import('./verify.ts'))
         return yield* verifyRun({
           script: args.script,
-          base: args.base,
+          base: args.base._tag === 'Some' ? args.base.value : null,
+          env: args.env._tag === 'Some' ? args.env.value : null,
+          project: args.project._tag === 'Some' ? args.project.value : null,
+          keep: args.keep,
           seed: args.seed._tag === 'Some' ? args.seed.value : null,
           out: args.out._tag === 'Some' ? args.out.value : null,
         })
