@@ -173,8 +173,6 @@ export interface Claimed {
    * in a recorded prompt points at. Absent where that event carries no body.
    */
   readonly claimVersion?: number
-  /** The issue's label names as the claim read them — what `admit` decides the acceptance mode from (#1657). */
-  readonly labels?: readonly string[]
 }
 
 /**

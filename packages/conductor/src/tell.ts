@@ -34,7 +34,7 @@ import { context } from '@opentelemetry/api'
 import { Effect, Result } from 'effect'
 
 import { agentBranch, armPrefix } from './branches.ts'
-import { foreignLabels, LANDED_LABEL } from './labels.ts'
+import { acceptanceModeOf, BRIEF_LABEL, foreignLabels, LANDED_LABEL, SPEC_LABEL } from './labels.ts'
 import type { Tickets } from './ticket-store.ts'
 import { recordIssueUpdate } from './ticket/commands.ts'
 
@@ -152,7 +152,10 @@ export function split(ticketId: string): { project: string; issue: number } | nu
  * `recorded: null` is `split(ticketId)` failing — the ticketId did not parse,
  * so nothing was tried and nothing was appended either.
  */
-export type Told = { recorded: 'IssueUpdated' } | { recorded: 'IssueUpdateFailed'; error: unknown } | { recorded: null }
+export type Told =
+  | { recorded: 'IssueUpdated' }
+  | { recorded: 'IssueUpdateFailed'; error: unknown }
+  | { recorded: null; error?: unknown }
 
 /**
  * Do it, and append what happened. Never throws.
@@ -247,7 +250,7 @@ export function addLabelsEffect(options: {
       )
       if (Result.isFailure(written)) {
         const err = written.failure
-        yield* quietly(
+        const appended = yield* Effect.result(
           recordIssueUpdate(store, ticketId, 'IssueUpdateFailed', {
             project,
             issue: String(issue),
@@ -255,9 +258,11 @@ export function addLabelsEffect(options: {
             error: err instanceof Error ? err.message : String(err),
           }),
         )
+        // The record is the thing the caller is told about: one that did not land is not `recorded`.
+        if (Result.isFailure(appended)) return { recorded: null, error: appended.failure } as const
         return { recorded: 'IssueUpdateFailed', error: err } as const
       }
-      yield* quietly(
+      const appended = yield* Effect.result(
         recordIssueUpdate(store, ticketId, 'IssueUpdated', {
           project,
           issue: String(issue),
@@ -265,9 +270,43 @@ export function addLabelsEffect(options: {
           detail: labels.join(','),
         }),
       )
+      if (Result.isFailure(appended)) return { recorded: null, error: appended.failure } as const
       return { recorded: 'IssueUpdated' } as const
     }),
   )
+}
+
+/**
+ * `admit`'s decision (#1657), made from the ticket as it is now and not as the claim read it: a person
+ * may have labelled it while the worktree was made. Reads the issue, decides, adds the mode label only
+ * where the rule chose it, and records through `addLabelsEffect`. `null` where the issue could not be
+ * read: nothing is decided on a snapshot, and the next attempt's `admit` asks again. Never throws.
+ */
+export function admitAcceptanceEffect(options: {
+  store: EventStore
+  github: Pick<Tickets, 'addLabels' | 'getIssue'>
+  ticketId: string
+  kind: string | null
+}): Effect.Effect<{ decided: ReturnType<typeof acceptanceModeOf>; write: 'added' | 'failed' | null } | null> {
+  return Effect.gen(function* () {
+    const { store, github, ticketId, kind } = options
+    const target = split(ticketId)
+    if (target === null) return null
+    const read = yield* Effect.result(
+      attempt(() => github.getIssue(target.issue)).pipe(Effect.catchDefect((defect) => Effect.fail(defect))),
+    )
+    if (Result.isFailure(read)) return null
+    const live = read.success
+    const decided = acceptanceModeOf({ kind, body: live.body, labels: live.labels.map((l) => l.name) })
+    if (decided.by !== 'rule') return { decided, write: null }
+    const told = yield* addLabelsEffect({
+      store,
+      github,
+      ticketId,
+      labels: [decided.mode === 'spec' ? SPEC_LABEL : BRIEF_LABEL],
+    })
+    return { decided, write: told.recorded === 'IssueUpdated' ? ('added' as const) : ('failed' as const) }
+  })
 }
 
 /** A port's promise as an Effect whose failure is whatever it rejected with. */

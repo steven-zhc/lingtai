@@ -2,6 +2,7 @@
  * The acceptance mode labelled at `admit` (0132 §8, #1657): the rule, a label already there winning, the
  * additive write and its record, and a step that no label can fail.
  */
+import type { EventStore } from '@lingtai/event-store'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -16,7 +17,7 @@ import {
   hasUseCases,
   labelsFor,
 } from '../src/labels.ts'
-import { addLabelsEffect } from '../src/tell.ts'
+import { addLabelsEffect, admitAcceptanceEffect } from '../src/tell.ts'
 
 const WITH = '| a |\n\n## Use cases\n\n### One\nSomething a person does.\n'
 const WITHOUT = '| a |\n\nJust prose.\n'
@@ -108,6 +109,79 @@ describe('addLabelsEffect', () => {
     expect(told.recorded).toBe('IssueUpdateFailed')
     const events = await store.read('ticket-lingtai-7')
     expect(events[0]).toMatchObject({ type: 'IssueUpdateFailed', data: { change: 'labels-added', error: '403' } })
+  })
+})
+
+const rejecting = (): EventStore => {
+  const store = createMemoryEventStore()
+  return { ...store, append: async () => Promise.reject(new Error('conflict')) } as EventStore
+}
+
+describe('addLabelsEffect when the audit append fails', () => {
+  it('does not say IssueUpdated for an event that does not exist', async () => {
+    const store = rejecting()
+    const told = await Effect.runPromise(
+      addLabelsEffect({
+        store,
+        github: { addLabels: async () => {} },
+        ticketId: 'ticket-lingtai-7',
+        labels: [SPEC_LABEL],
+      }),
+    )
+    expect(told.recorded).toBeNull()
+    expect(told).toHaveProperty('error')
+  })
+
+  it('does not say IssueUpdateFailed for a failure record that did not land', async () => {
+    const store = rejecting()
+    const told = await Effect.runPromise(
+      addLabelsEffect({
+        store,
+        github: { addLabels: async () => Promise.reject(new Error('403')) },
+        ticketId: 'ticket-lingtai-7',
+        labels: [SPEC_LABEL],
+      }),
+    )
+    expect(told.recorded).toBeNull()
+  })
+})
+
+describe('admitAcceptanceEffect reads the ticket at admit', () => {
+  const issue = (labels: string[], body = WITH) => ({ body, labels: labels.map((name) => ({ name })) })
+
+  it('lets a label a person added after the claim win, and writes nothing', async () => {
+    const store = createMemoryEventStore()
+    const added: string[][] = []
+    const told = await Effect.runPromise(
+      admitAcceptanceEffect({
+        store,
+        github: {
+          getIssue: async () => issue([BRIEF_LABEL]) as never,
+          addLabels: async (_n, l) => void added.push([...l]),
+        },
+        ticketId: 'ticket-lingtai-7',
+        kind: 'feature',
+      }),
+    )
+    expect(told).toMatchObject({ decided: { mode: 'brief', by: 'label', found: ['brief'] }, write: null })
+    expect(added).toEqual([])
+  })
+
+  it('decides nothing when the ticket cannot be read', async () => {
+    const told = await Effect.runPromise(
+      admitAcceptanceEffect({
+        store: createMemoryEventStore(),
+        github: {
+          getIssue: async () => Promise.reject(new Error('down')),
+          addLabels: async () => {
+            throw new Error('must not write')
+          },
+        },
+        ticketId: 'ticket-lingtai-7',
+        kind: 'feature',
+      }),
+    )
+    expect(told).toBeNull()
   })
 })
 
