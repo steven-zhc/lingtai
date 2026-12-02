@@ -1,0 +1,14 @@
+HOME=/tmp/lingtai-e2e.8yekGE
+LISTENING=19.494806000
+ ok  given: prHistory { "project": "demo", "merged": [1], "closed": [2] }  [2649ms $0.0000]
+ ok  do: open /p/demo/pr  [4957ms $0.0000]
+FAIL check: the title of the board's last column = "Merged"  [5453ms $0.0007]
+      got "Merged 1", want = "Merged"
+RED  UC1: a closed PR sits in the last column beside the merged one, newest first
+ ok  given: prHistory { "project": "demo2", "merged": [1], "closed": [2] }  [1322ms $0.0000]
+ ok  do: open /p/demo2/pr  [957ms $0.0000]
+FAIL do: click PR 2's card in the last column  [3314ms $0.0006]
+      no element: No "PR 2" card exists in the snapshot. The last column, "Merged", contains only one card, "PR 1" (ref e48). The other columns (Draft, In progress, Waiting on you, In review) are empty, so there is no PR 2 to click.
+RED  UC2: a closed PR's card opens its page
+
+RED  20.3s  $0.0012

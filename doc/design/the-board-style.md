@@ -153,20 +153,36 @@ on*, and an error page waits on nobody.
 ## The task page's blocks
 
 **Under the title and its facts line, every block of a task page is a panel**,
-in every state ([task-page-panels.html](task-page-panels.html)). A panel has a
+in every state ([ticket-page-b.html](ticket-page-b.html)). A panel has a
 `--surface` ground, the border and `--radius` of *Cards and panels*, the full
-width of the content column, and 12px between it and the next. Its inner
-dividers are `1px solid var(--surface-2)`; a row that closes it, such as *The
-whole ticket ↓*, is divided from it by `1px solid var(--rule)`.
+width of its column, and 12px between it and the next. Its inner dividers are
+`1px solid var(--surface-2)`; a row that closes it, such as *The whole ticket
+↓* or an attempt's record, is divided from it by `1px solid var(--rule)`.
 
-The figures panel has one equal column per figure. A figure's name is a section
-heading, the figure is `--fs-lg` mono, and its sub-line is `--fs-2xs` mono
-`--muted`. That size is for a row of equal small figures; `--fs-2xl` stays the
-size for the single large figure of a panel. The ticket panel sets *Problem*,
-*Want* and *Watch out* as equal columns, each a section heading over body
-text. *Where it is*, on a team project's ticket, has the branch sketch on the
-left and its facts on the right, and its state word is a state tag in the
-heading.
+**The page is two columns** (ADR 0118 §2): `minmax(0, 1fr)` on the left and
+360px on the right, 16px apart, the right column sticky at the top of the
+viewport. Below 1000px they stack, left above right. The left holds the
+state's panel and then the attempt; the right holds the ticket, the ticket so
+far, where it is and Discussion.
+
+The **stepper** is a panel's top edge with no bottom border, joined to the
+attempt's panel under it: `←` and `→` as small bordered buttons, *Attempt N*
+in 14px/700 with *of M* in `--fs-2xs` mono `--muted`, the attempt's state in
+its state colour, then its cost and time in mono `--muted`; at the right, one
+26×22px chip per attempt with its number in mono, bordered in its outcome's
+colour, the chosen one filled. A step row in the attempt is 12px: the step's
+name in 600 mono in its verdict's colour, one line of what it says, and its
+actions as `--fs-2xs` mono chips at the right, a refusing action's chip
+outlined in `--fail`. The record row closes the attempt's panel: its label a
+section heading, each entry a 600 name with a `--fs-2xs` mono fact.
+
+In the right column the figures of *The ticket so far* are a two-column
+list, names `--muted`, figures mono. The ticket panel stacks *Problem*, *Want*
+and *Watch out*, each a section heading over body text. *Where it is*, on a team
+project's ticket, has its state word as a state tag in the heading and its
+facts under it, the branch sketch one click away. Discussion's own messages
+are on `--accent-soft`, right-aligned; the agent's are under a 2px
+`--rule-2` left rule with its name in `--fs-2xs` mono.
 
 A block that has nothing to say is not drawn. An empty panel is never drawn.
 

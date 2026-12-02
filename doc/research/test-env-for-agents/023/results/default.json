@@ -1,0 +1,248 @@
+{
+  "loopback": false,
+  "platform": "darwin",
+  "ports": {
+    "env": 58479,
+    "other": 58480
+  },
+  "results": [
+    {
+      "name": "control: ENV unwrapped is reachable",
+      "ok": true,
+      "code": 0,
+      "ms": 57,
+      "out": "<!doctype html><title>ENV</title><h1>ENV</h1>\n200",
+      "err": "",
+      "refused": null,
+      "noProxy": null
+    },
+    {
+      "name": "A1 curl ENV 127.0.0.1, no addition",
+      "ok": false,
+      "code": 7,
+      "ms": 49,
+      "out": "000",
+      "err": "curl: (7) Failed to connect to 127.0.0.1 port 58479 after 0 ms: Couldn't connect to server",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "A2 curl ENV localhost, adds \"localhost\"",
+      "ok": false,
+      "code": 7,
+      "ms": 48,
+      "out": "000",
+      "err": "curl: (7) Failed to connect to localhost port 58479 after 0 ms: Couldn't connect to server",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "A3 tcp ENV, no addition",
+      "ok": false,
+      "code": 1,
+      "ms": 82,
+      "out": "EPERM",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "A4 tcp OTHER, no addition",
+      "ok": false,
+      "code": 1,
+      "ms": 83,
+      "out": "EPERM",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "B1 curl ENV via proxy, no addition",
+      "ok": true,
+      "code": 0,
+      "ms": 75,
+      "out": "Connection blocked by network allowlist\n\n403",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [
+          {
+            "host": "localhost",
+            "port": 58479,
+            "count": 1,
+            "firstAt": "2026-12-02T05:03:24.801Z",
+            "telemetry": false
+          }
+        ],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "B2 curl ENV via proxy, adds \"localhost:ENV\"",
+      "ok": true,
+      "code": 0,
+      "ms": 80,
+      "out": "<!doctype html><title>ENV</title><h1>ENV</h1>\n200",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "B3 curl OTHER via proxy, adds \"localhost:ENV\"",
+      "ok": true,
+      "code": 0,
+      "ms": 56,
+      "out": "Connection blocked by network allowlist\n\n403",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [
+          {
+            "host": "localhost",
+            "port": 58480,
+            "count": 1,
+            "firstAt": "2026-12-02T05:03:24.988Z",
+            "telemetry": false
+          }
+        ],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "B4 curl OTHER via proxy, adds \"localhost\"",
+      "ok": true,
+      "code": 0,
+      "ms": 64,
+      "out": "<!doctype html><title>OTHER</title><h1>OTHER</h1>\n200",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "B5 curl ENV as 127.0.0.1 via proxy, adds \"localhost:ENV\"",
+      "ok": true,
+      "code": 0,
+      "ms": 73,
+      "out": "Connection blocked by network allowlist\n\n403",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [
+          {
+            "host": "127.0.0.1",
+            "port": 58479,
+            "count": 1,
+            "firstAt": "2026-12-02T05:03:25.147Z",
+            "telemetry": false
+          }
+        ],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "C1 chromium about:blank",
+      "ok": false,
+      "code": 1,
+      "ms": 958,
+      "out": "{\"ok\":false,\"error\":\"browserType.launch: Target page, context or browser has been closed Browser logs: \",\"ms\":398}",
+      "err": "2026-12-02T05:03:25.806Z pw:browser <launching> /Users/steven/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/tmp/claude/playwright_chromiumdev_profile-w0vWpx --remote-debugging-pipe --no-startup-window\n2026-12-02T05:03:25.824Z pw:browser <launched> pid=33075\n[1201/230326.102755:WARNING:net/dns/dns_config_service_posix.cc:198] Failed to read DnsConfig.\n[1201/230326.114208:FATAL:base/apple/mach_port_rendezvous_mac.cc:159] Check failed: kr == KERN_SUCCESS. bootstrap_check_in org.chromium.Chromium.MachPortRendezvousServer.33075: Permission denied (1100)\n2026-12-02T05:03:26.119Z pw:browser [pid=33075] <gracefully close start>\n2026-12-02T05:03:26.119Z pw:browser [pid=33075] <kill>\n2026-12-02T05:03:26.119Z pw:browser [pid=33075] <will force kill>\n2026-12-02T05:03:26.120Z pw:browser [pid=33075] exception while trying to kill process: Error: kill EPERM\n2026-12-02T05:03:26.120Z pw:browser [pid=33075] <process did exit: exitCode=null, signal=SIGTRAP>\n2026-12-02T05:03:26.120Z pw:browser [pid=33075] starting temporary directories cleanup\n2026-12-02T05:03:26.121Z pw:browser [pid=33075] finished temporary directories cleanup\n2026-12-02T05:03:26.121Z pw:browser [pid=33075] <gracefully close end>",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "C2 chromium about:blank, --single-process",
+      "ok": true,
+      "code": 0,
+      "ms": 1087,
+      "out": "{\"ok\":true,\"status\":null,\"title\":\"\",\"ms\":509}",
+      "err": "2026-12-02T05:03:27.222Z pw:browser [pid=33095] starting temporary directories cleanup\n2026-12-02T05:03:27.230Z pw:browser [pid=33095] finished temporary directories cleanup\n2026-12-02T05:03:27.230Z pw:browser [pid=33095] <gracefully close end>",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "C3 chromium ENV direct, --single-process",
+      "ok": false,
+      "code": 1,
+      "ms": 906,
+      "out": "{\"ok\":false,\"error\":\"page.goto: net::ERR_ACCESS_DENIED at http://127.0.0.1:58479/ Call log:   - navigating to \\\"http://127.0.0.1:58479/\\\", waiting until \\\"load\\\"\",\"ms\":298}",
+      "err": "2026-12-02T05:03:27.764Z pw:browser <launching> /Users/steven/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --single-process --user-data-dir=/tmp/claude/playwright_chromiumdev_profile-FoHcQA --remote-debugging-pipe --no-startup-window\n2026-12-02T05:03:27.765Z pw:browser <launched> pid=33116\n[1201/230327.823501:WARNING:net/dns/dns_config_service_posix.cc:198] Failed to read DnsConfig.\n2026-12-01 23:03:27.870 chrome-headless-shell[33116:79876077] Error received in message reply handler: Connection invalid\n2026-12-01 23:03:27.870 chrome-headless-shell[33116:79876121] Connection Invalid error for service com.apple.hiservices-xpcservice.\n[1201/230327.938588:ERROR:ui/display/mac/cv_display_link_mac.mm:192] CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670\n2026-12-02T05:03:28.065Z pw:browser [pid=33116] <gracefully close start>\n[1201/230328.078511:ERROR:ui/display/mac/cv_display_link_mac.mm:192] CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670\n2026-12-02T05:03:28.144Z pw:browser [pid=33116] <process did exit: exitCode=0, signal=null>\n2026-12-02T05:03:28.144Z pw:browser [pid=33116] starting temporary directories cleanup\n2026-12-02T05:03:28.152Z pw:browser [pid=33116] finished temporary directories cleanup\n2026-12-02T05:03:28.152Z pw:browser [pid=33116] <gracefully close end>",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "C4 chromium ENV via proxy, adds \"localhost:ENV\"",
+      "ok": true,
+      "code": 0,
+      "ms": 895,
+      "out": "{\"ok\":true,\"status\":200,\"title\":\"ENV\",\"ms\":237}",
+      "err": "2026-12-02T05:03:29.056Z pw:browser [pid=33141] starting temporary directories cleanup\n2026-12-02T05:03:29.063Z pw:browser [pid=33141] finished temporary directories cleanup\n2026-12-02T05:03:29.064Z pw:browser [pid=33141] <gracefully close end>",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "C5 chromium OTHER via proxy, adds \"localhost:ENV\"",
+      "ok": true,
+      "code": 0,
+      "ms": 988,
+      "out": "{\"ok\":true,\"status\":403,\"title\":\"\",\"ms\":339}",
+      "err": "2026-12-02T05:03:30.062Z pw:browser [pid=33158] starting temporary directories cleanup\n2026-12-02T05:03:30.069Z pw:browser [pid=33158] finished temporary directories cleanup\n2026-12-02T05:03:30.071Z pw:browser [pid=33158] <gracefully close end>",
+      "refused": {
+        "kind": "entries",
+        "entries": [
+          {
+            "host": "localhost",
+            "port": 58480,
+            "count": 1,
+            "firstAt": "2026-12-02T05:03:30.015Z",
+            "telemetry": false
+          }
+        ],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    }
+  ]
+}

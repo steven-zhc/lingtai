@@ -40,8 +40,10 @@ in the source.
 
 2. **The file shape is `version: 2` and `steps:`.** The top-level keys are
    `version`, `mode`, `branch`, `extends`, `repo`, `source`, `env`, `steps`,
-   `discuss`, `pr`, `subscribers` and `runtime`. `mode`, `branch` and `pr` are
-   [0130](0130-a-project-is-solo-or-team.md)'s. Any other key is refused by name, and so is any
+   `discuss`, `pr`, `subscribers`, `runtime` and `verify`. `mode`, `branch` and `pr` are
+   [0130](0130-a-project-is-solo-or-team.md)'s; `verify`, the environments an
+   acceptance script runs in, is [0132](0132-a-ticket-is-accepted-by-a-script-written-from-it.md)'s
+   (not yet built). Any other key is refused by name, and so is any
    `version` other than 2. `extends:` names a preset (`presets.ts`) that fills
    whatever the file omits. The ten steps are
    `claim · admit · prepared · design · implement · build · review · proposed · merge · end`,

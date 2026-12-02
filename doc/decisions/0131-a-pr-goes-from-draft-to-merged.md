@@ -1,6 +1,6 @@
 # 0131 — A PR goes from draft to merged in ten steps, and waits on a person only where Lingtai cannot go on by itself
 
-**Status** proposed · 2026-11-22 · not yet built (0.16.0). Takes over [0130](0130-a-project-is-solo-or-team.md) §5 and §6, which now point here.
+**Status** proposed · 2026-11-22 · not yet built (0.16.0) · revised 2026-12-01 (§6: a red CI is re-run once, and still red opens a pr-fix carrying the failure, 0.17). Takes over [0130](0130-a-project-is-solo-or-team.md) §5 and §6, which now point here.
 
 In team mode a ticket lands on the person's own branch, `branch.personal`
 (0130). What happens between that branch and `main` is a **PR**: a person
@@ -197,16 +197,54 @@ branch, the review's changes, and the merge back. One topic, one ADR.
      approve them once, and a repository whose installation has not is refused
      when it is added, by name.
    - A project with no workflow on pull requests has no CI step, and the PR page
-     says so; no check started within 30 minutes of the push waits on you. A red
-     run is the person's in 0.16: they re-run it on the code host and *check
-     again*; Lingtai never re-runs a workflow (that would need `actions:
-     write`).
+     says so; no check started within 30 minutes of the push waits on you. In
+     0.16 a red run is the person's: they re-run it on the code host and *check
+     again*.
+   - **A red CI is fixed like any ticket, by a `lingtai:pr-fix` Lingtai opens
+     itself** (0.17).
+     1. **Re-run once.** On a red verdict Lingtai re-runs the failed jobs on the
+        same commit through the provider — `rerun-failed-jobs` for GitHub
+        Actions, never an empty commit, which would put noise on the team's PR
+        and run every check again. Green on the re-run is a flaky check: it is
+        recorded, the PR page says *flaky, re-run*, and the PR goes on to step 9.
+        Turning a count of flakes into a ticket is later.
+     2. **Still red, Lingtai reads why** and records it on the PR's stream as
+        `PrCiFailureRead`, once per head. The daemon reads; the board never asks
+        the CI, and the page shows that event. Three sources, in order: the
+        failed job, its failed step and that step's command (the Jobs API); the
+        check run's annotations, less GitHub's own *Process completed with exit
+        code* and runner notices; and the failed step's log alone, read as
+        vitest (`FAIL`, the assertion, `❯ file:line:col`) or tsc
+        (`file.ts(l,c): error TS…`), and otherwise as the step's last 60 lines.
+        At most 4 000 characters a check.
+     3. **Then a pr-fix is opened**, through the same draft as the page's *New
+        pr-fix ticket*, with the failure in its body — the job, the step, the
+        command, the annotations and the excerpt — because the body is the
+        agent's prompt and the agent has no GitHub credential (0127 §5). Its
+        kind and assignee are those a person's pr-fix gets, and it is not held.
+        One per PR head: the intent is recorded before the issue is opened and
+        its number after, so a restart or two passes never open a second. It
+        lands on the PR's branch (§8), the push runs CI again, and green goes on.
+     4. **At most two pr-fixes a PR.** A third red waits on you, the page
+        naming both tickets. A failure that cannot be read — a 403, an expired
+        log, a timeout, an empty log — opens nothing and waits on you with the
+        check's link and the reason, never *nothing failed*: a ticket holding
+        only a link (#1607) buys an attempt that cannot know what failed.
+     5. **Credentials.** Under `gh` the `repo` scope already allows reading
+        jobs, annotations and logs and re-running them, and a re-run is under
+        the person's name. Under the App, re-running needs `Actions: write`,
+        which joins 0114 §3's table and the required permissions in the same
+        change as the code that re-runs; every installation approves it once,
+        and a repository whose installation has not is refused when it is
+        added, by name, as `checks` was. A `GH_TOKEN` that is a fine-grained
+        token needs Actions read and write, and doctor says so.
    - **CI is a provider behind one interface**, as runtimes are
      (`packages/agent/src/runtime.ts`): `CiProvider` declares its capabilities
      (triggered by the push, or started through an API; can re-run; can read
      logs) and answers `detect` (is CI configured for this project), `start` (a
      no-op for a provider the push triggers) and `observe(sha)` (the checks on a
-     commit, each with its state and link), with `failureExcerpt` optional.
+     commit, each with its state and link), with `rerun` and `failureExcerpt`
+     optional.
      What a verdict is — green, red, running, none started, filtered to the
      checks the recipe counts — and when Lingtai looks and what each verdict does
      to the PR are Lingtai's, written once and shared by every provider. 0.16

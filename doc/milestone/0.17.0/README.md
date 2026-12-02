@@ -27,6 +27,7 @@ The operator's shape (2026-11-16):
 |---|---|
 | [../../design/acceptance.md](../../design/acceptance.md) | The discussion draft: written before `implement` by someone other than the implementer; red on base, green on the candidate; by kind; where it sits; what it costs; open questions |
 | [../../experiments/018-would-an-acceptance-agent-have-caught-it.md](../../experiments/018-would-an-acceptance-agent-have-caught-it.md) | Measured on eight tickets that landed wrong: caught 5, missed 2, 1 not verified; cannot-fail 0 of 8; about $3 and 4–9 minutes a ticket |
+| [../../experiments/022-an-acceptance-script-run-by-claude-p.md](../../experiments/022-an-acceptance-script-run-by-claude-p.md) | Step 1 of the e2e draft: #1547's script, run step by step by `claude -p` + Playwright on a seeded board — red on base 3/3, green on the landing 4/4, 29–58 s and about $0.02 a run, one misread check in 7 |
 
 018's findings that bear on the shape:
 

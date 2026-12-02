@@ -1,6 +1,6 @@
 # 按用例验收：一个读得懂用例的轻量测试子系统（中文讨论稿）
 
-*2026-11-29 起草，11-30 改成"自己的测试子系统"。什么都还没定，也没开票。定稿后翻成英文。上游：[why-big-tickets-stop.md](why-big-tickets-stop.md) §3.3–§3.4，[0.18 起草票](../../milestone/0.18.0/0.18-zh.md)，[acceptance.md](../acceptance.md)，[0.17 讨论稿](../../milestone/0.17.0/0.17-zh.md)。*
+*2026-11-29 起草，11-30 改成"自己的测试子系统"；12-01 加上原型 022 的结果、Playwright Test Agents 的调研，以及样式检查和 `look:` 观察模式两项决定。§一 列出的是已经定的；还没开票。定稿后翻成英文。上游：[why-big-tickets-stop.md](why-big-tickets-stop.md) §3.3–§3.4，[0.18 起草票](../../milestone/0.18.0/0.18-zh.md)，[acceptance.md](../acceptance.md)，[0.17 讨论稿](../../milestone/0.17.0/0.17-zh.md)。*
 
 ## 一、要做成什么
 
@@ -23,6 +23,10 @@
 - **模型走用户的订阅**：通过本机已登录的 `claude -p --json-schema` 调用，不要 API key（§五）。setup 不因为这个功能多一步。
 - **自己实现，不依赖任何现成框架**（11-30 定）。要的功能不多，代码量不大。**Stagehand 和 AutoQA-Agent 是学习对象**：读它们的库，看它们在做什么、怎么做的，再做取舍；成熟的部分可以按 MIT 许可拿来改（§六）。
 - **分两期**：0.17 做"脚本 → AI 跑 → 判定"，先在 Lingtai 自己身上跑通；0.18 做"导出 Playwright 代码"和"选择跑法"（§九）。
+- **`check:` 能检查样式**（12-01 定，A）：AI 只负责找到元素，代码读实际的计算样式再比较（§四）。018 里页面类的缺陷大多是靠样式抓到的，只看文字和结构抓不到。
+- **`look:` 先用观察模式**（12-01 定，B）：照常判断，同时记一条事件，写明"如果它是门禁，这次会不会拦"，但不真的拦。跑满 20 张带 `look:` 的票后，拿这些事件和人后来的判断对照，再决定要不要改成门禁（§四、§九）。
+- **导出交给 Playwright 的 generator agent**（12-01 定）：0.18 验收绿了以后，把验收脚本当成测试计划交给它，它在已经绿的代码上生成 `.spec.ts`。**healer 不用**：它的定义允许改断言和期望值（§十）。
+- **原型做完了**（12-01）：[022](../../experiments/022-an-acceptance-script-run-by-claude-p.md)。它改了几处细节，记在 §五。
 
 ## 二、两种模式
 
@@ -84,7 +88,20 @@ design 阶段，验收 agent 把每条用例改写成下面这种脚本，一张
 | `given:` | **代码**：调 `e2e/env/seed/` 里同名的准备数据函数，带上参数。不经过 AI | 准备失败算环境故障 |
 | `do:` | **AI 加 Playwright**：AI 从页面快照里找到元素和动作，Playwright 执行（§五 `act`） | 找不到元素就红 |
 | `check:` | **AI 取值，代码比较**：AI 只负责把"描述的那个东西"的值取出来（§五 `extract`），比较由代码做。支持 `=`、`contains`、`matches`、`count =` | **是** |
-| `look:` | **AI 看截图**，回答 YES / NO，并说明理由（§五 `judge`） | **否**：0.17 只作为证据，交给 review 和人 |
+| `check: style` | **AI 找元素，代码读样式**：AI 只返回元素，代码用 `getComputedStyle` 读出那个属性再比较。期望值可以写 `var(--名字)`，由代码在同一个页面上解析成实际的值 | **是** |
+| `look:` | **AI 看截图**，回答 YES / NO，并说明理由（§五 `judge`） | **0.17 不决定**：观察模式，判断结果作为证据交给 review 和人，同时记一条事件（见下） |
+
+样式检查这样写：
+
+```
+- check: style background-color of the header of PR 2's card = var(--pr-closed)
+- check: style font-size of the column headings = 11px
+- check: style overflow of any chip in the paths box = none
+```
+
+最后一行是一种特殊情况："有没有东西溢出"不是某一个属性，由代码比较元素和它容器的边界。0.17 先只支持这一种几何检查。
+
+**`look:` 的观察模式**：conductor 每跑一个 `look:`，就往这张票的流里追加一条事件，带上 attempt、脚本、用例、这一步的原文、`verdict`（YES / NO / INVALID）、理由、截图在运行目录里的位置、模型，以及 `mode: observe`。花费照常另记一条花费事件。跑满 20 张带 `look:` 的票后，把"它说 NO、如果是门禁就会拦下"的事件逐条对照人后来的判断（这张票有没有再开修复票，PR 有没有被打回），算出误拦和漏拦的比例，再决定要不要改成门禁。所以以后改成门禁只是把 `mode` 换成 `gate`，不用改事件的结构。
 
 **防作弊的三条规矩**：
 
@@ -103,17 +120,27 @@ design 阶段，验收 agent 把每条用例改写成下面这种脚本，一张
 | 模块 | 做什么 | 来源 |
 |---|---|---|
 | 脚本解析 | 把 `e2e/tickets/*.md` 解析成步骤；格式不对就在跑之前报错 | 自己写 |
-| 页面快照 | 把当前页面变成带编号的元素树（DOM 加无障碍信息），交给 AI | 先用 Playwright 自带的无障碍快照；不够用再改 Stagehand 的 `understudy/a11y/snapshot/` |
+| 页面快照 | 把当前页面变成带编号的元素树，交给 AI | Playwright 1.64 起自带：`page.ariaSnapshot({ mode: 'ai' })` 给元素编号，`page.getByRef()` 按编号操作。022 里够用，不用再搬 Stagehand 的 |
+| 样式读取 | `check: style` 用：按 AI 返回的编号，用 `getComputedStyle` 读属性；`var(--x)` 在同一页面上解析；溢出用边界比较 | 自己写，很小 |
 | `act` | 给一句"要做什么"和快照，AI 按 schema 返回"哪个元素、什么动作、什么参数"，没有匹配就返回 null | 改 Stagehand 的 `inference.ts` / `prompt.ts` |
 | `extract` | 给一句描述和一个 schema，AI 返回值和出处元素 | 同上 |
 | `observe` | 找元素，不执行；缓存和导出要用它返回的定位方式 | 同上 |
 | `judge` | 给一个问题，带上截图，AI 回答 YES / NO / INVALID 加理由 | 改 Stagehand 的 evaluator |
 | 模型接口 | 一个函数：系统提示、用户提示、schema 进去，结构化结果和用量出来 | 自己写；第一个实现是 `claude -p --json-schema`，走订阅 |
 | 缓存 | "这一步 + 这个页面"对应到一个已经定位好的元素（优先 role 和名字，其次文字，最后 XPath）。命中就直接执行，不调模型；执行失败才重新问模型 | 自己写 |
-| 结果和证据 | 每步的结果、截图、Playwright trace，输出 JUnit | Playwright 自带 |
-| 导出（0.18） | 从缓存里定位好的元素和动作，生成 `getByRole(...).click()` 这样的标准 Playwright 代码；`check:` 变成 `expect` | 自己写 |
+| 结果和证据 | 每步的结果、截图、Playwright trace，输出 Allure 格式（0132 §10） | allure-js-commons |
+| 导出（0.18） | 生成 `getByRole(...).click()` 这样的标准 Playwright 代码；`check:` 变成 `expect` | **交给 Playwright 的 generator agent**（§十）：验收绿了以后，把脚本当成测试计划交给它，它在绿的代码上生成 `.spec.ts`。期望值来自锁死的脚本，所以生成的测试不是"照抄实现" |
 
 估计 0.17 部分 600–800 行，加上测试。
+
+### 原型（022）定下的细节
+
+- **页面就绪是看板自己的规则，不是 Playwright 的默认值。** 看板一直开着 `/api/stream`，"网络空闲"永远等不到。就绪 = `load` 加上"快照不再变化"；点了链接，如果发起了 Next.js 的 `_rsc` 请求，就等到地址变了再继续。这条规则由环境提供（§七）。
+- **失败的 `check:` 换一份新快照再取一次**，两次都失败才算红。022 里 7 次有 1 次把列标题读成了带计数的 "Merged 1"；再取一次只多花 $0.0006。
+- **一个 `check:` 失败，不中断这条用例。** `check:` 不改页面，所以全部跑完，每个都报告；只有 `given:` 或 `do:` 失败才中断。
+- **出处校验读 `textContent`，不读 `innerText`。** `innerText` 会套用 CSS 的大写变换。
+- **缓存不能直接用 `normalize()` 的结果。** 它会给出没限定在卡片里的 `getByText('closed')`，和带时间戳的文字。缓存的定位方式必须限定在描述里说的那个容器里，带会变的文字的不收。
+- **速度和花费**：每个 `check:` 中位数 3.5 秒、$0.0006（Haiku），`look:` 3.9 秒、$0.013（Sonnet）；一张两条用例的票 29–58 秒、约 $0.02。§十一 3 的担心不成立，0.17 不需要常驻会话。
 
 ### 模型走订阅
 
@@ -149,7 +176,8 @@ Stagehand 根目录是 MIT 许可（`Copyright (c) 2024 Browserbase Inc.`），`
 | 拿 | 不拿 |
 |---|---|
 | `act` / `observe` / `extract` 的提示词和 schema（`packages/extension/prompt.ts`、`inference.ts`） | 它自己的 CDP 驱动（v4 的 understudy 驱动部分），我们用 Playwright |
-| 页面快照的做法（`understudy/a11y/snapshot/`），按需要 | `agent()` 模式 |
+| | 页面快照（`understudy/a11y/snapshot/`）：Playwright 1.64 起自带（022） |
+| | `agent()` 模式 |
 | evaluator 的问答形式（question + 截图 → YES/NO/INVALID + 理由） | Browserbase 云端、服务器端缓存 |
 | 跑分套件的思路（`packages/evals`）：拿来评估我们自己的子系统 | 它的公开基准数据集、TUI |
 | | 断言工具（`evals/framework/assertions.ts`）：我们有 `expect` |
@@ -199,26 +227,36 @@ steps:
     - verify: web                    # 前面都绿了才跑
 
 verify:
-  web:                               # 一个环境，名字自己取
-    runs-on: local                   # 0.17 只有 local；0.18 加 docker
-    workdir: .
-    env:
-      LINGTAI_HOME: "{tmp}/home"     # {tmp}：每次运行一个新的临时目录
-      BOARD_PORT: "{port}"           # {port}：随机分配的空闲端口
-    setup:
-      - pnpm e2e:init                # 写配置（store: sqlite）
-    start: pnpm --filter @lingtai/board dev
-    ready: http://localhost:{port}
-    run: ai                          # 0.17 只有 ai；0.18 加 playwright
-    # 0.18，runs-on: docker 时才有：
-    # image: node:22
-    # services:
-    #   postgres: { image: postgres:17, health: pg_isready }
+  scripts: e2e/tickets/{{issue}}.md  # 验收脚本放哪，每个项目可以改；不写就是这个默认值
+  example: e2e/example.md            # 给验收 agent 看的示例
+  environments:
+    web:                             # 一个环境，名字自己取
+      runs-on: local                 # 0.17 只有 local；0.18 加 docker
+      workdir: .
+      env:
+        LINGTAI_HOME: "{tmp}/home"   # {tmp}：每次运行一个新的临时目录
+        BOARD_PORT: "{port}"         # {port}：随机分配的空闲端口
+      setup:
+        - pnpm e2e:init              # 写配置（store: sqlite）
+      start: pnpm --filter @lingtai/board dev
+      ready: http://localhost:{port}
+      seed: e2e/env/seed/index.ts    # 准备数据的入口
+      run: ai                        # 0.17 只有 ai；0.18 加 playwright
+      # 0.18，runs-on: docker 时才有：
+      # image: node:22
+      # services:
+      #   postgres: { image: postgres:17, health: pg_isready }
 ```
 
 **声明放在哪，和 GitHub 不一样**：GitHub 的 workflow 在仓库里，一个 PR 可以顺手改掉自己的测试流程，靠人来审。我们是 agent 写代码，所以**怎么验**放在 recipe 里，recipe 在任何工作树之外（#180），agent 改不到；**环境用到的文件**（准备数据的函数，以后的 Dockerfile）放在仓库里，一张票改了它们就在 review 里单独标出来（tamper watch 的思路，#31）。
 
 每个环境实现的接口都一样：起、等它就绪、跑一张票、出结果、清理、环境自检。起不来算环境故障，不算验收红。
+
+**页面就绪的规则也由环境提供**（022）：`ready` 只说服务起来了；每一步之后页面什么时候算准备好，按应用而定。看板是"`load` 加上快照不再变化，客户端跳转等到地址变"（§五）。
+
+**准备数据的函数走领域里现成的 record 函数**（022）：直接写原始事件，会造出系统永远写不出来的状态（022 里关了 PR，票却没回到 draft）。只有领域里没有对应函数的地方，才直接追加事件。
+
+**冷启动**（022）：一棵全新的树第一次起 `next dev` 要 61 秒，有编译缓存后是 4–19 秒；每个页面第一次打开还要编译一次。attempt 的工作树每次都是新的，所以每次都要付这 60 秒。先用 dev 跑；第 2 步量一下"先 build 一次再 start"要多久，再决定换不换。
 
 ### 证据
 
@@ -239,12 +277,12 @@ verify:
 
 ### 0.17：脚本 → AI 跑 → 判定
 
-1. **原型**：挑一张已经落地的看板票，手写一份验收脚本，用一个最小的 `act` / `extract`（`claude -p` 加 Playwright）在本地跑通。记下每步多慢、花多少、准备数据多麻烦、看板冷启动多慢，写成实验记录，参照 018。
-2. **`verify` 子系统**：脚本解析、快照、`act` / `extract` / `observe` / `judge`、模型接口（`claude -p`）、缓存、JUnit 和证据、自评任务集（§六）。
+1. **原型**：挑一张已经落地的看板票，手写一份验收脚本，用一个最小的 `act` / `extract`（`claude -p` 加 Playwright）在本地跑通。记下每步多慢、花多少、准备数据多麻烦、看板冷启动多慢，写成实验记录，参照 018。**12-01 做完**：[022](../../experiments/022-an-acceptance-script-run-by-claude-p.md)，#1547 在 base 上 3/3 红、落地后 4/4 绿，一次 29–58 秒、约 $0.02。
+2. **`verify` 子系统**：脚本解析、快照、`act` / `extract` / `observe` / `judge`、**`check: style`**、模型接口（`claude -p`）、缓存、Allure 格式的结果和证据、自评任务集（§六），以及 022 定下的细节（§五）。
 3. **`e2e/` 骨架和 recipe 的 `verify:`**：`runs-on: local`、准备数据函数、示例脚本。
 4. **票模板加 `## Use cases`**，write-ticket 跟着改。
 5. **验收 agent 放在 design**，写脚本；implement 不能改它。
-6. **build 跑验收**，红了买修复轮。
+6. **build 跑验收**，红了买修复轮。`look:` 以观察模式跑，每一步记一条事件（§四）。
 7. **`spec` / `brief` 标签**，在 `admit` 时贴。
 8. **证据链接**放到 task 页。
 
@@ -252,11 +290,11 @@ verify:
 
 ### 0.18：导出和选择跑法
 
-- **导出成 Playwright 代码**：验收绿了以后，从缓存生成 `e2e/tickets/<票号>.spec.ts`，跟着票一起提交，以后就是不花钱的回归测试。
+- **导出成 Playwright 代码**：验收绿了以后，由 Playwright 的 generator agent 生成 `e2e/tickets/<票号>.spec.ts`（§十），跟着票一起提交，以后就是不花钱的回归测试。
 - **选择跑法**：recipe 的 `run: ai | playwright`；导出的代码跑红时，可以退回到 AI 跑，重新定位后再导出一次。
 - **票里直接带验收脚本**：0.18 的起草页按 §四 的格式写 `## Use cases`。
 - **`docker` 环境实现**。
-- **`look:` 要不要升级成门禁**：看 0.17 记下来的误判多不多再定。
+- **`look:` 要不要升级成门禁**：跑满 20 张带 `look:` 的票后，拿观察模式记下的事件和人后来的判断对照，误拦、漏拦都少才升级（§四）。
 
 ## 十、调研结论
 
@@ -280,7 +318,10 @@ AutoQA-Agent 和我们最像：Markdown 用例、走 Claude Code 登录、能导
 
 ### 逐个看
 
-- **Playwright Test Agents（官方，1.56 起）**：planner 探索应用、写测试计划；generator 把计划写成测试代码；healer 跑测试、修失败的用例。要求有一个 seed test 做示范，正好对应 `e2e/example.md`。社区经验：healer 只能修定位器，不能改断言，和 §四 的规矩一致。
+- **Playwright Test Agents（官方，1.56 起；12-01 装上 1.65.2 读过它生成的定义）**：`npx playwright init-agents --loop=claude` 生成三个 Claude Code 子 agent（`.claude/agents/*.md`，默认 Sonnet）、一个 MCP 服务（`npx playwright run-test-mcp-server`）、一个空的 `seed.spec.ts` 和 `specs/` 目录。三个都是多轮的完整 agent。
+  - **planner**：自己在已有的页面上探索，写出 `specs/*.md` 测试计划（编号场景，每个场景有 Steps 和 Expected Results）。它写的是通用覆盖（正常路径、边界、错误处理），不是"这张票要什么"；design 阶段新页面还不存在，它也探索不了。**以后可以用来给 PR 层 verify 生成功能地图**（0.17 讨论稿 §三 第 2 条）。
+  - **generator**：拿计划里的一个场景，在真浏览器里一步步执行，执行时就核对断言，然后读执行日志，写出用推荐定位方式的 `.spec.ts`。**期望值是从当时的页面上读的**，所以在实现之后的代码上直接用它，就是"实现显示什么就断言什么"。在验收已经绿、期望值来自锁死的脚本时，它正好是导出要的东西，**0.18 的导出交给它**。断言工具只有四个：元素可见（角色加名字）、文字可见、列表可见、表单控件的值；**没有读样式的工具**。
+  - **healer**：跑测试、调试、改测试代码直到通过，改不好就标 `test.fixme()` 跳过。**之前这里写的"社区经验：healer 只能修定位器，不能改断言"是错的**：它的定义原文写着 *"Fixing assertions and expected values"* 和 *"do the most reasonable thing possible to pass the test"*。它违反 §四 的第 1 条，**不进门禁，也不用**；0.18 导出的代码跑红时，照 §九 退回 AI 跑一遍、再导出一次。
 - **Playwright CLI（给 coding agent 用）**：官方现在推荐 coding agent 用 CLI 而不是 MCP，理由是省 token。报出来的节省有 4 倍到 40 倍，但 Checkly 独立测过，两者差不多。
 - **Shortest（Antiwork，开源）**：测试写成一句英文，运行时由 Claude 操作浏览器。每次运行都要调模型，结果也不完全确定，不当门禁。
 - **Stagehand（Browserbase，MIT）**：`act` / `extract` / `observe` 三个 AI 方法，加上 evaluator。缓存：官方 v3 文档说设了 `cacheDir`，成功的动作存到本地文件，之后重放不调模型；按"指令加页面"匹配，页面变了就重新调。**没有官方的导出功能**：v2 的 agent 记录了 Playwright 参数，官方示例自己拼重放脚本；Browserbase 平台的 *Optimize* 能生成脚本，但那是付费平台。模型可以换成自定义客户端（Vercel AI SDK），社区有一个走 Claude Code 订阅的 provider（ai-sdk-provider-claude-code，非官方），但已经有人报告 AI SDK 版本对不上。所以我们不直接依赖它，只借代码（§六）。
@@ -299,14 +340,15 @@ AutoQA-Agent 和我们最像：Markdown 用例、走 Claude Code 登录、能导
 
 1. **改已有页面的 `spec` 票，要不要在 base 上先跑一次验收？** AI 比选择器宽容，"点停止按钮"在旧页面上可能点到另一个相似的按钮，然后通过，这样的验收什么也没测。代价是一次 AI 跑。倾向：改已有页面的 `spec` 票在 design 结束时对 base 跑一次，和 implement 同时进行；新页面和 `brief` 票省掉；把"base 上居然绿了"的次数记下来。0.18 有了导出以后，这一步几乎不花钱。
 2. **准备数据的函数谁来写？** 0.17 人写几个常用的；验收 agent 缺函数时，能不能自己加在 `e2e/env/seed/` 下？加的话它就改到了脚本以外的代码。倾向：可以加，review 单独看。
-3. **每步启动 `claude -p` 太慢怎么办？** 原型里量出来再定；太慢就改成常驻会话。
+3. ~~**每步启动 `claude -p` 太慢怎么办？**~~ 022 量过：每步 3.5 秒左右，不慢，0.17 不需要常驻会话。
 4. **缓存放哪？** 0.17 放在 `~/.lingtai/<project>/` 下，不进仓库，实现 agent 改不到。0.18 导出以后，导出的代码进仓库。
-5. **看板冷启动慢不慢？** `next dev` 第一次编译可能要几十秒。原型里量出来，太慢就用构建好的版本跑。
+5. **看板冷启动慢不慢？** 022 量过：全新的树 61 秒，有缓存后 4–19 秒。attempt 每次都是全新的树，所以每次 60 秒左右。还要量"先 build 一次再 start"要多久，再决定换不换（§七）。
 6. **`brief` 票红着落地，PR 上怎么标？** 倾向：PR 描述里单独一节"验收没过"，列出用例和截图。
 7. **整套验收什么时候跑？** build 只跑这张票的。全部回归在 PR 层的 verify 跑（0.17 讨论稿）。
 8. **标签规则写死多久？** 先写死，记录人改标签的次数，改得多了再换成 agent 判断。
 9. **子系统叫什么？** 暂名 `verify`。
-10. **读源码排在哪一步？** 倾向：放在 §九 第 1 步原型之前，花一天读 AutoQA-Agent 的格式、判定、导出三块和 Stagehand 的 `prompt.ts` / `inference.ts`，写一页"拿什么、不拿什么"，再动手。
+10. **读源码排在哪一步？** 原型先做了，没读。快照不用搬了（Playwright 自带），导出交给 generator；还值得读的只剩 Stagehand 的 `act` / `extract` 提示词（`prompt.ts` / `inference.ts`），022 自己写的提示词已经能用。倾向：第 2 步写提示词时再读，不单独排一天。
+11. **样式检查支持哪些写法？** 0.17 先支持"某个属性 = 值"（值可以是 `var(--x)`）和"有没有溢出"两种（§四）。按 018 那几张票的样式表看，够不够用，第 2 步做完时再看。
 
 ## 来源
 

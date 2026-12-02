@@ -50,6 +50,11 @@ event should carry, and the log is replayed on every projection rebuild.
    | `close`, `labels`, `refs` | `end` |
    | `backlog` | no step (`at: {}`; refused everywhere, by a sentence naming where the bar is read) |
 
+   [0132](0132-a-ticket-is-accepted-by-a-script-written-from-it.md) adds two,
+   not yet built: `acceptance` at `design` (an agent writes the ticket's
+   acceptance script; `replay: 'safe'`, since `design` is redone whole) and
+   `verify` at `build` (runs that script in a declared environment).
+
    [doc/plugins/index.md](../plugins/index.md) has a page per plugin, and
    `packages/recipe/unit/plugin-pages.test.ts` fails when that table and `at`
    disagree. The set is not closed against new work: a plugin doing something

@@ -1,5 +1,5 @@
 /**
- * Syncs the raster images under `doc/` with the R2 bucket `lingtai-docs` (#1469).
+ * Syncs the raster images under `doc/` with the R2 bucket `lingtai-images` (#1469).
  *
  * Run by `scripts/doc-images.ts` (`pnpm images:upload|download|list`). Nothing
  * here is imported by `entry.ts` or `commands.ts`: it is a developer script's
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 
 import { Effect, Redacted } from 'effect'
 
-export const BUCKET = 'lingtai-docs'
+export const BUCKET = 'lingtai-images'
 export type Command = 'upload' | 'download' | 'list'
 export const COMMANDS: readonly Command[] = ['upload', 'download', 'list']
 
