@@ -1228,6 +1228,29 @@ describe('a pr-fix on the PR (#1506)', () => {
     expect(v.history.some((h) => h.text.includes('taken'))).toBe(false)
     expect(v.fixing).toHaveLength(1)
   })
+  const opened = (head: string, issue: number): Spec[] => [
+    ['PrFixOpening', { headSha: head, marker: `<!-- lingtai:pr-fix pr=3 head=${head} -->` }] as Spec,
+    ['PrFixOpened', { headSha: head, issue }] as Spec,
+  ]
+  const limited = [...ciWait.slice(0, -1), ...opened('a1a1a1a1', 41), ...opened('b2b2b2b2', 42), ciWait.at(-1)!]
+  it('two pr-fixes opened and CI still red: the limit line names both tickets, each a link (0131 §6 item 4)', () => {
+    const v = page(limited)
+    expect(v.fixLimit?.text).toBe('Lingtai opened two pr-fixes and CI is still red: #41 and #42')
+    expect(v.fixLimit?.links).toEqual([
+      { text: '#41', href: '/p/p/ticket/41' },
+      { text: '#42', href: '/p/p/ticket/42' },
+    ])
+    // A person's own pr-fix stays unlimited.
+    expect(v.fix).not.toBeNull()
+    const html = renderToStaticMarkup(<PrDetail project="p" view={v} host={null} />)
+    expect(html).toContain('Lingtai opened two pr-fixes and CI is still red')
+    expect(html).toContain('href="/p/p/ticket/41"')
+    expect(html).toContain('href="/p/p/ticket/42"')
+  })
+  it('one pr-fix opened, or none: no limit line', () => {
+    expect(page([...ciWait.slice(0, -1), ...opened('a1a1a1a1', 41), ciWait.at(-1)!]).fixLimit).toBeUndefined()
+    expect(page(ciWait).fixLimit).toBeUndefined()
+  })
 })
 
 describe('Do is drawn only when it holds something (#1549)', () => {
