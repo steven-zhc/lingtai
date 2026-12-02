@@ -3,9 +3,10 @@
  * test names which runtimes are usable, and nothing on the machine decides the card.
  */
 import type { DiscussionAgent } from '@lingtai/recipe'
+import type { DiscussOffers } from '@lingtai/setup'
 import { Effect } from 'effect'
 
 export const fakeDiscussAgents =
-  (usable: readonly DiscussionAgent[] = ['claude-code'], reasons: readonly string[] = []) =>
-  (): Effect.Effect<{ usable: DiscussionAgent[]; reasons: string[] }, unknown> =>
-    Effect.succeed({ usable: [...usable], reasons: [...reasons] })
+  (usable: readonly DiscussionAgent[] = ['claude-code'], reasons: readonly string[] = [], unreadable = false) =>
+  (): Effect.Effect<DiscussOffers, unknown> =>
+    Effect.succeed({ usable: [...usable], reasons: [...reasons], unreadable })

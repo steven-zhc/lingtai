@@ -46,7 +46,7 @@ import {
   parseSlug,
 } from '@lingtai/github'
 import { defaultStore, draftRecipe, listPrs, recipePath } from '@lingtai/project'
-import { type DiscussionAgent, type RecipeChange, resolveSource, ticketSourceOf } from '@lingtai/recipe'
+import { type RecipeChange, resolveSource, ticketSourceOf } from '@lingtai/recipe'
 import { attemptsAtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import {
   type Answers,
@@ -64,7 +64,7 @@ import {
   type SetupRow,
   summariseRecipe,
 } from '@lingtai/setup'
-import { askRuntimesEffect, discussAgentsOf, proposeSetup, type RuntimeFound } from '@lingtai/setup'
+import { askRuntimesEffect, discussAgentsOf, type DiscussOffers, proposeSetup, type RuntimeFound } from '@lingtai/setup'
 import { SAID, ENV_PLANT_AT } from '@lingtai/setup'
 import { Effect } from 'effect'
 
@@ -215,10 +215,8 @@ export interface AskBeforeGithubAddDeps {
   defaultBranch?: (owner: string, repo: string, reach: Reach) => Effect.Effect<string, unknown>
   /** The host check for the sandbox step (#1160), read only for a recipe that is new; absent asks no sandbox question. */
   sandboxHost?: () => NonNullable<ProposalReaders['host']>
-  /** Which discussion runtimes are usable here (#1616): the host answer is the sandbox step's, and absent reads as able. */
-  discussAgents: (
-    host: ProposalReaders['host'],
-  ) => Effect.Effect<{ usable: DiscussionAgent[]; reasons: string[] }, unknown>
+  /** Which discussion runtimes are usable here (#1616): the host answer is the sandbox step's; absent, the reader reads the host itself. */
+  discussAgents: (host: ProposalReaders['host']) => Effect.Effect<DiscussOffers, unknown>
   /** Where a line said between the questions goes: the frame's `log`; absent is `console.log`. */
   log?: (line: string) => void
   /** Draws a refusal as the frame's closing line; true when it did, so absent or false falls back to `console.error`. */
@@ -240,7 +238,7 @@ export const liveGithubDeps: AskBeforeGithubAddDeps = {
   runtimes: askRuntimesEffect,
   history: liveHistoryEffect,
   sandboxHost: () => sandboxHostHere(),
-  discussAgents: (host) => discussAgentsOf(host),
+  discussAgents: (host) => discussAgentsOf(host ?? sandboxHostHere()),
   log: liveFrame.log,
   refuse: liveFrame.refuse,
   githubAuth: (flags) =>

@@ -44,7 +44,7 @@ export function walkProject(
     runtimes: Effect.succeed(RUNTIMES),
     history: () => Effect.succeed([]),
     prs: () => Effect.succeed([]),
-    discussAgents: Effect.succeed({ usable: ['claude-code', 'codex'], reasons: [] }),
+    discussAgents: Effect.succeed({ usable: ['claude-code', 'codex'], reasons: [], unreadable: false }),
     onPath: () => Effect.succeed(true),
     ...at.ports,
   }

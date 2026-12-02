@@ -62,7 +62,7 @@ const CLAUDE_OUT: readonly RuntimeFound[] = [
   { id: 'codex', state: 'signed-in', signedIn: true, detail: 'signed in' },
 ]
 /** One fake stands in for the probe, for both inputs: `discussVerdict` is held by `discuss-first-usable.test.ts`. */
-const USABLE = (...usable: DiscussionAgent[]) => ({ usable, reasons: [] as string[] })
+const USABLE = (...usable: DiscussionAgent[]) => ({ usable, reasons: [] as string[], unreadable: false })
 
 function mapFiles(): RecipeFiles & { store: Map<string, string> } {
   const store = new Map<string, string>()

@@ -62,7 +62,7 @@ function ports(over: Partial<ProjectPorts> = {}): ProjectPorts {
     runtimes: Effect.succeed([found('claude-code'), found('codex')]),
     history: () => Effect.succeed([]),
     prs: () => Effect.succeed([]),
-    discussAgents: Effect.succeed({ usable: ['claude-code', 'codex'], reasons: [] }),
+    discussAgents: Effect.succeed({ usable: ['claude-code', 'codex'], reasons: [], unreadable: false }),
     onPath: () => Effect.succeed(true),
     proposal: proposal(),
     ...over,
@@ -888,7 +888,9 @@ describe('the writer and the reviewer', () => {
   })
 
   describe('the discuss agent (#1616)', () => {
-    const usable = (...ids: string[]) => ({ discussAgents: Effect.succeed({ usable: ids as never, reasons: [] }) })
+    const usable = (...ids: string[]) => ({
+      discussAgents: Effect.succeed({ usable: ids as never, reasons: [], unreadable: false }),
+    })
 
     it('is the first usable runtime by default, and is written', async () => {
       const claude = await walk(ports(usable('claude-code', 'codex')), { flags: DEFAULTS })
@@ -900,7 +902,11 @@ describe('the writer and the reviewer', () => {
 
     it('writes no discuss key where none is usable, and the row and notes name the three commands', async () => {
       const p = ports({
-        discussAgents: Effect.succeed({ usable: [], reasons: ['claude-code is signed out', 'codex is not installed'] }),
+        discussAgents: Effect.succeed({
+          usable: [],
+          reasons: ['claude-code is signed out', 'codex is not installed'],
+          unreadable: false,
+        }),
       })
       const { ctx, result } = await walk(p, { flags: DEFAULTS })
       expect(result.refused).toBeUndefined()

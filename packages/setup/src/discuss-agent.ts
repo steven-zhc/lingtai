@@ -34,6 +34,17 @@ export interface FirstUsablePorts {
 
 export type FirstUsable = { agent: DiscussionAgent } | { none: 'none-usable' | 'unreadable'; reasons: string[] }
 
+/**
+ * What setup reads of the discussion rule (#1616): every runtime a discussion can run on, why each other cannot, and
+ * whether any of those reasons is a failed read (`unreadable`) rather than a settled *no*. Where none is usable and a
+ * read failed, the answer is unknown and never *none usable*, exactly as `firstUsableDiscussAgent`'s `'unreadable'`.
+ */
+export interface DiscussOffers {
+  usable: DiscussionAgent[]
+  reasons: string[]
+  unreadable: boolean
+}
+
 export type Verdict = { usable: true } | { usable: false; unreadable: boolean; why: string }
 
 const no = (why: string): Verdict => ({ usable: false, unreadable: false, why })
@@ -110,19 +121,25 @@ export const firstUsableDiscussAgent = (ports: FirstUsablePorts): Effect.Effect<
  * Every runtime a discussion can run on, in `DiscussionAgent.options` order, with why each other one cannot
  * (#1616). The same rule as `firstUsableDiscussAgent`, read whole: setup offers the list and defaults to its head.
  */
-export const usableDiscussAgents = (
-  ports: FirstUsablePorts,
-): Effect.Effect<{ usable: DiscussionAgent[]; reasons: string[] }> =>
+export const usableDiscussAgents = (ports: FirstUsablePorts): Effect.Effect<DiscussOffers> =>
   Effect.gen(function* () {
     const usable: DiscussionAgent[] = []
     const reasons: string[] = []
+    let unreadable = false
     for (const id of DiscussionAgent.options) {
       const verdict = yield* discussVerdict(id, ports)
       if (verdict.usable) usable.push(id)
-      else reasons.push(verdict.why)
+      else {
+        if (verdict.unreadable) unreadable = true
+        reasons.push(verdict.why)
+      }
     }
-    return { usable, reasons }
+    return { usable, reasons, unreadable }
   })
+
+/** Where nothing is usable and a read failed, the sentence that says so: the same words setup and the board refuse in. */
+export const unreadableOffersSentence = (offers: DiscussOffers): string =>
+  `could not read which agents can answer a discussion — ${offers.reasons.join('; ')}`
 
 /** The refusal a turn records when `firstUsableDiscussAgent` found nothing (#1615). */
 export const unrunnableSentence = (found: Extract<FirstUsable, { none: unknown }>): string =>
@@ -169,15 +186,15 @@ export const discussionFirstUsablePorts = (sandboxed: boolean): FirstUsablePorts
 
 /**
  * The runtimes a discussion can run on, for setup (#1616). Whether the discussion will be sandboxed is the host
- * reader's verdict where there is one, and *able* where there is not: the host is read only for a recipe that is new
- * (#1160), and doctor reads an absent or skipped host check the same way (`sandbox: host` already reports a host that
- * cannot). `ports` is injected so a test spawns no runtime.
+ * reader's verdict, the same one `answerDiscussion` decides by, so the host is always handed in: a missing check is
+ * never read as *able*. A caller that does not otherwise read the host (a recipe that already exists, #1160) reads it
+ * for this alone. `ports` is injected so a test spawns no runtime.
  */
 export const discussAgentsOf = (
-  host: { answer: HostAnswer } | undefined,
+  host: { answer: HostAnswer },
   ports: (sandboxed: boolean) => FirstUsablePorts = discussionFirstUsablePorts,
-): Effect.Effect<{ usable: DiscussionAgent[]; reasons: string[] }> =>
+): Effect.Effect<DiscussOffers> =>
   Effect.gen(function* () {
-    const sandboxed = host === undefined ? true : (yield* verdictOf(host.answer)).can
+    const sandboxed = (yield* verdictOf(host.answer)).can
     return yield* usableDiscussAgents(ports(sandboxed))
   })

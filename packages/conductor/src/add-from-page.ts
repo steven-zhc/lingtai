@@ -145,10 +145,14 @@ export function liveReaders(
   options: { recipeIsNew?: boolean } = {},
 ): Effect.Effect<ProposalReaders> {
   // The host is read only for a recipe that is new (#1160): an existing project is never asked, so never loads srt.
-  const host = options.recipeIsNew === true ? { host: sandboxHostHere() } : {}
-  // One read of which discussion runtimes are usable, shared by the line and the write (#1616). The sandbox answer is
-  // the host reader's where there is one, and *able* where there is not.
-  const discuss = Effect.map(Effect.cached(discussAgentsOf(host.host)), (cached) => ({ discussAgents: () => cached }))
+  const hostRead = sandboxHostHere()
+  const host = options.recipeIsNew === true ? { host: hostRead } : {}
+  // One read of which discussion runtimes are usable, shared by the line and the write (#1616). A discussion decides its
+  // sandbox by the host check whatever the recipe is, so this reads it even where `host` is left out: an omitted check
+  // is not proof the host can sandbox, and offering what the discussion then refuses is what #1616 is there to stop.
+  const discuss = Effect.map(Effect.cached(discussAgentsOf(hostRead)), (cached) => ({
+    discussAgents: () => cached,
+  }))
   if (target.kind === 'github') {
     const { owner, repo } = target
     return Effect.gen(function* () {

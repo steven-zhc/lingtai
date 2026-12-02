@@ -755,7 +755,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
         // The probe above, until a credential flow ran: that changed what the card reads, so it is asked again then.
         runtimes: () => (loggedIn ? world.runtimes() : Effect.succeed(runtimes)),
         ...(world.sandboxHost === undefined ? {} : { sandboxHost: world.sandboxHost }),
-        discussAgents: world.discussAgents ?? ((host) => discussAgentsOf(host)),
+        discussAgents: world.discussAgents ?? ((host) => discussAgentsOf(host ?? sandboxHostHere())),
         // The credentials step, run by this command just before the card (#1613); absent asks nothing.
         ...(credentialsStep === undefined
           ? {}

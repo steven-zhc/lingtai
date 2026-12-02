@@ -50,6 +50,7 @@ import {
 import { Effect } from 'effect'
 
 import { type SetupReader, detectSetupEffect, type DetectedSetup } from './detect-setup.ts'
+import { unreadableOffersSentence, type DiscussOffers } from './discuss-agent.ts'
 import { defaultPersonalBranch } from './personal-branch.ts'
 import { portCause } from './port-cause.ts'
 import {
@@ -254,7 +255,7 @@ export interface ProjectPorts {
   /** What `proposeSetup` read; absent, the sandbox is not asked and detection is read here. */
   proposal?: Proposal
   /** Which discussion runtimes are usable here (#1615's rule); read once, cheap is the caller's. */
-  discussAgents: Effect.Effect<{ usable: DiscussionAgent[]; reasons: string[] }, unknown>
+  discussAgents: Effect.Effect<DiscussOffers, unknown>
   onPath: (tool: string) => Effect.Effect<boolean, unknown>
   /** The trial run; absent where there is no checkout to cut, and `checks` then says so. */
   trial?: (
@@ -717,9 +718,9 @@ function reviewerNotes(ctx: ProjectContext): string[] {
 }
 
 /** What the card says where no discussion runtime is usable (#1616). */
-const NONE_USABLE_SENTENCE = 'none usable — discussions wait for one'
+export const NONE_USABLE_SENTENCE = 'none usable — discussions wait for one'
 /** The three commands that make a discussion runtime usable, in `DiscussionAgent.options` order. */
-const DISCUSS_REMEDIES = ['lingtai token claude', 'codex login', 'lingtai token copilot'] as const
+export const DISCUSS_REMEDIES = ['lingtai token claude', 'codex login', 'lingtai token copilot'] as const
 
 /** The recipe's own discussion agent, else the rule's own words: it stays absent and the first usable one answers. */
 const discussAgentOf = (view: ProjectView): string => text(view.get(['discuss', 'agent'])) ?? FIRST_USABLE_DISCUSS
@@ -732,13 +733,17 @@ function discussNotes(ctx: ProjectContext): string[] {
   ]
 }
 
-/** The usable discussion runtimes, a failed read turned into the refusal that carries the port's words. */
-const discussRead = (
-  ctx: ProjectContext,
-): Effect.Effect<{ usable: DiscussionAgent[]; reasons: string[] } | { refused: string }> =>
+/**
+ * The usable discussion runtimes. A failed read is the refusal that carries the port's words, and so is nothing usable
+ * where a read failed: that is *unknown*, never *none usable*, and settling it as `none` would write the recipe on a guess.
+ */
+export const readDiscussOffers = (ctx: ProjectContext): Effect.Effect<DiscussOffers | { refused: string }> =>
   portCause(() => ctx.ports.discussAgents).pipe(
     Effect.match({
-      onSuccess: (read) => read,
+      onSuccess: (read) =>
+        read.usable.length === 0 && read.unreadable
+          ? { refused: `${unreadableOffersSentence(read)}. ${ctx.kept}` }
+          : read,
       onFailure: (error) => ({
         refused: `could not read which agents can answer a discussion — ${errorText(error)}. ${ctx.kept}`,
       }),
@@ -1404,16 +1409,28 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     name: 'which agent answers when a ticket is discussed',
     flag: `--discuss <${DiscussionAgent.options.join('|')}>`,
     fromFlags: (flags) => flags['discuss'] ?? null,
-    // The recipe's own declared agent, never the resolved one: the schema's default would always read as claude-code.
+    // The recipe's own declared agent, never the resolved one: an absent `discuss.agent` is the rule's own words, and
+    // asking the first usable runtime at each question is what a recipe that declares nothing means (#1615).
     inForce: (ctx) => inForceOf(text(atStart(ctx, ['discuss', 'agent']))),
     systemDefault: (ctx) =>
-      discussRead(ctx).pipe(Effect.map((read) => ('refused' in read ? read : (read.usable[0] ?? 'none')))),
+      readDiscussOffers(ctx).pipe(
+        Effect.map((read) => {
+          if ('refused' in read) return read
+          const first = read.usable[0]
+          if (first !== undefined) return first
+          // The one place `none` comes from: a default that settled on nothing usable, never a flag (flags skip this),
+          // so `validate` below can tell the two apart by what was recorded here.
+          ctx.answers.discussReasons = read.reasons
+          return 'none'
+        }),
+      ),
     validate: (answer, ctx) =>
       Effect.gen(function* () {
-        const read = yield* discussRead(ctx)
+        const read = yield* readDiscussOffers(ctx)
         if ('refused' in read) return read.refused
-        // `none` is the default's own word where nothing is usable, never a value a flag may name.
-        if (answer === 'none' && read.usable.length === 0) return null
+        // `none` is the default's own word where nothing is usable, never a value a flag may name: only a default that
+        // settled on it (`systemDefault`, which a flag skips) records the reasons this reads.
+        if (answer === 'none' && ctx.answers.discussReasons !== undefined && read.usable.length === 0) return null
         if (!(DiscussionAgent.options as readonly string[]).includes(answer)) {
           return `${answer} cannot answer a discussion — choose one of ${DiscussionAgent.options.join(', ')}`
         }
@@ -1426,7 +1443,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
       }),
     write: (answer, inForce, ctx) =>
       Effect.gen(function* () {
-        const read = yield* discussRead(ctx)
+        const read = yield* readDiscussOffers(ctx)
         if ('refused' in read) return read
         ctx.answers.discuss = answer
         ctx.answers.discussReasons = answer === 'none' ? read.reasons : []

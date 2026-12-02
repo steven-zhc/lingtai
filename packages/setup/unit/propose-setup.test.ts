@@ -27,7 +27,7 @@ const readers = (over: Partial<ProposalReaders> = {}): ProposalReaders => ({
   setupReader: files({ 'package.json': JSON.stringify({ scripts: { test: 'vitest' } }), 'pnpm-lock.yaml': '' }),
   defaultBranch: () => Effect.succeed('main'),
   runtimes: () => Effect.succeed([rt('claude-code', true), rt('codex', true)]),
-  discussAgents: () => Effect.succeed({ usable: ['claude-code', 'codex'], reasons: [] }),
+  discussAgents: () => Effect.succeed({ usable: ['claude-code', 'codex'], reasons: [], unreadable: false }),
   history: () => Effect.succeed([]),
   origin: () => Effect.succeed('git@github.com:acme/widget.git'),
   ...over,
@@ -278,12 +278,18 @@ describe('the discuss line (#1616)', () => {
   it('offers the usable runtimes and chooses the first of them', async () => {
     const p = await run(
       target,
-      readers({ discussAgents: () => Effect.succeed({ usable: ['codex'], reasons: ['claude-code is signed out'] }) }),
+      readers({
+        discussAgents: () =>
+          Effect.succeed({ usable: ['codex'], reasons: ['claude-code is signed out'], unreadable: false }),
+      }),
     )
     expect(p.discuss).toMatchObject({ known: true, value: { usable: ['codex'], chosen: 'codex' } })
   })
   it('chooses nothing where none is usable, and is unknown where the read fails', async () => {
-    const none = await run(target, readers({ discussAgents: () => Effect.succeed({ usable: [], reasons: ['x'] }) }))
+    const none = await run(
+      target,
+      readers({ discussAgents: () => Effect.succeed({ usable: [], reasons: ['x'], unreadable: false }) }),
+    )
     expect(none.discuss).toMatchObject({ known: true, value: { usable: [], chosen: null } })
     const failed = await run(target, readers({ discussAgents: () => Effect.fail(new Error('probe broke')) }))
     expect(failed.discuss).toMatchObject({ known: false, default: { usable: [], chosen: null } })
