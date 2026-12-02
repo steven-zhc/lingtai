@@ -1117,6 +1117,18 @@ export const catchUpOwed = (state: PrState): boolean => {
   return was.released
 }
 
+/** A PR in review whose last pushed commit has not been through the merge back, or is not known to have. */
+export const mergeBackOwed = (state: PrState): boolean => {
+  // A fix owed is built and pushed before anything merges back: the branch the merge would take is not the PR's yet.
+  if (state.status !== 'in-review' || state.lastPushed === null || state.fixOwed) return false
+  const was = state.mergeBack
+  // A failure of `unknown` could not tell whether a push landed, and one `locked` never started: both are looked at again;
+  // any other is the head's answer.
+  return (
+    was?.prHead !== state.lastPushed || (was.outcome === 'failed' && (was.why === 'unknown' || was.why === 'locked'))
+  )
+}
+
 /** The draft pull request is open; a step already recorded since the latest `PrInProgress` appends nothing. */
 export function draftOpenedTransition(
   state: PrState,

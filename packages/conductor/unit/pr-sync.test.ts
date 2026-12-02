@@ -6,6 +6,7 @@
 import {
   catchUpOwed,
   catchUpWaits,
+  mergeBackOwed,
   owedFailingTooLong,
   conflictOpen,
   syncRoundTransition,
@@ -38,7 +39,7 @@ import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
 import { createLandingLane } from '../src/landing-lane.ts'
-import { catchUpPersonal, mergeBackOwed, mergePrBack } from '../src/pr-sync.ts'
+import { catchUpPersonal, mergePrBack } from '../src/pr-sync.ts'
 import { type PrBuildAnswer, type PrPorts, type PrStep, IN_PROGRESS_STEPS, servePr } from '../src/pr.ts'
 
 const team = { mode: 'team', branch: { main: 'main', personal: 'lingtai-team' } } as unknown as Recipe

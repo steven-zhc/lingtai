@@ -297,6 +297,88 @@ describe('the mock frames, as events', () => {
     expect(lines(m)).toContain('catch-up/red main→personal')
   })
 
+  describe('owed work is drawn as owed, waiting work as waiting', () => {
+    const merged: Spec[] = [
+      ...inReview,
+      mergedBack(),
+      ['PrMerged', { how: 'host', headSha: '0ab635bffff', mergeSha: '1234567aaaa' }],
+    ]
+    const nowOf = (m: BranchModel) => m.nodes.find((n) => n.id === m.now)!
+    for (const why of ['locked', 'unknown'] as const) {
+      it(`a ${why} catch-up is owed: ordinary, retried automatically, with its reason`, () => {
+        const m = model([...merged, ['PrCatchUpFailed', { mainSha: '7654321bbbb', why, detail: `the ${why} reason` }]])
+        const n = nowOf(m)
+        expect(n.lines.map((l) => l.text)).toEqual([`catch-up owed, retried automatically, because the ${why} reason`])
+        expect(n.lines.every((l) => l.tone === undefined)).toBe(true)
+        expect(n.kind).not.toBe('waiting')
+        expect(lines(m)).toContain('catch-up/todo main→personal')
+      })
+    }
+    for (const why of ['conflict', 'red', 'environment'] as const) {
+      it(`a ${why} catch-up waits on a person: red`, () => {
+        const m = model([...merged, ['PrCatchUpFailed', { mainSha: '7654321bbbb', why, detail: 'x' }]])
+        expect(nowOf(m).lines.some((l) => l.tone === 'red')).toBe(true)
+        expect(nowOf(m).kind).toBe('waiting')
+        expect(nowOf(m).lines[0]!.text).not.toContain('owed')
+        expect(lines(m)).toContain('catch-up/red main→personal')
+      })
+    }
+    it('a lost-push catch-up is red until released, then owed again', () => {
+      const failed: Spec = ['PrCatchUpFailed', { mainSha: '7654321bbbb', why: 'lost-push', detail: 'x' }]
+      const red = model([...merged, failed])
+      expect(lines(red)).toContain('catch-up/red main→personal')
+      expect(nowOf(red).kind).toBe('waiting')
+      for (const release of [
+        ['PrRetryRequested', { by: 'h' }],
+        ['PrRoundsGranted', { by: 'h', merging: 'back', commit: '7654321bbbb', rounds: 3 }],
+      ] as Spec[]) {
+        const m = model([...merged, failed, release])
+        expect(lines(m)).toContain('catch-up/todo main→personal')
+        expect(nowOf(m).kind).not.toBe('waiting')
+        expect(nowOf(m).lines.every((l) => l.tone === undefined)).toBe(true)
+      }
+    })
+    it('successive merge-back failures on one head: the latest decides the connector', () => {
+      const m = model([
+        ...inReview,
+        ['PrMergeBackFailed', { prHead: '0ab635bffff', why: 'unknown', detail: 'a' }],
+        ['PrMergeBackFailed', { prHead: '0ab635bffff', why: 'environment', detail: 'b' }],
+      ])
+      expect(m.edges.filter((e) => e.kind === 'back').map((e) => e.state)).toEqual(['red'])
+      expect(nowOf(m).kind).toBe('waiting')
+    })
+    it('an earlier locked catch-up stays ordinary once a later one caught up or failed otherwise', () => {
+      const locked: Spec = ['PrCatchUpFailed', { mainSha: '7654321bbbb', why: 'locked', detail: 'the lock' }]
+      const done = model([...merged, locked, ['PrCaughtUp', { mainSha: '7654321bbbb', mergeCommit: 'cu1cu1cu1' }]])
+      expect(lines(done)).toContain('catch-up/todo main→personal')
+      expect(lines(done)).not.toContain('catch-up/red main→personal')
+      const then = model([
+        ...merged,
+        locked,
+        ['PrCatchUpFailed', { mainSha: '7654321bbbb', why: 'conflict', detail: 'x' }],
+      ])
+      const states = then.edges.filter((e) => e.kind === 'catch-up').map((e) => e.state)
+      expect(states).toEqual(['todo', 'red'])
+    })
+    for (const why of ['locked', 'unknown'] as const) {
+      it(`a ${why} merge back is owed`, () => {
+        const m = model([...inReview, ['PrMergeBackFailed', { prHead: '0ab635bffff', why, detail: 'because' }]])
+        const n = nowOf(m)
+        expect(n.lines.map((l) => l.text)).toEqual(['merge back owed, retried automatically, because because'])
+        expect(n.lines.every((l) => l.tone === undefined)).toBe(true)
+        expect(n.kind).not.toBe('waiting')
+        expect(m.edges.filter((e) => e.kind === 'back').map((e) => e.state)).toEqual(['todo'])
+      })
+    }
+    for (const why of ['conflict', 'red', 'lost-push'] as const) {
+      it(`a ${why} merge back waits on a person: red`, () => {
+        const m = model([...inReview, ['PrMergeBackFailed', { prHead: '0ab635bffff', why, detail: 'x' }]])
+        expect(nowOf(m).lines.some((l) => l.tone === 'red')).toBe(true)
+        expect(m.edges.filter((e) => e.kind === 'back').map((e) => e.state)).toEqual(['red'])
+      })
+    }
+  })
+
   it('13 closed before review: the personal branch is untouched, the tickets are Draft again', () => {
     const m = model([
       started(),
@@ -480,7 +562,7 @@ describe('the edges of the builder', () => {
       ['PrCaughtUp', { mainSha: '7654321bbbb', mergeCommit: null }],
     ])
     expect(m.words).toContain('already caught up')
-    expect(m.nodes.find((n) => n.id === m.now)?.label).not.toBe('catch-up: agent locked out')
+    expect(m.nodes.find((n) => n.id === m.now)?.label).not.toContain('catch-up')
     expect(m.nodes.find((n) => n.id === m.now)?.kind).not.toBe('waiting')
   })
 
@@ -842,7 +924,15 @@ describe('an empty Next PR drawing', () => {
     pr: ReturnType<typeof prev>,
     frozenSha: string | null,
     caughtUp: { sha: string; n: number | null } | null,
-  ) => prBranches(null, [], [], OPTS, { pr, codeHost: 'none', frozenSha, caughtUp })!
+  ) =>
+    prBranches(null, [], [], OPTS, {
+      pr,
+      codeHost: 'none',
+      frozenSha,
+      caughtUp,
+      catchUpOwed: false,
+      catchUpWaits: false,
+    })!
   const added: Spec = ['PrDraftTicketAdded', { ticket: '1364', mergeCommit: 'aa', title: 'a' }]
   const submitted = prev([added, ['PrSubmitRequested', { by: 'h' }], started()])
 
