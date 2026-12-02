@@ -56,5 +56,5 @@ export interface Browser {
   useCase<A>(
     name: string,
     body: (page: Page) => Effect.Effect<A>,
-  ): Effect.Effect<{ value: A; trace: Uint8Array | null }, PageError>
+  ): Effect.Effect<{ value: A; trace: Uint8Array | null; traceError: string | null }, PageError>
 }

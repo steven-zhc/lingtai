@@ -4,7 +4,7 @@
  * is a types-only dependency.
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { StepResult, TestResult } from 'allure-js-commons'
@@ -71,21 +71,20 @@ const writeFailed = (e: unknown): WriteFailed =>
   new WriteFailed({ message: e instanceof Error ? e.message : String(e) })
 
 /**
- * `<dir>/allure-results/`, created. A directory that already holds results is refused: two runs
- * into one would mix their results.
+ * `<dir>/allure-results/`, created by this call and no other: `mkdir` without `recursive` is the exclusive
+ * claim, so two runs given the same `--out` cannot both get it, and one that exists is refused.
  */
 export function prepareResultsDir(dir: string): Effect.Effect<string, WriteFailed> {
   const results = join(dir, 'allure-results')
   return Effect.gen(function* () {
-    const existing = yield* Effect.tryPromise({ try: () => readdir(results), catch: writeFailed }).pipe(
-      Effect.orElseSucceed((): string[] => []),
-    )
-    if (existing.length > 0) {
-      return yield* Effect.fail(
-        new WriteFailed({ message: `${results} already holds results; give --out a new directory` }),
-      )
-    }
-    yield* Effect.tryPromise({ try: () => mkdir(results, { recursive: true }), catch: writeFailed })
+    yield* Effect.tryPromise({ try: () => mkdir(dir, { recursive: true }), catch: writeFailed })
+    yield* Effect.tryPromise({
+      try: () => mkdir(results),
+      catch: (e) =>
+        (e as NodeJS.ErrnoException).code === 'EEXIST'
+          ? new WriteFailed({ message: `${results} already exists; give --out a new directory` })
+          : writeFailed(e),
+    })
     return results
   })
 }

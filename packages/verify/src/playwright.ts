@@ -117,13 +117,19 @@ export function launchBrowser(): Effect.Effect<
       catch: (e) =>
         new ChromiumMissing(`Chromium did not start: ${e instanceof Error ? e.message : String(e)}. ${INSTALL}`),
     })
-    current = yield* Effect.acquireRelease(launch, (b) => pw(() => b.close()).pipe(Effect.ignore))
+    // Every Chromium this run starts, a replacement after a crash included, is closed with the scope.
+    const launched: PwBrowser[] = []
+    yield* Effect.addFinalizer(() =>
+      Effect.forEach(launched, (b) => pw(() => b.close()).pipe(Effect.ignore), { discard: true }),
+    )
+    const launchTracked = launch.pipe(Effect.tap((b) => Effect.sync(() => void launched.push(b))))
+    current = yield* launchTracked
     const browser: Browser = {
       useCase: (_name, body) =>
         Effect.gen(function* () {
           // The browser is gone (crashed): start another for this use case.
           if (current === null || !current.isConnected()) {
-            current = yield* launch.pipe(Effect.mapError((e) => new PageError({ message: e.message })))
+            current = yield* launchTracked.pipe(Effect.mapError((e) => new PageError({ message: e.message })))
           }
           const b = current
           const dir = yield* pw(() => mkdtemp(join(tmpdir(), 'lingtai-verify-trace-')))
@@ -131,22 +137,32 @@ export function launchBrowser(): Effect.Effect<
           const context: BrowserContext = yield* pw(() => b.newContext())
           yield* pw(() => context.tracing.start({ screenshots: true, snapshots: true }))
           const page = yield* pw(() => context.newPage())
+          let traceError: string | null = null
           const value = yield* body(adapt(page)).pipe(
             Effect.ensuring(
               pw(() => context.tracing.stop({ path: tracePath })).pipe(
-                Effect.ignore,
+                Effect.catch((e) =>
+                  Effect.sync(() => {
+                    traceError = `tracing.stop: ${e.message}`
+                  }),
+                ),
                 Effect.andThen(pw(() => context.close()).pipe(Effect.ignore)),
               ),
             ),
           )
           const trace = yield* Effect.tryPromise({ try: () => readFile(tracePath), catch: pageError }).pipe(
-            Effect.map((buf) => new Uint8Array(buf)),
-            Effect.orElseSucceed(() => null),
+            Effect.map((buf): Uint8Array | null => new Uint8Array(buf)),
+            Effect.catch((e) =>
+              Effect.sync(() => {
+                traceError ??= `reading trace: ${e.message}`
+                return null
+              }),
+            ),
           )
           yield* Effect.tryPromise({ try: () => rm(dir, { recursive: true, force: true }), catch: pageError }).pipe(
             Effect.ignore,
           )
-          return { value, trace }
+          return { value, trace, traceError }
         }),
     }
     return browser

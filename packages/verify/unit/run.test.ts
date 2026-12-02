@@ -48,7 +48,8 @@ function fakePage(opts: PageOpts = {}) {
 }
 
 const browserOf = (make: () => Page): Browser => ({
-  useCase: (_n, body) => body(make()).pipe(Effect.map((value) => ({ value, trace: new Uint8Array([9]) }))),
+  useCase: (_n, body) =>
+    body(make()).pipe(Effect.map((value) => ({ value, trace: new Uint8Array([9]), traceError: null }))),
 })
 
 const answer = (a: unknown): ModelAnswer => ({ answer: a, costUsd: 0.01, failure: null })
@@ -173,7 +174,7 @@ describe('check:', () => {
   })
 
   it('ref "url" is checked against the address', async () => {
-    const u = answer({ found: true, value: '/card/2', ref: 'url', reason: '' })
+    const u = answer({ found: true, value: '/p/demo/card/2', ref: 'url', reason: '' })
     const script = '## a\n- check: the address of the page now open matches /card/2$'
     const ok = await run(script, { page: { url: 'http://x/p/demo/card/2' }, answers: [u] })
     expect(ok.summary.results[0]!.status).toBe('passed')
@@ -200,6 +201,79 @@ describe('check:', () => {
   it('an answer that is not the schema is a no-answer', async () => {
     const r = await run(one, { page: { elements }, answers: [answer({ nonsense: 1 }), answer('x')] })
     expect(r.summary.results[0]!.steps[1]!.message).toMatch(/^the model did not answer/)
+  })
+})
+
+describe('provenance is whole', () => {
+  const list = '## a\n- do: open /x\n- check: the list in order = "PR 2, PR 1"'
+  it('a list in the wrong order is not in the element', async () => {
+    const a = answer({ found: true, value: 'PR 2, PR 1', ref: 'e1', reason: '' })
+    const r = await run(list, { page: { elements: { e1: { text: 'PR 1 PR 2' } } }, answers: [a, a] })
+    expect(r.summary.results[0]!.steps[1]!.message).toMatch(/^provenance:/)
+  })
+  it('a fragment of the address is not the address', async () => {
+    const u = answer({ found: true, value: '/card/2', ref: 'url', reason: '' })
+    const r = await run('## a\n- check: the address matches /card/2$', {
+      page: { url: 'http://x/card/2/other' },
+      answers: [u, u],
+    })
+    expect(r.summary.results[0]!.steps[0]!.message).toMatch(/^provenance:/)
+  })
+  it('an answer off the schema is not coerced', async () => {
+    const bad = answer({ ref: 'e1', action: 'fill', value: 42, reason: '' })
+    const r = await run('## a\n- do: fill Quantity with 42', { answers: [bad, bad] })
+    expect(r.log).toEqual([])
+    expect(r.summary.results[0]!.steps[0]!.message).toMatch(/^the model did not answer/)
+  })
+})
+
+describe('evidence', () => {
+  it('a screenshot that fails breaks the step', async () => {
+    const f = fakePage()
+    f.page.screenshot = () => Effect.fail(new PageError({ message: 'Target crashed' }))
+    const r = await run('## a\n- do: open /x', { pages: [f.page] })
+    expect(r.summary.results[0]!.status).toBe('broken')
+    expect(r.summary.results[0]!.message).toMatch(/screenshot failed/)
+  })
+  it('a trace that was not saved breaks a passing use case', async () => {
+    const browser: Browser = {
+      useCase: (_n, body) =>
+        body(fakePage().page).pipe(Effect.map((value) => ({ value, trace: null, traceError: 'tracing.stop: boom' }))),
+    }
+    const summary = await Effect.runPromise(
+      runScript(useCases('## a\n- do: open /x'), {
+        browser,
+        model: modelOf([]).model,
+        spent: () => Effect.void,
+        write: () => Effect.void,
+        base: 'http://x',
+        signal: new AbortController().signal,
+        runStamp: 't',
+      }),
+    )
+    expect(summary.results[0]).toMatchObject({ status: 'broken' })
+    expect(summary.results[0]!.message).toMatch(/trace\.zip not saved/)
+  })
+  it('an abort interrupts a pending step and writes the use case', async () => {
+    const ctl = new AbortController()
+    const f = fakePage()
+    f.page.goto = () => Effect.never
+    const written: UseCaseOutcome[] = []
+    const p = Effect.runPromise(
+      runScript(useCases('## a\n- do: open /x\n- do: open /y'), {
+        browser: browserOf(() => f.page),
+        model: modelOf([]).model,
+        spent: () => Effect.void,
+        write: (u) => Effect.sync(() => void written.push(u)),
+        base: 'http://x',
+        signal: ctl.signal,
+        runStamp: 't',
+      }),
+    )
+    setTimeout(() => ctl.abort(), 20)
+    const summary = await p
+    expect(summary.end).toBe('interrupted')
+    expect(written[0]!.steps.map((s) => s.status)).toEqual(['broken', 'skipped'])
   })
 })
 
@@ -275,7 +349,7 @@ describe('writing and stopping', () => {
       useCase: (_n, body) =>
         n++ === 0
           ? Effect.fail(new PageError({ message: 'browser crashed' }))
-          : body(fakePage().page).pipe(Effect.map((value) => ({ value, trace: null }))),
+          : body(fakePage().page).pipe(Effect.map((value) => ({ value, trace: null, traceError: null }))),
     }
     const summary = await Effect.runPromise(
       runScript(useCases('## a\n- do: open /x\n## b\n- do: open /y'), {

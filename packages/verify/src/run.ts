@@ -118,27 +118,48 @@ function asAct(a: unknown): Act | null {
   if (!isRecord(a)) return null
   const ref = a['ref']
   const action = a['action']
+  const value = a['value']
+  const reason = a['reason']
   if (ref !== null && typeof ref !== 'string') return null
   if (action !== 'click' && action !== 'fill' && action !== 'press' && action !== 'hover') return null
-  return {
-    ref: ref === '' ? null : ref,
-    action,
-    value: typeof a['value'] === 'string' ? a['value'] : '',
-    reason: typeof a['reason'] === 'string' ? a['reason'] : '',
-  }
+  if (value !== undefined && typeof value !== 'string') return null
+  if (typeof reason !== 'string') return null
+  return { ref: ref === '' ? null : ref, action, value: value ?? '', reason }
 }
 
 function asRead(a: unknown): Read | null {
   if (!isRecord(a)) return null
   const ref = a['ref']
+  const value = a['value']
+  const reason = a['reason']
   if (typeof a['found'] !== 'boolean') return null
-  if (a['found'] && typeof a['value'] !== 'string') return null
-  if (ref !== null && ref !== undefined && typeof ref !== 'string') return null
-  return {
-    found: a['found'],
-    value: typeof a['value'] === 'string' ? a['value'] : '',
-    ref: typeof ref === 'string' && ref !== '' ? ref : null,
-    reason: typeof a['reason'] === 'string' ? a['reason'] : '',
+  if (typeof value !== 'string') return null
+  if (ref !== null && typeof ref !== 'string') return null
+  if (reason !== undefined && typeof reason !== 'string') return null
+  return { found: a['found'], value, ref: ref === '' ? null : ref, reason: reason ?? '' }
+}
+
+/** Every part, in order, each after the one before it: a reordered or repeated list is not in the text. */
+function partsInOrder(text: string, parts: readonly string[]): boolean {
+  let at = 0
+  for (const p of parts) {
+    const i = text.indexOf(p, at)
+    if (i < 0) return false
+    at = i + p.length
+  }
+  return true
+}
+
+/** The address as the page has it, or without its origin; never a fragment of it. */
+function isAddress(actual: string, value: string): boolean {
+  const v = norm(value)
+  if (v === '') return false
+  if (v === actual) return true
+  try {
+    const u = new URL(actual)
+    return v === u.pathname + u.search + u.hash
+  } catch {
+    return false
   }
 }
 
@@ -155,10 +176,9 @@ function runSteps(
   page: Page,
   deps: RunDeps,
   state: { reached: boolean; unreachable: boolean; calls: number },
+  out: StepOutcome[],
 ): Effect.Effect<StepOutcome[]> {
   return Effect.gen(function* () {
-    const out: StepOutcome[] = []
-
     const ask = (prompt: string, schema: JsonSchema, line: number, tries: number): Effect.Effect<ModelAnswer> =>
       Effect.gen(function* () {
         state.calls += 1
@@ -256,6 +276,7 @@ function runSteps(
             tries,
           )
           const read = asRead(got.answer)
+          let actual = ''
           if (read === null) {
             last = fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
             continue
@@ -269,10 +290,11 @@ function runSteps(
             continue
           }
           if (read.ref === 'url') {
-            if (!page.url().includes(read.value)) {
-              last = fail(`provenance: "${read.value}" is not in the address ${page.url()}`)
+            if (!isAddress(page.url(), read.value)) {
+              last = fail(`provenance: "${read.value}" is not the address ${page.url()}`)
               continue
             }
+            actual = page.url()
           } else {
             if (!inSnapshot(snapshot.success, read.ref)) {
               last = fail(`ref ${read.ref} is not in the snapshot`)
@@ -284,17 +306,17 @@ function runSteps(
               continue
             }
             const text = norm(el.success.text)
-            const parts = norm(read.value).split(', ')
-            const inElement = parts.every(
-              (p) => text.includes(p) || (el.success.href !== '' && el.success.href.includes(p)),
-            )
+            const value = norm(read.value)
+            const inElement =
+              partsInOrder(text, value.split(', ')) || (el.success.href !== '' && el.success.href === value)
             if (!inElement) {
               last = fail(`provenance: "${read.value}" is not in ${read.ref}'s text "${text.slice(0, 200)}"`)
               continue
             }
           }
-          if (compare(step.op, read.value, step.expected)) return ok
-          last = fail(`got "${read.value}", want ${step.op} "${step.expected}"`)
+          if (read.ref !== 'url') actual = read.value
+          if (compare(step.op, actual, step.expected)) return ok
+          last = fail(`got "${actual}", want ${step.op} "${step.expected}"`)
         }
         return last
       })
@@ -326,12 +348,21 @@ function runSteps(
       const done = yield* doStep(step)
       const stop = yield* Clock.currentTimeMillis
       let screenshot: Uint8Array | null = null
+      let final = done
       if (done.status !== 'skipped') {
-        screenshot = yield* page.screenshot().pipe(Effect.orElseSucceed(() => null))
+        const shot = yield* page.screenshot().pipe(Effect.result)
+        if (shot._tag === 'Success') screenshot = shot.success
+        else {
+          // The screenshot is evidence the step owes: without it the step is broken, whatever it did.
+          final = {
+            status: 'broken',
+            message: `screenshot failed: ${shot.failure.message}${done.message === null ? '' : ` (${done.message})`}`,
+          }
+        }
       }
-      out.push({ line: step.line, name, status: done.status, message: done.message, screenshot, start, stop })
+      out.push({ line: step.line, name, status: final.status, message: final.message, screenshot, start, stop })
       // A failed `do:` and any broken step end the use case; a failed `check:` does not.
-      if (done.status === 'broken' || (done.status === 'failed' && step.kind === 'do')) halted = true
+      if (final.status === 'broken' || (final.status === 'failed' && step.kind === 'do')) halted = true
     }
     return out
   })
@@ -356,6 +387,18 @@ const skippedUseCase = (uc: UseCase, message: string, at: number): UseCaseOutcom
   stop: at,
 })
 
+/** Resolves `'aborted'` when the signal does, so pending IO is interrupted rather than waited on. */
+const whenAborted = (signal: AbortSignal): Effect.Effect<'aborted'> =>
+  Effect.callback<'aborted'>((resume) => {
+    if (signal.aborted) {
+      resume(Effect.succeed('aborted'))
+      return
+    }
+    const f = (): void => resume(Effect.succeed('aborted'))
+    signal.addEventListener('abort', f, { once: true })
+    return Effect.sync(() => signal.removeEventListener('abort', f))
+  })
+
 export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.Effect<RunSummary, WriteFailed> {
   return Effect.gen(function* () {
     const results: UseCaseOutcome[] = []
@@ -369,22 +412,57 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
         break
       }
       const start = yield* Clock.currentTimeMillis
-      const ran = yield* deps.browser.useCase(uc.name, (page) => runSteps(uc, page, deps, state)).pipe(Effect.result)
+      // The steps are kept here so that an interrupt, which abandons whatever is pending, still reports them.
+      const done: StepOutcome[] = []
+      const ran = yield* Effect.raceFirst(
+        deps.browser.useCase(uc.name, (page) => runSteps(uc, page, deps, state, done)).pipe(Effect.result),
+        whenAborted(deps.signal),
+      )
       const stop = yield* Clock.currentTimeMillis
       let outcome: UseCaseOutcome
+      if (ran === 'aborted') {
+        const rest = uc.steps.slice(done.length).map((s, k): StepOutcome => ({
+          line: s.line,
+          name: stepName(s),
+          status: k === 0 ? 'broken' : 'skipped',
+          message: 'interrupted',
+          screenshot: null,
+          start: stop,
+          stop,
+        }))
+        const steps = [...done, ...rest]
+        outcome = {
+          name: uc.name,
+          line: uc.line,
+          status: 'broken',
+          message: 'interrupted',
+          steps,
+          trace: null,
+          start,
+          stop,
+        }
+        yield* deps.write(outcome)
+        results.push(outcome)
+        end = 'interrupted'
+        break
+      }
       if (ran._tag === 'Failure') {
         // The browser or the page is gone: this use case is broken, the loop goes on.
         outcome = skippedUseCase(uc, ran.failure.message, start)
         outcome.stop = stop
       } else {
         const steps = ran.success.value
-        const status = statusOf(steps)
+        const traceError = ran.success.traceError
+        const status = traceError !== null && statusOf(steps) === 'passed' ? 'broken' : statusOf(steps)
         const bad = steps.find((s) => s.status === 'broken' || s.status === 'failed')
+        const message = [bad?.message ?? null, traceError === null ? null : `trace.zip not saved: ${traceError}`]
+          .filter((m): m is string => m !== null)
+          .join('; ')
         outcome = {
           name: uc.name,
           line: uc.line,
           status,
-          message: status === 'passed' ? null : (bad?.message ?? null),
+          message: status === 'passed' ? null : message === '' ? null : message,
           steps,
           trace: ran.success.trace,
           start,

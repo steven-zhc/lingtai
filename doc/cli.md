@@ -385,7 +385,7 @@ lingtai verify run <script> --base <url> [--seed <command>] [--out <dir>]
   --seed <command>  run as `<command> <name> '<json>'` for each `given:`;
                     without it a `given:` is broken
   --out <dir>       where allure-results/ goes (default: a new directory under
-                    the system temp); refused when it already holds results
+                    the system temp); refused if allure-results/ exists
   Exits 0 when every use case passed, 1 when one failed or was broken, 2 when
   the run could not start (a script that does not parse, Chromium not
   installed, the base not reachable) and 130 when interrupted. Chromium is
