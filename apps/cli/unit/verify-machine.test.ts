@@ -235,7 +235,8 @@ describe('a receipt is recorded when the call is answered, not when the run ends
     await new Promise((r) => setTimeout(r, 300))
     expect(seen.asked).toBe(2)
     expect(seen.spent.map((s) => [s.at.useCase, s.spent.costUsd])).toEqual([['Saving', 0.01]])
-    Effect.runFork(Fiber.interrupt(fiber))
+    // Wait for the finalizers: left running they remove the run dir while `afterEach` removes the root (ENOTEMPTY).
+    await Effect.runPromise(Fiber.interrupt(fiber))
   })
 })
 
