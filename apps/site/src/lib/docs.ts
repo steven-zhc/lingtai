@@ -804,8 +804,12 @@ export function readTranslation(file: string, zhText: string | null): Translatio
   if (match === null) return { state: 'malformed', reason: 'no front matter' }
   const fields = new Map<string, string>()
   for (const line of (match[1] ?? '').split(/\r?\n/)) {
+    if (line.trim() === '') continue
     const pair = /^([a-z]+):[ \t]*(.*?)[ \t]*$/.exec(line)
-    if (pair?.[1] !== undefined) fields.set(pair[1], pair[2] ?? '')
+    // A line that is not `key: value` (a merge marker, say) or a key given twice is ambiguous, never current.
+    if (pair?.[1] === undefined) return { state: 'malformed', reason: `unrecognised front matter line: ${line}` }
+    if (fields.has(pair[1])) return { state: 'malformed', reason: `duplicate front matter field: ${pair[1]}` }
+    fields.set(pair[1], pair[2] ?? '')
   }
   const source = fields.get('source')
   const blob = fields.get('blob')

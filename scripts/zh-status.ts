@@ -8,9 +8,23 @@ import path from 'node:path'
 
 import { docRoot, gitBlob, isBilingual, published, slugOf, translationOf } from '../apps/site/src/lib/docs.ts'
 
+const unreadable: { label: string; reason: string }[] = []
+
 async function zhFiles(dir = ''): Promise<string[]> {
   const found: string[] = []
-  for (const entry of await readdir(path.join(docRoot, 'zh', dir), { withFileTypes: true }).catch(() => [])) {
+  let entries
+  try {
+    entries = await readdir(path.join(docRoot, 'zh', dir), { withFileTypes: true })
+  } catch (error) {
+    // No `doc/zh/` at all is an empty layer; any other failed read is named, never read as empty.
+    if (dir === '' && (error as NodeJS.ErrnoException).code === 'ENOENT') return found
+    unreadable.push({
+      label: `doc/zh/${dir}`,
+      reason: error instanceof Error ? error.message : String(error),
+    })
+    return found
+  }
+  for (const entry of entries) {
     const rel = dir === '' ? entry.name : `${dir}/${entry.name}`
     if (entry.isDirectory()) found.push(...(await zhFiles(rel)))
     else if (entry.name.endsWith('.md') && rel !== 'README.md') found.push(rel)
@@ -20,6 +34,8 @@ async function zhFiles(dir = ''): Promise<string[]> {
 
 const listed = (await published()).filter((file) => isBilingual(slugOf(file)))
 const everything = [...new Set([...listed, ...(await zhFiles())])].sort()
+
+for (const { label, reason } of unreadable) console.log(`unreadable ${label}  ${reason}`)
 
 for (const file of everything) {
   const label = `doc/zh/${file}`

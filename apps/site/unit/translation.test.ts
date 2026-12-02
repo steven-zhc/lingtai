@@ -44,6 +44,14 @@ describe('translationOf', () => {
     expect(readTranslation('x.md', '# no front matter').state).toBe('malformed')
   })
 
+  it('is malformed with merge markers or a duplicated field around the blob', () => {
+    const stale = '0'.repeat(40)
+    const marked = `---\nsource: doc/x.md\n<<<<<<< HEAD\nblob: ${stale}\n=======\nblob: ${good}\n>>>>>>> main\n---\n# 标题\n`
+    expect(readTranslation('x.md', marked).state).toBe('malformed')
+    const twice = `---\nsource: doc/x.md\nblob: ${stale}\nblob: ${good}\n---\n# 标题\n`
+    expect(readTranslation('x.md', twice).state).toBe('malformed')
+  })
+
   it('accepts a BOM and CRLF front matter', () => {
     expect(readTranslation('x.md', `﻿${front(good).replace(/\n/g, '\r\n')}`).state).toBe('found')
   })
