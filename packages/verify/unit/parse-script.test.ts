@@ -34,7 +34,7 @@ describe('parseScript', () => {
     })
     expect(uc1!.steps[7]!.kind).toBe('look')
     expect(uc2!.steps.map((s) => s.kind)).toEqual(['given', 'open', 'do', 'check', 'check'])
-    expect(uc2!.steps[3]).toMatchObject({ op: 'matches', expected: '/pr/2$' })
+    expect(uc2!.steps[3]).toMatchObject({ op: 'matches', expected: ['/pr', '/2$'].join('') })
   })
 
   it('ignores prose, accepts bare step lines, and keeps do: open the menu as an instruction', () => {
