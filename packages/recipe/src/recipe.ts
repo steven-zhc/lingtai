@@ -1536,6 +1536,32 @@ export const backlogPlugin = definePlugin('backlog', {
  * `as const`, so `ActionKind` and `StepAction` are read off it rather than
  * written down a second time.
  */
+/**
+ * **Runs the ticket's acceptance script in a named environment** (0132, #1648).
+ *
+ * `verify: web` reads the script at `verify.scripts` for this ticket from the worktree, starts the
+ * environment `verify.environments.web` declares, and has a model do each use case's steps. Green passes; red
+ * is a refusal at `build` and buys a fix round whose brief quotes the failing step; **an environment that did
+ * not work is not a refusal** — it goes to a person and buys no round (`environment`, 0108 §18).
+ *
+ * **Not a `run:`, on purpose.** A refused `run:` is rerun on the base to see whether the base was red too
+ * (`baseIsRed`), and a script is red on the base by design. And it runs **outside the sandbox**: srt never
+ * sets `allowLocalBinding`, so a sandboxed process cannot bind or reach localhost — which is why
+ * `sandbox.required: true` refuses it at resolve (the environment's `setup` and `start` are the project's own
+ * code).
+ *
+ * `replay: 'safe'`: each run writes only into a results directory and a `{tmp}` of its own (0108 §23).
+ */
+export const verifyPlugin = definePlugin('verify', {
+  replay: 'safe',
+  fields: {
+    /** The name of an environment in the recipe's own `verify.environments`. */
+    verify: z.string(),
+  },
+  /** After the `run:` checks: the pipeline stops at the first action that does not pass, so write it last. */
+  at: { build: notBuiltYet },
+})
+
 export const PLUGINS = [
   runPlugin,
   agentPlugin,
@@ -1551,6 +1577,7 @@ export const PLUGINS = [
   queuePlugin,
   judgePlugin,
   backlogPlugin,
+  verifyPlugin,
 ] as const
 
 /**
@@ -1585,6 +1612,7 @@ export const StepAction = z.union([
   queuePlugin.schema,
   judgePlugin.schema,
   backlogPlugin.schema,
+  verifyPlugin.schema,
 ])
 export type StepAction = z.infer<typeof StepAction>
 
@@ -1760,6 +1788,11 @@ const ONLY_ADMIT_CUTS =
   '(`branch.personal` in team mode) and nowhere else** (0104 §5): the base is one value that flows to ' +
   'the merge lane rather than a setting with two homes, so what an attempt lands cannot disagree with ' +
   'what it was cut from'
+
+/** Why a `verify:` is not legal anywhere but `build` (#1648). */
+const ONLY_BUILD_RUNS_THE_SCRIPT =
+  "the ticket's acceptance script is run against the change as built, once the `run:` checks beside it have " +
+  'passed, and that is `build` — a refusal there buys a fix round, which no other step does for a script'
 
 /**
  * **Why a `queue:` belongs at `claim` and nowhere else** — `ONLY_ADMIT_CUTS`'s
@@ -2128,6 +2161,7 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (kind === 'merge') return ONLY_THE_LANE_LANDS
   if (kind === 'worktree') return ONLY_ADMIT_CUTS
   if (kind === 'queue') return ONLY_CLAIM_TAKES
+  if (kind === 'verify') return ONLY_BUILD_RUNS_THE_SCRIPT
   if (kind === 'file') return ONLY_DESIGN_KEEPS
   if (kind === 'file-brief') return ONLY_IMPLEMENT_READS_IT_BACK
   // Before the step branches and not after them, for `judge:`'s reason (`#270`):
@@ -2149,7 +2183,7 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (step === 'build') {
     return (
       '`build` is the independent build of what was written (0058 §3), and what it asks of an action is ' +
-      "a command's exit code — `run:` is the one plugin declared there, and none of the other three " +
+      "a command's exit code or a script's verdict — `run:` and `verify:` are the two plugins declared there, and none of the other three " +
       'builds anything. An agent asked to would be paid to read, and a cold read of the diff is ' +
       "`review`; a glob over the diff's file list and a hold on it are questions about a change already " +
       'built, which is `proposed`'
@@ -3558,6 +3592,33 @@ export const Recipe = z
               )
             }
           }
+        }
+        if ('verify' in action) {
+          const declared = Object.keys(recipe.verify?.environments ?? {})
+          if (!declared.includes(action.verify)) {
+            refuse(
+              `steps.${step}'s "${action.name}" names \`verify: ${action.verify}\` — but the recipe declares ` +
+                (declared.length === 0
+                  ? 'no `verify.environments`'
+                  : `only ${declared.map((n) => `\`${n}\``).join(', ')} under \`verify.environments\``),
+            )
+          }
+          if (recipe.sandbox?.enabled && recipe.sandbox.required) {
+            // The environment's `setup` and `start` are the project's own code and run outside the sandbox (srt
+            // never sets `allowLocalBinding`), and `required` is a promise that no work runs unsandboxed.
+            refuse(
+              `steps.${step}'s "${action.name}" names \`verify: ${action.verify}\` — it starts the environment ` +
+                'outside the sandbox, which `sandbox.required: true` forbids — set `sandbox.required: false` ' +
+                '(0132, *Not built yet*)',
+            )
+          }
+        }
+        if ('judge' in action && action.when === 'environment') {
+          // The environment is the operator's to fix and no round is bought for it (0108 §18, #1648).
+          refuse(
+            `steps.${step}'s "${action.name}" names a \`judge:\` for \`when: environment\` — but a script's ` +
+              "environment is the operator's, so only a person is ever offered it and nothing judges it",
+          )
         }
         if ('judge' in action && action.when === 'sandbox-refused') {
           // Allowing a host or installing the sandbox is the operator's, and

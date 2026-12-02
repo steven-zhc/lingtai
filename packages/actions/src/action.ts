@@ -142,6 +142,12 @@ interface ActionResultFields {
   sandboxUnavailable?: string
   /** The restore after a review failed, with the sentence (#1599). */
   restoreFailed?: string
+  /**
+   * Set beside `verdict: 'failed'` by the `verify:` action where **the environment it ran the script in did
+   * not work** (#1648, 0108 §18): the sentence a person reads. It judged nothing about the change, so it is not
+   * a refusal that buys a round — the conductor reads it into `EnvironmentFailed` and a person is asked.
+   */
+  environment?: string
   /** The cold reviewer's summary of the change, where it wrote one (0103 §3, #890). */
   summary?: string
   /** Set when the reviewer read only the first `read` of `of` characters of an oversized diff, approved to (#892). */
@@ -534,6 +540,12 @@ export interface ActionContext {
    * carry, which the action does not know; absent where nothing records.
    */
   prompted?: (promptVersion: string, prompt: string | ComposedPrompt, runtimeVersion: string | null) => Promise<void>
+  /**
+   * **One model call inside a `verify:` script run, as it is made** (#1648). The pipeline fills it in beside
+   * `prompted`, from the same step, name and round, and appends one `RunSpent{for: Acceptance}` per call when the
+   * action ends — **however it ends**, so an aborted run still bills the calls it made. Absent where nothing bills.
+   */
+  spentAt?: (at: { useCase: string; line: number }, spent: ActionSpent) => void
   /** The commit this verdict is about, and the only thing that makes it stale. */
   onSha: string
   /**
@@ -712,7 +724,7 @@ export interface Action {
    * Which action shape produced it: `run`, `agent`, `watch`, `human`, `worktree`,
    * `queue`, `merge`, `file` or `file-brief`.
    */
-  readonly kind: 'run' | 'agent' | 'watch' | 'human' | 'worktree' | 'queue' | 'merge' | 'file' | 'file-brief'
+  readonly kind: 'run' | 'agent' | 'watch' | 'human' | 'worktree' | 'queue' | 'merge' | 'file' | 'file-brief' | 'verify'
   /**
    * **What this action yields to its step** (`#466`, 0120 §1) — the domain's
    * own seven, so a factory and `packages/conductor/src/adapters.ts`'s
@@ -803,6 +815,8 @@ export interface PipelineResult {
     /** That the host lost the sandbox, with the sentence (#1157). `ActionResult.sandboxUnavailable`. */
     sandboxUnavailable?: string
     restoreFailed?: string
+    /** That the environment a script ran in did not work, with the sentence. `ActionResult.environment`. */
+    environment?: string
     /** `ActionResult.clipped`. */
     clipped?: { read: number; of: number }
     /** Where the action left the worktree, where it moved it. `ActionResult.head`. */
@@ -1074,7 +1088,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
       // the same call's, so they carry the same `for` (#923).
       const spentFor: SpentFor = { _tag: 'Action', step, name: action.name, round: context.round ?? 0 }
       const recordPrompt = options.recordPrompt
-      const handed: ActionContext =
+      const handedBase: ActionContext =
         recordPrompt === undefined
           ? context
           : {
@@ -1082,6 +1096,14 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
               prompted: (promptVersion, prompt, runtimeVersion) =>
                 recordPrompt({ for: spentFor, promptVersion, runtimeVersion, prompt }),
             }
+      // The calls a `verify:` made, kept in the order they were made and appended when the action ends (#1648).
+      const acceptance: Array<{ at: { useCase: string; line: number }; spent: ActionSpent }> = []
+      const handed: ActionContext = {
+        ...handedBase,
+        spentAt: (at, spent) => {
+          acceptance.push({ at, spent })
+        },
+      }
       // A rerun after an account limit names the action it re-runs (`recorded`): it is not spent on an action
       // before that one, whose own dispatch id must not be the cut-off one's.
       // The redo paragraph waits for the recorded action: an agent before it must not consume it (#1246).
@@ -1111,7 +1133,30 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           captured,
           `action ${action.kind}`,
           { 'lingtai.index': index },
-          Effect.suspend(() => action.run(handed.log ? { ...handed, log: taggedTrace(handed.log, tag) } : handed)),
+          Effect.suspend(() => action.run(handed.log ? { ...handed, log: taggedTrace(handed.log, tag) } : handed)).pipe(
+            // However it ends — a success, a defect or an interruption — what it spent is billed (#1648).
+            Effect.onExit(() =>
+              Effect.promise(async () => {
+                for (const { at, spent } of acceptance.splice(0)) {
+                  const event: ActionEvent = {
+                    type: 'RunSpent',
+                    data: {
+                      for: {
+                        _tag: 'Acceptance',
+                        step,
+                        name: action.name,
+                        round: context.round ?? 0,
+                        useCase: at.useCase,
+                        line: at.line,
+                      },
+                      ...spent,
+                    },
+                  }
+                  await new Promise<void>((resolve) => resolve(emit(event)))
+                }
+              }),
+            ),
+          ),
           // 0120 §1's reading of the *domain* result, not the raw verdict: what
           // `commitResultOf` / `worktreeResultOf` make of it. `asked` — a
           // `NEEDS_INPUT` question, or a `needs-approval` from a `verdict` or
@@ -1173,6 +1218,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         ...(result.clipped === undefined ? {} : { clipped: result.clipped }),
         ...(result.sandboxUnavailable === undefined ? {} : { sandboxUnavailable: result.sandboxUnavailable }),
         ...(result.restoreFailed === undefined ? {} : { restoreFailed: result.restoreFailed }),
+        ...(result.environment === undefined ? {} : { environment: result.environment }),
         // Spread for `head`'s reason, read by `becauseFrom` in `run-attempt.ts` with the
         // same `?? "action-refused"` fallback: an explicit `undefined` would be a
         // kind claiming to have a word for its refusal and then not having one.

@@ -42,6 +42,7 @@ import {
   type KeptRunPortDeps,
 } from './kept-run-action.ts'
 import { makeMergeAction, mergePortDepsFrom, type MergeActionDeps, type MergePortDeps } from './merge-action.ts'
+import { makeVerifyAction, verifyPortDepsFrom, type VerifyActionDeps, type VerifyPortDeps } from './verify-action.ts'
 import { type CommandRunner, type FlakyPort, type RunSandbox, makeProcessAction } from './process-action.ts'
 import { makeQueueAction, queuePortDepsFrom, type QueueActionDeps, type QueuePortDeps } from './queue-action.ts'
 import { makeWatchAction, watchPortDepsFrom, type WatchActionDeps, type WatchPortDeps } from './watch-action.ts'
@@ -115,6 +116,13 @@ export interface ActionDeps {
    * branch that is not on the base.
    */
   merge?: MergeActionDeps
+  /**
+   * The machine a `verify:` action runs the ticket's script on, and the script's place (#1648).
+   *
+   * Optional for the reason the others are, and absent it refuses a `verify:` action by name rather than becoming
+   * a step that passes having run nothing — which at `build` is a change nobody checked against its use cases.
+   */
+  verify?: VerifyActionDeps
   /**
    * The take a `queue:` action runs — `runnableNow` and `claimTicket`, as the
    * conductor already calls them (0065 §2, `#269`).
@@ -210,6 +218,7 @@ export interface ActionPortDeps {
   /** The branch a `worktree:` action cuts from: `branchOf`'s answer, never the block's own. */
   base?: string
   merge?: MergePortDeps
+  verify?: VerifyPortDeps
   queue?: QueuePortDeps
   file?: FilePortDeps
   fileBrief?: FileBriefPortDeps
@@ -236,6 +245,7 @@ export const actionPortDepsFrom = (deps: ActionDeps): ActionPortDeps => {
     worktree: deps.worktree === undefined ? undefined : worktreePortDepsFrom(deps.worktree),
     base: deps.base,
     merge: deps.merge === undefined ? undefined : mergePortDepsFrom(deps.merge),
+    verify: deps.verify === undefined ? undefined : verifyPortDepsFrom(deps.verify),
     queue: deps.queue === undefined ? undefined : queuePortDepsFrom(deps.queue),
     file: deps.file === undefined ? undefined : filePortDepsFrom(deps.file),
     fileBrief: deps.fileBrief === undefined ? undefined : fileBriefPortDepsFrom(deps.fileBrief),
@@ -534,6 +544,13 @@ export function actionPortsFromRecipe(
       // its own would manufacture a disagreement between what the pass cut and
       // what it lands (0061 §4, `mergePlugin` in `@lingtai/recipe`).
       return [makeMergeAction({ name: action.name, strategy: action.merge.strategy }, deps.merge)]
+    }
+
+    if ('verify' in action) {
+      if (!deps.verify) {
+        throw new ActionUnavailableError(action.name, kind, 'no verify lane was supplied to actionsFromRecipe')
+      }
+      return [makeVerifyAction({ name: action.name, environment: action.verify }, deps.verify)]
     }
 
     if ('queue' in action) {

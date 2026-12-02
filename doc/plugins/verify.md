@@ -1,0 +1,95 @@
+# `verify:`
+
+| | |
+|---|---|
+| **Does** | Runs the ticket's acceptance script in a named environment after the `run:` checks, so a change that builds and passes its tests but does not do what the ticket's use cases say is refused. |
+| **Write it at** | `build` — the last action there. |
+| **Needs** | `verify: <name>`, the name of an environment under the recipe's own `verify.environments`. |
+| **Refuses** | A name the recipe does not declare, any step but `build`, and `sandbox.required: true`. |
+| **Watch out** | A broken environment is **not** a red: it goes to a person and buys no round. A script that is red on the base is normal, so it is never a `run:`. |
+
+Reads the script the ticket's agent wrote, starts the environment, has a model do each
+use case's steps in a browser, and reads the verdict back from the results the run left.
+Green passes. Red is a refusal like a failing `pnpm test`: it buys a fix round, and the
+fixer's brief quotes each failed step with the script's line, the model's reason and the
+screenshot's path. The script is the ticket's and is not the fixer's to change; a step the
+fixer believes is wrong is answered with `Disputed`, naming its line.
+
+## What it does
+
+`makeVerifyAction` in `packages/actions/src/verify-action.ts` reads the script at
+`verify.scripts` for this ticket from the worktree, parses it, and hands it to the
+conductor's port, which starts the environment (`setup`, `start`, `ready`, `seed`), runs the
+script, and stops the environment whatever happened. A red result runs the whole port once
+more, in a fresh environment, before it refuses; red twice refuses, and red then green
+passes with one minor finding per use case that was red the first time.
+
+**It never throws and never says `did-not-finish`.** A failure that is not a judged red —
+the environment would not start, Chromium is missing, the script could not be read, a model
+did not answer — is an *environment failure*: the step ends with `EnvironmentFailed`, the
+pass waits for a person with nothing offered, and no round is bought. An abort ends the
+action without a verdict, and the pass redoes it.
+
+Each model call is billed as its own `RunSpent`, `for: Acceptance`, naming the use case and
+line, and an aborted run still bills the calls it made.
+
+## Where it may be declared
+
+`build` only. The checks there refuse and buy a round again; nothing else does what this
+needs. The pipeline stops at the first action that does not pass, so **write it after the
+`run:` checks**: a red `pnpm test` then saves the script's cost.
+
+It runs outside the sandbox: the sandbox never allows local binding, so a sandboxed process
+cannot start or reach a server on localhost. Under `sandbox.required: true` the recipe is
+refused, because `setup` and `start` are the project's own code.
+
+When the ticket has no script: a `brief` ticket passes with *no acceptance script*; anything
+else is red with *no script was written*. A script that does not parse is red, quoting the
+parser.
+
+## Parameters
+
+| field | type | required | what it means |
+|---|---|---|---|
+| `name` | string | yes | How every verdict, waiver and reading addresses this action. |
+| `verify` | string | yes | The environment's name, a key of the recipe's `verify.environments`. |
+
+## Examples
+
+```yaml
+# After the checks, once the project declares an environment called web.
+build:
+  - name: test
+    run: pnpm test
+  - name: acceptance
+    verify: web
+```
+
+```yaml
+# The block it names: setup and start are the project's own commands.
+verify:
+  environments:
+    web:
+      runs-on: local
+      start: pnpm dev --port {port}
+      ready: http://localhost:{port}/
+      run: ai
+```
+
+## What it refuses
+
+```yaml
+build:
+  - name: acceptance
+    verify: staging
+```
+
+> the recipe is refused when it resolves, before a worktree, before an agent, before any money:
+>
+> > *steps.build's "acceptance" names `verify: staging` — but the recipe declares only `web` under `verify.environments`*
+
+## Related
+
+- [`run`](run.md) — the checks it follows, and why a script is not one of them.
+- [`judge`](judge.md) — answers a red; an environment failure is never offered to one.
+- [`plugins/index.md`](index.md) — the fifteen, and which step each serves.

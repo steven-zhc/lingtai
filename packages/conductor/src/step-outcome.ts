@@ -142,6 +142,8 @@ function verdictResultOf(outcome: ActionOutcomeEntry): ResultOf<'verdict'> {
       // `diffTooLarge` first: it is `failed` with no findings, which is
       // `Completed{refused, []}` and so `ReviewEmpty`, and a declared judge is
       // paid for that. No reviewer ran (0108 §14).
+      // An environment that did not work judged nothing: it is a person's, never a refusal (#1648, 0108 §18).
+      if (outcome.environment !== undefined) return { _tag: 'EnvironmentFailed', said: outcome.environment }
       if (outcome.diffTooLarge !== undefined) {
         return { _tag: 'DiffTooLarge', size: outcome.diffTooLarge.size, limit: outcome.diffTooLarge.limit }
       }

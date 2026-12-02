@@ -108,6 +108,18 @@ export {
   type MergeStrategy,
 } from './merge-action.ts'
 export {
+  makeVerifyAction,
+  verifyPortDepsFrom,
+  type VerifyActionDeps,
+  type VerifyActionSpec,
+  type VerifyPortDeps,
+  type VerifyRunAnswer,
+  type VerifyRunSpec,
+  type VerifyScriptRead,
+  type VerifyStepRead,
+  type VerifyUseCaseRead,
+} from './verify-action.ts'
+export {
   makeQueueAction,
   queuePortDepsFrom,
   type QueuePortDeps,

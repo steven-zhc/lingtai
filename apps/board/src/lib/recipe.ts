@@ -722,6 +722,13 @@ export function describeAction(
     // were here to be drawn on the day it happened — the closed set is read here,
     // so the set is what this answers, and a reading with no case for a kind is a
     // `switch` that returns `undefined` on a page nobody would think to re-test.
+    case 'verify': {
+      const a = action as Extract<StepAction, { verify: string }>
+      return {
+        does: `runs the ticket's acceptance script in the \`${a.verify}\` environment`,
+        bound: "the environment's own timeout; a broken environment goes to a person",
+      }
+    }
     case 'worktree': {
       const a = action as Extract<StepAction, { worktree: { submodules: boolean } }>
       return {
