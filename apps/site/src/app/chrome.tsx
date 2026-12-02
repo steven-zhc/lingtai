@@ -112,15 +112,15 @@ export function LangNotice({
   english,
 }: {
   lang: Lang
-  kind: 'pending' | 'english-only'
+  kind: 'pending' | 'english-only' | 'behind'
   english: string | null
 }) {
   if (lang === 'en') return null
   const words = t(lang)
   return (
     <p className="lang-note" lang="zh-CN">
-      {kind === 'pending' ? words.notTranslated : words.englishOnly}
-      {kind === 'pending' && english !== null && (
+      {kind === 'pending' ? words.notTranslated : kind === 'behind' ? words.behind : words.englishOnly}
+      {kind !== 'english-only' && english !== null && (
         <>
           {' '}
           <EnglishLink href={english}>{words.englishPage}</EnglishLink>
