@@ -139,9 +139,27 @@ Reply with the script and nothing else: no preamble, no summary, no code fence a
 `
 }
 
-const QUESTION_NOTE =
-  'If the ticket leaves something undecided that the script cannot be written without, ask it instead, in a fenced ' +
-  '`question` block as the design step does; the common answer is a script.'
+const QUESTION_NOTE = [
+  'If the ticket leaves something undecided that the script cannot be written without, ask it instead of writing',
+  'one; the common answer is a script. To ask, reply with exactly this and nothing else: at most five questions in',
+  'one fence, as a JSON array. Each question is one sentence (`text`) with two to four `answers`, each saying what',
+  'choosing it means for the script, and `recommended` names the `id` of the answer you would choose. Every `id`',
+  'is short and unique:',
+  '',
+  '```question',
+  '[',
+  '  {',
+  '    "id": "q1",',
+  '    "text": "the one thing somebody has to tell you, in a sentence",',
+  '    "answers": [',
+  '      { "id": "a", "text": "the reading you recommend — what the script then checks" },',
+  '      { "id": "b", "text": "the other reading — what the script then checks" }',
+  '    ],',
+  '    "recommended": "a"',
+  '  }',
+  ']',
+  '```',
+].join('\n')
 
 function partsOf(issue: ReviewIssue, text: (issue: ReviewIssue) => string): PromptPart[] {
   const pieces = text({ ...issue, body: BODY_SLOT }).split(BODY_SLOT)

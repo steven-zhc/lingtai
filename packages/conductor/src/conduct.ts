@@ -476,7 +476,7 @@ export interface AgentRefusal {
    * line does not have. The file is the same either way, which is what `at`
    * carries and why this is a field beside it rather than a third value of it.
    */
-  key: 'agent' | 'judge'
+  key: 'agent' | 'judge' | 'acceptance'
 }
 
 /**
@@ -532,7 +532,9 @@ export function agentRefusal(
           ? { key: 'agent', wants: action.agent }
           : 'judge' in action && !isBuiltInJudge(action.judge)
             ? { key: 'judge', wants: action.judge }
-            : null
+            : 'acceptance' in action
+              ? { key: 'acceptance', wants: action.acceptance }
+              : null
       if (second === null || second.wants === dispatched) continue
       // **Dispatched, not refused, since `#314`.** A runtime that is merely not
       // the pass's default is a thing the recipe is allowed to say; `runtimeFor`

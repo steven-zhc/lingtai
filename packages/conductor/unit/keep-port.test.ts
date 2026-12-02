@@ -30,7 +30,7 @@ describe('keeping the script', () => {
     const keep = makeKeep({ git, write, message: acceptanceSubject('58'), guardDirty: true })
     const kept = await Effect.runPromise(keep({ path: PATH, document: 'x' }))
     expect(argv).toEqual([
-      ['status', '--porcelain', '--', PATH],
+      ['status', '--porcelain', '--ignored', '--', PATH],
       ['add', '-f', '--', PATH],
       ['diff', '--cached', '--quiet', '--', PATH],
       ['commit', '-m', 'test(acceptance): the script for #58', '--only', '--', PATH],
@@ -59,7 +59,23 @@ describe('keeping the script', () => {
     const kept = await Effect.runPromise(keep({ path: PATH, document: 'x' }))
     expect('notKept' in kept).toBe(true)
     expect(wrote).toBe(false)
-    expect(argv).toEqual([['status', '--porcelain', '--', PATH]])
+    expect(argv).toEqual([['status', '--porcelain', '--ignored', '--', PATH]])
+  })
+
+  it('refuses an untracked script under a gitignored directory, which status shows only as ignored', async () => {
+    const { git, argv } = fakeGit({ status: Result.succeed(`!! ${PATH}\n`) })
+    let wrote = false
+    const keep = makeKeep({
+      git,
+      write: () =>
+        Effect.sync(() => ((wrote = true), Result.succeed(undefined) as Result.Result<void, { detail: string }>)),
+      message: 'm',
+      guardDirty: true,
+    })
+    const kept = await Effect.runPromise(keep({ path: PATH, document: 'x' }))
+    expect('notKept' in kept).toBe(true)
+    expect(wrote).toBe(false)
+    expect(argv.map((a) => a[0])).toEqual(['status'])
   })
 
   it('a refused commit is not kept', async () => {
@@ -73,10 +89,24 @@ describe('keeping the script', () => {
 })
 
 describe('who wrote the script', () => {
-  const ask = (log: Answer) => Effect.runPromise(makeWhoWrote(fakeGit({ log }).git, '58')(PATH))
+  const IN_HEAD = Result.succeed(`${PATH}\n`)
+  const ask = (log: Answer, tree: Answer = IN_HEAD) =>
+    Effect.runPromise(makeWhoWrote(fakeGit({ log, 'ls-tree': tree }).git, '58')(PATH))
 
   it('nobody where the path has no history', async () => {
     expect(await ask(Result.succeed(''))).toEqual({ _tag: 'nobody' })
+  })
+  it('nobody where the last commit that touched the path deleted it', async () => {
+    expect(await ask(Result.succeed('chore: drop the script'), Result.succeed(''))).toEqual({ _tag: 'nobody' })
+    expect(await ask(Result.succeed('test(acceptance): the script for #58'), Result.succeed(''))).toEqual({
+      _tag: 'nobody',
+    })
+  })
+  it('unreadable where the tree cannot be read', async () => {
+    expect(await ask(Result.succeed('x'), Result.fail({ detail: 'bad HEAD' }))).toEqual({
+      _tag: 'unreadable',
+      detail: 'bad HEAD',
+    })
   })
   it("ours on the action's own subject, exactly", async () => {
     expect(await ask(Result.succeed('test(acceptance): the script for #58\n'))).toEqual({ _tag: 'ours' })
@@ -88,9 +118,12 @@ describe('who wrote the script', () => {
   it('unreadable, and never nobody, where git fails', async () => {
     expect(await ask(Result.fail({ detail: 'boom' }))).toEqual({ _tag: 'unreadable', detail: 'boom' })
   })
-  it('asks git for the last commit that touched that path only', async () => {
-    const { git, argv } = fakeGit()
+  it('asks git whether the path is in HEAD, then for the last commit that touched that path only', async () => {
+    const { git, argv } = fakeGit({ 'ls-tree': Result.succeed(`${PATH}\n`) })
     await Effect.runPromise(makeWhoWrote(git, '58')(PATH))
-    expect(argv).toEqual([['log', '-1', '--format=%s', '--', PATH]])
+    expect(argv).toEqual([
+      ['ls-tree', '--name-only', 'HEAD', '--', PATH],
+      ['log', '-1', '--format=%s', '--', PATH],
+    ])
   })
 })

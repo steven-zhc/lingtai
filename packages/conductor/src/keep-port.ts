@@ -10,7 +10,7 @@
  *
  * **An `acceptance:` keep also refuses a path with uncommitted changes** (`guardDirty`, #1646): a script a person is
  * editing in this worktree is theirs, and writing over it would lose the edit while reporting a commit. That is a
- * read of `git status` just before the write. **It narrows the window and does not close it** — no process can
+ * read of `git status --ignored` just before the write, so a script under a gitignored directory counts as changes too. **It narrows the window and does not close it** — no process can
  * exclude another's save between a check and a write without a lock, and the worktree has none; the ownership rule
  * is the history's (`whoWrote`), and this is the second look at the one place the history cannot see.
  */
@@ -37,7 +37,7 @@ export function makeKeep(options: KeepPortOptions) {
   return (spec: { readonly path: string; readonly document: string }): Effect.Effect<KeepAnswer> =>
     Effect.gen(function* () {
       if (options.guardDirty === true) {
-        const status = yield* git(['status', '--porcelain', '--', spec.path])
+        const status = yield* git(['status', '--porcelain', '--ignored', '--', spec.path])
         if (Result.isFailure(status)) return { notKept: `git status refused it: ${status.failure.detail}` }
         if (status.success.trim() !== '') {
           return { notKept: `\`${spec.path}\` has changes that are not committed, and they are somebody's` }
@@ -65,10 +65,16 @@ export function makeKeep(options: KeepPortOptions) {
 /** The subject an `acceptance:`'s own commit carries: how a later run tells its script from a person's. */
 export const acceptanceSubject = (issue: string): string => `test(acceptance): the script for #${issue}`
 
-/** Whose script is at `path`: the last commit that touched it, by its subject. */
+/**
+ * Whose script is at `path`: the last commit that touched it, by its subject — **and only while the path is in
+ * `HEAD`**. A history that ends in a deletion is evidence of a script that is gone, not of one that is there.
+ */
 export function makeWhoWrote(git: GitHere, issue: string) {
   return (path: string): Effect.Effect<WhoWrote> =>
     Effect.gen(function* () {
+      const tracked = yield* git(['ls-tree', '--name-only', 'HEAD', '--', path])
+      if (Result.isFailure(tracked)) return { _tag: 'unreadable', detail: tracked.failure.detail }
+      if (tracked.success.trim() === '') return { _tag: 'nobody' }
       const log = yield* git(['log', '-1', '--format=%s', '--', path])
       if (Result.isFailure(log)) return { _tag: 'unreadable', detail: log.failure.detail }
       const subject = log.success.trim()

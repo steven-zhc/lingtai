@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 import { makeAcceptanceAction, scriptTextOf, type WhoWrote } from '../src/acceptance-action.ts'
 import { NEEDS_INPUT, runActionPipelineEffect, type ActionContext } from '../src/action.ts'
-import { makeDraftAction, type AgentPortDeps } from '../src/agent-action.ts'
+import { makeDraftAction, parseDraft, type AgentPortDeps } from '../src/agent-action.ts'
 import type { KeptAnswer } from '../src/file-action.ts'
 
 const ISSUE = { ref: '58', title: 'a title', body: 'the ticket body, in full' }
@@ -138,6 +138,16 @@ describe('the acceptance action', () => {
     expect(result.verdict).toBe('did-not-finish')
     expect(result.because).toBe(NEEDS_INPUT)
     expect(kept).toEqual([])
+  })
+
+  it('the prompt documents the question fence in the shape the drafter parser reads', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action } = build(runtime)
+    await Effect.runPromise(action.run(context))
+    const fence = /```question\n([\s\S]*?)\n```/.exec(runtime.seen[0]!.prompt)
+    expect(fence).not.toBeNull()
+    const drafted = parseDraft(`\`\`\`question\n${fence![1]}\n\`\`\``)
+    expect(drafted.kind).toBe('question')
   })
 
   it("a person's script is kept as it is: no agent, no write", async () => {
