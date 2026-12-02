@@ -128,7 +128,7 @@ design 阶段，验收 agent 把每条用例改写成下面这种脚本，一张
 | `judge` | 给一个问题，带上截图，AI 回答 YES / NO / INVALID 加理由 | 改 Stagehand 的 evaluator |
 | 模型接口 | 一个函数：系统提示、用户提示、schema 进去，结构化结果和用量出来 | 自己写；第一个实现是 `claude -p --json-schema`，走订阅 |
 | 缓存 | "这一步 + 这个页面"对应到一个已经定位好的元素（优先 role 和名字，其次文字，最后 XPath）。命中就直接执行，不调模型；执行失败才重新问模型 | 自己写 |
-| 结果和证据 | 每步的结果、截图、Playwright trace，输出 JUnit | Playwright 自带 |
+| 结果和证据 | 每步的结果、截图、Playwright trace，输出 Allure 格式（0132 §10） | allure-js-commons |
 | 导出（0.18） | 生成 `getByRole(...).click()` 这样的标准 Playwright 代码；`check:` 变成 `expect` | **交给 Playwright 的 generator agent**（§十）：验收绿了以后，把脚本当成测试计划交给它，它在绿的代码上生成 `.spec.ts`。期望值来自锁死的脚本，所以生成的测试不是"照抄实现" |
 
 估计 0.17 部分 600–800 行，加上测试。
@@ -227,21 +227,25 @@ steps:
     - verify: web                    # 前面都绿了才跑
 
 verify:
-  web:                               # 一个环境，名字自己取
-    runs-on: local                   # 0.17 只有 local；0.18 加 docker
-    workdir: .
-    env:
-      LINGTAI_HOME: "{tmp}/home"     # {tmp}：每次运行一个新的临时目录
-      BOARD_PORT: "{port}"           # {port}：随机分配的空闲端口
-    setup:
-      - pnpm e2e:init                # 写配置（store: sqlite）
-    start: pnpm --filter @lingtai/board dev
-    ready: http://localhost:{port}
-    run: ai                          # 0.17 只有 ai；0.18 加 playwright
-    # 0.18，runs-on: docker 时才有：
-    # image: node:22
-    # services:
-    #   postgres: { image: postgres:17, health: pg_isready }
+  scripts: e2e/tickets/{{issue}}.md  # 验收脚本放哪，每个项目可以改；不写就是这个默认值
+  example: e2e/example.md            # 给验收 agent 看的示例
+  environments:
+    web:                             # 一个环境，名字自己取
+      runs-on: local                 # 0.17 只有 local；0.18 加 docker
+      workdir: .
+      env:
+        LINGTAI_HOME: "{tmp}/home"   # {tmp}：每次运行一个新的临时目录
+        BOARD_PORT: "{port}"         # {port}：随机分配的空闲端口
+      setup:
+        - pnpm e2e:init              # 写配置（store: sqlite）
+      start: pnpm --filter @lingtai/board dev
+      ready: http://localhost:{port}
+      seed: e2e/env/seed/index.ts    # 准备数据的入口
+      run: ai                        # 0.17 只有 ai；0.18 加 playwright
+      # 0.18，runs-on: docker 时才有：
+      # image: node:22
+      # services:
+      #   postgres: { image: postgres:17, health: pg_isready }
 ```
 
 **声明放在哪，和 GitHub 不一样**：GitHub 的 workflow 在仓库里，一个 PR 可以顺手改掉自己的测试流程，靠人来审。我们是 agent 写代码，所以**怎么验**放在 recipe 里，recipe 在任何工作树之外（#180），agent 改不到；**环境用到的文件**（准备数据的函数，以后的 Dockerfile）放在仓库里，一张票改了它们就在 review 里单独标出来（tamper watch 的思路，#31）。
@@ -274,7 +278,7 @@ verify:
 ### 0.17：脚本 → AI 跑 → 判定
 
 1. **原型**：挑一张已经落地的看板票，手写一份验收脚本，用一个最小的 `act` / `extract`（`claude -p` 加 Playwright）在本地跑通。记下每步多慢、花多少、准备数据多麻烦、看板冷启动多慢，写成实验记录，参照 018。**12-01 做完**：[022](../../experiments/022-an-acceptance-script-run-by-claude-p.md)，#1547 在 base 上 3/3 红、落地后 4/4 绿，一次 29–58 秒、约 $0.02。
-2. **`verify` 子系统**：脚本解析、快照、`act` / `extract` / `observe` / `judge`、**`check: style`**、模型接口（`claude -p`）、缓存、JUnit 和证据、自评任务集（§六），以及 022 定下的细节（§五）。
+2. **`verify` 子系统**：脚本解析、快照、`act` / `extract` / `observe` / `judge`、**`check: style`**、模型接口（`claude -p`）、缓存、Allure 格式的结果和证据、自评任务集（§六），以及 022 定下的细节（§五）。
 3. **`e2e/` 骨架和 recipe 的 `verify:`**：`runs-on: local`、准备数据函数、示例脚本。
 4. **票模板加 `## Use cases`**，write-ticket 跟着改。
 5. **验收 agent 放在 design**，写脚本；implement 不能改它。
