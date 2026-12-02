@@ -92,7 +92,7 @@ or a board with its stuck work removed, would contradict the pitch.
     | --------------------- | --- | ------------------------------------------------------------------------------ | -------------------- |
     | Get started           | 1   | Land your first ticket — local, every default, about ten minutes              | `tutorial.md`        |
     |                       | 2   | The second day on your fork — more tickets, CI waits, check again, a review that asks for a change, back to the draft | `team.md` |
-    |                       | 3   | A project without GitHub — a local checkout, `lingtai ticket new`, `lingtai-base`, merged by hand | `local.md` |
+    |                       | 3   | Without GitHub — a local checkout, `lingtai ticket new`, `lingtai-base`, merged by hand | `local.md` |
     | Understand it         | 4   | How an attempt goes — the ten steps, why a card stops where it does          | `concepts.md`        |
     |                       | 5   | The board — what each column means, the PR view, the keys                     | `board.md`           |
     | Every day             | 6   | Writing a ticket an agent can work                                             | `tickets.md`         |

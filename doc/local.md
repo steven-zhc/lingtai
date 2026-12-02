@@ -1,4 +1,4 @@
-# A project without GitHub
+# Without GitHub
 
 *Chapter 3 — a checkout on your machine, no GitHub account, no remote*
 

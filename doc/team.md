@@ -105,4 +105,4 @@ paid summary, so the cost follows the tickets you open.
 
 ## Next
 
-Next: [A project without GitHub](local.md) — the same day on a checkout on your machine.
+Next: [Without GitHub](local.md) — the same day on a checkout on your machine.
