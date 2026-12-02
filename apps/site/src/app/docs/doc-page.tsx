@@ -12,8 +12,10 @@ import {
   isBilingual,
   ledeOf,
   neighboursOf,
+  pageBodyOf,
   readDoc,
   servable,
+  translationOf,
   treeOf,
   slugOf,
   statuses,
@@ -59,7 +61,13 @@ export async function DocPage({ slug, lang }: { slug: string; lang: Lang }) {
   const [doc, files] = await Promise.all([readDoc(slug), servable()])
   if (doc === null || !files.includes(doc.source)) notFound()
 
-  const headings = headingsOf(doc.body)
+  // The English route never reads `doc/zh/`, so a bad translation cannot fail an English build.
+  const bilingual = isBilingual(slug)
+  const shown =
+    lang === 'zh'
+      ? pageBodyOf(doc, bilingual ? await translationOf(doc.source) : { state: 'missing' }, bilingual)
+      : { body: doc.body, title: doc.title, notice: 'none' as const, translated: false }
+  const headings = headingsOf(shown.body)
   const parts = await decisionStatus(slug, lang)
   const tree = await treeOf()
   const served = new Set(files.map((file) => slugOf(file)))
@@ -90,19 +98,15 @@ export async function DocPage({ slug, lang }: { slug: string; lang: Lang }) {
             <div className="doc-layout">
               <DocTree groups={tree} current={slug} lang={lang} />
               <article>
-                {/* Until #1661 a `/zh/` page is the English body under one line; that one is where it becomes a translation. */}
-                <LangNotice
-                  lang={lang}
-                  kind={isBilingual(slug) ? 'pending' : 'english-only'}
-                  english={`/docs/${slug}/`}
-                />
+                {shown.notice !== 'none' && <LangNotice lang={lang} kind={shown.notice} english={`/docs/${slug}/`} />}
                 <Status decided={decided} parts={parts} />
-                <Document slug={doc.slug} source={doc.source} body={doc.body} published={files} lang={lang} />
+                {/* `source` stays the English file even for a translation: relative paths resolve as if it sat there. */}
+                <Document slug={doc.slug} source={doc.source} body={shown.body} published={files} lang={lang} />
                 {slug !== 'tutorial' && (
                   <p className="source">
                     {t(lang).renderedBefore}
-                    <a href={`${GITHUB_BLOB}doc/${doc.source}`}>
-                      <code>doc/{doc.source}</code>
+                    <a href={`${GITHUB_BLOB}doc/${shown.translated ? `zh/${doc.source}` : doc.source}`}>
+                      <code>doc/{shown.translated ? `zh/${doc.source}` : doc.source}</code>
                     </a>
                     {t(lang).renderedAfter}
                   </p>
@@ -166,9 +170,11 @@ export async function docMetadata(slug: string, lang: Lang): Promise<Metadata> {
   if (!(await servable()).some((f) => slugOf(f) === slug)) return {}
   const doc = await readDoc(slug)
   if (doc === null) return {}
+  const bilingual = isBilingual(slug)
+  const shown = lang === 'zh' && bilingual ? pageBodyOf(doc, await translationOf(doc.source), bilingual) : doc
   return {
-    title: doc.title,
-    description: ledeOf(doc.body).slice(0, 200),
+    title: shown.title,
+    description: ledeOf(shown.body).slice(0, 200),
     alternates: {
       canonical: localise(lang, `/docs/${slug}/`),
       languages: { en: `/docs/${slug}/`, 'zh-CN': localise('zh', `/docs/${slug}/`) },

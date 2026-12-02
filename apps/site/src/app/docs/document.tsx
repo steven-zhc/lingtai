@@ -101,7 +101,7 @@ function remarkShellTabs() {
   }
 }
 import { docImageSrc, headingsOf, resolveHref } from '@/lib/docs'
-import { localise, t, type Lang } from '@/lib/lang'
+import { t, type Lang } from '@/lib/lang'
 
 /**
  * The page's subtitle: the paragraph straight after the `h1` that is one
@@ -228,7 +228,7 @@ export function Document({
     h4: heading('h4'),
     a({ href, children, ...rest }) {
       return (
-        <a href={localise(lang, resolveHref(source, href ?? '', isPublished))} {...rest}>
+        <a href={resolveHref(source, href ?? '', isPublished, lang)} {...rest}>
           {children}
         </a>
       )
