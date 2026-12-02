@@ -721,6 +721,10 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
     case 'BuildRed':
       round('fix-lines', 'implement', proposal.output.trim() !== '')
       break
+    case 'EnvironmentFailed':
+      // Nothing is offered, as for `SandboxRefused`: the environment is the operator's to fix, and no diff can
+      // win a round against it (0108 §18, #1648).
+      break
     case 'SandboxRefused':
       // Nothing is pushed, not even to `unavailable`: allowing a host or
       // installing the sandbox is the operator's, so the hold says *nothing
@@ -910,6 +914,8 @@ export const BUILT_IN_FOR: Record<JudgeWhen, BuiltInJudge | null> = {
   'budget-exhausted': null,
   // Allowing a host or installing the sandbox is the operator's (#1157).
   'sandbox-refused': null,
+  // The environment a script runs in is the operator's to fix; no round is bought (0108 §18, #1648).
+  environment: null,
   // Free and mechanical: the base moved on the branch's own files, so merge it in
   // and build and review again (#593). Bounded by `BOUNDS.baseBranchMerges`, not by a judge.
   'base-moved': 'merge-the-base',

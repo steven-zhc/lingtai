@@ -155,7 +155,7 @@ export function withNoSpendFallback(
 /** `Action` at round 0 is the work; at round 1 or above it is answering a refusal (0039 §3). */
 function purposeOf(row: SpendRow): Purpose {
   if (row.purpose === 'Pr') return 'PR'
-  if (row.purpose !== 'Action') return row.purpose
+  if (row.purpose !== 'Action' && row.purpose !== 'Acceptance') return row.purpose
   return row.round !== null && row.round > 0 ? 'Answering' : 'Work'
 }
 

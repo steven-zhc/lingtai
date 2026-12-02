@@ -435,6 +435,7 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
         // requeue runs under the edited recipe or the repaired host (#1157).
         case 'SetupRefused':
         case 'SandboxRefused':
+        case 'EnvironmentFailed':
           return ['StartNewAttempt', 'Close']
         // 0108 §14: no reviewer ran, so `Approve` here waives nothing — it
         // means *review the clipped diff anyway* (#892) — and there is no round
@@ -800,6 +801,7 @@ export function continuationOf(
         case 'VerifyRed':
         case 'SetupRefused':
         case 'SandboxRefused':
+        case 'EnvironmentFailed':
         case 'AnswerUnreadable':
         case 'NothingProduced':
         case 'BudgetExhausted':

@@ -20,7 +20,7 @@ import { TriageQuestion } from './triage.ts'
 import { Finding, RefusalReason, RUN_FAILURE_KINDS, Step } from './vocabulary.ts'
 
 /**
- * **The fourteen reasons a pass arrives at `proposed`**, which is what a
+ * **The fifteen reasons a pass arrives at `proposed`**, which is what a
  * `judge:` entry's `when:` names — and `SpentFor`'s `Judge` variant
  * (`events.ts`) needs this as a value import.
  */
@@ -39,6 +39,7 @@ export const JudgeWhen = z.enum([
   'base-moved',
   'sandbox-refused',
   'already-done',
+  'environment',
 ])
 export type JudgeWhen = z.infer<typeof JudgeWhen>
 
@@ -91,6 +92,8 @@ export function judgeWhenOfTag(tag: StoredProposal['_tag']): JudgeWhen | null {
       return 'budget-exhausted'
     case 'SandboxRefused':
       return 'sandbox-refused'
+    case 'EnvironmentFailed':
+      return 'environment'
     case 'DiffTooLarge':
       return null
   }
@@ -264,6 +267,18 @@ const SandboxRefused = z.object({
 })
 type SandboxRefused = z.infer<typeof SandboxRefused>
 
+/**
+ * **The environment a `verify:` ran the ticket's script in did not work** (0108 §18, #1648): it would not
+ * start, a model did not answer, a step could not be read. Nothing was judged about the change, so no round
+ * is bought and no judge is asked: a person is. `said` is the sentence they read. Only `build` has one.
+ */
+const EnvironmentFailedProposal = z.object({
+  _tag: z.literal('EnvironmentFailed'),
+  from: Step,
+  said: z.string(),
+})
+type EnvironmentFailedProposal = z.infer<typeof EnvironmentFailedProposal>
+
 /** A turn or dollar ceiling, from any step. */
 const BudgetExhausted = z.object({
   _tag: z.literal('BudgetExhausted'),
@@ -307,6 +322,7 @@ export const Proposal = z.discriminatedUnion('_tag', [
   FixerDisagrees,
   MergeRefused,
   SandboxRefused,
+  EnvironmentFailedProposal,
   BudgetExhausted,
   AlreadyDone,
 ])
@@ -356,6 +372,7 @@ export const StoredProposal = z.discriminatedUnion('_tag', [
   FixerDisagrees,
   MergeRefused.partial({ output: true }),
   SandboxRefused,
+  EnvironmentFailedProposal,
   BudgetExhausted,
   AlreadyDone,
 ])
@@ -393,6 +410,7 @@ export function fromOf(proposal: StoredProposal): Step {
     case 'AnswerUnreadable':
     case 'DiffTooLarge':
     case 'SandboxRefused':
+    case 'EnvironmentFailed':
     case 'BudgetExhausted':
       return proposal.from
     case 'NothingProduced':

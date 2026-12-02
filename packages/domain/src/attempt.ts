@@ -342,6 +342,7 @@ export function verdictOf(action: Reached): StepVerdict {
           return action.result.assessment.verdict === 'accepted' ? 'passed' : 'failed'
         case 'AnswerUnreadable':
         case 'DiffTooLarge':
+        case 'EnvironmentFailed':
           return 'failed'
         case 'Interrupted':
           return 'did-not-finish'

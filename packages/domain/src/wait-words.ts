@@ -309,6 +309,12 @@ function escalatedColumns(
           : `the sandbox refused a connection to ${proposal.hosts.join(', ')}`
       return acknowledgement(stepLine(proposal.from, 'refused', detail), run, proposal.output)
     }
+    case 'EnvironmentFailed':
+      return acknowledgement(
+        stepLine(proposal.from, 'refused', `the environment did not work: ${proposal.said}`),
+        run,
+        proposal.said,
+      )
     case 'AnswerUnreadable': {
       if (proposal.from === 'review' || proposal.from === 'proposed') {
         const prefix =

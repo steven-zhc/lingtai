@@ -176,6 +176,8 @@ const WHEN_ROWS: Record<JudgeWhen, WhenRow> = {
   'budget-exhausted': REFUSED_ROW,
   'base-moved': REFUSED_ROW,
   'sandbox-refused': REFUSED_ROW,
+  // The environment is the operator's: nothing offers a judge a round for it (0108 §18, #1648).
+  environment: REFUSED_ROW,
   // Never asked: `check-done` is a rule's move, taken before any judge (#1251).
   'already-done': REFUSED_ROW,
 }
