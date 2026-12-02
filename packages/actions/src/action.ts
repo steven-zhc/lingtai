@@ -1144,24 +1144,27 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
       })
       const handed: ActionContext = {
         ...handedBase,
-        // An observation is queued with the receipts and asked again the same way (#1649). `emit` is the pass's own
-        // append, and what the pass does with a refusal from it does not stop at this callback catching it: the
-        // conductor has already kept the refusal as the pass's defect, so the pass is raised once the action is over
-        // and not reported as having passed. The verdict is therefore the pass's to give again, and nothing here
-        // pretends a refused append was survived.
+        // An observation is not a receipt (#1649): the pass's `emit` does not keep its refusal as the pass's defect,
+        // so a refused append is returned as the sentence that says so, and the verdict stands. It is written on its
+        // own, apart from the receipts, so a refusal here neither holds a receipt back nor is raised as theirs.
         looked: (look) =>
           Effect.uninterruptible(
             Effect.gen(function* () {
-              unwritten.push({
-                type: 'AcceptanceLooked',
-                data: { ...look, mode: 'observe', action: action.name, round: context.round ?? 0 },
-              } as Parameters<typeof emit>[0])
-              return (yield* writeUnwritten)
+              const wrote = yield* Effect.tryPromise({
+                try: () =>
+                  new Promise<void>((resolve) =>
+                    resolve(
+                      emit({
+                        type: 'AcceptanceLooked',
+                        data: { ...look, mode: 'observe', action: action.name, round: context.round ?? 0 },
+                      } as Parameters<typeof emit>[0]),
+                    ),
+                  ),
+                catch: (e) => e,
+              }).pipe(Effect.result)
+              return wrote._tag === 'Success'
                 ? null
-                : `AcceptanceLooked not recorded: ${
-                    ((appendRefused as { error: unknown } | null)?.error as Error | undefined)?.message ??
-                    String((appendRefused as { error: unknown } | null)?.error)
-                  }`
+                : `AcceptanceLooked not recorded: ${(wrote.failure as Error | undefined)?.message ?? String(wrote.failure)}`
             }),
           ),
         spentAt: (at, spent) =>

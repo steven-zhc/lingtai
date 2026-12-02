@@ -5130,8 +5130,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       // before writing, and the money it carries is counted once.
       const appendedAt = new WeakMap<object, number>()
       const counted = new WeakSet<AttemptEvent>()
+      // An observation the log refuses is not the pass's defect: the `verify` action says it in its evidence and its
+      // verdict stands (#1649), so it is the one event here that is not remembered.
+      const OBSERVATIONS: ReadonlySet<string> = new Set(['AcceptanceLooked'])
       const emit = (event: AttemptEvent): Effect.Effect<number> =>
-        remembered(
+        (OBSERVATIONS.has(event.type) ? <A>(e: Effect.Effect<A>) => e : remembered)(
           Effect.gen(function* () {
             // An action's dispatch bills through here (`runActionPipeline`), not `runSpentFrom`.
             if (event.type === 'RunSpent' && !counted.has(event)) {

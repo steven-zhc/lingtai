@@ -192,29 +192,16 @@ describe('the ticket’s script at build', () => {
     ])
   })
 
-  it('a refused append of an observation is raised as the pass’s refusal, as the conductor’s emit makes it', async () => {
-    // The real `emit` remembers a refusal as the pass's defect before the throw reaches any catch, and re-raises it
-    // when the attempt returns: an observation the log refused cannot be reported as a pass that survived it.
+  it('a refused append of an observation leaves the verdict and is said in the evidence', async () => {
     const { deps } = port([read(withLooks())])
-    let remembered: unknown = null
-    const wrote: string[] = []
-    let refused = false
     const { result } = await run(deps, 2, {
-      emit: (e: { type: string; data: unknown }) => {
-        if (e.type === 'AcceptanceLooked' && !refused) {
-          refused = true
-          remembered ??= new Error('log said no')
-          throw new Error('log said no')
-        }
-        if (e.type === 'AcceptanceLooked') wrote.push((e.data as { step: string }).step)
+      emit: (e: { type: string }) => {
+        if (e.type === 'AcceptanceLooked') throw new Error('log said no')
       },
     })
-    // The step did not carry on as passed: the refusal travels (as the step threw), and `conduct` raises the
-    // remembered defect once the attempt returns.
-    expect(result.steps.find((s) => s.step === 'build')?.ending.ending).not.toBe('passed')
-    expect(remembered).not.toBeNull()
-    // Asked again before anything newer: the refused observation is written first, then the second.
-    expect(wrote).toEqual(['look: the pill says merged', 'look: the pill is muted'])
+    const build = result.steps.find((s) => s.step === 'build')
+    expect(build?.ending.ending).toBe('passed')
+    expect(JSON.stringify(result)).toContain('AcceptanceLooked not recorded: log said no')
   })
 
   it.each([
