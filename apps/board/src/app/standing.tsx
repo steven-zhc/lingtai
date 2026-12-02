@@ -80,7 +80,7 @@ function NotYet({
   n: number | string
   url: string | null
   project: string | null
-  ask: 'asking' | 'missing' | 'unknown'
+  ask: 'asking' | 'missing' | 'unknown' | 'none'
 }) {
   // The list is the issue's address without its number; a project with no GitHub has neither link.
   const issues = url === null ? null : url.replace(/\/\d+\/?$/, '')
@@ -102,7 +102,9 @@ function NotYet({
           <p className="notyet-more">
             {ask === 'asking'
               ? `Lingtai reads new tickets from GitHub when the queue looks for work. If #${n} is open on GitHub, it shows up here after that. Asking GitHub now…`
-              : `GitHub could not be asked just now, so this page cannot say whether #${n} exists. If it is open on GitHub, it shows up here once the queue next reads GitHub.`}
+              : ask === 'none'
+                ? `If #${n} exists, it shows up here once the queue next reads this project’s tickets.`
+                : `GitHub could not be asked just now, so this page cannot say whether #${n} exists. If it is open on GitHub, it shows up here once the queue next reads GitHub.`}
           </p>
         </>
       )}
@@ -1377,7 +1379,11 @@ export function Standing({
             joinMeta([
               ref,
               <span key="gh">
-                {a.ticket.found === false ? `GitHub has no issue #${subject.ref} either` : 'GitHub could not be asked'}
+                {a.ticket.found === false
+                  ? `GitHub has no issue #${subject.ref} either`
+                  : a.ticket.askedGitHub
+                    ? 'GitHub could not be asked'
+                    : null}
               </span>,
               pointerLink,
             ]),
@@ -1445,7 +1451,7 @@ export function Standing({
               n={subject.ref}
               url={subject.url}
               project={project}
-              ask={a.ticket.found === false ? 'missing' : 'unknown'}
+              ask={a.ticket.found === false ? 'missing' : a.ticket.askedGitHub ? 'unknown' : 'none'}
             />
           )
         }
@@ -2089,39 +2095,89 @@ export function Standing({
   answer waits for it. `lingtai now` was the only control this state ever
   had and it lived in a terminal (0028 §3). */}
             {standing.state === 'queued' ? (
-              <div className="sresolutiongrid" data-rank="moves">
-                <ResolutionCard recommended={false} className="sresolution" head={<h3>Run it now</h3>}>
-                  <p className="sresolutionconsequence">
-                    Taken on the conductor’s next turn, ahead of the queue. It still waits for a free slot.
-                  </p>
-                  <div className="sresolutionaction">
-                    <Gh g={g} pending={pending} fallback={<Skeleton shape="lines" count={1} />}>
-                      {(a) =>
-                        a.queued === null || project === null || !actable || unactable(a) ? (
-                          <p className="empty">Its place in the queue could not be read.</p>
-                        ) : (
-                          <RunNow project={project} issue={String(issue)} holding={runNowCaption(a.queued)} primary />
-                        )
-                      }
-                    </Gh>
-                  </div>
-                </ResolutionCard>
-                <ResolutionCard recommended={false} className="sresolution" head={<h3>Edit the prompt</h3>}>
-                  <p className="sresolutionconsequence">
-                    Change what Attempt {standing.attempts + 1} is sent. The edit applies to Attempt{' '}
-                    {standing.attempts + 1} only.
-                  </p>
-                  <div className="sresolutionaction">
-                    <EditPromptAction g={g} pending={pending} taskId={taskId} />
-                  </div>
-                </ResolutionCard>
-                <ResolutionCard recommended={false} className="sresolution" head={<h3>Close the ticket</h3>}>
-                  <p className="sresolutionconsequence">{RESOLUTION_COPY.Close.consequence}</p>
-                  <div className="sresolutionaction">
-                    {actable && project !== null ? <Close project={project} issue={issue} waitId={null} /> : null}
-                  </div>
-                </ResolutionCard>
-              </div>
+              untouched ? (
+                // A ticket the log has nothing on has nothing to move until GitHub says it exists (#1620).
+                <Gh g={g} pending={pending}>
+                  {(a) =>
+                    a.ticket.found === true ? (
+                      <div className="sresolutiongrid" data-rank="moves">
+                        <ResolutionCard recommended={false} className="sresolution" head={<h3>Run it now</h3>}>
+                          <p className="sresolutionconsequence">
+                            Taken on the conductor’s next turn, ahead of the queue. It still waits for a free slot.
+                          </p>
+                          <div className="sresolutionaction">
+                            <Gh g={g} pending={pending} fallback={<Skeleton shape="lines" count={1} />}>
+                              {(a) =>
+                                a.queued === null || project === null || !actable || unactable(a) ? (
+                                  <p className="empty">Its place in the queue could not be read.</p>
+                                ) : (
+                                  <RunNow
+                                    project={project}
+                                    issue={String(issue)}
+                                    holding={runNowCaption(a.queued)}
+                                    primary
+                                  />
+                                )
+                              }
+                            </Gh>
+                          </div>
+                        </ResolutionCard>
+                        <ResolutionCard recommended={false} className="sresolution" head={<h3>Edit the prompt</h3>}>
+                          <p className="sresolutionconsequence">
+                            Change what Attempt {standing.attempts + 1} is sent. The edit applies to Attempt{' '}
+                            {standing.attempts + 1} only.
+                          </p>
+                          <div className="sresolutionaction">
+                            <EditPromptAction g={g} pending={pending} taskId={taskId} />
+                          </div>
+                        </ResolutionCard>
+                        <ResolutionCard recommended={false} className="sresolution" head={<h3>Close the ticket</h3>}>
+                          <p className="sresolutionconsequence">{RESOLUTION_COPY.Close.consequence}</p>
+                          <div className="sresolutionaction">
+                            {actable && project !== null ? (
+                              <Close project={project} issue={issue} waitId={null} />
+                            ) : null}
+                          </div>
+                        </ResolutionCard>
+                      </div>
+                    ) : null
+                  }
+                </Gh>
+              ) : (
+                <div className="sresolutiongrid" data-rank="moves">
+                  <ResolutionCard recommended={false} className="sresolution" head={<h3>Run it now</h3>}>
+                    <p className="sresolutionconsequence">
+                      Taken on the conductor’s next turn, ahead of the queue. It still waits for a free slot.
+                    </p>
+                    <div className="sresolutionaction">
+                      <Gh g={g} pending={pending} fallback={<Skeleton shape="lines" count={1} />}>
+                        {(a) =>
+                          a.queued === null || project === null || !actable || unactable(a) ? (
+                            <p className="empty">Its place in the queue could not be read.</p>
+                          ) : (
+                            <RunNow project={project} issue={String(issue)} holding={runNowCaption(a.queued)} primary />
+                          )
+                        }
+                      </Gh>
+                    </div>
+                  </ResolutionCard>
+                  <ResolutionCard recommended={false} className="sresolution" head={<h3>Edit the prompt</h3>}>
+                    <p className="sresolutionconsequence">
+                      Change what Attempt {standing.attempts + 1} is sent. The edit applies to Attempt{' '}
+                      {standing.attempts + 1} only.
+                    </p>
+                    <div className="sresolutionaction">
+                      <EditPromptAction g={g} pending={pending} taskId={taskId} />
+                    </div>
+                  </ResolutionCard>
+                  <ResolutionCard recommended={false} className="sresolution" head={<h3>Close the ticket</h3>}>
+                    <p className="sresolutionconsequence">{RESOLUTION_COPY.Close.consequence}</p>
+                    <div className="sresolutionaction">
+                      {actable && project !== null ? <Close project={project} issue={issue} waitId={null} /> : null}
+                    </div>
+                  </ResolutionCard>
+                </div>
+              )
             ) : null}
 
             {/* ---- rank 5: the outgoing prompt and nonblocked discussion ---------- */}

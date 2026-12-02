@@ -147,7 +147,7 @@ const task = (
     held: null,
     totals: totalsOf(runs),
     spendCurrency: { lag: 0 },
-    events: 0,
+    events: 5,
     ...detail,
     github: {
       ticket: { found, askedGitHub, title: base.title, labels: base.labels, url: base.url, body, problem },
@@ -1192,24 +1192,106 @@ describe('the places that wait for GitHub', () => {
     expect(html.replace(/<footer[\s\S]*<\/footer>/, '')).not.toContain('class="skeleton"')
   })
 
-  it('offers no move on an untouched ticket until GitHub says the issue exists', () => {
-    const html = waiting(task([], []))
-    expect(html).toContain('Close the ticket')
-    expect(html).not.toContain('class="btn pri"')
-  })
-
-  it('says GitHub has no such issue, with no state, no queued line and no moves, for a ticket the log never touched', () => {
+  // A ticket the log has nothing on (#1620): the task page and a note, never the not-found page.
+  const untouchedPage = () => {
     const t = queuedPage()
-    const html = page(t, { found: false, askedGitHub: true, body: null, problem: '404 on /repos: Not Found' })
-    expect(html).toContain('GitHub has no issue #147')
-    expect(html).not.toContain('class="btn pri"')
+    // The log has nothing on the ticket, so it has no title for it either.
+    return { ...t, events: 0, ticket: { ...t.ticket!, title: null } }
+  }
+  const answeredWith = (answer: Partial<TicketAnswer>) => {
+    const t = untouchedPage()
+    return renderToStaticMarkup(
+      <TaskBody task={t} github={{ ...t.github, ticket: { ...t.github.ticket, ...answer } }} />,
+    )
+  }
+  const MOVES = ['Run it now', 'Close the ticket', 'Edit the prompt']
+  const noMoves = (html: string) => {
+    for (const m of MOVES) expect(html).not.toContain(m)
+    expect(html).not.toContain('data-rank="moves"')
+  }
+  const discussionHidden = (html: string) =>
+    expect(html).toMatch(/<div hidden="">(?:(?!<\/div>)[\s\S])*?<div class="chat[ "]/)
+  const discussionShown = (html: string) => {
+    expect(html).toMatch(/<div class="chat[ "]/)
+    expect(html).not.toMatch(/<div hidden="">(?:(?!<\/div>)[\s\S])*?<div class="chat[ "]/)
+  }
+
+  it('state 1: says what it is asking, with no state, no moves and no Discussion, before GitHub has answered', () => {
+    const html = waiting(untouchedPage())
+    expect(html).toContain('Not in Lingtai yet')
+    expect(html).toContain('Lingtai has nothing on #147 yet.')
+    expect(html).toContain('Lingtai reads new tickets from GitHub when the queue looks for work.')
+    expect(html).toContain('Asking GitHub now…')
+    expect(html).toContain('asking GitHub…')
+    expect(html).toContain('Ticket #147')
+    expect(html).toContain('All tickets')
+    expect(html).toContain('Open #147 on GitHub ↗')
+    expect(html).not.toContain('class="refusal"')
     expect(html).not.toContain('class="sstate"')
+    noMoves(html)
+    discussionHidden(html)
   })
 
-  it('says it cannot tell, and still offers the moves, when GitHub could not be asked', () => {
-    const html = page(queuedPage(), { found: null, askedGitHub: true, body: null, problem: 'rate limit exceeded' })
-    expect(html).toContain('whether it exists is not known here')
-    expect(html).toContain('class="btn pri"')
+  it('never waits on GitHub for the note: a answer that never comes still draws it', () => {
+    const html = waiting(untouchedPage())
+    expect(html).toContain('Lingtai has nothing on #147 yet.')
+  })
+
+  it('state 2: draws today’s queued page when GitHub has the issue, without the note', () => {
+    const html = answeredWith({ found: true, askedGitHub: true, title: 'GitHub’s title', body: null, problem: null })
+    expect(html).not.toContain('Not in Lingtai yet')
+    expect(html).toContain('GitHub’s title')
+    expect(html).toContain('not in Lingtai’s log yet')
+    expect(html).toContain('Run it now')
+    expect(html).toContain('Close the ticket')
+    discussionShown(html)
+  })
+
+  it('state 3: says GitHub has no such issue as a plain note, with no refusal, no state, no moves, no Discussion', () => {
+    const html = answeredWith({ found: false, askedGitHub: true, title: null, body: null, problem: '404 on /repos' })
+    expect(html).toContain('Not in Lingtai yet')
+    expect(html).toContain('Lingtai has nothing on #147, and GitHub has no issue #147 either.')
+    expect(html).toContain('reload in a minute')
+    expect(html).toContain('GitHub has no issue #147 either')
+    expect(html).toContain('Ticket #147')
+    expect(html).toContain('Issues on GitHub ↗')
+    expect(html).toContain('href="https://github.com/example/lingtai/issues"')
+    expect(html).not.toContain('Open #147 on GitHub')
+    expect(html).not.toContain('did not answer')
+    expect(html).not.toContain('class="refusal"')
+    expect(html).not.toContain('class="sstate"')
+    noMoves(html)
+    discussionHidden(html)
+  })
+
+  it('state 4: says GitHub could not be asked, as a note and not a refusal, with no moves and no Discussion', () => {
+    const html = answeredWith({
+      found: null,
+      askedGitHub: true,
+      title: null,
+      body: null,
+      problem: 'rate limit exceeded',
+    })
+    expect(html).toContain('Not in Lingtai yet')
+    expect(html).toContain('GitHub could not be asked just now')
+    expect(html).toContain('GitHub could not be asked')
+    expect(html).toContain('Ticket #147')
+    expect(html).toContain('Open #147 on GitHub ↗')
+    expect(html).not.toContain('class="refusal"')
+    expect(html).not.toContain('did not answer')
+    noMoves(html)
+    discussionHidden(html)
+  })
+
+  it('draws no note for a ticket the log has touched, whatever GitHub says', () => {
+    for (const found of [true, false, null] as const) {
+      const t = { ...queuedPage(), events: 5 }
+      const html = renderToStaticMarkup(
+        <TaskBody task={t} github={{ ...t.github, ticket: { ...t.github.ticket, found, askedGitHub: true } }} />,
+      )
+      expect(html).not.toContain('Not in Lingtai yet')
+    }
+    expect(waiting({ ...queuedPage(), events: 5 })).not.toContain('Not in Lingtai yet')
   })
 
   it('keeps the page for a ticket the log has touched when GitHub has no such issue', () => {
@@ -1332,7 +1414,7 @@ describe('what a pending page cannot lose or hide', () => {
   })
 
   it('draws Discussion outside every boundary for an untouched ticket too, so a draft is not lost', () => {
-    const out = outside(renderToStaticMarkup(<TaskBody task={blocked()} github={never()} />))
+    const out = outside(renderToStaticMarkup(<TaskBody task={{ ...blocked(), events: 0 }} github={never()} />))
     expect(out).toMatch(/data-rank="discussion"[\s\S]*<textarea/)
     // Not the moves: they wait for GitHub to say the issue exists.
     expect(out).not.toContain('data-rank="moves"')
@@ -1365,6 +1447,14 @@ describe('what a pending page cannot lose or hide', () => {
     expect(untouched).toEqual(treeOf(5))
     // And none of them is a boundary: Discussion is never inside a fallback.
     expect(untouched).not.toContain('<x-fb>')
+  })
+
+  it('keeps Discussion’s own wrapper, and only its hidden attribute differs, between events=0 and events>0', () => {
+    const treeOf = (events: number) =>
+      ancestry(renderToStaticMarkup(<TaskBody task={{ ...blocked(), events }} github={never()} />), 'class="chat"').map(
+        (tag) => tag.replace(' hidden=""', ''),
+      )
+    expect(treeOf(0)).toEqual(treeOf(5))
   })
 
   it('sees an ancestor that only an untouched ticket has', () => {

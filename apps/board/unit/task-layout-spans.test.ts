@@ -259,3 +259,16 @@ describe('controlObserve (#1360)', () => {
     expect(named(all, 'control.reduce').map((s) => parentOf(all, s))).toEqual([root])
   })
 })
+
+describe('a ticket the log has nothing on (#1620)', () => {
+  it('draws the task page, not Next’s not-found, for a known project and a ticket with no events', async () => {
+    h.loadTask.mockImplementation(async () => ({ ...detail, events: 0 }))
+    await expect(render(layout)).resolves.toBeDefined()
+  })
+
+  it('still answers not-found for an unknown project', async () => {
+    h.loadProjects.mockResolvedValue([])
+    h.readProject.mockImplementation(async () => null)
+    await expect(render(layout)).rejects.toThrow('NEXT_NOT_FOUND')
+  })
+})
