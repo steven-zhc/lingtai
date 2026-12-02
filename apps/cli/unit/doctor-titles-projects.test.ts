@@ -118,15 +118,22 @@ describe('runtime: <project> limits', () => {
 
 describe('codexRoleRow', () => {
   it('titles a role with no codex_text', () => {
-    const row = codexRoleRow('alpha', 'discuss', undefined, () => undefined)
-    expect(row).toMatchObject({ name: 'discuss: alpha codex ready', status: 'fail' })
+    const row = codexRoleRow('alpha', 'triage', undefined, () => undefined)
+    expect(row).toMatchObject({ name: 'triage: alpha codex ready', status: 'fail' })
     PLAIN(row.title)
     expect(row.fix).toBeUndefined()
   })
 
   it('titles a role whose runtime cannot be built, and a differing model, apart', () => {
     const bad = codexRoleRow('alpha', 'triage', undefined, () => ({ apiKey: '' }) as never)
-    const other = codexRoleRow('alpha', 'discuss', 'other', () => ({ apiKey: 'k', model: 'priced' }) as never)
+    const other = codexRoleRow('alpha', 'triage', 'other', () => ({
+      apiKey: 'k',
+      model: 'priced',
+      maxOutputTokens: 32,
+      maxUsd: 1,
+      inputUsdPerMillion: 1,
+      outputUsdPerMillion: 1,
+    }))
     for (const row of [bad, other]) {
       expect(row.status).toBe('fail')
       PLAIN(row.title)
@@ -338,11 +345,12 @@ describe('per-project rows through declaredEnvironment', () => {
         codexText: () => undefined,
       }),
     )
-    for (const name of ['triage: alpha signed in', 'triage: alpha limits', 'discuss: alpha codex ready']) {
+    expect(rows.find((r) => r.name === 'discuss: alpha codex ready')).toBeUndefined()
+    for (const name of ['triage: alpha signed in', 'triage: alpha limits', 'discuss: alpha signed in']) {
       const row = rows.find((r) => r.name === name)!
       expect(row.status).not.toBe('ok')
       PLAIN(row.title)
-      expect(row.fix).toBe(name === 'triage: alpha signed in' ? 'lingtai token codex' : undefined)
+      expect(row.fix).toBe(name.endsWith('signed in') ? 'lingtai token codex' : undefined)
     }
   })
 

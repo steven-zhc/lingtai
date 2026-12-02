@@ -51,6 +51,7 @@ import {
   type Runtime,
 } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
+import { decidePassSandbox, type PassSandbox, type SandboxService } from '@lingtai/conductor'
 import {
   FILE_BYTES,
   holdDiscussionEffect,
@@ -60,7 +61,6 @@ import {
   type DiscussionPorts,
   type ReadableRef,
 } from '@lingtai/conductor/discuss'
-import { decidePassSandbox, type PassSandbox, type SandboxService } from '@lingtai/conductor'
 import { currentRecipe } from '@lingtai/conductor/projects'
 import { readProjectTicketEffect } from '@lingtai/conductor/read-ticket'
 import { runLogPath } from '@lingtai/conductor/run-log'

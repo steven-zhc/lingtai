@@ -131,9 +131,7 @@ export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> 
       // #1628: a tool-free run reads only its `--settings` file and its prompt. Without
       // this the operator's user-level hooks can rewrite the prompt (a 105 KB brief
       // reached the model as a 2 KB preview). `full` is left alone.
-      ...(toolless(options.tools)
-        ? { extraArgs: ['--setting-sources', 'project,local', '--strict-mcp-config'] }
-        : {}),
+      ...(toolless(options.tools) ? { extraArgs: ['--setting-sources', 'project,local', '--strict-mcp-config'] } : {}),
     }),
   codex: (options = {}) => {
     /**

@@ -666,20 +666,20 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
               discussion
                 ? undefined
                 : send(socketPath, hookRunId, {
-                hook_event_name: 'UserPromptSubmit',
-                session_id: sessionId,
-                prompt,
-              }).then(
-                (reply) => {
-                  if (!reply.allow)
-                    throw new HookRefused(`the hook socket ${socketPath} refused: ${reply.reason ?? ''}`)
-                },
-                (error: unknown) => {
-                  throw new HookRefused(
-                    `the hook socket ${socketPath} could not be reached: ${(error as Error).message}`,
-                  )
-                },
-              ),
+                    hook_event_name: 'UserPromptSubmit',
+                    session_id: sessionId,
+                    prompt,
+                  }).then(
+                    (reply) => {
+                      if (!reply.allow)
+                        throw new HookRefused(`the hook socket ${socketPath} refused: ${reply.reason ?? ''}`)
+                    },
+                    (error: unknown) => {
+                      throw new HookRefused(
+                        `the hook socket ${socketPath} could not be reached: ${(error as Error).message}`,
+                      )
+                    },
+                  ),
             )
             .then(() => unlessWall())
             .then(() => {

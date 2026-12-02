@@ -3459,7 +3459,7 @@ function capitalise(s: string): string {
 /** Check the separately billed, tool-free route named by a recipe role. */
 export function codexRoleRow(
   project: string,
-  role: 'discuss' | 'triage',
+  role: 'triage',
   model: string | undefined,
   configured: () => CodexTextConfig | undefined,
 ): CheckResult {
@@ -3468,7 +3468,7 @@ export function codexRoleRow(
 
 function codexRoleRowOf(
   project: string,
-  role: 'discuss' | 'triage',
+  role: 'triage',
   model: string | undefined,
   configured: () => CodexTextConfig | undefined,
 ): CheckResult {
@@ -3489,9 +3489,7 @@ function codexRoleRowOf(
     return { name, status: 'ok', detail: `model-only API route ready for ${role}; separately billed` }
   } catch (err) {
     const remedy =
-      role === 'triage'
-        ? ' — or set triage.tools: full to run the Codex CLI with tools on its own login, which needs no codex_text'
-        : ''
+      ' — or set triage.tools: full to run the Codex CLI with tools on its own login, which needs no codex_text'
     const noConfig = err instanceof NoCodexText
     const cause = noConfig ? err.cause : (err as Error)
     return {
@@ -3832,7 +3830,7 @@ export function declaredEnvironment(
                   'wall is enforced; turns is passed to the runtime and not enforced; usd is not observed ' +
                   '(the CLI receipt carries no dollars), so the out-of-usd check never fires',
               })
-            } else if (selected?.agent === 'codex') {
+            } else if (role === 'triage' && selected?.agent === 'codex') {
               results.push(
                 codexRoleRow(project.project!, role, selected.model, reach.codexText ?? (() => codexTextConfig(env))),
               )
