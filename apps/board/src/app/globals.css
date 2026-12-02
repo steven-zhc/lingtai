@@ -3823,3 +3823,4 @@ svg.mode-graph text { font-size: var(--fs-xs); }
 .notyet p { margin: 0; font-size: var(--fs-md); }
 .notyet .notyet-more { color: var(--muted); }
 .notyet .notyet-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.3rem; }
+.chat[hidden] { display: none; }

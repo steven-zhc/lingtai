@@ -1209,11 +1209,11 @@ describe('the places that wait for GitHub', () => {
     for (const m of MOVES) expect(html).not.toContain(m)
     expect(html).not.toContain('data-rank="moves"')
   }
-  const discussionHidden = (html: string) =>
-    expect(html).toMatch(/<div hidden="">(?:(?!<\/div>)[\s\S])*?<div class="chat[ "]/)
+  // Discussion is always mounted: the box itself carries `hidden`, so it is a direct child of `.spair`.
+  const discussionHidden = (html: string) => expect(html).toMatch(/<div hidden="" class="chat[ "]/)
   const discussionShown = (html: string) => {
     expect(html).toMatch(/<div class="chat[ "]/)
-    expect(html).not.toMatch(/<div hidden="">(?:(?!<\/div>)[\s\S])*?<div class="chat[ "]/)
+    expect(html).not.toMatch(/<div hidden="" class="chat[ "]/)
   }
 
   it('state 1: says what it is asking, with no state, no moves and no Discussion, before GitHub has answered', () => {

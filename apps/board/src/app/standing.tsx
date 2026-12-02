@@ -494,7 +494,6 @@ import { ObjectTitle, joinMeta, taskTone } from './object-title.tsx'
 import { OnYourBranch, SentenceUnlessPanel, WhereHeading, whereItIs } from './on-your-branch.tsx'
 import { Outgoing, OutgoingPrompt } from './outgoing.tsx'
 import { PlanStep, Rail, UNREADABLE, limits } from './rail.tsx'
-import { Reveal } from './reveal.tsx'
 import { FollowedLog, LiveLog, RawRunLog } from './run-log.tsx'
 import { SatisfiedItems } from './satisfied-items.tsx'
 import { Since } from './since'
@@ -1077,10 +1076,12 @@ export function Standing({
   pending?: boolean
   /**
    * The log has never touched this ticket (`events === 0`), so GitHub's answer
-   * decides whether there is anything to act on: the state and the moves wait for
-   * it, and a 404 replaces them with *GitHub has no issue #N*. **Everything else —
-   * Discussion above all — is drawn at once and in the same place whatever this
-   * says**, so the first event does not remount it and an unsent question survives.
+   * decides whether there is anything to act on: the state, the moves and
+   * Discussion are shown only once GitHub says the issue exists, and until then
+   * (and for a 404 or a GitHub that could not be asked) a note says Lingtai has
+   * nothing on it (#1620). **Discussion is nonetheless mounted at once and in the
+   * same place whatever this says — only its `hidden` attribute follows the
+   * answer —** so the first event does not remount it and an unsent question survives.
    */
   untouched?: boolean
   /** Why the issue's body is null when GitHub answered and it could not be read; drawn in the opening. */
@@ -1474,19 +1475,18 @@ export function Standing({
         ? (g as Promise<TaskAnswer>).then((a) => a.ticket.found === true)
         : (g as TaskAnswer).ticket.found === true
   const discussion = (
-    <Reveal shown={shown}>
-      <Discussion
-        taskId={taskId}
-        state={standing.state}
-        attempts={standing.attempts}
-        attempt={standing.attempt}
-        reason={standing.reason}
-        triageStatus={standing.triageStatus}
-        discussions={discussions}
-        discussionTotal={billHasAny(totals.byPurpose.Discussion) ? billText(totals.byPurpose.Discussion) : null}
-        quiet={standing.state === 'running' || standing.state === 'queued'}
-      />
-    </Reveal>
+    <Discussion
+      taskId={taskId}
+      state={standing.state}
+      attempts={standing.attempts}
+      attempt={standing.attempt}
+      reason={standing.reason}
+      triageStatus={standing.triageStatus}
+      discussions={discussions}
+      discussionTotal={billHasAny(totals.byPurpose.Discussion) ? billText(totals.byPurpose.Discussion) : null}
+      quiet={standing.state === 'running' || standing.state === 'queued'}
+      revealed={shown}
+    />
   )
   const requeueForm = (
     ids: { project: string; issue: number; waitId: NonNullable<typeof standing.waitId> },
@@ -2509,11 +2509,12 @@ type StandingProps = Parameters<typeof Standing>[0]
  *
  * **`untouched` is a ticket the log has never touched** (`events === 0`): there
  * the answer decides whether there is anything to act on. Until it is in, no move
- * is offered; a 404 replaces the state and the moves with the sentence, and no
- * queued line is drawn; a GitHub that could not be asked says so and offers the
- * moves, as it always did (#113). **The component tree is the same for every
- * `events`**: only those places read `untouched`, so Discussion is never inside a
- * boundary and an unsent question survives the ticket's first event.
+ * is offered and Discussion is hidden; a 404 or a GitHub that could not be asked
+ * replaces the state and the moves with a note and offers neither (#1620), and no
+ * queued line is drawn. **The component tree is the same for every `events`**:
+ * only those places read `untouched`, so Discussion is never inside a boundary
+ * (only its `hidden` attribute follows the answer) and an unsent question
+ * survives the ticket's first event.
  */
 export function DeferredStanding({
   answer,
