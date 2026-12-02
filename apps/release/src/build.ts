@@ -180,6 +180,10 @@ async function bundleCli(root: string, out: string): Promise<void> {
     entryPoints: [join(root, 'apps', 'cli', 'src', 'entry.ts')],
     outfile: join(out, 'lingtai.cjs'),
     bundle: true,
+    // `lingtai verify` imports Playwright lazily; esbuild would still bundle a string-literal `import()`,
+    // and Playwright cannot be bundled (it finds its browser and driver by path). A build without it
+    // says so and refuses (exit 2).
+    external: ['playwright', 'playwright-core'],
     platform: 'node',
     format: 'cjs',
     target: 'node22',

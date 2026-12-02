@@ -31,6 +31,7 @@ steps:
         - "packages/setup/**"
         - "packages/projector/**"
         - "packages/daemon/**"
+        - "packages/verify/**"
         # `extension` because the CLI loads it by relative path, which the
         # dependency walk cannot see. `telegram` is loaded by nothing — it is
         # spawned — but it is the code the bot token is handed to.
