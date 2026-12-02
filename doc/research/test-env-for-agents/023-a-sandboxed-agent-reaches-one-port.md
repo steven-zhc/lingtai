@@ -97,6 +97,13 @@ Each command took 40–100 ms; a Chromium launch, page and screenshot took 0.8�
 
 ## What it changes
 
+**Decided after this run (2026-12-01): the second kind of access is a conductor service, not
+a browser in the sandbox.** The agent sends a test request over the hook socket; the
+conductor runs it on the host and returns the result
+([README](README.md#第二种怎么做conductor-提供测试服务2026-12-01-决定)). That needs nothing
+from the sandbox, behaves the same on Linux, and runs Chromium normally. What follows is
+kept as the measured fallback.
+
 - **The second kind of access can be built without loosening the sandbox.** The conductor
   starts the test environment outside the sandbox, as `build` will, and adds one
   allowlist entry, `localhost:<port>`, for that run. The agent gets
