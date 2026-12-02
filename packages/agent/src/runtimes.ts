@@ -49,8 +49,12 @@ export interface RuntimeOptions {
    * row turns it into `--permission-mode default` beside a settings file that
    * denies every tool by name; Codex uses the separately configured model-only
    * API route or refuses it by name (`ToolsCannotBeDenied`).
+   *
+   * `{ read }` is `none` plus one absolute directory the agent may read (#1643), and nothing else: only
+   * the claude-code row can promise it, the others refuse by name. The caller's settings file carries the
+   * allow rule that scopes `Read` to that directory.
    */
-  tools?: 'full' | 'none'
+  tools?: 'full' | 'none' | { read: string }
 }
 
 /**
@@ -90,10 +94,13 @@ export class ToolsCannotBeDenied extends Error {
   }
 }
 
+const isRead = (tools: RuntimeOptions['tools']): tools is { read: string } =>
+  typeof tools === 'object' && tools !== null
+
 export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> = {
   copilot: (options = {}) => {
     // 019 E2: neither ACP agent can be given no tools, so a discussion is refused by `DiscussAgent`.
-    if (options.tools === 'none') throw new ToolsCannotBeDenied('copilot')
+    if (options.tools === 'none' || isRead(options.tools)) throw new ToolsCannotBeDenied('copilot')
     return createAcpRuntime({
       profile: COPILOT_PROFILE,
       ...(options.binary === undefined ? {} : { binary: options.binary }),
@@ -101,7 +108,7 @@ export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> 
   },
   antigravity: (options = {}) => {
     // 019 E2: no tool-free mode either.
-    if (options.tools === 'none') throw new ToolsCannotBeDenied('antigravity')
+    if (options.tools === 'none' || isRead(options.tools)) throw new ToolsCannotBeDenied('antigravity')
     return createAcpRuntime({
       profile: ANTIGRAVITY_PROFILE,
       ...(options.binary === undefined ? {} : { binary: options.binary }),
@@ -110,11 +117,14 @@ export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> 
   'claude-code': (options = {}) =>
     createClaudeCodeRuntime({
       ...(options.binary === undefined ? {} : { binary: options.binary }),
-      permissionMode: options.tools === 'none' ? 'default' : 'bypassPermissions',
+      permissionMode: options.tools === 'none' || isRead(options.tools) ? 'default' : 'bypassPermissions',
+      ...(isRead(options.tools) ? { readDir: options.tools.read } : {}),
       // #1628: a tool-free run reads only its `--settings` file and its prompt. Without
       // this the operator's user-level hooks can rewrite the prompt (a 105 KB brief
       // reached the model as a 2 KB preview). `full` is left alone.
-      ...(options.tools === 'none' ? { extraArgs: ['--setting-sources', 'project,local', '--strict-mcp-config'] } : {}),
+      ...(options.tools === 'none' || isRead(options.tools)
+        ? { extraArgs: ['--setting-sources', 'project,local', '--strict-mcp-config'] }
+        : {}),
     }),
   codex: (options = {}) => {
     /**
@@ -137,6 +147,8 @@ export const RUNTIMES: Record<RuntimeId, (options?: RuntimeOptions) => Runtime> 
      * `disabled_tools` are MCP server keys and not the built-in shell.
      * The model-only Responses path below never launches this binary.
      */
+    // The text route has no Read and the CLI route reads the whole host: neither can be scoped to a directory.
+    if (isRead(options.tools)) throw new ToolsCannotBeDenied('codex')
     if (options.tools === 'none') {
       let configured: CodexTextOptions | undefined = options.codexText
       if (!configured) {

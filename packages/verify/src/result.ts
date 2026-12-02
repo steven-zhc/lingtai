@@ -1,5 +1,17 @@
 export type StepStatus = 'passed' | 'failed' | 'broken' | 'skipped'
 
+/** What a `look:` recorded (ADR 0132 §10): never a gate, always an observation. */
+export interface LookOutcome {
+  verdict: 'YES' | 'NO' | 'INVALID'
+  reason: string
+  /** The model asked; null when no call was made (no screenshot). */
+  model: string | null
+  /** Absolute path of the stashed screenshot, null when it could not be stashed. */
+  screenshotPath: string | null
+  /** The attachment file name Allure references, null when it could not be stashed. */
+  screenshotSource: string | null
+}
+
 export interface StepOutcome {
   line: number
   /** The line as the script has it, e.g. `check: the title = "Merged"`. */
@@ -8,6 +20,8 @@ export interface StepOutcome {
   /** The failure in one line. */
   message: string | null
   screenshot: Uint8Array | null
+  /** Only a `look:` step that got as far as an answer. */
+  look?: LookOutcome
   start: number
   stop: number
 }

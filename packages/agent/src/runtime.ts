@@ -207,6 +207,8 @@ export interface RunOutcome {
    * existed.
    */
   structured?: unknown
+  /** Names of the tools whose calls the permission rules refused, where the runtime reports it (#1643). */
+  deniedTools?: readonly string[]
 }
 
 /**

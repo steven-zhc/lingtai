@@ -29,7 +29,7 @@ const outcome: UseCaseOutcome = {
       line: 5,
       name: 'look: x',
       status: 'skipped',
-      message: 'not run before #1643',
+      message: 'not run before #1642',
       screenshot: null,
       start: 2,
       stop: 2,
@@ -52,6 +52,50 @@ describe('toAllure', () => {
     const a = toAllure(outcome, 'e2e/a.md', () => 'x').result.historyId
     expect(toAllure(outcome, 'e2e/a.md', () => 'y').result.historyId).toBe(a)
     expect(toAllure(outcome, 'e2e/b.md', () => 'y').result.historyId).not.toBe(a)
+  })
+})
+
+describe('a look: step', () => {
+  const looked: UseCaseOutcome = {
+    ...outcome,
+    status: 'passed',
+    message: null,
+    trace: null,
+    steps: [
+      {
+        line: 5,
+        name: 'look: x',
+        status: 'passed',
+        message: null,
+        screenshot: null,
+        look: {
+          verdict: 'NO',
+          reason: 'it is plain',
+          model: 'sonnet',
+          screenshotPath: '/res/shot-attachment.png',
+          screenshotSource: 'shot-attachment.png',
+        },
+        start: 1,
+        stop: 2,
+      },
+    ],
+  }
+  it('is passed, with the screenshot by its source and the verdict and reason as text, and writes no second PNG', () => {
+    let n = 0
+    const { result, files } = toAllure(looked, 'e2e/a.md', () => `id${++n}`)
+    expect(result.status).toBe('passed')
+    const step = result.steps[0]!
+    expect(step.status).toBe('passed')
+    expect(step.attachments).toEqual([
+      { name: 'screenshot', source: 'shot-attachment.png', type: 'image/png' },
+      { name: 'verdict', source: 'id1-attachment.txt', type: 'text/plain' },
+      { name: 'reason', source: 'id2-attachment.txt', type: 'text/plain' },
+    ])
+    const names = files.map((f) => f.name)
+    expect(names).not.toContain('shot-attachment.png')
+    expect(names.some((f) => f.endsWith('.png'))).toBe(false)
+    expect(files.find((f) => f.name === 'id1-attachment.txt')!.content).toBe('NO')
+    expect(files.find((f) => f.name === 'id2-attachment.txt')!.content).toBe('it is plain')
   })
 })
 

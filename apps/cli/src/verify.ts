@@ -5,9 +5,9 @@
  * Imported lazily by the command, and `playwright` lazily inside the adapter.
  */
 import { spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, relative } from 'node:path'
 
 import { createRuntime, type RunOutcome, type Runtime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
@@ -18,6 +18,7 @@ import {
   SeedFailed,
   exitCodeOf,
   fsResultWriter,
+  fsStash,
   parseScript,
   prepareResultsDir,
   runScript,
@@ -25,7 +26,7 @@ import {
 import { launchBrowser } from '@lingtai/verify/playwright'
 import { Cause, Effect } from 'effect'
 
-import { chatDir, prepare } from './discuss.ts'
+import { chatDir, prepare, readerSettings } from './discuss.ts'
 
 export interface VerifyOptions {
   script: string
@@ -69,18 +70,42 @@ export const commandSeed =
       })
     })
 
-/** The claude-code runtime, tool-free, as the model port. Every call has a run id of its own. */
-export const runtimeModel = (
-  runtime: Runtime,
-  where: { cwd: string; settingsPath: string },
-  env: Record<string, string>,
-): Model => ({
-  ask: (q) =>
-    runtime
+type Where = { cwd: string; settingsPath: string }
+
+/**
+ * The runtime that may read one run's results directory (#1643), and where that is. A call that asks to
+ * `read` a path is answered by this runtime only if the path is inside `results`; anything else is refused
+ * without spawning.
+ */
+export interface Reader {
+  runtime: Runtime
+  where: Where
+  results: string
+}
+
+/**
+ * The claude-code runtime, tool-free, as the model port. Every call has a run id of its own. A call that
+ * names a file to `read` goes to `reader`'s runtime instead, which can read that directory and nothing else.
+ */
+export const runtimeModel = (runtime: Runtime, where: Where, env: Record<string, string>, reader?: Reader): Model => ({
+  ask: (q) => {
+    let use: { runtime: Runtime; where: Where } = { runtime, where }
+    if (q.read !== undefined) {
+      const rel = reader === undefined ? null : relative(reader.results, q.read)
+      if (reader === undefined || rel === null || rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+        return Effect.succeed<ModelAnswer>({
+          answer: null,
+          costUsd: null,
+          failure: `refused: ${q.read} is outside this run's results`,
+        })
+      }
+      use = reader
+    }
+    return use.runtime
       .run({
         runId: q.callId,
-        cwd: where.cwd,
-        settingsPath: where.settingsPath,
+        cwd: use.where.cwd,
+        settingsPath: use.where.settingsPath,
         prompt: q.prompt,
         model: q.model,
         env,
@@ -104,12 +129,19 @@ export const runtimeModel = (
           })
         }),
         Effect.map((o): ModelAnswer => ({
-          answer: o.structured ?? null,
+          // A refused Read leaves an answer that is not about the file: it is no answer at all.
+          answer: q.read !== undefined && o.deniedTools?.includes('Read') ? null : (o.structured ?? null),
           costUsd: o.costUsd,
           ...(o.usage === undefined ? {} : { usage: o.usage }),
-          failure: o.failure === null ? null : `${o.failure.kind}: ${o.failure.detail}`,
+          failure:
+            o.failure !== null
+              ? `${o.failure.kind}: ${o.failure.detail}`
+              : q.read !== undefined && o.deniedTools?.includes('Read')
+                ? `permission-denied: the Read of ${q.read} was refused`
+                : null,
         })),
-      ),
+      )
+  },
 })
 
 const median = (xs: number[]): number => {
@@ -169,21 +201,47 @@ export function verifyRun(options: VerifyOptions, world: VerifyWorld = liveWorld
         ),
       )
 
-      let calls = 0
-      let usd = 0
-      let unpriced = 0
+      // The look runtime may read this run's results directory and nothing else. `realpath` once: on macOS the
+      // temp directory is a symlink, and the flag, the allow rule and the prompt must all say the same string.
+      const realResults = yield* Effect.tryPromise({ try: () => realpath(results.success), catch: (e) => e })
+      const lookRuntime = yield* Effect.try({
+        try: () => createRuntime('claude-code', { tools: { read: realResults } }),
+        catch: (e) => e,
+      })
+      const lookChatId = `verify-${stamp}-look`
+      // `prepare` writes the deny-all file; the reader's own replaces it before any call.
+      const lookWhere = yield* prepare(lookChatId)
+      yield* Effect.addFinalizer(() =>
+        Effect.tryPromise({
+          try: () => rm(chatDir(lookChatId), { recursive: true, force: true }),
+          catch: (e) => e,
+        }).pipe(Effect.ignore),
+      )
+      yield* Effect.tryPromise({
+        try: () => writeFile(lookWhere.settingsPath, `${JSON.stringify(readerSettings(realResults), null, 2)}\n`),
+        catch: (e) => e,
+      })
+
+      const byModel = new Map<string, { calls: number; usd: number; unpriced: number }>()
       const latencies: number[] = []
       const summary = yield* runScript(parsed.useCases, {
         browser: browser.success,
-        model: runtimeModel(runtime, where, runnableEnv({})),
+        model: runtimeModel(runtime, where, runnableEnv({}), {
+          runtime: lookRuntime,
+          where: lookWhere,
+          results: realResults,
+        }),
         ...(options.seed === null ? {} : { seed: commandSeed(options.seed) }),
         spent: (r) =>
           Effect.sync(() => {
-            calls += 1
+            const m = byModel.get(r.model) ?? { calls: 0, usd: 0, unpriced: 0 }
+            m.calls += 1
             latencies.push(r.ms)
-            if (r.costUsd === null) unpriced += 1
-            else usd += r.costUsd
+            if (r.costUsd === null) m.unpriced += 1
+            else m.usd += r.costUsd
+            byModel.set(r.model, m)
           }),
+        stash: fsStash(realResults),
         write: fsResultWriter(results.success, options.script),
         base: options.base,
         signal: abort.signal,
@@ -193,8 +251,12 @@ export function verifyRun(options: VerifyOptions, world: VerifyWorld = liveWorld
       for (const r of summary.results) {
         world.log(`${r.status.padEnd(7)} ${r.name}${r.message === null ? '' : ` — ${r.message}`}`)
       }
+      const spend = [...byModel.entries()].map(
+        ([model, m]) =>
+          `${m.calls} ${model} call${m.calls === 1 ? '' : 's'} $${m.usd.toFixed(4)}${m.unpriced > 0 ? ` (${m.unpriced} unpriced)` : ''}`,
+      )
       world.log(
-        `${calls} model call${calls === 1 ? '' : 's'}, $${usd.toFixed(4)}${unpriced > 0 ? ` (${unpriced} unpriced)` : ''}, ` +
+        `${spend.length === 0 ? '0 model calls' : spend.join(', ')}, ` +
           `${(median(latencies) / 1000).toFixed(1)}s median, ${(latencies.reduce((a, b) => a + b, 0) / 1000).toFixed(1)}s total`,
       )
       const path = join(outDir, 'allure-results')
