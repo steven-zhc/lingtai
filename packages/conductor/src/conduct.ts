@@ -299,6 +299,7 @@ import { fixBriefParts, grantedAdviceFromState } from './fix.ts'
 import { flakyPortOf, verifyFlakyPortOf } from './flaky-port.ts'
 import { causeIn, chosenIn, judgePrompt, judgePromptParts } from './judge-agent.ts'
 import { type Declared, judgeDeclaredAt } from './judge.ts'
+import { acceptanceSubject, makeKeep, makeWhoWrote } from './keep-port.ts'
 import {
   commitWipExceptPlanted,
   keptRunPort,
@@ -363,7 +364,7 @@ import {
   type SplitChildBrief,
 } from './ticket/commands.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
-import { readScriptIn } from './verify-script.ts'
+import { readExampleIn, readScriptIn } from './verify-script.ts'
 
 /** How many times a person asked for `RedoStep` on `runId`'s waits: one summand of a rerun's dispatch suffix (#1218). */
 /** The releases of `runId` that each started a rerun of it: an account limit's lift and a redo a stop interrupted (#1398). */
@@ -4634,51 +4635,35 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * that then failed is `notKept`, because the evidence says *committed to the
        * branch* and that has to be true where it says it.
        */
-      const keep = (spec: { readonly path: string; readonly document: string }): Effect.Effect<KeptAnswer> =>
-        Effect.gen(function* () {
-          const at = join(cwd, spec.path)
-          const written = yield* Effect.result(
+      // Lifted into `keep-port.ts` (#1646), so a test can reach what it commits: the argv is the claim.
+      const writeInWorktree = (path: string, text: string) =>
+        Effect.map(
+          Effect.result(
             Effect.tryPromise({
               try: () =>
-                mkdir(dirname(at), { recursive: true }).then(() =>
-                  writeFile(at, spec.document.endsWith('\n') ? spec.document : `${spec.document}\n`, 'utf8'),
+                mkdir(dirname(join(cwd, path)), { recursive: true }).then(() =>
+                  writeFile(join(cwd, path), text, 'utf8'),
                 ),
               catch: (error) => error as Error,
             }),
-          )
-          if (Result.isFailure(written)) return { notKept: written.failure.message }
-
-          // `-f`, so a project whose own `.gitignore` covers the path it asked for
-          // is told by `git add` rather than by a note that silently never landed:
-          // a plain `git add --` answers *the following paths are ignored* and
-          // exits 0, and this keep would then report a commit it did not make.
-          // Narrow by construction — the argument is the one path just written,
-          // and `--only` below keeps the commit to it too.
-          const added = yield* gitAskedEffect(['add', '-f', '--', spec.path])
-          if (Result.isFailure(added)) return { notKept: `git add refused it: ${added.failure.detail}` }
-          // `--quiet` implies `--exit-code`, so a *right* here is *nothing staged*
-          // and a left is a difference to commit — the one place in this file where
-          // the failing branch is the ordinary one.
-          const staged = yield* gitAskedEffect(['diff', '--cached', '--quiet', '--', spec.path])
-          if (Result.isFailure(staged)) {
-            // `--only`, so a commit at `design` cannot pick up anything else the
-            // worktree happens to be holding: what this action is answering for is
-            // the one path it wrote.
-            const committed = yield* gitAskedEffect([
-              'commit',
-              '-m',
-              `docs(design): the shape for #${options.issue}`,
-              '--only',
-              '--',
-              spec.path,
-            ])
-            if (Result.isFailure(committed)) {
-              return { notKept: `git commit refused it: ${committed.failure.detail}` }
-            }
-          }
-          const head = yield* gitAskedEffect(['rev-parse', 'HEAD'])
-          return Result.isFailure(head) ? { at: spec.path } : { at: spec.path, head: head.success }
-        })
+          ),
+          (written) =>
+            Result.isFailure(written) ? Result.fail({ detail: written.failure.message }) : Result.succeed(undefined),
+        )
+      const keep = (spec: { readonly path: string; readonly document: string }): Effect.Effect<KeptAnswer> =>
+        makeKeep({
+          git: gitAskedEffect,
+          write: writeInWorktree,
+          message: `docs(design): the shape for #${options.issue}`,
+        })(spec)
+      /** The `acceptance:` at `design`: its own subject, a dirty path refused, and who wrote a path last (#1646). */
+      const keepScript = makeKeep({
+        git: gitAskedEffect,
+        write: writeInWorktree,
+        message: acceptanceSubject(String(options.issue)),
+        guardDirty: true,
+      })
+      const whoWroteScript = makeWhoWrote(gitAskedEffect, String(options.issue))
 
       /**
        * `keptRun` — the git a `run:` at `implement` needs, in its own module so
@@ -4894,6 +4879,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // placeholder a `file:` path expands and the one a `prompt:` expands are
         // one number (`#310`).
         file: { keep, issue },
+        // The acceptance script at `design` (0132 §7, #1646): kept alone, under its own subject, by the recipe's own
+        // `verify.scripts`, from the example and the seeds the recipe names.
+        acceptance: {
+          keep: keepScript,
+          whoWrote: whoWroteScript,
+          scripts: verifyOf(recipe).scripts,
+          example: () => readExampleIn(cwd, verifyOf(recipe).example),
+          seeds: Object.entries(verifyOf(recipe).environments).map(([name, env]) => ({ name, seed: env.seed ?? null })),
+        },
         // The ninth, and the other end of the eighth: `implement`'s
         // `file-brief:` action reads the design back through this (0069 §4,
         // `#301`). Its own row rather than a field on `file` above, because the

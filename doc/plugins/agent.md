@@ -106,7 +106,7 @@ ceiling of 150 (*a step may only narrow it*); `limits: { rounds: 2 }`
 
 ## Related
 
-- [`plugins/index.md`](index.md) — the fourteen, and which step each serves.
+- [`plugins/index.md`](index.md) — the sixteen, and which step each serves.
 - [`judge.md`](judge.md) — answering a `findings` refusal at `proposed` with an agent.
 - [`human.md`](human.md) — holding at `proposed` for a person instead.
 - [`reference.md`](../reference.md) — the recipe's fields, `runtime.limits` and the prompt placeholders.

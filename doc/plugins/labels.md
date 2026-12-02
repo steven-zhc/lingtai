@@ -80,6 +80,6 @@ recipe resolves — before a worktree, before an agent, before any money.
 ## Related
 
 - [`close.md`](close.md), [`refs.md`](refs.md) — the other two effects at `end`.
-- [`plugins/index.md`](index.md) — the fourteen, and which step each serves.
+- [`plugins/index.md`](index.md) — the sixteen, and which step each serves.
 - [writing-a-plugin.md](../writing-a-plugin.md) — authoring one, rather than
   declaring one.

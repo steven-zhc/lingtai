@@ -9,6 +9,12 @@ import { join } from 'node:path'
 import type { VerifyScriptRead } from '@lingtai/actions'
 import { Effect } from 'effect'
 
+/** The text of the recipe's `verify.example`, or null where it is not there or cannot be read (#1646). */
+export const readExampleIn = (worktree: string, path: string): Effect.Effect<string | null> =>
+  Effect.tryPromise({ try: () => readFile(join(worktree, path), 'utf8'), catch: () => null }).pipe(
+    Effect.catch(() => Effect.succeed(null)),
+  )
+
 export const readScriptIn = (worktree: string, path: string): Effect.Effect<VerifyScriptRead> =>
   Effect.tryPromise({
     try: () => readFile(join(worktree, path), 'utf8'),

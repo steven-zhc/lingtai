@@ -16,6 +16,7 @@ export function runtimesOf(recipe: Pick<ResolvedRecipe['recipe'], 'runtime' | 's
   for (const actions of Object.values(recipe.steps)) {
     for (const action of actions) {
       if ('agent' in action) seen.add(action.agent)
+      else if ('acceptance' in action) seen.add(action.acceptance)
       else if ('judge' in action && !isBuiltInJudge(action.judge)) seen.add(action.judge)
     }
   }

@@ -174,6 +174,7 @@ const ACTION: Record<ActionKind, StepAction> = {
   judge: { name: 'the lines or the approach', judge: 'same-worktree', when: 'findings' },
   backlog: { name: 'the minors', backlog: 'minor' },
   verify: { name: 'acceptance', verify: 'web' },
+  acceptance: { name: 'script', acceptance: 'claude-code' },
 }
 
 /** One finding of a given severity, with a scenario, so only the severity varies. */
@@ -227,6 +228,13 @@ const EVERY_DEP: ActionDeps = {
   queue: { take: async () => ({ taken: { ticketId: 'ticket-nowhere-1', kind: 'bug' } }) },
   work: { work: async () => ({ committed: '0'.repeat(40) }) },
   file: { keep: async () => ({ at: 'doc/design/x.md' }), issue: async () => ({ ref: '310' }) },
+  acceptance: {
+    keep: async () => ({ at: 'e2e/tickets/1.md' }),
+    whoWrote: async () => ({ _tag: 'nobody' }),
+    scripts: 'e2e/tickets/{{issue}}.md',
+    example: async () => null,
+    seeds: [],
+  },
   fileBrief: { read: async () => ({ document: 'the shape' }) },
   // The eleventh, and `implement`'s own: a `run:` there commits through this
   // rather than merely judging (`#390`). Built, never run — same as every
@@ -872,12 +880,14 @@ describe('every step × kind cell runs or refuses', () => {
    * something rather than to give a step its first plugin.
    *
    * **Twenty-two since `verify:`** (`#1648`), the second plugin at `build`.
+   *
+   * **Twenty-three since `acceptance:`** (`#1646`), the third plugin at `design`.
    */
-  it('runs twenty-two of the hundred and fifty cells and refuses a hundred and twenty-eight', () => {
+  it('runs twenty-three of the hundred and sixty cells and refuses a hundred and thirty-seven', () => {
     const cellsThatRun = STEPS.flatMap((step) => PLUGINS.filter((plugin) => servesStep(plugin, step)))
-    expect(STEPS.length * PLUGINS.length).toBe(150)
-    expect(cellsThatRun).toHaveLength(22)
-    expect(STEPS.length * PLUGINS.length - cellsThatRun.length).toBe(128)
+    expect(STEPS.length * PLUGINS.length).toBe(160)
+    expect(cellsThatRun).toHaveLength(23)
+    expect(STEPS.length * PLUGINS.length - cellsThatRun.length).toBe(137)
 
     // The two classes the header decomposes the refusals into, and their overlap.
     const stepsNobodyImplements = STEPS.filter((step) => PLUGINS.every((plugin) => !servesStep(plugin, step)))

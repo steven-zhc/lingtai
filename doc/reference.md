@@ -1193,10 +1193,10 @@ English one, there is a row to put it in and three numbers that must agree.
 | file | token | of which English | the sentence |
 |---|---|---|---|
 
-## gate action — 15 keys, of which 5 produce a verdict
+## gate action — 16 keys, of which 5 produce a verdict
 
 What runs at a point. Source: `PLUGINS` and `kindOfAction` in
-`packages/recipe/src/recipe.ts`, each of the fifteen declared with
+`packages/recipe/src/recipe.ts`, each of the sixteen declared with
 `definePlugin` from `plugin.ts`.
 
 **Each one owns its schema and validates its own fields**
@@ -1214,7 +1214,7 @@ that stopped at the first bad field would make a person fix one thing per
 attempt, which is [#222](https://github.com/steven-zhc/lingtai/issues/222)'s
 lesson about the build step applied to configuration.
 
-A field may be marked `no_log`, and **none of the fifteen is today**: every field
+A field may be marked `no_log`, and **none of the sixteen is today**: every field
 they have is a name, a command, a prompt, a runtime, a model, a glob, a path, a
 branch, a strategy, a label, a flag,
 a severity or a GitHub login — and a login is not a credential, which is the distinction

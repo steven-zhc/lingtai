@@ -88,6 +88,6 @@ agent, before any money.
 ## Related
 
 - [`close.md`](close.md), [`labels.md`](labels.md) — the other two effects at `end`.
-- [`plugins/index.md`](index.md) — the fourteen, and which step each serves.
+- [`plugins/index.md`](index.md) — the sixteen, and which step each serves.
 - [writing-a-plugin.md](../writing-a-plugin.md) — authoring one, rather than
   declaring one.

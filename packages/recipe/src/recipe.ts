@@ -1562,6 +1562,26 @@ export const verifyPlugin = definePlugin('verify', {
   at: { build: notBuiltYet },
 })
 
+/**
+ * **Has an agent write the ticket's acceptance script from its body, and commits it alone** (0132 §7, #1646).
+ *
+ * `acceptance: claude-code` at `design` hands the ticket's body, the recipe's `verify.example` and the seed
+ * paths to the runtime, parses its answer as a script, and commits it at `verify.scripts` before `implement`
+ * starts. **A script a person already wrote is kept as it is** and no agent runs. It needs a `verify:` block:
+ * without one there is no path to commit to.
+ *
+ * It yields a design for `Asked` and for an unreadable answer, but **never returns a `document`**: the
+ * drafter's is what `implement` is briefed with. `replay: 'safe'`: a redone `design` writes the same path.
+ */
+export const acceptancePlugin = definePlugin('acceptance', {
+  replay: 'safe',
+  fields: {
+    /** The runtime that writes the script — the same enum as `agent:`. */
+    acceptance: RuntimeId,
+  },
+  at: { design: notBuiltYet },
+})
+
 export const PLUGINS = [
   runPlugin,
   agentPlugin,
@@ -1578,6 +1598,7 @@ export const PLUGINS = [
   judgePlugin,
   backlogPlugin,
   verifyPlugin,
+  acceptancePlugin,
 ] as const
 
 /**
@@ -1613,6 +1634,7 @@ export const StepAction = z.union([
   judgePlugin.schema,
   backlogPlugin.schema,
   verifyPlugin.schema,
+  acceptancePlugin.schema,
 ])
 export type StepAction = z.infer<typeof StepAction>
 
@@ -1793,6 +1815,12 @@ const ONLY_ADMIT_CUTS =
 const ONLY_BUILD_RUNS_THE_SCRIPT =
   "the ticket's acceptance script is run against the change as built, once the `run:` checks beside it have " +
   'passed, and that is `build` — a refusal there buys a fix round, which no other step does for a script'
+
+/** Why an `acceptance:` is not legal anywhere but `design` (#1646). */
+const ONLY_DESIGN_WRITES_THE_SCRIPT =
+  "the ticket's acceptance script is written from its body before any code, so that what it checks is what " +
+  'the ticket asked for rather than what was built, and that is `design` — after `implement` the author of the ' +
+  'change would be writing its own test'
 
 /**
  * **Why a `queue:` belongs at `claim` and nowhere else** — `ONLY_ADMIT_CUTS`'s
@@ -2162,6 +2190,7 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (kind === 'worktree') return ONLY_ADMIT_CUTS
   if (kind === 'queue') return ONLY_CLAIM_TAKES
   if (kind === 'verify') return ONLY_BUILD_RUNS_THE_SCRIPT
+  if (kind === 'acceptance') return ONLY_DESIGN_WRITES_THE_SCRIPT
   if (kind === 'file') return ONLY_DESIGN_KEEPS
   if (kind === 'file-brief') return ONLY_IMPLEMENT_READS_IT_BACK
   // Before the step branches and not after them, for `judge:`'s reason (`#270`):
@@ -2214,9 +2243,10 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (step === 'design') {
     return (
       '`design` produces a document before any code, or nothing, which is an answer (0058 §3), so the ' +
-      'two plugins it carries are the one that can write one — `agent:`, which is the key `agentPlugin` ' +
-      'declares there, and at this step it drafts rather than reviews — and the one that keeps it, ' +
-      '`file:`, which writes it to a path and returns that path as the locator. No code has been written when ' +
+      'three plugins it carries are the one that can write one — `agent:`, which is the key `agentPlugin` ' +
+      'declares there, and at this step it drafts rather than reviews — the one that keeps it, ' +
+      '`file:`, which writes it to a path and returns that path as the locator, and the one that writes ' +
+      "the ticket's acceptance script, `acceptance:`, which commits it at `verify.scripts`. No code has been written when " +
       'this step runs, so a command has no diff to check and belongs at `build`, a cold read of one is ' +
       '`review`, and a glob has no file list to match. A hold is the one that reads as though it would ' +
       'work: a question about a change is a question about a change that exists, and `proposed:` is ' +
@@ -3593,6 +3623,7 @@ export const Recipe = z
         }
         const named = [
           'agent' in action && typeof action.agent === 'string' ? ['agent', action.agent] : null,
+          'acceptance' in action && typeof action.acceptance === 'string' ? ['acceptance', action.acceptance] : null,
           'judge' in action && typeof action.judge === 'string' ? ['judge', action.judge] : null,
         ]
         for (const [key, value] of named.flatMap((n) => (n ? [n] : []))) {
@@ -3611,6 +3642,12 @@ export const Recipe = z
               )
             }
           }
+        }
+        if ('acceptance' in action && recipe.verify === undefined) {
+          refuse(
+            `steps.${step}'s "${action.name}" names \`acceptance: ${action.acceptance}\` — but the recipe has no ` +
+              '`verify:` block, so there is no `verify.scripts` path to commit the script to (0132 §7)',
+          )
         }
         if ('verify' in action) {
           const declared = Object.keys(recipe.verify?.environments ?? {})

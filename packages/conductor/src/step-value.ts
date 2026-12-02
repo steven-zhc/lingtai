@@ -8,12 +8,20 @@ export function valueOfStep(data: unknown, action: string, field: 'evidence' | '
   const actions = (data as { outcome?: { actions?: unknown } } | null)?.outcome?.actions
   if (!Array.isArray(actions)) return undefined
   const found = actions.find((a) => (a as { name?: unknown } | null)?.name === action) as
-    | { evidence?: unknown; yields?: unknown; result?: { _tag?: unknown; design?: { document?: unknown } } }
+    | {
+        evidence?: unknown
+        plugin?: unknown
+        yields?: unknown
+        result?: { _tag?: unknown; design?: { document?: unknown } }
+      }
     | undefined
   if (found === undefined) return undefined
   if (field === 'evidence') return typeof found.evidence === 'string' ? found.evidence : undefined
   const document =
-    found.yields === 'design' && found.result?._tag === 'Drafted' ? found.result.design?.document : undefined
+    // An `acceptance:` yields `design` but holds a script, never a document (#1646).
+    found.yields === 'design' && found.plugin !== 'acceptance' && found.result?._tag === 'Drafted'
+      ? found.result.design?.document
+      : undefined
   return typeof document === 'string' ? document : undefined
 }
 
