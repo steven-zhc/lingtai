@@ -1457,7 +1457,8 @@ describe('what a pending page cannot lose or hide', () => {
     // Only what GitHub knows waits.
     expect(html).toContain('class="skeleton"')
     expect(out.replace(/<footer[\s\S]*<\/footer>/, '')).not.toContain('class="skeleton"')
-    expect(out).toContain('/p/lingtai/ticket/147?whole=1')
+    // The ticket's events are the log's too: their link is drawn at once.
+    expect(out).toContain('/p/lingtai/ticket/147?events=1')
   })
 
   it('sizes the opening placeholder from the body recorded at claim, never from GitHub', () => {

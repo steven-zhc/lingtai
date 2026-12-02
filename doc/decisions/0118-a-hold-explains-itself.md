@@ -360,12 +360,12 @@ which kind a wait was got inferred again in each place that needed it, from
      says what stopped and why — and the rail and its line are the whole of
      where it is. Evidence a person needs and triage does not carry, such as a
      conflict's paths, still shows.
-   - **The record is one tab per subject: Ticket, then each attempt, newest
-     first.** An attempt's tab is named `Attempt N` whether or not there are
-     others. The three newest attempts have tabs, and so do the attempt being
+   - **The record is one tab per attempt, newest first, and is absent where
+     there is no attempt.** An attempt's tab is named `Attempt N` whether or not
+     there are others. The three newest attempts have tabs, and so do the attempt being
      decided on and the one open; the rest are listed under one *earlier
      attempts* control. The tab that opens is the attempt the
-     panel above points at (`deciding`), else the newest attempt, else Ticket.
+     panel above points at (`deciding`), else the newest attempt.
      Each tab is addressed by the URL, so a link opens it and the page works
      without JavaScript.
      - **An attempt's tab is always in the same order:** one summary line (its
@@ -375,11 +375,25 @@ which kind a wait was got inferred again in each place that needed it, from
        this is the attempt a person is deciding on, the wait's reasoning
        (what was done and the recommendation, whole); then **Changes**,
        **Prompt**, **Recipe**, **Run log** and **Events**, each closed.
-     - **The Ticket tab** is the issue as GitHub has it (title, labels, the
-       whole body), then the ticket stream's own events.
-     - **Only the open tab is sent.** Another tab is read when it is opened,
-       so what the page costs grows with one attempt, not with how many there
-       were.
+       **Recipe** carries the sandbox the attempt ran in: what each run could
+       reach and what it was refused, from that attempt's own stream. A sandbox
+       that cannot be read is said inside Recipe, and the rest of the tab is
+       drawn.
+     - **The whole ticket and the ticket's events open in the right column.**
+       *The whole ticket* is the issue as GitHub has it (title, labels, the
+       whole body); *Events* is the ticket stream's own events. Each is a link
+       that adds `?whole=1` or `?events=1` to the page's address, closed
+       until followed, and each is read only when it is open. The stream is
+       folded for the page either way; what an open panel adds is turning it
+       into rows, and, for the whole ticket, GitHub's answer, which the page
+       already awaits. A GitHub failure is said where the body would be.
+       An address that opened the Ticket or Sandbox tab (`…/history`,
+       `…/history?events=1`, `…/sandbox?attempt=k`) is redirected to the panel
+       or the Recipe it became.
+     - **Only what is open is sent.** Another tab, and each of the two panels,
+       is read when it is opened, so what the page costs grows with one
+       attempt and the panels opened, not with how many attempts there were or
+       how long the ticket's history is.
      - **Nothing is shown twice.** Each attempt's facts are in its own tab
        only, and an event is shown as its sentence, with its type and fields
        one click further, never the raw payload beside documents drawn from it.
