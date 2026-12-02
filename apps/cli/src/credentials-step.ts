@@ -151,8 +151,7 @@ export const liveCredentialsStep = (
             const s = claudeStateOf(files)
             return 'unreadable' in s ? { unknown: s.unreadable } : s.usable ? 'set' : 'missing'
           }),
-        flow: (w) =>
-          claudeTokenFlow({ ...w, ...files, run: liveSetupTokenRun(), interactive: base.interactive }),
+        flow: (w) => claudeTokenFlow({ ...w, ...files, run: liveSetupTokenRun(), interactive: base.interactive }),
       },
       copilot: {
         state: () =>
@@ -171,9 +170,8 @@ export const liveCredentialsStep = (
           ).pipe(
             // `did-not-start` and `not-installed` are unknown, never signed out: doctor's runtime row speaks for them.
             // The empty sentence says nothing: the card has nothing to add to what the doctor row says.
-            Effect.map(
-              (s): CredentialState =>
-                s.state === 'signed-in' ? 'set' : s.state === 'signed-out' ? 'missing' : { unknown: '' },
+            Effect.map((s): CredentialState =>
+              s.state === 'signed-in' ? 'set' : s.state === 'signed-out' ? 'missing' : { unknown: '' },
             ),
           ),
         flow: (w) =>
@@ -183,9 +181,7 @@ export const liveCredentialsStep = (
             status: () =>
               codexAuthEffect(
                 'codex',
-                Object.fromEntries(
-                  Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string'),
-                ),
+                Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string')),
               ),
             login: liveCodexLogin,
           }),

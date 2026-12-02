@@ -208,6 +208,48 @@ describe('addFlow at a TTY asks the project and recipe questions, and nothing be
   })
 })
 
+describe('a local add offers the credentials once the recipe is written and the project registered (#1613)', () => {
+  it('the offer is made after the recipe is on disk and after register, and is handed the recipe and the flags', async () => {
+    const { world, logged } = ttyHarness()
+    const order: string[] = []
+    const register = world.project.register
+    world.project.register = (payload) => {
+      order.push('register')
+      return register(payload)
+    }
+    let recipeAtOffer: string | null = null
+    let handed: unknown
+    world.project.credentials = (recipe, flags) =>
+      Effect.gen(function* () {
+        order.push('offer')
+        recipeAtOffer = yield* Effect.promise(async () => world.project.files.read(recipePath('repo', HOME)))
+        handed = { agent: recipe.runtime.agent, flags }
+        logged.push('<offer>')
+      })
+    expect(await addFlow(flagsFromArgv(['--mode', 'solo']), world)).toBe(0)
+    expect(order).toEqual(['register', 'offer'])
+    expect(recipeAtOffer).toMatch(/agent:\s*claude-code/)
+    expect(handed).toMatchObject({ agent: 'claude-code', flags: { mode: 'solo' } })
+    // Before the card, which is where doctor reads what is still missing.
+    const text = logged.join('\n')
+    expect(text.indexOf('<offer>')).toBeLessThan(text.indexOf('add  repo'))
+  })
+
+  it('a Ctrl+C in the offer keeps the recipe and the registration, and the add stops with that error', async () => {
+    const { world } = ttyHarness()
+    let registered = 0
+    const register = world.project.register
+    world.project.register = (payload) => {
+      registered += 1
+      return register(payload)
+    }
+    world.project.credentials = () => Effect.fail(new Error('interrupted at the token'))
+    await expect(addFlow(flagsFromArgv(['--mode', 'solo']), world)).rejects.toThrow('interrupted at the token')
+    expect(registered).toBe(1)
+    expect(await world.project.files.read(recipePath('repo', HOME))).not.toBeNull()
+  })
+})
+
 describe('add <a directory> names the --local command (#1537)', () => {
   const run = async (positional: string, isDirectory: (path: string) => Effect.Effect<boolean>) => {
     const h = ttyHarness()

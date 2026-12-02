@@ -34,7 +34,7 @@ import { makePersonalBranch as sharedMakePersonalBranch } from '@lingtai/conduct
 import { alreadyOnboarded, choose, type Choice, refusalLines } from '@lingtai/conductor/pick-repository'
 import { sandboxHostHere } from '@lingtai/conductor/projects'
 import { liveHistoryEffect } from '@lingtai/conductor/ticket-history'
-import { codexTextConfig, githubApp, githubAuthKind, githubClientAuth, hasGitHubApp, stateDir } from '@lingtai/env'
+import { codexTextConfig, githubApp, githubAuthKind, githubClientAuth, hasGitHubApp } from '@lingtai/env'
 import {
   createGitHubClient,
   type GitHubClient,
@@ -46,7 +46,7 @@ import {
   parseSlug,
 } from '@lingtai/github'
 import { defaultStore, draftRecipe, listPrs, recipePath } from '@lingtai/project'
-import { type Recipe, type RecipeChange, resolveSource, ticketSourceOf } from '@lingtai/recipe'
+import { type RecipeChange, resolveSource, ticketSourceOf } from '@lingtai/recipe'
 import { attemptsAtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import {
   type Answers,
@@ -65,14 +65,13 @@ import {
   summariseRecipe,
 } from '@lingtai/setup'
 import { askRuntimesEffect, proposeSetup, type RuntimeFound } from '@lingtai/setup'
-import { previewSetup } from '@lingtai/setup'
 import { SAID, ENV_PLANT_AT } from '@lingtai/setup'
 import { Effect } from 'effect'
 
 import { checkAppEffect } from './app-check.ts'
 import { lift, recovering } from './exit.ts'
 import { livePickerEffect } from './first-project.ts'
-import { type GithubAuthAnswer, liveMachineText } from './github-auth.ts'
+import type { GithubAuthAnswer } from './github-auth.ts'
 import { githubEntryFor, liveMachineWorld } from './machine-askers.ts'
 import { projectAskers, liveTrialPort } from './project-askers.ts'
 import { changedOf, fetchedRates, toolOnPath } from './project-support.ts'

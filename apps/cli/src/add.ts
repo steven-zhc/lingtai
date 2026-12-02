@@ -691,7 +691,7 @@ export function githubRow(reach: GithubReach): string {
 export function liveAddWorld(): AddWorld {
   return {
     configuredCeiling: () => machineDayCeiling(),
-    machine: (recipe) =>
+    machine: () =>
       Effect.suspend(() =>
         machineSnapshotRows(
           machineSetup(
@@ -701,7 +701,6 @@ export function liveAddWorld(): AddWorld {
             ),
             { githubRequired: false },
           ).ports,
-          recipe,
         ),
       ),
     project: liveFirstProjectWorld({ ask: liveAsk, spin: liveSpin, log: liveFrame.log }),

@@ -32,7 +32,9 @@ export interface CopilotTokenWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
 const COPILOT_TOKEN_URL = sandboxFactsOf('copilot')?.credentialSteps?.url ?? ''
 
 /** `copilotTokenState` over this world's file; a read that threw is `unreadable`, never *not set*. */
-export const stateOf = (world: Pick<CopilotTokenWorld, 'machine' | 'path' | 'env'>): ReturnType<typeof copilotTokenState> => {
+export const stateOf = (
+  world: Pick<CopilotTokenWorld, 'machine' | 'path' | 'env'>,
+): ReturnType<typeof copilotTokenState> => {
   try {
     return copilotTokenState(world.env, world.path, world.machine.read(world.path))
   } catch {

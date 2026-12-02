@@ -405,12 +405,8 @@ export function savedPhrases(list: readonly SetupQuestion<RunContext>[], entries
   })
 }
 
-/**
- * Observes the machine list without answering or writing any question (the `add` card). The token's row differs from
- * `init`'s: nobody was asked, so it is never `skipped` — it says `set`, says what sets one where a recipe needs it and
- * none is set, and is left out where no recipe needs one. `draft` is the recipe `add` has just made.
- */
-export function machineSnapshotRows(ports: MachinePorts, draft?: Recipe): Effect.Effect<SetupRow[], unknown> {
+/** Observes the machine list without answering or writing any question (the `add` card). */
+export function machineSnapshotRows(ports: MachinePorts): Effect.Effect<SetupRow[], unknown> {
   const list = machineQuestions(ports, { githubRequired: false })
   return Effect.gen(function* () {
     const entries: Entry[] = []

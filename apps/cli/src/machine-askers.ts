@@ -7,7 +7,6 @@
 import { join } from 'node:path'
 
 import {
-  claudeTokenState,
   machineDayCeiling,
   machineFileFrom,
   redactUrl,
@@ -16,10 +15,7 @@ import {
   githubAuthElectionFrom,
 } from '@lingtai/env'
 import type { SchemaOutcome } from '@lingtai/event-store/schema'
-import type { EventStore } from '@lingtai/event-store/store'
 import type { GhRun, GhStatus } from '@lingtai/github'
-import { loadAllProjectsEffect, recipePath, recipeText } from '@lingtai/project'
-import { resolveSource, type Recipe } from '@lingtai/recipe'
 import {
   type Asker,
   type MachinePorts,
