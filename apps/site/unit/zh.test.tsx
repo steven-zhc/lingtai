@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Bar, Foot, LangNotice } from '@/app/chrome'
 import { docStaticParams } from '@/app/docs/doc-page'
 import { HomePage } from '@/app/home'
+import { onArrival } from '@/app/lang-switch'
 import { RootHtml, SITE_METADATA } from '@/app/root'
 import { sitemapPages, withTwins } from '@/app/sitemap'
 import { isBilingual, servable, slugOf } from '@/lib/docs'
@@ -82,7 +83,7 @@ describe('the chrome in Chinese', () => {
   })
 
   it('switches to the English twin, and the English bar to the Chinese one', () => {
-    expect(bar).toMatch(/<a href="\/docs\/tutorial\/"[^>]*>English<\/a>/)
+    expect(bar).toMatch(/<a href="\/docs\/tutorial\/\?lang=en"[^>]*>English<\/a>/)
     expect(renderToStaticMarkup(<Bar lang="en" here="/docs/tutorial/" />)).toMatch(
       /<a href="\/zh\/docs\/tutorial\/"[^>]*>中文<\/a>/,
     )
@@ -116,11 +117,21 @@ describe('the front page twin', () => {
     for (const slug of ['safety', 'team', 'tutorial', 'requirements']) expect(zh).toContain(`href="/zh/docs/${slug}/"`)
   })
 
-  it('the English-page link records English, so the front page does not send the reader back', () => {
+  it('the English-page link carries the choice in the link, so any way of opening it records English', () => {
     const html = renderToStaticMarkup(<LangNotice lang="zh" kind="pending" english="/" />)
-    expect(html).toContain('href="/"')
-    // The link is the client component that writes `en` on click.
-    expect(html).toContain('hrefLang="en"')
+    expect(html).toContain('href="/?lang=en"')
+    // Arriving through it stores `en` instead of redirecting, whatever was stored.
+    expect(onArrival('/', '?lang=en', 'zh')).toEqual({ store: 'en' })
+    expect(renderToStaticMarkup(<Bar lang="zh" here="/docs/tutorial/" />)).toContain('href="/docs/tutorial/?lang=en"')
+  })
+})
+
+describe('what an English page does on arrival', () => {
+  it('sends a stored zh from / only, and never when the link said en', () => {
+    expect(onArrival('/', '', 'zh')).toEqual({ redirect: '/zh/' })
+    expect(onArrival('/docs/tutorial/', '', 'zh')).toEqual({})
+    expect(onArrival('/', '', null)).toEqual({})
+    expect(onArrival('/', '?lang=en', 'zh').redirect).toBeUndefined()
   })
 })
 
@@ -134,7 +145,7 @@ describe('which line a /zh/ page shows', () => {
 
   it('says the right sentence', () => {
     expect(renderToStaticMarkup(<LangNotice lang="zh" kind="pending" english="/docs/tutorial/" />)).toContain(
-      'href="/docs/tutorial/"',
+      'href="/docs/tutorial/?lang=en"',
     )
     expect(renderToStaticMarkup(<LangNotice lang="zh" kind="english-only" english={null} />)).toContain(
       '本页只有英文版。',
