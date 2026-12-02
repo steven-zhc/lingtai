@@ -1584,6 +1584,13 @@ describe('the task page is two columns (0118 §2)', () => {
     expect(html.indexOf('data-column="left"')).toBeLessThan(html.indexOf('data-column="right"'))
   })
 
+  it("floors Discussion's height cap at the room its fixed parts need, so a short viewport scrolls instead of clipping Ask and Close", () => {
+    const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8')
+    expect(css).toMatch(
+      /\.tright \.sdiscussion > \.chat \{[^}]*max-height: max\(24rem, min\(36rem, calc\(100dvh - 10rem\)\)\)/,
+    )
+  })
+
   it('keeps the same tree around Discussion when a page moves from running to blocked', () => {
     const pathOf = (html: string) => {
       const at = html.indexOf('data-rank="discussion"')
