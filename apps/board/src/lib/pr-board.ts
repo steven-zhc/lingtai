@@ -18,6 +18,10 @@ import {
   prName,
   prStepRows,
   prWaitOf,
+  STEP_LABELS,
+  WAIT_WORDS,
+  failingChecks,
+  waitWord,
 } from '@lingtai/domain'
 import { type Recipe, callForPr, ceilingOf, modeOf, prDestinationOf, remoteOf } from '@lingtai/recipe'
 
@@ -163,40 +167,7 @@ export const SLIPS_SHOWN = 3
 /** Ended PRs (merged, or closed without merging) the Merged column shows: the most recent, and nothing older is read (#1422). */
 export const MERGED_SHOWN = 5
 
-/** What a person reads for each reason a PR waits. Typed on the enum, so a new reason is a type error here. */
-export const WAIT_WORDS: Record<WaitReason, string> = {
-  denied: 'push denied',
-  'branch-moved': 'branch moved',
-  'several-open': 'several pull requests open',
-  'draft-unsupported': 'drafts unsupported',
-  'ci-red': 'CI failed',
-  'ci-none-started': 'CI never started',
-  'ci-timeout': 'CI timed out',
-  'sync-conflict': 'conflicts with main',
-  'sync-red': 'build red',
-  'sync-unknown': 'could not tell',
-  'sync-rewritten': 'branch rewritten',
-  'sync-locked': 'conflicts, agent locked out',
-  'outside-conflict': 'conflicts with commits others pushed',
-  'outside-red': 'build red after merging commits others pushed',
-}
-
-/** What a person reads for each step of the PR conductor; a step this table does not know is shown by its id. */
-export const STEP_LABELS: Record<string, string> = {
-  sync: 'Bring main in',
-  outside: 'Merge what others pushed',
-  build: 'Build',
-  summary: 'Summary',
-  push: 'Push',
-  open: 'Open the draft PR',
-  ci: 'CI',
-  topup: 'Extend the summary',
-  ready: 'Ready for review',
-}
-
-/** A wait's word as a title: `sync-unknown` is said under the label of the step that recorded it, the rest as they are. */
-export const waitWord = (reason: WaitReason, step: string): string =>
-  reason === 'sync-unknown' ? `${STEP_LABELS[step] ?? step}: ${WAIT_WORDS[reason]}` : WAIT_WORDS[reason]
+export { WAIT_WORDS, STEP_LABELS, waitWord, failingChecks }
 
 const CI_WAITS: ReadonlySet<WaitReason> = new Set<WaitReason>(['ci-red', 'ci-none-started', 'ci-timeout'])
 
@@ -249,16 +220,6 @@ const shown = (all: readonly Slip[]): { slips: Slip[]; more: number } => ({
   slips: all.slice(-SLIPS_SHOWN),
   more: Math.max(0, all.length - SLIPS_SHOWN),
 })
-
-/** The failing checks of the last read, picked as `lingtai pr` picks them: the flagged rows, else any not passing or pending. */
-export function failingChecks(pr: PrState): readonly NonNullable<PrState['checks']>['checks'][number][] {
-  const read = pr.checks
-  if (read === null) return []
-  const flagged = read.checks.some((c) => c.failing === true)
-  return read.checks.filter((c) =>
-    flagged ? c.failing === true : !['success', 'neutral', 'skipped', 'queued', 'running'].includes(c.state),
-  )
-}
 
 /** The failing check's link, picked as `lingtai pr` picks it. */
 export function failingRun(pr: PrState): string | null {

@@ -39,6 +39,8 @@ import {
   ciFollowingTransition,
   checkedTransition,
   ciFailureReadTransition,
+  prFixOpeningTransition,
+  prFixOpenedTransition,
   ciRerunTransition,
   openedTransition,
   mergedTransition,
@@ -676,6 +678,26 @@ export const recordPrCiFailureRead = (
     project,
     n,
     (state) => ciFailureReadTransition(state, read),
+    (_state, appended) => appended,
+  )
+
+/** The pr-fix for the head is about to be opened. A head that has an entry appends nothing. */
+export const recordPrFixOpening = (project: string, n: number, opening: PayloadOf<'PrFixOpening'>, store: EventStore) =>
+  transitionPr(
+    store,
+    project,
+    n,
+    (state) => prFixOpeningTransition(state, opening),
+    (_state, appended) => appended,
+  )
+
+/** The pr-fix for the head exists. A head whose number is recorded appends nothing. */
+export const recordPrFixOpened = (project: string, n: number, opened: PayloadOf<'PrFixOpened'>, store: EventStore) =>
+  transitionPr(
+    store,
+    project,
+    n,
+    (state) => prFixOpenedTransition(state, opened),
     (_state, appended) => appended,
   )
 

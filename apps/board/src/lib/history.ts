@@ -569,6 +569,8 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
     const unread = checks.filter((c) => typeof c === 'object' && c !== null && 'unread' in c).length
     return `CI's failing checks on ${sha(d, 'headSha')} were read: ${checks.length - unread} of ${checks.length}`
   },
+  PrFixOpening: (d) => `A pr-fix ticket is being opened for the red head ${sha(d, 'headSha')}`,
+  PrFixOpened: (d) => `The pr-fix ticket for ${sha(d, 'headSha')} is #${need(d, 'issue')}`,
   PrOpened: (d, r) =>
     d['host'] === 'github'
       ? `The PR is in review on GitHub as #${need(d, 'number')}`
