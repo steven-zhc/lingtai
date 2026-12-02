@@ -1,0 +1,248 @@
+{
+  "loopback": true,
+  "platform": "darwin",
+  "ports": {
+    "env": 58517,
+    "other": 58518
+  },
+  "results": [
+    {
+      "name": "control: ENV unwrapped is reachable",
+      "ok": true,
+      "code": 0,
+      "ms": 35,
+      "out": "<!doctype html><title>ENV</title><h1>ENV</h1>\n200",
+      "err": "",
+      "refused": null,
+      "noProxy": null
+    },
+    {
+      "name": "A1 curl ENV 127.0.0.1, no addition",
+      "ok": true,
+      "code": 0,
+      "ms": 54,
+      "out": "<!doctype html><title>ENV</title><h1>ENV</h1>\n200",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "A2 curl ENV localhost, adds \"localhost\"",
+      "ok": true,
+      "code": 0,
+      "ms": 75,
+      "out": "<!doctype html><title>ENV</title><h1>ENV</h1>\n200",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "A3 tcp ENV, no addition",
+      "ok": true,
+      "code": 0,
+      "ms": 69,
+      "out": "connected",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "A4 tcp OTHER, no addition",
+      "ok": true,
+      "code": 0,
+      "ms": 86,
+      "out": "connected",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "B1 curl ENV via proxy, no addition",
+      "ok": true,
+      "code": 0,
+      "ms": 43,
+      "out": "Connection blocked by network allowlist\n\n403",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [
+          {
+            "host": "localhost",
+            "port": 58517,
+            "count": 1,
+            "firstAt": "2026-12-02T05:03:44.136Z",
+            "telemetry": false
+          }
+        ],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "B2 curl ENV via proxy, adds \"localhost:ENV\"",
+      "ok": true,
+      "code": 0,
+      "ms": 57,
+      "out": "<!doctype html><title>ENV</title><h1>ENV</h1>\n200",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "B3 curl OTHER via proxy, adds \"localhost:ENV\"",
+      "ok": true,
+      "code": 0,
+      "ms": 71,
+      "out": "Connection blocked by network allowlist\n\n403",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [
+          {
+            "host": "localhost",
+            "port": 58518,
+            "count": 1,
+            "firstAt": "2026-12-02T05:03:44.303Z",
+            "telemetry": false
+          }
+        ],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "B4 curl OTHER via proxy, adds \"localhost\"",
+      "ok": true,
+      "code": 0,
+      "ms": 56,
+      "out": "<!doctype html><title>OTHER</title><h1>OTHER</h1>\n200",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "B5 curl ENV as 127.0.0.1 via proxy, adds \"localhost:ENV\"",
+      "ok": true,
+      "code": 0,
+      "ms": 59,
+      "out": "Connection blocked by network allowlist\n\n403",
+      "err": "",
+      "refused": {
+        "kind": "entries",
+        "entries": [
+          {
+            "host": "127.0.0.1",
+            "port": 58517,
+            "count": 1,
+            "firstAt": "2026-12-02T05:03:44.438Z",
+            "telemetry": false
+          }
+        ],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "C1 chromium about:blank",
+      "ok": false,
+      "code": 1,
+      "ms": 860,
+      "out": "{\"ok\":false,\"error\":\"browserType.launch: Target page, context or browser has been closed Browser logs: \",\"ms\":254}",
+      "err": "2026-12-02T05:03:45.148Z pw:browser <launching> /Users/steven/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/tmp/claude/playwright_chromiumdev_profile-iVJrJ8 --remote-debugging-pipe --no-startup-window\n2026-12-02T05:03:45.154Z pw:browser <launched> pid=33438\n[1201/230345.298702:WARNING:net/dns/dns_config_service_posix.cc:198] Failed to read DnsConfig.\n[1201/230345.298829:FATAL:base/apple/mach_port_rendezvous_mac.cc:159] Check failed: kr == KERN_SUCCESS. bootstrap_check_in org.chromium.Chromium.MachPortRendezvousServer.33438: Permission denied (1100)\n2026-12-02T05:03:45.302Z pw:browser [pid=33438] <process did exit: exitCode=null, signal=SIGTRAP>\n2026-12-02T05:03:45.302Z pw:browser [pid=33438] starting temporary directories cleanup\n2026-12-02T05:03:45.303Z pw:browser [pid=33438] <gracefully close start>\n2026-12-02T05:03:45.303Z pw:browser [pid=33438] <kill>\n2026-12-02T05:03:45.303Z pw:browser [pid=33438] <skipped force kill spawnedProcess.killed=false processClosed=true>\n2026-12-02T05:03:45.304Z pw:browser [pid=33438] finished temporary directories cleanup\n2026-12-02T05:03:45.304Z pw:browser [pid=33438] <gracefully close end>",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "C2 chromium about:blank, --single-process",
+      "ok": true,
+      "code": 0,
+      "ms": 1177,
+      "out": "{\"ok\":true,\"status\":null,\"title\":\"\",\"ms\":274}",
+      "err": "2026-12-02T05:03:46.485Z pw:browser [pid=33614] starting temporary directories cleanup\n2026-12-02T05:03:46.492Z pw:browser [pid=33614] finished temporary directories cleanup\n2026-12-02T05:03:46.492Z pw:browser [pid=33614] <gracefully close end>",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "C3 chromium ENV direct, --single-process",
+      "ok": true,
+      "code": 0,
+      "ms": 1046,
+      "out": "{\"ok\":true,\"status\":200,\"title\":\"ENV\",\"ms\":397}",
+      "err": "2026-12-02T05:03:47.543Z pw:browser [pid=33632] starting temporary directories cleanup\n2026-12-02T05:03:47.558Z pw:browser [pid=33632] finished temporary directories cleanup\n2026-12-02T05:03:47.558Z pw:browser [pid=33632] <gracefully close end>",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "C4 chromium ENV via proxy, adds \"localhost:ENV\"",
+      "ok": true,
+      "code": 0,
+      "ms": 1282,
+      "out": "{\"ok\":true,\"status\":200,\"title\":\"ENV\",\"ms\":310}",
+      "err": "2026-12-02T05:03:48.853Z pw:browser [pid=33653] starting temporary directories cleanup\n2026-12-02T05:03:48.858Z pw:browser [pid=33653] finished temporary directories cleanup\n2026-12-02T05:03:48.858Z pw:browser [pid=33653] <gracefully close end>",
+      "refused": {
+        "kind": "entries",
+        "entries": [],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    },
+    {
+      "name": "C5 chromium OTHER via proxy, adds \"localhost:ENV\"",
+      "ok": true,
+      "code": 0,
+      "ms": 1094,
+      "out": "{\"ok\":true,\"status\":403,\"title\":\"\",\"ms\":368}",
+      "err": "2026-12-02T05:03:49.952Z pw:browser [pid=33673] starting temporary directories cleanup\n2026-12-02T05:03:49.970Z pw:browser [pid=33673] finished temporary directories cleanup\n2026-12-02T05:03:49.970Z pw:browser [pid=33673] <gracefully close end>",
+      "refused": {
+        "kind": "entries",
+        "entries": [
+          {
+            "host": "localhost",
+            "port": 58518,
+            "count": 1,
+            "firstAt": "2026-12-02T05:03:49.865Z",
+            "telemetry": false
+          }
+        ],
+        "complete": true
+      },
+      "noProxy": "localhost,127.0.0.1,::1,169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    }
+  ]
+}

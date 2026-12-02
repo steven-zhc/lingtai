@@ -1,6 +1,6 @@
 # 0125 — Setup is one module, and the terminal and the board are two inputs to it
 
-**Status** accepted · 2026-11-07 · amended 2026-11-30: add asks for the sandboxed Claude Code token only when its recipe needs one and none is set
+**Status** accepted · 2026-11-07 · amended 2026-12-01: init and add ask, after the recipe is written, for each missing credential its runtimes need (0.17)
 
 Setting up a project — detect what a repository is, propose a recipe, write it,
 register the project — is one module, `@lingtai/setup`. `lingtai add` and the
@@ -109,18 +109,38 @@ the repository ([0104](0104-the-recipe-is-the-pipeline.md) §1).
 9. **Setup is two ordered lists of questions: the machine's and the project's**
    (decided 2026-11-27).
    - **The machine list**: the store, how this machine reaches GitHub, the daily
-     spend ceiling, the sandboxed Claude Code token. **The project list**: where
+     spend ceiling. **The project list**: where
      the code is, solo or team, the working or personal branch, then the writer
-     and its model, the reviewer and its model, the sandbox and its hosts, the
+     and its model, the reviewer and its model, the discussion agent
+     ([0106](0106-a-role-keeps-its-powers-across-runtimes.md) §6), the sandbox and its hosts, the
      install command, the checks, the trial build, the ticket source and kinds,
      the landing, the limits.
    - `lingtai init` asks the machine list and then the project list; `lingtai add`
      asks the project list. No question is asked outside these two lists, and no
-     command keeps a copy of one. One machine question is also `add`'s
-     (amended 2026-11-30, round-4 acceptance K13): the sandboxed Claude Code
-     token, asked only when the recipe `add` has just written runs `claude-code`
-     sandboxed and no token is set, and never at a terminal that cannot answer;
-     with a token set it is not asked, and nothing offers to replace it.
+     command keeps a copy of one.
+   - **Then the credentials the recipe needs** (amended 2026-12-01, round-5
+     acceptance L6; built in 0.17). Once the recipe is written, `init` and `add`
+     alike ask, for each runtime it runs at a step whose credential is missing,
+     *set it up now?*, defaulting to yes, and on yes run that runtime's own flow
+     in the same terminal: `lingtai token claude` for a sandboxed `claude-code`
+     with no token, `lingtai token copilot` for `copilot` with no token (opening
+     GitHub's new fine-grained token page first, and saying which permission to
+     tick), `codex login` for a signed-out `codex`. A credential that is set is
+     not asked about, and nothing offers to replace it. A no, or a flow that
+     fails, leaves the card's `next` line naming the command. Never asked at a
+     terminal that cannot answer (§3). This replaces the sandboxed Claude Code
+     token as a machine question: it is asked here, where the recipe says
+     whether a run needs it.
+   - **Every credential flow says how to get the credential before it asks for
+     it**, because each runtime's is different. The steps are the runtime's
+     own, written once beside its profile, and are what `lingtai token <runtime>`
+     prints first, whether a person runs it or setup runs it for them: for
+     `copilot`, where the fine-grained token is made, which owner, which
+     account permission (Copilot Requests) and that no repository access is
+     needed, an expiry and what happens when it passes; for `claude-code`, that
+     `claude setup-token` opens a browser and needs a Claude subscription; for
+     `codex`, that `codex login` opens a browser. Doctor's row and the card's
+     `next` name the command and nothing more, so the steps live in one place.
    - **Every question has one default**: the value in force now — `config.yml` or
      the recipe, the environment winning where it overrides
      ([0117](0117-configuration-is-config-yml-and-the-environment.md)) — and the

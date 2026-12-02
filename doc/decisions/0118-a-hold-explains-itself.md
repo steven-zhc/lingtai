@@ -1,6 +1,6 @@
 # 0118 — Waiting on you: every wait says what kind it is, what is asked, and what each answer does
 
-**Status** accepted · 2026-10-07 · types settled 2026-10-12 with [0120](0120-a-reason-is-a-type.md) · §3 amended 2026-10-24 with tool-enabled Codex triage (#569) · §12 amended 2026-10-26 (#605) · 2026-11-17 with [0108](0108-a-refusal-buys-a-round.md)'s rewrite: triage answers a cause and the system acts on it, a wait stays open only for a spent bound, a question or a broken environment, the resolutions take 0108's action names, and a split is the system's
+**Status** accepted · 2026-10-07 · types settled 2026-10-12 with [0120](0120-a-reason-is-a-type.md) · §3 amended 2026-10-24 with tool-enabled Codex triage (#569) · §12 amended 2026-10-26 (#605) · 2026-11-17 with [0108](0108-a-refusal-buys-a-round.md)'s rewrite: triage answers a cause and the system acts on it, a wait stays open only for a spent bound, a question or a broken environment, the resolutions take 0108's action names, and a split is the system's · §2 amended 2026-12-02: the page is two columns, an attempt is chosen with a stepper, Discussion is the right column's last block
 
 An item in the Waiting lane is waiting on a person, so the page for it is the
 person's, and an item reaches it only for three things: a bound that is spent,
@@ -9,7 +9,8 @@ repair ([0108](0108-a-refusal-buys-a-round.md) §6). The page opens with the
 ticket itself (its title, triage's reading of what it wants, and the opening of
 the body, §2), then where the attempt stopped and what is left to spend (taken
 from the log, which costs nothing), then a triage band, then the resolutions,
-then the record. Triage is an agent the daemon runs when a wait is recorded. It
+then the record, on two columns: what happens on the left, the ticket and
+Discussion on the right. Triage is an agent the daemon runs when a wait is recorded. It
 names the cause, never an action; the system chooses the action from the cause
 by 0108 §6's table and, unless that action is to ask a person, carries it out
 and resolves the wait itself, leaving one line on the card saying what it did.
@@ -341,62 +342,71 @@ which kind a wait was got inferred again in each place that needed it, from
      failed) the wait's own default stands: `Approve` for `SignoffRequired`,
      `RedoStep` for `BudgetExhausted` and `AgentCrashed`, nothing elsewhere.
 
-2. **The page is in this order:** the ticket, where it is, triage, the resolutions,
-   the record.
+2. **The page is two columns under its title and facts line**
+   ([design/ticket-page-b.html](../design/ticket-page-b.html)). The left
+   column is what is happening and what happened: the state's own panel
+   (triage and the resolutions on a wait, the queued or running panel, §2's
+   frame below), then one attempt, chosen with a stepper, with its steps and
+   its record. The right column is the ticket's and does not change when
+   another attempt is chosen: the ticket, the ticket so far, where it is, and
+   Discussion, in that order. Where the window is too narrow for both, the
+   columns stack, left above right.
    - **The ticket** is its title, triage's one sentence of what the ticket
      wants when there is one, and a bounded reading of the issue's opening
      table when it follows this repository's Problem, Want, Fix and optional
-     Watch out style. Problem, Want and Watch out appear in that order before
-     the rail. An unrecognized table gets only the link to the complete issue;
-     no fields are inferred. The complete body is one click
-     away in the Ticket record. Triage's sentence is labelled as its reading,
-     never as the ticket's words, and is plain text. Where triage could not say
-     what the ticket wants, that is itself the wait's question.
-   - **Where it is** is the ten-step rail the board already draws, and one line
-     under it: what refused, the automatic refusal fixes spent, any human-granted
-     fixes and their spend, and the new attempts left. It is put together from the
-     log every time it is drawn, and never generated. Once triage has answered,
-     the stopping step's own sentence is not repeated above it — triage's panel
-     says what stopped and why — and the rail and its line are the whole of
-     where it is. Evidence a person needs and triage does not carry, such as a
-     conflict's paths, still shows.
-   - **The record is one tab per attempt, newest first, and is absent where
-     there is no attempt.** An attempt's tab is named `Attempt N` whether or not
-     there are others. The three newest attempts have tabs, and so do the attempt being
-     decided on and the one open; the rest are listed under one *earlier
-     attempts* control. The tab that opens is the attempt the
-     panel above points at (`deciding`), else the newest attempt.
-     Each tab is addressed by the URL, so a link opens it and the page works
-     without JavaScript.
-     - **An attempt's tab is always in the same order:** one summary line (its
-       outcome, turns, time, cost, the size of its diff and its date); the
-       reviewer's summary of the change, where there is one; its
-       steps, as the rail and one line per step with that step's verdict; where
-       this is the attempt a person is deciding on, the wait's reasoning
-       (what was done and the recommendation, whole); then **Changes**,
-       **Prompt**, **Recipe**, **Run log** and **Events**, each closed.
-       **Recipe** carries the sandbox the attempt ran in: what each run could
-       reach and what it was refused, from that attempt's own stream. A sandbox
-       that cannot be read is said inside Recipe, and the rest of the tab is
-       drawn.
-     - **The whole ticket and the ticket's events open in the right column.**
-       *The whole ticket* is the issue as GitHub has it (title, labels, the
-       whole body); *Events* is the ticket stream's own events. Each is a link
-       that adds `?whole=1` or `?events=1` to the page's address, closed
-       until followed, and each is read only when it is open. The stream is
-       folded for the page either way; what an open panel adds is turning it
-       into rows, and, for the whole ticket, GitHub's answer, which the page
-       already awaits. A GitHub failure is said where the body would be.
-       An address that opened the Ticket or Sandbox tab (`…/history`,
-       `…/history?events=1`, `…/sandbox?attempt=k`) is redirected to the panel
-       or the Recipe it became.
-     - **Only what is open is sent.** Another tab, and each of the two panels,
-       is read when it is opened, so what the page costs grows with one
-       attempt and the panels opened, not with how many attempts there were or
-       how long the ticket's history is.
-     - **Nothing is shown twice.** Each attempt's facts are in its own tab
-       only, and an event is shown as its sentence, with its type and fields
-       one click further, never the raw payload beside documents drawn from it.
+     Watch out style. Problem, Want and Watch out are stacked, in that order.
+     An unrecognized table gets only the link to the complete issue; no
+     fields are inferred. *The whole ticket* opens, in the same column, the
+     issue as GitHub has it (labels and the whole body). Triage's sentence is
+     labelled as its reading, never as the ticket's words, and is plain text.
+     Where triage could not say what the ticket wants, that is itself the
+     wait's question.
+   - **The ticket so far** is the figures over every attempt (spent, took,
+     attempts, fix rounds), and, closed, the ticket stream's own events.
+   - **Where it is** is where the ticket's code is: its branch and, on a team
+     project, the branch sketch, the draft or PR it joined and the commits it
+     landed as. The ten-step rail is the chosen attempt's and is drawn once,
+     in the attempt. The line of what refused, the automatic refusal fixes
+     spent, any human-granted fixes and their spend, and the new attempts left
+     is the state panel's. It is put together from the log every time it is
+     drawn, and never generated. Once triage has answered, the stopping step's
+     own sentence is not repeated — triage's panel says what stopped and why.
+     Evidence a person needs and triage does not carry, such as a conflict's
+     paths, still shows.
+   - **Discussion is the right column's last block, in every state.** It is
+     a conversation that stays put while the left column changes. A new
+     question is about the attempt the stepper shows, and its placeholder
+     names that attempt (*ask about attempt 3…*); a chat already open keeps
+     the attempt it was started about.
+   - **An attempt is chosen with a stepper**, not tabs: one bar reading
+     `← Attempt N of M →`, the attempt's state and its cost and time, and one
+     numbered chip per attempt coloured by its outcome. More than nine
+     attempts fold the oldest into one *earlier* control. With one attempt
+     the bar is one line with no arrows and no chips; with none, the left
+     column is the state's panel alone. The attempt that opens is the one the
+     panel above points at (`deciding`), else the newest. Each attempt is
+     addressed by the URL, so a link opens it and the stepper works without
+     JavaScript. There is no Ticket tab and no Sandbox tab: the ticket is the
+     right column's, and an attempt's sandbox is part of its recipe.
+     - **An attempt is always in the same order, under the stepper:** one
+       line of what it was (its outcome and the step it reached, turns, time,
+       cost, the size of its diff, base → head and branch, and why it exists
+       when it is not the first — *a fresh start after attempt 2 went red*);
+       the reviewer's summary of the change, where there is one; its steps,
+       as the rail and then one row per step that has something to say, its
+       actions as chips, the refusing step open and the rest closed, and one
+       line naming the steps that passed with nothing to say; where this is
+       the attempt a person is deciding on, the wait's reasoning (what was
+       done and the recommendation, whole); then **this attempt's record**,
+       one row of **Changes**, **Prompt**, **Recipe** (with the sandbox it
+       ran in), **Run log** and **Events**, none open until chosen.
+     - **Only the chosen attempt is sent**, and a record entry is read when
+       it is opened, so what the page costs grows with one attempt, not with
+       how many there were.
+     - **Nothing is shown twice.** Each attempt's facts are under the stepper
+       only, the ticket's in the right column only, and an event is shown as
+       its sentence, with its type and fields one click further, never the
+       raw payload beside documents drawn from it.
    - **What only GitHub knows arrives after the page.** The page is sent once
      the log and the register have answered. The issue's title, labels and
      body, the prompt that would be sent, and the queued plan stream in after
@@ -414,11 +424,11 @@ which kind a wait was got inferred again in each place that needed it, from
    - **A queued, running or approved ticket's page is drawn on the same
      frame**, and only what fills the panel and the moves differs. The header
      is the number, the state and its age as one line, the title, and the
-     opening; the rail is drawn under it in every one of these states — the
+     opening; the rail is drawn once, in the attempt under the stepper — the
      run in flight, live, on a running ticket, and the last attempt on a queued
      or approved one. The panel is drawn as triage's is on a wait (a label and
      a chip, one serif sentence, one line of what is asked of you, then its
-     evidence), and Discussion sits inside it:
+     evidence); Discussion is in the right column, as in every state:
      - **A queued ticket's panel says when it will start**: *In line · Nth of M*,
        the sentence of what it waits for, *Nothing is needed from you* unless
        something is in its way, and three facts: why it is in that place (its
@@ -449,7 +459,8 @@ which kind a wait was got inferred again in each place that needed it, from
        fix round has been quiet past a fixed threshold, in the refusal style,
        never amber. The raw run log is closed by default and follows live when
        opened; it is a trace (0111 §13), and nothing on the panel is decided
-       from it. The attempt tab does not draw the rail a second time.
+       from it. The rail is the attempt's, under the stepper, and is not drawn a second
+       time in the panel.
      - Discussion's placeholder asks about the state the page is in, never
        about an attempt that does not exist.
      - **An approved ticket's page** keeps today's panel until it is

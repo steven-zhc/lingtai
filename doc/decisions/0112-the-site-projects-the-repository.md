@@ -154,6 +154,30 @@ or a board with its stuck work removed, would contradict the pitch.
     - Alt text is one sentence. It counts toward the 800 words of §14, as does
       the image's path, because the count removes only fenced code.
     - A chapter takes on this rule when its own ticket rewrites it.
+22. **The site reads in English and in Chinese, and English is the source.**
+    - **What has both**: the front page, the book (§13), and the reference
+      pages `requirements.md`, `upgrading-to-0.16.md` and `plugins/`. The
+      generated pages (`cli.md`, events) and the pages off the path (§19) are
+      English only.
+    - **Where**: an English page keeps its URL; its Chinese page is the same
+      path under `/zh/` — `/zh/`, `/zh/docs/tutorial/`. A switch in the header
+      goes to the same page in the other language and remembers the choice;
+      nothing redirects on the browser's language, so a first visit is English.
+    - **A translation is a file in `doc/zh/`** at its English file's path —
+      `doc/zh/tutorial.md`, `doc/zh/plugins/agent.md` — so §5 holds. It names
+      the git blob of the English file it was translated from, and it never
+      carries a fact the English page lacks.
+    - **English changes first and never waits for a translation.** A Chinese
+      page whose English file has changed since says so at its top and links to
+      the English page, and one command lists every such page. No test fails
+      because a translation is behind.
+    - **A page with no translation** is the English page under `/zh/`, with one
+      line saying so; never a 404.
+    - **Figures are not translated**: a Chinese page embeds the same `doc/img/`
+      file. Its alt text and the numbered legend under a screenshot are.
+    - §14's word count is the English chapter's; a translation is not counted.
+    - **The slogan and the hero intro in Chinese are the operator's words**
+      (§20), never an agent's translation.
 
 ## Consequences
 
@@ -172,6 +196,9 @@ or a board with its stuck work removed, would contradict the pitch.
   chapter over 800 words. A test counts the words of the chapters that have one;
   no test counts the reading time or the figures, so the reviewer is the check
   for those.
+- Every change to an English page on the bilingual list leaves its Chinese
+  page behind until a translation ticket catches it up; the page says so in
+  the meantime (§22).
 
 ---
 *Replaces archived 0035 in [decisions-archive](../decisions-archive/).*

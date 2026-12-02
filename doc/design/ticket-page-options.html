@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock · the task page, five directions</title>
+<style>
+.light { --ground:#f1f4f4; --surface:#ffffff; --surface-2:#e9eeee; --ink:#0f181c; --ink-2:#3a4a50; --muted:#5e6e74; --rule:#d8e0e1; --rule-2:#c3cfd1; --accent:#0b6a70; --accent-soft:#dcedee; --accent-ink:#075056; --signal:#9c5a08; --signal-soft:#f7ead6; --pass:#2c7a4c; --pass-soft:#dfeee4; --fail:#a33029; --fail-soft:#f6e1de; --held:#63549e; --held-soft:#e8e4f4; --line:#44507a; }
+:root { --sans:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace; --radius:3px; }
+* { box-sizing:border-box; }
+body { margin:0; font-family:var(--sans); font-size:13.5px; background:#666; }
+.note { font:600 13px var(--sans); color:#fff; background:#222; padding:10px 16px; margin:0; line-height:1.55; }
+.note small { font-weight:400; opacity:.9; display:block; }
+.opt { background:var(--ground); color:var(--ink); margin:0 0 28px; padding-bottom:28px; }
+.opth { background:#63549e; color:#fff; padding:10px 16px; }
+.opth h2 { margin:0; font-size:16px; } .opth p { margin:3px 0 0; font-size:12.5px; opacity:.95; line-height:1.5; max-width:1100px; }
+.page { max-width:1264px; margin:0 auto; padding:16px 16px 0; }
+a { color:var(--accent); text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:2px; }
+code, .mono { font-family:var(--mono); }
+.sec-h { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0; }
+.sec-h .n { font:400 10px var(--mono); text-transform:none; letter-spacing:0; margin-left:6px; }
+.panel { background:var(--surface); border:1px solid var(--rule); border-radius:var(--radius); }
+.mt { margin-top:12px; }
+.bar { display:flex; align-items:center; gap:14px; padding:10px 16px; border-bottom:1px solid var(--rule); background:var(--surface); font-size:13px; }
+.bar b { font-weight:700; } .bar .sl { color:var(--muted); } .bar .r { margin-left:auto; display:flex; gap:8px; }
+.btn { display:inline-block; font:600 12px var(--sans); padding:6px 12px; border-radius:var(--radius); border:1px solid var(--rule-2); background:var(--surface); color:var(--accent-ink); }
+.btn.p { background:var(--accent); border-color:var(--accent); color:var(--surface); }
+.btn.s { font-size:11px; padding:4px 9px; }
+.state { color:var(--signal); }
+.title { font-size:20px; font-weight:700; margin:0; line-height:1.3; }
+.facts { font:10px var(--mono); color:var(--muted); margin:6px 0 0; }
+.pad { padding:12px 16px; }
+.p { color:var(--ink-2); line-height:1.55; margin:4px 0 0; }
+.rec { color:var(--signal); }
+.pill { font:600 10px var(--mono); padding:0 5px; border-radius:var(--radius); }
+.pill.pass { background:var(--pass-soft); color:var(--pass); } .pill.fail { background:var(--fail-soft); color:var(--fail); } .pill.wait { background:var(--signal-soft); color:var(--signal); }
+.k { font:10px var(--mono); color:var(--muted); }
+.ok { color:var(--pass); } .bad { color:var(--fail); }
+.thumb { display:block; border:1px solid var(--rule); border-radius:var(--radius); background-color:var(--ground);
+  background-image:linear-gradient(var(--surface-2) 0 9px, transparent 9px), repeating-linear-gradient(90deg, var(--surface-2) 0 32px, transparent 32px 38px); }
+.thumb.bad { border-color:var(--fail); }
+.rail { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:3px; }
+.rail div { font:10px var(--mono); color:var(--muted); }
+.rail div::before { content:""; display:block; height:5px; border-radius:1px; background:var(--pass); margin-bottom:4px; }
+.rail .pend::before { background:var(--surface-2); }
+.rail .red::before { background:var(--fail); } .rail .red { color:var(--fail); font-weight:600; }
+.rec-tabs { display:flex; gap:18px; padding:8px 16px; font-size:12px; color:var(--muted); border-top:1px solid var(--surface-2); }
+.rec-tabs b { color:var(--ink-2); font-weight:600; margin-right:4px; } .rec-tabs small { font:10px var(--mono); }
+.ucline { display:grid; grid-template-columns:14px 40px minmax(0,1fr) auto; gap:8px; align-items:baseline; padding:4px 0; font-size:12px; border-top:1px solid var(--surface-2); }
+.ucline .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* A: timeline */
+.A-head { display:flex; gap:16px; align-items:flex-start; }
+.A-head .main { flex:1; }
+.A-figs { display:flex; gap:16px; font:11px var(--mono); color:var(--muted); margin-top:6px; }
+.A-figs b { color:var(--ink); font-weight:500; }
+.tl { list-style:none; margin:0; padding:0 0 0 16px; position:relative; }
+.tl::before { content:""; position:absolute; left:23px; top:6px; bottom:6px; width:2px; background:var(--rule); }
+.tl > li { position:relative; padding:0 0 14px 28px; }
+.tl > li::before { content:""; position:absolute; left:2px; top:5px; width:12px; height:12px; border-radius:50%; background:var(--surface); border:2px solid var(--pass); }
+.tl > li.red::before { border-color:var(--fail); background:var(--fail-soft); }
+.tl > li.wait::before { border-color:var(--signal); background:var(--signal); }
+.tl > li.quiet::before { width:8px; height:8px; left:4px; top:7px; border-color:var(--rule-2); }
+.tlh { display:flex; gap:10px; align-items:baseline; }
+.tlh .w { font:600 12px var(--mono); }
+.tlh .s { font-size:12.5px; color:var(--ink-2); flex:1; }
+.tlh .m { font:10px var(--mono); color:var(--muted); }
+.tlb { margin-top:6px; }
+.A-shots { display:flex; gap:8px; margin-top:6px; }
+.A-shots .thumb { width:110px; height:66px; }
+
+/* B: two columns */
+.B { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:16px; align-items:start; }
+.B-side .panel + .panel { margin-top:12px; }
+.B-side dl { margin:0; display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:12px; }
+.B-side dt { color:var(--muted); } .B-side dd { margin:0; font-family:var(--mono); font-size:11.5px; }
+.att { display:flex; gap:8px; align-items:baseline; padding:6px 0; border-top:1px solid var(--surface-2); font-size:12px; }
+.att:first-of-type { border-top:0; }
+
+/* C: evidence board */
+.C-verdict { display:grid; grid-template-columns:minmax(0,1fr) 420px; }
+.C-verdict > div { padding:14px 16px; }
+.C-verdict > div + div { border-left:1px solid var(--surface-2); }
+.big { font:28px var(--mono); }
+.tiles { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin-top:8px; }
+.tile { border:1px solid var(--rule); border-radius:var(--radius); padding:6px; font:10px var(--mono); color:var(--muted); background:var(--surface); }
+.tile .thumb { height:46px; margin-bottom:4px; }
+.tile.bad { border-color:var(--fail); color:var(--fail); background:var(--fail-soft); }
+.tile.bad .thumb { border-color:var(--fail); }
+.tile .lk { display:inline-block; margin-left:4px; border:1px solid var(--rule-2); border-radius:var(--radius); padding:0 3px; }
+.cmpshot { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:8px; }
+.cmpshot .thumb { height:120px; }
+.strip { display:flex; gap:0; align-items:stretch; }
+.strip > div { flex:1; padding:10px 16px; border-left:1px solid var(--surface-2); }
+.strip > div:first-child { border-left:0; }
+
+/* D: decision first */
+.D-ask { border:1px solid var(--signal); border-left:4px solid var(--signal); background:var(--surface); border-radius:var(--radius); }
+.D-ask .q { font-size:18px; font-weight:700; margin:0; }
+.D-ev { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0; border-top:1px solid var(--surface-2); }
+.D-ev > div { padding:12px 16px; }
+.D-ev > div + div { border-left:1px solid var(--surface-2); }
+.D-ev .thumb { height:150px; }
+.D-act { display:flex; gap:8px; align-items:center; padding:10px 16px; border-top:1px solid var(--surface-2); }
+.D-act .why { font-size:12px; color:var(--muted); margin-left:8px; }
+.fold { margin-top:16px; }
+.fold > summary { list-style:none; font-size:12px; color:var(--muted); padding:8px 0; border-top:1px solid var(--rule); cursor:pointer; }
+.fold-row { display:flex; gap:20px; font-size:12px; color:var(--ink-2); padding:8px 0; border-top:1px solid var(--rule); }
+.fold-row b { font:600 11px var(--sans); text-transform:uppercase; letter-spacing:.08em; color:var(--muted); width:110px; }
+
+/* E: the three panels, header slimmed */
+.E-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.E-figs { font:11px var(--mono); color:var(--muted); display:flex; gap:14px; }
+.E-figs b { color:var(--ink); font-weight:500; }
+.E-tcx { display:grid; grid-template-columns:repeat(3,1fr); }
+.E-tcx > div { padding:10px 16px; font-size:12.5px; color:var(--ink-2); line-height:1.5; }
+.E-tcx > div + div { border-left:1px solid var(--surface-2); }
+.E-tabs { display:flex; gap:2px; border-bottom:1px solid var(--rule); margin-top:18px; }
+.E-tabs span { padding:8px 14px; font:11px var(--mono); text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+.E-tabs span.on { color:var(--ink); border-bottom:2px solid var(--accent); }
+.srow { display:flex; gap:10px; align-items:baseline; padding:8px 16px; border-top:1px solid var(--surface-2); font-size:12px; }
+.srow .n { font:600 12px var(--mono); width:76px; }
+</style>
+</head>
+<body>
+<p class="note">Mock · the task page, five directions — 2026-12-01, for the operator to choose from
+<small>Every direction draws the same moment: #1547, acceptance still red after two fix rounds, waiting on a person. The figures and the twelve use cases are invented; the ticket's words are #1547's. Light only, layout only — the chosen one gets dark mode and the landed state next.</small></p>
+
+<!-- ============================================================ A -->
+<section class="opt light">
+<div class="opth"><h2>A · The story — one timeline, top to bottom</h2>
+<p>The page reads as what happened, in order: claimed, designed, built, red, fixed, red again, now waiting on you. Steps and fix rounds are points on one line, each with its time and cost; a point opens in place. The ticket text and the record fold to one line each. Good for "what happened"; weaker for "how much, in total".</p></div>
+<div class="bar"><b>Lingtai</b><span class="sl">/</span><b>lingtai ▾</b><span class="sl">/ Tickets / #1547</span><span class="r"><span class="btn">Search ⌘K</span></span></div>
+<div class="page">
+<div class="A-head"><div class="main">
+<h1 class="title"><span class="state">waiting</span> fix(board): a PR closed without merging is on the PR board, in the Merged column with a closed mark</h1>
+<div class="A-figs"><span><a href="#">#1547 ↗</a></span><span>spent <b>$2.10</b></span><span>took <b>34m</b></span><span>attempt <b>1</b> · 2 fix rounds</span><span>acceptance <b class="bad">11 of 12</b></span></div>
+</div></div>
+<details class="panel mt"><summary class="pad" style="list-style:none;font-size:12.5px;color:var(--ink-2)"><b class="sec-h" style="margin-right:10px">The ticket</b>A PR closed without merging appears in no column — want it in the last column, marked <i>closed</i>. ▸</summary></details>
+
+<div class="panel mt pad">
+<ol class="tl">
+<li class="quiet"><div class="tlh"><span class="w k">05:40</span><span class="s">claimed, branch cut, installed</span><span class="m">claim · admit · prepared</span></div></li>
+<li><div class="tlh"><span class="w ok">design</span><span class="s">the design note, and the acceptance script — 12 use cases <a href="#">e2e/tickets/1547.md ↗</a></span><span class="m">05:41 · 1m10s · $0.21</span></div></li>
+<li><div class="tlh"><span class="w ok">implement</span><span class="s">6 files, +114 −5</span><span class="m">05:42 · 2m21s · $0.92</span></div></li>
+<li class="red"><div class="tlh"><span class="w bad">build</span><span class="s">acceptance <b>10 of 12</b> — UC7 and UC9 red</span><span class="m">05:46 · 1m50s · $0.04</span></div></li>
+<li><div class="tlh"><span class="w ok">fix round 1</span><span class="s">briefed with UC7 and UC9 · UC9 fixed</span><span class="m">05:49 · 3m02s · $0.48</span></div></li>
+<li class="red"><div class="tlh"><span class="w bad">build</span><span class="s">acceptance <b>11 of 12</b> — UC7 red</span><span class="m">05:53 · 1m48s · $0.04</span></div></li>
+<li><div class="tlh"><span class="w ok">fix round 2</span><span class="s">briefed with UC7 · no change to the card's sentence</span><span class="m">05:55 · 2m40s · $0.37</span></div></li>
+<li class="red"><div class="tlh"><span class="w bad">build</span><span class="s">acceptance <b>11 of 12</b> — UC7 red, the same line, twice</span><span class="m">05:59 · 1m47s · $0.04</span></div>
+<div class="tlb"><div class="ucline"><span class="bad">✗</span><span class="k">UC7</span><span class="t">a closed PR's card opens its page — line 41: the ending sentence contains “closed without merging”; read “Merged into main on 2026-11-29”</span><span class="k"><a href="#">trace ↗</a></span></div>
+<div class="A-shots"><span class="thumb" style="width:110px;height:66px"></span><span class="thumb" style="width:110px;height:66px"></span><span class="thumb bad" style="width:110px;height:66px"></span></div>
+<div class="ucline"><span class="ok">✓</span><span class="k">11</span><span class="t" style="color:var(--muted)">UC1–UC6, UC8–UC12 passed ▸</span><span></span></div></div></li>
+<li class="wait"><div class="tlh"><span class="w state">waiting on you</span><span class="s">the rounds are spent. <span class="rec">Recommended: read UC7's screenshot — the page may be right and the script wrong.</span></span></div>
+<div class="tlb"><span class="btn p">Another fix round</span> <span class="btn">The script is wrong — edit it</span> <span class="btn">Approve as is</span></div></li>
+</ol>
+</div>
+<div class="panel mt"><div class="rec-tabs"><b style="color:var(--muted)" class="sec-h">Record</b><span><b>Changes</b><small>6 files</small></span><span><b>Prompt</b><small>16 KB</small></span><span><b>Recipe</b><small>3ebe9e0</small></span><span><b>Run log</b><small>412 lines</small></span><span><b>Events</b><small>41</small></span><span><b>Where it is</b><small>not landed</small></span><span><b>Discussion</b></span></div></div>
+</div>
+</section>
+
+<!-- ============================================================ B -->
+<section class="opt light">
+<div class="opth"><h2>B · Work and facts — a main column and a side column</h2>
+<p>The left column is what is happening: the wait, the steps, the evidence. The right column is what does not change while you read: the ticket's three rows, the figures, where it is, the attempts. The heavy head disappears: its figures go to the side, so the first thing under the title is the work. Needs width; under ~1100px the side drops below.</p></div>
+<div class="bar"><b>Lingtai</b><span class="sl">/</span><b>lingtai ▾</b><span class="sl">/ Tickets / #1547</span><span class="r"><span class="btn">Search ⌘K</span></span></div>
+<div class="page">
+<h1 class="title"><span class="state">waiting</span> fix(board): a PR closed without merging is on the PR board, in the Merged column with a closed mark</h1>
+<p class="facts"><a href="#">#1547 ↗</a> · claimed 05:40 · waiting since 06:01</p>
+<div class="B mt">
+<div>
+<div class="panel pad" style="border-left:3px solid var(--signal)"><b class="state">Acceptance is still red after two fix rounds.</b>
+<p class="p">UC7 reads “Merged into main on 2026-11-29” where the script wants “closed without merging”. <span class="rec">Recommended: look at line 41's screenshot first.</span></p>
+<p style="margin:10px 0 0"><span class="btn p">Another fix round</span> <span class="btn">Edit the script</span> <span class="btn">Approve as is</span></p></div>
+<div class="panel mt">
+<div class="pad" style="padding-bottom:6px"><span class="sec-h">Steps</span></div>
+<div class="rail" style="padding:0 16px 10px"><div>claim</div><div>admit</div><div>prepared</div><div>design</div><div>implement</div><div class="red">build</div><div class="pend">review</div><div class="pend">proposed</div><div class="pend">merge</div><div class="pend">end</div></div>
+<div class="srow"><span class="n ok">design</span><span>the design note, and the acceptance script <a href="#">e2e/tickets/1547.md ↗</a></span></div>
+<div class="srow" style="flex-direction:column;align-items:stretch"><div style="display:flex;gap:10px"><span class="n bad">build</span><span><b>acceptance 11 of 12</b> · UC7 red at line 41, twice · 2 fix rounds</span></div>
+<div style="padding:6px 0 0 86px"><div class="ucline"><span class="bad">✗</span><span class="k">UC7</span><span class="t">a closed PR's card opens its page</span><span class="k">27s · <a href="#">trace ↗</a></span></div>
+<div style="display:grid;grid-template-columns:1fr 130px;gap:12px;padding:2px 0 8px 62px"><div style="font:11px var(--mono)"><span class="bad">line 41</span> check: the sentence … contains “closed without merging”<div style="font:12px var(--sans);color:var(--ink-2);margin-top:3px">read “Merged into main on 2026-11-29” from <code>p.pr-end</code></div></div><span class="thumb bad" style="height:78px"></span></div>
+<div class="ucline"><span class="ok">✓</span><span class="k">11</span><span class="t" style="color:var(--muted)">passed — UC1–UC6, UC8–UC12 ▸</span><span></span></div></div></div>
+<div class="srow"><span class="n ok">implement</span><span>2 fix rounds, each briefed with the failing line</span></div>
+<div class="srow" style="color:var(--muted)">claim, admit, prepared passed with nothing to say · <a href="#">show every action</a></div>
+</div>
+<div class="panel mt"><div class="rec-tabs" style="border-top:0"><span><b>Changes</b><small>5 files</small></span><span><b>Prompt</b><small>18 KB</small></span><span><b>Recipe</b><small>3ebe9e0</small></span><span><b>Run log</b><small>412 lines</small></span><span><b>Events</b><small>41</small></span><span><b>Discussion</b></span></div></div>
+</div>
+<div class="B-side">
+<div class="panel pad"><span class="sec-h">Problem</span><p class="p" style="font-size:12.5px">A PR closed without merging appears in no column of the PR board.</p>
+<span class="sec-h" style="display:block;margin-top:10px">Want</span><p class="p" style="font-size:12.5px">The last column holds it beside the merged ones, newest first, marked <i>closed</i>.</p>
+<span class="sec-h" style="display:block;margin-top:10px">Watch out</span><p class="p" style="font-size:12.5px">The column's title comes from <code>PR_COLUMNS</code>; do not rename it.</p>
+<p style="margin:8px 0 0;font-size:12px"><a href="#">The whole ticket ↓</a></p></div>
+<div class="panel pad"><dl><dt>Spent</dt><dd>$2.10 <span class="k">acceptance $0.12</span></dd><dt>Took</dt><dd>34m <span class="k">agents 9m</span></dd><dt>Turns</dt><dd>41</dd><dt>Diff</dt><dd>5f +98 −4</dd><dt>Branch</dt><dd>agent/1547</dd><dt>Base → head</dt><dd>59d78ab → 7c21e0a</dd></dl></div>
+<div class="panel pad"><span class="sec-h">Where it is</span><p class="p" style="font-size:12.5px">on <code>agent/1547</code>, not landed · studio is 3 commits ahead</p></div>
+<div class="panel pad"><span class="sec-h">Attempts</span>
+<div class="att"><span class="pill wait">waiting</span><b>Attempt 1</b><span class="k">2 fix rounds · $2.10</span></div></div>
+</div>
+</div>
+</div>
+</section>
+
+<!-- ============================================================ C -->
+<section class="opt light">
+<div class="opth"><h2>C · Evidence first — the page answers “does it work?” with pictures</h2>
+<p>Acceptance becomes the page's centre: one big verdict and a wall of use-case tiles, each with its last screenshot, red ones outlined. A failed tile opens to the step's screenshot beside the line it failed. Code steps (install, lint, review) shrink to one strip. Strongest for UI tickets; for a ticket with no acceptance the wall is simply absent and the strip leads.</p></div>
+<div class="bar"><b>Lingtai</b><span class="sl">/</span><b>lingtai ▾</b><span class="sl">/ Tickets / #1547</span><span class="r"><span class="btn">Search ⌘K</span></span></div>
+<div class="page">
+<h1 class="title"><span class="state">waiting</span> fix(board): a PR closed without merging is on the PR board, in the Merged column with a closed mark</h1>
+<p class="facts"><a href="#">#1547 ↗</a> · attempt 1 · 2 fix rounds · $2.10 · 34m · <a href="#">the ticket ↓</a></p>
+<div class="panel mt"><div class="C-verdict">
+<div><span class="sec-h">Acceptance</span>
+<div style="display:flex;gap:14px;align-items:baseline;margin-top:4px"><span class="big bad">11 / 12</span><span class="k">e2e/tickets/1547.md · last run 05:59 · red three times on UC7</span></div>
+<div class="tiles">
+<div class="tile"><span class="thumb"></span>UC1 ✓<span class="lk">look</span></div><div class="tile"><span class="thumb"></span>UC2 ✓</div><div class="tile"><span class="thumb"></span>UC3 ✓</div><div class="tile"><span class="thumb"></span>UC4 ✓</div><div class="tile"><span class="thumb"></span>UC5 ✓</div><div class="tile"><span class="thumb"></span>UC6 ✓</div>
+<div class="tile bad"><span class="thumb"></span>UC7 ✗ line 41</div><div class="tile"><span class="thumb"></span>UC8 ✓</div><div class="tile"><span class="thumb"></span>UC9 ✓</div><div class="tile"><span class="thumb"></span>UC10 ✓<span class="lk">look</span></div><div class="tile"><span class="thumb"></span>UC11 ✓</div><div class="tile"><span class="thumb"></span>UC12 ✓</div>
+</div></div>
+<div><span class="sec-h bad" style="color:var(--fail)">UC7 · a closed PR's card opens its page</span>
+<p style="font:11px var(--mono);margin:6px 0 0"><span class="bad">line 41</span> check: the sentence on the page that says how the PR ended contains “closed without merging”</p>
+<p class="p" style="font-size:12px">read <code>“Merged into main on 2026-11-29”</code> from <code>p.pr-end</code></p>
+<div class="cmpshot"><div><span class="thumb"></span><span class="k">line 40 · do: click PR 2's card</span></div><div><span class="thumb bad"></span><span class="k bad">line 41 · the failing check</span></div></div>
+<p style="margin:10px 0 0;font-size:12px"><a href="#">trace ↗</a> · <a href="#">every step of UC7</a></p></div>
+</div></div>
+<div class="panel mt pad" style="border-left:3px solid var(--signal)"><b class="state">Waiting on you</b> — the rounds are spent. <span class="rec">Recommended: compare the two screenshots above; the page may be right and the script wrong.</span>
+<span style="float:right"><span class="btn p s">Another fix round</span> <span class="btn s">Edit the script</span> <span class="btn s">Approve as is</span></span></div>
+<div class="panel mt"><div class="strip">
+<div><span class="sec-h">Steps</span><div class="rail" style="margin-top:6px"><div>claim</div><div>admit</div><div>prep</div><div>design</div><div>impl</div><div class="red">build</div><div class="pend">review</div><div class="pend">prop</div><div class="pend">merge</div><div class="pend">end</div></div></div>
+<div style="flex:.5"><span class="sec-h">Checks</span><p class="p" style="font-size:12px"><span class="ok">✓</span> install · format · lint · build</p></div>
+<div style="flex:.5"><span class="sec-h">Fix rounds</span><p class="p" style="font-size:12px">2 · UC9 fixed in round 1</p></div>
+</div></div>
+<div class="panel mt"><div class="rec-tabs" style="border-top:0"><b style="color:var(--muted)" class="sec-h">Details</b><span><b>The ticket</b></span><span><b>Changes</b><small>5 files</small></span><span><b>Design note</b></span><span><b>Prompt</b></span><span><b>Recipe</b></span><span><b>Run log</b></span><span><b>Events</b></span><span><b>Discussion</b></span></div></div>
+</div>
+</section>
+
+<!-- ============================================================ D -->
+<section class="opt light">
+<div class="opth"><h2>D · The decision — while a ticket waits, the page is the question</h2>
+<p>When a person is waited on, the top of the page is only the decision: the question in one sentence, the two pieces of evidence it turns on side by side (what the script asked, what the page showed), and the buttons. Everything else is below one rule, in a compact list of rows you open. When nothing waits, the decision block is absent and the list is the page.</p></div>
+<div class="bar"><b>Lingtai</b><span class="sl">/</span><b>lingtai ▾</b><span class="sl">/ Tickets / #1547</span><span class="r"><span class="btn">Search ⌘K</span></span></div>
+<div class="page">
+<p class="facts" style="margin:0 0 4px"><a href="#">#1547 ↗</a> · fix(board): a PR closed without merging is on the PR board, in the Merged column with a closed mark</p>
+<div class="D-ask">
+<div class="pad"><span class="sec-h state" style="color:var(--signal)">Waiting on you · since 06:01</span>
+<p class="q" style="margin-top:4px">UC7 is still red after two fix rounds. Is the page wrong, or the script?</p>
+<p class="p">The agent left the card's ending sentence unchanged both times. <span class="rec">Recommended: if the page's sentence is acceptable, edit line 41 and rerun acceptance — no fix round needed.</span></p></div>
+<div class="D-ev">
+<div><span class="sec-h">The script asked · line 41</span><p style="font:12px var(--mono);margin:6px 0 8px">check: the sentence on the page that says how the PR ended contains <b>“closed without merging”</b></p><span class="k">from the ticket's Want: “marked closed rather than merged”</span></div>
+<div><span class="sec-h">The page showed</span><span class="thumb bad" style="margin-top:6px"></span><p class="p" style="font-size:12px">read <b>“Merged into main on 2026-11-29”</b> from <code>p.pr-end</code> · <a href="#">trace ↗</a></p></div>
+</div>
+<div class="D-act"><span class="btn p">Edit the script and rerun</span><span class="btn">Another fix round</span><span class="btn">Approve as is</span><span class="why">a round costs about $0.40; a rerun about $0.04</span></div>
+</div>
+<details class="fold" open><summary>Everything else ▾</summary>
+<div class="fold-row"><b>Ticket</b><span>Problem · Want · Watch out — a closed PR appears in no column; want it in the last, marked closed ▸</span></div>
+<div class="fold-row"><b>Figures</b><span class="mono" style="font-size:11.5px">$2.10 · 34m · 1 attempt · 2 fix rounds · 41 turns</span></div>
+<div class="fold-row"><b>Steps</b><span style="flex:1"><div class="rail"><div>claim</div><div>admit</div><div>prepared</div><div>design</div><div>implement</div><div class="red">build</div><div class="pend">review</div><div class="pend">proposed</div><div class="pend">merge</div><div class="pend">end</div></div></span></div>
+<div class="fold-row"><b>Acceptance</b><span>11 of 12 · UC7 red · <a href="#">all twelve ▸</a></span></div>
+<div class="fold-row"><b>Where it is</b><span>agent/1547, not landed</span></div>
+<div class="fold-row"><b>Record</b><span>Changes 5 files · Prompt · Recipe · Run log · Events 41 · Discussion</span></div>
+</details>
+</div>
+</section>
+
+<!-- ============================================================ E -->
+<section class="opt light">
+<div class="opth"><h2>E · Today's order, lighter — the three panels, with the head cut to one band</h2>
+<p>The least change: the page keeps its order and the attempt keeps the three panels you liked. The head's three big figures and the ticket's three columns become one band: figures in one mono line under the title, the ticket's rows in a short panel. Where it is shrinks to one line until it matters (landing). Discussion moves into the record's tabs.</p></div>
+<div class="bar"><b>Lingtai</b><span class="sl">/</span><b>lingtai ▾</b><span class="sl">/ Tickets / #1547</span><span class="r"><span class="btn">Search ⌘K</span></span></div>
+<div class="page">
+<h1 class="title"><span class="state">waiting</span> fix(board): a PR closed without merging is on the PR board, in the Merged column with a closed mark</h1>
+<div class="E-figs" style="margin-top:6px"><span><a href="#">#1547 ↗</a></span><span>spent <b>$2.10</b></span><span>took <b>34m</b></span><span>1 attempt · 2 fix rounds</span><span>on agent/1547, not landed</span></div>
+<div class="panel mt"><div class="E-tcx"><div><span class="sec-h">Problem</span><br>A PR closed without merging appears in no column.</div><div><span class="sec-h">Want</span><br>In the last column, newest first, marked <i>closed</i>.</div><div><span class="sec-h">Watch out</span><br>Do not rename the column.</div></div></div>
+<div class="panel mt pad" style="border-left:3px solid var(--signal)"><b class="state">Waiting on you</b> — acceptance red after two fix rounds. <span class="rec">Recommended: read UC7's screenshot.</span> <span style="float:right"><span class="btn p s">Another fix round</span> <span class="btn s">Edit the script</span> <span class="btn s">Approve as is</span></span></div>
+<div class="E-tabs"><span>Ticket</span><span>Sandbox</span><span class="on">Attempt 1</span></div>
+<div class="panel mt" style="padding:8px 16px;font:12px var(--mono);color:var(--ink-2)"><span class="bad" style="font-weight:600">red at build</span> · 41 turns · 9m · $2.10 · 5f +98 −4 <span class="k">· base 59d78ab → head 7c21e0a</span></div>
+<div class="panel mt"><div class="pad" style="padding-bottom:6px"><span class="sec-h">Steps</span></div>
+<div class="rail" style="padding:0 16px 10px"><div>claim</div><div>admit</div><div>prepared</div><div>design</div><div>implement</div><div class="red">build</div><div class="pend">review</div><div class="pend">proposed</div><div class="pend">merge</div><div class="pend">end</div></div>
+<div class="srow"><span class="n bad">build</span><span><b>acceptance 11 of 12</b> · UC7 red at line 41, twice</span></div>
+<div style="padding:0 16px 8px 102px"><div class="ucline"><span class="bad">✗</span><span class="k">UC7</span><span class="t">a closed PR's card opens its page — read “Merged into main…”</span><span class="k"><a href="#">trace ↗</a></span></div><div class="ucline"><span class="ok">✓</span><span class="k">11</span><span class="t" style="color:var(--muted)">passed ▸</span><span></span></div></div>
+<div class="srow" style="color:var(--muted)">design, implement and 3 more passed · <a href="#">show every step</a></div></div>
+<div class="panel mt"><div class="rec-tabs" style="border-top:0"><span><b>Changes</b></span><span><b>Prompt</b></span><span><b>Recipe</b></span><span><b>Run log</b></span><span><b>Events</b></span><span><b>Discussion</b></span></div></div>
+</div>
+</section>
+</body>
+</html>
