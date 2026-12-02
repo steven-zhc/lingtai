@@ -111,7 +111,7 @@ jobs:
           try { console.log(await Effect.runPromise(createSchemaEffect(c))) } finally { await c.end() }
           "
       - name: test
-        run: pnpm test:integration --reporter=default --reporter=json --outputFile.json=integration-${{ matrix.store }}.json
+        run: pnpm test:integration --reporter=default --reporter=json --reporter=github-actions --outputFile.json=integration-${{ matrix.store }}.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
