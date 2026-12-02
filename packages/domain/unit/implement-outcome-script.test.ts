@@ -46,4 +46,15 @@ describe('git-quoted file names', () => {
     expect(unquoteGitPath('"a\\"b\\\\c\\n"')).toBe('a"b\\c\n')
     expect(unquoteGitPath('plain.md')).toBe('plain.md')
   })
+
+  it('keeps literal supplementary characters and a leading U+FEFF', () => {
+    expect(unquoteGitPath('"🧪\\"/7.md"')).toBe('🧪"/7.md')
+    expect(scriptCheckOf('🧪"/7.md', ['"🧪\\"/7.md"'])).toEqual({ _tag: 'Touched', path: '🧪"/7.md' })
+    expect(unquoteGitPath('"\\357\\273\\277a.md"')).toBe('\uFEFFa.md')
+    expect(scriptCheckOf('\uFEFFa.md', ['"\\357\\273\\277a.md"'])).toEqual({
+      _tag: 'Touched',
+      path: '\uFEFFa.md',
+    })
+    expect(scriptCheckOf('\uFEFFa.md', ['\uFEFFa.md'])).toEqual({ _tag: 'Touched', path: '\uFEFFa.md' })
+  })
 })
