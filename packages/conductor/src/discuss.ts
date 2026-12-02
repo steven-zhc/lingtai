@@ -491,6 +491,12 @@ export interface DiscussionTurnOptions {
    * type-checks straight through.
    */
   runtime: RuntimeId
+  /**
+   * Set when no runtime could be chosen (#1615): the turn is asked and answered as failed with this
+   * sentence, and `version`, `recordPrompt` and `ask` are never called — a prompt nobody was sent is not
+   * recorded. `runtime` is then only a placeholder.
+   */
+  unrunnable?: string
 }
 
 /** What one question cost and what it concluded. */
@@ -563,6 +569,12 @@ export function holdDiscussionEffect(ports: DiscussionPorts, options: Discussion
         durationMs,
         failure: data.failure,
       })
+
+    // No runtime could be chosen (#1615): asked and answered as failed, and nothing is built, recorded or run.
+    if (options.unrunnable !== undefined) {
+      yield* answer({ text: '', cannot: [], proposal: null, failure: options.unrunnable })
+      return { costUsd: null, answered: false, proposal: null }
+    }
 
     for (let round = 0; round <= MAX_READ_ROUNDS; round += 1) {
       const prompt = buildBrief({

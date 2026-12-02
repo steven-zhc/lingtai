@@ -42,7 +42,7 @@ const refusal = async (block: string, host = fakeSandboxHost()): Promise<string>
 
 describe('a recipe without `sandbox` is the recipe it was', () => {
   // Recorded with the schema without the key (re-recorded when #1240 grouped runtime.limits): an absent optional key must leave the hash as it is.
-  const BEFORE = '41ae897ed2fe5f6f77347a6991990e7b665654a2419b7b1db4d42356f8904c8a'
+  const BEFORE = '9202784403841f74c97b4ac2ed490b5dbb0aebe7d6f7ada1b5c3db714b89cc1e'
 
   it('hashes as it did, and asks the host nothing', async () => {
     const host = fakeSandboxHost()

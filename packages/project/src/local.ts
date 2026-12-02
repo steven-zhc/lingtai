@@ -22,6 +22,7 @@ import {
   checkSandboxBlock,
   excludeOf,
   failed,
+  FIRST_USABLE_DISCUSS,
   isRefusal,
   kindsOf,
   machineFileIn,
@@ -220,7 +221,7 @@ export const resolveLocalRecipeEffect = Effect.fn('recipe.resolve-local')(functi
   }
   // Beside `runtime.budget`: a discussion's own agent and spend, not asked of
   // the file until #243 gave `discuss:` a place to be written (0061 §6).
-  recipeValues['discuss.agent'] = recipe.discuss.agent
+  recipeValues['discuss.agent'] = recipe.discuss.agent ?? FIRST_USABLE_DISCUSS
   recipeValues['discuss.model'] = recipe.discuss.model ?? '(none)'
   recipeValues['discuss.limits.turns'] = String(recipe.discuss.limits.turns)
   recipeValues['discuss.limits.wall'] = recipe.discuss.limits.wall

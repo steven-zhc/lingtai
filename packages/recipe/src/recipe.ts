@@ -2889,6 +2889,9 @@ export type DiscussAgent = z.infer<typeof DiscussAgent>
 export const DiscussionAgent = z.enum(['claude-code', 'codex', 'copilot'])
 export type DiscussionAgent = z.infer<typeof DiscussionAgent>
 
+/** What an absent `discuss.agent` reads as wherever it is printed; nothing printing it probes. */
+export const FIRST_USABLE_DISCUSS = `first usable of ${DiscussionAgent.options.join(', ')}`
+
 /**
  * **`discuss:`, a top-level node beside `steps:` and `subscribers:`, not a
  * plugin** ([0061](../../../doc/decisions-archive/0061-the-recipe-is-the-pipeline.md)
@@ -2937,8 +2940,14 @@ export type DiscussionAgent = z.infer<typeof DiscussionAgent>
  * call may spend*.
  */
 export const Discuss = z.strictObject({
-  /** Which runtime answers. Enum-refused rather than `RuntimeId` — see `DiscussionAgent`. */
-  agent: DiscussionAgent.default('claude-code'),
+  /**
+   * Which runtime answers. Enum-refused rather than `RuntimeId` — see `DiscussionAgent`.
+   * **Absent on purpose, no `.default()`** (#1615, 0106 §6): absent means the first of
+   * `DiscussionAgent.options` this machine can run, resolved per question by
+   * `firstUsableDiscussAgent` in `apps/cli/src/discuss.ts`. `forHash` does not write the old
+   * default back: absent and `claude-code` are two documents, so a recipe that never wrote one rehashes once.
+   */
+  agent: DiscussionAgent.optional(),
   /** `DISPATCH.model`'s meaning: absent is the runtime's own default. */
   model: DISPATCH.model,
   /** Appended after the fixed brief, never substituted for it. Absent adds nothing. */

@@ -1,6 +1,6 @@
 import type { RuntimeId } from '@lingtai/domain'
 
-import { isBuiltInJudge, type Recipe } from './recipe.ts'
+import { FIRST_USABLE_DISCUSS, isBuiltInJudge, type Recipe } from './recipe.ts'
 import type { ResolvedRecipe } from './resolve.ts'
 import { callForPr, modeOf } from './settings.ts'
 
@@ -42,5 +42,5 @@ export function stepsFollowingRuntime(recipe: Recipe): { agent: string; steps: s
   if (modeOf(recipe) === 'team' && recipe.pr?.agent === undefined && callForPr(recipe).agent === recipe.runtime.agent) {
     steps.push('PR summary (runs with no tools)')
   }
-  return { agent: recipe.runtime.agent, steps, discuss: recipe.discuss.agent }
+  return { agent: recipe.runtime.agent, steps, discuss: recipe.discuss.agent ?? FIRST_USABLE_DISCUSS }
 }

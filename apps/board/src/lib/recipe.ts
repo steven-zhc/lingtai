@@ -38,6 +38,7 @@ import {
   kindOfAction,
   kindsOf,
   ceilingOf,
+  FIRST_USABLE_DISCUSS,
   limitsFor,
   parseDuration,
   provenanceSource,
@@ -992,7 +993,7 @@ export function readRecipe(recipe: Recipe): Reading[] {
       // One `ask` call is one round, and `holdDiscussion` may make up to
       // `MAX_READ_ROUNDS + 1` of them for one question (`#243`).
       says:
-        `${recipe.discuss.agent}, ${recipe.discuss.model ?? 'its default model'}, ` +
+        `${recipe.discuss.agent ?? FIRST_USABLE_DISCUSS}, ${recipe.discuss.model ?? 'its default model'}, ` +
         `${recipe.discuss.limits.turns} turns and ${recipe.discuss.limits.wall} per round, ` +
         `up to ${MAX_READ_ROUNDS + 1} rounds per question`,
       keys: ['discuss.agent', 'discuss.model', 'discuss.limits.turns', 'discuss.limits.wall'],

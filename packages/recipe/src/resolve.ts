@@ -196,6 +196,10 @@ function forHash(recipe: Recipe, plugins: readonly Plugin[]): Record<string, unk
   // recipe that resolves now is one that never wrote another value (`sandboxed`
   // and `open` are refused), so putting it back keeps every recipe's hash. Set
   // unconditionally so it stays idempotent over a body already through here.
+  //
+  // `discuss.agent` (#1615) is *not* written back: absent means "the first usable runtime", which is not
+  // `claude-code`, and a body that said so would record an agent the recipe never declared and hash an absent
+  // agent and an explicit `claude-code` as one document. A recipe that never wrote one hashes once differently.
   return { ...recipe, runtime: { ...recipe.runtime, tier: 'guarded' }, steps }
 }
 
