@@ -623,8 +623,9 @@ const FIX_SKEW_MS = 60 * 60_000
 /**
  * **A red that survived the re-run opens one `lingtai:pr-fix` ticket for the head** (0131 §6 items 3 and 4), carrying the
  * failure that was read. Answers the words to add to the `ci-red` wait's detail: empty when a ticket exists or was opened,
- * and the reason when none was — it never fails, so the step's own catch-all cannot turn it into `again` and leave a red PR
- * In progress with no word to anyone. *Check again* is the retry: it walks `ci` again and lands here.
+ * and the reason when none can be (a project without GitHub issues, a log that could not be read). A look or a create that
+ * *failed* answers `{ retry }` instead: that is not a reason to wait, and the step answers `again`, so the next sweep —
+ * the PR is still In progress — walks `ci` and lands here again. It never fails.
  *
  * **Once per head**: `PrFixOpening` is recorded before anything is created and `PrFixOpened` after; from the create to the
  * append nothing can interrupt, since a create already sent cannot be taken back. A restart between the two finds the
@@ -639,7 +640,7 @@ const openPrFix = (input: {
   github: GitHub
   ports: PrPorts
   detail: string
-}): Effect.Effect<string> =>
+}): Effect.Effect<string | { retry: string }> =>
   Effect.gen(function* () {
     const { project, n, target, recipe, github, ports } = input
     // A project whose tickets are not GitHub issues has nothing to open one in: the board's button gives it a command.
@@ -670,6 +671,12 @@ const openPrFix = (input: {
         const intent = (yield* readPr(project, n, ports.store).pipe(Effect.mapError(failedAt('create'))))?.prFixes[
           target
         ]
+        // A refused intent (the PR closed, or its head moved, since the read above) leaves nothing to find the issue by.
+        if (intent === undefined)
+          return yield* Effect.fail({
+            step: 'create',
+            error: new Error('the PR is no longer being followed on this head'),
+          })
         const since = new Date((intent?.at ?? new Date(yield* Clock.currentTimeMillis)).getTime() - FIX_SKEW_MS)
         const look = (): Effect.Effect<number | null, unknown> =>
           github
@@ -702,6 +709,15 @@ const openPrFix = (input: {
         yield* recordPrFixOpened(project, n, { headSha: target, issue }, ports.store).pipe(
           Effect.mapError(failedAt('create')),
         )
+        // A refusal here would leave the issue unrecorded and unreconciled: the marker lookup on the next sweep finds it.
+        const recorded = (yield* readPr(project, n, ports.store).pipe(Effect.mapError(failedAt('create'))))?.prFixes[
+          target
+        ]?.issue
+        if (recorded == null)
+          return yield* Effect.fail({
+            step: 'create',
+            error: new Error(`issue #${issue} was created and not recorded`),
+          })
       }),
     )
     yield* open
@@ -709,12 +725,13 @@ const openPrFix = (input: {
   }).pipe(
     Effect.catch((failed: unknown) => {
       const said = (step: 'look' | 'create' | undefined, error: unknown) =>
-        ` — ${step === 'look' ? 'could not look for an existing pr-fix' : 'could not open the pr-fix'}: ${asError(error).message}`
-      return Effect.succeed(
-        typeof failed === 'object' && failed !== null && 'step' in failed && 'error' in failed
-          ? said((failed as { step: 'look' | 'create' }).step, (failed as { error: unknown }).error)
-          : said(undefined, failed),
-      )
+        `${step === 'look' ? 'could not look for an existing pr-fix' : 'could not open the pr-fix'}: ${asError(error).message}`
+      return Effect.succeed({
+        retry:
+          typeof failed === 'object' && failed !== null && 'step' in failed && 'error' in failed
+            ? said((failed as { step: 'look' | 'create' }).step, (failed as { error: unknown }).error)
+            : said(undefined, failed),
+      })
     }),
   )
 
@@ -853,7 +870,14 @@ const ciStep: PrStep = {
               notRerun === null ? '' : ` — not re-run: ${notRerun}`
             }`
             // Here and not after the wait: a PR that waits is no longer walked, so *Check again* is what comes back to this.
-            const opening = yield* openPrFix({ project, n, target, recipe, github, ports, detail })
+            const opened = yield* openPrFix({ project, n, target, recipe, github, ports, detail })
+            // A failed look or create is no verdict on the head: nothing waits, so the next sweep walks `ci` again and
+            // lands here, where the recorded intent finds an issue created meanwhile by its marker.
+            if (typeof opened !== 'string') {
+              ports.log?.(`pr ${project} PR #${hostNumber}: ${opened.retry}; the next sweep tries again`)
+              return { kind: 'again' } as StepAnswer
+            }
+            const opening = opened
             return { kind: 'wait', reason: 'ci-red', detail: `${detail}${opening}`, headSha: target } as StepAnswer
           }
           case 'none-started':

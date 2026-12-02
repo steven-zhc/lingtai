@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { PayloadOf } from '../src/events.ts'
-import { ISSUE_BODY_LIMIT, FIRST_TIER, prFixDraft } from '../src/pr-fix-draft.ts'
+import { ISSUE_BODY_LIMIT, ISSUE_TITLE_LIMIT, FIRST_TIER, prFixDraft } from '../src/pr-fix-draft.ts'
 import { type PrState, emptyPr } from '../src/pr.ts'
 
 const HEAD = 'a'.repeat(40)
@@ -82,5 +82,34 @@ describe('prFixDraft with a failure', () => {
     expect(body.length).toBeLessThanOrEqual(ISSUE_BODY_LIMIT)
     expect(body.trimEnd().endsWith(MARKER)).toBe(true)
     expect(body).toContain('- Job: unit')
+  })
+
+  it('a body whose fixed part alone is over the limit is still held to it, ending on the marker', () => {
+    const failure = failureOf('x')
+    const c = failure.checks[0]!
+    if (!('failure' in c)) throw new Error('fixture')
+    c.failure.annotations = Array.from({ length: 50 }, (_, i) => ({
+      path: 'src/a.ts',
+      line: i,
+      message: 'm'.repeat(1_400),
+    }))
+    const body = bodyOf(failure)
+    expect(body.length).toBeLessThanOrEqual(ISSUE_BODY_LIMIT)
+    expect(body.trimEnd().endsWith(MARKER)).toBe(true)
+    c.failure.command = 'c'.repeat(70_000)
+    const cut = bodyOf(failure)
+    expect(cut.length).toBeLessThanOrEqual(ISSUE_BODY_LIMIT)
+    expect(cut.trimEnd().endsWith(MARKER)).toBe(true)
+  })
+
+  it('a title is held to GitHub’s limit however long the names of the failing checks', () => {
+    const pr = redPr()
+    pr.checks = {
+      headSha: HEAD,
+      verdict: 'red',
+      checks: ['a', 'b', 'c'].map((ch) => ({ name: ch.repeat(100), state: 'failure', url: '' })),
+    }
+    const draft = prFixDraft('PR #7', pr, FIRST_TIER, { failure: failureOf('x'), marker: MARKER })
+    expect(Array.from(draft.title).length).toBeLessThanOrEqual(ISSUE_TITLE_LIMIT)
   })
 })

@@ -1107,13 +1107,15 @@ export function prFixOpeningTransition(
   return { type: 'PrFixOpening', actor: 'conductor', data: opening }
 }
 
-/** The pr-fix for a head exists, created or found by its marker. Nothing is appended once the head's number is recorded. */
+/**
+ * The pr-fix for a head exists, created or found by its marker. Nothing is appended once the head's number is recorded.
+ * **Whatever the PR has become since**: an issue that was created is a fact, and a closing sweep or a new head that
+ * landed while the create was in flight must not leave it unrecorded, with nothing to reconcile it later.
+ */
 export function prFixOpenedTransition(
   state: PrState,
   opened: PayloadOf<'PrFixOpened'>,
 ): ToAppend<PayloadOf<'PrFixOpened'>> | null {
-  if (!walking(state)) return null
-  if (opened.headSha !== state.following) return null
   const had = state.prFixes[opened.headSha]
   if (had === undefined || had.issue !== null) return null
   return { type: 'PrFixOpened', actor: 'conductor', data: opened }

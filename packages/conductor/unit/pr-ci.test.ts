@@ -4,7 +4,7 @@ import { type CiCheck, type CiFailure, flakyOn, prStepRows, prStream, reducePr, 
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import type { EventStore } from '@lingtai/event-store/store'
 import { type GitHub, GitHubFailed, PermissionDenied, type PullState } from '@lingtai/github'
-import { recordPrFixOpening, recordPrInProgress, requestPrRetry } from '@lingtai/project'
+import { recordPrClosed, recordPrFixOpening, recordPrInProgress, requestPrRetry } from '@lingtai/project'
 /**
  * The `ci` and `ready` steps (#1339): a fake `CiProvider` drives the step through every verdict, and the step code
  * imports nothing from the one adapter.
@@ -79,6 +79,8 @@ interface World {
     /** `lost`: the issue is stored and the answer is a failure; `refused`: nothing is stored; `denied`: a permission. */
     createMode?: 'lost' | 'refused' | 'denied'
     listFails?: string
+    /** Runs once the issue is stored, before `createIssue` answers: another process acting while the create is in flight. */
+    afterStore?: () => Promise<unknown>
   }
 }
 
@@ -181,9 +183,12 @@ const ports = (store: EventStore, w: World, recipe: Recipe): PrPorts => {
           assignees: [...(input.assignees ?? [])],
         }
         w.issues.stored.push(issue)
-        return w.issues.createMode === 'lost'
-          ? Effect.fail(new GitHubFailed(0, 'issues', 'timed out'))
-          : Effect.succeed(issue)
+        const answer =
+          w.issues.createMode === 'lost'
+            ? Effect.fail(new GitHubFailed(0, 'issues', 'timed out'))
+            : Effect.succeed(issue)
+        const hook = w.issues.afterStore
+        return hook === undefined ? answer : Effect.flatMap(Effect.promise(hook), () => answer)
       }),
     markReadyForReview: (id: string) =>
       w.markFails ? Effect.fail(new GitHubFailed(0, '/graphql', 'boom')) : Effect.sync(() => void w.marked.push(id)),
@@ -816,34 +821,52 @@ describe('a red that survives the re-run opens a pr-fix, once per head (0131 §6
     expect(opened?.data).toEqual({ headSha: FROZEN, issue: 100 })
   })
 
-  it('a create the host refuses, with nothing found, waits on ci-red with the reason, and Check again tries once more', async () => {
+  it('a create the host refuses, with nothing found, waits on nothing and the next sweep tries once more', async () => {
     const store = await frozen()
     const w = read([withId('unit', 'failure')])
     w.issues.createMode = 'refused'
     await serve(ports(store, w, recipeWith()))
     let s = reducePr(await store.read(prStream('lingtai', 1)))
-    expect(s.wait).toMatchObject({ reason: 'ci-red' })
-    expect(s.wait?.detail).toContain('could not open the pr-fix: ')
+    expect(s.status).toBe('in-progress')
+    expect(s.wait).toBeNull()
     expect(await events(store, 'PrFixOpened')).toHaveLength(0)
 
     w.issues.createMode = undefined
-    await again(store)
     await serve(ports(store, w, recipeWith()))
     s = reducePr(await store.read(prStream('lingtai', 1)))
     expect(s.prFixes[FROZEN]?.issue).toBe(100)
+    expect(s.wait).toMatchObject({ reason: 'ci-red' })
     expect(w.issues.creates).toBe(2)
     expect(await events(store, 'PrFixOpening')).toHaveLength(1)
   })
 
-  it('a look that fails creates nothing and says so', async () => {
+  it('a look that fails creates nothing, waits on nothing, and the next sweep opens the pr-fix', async () => {
     const store = await frozen()
     const w = read([withId('unit', 'failure')])
     w.issues.listFails = 'rate limited'
     await serve(ports(store, w, recipeWith()))
-    const s = reducePr(await store.read(prStream('lingtai', 1)))
-    expect(s.wait?.reason).toBe('ci-red')
-    expect(s.wait?.detail).toContain('could not look for an existing pr-fix')
+    let s = reducePr(await store.read(prStream('lingtai', 1)))
+    expect(s.status).toBe('in-progress')
+    expect(s.wait).toBeNull()
     expect(w.issues.creates).toBe(0)
+
+    w.issues.listFails = undefined
+    await serve(ports(store, w, recipeWith()))
+    s = reducePr(await store.read(prStream('lingtai', 1)))
+    expect(s.prFixes[FROZEN]?.issue).toBe(100)
+    expect(w.issues.creates).toBe(1)
+  })
+
+  it('a PR closed while the create is in flight still records the issue that was created', async () => {
+    const store = await frozen()
+    const w = read([withId('unit', 'failure')])
+    w.issues.afterStore = () => Effect.runPromise(recordPrClosed('lingtai', 1, { headSha: FROZEN }, store))
+    await serve(ports(store, w, recipeWith()))
+    expect(w.issues.creates).toBe(1)
+    const s = reducePr(await store.read(prStream('lingtai', 1)))
+    expect(s.status).toBe('closed')
+    expect(s.prFixes[FROZEN]?.issue).toBe(100)
+    expect(await events(store, 'PrFixOpened')).toHaveLength(1)
   })
 
   it('a denied create keeps the ci-red reason', async () => {
@@ -852,8 +875,8 @@ describe('a red that survives the re-run opens a pr-fix, once per head (0131 §6
     w.issues.createMode = 'denied'
     await serve(ports(store, w, recipeWith()))
     const s = reducePr(await store.read(prStream('lingtai', 1)))
-    expect(s.wait?.reason).toBe('ci-red')
-    expect(s.wait?.detail).toContain('could not open the pr-fix')
+    expect(s.status).toBe('in-progress')
+    expect(s.wait).toBeNull()
   })
 
   it('one unread check: no PrFixOpening, no create, and the wait names the check and its reason', async () => {

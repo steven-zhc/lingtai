@@ -9,6 +9,8 @@ import type { PrState } from './pr.ts'
 
 /** GitHub refuses an issue body past this many characters. */
 export const ISSUE_BODY_LIMIT = 65_536
+/** GitHub refuses an issue title past this many characters. */
+export const ISSUE_TITLE_LIMIT = 256
 
 /** How many failing checks the title and the Problem row name before `, and N more`. */
 const NAMED_CHECKS = 3
@@ -122,7 +124,11 @@ const inlineCode = (text: string): string => {
 type FailureRead = PayloadOf<'PrCiFailureRead'>
 
 /** The `## CI failure` section: per check the job, step, command, annotations, then the fenced excerpt. */
-const failureSection = (read: FailureRead, excerpts: readonly string[]): string[] => [
+const failureSection = (
+  read: FailureRead,
+  excerpts: readonly string[],
+  annotationsKept: number = Infinity,
+): string[] => [
   '## CI failure',
   '',
   ...read.checks.flatMap((c, i): string[] => {
@@ -141,10 +147,15 @@ const failureSection = (read: FailureRead, excerpts: readonly string[]): string[
         ? []
         : [
             '- Annotations:',
-            ...f.annotations.map(
-              (a) =>
-                `  - ${neutralise(a.path).replace(/[\r\n]+/g, ' ')}:${a.line}: ${neutralise(a.message).replace(/[\r\n]+/g, ' ')}`,
-            ),
+            ...f.annotations
+              .slice(0, annotationsKept)
+              .map(
+                (a) =>
+                  `  - ${neutralise(a.path).replace(/[\r\n]+/g, ' ')}:${a.line}: ${neutralise(a.message).replace(/[\r\n]+/g, ' ')}`,
+              ),
+            ...(f.annotations.length > annotationsKept
+              ? [`  - … and ${f.annotations.length - annotationsKept} more not shown`]
+              : []),
           ]),
       '',
       fence,
@@ -234,7 +245,7 @@ export function prFixDraft(
   const excerptsOf = (): string[] =>
     failure === undefined ? [] : failure.checks.map((c) => ('failure' in c ? neutralise(c.failure.excerpt) : ''))
 
-  const compose = (n: number, more: number, excerpts: readonly string[]): string =>
+  const compose = (n: number, more: number, excerpts: readonly string[], annotationsKept: number = Infinity): string =>
     [
       '| | |',
       '|---|---|',
@@ -252,7 +263,7 @@ export function prFixDraft(
       ...(failing.length > 0 ? ['- Failing checks:', ...failing.slice(0, n).map(checkLine)] : []),
       ...(more > 0 ? [`  - … and ${more} more on the PR page`] : []),
       '',
-      ...(failure === undefined ? [] : failureSection(failure, excerpts)),
+      ...(failure === undefined ? [] : failureSection(failure, excerpts, annotationsKept)),
       ...(marker === undefined ? [] : [marker, '']),
     ]
       .join('\n')
@@ -277,8 +288,24 @@ export function prFixDraft(
       excerpts[at] = cutText(excerpts[at]!, Math.max(0, Math.min(most - 1, most - excess - 1)))
       text = compose(n, more, excerpts)
     }
+    // The excerpts gave all they had: the annotations are halved until the body fits, then dropped.
+    let kept = Math.max(0, ...(failure?.checks ?? []).map((c) => ('failure' in c ? c.failure.annotations.length : 0)))
+    while (text.length > ISSUE_BODY_LIMIT && kept > 0) {
+      kept = Math.floor(kept / 2)
+      text = compose(n, more, excerpts, kept)
+    }
+    // What is left is the fixed part (names, jobs, commands): the body is cut, and the marker still ends it, since the
+    // marker is what finds the issue again. An unbalanced fence is the price of a body GitHub will take.
+    if (text.length > ISSUE_BODY_LIMIT) {
+      const tail = marker === undefined ? '' : `\n${marker}\n`
+      const head = Array.from(text.slice(0, ISSUE_BODY_LIMIT - tail.length - 1))
+      // Never end inside a surrogate pair.
+      const last = head[head.length - 1]
+      if (last !== undefined && /[\uD800-\uDBFF]/.test(last)) head.pop()
+      text = `${head.join('')}…${tail}`
+    }
     return text
   }
 
-  return { title: cell(title), body, checks: failing, prUrl }
+  return { title: cutText(cell(title), ISSUE_TITLE_LIMIT - 1), body, checks: failing, prUrl }
 }
