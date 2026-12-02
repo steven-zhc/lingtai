@@ -122,9 +122,11 @@ function evidenceOfRed(scriptPath: string, red: readonly VerifyUseCaseRead[], tw
           ? `${scriptPath}:${useCase.line}  ${useCase.name}  — ${useCase.message ?? 'failed'}`
           : `${scriptPath}:${step.line}  ${failedAt(step.name)}  — ${step.message ?? 'failed'}`
       const shot = step?.screenshot ?? null
-      return [head, `  use case: ${useCase.name} (line ${useCase.line})`, ...(shot === null ? [] : [`  screenshot: ${shot}`])].join(
-        '\n',
-      )
+      return [
+        head,
+        `  use case: ${useCase.name} (line ${useCase.line})`,
+        ...(shot === null ? [] : [`  screenshot: ${shot}`]),
+      ].join('\n')
     })
     return lines.join('\n')
   })
@@ -159,7 +161,8 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         const path = placed.path
 
         const read = yield* deps.readScript(path)
-        if (read._tag === 'Unreadable') return environmentFailure(`the script at ${path} could not be read: ${read.said}`)
+        if (read._tag === 'Unreadable')
+          return environmentFailure(`the script at ${path} could not be read: ${read.said}`)
         if (read._tag === 'Absent') {
           // An unknown value is never a pass: only a ticket known to be `brief` passes without a script (0132 §8).
           return deps.brief === true
@@ -213,7 +216,11 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         if (brokenSecond.length > 0) return environmentFailure(brokenSaid(brokenSecond))
         const redSecond = redOf(second.useCases)
         if (redSecond.length > 0) {
-          return { verdict: 'failed', evidence: evidenceOfRed(path, redSecond, true), findings: [] } satisfies ActionResult
+          return {
+            verdict: 'failed',
+            evidence: evidenceOfRed(path, redSecond, true),
+            findings: [],
+          } satisfies ActionResult
         }
         // Red, then green: passes, and the first run's reds are filed rather than lost.
         return passed(path, second.useCases, redFirst)
@@ -225,7 +232,11 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         Effect.catchCause((cause) =>
           Cause.hasInterrupts(cause)
             ? Effect.failCause(cause)
-            : Effect.succeed(environmentFailure(`the acceptance run failed: ${(Cause.squash(cause) as Error)?.message ?? String(Cause.squash(cause))}`)),
+            : Effect.succeed(
+                environmentFailure(
+                  `the acceptance run failed: ${(Cause.squash(cause) as Error)?.message ?? String(Cause.squash(cause))}`,
+                ),
+              ),
         ),
       ) as Effect.Effect<ActionResult>
     },
@@ -241,7 +252,11 @@ function brokenSaid(broken: readonly VerifyUseCaseRead[]): string {
     .join('; ')
 }
 
-function passed(path: string, useCases: readonly VerifyUseCaseRead[], flaked: readonly VerifyUseCaseRead[]): ActionResult {
+function passed(
+  path: string,
+  useCases: readonly VerifyUseCaseRead[],
+  flaked: readonly VerifyUseCaseRead[],
+): ActionResult {
   const lines = useCases.map((u) => `${u.status === 'skipped' ? 'skipped' : 'passed'}  ${u.name} (line ${u.line})`)
   return {
     verdict: 'passed',

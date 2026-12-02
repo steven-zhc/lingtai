@@ -1136,8 +1136,9 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           Effect.suspend(() => action.run(handed.log ? { ...handed, log: taggedTrace(handed.log, tag) } : handed)).pipe(
             // However it ends — a success, a defect or an interruption — what it spent is billed (#1648).
             Effect.onExit(() =>
-              Effect.promise(async () => {
-                for (const { at, spent } of acceptance.splice(0)) {
+              Effect.forEach(
+                acceptance.splice(0),
+                ({ at, spent }) => {
                   const event: ActionEvent = {
                     type: 'RunSpent',
                     data: {
@@ -1152,9 +1153,10 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
                       ...spent,
                     },
                   }
-                  await new Promise<void>((resolve) => resolve(emit(event)))
-                }
-              }),
+                  return Effect.promise(() => new Promise<void>((resolve) => resolve(emit(event))))
+                },
+                { discard: true },
+              ),
             ),
           ),
           // 0120 §1's reading of the *domain* result, not the raw verdict: what

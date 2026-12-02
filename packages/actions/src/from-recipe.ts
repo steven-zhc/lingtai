@@ -42,9 +42,9 @@ import {
   type KeptRunPortDeps,
 } from './kept-run-action.ts'
 import { makeMergeAction, mergePortDepsFrom, type MergeActionDeps, type MergePortDeps } from './merge-action.ts'
-import { makeVerifyAction, verifyPortDepsFrom, type VerifyActionDeps, type VerifyPortDeps } from './verify-action.ts'
 import { type CommandRunner, type FlakyPort, type RunSandbox, makeProcessAction } from './process-action.ts'
 import { makeQueueAction, queuePortDepsFrom, type QueueActionDeps, type QueuePortDeps } from './queue-action.ts'
+import { makeVerifyAction, verifyPortDepsFrom, type VerifyActionDeps, type VerifyPortDeps } from './verify-action.ts'
 import { makeWatchAction, watchPortDepsFrom, type WatchActionDeps, type WatchPortDeps } from './watch-action.ts'
 import { type WorkActionDeps, type WorkPortDeps, makeWorkAction, workPortDepsFrom } from './work-action.ts'
 import {

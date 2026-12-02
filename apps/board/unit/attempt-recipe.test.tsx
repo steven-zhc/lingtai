@@ -547,6 +547,7 @@ describe('describeAction, over the closed set', () => {
     },
     judge: { name: 'judge', judge: 'claude-code', when: 'findings' },
     backlog: { name: 'minors', backlog: 'minor' },
+    verify: { name: 'acceptance', verify: 'web' },
   } as unknown as Record<string, StepAction>
 
   it.each(PLUGINS.map((plugin) => plugin.key))('says what a %s action does', (kind) => {
