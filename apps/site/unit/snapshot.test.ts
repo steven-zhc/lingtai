@@ -114,7 +114,7 @@ describe('a build with no log', () => {
 
 describe('figures live in the snapshot and nowhere else', () => {
   it('has no money and no lane count written into the front page', async () => {
-    const page = await readFile(path.resolve(import.meta.dirname, '../src/app/page.tsx'), 'utf8')
+    const page = await readFile(path.resolve(import.meta.dirname, '../src/app/home.tsx'), 'utf8')
     // A dollar amount in the markup is a figure that no log produced, and it
     // would keep reading as true long after it stopped being. The board's
     // numbers arrive as data or not at all.

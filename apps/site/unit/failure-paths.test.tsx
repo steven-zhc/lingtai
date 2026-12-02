@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { Recipe } from '../../../packages/recipe/src/recipe.ts'
 import { FailurePaths } from '../src/app/failure-paths'
 import { FailurePathsStage } from '../src/app/failure-paths-stage'
-import { HomePage } from '../src/app/page'
+import { HomePage } from '../src/app/home'
 
 /**
  * #1265: the home page's "When it fails" section. The copy is the agreed mock's, and every number it
@@ -16,7 +16,7 @@ import { HomePage } from '../src/app/page'
  * this go red naming the chip and the constant, and the site must then say the new number.
  */
 
-const html = renderToStaticMarkup(<HomePage books={null} />)
+const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
 const text = (s: string) =>
   s
     .replace(/<[^>]*>/g, ' ')

@@ -101,6 +101,7 @@ function remarkShellTabs() {
   }
 }
 import { docImageSrc, headingsOf, resolveHref } from '@/lib/docs'
+import { localise, t, type Lang } from '@/lib/lang'
 
 /**
  * The page's subtitle: the paragraph straight after the `h1` that is one
@@ -151,6 +152,7 @@ export function Document({
   source,
   body,
   published,
+  lang,
 }: {
   /** The document's own route, which is what decides how the page is set. */
   slug: string
@@ -163,6 +165,8 @@ export function Document({
   body: string
   /** Every file the site projects, so a link can tell a page from a blob. */
   published: string[]
+  /** The page's language: a link to another page of the site stays inside it. */
+  lang: Lang
 }) {
   const isPublished = (file: string) => published.includes(file)
   // By source line, and not by counting headings as they render: the id a
@@ -177,7 +181,7 @@ export function Document({
         <Tag id={id} {...rest}>
           {children}
           {id !== undefined && (
-            <a className="anchor" href={`#${id}`} aria-label="Link to this section">
+            <a className="anchor" href={`#${id}`} aria-label={t(lang).anchorLabel}>
               #
             </a>
           )}
@@ -224,7 +228,7 @@ export function Document({
     h4: heading('h4'),
     a({ href, children, ...rest }) {
       return (
-        <a href={resolveHref(source, href ?? '', isPublished)} {...rest}>
+        <a href={localise(lang, resolveHref(source, href ?? '', isPublished))} {...rest}>
           {children}
         </a>
       )

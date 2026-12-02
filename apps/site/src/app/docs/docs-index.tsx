@@ -13,13 +13,18 @@ import {
   statuses,
   unpublished,
 } from '@/lib/docs'
+import { localise, sectionWords, t, type Lang } from '@/lib/lang'
 
-import { Bar, Foot } from '../chrome'
+import { Bar, Foot, LangNotice } from '../chrome'
 
-export const metadata: Metadata = {
+export const docsIndexMetadata = (lang: Lang): Metadata => ({
   title: 'Documentation',
   description: 'Every document in the repository, rendered from the repository.',
-}
+  alternates: {
+    canonical: localise(lang, '/docs/'),
+    languages: { en: '/docs/', 'zh-CN': '/zh/docs/' },
+  },
+})
 
 /**
  * The index, generated from what is in `doc/` — never a list maintained here.
@@ -30,7 +35,8 @@ export const metadata: Metadata = {
  * file's own `#` heading and first paragraph, and takes the decisions' statuses
  * out of `doc/README.md`, which is where this repository keeps them.
  */
-export default async function Docs() {
+export async function DocsIndex({ lang }: { lang: Lang }) {
+  const words = t(lang)
   if (!DOCS_PUBLIC) notFound()
 
   const sections = await Promise.all(SECTIONS.map(async (section) => ({ section, entries: await entriesOf(section) })))
@@ -39,28 +45,30 @@ export default async function Docs() {
 
   return (
     <>
-      <Bar />
+      <Bar lang={lang} here="/docs/" />
       <main>
         <div className="wrap">
           <section style={{ paddingBottom: 12 }}>
-            <p className="kicker">Documentation</p>
-            <h1 style={{ fontSize: 34 }}>Everything, rendered from the repository.</h1>
+            <LangNotice lang={lang} kind="pending" english="/docs/" />
+            <p className="kicker">{words.documentation}</p>
+            <h1 style={{ fontSize: 34 }}>{words.docsTitle}</h1>
             <p className="lede">
-              Every page below is a file in <code>doc/</code>, read at build time. There is no second copy to fall
-              behind — a document edited on <code>main</code> is the page the next build serves.
+              {words.docsLedeBefore}
+              <code>doc/</code>
+              {words.docsLedeMid}
+              <code>main</code>
+              {words.docsLedeAfter}
             </p>
             <p style={{ marginTop: 18 }}>
-              <Link className="way-in" href="/docs/tutorial/">
-                Start with the tutorial
+              <Link className="way-in" href={localise(lang, '/docs/tutorial/')}>
+                {words.startTutorial}
               </Link>
             </p>
           </section>
 
           <div className="doc-section">
-            <h2>Architecture</h2>
-            <p style={{ color: 'var(--ink-2)', marginTop: 6 }}>
-              Written as HTML, with its own diagrams, and served as itself rather than reformatted.
-            </p>
+            <h2>{words.architectureHeading}</h2>
+            <p style={{ color: 'var(--ink-2)', marginTop: 6 }}>{words.architectureNote}</p>
             <ul className="doc-list">
               {HTML_DOCS.map((doc) => (
                 <li key={doc.file}>
@@ -76,14 +84,16 @@ export default async function Docs() {
 
           {sections.map(({ section, entries }) => (
             <div className="doc-section" key={section.id} id={section.id}>
-              <h2>{section.label}</h2>
-              <p style={{ color: 'var(--ink-2)', marginTop: 6 }}>{section.note}</p>
+              <h2>{sectionWords(lang, section.id)?.label ?? section.label}</h2>
+              <p style={{ color: 'var(--ink-2)', marginTop: 6 }}>
+                {sectionWords(lang, section.id)?.note ?? section.note}
+              </p>
               <ul className="doc-list">
                 {entries.map((entry) => {
                   const state = status.get(entry.slug)
                   return (
                     <li key={entry.slug}>
-                      <Link href={`/docs/${entry.slug}/`}>
+                      <Link href={localise(lang, `/docs/${entry.slug}/`)}>
                         <span className="t">
                           {section.id === 'book' ? chapterTitle(chapterOf(entry.source), entry.title) : entry.title}
                         </span>
@@ -107,18 +117,18 @@ export default async function Docs() {
 
           {missing.length > 0 && (
             <div className="doc-section">
-              <h2>In the repository, not on this site</h2>
+              <h2>{words.missingHeading}</h2>
               <p style={{ color: 'var(--ink-2)', marginTop: 6 }}>
-                What is published is an explicit list, because a projection that publishes whatever it finds in a
-                directory eventually publishes something nobody meant to. The cost of that is what it leaves out
-                silently — so it does not: these files are in <code>doc/</code> and no section takes them.
+                {words.missingBefore}
+                <code>doc/</code>
+                {words.missingAfter}
               </p>
               <ul className="doc-list">
                 {missing.map((file) => (
                   <li key={file}>
                     <a href={`${GITHUB_BLOB}doc/${file}`}>
                       <span className="t">doc/{file}</span>
-                      <span className="s">on GitHub</span>
+                      <span className="s">{words.onGithub}</span>
                     </a>
                   </li>
                 ))}
@@ -127,7 +137,7 @@ export default async function Docs() {
           )}
         </div>
       </main>
-      <Foot />
+      <Foot lang={lang} />
     </>
   )
 }
