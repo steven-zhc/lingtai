@@ -7,6 +7,9 @@ import { Data, type Effect } from 'effect'
 /** The cheap, fast model `do:` and `check:` use. The recipe key that overrides it arrives with #1644. */
 export const STEP_MODEL = 'haiku'
 
+/** The stronger model `look:` uses: 022's judge was Sonnet. */
+export const LOOK_MODEL = 'sonnet'
+
 export type JsonSchema = Record<string, unknown>
 
 export class PageError extends Data.TaggedError('PageError')<{ readonly message: string }> {}
@@ -29,6 +32,8 @@ export interface Model {
     signal: AbortSignal
     /** Unique per call, across runs. */
     callId: string
+    /** Absent: the call has no tools. Present: one absolute file the call may read, and nothing else. */
+    read?: string
   }): Effect.Effect<ModelAnswer>
 }
 
@@ -36,7 +41,16 @@ export interface Model {
 export type Seed = (name: string, args: unknown) => Effect.Effect<void, SeedFailed>
 
 /** Every model call's receipt, including a failed and a retried one. */
-export type Spent = (receipt: { costUsd: number | null; usage?: unknown; ms: number }) => Effect.Effect<void>
+export type Spent = (receipt: {
+  costUsd: number | null
+  usage?: unknown
+  ms: number
+  /** The model the call was made with. */
+  model: string
+}) => Effect.Effect<void>
+
+/** Writes bytes into the results directory under their final name, before the use case ends (`look:` needs the file on disk for the call). */
+export type Stash = (bytes: Uint8Array, ext: string) => Effect.Effect<{ source: string; path: string }, WriteFailed>
 
 export type PageAction = 'click' | 'fill' | 'press' | 'hover'
 

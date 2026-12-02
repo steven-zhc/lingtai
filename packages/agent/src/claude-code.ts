@@ -224,7 +224,12 @@ export function spawnEnvFor(env: Record<string, string>): Record<string, string>
  * what was run are the same list. The prompt is not in it: `-p` with no
  * argument reads it from stdin (#1629), which has no per-argument size limit.
  */
-function argsFor(request: Invocable, extraArgs: readonly string[], permissionMode: PermissionMode): string[] {
+function argsFor(
+  request: Invocable,
+  extraArgs: readonly string[],
+  permissionMode: PermissionMode,
+  readDir?: string,
+): string[] {
   return [
     '-p',
     // Parsed, not scraped, and arriving as it happens. See the module header.
@@ -289,6 +294,8 @@ function argsFor(request: Invocable, extraArgs: readonly string[], permissionMod
     // this flag answered `stop_reason: "tool_use"`, so the prose the prompt
     // asks for is not a thing the model can produce instead (`#369`).
     ...(request.outputSchema ? ['--json-schema', JSON.stringify(request.outputSchema)] : []),
+    // The one place a run's reach widens (#1643): a single directory it may read, named by the caller.
+    ...(readDir === undefined ? [] : ['--add-dir', readDir]),
     ...extraArgs,
   ]
 }
@@ -317,6 +324,11 @@ export interface ClaudeCodeOptions {
   extraArgs?: readonly string[]
   /** Defaults to `bypassPermissions`. See `PermissionMode`. */
   permissionMode?: PermissionMode
+  /**
+   * One absolute directory the run may read (`--add-dir`). The allow rule that scopes `Read` to it is the
+   * caller's settings file; this only adds the directory to the working set.
+   */
+  readDir?: string
   /** Replaces `node:child_process`'s `spawn`: `pnpm test` runs no process. */
   spawn?: typeof spawn
   /** Replaces `process.kill`, so a test can stand in for a group that outlives the CLI. */
@@ -424,7 +436,7 @@ export function createClaudeCodeRuntime(options: ClaudeCodeOptions = {}): Runtim
     invocation(request: Invocable): Spawned {
       return {
         command: binary,
-        args: argsFor(request, options.extraArgs ?? [], permissionMode),
+        args: argsFor(request, options.extraArgs ?? [], permissionMode, options.readDir),
       }
     },
 
@@ -442,7 +454,7 @@ export function createClaudeCodeRuntime(options: ClaudeCodeOptions = {}): Runtim
  */
 export const claudeCodeRun = (options: ClaudeCodeOptions, request: RunRequest): Effect.Effect<RunOutcome> => {
   const binary = options.binary ?? 'claude'
-  const args = argsFor(request, options.extraArgs ?? [], options.permissionMode ?? 'bypassPermissions')
+  const args = argsFor(request, options.extraArgs ?? [], options.permissionMode ?? 'bypassPermissions', options.readDir)
   // Absent is today's run, untouched: the same command, the same filtered environment.
   const sandbox = request.sandbox
   if (sandbox === undefined) {
