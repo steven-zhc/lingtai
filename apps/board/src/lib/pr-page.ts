@@ -29,7 +29,7 @@ import {
   FIRST_TIER,
   POSTER,
   type Keep,
-  cutPoints,
+  cutText,
   prFixDraft,
   wellFormedText,
 } from '@lingtai/domain'
@@ -126,7 +126,7 @@ export function prFixTicketLink(input: {
     }
   }
   // Nothing the state holds fits: the empty form with the PR's name, which is never guessed at and never long.
-  const bare = prFixDraft(cutPoints(input.name, NAME_CUT), null, TIERS[2]!)
+  const bare = prFixDraft(cutText(input.name, NAME_CUT), null, TIERS[2]!)
   return { kind: 'link', href: urlOf(bare.title, bare.body(0, 0)) }
 }
 

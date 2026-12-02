@@ -81,7 +81,7 @@ export function failingChecks(pr: PrState): readonly NonNullable<PrState['checks
 }
 
 /** Cut at `n` code points, never inside a surrogate pair: `encodeURIComponent` throws on a lone one. */
-export const cutPoints = (text: string, n: number): string => {
+export const cutText = (text: string, n: number): string => {
   const chars = Array.from(text)
   return chars.length > n ? `${chars.slice(0, n).join('')}…` : text
 }
@@ -196,7 +196,7 @@ export function prFixDraft(
     pr !== null && wait !== null && wait.reason === 'ci-red' && pr.checks !== null && pr.checks.headSha === wait.headSha
       ? failingChecks(pr)
       : []
-  const named = failing.slice(0, keep.named).map((c) => cutPoints(c.name, keep.name))
+  const named = failing.slice(0, keep.named).map((c) => cutText(c.name, keep.name))
   const namedWords =
     named.length === 0
       ? `${failing.length} failing checks`
@@ -214,7 +214,7 @@ export function prFixDraft(
     } else {
       suffix = words
       const detail = wait.detail.trim()
-      problem = `${words} on ${name}${headWords}${detail === '' ? '.' : `: ${cutPoints(detail, keep.detail)}${/[.!?]$/.test(detail) ? '' : '.'}`}`
+      problem = `${words} on ${name}${headWords}${detail === '' ? '.' : `: ${cutText(detail, keep.detail)}${/[.!?]$/.test(detail) ? '' : '.'}`}`
     }
   }
 
@@ -224,7 +224,7 @@ export function prFixDraft(
   const facts = [
     name,
     stateWord,
-    pr?.prBranch ? `branch \`${cutPoints(pr.prBranch, keep.branch)}\`` : null,
+    pr?.prBranch ? `branch \`${cutText(pr.prBranch, keep.branch)}\`` : null,
     sha === null ? null : `head \`${sha}\``,
   ]
     .filter((x) => x !== null)
@@ -274,7 +274,7 @@ export function prFixDraft(
       })
       if (at < 0 || most <= 1) break
       const excess = text.length - ISSUE_BODY_LIMIT
-      excerpts[at] = cutPoints(excerpts[at]!, Math.max(0, Math.min(most - 1, most - excess - 1)))
+      excerpts[at] = cutText(excerpts[at]!, Math.max(0, Math.min(most - 1, most - excess - 1)))
       text = compose(n, more, excerpts)
     }
     return text
