@@ -11,5 +11,6 @@
   "packages/setup": { "async": 0, "run": 0 },
   "packages/project": { "async": 0, "run": 0 },
   "packages/recipe": { "async": 0, "run": 0 },
-  "packages/sandbox": { "async": 0, "run": 0 }
+  "packages/sandbox": { "async": 0, "run": 0 },
+  "packages/verify": { "async": 0, "run": 0 }
 }
