@@ -1,0 +1,128 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+
+import { DEMO_TICKET } from '@/app/demo-ticket'
+import { HomePage } from '@/app/page'
+import { parseBooks } from '@/lib/books'
+import { HOME_COPY, type HomeCopy } from '@/lib/home-copy'
+
+import { BOOKS_FILE_FIXTURE } from './books-fixture'
+
+/**
+ * #1662: every word on the front page comes from `HOME_COPY.en`. The dictionary below is made from it by
+ * walking it, so it cannot drift: each string becomes `「its.path」`, each function returns that, and lists keep
+ * their lengths. Rendered with it, nothing English may be left outside data.
+ */
+
+/** The dictionary with every value its own key, so a word that did not come from it is still English. */
+function keyed(value: unknown, at: string): unknown {
+  if (typeof value === 'string') return `「${at}」`
+  if (typeof value === 'function') return () => `「${at}」`
+  if (Array.isArray(value)) return value.map((v, i) => keyed(v, `${at}.${i}`))
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, keyed(v, at === '' ? k : `${at}.${k}`)]))
+  }
+  return value
+}
+
+const TEST_COPY = keyed(HOME_COPY.en, '') as HomeCopy
+
+/** The markup of one element and everything in it, cut from the first opening tag that matches. */
+function without(html: string, open: RegExp, close: string): string {
+  let out = html
+  for (let m = open.exec(out); m; m = open.exec(out)) {
+    const end = out.indexOf(close, m.index)
+    out = out.slice(0, m.index) + out.slice(end + close.length)
+  }
+  return out
+}
+
+const decode = (s: string) =>
+  s
+    .replace(/&#x27;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+
+/** The words left in a text once the keys and the data are taken out. */
+function words(text: string, data: string[]): string[] {
+  let t = decode(text).replace(/「[^」]*」/g, ' ')
+  for (const d of data) t = t.split(d).join(' ')
+  // A host or a path is data, not a word: `api.openai.com`, `~/.npmrc`.
+  t = t.replace(/\S*(?:[A-Za-z]\.[A-Za-z]|\/)\S*/g, ' ')
+  return t.match(/[A-Za-z][A-Za-z'’-]*/g) ?? []
+}
+
+describe('the front page says nothing that is not in the dictionary', () => {
+  const books = parseBooks(structuredClone(BOOKS_FILE_FIXTURE))
+  if (books === null) throw new Error('the books fixture does not parse')
+  // Data, taken from where it comes from and never typed here: the demo ticket and the fixture's own titles.
+  const data = [DEMO_TICKET.title, ...books.receipts.flatMap((r) => ('title' in r ? [r.title] : []))]
+
+  for (const [name, withBooks] of [
+    ['without the books', null],
+    ['with the books', books],
+  ] as const) {
+    it(`leaves no English text node of three words or more, ${name}`, () => {
+      let html = renderToStaticMarkup(<HomePage books={withBooks} copy={TEST_COPY} />)
+      // The chrome is #1660's; commands and code are not copy.
+      html = without(html, /<header class="bar">/, '</header>')
+      html = without(html, /<footer class="foot">/, '</footer>')
+      html = without(html, /<div class="command[^"]*">/, '</div>')
+      html = without(html, /<code[ >]/, '</code>')
+      html = without(html, /<style[ >]/, '</style>')
+      const left: string[] = []
+      // Text nodes.
+      for (const node of html.split(/<[^>]*>/)) {
+        if (words(node, data).length >= 3) left.push(decode(node).replace(/\s+/g, ' ').trim())
+      }
+      // The words a reader does not see: alt, aria-label and title.
+      for (const m of html.matchAll(/\s(?:alt|aria-label|title)="([^"]*)"/g)) {
+        if (words(m[1]!, data).length >= 3) left.push(`${decode(m[0]).trim()}`)
+      }
+      expect(left, `English left inline:\n${left.join('\n')}`).toEqual([])
+    })
+  }
+
+  it('makes the dictionary the whole of what it draws: every key is on the page', () => {
+    const html = renderToStaticMarkup(<HomePage books={books} copy={TEST_COPY} />)
+    expect(html).toContain('「hero.title」')
+    expect(html).toContain('「failurePaths.items.api.what」')
+    expect(html).toContain('「why.ledger.rows.7.lingtai」')
+    expect(html).toContain('「books.title」')
+  })
+})
+
+describe('what a script writes is not English inline either', () => {
+  const dir = path.resolve(import.meta.dirname, '../src/app')
+
+  /** The source with its comments taken out, so a sentence in a comment is not a word on the page. */
+  const code = async (file: string) =>
+    (await readFile(path.join(dir, file), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+
+  /**
+   * A quoted literal that reads as words: one capitalised word, or two or more words of letters. A class
+   * list and the `'use client'` directive are not words a reader reads.
+   */
+  const spoken = (source: string) =>
+    [...source.matchAll(/(['"`])((?:\\.|(?!\1)[^\\\n])*)\1/g)]
+      .filter((m) => !/(?:className|class|id|role|type)=$/.test(source.slice(0, m.index)) && m[2] !== 'use client')
+      .map((m) => m[2]!)
+      .filter((s) => /^[A-Z][a-z]+$/.test(s) || /^[A-Za-z]+( [A-Za-z]+)+$/.test(s))
+
+  it.each([
+    'failure-paths-stage.tsx',
+    'copy-command.tsx',
+    'film.tsx',
+    'shots.tsx',
+    'route-arrow.tsx',
+    'replay-receipt.tsx',
+  ])('%s has no quoted literal that reads as words', async (file) => {
+    const hits = spoken(await code(file))
+    expect(hits, `English in ${file}:\n${hits.join('\n')}`).toEqual([])
+  })
+})
