@@ -344,6 +344,14 @@
     "reason": "Sums the pass's own spend in memory as it is appended, and keeps nothing after the pass (plan §1.5)."
   },
   {
+    "file": "packages/conductor/src/conduct.ts",
+    "function": "runOnce",
+    "type": "StepsResolved",
+    "count": 1,
+    "class": "select",
+    "reason": "The earliest StepsResolved on the attempt's own stream, for the recipe it began under (0132 §7); one event type, nothing reduced."
+  },
+  {
     "file": "packages/conductor/src/create-app.ts",
     "function": "recordedAppEffect",
     "type": "GitHubAppCreated",
