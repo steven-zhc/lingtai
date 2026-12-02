@@ -1,0 +1,1292 @@
+<link rel="preload" as="image" href="IMG/shot-board.png"/>
+<link rel="preload" as="image" href="IMG/shot-board-full.png"/>
+<header class="bar">
+<a class="brand" href="/">
+<span class="mark" aria-hidden="true">
+</span>Lingtai</a>
+<details class="docs-menu">
+<summary>Docs</summary>
+<div class="docs-menu-list">
+<a href="/docs/tutorial/">Tutorial<small>One ticket, start to finish</small>
+</a>
+<a href="/docs/concepts/">Concepts<small>The steps of an attempt</small>
+</a>
+<a href="/docs/requirements/">Requirements<small>What it needs</small>
+</a>
+<a href="/docs/safety/">What an agent can touch<small>Before you run it</small>
+</a>
+<hr/>
+<a href="/docs/recipe/">Recipe</a>
+<a href="/docs/cli/">CLI</a>
+<a href="/docs/plugins/">Plugins</a>
+<a href="/docs/events/">Events</a>
+<a href="/docs/from-symphony/">Coming from Symphony</a>
+</div>
+</details>
+<span class="spacer">
+</span>
+<a href="https://github.com/steven-zhc/lingtai">GitHub</a>
+</header>
+<main class="home">
+<div class="wrap">
+<div class="hero-row">
+<section class="hero" aria-labelledby="hero-title">
+<div class="hero-copy">
+<p class="kicker">For Claude Code, Codex and Copilot</p>
+<h1 id="hero-title">Agents do the work. Lingtai keeps the books.</h1>
+<p class="lede">The agent writes the change. Your checks and an AI review decide whether it lands — and every ticket ends in a receipt you can check.</p>
+<div class="install">
+<div class="command install-line">
+<span aria-hidden="true">$</span>
+<code>curl -fsSL https://lingtai.hczhang.com/install.sh | sh</code>
+<button type="button" class="copy" aria-label="Copy the install command">Copy</button>
+<span class="sr-only" role="status" aria-live="polite">
+</span>
+</div>
+<p class="install-note">macOS and Linux · runs on your machine · no signup</p>
+</div>
+<div class="hero-actions">
+<a class="way-in" href="#setup">Set up Lingtai <span aria-hidden="true">↓</span>
+</a>
+<a class="watch" href="#replay">Watch an example <span aria-hidden="true">↓</span>
+</a>
+<a class="watch" href="#film">▶ The film, 2:11 <span aria-hidden="true">↓</span>
+</a>
+</div>
+</div>
+</section>
+<figure class="shots">
+<div class="shot-window">
+<div class="shot-chrome" aria-hidden="true">
+<i>
+</i>
+<i>
+</i>
+<i>
+</i>
+</div>
+<div class="shot-panel" id="shot-board" role="tabpanel">
+<a href="IMG/shot-board-full.png">
+<img src="IMG/shot-board.png" alt="The board — queued, running, waiting on you, landed" width="1440" height="600"/>
+</a>
+<p class="shot-cap">The board — queued, running, waiting on you, landed</p>
+</div>
+<div class="shot-panel" id="shot-task" role="tabpanel" hidden="">
+<a href="IMG/shot-task-full.png">
+<img src="IMG/shot-task.png" alt="One ticket — every step, the review, what it cost" width="1440" height="600" loading="lazy"/>
+</a>
+<p class="shot-cap">One ticket — every step, the review, what it cost</p>
+</div>
+<div class="shot-panel" id="shot-landed" role="tabpanel" hidden="">
+<a href="IMG/shot-landed-full.png">
+<img src="IMG/shot-landed.png" alt="Landed — what changed, with the AI review&#x27;s summary" width="1440" height="600" loading="lazy"/>
+</a>
+<p class="shot-cap">Landed — what changed, with the AI review&#x27;s summary</p>
+</div>
+<div class="shot-panel" id="shot-report" role="tabpanel" hidden="">
+<a href="IMG/shot-report-full.png">
+<img src="IMG/shot-report.png" alt="Report — how the work converges and what it cost" width="1440" height="600" loading="lazy"/>
+</a>
+<p class="shot-cap">Report — how the work converges and what it cost</p>
+</div>
+</div>
+<div class="shot-tabs" role="tablist" aria-label="Screenshots of the board">
+<button type="button" class="shot-tab" role="tab" aria-selected="true" aria-controls="shot-board">Board</button>
+<button type="button" class="shot-tab" role="tab" aria-selected="false" aria-controls="shot-task">Task</button>
+<button type="button" class="shot-tab" role="tab" aria-selected="false" aria-controls="shot-landed">Landed</button>
+<button type="button" class="shot-tab" role="tab" aria-selected="false" aria-controls="shot-report">Report</button>
+</div>
+<dialog class="shot-box" aria-label="Full page screenshot">
+<img src="IMG/shot-board-full.png" alt="The board — queued, running, waiting on you, landed" width="1440" height="900"/>
+<div class="shot-foot">
+<p>The board — queued, running, waiting on you, landed</p>
+<div class="shot-nav">
+<button type="button" class="shot-step" aria-label="Previous screenshot">←</button>
+<button type="button" class="shot-step" aria-label="Next screenshot">→</button>
+<button type="button" class="shot-step" aria-label="Close">✕</button>
+</div>
+</div>
+</dialog>
+</figure>
+</div>
+<section class="film" id="film" aria-labelledby="film-title">
+<p class="kicker">Film · 2:11 · narrated</p>
+<h2 id="film-title">One ticket, filed to landed.</h2>
+<div class="film-frame">
+<a href="https://www.youtube.com/watch?v=s27esf-NQlc" aria-label="Play the film (2:11, starts muted with subtitles)">
+<img src="/img/film-poster.jpg" alt="" width="1920" height="1080" loading="lazy"/>
+<span class="film-play" aria-hidden="true">Play <span>2:11</span>
+</span>
+</a>
+</div>
+</section>
+<div class="tale">
+<div class="tale-main">
+<section class="replay" id="replay" aria-labelledby="replay-title">
+<p class="kicker">Replay <span class="tag ill">ILLUSTRATION</span>
+</p>
+<h2 id="replay-title">You slept. It shipped.</h2>
+<p class="sub">Three things went wrong overnight. Lingtai handled every one. Scroll down; the receipt beside it fills in one step at a time.</p>
+<div class="rp-scenes">
+<div class="rp-scene" data-step="1" id="s1">
+<div class="time">22:40 · YOU</div>
+<h3>You file a ticket and go to bed. The agent starts in a sandbox.</h3>
+<pre class="term">
+<span class="p">$</span> lingtai start   taking #1 · sandboxed · 3 files changed</pre>
+</div>
+<div class="rp-scene" data-step="2" id="s2">
+<div class="time">22:58 · LINGTAI</div>
+<h3>Tests broke → auto-fixed.</h3>
+<pre class="term">
+<span class="bad">✗</span> expected &quot;6 min read&quot;   <span class="dim">rule</span> · fix round 1 <span class="ok">✓</span>
+</pre>
+</div>
+<div class="rp-scene" data-step="3" id="s3">
+<div class="time">23:20 · LINGTAI</div>
+<h3>AI review found a bug → auto-fixed.</h3>
+<pre class="term">
+<span class="bad">✗</span> rounds 5.4 minutes up to 6   <span class="dim">one look</span> · fix round 2 <span class="ok">✓</span>
+</pre>
+</div>
+<div class="rp-scene" data-step="4" id="s4">
+<div class="time">03:12 · LINGTAI</div>
+<h3>Someone else changed main → auto-combined.</h3>
+<pre class="term">
+<span class="bad">✗</span> conflict in ChapterMeta.tsx   <span class="dim">one look</span> · combined <span class="ok">✓</span> tests <span class="ok">✓</span> review <span class="ok">✓</span>
+</pre>
+</div>
+<div class="rp-scene" data-step="5" id="s5">
+<div class="time">07:31 · YOU</div>
+<h3>You wake up to a receipt. It landed at 03:20, on its own.</h3>
+<pre class="term">
+<span class="ok">✓</span> merged agent/1 → main 03:20   <span class="dim">handled for you</span> · 3 problems · 0 needed you</pre>
+</div>
+</div>
+</section>
+</div>
+<aside class="tale-side" id="rp-side" aria-label="The receipt for this ticket, filling in as you scroll">
+<div class="rcpt live">
+<div class="r-top">
+<span>LINGTAI / ENGINEERING RECEIPT</span>
+<svg viewBox="0 0 24 24" aria-hidden="true">
+<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z">
+</path>
+<path d="M9 8h6M9 12h6">
+</path>
+</svg>
+</div>
+<div class="r-issue">
+<div>
+<small>ISSUE #1 · CHAPTER-GARDEN</small>
+<b>Add a reading-time badge</b>
+</div>
+<span class="r-status queued" aria-live="polite">Queued</span>
+</div>
+<div class="r-rows">
+<a class="r-row pending" href="#s1">
+<span class="r-k">Implementation</span>
+<span class="r-v">
+<span class="dim">—</span>
+</span>
+</a>
+<a class="r-row pending" href="#s2">
+<span class="r-k">Tests</span>
+<span class="r-v">
+<span class="dim">—</span>
+</span>
+</a>
+<a class="r-row pending" href="#s3">
+<span class="r-k">AI review</span>
+<span class="r-v">
+<span class="dim">—</span>
+</span>
+</a>
+<a class="r-row pending" href="#s4">
+<span class="r-k">Main moved</span>
+<span class="r-v">
+<span class="dim">—</span>
+</span>
+</a>
+<a class="r-row pending" href="#s5">
+<span class="r-k">Merged</span>
+<span class="r-v">
+<span class="dim">—</span>
+</span>
+</a>
+<a class="r-row pending" href="#s5">
+<span class="r-k">Handled for you</span>
+<span class="r-v">
+<span class="dim">—</span>
+</span>
+</a>
+</div>
+<div class="r-total">
+<div>
+<small>RECORDED COST</small>
+<b aria-live="polite">$0.00</b>
+</div>
+<span class="r-stamp" aria-hidden="true">LANDED</span>
+</div>
+<p class="r-foot">
+<span class="tag ill">ILLUSTRATION</span> <span>Scroll down to fill in the receipt.</span>
+</p>
+</div>
+</aside>
+</div>
+<section class="sandbox-pitch" aria-labelledby="sandbox-title">
+<div class="sandbox-inner">
+<div class="sandbox-copy">
+<p class="kicker">Security · from v0.14.0</p>
+<svg class="sandbox-shield" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3 5 6v5.5c0 4.2 2.9 7.9 7 9.5 4.1-1.6 7-5.3 7-9.5V6l-7-3Z">
+</path>
+<path d="m9 12 2.2 2.2L15.2 10">
+</path>
+</svg>
+<h2 id="sandbox-title">Every run is sandboxed. <span class="accent">Your keys stay yours.</span>
+</h2>
+<p class="sandbox-sub">Claude Code, Codex, Copilot and your checks run in one sandbox, so you can leave it overnight.</p>
+<ul class="sandbox-labels">
+<li>No keys</li>
+<li>Allowlisted network</li>
+<li>Refusals on the ticket</li>
+</ul>
+<p class="sandbox-small">On for new projects · one <code>sandbox</code> block in the recipe.</p>
+<a class="link" href="/docs/safety/">What an agent can touch →</a>
+</div>
+<div class="sandbox-side">
+<figure class="home-shield" aria-label="A shield around the agent&#x27;s run; the hosts on the allowlist are reached from it, and the keys and config on the machine stay outside it">
+<svg viewBox="0 0 560 490" aria-hidden="true">
+<defs>
+<linearGradient id="home-shield-fill" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#215663">
+</stop>
+<stop offset="1" stop-color="#122a31">
+</stop>
+</linearGradient>
+<radialGradient id="home-shield-aura" cx="50%" cy="45%" r="55%">
+<stop class="home-shield-aura-stop" offset="0" stop-opacity=".34">
+</stop>
+<stop class="home-shield-aura-stop" offset="1" stop-opacity="0">
+</stop>
+</radialGradient>
+</defs>
+<ellipse cx="280" cy="230" rx="210" ry="200" fill="url(#home-shield-aura)">
+</ellipse>
+<path class="home-shield-field" d="M280 70 L392 112 V214 C392 296 344 360 280 392 C216 360 168 296 168 214 V112 Z" transform="translate(280 231) scale(1.13) translate(-280 -231)">
+</path>
+<path class="home-shield-ok" d="M200.6 94.4 Q176 82 167 58">
+</path>
+<circle class="home-shield-halo home-shield-open" cx="200.6" cy="94.4" r="7">
+</circle>
+<line class="home-shield-cap home-shield-open" x1="195" y1="96.5" x2="206.2" y2="92.3">
+</line>
+<path class="home-shield-ok" d="M163 143.1 Q157 135 143 141">
+</path>
+<circle class="home-shield-halo home-shield-open" cx="163" cy="143.1" r="7">
+</circle>
+<line class="home-shield-cap home-shield-open" x1="163" y1="149.1" x2="163" y2="137.1">
+</line>
+<path class="home-shield-ok" d="M163.3 226.1 Q142 238 113 228">
+</path>
+<circle class="home-shield-halo home-shield-open" cx="163.3" cy="226.1" r="7">
+</circle>
+<line class="home-shield-cap home-shield-open" x1="163.7" y1="232.1" x2="163" y2="220.1">
+</line>
+<path class="home-shield-ok" d="M196 324.7 Q186 346 173 352">
+</path>
+<circle class="home-shield-halo home-shield-open" cx="196" cy="324.7" r="7">
+</circle>
+<line class="home-shield-cap home-shield-open" x1="199.3" y1="329.7" x2="192.7" y2="319.7">
+</line>
+<path class="home-shield-ok" d="M252.7 381.8 Q232 424 128 448">
+</path>
+<circle class="home-shield-halo home-shield-open" cx="252.7" cy="381.8" r="7">
+</circle>
+<line class="home-shield-cap home-shield-open" x1="257.7" y1="385.2" x2="247.7" y2="378.4">
+</line>
+<path class="home-shield-ray" d="M393 55 Q365.6 67.2 360.2 94.7">
+</path>
+<circle class="home-shield-halo" cx="360.2" cy="94.7" r="7">
+</circle>
+<line class="home-shield-cap" x1="354.6" y1="92.6" x2="365.8" y2="96.8">
+</line>
+<path class="home-shield-ray" d="M458 141 Q430 130 397 140.9">
+</path>
+<circle class="home-shield-halo" cx="397" cy="140.9" r="7">
+</circle>
+<line class="home-shield-cap" x1="397" y1="134.9" x2="397" y2="146.9">
+</line>
+<path class="home-shield-ray" d="M444 226 Q423 214 396.7 225.7">
+</path>
+<circle class="home-shield-halo" cx="396.7" cy="225.7" r="7">
+</circle>
+<line class="home-shield-cap" x1="397" y1="219.7" x2="396.4" y2="231.6">
+</line>
+<path class="home-shield-ray" d="M429 297 Q406 284 382 290.9">
+</path>
+<circle class="home-shield-halo" cx="382" cy="290.9" r="7">
+</circle>
+<line class="home-shield-cap" x1="384.3" y1="285.3" x2="379.7" y2="296.4">
+</line>
+<path class="home-shield-ray" d="M418 352 Q398 334 361.8 328">
+</path>
+<circle class="home-shield-halo" cx="361.8" cy="328" r="7">
+</circle>
+<line class="home-shield-cap" x1="365.2" y1="323" x2="358.4" y2="332.9">
+</line>
+<path class="home-shield-ray" d="M402 448 Q362.7 409.9 307.7 381.5">
+</path>
+<circle class="home-shield-halo" cx="307.7" cy="381.5" r="7">
+</circle>
+<line class="home-shield-cap" x1="312.6" y1="378.2" x2="302.7" y2="384.9">
+</line>
+<path class="home-shield-glow" d="M280 70 L392 112 V214 C392 296 344 360 280 392 C216 360 168 296 168 214 V112 Z">
+</path>
+<path class="home-shield-shield" d="M280 70 L392 112 V214 C392 296 344 360 280 392 C216 360 168 296 168 214 V112 Z">
+</path>
+<path class="home-shield-inner" d="M280 70 L392 112 V214 C392 296 344 360 280 392 C216 360 168 296 168 214 V112 Z" transform="translate(280 231) scale(.93) translate(-280 -231)">
+</path>
+<text class="home-shield-title" x="280" y="146" text-anchor="middle">#42 · ATTEMPT 1</text>
+<circle class="home-shield-dot home-shield-d1" cx="198" cy="180" r="3.5">
+</circle>
+<text class="home-shield-run" x="209" y="184">Claude Code</text>
+<text class="home-shield-role" x="364" y="184" text-anchor="end">writes</text>
+<circle class="home-shield-dot home-shield-d2" cx="198" cy="212" r="3.5">
+</circle>
+<text class="home-shield-run" x="209" y="216">pnpm test</text>
+<text class="home-shield-role" x="364" y="216" text-anchor="end">checks</text>
+<circle class="home-shield-dot home-shield-d3" cx="198" cy="244" r="3.5">
+</circle>
+<text class="home-shield-run" x="209" y="248">Codex</text>
+<text class="home-shield-role" x="364" y="248" text-anchor="end">reviews</text>
+<line class="home-shield-sep" x1="214" y1="268" x2="346" y2="268">
+</line>
+<text class="home-shield-title" x="280" y="292" text-anchor="middle">IN ITS WORKTREE</text>
+<g class="home-shield-chip home-shield-allowed">
+<rect x="0" y="40" width="167" height="30" rx="8">
+</rect>
+<g transform="translate(16 55)">
+<circle r="7" class="home-shield-lock">
+</circle>
+<path class="home-shield-okv" d="M-3 0.2 L-0.8 2.4 L3.2 -2.2">
+</path>
+</g>
+<text class="home-shield-file" x="30" y="59.5">api.anthropic.com</text>
+</g>
+<g class="home-shield-chip home-shield-allowed">
+<rect x="0" y="126" width="143" height="30" rx="8">
+</rect>
+<g transform="translate(16 141)">
+<circle r="7" class="home-shield-lock">
+</circle>
+<path class="home-shield-okv" d="M-3 0.2 L-0.8 2.4 L3.2 -2.2">
+</path>
+</g>
+<text class="home-shield-file" x="30" y="145.5">api.openai.com</text>
+</g>
+<g class="home-shield-chip home-shield-allowed">
+<rect x="0" y="211" width="113" height="30" rx="8">
+</rect>
+<g transform="translate(16 226)">
+<circle r="7" class="home-shield-lock">
+</circle>
+<path class="home-shield-okv" d="M-3 0.2 L-0.8 2.4 L3.2 -2.2">
+</path>
+</g>
+<text class="home-shield-file" x="30" y="230.5">github.com</text>
+</g>
+<g class="home-shield-chip home-shield-allowed">
+<rect x="0" y="352" width="173" height="30" rx="8">
+</rect>
+<g transform="translate(16 367)">
+<circle r="7" class="home-shield-lock">
+</circle>
+<path class="home-shield-okv" d="M-3 0.2 L-0.8 2.4 L3.2 -2.2">
+</path>
+</g>
+<text class="home-shield-file" x="30" y="371.5">registry.npmjs.org</text>
+</g>
+<g class="home-shield-chip home-shield-allowed">
+<rect class="home-shield-under-2" x="10" y="456" width="146" height="30" rx="8">
+</rect>
+<rect class="home-shield-under-1" x="5" y="452" width="146" height="30" rx="8">
+</rect>
+<rect x="0" y="448" width="146" height="30" rx="8">
+</rect>
+<text class="home-shield-file" x="73" y="467.5" text-anchor="middle">+ your allowlist</text>
+</g>
+<g class="home-shield-chip">
+<rect x="393" y="40" width="167" height="30" rx="8">
+</rect>
+<g transform="translate(409 55)">
+<circle r="7" class="home-shield-lock">
+</circle>
+<path class="home-shield-lockx" d="M-2.6 -2.6 L2.6 2.6 M2.6 -2.6 L-2.6 2.6">
+</path>
+</g>
+<text class="home-shield-file" x="423" y="59.5">~/.ssh/id_ed25519</text>
+</g>
+<g class="home-shield-chip">
+<rect x="458" y="126" width="102" height="30" rx="8">
+</rect>
+<g transform="translate(474 141)">
+<circle r="7" class="home-shield-lock">
+</circle>
+<path class="home-shield-lockx" d="M-2.6 -2.6 L2.6 2.6 M2.6 -2.6 L-2.6 2.6">
+</path>
+</g>
+<text class="home-shield-file" x="488" y="145.5">~/.npmrc</text>
+</g>
+<g class="home-shield-chip">
+<rect x="444" y="211" width="116" height="30" rx="8">
+</rect>
+<g transform="translate(460 226)">
+<circle r="7" class="home-shield-lock">
+</circle>
+<path class="home-shield-lockx" d="M-2.6 -2.6 L2.6 2.6 M2.6 -2.6 L-2.6 2.6">
+</path>
+</g>
+<text class="home-shield-file" x="474" y="230.5">~/.lingtai</text>
+</g>
+<g class="home-shield-chip">
+<rect x="429" y="282" width="131" height="30" rx="8">
+</rect>
+<g transform="translate(445 297)">
+<circle r="7" class="home-shield-lock">
+</circle>
+<path class="home-shield-lockx" d="M-2.6 -2.6 L2.6 2.6 M2.6 -2.6 L-2.6 2.6">
+</path>
+</g>
+<text class="home-shield-file" x="459" y="301.5">pastebin.com</text>
+</g>
+<g class="home-shield-chip">
+<rect x="378" y="352" width="182" height="30" rx="8">
+</rect>
+<g transform="translate(394 367)">
+<circle r="7" class="home-shield-lock">
+</circle>
+<path class="home-shield-lockx" d="M-2.6 -2.6 L2.6 2.6 M2.6 -2.6 L-2.6 2.6">
+</path>
+</g>
+<text class="home-shield-file" x="408" y="371.5">~/Library/Keychains</text>
+</g>
+<g class="home-shield-chip">
+<rect class="home-shield-under-2" x="374" y="456" width="176" height="30" rx="8">
+</rect>
+<rect class="home-shield-under-1" x="379" y="452" width="176" height="30" rx="8">
+</rect>
+<rect x="384" y="448" width="176" height="30" rx="8">
+</rect>
+<text class="home-shield-file" x="472" y="467.5" text-anchor="middle">+ blocked by default</text>
+</g>
+</svg>
+<div class="home-shield-legend" aria-hidden="true">
+<span>
+<b class="home-shield-r">✕</b>stopped by the sandbox</span>
+<span>
+<b class="home-shield-g">✓</b>on the allowlist</span>
+<span class="home-shield-t">ILLUSTRATION</span>
+</div>
+</figure>
+<p class="sandbox-small">Telemetry hosts such as <code>sentry.io</code> are refused but not listed.</p>
+</div>
+</div>
+</section>
+<div class="route">
+<section class="why" aria-labelledby="why-title">
+<div class="why-head">
+<p class="kicker">The first question</p>
+<h2 id="why-title">Why not just give the agent the issue?</h2>
+<p class="sub">You can — then you drive it, <b>prompt after prompt</b>, and check its work yourself. With Lingtai you <b>file the ticket</b>; it runs the rest and hands you a receipt.</p>
+</div>
+<div class="why-pair">
+<figure class="why-card">
+<figcaption class="why-cap">
+<span class="why-alone">THE AGENT ALONE</span>
+<span class="why-chip">Claude Code</span>
+<span class="why-chip">Codex</span>
+<span class="why-chip">Copilot</span>
+</figcaption>
+<div class="vsm">
+<p class="vsm-k">You file a ticket…</p>
+<div class="vsm-issue">
+<div class="vsm-ihead">
+<span class="vsm-open">● Open</span>
+<b>#1 · Add a reading-time badge</b>
+</div>
+</div>
+<p class="vsm-k">…then type prompt after prompt</p>
+<div class="vsm-term">
+<div class="vsm-bar">
+<i>
+</i>
+<i>
+</i>
+<i>
+</i>
+<span>claude · chapter-garden</span>
+</div>
+<div class="vsm-prompts">
+<div>
+<p class="vsm-in">
+<span class="vsm-ps">1</span> Read issue #1 with gh, make a branch, and implement it.</p>
+<p class="vsm-out">Done — I added a ReadingTime component.</p>
+</div>
+<div>
+<p class="vsm-in">
+<span class="vsm-ps">2</span> Run the tests and fix anything that fails.</p>
+<p class="vsm-out">One failed; fixed. 42 passed.</p>
+</div>
+<div>
+<p class="vsm-in">
+<span class="vsm-ps">3</span> Review your change for bugs and edge cases.</p>
+<p class="vsm-out">Found one: it rounds down. Fixed.</p>
+</div>
+<div>
+<p class="vsm-in">
+<span class="vsm-ps">4</span> main moved. Rebase and fix the conflicts.</p>
+<p class="vsm-out">Rebased; one conflict in ChapterMeta, resolved.</p>
+</div>
+<div>
+<p class="vsm-in">
+<span class="vsm-ps">5</span> Run the tests again, then open a PR.</p>
+<p class="vsm-out">Tests pass. PR opened.</p>
+</div>
+</div>
+</div>
+<p class="vsm-then">You wait for each answer, decide what to ask next, and type it — five times for one small change.</p>
+</div>
+</figure>
+<span class="why-vs" aria-hidden="true">vs</span>
+<figure class="why-card why-card-with">
+<figcaption class="why-cap">
+<span class="why-with">WITH LINGTAI</span>
+<span class="why-chip">Claude Code</span>
+<span class="why-chip">Codex</span>
+<span class="why-chip">Copilot</span>
+<span class="why-chip">+ your rules</span>
+</figcaption>
+<div class="vsm">
+<p class="vsm-k">You file one ticket</p>
+<div class="vsm-issue">
+<div class="vsm-ihead">
+<span class="vsm-open">● Open</span>
+<b>#1 · Add a reading-time badge</b>
+</div>
+</div>
+<p class="vsm-then">Lingtai builds it, tests it, has an AI review it, and fixes problems on its own. <a href="#replay">See it above ↑</a>
+</p>
+<p class="vsm-then">
+<b>You: nothing, until it needs a decision.</b>
+</p>
+</div>
+</figure>
+</div>
+<div class="ledger">
+<div class="ledger-top">
+<span>LINGTAI / THE DIFFERENCE</span>
+<svg viewBox="0 0 24 24" aria-hidden="true">
+<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z">
+</path>
+<path d="M9 8h6M9 12h6">
+</path>
+</svg>
+</div>
+<table data-route-table="true">
+<caption class="sr-only">The agent alone, and with Lingtai</caption>
+<colgroup>
+<col class="lg-key"/>
+<col/>
+<col/>
+</colgroup>
+<thead>
+<tr>
+<td>
+</td>
+<th scope="col">Claude Code · Codex · Copilot alone</th>
+<th scope="col">With Lingtai</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">Who says it&#x27;s done</th>
+<td class="lg-a">The agent, running its own checks</td>
+<td class="lg-b">Your checks, run apart from the agent, a second AI review — your OK only if you turn it on</td>
+</tr>
+<tr>
+<th scope="row">The workflow</th>
+<td class="lg-a">Skills and prompts you write, and keep working</td>
+<td class="lg-b">Built in: steps you set once in a recipe. Your skills still work — for the task, not the process.</td>
+</tr>
+<tr class="lg-new">
+<th scope="row">When something breaks</th>
+<td class="lg-a">It stops and asks you what to do — even for things it could fix itself.</td>
+<td class="lg-b">A router picks the fix: a rule for most, one quick AI look for some, you only when it must. <a class="lg-see" href="#when-it-fails" data-route-from="true">See how ↓</a>
+</td>
+</tr>
+<tr>
+<th scope="row">Rules</th>
+<td class="lg-a">Usually in the repo it can edit</td>
+<td class="lg-b">Outside anything it can edit</td>
+</tr>
+<tr>
+<th scope="row">Sandbox</th>
+<td class="lg-a">Can read your keys and logins</td>
+<td class="lg-b">Sandboxed: keys unreadable, network allowlisted</td>
+</tr>
+<tr>
+<th scope="row">After a crash</th>
+<td class="lg-a">Depends on your session</td>
+<td class="lg-b">Saved; it carries on after a restart</td>
+</tr>
+<tr>
+<th scope="row">Cost</th>
+<td class="lg-a">Your provider&#x27;s dashboard</td>
+<td class="lg-b">Per ticket, with a daily limit</td>
+</tr>
+<tr>
+<th scope="row">Record</th>
+<td class="lg-a">The chat transcript</td>
+<td class="lg-b">Every step recorded, and a receipt</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section class="fp" id="when-it-fails" aria-labelledby="fp-title">
+<div class="fp-head">
+<div class="fp-head-box" data-route-to="true">
+<h2 id="fp-title">Here is what happens when something breaks.</h2>
+<p class="fp-legend">
+<span class="fp-leg">
+<span class="fp-dot-key fp-rule" aria-hidden="true">
+</span>
+<b>A rule</b> handles most of it, free · </span>
+<span class="fp-leg">
+<span class="fp-dot-key fp-look" aria-hidden="true">
+</span>
+<b>one quick AI look</b> handles some, for cents · </span>
+<span class="fp-leg">
+<span class="fp-dot-key fp-you" aria-hidden="true">
+</span>
+<b>you</b> see only what needs a decision. Every path has a limit.</span>
+</p>
+</div>
+</div>
+<div class="fp-live" hidden="">
+<div class="fp-chips" role="group" aria-label="Pick a failure">
+</div>
+<div class="fp-stage">
+<svg class="fp-svg" role="img" aria-labelledby="fp-svg-title">
+</svg>
+</div>
+<div class="fp-out fp-no-ask" aria-live="polite">
+<div class="fp-result">
+</div>
+<div class="fp-askslot">
+</div>
+</div>
+<div class="fp-ask-template" hidden="">
+<figure class="fp-ask">
+<div class="fp-ask-top">
+<span>
+<b>#1 · Add a reading-time badge</b>
+<small>WAITING ON YOU · 1 QUESTION</small>
+</span>
+</div>
+<ol>
+<li>
+<p>How are part minutes shown?</p>
+<ul>
+<li class="fp-rec">Round up: 4.2 minutes shows &quot;5 min read&quot;<small>SUGGESTED</small>
+</li>
+<li>Round to the nearest: &quot;4 min read&quot;</li>
+<li>Under one minute shows &quot;&lt; 1 min read&quot;</li>
+</ul>
+</li>
+</ol>
+<p class="fp-ask-own">Or write your own answer.</p>
+<div class="fp-ask-moves">
+<span class="fp-ask-btn">Send answer</span>
+</div>
+<figcaption>Up to 5 questions at a time, 2 to 4 choices each, the suggested one first. Each choice says what the agent will do.</figcaption>
+</figure>
+</div>
+</div>
+</section>
+<div class="route-arrow" aria-hidden="true">
+</div>
+</div>
+<section class="mode" aria-labelledby="mode-title">
+<div class="mode-head">
+<p class="kicker">One person, or a team</p>
+<h2 id="mode-title">You decide when <code>main</code> moves.</h2>
+<p class="sub">
+<code>lingtai init</code> asks <em>Does anyone else work on this repository?</em> Press Enter for team — the default, even when it is only you.</p>
+</div>
+<div class="mode-pair">
+<article class="mode-card">
+<div class="mode-title-row">
+<h3 class="mode-name">Solo</h3>
+<code class="mode-flag">--mode solo</code>
+</div>
+<p class="mode-promise">Each ticket lands on main by itself.</p>
+<div class="mode-graph">
+<svg viewBox="0 0 520 150" aria-hidden="true" focusable="false">
+<line x1="30" y1="60" x2="490" y2="60" class="mg-rail">
+</line>
+<circle cx="60" cy="60" r="7" class="mg-dot-hollow">
+</circle>
+<circle cx="200" cy="60" r="9" class="mg-dot">
+</circle>
+<circle cx="330" cy="60" r="9" class="mg-dot">
+</circle>
+<circle cx="460" cy="60" r="9" class="mg-dot">
+</circle>
+<path d="M195.500 60.500l3 3 5.500-6M325.500 60.500l3 3 5.500-6M455.500 60.500l3 3 5.500-6" class="mg-check">
+</path>
+</svg>
+<span class="mg-label mg-mono" style="left:5.8%;top:22%">main</span>
+<span class="mg-label mg-tick" style="left:38.5%;top:50%">#1</span>
+<span class="mg-label mg-tick" style="left:63.5%;top:50%">#2</span>
+<span class="mg-label mg-tick" style="left:88.5%;top:50%">#3</span>
+<span class="mg-cap" style="left:5.8%;top:78%">checks and an AI review pass → it lands, and the ticket closes</span>
+</div>
+<dl class="mode-rows">
+<div>
+<dt>You review</dt>
+<dd>nothing per ticket — your checks and the review decide</dd>
+</div>
+<div>
+<dt>For</dt>
+<dd>just you, on a project whose checks you trust</dd>
+</div>
+</dl>
+</article>
+<article class="mode-card mode-card-team">
+<div class="mode-title-row">
+<h3 class="mode-name">Team</h3>
+<span class="mode-tag">default</span>
+<code class="mode-flag">--mode team</code>
+</div>
+<p class="mode-promise">Tickets gather on your branch. main moves when you merge one PR.</p>
+<div class="mode-graph mode-graph-team">
+<svg viewBox="0 0 520 180" aria-hidden="true" focusable="false">
+<line x1="30" y1="36" x2="490" y2="36" class="mg-rail">
+</line>
+<line x1="90" y1="100" x2="400" y2="100" class="mg-rail mg-rail-branch">
+</line>
+<path d="M60 36 C60 76 70 100 100 100" class="mg-curve">
+</path>
+<rect x="150" y="76" width="240" height="62" rx="12" class="mg-box">
+</rect>
+<path d="M390 100 C430 100 460 80 460 36" class="mg-curve mg-curve-merge">
+</path>
+<circle cx="60" cy="36" r="7" class="mg-dot-hollow">
+</circle>
+<circle cx="190" cy="100" r="9" class="mg-dot">
+</circle>
+<circle cx="270" cy="100" r="9" class="mg-dot">
+</circle>
+<circle cx="350" cy="100" r="9" class="mg-dot">
+</circle>
+<circle cx="460" cy="36" r="13" class="mg-dot-merge">
+</circle>
+</svg>
+<span class="mg-label mg-mono" style="left:5.8%;top:5%">main</span>
+<span class="mg-label mg-mono mg-accent" style="left:5.8%;top:59%">your branch</span>
+<span class="mg-label mg-tick" style="left:36.5%;top:63%">#1</span>
+<span class="mg-label mg-tick" style="left:51.9%;top:63%">#2</span>
+<span class="mg-label mg-tick" style="left:67.3%;top:63%">#3</span>
+<span class="mg-label mg-box-label" style="left:29%;top:31%">one PR · 3 tickets</span>
+<span class="mg-cap" style="left:29%;top:79%">landed, nobody watching</span>
+<span class="mg-label mg-merge" style="left:88.5%;top:5%">you merge</span>
+</div>
+<dl class="mode-rows">
+<div>
+<dt>You review</dt>
+<dd>one PR, as you would a colleague’s</dd>
+</div>
+<div>
+<dt>For</dt>
+<dd>any shared repository, and a main with one merge commit per PR</dd>
+</div>
+</dl>
+</article>
+</div>
+<div class="mode-day">
+<div class="mode-day-head">
+<h3 class="mode-day-title">A day in team mode</h3>
+<a class="link" href="/docs/team/">How team mode works →</a>
+</div>
+<ol class="mode-steps">
+<li>
+<span class="mode-step-n">1</span>
+<b>Take</b>
+<p>An issue assigned to you is taken. Nobody else’s.</p>
+</li>
+<li>
+<span class="mode-step-n">2</span>
+<b>Land</b>
+<p>Checks and review pass; it lands on your branch.</p>
+</li>
+<li>
+<span class="mode-step-n">3</span>
+<b>Submit</b> <code>lingtai pr submit</code>
+<p>Lingtai writes the PR’s title and summary.</p>
+</li>
+<li>
+<span class="mode-step-n mode-step-last">4</span>
+<b>Merge</b>
+<p>You merge it on GitHub, with a merge commit.</p>
+</li>
+</ol>
+<p class="mode-day-foot">
+<span>
+<b>Want a change?</b> <em>New pr-fix ticket</em> on the PR page — another commit on the same PR.</span>
+<span>
+<b>CI red?</b> Fix it, then <code>lingtai pr retry</code>.</span>
+</p>
+</div>
+</section>
+<section class="why-faq">
+<div class="faq">
+<h3 class="faq-title">Common questions</h3>
+<div class="faq-list">
+<details class="faq-item">
+<summary>Can I approve before it merges?</summary>
+<p>Yes. Turn on approval in the recipe and it waits for one click before it lands. It is off by default: your tests and the AI review decide.</p>
+</details>
+<details class="faq-item faq-wide">
+<summary>What does it do in each case?</summary>
+<table class="fp-table">
+<thead>
+<tr>
+<th>When</th>
+<th>Who handles it</th>
+<th>What happens</th>
+<th>Limit, and past it</th>
+</tr>
+</thead>
+<tbody>
+<tr data-key="api">
+<th scope="row" class="fp-say">The API went down at 3am</th>
+<td>
+<span class="fp-lanetag fp-rule">Rule</span>
+</td>
+<td class="fp-what">It saved the half-done work, waited a minute, and redid the step from there. You never heard about it.</td>
+<td>
+<b class="fp-bound">At most 3 tries, after 1, 5, then 15 minutes. Then it asks you.</b>
+<br/>
+<span class="fp-ext">Still down after the third wait? It stops, says which limit ran out and how many times it tried, and waits for you. The saved work is still there.</span>
+</td>
+</tr>
+<tr data-key="flaky">
+<th scope="row" class="fp-say">A test is flaky</th>
+<td>
+<span class="fp-lanetag fp-rule">Rule</span>
+</td>
+<td class="fp-what">Your checks went red. It ran them again on the same code, at once: green. It carried on, and noted the flaky test for you to look at later.</td>
+<td>
+<b class="fp-bound">One rerun only. Red twice means it is real, so the agent fixes it.</b>
+<br/>
+<span class="fp-ext">Red twice: the agent fixes the code on top of its own work, up to 6 times. Still red: one closer look, then it asks you. If the approach looks wrong, it starts over from main instead, at most twice.</span>
+</td>
+</tr>
+<tr data-key="review">
+<th scope="row" class="fp-say">AI review found a bug</th>
+<td>
+<span class="fp-lanetag fp-look">One look</span>
+</td>
+<td class="fp-what">One quick look named the lines to change. The agent fixed them on top of its own work, and your checks and the review ran again.</td>
+<td>
+<b class="fp-bound">Up to 6 fixes. Then a fresh start, at most twice, or it asks you.</b>
+<br/>
+<span class="fp-ext">Six fixes and still refused? One closer look. If the approach looks wrong, it starts over from main with a note on why, at most twice. Otherwise it stops and asks you.</span>
+</td>
+</tr>
+<tr data-key="unclear">
+<th scope="row" class="fp-say">The ticket is unclear</th>
+<td>
+<span class="fp-lanetag fp-you">You</span>
+</td>
+<td class="fp-what">It stopped before guessing and asked you. Your answer went into the ticket, and it carried on from where it paused.</td>
+<td>
+<b class="fp-bound">Up to 5 stops per ticket. Then it waits for you to decide.</b>
+<br/>
+<span class="fp-ext">After 5 stops on one ticket it stops asking. You edit the ticket, close it, or give it another go. The agent never answers for you.</span>
+</td>
+</tr>
+<tr data-key="big">
+<th scope="row" class="fp-say">The ticket is too big</th>
+<td>
+<span class="fp-lanetag fp-look">One look</span>
+</td>
+<td class="fp-what">It ran out of time. One quick look split it into 3 tickets that run in order. When all three landed, your ticket checked its own list, line by line, and closed.</td>
+<td>
+<b class="fp-bound">Split once per ticket, into at most 8. A part that is still too big comes to you.</b>
+<br/>
+<span class="fp-ext">A part ran out of time too. It is not split again: it stops and asks you how to cut it. The parts already landed stay landed.</span>
+</td>
+</tr>
+<tr data-key="main">
+<th scope="row" class="fp-say">Someone else changed main</th>
+<td>
+<span class="fp-lanetag fp-rule">Rule</span>
+</td>
+<td class="fp-what">Someone merged into main. It merged the new main into its work and ran your checks again, then landed.</td>
+<td>
+<b class="fp-bound">Up to 10 merges per try. Then it asks you.</b>
+<br/>
+<span class="fp-ext">Main moved 10 times under one ticket. That is rare; it stops and asks you whether to try again.</span>
+</td>
+</tr>
+<tr data-key="limit">
+<th scope="row" class="fp-say">My Claude limit ran out</th>
+<td>
+<span class="fp-lanetag fp-rule">Rule</span>
+</td>
+<td class="fp-what">Nothing could start, so nothing was spent. It waited for your limit to reset, then carried on from the same place.</td>
+<td>
+<b class="fp-bound">Nothing to count: waiting is free. A limit with no reset, like a monthly cap, waits for you.</b>
+</td>
+</tr>
+</tbody>
+</table>
+<p class="fp-edge">If the quick look itself fails, it asks once more, then hands it to you and says so.</p>
+</details>
+<details class="faq-item">
+<summary>Will it break main?</summary>
+<p>Nothing lands until your checks and the AI review pass. If main is already broken, it stops and tells you, instead of spending money on a bug that isn&#x27;t its own.</p>
+</details>
+<details class="faq-item">
+<summary>Will it run up a bill?</summary>
+<p>Every paid call is recorded. Set a daily limit and it pauses when the limit is reached, until midnight or until you resume it.</p>
+</details>
+<details class="faq-item">
+<summary>What if my laptop restarts at 3am?</summary>
+<p>Nothing is lost. Its commits are saved on a branch, and the next run carries on from there.</p>
+</details>
+<details class="faq-item">
+<summary>Can it weaken its own checks?</summary>
+<p>No. Your rules live outside the repository the agent edits, so it can&#x27;t change them.</p>
+</details>
+</div>
+</div>
+</section>
+<section class="books" id="books" aria-labelledby="books-title">
+<div class="books-head">
+<div>
+<p class="kicker">The work, in the open</p>
+<h2 id="books-title">Lingtai builds Lingtai. Open its books.</h2>
+<p>Every ticket it finished on its own repository this month, <code>2026-10-02</code> → <code>2026-10-31</code>. Nothing left out.</p>
+</div>
+<div class="books-badge">
+<span class="real-badge">● REAL DATA</span>
+</div>
+</div>
+<div class="outcome">
+<div class="outcome-head">
+<b>291 tickets finished</b>
+<span>each ticket counted once, however many tries it took</span>
+</div>
+<div class="outcome-bar">
+<i class="landed" style="width:97.2508591065292%">
+</i>
+<i class="closed" style="width:2.7491408934707904%">
+</i>
+</div>
+<div class="outcome-key">
+<span>
+<i class="landed">
+</i>
+<b>283 landed</b> · 97%</span>
+<span>
+<i class="closed">
+</i>
+<b>8 closed without landing</b> — by a person</span>
+<span>
+<i class="open">
+</i>
+<b>5 still open</b> at the end of the window</span>
+</div>
+</div>
+<div class="figs">
+<div class="fig">
+<div class="n">62%</div>
+<div class="l">landed with 0 or 1 fix round</div>
+<div class="s">median 1.5 · 7% needed 5 or more</div>
+</div>
+<div class="fig">
+<div class="n">$3.55</div>
+<div class="l">median cost per landed ticket</div>
+<div class="s">mean $6.32 · 90% under $12.00</div>
+</div>
+<div class="fig">
+<div class="n">10<small>min</small>
+</div>
+<div class="l">median machine time</div>
+<div class="s">mean 1 h 15 min · while agents and checks were running, not while waiting for you</div>
+</div>
+<div class="fig">
+<div class="n">1<small>h</small> 35<small>min</small>
+</div>
+<div class="l">median from start to landed</div>
+<div class="s">mean 5 h · 40% within an hour · 20% waited for a person</div>
+</div>
+</div>
+<div class="money">
+<div class="money-head">
+<b>What the $3.55 pays for</b>
+<span>the AI model calls made for the ticket — not your CI, your machine or your time</span>
+</div>
+<div class="outcome-bar">
+<i style="width:55.800000000000004%;background:var(--accent)">
+</i>
+<i style="width:35%;background:var(--signal)">
+</i>
+<i style="width:6%;background:#7a8fa0">
+</i>
+<i style="width:3.1%;background:var(--pass)">
+</i>
+</div>
+<div class="outcome-key">
+<span>
+<i style="background:var(--accent)">
+</i>
+<b>Work</b> 56% — writing the code, and the AI review</span>
+<span>
+<i style="background:var(--signal)">
+</i>
+<b>Fixes</b> 35% — after failed checks or a refused review</span>
+<span>
+<i style="background:#7a8fa0">
+</i>
+<b>Triage</b> 6% — telling you why it stopped</span>
+<span>
+<i style="background:var(--pass)">
+</i>
+<b>Judging</b> 3%</span>
+</div>
+</div>
+<div class="real-grid">
+<div class="rcpt">
+<div class="r-top">
+<span>LINGTAI / ENGINEERING RECEIPT</span>
+<svg viewBox="0 0 24 24" aria-hidden="true">
+<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z">
+</path>
+<path d="M9 8h6M9 12h6">
+</path>
+</svg>
+</div>
+<div class="r-issue">
+<div>
+<small>THE MEDIAN TICKET</small>
+<b>1 of 283 landed</b>
+</div>
+<span class="r-status landed">✓ Landed</span>
+</div>
+<div class="r-rows">
+<div class="r-row">
+<span class="r-k">Fix rounds</span>
+<span class="r-v">1</span>
+</div>
+<div class="r-row">
+<span class="r-k">Machine time</span>
+<span class="r-v">10 min</span>
+</div>
+<div class="r-row">
+<span class="r-k">Asked you</span>
+<span class="r-v">0 times</span>
+</div>
+</div>
+<div class="r-total">
+<div>
+<small>MEDIAN COST</small>
+<b>$3.55</b>
+</div>
+<span class="r-stamp on">TYPICAL</span>
+</div>
+<p class="r-foot">
+<span class="r-real">● REAL</span> medians, from Lingtai&#x27;s log</p>
+</div>
+<div class="rcpt landed">
+<div class="r-top">
+<span>LINGTAI / ENGINEERING RECEIPT</span>
+<svg viewBox="0 0 24 24" aria-hidden="true">
+<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z">
+</path>
+<path d="M9 8h6M9 12h6">
+</path>
+</svg>
+</div>
+<div class="r-issue">
+<div>
+<small>ISSUE #782 · BUG · 25TH PERCENTILE BY COST</small>
+<b>a landed one</b>
+</div>
+<span class="r-status landed">✓ Landed</span>
+</div>
+<div class="r-rows">
+<div class="r-row">
+<span class="r-k">Fix rounds</span>
+<span class="r-v">3</span>
+</div>
+<div class="r-row">
+<span class="r-k">Machine time</span>
+<span class="r-v">40 min</span>
+</div>
+<div class="r-row">
+<span class="r-k">Asked you</span>
+<span class="r-v">once</span>
+</div>
+<div class="r-row">
+<span class="r-k">Attempts</span>
+<span class="r-v">2</span>
+</div>
+</div>
+<div class="r-total">
+<div>
+<small>COST</small>
+<b>$4.02</b>
+</div>
+<span class="r-stamp on">LANDED</span>
+</div>
+<p class="r-foot">
+<span class="r-real">● REAL</span> from Lingtai&#x27;s log · <a class="r-open" href="https://github.com/steven-zhc/lingtai/issues/782">Open #782 →</a>
+</p>
+</div>
+<div class="rcpt">
+<div class="r-top">
+<span>LINGTAI / ENGINEERING RECEIPT</span>
+<svg viewBox="0 0 24 24" aria-hidden="true">
+<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z">
+</path>
+<path d="M9 8h6M9 12h6">
+</path>
+</svg>
+</div>
+<div class="r-issue">
+<div>
+<small>ISSUE #664 · 50TH PERCENTILE BY COST</small>
+<b>a closed one</b>
+</div>
+<span class="r-status closed">Closed</span>
+</div>
+<div class="r-rows">
+<div class="r-row">
+<span class="r-k">Fix rounds</span>
+<span class="r-v">5</span>
+</div>
+<div class="r-row">
+<span class="r-k">Machine time</span>
+<span class="r-v">1 h 30 min</span>
+</div>
+<div class="r-row">
+<span class="r-k">Asked you</span>
+<span class="r-v">twice</span>
+</div>
+</div>
+<div class="r-total">
+<div>
+<small>COST</small>
+<b>$9.27</b>
+</div>
+<span class="r-stamp closed on">NOT LANDED</span>
+</div>
+<p class="r-foot">
+<span class="r-real">● REAL</span> from Lingtai&#x27;s log · <a class="r-open" href="https://github.com/steven-zhc/lingtai/issues/664">Open #664 →</a>
+</p>
+</div>
+<div class="rcpt">
+<div class="r-top">
+<span>LINGTAI / ENGINEERING RECEIPT</span>
+<svg viewBox="0 0 24 24" aria-hidden="true">
+<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z">
+</path>
+<path d="M9 8h6M9 12h6">
+</path>
+</svg>
+</div>
+<div class="r-issue">
+<div>
+<small>ISSUE #539 · FEATURE · 90TH PERCENTILE BY COST</small>
+<b>an open one</b>
+</div>
+<span class="r-status waiting">Open</span>
+</div>
+<div class="r-rows">
+<div class="r-row">
+<span class="r-k">Fix rounds</span>
+<span class="r-v">0</span>
+</div>
+<div class="r-row">
+<span class="r-k">Machine time</span>
+<span class="r-v">5 min</span>
+</div>
+<div class="r-row">
+<span class="r-k">Asked you</span>
+<span class="r-v">0 times</span>
+</div>
+</div>
+<div class="r-total">
+<div>
+<small>COST</small>
+<b>$11.39</b>
+</div>
+</div>
+<p class="r-foot">
+<span class="r-real">● REAL</span> from Lingtai&#x27;s log · still open at the end of the window · <a class="r-open" href="https://github.com/steven-zhc/lingtai/issues/539">Open #539 →</a>
+</p>
+</div>
+</div>
+<p class="books-repro">Reproduce it: <code>lingtai report --from 2026-10-02 --to 2026-10-31 --project lingtai</code>. The one total above is counted from GitHub.</p>
+</section>
+<section class="home-setup" id="setup" aria-labelledby="setup-title">
+<div class="setup-lead">
+<p class="kicker">Start</p>
+<h2 id="setup-title">Three steps to your first receipt.</h2>
+<p>
+<a class="link" href="/docs/tutorial/">The tutorial →</a>
+</p>
+</div>
+<ol class="setup-steps">
+<li>
+<span class="step-number">01</span>
+<div>
+<h3>Install and init</h3>
+<div class="command">
+<span>$</span> lingtai init</div>
+</div>
+</li>
+<li>
+<span class="step-number">02</span>
+<div>
+<h3>Write one ticket</h3>
+<p>A GitHub issue with a kind label, or <code>lingtai ticket new</code> on a local project.</p>
+</div>
+</li>
+<li>
+<span class="step-number">03</span>
+<div>
+<h3>Start</h3>
+<div class="command">
+<span>$</span> lingtai start</div>
+</div>
+</li>
+</ol>
+</section>
+<p class="home-edges">Runs on one machine · not yet 1.0 — <a class="link" href="/docs/requirements/">what it needs, and what it doesn&#x27;t do yet →</a>
+</p>
+</div>
+</main>
+<footer class="foot">
+<div class="wrap foot-layout">
+<p>
+<b>Lingtai runs on one machine of yours.</b> It keeps its state in a local SQLite file by default, alongside a clone of each repository it manages and the agent processes it starts. There is no hosted service and nothing to sign up for — install the CLI and run <code>lingtai init</code>.</p>
+<p>
+<b>Built in the open.</b> Source, releases, and issues live on <a class="link" href="https://github.com/steven-zhc/lingtai">GitHub</a>.</p>
+</div>
+</footer>
