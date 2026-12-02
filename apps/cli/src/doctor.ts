@@ -13,8 +13,6 @@ import {
   type RuntimeCapabilities,
   createRuntime,
   everyRuntime,
-  CLASSIC_COPILOT_TOKEN_SENTENCE,
-  NO_COPILOT_TOKEN_SENTENCE,
 } from '@lingtai/agent'
 /**
  * `lingtai doctor` — the old `preflight()`, generalised.
@@ -3402,6 +3400,7 @@ function authRowOf(
     name,
     status: 'fail',
     title: `${project}'s ${label} agent, ${agent}, ${stateTitle(status.state)}`,
+    ...(agent === 'codex' && signedOut ? { fix: 'lingtai token codex' } : {}),
     detail:
       (agent === 'antigravity' && signedOut
         ? `${agent} reports ${status.detail}. This probe answers for the session doctor runs in; if the conductor runs ` +
@@ -3526,9 +3525,6 @@ export const readClaudeToken = (env?: NodeJS.ProcessEnv): Effect.Effect<boolean,
     catch: (err) => (err instanceof Error ? err : new Error('could not be read')),
   })
 
-const NO_CLAUDE_TOKEN_REMEDY =
-  'not set — `lingtai token claude` (or `claude setup-token`, then `claude.oauth_token` in ~/.lingtai/config.yml)'
-
 /**
  * Whether a sandboxed Claude Code run has a long-lived token to hold (0127 §8).
  * Unset fails only where a sandboxed project names `claude-code` among
@@ -3550,7 +3546,8 @@ export function claudeTokenRow(
         Effect.map((named): CheckResult => ({
           name,
           status: named.length > 0 ? 'fail' : 'ok',
-          detail: NO_CLAUDE_TOKEN_REMEDY,
+          detail: 'not set',
+          ...(named.length > 0 ? { fix: 'lingtai token claude' } : {}),
           // The projects whose need made it fail: a setup counts the row only when its own project is among them.
           ...(named.length > 0 ? { projects: named } : {}),
         })),
@@ -3594,7 +3591,7 @@ export function copilotTokenRow(
         return Effect.succeed({
           name,
           status: 'fail',
-          detail: `${CLASSIC_COPILOT_TOKEN_SENTENCE.replace(/^the Copilot token is /, 'the value is ')}`,
+          detail: 'a classic ghp_ token',
           fix: 'lingtai token copilot',
         })
       }
@@ -3604,15 +3601,14 @@ export function copilotTokenRow(
             ? {
                 name,
                 status: 'fail',
-                detail: `not set — ${NO_COPILOT_TOKEN_SENTENCE}`,
+                detail: 'not set',
                 fix: 'lingtai token copilot',
                 projects: named,
               }
             : {
                 name,
                 status: 'ok',
-                detail:
-                  'not set — `lingtai token copilot` makes one with a fine-grained token with Copilot Requests, or set `copilot.github_token` in ~/.lingtai/config.yml',
+                detail: 'not set',
               },
         ),
       )
