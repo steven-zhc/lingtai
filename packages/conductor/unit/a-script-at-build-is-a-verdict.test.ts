@@ -65,6 +65,29 @@ const useCase = (status: VerifyUseCaseRead['status'], message: string | null = n
   ],
 })
 
+/** A use case with two `look:` steps, one answered YES and one NO, as the results left them. */
+const withLooks = (): VerifyUseCaseRead => ({
+  ...useCase('passed'),
+  steps: [
+    {
+      line: 5,
+      name: 'look: the pill says merged',
+      status: 'passed',
+      message: null,
+      screenshot: '/runs/pass-1/verify/0-1/allure-results/a.png',
+      look: { verdict: 'YES', reason: 'it does', model: 'claude-sonnet-5-5' },
+    },
+    {
+      line: 6,
+      name: 'look: the pill is muted',
+      status: 'passed',
+      message: null,
+      screenshot: null,
+      look: { verdict: 'NO', reason: 'it is red', model: 'claude-sonnet-5-5' },
+    },
+  ],
+})
+
 const read = (...useCases: VerifyUseCaseRead[]): VerifyRunAnswer => ({ _tag: 'Read', useCases })
 
 /** A port that answers each run in turn, and records what it was asked. */
@@ -144,6 +167,45 @@ describe('the ticket’s script at build', () => {
     expect(asked).toEqual([1])
     expect(result.steps.filter((s) => s.step === 'implement')).toHaveLength(1)
     expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
+  })
+
+  it('each look: the run reached is appended as AcceptanceLooked, with the verdict the results hold', async () => {
+    const { deps } = port([read(withLooks())])
+    const { events } = await run(deps, 2)
+    const looked = events.filter((e) => e.type === 'AcceptanceLooked').map((e) => e.data)
+    expect(looked).toMatchObject([
+      {
+        script: 'e2e/tickets/1648.md',
+        useCase: 'A closed PR sits in the last column',
+        line: 5,
+        step: 'look: the pill says merged',
+        verdict: 'YES',
+        reason: 'it does',
+        screenshot: '/runs/pass-1/verify/0-1/allure-results/a.png',
+        model: 'claude-sonnet-5-5',
+        mode: 'observe',
+        action: 'acceptance',
+        round: 0,
+        attempt: 1,
+      },
+      { line: 6, verdict: 'NO', reason: 'it is red', screenshot: null, round: 0, attempt: 1 },
+    ])
+  })
+
+  it('a refused append of an observation is said in the evidence and leaves the verdict', async () => {
+    const { deps } = port([read(withLooks())])
+    const { result, events } = await run(deps, 2, {
+      emit: (e: { type: string; data: unknown }) => {
+        captured.push(e)
+        if (e.type === 'AcceptanceLooked') throw new Error('log said no')
+      },
+    })
+    void events
+    expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
+    const evidence = buildEnded(captured)
+      .flatMap((e) => e.outcome.actions.map((a) => a.evidence))
+      .join('\n')
+    expect(evidence).toContain('AcceptanceLooked not recorded: log said no')
   })
 
   it('red twice is BuildRed and a fix round whose brief carries the failing line', async () => {
