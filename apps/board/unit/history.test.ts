@@ -327,6 +327,9 @@ const SAMPLES = {
     },
   ],
   PrCiRerun: [{ headSha: 'a'.repeat(40), checks: ['e2e / chromium'] }],
+  PrCiFailureRead: [
+    { headSha: 'a'.repeat(40), checks: [{ name: 'e2e / chromium', url: '', unread: 'no log for this check' }] },
+  ],
   PrOpened: [{ host: 'none', number: null, url: null }],
   BranchSynced: [
     { mainCommit: 'b'.repeat(40), head: 'a'.repeat(40), how: 'already' },

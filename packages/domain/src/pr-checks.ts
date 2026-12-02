@@ -34,7 +34,7 @@ export interface CiCheck {
   readonly artifacts?: readonly CiArtifact[] | undefined
 }
 
-/** Why a check failed (#1609): the job, its failed step and command, the annotations, and an excerpt of the log. Never persisted. */
+/** Why a check failed (#1609): the job, its failed step and command, the annotations, and an excerpt of the log. Recorded in `PrCiFailureRead`, once per head. */
 export interface CiFailure {
   readonly job: string
   readonly step: string | null
