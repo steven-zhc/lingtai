@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { DEMO_TICKET } from '@/app/demo-ticket'
-import { HomePage } from '@/app/page'
+import { HomePage } from '@/app/home'
 import { parseBooks } from '@/lib/books'
 import { HOME_COPY, type HomeCopy } from '@/lib/home-copy'
 
@@ -68,7 +68,7 @@ describe('the front page says nothing that is not in the dictionary', () => {
     ['with the books', books],
   ] as const) {
     it(`leaves no English text node of three words or more, ${name}`, () => {
-      let html = renderToStaticMarkup(<HomePage books={withBooks} copy={TEST_COPY} />)
+      let html = renderToStaticMarkup(<HomePage books={withBooks} lang="en" copy={TEST_COPY} />)
       // The chrome is #1660's; commands and code are not copy.
       html = without(html, /<header class="bar">/, '</header>')
       html = without(html, /<footer class="foot">/, '</footer>')
@@ -89,7 +89,7 @@ describe('the front page says nothing that is not in the dictionary', () => {
   }
 
   it('makes the dictionary the whole of what it draws: every key is on the page', () => {
-    const html = renderToStaticMarkup(<HomePage books={books} copy={TEST_COPY} />)
+    const html = renderToStaticMarkup(<HomePage books={books} lang="en" copy={TEST_COPY} />)
     expect(html).toContain('「hero.title」')
     expect(html).toContain('「failurePaths.items.api.what」')
     expect(html).toContain('「why.ledger.rows.7.lingtai」')
@@ -122,7 +122,7 @@ describe('another dictionary can say different words', () => {
 
   it('renders the stamps from the dictionary, so no stamp is English', () => {
     const html = renderToStaticMarkup(
-      <HomePage books={parseBooks(structuredClone(BOOKS_FILE_FIXTURE))} copy={TEST_COPY} />,
+      <HomePage books={parseBooks(structuredClone(BOOKS_FILE_FIXTURE))} lang="en" copy={TEST_COPY} />,
     )
     expect(html).toContain('「books.stamps.typical」')
     expect(html).toContain('「books.stamps.landed」')

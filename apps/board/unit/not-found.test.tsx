@@ -144,19 +144,8 @@ describe('NotFound', () => {
       expect(await page()).toContain('Ticket #3 has 1 attempt.')
     })
 
-    it('the sandbox names its attempt from the query, and sends to the sandbox when none is named', async () => {
-      h.path = '/p/alpha/ticket/3/sandbox'
-      h.search = '?attempt=9'
-      withClaims(2)
-      expect(await page()).toContain('alpha has no attempt 9 of ticket #3')
-      h.search = null
-      const out = await page()
-      expect(out).toContain('Nothing on ticket #3')
-      expect(href(out)).toBe('/p/alpha/ticket/3/sandbox')
-    })
-
     it('a ticket whose stream is gone: the log has nothing, the project tickets', async () => {
-      h.path = '/p/alpha/ticket/3/history'
+      h.path = '/p/alpha/ticket/3'
       const out = await page()
       expect(out).toContain('Nothing on ticket #3')
       expect(out).toContain('The log has nothing on ticket #3.')

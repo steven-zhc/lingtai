@@ -305,7 +305,9 @@ fixes the actions, their bounds and the endings that router works inside.
       (`StepAsked`) and goes to the router (§22).
 
 13. **A refusal the base shares buys nothing.** Before a `build` refusal buys a
-    `fixRefusal`, the refused command is run on the attempt's base commit. If it
+    `fixRefusal`, the refused command is run on the attempt's base commit. A red
+    acceptance script is not: it was written for this ticket, so it is red on the
+    base by design ([0132](0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §7). If it
     fails there too, the refusal is not about the diff: nothing is bought, and
     the attempt stops without a wait: its branch is published at its head, and
     the item goes back to the queue keeping its place and that head. A fix
@@ -440,7 +442,8 @@ fixes the actions, their bounds and the endings that router works inside.
 
     | Reason | What it means | Answered by |
     | --- | --- | --- |
-    | `red`, `verify-failed` | A check refused, twice (§17) | The built-in judge: `fixRefusal` |
+    | `red`, `verify-failed` | A check refused, twice (§17); or a ticket's acceptance script was red at `build` ([0132](0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §7) | The built-in judge: `fixRefusal` |
+    | `environment` | The environment a `verify:` declared did not start, or a seed failed (0132 §6) | `askPerson(environment)`: no round is bought, since no diff can fix it |
     | `findings` | The reviewer refused with findings | A declared judge (§6); triage where none is declared |
     | `fixer-disagrees` | A fixer declared `Disputed` (§5) | A declared judge; triage where none is |
     | `already-done` | `implement` declared `AlreadyDone` (§21) | `review` checks the evidence (§21) |
@@ -519,9 +522,12 @@ fixes the actions, their bounds and the endings that router works inside.
 
     - **The declaration decides the path; commits do not overrule it.** An
       agent that committed part of the work and then met a decision only a
-      person can make is `Unclear`, and its commits stay on the branch. The two
+      person can make is `Unclear`, and its commits stay on the branch. The
       corrections are the only ones: `Implemented` with an unmoved head is
-      `AgentFailed`, and `AlreadyDone` with a moved head is `Implemented`.
+      `AgentFailed`, `AlreadyDone` with a moved head is `Implemented`, and any
+      outcome whose commits change the ticket's acceptance script
+      (at `verify.scripts`, [0132](0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §7)
+      is `AgentFailed` — in the first run and in every fix round (not yet built).
     - **`AlreadyDone` is checked, not taken on trust.** It skips `build` and
       `merge`, having nothing to land, but not `review`: the reviewer is given
       the ticket's `## Done when` as written, the agent's per-item evidence and

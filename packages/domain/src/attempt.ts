@@ -322,7 +322,10 @@ export function filesOf(state: AttemptState): { path: string; op: 'edit' | 'writ
 }
 
 function withStep(state: AttemptState, step: StepState): Readonly<Record<string, StepState>> {
-  return { ...state.steps, [step.step]: step }
+  // Re-recorded last, so the order of `steps` is the order each action last ran: a key that is
+  // only overwritten keeps its first position, and a retry on the same head would read as older.
+  const { [step.step]: _replaced, ...rest } = state.steps
+  return { ...rest, [step.step]: step }
 }
 
 /**

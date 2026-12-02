@@ -1,0 +1,22 @@
+HOME=/tmp/lingtai-e2e.rhVPMS
+LISTENING=10.007800000
+ ok  given: prHistory { "project": "demo", "merged": [1], "closed": [2] }  [2307ms $0.0000]
+ ok  do: open /p/demo/pr  [8149ms $0.0000]
+ ok  check: the title of the board's last column = "Merged"  [6048ms $0.0007]
+FAIL check: the names of the PR cards in the last column, top to bottom = "PR 2, PR 1"  [6944ms $0.0006]
+      got "PR 1", want = "PR 2, PR 1"
+FAIL check: the status pill on PR 2's card = "closed"  [4904ms $0.0006]
+      not found: The page has no PR 2 card. The only PR card is "PR 1" under the Merged region (ref=e41), and its status pill reads "merged" (ref=e49). The other regions (Draft, In progress, Waiting on you, In review) show 0 items.
+ ok  check: the status pill on PR 1's card = "merged"  [3606ms $0.0006]
+FAIL check: the line on PR 2's card that says what happened to its tickets contains "back in the draft"  [5185ms $0.0006]
+      not found: There is no PR 2 card on this page. The only PR card is "PR 1" under the Merged region (Merged 1). The other regions (Draft 0, In progress 0, Waiting on you 0, In review 0) are empty. The PR 1 card's ticket line reads "12-01 · 1 ticket closed", but that belongs to PR 1, not PR 2.
+LOOK look: in the last column, PR 2's card is told apart from PR 1's at a glance by a muted "closed" pill, and nothing on it is drawn in a red or failure colour  [3778ms $0.0128]
+      NO: The last column (Merged, 1) shows only PR 1 with a green "merged" pill. There is no PR 2 card and no "closed" pill.
+RED  UC1: a closed PR sits in the last column beside the merged one, newest first
+ ok  given: prHistory { "project": "demo2", "merged": [1], "closed": [2] }  [2100ms $0.0000]
+ ok  do: open /p/demo2/pr  [1328ms $0.0000]
+FAIL do: click PR 2's card in the last column  [3583ms $0.0006]
+      no element: No "PR 2" card exists in the snapshot. The last column, "Merged", contains only one card, "PR 1" (ref e48). All other columns (Draft, In progress, Waiting on you, In review) are empty, so there is no PR 2 card to click.
+RED  UC2: a closed PR's card opens its page
+
+RED  49.4s  $0.0164

@@ -11,6 +11,7 @@ import { lockMap, type LockMap } from '@/lib/lock-marks.ts'
 import { readProjectLocks, readRegistered } from '@/lib/locks.ts'
 import { modeMarks, type ModeMark } from '@/lib/mode-mark.ts'
 import { ticketIdOf, ticketPath, ticketRefOf } from '@/lib/paths'
+import { elapsed } from '@/lib/progress'
 import { placeViewsOf } from '@/lib/prs.ts'
 import { sandboxStates, type SandboxState } from '@/lib/sandbox-state.ts'
 import { billText, billTitle, spendChip } from '@/lib/spend'
@@ -25,7 +26,7 @@ import { FooterFetched } from '../../../../footer-fetched'
 import { Follow, Following } from '../../../../live.tsx'
 import { PlaceLine, viewsFor, type PlaceView } from '../../../../place-line.tsx'
 import { filterSummary, filterTitle, ProjectRows } from '../../../../projects.tsx'
-import { LegacyFragment, RecordTabRow } from '../../../../record-tab-row.tsx'
+import { AttemptStepper, LegacyFragment } from '../../../../record-tab-row.tsx'
 import { DeferredStanding, detailClass } from '../../../../standing.tsx'
 
 /**
@@ -43,10 +44,11 @@ import { DeferredStanding, detailClass } from '../../../../standing.tsx'
  *
  * **The record is a layout and its children** (#885, 0118 §2). This is the
  * layout: the bar, `Standing` and the tab row, and `loadTask` with all its
- * reads. The tab — the Ticket or one attempt — is a child page with a loader of
+ * reads. The tab — one attempt — is a child page with a loader of
  * its own. Next does not re-render a layout on a navigation, so switching tabs
  * reads none of what is here: that is the whole point of the split, and the
- * child's loader must never call `loadTask`.
+ * child's loader must never call `loadTask`. *The whole ticket* and the ticket's events are two slots (`@whole`,
+ * `@events`) that read only when `?whole=1` / `?events=1` is in the URL (#1653).
  */
 export const dynamic = 'force-dynamic'
 
@@ -180,6 +182,8 @@ export function TaskBody({
   registered = false,
   pause,
   banner,
+  whole,
+  events,
   children,
 }: {
   task: TaskDetail
@@ -199,6 +203,9 @@ export function TaskBody({
   /** What the project menu is built from; `null` (or absent) draws the project's name as text. */
   menu?: Answered<MenuInputs | null>
   now?: number
+  /** The right column's two panels, parallel-route slots that read only when opened (#1653): null while closed. */
+  whole?: ReactNode
+  events?: ReactNode
   children?: ReactNode
 }) {
   // The issue the controls would act on. `ref` is GitHub's own number, so
@@ -278,6 +285,31 @@ export function TaskBody({
             compareUrl={task.ticket?.compareUrl ?? null}
             taskId={task.taskId}
             discussions={task.discussions}
+            whole={whole}
+            events={events}
+            eventCount={task.events}
+            attemptsShown={task.runs.map((r) => r.attempt)}
+            fallback={defaultTabOf(task.standing, task.runs)}
+            record={
+              task.runs.length === 0 ? null : (
+                <section className="record" data-rank="record">
+                  <AttemptStepper
+                    taskId={task.taskId}
+                    attempts={task.runs.map((r) => ({
+                      attempt: r.attempt,
+                      outcome: r.outcome.state,
+                      cost: billText(r.costUsd, { width: 'word' }),
+                      time: r.durationMs === null ? undefined : elapsed(r.durationMs),
+                      costTitle: [`${billText(r.costUsd)}`, billTitle(r.costUsd)]
+                        .filter((x): x is string => x !== undefined)
+                        .join('\n'),
+                    }))}
+                    fallback={defaultTabOf(task.standing, task.runs)}
+                  />
+                  <div className="rbody">{children}</div>
+                </section>
+              )
+            }
             totals={task.totals}
             firstClaimAt={task.runs[0]?.at ?? null}
             spend={spendCurrency}
@@ -293,24 +325,6 @@ export function TaskBody({
             held={task.held}
             now={now}
           />
-
-          <section className="record" data-rank="record">
-            <RecordTabRow
-              taskId={task.taskId}
-              attempts={task.runs.map((r) => ({
-                attempt: r.attempt,
-                outcome: r.outcome.state,
-                cost: billText(r.costUsd, { width: 'word' }),
-                costTitle: [`${billText(r.costUsd)}`, billTitle(r.costUsd)]
-                  .filter((x): x is string => x !== undefined)
-                  .join('\n'),
-              }))}
-              deciding={task.standing.state === 'blocked' ? (task.standing.deciding?.attempt ?? null) : null}
-              events={task.events}
-              fallback={defaultTabOf(task.standing, task.runs)}
-            />
-            <div className="rbody">{children}</div>
-          </section>
         </div>
       </main>
       <FooterFetched />
@@ -321,9 +335,14 @@ export function TaskBody({
 export default async function TaskLayout({
   params,
   children,
+  whole,
+  events,
 }: {
   params: Promise<{ project: string; n: string }>
   children: ReactNode
+  /** The `@whole` and `@events` slots (#1653). */
+  whole?: ReactNode
+  events?: ReactNode
 }) {
   const { project: projectSegment, n } = await params
   const taskId = ticketIdOf(projectSegment, n)
@@ -402,6 +421,8 @@ export default async function TaskLayout({
           registered={registered}
           pause={pause}
           banner={<LockBanner project={project} />}
+          whole={whole}
+          events={events}
         >
           {children}
         </TaskBody>

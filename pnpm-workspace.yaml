@@ -16,3 +16,5 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - '@anthropic-ai/sandbox-runtime@0.0.83'
+  - playwright-core@1.65.2
+  - playwright@1.65.2

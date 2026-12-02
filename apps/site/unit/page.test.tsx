@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { Bar, DOCS_MENU } from '@/app/chrome'
-import { HomePage } from '@/app/page'
+import { HomePage } from '@/app/home'
 import { Receipt } from '@/app/receipt'
 import { dollars, receiptAt, STEPS } from '@/app/replay-receipt'
 import { SHOTS } from '@/app/shots-list'
@@ -22,7 +22,7 @@ import { BOOKS_FILE_FIXTURE } from './books-fixture'
  * whole of its source is still above the books' kicker.
  */
 async function prose(): Promise<string> {
-  const sources = ['../src/app/page.tsx', '../src/lib/home-copy.ts']
+  const sources = ['../src/app/home.tsx', '../src/lib/home-copy.ts']
   const files = await Promise.all(sources.map((f) => readFile(path.resolve(import.meta.dirname, f), 'utf8')))
   return files
     .join('\n')
@@ -65,7 +65,7 @@ describe("the home page's argument", () => {
 
   it('does not lead with internals or event-log claims', async () => {
     // The rendered page, not its source: the footer's words live in Foot, not in page.tsx.
-    const rendered = renderToStaticMarkup(<HomePage books={null} />).replace(/<[^>]*>/g, ' ')
+    const rendered = renderToStaticMarkup(<HomePage books={null} lang="en" />).replace(/<[^>]*>/g, ' ')
     for (const top of [above(await prose()), above(rendered)]) {
       expect(top).not.toMatch(/\blogs?\b/i)
       expect(top).not.toMatch(/\bevent-source|append-only|projection|Postgres sequence\b/i)
@@ -75,7 +75,7 @@ describe("the home page's argument", () => {
 
   it('may say log only below the books kicker', () => {
     const books = parseBooks(structuredClone(BOOKS_FILE_FIXTURE))
-    const withBooks = renderToStaticMarkup(<HomePage books={books} />).replace(/<[^>]*>/g, ' ')
+    const withBooks = renderToStaticMarkup(<HomePage books={books} lang="en" />).replace(/<[^>]*>/g, ' ')
     expect(withBooks).toContain('The work, in the open')
     expect(above(withBooks)).not.toMatch(/\blogs?\b/i)
     expect(withBooks).toMatch(/\blog\b/i)
@@ -105,7 +105,7 @@ describe("the home page's argument", () => {
   })
 
   it('renders one Docs menu with the ten public pages and no other doc link', () => {
-    const bar = renderToStaticMarkup(<Bar />)
+    const bar = renderToStaticMarkup(<Bar lang="en" here="/" />)
     expect(bar.match(/<details/g)).toHaveLength(1)
     expect(bar).toMatch(/<summary>Docs<\/summary>/)
     const menu = bar.slice(bar.indexOf('<details'), bar.indexOf('</details>'))
@@ -172,7 +172,7 @@ describe("the home page's argument", () => {
   })
 
   it('answers the common questions under the ledger, with no ~/.ssh question', () => {
-    const html = renderToStaticMarkup(<HomePage books={null} />)
+    const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
     const faq = html.slice(html.indexOf('class="faq"'))
     const block = faq.slice(0, faq.indexOf('</section>'))
     expect(block.match(/<details/g)).toHaveLength(6)
@@ -192,7 +192,7 @@ describe("the home page's argument", () => {
   })
 
   it('has a dark sandbox band before the first question, from v0.14.0, linking the safety page', () => {
-    const html = renderToStaticMarkup(<HomePage books={null} />)
+    const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
     const start = html.indexOf('class="sandbox-pitch"')
     expect(start).toBeGreaterThan(-1)
     const block = html.slice(start, html.indexOf('</section>', start))
@@ -227,7 +227,7 @@ describe("the home page's argument", () => {
   })
 
   it('no longer says "Not a sandbox" in the footer line', () => {
-    const html = renderToStaticMarkup(<HomePage books={null} />)
+    const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
     const start = html.indexOf('class="home-edges"')
     expect(start).toBeGreaterThan(-1)
     const line = html.slice(start, html.indexOf('</p>', start))
@@ -261,7 +261,7 @@ describe("the home page's argument", () => {
   })
 
   it('says the slogan in the title and the description, and not "one at a time"', async () => {
-    const layout = flat(await readFile(path.resolve(import.meta.dirname, '../src/app/layout.tsx'), 'utf8'))
+    const layout = flat(await readFile(path.resolve(import.meta.dirname, '../src/app/root.tsx'), 'utf8'))
     expect(layout).toContain("default: 'Lingtai — agents do the work, Lingtai keeps the books'")
     expect(layout).toContain(
       'Lingtai hands your tickets to Claude Code or Codex, runs your checks and an AI review, and ends every ticket in a receipt you can check',
@@ -279,7 +279,7 @@ describe('why not just give the agent the issue', () => {
       .replace(/&quot;/g, '"')
       .replace(/\s+/g, ' ')
       .trim()
-  const html = renderToStaticMarkup(<HomePage books={null} />)
+  const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
   const rows = [...html.matchAll(/<tr><th scope="row">(.*?)<\/th><td[^>]*>(.*?)<\/td><td[^>]*>(.*?)<\/td><\/tr>/g)].map(
     (m) => ({ key: text(m[1]!), alone: text(m[2]!), lingtai: text(m[3]!) }),
   )
@@ -387,7 +387,7 @@ describe('the replay receipt', () => {
   })
 
   it('has five scenes, none of them waiting for a click, and a FAQ item about approval first', () => {
-    const html = renderToStaticMarkup(<HomePage books={null} />)
+    const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
     expect(html.match(/class="rp-scene"/g)).toHaveLength(5)
     expect(html).not.toContain('Approve and continue')
     expect(html).not.toMatch(/cold review|AI judge|The reviewer found/)
@@ -401,7 +401,7 @@ describe('the replay receipt', () => {
   })
 
   it('renders the page beside one receipt in state 0, after the hero', () => {
-    const html = renderToStaticMarkup(<HomePage books={null} />)
+    const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
     expect(html.match(/class="rcpt/g)).toHaveLength(1)
     expect(html).toContain('>Queued<')
     expect(html).toContain('$0.00')
@@ -415,7 +415,7 @@ describe('the replay receipt', () => {
   })
 
   it('holds the hero and the shots in one row, and the receipt beside the replay', () => {
-    const html = renderToStaticMarkup(<HomePage books={null} />)
+    const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
     const mark = html.indexOf('class="hero-row"')
     expect(mark).toBeGreaterThan(-1)
     const start = html.lastIndexOf('<div', mark)
@@ -438,7 +438,7 @@ describe('the replay receipt', () => {
   })
 
   it('puts the film between the hero row and the replay, and contacts YouTube only by a link', () => {
-    const html = renderToStaticMarkup(<HomePage books={null} />)
+    const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
     expect(html.indexOf('id="film"')).toBeGreaterThan(html.indexOf('class="hero-row"'))
     expect(html.indexOf('id="film"')).toBeLessThan(html.indexOf('id="replay"'))
     expect(html).toContain('href="#film"')
@@ -458,7 +458,7 @@ describe('the replay receipt', () => {
   })
 
   it('shows the four screenshots with their captions, each linking to its full page', () => {
-    const html = renderToStaticMarkup(<HomePage books={null} />)
+    const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
     expect(SHOTS.map((s) => s.caption)).toEqual([
       'The board — queued, running, waiting on you, landed',
       'One ticket — every step, the review, what it cost',
@@ -476,7 +476,7 @@ describe('the replay receipt', () => {
   })
 
   it('gives the lightbox tappable previous, next and close controls', () => {
-    const html = renderToStaticMarkup(<HomePage books={null} />)
+    const html = renderToStaticMarkup(<HomePage books={null} lang="en" />)
     for (const label of ['Previous screenshot', 'Next screenshot', 'Close']) {
       expect(html).toContain(`aria-label="${label}"`)
     }

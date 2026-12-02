@@ -3,7 +3,7 @@ import path from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 
-import { HomePage } from '@/app/page'
+import { HomePage } from '@/app/home'
 import { parseBooks } from '@/lib/books'
 
 import { BOOKS_FILE_FIXTURE } from './books-fixture'
@@ -16,7 +16,7 @@ import { BOOKS_FILE_FIXTURE } from './books-fixture'
  */
 export function renderHome(): string {
   const books = parseBooks(structuredClone(BOOKS_FILE_FIXTURE))
-  return renderToStaticMarkup(<HomePage books={books} />)
+  return renderToStaticMarkup(<HomePage books={books} lang="en" />)
     .replace(/"[^"]*\/(shot-[a-z0-9-]+\.png)"/g, '"IMG/$1"')
     .replace(/></g, '>\n<')
 }

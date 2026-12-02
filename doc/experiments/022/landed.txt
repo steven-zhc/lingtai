@@ -1,0 +1,20 @@
+HOME=/tmp/lingtai-e2e.hEvAwa
+LISTENING=8.040250000
+ ok  given: prHistory { "project": "demo", "merged": [1], "closed": [2] }  [1201ms $0.0000]
+ ok  do: open /p/demo/pr  [2646ms $0.0000]
+ ok  check: the title of the board's last column = "Merged"  [3921ms $0.0006]
+ ok  check: the names of the PR cards in the last column, top to bottom = "PR 2, PR 1"  [2927ms $0.0007]
+ ok  check: the status pill on PR 2's card = "closed"  [2922ms $0.0006]
+ ok  check: the status pill on PR 1's card = "merged"  [2756ms $0.0006]
+ ok  check: the line on PR 2's card that says what happened to its tickets contains "back in the draft"  [3006ms $0.0006]
+LOOK look: in the last column, PR 2's card is told apart from PR 1's at a glance by a muted "closed" pill, and nothing on it is drawn in a red or failure colour  [3831ms $0.0131]
+      YES: In the MERGED column, PR 2 has a slate-blue/grey header with an outlined "closed" pill. PR 1 has a green header with a "merged" pill. Nothing on PR 2's card is red. The dot by #102 is dark navy.
+GREEN  UC1: a closed PR sits in the last column beside the merged one, newest first
+ ok  given: prHistory { "project": "demo2", "merged": [1], "closed": [2] }  [1197ms $0.0000]
+ ok  do: open /p/demo2/pr  [1020ms $0.0000]
+ ok  do: click PR 2's card in the last column  [5449ms $0.0006]
+ ok  check: the address of the page now open matches /pr/2$  [3658ms $0.0010]
+ ok  check: the sentence on the page that says how the PR ended contains "closed without merging"  [6084ms $0.0012]
+GREEN  UC2: a closed PR's card opens its page
+
+GREEN  42.1s  $0.0190

@@ -13,15 +13,18 @@ import { guarded } from '../../../../../../tab-view.ts'
 export const dynamic = 'force-dynamic'
 
 /**
- * `/p/<project>/ticket/<n>/attempt/<k>`: one attempt's tab (#885). Its loader is its own and
+ * `/p/<project>/ticket/<n>/attempt/<k>`: one attempt's tab (#885); `?recipe=1` opens its Recipe (#1653). Its loader is its own and
  * **never `loadTask`** — a tab switch must not re-run the layout's reads.
  */
 export default async function AttemptTabPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ project: string; n: string; k: string }>
+  searchParams: Promise<{ recipe?: string | string[] }>
 }) {
   const { project, n, k } = await params
+  const recipeOpen = (await searchParams).recipe === '1'
   const taskId = ticketIdOf(project, n)
   if (taskId === null) notFound()
   const attempt = attemptOfSegment(k)
@@ -36,7 +39,7 @@ export default async function AttemptTabPage({
       {read.status === 'failed' ? (
         <TabFailed what={`attempt ${attempt}`} />
       ) : (
-        <AttemptTab key={read.detail.run.runId} detail={read.detail} />
+        <AttemptTab key={read.detail.run.runId} detail={read.detail} recipeOpen={recipeOpen} />
       )}
     </>
   )

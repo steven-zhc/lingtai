@@ -18,7 +18,9 @@ echo posix
 \`\`\`fish
 echo fish
 \`\`\``
-    const html = renderToStaticMarkup(<Document slug="tutorial" source="tutorial.md" body={body} published={[]} />)
+    const html = renderToStaticMarkup(
+      <Document slug="tutorial" source="tutorial.md" body={body} published={[]} lang="en" />,
+    )
 
     expect(html).toContain('type="radio"')
     expect(html).toMatch(/<input[^>]*checked=""[^>]*value="posix"/)
@@ -31,7 +33,9 @@ echo fish
 
   it('still renders a disclosure for the tutorial slug', () => {
     const body = '<details>\n<summary>X</summary>\n\nhidden text\n\n</details>'
-    const html = renderToStaticMarkup(<Document slug="tutorial" source="tutorial.md" body={body} published={[]} />)
+    const html = renderToStaticMarkup(
+      <Document slug="tutorial" source="tutorial.md" body={body} published={[]} lang="en" />,
+    )
     expect(html).toContain('<details>')
     expect(html).toContain('<summary>X</summary>')
     expect(html).not.toContain('&lt;details&gt;')
@@ -39,7 +43,9 @@ echo fish
 
   it('publishes the first tutorial with no shell pair and no disclosure', () => {
     const body = readFileSync(new URL('../../../doc/tutorial.md', import.meta.url), 'utf8')
-    const html = renderToStaticMarkup(<Document slug="tutorial" source="tutorial.md" body={body} published={[]} />)
+    const html = renderToStaticMarkup(
+      <Document slug="tutorial" source="tutorial.md" body={body} published={[]} lang="en" />,
+    )
     expect(html).not.toContain('class="shell-tabs"')
     expect(html).not.toContain('&lt;details&gt;')
   })
@@ -47,7 +53,13 @@ echo fish
   it('renders the second page with the diagram on the site build', () => {
     const body = readFileSync(new URL('../../../doc/tutorial-more.md', import.meta.url), 'utf8')
     const html = renderToStaticMarkup(
-      <Document slug="tutorial-more" source="tutorial-more.md" body={body} published={['tutorial-more.md']} />,
+      <Document
+        slug="tutorial-more"
+        source="tutorial-more.md"
+        body={body}
+        published={['tutorial-more.md']}
+        lang="en"
+      />,
     )
     expect(html).not.toContain('&lt;details&gt;')
     expect(html).toContain('/img/docs/recipe.svg')
@@ -56,7 +68,7 @@ echo fish
 
 describe('page subtitle', () => {
   const render = (slug: string, body: string) =>
-    renderToStaticMarkup(<Document slug={slug} source={`${slug}.md`} body={body} published={[]} />)
+    renderToStaticMarkup(<Document slug={slug} source={`${slug}.md`} body={body} published={[]} lang="en" />)
 
   it('marks an emphasis-only paragraph after the h1, through the sanitizer', () => {
     const html = render('requirements', '# Requirements\n\n*What Lingtai needs — a choice; short*\n\nBody text.')
