@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest'
 
 import {
   type Browser,
+  type ComputedStyle,
   type Model,
   type ModelAnswer,
   type Page,
+  type OverflowBoxes,
   PageError,
   type Stash,
   LOOK_MODEL,
@@ -15,6 +17,7 @@ import {
   type UseCase,
   type UseCaseOutcome,
   exitCodeOf,
+  overflowOf,
   parseScript,
   runScript,
 } from '../src/index.ts'
@@ -25,10 +28,14 @@ interface PageOpts {
   elements?: Record<string, { text: string; href?: string }>
   url?: string
   gotoFails?: string
+  /** What `computedStyle` returns, one per call (the last repeats). */
+  styles?: ComputedStyle[]
+  boxes?: OverflowBoxes
 }
 
 function fakePage(opts: PageOpts = {}) {
   const log: string[] = []
+  const styles = [...(opts.styles ?? [])]
   const page: Page = {
     goto: (u) => {
       log.push(`goto ${u}`)
@@ -41,6 +48,15 @@ function fakePage(opts: PageOpts = {}) {
       return el === undefined
         ? Effect.fail(new PageError({ message: 'no such element' }))
         : Effect.succeed({ text: el.text, href: el.href ?? '' })
+    },
+    computedStyle: (ref, property, expected) => {
+      log.push(`computedStyle ${ref} ${property} ${expected}`)
+      const next = styles.length > 1 ? styles.shift() : styles[0]
+      return next === undefined ? Effect.fail(new PageError({ message: 'no style' })) : Effect.succeed(next)
+    },
+    overflow: (ref) => {
+      log.push(`overflow ${ref}`)
+      return opts.boxes === undefined ? Effect.fail(new PageError({ message: 'no boxes' })) : Effect.succeed(opts.boxes)
     },
     act: (ref, action, value) => {
       log.push(`act ${action} ${ref} ${value}`)
@@ -328,13 +344,147 @@ describe('do:', () => {
     })
     expect(r.receipts).toHaveLength(1)
   })
-  it('style is skipped and does not change the result', async () => {
-    const r = await run('## a\n- do: open /x\n- check: style color of the title = "red"', {})
-    const uc = r.summary.results[0]!
-    expect(uc.steps[1]).toMatchObject({ status: 'skipped', message: 'not run before #1642' })
-    expect(uc.status).toBe('passed')
-    expect(uc.steps[1]!.screenshot).toBeNull()
-    expect(uc.steps[0]!.screenshot).not.toBeNull()
+})
+
+describe('check: style', () => {
+  const LOC = answer({ found: true, ref: 'e1', reason: '' })
+  const style = (property: string, expected: string) =>
+    `## a\n- do: open /x\n- check: style ${property} of the title = ${expected}`
+  const read = (actual: string, expected: string): ComputedStyle => ({ kind: 'read', actual, expected })
+  const fits: OverflowBoxes = {
+    scrollWidth: 300,
+    scrollHeight: 20,
+    clientWidth: 300,
+    clientHeight: 20,
+    rect: { left: 10, top: 10, right: 310, bottom: 30 },
+    parent: { left: 0, top: 0, right: 400, bottom: 100 },
+  }
+
+  it('passes when the browser resolves both sides to the same value', async () => {
+    const r = await run(style('color', 'var(--accent)'), {
+      page: { styles: [read('rgb(0, 170, 119)', 'rgb(0, 170, 119)')] },
+      answers: [LOC],
+    })
+    expect(r.summary.results[0]!.steps[1]).toMatchObject({ status: 'passed', message: null })
+    expect(r.log).toContain('computedStyle e1 color var(--accent)')
+    expect(r.log).not.toContain('overflow e1')
+    expect(r.receipts).toHaveLength(1)
+  })
+
+  it('a mismatch fails with both the value as written and as resolved', async () => {
+    const r = await run(style('color', '#0a7'), {
+      page: { styles: [read('rgb(255, 0, 0)', 'rgb(0, 170, 119)')] },
+      answers: [LOC, LOC],
+    })
+    expect(r.summary.results[0]!.steps[1]).toMatchObject({
+      status: 'failed',
+      message: 'got "rgb(255, 0, 0)", want "#0a7" (= "rgb(0, 170, 119)")',
+    })
+  })
+
+  it('an undefined variable fails naming it, and is asked twice', async () => {
+    const r = await run(style('color', 'var(--nope, red)'), {
+      page: { styles: [{ kind: 'missingVar', name: '--nope' }] },
+      answers: [LOC, LOC],
+    })
+    expect(r.summary.results[0]!.steps[1]).toMatchObject({ status: 'failed', message: '--nope is not defined on e1' })
+    expect(r.receipts).toHaveLength(2)
+  })
+
+  it('a value the browser rejects fails as not a value of the property', async () => {
+    const r = await run(style('color', 'wide'), {
+      page: { styles: [{ kind: 'invalid', value: 'wide' }] },
+      answers: [LOC, LOC],
+    })
+    expect(r.summary.results[0]!.steps[1]).toMatchObject({
+      status: 'failed',
+      message: '"wide" is not a value of color',
+    })
+  })
+
+  it('a second try can pass after a first that did not', async () => {
+    const r = await run(style('font-weight', 'bold'), {
+      page: { styles: [read('400', '700'), read('700', '700')] },
+      answers: [LOC, LOC],
+    })
+    expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    expect(r.receipts).toHaveLength(2)
+  })
+
+  it('never shows the model the property or the expected value', async () => {
+    const r = await run(style('letter-spacing', 'SECRET-EXPECTED'), {
+      page: { styles: [read('a', 'b')] },
+      answers: [LOC, LOC],
+    })
+    expect(r.prompts.length).toBeGreaterThan(0)
+    for (const p of r.prompts) {
+      expect(p).not.toContain('SECRET-EXPECTED')
+      expect(p).not.toContain('letter-spacing')
+    }
+  })
+
+  it('a ref that is not in the snapshot fails, and a page that throws is a failed try', async () => {
+    const lie = answer({ found: true, ref: 'e99', reason: '' })
+    const a = await run(style('color', 'red'), { page: { styles: [read('a', 'a')] }, answers: [lie, lie] })
+    expect(a.summary.results[0]!.steps[1]).toMatchObject({
+      status: 'failed',
+      message: 'ref e99 is not in the snapshot',
+    })
+    const b = await run(style('color', 'red'), { answers: [LOC, LOC] })
+    expect(b.summary.results[0]!.steps[1]).toMatchObject({ status: 'failed', message: 'ref e1: no style' })
+  })
+
+  it('a failed style check does not end the use case', async () => {
+    const r = await run(`${style('color', 'red')}\n- check: the title = "Merged"`, {
+      page: { styles: [read('a', 'b')], elements: { e1: { text: 'Merged' } } },
+      answers: [LOC, LOC, MERGED],
+    })
+    expect(r.summary.results[0]!.steps.map((s) => s.status)).toEqual(['passed', 'failed', 'passed'])
+  })
+
+  it('overflow = none goes to the boxes, not to the computed style', async () => {
+    const r = await run(style('overflow', 'none'), { page: { boxes: fits }, answers: [LOC] })
+    expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    expect(r.log).toContain('overflow e1')
+    expect(r.log.some((l) => l.startsWith('computedStyle'))).toBe(false)
+  })
+
+  it('overflow = hidden is an ordinary computed value', async () => {
+    const r = await run(style('overflow', 'hidden'), {
+      page: { styles: [read('hidden', 'hidden')], boxes: fits },
+      answers: [LOC],
+    })
+    expect(r.summary.results[0]!.steps[1]!.status).toBe('passed')
+    expect(r.log).toContain('computedStyle e1 overflow hidden')
+    expect(r.log).not.toContain('overflow e1')
+  })
+
+  it('text clipped by its own box fails, naming the sizes', async () => {
+    const clipped = { ...fits, scrollWidth: 412 }
+    const r = await run(style('overflow', 'none'), { page: { boxes: clipped }, answers: [LOC, LOC] })
+    expect(r.summary.results[0]!.steps[1]).toMatchObject({
+      status: 'failed',
+      message: 'e1 overflows its own box: scroll 412×20 > client 300×20',
+    })
+  })
+
+  it('a box past its parent fails, naming the side and the amount', async () => {
+    const out = { ...fits, rect: { ...fits.rect, right: 412 } }
+    const r = await run(style('overflow', 'none'), { page: { boxes: out }, answers: [LOC, LOC] })
+    expect(r.summary.results[0]!.steps[1]!.message).toBe('e1 overflows its parent by 12px on the right')
+  })
+
+  it('one pixel of rounding is not overflow, two are', async () => {
+    const one = { ...fits, scrollWidth: 301, rect: { ...fits.rect, right: 401 } }
+    const a = await run(style('overflow', 'none'), { page: { boxes: one }, answers: [LOC] })
+    expect(a.summary.results[0]!.steps[1]!.status).toBe('passed')
+    const two = { ...fits, scrollWidth: 302 }
+    const b = await run(style('overflow', 'none'), { page: { boxes: two }, answers: [LOC, LOC] })
+    expect(b.summary.results[0]!.steps[1]!.status).toBe('failed')
+  })
+
+  it('the root, with no parent, is judged on its own box alone', () => {
+    expect(overflowOf({ ...fits, parent: null, rect: { left: -50, top: 0, right: 900, bottom: 5 } })).toBeNull()
   })
 })
 

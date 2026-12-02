@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 /**
  * The Playwright adapter. `playwright` is a lazy `import()` inside an Effect, so nothing here loads it
  * until a run starts, and the release bundle leaves it external (`apps/release/src/build.ts`).
@@ -10,7 +11,7 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright'
 
-import { type Browser, type Page, PageError } from './ports.ts'
+import { type Browser, type ComputedStyle, type OverflowBoxes, type Page, PageError } from './ports.ts'
 
 type Pw = typeof import('playwright')
 
@@ -25,6 +26,63 @@ const pw = <A>(f: () => Promise<A>): Effect.Effect<A, PageError> => Effect.tryPr
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
 
 type Ref = { getByRef(ref: string): ReturnType<PwPage['locator']> }
+
+/**
+ * Runs inside the page (Playwright serialises it), so it is self-contained and synchronous: nothing is painted
+ * between the probe going in and coming out. The element itself is never written to. The expected value is
+ * set on a throwaway child, so the browser's own serialiser makes `#0a7`, `var(--accent)` and `rgb(0, 170, 119)`
+ * one string, `bold` and `700` one, `0` and `0px` one. The probe is a block, a child of the element, so it
+ * inherits the element's custom properties and font; a `%` or `em` in the expected value therefore resolves
+ * against the element, not its parent (write px). Another observer of the document can still see the child
+ * come and go (a MutationObserver on the element's children gets two records).
+ */
+const readComputedStyle = (el: Element, a: { property: string; expected: string }): ComputedStyle => {
+  const own = getComputedStyle(el)
+  for (const m of a.expected.matchAll(/var\(\s*(--[^\s,)]+)/g)) {
+    if (own.getPropertyValue(m[1]!).trim() === '') return { kind: 'missingVar', name: m[1]! }
+  }
+  const actual = own.getPropertyValue(a.property)
+  const probe = document.createElement('lingtai-probe')
+  probe.style.setProperty('display', 'block')
+  probe.style.setProperty(a.property, a.expected)
+  if (probe.style.getPropertyValue(a.property) === '') return { kind: 'invalid', value: a.expected }
+  el.appendChild(probe)
+  try {
+    return { kind: 'read', actual, expected: getComputedStyle(probe).getPropertyValue(a.property) }
+  } finally {
+    probe.remove()
+  }
+}
+
+/**
+ * Also runs inside the page. The parent's padding box is taken in the viewport's coordinates, as the element's
+ * rectangle is: its border box from `getBoundingClientRect`, less the border (`clientLeft`/`clientTop`), the
+ * border and the padding both scaled by the parent's own transform (its rendered width over its layout width).
+ * A rotated parent is not undone, so its box is its bounding rectangle.
+ */
+const readBoxes = (el: Element): OverflowBoxes => {
+  const r = el.getBoundingClientRect()
+  const p = el.parentElement
+  let parent: OverflowBoxes['parent'] = null
+  if (p !== null && (p.clientWidth > 0 || p.clientHeight > 0)) {
+    const pr = p.getBoundingClientRect()
+    const layoutW = p instanceof HTMLElement ? p.offsetWidth : 0
+    const layoutH = p instanceof HTMLElement ? p.offsetHeight : 0
+    const sx = layoutW > 0 ? pr.width / layoutW : 1
+    const sy = layoutH > 0 ? pr.height / layoutH : 1
+    const left = pr.left + p.clientLeft * sx
+    const top = pr.top + p.clientTop * sy
+    parent = { left, top, right: left + p.clientWidth * sx, bottom: top + p.clientHeight * sy }
+  }
+  return {
+    scrollWidth: el.scrollWidth,
+    scrollHeight: el.scrollHeight,
+    clientWidth: el.clientWidth,
+    clientHeight: el.clientHeight,
+    rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+    parent,
+  }
+}
 
 /** `load`, then until two snapshots agree, at most 10 s. Never `networkidle`: the board's SSE never idles. */
 const settle = (page: PwPage): Effect.Effect<void, PageError> =>
@@ -68,6 +126,9 @@ function adapt(page: PwPage): Page {
         const href = yield* pw(() => loc.getAttribute('href', { timeout: 2000 })).pipe(Effect.orElseSucceed(() => null))
         return { text: norm(text ?? ''), href: href ?? '' }
       }),
+    computedStyle: (ref, property, expected) =>
+      pw(() => locate(ref).evaluate(readComputedStyle, { property, expected }, { timeout: 2000 })),
+    overflow: (ref) => pw(() => locate(ref).evaluate(readBoxes, undefined, { timeout: 2000 })),
     act: (ref, action, value) =>
       Effect.gen(function* () {
         if (action === 'fill') yield* pw(() => locate(ref).fill(value))

@@ -10,6 +10,7 @@ import {
   type JsonSchema,
   type Model,
   type ModelAnswer,
+  type OverflowBoxes,
   type Page,
   type PageAction,
   type Seed,
@@ -62,6 +63,24 @@ export const EXTRACT_SCHEMA: JsonSchema = {
   },
   required: ['found', 'value', 'ref'],
 }
+
+export const LOCATE_SYSTEM = `You find one element on a web page for an acceptance test.
+You get a description of one thing on the page and an accessibility snapshot where elements carry [ref=eN].
+Answer with the ref of the single element the description means. Its styles are read by code, not by you.
+If the thing described is not on the page, answer found false and ref null. Never guess a ref that is not in the snapshot.`
+
+export const LOCATE_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    found: { type: 'boolean' },
+    ref: { type: ['string', 'null'] },
+    reason: { type: 'string' },
+  },
+  required: ['found', 'ref'],
+}
+
+/** Chromium rounds `scrollWidth` and `clientWidth` separately, so a box exactly as wide as its text can read 1 px over. */
+export const OVERFLOW_TOLERANCE_PX = 1
 
 export const JUDGE_SYSTEM = `You judge a screenshot for an acceptance test. Read the image file you are given with the Read tool,
 then answer the question about what it shows: YES, NO, or INVALID when the screenshot cannot answer it. Give the reason in one or two sentences, naming what you saw.`
@@ -131,6 +150,7 @@ export function stepName(step: Step): string {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 type Act = { ref: string | null; action: PageAction; value: string; reason: string }
+type Located = { found: boolean; ref: string | null; reason: string }
 type Read = { found: boolean; value: string; ref: string | null; reason: string }
 
 /** The answer is validated here and not trusted to `--json-schema`: anything else is *did not answer*. */
@@ -155,6 +175,37 @@ function asLook(a: unknown): { verdict: LookOutcome['verdict']; reason: string }
   if (verdict !== 'YES' && verdict !== 'NO' && verdict !== 'INVALID') return null
   if (typeof reason !== 'string') return null
   return { verdict, reason }
+}
+
+function asLocate(a: unknown): Located | null {
+  if (!isRecord(a)) return null
+  const ref = a['ref']
+  const reason = a['reason']
+  if (typeof a['found'] !== 'boolean') return null
+  if (ref !== null && typeof ref !== 'string') return null
+  if (reason !== undefined && typeof reason !== 'string') return null
+  return { found: a['found'], ref: ref === '' ? null : ref, reason: reason ?? '' }
+}
+
+/** Why the element overflows its own box or its parent's, or null when it fits (within `OVERFLOW_TOLERANCE_PX`). */
+export function overflowOf(b: OverflowBoxes): string | null {
+  const t = OVERFLOW_TOLERANCE_PX
+  const r = (n: number): number => Math.round(n)
+  if (b.scrollWidth - b.clientWidth > t || b.scrollHeight - b.clientHeight > t) {
+    return `overflows its own box: scroll ${b.scrollWidth}×${b.scrollHeight} > client ${b.clientWidth}×${b.clientHeight}`
+  }
+  if (b.parent !== null) {
+    const sides = [
+      ['left', b.parent.left - b.rect.left],
+      ['right', b.rect.right - b.parent.right],
+      ['top', b.parent.top - b.rect.top],
+      ['bottom', b.rect.bottom - b.parent.bottom],
+    ] as const
+    const out = sides.filter(([, by]) => by > t)
+    if (out.length > 0)
+      return `overflows its parent by ${out.map(([side, by]) => `${r(by)}px on the ${side}`).join(', ')}`
+  }
+  return null
 }
 
 function asRead(a: unknown): Read | null {
@@ -328,7 +379,7 @@ function runSteps(
           case 'check':
             return yield* checkValue(step)
           case 'style':
-            return { status: 'skipped', message: 'not run before #1642' } as Done
+            return yield* checkStyle(step)
           case 'look':
             // Taken by the loop below, which owns this step's one screenshot.
             return ok
@@ -416,6 +467,69 @@ function runSteps(
           if (read.ref !== 'url') actual = read.value
           if (compare(step.op, actual, step.expected)) return ok
           last = fail(`got "${actual}", want ${step.op} "${step.expected}"`)
+        }
+        return last
+      })
+
+    /**
+     * `check: style` (ADR 0132 §2): the model gives a ref and nothing else; the page's own engine reads the
+     * computed value and resolves the expected one, and code compares the two strings. Every failure is read
+     * once more on a fresh snapshot, as a text check's is.
+     */
+    const checkStyle = (step: Extract<Step, { kind: 'style' }>): Effect.Effect<Done> =>
+      Effect.gen(function* () {
+        let last: Done = fail('not run')
+        for (let tries = 1; tries <= 2; tries++) {
+          const snapshot = yield* page.snapshot().pipe(Effect.result)
+          if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
+          // Neither the property nor the expected value is in this prompt.
+          const got = yield* ask(
+            `${LOCATE_SYSTEM}\n\nDescribe: ${step.description}\n\nSnapshot:\n${snapshot.success}`,
+            LOCATE_SCHEMA,
+            step.line,
+            tries,
+          )
+          const located = asLocate(got.answer)
+          if (located === null) {
+            last = fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
+            continue
+          }
+          if (!located.found || located.ref === null) {
+            last = fail(`not found: ${located.reason}`)
+            continue
+          }
+          const ref = located.ref
+          if (!inSnapshot(snapshot.success, ref)) {
+            last = fail(`ref ${ref} is not in the snapshot`)
+            continue
+          }
+          if (step.property === 'overflow' && step.expected === 'none') {
+            const boxes = yield* page.overflow(ref).pipe(Effect.result)
+            if (boxes._tag === 'Failure') {
+              last = fail(`ref ${ref}: ${boxes.failure.message}`)
+              continue
+            }
+            const why = overflowOf(boxes.success)
+            if (why === null) return ok
+            last = fail(`${ref} ${why}`)
+            continue
+          }
+          const read = yield* page.computedStyle(ref, step.property, step.expected).pipe(Effect.result)
+          if (read._tag === 'Failure') {
+            last = fail(`ref ${ref}: ${read.failure.message}`)
+            continue
+          }
+          const r = read.success
+          if (r.kind === 'missingVar') {
+            last = fail(`${r.name} is not defined on ${ref}`)
+            continue
+          }
+          if (r.kind === 'invalid') {
+            last = fail(`"${r.value}" is not a value of ${step.property}`)
+            continue
+          }
+          if (r.actual === r.expected) return ok
+          last = fail(`got "${r.actual}", want "${step.expected}" (= "${r.expected}")`)
         }
         return last
       })

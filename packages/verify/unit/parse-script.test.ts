@@ -116,6 +116,21 @@ describe('parseScript', () => {
     })
   })
 
+  it('refuses a property that is not CSS, at its line, naming it', () => {
+    expect(refusalsOf('## a\ndo: first\ncheck: style colour of the pill = red')[0]).toMatchObject({
+      line: 3,
+      reason: expect.stringContaining('"colour"'),
+    })
+    expect(refusalsOf('## a\ncheck: style --accent of the pill = red')[0]).toMatchObject({ line: 2 })
+    expect(refusalsOf('## a\ncheck: style border of the pill = 1px solid red')).toHaveLength(1)
+  })
+
+  it('accepts overflow and a longhand', () => {
+    for (const p of ['overflow', 'color', 'font-weight', 'margin-left']) {
+      expect(parseScript(`## a\ncheck: style ${p} of the pill = none`).ok).toBe(true)
+    }
+  })
+
   it('refuses a style check with no description, at its line', () => {
     expect(refusalsOf('## a\ncheck: style color of = red')[0]).toMatchObject({ line: 2 })
   })
