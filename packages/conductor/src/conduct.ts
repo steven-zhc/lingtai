@@ -95,6 +95,7 @@ import {
   type ImplementOutcome,
   type ProjectState,
 } from '@lingtai/domain'
+import { scriptCheckOf, withScriptCheck, type ScriptCheck } from '@lingtai/domain'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
   continuationOf,
@@ -111,6 +112,7 @@ import { stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog, readThroughSnapshot, type Snapshot } from '@lingtai/event-store'
 import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLanded } from '@lingtai/project'
 import { readBacklogEffect } from '@lingtai/projector'
+import { DEFAULT_SCRIPTS, VerifyBlock, thePathForThisTicket } from '@lingtai/recipe'
 /**
  * One work item, claim through merge — **and since `#256` the sequence is not
  * here.**
@@ -2463,6 +2465,41 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       const gitHere = (args: string[]) => repo.git(args, { token: options.token, env: options.gitEnv, cwd })
       /** …as an Effect: a failure here is a defect, not a verdict. */
       const gitOrDieEffect = (args: string[]) => Effect.orDie(gitHere(args))
+      /**
+       * **The `verify:` block the attempt began under** (0132 §7, #1647): the earliest `StepsResolved` on this
+       * attempt's own stream, so a recipe edited mid-attempt does not move the script. `null` is no block, and
+       * `'unreadable'` is one that does not parse or a stream that cannot be read. Read once per pass.
+       */
+      let attemptVerify: { scripts: string } | 'unreadable' | null | undefined
+      const attemptVerifyOf = Effect.gen(function* () {
+        if (attemptVerify !== undefined) return attemptVerify
+        const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
+        if (Result.isFailure(read)) return 'unreadable' as const
+        const first = read.success.find((e) => e.type === 'StepsResolved')
+        const recorded = (first?.data as { recipe?: Record<string, unknown> } | undefined)?.recipe
+        const raw: unknown = recorded === undefined ? recipe.verify : recorded.verify
+        if (raw === undefined) return (attemptVerify = null)
+        const parsed = VerifyBlock.safeParse(raw)
+        return (attemptVerify = parsed.success
+          ? { scripts: parsed.data.scripts ?? DEFAULT_SCRIPTS }
+          : ('unreadable' as const))
+      })
+      /**
+       * **Did the commits since `since` change the ticket's acceptance script** (0108 §21, #1647)? No block, no
+       * check and no git. The list is read with `changedFilesArgs` and **fails closed**: a list that cannot be
+       * read is `Unreadable`, never untouched, so it does not go through `gitOrDieEffect`.
+       */
+      const acceptanceScriptCheck = (ref: string, since: string) =>
+        Effect.gen(function* () {
+          const verify = yield* attemptVerifyOf
+          if (verify === null) return { _tag: 'Untouched' } as ScriptCheck
+          if (verify === 'unreadable') return { _tag: 'Unreadable' } as ScriptCheck
+          const where = thePathForThisTicket(verify.scripts, ref)
+          if ('escapes' in where) return { _tag: 'Unreadable' } as ScriptCheck
+          const listed = yield* Effect.result(gitHere(changedFilesArgs(since)))
+          if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as ScriptCheck
+          return scriptCheckOf(where.path, listed.success.split('\n'))
+        })
       /**
        * `retry` is the waits for a command that may not reach origin (#1029): the same single
        * run, with `retryUnreachable` inside it.
@@ -5452,12 +5489,18 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             doneWhen: doneWhenItems(claimedBody),
             offersAlreadyDone: claimedAt !== undefined,
           })
-          const decided: ImplementOutcome =
+          const decidedPre: ImplementOutcome =
             decidedRaw._tag === 'AlreadyDone' && claimedAt !== undefined
               ? { ...decidedRaw, baseSha: continuation?.diffBaseSha ?? tree.baseSha, bodyVersion: claimedAt }
               : decidedRaw._tag === 'AgentFailed' && read === null
                 ? withUnreadTail(decidedRaw, outcome.text ?? null)
                 : decidedRaw
+          // **An outcome whose commits change the acceptance script is `AgentFailed`** (0108 §21, #1647),
+          // measured from the step's first start like the receipt above.
+          const decided = withScriptCheck(
+            decidedPre,
+            head === startedAt ? { _tag: 'Untouched' } : yield* acceptanceScriptCheck(brief.ticket.ref, startedAt),
+          )
           const moved = head !== startedAt
           // `keepUncommittedWork` still reads *no commits* where nothing moved (#1243).
           stoppedBy = decided._tag === 'AgentFailed' ? 'agent-failed' : moved ? null : 'no-commits'
@@ -5807,10 +5850,19 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   findingsOffered: offered,
                 })
               : null
-          const decidedFix =
+          const decidedFixPre =
             decidedFixRaw !== null && decidedFixRaw._tag === 'AgentFailed' && fixed.failure == null && readFix === null
               ? withUnreadTail(decidedFixRaw, fixed.text)
               : decidedFixRaw
+          // The round's commits change the acceptance script too (#1647), measured from the round's first start.
+          // A `null` is a crash the walk reruns: there is no outcome to correct yet.
+          const decidedFix =
+            decidedFixPre === null
+              ? null
+              : withScriptCheck(
+                  decidedFixPre,
+                  !committed ? { _tag: 'Untouched' } : yield* acceptanceScriptCheck(brief.ticket.ref, roundStart),
+                )
           if (
             !committed ||
             cutOffTransient ||
