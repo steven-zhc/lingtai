@@ -477,6 +477,7 @@ export function Discussion({
   discussions,
   discussionTotal = null,
   quiet = false,
+  revealed = true,
 }: {
   taskId: string
   /** The state the page is in; the example question follows it. */
@@ -503,7 +504,26 @@ export function Discussion({
    * them.
    */
   quiet?: boolean
+  /**
+   * Whether the box is drawn (#1620). It is always mounted and only its `hidden`
+   * attribute changes, so an unsent question survives the answer and the first
+   * event, and `.chat` stays a direct child of `.spair`. A promise starts hidden
+   * and never suspends.
+   */
+  revealed?: boolean | Promise<boolean>
 }) {
+  const [answered, setAnswered] = useState(false)
+  useEffect(() => {
+    if (typeof revealed === 'boolean') return
+    let live = true
+    void revealed.then((v) => {
+      if (live) setAnswered(v)
+    })
+    return () => {
+      live = false
+    }
+  }, [revealed])
+  const visible = typeof revealed === 'boolean' ? revealed : answered
   // The waiting page (`state === 'blocked'`) draws Ask as a secondary: the decision block there is the moves above it.
   const pri = quiet || state === 'blocked' ? 'btn' : 'btn pri'
   const [question, setQuestion] = useState('')
@@ -632,6 +652,7 @@ export function Discussion({
   return (
     <div
       ref={root}
+      hidden={!visible}
       className={`chat${quiet ? ' quiet' : ''}${compact ? ' compact' : ''}${entry ? ' entry' : ''}`}
       data-context={context.state}
     >

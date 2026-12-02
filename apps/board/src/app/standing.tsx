@@ -21,7 +21,7 @@ import Link from 'next/link'
 import { Fragment, Suspense, type ReactNode } from 'react'
 
 import { personName } from '@/lib/history'
-import { attemptTabPath, historyPath, ticketPath } from '@/lib/paths'
+import { attemptTabPath, historyPath, homePath, ticketPath } from '@/lib/paths'
 import type { AttemptProgress } from '@/lib/progress'
 import type { OutgoingView } from '@/lib/prompt'
 import {
@@ -64,6 +64,67 @@ function Gh({
     <Deferred value={g} fallback={fallback}>
       {children}
     </Deferred>
+  )
+}
+
+/**
+ * The note on a ticket the log has nothing on (#1620). Not red and not `ErrorPage`: Lingtai may simply not have read
+ * the ticket yet. `ask` is what GitHub has said so far.
+ */
+function NotYet({
+  n,
+  url,
+  project,
+  ask,
+}: {
+  n: number | string
+  url: string | null
+  project: string | null
+  ask: 'asking' | 'missing' | 'unknown' | 'none'
+}) {
+  // The list is the issue's address without its number; a project with no GitHub has neither link.
+  const issues = url === null ? null : url.replace(/\/\d+\/?$/, '')
+  return (
+    <section className="notyet" aria-label="Not in Lingtai yet">
+      <h2 className="sec-h">Not in Lingtai yet</h2>
+      {ask === 'missing' ? (
+        <>
+          <p>
+            Lingtai has nothing on #{n}, and GitHub has no issue #{n} either.
+          </p>
+          <p className="notyet-more">
+            If you opened it a moment ago, GitHub may not list it yet: reload in a minute. Otherwise check the number.
+          </p>
+        </>
+      ) : (
+        <>
+          <p>Lingtai has nothing on #{n} yet.</p>
+          <p className="notyet-more">
+            {ask === 'asking'
+              ? `Lingtai reads new tickets from GitHub when the queue looks for work. If #${n} is open on GitHub, it shows up here after that. Asking GitHub now…`
+              : ask === 'none'
+                ? `If #${n} exists, it shows up here once the queue next reads this project’s tickets.`
+                : `GitHub could not be asked just now, so this page cannot say whether #${n} exists. If it is open on GitHub, it shows up here once the queue next reads GitHub.`}
+          </p>
+        </>
+      )}
+      <div className="notyet-actions">
+        <Link className="btn pri" href={homePath(project ?? undefined)}>
+          All tickets
+        </Link>
+        {ask === 'missing' ? (
+          issues !== null ? (
+            <a className="btn" href={issues} target="_blank" rel="noreferrer">
+              Issues on GitHub ↗
+            </a>
+          ) : null
+        ) : url !== null ? (
+          <a className="btn" href={url} target="_blank" rel="noreferrer">
+            Open #{n} on GitHub ↗
+          </a>
+        ) : null}
+      </div>
+    </section>
   )
 }
 
@@ -1015,10 +1076,12 @@ export function Standing({
   pending?: boolean
   /**
    * The log has never touched this ticket (`events === 0`), so GitHub's answer
-   * decides whether there is anything to act on: the state and the moves wait for
-   * it, and a 404 replaces them with *GitHub has no issue #N*. **Everything else —
-   * Discussion above all — is drawn at once and in the same place whatever this
-   * says**, so the first event does not remount it and an unsent question survives.
+   * decides whether there is anything to act on: the state, the moves and
+   * Discussion are shown only once GitHub says the issue exists, and until then
+   * (and for a 404 or a GitHub that could not be asked) a note says Lingtai has
+   * nothing on it (#1620). **Discussion is nonetheless mounted at once and in the
+   * same place whatever this says — only its `hidden` attribute follows the
+   * answer —** so the first event does not remount it and an unsent question survives.
    */
   untouched?: boolean
   /** Why the issue's body is null when GitHub answered and it could not be read; drawn in the opening. */
@@ -1069,14 +1132,16 @@ export function Standing({
     queued,
   }
   const actable = project !== null && issue !== null
-  const missingOf = (a: TaskAnswer) => untouched && a.ticket.found === false && subject !== null
-  const unknownOf = (a: TaskAnswer) =>
-    unknown ?? (untouched && a.ticket.found === null && a.ticket.askedGitHub ? a.ticket.problem : null)
+  // An untouched ticket whose answer is not "found": the log has nothing and GitHub does not vouch for it (#1620).
+  // `found === null` is GitHub that could not be asked. Nothing can act on such a ticket, so every place that
+  // offers a move reads this and nothing else.
+  const unactable = (a: TaskAnswer) => untouched && a.ticket.found !== true
+  const unknownOf = (_a: TaskAnswer) => unknown ?? null
   // The moves: for an untouched ticket, only once GitHub has said the issue exists.
   const open = (render: (ids: { project: string; issue: number } | null) => ReactNode) =>
     untouched ? (
       <Gh g={g} pending={pending} fallback={render(null)}>
-        {(a) => render(actable && !missingOf(a) ? { project, issue } : null)}
+        {(a) => render(actable && !unactable(a) ? { project, issue } : null)}
       </Gh>
     ) : (
       render(actable ? { project, issue } : null)
@@ -1211,14 +1276,22 @@ export function Standing({
     )
   const subjectTitle =
     subject === null ? null : (
-      <Gh g={g} pending={pending} fallback={<span className="stitle">{subject.title ?? `#${subject.ref}`}</span>}>
+      <Gh
+        g={g}
+        pending={pending}
+        fallback={
+          <span className="stitle">{subject.title ?? (untouched ? `Ticket #${subject.ref}` : `#${subject.ref}`)}</span>
+        }
+      >
         {(a) => (
           <span className="stitle">
             {a.ticket.title ??
               subject.title ??
-              (a.ticket.askedGitHub
-                ? 'GitHub did not answer, so the title is not on this page'
-                : 'the title is not on this page')}
+              (untouched
+                ? `Ticket #${subject.ref}`
+                : a.ticket.askedGitHub
+                  ? 'GitHub did not answer, so the title is not on this page'
+                  : 'the title is not on this page')}
           </span>
         )}
       </Gh>
@@ -1286,20 +1359,49 @@ export function Standing({
     <Gh
       g={g}
       pending={pending}
-      fallback={titled(word, joinMeta([subject === null ? null : refOf(subject, subject.url), ...facts(null, null)]))}
+      fallback={
+        untouched
+          ? titled(
+              undefined,
+              joinMeta([
+                subject === null ? null : refOf(subject, subject.url),
+                <span key="asking">asking GitHub…</span>,
+              ]),
+            )
+          : titled(word, joinMeta([subject === null ? null : refOf(subject, subject.url), ...facts(null, null)]))
+      }
     >
       {(a) => {
         const ref = subject === null ? null : refOf(subject, a.ticket.url ?? subject.url)
-        return subject !== null && missingOf(a)
-          ? titled(
-              undefined,
-              joinMeta([ref, <span className="refusal">GitHub has no issue #{subject.ref}</span>, pointerLink]),
-            )
-          : titled(word, joinMeta([ref, ...facts(a.queued === null ? null : place(a.queued), a.queued)]))
+        if (untouched && subject !== null && a.ticket.found !== true) {
+          // Nothing is wrong yet, so nothing is drawn as a refusal: the note below says the rest.
+          return titled(
+            undefined,
+            joinMeta([
+              ref,
+              <span key="gh">
+                {a.ticket.found === false
+                  ? `GitHub has no issue #${subject.ref} either`
+                  : a.ticket.askedGitHub
+                    ? 'GitHub could not be asked'
+                    : null}
+              </span>,
+              pointerLink,
+            ]),
+          )
+        }
+        return titled(
+          word,
+          joinMeta([
+            ref,
+            ...facts(a.queued === null ? null : place(a.queued), a.queued),
+            untouched ? <span key="notyet">not in Lingtai’s log yet</span> : null,
+          ]),
+        )
       }}
     </Gh>
   )
-  const opening = (
+  const openingBody = (
     <Gh
       g={g}
       pending={pending}
@@ -1314,7 +1416,7 @@ export function Standing({
       }
     >
       {(a) => {
-        if (missingOf(a)) return null
+        if (unactable(a)) return null
         const text = a.ticket.body
         return (
           <TicketContext
@@ -1332,8 +1434,46 @@ export function Standing({
     </Gh>
   )
 
+  /*
+   * The note a ticket the log has nothing on carries (#1620): decided from the log alone, so it is in the first byte
+   * and says `asking GitHub…` until the answer is in. A plain card, not the refusal and not the error page: nothing
+   * is wrong yet. Once GitHub says the issue exists it goes, and the header says `not in Lingtai’s log yet`.
+   */
+  const note =
+    untouched && subject !== null ? (
+      <Gh
+        g={g}
+        pending={pending}
+        fallback={<NotYet n={subject.ref} url={subject.url} project={project} ask="asking" />}
+      >
+        {(a) =>
+          a.ticket.found === true ? null : (
+            <NotYet
+              n={subject.ref}
+              url={subject.url}
+              project={project}
+              ask={a.ticket.found === false ? 'missing' : a.ticket.askedGitHub ? 'unknown' : 'none'}
+            />
+          )
+        }
+      </Gh>
+    ) : null
+  const opening = (
+    <>
+      {note}
+      {openingBody}
+    </>
+  )
+
   // Never inside a boundary: it needs nothing of GitHub's, and it stays where it is
   // whatever the answer says or the first event does.
+  const shown: boolean | Promise<boolean> = !untouched
+    ? true
+    : pending
+      ? false
+      : typeof (g as { then?: unknown }).then === 'function'
+        ? (g as Promise<TaskAnswer>).then((a) => a.ticket.found === true)
+        : (g as TaskAnswer).ticket.found === true
   const discussion = (
     <Discussion
       taskId={taskId}
@@ -1345,6 +1485,7 @@ export function Standing({
       discussions={discussions}
       discussionTotal={billHasAny(totals.byPurpose.Discussion) ? billText(totals.byPurpose.Discussion) : null}
       quiet={standing.state === 'running' || standing.state === 'queued'}
+      revealed={shown}
     />
   )
   const requeueForm = (
@@ -1600,7 +1741,7 @@ export function Standing({
                     }
                   >
                     {(a) =>
-                      missingOf(a) ? null : panelRead === null ? (
+                      unactable(a) ? null : panelRead === null ? (
                         soWhatLine()
                       ) : (
                         <Suspense fallback={null}>
@@ -1622,7 +1763,7 @@ export function Standing({
               startEstimate={startEstimate}
               now={now}
               project={project}
-              missing={missingOf}
+              missing={unactable}
               next={standing.attempts + 1}
               discussion={discussion}
             >
@@ -1954,39 +2095,89 @@ export function Standing({
   answer waits for it. `lingtai now` was the only control this state ever
   had and it lived in a terminal (0028 §3). */}
             {standing.state === 'queued' ? (
-              <div className="sresolutiongrid" data-rank="moves">
-                <ResolutionCard recommended={false} className="sresolution" head={<h3>Run it now</h3>}>
-                  <p className="sresolutionconsequence">
-                    Taken on the conductor’s next turn, ahead of the queue. It still waits for a free slot.
-                  </p>
-                  <div className="sresolutionaction">
-                    <Gh g={g} pending={pending} fallback={<Skeleton shape="lines" count={1} />}>
-                      {(a) =>
-                        a.queued === null || project === null || !actable || missingOf(a) ? (
-                          <p className="empty">Its place in the queue could not be read.</p>
-                        ) : (
-                          <RunNow project={project} issue={String(issue)} holding={runNowCaption(a.queued)} primary />
-                        )
-                      }
-                    </Gh>
-                  </div>
-                </ResolutionCard>
-                <ResolutionCard recommended={false} className="sresolution" head={<h3>Edit the prompt</h3>}>
-                  <p className="sresolutionconsequence">
-                    Change what Attempt {standing.attempts + 1} is sent. The edit applies to Attempt{' '}
-                    {standing.attempts + 1} only.
-                  </p>
-                  <div className="sresolutionaction">
-                    <EditPromptAction g={g} pending={pending} taskId={taskId} />
-                  </div>
-                </ResolutionCard>
-                <ResolutionCard recommended={false} className="sresolution" head={<h3>Close the ticket</h3>}>
-                  <p className="sresolutionconsequence">{RESOLUTION_COPY.Close.consequence}</p>
-                  <div className="sresolutionaction">
-                    {actable && project !== null ? <Close project={project} issue={issue} waitId={null} /> : null}
-                  </div>
-                </ResolutionCard>
-              </div>
+              untouched ? (
+                // A ticket the log has nothing on has nothing to move until GitHub says it exists (#1620).
+                <Gh g={g} pending={pending}>
+                  {(a) =>
+                    a.ticket.found === true ? (
+                      <div className="sresolutiongrid" data-rank="moves">
+                        <ResolutionCard recommended={false} className="sresolution" head={<h3>Run it now</h3>}>
+                          <p className="sresolutionconsequence">
+                            Taken on the conductor’s next turn, ahead of the queue. It still waits for a free slot.
+                          </p>
+                          <div className="sresolutionaction">
+                            <Gh g={g} pending={pending} fallback={<Skeleton shape="lines" count={1} />}>
+                              {(a) =>
+                                a.queued === null || project === null || !actable || unactable(a) ? (
+                                  <p className="empty">Its place in the queue could not be read.</p>
+                                ) : (
+                                  <RunNow
+                                    project={project}
+                                    issue={String(issue)}
+                                    holding={runNowCaption(a.queued)}
+                                    primary
+                                  />
+                                )
+                              }
+                            </Gh>
+                          </div>
+                        </ResolutionCard>
+                        <ResolutionCard recommended={false} className="sresolution" head={<h3>Edit the prompt</h3>}>
+                          <p className="sresolutionconsequence">
+                            Change what Attempt {standing.attempts + 1} is sent. The edit applies to Attempt{' '}
+                            {standing.attempts + 1} only.
+                          </p>
+                          <div className="sresolutionaction">
+                            <EditPromptAction g={g} pending={pending} taskId={taskId} />
+                          </div>
+                        </ResolutionCard>
+                        <ResolutionCard recommended={false} className="sresolution" head={<h3>Close the ticket</h3>}>
+                          <p className="sresolutionconsequence">{RESOLUTION_COPY.Close.consequence}</p>
+                          <div className="sresolutionaction">
+                            {actable && project !== null ? (
+                              <Close project={project} issue={issue} waitId={null} />
+                            ) : null}
+                          </div>
+                        </ResolutionCard>
+                      </div>
+                    ) : null
+                  }
+                </Gh>
+              ) : (
+                <div className="sresolutiongrid" data-rank="moves">
+                  <ResolutionCard recommended={false} className="sresolution" head={<h3>Run it now</h3>}>
+                    <p className="sresolutionconsequence">
+                      Taken on the conductor’s next turn, ahead of the queue. It still waits for a free slot.
+                    </p>
+                    <div className="sresolutionaction">
+                      <Gh g={g} pending={pending} fallback={<Skeleton shape="lines" count={1} />}>
+                        {(a) =>
+                          a.queued === null || project === null || !actable || unactable(a) ? (
+                            <p className="empty">Its place in the queue could not be read.</p>
+                          ) : (
+                            <RunNow project={project} issue={String(issue)} holding={runNowCaption(a.queued)} primary />
+                          )
+                        }
+                      </Gh>
+                    </div>
+                  </ResolutionCard>
+                  <ResolutionCard recommended={false} className="sresolution" head={<h3>Edit the prompt</h3>}>
+                    <p className="sresolutionconsequence">
+                      Change what Attempt {standing.attempts + 1} is sent. The edit applies to Attempt{' '}
+                      {standing.attempts + 1} only.
+                    </p>
+                    <div className="sresolutionaction">
+                      <EditPromptAction g={g} pending={pending} taskId={taskId} />
+                    </div>
+                  </ResolutionCard>
+                  <ResolutionCard recommended={false} className="sresolution" head={<h3>Close the ticket</h3>}>
+                    <p className="sresolutionconsequence">{RESOLUTION_COPY.Close.consequence}</p>
+                    <div className="sresolutionaction">
+                      {actable && project !== null ? <Close project={project} issue={issue} waitId={null} /> : null}
+                    </div>
+                  </ResolutionCard>
+                </div>
+              )
             ) : null}
 
             {/* ---- rank 5: the outgoing prompt and nonblocked discussion ---------- */}
@@ -2318,11 +2509,12 @@ type StandingProps = Parameters<typeof Standing>[0]
  *
  * **`untouched` is a ticket the log has never touched** (`events === 0`): there
  * the answer decides whether there is anything to act on. Until it is in, no move
- * is offered; a 404 replaces the state and the moves with the sentence, and no
- * queued line is drawn; a GitHub that could not be asked says so and offers the
- * moves, as it always did (#113). **The component tree is the same for every
- * `events`**: only those places read `untouched`, so Discussion is never inside a
- * boundary and an unsent question survives the ticket's first event.
+ * is offered and Discussion is hidden; a 404 or a GitHub that could not be asked
+ * replaces the state and the moves with a note and offers neither (#1620), and no
+ * queued line is drawn. **The component tree is the same for every `events`**:
+ * only those places read `untouched`, so Discussion is never inside a boundary
+ * (only its `hidden` attribute follows the answer) and an unsent question
+ * survives the ticket's first event.
  */
 export function DeferredStanding({
   answer,
