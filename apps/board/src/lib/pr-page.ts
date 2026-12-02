@@ -18,6 +18,9 @@ import {
   firstFrozenSha,
   isOpen,
   mergeCommands,
+  catchUpOwed,
+  catchUpWaits,
+  mergeBackOwed,
   prDescription,
   prStepRows,
   prWaitOf,
@@ -283,6 +286,17 @@ export interface PrPageView {
   } | null
 }
 
+/** The draft page's line about the PR before: what is still owed to its branch comes first, else nothing is waiting. */
+const previousLead = (previous: PreviousPr, count: number): string => {
+  const went = `The ${plural(count, 'ticket', 'tickets')} before went into`
+  if (previous.catchUpOwed) {
+    const because = previous.pr.catchUp?.detail
+    return `The previous PR's catch-up is still owed and retried automatically${because ? `, because ${because}` : ''}. ${went}`
+  }
+  if (previous.catchUpWaits) return `The previous PR's catch-up is waiting on you. ${went}`
+  return `Nothing is waiting for the next PR. ${went}`
+}
+
 /** The newest submitted PR, for an empty Next PR: where its tickets went and the point the drawing marks. */
 export interface PreviousPr {
   readonly pr: PrState
@@ -292,6 +306,10 @@ export interface PreviousPr {
   readonly frozenSha: string | null
   /** The newest caught-up point of any PR. */
   readonly caughtUp: { readonly sha: string; readonly n: number | null } | null
+  /** The named PR's catch-up is still owed and Lingtai tries it again by itself (`catchUpOwed`). */
+  readonly catchUpOwed: boolean
+  /** The named PR's catch-up failed in a way that waits on a person (`catchUpWaits`). */
+  readonly catchUpWaits: boolean
 }
 
 /**
@@ -335,7 +353,7 @@ export const previousOf = (
     if (caughtUp === null && pr.n !== null && pr.status !== 'closed' && pr.status !== 'refused') {
       frozenSha = firstFrozenSha(yield* readEvents(pr.n))
     }
-    return { pr, codeHost, frozenSha, caughtUp }
+    return { pr, codeHost, frozenSha, caughtUp, catchUpOwed: catchUpOwed(pr), catchUpWaits: catchUpWaits(pr) }
   })
 
 export interface PrPageInput {
@@ -864,9 +882,10 @@ export function prPage(input: PrPageInput): PrPageView {
     { label: 'Spend', ...spendFact(input) },
   ]
   if (mb !== null && mb.outcome === 'failed' && mb.prHead === head) {
+    const owed = mergeBackOwed(pr)
     facts.push({
       label: 'Merge back',
-      value: `a pr-fix change is on this PR's branch and not yet on ${personal}${mb.why === 'unknown' ? ' — will be tried again' : ''}`,
+      value: `a pr-fix change is on this PR's branch and not yet on ${personal}${owed ? ' — will be tried again' : ''}`,
     })
   }
 
@@ -982,7 +1001,7 @@ function draftPage(input: PrPageInput, main: string, personal: string): PrPageVi
       named === null
         ? null
         : {
-            lead: `Nothing is waiting for the next PR. The ${plural(count, 'ticket', 'tickets')} before went into`,
+            lead: previousLead(input.previous!, count),
             name: link?.name ?? '',
             state: (POSTER[named.status ?? ''] ?? String(named.status)).toLowerCase(),
             href: link?.href ?? null,

@@ -11,7 +11,16 @@
  * That is why the mock's frame 11 (*`e4c4ae6` · not in this PR*) draws as frame 08: no event names that commit while the
  * PR is in review.
  */
-import { type Envelope, type PayloadOf, type PrState, prStepRows } from '@lingtai/domain'
+import {
+  type Envelope,
+  type PayloadOf,
+  type PrState,
+  catchUpOwed,
+  emptyPr,
+  mergeBackOwed,
+  prStepRows,
+  reducePrEvent,
+} from '@lingtai/domain'
 import { prName } from '@lingtai/domain'
 
 import { type DraftTicket, waitWord } from './pr-board.ts'
@@ -362,7 +371,11 @@ export function prBranches(
     } else w.tail = walks[walks.length - 2]?.tail ?? null
   }
 
+  // The state just after each event, folded by the domain's own reducer: whether a failure is owed is asked of the state
+  // its own event produced, so a `locked` catch-up stays ordinary once a later one has caught up.
+  let running: PrState = emptyPr
   for (const e of events) {
+    running = reducePrEvent(running, e)
     const w = walk as Walk | null
     switch (e.type) {
       case 'PrInProgress':
@@ -474,18 +487,21 @@ export function prBranches(
         if (w === null) break
         closeWalk(w)
         const d = e.data as PayloadOf<'PrMergeBackFailed'>
+        const owed = mergeBackOwed(running)
         const node = add(
           {
             lane: 'personal',
             kind: 'waiting',
-            label: `merge back: ${WAIT_WORDS_BACK[d.why]}`,
+            label: owed
+              ? `merge back owed, retried automatically, because ${d.detail}`
+              : `merge back: ${WAIT_WORDS_BACK[d.why]}`,
             sha: d.prHead,
-            tone: 'red',
+            ...(owed ? {} : { tone: 'red' as const }),
             title: d.detail,
           },
           w.n,
         )
-        if (w.tail !== null) edges.push({ from: w.tail.id, to: node.id, kind: 'back', state: 'red' })
+        if (w.tail !== null) edges.push({ from: w.tail.id, to: node.id, kind: 'back', state: owed ? 'todo' : 'red' })
         failedHeads.add(d.prHead)
         nowNode = node
         break
@@ -508,18 +524,21 @@ export function prBranches(
       case 'PrCatchUpFailed': {
         const d = e.data as PayloadOf<'PrCatchUpFailed'>
         const main = mainOfCatchUp(d.mainSha, w?.n ?? 0)
+        const owed = catchUpOwed(running)
         const node = add(
           {
             lane: 'personal',
             kind: 'waiting',
-            label: `catch-up: ${WAIT_WORDS_BACK[d.why]}`,
+            label: owed
+              ? `catch-up owed, retried automatically, because ${d.detail}`
+              : `catch-up: ${WAIT_WORDS_BACK[d.why]}`,
             sha: null,
-            tone: 'red',
+            ...(owed ? {} : { tone: 'red' as const }),
             title: d.detail,
           },
           w?.n ?? 0,
         )
-        edges.push({ from: main.id, to: node.id, kind: 'catch-up', state: 'red' })
+        edges.push({ from: main.id, to: node.id, kind: 'catch-up', state: owed ? 'todo' : 'red' })
         nowNode = node
         break
       }
@@ -740,7 +759,7 @@ const WAIT_WORDS_BACK: Record<'conflict' | 'red' | 'unknown' | 'lost-push' | 'lo
   red: 'build red',
   unknown: 'could not tell',
   'lost-push': 'push lost',
-  locked: 'agent locked out',
+  locked: 'agent locked out', // only when a lock is not owed (never, today): owed work is drawn from its detail
   environment: 'environment failing',
 }
 
