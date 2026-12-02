@@ -115,7 +115,7 @@ describe('admit', () => {
   it('passes whether the mode port finishes, dies, or is absent', async () => {
     const run = (port?: () => Effect.Effect<void>) =>
       Effect.runPromise(
-        bodiesFor({ ...(port ? { admitMode: port } : {}) } as unknown as AttemptPorts).admit(undefined as never),
+        bodiesFor((port ? { admitMode: port } : {}) as unknown as AttemptPorts).admit(undefined as never),
       )
     expect(await run()).toEqual({ ending: 'passed' })
     expect(await run(() => Effect.void)).toEqual({ ending: 'passed' })
