@@ -2978,7 +2978,7 @@ export const Discuss = z.strictObject({
    * Which runtime answers. Enum-refused rather than `RuntimeId` — see `DiscussionAgent`.
    * **Absent on purpose, no `.default()`** (#1615, 0106 §6): absent means the first of
    * `DiscussionAgent.options` this machine can run, resolved per question by
-   * `firstUsableDiscussAgent` in `apps/cli/src/discuss.ts`. `forHash` does not write the old
+   * `firstUsableDiscussAgent` in `packages/setup/src/discuss-agent.ts`. `forHash` does not write the old
    * default back: absent and `claude-code` are two documents, so a recipe that never wrote one rehashes once.
    */
   agent: DiscussionAgent.optional(),

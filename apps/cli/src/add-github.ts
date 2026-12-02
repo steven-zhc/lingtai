@@ -34,7 +34,7 @@ import { makePersonalBranch as sharedMakePersonalBranch } from '@lingtai/conduct
 import { alreadyOnboarded, choose, type Choice, refusalLines } from '@lingtai/conductor/pick-repository'
 import { sandboxHostHere } from '@lingtai/conductor/projects'
 import { liveHistoryEffect } from '@lingtai/conductor/ticket-history'
-import { codexTextConfig, githubApp, githubAuthKind, githubClientAuth, hasGitHubApp } from '@lingtai/env'
+import { githubApp, githubAuthKind, githubClientAuth, hasGitHubApp } from '@lingtai/env'
 import {
   createGitHubClient,
   type GitHubClient,
@@ -64,7 +64,7 @@ import {
   type SetupRow,
   summariseRecipe,
 } from '@lingtai/setup'
-import { askRuntimesEffect, proposeSetup, type RuntimeFound } from '@lingtai/setup'
+import { askRuntimesEffect, discussAgentsOf, type DiscussOffers, proposeSetup, type RuntimeFound } from '@lingtai/setup'
 import { SAID, ENV_PLANT_AT } from '@lingtai/setup'
 import { Effect } from 'effect'
 
@@ -215,6 +215,8 @@ export interface AskBeforeGithubAddDeps {
   defaultBranch?: (owner: string, repo: string, reach: Reach) => Effect.Effect<string, unknown>
   /** The host check for the sandbox step (#1160), read only for a recipe that is new; absent asks no sandbox question. */
   sandboxHost?: () => NonNullable<ProposalReaders['host']>
+  /** Which discussion runtimes are usable here (#1616): the host answer is the sandbox step's; absent, the reader reads the host itself. */
+  discussAgents: (host: ProposalReaders['host']) => Effect.Effect<DiscussOffers, unknown>
   /** Where a line said between the questions goes: the frame's `log`; absent is `console.log`. */
   log?: (line: string) => void
   /** Draws a refusal as the frame's closing line; true when it did, so absent or false falls back to `console.error`. */
@@ -236,6 +238,7 @@ export const liveGithubDeps: AskBeforeGithubAddDeps = {
   runtimes: askRuntimesEffect,
   history: liveHistoryEffect,
   sandboxHost: () => sandboxHostHere(),
+  discussAgents: (host) => discussAgentsOf(host ?? sandboxHostHere()),
   log: liveFrame.log,
   refuse: liveFrame.refuse,
   githubAuth: (flags) =>
@@ -531,16 +534,20 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
   const ref = base ?? (typeof savedMain === 'string' && savedMain !== '' ? savedMain : yield* defaultBranch)
   const reader = yield* deps.reader(owner, repo, reach, ref)
 
+  const host = deps.sandboxHost !== undefined ? deps.sandboxHost() : undefined
+  // Read once: the proposal's line and the list's question are one answer.
+  const discussAgents = yield* Effect.cached(deps.discussAgents(host))
   const proposal = yield* proposeSetup(
     { kind: 'github', owner, repo },
     {
       setupReader: reader,
+      discussAgents: () => discussAgents,
       defaultBranch: () => defaultBranch,
       runtimes: () => Effect.succeed(runtimes),
       history: (project) => deps.history(project),
       origin: () => Effect.succeed(null),
       // The sandbox step is asked wherever the host is read, on a rerun too (#1474).
-      ...(deps.sandboxHost !== undefined ? { host: deps.sandboxHost() } : {}),
+      ...(host !== undefined ? { host } : {}),
     },
   )
 
@@ -606,7 +613,7 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
     history: (project) => deps.history(project),
     prs: (project) => defaultStore().pipe(Effect.flatMap((store) => listPrs(project, store))),
     proposal,
-    codexText: Effect.try(() => codexTextConfig() !== undefined),
+    discussAgents,
     onPath: (tool) => lift(() => toolOnPath(tool)),
     ...(reach === undefined || ref === null
       ? {}

@@ -1,16 +1,4 @@
 import { checkInstallationEffect } from '@lingtai/conductor/onboard'
-/**
- * `askBeforeGithubAdd` (#402): the installation and its permissions are
- * checked before a single question is asked or a single answer written. A
- * refused check reaches `deps.read`, `deps.write` and `deps.ask` zero times —
- * the unit-level stand-in for "recipe.yml byte-for-byte unchanged", since a
- * byte comparison against a real file is the filesystem and belongs to the
- * integration half (0060 §1).
- *
- * `deps.check` wraps the real `checkInstallation` with a fake lookup, so
- * these tests pin the whole chain — `askBeforeGithubAdd` gating on its
- * result — rather than a stand-in that always returns null.
- */
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import type { Installation } from '@lingtai/github'
 import { NotInstalledError } from '@lingtai/github'
@@ -23,6 +11,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isMap, isScalar, parseDocument, type Node, type YAMLMap } from 'yaml'
 
 import { githubProjectAnswersEffect, type AskBeforeGithubAddDeps } from '../src/add-github.ts'
+/**
+ * `askBeforeGithubAdd` (#402): the installation and its permissions are
+ * checked before a single question is asked or a single answer written. A
+ * refused check reaches `deps.read`, `deps.write` and `deps.ask` zero times —
+ * the unit-level stand-in for "recipe.yml byte-for-byte unchanged", since a
+ * byte comparison against a real file is the filesystem and belongs to the
+ * integration half (0060 §1).
+ *
+ * `deps.check` wraps the real `checkInstallation` with a fake lookup, so
+ * these tests pin the whole chain — `askBeforeGithubAdd` gating on its
+ * result — rather than a stand-in that always returns null.
+ */
+import { fakeDiscussAgents } from '../test/discuss-fakes.ts'
 
 const fx = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => e })
 
@@ -136,6 +137,7 @@ function countedDeps(
   counted.deps = {
     check: (slug, log) => checkInstallationEffect(slug, log, undefined, lookup),
     auth: () => 'app',
+    discussAgents: fakeDiscussAgents(),
     interactive: () => true,
     // The App tests prove `gh` is never touched.
     ghAccess: () =>
@@ -392,7 +394,7 @@ describe('askBeforeGithubAdd (#402)', () => {
     expect(doc.getIn(['runtime', 'limits'])).toBeUndefined()
     expect(doc.getIn(['runtime', 'tier'])).toBeUndefined()
     expect(doc.getIn(['runtime', 'budget'])).toBeUndefined()
-    expect(doc.getIn(['discuss'])).toBeUndefined()
+    expect(doc.getIn(['discuss', 'agent'])).toBe('claude-code')
     expect(doc.getIn(['source', 'backoff'])).toBeUndefined()
     expect(doc.getIn(['repo', 'submodules'])).toBeUndefined()
     expect(doc.getIn(['env', 'deny'])).toBeUndefined()

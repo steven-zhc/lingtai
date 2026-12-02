@@ -183,6 +183,7 @@ describe('init and add use the same project list (#1526)', () => {
         'writer-model',
         'reviewer',
         'reviewer-model',
+        'discuss',
         'install',
         'checks',
         'kinds',
