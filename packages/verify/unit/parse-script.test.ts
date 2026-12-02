@@ -116,6 +116,14 @@ describe('parseScript', () => {
     })
   })
 
+  it('refuses a property that is not CSS, at its line', () => {
+    expect(refusalsOf('## a\ncheck: style colour of the pill = red')[0]).toMatchObject({
+      line: 2,
+      reason: '`colour` is not a CSS property',
+    })
+    expect(parseScript('## a\ncheck: style overflow of the card = none').ok).toBe(true)
+    expect(parseScript('## a\ncheck: style font-weight of the card = bold').ok).toBe(true)
+  })
   it('refuses a style check with no description, at its line', () => {
     expect(refusalsOf('## a\ncheck: style color of = red')[0]).toMatchObject({ line: 2 })
   })

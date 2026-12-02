@@ -4,6 +4,8 @@
  */
 import { Data, type Effect } from 'effect'
 
+import type { Boxes } from './style.ts'
+
 /** The cheap, fast model `do:` and `check:` use. The recipe key that overrides it arrives with #1644. */
 export const STEP_MODEL = 'haiku'
 
@@ -38,6 +40,12 @@ export type Seed = (name: string, args: unknown) => Effect.Effect<void, SeedFail
 /** Every model call's receipt, including a failed and a retried one. */
 export type Spent = (receipt: { costUsd: number | null; usage?: unknown; ms: number }) => Effect.Effect<void>
 
+/** What the browser made of one style check: both sides computed on the page, or why it could not. */
+export type StyleRead =
+  | { kind: 'undefined-vars'; names: string[] }
+  | { kind: 'invalid'; value: string }
+  | { kind: 'computed'; actual: string; expected: string }
+
 export type PageAction = 'click' | 'fill' | 'press' | 'hover'
 
 /** One page, as narrow as the runner's rules need: readiness lives inside `goto` and `act`. */
@@ -47,6 +55,10 @@ export interface Page {
   url(): string
   /** The element's `textContent` (not `innerText`: CSS `text-transform` changes that) and its `href`. */
   textContent(ref: string): Effect.Effect<{ text: string; href: string }, PageError>
+  /** The element's computed `property`, and `expected` computed the same way, with its `var(--x)` resolved there. */
+  styleOf(ref: string, property: string, expected: string): Effect.Effect<StyleRead, PageError>
+  /** The element's scroll box, client box and rect, and its parent's client box, as numbers. */
+  boxesOf(ref: string): Effect.Effect<Boxes, PageError>
   act(ref: string, action: PageAction, value: string): Effect.Effect<void, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
 }

@@ -19,6 +19,7 @@ import {
 } from './ports.ts'
 import { type ResultWriter, type StepOutcome, type StepStatus, type UseCaseOutcome, statusOf } from './result.ts'
 import type { CheckOp, Step, UseCase } from './script.ts'
+import { invalidValueSentence, overflowOf, styleMismatchSentence, undefinedVarsSentence } from './style.ts'
 
 export const ACT_SYSTEM = `You operate a web page for an acceptance test, one step at a time.
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
@@ -52,6 +53,22 @@ export const EXTRACT_SCHEMA: JsonSchema = {
     reason: { type: 'string' },
   },
   required: ['found', 'value', 'ref'],
+}
+
+/** The model only finds the element: the property and the expected value are never in this prompt. */
+export const LOCATE_SYSTEM = `You find one element on a web page for an acceptance test.
+You get a description of one thing on the page and an accessibility snapshot where elements carry [ref=eN].
+Answer with the ref of the single element the description means. If it is not on the page, answer found false.
+Never guess a ref that is not in the snapshot.`
+
+export const LOCATE_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    found: { type: 'boolean' },
+    ref: { type: ['string', 'null'] },
+    reason: { type: 'string' },
+  },
+  required: ['found', 'ref'],
 }
 
 export interface RunDeps {
@@ -137,6 +154,18 @@ function asRead(a: unknown): Read | null {
   if (ref !== null && typeof ref !== 'string') return null
   if (reason !== undefined && typeof reason !== 'string') return null
   return { found: a['found'], value, ref: ref === '' ? null : ref, reason: reason ?? '' }
+}
+
+type Locate = { found: boolean; ref: string | null; reason: string }
+
+function asLocate(a: unknown): Locate | null {
+  if (!isRecord(a)) return null
+  const ref = a['ref']
+  const reason = a['reason']
+  if (typeof a['found'] !== 'boolean') return null
+  if (ref !== null && typeof ref !== 'string') return null
+  if (reason !== undefined && typeof reason !== 'string') return null
+  return { found: a['found'], ref: ref === '' ? null : ref, reason: reason ?? '' }
 }
 
 /** Every part, in order, each after the one before it: a reordered or repeated list is not in the text. */
@@ -230,7 +259,7 @@ function runSteps(
           case 'check':
             return yield* checkValue(step)
           case 'style':
-            return { status: 'skipped', message: 'not run before #1642' } as Done
+            return yield* checkStyle(step)
           case 'look':
             return { status: 'skipped', message: 'not run before #1643' } as Done
         }
@@ -317,6 +346,64 @@ function runSteps(
           if (read.ref !== 'url') actual = read.value
           if (compare(step.op, actual, step.expected)) return ok
           last = fail(`got "${actual}", want ${step.op} "${step.expected}"`)
+        }
+        return last
+      })
+
+    const checkStyle = (step: Extract<Step, { kind: 'style' }>): Effect.Effect<Done> =>
+      Effect.gen(function* () {
+        let last: Done = fail('not run')
+        for (let tries = 1; tries <= 2; tries++) {
+          const snapshot = yield* page.snapshot().pipe(Effect.result)
+          if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
+          const got = yield* ask(
+            `${LOCATE_SYSTEM}\n\nDescribe: ${step.description}\n\nSnapshot:\n${snapshot.success}`,
+            LOCATE_SCHEMA,
+            step.line,
+            tries,
+          )
+          const found = asLocate(got.answer)
+          if (found === null) {
+            last = fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
+            continue
+          }
+          if (!found.found || found.ref === null) {
+            last = fail(`not found: ${found.reason}`)
+            continue
+          }
+          if (!inSnapshot(snapshot.success, found.ref)) {
+            last = fail(`ref ${found.ref} is not in the snapshot`)
+            continue
+          }
+          const ref = found.ref
+          // Only the literal `none` is a box comparison; `overflow = hidden` is a computed style like any other.
+          if (step.property === 'overflow' && step.expected === 'none') {
+            const boxes = yield* page.boxesOf(ref).pipe(Effect.result)
+            if (boxes._tag === 'Failure') {
+              last = fail(`ref ${ref}: ${boxes.failure.message}`)
+              continue
+            }
+            const over = overflowOf(boxes.success)
+            if (over.length === 0) return ok
+            last = fail(`${step.description} ${over.join(' and ')}`)
+            continue
+          }
+          const read = yield* page.styleOf(ref, step.property, step.expected).pipe(Effect.result)
+          if (read._tag === 'Failure') {
+            last = fail(`ref ${ref}: ${read.failure.message}`)
+            continue
+          }
+          const r = read.success
+          if (r.kind === 'undefined-vars') {
+            last = fail(undefinedVarsSentence(r.names))
+            continue
+          }
+          if (r.kind === 'invalid') {
+            last = fail(invalidValueSentence(step.property, r.value))
+            continue
+          }
+          if (norm(r.actual) === norm(r.expected)) return ok
+          last = fail(styleMismatchSentence(step.property, norm(r.actual), norm(r.expected), step.expected))
         }
         return last
       })

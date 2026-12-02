@@ -10,7 +10,8 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright'
 
-import { type Browser, type Page, PageError } from './ports.ts'
+import { type Browser, type Page, PageError, type StyleRead } from './ports.ts'
+import type { Boxes } from './style.ts'
 
 type Pw = typeof import('playwright')
 
@@ -23,6 +24,21 @@ const pageError = (e: unknown): PageError =>
 const pw = <A>(f: () => Promise<A>): Effect.Effect<A, PageError> => Effect.tryPromise({ try: f, catch: pageError })
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
+
+/** The slice of the page's DOM the evaluate bodies touch: this package's tsconfig carries no DOM lib. */
+interface PageDom {
+  getComputedStyle(el: unknown): { getPropertyValue(name: string): string }
+  document: {
+    body: PageEl
+    createElement(tag: string): PageEl & {
+      style: { cssText: string; setProperty(n: string, v: string): void; getPropertyValue(n: string): string }
+    }
+  }
+}
+interface PageEl {
+  parentElement: PageEl | null
+  appendChild(el: unknown): void
+}
 
 type Ref = { getByRef(ref: string): ReturnType<PwPage['locator']> }
 
@@ -68,6 +84,63 @@ function adapt(page: PwPage): Page {
         const href = yield* pw(() => loc.getAttribute('href', { timeout: 2000 })).pipe(Effect.orElseSucceed(() => null))
         return { text: norm(text ?? ''), href: href ?? '' }
       }),
+    styleOf: (ref, property, expected) =>
+      pw(() =>
+        locate(ref).evaluate(
+          (el, a): StyleRead => {
+            const dom = globalThis as unknown as PageDom
+            const { getComputedStyle, document } = dom
+            const cs = getComputedStyle(el)
+            const names = [...a.expected.matchAll(/var\(\s*(--[^\s,)]+)/g)].map((m) => m[1]!)
+            const undef = [...new Set(names)].filter((n) => cs.getPropertyValue(n).trim() === '')
+            if (undef.length > 0) return { kind: 'undefined-vars', names: undef }
+            const probe = document.createElement('span')
+            probe.style.setProperty(a.property, a.expected)
+            if (probe.style.getPropertyValue(a.property) === '') return { kind: 'invalid', value: a.expected }
+            // A sibling, so inheritance and custom properties resolve where the element is; never painted.
+            probe.style.cssText += a.property === 'display' ? ';visibility:hidden;position:absolute' : ';display:none'
+            probe.style.setProperty(a.property, a.expected)
+            ;((el as unknown as PageEl).parentElement ?? document.body).appendChild(probe)
+            try {
+              const expectedComputed = getComputedStyle(probe).getPropertyValue(a.property)
+              return { kind: 'computed', actual: cs.getPropertyValue(a.property), expected: expectedComputed }
+            } finally {
+              ;(probe as unknown as { remove(): void }).remove()
+            }
+          },
+          { property, expected },
+          { timeout: 2000 },
+        ),
+      ),
+    boxesOf: (ref) =>
+      pw(() =>
+        locate(ref).evaluate(
+          (el): Boxes => {
+            const r = el.getBoundingClientRect()
+            const parent = el.parentElement
+            let p: Boxes['parent'] = null
+            if (parent !== null) {
+              const pr = parent.getBoundingClientRect()
+              p = {
+                left: pr.left + parent.clientLeft,
+                top: pr.top + parent.clientTop,
+                right: pr.left + parent.clientLeft + parent.clientWidth,
+                bottom: pr.top + parent.clientTop + parent.clientHeight,
+              }
+            }
+            return {
+              scrollWidth: el.scrollWidth,
+              scrollHeight: el.scrollHeight,
+              clientWidth: el.clientWidth,
+              clientHeight: el.clientHeight,
+              rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+              parent: p,
+            }
+          },
+          undefined,
+          { timeout: 2000 },
+        ),
+      ),
     act: (ref, action, value) =>
       Effect.gen(function* () {
         if (action === 'fill') yield* pw(() => locate(ref).fill(value))

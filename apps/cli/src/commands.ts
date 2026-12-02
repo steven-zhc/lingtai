@@ -783,7 +783,7 @@ export const COMMANDS = [
       '  Writes <dir>/allure-results/ — one result per use case, a step per line, a',
       '  screenshot per step, a trace.zip per use case — and prints the path and',
       '  `npx allure serve <path>`. Prints the model calls and their spend; appends',
-      '  no event. `look:` and `check: style` steps are skipped for now.',
+      '  no event. `look:` steps are skipped for now.',
       '  --base <url>      the application, which `do: open /path` is joined to',
       "  --seed <command>  run as `<command> <name> '<json>'` for each `given:`;",
       '                    without it a `given:` is broken',

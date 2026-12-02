@@ -127,4 +127,82 @@ describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
     expect(summary.results[0]!.steps.map((s) => s.status)).toEqual(['passed', 'failed', 'passed', 'passed'])
     expect(exitCodeOf(summary)).toBe(1)
   }, 120_000)
+
+  describe('check: style', () => {
+    /** The "model" for a locate prompt: the element whose accessible name is in the description. */
+    const locateModel: Model = {
+      ask: (q) =>
+        Effect.sync(() => {
+          const description = (/Describe: (.*)/.exec(q.prompt)?.[1] ?? '').toLowerCase()
+          for (const m of q.prompt.matchAll(/"([^"]*)"[^\n]*\[ref=(e\d+)\]/g)) {
+            if (description.includes(m[1]!.toLowerCase())) {
+              return { answer: { found: true, ref: m[2], reason: '' }, costUsd: 0, failure: null }
+            }
+          }
+          return { answer: { found: false, ref: null, reason: 'no such element' }, costUsd: 0, failure: null }
+        }),
+    }
+
+    const runStyle = async (line: string) => {
+      const parsed = parseScript(`## style\n- do: open /style.html\n- check: ${line}\n`)
+      if (!parsed.ok) throw new Error(`bad script: ${JSON.stringify(parsed.refusals)}`)
+      const summary = await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const browser = yield* launchBrowser()
+            return yield* runScript(parsed.useCases, {
+              browser,
+              model: locateModel,
+              spent: () => Effect.void,
+              write: () => Effect.void,
+              base: pathToFileURL(dir).href,
+              signal: new AbortController().signal,
+              runStamp: 'style',
+            })
+          }),
+        ),
+      )
+      return summary.results[0]!.steps[1]!
+    }
+
+    beforeAll(async () => {
+      await writeFile(
+        join(dir, 'style.html'),
+        `<!doctype html><style>
+:root{--accent:#0b5;--gap:16px}
+h1{color:var(--accent);font-weight:bold;margin:0;padding-left:1rem}
+.card{width:200px;margin:8px;font:14px sans-serif}
+.spill{white-space:nowrap;overflow:hidden}
+</style>
+<h1>Title</h1>
+<div class="card fits" role="group" aria-label="fitting card">short</div>
+<div class="card spill" role="group" aria-label="spilling card">a line of text far too long to fit in two hundred pixels</div>`,
+      )
+    })
+
+    it.each([
+      ['a colour, as a hex against rgb()', 'style color of the Title = #0b5'],
+      ['a colour, as a variable', 'style color of the Title = var(--accent)'],
+      ['a font weight, as a keyword', 'style font-weight of the Title = bold'],
+      ['a length, in rem against px', 'style padding-left of the Title = 1rem'],
+      ['a zero, with and without a unit', 'style margin-top of the Title = 0px'],
+      ['a variable length', 'style margin-left of the fitting card = 8px'],
+      ['a card that fits', 'style overflow of the fitting card = none'],
+    ])('passes: %s', async (_name, line) => {
+      expect(await runStyle(line)).toMatchObject({ status: 'passed', message: null })
+    })
+
+    it.each([
+      ['a colour', 'style color of the Title = #f00', 'rgb(0, 187, 85)'],
+      ['a font weight', 'style font-weight of the Title = normal', '700'],
+      ['a length', 'style padding-left of the Title = 2rem', '16px'],
+      ['a variable that is not defined', 'style color of the Title = var(--missing)', '--missing is not defined'],
+      ['a value that is not valid', 'style font-weight of the Title = bold-ish', 'not a valid font-weight'],
+      ['text spilling out of its card', 'style overflow of the spilling card = none', 'overflows its own box'],
+    ])('fails: %s', async (_name, line, message) => {
+      const step = await runStyle(line)
+      expect(step.status).toBe('failed')
+      expect(step.message).toContain(message)
+    })
+  })
 })
