@@ -14,10 +14,19 @@ import {
   type PageAction,
   type Seed,
   type Spent,
+  type Stash,
+  LOOK_MODEL,
   STEP_MODEL,
   type WriteFailed,
 } from './ports.ts'
-import { type ResultWriter, type StepOutcome, type StepStatus, type UseCaseOutcome, statusOf } from './result.ts'
+import {
+  type LookOutcome,
+  type ResultWriter,
+  type StepOutcome,
+  type StepStatus,
+  type UseCaseOutcome,
+  statusOf,
+} from './result.ts'
 import type { CheckOp, Step, UseCase } from './script.ts'
 
 export const ACT_SYSTEM = `You operate a web page for an acceptance test, one step at a time.
@@ -54,12 +63,23 @@ export const EXTRACT_SCHEMA: JsonSchema = {
   required: ['found', 'value', 'ref'],
 }
 
+export const JUDGE_SYSTEM = `You judge a screenshot for an acceptance test. Read the image file you are given with the Read tool,
+then answer the question about what it shows: YES, NO, or INVALID when the screenshot cannot answer it. Give the reason in one or two sentences, naming what you saw.`
+
+export const JUDGE_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: { verdict: { enum: ['YES', 'NO', 'INVALID'] }, reason: { type: 'string' } },
+  required: ['verdict', 'reason'],
+}
+
 export interface RunDeps {
   browser: Browser
   model: Model
   /** Absent: a `given:` is broken, *no seed declared*. */
   seed?: Seed
   spent: Spent
+  /** Puts a `look:`'s screenshot on disk, in the results directory, before the model is asked to read it. */
+  stash: Stash
   write: ResultWriter
   /** The application's address; `do: open /x` goes to `base + /x`. */
   base: string
@@ -127,6 +147,16 @@ function asAct(a: unknown): Act | null {
   return { ref: ref === '' ? null : ref, action, value: value ?? '', reason }
 }
 
+/** A `look:` answer: anything outside the schema is not a verdict. */
+function asLook(a: unknown): { verdict: LookOutcome['verdict']; reason: string } | null {
+  if (!isRecord(a)) return null
+  const verdict = a['verdict']
+  const reason = a['reason']
+  if (verdict !== 'YES' && verdict !== 'NO' && verdict !== 'INVALID') return null
+  if (typeof reason !== 'string') return null
+  return { verdict, reason }
+}
+
 function asRead(a: unknown): Read | null {
   if (!isRecord(a)) return null
   const ref = a['ref']
@@ -179,24 +209,92 @@ function runSteps(
   out: StepOutcome[],
 ): Effect.Effect<StepOutcome[]> {
   return Effect.gen(function* () {
-    const ask = (prompt: string, schema: JsonSchema, line: number, tries: number): Effect.Effect<ModelAnswer> =>
+    const call = (
+      prompt: string,
+      schema: JsonSchema,
+      callTag: string,
+      model: string,
+      read?: string,
+    ): Effect.Effect<ModelAnswer> =>
       Effect.gen(function* () {
         state.calls += 1
         const t0 = yield* Clock.currentTimeMillis
         const answer = yield* deps.model.ask({
           prompt,
           schema,
-          model: STEP_MODEL,
+          model,
           signal: deps.signal,
-          callId: `verify:${deps.runStamp}:${uc.line}:${line}:${tries}`,
+          callId: `verify:${deps.runStamp}:${uc.line}:${callTag}`,
+          ...(read === undefined ? {} : { read }),
         })
         const t1 = yield* Clock.currentTimeMillis
         yield* deps.spent({
           costUsd: answer.costUsd,
           ...(answer.usage === undefined ? {} : { usage: answer.usage }),
           ms: t1 - t0,
+          model,
         })
         return answer
+      })
+
+    const ask = (prompt: string, schema: JsonSchema, line: number, tries: number): Effect.Effect<ModelAnswer> =>
+      call(prompt, schema, `${line}:${tries}`, STEP_MODEL)
+
+    /**
+     * `look:` (ADR 0132 §10): one screenshot of its own, on disk before the call, one question, an observation.
+     * It always passes, whatever the verdict, and so an INVALID stands for every way it could not answer; the
+     * one exception is being stopped, which is not a verdict.
+     */
+    const lookStep = (
+      step: Extract<Step, { kind: 'look' }>,
+    ): Effect.Effect<{ done: Done; screenshot: Uint8Array | null; look?: LookOutcome }> =>
+      Effect.gen(function* () {
+        const invalid = (
+          reason: string,
+          screenshot: Uint8Array | null,
+          where: { path: string | null; source: string | null },
+          model: string | null,
+        ) => ({
+          done: ok,
+          screenshot,
+          look: {
+            verdict: 'INVALID' as const,
+            reason,
+            model,
+            screenshotPath: where.path,
+            screenshotSource: where.source,
+          },
+        })
+        const none = { path: null, source: null }
+        const shot = yield* page.screenshot().pipe(Effect.result)
+        if (shot._tag === 'Failure') return invalid(`no screenshot: ${shot.failure.message}`, null, none, null)
+        const stashed = yield* deps.stash(shot.success, 'png').pipe(Effect.result)
+        // Kept in memory and written with the use case, so the evidence still reaches the report.
+        if (stashed._tag === 'Failure') {
+          return invalid(`no screenshot: ${stashed.failure.message}`, shot.success, none, null)
+        }
+        const where = { path: stashed.success.path, source: stashed.success.source }
+        const got = yield* call(
+          `${JUDGE_SYSTEM}\n\nQuestion: ${step.question}\n\nScreenshot: ${where.path}`,
+          JUDGE_SCHEMA,
+          `${step.line}:look`,
+          LOOK_MODEL,
+          where.path,
+        )
+        if (deps.signal.aborted) return { done: broken('interrupted'), screenshot: null }
+        const judged = asLook(got.answer)
+        if (judged === null) {
+          const why =
+            got.answer === null
+              ? `the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`
+              : `answer outside the schema: ${JSON.stringify(got.answer).slice(0, 200)}`
+          return invalid(why, null, where, LOOK_MODEL)
+        }
+        return {
+          done: ok,
+          screenshot: null,
+          look: { ...judged, model: LOOK_MODEL, screenshotPath: where.path, screenshotSource: where.source },
+        }
       })
 
     const doStep = (step: Step): Effect.Effect<Done> =>
@@ -232,7 +330,8 @@ function runSteps(
           case 'style':
             return { status: 'skipped', message: 'not run before #1642' } as Done
           case 'look':
-            return { status: 'skipped', message: 'not run before #1643' } as Done
+            // Taken by the loop below, which owns this step's one screenshot.
+            return ok
         }
       })
 
@@ -343,6 +442,25 @@ function runSteps(
           ? 'interrupted'
           : 'an earlier step ended this use case'
         out.push({ line: step.line, name, status: 'skipped', message: reason, screenshot: null, start, stop: start })
+        continue
+      }
+      if (step.kind === 'look') {
+        // Its own screenshot is the only one it has: a second, taken after the call, could differ from what was judged.
+        // And the one step the screenshot is not owed to: a `look:` always passes (ADR 0132 §10), so a screenshot
+        // that cannot be taken is an INVALID observation here, never a broken step.
+        const l = yield* lookStep(step)
+        const stop = yield* Clock.currentTimeMillis
+        out.push({
+          line: step.line,
+          name,
+          status: l.done.status,
+          message: l.done.message,
+          screenshot: l.screenshot,
+          ...(l.look === undefined ? {} : { look: l.look }),
+          start,
+          stop,
+        })
+        if (l.done.status === 'broken') halted = true
         continue
       }
       const done = yield* doStep(step)

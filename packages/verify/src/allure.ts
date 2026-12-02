@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { StepResult, TestResult } from 'allure-js-commons'
 import { Effect } from 'effect'
 
-import { WriteFailed } from './ports.ts'
+import { type Stash, WriteFailed } from './ports.ts'
 import type { ResultWriter, UseCaseOutcome } from './result.ts'
 
 /** `Stage.FINISHED` — the enum itself is not imported, so the dependency stays types-only. */
@@ -28,7 +28,7 @@ export function toAllure(
   newId: () => string,
 ): { result: TestResult; files: AllureFile[] } {
   const files: AllureFile[] = []
-  const attach = (name: string, bytes: Uint8Array, type: string, ext: string) => {
+  const attach = (name: string, bytes: Uint8Array | string, type: string, ext: string) => {
     const source = `${newId()}-attachment.${ext}`
     files.push({ name: source, content: bytes })
     return { name, source, type }
@@ -41,7 +41,19 @@ export function toAllure(
     stop: s.stop,
     statusDetails: s.message === null ? {} : { message: s.message },
     steps: [],
-    attachments: s.screenshot === null ? [] : [attach('screenshot', s.screenshot, 'image/png', 'png')],
+    attachments: [
+      // A `look:` stashed its screenshot before the call: that file is referenced, never written again.
+      ...(s.look?.screenshotSource === undefined || s.look.screenshotSource === null
+        ? []
+        : [{ name: 'screenshot', source: s.look.screenshotSource, type: 'image/png' }]),
+      ...(s.screenshot === null ? [] : [attach('screenshot', s.screenshot, 'image/png', 'png')]),
+      ...(s.look === undefined
+        ? []
+        : [
+            attach('verdict', s.look.verdict, 'text/plain', 'txt'),
+            attach('reason', s.look.reason, 'text/plain', 'txt'),
+          ]),
+    ],
     parameters: [],
   }))
   const uuid = newId()
@@ -87,6 +99,17 @@ export function prepareResultsDir(dir: string): Effect.Effect<string, WriteFaile
     })
     return results
   })
+}
+
+/** `stash` for a results directory: `<uuid>-attachment.<ext>`, the name `toAllure` will reference. */
+export function fsStash(resultsDir: string): Stash {
+  return (bytes, ext) => {
+    const source = `${randomUUID()}-attachment.${ext}`
+    const path = join(resultsDir, source)
+    return Effect.tryPromise({ try: () => writeFile(path, bytes), catch: writeFailed }).pipe(
+      Effect.map(() => ({ source, path })),
+    )
+  }
 }
 
 /** Each use case is written when it ends, so an interrupt leaves what was finished. */

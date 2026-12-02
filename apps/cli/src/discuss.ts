@@ -108,6 +108,21 @@ const DENIED = [
   'Task',
 ]
 
+/**
+ * The settings of an agent that may read one directory and nothing else (#1643): `DENIED` less `Read`, and
+ * one allow rule naming `dir` (Claude Code's `//` form for an absolute path). Built from the one list so
+ * the two cannot drift. `dir` is absolute and already `realpath`'d by the caller.
+ */
+export const readerSettings = (
+  dir: string,
+): { permissions: { defaultMode: string; allow: string[]; deny: string[] } } => ({
+  permissions: {
+    defaultMode: 'default',
+    allow: [`Read(/${dir.replace(/\/+$/, '')}/**)`],
+    deny: DENIED.filter((tool) => tool !== 'Read'),
+  },
+})
+
 /** Where a chat's settings and its empty working directory live. */
 export function chatDir(chatId: string, home = stateDir()): string {
   return join(home, 'chats', chatId)

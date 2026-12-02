@@ -7,6 +7,10 @@ import {
   type ModelAnswer,
   type Page,
   PageError,
+  type Stash,
+  LOOK_MODEL,
+  STEP_MODEL,
+  WriteFailed,
   SeedFailed,
   type UseCase,
   type UseCaseOutcome,
@@ -55,15 +59,18 @@ const browserOf = (make: () => Page): Browser => ({
 const answer = (a: unknown): ModelAnswer => ({ answer: a, costUsd: 0.01, failure: null })
 const none: ModelAnswer = { answer: null, costUsd: 0.02, failure: 'no structured output' }
 
-function modelOf(answers: ModelAnswer[]) {
+function modelOf(answers: ModelAnswer[], onAsk?: () => void) {
   const prompts: string[] = []
+  const asks: Parameters<Model['ask']>[0][] = []
   const model: Model = {
     ask: (q) => {
       prompts.push(q.prompt)
+      asks.push(q)
+      onAsk?.()
       return Effect.succeed(answers.shift() ?? none)
     },
   }
-  return { model, prompts }
+  return { model, prompts, asks }
 }
 
 const useCases = (script: string): UseCase[] => {
@@ -74,19 +81,28 @@ const useCases = (script: string): UseCase[] => {
 
 function run(
   script: string,
-  o: { page?: PageOpts; answers?: ModelAnswer[]; seed?: Parameters<typeof runScript>[1]['seed']; pages?: Page[] },
+  o: {
+    page?: PageOpts
+    answers?: ModelAnswer[]
+    seed?: Parameters<typeof runScript>[1]['seed']
+    pages?: Page[]
+    stash?: Stash
+    /** Aborts the run while the model call is in flight. */
+    abortOnAsk?: boolean
+  },
 ) {
   const written: UseCaseOutcome[] = []
   const receipts: unknown[] = []
-  const { model, prompts } = modelOf(o.answers ?? [])
+  const ctl = new AbortController()
+  const { model, prompts, asks } = modelOf(o.answers ?? [], o.abortOnAsk === true ? () => ctl.abort() : undefined)
   const pages = o.pages ?? []
   const fake = fakePage(o.page)
-  const ctl = new AbortController()
   const deps = {
     browser: browserOf(() => pages.shift() ?? fake.page),
     model,
     ...(o.seed === undefined ? {} : { seed: o.seed }),
     spent: (r: unknown) => Effect.sync(() => void receipts.push(r)),
+    stash: o.stash ?? okStash,
     write: (r: UseCaseOutcome) => Effect.sync(() => void written.push(r)),
     base: 'http://x',
     signal: ctl.signal,
@@ -97,9 +113,12 @@ function run(
     written,
     receipts,
     prompts,
+    asks,
     log: fake.log,
   }))
 }
+
+const okStash: Stash = () => Effect.succeed({ source: 'shot-attachment.png', path: '/res/shot-attachment.png' })
 
 const MERGED = answer({ found: true, value: 'Merged', ref: 'e1', reason: '' })
 
@@ -245,6 +264,7 @@ describe('evidence', () => {
         browser,
         model: modelOf([]).model,
         spent: () => Effect.void,
+        stash: okStash,
         write: () => Effect.void,
         base: 'http://x',
         signal: new AbortController().signal,
@@ -264,6 +284,7 @@ describe('evidence', () => {
         browser: browserOf(() => f.page),
         model: modelOf([]).model,
         spent: () => Effect.void,
+        stash: okStash,
         write: (u) => Effect.sync(() => void written.push(u)),
         base: 'http://x',
         signal: ctl.signal,
@@ -307,10 +328,10 @@ describe('do:', () => {
     })
     expect(r.receipts).toHaveLength(1)
   })
-  it('look: and style are skipped and do not change the result', async () => {
-    const r = await run('## a\n- do: open /x\n- look: is it pretty', {})
+  it('style is skipped and does not change the result', async () => {
+    const r = await run('## a\n- do: open /x\n- check: style color of the title = "red"', {})
     const uc = r.summary.results[0]!
-    expect(uc.steps[1]).toMatchObject({ status: 'skipped', message: 'not run before #1643' })
+    expect(uc.steps[1]).toMatchObject({ status: 'skipped', message: 'not run before #1642' })
     expect(uc.status).toBe('passed')
     expect(uc.steps[1]!.screenshot).toBeNull()
     expect(uc.steps[0]!.screenshot).not.toBeNull()
@@ -358,6 +379,7 @@ describe('writing and stopping', () => {
         browser,
         model: modelOf([]).model,
         spent: () => Effect.void,
+        stash: okStash,
         write: (u) => Effect.sync(() => void written.push(u)),
         base: 'http://x',
         signal: new AbortController().signal,
@@ -374,6 +396,7 @@ describe('writing and stopping', () => {
         browser: browserOf(() => fakePage().page),
         model: modelOf([]).model,
         spent: () => Effect.void,
+        stash: okStash,
         write: () => Effect.void,
         base: 'http://x',
         signal: ctl.signal,
@@ -382,5 +405,81 @@ describe('writing and stopping', () => {
     )
     expect(summary.end).toBe('interrupted')
     expect(exitCodeOf(summary)).toBe(130)
+  })
+})
+
+describe('look:', () => {
+  const script = '## a\n- do: open /x\n- look: is the card like the others'
+  const judged = (verdict: unknown, reason: unknown = 'because') => answer({ verdict, reason })
+
+  it('a NO leaves the use case passed, with the verdict and reason recorded', async () => {
+    const r = await run('## a\n- do: open /x\n- look: is it pretty', { answers: [judged('NO', 'it is plain')] })
+    const uc = r.summary.results[0]!
+    expect(uc.status).toBe('passed')
+    expect(uc.steps[1]).toMatchObject({ status: 'passed', message: null })
+    expect(uc.steps[1]!.look).toMatchObject({ verdict: 'NO', reason: 'it is plain', model: LOOK_MODEL })
+    expect(exitCodeOf(r.summary)).toBe(0)
+  })
+  it('a NO as the only judged step still leaves a script of open and look passed', async () => {
+    const r = await run(script, { answers: [judged('NO')] })
+    expect(r.summary.results.map((u) => u.status)).toEqual(['passed'])
+  })
+  it('asks the look model with read set to the stashed path, and takes one screenshot of its own', async () => {
+    const r = await run(script, { answers: [judged('YES')] })
+    expect(r.asks).toHaveLength(1)
+    expect(r.asks[0]).toMatchObject({ read: '/res/shot-attachment.png', model: LOOK_MODEL })
+    expect(r.asks[0]!.prompt).toContain('/res/shot-attachment.png')
+    expect(r.asks[0]!.callId).toBe('verify:t:1:3:look')
+    const look = r.summary.results[0]!.steps[1]!
+    expect(look.look).toMatchObject({
+      screenshotPath: '/res/shot-attachment.png',
+      screenshotSource: 'shot-attachment.png',
+    })
+    expect(look.screenshot).toBeNull()
+  })
+  it('records INVALID, passed, for each answer that is not a verdict', async () => {
+    for (const a of [none, judged('MAYBE'), answer({ verdict: 'YES' }), answer('YES'), answer(null)]) {
+      const r = await run(script, { answers: [a] })
+      const uc = r.summary.results[0]!
+      expect(uc.status).toBe('passed')
+      expect(uc.steps[1]!.look).toMatchObject({ verdict: 'INVALID', model: LOOK_MODEL })
+    }
+    const r = await run(script, { answers: [none] })
+    expect(r.summary.results[0]!.steps[1]!.look!.reason).toBe('the model did not answer: no structured output')
+  })
+  it('a screenshot that cannot be taken is INVALID, passed, and asks nothing', async () => {
+    // The shots: the `open`'s own succeeds, the `look:`'s fails.
+    let shots = 0
+    const page: Page = {
+      ...fakePage().page,
+      screenshot: () =>
+        ++shots === 1 ? Effect.succeed(new Uint8Array([1])) : Effect.fail(new PageError({ message: 'gone' })),
+    }
+    const r = await run(script, { pages: [page] })
+    const uc = r.summary.results[0]!
+    expect(r.asks).toHaveLength(0)
+    expect(uc.status).toBe('passed')
+    expect(uc.steps[1]!.look).toMatchObject({ verdict: 'INVALID', reason: 'no screenshot: gone', model: null })
+  })
+  it('a stash that fails is INVALID, passed, asks nothing, and keeps the picture for the report', async () => {
+    const r = await run(script, { stash: () => Effect.fail(new WriteFailed({ message: 'disk full' })) })
+    const step = r.summary.results[0]!.steps[1]!
+    expect(r.asks).toHaveLength(0)
+    expect(step.status).toBe('passed')
+    expect(step.look).toMatchObject({ verdict: 'INVALID', reason: 'no screenshot: disk full' })
+    expect(step.screenshot).not.toBeNull()
+  })
+  it('its receipt says which model it was, and a do: receipt says haiku', async () => {
+    const r = await run('## a\n- do: open /x\n- do: click the card\n- look: ok', {
+      answers: [answer({ ref: 'e2', action: 'click', reason: '' }), judged('YES')],
+    })
+    expect(r.receipts.map((x) => (x as { model: string }).model)).toEqual([STEP_MODEL, LOOK_MODEL])
+  })
+  it('being stopped during the call is broken and interrupted, not a verdict', async () => {
+    const r = await run(script, { answers: [judged('YES')], abortOnAsk: true })
+    const uc = r.summary.results[0]!
+    expect(uc.steps[1]).toMatchObject({ status: 'broken', message: 'interrupted' })
+    expect(uc.steps[1]!.look).toBeUndefined()
+    expect(uc.status).toBe('broken')
   })
 })
