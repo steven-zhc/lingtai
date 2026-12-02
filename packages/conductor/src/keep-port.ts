@@ -37,7 +37,9 @@ export function makeKeep(options: KeepPortOptions) {
   return (spec: { readonly path: string; readonly document: string }): Effect.Effect<KeepAnswer> =>
     Effect.gen(function* () {
       if (options.guardDirty === true) {
-        const status = yield* git(['status', '--porcelain', '--ignored', '--', spec.path])
+        // `--untracked-files=all` is spelled out: `status.showUntrackedFiles=no` in the user's config would otherwise
+        // hide an existing ignored script, and `makeWhoWrote` calls an untracked path `nobody` too.
+        const status = yield* git(['status', '--porcelain', '--ignored', '--untracked-files=all', '--', spec.path])
         if (Result.isFailure(status)) return { notKept: `git status refused it: ${status.failure.detail}` }
         if (status.success.trim() !== '') {
           return { notKept: `\`${spec.path}\` has changes that are not committed, and they are somebody's` }

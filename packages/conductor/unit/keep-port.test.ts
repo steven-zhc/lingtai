@@ -30,7 +30,7 @@ describe('keeping the script', () => {
     const keep = makeKeep({ git, write, message: acceptanceSubject('58'), guardDirty: true })
     const kept = await Effect.runPromise(keep({ path: PATH, document: 'x' }))
     expect(argv).toEqual([
-      ['status', '--porcelain', '--ignored', '--', PATH],
+      ['status', '--porcelain', '--ignored', '--untracked-files=all', '--', PATH],
       ['add', '-f', '--', PATH],
       ['diff', '--cached', '--quiet', '--', PATH],
       ['commit', '-m', 'test(acceptance): the script for #58', '--only', '--', PATH],
@@ -59,7 +59,7 @@ describe('keeping the script', () => {
     const kept = await Effect.runPromise(keep({ path: PATH, document: 'x' }))
     expect('notKept' in kept).toBe(true)
     expect(wrote).toBe(false)
-    expect(argv).toEqual([['status', '--porcelain', '--ignored', '--', PATH]])
+    expect(argv).toEqual([['status', '--porcelain', '--ignored', '--untracked-files=all', '--', PATH]])
   })
 
   it('refuses an untracked script under a gitignored directory, which status shows only as ignored', async () => {
