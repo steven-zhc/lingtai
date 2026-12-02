@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { type Envelope, type PrState, reducePr } from '@lingtai/domain'
+import { type Envelope, type PrState, catchUpOwed, reducePr } from '@lingtai/domain'
 import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -22,6 +22,7 @@ import {
   prFixTicketLink,
   prPage,
   previousOf,
+  catchUpWaitsOnPerson,
 } from '../src/lib/pr-page.ts'
 import { addBill, emptyBill } from '../src/lib/spend.ts'
 
@@ -1020,7 +1021,16 @@ describe('an empty Next PR', () => {
       open: null,
       ...(previous === undefined
         ? {}
-        : { previous: { pr: previous, codeHost: 'none' as const, frozenSha: null, caughtUp: null } }),
+        : {
+            previous: {
+              pr: previous,
+              codeHost: 'none' as const,
+              frozenSha: null,
+              caughtUp: null,
+              catchUpOwed: catchUpOwed(previous),
+              catchUpWaits: catchUpWaitsOnPerson(previous),
+            },
+          }),
       spend: null,
       stepNames: STEPS,
       now: new Date(),
@@ -1035,6 +1045,30 @@ describe('an empty Next PR', () => {
     expect(v.previous?.name).toBe('PR #88')
     expect(v.previous?.state).toBe('in progress')
     expect(v.poster.line).toBe(SMALL)
+  })
+  it('says an owed catch-up is owed, with its reason, and a waiting one waits on you', () => {
+    const merged = [
+      added('1'),
+      requested,
+      started,
+      draftOpened,
+      ['PrMerged', { how: 'host', headSha: 'a', mergeSha: 'b' }],
+    ]
+    const fail = (why: string): Spec => ['PrCatchUpFailed', { mainSha: 'm', why, detail: `reason ${why}` }]
+    const lead = (...more: Spec[]) => empty(reducePr(events([...merged, ...more] as Spec[]))).previous?.lead
+    expect(lead()).toBe(
+      "The previous PR's catch-up is still owed and retried automatically. The 2 tickets before went into",
+    )
+    expect(lead(fail('locked'))).toBe(
+      "The previous PR's catch-up is still owed and retried automatically, because reason locked. The 2 tickets before went into",
+    )
+    expect(lead(fail('conflict'))).toBe("The previous PR's catch-up is waiting on you. The 2 tickets before went into")
+    expect(lead(fail('from-a-later-board'))).toBe(
+      "The previous PR's catch-up is waiting on you. The 2 tickets before went into",
+    )
+    expect(lead(['PrCaughtUp', { mainSha: 'm', mergeCommit: 'c' }])).toBe(
+      'Nothing is waiting for the next PR. The 2 tickets before went into',
+    )
   })
   it('links the PR it names, to its page', () => {
     const pr = { ...reducePr(events([added('1'), requested, started, draftOpened])), n: 1 }
