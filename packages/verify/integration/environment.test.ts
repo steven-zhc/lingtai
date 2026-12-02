@@ -121,6 +121,38 @@ describe('an environment', () => {
     }
   }, 60_000)
 
+  it('fails when start exits while a descendant still holds its stdout and stderr', async () => {
+    const other = createHttpServer((_q, r) => r.end('wrong app'))
+    await new Promise<void>((done) => other.listen(0, '127.0.0.1', done))
+    const otherPort = (other.address() as { port: number }).port
+    try {
+      const r = await Effect.runPromise(
+        Effect.scoped(
+          startEnvironment(
+            spec({ start: 'sleep 30 & echo EADDRINUSE >&2; exit 1', ready: `http://127.0.0.1:${otherPort}/` }),
+            { cwd: process.cwd(), root: process.cwd() },
+          ),
+        ).pipe(Effect.result),
+      )
+      expect(r._tag).toBe('Failure')
+      if (r._tag === 'Failure') {
+        expect(r.failure.step).toBe('start')
+        expect(r.failure.tail).toContain('EADDRINUSE')
+      }
+    } finally {
+      other.close()
+    }
+  }, 60_000)
+
+  it('ends setup when it exits though a descendant holds its output', async () => {
+    const r = await Effect.runPromise(
+      Effect.scoped(
+        startEnvironment(spec({ setup: 'sleep 30 & echo nope; exit 3' }), { cwd: process.cwd(), root: process.cwd() }),
+      ).pipe(Effect.result),
+    )
+    expect(r._tag === 'Failure' && r.failure.step).toBe('setup')
+  }, 20_000)
+
   it('tells the run when start exits after it was handed over', async () => {
     const other = createHttpServer((_q, r) => r.end('ok'))
     await new Promise<void>((done) => other.listen(0, '127.0.0.1', done))

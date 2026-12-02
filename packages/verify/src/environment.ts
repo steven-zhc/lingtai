@@ -222,13 +222,22 @@ const runStep = (
       clearTimeout(timer)
       fail(`${step} did not start: ${e.message}`)
     })
-    child.once('close', (code) => {
+    // The step is over when the process exits, not when its stdio closes: a descendant that keeps stdout or
+    // stderr open holds `close` back. The output gets a moment to drain after `exit`, then the step ends.
+    let ended = false
+    const end = (code: number | null): void => {
+      if (ended) return
+      ended = true
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', onAbort)
       if (code === 0) resume(Effect.void)
       else if (timedOut) fail(`${step} did not finish within ${timeoutMs / 1000}s`)
       else fail(`${step} exited ${code === null ? 'on a signal' : code}`)
+    }
+    child.once('exit', (code) => {
+      setTimeout(() => end(code), 100)
     })
+    child.once('close', end)
     return Effect.sync(() => {
       clearTimeout(timer)
       options.signal?.removeEventListener('abort', onAbort)
@@ -312,7 +321,8 @@ export const startEnvironment = (
         c.stdout?.on('data', feed)
         c.stderr?.on('data', feed)
         c.once('error', (e) => startTail.push(`${e.message}\n`))
-        c.once('close', (code) => {
+        // `exit`, not `close`: a descendant holding stdout or stderr open delays `close` past the process's end.
+        c.once('exit', (code) => {
           exit = { code }
           if (handedOver) options.onExit?.(exitFailure(code, 'while the run was using it'))
         })
