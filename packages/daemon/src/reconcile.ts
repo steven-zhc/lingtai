@@ -315,6 +315,8 @@ export interface ReconcileOptions {
    * `node:fs/promises`.
    */
   fs?: ClaudeDirFs
+  /** The process table, for the environment groups a run left (`killEnvironmentsEffect`); a test hands in a fake. */
+  ps?: ProcessTable
 }
 
 /** What `findOrphanClaudeDirsEffect` and `removeOne` ask of the filesystem. */
@@ -638,19 +640,42 @@ export const killWorkerEffect = Effect.fn('daemon.killWorker')(function* (worker
   })
 })
 
-/** The processes of one process group, `pid command` each, and whether its leader is among them. */
-const membersOf = (pgid: number): Effect.Effect<{ leader: string | null; any: boolean } | null> =>
-  attempt(() => execFile('ps', ['-ax', '-o', 'pid=,pgid=,command='])).pipe(
-    Effect.map(({ stdout }) => {
-      const inGroup = stdout
-        .split('\n')
-        .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
-        .filter((m): m is RegExpExecArray => m !== null && Number(m[2]) === pgid)
-      const leader = inGroup.find((m) => Number(m[1]) === pgid)
-      return { leader: leader === undefined ? null : leader[3]!.trim(), any: inGroup.length > 0 }
-    }),
-    Effect.catch(() => Effect.succeed(null)),
-  )
+/** The leader's command line, and whether anything at all is in the group, from `ps -ax -o pid=,pgid=,command=`. */
+export const groupMembersOf = (stdout: string, pgid: number): { leader: string | null; any: boolean } => {
+  const inGroup = stdout
+    .split('\n')
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
+    .filter((m): m is RegExpExecArray => m !== null && Number(m[2]) === pgid)
+  const leader = inGroup.find((m) => Number(m[1]) === pgid)
+  return { leader: leader === undefined ? null : leader[3]!.trim(), any: inGroup.length > 0 }
+}
+
+/**
+ * Whether a group has members, and its leader's command. Signal 0 answers *is there a group* without `ps`; `ps` is
+ * asked only for the leader's command, and a group whose command cannot be read is reported and left.
+ */
+const membersOf = (pgid: number, ps: ProcessTable): Effect.Effect<{ leader: string | null; any: boolean } | null> =>
+  Effect.gen(function* () {
+    const there = yield* Effect.sync((): boolean => {
+      try {
+        process.kill(-pgid, 0)
+        return true
+      } catch (err) {
+        return (err as NodeJS.ErrnoException).code !== 'ESRCH'
+      }
+    })
+    if (!there) return { leader: null, any: false }
+    return yield* attempt(ps).pipe(
+      Effect.map((stdout) => groupMembersOf(stdout, pgid)),
+      Effect.catch(() => Effect.succeed(null)),
+    )
+  })
+
+/** The process table as `ps -ax -o pid=,pgid=,command=` prints it. */
+export type ProcessTable = () => Promise<string>
+
+const realProcessTable: ProcessTable = () =>
+  execFile('ps', ['-ax', '-o', 'pid=,pgid=,command=']).then(({ stdout }) => stdout)
 
 /**
  * Stops one environment group a dead conductor recorded, or says why it did not.
@@ -660,11 +685,11 @@ const membersOf = (pgid: number): Effect.Effect<{ leader: string | null; any: bo
  * for it, because a group that has fully died leaves its number to be reused, and killing a stranger's group is not
  * survivable. SIGKILL, for `killWorker`'s reason: nobody is waiting for this one to drain.
  */
-const killGroupEffect = (group: RecordedGroup): Effect.Effect<string> =>
+const killGroupEffect = (group: RecordedGroup, ps: ProcessTable): Effect.Effect<string> =>
   Effect.gen(function* () {
     const named = `${group.step} group ${group.pgid}`
     if (group.host !== thisHost()) return `${named} is on ${group.host}, not this machine — reported, not killed`
-    const members = yield* membersOf(group.pgid)
+    const members = yield* membersOf(group.pgid, ps)
     if (members === null) return `${named} could not be read — reported, not killed`
     if (!members.any) return `${named} is gone`
     if (members.leader !== null) {
@@ -689,7 +714,11 @@ const killGroupEffect = (group: RecordedGroup): Effect.Effect<string> =>
  * group. Each recorded group is killed and its `{tmp}` removed, and its record with them. A record that cannot be
  * acted on is left and named. Never fails.
  */
-export const killEnvironmentsEffect = Effect.fn('daemon.killEnvironments')(function* (home: string, runId: string) {
+export const killEnvironmentsEffect = Effect.fn('daemon.killEnvironments')(function* (
+  home: string,
+  runId: string,
+  ps: ProcessTable = realProcessTable,
+) {
   const sentences: string[] = []
   const projects = yield* attempt(() => readdir(join(home, 'runs'), { withFileTypes: true })).pipe(
     Effect.catch(() => Effect.succeed([] as { name: string; isDirectory(): boolean }[])),
@@ -708,7 +737,7 @@ export const killEnvironmentsEffect = Effect.fn('daemon.killEnvironments')(funct
         continue
       }
       if (group.owner === process.pid) continue
-      const fate = yield* killGroupEffect(group)
+      const fate = yield* killGroupEffect(group, ps)
       sentences.push(fate)
       // Only a group that is over is forgotten; a record naming a stranger or another host stays to be read.
       if (!/gone$|^killed /.test(fate)) continue
@@ -792,7 +821,11 @@ const releaseOne = (f: Finding, store: EventStore, options: ReconcileOptions, lo
               f.actual = `${f.actual} — ${fate}`
               log(paint.pass(`reconciled: ${f.stream} worker ${held.worker} — ${fate}`))
               // The environment a `verify:` started under that run: a group of its own, which the worker's death left.
-              for (const ended of yield* killEnvironmentsEffect(options.home ?? defaultHome(), held.runId)) {
+              for (const ended of yield* killEnvironmentsEffect(
+                options.home ?? defaultHome(),
+                held.runId,
+                options.ps,
+              )) {
                 f.actual = `${f.actual} — ${ended}`
                 log(paint.pass(`reconciled: ${f.stream} environment — ${ended}`))
               }

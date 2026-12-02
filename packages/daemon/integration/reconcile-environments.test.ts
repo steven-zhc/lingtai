@@ -1,0 +1,168 @@
+/**
+ * The environment a `verify:` action started is stopped by the next conductor before it releases the claim (#1648).
+ *
+ * Integration, by 0060 §1: a real detached process group, a real directory for the home, `ps` and `kill`. The
+ * claim is a memory log's, held by a worker that is gone, as in `unit/reconcile-release.test.ts`; what is new is
+ * the group the dead conductor's run recorded under `<run>/verify/groups/` and that nothing else names.
+ */
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { groupsDirOf, verifyRunDirOf } from '@lingtai/conductor/environment-groups'
+import { ticketStream } from '@lingtai/domain'
+import type { ProjectState } from '@lingtai/domain'
+import { aClaim } from '@lingtai/domain/test/events'
+import { makeStream } from '@lingtai/domain/test/support'
+import { createMemoryEventStore } from '@lingtai/event-store/memory'
+import { Effect } from 'effect'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { killEnvironmentsEffect, reconcileEffect } from '../src/reconcile.ts'
+import type { DaemonStore } from '../src/store.ts'
+
+const PROJECT = 'lingtai'
+const RUN = 'r1'
+const STREAM = ticketStream(PROJECT, 1648)
+
+const project: ProjectState = {
+  project: PROJECT,
+  owner: 'steven-zhc',
+  base: 'main',
+  configHash: 'seeded',
+  fromSha: '0'.repeat(40),
+  refused: null,
+  paused: null,
+  recipe: null,
+  sandboxObserved: null,
+  highestPr: null,
+  hosted: new Map(),
+  version: 1,
+  lastSeq: null,
+}
+
+let home: string
+const spawned: number[] = []
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'reconcile-environments-'))
+})
+afterEach(() => {
+  for (const pgid of spawned.splice(0)) {
+    try {
+      process.kill(-pgid, 'SIGKILL')
+    } catch {
+      // already gone
+    }
+  }
+  rmSync(home, { recursive: true, force: true })
+})
+
+const groupAlive = (pgid: number): boolean => {
+  try {
+    process.kill(-pgid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const settled = async (done: () => boolean): Promise<void> => {
+  for (let i = 0; i < 100 && !done(); i++) await new Promise((r) => setTimeout(r, 25))
+}
+
+/** A detached group of its own, as an environment's `start` is: the leader is a `sh -c`. */
+const serve = (): { pgid: number; command: string } => {
+  const child = spawn('sh', ['-c', 'sleep 300'], { detached: true, stdio: 'ignore' })
+  child.unref()
+  spawned.push(child.pid!)
+  return { pgid: child.pid!, command: 'sh -c sleep 300' }
+}
+
+/** The process table as `ps` prints it, for the groups this test made: `ps` itself is not reachable from every sandbox. */
+const table =
+  (...groups: Array<{ pgid: number; command: string }>) =>
+  (): Promise<string> =>
+    Promise.resolve(groups.map((g) => `${g.pgid} ${g.pgid} ${g.command}`).join('\n'))
+
+/** A record as a conductor that is gone wrote it: owned by another pid. */
+const record = (group: { pgid: number; command: string }, over: Record<string, unknown> = {}): string => {
+  const dir = groupsDirOf(verifyRunDirOf(home, PROJECT, RUN))
+  mkdirSync(dir, { recursive: true })
+  const tmp = join(tmpdir(), `lingtai-env-${group.pgid}`)
+  mkdirSync(tmp, { recursive: true })
+  const file = join(dir, `${group.pgid}.json`)
+  writeFileSync(
+    file,
+    JSON.stringify({
+      host: process.env['HOSTNAME'] ?? 'local',
+      owner: 1,
+      pgid: group.pgid,
+      step: 'start',
+      command: group.command,
+      tmp,
+      ...over,
+    }),
+  )
+  return file
+}
+
+describe('the environment a dead conductor left', () => {
+  it('is killed before the claim is released, with its {tmp} and its record', async () => {
+    const group = serve()
+    const file = record(group)
+    const tmp = join(tmpdir(), `lingtai-env-${group.pgid}`)
+    expect(groupAlive(group.pgid)).toBe(true)
+
+    const store = createMemoryEventStore()
+    await store.append(STREAM, 0, aClaim(makeStream(STREAM), RUN, 'dead'))
+    const daemonStore = { streams: () => Effect.succeed([STREAM]) } as unknown as DaemonStore
+    const found = await Effect.runPromise(
+      reconcileEffect({ store, daemonStore, projects: [project], worker: 'elsewhere:1', home, ps: table(group) }),
+    )
+
+    const released = found.find((f) => f.stream === STREAM)!
+    expect(released.action).toBe('released')
+    expect(released.actual).toContain(`killed start group ${group.pgid}`)
+    expect((await store.read(STREAM)).map((e) => e.type)).toContain('TicketReleased')
+    await settled(() => !groupAlive(group.pgid))
+    expect(groupAlive(group.pgid)).toBe(false)
+    expect(existsSync(tmp)).toBe(false)
+    expect(existsSync(file)).toBe(false)
+  })
+
+  it('a pid that has been reused by something else is not killed', async () => {
+    const group = serve()
+    const file = record(group, { command: 'sh -c the-environment-this-was' })
+    const said = await Effect.runPromise(killEnvironmentsEffect(home, RUN, table(group)))
+    expect(said.join('\n')).toContain('not ours')
+    expect(groupAlive(group.pgid)).toBe(true)
+    expect(existsSync(file)).toBe(true)
+    rmSync(join(tmpdir(), `lingtai-env-${group.pgid}`), { recursive: true, force: true })
+  })
+
+  it('a group on another machine is reported and left', async () => {
+    const group = serve()
+    const file = record(group, { host: 'some-other-host' })
+    const said = await Effect.runPromise(killEnvironmentsEffect(home, RUN))
+    expect(said.join('\n')).toContain('some-other-host')
+    expect(groupAlive(group.pgid)).toBe(true)
+    expect(existsSync(file)).toBe(true)
+    rmSync(join(tmpdir(), `lingtai-env-${group.pgid}`), { recursive: true, force: true })
+  })
+
+  it('a group that is already gone is said so, and its record removed', async () => {
+    const group = serve()
+    process.kill(-group.pgid, 'SIGKILL')
+    await settled(() => !groupAlive(group.pgid))
+    const file = record(group)
+    const said = await Effect.runPromise(killEnvironmentsEffect(home, RUN))
+    expect(said.join('\n')).toContain('is gone')
+    expect(existsSync(file)).toBe(false)
+  })
+
+  it('nothing recorded for the run is nothing to do', async () => {
+    expect(await Effect.runPromise(killEnvironmentsEffect(home, RUN))).toEqual([])
+  })
+})
