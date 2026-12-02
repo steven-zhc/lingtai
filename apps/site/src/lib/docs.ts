@@ -519,9 +519,9 @@ export function resolveHref(from: string, href: string, isPublished: (file: stri
  * file when there is one, and its R2 copy otherwise (#1470).
  *
  * Only a lower-case raster image is looked up. Anything else — an SVG, which stays
- * in git — gets what it always did, present or not. A local file under `img/` is
- * `/img/docs/…` only when that route serves it (`imageType`), otherwise the file on
- * GitHub, so the page never points at a route that would 404. An `exists` that
+ * in git — gets what it always did, present or not. A local raster under `img/` is
+ * `/img/docs/…` only when that route serves it (`imageType`), otherwise its R2 copy
+ * (git does not carry rasters), so the page never points at a route that would 404. An `exists` that
  * throws counts as absent.
  */
 export function docImageSrc(
@@ -539,13 +539,18 @@ export function docImageSrc(
     return resolveHref('README.md', pathUnderDoc, () => false)
   }
   if (!/\.(png|jpe?g|gif|webp)$/.test(file)) return local()
+  // A raster is ignored by git, so GitHub never has it: one the route cannot serve
+  // goes to R2, not to a blob link that would 404.
+  const r2 = DOC_IMAGES_BASE + file + suffix
   let present = false
   try {
     present = exists(file)
   } catch {
     present = false
   }
-  return present ? local() : DOC_IMAGES_BASE + file + suffix
+  if (!present) return r2
+  const served = local()
+  return served.startsWith('/img/docs/') ? served : r2
 }
 
 /**

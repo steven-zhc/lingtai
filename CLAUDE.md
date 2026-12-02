@@ -497,6 +497,15 @@ A run that must start a fiber of its own carries its caller's services with
 count (`packages/conductor/src/schedule.ts`). A diff that raises the baseline is
 a blocking review finding.
 
+## Images
+
+Raster images under `doc/` (png, jpg, jpeg, gif, webp) are not committed:
+`.gitignore` keeps them out. Put the file beside the document that shows it,
+run `pnpm images:upload` to put it in R2, and keep a relative path in the
+markdown. The site uses the local file when there is one and the R2 copy
+otherwise. SVG diagrams stay in git. A ticket that adds a screenshot says the
+operator uploads it.
+
 ## Commits
 
 **Never write `close`, `closes`, `fixes` or `resolves` next to a `#number` unless
