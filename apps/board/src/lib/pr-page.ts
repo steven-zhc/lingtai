@@ -55,7 +55,7 @@ import {
   unfollowedRemote,
 } from './pr-board.ts'
 import { type Drawing, layoutBranches, prBranches } from './pr-branches.ts'
-import { type PrFixRead, claimedFixes, NOT_FIXING, fixingLines, fixingOf, unknownLine } from './pr-fix.ts'
+import { type PrFixRead, claimedFixes, NOT_FIXING, fixLimitLine, fixingLines, fixingOf, unknownLine } from './pr-fix.ts'
 import { type Bill, billHasAny, billText, billTitle } from './spend.ts'
 
 export { githubHosted, hostOf }
@@ -261,6 +261,11 @@ export interface PrPageView {
   readonly merge: { readonly main: string; readonly commands: readonly string[] } | null
   /** The `fixing:` lines: a link to each pr-fix ticket on this PR, in place of *New pr-fix ticket* (#1506). */
   readonly fixing?: readonly { readonly text: string; readonly href: string }[]
+  /** Lingtai opened two pr-fixes and CI is still red: the sentence and a link to each ticket it names (0131 §6 item 4). */
+  readonly fixLimit?: {
+    readonly text: string
+    readonly links: readonly { readonly text: string; readonly href: string }[]
+  }
   readonly facts: readonly { readonly label: string; readonly value: string; readonly title?: string }[]
   /** `flaky`: the names of the checks Lingtai re-ran on a head that then went green (`flakyOn`); null otherwise. */
   readonly checks: {
@@ -818,6 +823,7 @@ export function prPage(input: PrPageInput): PrPageView {
     doNote = doNote === null ? unknownLine(fixing.unknown) : `${doNote} — ${unknownLine(fixing.unknown)}`
 
   // The summary and the generated rest.
+  const fixLimit = fixLimitLine(project, pr)
   const edit = summaryEditTransition(pr, 'team', project, hostOf(recipe), { by: 'page', summary: 'x' })
   const editedAt = last(events, (e) => e.type === 'PrSummaryEdited')?.at ?? null
   const notes: string[] = []
@@ -901,6 +907,7 @@ export function prPage(input: PrPageInput): PrPageView {
     doNote,
     merge,
     fixing: fixingLines(project, fixing),
+    ...(fixLimit === null ? {} : { fixLimit }),
     facts,
     checks: {
       head:

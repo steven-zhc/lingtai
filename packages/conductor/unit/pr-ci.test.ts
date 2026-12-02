@@ -921,4 +921,67 @@ describe('a red that survives the re-run opens a pr-fix, once per head (0131 §6
     expect(second).toBe(false)
     expect(await events(store, 'PrFixOpening')).toHaveLength(1)
   })
+
+  // Seeds the PR's log with pr-fixes opened for other heads (what #1635 appends), before the red head is served.
+  const seed = async (store: EventStore, entries: { head: string; issue: number | null }[]) => {
+    for (const { head, issue } of entries) {
+      const last = (await store.read(prStream('lingtai', 1))).length
+      await store.append(prStream('lingtai', 1), last, [
+        {
+          type: 'PrFixOpening',
+          actor: 'conductor',
+          data: { headSha: head, marker: `<!-- lingtai:pr-fix pr=1 head=${head} -->` },
+        },
+        ...(issue === null
+          ? []
+          : [{ type: 'PrFixOpened' as const, actor: 'conductor' as const, data: { headSha: head, issue } }]),
+      ])
+    }
+  }
+
+  it('two pr-fixes already opened for other heads: a third red opens nothing and the wait names both tickets (0131 §6 item 4)', async () => {
+    const store = await frozen()
+    await seed(store, [
+      { head: 'aaaaaaa1', issue: 41 },
+      { head: 'bbbbbbb2', issue: 42 },
+    ])
+    const w = read([withId('unit', 'failure')])
+    await serve(ports(store, w, recipeWith()))
+    expect(await events(store, 'PrFixOpening')).toHaveLength(2)
+    expect(await events(store, 'PrFixOpened')).toHaveLength(2)
+    expect(w.issues.creates).toBe(0)
+    const s = reducePr(await store.read(prStream('lingtai', 1)))
+    expect(s.wait).toMatchObject({ step: 'ci', reason: 'ci-red' })
+    expect(s.wait?.detail).toContain('Lingtai opened two pr-fixes and CI is still red')
+    expect(s.wait?.detail).toContain('#41')
+    expect(s.wait?.detail).toContain('#42')
+  })
+
+  it('an intent without its number counts as one, and a head that holds the second intent still creates it', async () => {
+    const store = await frozen()
+    await seed(store, [
+      { head: 'aaaaaaa1', issue: 41 },
+      { head: FROZEN, issue: null },
+    ])
+    const w = read([withId('unit', 'failure')])
+    await serve(ports(store, w, recipeWith()))
+    expect(w.issues.creates).toBe(1)
+    const s = reducePr(await store.read(prStream('lingtai', 1)))
+    expect(s.prFixes[FROZEN]?.issue).toBe(100)
+  })
+
+  it('one opened and one intent without a number on other heads count two', async () => {
+    const store = await frozen()
+    await seed(store, [
+      { head: 'aaaaaaa1', issue: 41 },
+      { head: 'bbbbbbb2', issue: null },
+    ])
+    const w = read([withId('unit', 'failure')])
+    await serve(ports(store, w, recipeWith()))
+    expect(w.issues.creates).toBe(0)
+    const s = reducePr(await store.read(prStream('lingtai', 1)))
+    expect(s.wait?.detail).toContain('#41')
+    expect(s.wait?.detail).toContain('bbbbbbb')
+    expect(s.wait?.detail).toContain('number was not recorded')
+  })
 })
