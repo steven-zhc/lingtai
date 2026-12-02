@@ -91,8 +91,8 @@ or a board with its stuck work removed, would contradict the pitch.
     | Part                  | #   | Chapter                                                                        | File                 |
     | --------------------- | --- | ------------------------------------------------------------------------------ | -------------------- |
     | Get started           | 1   | Land your first ticket — local, every default, about ten minutes              | `tutorial.md`        |
-    |                       | 2   | A day in team mode — two tickets land on your branch, submit a PR, merge it, the tickets close | `team.md` |
-    |                       | 3   | Connect GitHub — add your own repository, assign issues, CI, a review that asks for a change | `connect-github.md` |
+    |                       | 2   | The second day on your fork — more tickets, CI waits, check again, a review that asks for a change, back to the draft | `team.md` |
+    |                       | 3   | Without GitHub — a local checkout, `lingtai ticket new`, `lingtai-base`, merged by hand | `local.md` |
     | Understand it         | 4   | How an attempt goes — the ten steps, why a card stops where it does          | `concepts.md`        |
     |                       | 5   | The board — what each column means, the PR view, the keys                     | `board.md`           |
     | Every day             | 6   | Writing a ticket an agent can work                                             | `tickets.md`         |
@@ -103,8 +103,8 @@ or a board with its stuck work removed, would contradict the pitch.
     |                       | 11  | Solo mode — when to pick it, where work lands, how to switch                   | `solo.md`            |
     |                       | 12  | Setting up the agents — install, sign in, the sandbox token and where each may be named | `agents.md` |
 
-    Chapters 1 and 2 use Chapter Garden, on local tickets, in one home; chapter
-    3 adds the reader's own repository to that home.
+    Chapters 1 and 2 use Chapter Garden's fork on GitHub, in one home; chapter 3
+    is the same project with no GitHub, on a local checkout.
 14. **A chapter is 600–800 words and never more than 800**, counted as `wc -w`
     over the file with fenced code blocks removed. A chapter answers one
     question, and its first screen gives the answer. A shorter chapter is fine

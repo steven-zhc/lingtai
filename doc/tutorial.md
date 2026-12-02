@@ -17,7 +17,7 @@ gh auth login --hostname github.com --scopes repo,workflow
 
 See [requirements](requirements.md). If you use the GitHub App rather than `gh`,
 read [GitHub](github.md); this chapter uses `gh`. With no GitHub account, you
-cannot follow this chapter.
+cannot follow this chapter; [a project without GitHub](local.md) needs none.
 
 ## Step 1 — Fork Chapter Garden
 

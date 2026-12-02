@@ -14,7 +14,7 @@ and **what building a release needs** (`bun`, `next build` and
 
 ## The minimum
 
-A local repository and one agent, which is what the tutorial's Part 1 uses
+A local repository and one agent, which is what chapter 3, [a project without GitHub](local.md), uses
 (`--local`).
 
 - macOS or Linux, with `git` and `ps`.
