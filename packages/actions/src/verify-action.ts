@@ -53,14 +53,14 @@ export type VerifyRunAnswer =
   /** The script ran and its use cases were read back. */
   | { readonly _tag: 'Read'; readonly useCases: readonly VerifyUseCaseRead[] }
   /** The run was cut off by an abort or a drain: not a verdict. */
-  | { readonly _tag: 'Interrupted' }
+  | { readonly _tag: 'Interrupted'; readonly completed?: readonly VerifyUseCaseRead[] }
   /**
    * The project was locked — the day's ceiling, a usage limit, a person's pause — before or between the model calls:
    * the run stopped unfinished, as an agent run stopped by a ceiling is, and judged nothing (0132, #1648).
    */
-  | { readonly _tag: 'Locked'; readonly said: string }
+  | { readonly _tag: 'Locked'; readonly said: string; readonly completed?: readonly VerifyUseCaseRead[] }
   /** The environment did not work — it would not start, a step could not be written, a model did not answer. */
-  | { readonly _tag: 'EnvironmentFailed'; readonly said: string }
+  | { readonly _tag: 'EnvironmentFailed'; readonly said: string; readonly completed?: readonly VerifyUseCaseRead[] }
 
 /** The script at a path in the worktree. `unreadable` is any failure but a file that is not there. */
 export type VerifyScriptRead =
@@ -272,8 +272,10 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         const looked = (answer: VerifyRunAnswer, attempt: 1 | 2): Effect.Effect<string[]> =>
           Effect.gen(function* () {
             const lost: string[] = []
-            if (answer._tag !== 'Read' || context.looked === undefined) return lost
-            for (const u of answer.useCases) {
+            if (context.looked === undefined) return lost
+            // The use cases that finished before a stop are observations too: their results are written and a
+            // stop (a lock, a crashed model, an interrupt) must not take their verdicts with it.
+            for (const u of answer._tag === 'Read' ? answer.useCases : (answer.completed ?? [])) {
               for (const s of u.steps) {
                 if (s.look === undefined) continue
                 const said = yield* context.looked({

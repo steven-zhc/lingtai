@@ -192,20 +192,46 @@ describe('the ticket’s script at build', () => {
     ])
   })
 
-  it('a refused append of an observation is said in the evidence and leaves the verdict', async () => {
+  it('a refused append of an observation is raised as the pass’s refusal, as the conductor’s emit makes it', async () => {
+    // The real `emit` remembers a refusal as the pass's defect before the throw reaches any catch, and re-raises it
+    // when the attempt returns: an observation the log refused cannot be reported as a pass that survived it.
     const { deps } = port([read(withLooks())])
-    const { result, events } = await run(deps, 2, {
+    let remembered: unknown = null
+    const wrote: string[] = []
+    let refused = false
+    const { result } = await run(deps, 2, {
       emit: (e: { type: string; data: unknown }) => {
-        captured.push(e)
-        if (e.type === 'AcceptanceLooked') throw new Error('log said no')
+        if (e.type === 'AcceptanceLooked' && !refused) {
+          refused = true
+          remembered ??= new Error('log said no')
+          throw new Error('log said no')
+        }
+        if (e.type === 'AcceptanceLooked') wrote.push((e.data as { step: string }).step)
       },
     })
-    void events
-    expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
-    const evidence = buildEnded(captured)
-      .flatMap((e) => e.outcome.actions.map((a) => a.evidence))
-      .join('\n')
-    expect(evidence).toContain('AcceptanceLooked not recorded: log said no')
+    // The step did not carry on as passed: the refusal travels (as the step threw), and `conduct` raises the
+    // remembered defect once the attempt returns.
+    expect(result.steps.find((s) => s.step === 'build')?.ending.ending).not.toBe('passed')
+    expect(remembered).not.toBeNull()
+    // Asked again before anything newer: the refused observation is written first, then the second.
+    expect(wrote).toEqual(['look: the pill says merged', 'look: the pill is muted'])
+  })
+
+  it.each([
+    ['a lock', { _tag: 'Locked', said: 'the run was stopped unfinished: the project is paused' }],
+    ['a model that did not answer', { _tag: 'EnvironmentFailed', said: 'the model did not answer: crash' }],
+    ['an interruption', { _tag: 'Interrupted' }],
+  ])('the looks of a use case that finished before %s are still appended', async (_name, stop) => {
+    const { deps } = port([{ ...stop, completed: [withLooks()] } as VerifyRunAnswer])
+    const events: { type: string; data: unknown }[] = []
+    await run(deps, 2, {
+      emit: (e: { type: string; data: unknown }) => {
+        events.push(e)
+      },
+    }).catch(() => {})
+    expect(events.filter((e) => e.type === 'AcceptanceLooked').map((e) => (e.data as { line: number }).line)).toEqual([
+      5, 6,
+    ])
   })
 
   it('red twice is BuildRed and a fix round whose brief carries the failing line', async () => {

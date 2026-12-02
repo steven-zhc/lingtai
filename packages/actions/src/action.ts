@@ -1144,27 +1144,25 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
       })
       const handed: ActionContext = {
         ...handedBase,
+        // An observation is queued with the receipts and asked again the same way (#1649). `emit` is the pass's own
+        // append, and what the pass does with a refusal from it does not stop at this callback catching it: the
+        // conductor has already kept the refusal as the pass's defect, so the pass is raised once the action is over
+        // and not reported as having passed. The verdict is therefore the pass's to give again, and nothing here
+        // pretends a refused append was survived.
         looked: (look) =>
           Effect.uninterruptible(
-            Effect.tryPromise({
-              try: () =>
-                new Promise<void>((resolve) =>
-                  resolve(
-                    emit({
-                      type: 'AcceptanceLooked',
-                      data: { ...look, mode: 'observe', action: action.name, round: context.round ?? 0 },
-                    } as Parameters<typeof emit>[0]),
-                  ),
-                ),
-              catch: (e) => e,
-            }).pipe(
-              Effect.result,
-              Effect.map((r) =>
-                r._tag === 'Success'
-                  ? null
-                  : `AcceptanceLooked not recorded: ${(r.failure as Error)?.message ?? String(r.failure)}`,
-              ),
-            ),
+            Effect.gen(function* () {
+              unwritten.push({
+                type: 'AcceptanceLooked',
+                data: { ...look, mode: 'observe', action: action.name, round: context.round ?? 0 },
+              } as Parameters<typeof emit>[0])
+              return (yield* writeUnwritten)
+                ? null
+                : `AcceptanceLooked not recorded: ${
+                    ((appendRefused as { error: unknown } | null)?.error as Error | undefined)?.message ??
+                    String((appendRefused as { error: unknown } | null)?.error)
+                  }`
+            }),
           ),
         spentAt: (at, spent) =>
           Effect.uninterruptible(
