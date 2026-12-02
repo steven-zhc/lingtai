@@ -46,7 +46,7 @@ import type {
   ComposedPrompt,
   WaitId,
 } from '@lingtai/domain'
-import type { ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
+import type { AcceptanceNotPassed, ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
 import { context as otelContext } from '@opentelemetry/api'
 import { Cause, Effect } from 'effect'
 
@@ -158,6 +158,8 @@ interface ActionResultFields {
   summary?: string
   /** Set when the reviewer read only the first `read` of `of` characters of an oversized diff, approved to (#892). */
   clipped?: { read: number; of: number }
+  /** Set by `verify` on a pass that was not green (#1658): a `brief` ticket red after its rounds, or with no script. */
+  acceptance?: AcceptanceNotPassed
   /**
    * **Where this action left the worktree**, and absent on every kind that only
    * judged one (0065 §2, `#268`).
@@ -681,6 +683,11 @@ export interface ActionContext {
    */
   round?: number
   /**
+   * How many fix rounds are still on offer, counted by the same rule `offerFor` uses (#1658). Absent means some are
+   * left: an unknown value is never a pass.
+   */
+  fixRoundsLeft?: number
+  /**
    * Which conflict resolution this pipeline is on — 0 before any was bought.
    * Counted apart from `round`, the way the recipe bounds them apart (0108 §8).
    */
@@ -842,6 +849,8 @@ export interface PipelineResult {
     projectLocked?: true
     /** `ActionResult.clipped`. */
     clipped?: { read: number; of: number }
+    /** `ActionResult.acceptance`. */
+    acceptance?: AcceptanceNotPassed
     /** Where the action left the worktree, where it moved it. `ActionResult.head`. */
     head?: string
     /** Its own word for why it said no, where it has one. `ActionResult.because`. */
@@ -1295,6 +1304,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         // Spread for `head`'s reason: no summary is an absent key (#890).
         ...(result.summary === undefined ? {} : { summary: result.summary }),
         ...(result.clipped === undefined ? {} : { clipped: result.clipped }),
+        ...(result.acceptance === undefined ? {} : { acceptance: result.acceptance }),
         ...(result.sandboxUnavailable === undefined ? {} : { sandboxUnavailable: result.sandboxUnavailable }),
         ...(result.restoreFailed === undefined ? {} : { restoreFailed: result.restoreFailed }),
         ...(result.environment === undefined ? {} : { environment: result.environment }),

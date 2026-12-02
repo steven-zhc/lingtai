@@ -17,7 +17,7 @@ import {
   hasUseCases,
   labelsFor,
 } from '../src/labels.ts'
-import { addLabelsEffect, admitAcceptanceEffect } from '../src/tell.ts'
+import { addLabelsEffect, admitAcceptanceEffect, briefAfterAdmit } from '../src/tell.ts'
 
 const WITH = '| a |\n\n## Use cases\n\n### One\nSomething a person does.\n'
 const WITHOUT = '| a |\n\nJust prose.\n'
@@ -183,6 +183,15 @@ describe('admitAcceptanceEffect reads the ticket at admit', () => {
       }),
     )
     expect(told).toEqual({ unread: true, error: 'down' })
+    // The claim read `brief`; admit's read failed and recorded an unknown mode: `verify` must not still see `brief` (#1658).
+    expect(briefAfterAdmit(told!)).toBeNull()
+  })
+
+  it('is brief for verify only where admit decided brief', () => {
+    const decided = (mode: 'brief' | 'spec') =>
+      ({ decided: { mode, by: 'label', found: [mode], reason: null }, write: null }) as never
+    expect(briefAfterAdmit(decided('brief'))).toBe(true)
+    expect(briefAfterAdmit(decided('spec'))).toBe(false)
   })
 
   it('says unrecorded, not failed, when the label landed and its audit append did not', async () => {

@@ -28,10 +28,34 @@ import { Finding, RefusalReason, Step } from './vocabulary.ts'
 export const WaitId = z.string().brand<'WaitId'>()
 export type WaitId = z.infer<typeof WaitId>
 
+/**
+ * **A `brief` ticket's acceptance that passed without being green** (0132 §8, #1658): red after the fix rounds, or
+ * no script written. A field and not prose, so the PR's body and the board find it without reading evidence.
+ * `reason` is `null` where nothing recorded one. A screenshot is an absolute path, not a URL.
+ */
+export const AcceptanceNotPassed = z.object({
+  /** The `verify.environments` name it ran in: a ticket may carry several `verify` actions, one flag each. */
+  environment: z.string(),
+  why: z.enum(['red', 'no-script']),
+  scriptPath: z.string(),
+  reason: z.string().nullable(),
+  useCases: z.array(
+    z.object({
+      name: z.string(),
+      line: z.number().int().nonnegative(),
+      status: z.enum(['passed', 'failed', 'broken', 'skipped']),
+      screenshot: z.string().nullable(),
+    }),
+  ),
+})
+export type AcceptanceNotPassed = z.infer<typeof AcceptanceNotPassed>
+
 /** A `verdict` action's completed result: what a check or a reviewer found. */
 export const Assessment = z.object({
   verdict: z.enum(['accepted', 'refused']),
   findings: z.array(Finding),
+  /** Set when acceptance passed without being green (#1658); absent when it passed. Old rows parse unchanged. */
+  acceptance: AcceptanceNotPassed.optional(),
   /** The cold reviewer's summary of the change (0103 §3, #890); absent on a row written before it. */
   summary: z.string().optional(),
   /** Set when the reviewer read only the first `read` of `of` characters of the diff (#892); absent means not clipped. */
@@ -459,6 +483,21 @@ export function reviewSummaryOf(
     ...(typeof found.summary === 'string' ? { summary: found.summary } : {}),
     ...(found.clipped === undefined ? {} : { clipped: found.clipped }),
   }
+}
+
+/**
+ * Every acceptance that passed without being green at this step (#1658): one per `verify` action that carries it, in the
+ * order they ran. Empty when none does. Every reader calls this and none walks the actions itself.
+ */
+export function acceptanceNotPassedOf(outcome: StepOutcome): AcceptanceNotPassed[] {
+  const found: AcceptanceNotPassed[] = []
+  for (const action of outcome.actions) {
+    if (action.yields === 'verdict' && action.result._tag === 'Completed') {
+      const a = action.result.assessment.acceptance
+      if (a !== undefined) found.push(a)
+    }
+  }
+  return found
 }
 
 /**

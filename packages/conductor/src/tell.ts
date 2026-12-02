@@ -320,6 +320,14 @@ export function admitAcceptanceEffect(options: {
   })
 }
 
+/**
+ * What `verify` reads as *is this ticket `brief`* once admit has recorded its decision (#1658): `null` where the read
+ * failed, because an unknown mode is `spec` and the claim's own read of the labels must not outlive it.
+ */
+export const briefAfterAdmit = (
+  told: NonNullable<ReturnType<typeof admitAcceptanceEffect> extends Effect.Effect<infer A> ? A : never>,
+): boolean | null => ('unread' in told ? null : told.decided.mode === 'brief')
+
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** A port's promise as an Effect whose failure is whatever it rejected with. */

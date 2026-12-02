@@ -253,6 +253,52 @@ describe('the summary, at submit', () => {
     expect((await state(store)).descriptionOwed).toBe(false)
   })
 
+  it('does not open or push a body with an unread acceptance in it: the next serve reads again (#1658)', async () => {
+    const store = await frozen()
+    const w = aWorld()
+    const flagged = [
+      {
+        environment: 'web',
+        why: 'red' as const,
+        scriptPath: 'e2e/tickets/1.md',
+        reason: null,
+        useCases: [{ name: 'A card opens', line: 3, status: 'failed' as const, screenshot: null }],
+      },
+    ]
+    let read: 'unread' | typeof flagged = 'unread'
+    const base = ports(store, w)
+    const p: PrPorts = {
+      ...base,
+      facts: (project, tickets) =>
+        base.facts(project, tickets).pipe(Effect.map((rows) => rows.map((r) => ({ ...r, acceptance: read })))),
+    }
+    await serve(p)
+    expect(w.posts).toEqual([])
+
+    read = flagged
+    await serve(p)
+    expect(w.posts).toHaveLength(1)
+    expect(w.posts[0]!['body']).toContain('acceptance not passed')
+    expect(w.posts[0]!['body']).not.toContain('could not be read')
+
+    // Opened and owed again (a summary edit), a read that fails pushes nothing and records nothing; the next serve does.
+    await Effect.runPromise(
+      editPrSummary(
+        { project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' },
+        { by: 'human:steven', summary: 'A new summary.' },
+        store,
+      ),
+    )
+    read = 'unread'
+    await serve(p)
+    expect(w.patches).toEqual([])
+    expect((await state(store)).descriptionOwed).toBe(true)
+    read = flagged
+    await serve(p)
+    expect(w.patches).toHaveLength(1)
+    expect((await state(store)).descriptionOwed).toBe(false)
+  })
+
   it('tells the agent each ticket’s number, title, body, merge commit and diffstat, with pr.prompt appended', async () => {
     const store = await frozen()
     const w = aWorld()

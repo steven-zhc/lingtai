@@ -105,6 +105,7 @@ import {
   decideRoute,
   disputedOf,
   nextOf,
+  fixRoundsLeft,
   offerFor,
   redoAgentFailed,
   reviewSummaryOf,
@@ -1736,6 +1737,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       ...options.context,
       onSha,
       round: roundsSpent,
+      // The same count `offerFor` decides on (#1658): `verify` on a `brief` ticket lands only when it is zero.
+      fixRoundsLeft: fixRoundsLeft({ refusalFixes: roundLimit }, { rounds: roundsSpent - personRounds }),
       conflictRound: conflictRoundsSpent,
       recheck,
       ...(landedOnBase === null ? {} : { landedOnBase }),

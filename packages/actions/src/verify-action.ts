@@ -1,3 +1,4 @@
+import type { AcceptanceNotPassed } from '@lingtai/domain'
 /**
  * The `verify:` action: **the ticket's acceptance script, run in a named environment, as a verdict at `build`**
  * (0132, #1648).
@@ -230,13 +231,32 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         }
         const path = placed.path
 
+        // A `brief` ticket (0132 §8) with no fix round left lands: what would be a red is a pass that says so (#1658).
+        // An absent count means some are left, and an unknown mode is `spec`: neither is ever a pass.
+        const lands = deps.brief === true && context.fixRoundsLeft === 0
+        const landed = (failed: ActionResult, useCases: readonly VerifyUseCaseRead[]): ActionResult =>
+          lands
+            ? {
+                verdict: 'passed',
+                evidence: `acceptance not passed\n${failed.evidence}`,
+                findings: [],
+                acceptance: notPassed(spec.environment, 'red', path, null, useCases),
+              }
+            : failed
+
         const read = yield* deps.readScript(path)
         if (read._tag === 'Unreadable')
           return environmentFailure(`the script at ${path} could not be read: ${read.said}`)
         if (read._tag === 'Absent') {
           // An unknown value is never a pass: only a ticket known to be `brief` passes without a script (0132 §8).
           return deps.brief === true
-            ? ({ verdict: 'passed', evidence: `no acceptance script (${path})`, findings: [] } satisfies ActionResult)
+            ? ({
+                verdict: 'passed',
+                // Nothing in this tree records the agent's reason yet (#1646 writes the script): the slot is the field.
+                evidence: `no acceptance script: no reason is recorded (${path})`,
+                findings: [],
+                acceptance: notPassed(spec.environment, 'no-script', path, null, []),
+              } satisfies ActionResult)
             : ({ verdict: 'failed', evidence: `no script was written at ${path}`, findings: [] } satisfies ActionResult)
         }
 
@@ -245,13 +265,16 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           const quoted = parsed.refusals
             .map((r) => `${path}${r.line === null ? '' : `:${r.line}`}  ${r.text}  — ${r.reason}`)
             .join('\n')
-          return {
-            verdict: 'failed',
-            evidence:
-              `${quoted}\n\nThe script (${path}) is the ticket's and is not to be changed. A step you believe is ` +
-              'wrong is answered with `Disputed`, naming its line.',
-            findings: [],
-          } satisfies ActionResult
+          return landed(
+            {
+              verdict: 'failed',
+              evidence:
+                `${quoted}\n\nThe script (${path}) is the ticket's and is not to be changed. A step you believe is ` +
+                'wrong is answered with `Disputed`, naming its line.',
+              findings: [],
+            },
+            [],
+          )
         }
 
         const spent = (at: { useCase: string; line: number }, receipt: ActionSpent): Effect.Effect<void> =>
@@ -318,11 +341,10 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         if (brokenSecond.length > 0) return environmentFailure(brokenSaid(brokenSecond))
         const redSecond = redOf(second.useCases)
         if (redSecond.length > 0) {
-          return {
-            verdict: 'failed',
-            evidence: evidenceOfRed(path, redSecond, true),
-            findings: [],
-          } satisfies ActionResult
+          return landed(
+            { verdict: 'failed', evidence: evidenceOfRed(path, redSecond, true), findings: [] },
+            second.useCases,
+          )
         }
         // Red, then green (0108 §17): the second run being green is the first of three conditions. The other two —
         // no red use case's script is in this diff, and each is already named flaky — are asked of the port, and
@@ -332,15 +354,18 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             ? { passed: false, why: 'nothing could say whether it is flaky' }
             : yield* deps.flaky({ scriptPath: path, environment: spec.environment, red: redFirst })
         if (!answer.passed) {
-          return {
-            verdict: 'failed',
-            evidence: [
-              `red then green; not let through because ${answer.why} (0108 §17).`,
-              'The first run:',
-              evidenceOfRed(path, redFirst, false),
-            ].join('\n'),
-            findings: [],
-          } satisfies ActionResult
+          return landed(
+            {
+              verdict: 'failed',
+              evidence: [
+                `red then green; not let through because ${answer.why} (0108 §17).`,
+                'The first run:',
+                evidenceOfRed(path, redFirst, false),
+              ].join('\n'),
+              findings: [],
+            },
+            first.useCases,
+          )
         }
         return passed(path, second.useCases, answer.findings)
       })
@@ -362,6 +387,28 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         ),
       ) as Effect.Effect<ActionResult>
     },
+  }
+}
+
+function notPassed(
+  environment: string,
+  why: AcceptanceNotPassed['why'],
+  scriptPath: string,
+  reason: string | null,
+  useCases: readonly VerifyUseCaseRead[],
+): AcceptanceNotPassed {
+  return {
+    environment,
+    why,
+    scriptPath,
+    reason,
+    useCases: useCases.map((u) => ({
+      name: u.name,
+      line: u.line,
+      status: u.status,
+      // The first screenshot a step of it took: the one a reader opens to see it.
+      screenshot: u.steps.find((step) => step.screenshot !== null)?.screenshot ?? null,
+    })),
   }
 }
 

@@ -447,4 +447,77 @@ describe('the ticket’s script at build', () => {
     expect(stillRed.result.steps.find((s) => s.step === 'build')?.ending.ending).not.toBe('passed')
     expect(unknown.asked).toEqual([])
   })
+
+  describe('a brief ticket red after its rounds lands (#1658)', () => {
+    type Assessed = {
+      outcome: { actions: { result: { _tag: string; assessment?: { acceptance?: { why: string } } } }[] }
+    }
+    const acceptanceOf = (events: { type: string; data: unknown }[]) =>
+      (buildEnded(events).at(-1) as unknown as Assessed).outcome.actions[0]!.result.assessment?.acceptance
+
+    it('spec: red with no round left reaches a person', async () => {
+      for (const brief of [false, null]) {
+        const { deps } = port([read(useCase('failed', 'the title says Open'))])
+        const { result } = await run({ ...deps, brief }, 0, { baseIsRed: async () => ({ notRed: 'green' as const }) })
+        expect(result.end._tag).toBe('WaitOnPerson')
+      }
+    })
+
+    it('brief: red twice with no round left passes, with the flag on the log', async () => {
+      const { deps } = port([read(useCase('failed', 'the title says Open'))])
+      const { result, events } = await run({ ...deps, brief: true }, 0)
+      expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
+      const ended = buildEnded(events).at(-1)!.outcome.actions[0]!
+      expect(ended.evidence.startsWith('acceptance not passed')).toBe(true)
+      expect(ended.evidence).toContain('the title says Open')
+      expect(acceptanceOf(events)).toMatchObject({
+        why: 'red',
+        scriptPath: 'e2e/tickets/1648.md',
+        reason: null,
+        useCases: [
+          {
+            name: 'A closed PR sits in the last column',
+            line: 3,
+            status: 'failed',
+            screenshot: '/runs/pass-1/verify/0-1/allure-results/shot.png',
+          },
+        ],
+      })
+    })
+
+    it('brief: a red while rounds are left is still a refusal, and lands once they are spent', async () => {
+      const { deps } = port([read(useCase('failed', 'the title says Open'))])
+      const { result, events } = await run({ ...deps, brief: true }, 1, {
+        baseIsRed: async () => ({ notRed: 'green' as const }),
+      })
+      // The first red bought a round; the second, with none left, landed.
+      expect(result.steps.filter((s) => s.step === 'implement')).toHaveLength(2)
+      expect(buildEnded(events)[0]!.outcome.actions[0]!.result._tag).toBe('Completed')
+      expect(acceptanceOf(events)?.why).toBe('red')
+      expect(result.steps.at(-1)?.ending.ending).not.toBe('failed')
+    })
+
+    it('brief: an environment failure is still a person’s with no round left', async () => {
+      const { deps } = port([{ _tag: 'EnvironmentFailed', said: 'start exited 1' } as VerifyRunAnswer])
+      const { result } = await run({ ...deps, brief: true }, 0)
+      expect(result.end).toMatchObject({
+        _tag: 'WaitOnPerson',
+        reason: { _tag: 'ProposedEscalated', proposal: { _tag: 'EnvironmentFailed', from: 'build' } },
+      })
+    })
+
+    it('brief: no script passes and says so as a field', async () => {
+      const { deps } = port([read()], null)
+      const { result, events } = await run({ ...deps, brief: true }, 0)
+      expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
+      expect(buildEnded(events)[0]!.outcome.actions[0]!.evidence).toContain('no acceptance script:')
+      expect(acceptanceOf(events)).toMatchObject({ why: 'no-script', reason: null, useCases: [] })
+    })
+
+    it('a green script carries no flag', async () => {
+      const { deps } = port([read(useCase('passed'))])
+      const { events } = await run({ ...deps, brief: true }, 0)
+      expect(acceptanceOf(events)).toBeUndefined()
+    })
+  })
 })
