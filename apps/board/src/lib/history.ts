@@ -564,6 +564,11 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
     d['refused'] === undefined
       ? `CI re-ran the failing checks on ${sha(d, 'headSha')} once`
       : `CI was not re-run on ${sha(d, 'headSha')}: ${clip(d['refused'])}`,
+  PrCiFailureRead: (d) => {
+    const checks = Array.isArray(d['checks']) ? d['checks'] : []
+    const unread = checks.filter((c) => typeof c === 'object' && c !== null && 'unread' in c).length
+    return `CI's failing checks on ${sha(d, 'headSha')} were read: ${checks.length - unread} of ${checks.length}`
+  },
   PrOpened: (d, r) =>
     d['host'] === 'github'
       ? `The PR is in review on GitHub as #${need(d, 'number')}`

@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto'
  */
 import {
   type CiCheck,
+  type CiFailure,
   type CodeHost,
   type ConflictEnd,
   type Envelope,
@@ -43,6 +44,7 @@ import {
   recordPrCiSkipped,
   recordPrCiFollowing,
   recordPrChecked,
+  recordPrCiFailureRead,
   recordPrCiRerun,
   recordPrDraftOpened,
   recordPrDescriptionPushed,
@@ -541,14 +543,71 @@ const failingLine = (f: { name: string; state: string; url: string }): string =>
 const checkKey = (c: { name: string; state: string; url: string }): string => JSON.stringify([c.name, c.state, c.url])
 
 /** `failing` is matched by name, state and link together: two checks may share a name and only one of them failed. */
+const isFailing = (c: CiCheck, failing: readonly { name: string; state: string; url: string }[] | undefined): boolean =>
+  failing?.some((f) => checkKey(f) === checkKey(c)) === true
+
 const checkRows = (checks: readonly CiCheck[], failing?: readonly { name: string; state: string; url: string }[]) =>
   checks.map((c) => ({
     name: c.name,
     state: c.state,
     url: c.url,
-    ...(failing?.some((f) => checkKey(f) === checkKey(c)) ? { failing: true } : {}),
+    ...(isFailing(c, failing) ? { failing: true } : {}),
     ...(c.artifacts !== undefined && c.artifacts.length > 0 ? { artifacts: [...c.artifacts] } : {}),
   }))
+
+/** What reading the failing checks of a red head may cost (0131 §6 item 2): each check, and all of them together. */
+const READ_EACH_MS = 60_000
+const READ_ALL_MS = 180_000
+/** More failing checks than this are recorded unread rather than read. */
+const READ_AT_MOST = 20
+
+/**
+ * Reads why each failing check failed, once, bounded: a check is a failure, or an `unread` reason as a value, never an
+ * absent row. A read that fails is that check's reason and never the step's failure; defects are not caught.
+ */
+const readFailures = (
+  failing: readonly CiCheck[],
+  failureOf: ((check: CiCheck) => Effect.Effect<CiFailure | null, Error>) | undefined,
+) =>
+  Effect.gen(function* () {
+    const deadline = (yield* Clock.currentTimeMillis) + READ_ALL_MS
+    const rows: PayloadOf<'PrCiFailureRead'>['checks'][number][] = []
+    for (const [i, c] of failing.entries()) {
+      const at = { name: c.name, url: c.url }
+      if (failureOf === undefined) {
+        rows.push({ ...at, unread: 'this CI cannot read its logs' })
+        continue
+      }
+      if (i >= READ_AT_MOST) {
+        rows.push({ ...at, unread: 'not read: more than 20 failing checks' })
+        continue
+      }
+      const remaining = deadline - (yield* Clock.currentTimeMillis)
+      if (remaining <= 0) {
+        rows.push({ ...at, unread: TIME_RAN_OUT })
+        continue
+      }
+      const result = yield* Effect.result(
+        failureOf(c).pipe(
+          Effect.timeoutOrElse({
+            duration: Math.min(READ_EACH_MS, remaining),
+            orElse: () => Effect.succeed(TIMED_OUT),
+          }),
+        ),
+      )
+      if (Result.isFailure(result)) {
+        const message = asError(result.failure).message
+        rows.push({ ...at, unread: message === '' ? 'the read failed' : message })
+      } else if (result.success === TIMED_OUT) rows.push({ ...at, unread: TIME_RAN_OUT })
+      else if (result.success === null || result.success.excerpt === '')
+        rows.push({ ...at, unread: 'no log for this check' })
+      else rows.push({ ...at, failure: { ...result.success, annotations: [...result.success.annotations] } })
+    }
+    return rows
+  })
+
+const TIME_RAN_OUT = 'not read: the time for reading ran out'
+const TIMED_OUT = Symbol('timed out')
 
 /**
  * Reads the project's CI on the PR's head and decides **nothing itself**: `ciVerdict` does (#1339). It runs each time the
@@ -662,6 +721,13 @@ const ciStep: PrStep = {
               }
               notRerun = asError(result.failure).message
               yield* recordPrCiRerun(project, n, { headSha: target, checks: sent, refused: notRerun }, ports.store)
+            }
+            // Once per head, **before the red is recorded and the wait answers**: the state's `failureRead` says it was read,
+            // so a later sweep or a restart calls `failureOf` no more. The step never fails because a read did.
+            if (current?.failureRead?.headSha !== target) {
+              const failingChecks = checks.filter((c) => isFailing(c, verdict.failing))
+              const rows = yield* readFailures(failingChecks, ci.failureOf?.bind(ci))
+              yield* recordPrCiFailureRead(project, n, { headSha: target, checks: rows }, ports.store)
             }
             // The verdict is recorded once per head; the wait that follows is `walkPr`'s own record.
             yield* recordPrChecked(

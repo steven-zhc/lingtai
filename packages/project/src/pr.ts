@@ -38,6 +38,7 @@ import {
   ciSkippedTransition,
   ciFollowingTransition,
   checkedTransition,
+  ciFailureReadTransition,
   ciRerunTransition,
   openedTransition,
   mergedTransition,
@@ -660,6 +661,21 @@ export const recordPrCiRerun = (project: string, n: number, rerun: PayloadOf<'Pr
     project,
     n,
     (state) => ciRerunTransition(state, rerun),
+    (_state, appended) => appended,
+  )
+
+/** The failing checks of the PR's head were read once. A head that has a read appends nothing. */
+export const recordPrCiFailureRead = (
+  project: string,
+  n: number,
+  read: PayloadOf<'PrCiFailureRead'>,
+  store: EventStore,
+) =>
+  transitionPr(
+    store,
+    project,
+    n,
+    (state) => ciFailureReadTransition(state, read),
     (_state, appended) => appended,
   )
 

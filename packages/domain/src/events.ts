@@ -2728,6 +2728,34 @@ export const PrCiRerun = z.object({
 })
 
 /**
+ * The `ci` step read why each failing check of a red head failed, through the provider, once per head (0131 §6 item 2).
+ * Recorded **before the red `PrChecked`**. A check is either read (`failure`: the job, its failed step and command, the
+ * annotations and an excerpt of the log) or unread, with the reason as a value (`unread`): never an absent row and never
+ * an empty `failure`, so a later pr-fix opens only when every failing check was read.
+ *
+ * @summary A red PR head's failing checks were read once: each one's failure, or the reason it could not be read.
+ */
+export const PrCiFailureRead = z.object({
+  headSha: z.string().min(1),
+  checks: z.array(
+    z.union([
+      z.object({
+        name: z.string(),
+        url: z.string(),
+        failure: z.object({
+          job: z.string(),
+          step: z.string().nullable(),
+          command: z.string().nullable(),
+          annotations: z.array(z.object({ path: z.string(), line: z.number(), message: z.string() })),
+          excerpt: z.string().min(1),
+        }),
+      }),
+      z.object({ name: z.string(), url: z.string(), unread: z.string().min(1) }),
+    ]),
+  ),
+})
+
+/**
  * The project's CI finished on the PR's head: `green` (the `ci` step is done) or `red` (the PR then waits on a person).
  * `checks` are the ones read, by name, state and link; a check's `artifacts` are links to what it left on the CI platform.
  *
@@ -3332,6 +3360,7 @@ export const EVENTS = {
   PrCiFollowing,
   PrChecked,
   PrCiRerun,
+  PrCiFailureRead,
   PrOpened,
   BranchSynced,
   PrOutsideMerged,
@@ -3477,6 +3506,7 @@ export const EVENT_AT = {
   PrCiFollowing: ['outside'],
   PrChecked: ['outside'],
   PrCiRerun: ['outside'],
+  PrCiFailureRead: ['outside'],
   PrOpened: ['outside'],
   BranchSynced: ['outside'],
   PrOutsideMerged: ['outside'],

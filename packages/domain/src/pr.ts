@@ -85,6 +85,12 @@ export interface PrState {
   ciReruns: Readonly<
     Record<string, { readonly at: Date; readonly checks: readonly string[]; readonly refused: string | null }>
   >
+  /**
+   * The read of why the failing checks of a red head failed (`PrCiFailureRead`): the event for the latest head read.
+   * **`PrInProgress` keeps it** and `PrCiFollowing` clears it only for a different head, so a return through In progress
+   * or *Check again* on the same head does not read again. It holds one head: a head revisited after another is read again.
+   */
+  failureRead: PayloadOf<'PrCiFailureRead'> | null
   /** The latest `PrCiSkipped`: *no CI step*, and why. */
   ciSkipped: PayloadOf<'PrCiSkipped'> | null
   /** The steps recorded since the latest `PrInProgress`: a later pass through In progress starts empty. */
@@ -212,6 +218,7 @@ export const emptyPr: PrState = {
   checked: null,
   checks: null,
   ciReruns: {},
+  failureRead: null,
   ciSkipped: null,
   following: null,
   steps: [],
@@ -334,6 +341,7 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
         following: d.headSha,
         checked: null,
         checks: null,
+        failureRead: state.failureRead?.headSha === d.headSha ? state.failureRead : null,
         ciSkipped: null,
         pushedAt: d.headSha === state.lastPushed ? state.pushedAt : event.at,
         status: state.status === 'waiting' ? 'in-progress' : state.status,
@@ -408,6 +416,10 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
         ...at,
         ciReruns: { ...state.ciReruns, [d.headSha]: { at: event.at, checks: d.checks, refused: d.refused ?? null } },
       }
+    }
+    case 'PrCiFailureRead': {
+      const d = event.data as PayloadOf<'PrCiFailureRead'>
+      return { ...state, ...at, failureRead: d }
     }
     case 'PrChecked': {
       const d = event.data as PayloadOf<'PrChecked'>
@@ -1038,6 +1050,20 @@ export function ciRerunTransition(
   if (rerun.headSha !== state.following) return null
   if (state.ciReruns[rerun.headSha] !== undefined) return null
   return { type: 'PrCiRerun', actor: 'conductor', data: rerun }
+}
+
+/**
+ * The failing checks of a red head were read (0131 §6 item 2). **One per head**: nothing is appended while the state
+ * holds a read for this head, so a sweep, a restart or a *Check again* never reads the same head twice.
+ */
+export function ciFailureReadTransition(
+  state: PrState,
+  read: PayloadOf<'PrCiFailureRead'>,
+): ToAppend<PayloadOf<'PrCiFailureRead'>> | null {
+  if (!walking(state)) return null
+  if (read.headSha !== state.following) return null
+  if (state.failureRead?.headSha === read.headSha) return null
+  return { type: 'PrCiFailureRead', actor: 'conductor', data: read }
 }
 
 /**

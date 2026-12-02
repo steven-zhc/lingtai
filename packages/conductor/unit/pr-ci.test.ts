@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-import { type CiCheck, flakyOn, prStepRows, prStream, reducePr, ticketStream } from '@lingtai/domain'
+import { type CiCheck, type CiFailure, flakyOn, prStepRows, prStream, reducePr, ticketStream } from '@lingtai/domain'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import type { EventStore } from '@lingtai/event-store/store'
 import { type GitHub, GitHubFailed, type PullState } from '@lingtai/github'
@@ -11,7 +11,7 @@ import { recordPrInProgress, requestPrRetry } from '@lingtai/project'
  */
 import { submitPr } from '@lingtai/project/test/submit'
 import type { Recipe } from '@lingtai/recipe'
-import { Effect } from 'effect'
+import { Effect, Fiber } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -67,6 +67,9 @@ interface World {
   canRerun?: boolean
   rerunCalls?: (readonly CiCheck[])[]
   rerunFails?: string
+  /** A provider that can read logs: `failureOf` is this, and `failureCalls` counts what it was asked. */
+  failureOf?: (check: CiCheck) => Effect.Effect<CiFailure | null, Error>
+  failureCalls?: string[]
 }
 
 async function frozen(): Promise<EventStore> {
@@ -99,7 +102,15 @@ async function frozen(): Promise<EventStore> {
 
 const ports = (store: EventStore, w: World, recipe: Recipe): PrPorts => {
   const provider: CiProviderShape = {
-    capabilities: { trigger: 'on-push', canRerun: w.canRerun === true, canReadLogs: false },
+    capabilities: { trigger: 'on-push', canRerun: w.canRerun === true, canReadLogs: w.failureOf !== undefined },
+    ...(w.failureOf === undefined
+      ? {}
+      : {
+          failureOf: (c: CiCheck) => {
+            w.failureCalls?.push(c.name)
+            return w.failureOf!(c)
+          },
+        }),
     ...(w.canRerun === true
       ? {
           rerun: (checks: readonly CiCheck[]) => {
@@ -441,6 +452,86 @@ describe('a head that moves while it is observed', () => {
     })
     expect(calls.indexOf('fetch')).toBeLessThan(calls.indexOf('detect'))
     expect(w.observed).toBeGreaterThan(0)
+  })
+})
+
+describe('a red head is read once (0131 §6 item 2)', () => {
+  const withId = (name: string, state: CiCheck['state']): CiCheck => ({ ...check(name, state), id: `id-${name}` })
+  const failure: CiFailure = {
+    job: 'unit',
+    step: 'Run tests',
+    command: 'pnpm test',
+    annotations: [{ path: 'a.ts', line: 3, message: 'boom' }],
+    excerpt: 'FAIL a.ts',
+  }
+  const world = (checks: CiCheck[]): World => ({ ...aWorld(checks), failureCalls: [] })
+  const reads = async (store: EventStore) =>
+    (await store.read(prStream('lingtai', 1))).filter((e) => e.type === 'PrCiFailureRead')
+
+  it('two failing checks, one read and one 403: one event before the red PrChecked, the wait is ci-red', async () => {
+    const store = await frozen()
+    const w = world([withId('unit', 'failure'), withId('e2e', 'failure')])
+    w.failureOf = (c) =>
+      c.name === 'unit'
+        ? Effect.succeed(failure)
+        : Effect.fail(new Error('Resource not accessible by integration: the token needs the actions permission'))
+    const p = ports(store, w, recipeWith())
+    await serve(p)
+    const t = await types(store)
+    expect(t.slice(t.indexOf('PrCiFailureRead'))).toEqual(['PrCiFailureRead', 'PrChecked', 'PrWaiting'])
+    const [read] = await reads(store)
+    expect(read?.data).toEqual({
+      headSha: FROZEN,
+      checks: [
+        { name: 'unit', url: 'https://ci/unit', failure },
+        { name: 'e2e', url: 'https://ci/e2e', unread: expect.stringContaining('actions') },
+      ],
+    })
+    const s = reducePr(await store.read(prStream('lingtai', 1)))
+    expect(s.failureRead?.headSha).toBe(FROZEN)
+    expect(s.wait).toMatchObject({ step: 'ci', reason: 'ci-red' })
+
+    // A later sweep, *Check again* and a restarted conductor (a fresh serve over the same log) read nothing again.
+    await Effect.runPromise(
+      requestPrRetry({ project: 'lingtai', n: 1, mode: 'team', codeHost: 'github' }, { by: 'human:steven' }, store),
+    )
+    await serve(p)
+    await serve(ports(store, w, recipeWith()))
+    expect(w.failureCalls).toEqual(['unit', 'e2e'])
+    expect(await reads(store)).toHaveLength(1)
+  })
+
+  it('null from failureOf is unread, a provider that cannot read logs records every row unread', async () => {
+    const store = await frozen()
+    const w = world([withId('e2e', 'failure')])
+    w.failureOf = () => Effect.succeed(null)
+    await serve(ports(store, w, recipeWith()))
+    expect((await reads(store))[0]?.data).toMatchObject({ checks: [{ name: 'e2e', unread: 'no log for this check' }] })
+
+    const blind = await frozen()
+    await serve(ports(blind, world([withId('e2e', 'failure')]), recipeWith()))
+    expect((await reads(blind))[0]?.data).toMatchObject({
+      checks: [{ name: 'e2e', unread: 'this CI cannot read its logs' }],
+    })
+  })
+
+  it('a check over the time bound is unread with the time reason, and the next ones are not called', async () => {
+    const store = await frozen()
+    const w = world([withId('a', 'failure'), withId('b', 'failure'), withId('c', 'failure'), withId('d', 'failure')])
+    w.failureOf = () => Effect.never
+    const p = ports(store, w, recipeWith())
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(servePr(p, 'lingtai', 1, STEPS))
+        yield* Effect.yieldNow
+        yield* TestClock.adjust('10 minutes')
+        yield* Effect.yieldNow
+        yield* Fiber.await(fiber)
+      }).pipe(Effect.provide(TestClock.layer())),
+    )
+    const data = (await reads(store))[0]?.data as { checks: { name: string; unread?: string }[] }
+    expect(data.checks.map((c) => c.unread)).toEqual(Array(4).fill('not read: the time for reading ran out'))
+    expect(w.failureCalls).toEqual(['a', 'b', 'c'])
   })
 })
 
