@@ -2964,12 +2964,17 @@ export function recipeRow(f: ProjectFilter, dispatched: string, signedIn: readon
  */
 /**
  * An ACP agent runs unpriced: it reports tokens and no dollars, and names no
- * model, so `run.usd` and the day's ceiling do not see its runs. `info`, since
+ * model (except antigravity, which names its model), so the dollar limits do
+ * not see its runs (antigravity's day's spend counts with a fetched rate row, #1302). `info`, since
  * nothing a person does on the day makes it otherwise (a rate row plus a model
  * the agent never reports).
  */
 export function unpricedRow(project: string, agent: RuntimeId, recipe: Recipe, keys: readonly string[]): CheckResult {
   const ceiling = ceilingOf(recipe).run
+  const bound =
+    ceiling.turns === UNBOUNDED
+      ? `its ${ceiling.wall} wall time and has no turn limit`
+      : `its ${ceiling.turns}-turn limit and its ${ceiling.wall} wall time`
   return {
     name: `runtime: ${project} ${agent} unpriced`,
     project,
@@ -2977,10 +2982,9 @@ export function unpricedRow(project: string, agent: RuntimeId, recipe: Recipe, k
     title: `${project}: ${agent} runs unpriced`,
     detail:
       (agent === 'antigravity'
-        ? `${agent} reports tokens and no cost, but names its model: a fetched rate row lets the day ceiling count its spend, but run.usd never stops a run on it (an ACP run is bounded by turns and wall only) · `
-        : `${agent} reports tokens and no cost, and names no model: run.usd and the day ceiling do not count its runs · `) +
-      `bounded by turns ${ceiling.turns === UNBOUNDED ? 'unbounded' : ceiling.turns} and wall ${ceiling.wall} · ` +
-      `needed by ${keys.join(', ')}`,
+        ? `${agent}'s runs report tokens but no cost, though they name their model: with a fetched rate row the daily dollar limit counts their spend, but the per-run dollar limit never stops one, so each run is stopped only by ${bound}. `
+        : `${agent}'s runs report tokens but no cost or model, so the dollar limits do not count them: each run is stopped only by ${bound}. `) +
+      `Used at ${keys.join(', ')}.`,
   }
 }
 
