@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - apps/*
+  - e2e
 
 # pnpm blocks postinstall scripts by default. Prisma 8's CLI engine bundles
 # esbuild and workerd, both of which fetch a platform binary in postinstall;

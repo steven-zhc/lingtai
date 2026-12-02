@@ -342,6 +342,26 @@ the checkout's top level, default `.`), `env` (one-off values), `setup`, `start`
 (a path in the repository, run as `<path> <name> '<json>'`, so it must be executable) and `timeout` (default
 `120s`, for `setup` and for `ready`).
 
+This repository's own, in the conducting recipe:
+
+```yaml
+verify:
+  environments:
+    web:
+      runs-on: local
+      run: ai
+      env:
+        LINGTAI_HOME: '{tmp}/home'
+        LINGTAI_BOARD_PORT: '{port}'
+        LINGTAI_BOARD_HOST: 127.0.0.1
+        NEXT_TELEMETRY_DISABLED: '1'
+      setup: pnpm e2e:init
+      start: pnpm --filter @lingtai/board dev
+      ready: http://127.0.0.1:{port}/
+      seed: e2e/env/seed/index.ts
+      timeout: 180s # the board's first start on a tree with no `.next` took 61 s
+```
+
 - `lingtai verify run <script> --env <name>` gives the run a fresh `{tmp}` directory and a free `{port}`,
   expanded in `env` values, `setup`, `start` and `ready` (any other `{…}` is shell text), runs `setup`, starts
   `start` in a process group of its own, waits for `ready` to answer, runs, and stops the group: `SIGTERM`,

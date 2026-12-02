@@ -1,0 +1,120 @@
+// The named seeds: each states a history by calling the functions the conductor calls, never by appending
+// events. A record function that refuses answers `false` and writes nothing, so every call here turns a
+// refusal into a failure that names the seed, the call and the PR.
+import { landTicketEffect } from '@lingtai/conductor/ticket'
+import { ticketStream } from '@lingtai/domain'
+import type { EventStore } from '@lingtai/event-store'
+import {
+  readDraft,
+  recordPrClosed,
+  recordPrDraftOpened,
+  recordPrInProgress,
+  recordPrMerged,
+  registerProject,
+  requestPrSubmit,
+} from '@lingtai/project'
+import { Effect } from 'effect'
+
+/** What a seed is given: the store, and the one write that is not an event. */
+export interface SeedEnv {
+  readonly store: EventStore
+  /** Writes `{LINGTAI_HOME}/<project>/recipe.yml` with `mode: team`. */
+  readonly recipe: (project: string) => Effect.Effect<void, Error>
+}
+
+export type Seed = (args: never, env: SeedEnv) => Effect.Effect<void, Error>
+
+export const RECIPE = `version: 2
+mode: team
+branch: { main: main, personal: lingtai-base }
+source: { kinds: [feature], tickets: db }
+env: { plantAt: .env.local }
+runtime: { agent: claude-code }
+`
+
+const sha = (n: number, salt: string) => (salt + String(n)).padEnd(40, '0').slice(0, 40)
+
+const refused = (seed: string, call: string, project: string, n: number) =>
+  Effect.fail(new Error(`seed ${seed}: ${call} was refused for ${project} PR ${n}`))
+
+/** A registered team project with no PRs yet. */
+const project = (args: { project: string }, env: SeedEnv): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    const answer = yield* registerProject(
+      args.project,
+      { project: args.project, owner: null, base: 'main', configHash: 'seed', fromSha: 'seed' },
+      { store: env.store },
+    )
+    if (answer.kind !== 'registered') return yield* Effect.fail(new Error(`seed project: registerProject answered ${answer.kind}`))
+    yield* env.recipe(args.project)
+  })
+
+/** PRs that ended: each `merged` or `closed`, in the order of their numbers. */
+const prHistory = (
+  args: { project: string; merged?: number[]; closed?: number[] },
+  env: SeedEnv,
+): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    const p = args.project
+    const { store } = env
+    yield* project({ project: p }, env)
+    const all = [
+      ...(args.merged ?? []).map((n) => [n, 'merged'] as const),
+      ...(args.closed ?? []).map((n) => [n, 'closed'] as const),
+    ].sort((a, b) => a[0] - b[0])
+    for (const [n, how] of all) {
+      const issue = String(100 + n)
+      const mergeCommit = sha(n, 'c')
+      const head = sha(n, 'a')
+      yield* landTicketEffect(ticketStream(p, issue), { mergeCommit, base: 'lingtai-base', draft: { project: p } }, store)
+      const asked = yield* requestPrSubmit(p, 'team', 'github', 'human:seed', store)
+      if (asked.kind !== 'requested' || asked.n !== n) {
+        return yield* Effect.fail(
+          new Error(`seed prHistory: requestPrSubmit for ${p} answered ${JSON.stringify(asked)}, wanted PR ${n}`),
+        )
+      }
+      const frozen = yield* recordPrInProgress(
+        p,
+        n,
+        {
+          branch: 'lingtai-base',
+          main: 'main',
+          frozenSha: head,
+          prBranch: `lingtai-base-pr-${head.slice(0, 7)}`,
+          tickets: [{ ticket: issue, mergeCommit, title: `#${issue}` }],
+        },
+        store,
+      )
+      if (!frozen) return yield* refused('prHistory', 'recordPrInProgress', p, n)
+      const opened = yield* recordPrDraftOpened(
+        p,
+        n,
+        { number: n, nodeId: `PR_seed_${n}`, url: `https://example.invalid/${p}/pull/${n}`, found: 'opened' },
+        store,
+      )
+      if (!opened) return yield* refused('prHistory', 'recordPrDraftOpened', p, n)
+      const ended =
+        how === 'merged'
+          ? yield* recordPrMerged(p, n, { how: 'host', headSha: head, mergeSha: sha(n, 'd') }, store)
+          : yield* recordPrClosed(p, n, { headSha: head }, store)
+      if (!ended) return yield* refused('prHistory', how === 'merged' ? 'recordPrMerged' : 'recordPrClosed', p, n)
+    }
+    // Read back what the page will read, so a seed that left a half history fails here by name.
+    yield* readDraft(p, store)
+  })
+
+export const seeds: Record<string, Seed> = { project, prHistory } as Record<string, Seed>
+
+export const seedNames = (): string[] => Object.keys(seeds)
+
+/** The home the seed writes to: `LINGTAI_HOME` or a refusal. Unset resolves to the operator's own `~/.lingtai`. */
+export interface Refusal {
+  readonly refused: string
+}
+export function homeOf(env: Record<string, string | undefined>): string | Refusal {
+  const home = env.LINGTAI_HOME
+  if (home === undefined || home === '') {
+    return { refused: 'LINGTAI_HOME is not set; the seed never writes ~/.lingtai' }
+  }
+  return home
+}
