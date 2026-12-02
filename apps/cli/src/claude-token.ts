@@ -83,7 +83,7 @@ export const echoLine = (raw: string, shown: Set<string>): string | null => {
 }
 
 /** How the child ended: its code, or that there is no `claude` to run. Chunks go to `onChunk` as they arrive. */
-export type SetupTokenRun = { code: number | null } | { missing: true }
+export type SetupTokenRun = { code: number | null; signal?: string } | { missing: true }
 
 export interface ClaudeTokenWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
   /** Spawns `claude setup-token` with stdin and stderr inherited and stdout piped. */
@@ -95,6 +95,8 @@ export interface ClaudeTokenWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
   env: NodeJS.ProcessEnv
   /** Whether there is a terminal to ask at. */
   interactive: boolean
+  /** What stops the command when `claude setup-token` was ended by a signal; absent, that falls back to a paste. */
+  interrupted?: () => Error
 }
 
 /** `claude setup-token` over `node:child_process`; stdout is piped, which Claude Code 2.1.325 completes its sign-in with. */
@@ -103,10 +105,17 @@ export const liveSetupTokenRun = (): ClaudeTokenWorld['run'] => (onChunk) =>
     const child = spawn('claude', ['setup-token'], { stdio: ['inherit', 'pipe', 'inherit'] })
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => onChunk(chunk))
-    child.on('error', (err: NodeJS.ErrnoException) =>
-      resolve(err.code === 'ENOENT' ? { missing: true } : { code: null }),
+    // Ctrl+C reaches the child through the terminal; this process stays up to say what it leaves.
+    const hold = (): void => {}
+    process.on('SIGINT', hold)
+    const done = (run: SetupTokenRun): void => {
+      process.off('SIGINT', hold)
+      resolve(run)
+    }
+    child.on('error', (err: NodeJS.ErrnoException) => done(err.code === 'ENOENT' ? { missing: true } : { code: null }))
+    child.on('close', (code, signal) =>
+      done(signal !== null ? { code: null, signal } : code === 130 ? { code: null, signal: 'SIGINT' } : { code }),
     )
-    child.on('close', (code) => resolve({ code }))
   })
 
 /**
@@ -115,8 +124,8 @@ export const liveSetupTokenRun = (): ClaudeTokenWorld['run'] => (onChunk) =>
  * masked, so a token split across two chunks is never printed half unmasked.
  */
 export const takeFromSetupToken = (
-  world: Pick<ClaudeTokenWorld, 'run' | 'log'>,
-): Effect.Effect<{ token: Redacted.Redacted<string> } | { fallback: string }> =>
+  world: Pick<ClaudeTokenWorld, 'run' | 'log' | 'interrupted'>,
+): Effect.Effect<{ token: Redacted.Redacted<string> } | { fallback: string } | { interrupted: true }> =>
   Effect.promise(() => {
     const found: string[] = []
     const shown = new Set<string>()
@@ -132,14 +141,17 @@ export const takeFromSetupToken = (
       pending = parts.pop() ?? ''
       for (const part of parts) line(part)
     }
-    return world.run(onChunk).then((ended): { token: Redacted.Redacted<string> } | { fallback: string } => {
-      if (pending !== '') line(pending)
-      if ('missing' in ended) return { fallback: '`claude` is not on PATH' }
-      if (ended.code !== 0) return { fallback: '`claude setup-token` did not finish' }
-      if (found.length === 0) return { fallback: 'no token was in what `claude setup-token` printed' }
-      if (found.length > 1) return { fallback: 'more than one token was in what `claude setup-token` printed' }
-      return { token: Redacted.make(found[0]!) }
-    })
+    return world
+      .run(onChunk)
+      .then((ended): { token: Redacted.Redacted<string> } | { fallback: string } | { interrupted: true } => {
+        if (pending !== '') line(pending)
+        if ('missing' in ended) return { fallback: '`claude` is not on PATH' }
+        if (ended.signal !== undefined && world.interrupted !== undefined) return { interrupted: true }
+        if (ended.code !== 0) return { fallback: '`claude setup-token` did not finish' }
+        if (found.length === 0) return { fallback: 'no token was in what `claude setup-token` printed' }
+        if (found.length > 1) return { fallback: 'more than one token was in what `claude setup-token` printed' }
+        return { token: Redacted.make(found[0]!) }
+      })
   })
 
 /** The token from `claude setup-token`, else pasted at a hidden prompt; null is a skip (an empty answer). */
@@ -163,6 +175,7 @@ export const obtainClaudeToken = (
     }
     world.log('running `claude setup-token` — finish the sign-in in the browser')
     const taken = yield* takeFromSetupToken(world)
+    if ('interrupted' in taken) return yield* Effect.fail(world.interrupted!())
     if ('token' in taken) return taken.token
     world.log(`${taken.fallback} — paste the token instead (run \`claude setup-token\` in another terminal)`)
     const pasted = yield* Effect.tryPromise(() =>

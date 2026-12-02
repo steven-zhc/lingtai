@@ -13,6 +13,7 @@
  */
 import { join } from 'node:path'
 
+import { runnableEnv } from '@lingtai/agent-env'
 import { codexAuthEffect } from '@lingtai/agent/auth'
 import { stateDir } from '@lingtai/env'
 import { paint } from '@lingtai/env/colour'
@@ -28,13 +29,17 @@ import { Effect } from 'effect'
 import { claudeTokenFlow, liveSetupTokenRun, stateOf as claudeStateOf } from './claude-token.ts'
 import { codexLoginFlow, liveCodexLogin } from './codex-token.ts'
 import { copilotTokenFlow, stateOf as copilotStateOf } from './copilot-token.ts'
+import { stoppedAtQuestion } from './prompt.ts'
 import { questionEffect, type QuestionWorld } from './question.ts'
+
+/** What a flow is handed: a world whose `ask` names the command, and what stops it when its child is ended by a signal. */
+export type FlowWorld = Pick<QuestionWorld, 'ask' | 'log'> & { interrupted: () => Error }
 
 /** One runtime's credential: how to read it, and the flow that sets it. Neither is a `…Command`: the command asks *keep it?* first. */
 export interface CredentialPort {
   state: () => Effect.Effect<CredentialState>
   /** The flow, handed a world whose `ask` already names the command and says what is kept on a Ctrl+C. */
-  flow: (world: Pick<QuestionWorld, 'ask' | 'log'>) => Effect.Effect<unknown, unknown>
+  flow: (world: FlowWorld) => Effect.Effect<unknown, unknown>
 }
 
 export interface CredentialsWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
@@ -92,19 +97,30 @@ export const credentialsStep =
         // Two setups at once may both have offered; the one that is second finds it set.
         const now = yield* port.state()
         if (now !== 'missing' && now !== 'classic') continue
-        const asking: Pick<QuestionWorld, 'ask' | 'log'> = {
+        // A Ctrl+C — at one of the flow's questions or in its child — is the one failure that stops the step.
+        let stopped = false
+        const asking: FlowWorld = {
           log: world.log,
           ask: (prompt, shape) =>
-            world.ask(
-              prompt,
-              shape === undefined
-                ? shape
-                : {
-                    ...shape,
-                    command: shape.command ?? world.command,
-                    kept: shape.kept ?? keptFor(runtime),
-                  },
-            ),
+            world
+              .ask(
+                prompt,
+                shape === undefined
+                  ? shape
+                  : {
+                      ...shape,
+                      command: shape.command ?? world.command,
+                      kept: shape.kept ?? keptFor(runtime),
+                    },
+              )
+              .catch((err: unknown) => {
+                stopped = true
+                throw err
+              }),
+          interrupted: () => {
+            stopped = true
+            return new Error(stoppedAtQuestion({ kept: keptFor(runtime), command: world.command }))
+          },
         }
         world.log(paint.muted(REASON(runtime, now)))
         const answered = yield* questionEffect(asking, {
@@ -118,8 +134,26 @@ export const credentialsStep =
           command: world.command,
         })
         if ('refused' in answered || answered.answer !== 'yes') continue
-        // Success is the credential being set afterwards, which doctor reads; a failed flow has said why itself.
-        yield* port.flow(asking)
+        // The answer took as long as a person took to give it: another setup may have finished this sign-in meanwhile.
+        const still = yield* port.state()
+        if (still !== 'missing' && still !== 'classic') continue
+        // Success is the credential being set afterwards, which doctor reads; a failed flow has said why itself, and
+        // one that failed outright leaves the other runtimes and the card to go on.
+        yield* port
+          .flow(asking)
+          .pipe(
+            Effect.catch((err) =>
+              stopped
+                ? Effect.fail(err)
+                : Effect.sync(() =>
+                    world.log(
+                      paint.fail(
+                        `${NAME[runtime]} could not be set up: ${(err as Error)?.message || String(err)} — run \`${TOKEN_COMMAND[runtime]}\``,
+                      ),
+                    ),
+                  ),
+            ),
+          )
       }
     })
 
@@ -164,10 +198,8 @@ export const liveCredentialsStep = (
       },
       codex: {
         state: () =>
-          codexAuthEffect(
-            'codex',
-            Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string')),
-          ).pipe(
+          // The environment doctor asks in (`runnableEnv`, which has no `CODEX_HOME`), so both read one login.
+          codexAuthEffect('codex', runnableEnv({})).pipe(
             // `did-not-start` and `not-installed` are unknown, never signed out: doctor's runtime row speaks for them.
             // The empty sentence says nothing: the card has nothing to add to what the doctor row says.
             Effect.map((s): CredentialState =>
@@ -178,11 +210,7 @@ export const liveCredentialsStep = (
           codexLoginFlow({
             ...w,
             interactive: base.interactive,
-            status: () =>
-              codexAuthEffect(
-                'codex',
-                Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === 'string')),
-              ),
+            status: () => codexAuthEffect('codex', runnableEnv({})),
             login: liveCodexLogin,
           }),
       },
