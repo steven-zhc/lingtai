@@ -235,6 +235,24 @@ describe('a local add offers the credentials once the recipe is written and the 
     expect(text.indexOf('<offer>')).toBeLessThan(text.indexOf('add  repo'))
   })
 
+  it('probes the runtimes again for the card only when a credential flow ran', async () => {
+    const probes = async (ran: boolean | undefined) => {
+      const { world } = ttyHarness()
+      const runtimes = world.project.runtimes
+      let n = 0
+      world.project.runtimes = () => {
+        n++
+        return runtimes()
+      }
+      world.project.credentials = () => Effect.succeed(ran)
+      expect(await addFlow(flagsFromArgv(['--mode', 'solo']), world)).toBe(0)
+      return n
+    }
+    const without = await probes(false)
+    expect(await probes(undefined)).toBe(without)
+    expect(await probes(true)).toBe(without + 1)
+  })
+
   it('a Ctrl+C in the offer keeps the recipe and the registration, and the add stops with that error', async () => {
     const { world } = ttyHarness()
     let registered = 0

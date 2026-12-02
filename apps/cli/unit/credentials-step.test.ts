@@ -2,6 +2,8 @@ import type { CredentialRuntime, CredentialState } from '@lingtai/setup'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { claudeTokenFlow } from '../src/claude-token.ts'
+import { codexLoginFlow } from '../src/codex-token.ts'
 import { type CredentialsWorld, credentialsStep } from '../src/credentials-step.ts'
 
 const recipe = (agent: string, sandbox: boolean, steps: Record<string, unknown[]> = {}) =>
@@ -15,6 +17,7 @@ function world(
     answers?: Record<string, string>
     afterFlow?: Partial<Record<CredentialRuntime, CredentialState>>
     interruptIn?: CredentialRuntime
+    failIn?: CredentialRuntime
   } = {},
 ) {
   const states = { ...initial }
@@ -39,10 +42,11 @@ function world(
               events.push(`read ${r}`)
               return states[r] ?? 'set'
             }),
-          flow: () =>
+          flow: (fw: { interrupted: () => Error }) =>
             Effect.gen(function* () {
               events.push(`flow ${r}`)
-              if (opts.interruptIn === r) return yield* Effect.fail(new Error('interrupted'))
+              if (opts.interruptIn === r) return yield* Effect.fail(fw.interrupted())
+              if (opts.failIn === r) return yield* Effect.fail(new Error('boom'))
               if (opts.afterFlow?.[r] !== undefined) states[r] = opts.afterFlow[r]!
             }),
         },
@@ -54,7 +58,7 @@ function world(
 
 const flowsRun = (events: string[]) => events.filter((e) => e.startsWith('flow '))
 const asks = (events: string[]) => events.filter((e) => e.startsWith('ask: '))
-const go = (e: Effect.Effect<void, unknown>) => Effect.runPromise(e)
+const go = (e: Effect.Effect<boolean, unknown>) => Effect.runPromise(e)
 
 describe('the credentials step (#1613)', () => {
   it('offers each missing credential once, in runtimesOf order, and runs the flow on the default yes', async () => {
@@ -162,7 +166,75 @@ describe('the credentials step (#1613)', () => {
     const x = world({ copilot: 'missing', codex: 'missing' }, { interruptIn: 'copilot' })
     await expect(
       go(credentialsStep(x.w)(recipe('copilot', true, { build: [{ agent: 'codex' }] }), {})),
-    ).rejects.toThrow('interrupted')
+    ).rejects.toThrow(/lingtai token copilot/)
     expect(asks(x.events)).toHaveLength(1)
+  })
+
+  it('a flow that fails with an Effect error leaves the later runtimes offered and the step finishing', async () => {
+    const x = world({ copilot: 'missing', codex: 'missing' }, { failIn: 'copilot' })
+    const ran = await go(credentialsStep(x.w)(recipe('copilot', true, { build: [{ agent: 'codex' }] }), {}))
+    expect(ran).toBe(true)
+    expect(flowsRun(x.events)).toEqual(['flow copilot', 'flow codex'])
+    expect(x.events.some((e) => e.includes('could not be set up: boom') && e.includes('lingtai token copilot'))).toBe(
+      true,
+    )
+  })
+
+  it('rechecks after the answer, so a sign-in finished during the question starts no flow', async () => {
+    const x = world({ copilot: 'missing' })
+    let answered = false
+    x.w.ports.copilot = {
+      ...x.w.ports.copilot,
+      state: () => Effect.sync(() => (answered ? 'set' : 'missing')),
+    }
+    const ask = x.w.ask
+    x.w.ask = (prompt, shape) => {
+      // Another terminal finishes its sign-in while this one waits for the answer.
+      answered = true
+      return ask(prompt, shape)
+    }
+    const ran = await go(credentialsStep(x.w)(recipe('copilot', true), {}))
+    expect(ran).toBe(false)
+    expect(flowsRun(x.events)).toEqual([])
+  })
+
+  it('answers whether a flow ran', async () => {
+    expect(await go(credentialsStep(world({ copilot: 'set' }).w)(recipe('copilot', true), {}))).toBe(false)
+    expect(await go(credentialsStep(world({ copilot: 'missing' }).w)(recipe('copilot', true), {}))).toBe(true)
+  })
+})
+
+describe('a child ended by a signal is an interrupt, not a failed flow (#1613)', () => {
+  const log: string[] = []
+  const fake = {
+    ask: () => Promise.resolve(''),
+    log: (l: string) => void log.push(l),
+    interactive: true,
+    status: () => Effect.succeed({ state: 'signed-out' as const, detail: '' }),
+    login: () => Promise.resolve({ code: null, signal: 'SIGINT' }),
+  }
+  it('Codex: with an interrupt handed in the flow fails with it; without one it is an ordinary failure', async () => {
+    await expect(
+      Effect.runPromise(codexLoginFlow({ ...fake, interrupted: () => new Error('stopped') })),
+    ).rejects.toThrow('stopped')
+    expect(await Effect.runPromise(codexLoginFlow(fake))).toBe(1)
+  })
+  it('Claude: the signal fails the flow instead of falling back to a paste prompt', async () => {
+    let asked = 0
+    const w = {
+      ask: () => {
+        asked++
+        return Promise.resolve('')
+      },
+      log: () => {},
+      run: () => Promise.resolve({ code: null, signal: 'SIGINT' }),
+      machine: {} as never,
+      path: '/x/config.yml',
+      env: {},
+      interactive: true,
+      interrupted: () => new Error('stopped'),
+    }
+    await expect(Effect.runPromise(claudeTokenFlow(w))).rejects.toThrow('stopped')
+    expect(asked).toBe(0)
   })
 })
