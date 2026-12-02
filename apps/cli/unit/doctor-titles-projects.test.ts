@@ -218,6 +218,26 @@ describe('per-project rows through declaredEnvironment', () => {
     expect(row.detail).not.toContain('signed in yourself')
   })
 
+  it('a signed-out codex runtime names lingtai token codex; did-not-start codex and signed-out claude-code name nothing', async () => {
+    const fixOf = async (agent: string, probe: object) => {
+      const rt = {
+        capabilities: { id: agent, enforces: ['wall'] },
+        checkAuth: async () => ({ loggedIn: false, method: null, detail: 'x', ...probe }),
+      } as never
+      const rows = await Effect.runPromise(
+        declaredEnvironment({}, () => Effect.succeed([state]), {
+          recipe: recipeOf(RECIPE.replace('agent: claude-code', `agent: ${agent}`)),
+          agentEnv: agentEnv([]),
+          runtimes: (() => [rt]) as never,
+        }),
+      )
+      return rows.find((r) => r.name === 'runtime: alpha signed in')!.fix
+    }
+    expect(await fixOf('codex', { state: 'signed-out' })).toBe('lingtai token codex')
+    expect(await fixOf('codex', { state: 'did-not-start' })).toBeUndefined()
+    expect(await fixOf('claude-code', { state: 'signed-out' })).toBeUndefined()
+  })
+
   it('env: an unreadable environment is titled and has no fix', async () => {
     const rows = await Effect.runPromise(
       declaredEnvironment({}, () => Effect.succeed([state]), {
@@ -254,7 +274,7 @@ describe('per-project rows through declaredEnvironment', () => {
     for (const row of rows) expect(row.project, row.name).toBe('alpha')
   })
 
-  it('runtime and steps signed-in rows are titled and carry no fix', async () => {
+  it('runtime and steps signed-in rows are titled, and only the signed-out codex one carries a fix', async () => {
     const recipe = recipeOf(RECIPE.replace('steps: {}', 'steps: { review: [{ name: x, prompt: y, agent: codex }] }'))
     const rows = await Effect.runPromise(
       declaredEnvironment({}, () => Effect.succeed([state]), {
@@ -268,7 +288,7 @@ describe('per-project rows through declaredEnvironment', () => {
     for (const row of signed) {
       expect(row.status).toBe('fail')
       PLAIN(row.title)
-      expect(row.fix).toBeUndefined()
+      expect(row.fix).toBe(row.name.includes('codex') ? 'lingtai token codex' : undefined)
       expect(firstLine(row)).not.toContain('needed by')
     }
     expect(signed[0]!.title).not.toBe(signed[1]!.title)
@@ -322,7 +342,7 @@ describe('per-project rows through declaredEnvironment', () => {
       const row = rows.find((r) => r.name === name)!
       expect(row.status).not.toBe('ok')
       PLAIN(row.title)
-      expect(row.fix).toBeUndefined()
+      expect(row.fix).toBe(name === 'triage: alpha signed in' ? 'lingtai token codex' : undefined)
     }
   })
 
