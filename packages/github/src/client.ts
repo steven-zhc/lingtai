@@ -19,6 +19,7 @@ import {
   type Installation,
   NotInstalledError,
   githubJson,
+  githubText,
   forgetAuthEntry,
   installationOf,
   tokenSourceOf,
@@ -168,6 +169,10 @@ export interface PullState {
 
 /** One check run on a commit, by the fields read (#1339). `conclusion` is null until it completes. */
 export interface CheckRun {
+  /** The check run's id. For a GitHub Actions check run it is the job's id (#1609). */
+  readonly id: number
+  /** The App that reported it (`app.slug`, `github-actions` for Actions); null when GitHub sent none. */
+  readonly app: string | null
   readonly name: string
   readonly status: string
   readonly conclusion: string | null
@@ -176,6 +181,24 @@ export interface CheckRun {
   readonly detailsUrl: string
   readonly startedAt: string | null
   readonly completedAt: string | null
+}
+
+/** One job of a workflow run (#1609), by the fields read. */
+export interface JobRun {
+  readonly id: number
+  readonly runId: number
+  readonly name: string
+  readonly conclusion: string | null
+  readonly steps: readonly { readonly number: number; readonly name: string; readonly conclusion: string | null }[]
+}
+
+/** One annotation on a check run (#1609). */
+export interface CheckAnnotation {
+  readonly path: string
+  readonly startLine: number
+  readonly level: string
+  readonly title: string
+  readonly message: string
 }
 
 /** The combined commit status, by the fields read: `total` is `total_count`, so 0 is *no statuses*, never *pending*. */
@@ -365,6 +388,21 @@ export interface GitHub {
    * `PermissionDenied` naming `checks`. A failed read is a failure, never *no checks*.
    */
   checkRunsAt(sha: string): E<readonly CheckRun[]>
+
+  /**
+   * A workflow job, its steps and their conclusions (#1609). Needs the App's `actions` permission at `read`, which 0.16
+   * does not ask for (#1632 adds it): until then a 403 is `PermissionDenied` naming `actions`. Bounded at 60 s per attempt.
+   */
+  job(id: number): E<JobRun>
+
+  /** A check run's annotations, the first 50 (#1609). Needs `checks: read`; a 403 names `checks`. Bounded at 60 s. */
+  annotations(checkRunId: number): E<readonly CheckAnnotation[]>
+
+  /**
+   * A job's log as text (#1609), read through the logs redirect with no token on the second hop. A 403 names `actions`;
+   * 404 and 410 (expired or deleted) fail with their status; over 32 MiB fails. Never an empty answer for a failed read.
+   */
+  jobLog(id: number): E<string>
 
   /** The commit's combined status, read for `total_count` and each status. A 403 names `statuses`. */
   combinedStatusAt(sha: string): E<CombinedStatus>
@@ -745,6 +783,9 @@ const isRateLimited = (err: GitHubFailed): boolean =>
  */
 export const MIN_RATE_LIMIT_WAIT = Duration.minutes(1)
 
+/** One attempt of a job, annotation or log read (#1609); a wait for a rate limit is outside it. */
+const READ_TIMEOUT = Duration.seconds(60)
+
 export const makeGitHub = (
   options: Omit<CreateClientOptions, 'signal'>,
 ): Effect.Effect<GitHub, GitHubFailed | NotInstalledError> =>
@@ -803,6 +844,22 @@ export const makeGitHub = (
           ),
         )
 
+      /** One attempt bounded at 60 s, inside the rate-limit lock so a wait for a limit is not counted as a timeout. */
+      const bounded = <T>(path: string, call: (t: string) => E<T>): E<T> =>
+        locking(
+          Effect.tapError(
+            // The token's acquisition is inside the bound: a stalled access_tokens request times out too.
+            Effect.timeoutOrElse(
+              Effect.flatMap(token, (t) => call(t)),
+              {
+                duration: READ_TIMEOUT,
+                orElse: () => Effect.fail(new GitHubFailed(0, path, 'timed out')),
+              },
+            ),
+            (err) => (err.status === 401 ? Effect.sync(forget) : Effect.void),
+          ),
+        )
+
       const repoPath = `/repos/${owner}/${repo}`
 
       /** The internal id of an issue in this repository. A 404 fails: there is no such issue to link. */
@@ -831,6 +888,14 @@ export const makeGitHub = (
 
       /** A 403 that is a missing `checks` or `statuses` permission is `PermissionDenied`; a rate limit is passed on. */
       const asChecksCall = <A>(permission: 'checks' | 'statuses', call: E<A>): E<A> =>
+        Effect.catchIf(
+          call,
+          (err) => err.status === 403 && !isRateLimited(err),
+          (err) => Effect.fail(new PermissionDenied(err, permission, 'read', isGh(auth) ? 'gh' : 'app')),
+        )
+
+      /** A 403 that is a missing `actions` or `checks` permission at `read` is `PermissionDenied`; a rate limit is passed on. */
+      const asReadCall = <A>(permission: 'actions' | 'checks', call: E<A>): E<A> =>
         Effect.catchIf(
           call,
           (err) => err.status === 403 && !isRateLimited(err),
@@ -1134,7 +1199,13 @@ export const makeGitHub = (
               if (typeof r['name'] !== 'string' || typeof r['status'] !== 'string') {
                 return yield* new GitHubFailed(0, path, `a check run at ${sha} has no name or status`)
               }
+              if (typeof r['id'] !== 'number') {
+                return yield* new GitHubFailed(0, path, `a check run at ${sha} has no numeric id`)
+              }
+              const appSlug = (r['app'] as { slug?: unknown } | null | undefined)?.slug
               out.push({
+                id: r['id'],
+                app: typeof appSlug === 'string' ? appSlug : null,
                 name: r['name'],
                 status: r['status'],
                 conclusion: typeof r['conclusion'] === 'string' ? r['conclusion'] : null,
@@ -1149,6 +1220,55 @@ export const makeGitHub = (
               return yield* new GitHubFailed(0, path, `more than ${LINK_PAGES * 100} check runs at ${sha}`)
             }
           }
+        }),
+
+        job: Effect.fn('github.job')(function* (id: number) {
+          const path = `${repoPath}/actions/jobs/${id}`
+          const raw = yield* asReadCall(
+            'actions',
+            bounded<Record<string, unknown>>(path, (t) => githubJson('GET', path, t)),
+          )
+          if (typeof raw['id'] !== 'number' || typeof raw['name'] !== 'string' || !Array.isArray(raw['steps'])) {
+            return yield* new GitHubFailed(0, path, `the answer for job ${id} is not a job`)
+          }
+          return {
+            id: raw['id'],
+            runId: typeof raw['run_id'] === 'number' ? raw['run_id'] : 0,
+            name: raw['name'],
+            conclusion: typeof raw['conclusion'] === 'string' ? raw['conclusion'] : null,
+            steps: (raw['steps'] as Record<string, unknown>[]).map((st) => ({
+              number: typeof st['number'] === 'number' ? st['number'] : 0,
+              name: typeof st['name'] === 'string' ? st['name'] : '',
+              conclusion: typeof st['conclusion'] === 'string' ? st['conclusion'] : null,
+            })),
+          } satisfies JobRun
+        }),
+
+        annotations: Effect.fn('github.annotations')(function* (checkRunId: number) {
+          // One page, the endpoint's maximum: an excerpt under a cap, never a listing read as complete.
+          const path = `${repoPath}/check-runs/${checkRunId}/annotations?per_page=50`
+          const raw = yield* asReadCall(
+            'checks',
+            bounded<unknown>(path, (t) => githubJson('GET', path, t)),
+          )
+          if (!Array.isArray(raw)) {
+            return yield* new GitHubFailed(0, path, `the answer for the annotations of ${checkRunId} is not a list`)
+          }
+          return (raw as Record<string, unknown>[]).map((a): CheckAnnotation => ({
+            path: typeof a['path'] === 'string' ? a['path'] : '',
+            startLine: typeof a['start_line'] === 'number' ? a['start_line'] : 0,
+            level: typeof a['annotation_level'] === 'string' ? a['annotation_level'] : '',
+            title: typeof a['title'] === 'string' ? a['title'] : '',
+            message: typeof a['message'] === 'string' ? a['message'] : '',
+          }))
+        }),
+
+        jobLog: Effect.fn('github.jobLog')(function* (id: number) {
+          const path = `${repoPath}/actions/jobs/${id}/logs`
+          return yield* asReadCall(
+            'actions',
+            bounded<string>(path, (t) => githubText(path, t)),
+          )
         }),
 
         combinedStatusAt: Effect.fn('github.combinedStatusAt')(function* (sha: string) {

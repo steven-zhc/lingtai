@@ -2,12 +2,18 @@
  * The `github-actions` adapter of `CiProvider` (#1339): two reads on the `GitHub` Effect face for `observe`, and the
  * workflow files at the PR's head for `detect`. It decides nothing — the verdict is `ciVerdict`'s.
  */
-import type { CiCheck, CiCheckState } from '@lingtai/domain'
+import type { CiCheck, CiCheckState, CiFailure } from '@lingtai/domain'
 import type { CheckRun, GitHub } from '@lingtai/github'
 import { Effect } from 'effect'
 import { parse as parseYaml } from 'yaml'
 
+import { MAX_EXCERPT_CHARS, failureOfLog } from './ci-failure-log.ts'
 import type { CiProviderShape } from './ci.ts'
+
+const MAX_ANNOTATION_CHARS = 1000
+const MAX_COMMAND_CHARS = 401
+const MAX_NAME_CHARS = 200
+const cut = (s: string): string => (s.length > MAX_NAME_CHARS ? `${s.slice(0, MAX_NAME_CHARS)}…` : s)
 
 export interface GithubActionsDeps {
   readonly github: GitHub
@@ -67,7 +73,7 @@ export function runsOnPullRequest(source: string): boolean {
 export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape {
   const { github, git } = deps
   return {
-    capabilities: { trigger: 'on-push', canRerun: false, canReadLogs: false },
+    capabilities: { trigger: 'on-push', canRerun: false, canReadLogs: true },
     detect: (head) =>
       Effect.gen(function* () {
         const listed = yield* git(['ls-tree', '-z', '--name-only', head.sha, '.github/workflows/'])
@@ -91,12 +97,16 @@ export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape 
         const runs = yield* github.checkRunsAt(sha)
         const combined = yield* github.combinedStatusAt(sha)
         const checks: CiCheck[] = runs.map((r) => ({
+          // A GitHub Actions check run's id is its job's id; another App's check run has no job to read.
+          ...(r.app === 'github-actions' ? { id: String(r.id) } : {}),
           name: r.name,
           state: checkRunState(r),
           url: r.url,
           startedAt: asDate(r.startedAt),
           endedAt: asDate(r.completedAt),
-          // Listing a run's uploaded artifacts needs `actions: read`, which 0.16 does not ask for: the check's `details_url` as its log link only.
+          // Listing a run's uploaded artifacts, and reading a job and its log, need the App's `actions` permission, which
+          // 0.16 does not ask for: reading is #1609 and re-running is #1632, which adds `actions: write` with its code.
+          // Until then the check's `details_url` is its log link only.
           artifacts: r.detailsUrl === '' ? [] : [{ kind: 'log' as const, name: 'log', url: r.detailsUrl }],
         }))
         // `total_count: 0` is *no statuses*: the combined state reads `pending` then, and that is not a check.
@@ -106,6 +116,39 @@ export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape 
           }
         }
         return { checks }
+      }),
+    failureOf: (check) =>
+      Effect.gen(function* () {
+        if (check.id === undefined) return null // no log for this check
+        const id = Number(check.id)
+        const job = yield* github.job(id)
+        const failed = job.steps.find((s) => s.conclusion === 'failure') ?? null
+        const wanted = (yield* github.annotations(id))
+          .filter((a) => !a.message.startsWith('Process completed with exit code'))
+          // GitHub's own notices on the workflow files (a deprecated runtime); a warning on a file of the project is its own.
+          .filter((a) => !(a.level === 'warning' && a.path === '.github'))
+        // One check's answer is at most 4 000 characters in all: annotations take at most 1 000 of them, the excerpt the rest.
+        const annotations: { path: string; line: number; message: string }[] = []
+        let used = 0
+        for (const a of wanted) {
+          const message = a.message.length > 300 ? `${a.message.slice(0, 300)}…` : a.message
+          if (used + a.path.length + message.length > MAX_ANNOTATION_CHARS) break
+          used += a.path.length + message.length
+          annotations.push({ path: a.path, line: a.startLine, message })
+        }
+        // The command is a log line, cut at 400 characters (+ the cut mark): reserved before the excerpt is known.
+        const jobName = cut(job.name)
+        const stepName = failed === null ? null : cut(failed.name)
+        const fixed = jobName.length + (stepName?.length ?? 0) + MAX_COMMAND_CHARS
+        const read = failureOfLog(yield* github.jobLog(id), stepName, Math.max(1, MAX_EXCERPT_CHARS - used - fixed))
+        if (read.excerpt === '') return yield* Effect.fail(new Error(`the log of job ${id} was empty`))
+        return {
+          job: jobName,
+          step: stepName,
+          command: read.command,
+          annotations,
+          excerpt: read.excerpt,
+        } satisfies CiFailure
       }),
   }
 }

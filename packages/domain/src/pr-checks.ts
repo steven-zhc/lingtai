@@ -24,12 +24,23 @@ export interface CiArtifact {
 
 /** One check on a commit, as any provider reports it. */
 export interface CiCheck {
+  /** Opaque, the provider's own handle for reading why it failed (#1609); absent when there is nothing to read. */
+  readonly id?: string | undefined
   readonly name: string
   readonly state: CiCheckState
   readonly url: string
   readonly startedAt?: Date | undefined
   readonly endedAt?: Date | undefined
   readonly artifacts?: readonly CiArtifact[] | undefined
+}
+
+/** Why a check failed (#1609): the job, its failed step and command, the annotations, and an excerpt of the log. Never persisted. */
+export interface CiFailure {
+  readonly job: string
+  readonly step: string | null
+  readonly command: string | null
+  readonly annotations: readonly { readonly path: string; readonly line: number; readonly message: string }[]
+  readonly excerpt: string
 }
 
 export interface CiFailing {
