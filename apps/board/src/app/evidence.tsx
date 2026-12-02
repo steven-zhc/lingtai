@@ -24,6 +24,7 @@ import Link from 'next/link'
 import { useState, useTransition } from 'react'
 
 import type { DiffFile } from '@/lib/diff'
+import type { AttemptProgress } from '@/lib/progress'
 
 import { loadDiff } from './actions.ts'
 
@@ -97,38 +98,130 @@ function lineClass(line: string): string {
   return ''
 }
 
-export function Evidence({ steps }: { steps: StepEvidence[] }) {
-  const interesting = steps.filter((g) => g.evidence || g.findings.length > 0)
+/** The states that have a sentence a reader needs, whether or not the step has evidence of its own. */
+const SAYS = new Set(['failed', 'did-not-finish', 'asked', 'never-ran', 'waived'])
 
+/** The last non-empty line: a build's evidence is a log tail, and its end is the failure. */
+function lastLine(text: string): string {
+  const lines = text.split('\n').filter((l) => l.trim() !== '')
+  return lines[lines.length - 1] ?? ''
+}
+
+const SEVERITY_ORDER = ['blocking', 'major', 'minor']
+
+/** What a step's verdicts say together. A verdict is keyed `step:action` (`review:review`, `proposed:conductor:judge`), so a step may hold several. */
+interface StepSays {
+  state: string
+  stale: boolean
+  evidence: string | null
+  findings: StepEvidence['findings']
+}
+
+const stepOf = (verdictName: string): string => verdictName.split(':')[0] ?? verdictName
+
+function saysOf(verdicts: readonly StepEvidence[]): Map<string, StepSays> {
+  const out = new Map<string, StepSays>()
+  for (const v of verdicts) {
+    const name = stepOf(v.step)
+    const prev = out.get(name)
+    out.set(name, {
+      state: v.state,
+      stale: (prev?.stale ?? false) || v.stale,
+      evidence: [prev?.evidence, v.evidence].filter(Boolean).join('\n') || null,
+      findings: [...(prev?.findings ?? []), ...v.findings],
+    })
+  }
+  return out
+}
+
+function oneLine(g: StepSays | undefined, state: string): string {
+  if (g !== undefined && g.findings.length > 0) {
+    const worst = [...g.findings].sort(
+      (a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity),
+    )[0]
+    return `${g.findings.length} finding${g.findings.length === 1 ? '' : 's'}${worst ? `, worst ${worst.severity}` : ''}${g.stale ? ' · about an earlier commit' : ''}`
+  }
+  if (g?.evidence) return lastLine(g.evidence)
+  return state
+}
+
+/**
+ * Which steps get a row, and which passed with nothing to say, in pass order
+ * (#1655). `skipped` and `pending` are the rail's to say.
+ */
+export function silentSteps(
+  verdicts: readonly StepEvidence[],
+  progress: AttemptProgress | null,
+): { rows: string[]; silent: string[] } {
+  const by = saysOf(verdicts)
+  const rows: string[] = []
+  const silent: string[] = []
+  const names = progress === null ? [...by.keys()] : progress.steps.map((p) => p.step as string)
+  for (const name of names) {
+    const g = by.get(name)
+    const st = progress?.steps.find((p) => p.step === name)?.state ?? g?.state ?? ''
+    if ((g !== undefined && (g.evidence || g.findings.length > 0)) || SAYS.has(st)) rows.push(name)
+    else if (st === 'passed') silent.push(name)
+  }
+  return { rows, silent }
+}
+
+/**
+ * One row per step that has something to say — its name, one line, its actions
+ * as chips — the refusing step open and the rest closed (#1655, 0118 §2).
+ * `open` names that step; at most one row carries it.
+ */
+export function StepRows({
+  verdicts,
+  progress,
+  open = null,
+}: {
+  verdicts: readonly StepEvidence[]
+  progress: AttemptProgress | null
+  open?: string | null
+}) {
+  const { rows, silent } = silentSteps(verdicts, progress)
+  const by = saysOf(verdicts)
   return (
-    <div className="evidence">
-      {interesting.map((g) => (
-        <details key={g.step} className="gdetail">
-          <summary>
-            <span className={`pill ${g.state === 'passed' ? 'pass' : g.state === 'failed' ? 'fail' : 'hold'}`}>
-              {g.step}
-            </span>
-            <span className="gsum">
-              {g.findings.length > 0 ? `${g.findings.length} finding${g.findings.length === 1 ? '' : 's'}` : g.state}
-              {g.stale ? ' · about an earlier commit' : ''}
-            </span>
-          </summary>
-          {g.findings.length > 0 ? <Findings findings={g.findings} /> : null}
-          {/* The way into the backlog (#137), and here rather than on the bar:
-              a minor is a batch a person works when they choose to, which is
-              neither question the bar answers (the-bar.md). So it is offered
-              where a minor is read — on a gate that passed with one. */}
-          {g.state === 'passed' && g.findings.some((f) => f.severity === 'minor') ? (
-            <p className="note">
-              A passing step's minors wait in the <Link href="/backlog">backlog</Link>, to be opened as an issue or
-              declined.
-            </p>
-          ) : null}
-          {/* The log tail for a build, the matched files for a `watch` hold, the
-              question for a human gate. Whatever the gate had to say. */}
-          {g.evidence ? <pre className="gevidence">{g.evidence}</pre> : null}
-        </details>
-      ))}
+    <div className="steprows">
+      {rows.map((name) => {
+        const g = by.get(name)
+        const p = progress?.steps.find((x) => x.step === name)
+        const state = p?.state ?? g?.state ?? ''
+        const chips = progress === null || progress.planKnown === false ? [] : (p?.actions ?? [])
+        const tone = state === 'passed' ? 'pass' : state === 'failed' ? 'fail' : 'hold'
+        return (
+          <details key={name} className="srow" open={open === name}>
+            <summary>
+              <span className={`n ${tone}`}>{name}</span>
+              <span className="said1">{oneLine(g, state)}</span>
+              {chips.length === 0 ? null : (
+                <span className="chips2">
+                  {chips.map((c) => (
+                    <span key={c.name} className={`c2${c.state === 'failed' ? ' fail' : ''}`}>
+                      {c.name}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </summary>
+            {g !== undefined && g.findings.length > 0 ? <Findings findings={g.findings} /> : null}
+            {/* The way into the backlog (#137), and here rather than on the bar:
+                a minor is a batch a person works when they choose to. So it is
+                offered where a minor is read — on a gate that passed with one. */}
+            {g !== undefined && g.state === 'passed' && g.findings.some((f) => f.severity === 'minor') ? (
+              <p className="note">
+                A passing step&apos;s minors wait in the <Link href="/backlog">backlog</Link>, to be opened as an issue
+                or declined.
+              </p>
+            ) : null}
+            {/* The log tail for a build, the matched files for a `watch` hold, the
+                question for a human gate. Whatever the gate had to say. */}
+            {g?.evidence ? <pre className="gevidence">{g.evidence}</pre> : null}
+          </details>
+        )
+      })}
+      {silent.length === 0 ? null : <p className="silent">{silent.join(', ')} passed with nothing to say</p>}
     </div>
   )
 }

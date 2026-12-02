@@ -109,6 +109,7 @@ import { mirrorBranchSha, mirrorPathFor, refSha } from '@lingtai/repo'
 import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { cache } from 'react'
 
+import { previousOf, type PreviousAttempt } from './attempt-why.ts'
 import {
   emptyIfUnbuilt,
   compareUrl,
@@ -2665,6 +2666,8 @@ export interface AttemptTabDetail {
   taskId: string
   project: string
   run: AttemptView
+  /** The attempt before this one, for the line's *why* clause (#1655); null for the first. */
+  previous?: PreviousAttempt | null
   /** The folded standing — `diagnosis`, `saidBy`, `deciding` and `state` are all the tab reads. */
   standing: StandingView
   /** This attempt's stream, as history rows. */
@@ -2759,6 +2762,7 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
     taskId,
     project: project ?? '',
     run: recipe ? { ...run, recipe } : run,
+    previous: previousOf(runs[n - 2]),
     standing,
     events,
     promptShown,

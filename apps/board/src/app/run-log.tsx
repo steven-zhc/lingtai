@@ -39,8 +39,6 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 
 import { openFor, saidLast, tailRule } from '@/lib/said'
 
-import { useLatch } from './latch.tsx'
-
 /**
  * How much of one log is held in the browser.
  *
@@ -276,33 +274,11 @@ export function useLogTail(
   return { lines, state: reported(state, awaited, misses), writing }
 }
 
-export function RunLog({
-  runId,
-  live = false,
-  className = 'alog',
-}: {
-  runId: string
-  /**
-   * Whether this attempt is still going, in which case the log opens with it.
-   *
-   * Decided by the page from the reducer — `run.outcome.state` — and not asked of
-   * this component, which knows about a file and never about a run (0034 §8).
-   */
-  live?: boolean
-  /**
-   * Where it sits, and nothing about what it does. The attempt row's `alog`,
-   * or the task page's rank 2 for an item that is running (#152) — the same
-   * follower in a different slot.
-   */
-  className?: string
-}) {
-  // Open is latched rather than a bare attribute because it is now two things:
-  // a running attempt starts open, and a reader can close it. `useState(live)`
-  // would read `live` once — so a log mounted before its run started would
-  // never open — and a bare `open={live}` would shut it again when the run
-  // ended. See `latch.tsx`.
-  const [open, setOpen] = useLatch(live, live)
-  const { lines, state } = useLogTail(runId, open)
+/** One attempt's log, the body of the record row's Run log entry (#1655): it follows its file from the moment it is mounted. */
+export function RunLog({ runId }: { runId: string }) {
+  // Mounted only when the record row's Run log is open (#1655), so mounting is
+  // the read: the follower starts here and nowhere earlier.
+  const { lines, state } = useLogTail(runId, true)
   const tail = useRef<HTMLDivElement | null>(null)
 
   // Follow the bottom, which is where a running log is.
@@ -310,23 +286,19 @@ export function RunLog({
     tail.current?.scrollTo({ top: tail.current.scrollHeight })
   }, [lines])
 
-  return (
-    <details className={className} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
-        <span className="hdocname">run log</span>
-        <span className="hdocsize">{say(state, lines.length)}</span>
-      </summary>
-      {state === 'gone' ? (
-        <p className="empty">
-          No run log for this attempt. A run log is deleted when the attempt lands or the ticket closes — what is kept
-          is exactly what is still owed an explanation (0034).
-        </p>
-      ) : (
-        <div className="alogbody" ref={tail}>
-          <pre className="hdoctext">{lines.join('\n')}</pre>
-        </div>
-      )}
-    </details>
+  return state === 'gone' ? (
+    <p className="empty">
+      No run log for this attempt. A run log is deleted when the attempt lands or the ticket closes — what is kept is
+      exactly what is still owed an explanation (0034).
+    </p>
+  ) : (
+    <>
+      {/* The file's state, said as the summary used to: a stream that failed is not an empty log. */}
+      <p className={state === 'trouble' ? 'refusal' : 'hdocsize'}>{say(state, lines.length)}</p>
+      <div className="alogbody" ref={tail}>
+        <pre className="hdoctext">{lines.join('\n')}</pre>
+      </div>
+    </>
   )
 }
 
