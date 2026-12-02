@@ -394,7 +394,7 @@ describe('askBeforeGithubAdd (#402)', () => {
     expect(doc.getIn(['runtime', 'limits'])).toBeUndefined()
     expect(doc.getIn(['runtime', 'tier'])).toBeUndefined()
     expect(doc.getIn(['runtime', 'budget'])).toBeUndefined()
-    expect(doc.getIn(['discuss'])).toBeUndefined()
+    expect(doc.getIn(['discuss', 'agent'])).toBe('claude-code')
     expect(doc.getIn(['source', 'backoff'])).toBeUndefined()
     expect(doc.getIn(['repo', 'submodules'])).toBeUndefined()
     expect(doc.getIn(['env', 'deny'])).toBeUndefined()

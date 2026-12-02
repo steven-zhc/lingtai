@@ -22,6 +22,7 @@ import { expect, it } from 'vitest'
 import type { GitResult } from '../src/first-project.ts'
 import { initCommandEffect } from '../src/init.ts'
 import { acceptingDefaults } from '../src/question.ts'
+import { fakeDiscussAgents } from '../test/discuss-fakes.ts'
 import { flagsFromArgv } from '../test/flags.ts'
 import { type PromiseInitWorld, liftInitWorld } from '../test/init-world.ts'
 import golden from './init-golden.fixture.json'
@@ -60,6 +61,7 @@ async function run(extra: string[] = []): Promise<{ code: number; lines: string[
     ask: answering.ask,
     ...(answering.spin === undefined ? {} : { spin: answering.spin }),
     git: async () => 'git version 2.50.0',
+    discussAgents: fakeDiscussAgents(),
     runtimes: async () => [{ id: 'claude-code', state: 'signed-in', signedIn: true, detail: 'signed in' }],
     // A lockfile at the root, so `detectSetup` suggests an install command: `askInstall` refuses an empty answer
     // outright, and under `acceptingDefaults` a repeated prompt answers null.
