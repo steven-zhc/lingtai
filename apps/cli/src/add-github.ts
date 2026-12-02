@@ -34,7 +34,7 @@ import { makePersonalBranch as sharedMakePersonalBranch } from '@lingtai/conduct
 import { alreadyOnboarded, choose, type Choice, refusalLines } from '@lingtai/conductor/pick-repository'
 import { sandboxHostHere } from '@lingtai/conductor/projects'
 import { liveHistoryEffect } from '@lingtai/conductor/ticket-history'
-import { codexTextConfig, githubApp, githubAuthKind, githubClientAuth, hasGitHubApp, stateDir } from '@lingtai/env'
+import { codexTextConfig, githubApp, githubAuthKind, githubClientAuth, hasGitHubApp } from '@lingtai/env'
 import {
   createGitHubClient,
   type GitHubClient,
@@ -46,7 +46,7 @@ import {
   parseSlug,
 } from '@lingtai/github'
 import { defaultStore, draftRecipe, listPrs, recipePath } from '@lingtai/project'
-import { type Recipe, type RecipeChange, resolveSource, ticketSourceOf } from '@lingtai/recipe'
+import { type RecipeChange, resolveSource, ticketSourceOf } from '@lingtai/recipe'
 import { attemptsAtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import {
   type Answers,
@@ -65,15 +65,13 @@ import {
   summariseRecipe,
 } from '@lingtai/setup'
 import { askRuntimesEffect, proposeSetup, type RuntimeFound } from '@lingtai/setup'
-import { previewSetup } from '@lingtai/setup'
 import { SAID, ENV_PLANT_AT } from '@lingtai/setup'
 import { Effect } from 'effect'
 
 import { checkAppEffect } from './app-check.ts'
-import { addClaudeTokenAsk, liveClaudeTokenWorld } from './claude-token.ts'
 import { lift, recovering } from './exit.ts'
 import { livePickerEffect } from './first-project.ts'
-import { type GithubAuthAnswer, liveMachineText } from './github-auth.ts'
+import type { GithubAuthAnswer } from './github-auth.ts'
 import { githubEntryFor, liveMachineWorld } from './machine-askers.ts'
 import { projectAskers, liveTrialPort } from './project-askers.ts'
 import { changedOf, fetchedRates, toolOnPath } from './project-support.ts'
@@ -208,8 +206,6 @@ export interface AskBeforeGithubAddDeps {
   runtimes: () => Effect.Effect<readonly RuntimeFound[], unknown>
   /** `askRecipe`'s `history` — `ticket-<project>-*` streams already in the log for this project. */
   history: (project: string) => Effect.Effect<readonly string[], unknown>
-  /** Asks for the sandboxed Claude Code token once the recipe is final (#1169). `init` passes the machine list's; `add` passes `addClaudeTokenAsk`, the one machine question 0125 §9 allows it — only where the recipe needs a token and none is set. Absent asks nothing, and it never refuses the add. */
-  claudeToken?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<void, unknown>
   /**
    * How this machine reaches GitHub, asked where nothing (or `none`) is in force (0114 §1, #1487) — the machine
    * list's own GitHub entry, with `none` refused as an answer. Absent asks nothing, and `kind` stays null.
@@ -240,19 +236,6 @@ export const liveGithubDeps: AskBeforeGithubAddDeps = {
   runtimes: askRuntimesEffect,
   history: liveHistoryEffect,
   sandboxHost: () => sandboxHostHere(),
-  claudeToken: (recipe, flags) =>
-    Effect.suspend(() => {
-      const how = interactivity(false)
-      return addClaudeTokenAsk({
-        ...liveClaudeTokenWorld({
-          ask: liveAsk,
-          log: liveFrame.log,
-          machine: liveMachineText(),
-          interactive: how.stdinIsTTY && how.stdoutIsTTY,
-        }),
-        kept: KEPT,
-      })(recipe, flags)
-    }),
   log: liveFrame.log,
   refuse: liveFrame.refuse,
   githubAuth: (flags) =>
@@ -713,15 +696,6 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
       return 1
     }
     log(`made ${name} from origin/${from} and pushed it`)
-  }
-  if (deps.claudeToken !== undefined) {
-    // The recipe is a draft until `applySetup` writes it, so its final form is the preview of the answers.
-    const final = yield* attempt(
-      previewSetup({ home: stateDir() }, answers).pipe(
-        Effect.map((text) => resolveSource(text, recipePath(repo), recipePath(repo)).recipe),
-      ),
-    )
-    if ('ok' in final) yield* deps.claudeToken(final.ok, flags).pipe(Effect.catch(() => Effect.void))
   }
   const finalText = onDisk.text()
   const hints: string[] = (() => {

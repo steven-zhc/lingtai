@@ -164,8 +164,6 @@ function authDep(answer: string, written: string[], asked: { message: string; de
         interactive: true,
         app: () => Effect.succeed({ configured: false }),
         ghStatus: () => Effect.succeed({ ok: true, login: 'me', scopes: ['repo', 'workflow'] }),
-        recipes: () => Effect.succeed([]),
-        run: () => Promise.resolve({ code: 0 }),
       },
       flags,
       'Nothing was written',

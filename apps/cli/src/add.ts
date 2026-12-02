@@ -302,6 +302,11 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
       takes: result.card.takes,
     }
     const first = firstTicketStep(source)
+    // The recipe is written and the project registered: offer each missing credential before the card says what is left.
+    const offered =
+      world.project.credentials === undefined ? undefined : yield* world.project.credentials(result.recipe, flags)
+    // A flow that ran changed what the card reads: probe the runtimes again rather than print the earlier answer.
+    const runtimes = offered === true ? yield* world.project.runtimes() : result.runtimes
     const end = yield* printSetupEndEffect(
       world,
       {
@@ -313,7 +318,7 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
         homeIsNew: false,
         userHome: world.userHome,
         machine: world.machine === undefined ? [] : yield* world.machine(result.recipe),
-        runtimes: result.runtimes,
+        runtimes,
         rows: result.rows,
         ...(ceiling === undefined ? {} : { atOnce: result.card.atOnceFor(ceiling) }),
         ...nextRow(first),
@@ -445,6 +450,7 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
       unchanged: true,
       reach: asked.reach ?? { kind: 'app', slug: null },
       warnings: [],
+      flags,
       ...(ceiling === undefined ? {} : { ceiling }),
     })
   }
@@ -484,6 +490,7 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
       updated: result.updated,
       reach: result.reach,
       warnings: result.warnings ?? [],
+      flags,
       ...(ceiling === undefined ? {} : { ceiling }),
     })
   }
@@ -516,6 +523,8 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
     warnings: readonly string[]
     /** The ceiling as read before the list, so the card says what the list said. */
     ceiling?: CeilingRead
+    /** The command's flags, for the credentials step (`--defaults` asks nothing). */
+    flags: Record<string, string>
   },
 ): Effect.fn.Return<GithubProjectDone, unknown> {
   const { owner, repo, asked, reach } = card
@@ -557,6 +566,10 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
     forms,
   }
   const left = [...(entry.leftBehind ?? []), ...(asked.leftBehind ?? [])]
+  // The recipe is written and the project registered: offer each missing credential before the card says what is left.
+  const offered =
+    world.project.credentials === undefined ? undefined : yield* world.project.credentials(read.ok.recipe, card.flags)
+  const runtimes = offered === true ? yield* world.project.runtimes() : asked.runtimes
   const end = yield* printSetupEndEffect(
     world,
     {
@@ -567,7 +580,7 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
       homeIsNew: entry.homeIsNew,
       userHome: world.userHome,
       machine: entry.machine ?? (world.machine === undefined ? [] : yield* world.machine(read.ok.recipe)),
-      runtimes: asked.runtimes,
+      runtimes,
       rows: asked.rows,
       ...(card.ceiling === undefined ? {} : { atOnce: recipeCard.atOnceFor(card.ceiling) }),
       ...nextRow(firstTicketStep(closing)),
@@ -683,7 +696,7 @@ export function githubRow(reach: GithubReach): string {
 export function liveAddWorld(): AddWorld {
   return {
     configuredCeiling: () => machineDayCeiling(),
-    machine: (recipe) =>
+    machine: () =>
       Effect.suspend(() =>
         machineSnapshotRows(
           machineSetup(
@@ -693,7 +706,6 @@ export function liveAddWorld(): AddWorld {
             ),
             { githubRequired: false },
           ).ports,
-          recipe,
         ),
       ),
     project: liveFirstProjectWorld({ ask: liveAsk, spin: liveSpin, log: liveFrame.log }),

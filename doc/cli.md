@@ -740,8 +740,6 @@ lingtai init [flags]
       the signed-in gh login, the App, or none. gh is checked, not trusted
   --day-usd <dollars|none>
       the most one day may spend, default 100; none removes it
-  --claude-token <keep|skip>
-      the sandboxed Claude Code token, asked only where a recipe needs it
   --main <branch>           the branch a local project governs
   --mode <team|solo>        does anyone else work here? team is the default
   --personal <branch>       team mode: the branch Lingtai works on

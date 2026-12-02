@@ -12,7 +12,8 @@ import { printCredentialSteps } from './credential-steps.ts'
 import type { QuestionWorld } from './question.ts'
 
 /** How `codex login` ended: its code, or that there is no `codex` to run. */
-export type CodexLoginRun = { code: number | null } | { missing: true }
+/** `signal` is set when the child was ended by one — Ctrl+C reaches it as `SIGINT`. */
+export type CodexLoginRun = { code: number | null; signal?: string } | { missing: true }
 
 /** What `codex login status` said, as far as this command needs it. */
 export interface CodexStatus {
@@ -26,6 +27,8 @@ export interface CodexTokenWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
   status: () => Effect.Effect<CodexStatus>
   /** Spawns `codex login` with the terminal inherited. */
   login: () => Promise<CodexLoginRun>
+  /** What stops the command when `codex login` was ended by a signal; absent, that is an ordinary failed login. */
+  interrupted?: () => Error
 }
 
 const firstLine = (detail: string): string => detail.split('\n')[0]?.trim() || 'no output'
@@ -53,12 +56,19 @@ export const codexTokenCommand = (world: CodexTokenWorld): Effect.Effect<0 | 1, 
       )
       if (again !== 'yes') return 0 as const
     }
+    return yield* codexLoginFlow(world)
+  })
+
+/** The flow `lingtai token codex` runs once it has decided to: the steps, `codex login`, then `codex login status`. Exit code 0 signed in, 1 not. */
+export const codexLoginFlow = (world: CodexTokenWorld): Effect.Effect<0 | 1, unknown> =>
+  Effect.gen(function* () {
     printCredentialSteps(world, 'codex')
     const ended = yield* Effect.tryPromise(() => world.login())
     if ('missing' in ended) {
       world.log(NOT_INSTALLED)
       return 1 as const
     }
+    if (ended.signal !== undefined && world.interrupted !== undefined) return yield* Effect.fail(world.interrupted())
     const after = yield* world.status()
     if (ended.code !== 0) {
       world.log(
@@ -75,13 +85,20 @@ export const codexTokenCommand = (world: CodexTokenWorld): Effect.Effect<0 | 1, 
   })
 
 /** `codex login` over `node:child_process`, the terminal inherited. */
-export const liveCodexLogin = (): Promise<CodexLoginRun> =>
+export const liveCodexLogin = (env?: Record<string, string>): Promise<CodexLoginRun> =>
   new Promise((resolve) => {
-    const child = spawn('codex', ['login'], { stdio: 'inherit' })
-    child.on('error', (err: NodeJS.ErrnoException) =>
-      resolve(err.code === 'ENOENT' ? { missing: true } : { code: null }),
+    const child = spawn('codex', ['login'], env === undefined ? { stdio: 'inherit' } : { stdio: 'inherit', env })
+    // Ctrl+C reaches the child through the terminal; this process stays up to say what it leaves.
+    const hold = (): void => {}
+    process.on('SIGINT', hold)
+    const done = (run: CodexLoginRun): void => {
+      process.off('SIGINT', hold)
+      resolve(run)
+    }
+    child.on('error', (err: NodeJS.ErrnoException) => done(err.code === 'ENOENT' ? { missing: true } : { code: null }))
+    child.on('close', (code, signal) =>
+      done(signal !== null ? { code: null, signal } : code === 130 ? { code: null, signal: 'SIGINT' } : { code }),
     )
-    child.on('close', (code) => resolve({ code }))
   })
 
 /** The live world for `lingtai token codex`. */
