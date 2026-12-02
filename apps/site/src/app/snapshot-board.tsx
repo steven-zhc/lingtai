@@ -1,3 +1,4 @@
+import { HOME_COPY, type HomeCopy } from '@/lib/home-copy'
 import { elapsed, hasMoney, money, stamp, type Snapshot, type SnapshotCard, type SnapshotLane } from '@/lib/snapshot'
 
 /**
@@ -199,11 +200,10 @@ function accent(card: SnapshotCard): string {
  * alternative, a plausible board with invented figures on it, would make every
  * other sentence on this page worth nothing.
  */
-export function NoSnapshot() {
+export function NoSnapshot({ copy = HOME_COPY.en.snapshot }: { copy?: HomeCopy['snapshot'] } = {}) {
   return (
     <div className="no-snapshot">
-      <b>No public board snapshot in this build.</b> The site does not invent work or numbers. Build beside a configured
-      event store with <code>pnpm --filter @lingtai/site snapshot</code> to publish a dated, privacy-filtered view.
+      <b>{copy.none}</b> {copy.before} <code>pnpm --filter @lingtai/site snapshot</code> {copy.after}
     </div>
   )
 }

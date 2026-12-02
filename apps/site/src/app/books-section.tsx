@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import type { Books, MedianReceipt, Receipt as RealReceipt } from '@/lib/books'
+import { HOME_COPY, type HomeCopy } from '@/lib/home-copy'
 
 import { REPO } from './chrome'
 import { Receipt } from './receipt'
@@ -19,22 +20,24 @@ const pct = (x: number) => `${Math.round(x * 100)}%`
 const usd = (x: number) => `$${(Math.round(x * 100) / 100).toFixed(2)}`
 const num = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(1))
 
-/** `N min` under an hour, `H h M min` from one up. */
-function span(min: number): string {
+type BooksCopy = HomeCopy['books']
+
+/** `N min` under an hour, `H h M min` from one up; the units are the dictionary's. */
+function span(min: number, u: BooksCopy['units']): string {
   const m = Math.round(min)
-  if (m < 60) return `${m} min`
+  if (m < 60) return `${m} ${u.min}`
   const rest = m % 60
-  return rest === 0 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 60)} h ${rest} min`
+  return rest === 0 ? `${Math.floor(m / 60)} ${u.h}` : `${Math.floor(m / 60)} ${u.h} ${rest} ${u.min}`
 }
 
 /** The big figure: the number, with its unit small beside it. */
-function Big({ min }: { min: number }) {
+function Big({ min, units }: { min: number; units: BooksCopy['units'] }) {
   const m = Math.round(min)
   if (m < 60) {
     return (
       <>
         {m}
-        <small>min</small>
+        <small>{units.min}</small>
       </>
     )
   }
@@ -42,30 +45,31 @@ function Big({ min }: { min: number }) {
   return (
     <>
       {Math.floor(m / 60)}
-      <small>h</small>
+      <small>{units.h}</small>
       {rest === 0 ? null : (
         <>
           {' '}
           {rest}
-          <small>min</small>
+          <small>{units.min}</small>
         </>
       )}
     </>
   )
 }
 
-const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${num(n)} times`)
+const times = (n: number, t: BooksCopy['times']) => (n === 1 ? t.once : n === 2 ? t.twice : t.many(num(n)))
 
 /** Sub-line parts that exist, joined with the separator; a part that is null takes its separator with it. */
 const joined = (parts: (string | null | false)[]) => parts.filter((p): p is string => !!p).join(' · ')
 
-const PURPOSES: Record<string, { label: string; rest: string; color: string }> = {
-  Work: { label: 'Work', rest: 'writing the code, and the AI review', color: 'var(--accent)' },
-  Answering: { label: 'Fixes', rest: 'after failed checks or a refused review', color: 'var(--signal)' },
-  Triage: { label: 'Triage', rest: 'telling you why it stopped', color: '#7a8fa0' },
-  Judge: { label: 'Judging', rest: '', color: 'var(--pass)' },
-  Discussion: { label: 'Discussion', rest: '', color: 'var(--held)' },
-  Pr: { label: 'Pull requests', rest: 'resolving a conflict with main, and reviewing it', color: 'var(--held)' },
+/** What each purpose is drawn in; its words are `copy.purposes`. */
+const PURPOSE_COLORS: Record<string, string> = {
+  Work: 'var(--accent)',
+  Answering: 'var(--signal)',
+  Triage: '#7a8fa0',
+  Judge: 'var(--pass)',
+  Discussion: 'var(--held)',
+  Pr: 'var(--held)',
 }
 
 function Figure({ big, label, sub }: { big: ReactNode; label: string; sub: string }) {
@@ -78,39 +82,40 @@ function Figure({ big, label, sub }: { big: ReactNode; label: string; sub: strin
   )
 }
 
-function receiptCard(r: MedianReceipt | RealReceipt, landed: number) {
+function receiptCard(r: MedianReceipt | RealReceipt, landed: number, copy: BooksCopy) {
   const cost = r.cost === null ? '—' : usd(r.cost)
   const rows = [
-    { key: 'Fix rounds', value: num(r.fixRounds) },
-    { key: 'Machine time', value: span(r.machineMinutes) },
-    { key: 'Asked you', value: times(r.waits) },
+    { key: copy.receiptRows.fixRounds, value: num(r.fixRounds) },
+    { key: copy.receiptRows.machine, value: span(r.machineMinutes, copy.units) },
+    { key: copy.receiptRows.asked, value: times(r.waits, copy.times) },
   ]
   if (r.median) {
     return (
       <Receipt
         key="median"
-        issue="THE MEDIAN TICKET"
-        title={`1 of ${landed} landed`}
-        status={{ kind: 'landed', text: '✓ Landed' }}
+        label={copy.receiptLabel}
+        issue={copy.medianTicket.issue}
+        title={copy.medianTicket.title(landed)}
+        status={{ kind: 'landed', text: copy.landedStatus }}
         rows={rows}
-        costLabel="MEDIAN COST"
+        costLabel={copy.medianTicket.costLabel}
         cost={cost}
         stamp={{ text: 'TYPICAL', shown: true }}
         footnote={
           <>
-            <span className="r-real">● REAL</span> medians, from Lingtai&apos;s log
+            <span className="r-real">{copy.real}</span> {copy.medianTicket.note}
           </>
         }
       />
     )
   }
-  if (r.passes > 1) rows.push({ key: 'Attempts', value: num(r.passes) })
+  if (r.passes > 1) rows.push({ key: copy.receiptRows.attempts, value: num(r.passes) })
   const status =
     r.outcome === 'landed'
-      ? ({ kind: 'landed', text: '✓ Landed' } as const)
+      ? ({ kind: 'landed', text: copy.landedStatus } as const)
       : r.outcome === 'closed'
-        ? ({ kind: 'closed', text: 'Closed' } as const)
-        : ({ kind: 'waiting', text: 'Open' } as const)
+        ? ({ kind: 'closed', text: copy.closedStatus } as const)
+        : ({ kind: 'waiting', text: copy.openStatus } as const)
   const stamp =
     r.outcome === 'landed'
       ? { text: 'LANDED' as const, shown: true }
@@ -120,20 +125,25 @@ function receiptCard(r: MedianReceipt | RealReceipt, landed: number) {
   return (
     <Receipt
       key={r.number}
-      issue={joined([`ISSUE #${r.number}`, r.kind && r.kind.toUpperCase(), `${r.percentile}TH PERCENTILE BY COST`])}
+      label={copy.receiptLabel}
+      issue={joined([
+        copy.ticket.issue(r.number),
+        r.kind && r.kind.toUpperCase(),
+        copy.ticket.percentile(r.percentile),
+      ])}
       title={r.title}
       status={status}
       rows={rows}
-      costLabel="COST"
+      costLabel={copy.ticket.costLabel}
       cost={cost}
       stamp={stamp}
       footnote={
         <>
-          <span className="r-real">● REAL</span> from Lingtai&apos;s log
-          {r.outcome === 'open' ? ' · still open at the end of the window' : null}
+          <span className="r-real">{copy.real}</span> {copy.ticket.note}
+          {r.outcome === 'open' ? ` · ${copy.ticket.stillOpen}` : null}
           {' · '}
           <a className="r-open" href={`${REPO}/issues/${r.number}`}>
-            Open #{r.number} →
+            {copy.ticket.link(r.number)}
           </a>
         </>
       }
@@ -141,7 +151,7 @@ function receiptCard(r: MedianReceipt | RealReceipt, landed: number) {
   )
 }
 
-export function BooksSection({ books }: { books: Books }) {
+export function BooksSection({ books, copy = HOME_COPY.en.books }: { books: Books; copy?: BooksCopy }) {
   const { window, outcomes, fixRounds, cost, machineMinutes, elapsedMinutes } = books
   const finished = outcomes.landed + outcomes.closed
   const landedShare = finished > 0 ? pct(outcomes.landed / finished) : null
@@ -152,25 +162,28 @@ export function BooksSection({ books }: { books: Books }) {
     <section className="books" id="books" aria-labelledby="books-title">
       <div className="books-head">
         <div>
-          <p className="kicker">The work, in the open</p>
-          <h2 id="books-title">Lingtai builds Lingtai. Open its books.</h2>
+          <p className="kicker">{copy.kicker}</p>
+          <h2 id="books-title">{copy.title}</h2>
           <p>
-            Every ticket it finished on its own repository this month, <code>{window.from}</code> →{' '}
-            <code>{window.to}</code>. Nothing left out.
+            {copy.intro.before}
+            <code>{window.from}</code>
+            {copy.intro.between}
+            <code>{window.to}</code>
+            {copy.intro.after}
           </p>
         </div>
         {books.landedAllTime ? (
           <div className="books-total">
-            <span className="real-badge">● REAL DATA</span>
+            <span className="real-badge">{copy.realData}</span>
             <div className="books-total-n">{books.landedAllTime.count.toLocaleString('en-US')}</div>
-            <div className="books-total-l">issues closed by its own merges</div>
+            <div className="books-total-l">{copy.totalLabel}</div>
             <div className="books-total-s">
-              since {books.landedAllTime.since} · as of {books.landedAllTime.asOf.slice(0, 10)}
+              {copy.since(books.landedAllTime.since, books.landedAllTime.asOf.slice(0, 10))}
             </div>
           </div>
         ) : (
           <div className="books-badge">
-            <span className="real-badge">● REAL DATA</span>
+            <span className="real-badge">{copy.realData}</span>
           </div>
         )}
       </div>
@@ -178,8 +191,8 @@ export function BooksSection({ books }: { books: Books }) {
       {finished > 0 ? (
         <div className="outcome">
           <div className="outcome-head">
-            <b>{finished} tickets finished</b>
-            <span>each ticket counted once, however many tries it took</span>
+            <b>{copy.finished(finished)}</b>
+            <span>{copy.onceEach}</span>
           </div>
           <div className="outcome-bar">
             <i className="landed" style={{ width: `${(outcomes.landed / finished) * 100}%` }} />
@@ -188,15 +201,17 @@ export function BooksSection({ books }: { books: Books }) {
           <div className="outcome-key">
             <span>
               <i className="landed" />
-              <b>{outcomes.landed} landed</b> · {landedShare}
+              <b>{copy.landed(outcomes.landed)}</b> · {landedShare}
             </span>
             <span>
               <i className="closed" />
-              <b>{outcomes.closed} closed without landing</b> — by a person
+              <b>{copy.closed(outcomes.closed)}</b>
+              {copy.closedBy}
             </span>
             <span>
               <i className="open" />
-              <b>{outcomes.open} still open</b> at the end of the window
+              <b>{copy.open(outcomes.open)}</b>
+              {copy.openAt}
             </span>
           </div>
         </div>
@@ -206,43 +221,43 @@ export function BooksSection({ books }: { books: Books }) {
         {fixRounds.zeroOrOneShare !== null ? (
           <Figure
             big={pct(fixRounds.zeroOrOneShare)}
-            label="landed with 0 or 1 fix round"
+            label={copy.fixRoundsLabel}
             sub={joined([
-              fixRounds.median !== null && `median ${num(fixRounds.median)}`,
-              fixRounds.fiveOrMoreShare !== null && `${pct(fixRounds.fiveOrMoreShare)} needed 5 or more`,
+              fixRounds.median !== null && copy.median(num(fixRounds.median)),
+              fixRounds.fiveOrMoreShare !== null && copy.neededFive(pct(fixRounds.fiveOrMoreShare)),
             ])}
           />
         ) : null}
         {cost.median !== null ? (
           <Figure
             big={usd(cost.median)}
-            label="median cost per landed ticket"
+            label={copy.costLabel}
             sub={joined([
-              cost.mean !== null && `mean ${usd(cost.mean)}`,
-              cost.p90 !== null && `90% under ${usd(cost.p90)}`,
-              cost.includesEstimates && 'includes estimates',
-              cost.costUnknown > 0 && `${cost.costUnknown} runs could not be priced`,
+              cost.mean !== null && copy.mean(usd(cost.mean)),
+              cost.p90 !== null && copy.under90(usd(cost.p90)),
+              cost.includesEstimates && copy.estimates,
+              cost.costUnknown > 0 && copy.unpriced(cost.costUnknown),
             ])}
           />
         ) : null}
         {machineMinutes.median !== null ? (
           <Figure
-            big={<Big min={machineMinutes.median} />}
-            label="median machine time"
+            big={<Big min={machineMinutes.median} units={copy.units} />}
+            label={copy.machineLabel}
             sub={joined([
-              machineMinutes.mean !== null && `mean ${span(machineMinutes.mean)}`,
-              'while agents and checks were running, not while waiting for you',
+              machineMinutes.mean !== null && copy.mean(span(machineMinutes.mean, copy.units)),
+              copy.machineNote,
             ])}
           />
         ) : null}
         {elapsedMinutes.median !== null ? (
           <Figure
-            big={<Big min={elapsedMinutes.median} />}
-            label="median from start to landed"
+            big={<Big min={elapsedMinutes.median} units={copy.units} />}
+            label={copy.elapsedLabel}
             sub={joined([
-              elapsedMinutes.mean !== null && `mean ${span(elapsedMinutes.mean)}`,
-              elapsedMinutes.withinHourShare !== null && `${pct(elapsedMinutes.withinHourShare)} within an hour`,
-              books.waitedShare !== null && `${pct(books.waitedShare)} waited for a person`,
+              elapsedMinutes.mean !== null && copy.mean(span(elapsedMinutes.mean, copy.units)),
+              elapsedMinutes.withinHourShare !== null && copy.withinHour(pct(elapsedMinutes.withinHourShare)),
+              books.waitedShare !== null && copy.waited(pct(books.waitedShare)),
             ])}
           />
         ) : null}
@@ -251,8 +266,8 @@ export function BooksSection({ books }: { books: Books }) {
       {showSpend && cost.median !== null ? (
         <div className="money">
           <div className="money-head">
-            <b>What the {usd(cost.median)} pays for</b>
-            <span>the AI model calls made for the ticket &mdash; not your CI, your machine or your time</span>
+            <b>{copy.moneyHead(usd(cost.median))}</b>
+            <span>{copy.moneyNote}</span>
           </div>
           <div className="outcome-bar">
             {spend.map((s) => (
@@ -260,17 +275,17 @@ export function BooksSection({ books }: { books: Books }) {
                 key={s.purpose}
                 style={{
                   width: `${s.share * 100}%`,
-                  background: (PURPOSES[s.purpose] ?? { color: 'var(--muted)' }).color,
+                  background: PURPOSE_COLORS[s.purpose] ?? 'var(--muted)',
                 }}
               />
             ))}
           </div>
           <div className="outcome-key">
             {spend.map((s) => {
-              const p = PURPOSES[s.purpose] ?? { label: s.purpose, rest: '', color: 'var(--muted)' }
+              const p = copy.purposes[s.purpose] ?? { label: s.purpose, rest: '' }
               return (
                 <span key={s.purpose}>
-                  <i style={{ background: p.color }} />
+                  <i style={{ background: PURPOSE_COLORS[s.purpose] ?? 'var(--muted)' }} />
                   <b>{p.label}</b> {pct(s.share)}
                   {p.rest ? ` — ${p.rest}` : ''}
                 </span>
@@ -281,15 +296,15 @@ export function BooksSection({ books }: { books: Books }) {
       ) : null}
 
       {books.receipts.length > 0 ? (
-        <div className="real-grid">{books.receipts.map((r) => receiptCard(r, outcomes.landed))}</div>
+        <div className="real-grid">{books.receipts.map((r) => receiptCard(r, outcomes.landed, copy))}</div>
       ) : null}
 
       <p className="books-repro">
-        Reproduce it:{' '}
+        {copy.repro.lead}{' '}
         <code>
           lingtai report --from {window.from} --to {window.to} --project lingtai
         </code>
-        . The one total above is counted from GitHub.
+        {copy.repro.tail}
       </p>
     </section>
   )

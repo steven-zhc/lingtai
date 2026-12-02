@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 
+import { HOME_COPY } from '@/lib/home-copy'
+
 /**
  * One engineering receipt, drawn from props.
  *
@@ -67,7 +69,7 @@ export function Receipt(props: ReceiptProps) {
   return (
     <div className={`rcpt${live ? ' live' : ''}${landed ? ' landed' : ''}`}>
       <div className="r-top">
-        <span>{props.label ?? 'LINGTAI / ENGINEERING RECEIPT'}</span>
+        <span>{props.label ?? HOME_COPY.en.replay.receipt.label}</span>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" />
           <path d="M9 8h6M9 12h6" />
