@@ -48,7 +48,6 @@ import {
   WAIT_WORDS,
   waitWord,
   UNFOLLOWED_WHY,
-  failingChecks,
   failingRun,
   githubHosted,
   hostOf,
