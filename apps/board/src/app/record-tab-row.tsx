@@ -14,7 +14,7 @@ import { useSelectedLayoutSegments } from 'next/navigation'
 import { useEffect } from 'react'
 
 import { tabPath, ticketPanelPath, ticketPath } from '@/lib/paths'
-import { attemptOfSegment, chipClass, stepperOf, tabOfFragment, type TabKey } from '@/lib/tabs'
+import { chipClass, selectedOf, stepperOf, tabOfFragment, type TabKey } from '@/lib/tabs'
 
 export interface AttemptTabFact {
   attempt: number
@@ -26,13 +26,6 @@ export interface AttemptTabFact {
   time?: string
   /** The ⓘ of `cost`: the figure, the breakdown, the model or `auto`, and the reason. Computed on the server. */
   costTitle?: string
-}
-
-/** The tab the router has selected; the default's key at `/p/<project>/ticket/<n>`. */
-function selectedOf(segments: readonly string[] | null, fallback: TabKey | null): TabKey | null {
-  const [kind, n] = segments ?? []
-  const attempt = kind === 'attempt' && n !== undefined ? attemptOfSegment(n) : null
-  return attempt === null ? fallback : { attempt }
 }
 
 export function AttemptStepper({

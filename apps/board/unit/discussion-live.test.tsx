@@ -49,15 +49,28 @@ const waiting: DiscussionView = {
 
 const render = (discussions: DiscussionView[]) =>
   renderToStaticMarkup(
-    <Discussion taskId="ticket-lingtai-89" state="blocked" attempts={2} attempt={2} discussions={discussions} />,
+    <Discussion
+      taskId="ticket-lingtai-89"
+      state="blocked"
+      attemptsShown={[1, 2]}
+      fallback={{ attempt: 2 }}
+      discussions={discussions}
+    />,
   )
 
 describe('the example question', () => {
-  it('asks about the state of a queued page, not an attempt that does not exist', () => {
+  it('asks about the ticket on a page with no attempt, not an attempt that does not exist', () => {
     const html = renderToStaticMarkup(
-      <Discussion taskId="ticket-lingtai-89" state="queued" attempts={0} attempt={null} discussions={[]} quiet />,
+      <Discussion
+        taskId="ticket-lingtai-89"
+        state="queued"
+        attemptsShown={[]}
+        fallback={null}
+        discussions={[]}
+        quiet
+      />,
     )
-    expect(html).toContain('placeholder="what will Attempt 1 change first?"')
+    expect(html).toContain('placeholder="ask about this ticket…"')
     expect(html).not.toContain('why did attempt 2 not produce a branch?')
   })
 })
@@ -158,8 +171,8 @@ describe('the six Discussion reference contexts', () => {
       <Discussion
         taskId="ticket-lingtai-89"
         state="blocked"
-        attempts={2}
-        attempt={2}
+        attemptsShown={[1, 2]}
+        fallback={{ attempt: 2 }}
         discussions={[]}
         reason={reason}
         triageStatus={status}
@@ -181,8 +194,8 @@ describe('the six Discussion reference contexts', () => {
       <Discussion
         taskId="ticket-lingtai-89"
         state="blocked"
-        attempts={2}
-        attempt={2}
+        attemptsShown={[1, 2]}
+        fallback={{ attempt: 2 }}
         discussions={[waiting]}
         reason={signoff}
       />,
@@ -243,13 +256,26 @@ describe('the conversation, as turns', () => {
 
   it('wears no brass when the item is running', () => {
     const quiet = renderToStaticMarkup(
-      <Discussion taskId="ticket-lingtai-89" state="running" attempts={2} attempt={2} discussions={[answered]} quiet />,
+      <Discussion
+        taskId="ticket-lingtai-89"
+        state="running"
+        attemptsShown={[1, 2]}
+        fallback={{ attempt: 2 }}
+        discussions={[answered]}
+        quiet
+      />,
     )
     expect(quiet).not.toContain('btn pri')
     // The waiting page draws Ask as a secondary: its decision block is the moves above it.
     expect(render([answered])).not.toContain('btn pri')
     const open = renderToStaticMarkup(
-      <Discussion taskId="ticket-lingtai-89" state="approved" attempts={2} attempt={2} discussions={[answered]} />,
+      <Discussion
+        taskId="ticket-lingtai-89"
+        state="approved"
+        attemptsShown={[1, 2]}
+        fallback={{ attempt: 2 }}
+        discussions={[answered]}
+      />,
     )
     expect(open).toContain('btn pri')
   })

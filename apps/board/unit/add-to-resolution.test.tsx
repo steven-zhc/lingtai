@@ -34,7 +34,13 @@ const turn = (
 const render = (discussion: DiscussionView, tag: string | null, waitId = aWaitId()) =>
   renderToStaticMarkup(
     <TriagePicks waitId={waitId} cause={null} recommended={tag}>
-      <Discussion taskId="ticket-lingtai-89" state="blocked" attempts={2} attempt={2} discussions={[discussion]} />
+      <Discussion
+        taskId="ticket-lingtai-89"
+        state="blocked"
+        attemptsShown={[1, 2]}
+        fallback={{ attempt: 2 }}
+        discussions={[discussion]}
+      />
     </TriagePicks>,
   )
 
@@ -72,8 +78,8 @@ describe('add to this resolution', () => {
         <Discussion
           taskId="ticket-lingtai-89"
           state="blocked"
-          attempts={2}
-          attempt={2}
+          attemptsShown={[1, 2]}
+          fallback={{ attempt: 2 }}
           discussions={[turn({ kind: 'ticket', text: 'x' })]}
         />
       </TriagePicks>,
@@ -87,8 +93,8 @@ describe('add to this resolution', () => {
       <Discussion
         taskId="ticket-lingtai-89"
         state="blocked"
-        attempts={2}
-        attempt={2}
+        attemptsShown={[1, 2]}
+        fallback={{ attempt: 2 }}
         discussions={[turn({ kind: 'ticket', text: 'x' })]}
       />,
     )

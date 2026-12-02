@@ -27,5 +27,5 @@ left:
 right:
   ticket: The whole ticket ↓
   so-far: The ticket so far Spent nothing billed yet: no agent run has ended Took 5h00m since claim Attempts 1 Events 5 events
-  discussion: discussion reads the log, the ticket and the code — it cannot run anything Ask"
+  discussion: discussion reads the log, the ticket and the code — it cannot run anything follows the stepper Ask"
 `;

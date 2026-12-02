@@ -39,6 +39,7 @@ import { estimateLine, type StartEstimate } from '@/lib/queued-estimate'
 import { NO_RESTART_EFFECT, RESOLUTION_COPY, moveTitle, resolutionCopyFor } from '@/lib/resolution-copy'
 import { rerunStepFirstAmongSavedWork } from '@/lib/saved-fix-work'
 import { billHasAny, billText, emptyBill } from '@/lib/spend'
+import type { TabKey } from '@/lib/tabs'
 import { stateWord, type DiscussionView, type StandingView, type TaskAnswer, type Totals } from '@/lib/task'
 import { namedTimes } from '@/lib/took'
 
@@ -973,6 +974,8 @@ export function Standing({
   taskId,
   discussions,
   record = null,
+  attemptsShown = [],
+  fallback = null,
   whole = null,
   events = null,
   eventCount = 0,
@@ -1029,6 +1032,9 @@ export function Standing({
   discussions: DiscussionView[]
   /** The record, drawn by the layout and ending the left column (0118 §2); inside the tree so it shares the columns. */
   record?: ReactNode
+  /** The attempts the record can show and the one its bare page opens on: Discussion follows the stepper with them (#1656). */
+  attemptsShown?: number[]
+  fallback?: TabKey | null
   /** *The whole ticket* and the ticket's events, the right column's two panels (#1653): the slots' content, null while closed. */
   whole?: ReactNode
   events?: ReactNode
@@ -1481,8 +1487,8 @@ export function Standing({
     <Discussion
       taskId={taskId}
       state={standing.state}
-      attempts={standing.attempts}
-      attempt={standing.attempt}
+      attemptsShown={attemptsShown}
+      fallback={fallback}
       reason={standing.reason}
       triageStatus={standing.triageStatus}
       discussions={discussions}
