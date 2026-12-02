@@ -1414,7 +1414,11 @@ export function Standing({
       }
     >
       {(a) => {
-        if (unactable(a)) return null
+        // Nothing to read of a ticket GitHub cannot vouch for, but the panel the person opened (`?whole=1`) still
+        // says why, and its toggle stays so it can be closed; the note above carries the rest.
+        if (unactable(a)) {
+          return whole == null ? null : <TicketContext opening={null} body={null} taskId={taskId} whole={whole} />
+        }
         const text = a.ticket.body
         return (
           <TicketContext

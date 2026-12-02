@@ -1330,6 +1330,31 @@ describe('the places that wait for GitHub', () => {
     discussionHidden(html)
   })
 
+  it('state 4 with the whole-ticket panel open: the panel and its toggle are drawn, so its failure message is not discarded', () => {
+    const t = untouchedPage()
+    const html = renderToStaticMarkup(
+      <TaskBody
+        task={t}
+        github={{
+          ...t.github,
+          ticket: {
+            ...t.github.ticket,
+            found: null,
+            askedGitHub: true,
+            title: null,
+            body: null,
+            problem: 'rate limit exceeded',
+          },
+        }}
+        whole={<p>WHOLE-FAILURE</p>}
+      />,
+    )
+    expect(html).toContain('Not in Lingtai yet')
+    expect(html).toContain('WHOLE-FAILURE')
+    expect(html).toContain('The whole ticket ↓')
+    noMoves(html)
+  })
+
   it('state 4: says GitHub could not be asked, as a note and not a refusal, with no moves and no Discussion', () => {
     const html = answeredWith({
       found: null,
