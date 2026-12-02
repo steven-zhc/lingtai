@@ -22,7 +22,7 @@ lingtai init --store sqlite --local chapter-garden \
 | Option                     | Meaning                                                            |
 | -------------------------- | ------------------------------------------------------------------ |
 | `--store sqlite`           | Keeps Lingtai's log on this machine; no database server is needed. |
-| `--local chapter-garden`   | Registers your checkout without a GitHub App ([Connect GitHub](connect-github.md) adds one). |
+| `--local chapter-garden`   | Registers your checkout without a GitHub App ([the tutorial](tutorial.md) registers a fork instead). |
 | `--agent claude-code`      | Uses the Claude Code account you signed in to for the change.      |
 | `--reviewer claude-code`   | Uses the same account for the AI review.                           |
 | `--install 'npm ci'`       | Installs Chapter Garden's dependencies in each worktree.           |

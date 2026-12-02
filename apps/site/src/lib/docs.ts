@@ -64,7 +64,7 @@ export const DOCS_PUBLIC = false
  * command guide the tutorial ends on (#545) — `recipe` — the guide to the file `init` wrote (#544) — and `plugins` — the parent page and the
  * fourteen under it, which are the recipe's vocabulary and were written for a
  * reader who has never seen the source. `safety` is the page the home page's
- * sandbox band links to (#809). `checks-and-spend` is chapter 9, what is checked, who reviews, and what a run and a day may spend (#1386). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 2, the team day on Chapter Garden (#1343). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `tickets` is chapter 6, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `connect-github` is chapter 3, your own repository on GitHub (#1382). `solo` is chapter 11, solo mode (#1410). Nothing else in `doc/` has been through
+ * sandbox band links to (#809). `checks-and-spend` is chapter 9, what is checked, who reviews, and what a run and a day may spend (#1386). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 2, the second day on the fork: CI, check again, a review that asks for a change, back to the draft (#1343, #1626). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `tickets` is chapter 6, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `local` is chapter 3, a project without GitHub (#1626; `connect-github` was chapter 3 until then and is redirected). `solo` is chapter 11, solo mode (#1410). Nothing else in `doc/` has been through
  * that edit yet. A slug, as `slugOf` gives them; one names itself and, as a
  * directory, everything beneath it.
  *
@@ -75,7 +75,7 @@ export const PUBLIC_SLUGS = [
   'tutorial',
   'tutorial-more',
   'team',
-  'connect-github',
+  'local',
   'concepts',
   'board',
   'tickets',
@@ -142,7 +142,7 @@ export interface BookRow {
 export const BOOK: BookRow[] = [
   { n: 1, part: 'Get started', file: 'tutorial.md' },
   { n: 2, part: 'Get started', file: 'team.md' },
-  { n: 3, part: 'Get started', file: 'connect-github.md' },
+  { n: 3, part: 'Get started', file: 'local.md' },
   { n: 4, part: 'Understand it', file: 'concepts.md' },
   { n: 5, part: 'Understand it', file: 'board.md' },
   { n: 6, part: 'Every day', file: 'tickets.md' },

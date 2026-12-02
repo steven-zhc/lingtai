@@ -1,131 +1,108 @@
 # Team mode
 
-*Team mode — two more tickets, one PR, one merge into `main`*
+*Team mode — the second day on your fork: more tickets, CI, a review that sends work back*
 
-Chapter 1 left one change on `lingtai-base` and its ticket open. This chapter
-finishes the day on the same Chapter Garden project, in the same home: two more
-tickets land, you submit them as one PR, and you merge it into `main`.
+Chapter 1 left one ticket landed on your fork and merged by your own PR. This
+chapter is the second day on that same fork, in the same home: two more
+tickets, the Next PR, what a PR waits on, and what to do when a review asks for
+a change.
 
 ## Why team
 
-Your tickets land on your own branch, `lingtai-base`, and `main` moves only
+Your tickets land on your own branch, `<you>/<machine>`, and `main` moves only
 through a PR you chose to submit. Nobody has to watch each landing, and one bad
 ticket is one `git revert` in the PR rather than a hole in `main`. A team
 project is the default for every new project, even for one person, because the
-review you would want from a colleague is the review of one PR, and the
-history stays readable: one merge commit per PR.
+review you would want from a colleague is the review of one PR.
 
-![A ticket's attempt lands on your branch, lingtai-base, with nobody asked; lingtai pr submit freezes it as lingtai-base-pr-<sha7>, and only a person's merge commit moves main.](img/team-flow.svg)
+![A ticket's attempt lands on your branch with nobody asked; lingtai pr submit freezes it as <you>/<machine>-pr-<sha7>, and only a person's merge commit moves main.](img/team-flow.svg)
 
 [Open the diagram at full size](img/team-flow.svg).
 
-## Two more tickets
+## More tickets
 
-Pick two other stories from the bookshelf, one for each ticket, so the two
-changes touch different files. Run each once: another run is another ticket and
-another paid attempt, an implement agent and a review agent.
+Pick two other stories from the bookshelf, so the two changes touch different
+files, and open one issue for each. Run each once: another run is another
+ticket and another paid attempt, an implement agent and a review agent.
 
 ```sh
-lingtai ticket new --title "Add the next chapter to <first story>" --label feature \
-  --body "Find the latest chapter of this story and write one new chapter that continues it. Follow the story's existing language, chapter numbering, and Markdown layout. Keep earlier chapters unchanged."
-lingtai ticket new --title "Add the next chapter to <second story>" --label feature \
+gh issue create -R <you>/chapter-garden --label feature --assignee @me \
+  --title "Add the next chapter to <first story>" \
   --body "Find the latest chapter of this story and write one new chapter that continues it. Follow the story's existing language, chapter numbering, and Markdown layout. Keep earlier chapters unchanged."
 ```
 
-Keep `lingtai start` running and watch `lingtai board` until both cards are
-**Landed**. If two tickets do change the same file, an agent resolves the
-conflict; chapter 7 has the details.
+Repeat it for the second story. Keep `lingtai start` running and watch
+`lingtai board` until both cards are **Landed**. If two tickets do change the
+same file, an agent resolves the conflict; chapter 7 has the details.
 
-## The draft
+## The Next PR
 
 ```sh
 lingtai pr
 ```
 
 ```text
-Next PR: 3 ticket(s) landed on lingtai-base
+Next PR: 1 ticket(s) landed on <you>/chapter-garden
 ```
 
-The draft is the project's next PR, not yet submitted. It holds the tickets
-landed on `lingtai-base` since the last PR was frozen, here all three.
+The draft is the project's next PR, not yet submitted. It holds everything
+landed on your branch since the last PR was frozen. Submit it as in chapter 1,
+with `lingtai pr submit`; a submit with nothing landed is refused, and a
+refused submit returns the PR to the draft.
 
-## Submit
+## CI waits
+
+The conductor pushes the PR's branch and opens a draft pull request on GitHub.
+If your fork has a workflow that runs on `pull_request`, the PR waits for every
+check on its head; if it has none, the PR page says there is no CI step. Nothing
+in the recipe is needed for that: `pr.ci.required` only narrows which checks
+count. When the checks pass, the PR is topped up with its summary and marked
+ready, on the head they passed. Run `lingtai pr` to follow it.
+
+## Check again
+
+A check that failed for a reason outside the change, a flaky test or a runner
+that timed out, does not need a new ticket. Choose *Check again* on the PR's
+page on the board, or run the same thing from a terminal:
 
 ```sh
-lingtai pr submit
+lingtai pr retry
 ```
 
-This needs a running conductor, so leave `lingtai start` up. It freezes
-`lingtai-base` at one commit, pushes that commit to a branch of its own and
-runs the build. It also buys one more paid agent run, which writes the PR's
-title and summary. With nothing landed, or with a PR already open, it refuses
-and says why. A refused submit returns the PR to the draft.
+It asks for the checks on the same head again, and nothing is pushed.
 
-Submit returns once the PR is frozen; the build, the summary and the push come
-after, in the running conductor. If `lingtai start` is not running, the request
-is kept and waits there: start it and it is served. Do not submit again, since a
-second submit is refused while the first is open. Run `lingtai pr` until the PR
-leaves `in-progress`. The board shows the same PR as one of five states: Draft,
-In progress, Waiting on you, In review, Merged.
+## A review asks for a change
 
-```text
-PR 1: in-review — lingtai-base-pr-38c5b7e
-```
+Review the PR on GitHub as you would anyone's. Lingtai does not read review
+comments, so a comment alone starts nothing. To send the change back, open the
+PR's page on the board and choose *New pr-fix ticket*: it opens GitHub's
+new-issue form with the `lingtai:pr-fix` label, which `init` already created on
+your fork, and a title put in. Write what must change, assign the issue to
+yourself, and create it. That ticket is cut from the PR's branch and lands on
+it, so the fix is another commit on the same PR. The PR stays ready and does
+not go back to a draft, and CI runs again on the new head.
 
-The branch name ends that line: copy it from `lingtai pr`, since a clash adds a
-suffix. Your checkout is the remote, so the branch is pushed into it and no pull
-request is opened anywhere. Under the line, `lingtai pr` prints the commands
-that merge it. You review the PR as a diff:
+## Back to the draft
+
+If the PR is the wrong one, rather than one needing a fix, send it back:
 
 ```sh
-git -C chapter-garden diff main...lingtai-base-pr-<sha7>
+lingtai pr back
 ```
 
-## Merge it
+It closes the draft pull request on GitHub, and its tickets join the draft
+again, to be submitted later with whatever lands next. It is refused while a
+step runs.
 
-Merge the PR's branch, not `lingtai-base`, which may already hold landings that
-belong to the next draft. Do it on `main`, with a merge commit:
+## Merge
 
-```sh
-git -C chapter-garden switch main
-git -C chapter-garden merge --no-ff lingtai-base-pr-<sha7>
-```
-
-There is no `git push`, because your checkout's `main` is the remote's `main`.
-Stay on `main` afterwards: Lingtai then merges `main` back into `lingtai-base`,
-and a push into a branch you have checked out is refused.
-
-Never squash. Lingtai marks a PR Merged when the PR's last pushed commit is an
-ancestor of `main`, and a squash commit does not contain it, so the PR would
-stay In review for good. Keep `lingtai start` running for this step too: the
-running conductor notices the merge on a later sweep, not at the moment of the
-merge, so the PR may still read `in-review` and the tickets stay open for a
-little while. Run `lingtai pr` again until it reports the merge.
-
-```sh
-lingtai pr
-```
-
-```text
-PR 1: merged by git at 2026-11-24T10:00:00.000Z
-```
-
-That line means the PR is Merged, not yet that its tickets are closed. The
-conductor records the merge, closes the PR's three tickets, the first one from
-chapter 1 included, and catches `lingtai-base` up with `main`, but these are
-separate jobs that finish independently, in no promised order. A line saying
-`lingtai-base` has caught up with `main` does not show the tickets are closed.
-Ask for the tickets themselves:
-
-```sh
-lingtai ticket list
-```
-
-The PR's three tickets are closed once none of them is listed; if one still is,
-run it again after a moment. Each new ticket from here is one more paid attempt,
-and each submit one more paid summary, so the cost follows the tickets you open.
-The next ticket starts the next draft.
+Merge the PR on GitHub with a merge commit, never a squash. Lingtai marks a PR
+Merged when the PR's last pushed commit is an ancestor of `main`, and a squash
+commit does not contain it, so the PR would stay in review for good. The
+conductor then closes the PR's tickets and catches your branch up with `main`.
+Each new ticket from here is one more paid attempt, and each submit one more
+paid summary, so the cost follows the tickets you open.
 
 ## Next
 
-Next: [Connect GitHub](connect-github.md) — the same day on a shared remote.
+Next: [A project without GitHub](local.md) — the same day on a checkout on your machine.
