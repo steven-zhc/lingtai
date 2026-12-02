@@ -444,7 +444,7 @@ export function askPlaceholder(shown: number | null): string {
 
 /** The attempt a new question carries: a chat already open keeps its own, else the one the stepper shows (#1656). */
 export function questionAttempt(open: { attempt: number | null } | null, shown: number | null): number | null {
-  return open?.attempt ?? shown
+  return open === null ? shown : open.attempt
 }
 
 export function Discussion({

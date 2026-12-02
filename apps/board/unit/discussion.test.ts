@@ -214,7 +214,7 @@ describe('the attempt a new question carries (#1656)', () => {
     expect(questionAttempt(null, null)).toBeNull()
   })
 
-  it('keeps a chat that is about no attempt on none', () => {
-    expect(questionAttempt({ attempt: null }, 2)).toBe(2)
+  it('keeps a chat that is about the whole ticket on null', () => {
+    expect(questionAttempt({ attempt: null }, 2)).toBeNull()
   })
 })
