@@ -506,6 +506,11 @@ export type Judged =
  */
 export interface AttemptPorts {
   /**
+   * `admit` — decide the acceptance mode, label the ticket by rule where no label is there, and record it
+   * (#1657). Absent where the recipe has no `verify:` block. It never fails: `admit` cannot refuse.
+   */
+  admitMode?(): Effect.Effect<void>
+  /**
    * `end` — **the stream `claim`'s `queue:` action left the pass on**, or null
    * where the pass is about no item.
    *
@@ -707,7 +712,11 @@ export function bodiesFor(ports: AttemptPorts): StepBodies {
      * `REFUSING_STEPS`, so a `failed` verdict here could not become a refusal
      * either.
      */
-    admit: () => Effect.succeed<StepPassed>({ ending: 'passed' }),
+    admit: () =>
+      (ports.admitMode?.() ?? Effect.void).pipe(
+        Effect.catchDefect(() => Effect.void),
+        Effect.as<StepPassed>({ ending: 'passed' }),
+      ),
 
     /**
      * The tree is ready to be worked in — **and this is the one of the six whose

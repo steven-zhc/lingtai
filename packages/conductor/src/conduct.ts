@@ -235,6 +235,7 @@ import {
   backoffOf,
   branchOf,
   ceilingOf,
+  acceptanceOn,
   modeOf,
   numericTurns,
   parseDuration,
@@ -343,7 +344,7 @@ import {
 } from './sandbox-record.ts'
 import { smokeWhere as smokeWhereOf } from './smoke-where.ts'
 import { stepsResolved } from './steps-resolved.ts'
-import { type RefChannel, tellGitHubAboutEffect, tellGitHubEffect } from './tell.ts'
+import { type RefChannel, admitAcceptanceEffect, tellGitHubAboutEffect, tellGitHubEffect } from './tell.ts'
 import { githubTicketStore, type Tickets } from './ticket-store.ts'
 import {
   claimTicketEffect,
@@ -6045,6 +6046,37 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         readEnd,
         mode: modeOf(recipe),
         recordEnd,
+        // Acceptance is on only where the recipe has a `verify:` block (#1657): with none, `admit` is what it was.
+        ...(acceptanceOn(recipe)
+          ? {
+              admitMode: () =>
+                Effect.gen(function* () {
+                  if (took === null) return
+                  const told = yield* admitAcceptanceEffect({
+                    store,
+                    github: options.client,
+                    ticketId: took.ticketId,
+                    kind: took.kind,
+                  })
+                  if (told === null) return
+                  const data =
+                    'unread' in told
+                      ? { mode: null, by: 'unread', found: [], reason: null, write: null, error: told.error }
+                      : {
+                          ...told.decided,
+                          write: told.write,
+                          ...(told.error === undefined ? {} : { error: told.error }),
+                        }
+                  yield* appendNow(runId, [
+                    {
+                      type: 'AcceptanceModeDecided',
+                      actor: 'conductor',
+                      data: parsePayload('AcceptanceModeDecided', data),
+                    },
+                  ])
+                }),
+            }
+          : {}),
       }
 
       // ---- the pass ----------------------------------------------------------

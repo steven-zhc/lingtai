@@ -35,7 +35,7 @@ import { Effect } from 'effect'
 
 // `ticketStream` and its inverse moved to `domain` (0022): the projector
 // needs them and must not depend on this package.
-import { LANDED_LABEL, PR_FIX_LABEL } from './labels.ts'
+import { LANDED_LABEL, PR_FIX_LABEL, normaliseLabel } from './labels.ts'
 import type { Tickets } from './ticket-store.ts'
 
 /**
@@ -153,10 +153,6 @@ export function rankedKinds(kinds: readonly string[], mode: Selection['mode']): 
   if (mode !== 'team') return kinds
   const own = normaliseLabel(PR_FIX_LABEL)
   return [PR_FIX_LABEL, ...kinds.filter((k) => normaliseLabel(k) !== own)]
-}
-
-function normaliseLabel(label: string): string {
-  return label.toLowerCase().replace(/\s+/g, '-')
 }
 
 /**
