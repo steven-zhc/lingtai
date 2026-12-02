@@ -191,7 +191,13 @@ export interface PageCheck {
   readonly result: string
   readonly url: string | null
   readonly failing: boolean
+  /** What Lingtai read for this failing check at this head (`PrCiFailureRead`); absent, not null, when nothing was. */
+  readonly failure?: Extract<ReadRow, { failure: unknown }>['failure']
+  /** Why the check could not be read; absent when it was, or when there is no read. */
+  readonly unread?: string
 }
+
+type ReadRow = PayloadOf<'PrCiFailureRead'>['checks'][number]
 
 export interface PageSummary {
   /** What the textarea starts as: the summary as it stands, never the generated rest. */
@@ -639,13 +645,26 @@ function stripOf(pr: PrState | null): StripState[] {
   }))
 }
 
-const checkRows = (pr: PrState): PageCheck[] =>
-  (pr.checks?.checks ?? []).map((c) => ({
-    name: c.name,
-    result: CHECK_WORDS[c.state] ?? c.state,
-    url: c.url === '' ? null : c.url,
-    failing: c.failing === true || c.state === 'failure' || c.state === 'timed-out',
-  }))
+const checkRows = (pr: PrState): PageCheck[] => {
+  // The read is shown only for the head the checks are: a read for another head is not what these rows are.
+  const read =
+    pr.failureRead !== null && pr.checks !== null && pr.failureRead.headSha === pr.checks.headSha
+      ? pr.failureRead.checks
+      : []
+  return (pr.checks?.checks ?? []).map((c) => {
+    const failing = c.failing === true || c.state === 'failure' || c.state === 'timed-out'
+    // Matched on the raw name and url, before an empty url becomes null; only a row that is failing now takes a read,
+    // since a head can be read red and turn green with no new commit and nothing clears the read.
+    const r = failing ? read.find((x) => x.name === c.name && x.url === c.url) : undefined
+    return {
+      name: c.name,
+      result: CHECK_WORDS[c.state] ?? c.state,
+      url: c.url === '' ? null : c.url,
+      failing,
+      ...(r === undefined ? {} : 'failure' in r ? { failure: r.failure } : { unread: r.unread }),
+    }
+  })
+}
 
 /** The generated rest of the description: what the daemon regenerates from the log, under the person's summary. */
 export function generatedBody(pr: PrState, facts: PrPageInput['facts'], ticketsAreIssues: boolean): string {

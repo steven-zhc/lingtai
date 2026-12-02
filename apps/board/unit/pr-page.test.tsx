@@ -1357,3 +1357,83 @@ describe('an ended PR shows its summary read-only, without the machine sentence 
     expect(out).toContain('Save')
   })
 })
+
+describe('what Lingtai read under each failing check (#1610)', () => {
+  const failure = {
+    job: 'e2e',
+    step: 'Run tests',
+    command: 'pnpm test',
+    annotations: [{ path: 'src/a.ts', line: 7, message: 'boom' }],
+    excerpt: 'FAIL <b>x</b>\nexpected 1',
+  }
+  const twoRed: Spec = [
+    'PrChecked',
+    {
+      headSha: 'f0f0f0f0',
+      verdict: 'red',
+      checks: [
+        { name: 'unit', state: 'success', url: 'https://ci/1' },
+        { name: 'e2e', state: 'failure', url: '', failing: true },
+        { name: 'lint', state: 'failure', url: 'https://ci/3', failing: true },
+      ],
+    },
+  ]
+  const read = (headSha = 'f0f0f0f0'): Spec => [
+    'PrCiFailureRead',
+    {
+      headSha,
+      checks: [
+        { name: 'e2e', url: '', failure },
+        { name: 'lint', url: 'https://ci/3', unread: 'the App actions permission is missing' },
+        { name: 'unit', url: 'https://ci/1', unread: 'not failing' },
+      ],
+    },
+  ]
+  const pre: Spec[] = [requested, started, draftOpened]
+  const row = (v: PrPageView, name: string) => v.checks.rows.find((r) => r.name === name)
+
+  it('the read for the checks head gives a failing row its failure and another its reason, matched on the raw url', () => {
+    const v = page([...pre, twoRed, read()])
+    expect(row(v, 'e2e')?.failure).toEqual(failure)
+    expect(row(v, 'e2e')?.url).toBeNull()
+    expect(row(v, 'lint')?.unread).toBe('the App actions permission is missing')
+    expect(row(v, 'unit')).not.toHaveProperty('failure')
+    expect(row(v, 'unit')).not.toHaveProperty('unread')
+  })
+
+  it('a read for another head gives none', () => {
+    const v = page([...pre, twoRed, read('bbbbbbb2222222')])
+    for (const r of v.checks.rows) {
+      expect(r).not.toHaveProperty('failure')
+      expect(r).not.toHaveProperty('unread')
+    }
+  })
+
+  it('a head read red that later turns green with no new commit shows no old failure', () => {
+    const regreen: Spec = [
+      'PrChecked',
+      {
+        headSha: 'f0f0f0f0',
+        verdict: 'green',
+        checks: [
+          { name: 'e2e', state: 'success', url: '' },
+          { name: 'lint', state: 'success', url: 'https://ci/3' },
+        ],
+      },
+    ]
+    const v = page([...pre, twoRed, read(), regreen])
+    for (const r of v.checks.rows) {
+      expect(r).not.toHaveProperty('failure')
+      expect(r).not.toHaveProperty('unread')
+    }
+  })
+
+  it('draws the excerpt in a pre under its row, escaped, and the reason in the unread row', () => {
+    const out = renderToStaticMarkup(<PrDetail project="p" view={page([...pre, twoRed, read()])} host={null} />)
+    expect(out).toMatch(/<li[^>]*failing[^>]*>.*?<pre>FAIL &lt;b&gt;x&lt;\/b&gt;\nexpected 1<\/pre>/s)
+    expect(out).toContain('Run tests · pnpm test')
+    expect(out).toContain('src/a.ts:7 boom')
+    expect(out).not.toContain('<b>x</b>')
+    expect(out).toMatch(/lint<\/b>.*?https:\/\/ci\/3.*?not read: the App actions permission is missing<\/span><\/li>/s)
+  })
+})
