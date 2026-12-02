@@ -68,6 +68,12 @@ export const NOT_YET_APPENDED: ReadonlySet<EventType> = new Set<EventType>(['Con
 
 export const ELSEWHERE: readonly { event: EventType; why: string; file: string; anchor: string }[] = [
   {
+    event: 'AcceptanceLooked',
+    why: "the pipeline builds the event for the `verify` action's `looked` callback and hands it to the pass's `emit`, so the finder cannot attribute it",
+    file: 'packages/actions/src/action.ts',
+    anchor: "type: 'AcceptanceLooked',",
+  },
+  {
     event: 'PromptEdited',
     why: 'the owner builds the event and hands it to its own append, so the finder cannot attribute it',
     file: 'packages/conductor/src/ticket/commands.ts',
@@ -635,6 +641,7 @@ export const STREAMS = {
   FindingDeclined: ['bkl-'],
   MergeLaneWaited: ['pass-'],
   AcceptanceModeDecided: ['pass-'],
+  AcceptanceLooked: ['pass-'],
   IntegrationAttempted: ['int-'],
   IntegrationRefused: ['int-'],
   IntegrationSucceeded: ['int-'],

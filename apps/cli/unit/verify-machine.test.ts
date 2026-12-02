@@ -23,7 +23,7 @@ import type { StartOptions } from '@lingtai/verify/environment'
 import { Effect, Fiber } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { type MachineParts, makeVerifyMachine, unavailableOf } from '../src/verify-machine.ts'
+import { type MachineParts, makeVerifyMachine, readOf, unavailableOf } from '../src/verify-machine.ts'
 
 const SNAP = '- button "Save" [ref=e1]\n- heading "Saved" [ref=e2]'
 
@@ -460,5 +460,35 @@ describe('a seed’s process group is recorded where a restart reads it', () => 
     )
     expect(answer._tag).toBe('Read')
     expect(existsSync(marker)).toBe(false)
+  })
+})
+
+describe('readOf', () => {
+  it('carries a look: step’s answer and the screenshot path it was written to (#1649)', () => {
+    const outcome = {
+      name: 'UC',
+      line: 3,
+      status: 'passed',
+      message: null,
+      steps: [
+        {
+          line: 5,
+          name: 'look: the pill is muted',
+          status: 'passed',
+          message: null,
+          screenshot: new Uint8Array([1]),
+          look: { verdict: 'NO', reason: 'it is red', model: 'm', screenshotPath: null, screenshotSource: null },
+          start: 0,
+          stop: 1,
+        },
+        { line: 6, name: 'do: open /', status: 'passed', message: null, screenshot: null, start: 1, stop: 2 },
+      ],
+    } as unknown as Parameters<typeof readOf>[0]
+    const read = readOf(outcome, ['/runs/shot.png', null])
+    expect(read.steps[0]).toMatchObject({
+      screenshot: '/runs/shot.png',
+      look: { verdict: 'NO', reason: 'it is red', model: 'm' },
+    })
+    expect(read.steps[1]).not.toHaveProperty('look')
   })
 })

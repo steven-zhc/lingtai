@@ -538,6 +538,8 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
       ? `Acceptance is ${mode}, by the label on the ticket`
       : `Acceptance is ${mode}, by the rule`
   },
+  AcceptanceLooked: (d) =>
+    `Look at ${need(d, 'script')}:${need(d, 'line')} answered ${need(d, 'verdict')}: ${String(d['reason'] ?? '')}`,
   BaseChecked: (d) =>
     `Base ${need(d, 'base')} at ${sha(d, 'baseSha')} ${d['ok'] === true ? 'passed' : 'failed'} ${need(d, 'command')}`,
   BaseFixProposed: (d) => `Ticket #${need(d, 'externalRef')} was opened to make ${need(d, 'base')} green`,

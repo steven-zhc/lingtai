@@ -2192,6 +2192,36 @@ export const AcceptanceModeDecided = z.object({
   error: z.string().optional(),
 })
 
+/**
+ * What one `look:` in an acceptance script saw (0132 §9, #1649): an observation, never a gate. One per `look:` the
+ * run reached, appended by the `verify` action after the script ran. `action`, `round` and `attempt` find the run,
+ * and with `line` the one observation: the §17 rerun and every fix round run the script again on the same stream.
+ *
+ * @summary An acceptance script's look step recorded what the model saw on the page.
+ */
+export const AcceptanceLooked = z.object({
+  /** The script as placed in the worktree, which will not last: the question is on the event (rule 2). */
+  script: z.string(),
+  useCase: z.string(),
+  /** The line of the `look:` in the script. */
+  line: z.number().int().nonnegative(),
+  /** The script line as written, e.g. `look: the title is "Merged"`. Not a pass step, as `SpentFor`'s `step` is. */
+  step: z.string(),
+  verdict: z.enum(['YES', 'NO', 'INVALID']),
+  reason: z.string(),
+  /** Where the screenshot was written, deleted after thirty days; null when none was taken. */
+  screenshot: z.string().nullable(),
+  /** The model asked; null when no call was made. */
+  model: z.string().nullable(),
+  /** Observation first (0132 §9): a later gate adds a member and does not change the event. */
+  mode: z.enum(['observe']),
+  /** The `verify:` action that ran the script. */
+  action: z.string(),
+  round: z.number().int().nonnegative(),
+  /** 1, or 2 for the red-then-green rerun. */
+  attempt: z.union([z.literal(1), z.literal(2)]),
+})
+
 /** @summary GitHub reported a change to a project's issues, so the queue needs another look. */
 export const QueueChanged = z.object({
   project: z.string(),
@@ -3388,6 +3418,7 @@ export const EVENTS = {
   OutboxFailed,
   IssueUpdated,
   AcceptanceModeDecided,
+  AcceptanceLooked,
   IssueUpdateFailed,
   QueueChanged,
   RunRequested,
@@ -3536,6 +3567,7 @@ export const EVENT_AT = {
   OutboxDelivered: [],
   OutboxFailed: [],
   AcceptanceModeDecided: ['admit'],
+  AcceptanceLooked: ['build'],
   IssueUpdated: ['claim', 'admit', 'end', 'outside'],
   IssueUpdateFailed: ['claim', 'admit', 'end', 'outside'],
   QueueChanged: ['outside'],

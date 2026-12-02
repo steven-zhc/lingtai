@@ -19,9 +19,10 @@ import { StepMap } from '@lingtai/recipe'
  * - a use case that is `broken`, an environment that failed and a port that throws are a person's, with **no
  *   round bought** — and no `BuildRed` — and the base check is never asked.
  */
-import { Effect } from 'effect'
+import { Cause, Effect, Fiber } from 'effect'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { interruptedReasonOf } from '../src/conduct.ts'
 import {
   runAttemptEffect,
   attemptPortsFrom,
@@ -61,6 +62,29 @@ const useCase = (status: VerifyUseCaseRead['status'], message: string | null = n
       status: status === 'passed' ? 'passed' : status,
       message,
       screenshot: status === 'passed' ? null : '/runs/pass-1/verify/0-1/allure-results/shot.png',
+    },
+  ],
+})
+
+/** A use case with two `look:` steps, one answered YES and one NO, as the results left them. */
+const withLooks = (): VerifyUseCaseRead => ({
+  ...useCase('passed'),
+  steps: [
+    {
+      line: 5,
+      name: 'look: the pill says merged',
+      status: 'passed',
+      message: null,
+      screenshot: '/runs/pass-1/verify/0-1/allure-results/a.png',
+      look: { verdict: 'YES', reason: 'it does', model: 'claude-sonnet-5-5' },
+    },
+    {
+      line: 6,
+      name: 'look: the pill is muted',
+      status: 'passed',
+      message: null,
+      screenshot: null,
+      look: { verdict: 'NO', reason: 'it is red', model: 'claude-sonnet-5-5' },
     },
   ],
 })
@@ -144,6 +168,107 @@ describe('the ticket’s script at build', () => {
     expect(asked).toEqual([1])
     expect(result.steps.filter((s) => s.step === 'implement')).toHaveLength(1)
     expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
+  })
+
+  it('each look: the run reached is appended as AcceptanceLooked, with the verdict the results hold', async () => {
+    const { deps } = port([read(withLooks())])
+    const { events } = await run(deps, 2)
+    const looked = events.filter((e) => e.type === 'AcceptanceLooked').map((e) => e.data)
+    expect(looked).toMatchObject([
+      {
+        script: 'e2e/tickets/1648.md',
+        useCase: 'A closed PR sits in the last column',
+        line: 5,
+        step: 'look: the pill says merged',
+        verdict: 'YES',
+        reason: 'it does',
+        screenshot: '/runs/pass-1/verify/0-1/allure-results/a.png',
+        model: 'claude-sonnet-5-5',
+        mode: 'observe',
+        action: 'acceptance',
+        round: 0,
+        attempt: 1,
+      },
+      { line: 6, verdict: 'NO', reason: 'it is red', screenshot: null, round: 0, attempt: 1 },
+    ])
+  })
+
+  it('a refused append of an observation leaves the verdict and is said in the evidence', async () => {
+    const { deps } = port([read(withLooks())])
+    const { result } = await run(deps, 2, {
+      emit: (e: { type: string }) => {
+        if (e.type === 'AcceptanceLooked') throw new Error('log said no')
+      },
+    })
+    const build = result.steps.find((s) => s.step === 'build')
+    expect(build?.ending.ending).toBe('passed')
+    expect(JSON.stringify(result)).toContain('AcceptanceLooked not recorded: log said no')
+  })
+
+  it.each([
+    ['a lock', { _tag: 'Locked', said: 'the run was stopped unfinished: the project is paused' }],
+    ['a model that did not answer', { _tag: 'EnvironmentFailed', said: 'the model did not answer: crash' }],
+    ['an interruption', { _tag: 'Interrupted' }],
+  ])('the looks of a use case that finished before %s are still appended', async (_name, stop) => {
+    const { deps } = port([{ ...stop, completed: [withLooks()] } as VerifyRunAnswer])
+    const events: { type: string; data: unknown }[] = []
+    await run(deps, 2, {
+      emit: (e: { type: string; data: unknown }) => {
+        events.push(e)
+      },
+    }).catch(() => {})
+    expect(events.filter((e) => e.type === 'AcceptanceLooked').map((e) => (e.data as { line: number }).line)).toEqual([
+      5, 6,
+    ])
+  })
+
+  it('a refused append of an observation is not lost when the run is interrupted', async () => {
+    const { deps } = port([{ _tag: 'Interrupted', completed: [withLooks()] } as VerifyRunAnswer])
+    const { result } = await run(deps, 2, {
+      emit: (e: { type: string }) => {
+        if (e.type === 'AcceptanceLooked') throw new Error('log said no')
+      },
+    })
+    const build = result.steps.find((s) => s.step === 'build')
+    expect(build?.ending.ending).toBe('did-not-finish')
+    expect(JSON.stringify(result)).toContain('AcceptanceLooked not recorded: log said no')
+  })
+
+  it('a refused append of an observation is not lost when the caller aborts while it is pending', async () => {
+    const { deps } = port([{ _tag: 'Interrupted', completed: [withLooks()] } as VerifyRunAnswer])
+    let reject: (e: Error) => void = () => {}
+    let reached: () => void = () => {}
+    const atEmit = new Promise<void>((r) => (reached = r))
+    const pending = new Promise<void>((_, rej) => (reject = rej))
+    const fiber = Effect.runFork(
+      runAttemptEffect(
+        attemptPortsFrom({
+          recipe: { steps: StepMap.parse({}) },
+          context,
+          emit: (e: { type: string }) => {
+            if (e.type !== 'AcceptanceLooked') return
+            reached()
+            return pending
+          },
+          bodies,
+          actionsAt: actionsAt(deps),
+          ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+          judge: async () => ({ noJudge: true as const }),
+        }),
+      ),
+    )
+    await atEmit
+    const stopped = Effect.runPromise(Fiber.interrupt(fiber))
+    reject(new Error('log said no'))
+    await stopped
+    const exit = await Effect.runPromise(Fiber.await(fiber))
+    expect(exit._tag).toBe('Failure')
+    if (exit._tag === 'Failure') {
+      expect(Cause.hasInterruptsOnly(exit.cause)).toBe(false)
+      expect(JSON.stringify(Cause.pretty(exit.cause))).toContain('AcceptanceLooked not recorded: log said no')
+    }
+    // The conductor's release is the only record that outlives the run: it names the refusal, not just the abort.
+    expect(interruptedReasonOf(exit)).toContain('the run was interrupted; AcceptanceLooked not recorded: log said no')
   })
 
   it('red twice is BuildRed and a fix round whose brief carries the failing line', async () => {
