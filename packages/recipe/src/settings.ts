@@ -72,6 +72,7 @@ import {
   type StepAction,
   type TicketSource,
 } from './recipe.ts'
+import { DEFAULT_EXAMPLE, DEFAULT_SCRIPTS } from './verify-block.ts'
 
 export type { TicketSource } from './recipe.ts'
 
@@ -190,6 +191,22 @@ export function ceilingOf(recipe: Recipe): Recipe['runtime']['limits'] {
  */
 export function concurrencyOf(recipe: Recipe): number {
   return recipe.runtime.concurrency ?? 2
+}
+
+/**
+ * Where acceptance scripts live and the environments they run in (#1644): the recipe's `verify:` block, with
+ * the defaults 0132 §1 names applied here and never in the schema.
+ */
+export function verifyOf(recipe: Recipe): {
+  scripts: string
+  example: string
+  environments: NonNullable<NonNullable<Recipe['verify']>['environments']>
+} {
+  return {
+    scripts: recipe.verify?.scripts ?? DEFAULT_SCRIPTS,
+    example: recipe.verify?.example ?? DEFAULT_EXAMPLE,
+    environments: recipe.verify?.environments ?? {},
+  }
 }
 
 /** A step that dispatches, and what it may spend — `boundsBesides`' rows. */

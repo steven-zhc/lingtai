@@ -441,6 +441,7 @@
       "effect": "reads",
       "usage": [
         "lingtai verify run <script> --base <url> [--seed <command>] [--out <dir>]",
+        "lingtai verify run <script> --env <name> [--project <p>] [--keep] [--out <d>]",
         "  Runs each use case of an acceptance script (ADR 0132) in Chromium: `do:` and",
         "  text `check:` steps, one model call each to pick an element or read a value;",
         "  code checks the value came from that element and does every comparison.",
@@ -448,23 +449,38 @@
         "  screenshot per step, a trace.zip per use case — and prints the path and",
         "  `npx allure serve <path>`. Prints the model calls and their spend; appends",
         "  no event. `look:` and `check: style` steps are skipped for now.",
-        "  --base <url>      the application, which `do: open /path` is joined to",
+        "  --base <url>      an application you started; `do: open /path` joins it",
+        "  --env <name>      a recipe environment (verify.environments):",
+        "                    sets up {tmp} and {port}, runs setup and start, waits for",
+        "                    ready, runs the script, and stops the process group on",
+        "                    every exit: red, a crash and Ctrl+C. A SIGKILL of this",
+        "                    command cannot be covered. One of --base and --env; an",
+        "                    environment brings its own seed, so not --seed",
+        "  --project <p>     which project --env reads the recipe of (default: the",
+        "                    only one registered)",
+        "  --keep            keep the environment's {tmp} and print where it is",
         "  --seed <command>  run as `<command> <name> '<json>'` for each `given:`;",
         "                    without it a `given:` is broken",
         "  --out <dir>       where allure-results/ goes (default: a new directory under",
         "                    the system temp); refused if allure-results/ exists",
         "  Exits 0 when every use case passed, 1 when one failed or was broken, 2 when",
         "  the run could not start (a script that does not parse, Chromium not",
-        "  installed, the base not reachable) and 130 when interrupted. Chromium is",
+        "  installed, the base not reachable, an environment that failed: its step",
+        "  and output tail are printed, the whole log is <dir>/environment.log)",
+        "  and 130 when interrupted. Chromium is",
         "  never downloaded for you: pnpm exec playwright install chromium"
       ],
       "examples": [
-        "lingtai verify run e2e/tickets/1547.md --base http://localhost:3000"
+        "lingtai verify run e2e/tickets/1547.md --base http://localhost:3000",
+        "lingtai verify run e2e/tickets/1547.md --env web"
       ],
       "flags": [
         "--base",
+        "--env",
+        "--keep",
         "--no-color",
         "--out",
+        "--project",
         "--seed"
       ],
       "json": null

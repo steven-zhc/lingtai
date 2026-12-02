@@ -324,6 +324,37 @@ Checked when the recipe resolves, in `packages/recipe/src/sandbox.ts` and
   `sandbox: { enabled: true, required: true }`, and `tier: guarded` or
   `tier: open` is deleted. Lingtai does not rewrite the file.
 
+### where a script runs — `verify`, the recipe's
+
+Checked when the recipe resolves, in `packages/recipe/src/verify-block.ts`
+([ADR 0132](decisions/0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §1 and §6). **Optional, and
+nothing in it is defaulted by the schema**, so a recipe without the block keeps the `configHash` it had;
+`verifyOf` in `settings.ts` supplies the defaults.
+
+| key | meaning | default |
+|---|---|---|
+| `scripts` | where a ticket's script lives; a relative path, no `..`, and it must contain `{{issue}}` | `e2e/tickets/{{issue}}.md` |
+| `example` | the example script, a relative path | `e2e/example.md` |
+| `environments.<name>` | where a script runs | none |
+
+An environment holds `runs-on` (only `local` until 0.18), `run` (only `ai` until 0.18), `workdir` (relative to
+the checkout's top level, default `.`), `env` (one-off values), `setup`, `start`, `ready` (an http URL), `seed`
+(a path in the repository, run as `<path> <name> '<json>'`, so it must be executable) and `timeout` (default
+`120s`, for `setup` and for `ready`).
+
+- `lingtai verify run <script> --env <name>` gives the run a fresh `{tmp}` directory and a free `{port}`,
+  expanded in `env` values, `setup`, `start` and `ready` (any other `{…}` is shell text), runs `setup`, starts
+  `start` in a process group of its own, waits for `ready` to answer, runs, and stops the group: `SIGTERM`,
+  five seconds, `SIGKILL`. The base is the origin of `ready`.
+- The process sees `PATH HOME TMPDIR LANG USER LOGNAME` and the declared `env` — never this process's own
+  environment. **An `env` value that reads a `LINGTAI_*` variable (`$LINGTAI_X`, `${LINGTAI_X}`) is refused**;
+  a key that starts with `LINGTAI_` is fine, it is a one-off value for the application.
+- `setup` failing, `start` exiting, or `ready` not answering is an *environment failure*: exit 2, the step and
+  the last 40 lines of its output, never red. The whole log is `<out>/environment.log`.
+- A group member that outlives the stop is named; so is a `{port}` that cannot be bound again. `{tmp}` is
+  removed unless `--keep`.
+- Stopped on a red, a failure, a defect and Ctrl+C. **A `SIGKILL` of the CLI itself cannot be covered.**
+
 ### what a run is given — `runtime.budget`, the recipe's
 
 Together these are the answer to *what does an agent know about why the last
