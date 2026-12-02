@@ -182,7 +182,7 @@ export interface FirstProjectWorld extends QuestionWorld {
   credentials?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<boolean | void, unknown>
   /** The host check for the sandbox step (#1160), read only for a recipe that is new; absent asks no sandbox question. */
   sandboxHost?: () => NonNullable<ProposalReaders['host']>
-  /** Which discussion runtimes are usable here (#1616): the host answer is the sandbox step's, and absent reads as able. */
+  /** Which discussion runtimes are usable here (#1616): the host answer is the sandbox step's; absent, `sandboxHostHere()` is read, never taken as able. */
   discussAgents: (host: ProposalReaders['host']) => Effect.Effect<DiscussOffers, unknown>
   signedIn: SignedIn
   /** Every runtime, asked whether it is installed and signed in — never probed twice (`AskAgentsAt`'s own rule). */

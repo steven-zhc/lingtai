@@ -144,7 +144,8 @@ export function liveReaders(
   target: SetupTarget,
   options: { recipeIsNew?: boolean } = {},
 ): Effect.Effect<ProposalReaders> {
-  // The host is read only for a recipe that is new (#1160): an existing project is never asked, so never loads srt.
+  // The sandbox step's host is handed to the proposal only for a recipe that is new (#1160); the discussion's reader below
+  // reads it for every recipe, so an existing project can still load srt there.
   const hostRead = sandboxHostHere()
   const host = options.recipeIsNew === true ? { host: hostRead } : {}
   // One read of which discussion runtimes are usable, shared by the line and the write (#1616). A discussion decides its
