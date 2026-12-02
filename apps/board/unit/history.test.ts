@@ -330,6 +330,8 @@ const SAMPLES = {
   PrCiFailureRead: [
     { headSha: 'a'.repeat(40), checks: [{ name: 'e2e / chromium', url: '', unread: 'no log for this check' }] },
   ],
+  PrFixOpening: [{ headSha: 'a'.repeat(40), marker: '<!-- lingtai:pr-fix pr=1 head=aaaaaaa -->' }],
+  PrFixOpened: [{ headSha: 'a'.repeat(40), issue: 12 }],
   PrOpened: [{ host: 'none', number: null, url: null }],
   BranchSynced: [
     { mainCommit: 'b'.repeat(40), head: 'a'.repeat(40), how: 'already' },

@@ -369,6 +369,18 @@ export const ELSEWHERE: readonly { event: EventType; why: string; file: string; 
     anchor: "type: 'PrCiFailureRead',",
   },
   {
+    event: 'PrFixOpening',
+    why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
+    file: 'packages/domain/src/pr.ts',
+    anchor: "type: 'PrFixOpening',",
+  },
+  {
+    event: 'PrFixOpened',
+    why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
+    file: 'packages/domain/src/pr.ts',
+    anchor: "type: 'PrFixOpened',",
+  },
+  {
     event: 'PrOpened',
     why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
     file: 'packages/domain/src/pr.ts',
@@ -671,6 +683,8 @@ export const STREAMS = {
   PrChecked: ['pr-'],
   PrCiRerun: ['pr-'],
   PrCiFailureRead: ['pr-'],
+  PrFixOpening: ['pr-'],
+  PrFixOpened: ['pr-'],
   PrOpened: ['pr-'],
   BranchSynced: ['pr-'],
   PrOutsideMerged: ['pr-'],

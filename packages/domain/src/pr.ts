@@ -91,6 +91,12 @@ export interface PrState {
    * or *Check again* on the same head does not read again. It holds one head: a head revisited after another is read again.
    */
   failureRead: PayloadOf<'PrCiFailureRead'> | null
+  /**
+   * The pr-fix ticket each head was given (`PrFixOpening`, then `PrFixOpened`), keyed by head: the marker its body ends
+   * with, when the intent was recorded, and the issue's number once it exists (null while only the intent is). **Nothing
+   * clears it** — not `PrInProgress`, not `PrCiFollowing` — so a head revisited after another is not opened for twice.
+   */
+  prFixes: Readonly<Record<string, { readonly marker: string; readonly at: Date; readonly issue: number | null }>>
   /** The latest `PrCiSkipped`: *no CI step*, and why. */
   ciSkipped: PayloadOf<'PrCiSkipped'> | null
   /** The steps recorded since the latest `PrInProgress`: a later pass through In progress starts empty. */
@@ -219,6 +225,7 @@ export const emptyPr: PrState = {
   checks: null,
   ciReruns: {},
   failureRead: null,
+  prFixes: {},
   ciSkipped: null,
   following: null,
   steps: [],
@@ -420,6 +427,26 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
     case 'PrCiFailureRead': {
       const d = event.data as PayloadOf<'PrCiFailureRead'>
       return { ...state, ...at, failureRead: d }
+    }
+    case 'PrFixOpening': {
+      const d = event.data as PayloadOf<'PrFixOpening'>
+      return {
+        ...state,
+        ...at,
+        prFixes: { ...state.prFixes, [d.headSha]: { marker: d.marker, at: event.at, issue: null } },
+      }
+    }
+    case 'PrFixOpened': {
+      const d = event.data as PayloadOf<'PrFixOpened'>
+      const had = state.prFixes[d.headSha]
+      return {
+        ...state,
+        ...at,
+        prFixes: {
+          ...state.prFixes,
+          [d.headSha]: { marker: had?.marker ?? '', at: had?.at ?? event.at, issue: d.issue },
+        },
+      }
     }
     case 'PrChecked': {
       const d = event.data as PayloadOf<'PrChecked'>
@@ -1064,6 +1091,34 @@ export function ciFailureReadTransition(
   if (read.headSha !== state.following) return null
   if (state.failureRead?.headSha === read.headSha) return null
   return { type: 'PrCiFailureRead', actor: 'conductor', data: read }
+}
+
+/**
+ * The pr-fix for a red head is about to be opened (0131 §6 item 3). **One per head**: nothing is appended while the state
+ * holds an entry for this head, so a restart between the intent and the number goes on from what is recorded.
+ */
+export function prFixOpeningTransition(
+  state: PrState,
+  opening: PayloadOf<'PrFixOpening'>,
+): ToAppend<PayloadOf<'PrFixOpening'>> | null {
+  if (!walking(state)) return null
+  if (opening.headSha !== state.following) return null
+  if (state.prFixes[opening.headSha] !== undefined) return null
+  return { type: 'PrFixOpening', actor: 'conductor', data: opening }
+}
+
+/**
+ * The pr-fix for a head exists, created or found by its marker. Nothing is appended once the head's number is recorded.
+ * **Whatever the PR has become since**: an issue that was created is a fact, and a closing sweep or a new head that
+ * landed while the create was in flight must not leave it unrecorded, with nothing to reconcile it later.
+ */
+export function prFixOpenedTransition(
+  state: PrState,
+  opened: PayloadOf<'PrFixOpened'>,
+): ToAppend<PayloadOf<'PrFixOpened'>> | null {
+  const had = state.prFixes[opened.headSha]
+  if (had === undefined || had.issue !== null) return null
+  return { type: 'PrFixOpened', actor: 'conductor', data: opened }
 }
 
 /**

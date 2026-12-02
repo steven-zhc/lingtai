@@ -532,9 +532,12 @@ export interface GitHub {
    * Opens an issue.
    *
    * The one write that creates a ticket rather than changing one, and it has
-   * exactly one caller: a person accepting a backlog entry (`#137`), through
-   * the conductor's `TicketStore`. Nothing decides on its own that an issue
-   * should exist — Lingtai proposes, a person decides.
+   * three callers: a person accepting a backlog entry (`#137`), through the
+   * conductor's `TicketStore` — Lingtai proposes, a person decides; an approved
+   * split, which creates the child tickets (`split-ticket.ts`), and recovers from
+   * a create that failed by finding the child by its marker; and the PR `ci`
+   * step, which opens one `lingtai:pr-fix` for a red head whose failure it read
+   * (0131 §6), once per head, found again the same way.
    */
   createIssue(input: {
     title: string

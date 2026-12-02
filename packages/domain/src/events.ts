@@ -2756,6 +2756,23 @@ export const PrCiFailureRead = z.object({
 })
 
 /**
+ * The `ci` step is about to open a `lingtai:pr-fix` ticket for a red head whose failing checks were all read (0131 §6
+ * item 3). **The intent**, appended before anything is created: `marker` is the HTML comment the issue's body ends with,
+ * so a restart looks for it among the issues opened since and never creates a second.
+ *
+ * @summary A PR's red head is about to get a pr-fix ticket opened for it, carrying the failure that was read.
+ */
+export const PrFixOpening = z.object({ headSha: z.string().min(1), marker: z.string().min(1) })
+
+/**
+ * The pr-fix ticket for a red head exists (0131 §6 item 3): `issue` is its number, whether Lingtai created it or found it
+ * by its marker. **One per head**, so a sweep that finds this appends nothing.
+ *
+ * @summary A PR's red head has its pr-fix ticket: this issue number, created or found by its marker.
+ */
+export const PrFixOpened = z.object({ headSha: z.string().min(1), issue: z.number().int().positive() })
+
+/**
  * The project's CI finished on the PR's head: `green` (the `ci` step is done) or `red` (the PR then waits on a person).
  * `checks` are the ones read, by name, state and link; a check's `artifacts` are links to what it left on the CI platform.
  *
@@ -3361,6 +3378,8 @@ export const EVENTS = {
   PrChecked,
   PrCiRerun,
   PrCiFailureRead,
+  PrFixOpening,
+  PrFixOpened,
   PrOpened,
   BranchSynced,
   PrOutsideMerged,
@@ -3507,6 +3526,8 @@ export const EVENT_AT = {
   PrChecked: ['outside'],
   PrCiRerun: ['outside'],
   PrCiFailureRead: ['outside'],
+  PrFixOpening: ['outside'],
+  PrFixOpened: ['outside'],
   PrOpened: ['outside'],
   BranchSynced: ['outside'],
   PrOutsideMerged: ['outside'],
