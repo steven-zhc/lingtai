@@ -67,6 +67,10 @@ const prHistory = (
       const mergeCommit = sha(n, 'c')
       const head = sha(n, 'a')
       yield* landTicketEffect(ticketStream(p, issue), { mergeCommit, base: 'lingtai-base', draft: { project: p } }, store)
+      // Freeze what the draft holds, not only the ticket that just landed: tickets an earlier closed PR handed
+      // back are in it, and freezing a part would drop them when this PR ends.
+      const held = yield* readDraft(p, store)
+      if (!held.some((t) => t.ticket === issue)) return yield* refused('prHistory', 'landTicketEffect', p, n)
       const asked = yield* requestPrSubmit(p, 'team', 'github', 'human:seed', store)
       if (asked.kind !== 'requested' || asked.n !== n) {
         return yield* Effect.fail(
@@ -81,7 +85,7 @@ const prHistory = (
           main: 'main',
           frozenSha: head,
           prBranch: `lingtai-base-pr-${head.slice(0, 7)}`,
-          tickets: [{ ticket: issue, mergeCommit, title: `#${issue}` }],
+          tickets: held.map((t) => ({ ticket: t.ticket, mergeCommit: t.mergeCommit, title: `#${t.ticket}` })),
         },
         store,
       )
@@ -99,8 +103,13 @@ const prHistory = (
           : yield* recordPrClosed(p, n, { headSha: head }, store)
       if (!ended) return yield* refused('prHistory', how === 'merged' ? 'recordPrMerged' : 'recordPrClosed', p, n)
     }
-    // Read back what the page will read, so a seed that left a half history fails here by name.
-    yield* readDraft(p, store)
+    // Read back what the page will read: every ticket of a closed PR is back in the draft, or the seed fails by name.
+    const draft = yield* readDraft(p, store)
+    const held = new Set(draft.map((t) => t.ticket))
+    const lost = (args.closed ?? []).map((n) => String(100 + n)).filter((t) => !held.has(t))
+    if (lost.length > 0) {
+      return yield* Effect.fail(new Error(`seed prHistory: ${p}'s draft lost ${lost.join(', ')} that closed PRs handed back`))
+    }
   })
 
 export const seeds: Record<string, Seed> = { project, prHistory } as Record<string, Seed>

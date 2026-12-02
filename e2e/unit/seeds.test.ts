@@ -29,6 +29,13 @@ describe('prHistory', () => {
     expect(recipes).toContain('demo')
   })
 
+  it('keeps every ticket a closed PR handed back when a later PR is closed', async () => {
+    const { store, done } = run('prHistory', { project: 'demo', closed: [1, 2] })
+    await done
+    const draft = await Effect.runPromise(readDraft('demo', store))
+    expect(draft.map((t) => t.ticket).sort()).toEqual(['101', '102'])
+  })
+
   it('fails by name when a record function refuses', async () => {
     const { done } = run('prHistory', { project: 'twice', merged: [1, 1] })
     await expect(done).rejects.toThrow(/prHistory/)
