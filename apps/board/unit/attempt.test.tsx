@@ -55,11 +55,10 @@ const render = (run: ReturnType<typeof running>) => renderToStaticMarkup(<Attemp
 describe('the attempt in flight', () => {
   it('is open, and its log is open and following', () => {
     const html = render(running())
-    // The log is the section itself: `RunLog`'s own `<details>`, with no second
-    // one around it to close under the reader when the run ends. It carries
-    // `open` because `RunLog` was told this run is live.
-    expect(html).toContain('<details class="alog" open=""')
-    expect(html).not.toContain('<details class="asec"><summary><span class="hdocname">run log')
+    // The record row opens its Run log entry, and only that one, because the run is live.
+    expect(html).toMatch(/aria-expanded="true"[^>]*><b>Run log<\/b>/)
+    expect(html.match(/aria-expanded="true"/g)).toHaveLength(1)
+    expect(html).toContain('class="alogbody"')
   })
 
   /**
@@ -77,9 +76,9 @@ describe('the attempt in flight', () => {
 
   it('leaves every finished attempt closed, and reading nothing', () => {
     const html = render(finished())
-    expect(html).not.toContain('<details class="alog" open=""')
-    // The summary says so in as many words: no connection has been opened.
-    expect(html).toContain('not reading')
+    expect(html).not.toContain('aria-expanded="true"')
+    // Nothing is mounted: no connection has been opened.
+    expect(html).not.toContain('class="alogbody"')
   })
 })
 
@@ -96,9 +95,10 @@ describe('the attempt in flight', () => {
  */
 describe('the disclosure the page hands the server', () => {
   it('is open for a run in flight and shut for one that is over', () => {
-    expect(render(running())).toContain('<details class="alog" open=""')
-    // Every section of a finished attempt is closed.
+    expect(render(running())).toContain('aria-expanded="true"')
+    // Every entry of a finished attempt is closed.
     expect(render(finished())).not.toContain('open=""')
+    expect(render(finished())).not.toContain('aria-expanded="true"')
   })
 })
 

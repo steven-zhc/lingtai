@@ -3546,6 +3546,32 @@ a.ti:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bord
 .errhelp ul { margin: 6px 0; padding-left: 18px; }
 .errfacts { margin: 0; padding: 8px 12px 10px; font: var(--fs-2xs)/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 
+/* An attempt: one line of what it was, a row per step, one record row (#1655, 0118 §2). */
+.ahead { display: flex; gap: 16px; padding: 8px 0; border-top: 1px solid var(--surface-2); border-bottom: 1px solid var(--surface-2); font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-2); flex-wrap: wrap; align-items: baseline; }
+.ahead .why { font-family: var(--sans); color: var(--muted); }
+.steprows { display: grid; }
+.srow { border-top: 1px solid var(--surface-2); font-size: var(--fs-sm); color: var(--ink-2); }
+.srow > summary { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; cursor: pointer; list-style: none; }
+.srow > summary::before { content: "▸"; font-size: var(--fs-2xs); color: var(--muted); width: 8px; }
+.srow[open] > summary::before { content: "▾"; }
+.srow .n { font-family: var(--mono); font-weight: 600; font-size: var(--fs-sm); width: 76px; flex: none; }
+.srow .n.pass { color: var(--pass); }
+.srow .n.fail { color: var(--fail); }
+.srow .n.hold { color: var(--hold, var(--muted)); }
+.srow .said1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chips2 { margin-left: auto; display: flex; gap: 4px; flex: none; }
+.c2 { font-family: var(--mono); font-size: var(--fs-2xs); padding: 0 5px; border-radius: var(--radius); color: var(--pass); background: var(--pass-soft); }
+.c2.fail { color: var(--fail); background: transparent; border: 1px solid var(--fail); }
+.steprows .silent { margin: 0; padding: 8px 0; border-top: 1px solid var(--surface-2); font-size: var(--fs-sm); color: var(--muted); }
+.rec-tabs { display: flex; gap: 18px; padding: 8px 0; font-size: var(--fs-sm); color: var(--muted); border-top: 1px solid var(--rule); align-items: baseline; flex-wrap: wrap; }
+.rec-tabs b { color: var(--ink-2); font-weight: 600; margin-right: 4px; }
+.rec-tabs small { font-family: var(--mono); font-size: var(--fs-2xs); }
+.rec-tabs .lbl { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.rec-entry { background: none; border: 0; padding: 0; font: inherit; color: inherit; }
+button.rec-entry { cursor: pointer; }
+button.rec-entry[aria-expanded="true"] b { color: var(--signal, var(--ink)); text-decoration: underline; }
+.rec-body { padding: 8px 0 0; }
+
 /* /report (#689). Everything is prefixed `rp-`; series wear --s1..--s4 and
    --muted, never the board's state hues. */
 .rp { gap: 1rem; }

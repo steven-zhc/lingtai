@@ -1148,6 +1148,7 @@ describe('the Changes section (#729)', () => {
           promptShown: null,
           expanded: new Map(),
         }}
+        open="changes"
       />,
     )
     expect(html).toContain('2 files, +4 −2, on agent/2')

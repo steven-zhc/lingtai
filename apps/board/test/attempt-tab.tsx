@@ -16,6 +16,7 @@ export function Attempt({
   promptShown = null,
   expanded = new Map(),
   now,
+  open,
 }: {
   run: AttemptView
   followed?: boolean
@@ -25,6 +26,7 @@ export function Attempt({
   promptShown?: AttemptTabDetail['promptShown']
   expanded?: AttemptTabDetail['expanded']
   now?: number
+  open?: React.ComponentProps<typeof AttemptTab>['open']
 }) {
   const detail: AttemptTabDetail = {
     taskId: 'ticket-lingtai-1',
@@ -42,5 +44,5 @@ export function Attempt({
       ...standing,
     } as StandingView,
   }
-  return <AttemptTab detail={detail} now={now} />
+  return <AttemptTab detail={detail} now={now} open={open} />
 }

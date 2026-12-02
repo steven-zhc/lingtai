@@ -51,22 +51,69 @@ const tab = (r: AttemptView, s: StandingView) => {
 }
 
 describe("an attempt's tab (#885)", () => {
-  it('reads summary, base/head, Steps, then Changes, Prompt, Recipe, Run log and Events, closed', () => {
-    const html = tab(run(1), standing({ state: 'landed', diagnosis: null }))
+  it('reads the one line, Steps, the step rows, the silent line, then the record row, none open', () => {
+    const progress = {
+      since: '2026-11-01T10:00:00.000Z',
+      now: null,
+      planKnown: true,
+      steps: [
+        { step: 'claim', planned: ['claim'], state: 'passed', actions: [{ name: 'claim', state: 'passed' }] },
+        { step: 'build', planned: ['test'], state: 'passed', actions: [{ name: 'test', state: 'passed' }] },
+      ],
+    }
+    const html = tab(
+      run(1, {
+        progress: progress as never,
+        steps: [{ step: 'build', state: 'passed', stale: false, evidence: 'a\nall 12 passed', findings: [] } as never],
+      }),
+      standing({ state: 'landed', diagnosis: null }),
+    )
     const order = [
-      'class="asum"',
-      'class="ameta"',
+      'class="ahead"',
       '>Steps<',
+      'class="srow"',
+      'claim passed with nothing to say',
       '>Changes<',
       '>Prompt<',
       '>Recipe<',
-      '>run log<',
+      '>Run log<',
       '>Events<',
     ]
     const at = order.map((s) => html.indexOf(s))
     expect(at.every((i) => i >= 0)).toBe(true)
     expect(at).toEqual([...at].sort((a, b) => a - b))
     expect(html).not.toContain('open=""')
+    expect(html).not.toContain('aria-expanded="true"')
+    expect(html).toContain('all 12 passed')
+  })
+
+  it('opens only the step the attempt stopped at', () => {
+    const step = (name: string, state: string) => ({
+      step: name,
+      planned: [name],
+      state,
+      actions: [{ name, state }],
+    })
+    const html = tab(
+      run(2, {
+        outcome: { state: 'failed', detail: null },
+        progress: {
+          since: '',
+          now: null,
+          planKnown: true,
+          steps: [step('claim', 'passed'), step('build', 'failed'), step('review', 'passed')],
+        } as never,
+        steps: [
+          { step: 'build', state: 'failed', stale: false, evidence: 'boom', findings: [] } as never,
+          { step: 'review', state: 'passed', stale: false, evidence: 'fine', findings: [] } as never,
+        ],
+      }),
+      standing({ state: 'landed', diagnosis: null }),
+    )
+    expect(html.match(/open=""/g)).toHaveLength(1)
+    expect(html).toMatch(/<details class="srow" open=""><summary><span class="n fail">build<\/span>/)
+    expect(html).toContain('at build')
+    expect(html).toContain('c2 fail')
   })
 
   it('shows the reviewer’s summary under the summary line and before Steps, the first sentence as the lead (#893)', () => {
@@ -75,7 +122,7 @@ describe("an attempt's tab (#885)", () => {
       standing({ state: 'landed', diagnosis: null }),
     )
     const at = html.indexOf('class="areview"')
-    expect(at).toBeGreaterThan(html.indexOf('class="asum"'))
+    expect(at).toBeGreaterThan(html.indexOf('class="ahead"'))
     expect(at).toBeLessThan(html.indexOf('>Steps<'))
     expect(html).toMatch(/class="alead"[^>]*><p>Moves <code>a\.b<\/code> to c\.<\/p>/)
     expect(html).toMatch(/class="arest"[^>]*><p>It also tidies d\.<\/p>/)
@@ -110,7 +157,7 @@ describe("an attempt's tab (#885)", () => {
 
   it('captions the prompt by its size, with the version in a title', () => {
     const html = tab(run(1), standing({ state: 'landed', diagnosis: null }))
-    expect(html).toContain('<span class="hdocsize" title="ticket@1">1234 bytes</span>')
+    expect(html).toContain('<small title="ticket@1">1234 bytes</small>')
   })
 })
 

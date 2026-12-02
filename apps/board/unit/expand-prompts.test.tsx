@@ -200,11 +200,11 @@ describe('the attempt tab draws the prompt as handed (#933)', () => {
     const r = record(['# T\n', { text: BODY, ref: bodyRef }, '\n', { text: EVIDENCE, ref: stepRef }])
     const shown = await expandRecorded(r, { project: 'lingtai', streams, run: fakeGit() })
     const html = renderToStaticMarkup(
-      <Attempt run={view(r.prompt)} promptShown={{ lines: 3, shown: Promise.resolve(shown) as never }} />,
+      <Attempt run={view(r.prompt)} open="prompt" promptShown={{ lines: 3, shown: Promise.resolve(shown) as never }} />,
     )
     // A resolved value is drawn at once, so render with the value itself.
     const resolved = renderToStaticMarkup(
-      <Attempt run={view(r.prompt)} promptShown={{ lines: 3, shown: shown as never }} />,
+      <Attempt run={view(r.prompt)} open="prompt" promptShown={{ lines: 3, shown: shown as never }} />,
     )
     expect(resolved).toContain(BODY)
     expect(resolved).toContain(EVIDENCE)
@@ -216,7 +216,7 @@ describe('the attempt tab draws the prompt as handed (#933)', () => {
     const r = record(['x ', { text: DIFF.trim(), ref: diffRef }])
     const shown = await expandRecorded(r, { project: 'lingtai', streams, run: () => Promise.reject(new Error('gone')) })
     const html = renderToStaticMarkup(
-      <Attempt run={view(r.prompt)} promptShown={{ lines: 3, shown: shown as never }} />,
+      <Attempt run={view(r.prompt)} open="prompt" promptShown={{ lines: 3, shown: shown as never }} />,
     )
     expect(html).toContain('⟪lingtai:diff')
     expect(html).toContain('This reference could not be expanded: ')
@@ -224,7 +224,7 @@ describe('the attempt tab draws the prompt as handed (#933)', () => {
 
   it('draws a skeleton for a promise that never resolves and the rest of the tab in full', () => {
     const html = renderToStaticMarkup(
-      <Attempt run={view('x')} promptShown={{ lines: 7, shown: new Promise(() => {}) }} />,
+      <Attempt run={view('x')} open="prompt" promptShown={{ lines: 7, shown: new Promise(() => {}) }} />,
     )
     expect(html).toContain('class="skeleton"')
     expect(html.match(/sk-line/g)).toHaveLength(7)
