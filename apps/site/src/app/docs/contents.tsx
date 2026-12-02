@@ -1,4 +1,5 @@
 import type { Heading, StatusPart } from '@/lib/docs'
+import { t, type Lang } from '@/lib/lang'
 
 /**
  * A document's sections, beside the document.
@@ -14,14 +15,14 @@ import type { Heading, StatusPart } from '@/lib/docs'
  */
 export const ENOUGH_TO_NAVIGATE = 4
 
-export function Contents({ headings }: { headings: Heading[] }) {
+export function Contents({ headings, lang }: { headings: Heading[]; lang: Lang }) {
   // `####` has an id, because links in the files point at one, but it is a
   // detail inside a section rather than a place to send somebody.
   const places = headings.filter((heading) => heading.depth <= 3)
   if (places.length < ENOUGH_TO_NAVIGATE) return null
   return (
-    <nav className="contents" aria-label="Contents">
-      <p className="kicker">Contents</p>
+    <nav className="contents" aria-label={t(lang).contents}>
+      <p className="kicker">{t(lang).contents}</p>
       <ul>
         {places.map((heading) => (
           <li key={heading.id} className={heading.depth === 3 ? 'sub' : undefined}>

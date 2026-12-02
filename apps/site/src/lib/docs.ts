@@ -97,6 +97,16 @@ export function isPublicSlug(slug: string): boolean {
   return PUBLIC_SLUGS.some((each) => slug === each || slug.startsWith(`${each}/`))
 }
 
+/**
+ * Whether a page is one ADR 0112 §22 means to have in Chinese: the book (§13),
+ * and the reference pages `requirements`, `upgrading-to-0.16` and `plugins/`.
+ * Every other servable page is English only.
+ */
+export function isBilingual(slug: string): boolean {
+  if (BOOK.some((row) => slugOf(row.file) === slug)) return true
+  return slug === 'requirements' || slug === 'upgrading-to-0.16' || slug === 'plugins' || slug.startsWith('plugins/')
+}
+
 /** The files the site serves right now, relative to `doc/`. */
 export async function servable(): Promise<string[]> {
   const all = await published()

@@ -16,6 +16,8 @@ import { IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google'
 import '../../../board/src/app/globals.css'
 import './site.css'
 import './home.css'
+import { HTML_LANG, type Lang } from '@/lib/lang'
+
 import { SITE_URL } from './chrome'
 
 /**
@@ -42,7 +44,7 @@ const mono = IBM_Plex_Mono({
   display: 'swap',
 })
 
-export const metadata: Metadata = {
+export const SITE_METADATA: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
     default: 'Lingtai — agents do the work, Lingtai keeps the books',
@@ -60,9 +62,15 @@ export const metadata: Metadata = {
   },
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+/**
+ * The `<html>` of every page. There are two root layouts, `(en)/layout.tsx` and
+ * `(zh)/zh/layout.tsx`, because a static export has no request to read a locale
+ * from and the only way each exported file carries its own `lang` is to have
+ * its own root. The route groups add nothing to a URL.
+ */
+export function RootHtml({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+    <html lang={HTML_LANG[lang]} className={`${sans.variable} ${mono.variable}`}>
       <body>{children}</body>
     </html>
   )

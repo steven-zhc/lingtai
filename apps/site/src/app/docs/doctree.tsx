@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 import { chapterTitle, type TreeGroup } from '@/lib/docs'
+import { localise, sectionWords, t, type Lang } from '@/lib/lang'
 
 /**
  * Every published page, beside the page — so that going from `agent:` to `run:`
@@ -11,19 +12,19 @@ import { chapterTitle, type TreeGroup } from '@/lib/docs'
  * decisions an open tree would be the page's longest scroll. `<details>` rather
  * than script, so it works in a static export with nothing loaded.
  */
-export function DocTree({ groups, current }: { groups: TreeGroup[]; current: string }) {
+export function DocTree({ groups, current, lang }: { groups: TreeGroup[]; current: string; lang: Lang }) {
   return (
-    <nav className="doctree" aria-label="Documentation">
+    <nav className="doctree" aria-label={t(lang).documentation}>
       {groups.map((group) => {
         const holdsCurrent = group.entries.some((entry) => entry.slug === current)
         return (
           <details key={group.id} open={holdsCurrent || groups.length === 1}>
-            <summary>{group.label}</summary>
+            <summary>{sectionWords(lang, group.id)?.label ?? group.label}</summary>
             <ul>
               {group.entries.map((entry) => (
                 <li key={entry.slug}>
                   <Link
-                    href={`/docs/${entry.slug}/`}
+                    href={localise(lang, `/docs/${entry.slug}/`)}
                     title={entry.title}
                     aria-current={entry.slug === current ? 'page' : undefined}
                   >
