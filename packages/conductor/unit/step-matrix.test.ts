@@ -231,6 +231,7 @@ const EVERY_DEP: ActionDeps = {
   acceptance: {
     keep: async () => ({ at: 'e2e/tickets/1.md' }),
     whoWrote: async () => ({ _tag: 'nobody' }),
+    brief: null,
     scripts: 'e2e/tickets/{{issue}}.md',
     example: async () => null,
     seeds: [],
