@@ -95,6 +95,7 @@ export {
   existsEffect,
   findLaggingProjectionsEffect,
   findOldVerifyDirsEffect,
+  AGE_UNKNOWN,
   findOrphanClaudeDirsEffect,
   findOrphanLogsEffect,
   findOrphansEffect,

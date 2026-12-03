@@ -7,7 +7,7 @@ const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.UTC(2026, 11, 2)
 const ago = (days: number) => NOW - days * DAY
 
-type Node = { mtime: number; children?: Record<string, Node> }
+type Node = { mtime: number; children?: Record<string, Node>; denied?: 'readdir' | 'lstat' }
 const file = (days: number): Node => ({ mtime: ago(days) })
 const dir = (days: number, children: Record<string, Node>): Node => ({ mtime: ago(days), children })
 
@@ -19,14 +19,17 @@ function fake(root: Node): VerifyDirFs {
     return node
   }
   const gone = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+  const denied = () => Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
   return {
     readdir: async (p) => {
       const node = at(p)
+      if (node?.denied === 'readdir') throw denied()
       if (!node?.children) throw gone()
       return Object.entries(node.children).map(([name, n]) => ({ name, isDirectory: () => n.children !== undefined }))
     },
     lstat: async (p) => {
       const node = at(p)
+      if (node?.denied === 'lstat') throw denied()
       if (!node) throw gone()
       return { mtimeMs: node.mtime }
     },
@@ -81,5 +84,39 @@ describe('findOldVerifyDirsEffect', () => {
     await expect(
       Effect.runPromise(findOldVerifyDirsEffect({ home: '/h', verifyFs: fs, now: () => NOW })),
     ).rejects.toBeDefined()
+  })
+
+  describe('a directory that cannot be read', () => {
+    const tree = (how: 'readdir' | 'lstat', deep = false) =>
+      home({
+        'pass-old': old(31),
+        'pass-denied': dir(40, {
+          verify: dir(40, {
+            ...(deep ? { 'old.log': file(40) } : {}),
+            groups: { ...dir(40, {}), denied: how, children: how === 'readdir' ? {} : { x: file(40) } },
+          }),
+        }),
+      })
+
+    for (const how of ['readdir', 'lstat'] as const) {
+      it(`has unknown age when ${how} fails EACCES: kept, reported, others still swept`, async () => {
+        const found = await find(tree(how))
+        expect(found.map((f) => [f.stream, f.action])).toEqual([
+          ['pass-old', 'removed'],
+          ['pass-denied', 'reported'],
+        ])
+        expect(found[1]?.actual).toMatch(/^age unknown: .*could not be read/)
+      })
+    }
+
+    it('is not skipped: the rest of the tree being old does not make it old', async () => {
+      const found = await find(tree('readdir', true))
+      expect(found.find((f) => f.stream === 'pass-denied')?.action).toBe('reported')
+    })
+
+    it('is reported in a dry run too', async () => {
+      const found = await find(tree('readdir'), true)
+      expect(found.map((f) => f.action)).toEqual(['reported', 'reported'])
+    })
   })
 })
