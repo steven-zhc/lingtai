@@ -18,7 +18,7 @@ That runs `claude setup-token` and saves the result as `claude.oauth_token` in `
 
 **Where it may be named.** Anywhere: `runtime.agent`, `discuss`, triage, a step's `agent:`, a `judge:`.
 
-**Check it.** `runtime: <project> signed in` names the runtime that project dispatches; `runtime: signed in` passes when any agent is signed in, so it cannot show Claude is. `claude: long-lived token` fails when a sandboxed project's attempts run `claude-code` and no token is set. A project that uses Claude only for `discuss` or triage does not fail it.
+**Check it.** `runtime: <project> signed in` names the runtime that project dispatches; `runtime: signed in` passes when any agent is signed in, so it cannot show Claude is. `claude: long-lived token` fails when a sandboxed project's attempts run `claude-code` and no token is set. A project that uses Claude only for `discuss` or triage does not fail it. Discussions are sandboxed: a missing token passes Claude over only when `discuss.agent` is absent (`discuss: <project> signed in`); a written `claude-code` refuses.
 
 ## Codex
 
@@ -26,15 +26,15 @@ That runs `claude setup-token` and saves the result as `claude.oauth_token` in `
 
 **Sandboxed.** No extra token: the login stays readable to a Codex run. That is a limit, and [the safety chapter](safety.md) owns it.
 
-A separately billed OpenAI API key (`codex_text`) is needed only when `discuss` or triage uses Codex without tools. The Codex login does not supply it; [requirements](requirements.md#accounts-you-must-sign-in-to) has the block to put in `~/.lingtai/config.yml`.
+A separately billed OpenAI API key (`codex_text`) is needed only when triage uses Codex without tools. The login does not supply it, and a Codex discussion needs none; [requirements](requirements.md#accounts-you-must-sign-in-to) has the block to put in `~/.lingtai/config.yml`.
 
 **Where it may be named.** Anywhere Claude Code may be.
 
-**Check it.** `runtime: <project> signed in` for Codex; `runtime: signed in` passes when any agent is signed in, so it proves nothing about Codex. For the key, `discuss: <project> codex ready` and `triage: <project> codex ready` for the `codex_text` key.
+**Check it.** `runtime: <project> signed in` for Codex; `runtime: signed in` passes when any agent is signed in, so it proves nothing about Codex. For the key, `triage: <project> codex ready` for the `codex_text` key.
 
 ## GitHub Copilot
 
-Copilot runs only as the `agent:` at `implement`, and it is unpriced: it reports no cost, so `runtime.limits.run.usd` never stops it. It is not an equal of the two above; [the reference](reference.md#where-each-agent-may-be-named) has every place it is refused.
+Copilot runs as `implement` and as a sandboxed discussion; it is unpriced: it reports no cost, so `runtime.limits.run.usd` never stops it. It is not an equal of the two above; [the reference](reference.md#where-each-agent-may-be-named) has every place it is refused.
 
 **Install and sign in.** Install the Copilot CLI ([GitHub's guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli); 1.0.112 was measured) and run `copilot login`.
 
@@ -46,7 +46,7 @@ lingtai token copilot
 
 Make it on GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token (`github.com/settings/personal-access-tokens/new`). Set the resource owner to your own account, and under Account permissions choose *Copilot Requests* only. Copy the `github_pat_…` token, run the command and paste it at the prompt. A classic `ghp_` token is refused by name, because Copilot ignores it without a word. The token is saved as `copilot.github_token`; `LINGTAI_COPILOT_GITHUB_TOKEN` is read first and wins over the file. Only its shape is checked, not its permission or expiry. Without one the run is refused with *a sandboxed Copilot run needs a fine-grained token*. The run also reaches `*.githubcopilot.com` and writes `~/.copilot`.
 
-**Where it may be named.** The `agent:` of an action at `implement`.
+**Where it may be named.** The `agent:` at `implement`, and `discuss.agent`.
 
 **Check it.** `steps: <project> <agent> signed in` reports sign-in. `copilot: token` fails when it is unset and a sandboxed project names `copilot`, and fails for a classic token.
 
