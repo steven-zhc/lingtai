@@ -58,6 +58,11 @@ export interface AcceptancePortDeps {
   scripts: string
   /** The text of the recipe's `verify.example`, from the worktree; null where there is none. */
   example: () => Effect.Effect<string | null>
+  /**
+   * Whether the ticket is `brief` (0132 §8), and so may be answered *no script* (#1676). A getter: admit sets it
+   * after the deps are built. Unknown (`null`) is `spec`.
+   */
+  readonly brief: boolean | null
   /** Each `verify.environments` entry's `seed` path. */
   seeds: readonly { readonly name: string; readonly seed: string | null }[]
 }
@@ -68,6 +73,7 @@ export interface AcceptanceActionDeps {
   whoWrote(path: string): Promise<WhoWrote>
   scripts: string
   example(): Promise<string | null>
+  readonly brief: boolean | null
   seeds: AcceptancePortDeps['seeds']
 }
 
@@ -77,6 +83,9 @@ export const acceptancePortDepsFrom = (deps: AcceptanceActionDeps): AcceptancePo
   whoWrote: (path) => liftPromise(() => deps.whoWrote(path)),
   scripts: deps.scripts,
   example: () => liftPromise(() => deps.example()),
+  get brief() {
+    return deps.brief
+  },
   seeds: deps.seeds,
 })
 
@@ -93,6 +102,7 @@ function acceptanceText(
   example: string | null,
   seeds: AcceptancePortDeps['seeds'],
   path: string,
+  brief: boolean,
 ): string {
   const seedLines = seeds.filter((s) => s.seed !== null).map((s) => `- \`${s.seed}\` (the \`${s.name}\` environment)`)
   return `You are writing the acceptance script for a change nobody has written yet. A script is what a person
@@ -134,9 +144,25 @@ writes one, do not commit, and do not start the application or a browser. The sc
 and what you leave behind is not read.
 
 ${QUESTION_NOTE}
-
+${brief ? `\n${DECLINE_NOTE}\n` : ''}
 Reply with the script and nothing else: no preamble, no summary, no code fence around it.
 `
+}
+
+const DECLINE_NOTE = [
+  'This ticket is `brief`, so it may get no script at all: where nothing in it can be checked by a person in a',
+  'browser, reply with exactly this and nothing else, a fence whose body is the reason in a sentence or two. The',
+  'reason is shown on the pull request.',
+  '',
+  '```no-script',
+  'why no script is possible for this ticket',
+  '```',
+].join('\n')
+
+/** A whole-answer `no-script` fence's body, or `null` where the answer is not one. */
+export function declinedReasonOfAnswer(document: string): string | null {
+  const m = /^```no-script[ \t]*\r?\n([\s\S]*?)\r?\n?```$/.exec(document.trim())
+  return m !== null && !m[1]!.includes('```') ? m[1]!.trim() : null
 }
 
 const QUESTION_NOTE = [
@@ -176,6 +202,12 @@ export function scriptTextOf(document: string): string {
   const fenced = /^```[A-Za-z]*[ \t]*\r?\n([\s\S]*?)\r?\n```$/.exec(document.trim())
   return fenced !== null && !fenced[1]!.includes('\n```') ? fenced[1]! : document.trim()
 }
+
+/** Why a `no-script` answer was refused: said of the ticket's own mode, and a `brief` one is told what is missing. */
+const noDecline = (brief: boolean): string =>
+  brief
+    ? 'a `no-script` answer needs a reason in its fence; give one, or write the script'
+    : 'a `no-script` answer is allowed only where the ticket is `brief`; this ticket is not, so a script is required'
 
 function refusalsText(refusals: readonly { line: number | null; text: string; reason: string }[]): string {
   return refusals
@@ -237,7 +269,8 @@ export function makeAcceptanceAction(
         if (before._tag === 'a-person') return keptAsItIs()
 
         const example = yield* deps.example()
-        const text = (i: ReviewIssue) => acceptanceText(i, example, deps.seeds, path)
+        const brief = deps.brief === true
+        const text = (i: ReviewIssue) => acceptanceText(i, example, deps.seeds, path, brief)
         const draftId = rerunId(`${context.runId}:design:${spec.name}`, context)
         context.log?.note('design', `${draftId} · writing the script for #${issue.ref}`)
 
@@ -286,8 +319,26 @@ export function makeAcceptanceAction(
         // A question, a runtime that never started, or one that did not finish: the drafter's own answers.
         if (one.answer.verdict !== 'passed') return { ...one.answer, spent: one.spent }
 
+        // A decline is read before the script parser, which would refuse the fence (#1676).
+        const declinedFrom = (document: string | undefined) => {
+          const reason = declinedReasonOfAnswer(document ?? '')
+          return reason === null ? null : brief && reason !== '' ? reason : ('refused' as const)
+        }
+        const declinedResult = (reason: string, spent: ActionSpent): ActionResult => ({
+          verdict: 'passed',
+          evidence: `no acceptance script: ${reason}`,
+          findings: [],
+          declined: { reason },
+          spent,
+        })
+        const first1 = declinedFrom(one.answer.document)
+        if (first1 !== null && first1 !== 'refused') return declinedResult(first1, one.spent)
+
         let script = scriptTextOf(one.answer.document ?? '')
-        let parsed = parseScript(script)
+        let parsed =
+          first1 === 'refused'
+            ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
+            : parseScript(script)
         let spent = one.spent
         if (!parsed.ok) {
           const again = composePrompt([
@@ -308,8 +359,13 @@ export function makeAcceptanceAction(
           )
           spent = sumSpent(one.spent, two.spent)
           if (two.answer.verdict !== 'passed') return { ...two.answer, spent }
+          const second = declinedFrom(two.answer.document)
+          if (second !== null && second !== 'refused') return declinedResult(second, spent)
           script = scriptTextOf(two.answer.document ?? '')
-          parsed = parseScript(script)
+          parsed =
+            second === 'refused'
+              ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
+              : parseScript(script)
           if (!parsed.ok) {
             return {
               verdict: 'failed',

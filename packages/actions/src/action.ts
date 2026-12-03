@@ -285,6 +285,11 @@ interface ActionResultFields {
    */
   document?: string
   /**
+   * **The acceptance agent's reason for writing no script** (#1676) — a `brief` ticket's only. A field and not a
+   * result tag, so every switch over a `design` result is unchanged.
+   */
+  declined?: { reason: string }
+  /**
    * **Where it kept that document** — absent where it kept it nowhere, which is
    * every action today (`#297`, 0066 §3).
    *
@@ -874,6 +879,8 @@ export interface PipelineResult {
     about?: RefusedAbout
     /** The document it wrote, where it wrote one. `ActionResult.document`. */
     document?: string
+    /** Why no acceptance script was written. `ActionResult.declined`. */
+    declined?: { reason: string }
     /** Where it kept that document, where it kept it. `ActionResult.locator`. */
     locator?: string
     /** How an agent action was cut off, where one was. `ActionResult.interrupted`. */
@@ -1329,6 +1336,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         // explicit `undefined` would read the same to a program and differently to
         // a person (`#279`).
         ...(result.unreadable === undefined ? {} : { unreadable: result.unreadable }),
+        ...(result.declined === undefined ? {} : { declined: result.declined }),
         ...(result.diffTooLarge === undefined ? {} : { diffTooLarge: result.diffTooLarge }),
         // Spread for `head`'s reason a third time, and here *absent* is the whole
         // value: a reviewer that did not classify its refusal and one that said

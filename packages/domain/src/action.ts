@@ -231,7 +231,13 @@ const DesignAction = ActionBase.extend({
   result: z.discriminatedUnion('_tag', [
     // `head`: a `file:` destination's own commit, where keeping the design
     // moved the branch. Absent for the drafting agent, which never commits.
-    z.object({ _tag: z.literal('Drafted'), design: Design, head: z.string().nullable().optional() }),
+    z.object({
+      _tag: z.literal('Drafted'),
+      design: Design,
+      head: z.string().nullable().optional(),
+      // The acceptance agent's reason for writing no script, on a `brief` ticket (#1676).
+      declined: z.object({ reason: z.string().min(1) }).optional(),
+    }),
     // `questions`: what was asked in triage's shape (#1253); `question` is its text. Absent on a row written before.
     z.object({
       _tag: z.literal('Asked'),
@@ -465,6 +471,20 @@ export function designOf(outcome: StepOutcome): Design | null {
     if (action.yields === 'design' && action.result._tag === 'Drafted') design = action.result.design
   }
   return design
+}
+
+/**
+ * The reason the acceptance agent gave for writing no script, from one `design` step's outcome (#1676): the last
+ * `acceptance` action whose result is `Drafted`. Every other outcome is `null`.
+ */
+export function declinedReasonOf(outcome: StepOutcome): string | null {
+  if (outcome.step !== 'design') return null
+  let reason: string | null = null
+  for (const action of outcome.actions) {
+    if (action.plugin !== 'acceptance') continue
+    if (action.result._tag === 'Drafted') reason = action.result.declined?.reason ?? null
+  }
+  return reason
 }
 
 /**

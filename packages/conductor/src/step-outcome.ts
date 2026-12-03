@@ -266,6 +266,7 @@ function designResultOf(outcome: ActionOutcomeEntry): ResultOf<'design'> {
         // read only `commit`/`worktree` before this, so a `file:` step and its
         // own `ending.head` disagreed about where the tree ended up).
         ...(outcome.head === undefined ? {} : { head: outcome.head }),
+        ...(outcome.declined === undefined ? {} : { declined: outcome.declined }),
       }
     case 'never-ran':
       return { _tag: 'NeverStarted', scope: 'conductor' }

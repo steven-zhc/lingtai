@@ -130,6 +130,11 @@ export interface VerifyActionDeps {
    * is never a pass: with no script, only a known `brief` passes.
    */
   brief: boolean | null
+  /**
+   * The reason the acceptance agent gave at `design` for writing no script (#1676), read only where there is none
+   * and the ticket is `brief`. Absent, or `null`: no reason is recorded.
+   */
+  declinedReason?: () => Promise<string | null>
   /** The recipe's `verify.scripts`, with the placeholder unexpanded (`verifyOf(recipe).scripts`). */
   scripts: string
   /** The ticket's reference, for the placeholder. */
@@ -142,6 +147,7 @@ export interface VerifyPortDeps {
   readScript(path: string): Effect.Effect<VerifyScriptRead>
   run(spec: VerifyRunSpec): Effect.Effect<VerifyRunAnswer>
   brief: boolean | null
+  declinedReason?: () => Effect.Effect<string | null>
   scripts: string
   issue: string
   flaky?: (ask: VerifyFlakyAsk) => Effect.Effect<VerifyFlakyAnswer>
@@ -153,6 +159,7 @@ export const verifyPortDepsFrom = (deps: VerifyActionDeps): VerifyPortDeps => ({
   get brief() {
     return deps.brief
   },
+  ...(deps.declinedReason === undefined ? {} : { declinedReason: () => liftPromise(() => deps.declinedReason!()) }),
   scripts: deps.scripts,
   issue: deps.issue,
   ...(deps.flaky === undefined ? {} : { flaky: (ask: VerifyFlakyAsk) => liftPromise(() => deps.flaky!(ask)) }),
@@ -249,15 +256,21 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           return environmentFailure(`the script at ${path} could not be read: ${read.said}`)
         if (read._tag === 'Absent') {
           // An unknown value is never a pass: only a ticket known to be `brief` passes without a script (0132 §8).
-          return deps.brief === true
-            ? ({
-                verdict: 'passed',
-                // Nothing in this tree records the agent's reason yet (#1646 writes the script): the slot is the field.
-                evidence: `no acceptance script: no reason is recorded (${path})`,
-                findings: [],
-                acceptance: notPassed(spec.environment, 'no-script', path, null, []),
-              } satisfies ActionResult)
-            : ({ verdict: 'failed', evidence: `no script was written at ${path}`, findings: [] } satisfies ActionResult)
+          if (deps.brief !== true) {
+            return {
+              verdict: 'failed',
+              evidence: `no script was written at ${path}`,
+              findings: [],
+            } satisfies ActionResult
+          }
+          // A script at the path means one exists, so this is read only here, from the last `design` step (#1676).
+          const reason = deps.declinedReason === undefined ? null : yield* deps.declinedReason()
+          return {
+            verdict: 'passed',
+            evidence: `no acceptance script: ${reason ?? 'no reason is recorded'} (${path})`,
+            findings: [],
+            acceptance: notPassed(spec.environment, 'no-script', path, reason, []),
+          } satisfies ActionResult
         }
 
         const parsed = parseScript(read.text)

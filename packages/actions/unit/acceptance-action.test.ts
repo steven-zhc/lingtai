@@ -58,7 +58,12 @@ function agentOver(runtime: Runtime): AgentPortDeps {
 }
 
 /** `who` is what the history says on each ask, the last one repeating: before the agent runs, then after. */
-function build(runtime: Runtime, who: readonly WhoWrote[] = [{ _tag: 'nobody' }], keep?: () => KeptAnswer) {
+function build(
+  runtime: Runtime,
+  who: readonly WhoWrote[] = [{ _tag: 'nobody' }],
+  keep?: () => KeptAnswer,
+  brief: boolean | null = null,
+) {
   let asked = 0
   const kept: { path: string; document: string }[] = []
   const action = makeAcceptanceAction({ name: 'the script' }, agentOver(runtime), {
@@ -68,12 +73,68 @@ function build(runtime: Runtime, who: readonly WhoWrote[] = [{ _tag: 'nobody' }]
         return keep?.() ?? { at: spec.path, head: HEAD }
       }),
     whoWrote: () => Effect.sync(() => who[Math.min(asked++, who.length - 1)]!),
+    brief,
     scripts: 'e2e/tickets/{{issue}}.md',
     example: () => Effect.succeed('## an example\ndo: open /\n'),
     seeds: [{ name: 'web', seed: 'e2e/seed.ts' }],
   })
   return { action, kept }
 }
+
+const DECLINE = '```no-script\nnothing here can be seen in a browser\n```'
+
+describe('declining (#1676)', () => {
+  it('a brief ticket may decline: passed, the reason recorded, nothing committed', async () => {
+    const runtime = runtimeReplying(outcome(DECLINE))
+    const { action, kept } = build(runtime, undefined, undefined, true)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('passed')
+    expect(result.declined).toEqual({ reason: 'nothing here can be seen in a browser' })
+    expect(result.head).toBeUndefined()
+    expect(result.document).toBeUndefined()
+    expect(kept).toEqual([])
+    expect(runtime.seen).toHaveLength(1)
+    expect(runtime.seen[0]!.prompt).toContain('```no-script')
+  })
+
+  it.each([false, null])('brief=%s: the same answer is refused twice, and nothing is kept', async (brief) => {
+    const runtime = runtimeReplying(outcome(DECLINE), outcome(DECLINE))
+    const { action, kept } = build(runtime, undefined, undefined, brief)
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen).toHaveLength(2)
+    expect(runtime.seen[0]!.prompt).not.toContain('```no-script')
+    expect(result.verdict).toBe('failed')
+    expect(result.unreadable).toBe(true)
+    expect(result.declined).toBeUndefined()
+    expect(kept).toEqual([])
+  })
+
+  it('an empty reason is refused even on a brief ticket', async () => {
+    const runtime = runtimeReplying(outcome('```no-script\n\n```'), outcome(GOOD))
+    const { action, kept } = build(runtime, undefined, undefined, true)
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen).toHaveLength(2)
+    expect(result.declined).toBeUndefined()
+    expect(kept).toHaveLength(1)
+  })
+
+  it('the retry says a brief ticket needs a reason, and never that it is spec', async () => {
+    const runtime = runtimeReplying(outcome('```no-script\n\n```'), outcome('```no-script\n\n```'))
+    const { action } = build(runtime, undefined, undefined, true)
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen[1]!.prompt).toContain('needs a reason')
+    expect(runtime.seen[1]!.prompt).not.toContain('is `spec`')
+    expect(result.evidence).toContain('needs a reason')
+    expect(result.evidence).not.toContain('is `spec`')
+  })
+
+  it('the retry says a spec ticket may not decline', async () => {
+    const runtime = runtimeReplying(outcome(DECLINE), outcome(DECLINE))
+    const { action } = build(runtime, undefined, undefined, false)
+    await Effect.runPromise(action.run(context))
+    expect(runtime.seen[1]!.prompt).toContain('allowed only where the ticket is `brief`')
+  })
+})
 
 describe('the acceptance action', () => {
   it("commits the parsed script at the ticket's path, answering a head and no document", async () => {
