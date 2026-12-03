@@ -347,6 +347,9 @@ export interface VerifyDirFs {
 /** How long a run's acceptance results are kept (0132 §10): defined beside the board's *kept until*, so they cannot drift. */
 export { VERIFY_KEEP_MS }
 
+/** What a `verify/` finding's `actual` begins with when its age could not be read, so a reader can tell it is kept. */
+export const AGE_UNKNOWN = 'age unknown: '
+
 const realVerifyFs: VerifyDirFs = {
   readdir: (path) => readdir(path, { withFileTypes: true }),
   lstat: (path) => lstat(path),
@@ -1095,24 +1098,44 @@ export const findOldVerifyDirsEffect = Effect.fn('daemon.findOldVerifyDirs')(fun
       Effect.catch(absent([] as string[])),
     )
 
-  const newestUnder = (top: string) =>
+  // Unknown is not old: a read that fails with anything but ENOENT leaves the newest mtime unknown, and nothing found
+  // later can make it known, so the walk stops there rather than skipping the entry. ENOENT is `ok: null`, as gone.
+  type Probe<A> = { ok: A | null } | { unknown: string }
+  const probe = <A>(path: string, read: () => Promise<A>): Effect.Effect<Probe<A>> =>
+    attempt(read).pipe(
+      Effect.map((ok): Probe<A> => ({ ok })),
+      Effect.catch((err) =>
+        Effect.succeed<Probe<A>>(
+          isEnoent(err)
+            ? { ok: null }
+            : { unknown: `${path} could not be read: ${err instanceof Error ? err.message : String(err)}` },
+        ),
+      ),
+    )
+
+  const newestUnder = (top: string): Effect.Effect<{ newest: number } | { unknown: string }> =>
     Effect.gen(function* () {
       let newest = 0
       const pending = [top]
       for (let dir = pending.pop(); dir !== undefined; dir = pending.pop()) {
-        const self = yield* attempt(() => fs.lstat(dir)).pipe(Effect.catch(absent(null)))
-        if (self === null) continue
-        newest = Math.max(newest, self.mtimeMs)
-        const entries = yield* attempt(() => fs.readdir(dir)).pipe(Effect.catch(absent([])))
-        for (const e of entries) {
-          if (e.isDirectory()) pending.push(join(dir, e.name))
+        const here = dir
+        const self = yield* probe(here, () => fs.lstat(here))
+        if ('unknown' in self) return self
+        if (self.ok === null) continue
+        newest = Math.max(newest, self.ok.mtimeMs)
+        const listed = yield* probe(here, () => fs.readdir(here))
+        if ('unknown' in listed) return listed
+        for (const e of listed.ok ?? []) {
+          if (e.isDirectory()) pending.push(join(here, e.name))
           else {
-            const st = yield* attempt(() => fs.lstat(join(dir, e.name))).pipe(Effect.catch(absent(null)))
-            if (st !== null) newest = Math.max(newest, st.mtimeMs)
+            const child = join(here, e.name)
+            const got = yield* probe(child, () => fs.lstat(child))
+            if ('unknown' in got) return got
+            if (got.ok !== null) newest = Math.max(newest, got.ok.mtimeMs)
           }
         }
       }
-      return newest
+      return { newest }
     })
 
   const findings: Finding[] = []
@@ -1120,7 +1143,19 @@ export const findOldVerifyDirsEffect = Effect.fn('daemon.findOldVerifyDirs')(fun
     for (const runId of yield* dirsIn(join(root, project))) {
       if (!(yield* dirsIn(join(root, project, runId))).includes('verify')) continue
       const path = join(root, project, runId, 'verify')
-      const newest = yield* newestUnder(path)
+      const walked = yield* newestUnder(path)
+      if ('unknown' in walked) {
+        // Kept in both modes: reconcile removes only a finding whose action is `removed`.
+        findings.push({
+          stream: runId,
+          expected: 'no acceptance results older than thirty days',
+          actual: `${AGE_UNKNOWN}${walked.unknown}`,
+          action: 'reported',
+          path,
+        })
+        continue
+      }
+      const newest = walked.newest
       if (newest === 0 || now - newest <= VERIFY_KEEP_MS) continue
       findings.push({
         stream: runId,

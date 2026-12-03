@@ -63,6 +63,7 @@ import {
 import { currentRecipeEffect, hostHere } from '@lingtai/conductor/projects'
 import { readFetchNote, readRateSnapshot } from '@lingtai/conductor/rate-snapshot'
 import {
+  AGE_UNKNOWN,
   codeCurrencyEffect,
   type Currency,
   codeRoot,
@@ -2047,8 +2048,9 @@ function orphansRow(found: Orphan[] | null): CheckResult {
   }
   const mysteries = found.filter((f) => f.once)
   // A run's `verify/` directory past its thirty days (#1650) is named by path, since a run id says nothing of what goes.
-  const expired = found.filter((f) => !f.once && f.path.endsWith('/verify'))
-  const repairable = found.filter((f) => !f.once && !expired.includes(f))
+  const unknownAge = found.filter((f) => !f.once && f.path.endsWith('/verify') && f.actual.startsWith(AGE_UNKNOWN))
+  const expired = found.filter((f) => !f.once && f.path.endsWith('/verify') && !unknownAge.includes(f))
+  const repairable = found.filter((f) => !f.once && !expired.includes(f) && !unknownAge.includes(f))
   const clauses = [
     mysteries.length > 0 ? `${mysteries.length} a person removes: ${mysteries.map((f) => f.path).join(', ')}` : '',
     // Only this group is cleared by starting the daemon; a mystery is reported,
@@ -2058,6 +2060,9 @@ function orphansRow(found: Orphan[] | null): CheckResult {
       : '',
     expired.length > 0
       ? `${expired.length} acceptance results older than thirty days, which lingtai daemon removes on startup: ${expired.map((f) => f.path).join(', ')}`
+      : '',
+    unknownAge.length > 0
+      ? `${unknownAge.length} acceptance results of unknown age, kept: ${unknownAge.map((f) => f.path).join(', ')}`
       : '',
   ].filter((c) => c !== '')
   return {
