@@ -59,10 +59,19 @@ const judged = async (answers: Answer[]) => {
         } as RunOutcome
       }),
   }
+  const comments: string[] = []
+  const github = fakeGitHub([], JUDGED_BY_AN_AGENT)
+  const client = {
+    ...github,
+    comment: async (n: number, body: string) => {
+      comments.push(body)
+      return github.comment(n, body)
+    },
+  } as typeof github
   const result = await once(
     {
       project,
-      client: fakeGitHub([], JUDGED_BY_AN_AGENT),
+      client,
       runtime: judging,
       issue: 7,
       hookBinary: '/tmp/fake/lingtai-hook',
@@ -78,7 +87,7 @@ const judged = async (answers: Answer[]) => {
   const routed = run
     .filter((e) => e.type === 'ProposalRouted')
     .map((e) => e.data as { offer: RouteOffer; reply: JudgeReply; decision: RouteDecision })
-  return { store, result, judgeRuns: ran.filter((id) => id.includes(':judge:')), prompts, judgeSpent, routed }
+  return { store, comments, result, judgeRuns: ran.filter((id) => id.includes(':judge:')), prompts, judgeSpent, routed }
 }
 
 describe('a judge whose answer cannot be read is asked once more', () => {
@@ -110,6 +119,28 @@ describe('a judge whose answer cannot be read is asked once more', () => {
     const events = JSON.stringify([...streams(out.store)], (_k, v) => (typeof v === 'bigint' ? String(v) : v))
     expect(events).not.toContain('anyway?')
     expect(events).not.toContain('conductor:judge')
+    // What the person is told on the issue: which judge, why, and both answers, whole, in a code block.
+    const body = out.comments.find((c) => c.includes('waiting on you'))!
+    expect(body).not.toContain('anyway?')
+    expect(body).toContain('judge')
+    expect(body).toContain('not valid JSON')
+    expect(body).toContain('position 1005')
+    expect(body).toContain('first answer:\nno json here')
+    expect(body).toContain(`second answer:\n${RECORDED_1608.slice(0, 300)}`)
+    const fence = body.match(/\n(`{3,})\n/)![1]!
+    expect(body.endsWith(`\n${fence}`)).toBe(true)
+    expect(body.indexOf(fence)).toBeLessThan(body.indexOf('first answer:'))
+  })
+
+  it('shows the judge text unchanged inside a fence longer than any backticks in it, and says where it was cut', async () => {
+    const ticks = '```json\n{"cause": "a ```` b"}\n```'
+    const long = `${ticks}${'x'.repeat(2_500)}`
+    const out = await judged([{ text: ticks }, { text: long }])
+    const body = out.comments.find((c) => c.includes('waiting on you'))!
+    expect(body).toContain(`first answer:\n${ticks}\n\nsecond answer:\n${long.slice(0, 2_000)} (cut)`)
+    expect(body).not.toContain(long.slice(0, 2_001))
+    const fence = body.match(/\n(`{3,})\n/)![1]!
+    expect(fence.length).toBeGreaterThan(4)
   })
 
   it('does not ask again for a refused, readable answer (a question with one answer)', async () => {

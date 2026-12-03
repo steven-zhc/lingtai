@@ -397,7 +397,10 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
     case 'ProposedEscalated':
       switch (reason.proposal._tag) {
         case 'ReviewFindings':
-          return ['Approve', 'StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
+          // #1675: a judge whose answer could not be read judged nothing, so there is no merge on offer.
+          return reason.because._tag === 'UnreadableReply'
+            ? ['StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
+            : ['Approve', 'StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         case 'ReviewEmpty':
           return ['Approve', 'StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         case 'BuildRed':
