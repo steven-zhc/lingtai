@@ -78,7 +78,7 @@ const judged = async (answers: Answer[]) => {
   const routed = run
     .filter((e) => e.type === 'ProposalRouted')
     .map((e) => e.data as { offer: RouteOffer; reply: JudgeReply; decision: RouteDecision })
-  return { result, judgeRuns: ran.filter((id) => id.includes(':judge:')), prompts, judgeSpent, routed }
+  return { store, result, judgeRuns: ran.filter((id) => id.includes(':judge:')), prompts, judgeSpent, routed }
 }
 
 describe('a judge whose answer cannot be read is asked once more', () => {
@@ -102,6 +102,14 @@ describe('a judge whose answer cannot be read is asked once more', () => {
     expect(out.judgeRuns).toHaveLength(2)
     expect(out.judgeSpent).toHaveLength(2)
     expect(out.result).toMatchObject({ ok: 'held', step: 'proposed' })
+  })
+
+  it('does not offer to merge anyway, and holds with no signoff, when both answers are unreadable (#1675)', async () => {
+    const out = await judged([{ text: 'no json here' }, { text: RECORDED_1608 }])
+    expect(out.result).toMatchObject({ ok: 'held', step: 'proposed' })
+    const events = JSON.stringify([...streams(out.store)], (_k, v) => (typeof v === 'bigint' ? String(v) : v))
+    expect(events).not.toContain('anyway?')
+    expect(events).not.toContain('conductor:judge')
   })
 
   it('does not ask again for a refused, readable answer (a question with one answer)', async () => {
