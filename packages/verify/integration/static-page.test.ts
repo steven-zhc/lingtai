@@ -35,11 +35,11 @@ const regexModel: Model = {
       const act = q.prompt.includes('Instruction:')
       const answer = act
         ? (() => {
-            const m = /link "Next"[^\n]*\[ref=(e\d+)\]/.exec(q.prompt)
+            const m = /link "Next"[^\n]*\[ref=([a-z0-9]+)\]/.exec(q.prompt)
             return m === null ? null : { ref: m[1], action: 'click', reason: '' }
           })()
         : (() => {
-            const m = /heading "([^"]*)"[^\n]*\[ref=(e\d+)\]/.exec(q.prompt)
+            const m = /heading "([^"]*)"[^\n]*\[ref=([a-z0-9]+)\]/.exec(q.prompt)
             return m === null
               ? { found: false, value: '', ref: null, reason: 'no heading' }
               : { found: true, value: m[1], ref: m[2], reason: '' }
