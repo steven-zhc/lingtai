@@ -81,7 +81,7 @@ export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null
     ...order.filter(({ c }) => c.status !== 'passed'),
     ...view.earlierRed.map((c, i) => ({
       c,
-      n: order.find((o) => o.c.name === c.name)?.n ?? view.cases.length + i + 1,
+      n: order.find((o) => o.c.key === c.key)?.n ?? view.cases.length + i + 1,
     })),
   ]
   const good = order.filter(({ c }) => c.status === 'passed')
@@ -117,7 +117,7 @@ export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null
       ))}
       {problem ? <p className="no">{problem}</p> : null}
       {bad.map(({ c, n }) => (
-        <UseCase key={`${c.line}-${c.name}`} c={c} n={n} />
+        <UseCase key={c.key} c={c} n={n} />
       ))}
       {good.length === 0 ? null : (
         <details className="passed">
@@ -126,7 +126,7 @@ export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null
             {good.length === view.cases.length ? '' : ` of ${view.cases.length}`}
           </summary>
           {good.map(({ c, n }) => (
-            <div key={`${c.line}-${c.name}`}>
+            <div key={c.key}>
               <p>
                 <span className="uc">UC{n}</span> {c.name}
                 {c.checks > 0 ? ` · ${c.checksPassed} of ${c.checks} checks` : ''}

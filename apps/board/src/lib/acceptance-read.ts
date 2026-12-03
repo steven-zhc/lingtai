@@ -13,6 +13,7 @@ import {
   type AcceptanceCase,
   type AcceptanceView,
   inScriptOrder,
+  keyed,
   parseResult,
   sameFailure,
   spanOf,
@@ -92,7 +93,7 @@ async function readExecution(io: VerifyIo, dir: string, route: string): Promise<
       if (body !== null) texts.set(name, decode(body))
     }
   }
-  const cases: AcceptanceCase[] = []
+  const cases: Omit<AcceptanceCase, 'key' | 'sameAsBefore' | 'earlier'>[] = []
   const unreadable: { file: string; why: string }[] = []
   for (const file of resultFiles) {
     const body = await orNull(() => io.readFile(join(results, file)))
@@ -104,20 +105,25 @@ async function readExecution(io: VerifyIo, dir: string, route: string): Promise<
     )
     // A file that does not parse is said by name whether or not the step is still running: while it runs the file may
     // be half written, and the view says so (`running`), but a result is never left out of what is reported.
-    if (parsed.ok) cases.push({ ...parsed.value, sameAsBefore: false, earlier: null })
+    if (parsed.ok) cases.push(parsed.value)
     else unreadable.push({ file, why: parsed.why })
   }
-  return { cases: inScriptOrder(cases), unreadable, newest }
+  return {
+    cases: keyed(inScriptOrder(cases)).map((c) => ({ ...c, sameAsBefore: false, earlier: null })),
+    unreadable,
+    newest,
+  }
 }
 
 /** The use cases the refusal's text names, read back: what a page can still say once the results are gone. */
 function casesOfEvidence(text: string | null): AcceptanceCase[] {
   const byCase = new Map<string, AcceptanceCase>()
   for (const l of text === null ? [] : readEvidenceOfRed(text)) {
-    const key = `${l.useCaseLine}-${l.useCase}`
+    const key = `${l.useCaseLine}:${l.useCase}`
     if (byCase.has(key)) continue
     const own = l.step === l.useCase && l.stepLine === l.useCaseLine
     byCase.set(key, {
+      key,
       name: l.useCase,
       line: l.useCaseLine,
       status: 'failed',
@@ -225,17 +231,17 @@ export async function readAcceptance(
     ...c,
     sameAsBefore: sameFailure(
       c,
-      before?.cases.find((b) => b.name === c.name),
+      before?.cases.find((b) => b.key === c.key),
     ),
   }))
   // A use case red in an earlier execution and not red in the newest: the newest's own line (red) already says the rest.
-  const stillRed = new Set(cases.filter((c) => c.status !== 'passed').map((c) => c.name))
+  const stillRed = new Set(cases.filter((c) => c.status !== 'passed').map((c) => c.key))
   const lost = new Map<string, AcceptanceCase>()
   for (const { name, ex } of earlier)
     for (const c of ex.cases)
       if (c.status === 'failed' || c.status === 'broken') {
-        if (!stillRed.has(c.name)) lost.set(c.name, { ...c, earlier: name })
-      } else lost.delete(c.name)
+        if (!stillRed.has(c.key)) lost.set(c.key, { ...c, earlier: name })
+      } else lost.delete(c.key)
   return {
     round: latest.name,
     executions: mine.length,

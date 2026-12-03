@@ -312,6 +312,27 @@ export function stepsOn(state: AttemptState): StepState[] {
 }
 
 /**
+ * Whether the attempt produced a head after its last `build` step ended. Nothing in the reduced state says so: `headSha`
+ * is moved by `RunProducedDiff` and `RunProposedCompletion` and by nothing else, while `StepEnded` records the build's
+ * verdicts on the commit they were made on, which a clean base merge makes a head the reducer never saw. So the order of
+ * the events is the only evidence: a build verdict is about an earlier head than the attempt's now exactly when one of
+ * those two events named a head after it, which is a fixer's round that has not been built yet.
+ *
+ * False where the stream shows no `build` step ended: there is no verdict then for it to outdate.
+ */
+export function headMovedSinceBuild(events: readonly { type: string; data: unknown }[]): boolean {
+  let head: string | null = null
+  let builtAt: string | null | undefined
+  for (const e of events) {
+    const d = e.data as { headSha?: unknown; outcome?: { step?: unknown } } | null
+    if ((e.type === 'RunProducedDiff' || e.type === 'RunProposedCompletion') && typeof d?.headSha === 'string')
+      head = d.headSha
+    else if (e.type === 'StepEnded' && d?.outcome?.step === 'build') builtAt = head
+  }
+  return builtAt !== undefined && builtAt !== head
+}
+
+/**
  * The files the agent touched: each path once, at the position of its first
  * touch, with the op of its last.
  */

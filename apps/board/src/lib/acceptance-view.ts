@@ -22,6 +22,11 @@ export interface AcceptanceStep {
 }
 
 export interface AcceptanceCase {
+  /**
+   * This use case's identity within one execution: its script line where one was written, else its name and which
+   * occurrence of that name it is. Never the name alone: a script may repeat a title (`parseScript` allows it).
+   */
+  key: string
   name: string
   line: number | null
   status: string
@@ -83,6 +88,17 @@ interface RawStep {
   attachments?: Att[]
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+/** `v` is absent, or an array of objects; the one way a list in a result file may be written. */
+const objectList = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.every(isObject))
+/** What is wrong with the shape of an Allure record, or null: `parameters`, `attachments` and `statusDetails` of it. */
+function shapeProblem(r: Record<string, unknown>, where: string): string | null {
+  if (!objectList(r.parameters)) return `${where}parameters is not a list of objects`
+  if (!objectList(r.attachments)) return `${where}attachments is not a list of objects`
+  if (r.statusDetails !== undefined && !isObject(r.statusDetails)) return `${where}statusDetails is not an object`
+  return null
+}
+
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null)
 const param = (ps: Param[] | undefined, name: string): string | null => {
   const p = (ps ?? []).find((x) => x?.name === name)
@@ -105,7 +121,7 @@ export function parseResult(
   text: string,
   readText: (source: string) => string | null,
   href: (source: string) => string | null,
-): { ok: true; value: Omit<AcceptanceCase, 'sameAsBefore' | 'earlier'> } | { ok: false; why: string } {
+): { ok: true; value: Omit<AcceptanceCase, 'key' | 'sameAsBefore' | 'earlier'> } | { ok: false; why: string } {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -122,9 +138,26 @@ export function parseResult(
     steps?: RawStep[]
     attachments?: Att[]
   } | null
-  if (r === null || typeof r !== 'object' || typeof r.name !== 'string' || typeof r.status !== 'string')
+  if (
+    r === null ||
+    typeof r !== 'object' ||
+    Array.isArray(r) ||
+    typeof r.name !== 'string' ||
+    typeof r.status !== 'string'
+  )
     return { ok: false, why: 'not an Allure result: it has no name or status' }
-  const steps: AcceptanceStep[] = (Array.isArray(r.steps) ? r.steps : []).map((s) => {
+  // JSON that parses is not yet a result: a malformed list or entry is this file's own fault, said with its name by the
+  // caller, and never an exception that takes every other use case's row down with it.
+  if (r.steps !== undefined && !Array.isArray(r.steps)) return { ok: false, why: 'steps is not a list' }
+  const rawSteps = r.steps ?? []
+  const bad = shapeProblem(r as Record<string, unknown>, '')
+  if (bad !== null) return { ok: false, why: bad }
+  for (const [i, s] of rawSteps.entries()) {
+    if (!isObject(s)) return { ok: false, why: `steps[${i}] is not an object` }
+    const sbad = shapeProblem(s, `steps[${i}].`)
+    if (sbad !== null) return { ok: false, why: sbad }
+  }
+  const steps: AcceptanceStep[] = rawSteps.map((s) => {
     const verdict = attach(s.attachments, 'verdict')
     const reason = attach(s.attachments, 'reason')
     const v = verdict === null ? null : readText(verdict)
@@ -169,8 +202,18 @@ export const inScriptOrder = <T extends { line: number | null; start: number }>(
 export function sameFailure(now: AcceptanceCase, before: AcceptanceCase | undefined): boolean {
   if (before === undefined || now.failed === null || before.failed === null) return false
   return (
-    now.name === before.name && now.failed.name === before.failed.name && now.failed.message === before.failed.message
+    now.key === before.key && now.failed.name === before.failed.name && now.failed.message === before.failed.message
   )
+}
+
+/** Gives each use case of one execution its `key`, in script order: a repeated title is told apart by its line or its turn. */
+export function keyed<T extends { name: string; line: number | null }>(cases: readonly T[]): (T & { key: string })[] {
+  const seen = new Map<string, number>()
+  return cases.map((c) => {
+    const n = (seen.get(c.name) ?? 0) + 1
+    seen.set(c.name, n)
+    return { ...c, key: c.line === null ? `${c.name}#${n}` : `${c.line}:${c.name}` }
+  })
 }
 
 /** The span from the earliest start to the latest stop; null where nothing parsed. */
@@ -201,6 +244,20 @@ export function acceptanceLine(v: AcceptanceView): string {
   return `${lead}${okCount} of ${n} passed · ${first.name}${how}${where}${unread}`
 }
 
+type BuildVerdict = { step?: string; plugin?: string; onSha: string }
+const buildOf = <V extends BuildVerdict>(verdicts: readonly V[]): V[] =>
+  verdicts.filter((v) => v.step === undefined || v.step.startsWith('build:'))
+
+/**
+ * The `build` verdicts that are about the commit the attempt's results are about now: none where a later head has not
+ * been built (`headMovedSinceBuild` in `@lingtai/domain`), none where they disagree about the commit (which of them is the newest is not
+ * written anywhere), else all of them. The refusal's text is read from these and from nothing older.
+ */
+export function currentBuildVerdicts<V extends BuildVerdict>(verdicts: readonly V[], headMoved: boolean): V[] {
+  const build = buildOf(verdicts)
+  return headMoved || build.some((v) => v.onSha !== build[0]?.onSha) ? [] : build
+}
+
 /**
  * Whether acceptance results written at `resultsSha` are the attempt's now.
  *
@@ -210,8 +267,11 @@ export function acceptanceLine(v: AcceptanceView): string {
  * once the build is over. And the verdicts a `StepStarted` leaves in place are the *previous* invocation's: they arrive
  * together at `StepEnded`, so while the build runs they say nothing about what the running one has written.
  *
- * - **Over:** the results' own recorded commit must be the one a `verify` verdict is about, and every `build` verdict
- *   must be about that same commit (a build command that failed on a merged head makes the directory an earlier one).
+ * - **Over:** the build's verdicts must not predate a head the attempt produced since (`headMoved`, from
+ *   `headMovedSinceBuild` in `@lingtai/domain`: a fixer's round that stopped before the next build leaves the verdicts, and the directory,
+ *   on the commit before it); then the results' own recorded commit must be the one a `verify` verdict is about, and
+ *   every `build` verdict must be about that same commit (a build command that failed on a merged head makes the
+ *   directory an earlier one).
  * - **Running:** the verdicts are the last build's, so they prove nothing; only the reducer's head can say, and only by
  *   being equal. A head that differs (or is unknown) leaves the results labelled as an earlier commit's, which is the
  *   safe reading.
@@ -220,17 +280,20 @@ export function acceptanceLine(v: AcceptanceView): string {
  * directory, which only the verdicts can speak for.
  */
 export function onThisCommit(input: {
-  verdicts: readonly { step?: string; plugin?: string; onSha: string }[]
+  verdicts: readonly BuildVerdict[]
   headSha: string | null
   /** Whether the `build` step is running now. */
   running: boolean
+  /** Whether a head was produced after the last `build` ended: see `headMovedSinceBuild`. */
+  headMoved: boolean
   resultsSha: string | null | undefined
 }): boolean {
-  const build = input.verdicts.filter((v) => v.step === undefined || v.step.startsWith('build:'))
+  const build = buildOf(input.verdicts)
   const verified = (sha: string): boolean => build.some((v) => v.plugin === 'verify' && v.onSha === sha)
   const agree = (sha: string): boolean => build.every((v) => v.onSha === sha)
   if (input.resultsSha === null) return false
   if (input.running) return input.resultsSha !== undefined && input.headSha === input.resultsSha
+  if (input.headMoved) return false
   if (input.resultsSha === undefined) {
     const sha = build.find((v) => v.plugin === 'verify')?.onSha
     return sha !== undefined && agree(sha)

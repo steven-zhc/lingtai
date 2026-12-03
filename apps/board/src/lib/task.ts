@@ -47,6 +47,7 @@ import {
   type CodeHost,
   prName,
   prStreamsWaitedBehind,
+  headMovedSinceBuild,
 } from '@lingtai/domain'
 import {
   allowedResolutions,
@@ -110,7 +111,7 @@ import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { cache } from 'react'
 
 import { readAcceptance } from './acceptance-read.ts'
-import { type AcceptanceView, onThisCommit } from './acceptance-view.ts'
+import { type AcceptanceView, currentBuildVerdicts, onThisCommit } from './acceptance-view.ts'
 import { previousOf, type PreviousAttempt } from './attempt-why.ts'
 import {
   emptyIfUnbuilt,
@@ -2773,23 +2774,30 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
   let acceptance: AcceptanceView | null = null
   let acceptanceProblem: string | null = null
   try {
+    const buildRunning = run.progress?.steps.find((p) => p.step === 'build')?.state === 'running'
+    // One reading of whether the build's verdicts are about the head the attempt is on, for both what is said of the
+    // results and what is read from the refusal: neither may take a verdict a later head has outdated for current.
+    const headMoved = headMovedSinceBuild(attemptEvents)
     acceptance = await readAcceptance(realVerifyIo(), {
       runId: run.runId,
       events: attemptEvents,
-      running: run.progress?.steps.find((p) => p.step === 'build')?.state === 'running',
+      running: buildRunning,
       // Whose commit the results are is the commit the directory recorded against the build verdicts, never a round
       // number: a verify verdict alone proves nothing about a directory it may not have written.
       onThisCommit: (resultsSha) =>
         onThisCommit({
           verdicts: Object.values(state?.steps ?? {}),
           headSha: state?.headSha ?? null,
-          running: run.progress?.steps.find((p) => p.step === 'build')?.state === 'running',
+          running: buildRunning,
+          headMoved,
           resultsSha,
         }),
-      // The refusal's text, from the build verdicts about this head only: an earlier commit's is not this one's.
+      // The refusal's text, from the build verdicts the same rule calls current (`currentBuildVerdicts`, the one
+      // `onThisCommit` reads): a head the attempt produced since, or a verdict on another commit, is not this one's. It is
+      // not `StepVerdict.stale`, which takes a clean base merge's verdicts, on a head the reducer never saw, for old.
       evidence:
-        run.steps
-          .filter((v) => v.step.startsWith('build:') && !v.stale && v.evidence !== null)
+        currentBuildVerdicts(Object.values(state?.steps ?? {}), headMoved)
+          .filter((v) => v.evidence !== null)
           .map((v) => v.evidence)
           .join('\n') || null,
     })

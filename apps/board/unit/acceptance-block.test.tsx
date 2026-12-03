@@ -1,10 +1,10 @@
-import { evidenceOfRed } from '@lingtai/domain'
+import { evidenceOfRed, headMovedSinceBuild } from '@lingtai/domain'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { StepRows } from '../src/app/evidence.tsx'
 import { readAcceptance } from '../src/lib/acceptance-read.ts'
-import { acceptanceLine, onThisCommit } from '../src/lib/acceptance-view.ts'
+import { acceptanceLine, currentBuildVerdicts, onThisCommit, parseResult } from '../src/lib/acceptance-view.ts'
 import type { VerifyIo } from '../src/lib/verify-files.ts'
 
 const RUN = 'pass-0123abcd-0123-4abc-8def-0123456789ab'
@@ -449,7 +449,7 @@ describe('the build row with acceptance results', () => {
 
 describe('whose commit the results are', () => {
   const v = (plugin: string, onSha: string) => ({ step: `build:${plugin}`, plugin, onSha })
-  const base = { headSha: 'A', running: false, resultsSha: 'A' as string | null | undefined }
+  const base = { headSha: 'A', running: false, headMoved: false, resultsSha: 'A' as string | null | undefined }
   it('is the commit the directory recorded, which a verify verdict must also be about', () => {
     expect(onThisCommit({ ...base, verdicts: [v('run', 'A'), v('verify', 'A')] })).toBe(true)
   })
@@ -480,5 +480,136 @@ describe('whose commit the results are', () => {
       onThisCommit({ ...base, running: true, headSha: 'A', resultsSha: 'A', verdicts: [v('verify', 'old')] }),
     ).toBe(true)
     expect(onThisCommit({ ...base, running: true, headSha: null, resultsSha: 'A', verdicts: [] })).toBe(false)
+  })
+  it('is not a build the fixer’s next head has not been through, whether or not the directory is there', () => {
+    // Build and acceptance pass on A; review asks for changes; the fixer produces B and stops before another build.
+    const verdicts = [v('run', 'A'), v('verify', 'A')]
+    const events = [
+      { type: 'RunProducedDiff', data: { headSha: 'A' } },
+      { type: 'StepEnded', data: { outcome: { step: 'build' } } },
+      { type: 'RunProducedDiff', data: { headSha: 'B' } },
+    ]
+    const headMoved = headMovedSinceBuild(events)
+    expect(headMoved).toBe(true)
+    expect(onThisCommit({ ...base, headSha: 'B', headMoved, resultsSha: 'A', verdicts })).toBe(false)
+    expect(onThisCommit({ ...base, headSha: 'B', headMoved, resultsSha: undefined, verdicts })).toBe(false)
+    expect(currentBuildVerdicts(verdicts, headMoved)).toEqual([])
+  })
+})
+
+describe('whether a head was produced after the build', () => {
+  const diff = (headSha: string) => ({ type: 'RunProducedDiff', data: { headSha } })
+  const built = { type: 'StepEnded', data: { outcome: { step: 'build' } } }
+  it('is not so once the next build has ended on the new head', () => {
+    expect(headMovedSinceBuild([diff('A'), built, diff('B'), built])).toBe(false)
+  })
+  it('is not so for a clean base merge, which appends no head', () => {
+    expect(headMovedSinceBuild([diff('A'), built])).toBe(false)
+  })
+  it('is not so where no build has ended', () => {
+    expect(headMovedSinceBuild([diff('A'), diff('B')])).toBe(false)
+  })
+  it('is so for a head only the completion proposal named', () => {
+    expect(headMovedSinceBuild([diff('A'), built, { type: 'RunProposedCompletion', data: { headSha: 'C' } }])).toBe(
+      true,
+    )
+  })
+  it('keeps the refusal’s text only of verdicts about one commit and no later head', () => {
+    const a = { step: 'build:run', plugin: 'run', onSha: 'B', evidence: 'x' }
+    const b = { step: 'build:verify', plugin: 'verify', onSha: 'B', evidence: 'y' }
+    expect(currentBuildVerdicts([a, b], false)).toEqual([a, b])
+    expect(currentBuildVerdicts([a, { ...b, onSha: 'A' }], false)).toEqual([])
+    expect(currentBuildVerdicts([a, b], true)).toEqual([])
+  })
+})
+
+describe('a use case is told from another by its line, never by its title', () => {
+  const dup = (status: string) => ({
+    'a-result.json': result('Same title', 3, status),
+    'b-result.json': result('Same title', 9, status === 'failed' ? 'passed' : status),
+  })
+  it('keeps the first of two same-titled use cases red on the first run when the second passed there', async () => {
+    const view = await readAcceptance(
+      fake(
+        tree({
+          '1-1': dup('failed'),
+          '1-2': {
+            'a-result.json': result('Same title', 3, 'passed'),
+            'b-result.json': result('Same title', 9, 'passed'),
+          },
+        }),
+      ),
+      { runId: RUN, events: [], running: false, onThisCommit: () => true, evidence: null },
+    )
+    expect(view?.earlierRed.map((c) => [c.line, c.earlier])).toEqual([[3, '1-1']])
+    const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+    expect(html).toContain('red on the first run')
+    expect(html).toContain('UC1')
+    expect(html).toContain('acceptance 2 of 2 passed · Same title red on the first run at line 3')
+  })
+  it('compares a failure with the same use case’s own earlier failure, not with its namesake’s', async () => {
+    const red = (line: number, message: string) =>
+      result('Same title', line, 'failed', [step('check: x = "y"', line + 1, 'failed', { statusDetails: { message } })])
+    const view = await readAcceptance(
+      fake(
+        tree({
+          '1-1': { 'a-result.json': red(3, 'got "p"'), 'b-result.json': red(9, 'got "q"') },
+          '1-2': { 'a-result.json': red(3, 'got "p"'), 'b-result.json': red(9, 'got "r"') },
+        }),
+      ),
+      { runId: RUN, events: [], running: false, onThisCommit: () => true, evidence: null },
+    )
+    expect(view?.cases.map((c) => [c.line, c.sameAsBefore])).toEqual([
+      [3, true],
+      [9, false],
+    ])
+  })
+  it('tells results that carry no line apart by their turn', async () => {
+    const old = (name: string, start: number, status: string) =>
+      enc(JSON.stringify({ name, status, start, stop: start + 1, steps: [] }))
+    const view = await readAcceptance(
+      fake(
+        tree({
+          '1-1': { 'a-result.json': old('T', 1, 'failed'), 'b-result.json': old('T', 5, 'passed') },
+          '1-2': { 'a-result.json': old('T', 1, 'passed'), 'b-result.json': old('T', 5, 'passed') },
+        }),
+      ),
+      { runId: RUN, events: [], running: false, onThisCommit: () => true, evidence: null },
+    )
+    expect(view?.cases.map((c) => c.key)).toEqual(['T#1', 'T#2'])
+    expect(view?.earlierRed.map((c) => c.key)).toEqual(['T#1'])
+  })
+})
+
+describe('a result file whose JSON is not a result', () => {
+  const none = () => null
+  it('is said as unreadable, by its own file, for every malformed shape', () => {
+    for (const body of [
+      { name: 'n', status: 'passed', steps: [null] },
+      { name: 'n', status: 'passed', steps: 'x' },
+      { name: 'n', status: 'passed', parameters: {} },
+      { name: 'n', status: 'passed', attachments: [1] },
+      { name: 'n', status: 'passed', statusDetails: 'x' },
+      { name: 'n', status: 'passed', steps: [{ name: 's', parameters: {} }] },
+      { name: 'n', status: 'passed', steps: [{ name: 's', attachments: 'x' }] },
+    ]) {
+      expect(parseResult(JSON.stringify(body), none, none).ok).toBe(false)
+    }
+  })
+  it('leaves the valid use cases beside it drawn, and names the file', async () => {
+    const view = await readAcceptance(
+      fake(
+        tree({
+          '1-1': {
+            'good-result.json': result('UC1', 3, 'passed'),
+            'bad-result.json': enc(JSON.stringify({ name: 'n', status: 'passed', steps: [null] })),
+            'bad2-result.json': enc(JSON.stringify({ name: 'n', status: 'passed', parameters: {} })),
+          },
+        }),
+      ),
+      { runId: RUN, events: [], running: false, onThisCommit: () => true, evidence: null },
+    )
+    expect(view?.cases.map((c) => c.name)).toEqual(['UC1'])
+    expect(view?.unreadable.map((u) => u.file)).toEqual(['bad-result.json', 'bad2-result.json'])
   })
 })
