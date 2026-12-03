@@ -219,6 +219,17 @@ describe('allowedResolutions', () => {
       ])
     })
 
+    it('ReviewFindings held on an unreadable judge answer: no Approve, nothing was judged to merge (#1675)', () => {
+      const reason = parseReason({
+        _tag: 'ProposedEscalated',
+        run,
+        proposal: { _tag: 'ReviewFindings', findings: [] },
+        because: { _tag: 'UnreadableReply', raw: 'the judge answered nothing readable' },
+      })
+      expect(allowedResolutions(reason)).not.toContain('Approve')
+      expect(allowedResolutions(reason)).toContain('StartNewAttempt')
+    })
+
     it('does not offer a grant without a recorded failure criterion', () => {
       expect(allowedResolutions(parseProposed({ _tag: 'ReviewFindings', findings: [] }))).not.toContain('FixRefusal')
       expect(allowedResolutions(parseProposed({ _tag: 'BuildRed', output: '  ' }))).not.toContain('FixRefusal')

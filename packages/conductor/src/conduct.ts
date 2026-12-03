@@ -3930,6 +3930,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const first = yield* dispatchOnce(judgePromptText, judgeParts, judgeRunId)
           let outcome = first.outcome
           let spent = first.spent
+          const firstOutcome = first.outcome
           // **Ask once more** (#1674, 0108 §6): a first answer that could not be read, or the runtime's
           // `no-structured-answer`, is asked again in a new session with its own text and the reason. A refused
           // answer is readable and is not re-asked; a crash, a timeout or a wall is held as before.
@@ -3988,8 +3989,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 `${outcome.failure.detail} — so the attempt is held for a person (${spent})`,
             )
           }
-          const shown = (o: { text: string | null; structured?: unknown }): string =>
-            (o.structured !== undefined ? (JSON.stringify(o.structured) ?? '') : (o.text ?? '')).slice(0, 2_000)
+          const shown = (o: { text: string | null; structured?: unknown }): string => {
+            const whole = o.structured !== undefined ? (JSON.stringify(o.structured) ?? '') : (o.text ?? '')
+            return whole.length > 2_000 ? `${whole.slice(0, 2_000)} (cut)` : whole
+          }
+          // Both tries' answers, first then second, where the second ask also failed (#1675); one answer otherwise.
+          const bothShown = (): string =>
+            reasked === null
+              ? shown(outcome)
+              : `first answer:\n${shown(firstOutcome)}\n\nsecond answer:\n${shown(outcome)}`
           // Both tries are named where the second is also unreadable (the wording is #1675's).
           const both = (why: string): string =>
             reasked === null ? '' : ` (asked again, after: ${reasked}; and again: ${why})`
@@ -4007,7 +4015,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   ('unreadable' in read
                     ? `the "${named}" judge's answer was not readable as one cause: ${unreadSentence(read.unreadable)}${both(unreadSentence(read.unreadable))}`
                     : `the "${named}" judge answered ${read.refused}, which a judge at findings may not answer (0118 §5)`) +
-                  ` (${spent}):\n${shown(outcome)}`,
+                  ` (${spent}):\n${bothShown()}`,
               },
             }
           }
@@ -6998,7 +7006,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
          * by the pipeline, which is what `held` excludes — and the request is only
          * worth making where origin is holding something to merge (`onOrigin`).
          */
-        const judged = stopped === null || stopped.ending.ending === 'refused'
+        const unreadable = reason._tag === 'ProposedEscalated' && reason.because._tag === 'UnreadableReply'
+        const judged = (stopped === null || stopped.ending.ending === 'refused') && !unreadable
         /**
          * **`ApprovalRequested` is gone (#502), and so is the event it used to
          * compose this from** — a person reading the ticket's own question is
@@ -7013,7 +7022,20 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           !held && judged && onOrigin !== null
             ? `Merge ${branch} into ${attemptBase()} anyway? ${said_.line}` +
               (whatRefused(stopped) === null ? '' : ` (\`${whatRefused(stopped)}\`)`)
-            : said_.line
+            : reason._tag === 'ProposedEscalated' && reason.because._tag === 'UnreadableReply'
+              ? // #1675: the judge's answer was not readable, so nothing was judged and
+                // no merge is on offer. The raw answer goes in a code fence rather than
+                // through `said`, which collapses whitespace and cuts at 400. The fence is longer than any
+                // run of backticks in the text, so the text is shown exactly as it was read.
+                (() => {
+                  const raw = reason.because.raw
+                  const fence = '`'.repeat(Math.max(3, ...[...raw.matchAll(/`+/g)].map((m) => m[0].length + 1)))
+                  return (
+                    `${branch} into ${attemptBase()} is waiting on you. ` +
+                    `The judge's answer could not be read:\n\n${fence}\n${raw}\n${fence}`
+                  )
+                })()
+              : said_.line
         /**
          * **The offer needs its own `signoff`, now that `ApprovalRequested` is
          * gone (#502).** The comment above only covers `approve.ts`'s own

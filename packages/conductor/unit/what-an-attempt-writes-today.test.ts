@@ -1463,7 +1463,7 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
       'RunSpent',
       'ProposalRouted',
       'RunRefsPublished',
-      'StepEnded',
+      // No merge-anyway signoff (#1675): nothing was judged, so nothing is on offer.
       'RunRefsPublished',
     ])
     const hold = theHold(await theItem(store))
