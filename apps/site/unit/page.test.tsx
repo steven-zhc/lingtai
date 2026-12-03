@@ -110,23 +110,22 @@ describe("the home page's argument", () => {
     expect(bar).toMatch(/<summary>Docs<\/summary>/)
     const menu = bar.slice(bar.indexOf('<details'), bar.indexOf('</details>'))
     const hrefs = [...menu.matchAll(/href="([^"]*)"/g)].map((m) => m[1])
-    // #1061: tutorial-more is public but is reached from the tutorial, not the menu; #1295: so is when-it-fails, listed in the Guides; #1330: and upgrading-to-0.16; #1343: and team, which the tutorial ends on; #1380: and board, reached through the book; #1383: and tickets, the same; #1410: and solo; #1626: and local, which replaced connect-github (#1382) as chapter 3; #1386: and checks-and-spend; #1539: and agents.
+    // #1061: tutorial-more is public but is reached from the tutorial, not the menu; #1295: so is when-it-fails, listed in the Guides; #1330: and upgrading-to-0.16; #1343: and team, which the tutorial ends on; #1380: and board, reached through the book; #1383: and tickets, the same; #1386: and checks-and-spend; #1539: and agents. The four ways under `tutorial` are reached from its chooser, and are under the `tutorial` slug.
     const inMenu = PUBLIC_SLUGS.filter(
       (s) =>
         s !== 'tutorial-more' &&
         s !== 'team' &&
-        s !== 'local' &&
         s !== 'when-it-fails' &&
         s !== 'upgrading-to-0.16' &&
         s !== 'board' &&
         s !== 'tickets' &&
-        s !== 'solo' &&
         s !== 'agents' &&
         s !== 'checks-and-spend',
     )
     expect(hrefs).toEqual(inMenu.map((s) => `/docs/${s}/`).sort((a, b) => hrefs.indexOf(a) - hrefs.indexOf(b)))
     expect(new Set(hrefs)).toEqual(new Set(inMenu.map((s) => `/docs/${s}/`)))
     expect(DOCS_MENU.map((d) => d.label)).toEqual([
+      "Who it's for",
       'Install',
       'Tutorial',
       'Concepts',
@@ -146,11 +145,11 @@ describe("the home page's argument", () => {
     const home = await prose()
     expect(DOCS_PUBLIC).toBe(false)
     expect(PUBLIC_SLUGS).toEqual([
+      'fit',
       'install',
       'tutorial',
       'tutorial-more',
       'team',
-      'local',
       'concepts',
       'board',
       'tickets',
@@ -159,7 +158,6 @@ describe("the home page's argument", () => {
       'cli',
       'requirements',
       'safety',
-      'solo',
       'agents',
       'checks-and-spend',
       'upgrading-to-0.16',

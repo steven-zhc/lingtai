@@ -13,3 +13,19 @@
 # lines and chapter 2 its reviews and CI.
 /docs/connect-github/  /docs/tutorial/  301
 /docs/connect-github   /docs/tutorial/  301
+#
+# The tutorial became a directory: the overview and four ways under it. `local`
+# was chapter 3 and `solo` chapter 11; both became ways, and the book is ten
+# chapters. `solo` goes to the overview, which picks between its two ways.
+/docs/tutorial-github-team/     /docs/tutorial/github-team/     301
+/docs/tutorial-github-team      /docs/tutorial/github-team/     301
+/zh/docs/tutorial-github-team/  /zh/docs/tutorial/github-team/  301
+/zh/docs/tutorial-github-team   /zh/docs/tutorial/github-team/  301
+/docs/local/                    /docs/tutorial/local-team/      301
+/docs/local                     /docs/tutorial/local-team/      301
+/zh/docs/local/                 /zh/docs/tutorial/local-team/   301
+/zh/docs/local                  /zh/docs/tutorial/local-team/   301
+/docs/solo/                     /docs/tutorial/                 301
+/docs/solo                      /docs/tutorial/                 301
+/zh/docs/solo/                  /zh/docs/tutorial/              301
+/zh/docs/solo                   /zh/docs/tutorial/              301

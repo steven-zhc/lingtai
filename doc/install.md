@@ -14,17 +14,20 @@ steps and about five minutes.
   |---|---|---|
   | [Claude Code](https://code.claude.com/docs/en/setup) | `claude` | implement and review |
   | [Codex](https://github.com/openai/codex) | `codex login` | implement and review |
-  | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) | `copilot login` | implement only, so it needs Claude Code or Codex beside it |
+  | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) | `copilot login` | implements and discusses but never reviews, so it needs Claude Code or Codex beside it |
 
-  Two is better: one implements, the other reviews.
+  Two is better: one implements, the other reviews. Installing each, signing
+  in, and the token a sandboxed run needs are in
+  [Setting up agents](agents.md), chapter 10.
 
 **Lingtai is free.** It charges nothing: no account, no
 subscription, no fee per ticket. Every cost is your agent's, billed by its own
 vendor to your Claude, ChatGPT or Copilot subscription, or to your API key.
 Lingtai only shows what that costs and stops at the daily ceiling you set.
 
-No database is needed either. Everything else is in
-[Requirements](requirements.md).
+No database is needed either: the log is a SQLite file on this machine, and
+keeping it in your own Postgres instead is possible. That and everything else
+are in [Requirements](requirements.md).
 
 ## Windows
 
@@ -44,8 +47,17 @@ WSL; if something fails, [open an issue](https://github.com/steven-zhc/lingtai/i
 curl -fsSL https://lingtai.hczhang.com/install.sh | sh
 ```
 
-**You got it right when** the last lines are a ✓ ending in
-`.local/bin/lingtai runs <version>`, then `next: lingtai init`.
+**You got it right when** it prints a ✓ line ending in
+`.local/bin/lingtai runs <version>`, and the last line is:
+
+```
+next: lingtai init — set up the database, agent and project when you're ready
+```
+
+A line ending `is not on your PATH — add it to your shell's profile to type lingtai`
+may come between them; step 2 is for that. Run over an install that has been
+set up, it says `already runs <version>` and ends with
+`setup already exists at ~/.lingtai/config.yml` instead.
 
 ## Step 2 — Let your shell find `lingtai`
 
@@ -84,10 +96,11 @@ lingtai version
 ## When it goes wrong
 
 - **`✗ no Lingtai is built for …`**: only macOS and Linux, on arm64 or x64.
-- **`✗ … is not on PATH`**: the installer needs `curl`, `tar`, and `shasum`
-  or `sha256sum`. Install the missing one with your package manager and run it
-  again.
-- **Already installed:** upgrade with `lingtai upgrade`, not the installer.
+- **`✗ … is not on PATH`**, or **`✗ neither shasum nor sha256sum is on PATH`**:
+  the installer needs `curl`, `tar`, and `shasum` or `sha256sum`. Install the
+  missing one with your package manager and run it again.
+- **Already installed:** upgrade with `lingtai upgrade`. Unlike the installer,
+  it lets a running Lingtai finish its work before it switches versions.
 
 ## Appendix: tools the chapters use
 
@@ -96,9 +109,9 @@ for working with GitHub, so install them before the chapter that asks.
 
 | Tool | Used in | Install |
 |---|---|---|
-| GitHub CLI (`gh`) | chapters 1 and 2 | [cli.github.com](https://cli.github.com/) |
-| Node.js, with npm | chapter 1, to build Chapter Garden | [nodejs.org](https://nodejs.org/en/download) |
+| GitHub CLI (`gh`) | the tutorial's GitHub ways, and chapter 4 | [cli.github.com](https://cli.github.com/) |
+| Node.js, with npm | the tutorial, to build Chapter Garden | [nodejs.org](https://nodejs.org/en/download) |
 
 ## Next
 
-Go to the [tutorial](tutorial.md) and take your first ticket through Lingtai.
+Go to the [tutorial](tutorial/index.md) and take your first ticket through Lingtai.

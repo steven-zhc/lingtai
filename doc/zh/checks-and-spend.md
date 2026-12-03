@@ -1,6 +1,6 @@
 ---
 source: doc/checks-and-spend.md
-blob: 3104f6f773c6e0b8acb47f9b2c9a11db2ca10750
+blob: ad61a03a8cd2b94b6d04ec0ab0c8f0b84c4a7a91
 ---
 
 # 检查与花费
@@ -15,10 +15,12 @@ blob: 3104f6f773c6e0b8acb47f9b2c9a11db2ca10750
 
 - 让 worktree 可用的内容放在 `prepared`,那是最便宜的失败位置。在那里安装依赖。
 - 把你不做就不会合并的检查放在 `build`,别的都不要放。`build` 会拒绝,而一次拒绝会为智能体买下一个修复轮。
-- AI 评审留在 `review`。它是唯一花智能体的钱的检查。
-- 红了的检查会运行两次。重跑后由红转绿、失败的测试不在你的 diff 里、而且以前在基线上失败过,这样的红不会让尝试停下,它会作为次要发现被记录下来。
+- AI 评审留在 `review`。它和 `verify:` 是花模型的钱的检查。
+- `build`、`proposed` 或 `merge` 处红了的 `run:` 检查会立刻再运行一次;智能体从不重跑。重跑后由红转绿、失败的测试不在你的 diff 里、而且以前在基线上失败过,这样的红不会让尝试停下,它会作为次要发现被记录下来。
 - 只在基线是绿的时候加新检查,否则每张票都会在它后面排队。
 - 对每项检查,都故意让它失败一次,看着尝试被拒绝。
+
+[`verify:`](plugins/verify.md) 写在 `build` 的最后,运行这张票的验收脚本:一个模型在配方声明的环境里执行每个用例的步骤,每一次模型调用都被记为花费。绿则通过,红则买下一个修复轮,环境不能用则交给人,不给修复轮。它在沙箱之外运行,所以带 `sandbox.required: true` 又指定了它的配方会被拒绝。
 
 要停下来等人,就在 `proposed:` 声明一个 [`human:`](plugins/human.md) 或 [`watch:`](plugins/watch.md),绝不要写在 `merge:`。写在整体重做的步骤上的 [`run:`](plugins/run.md) 必须能安全地运行两次。每个键以及它可以写在哪里,都在[插件](plugins/index.md)里。
 
@@ -31,7 +33,7 @@ blob: 3104f6f773c6e0b8acb47f9b2c9a11db2ca10750
 - 评审提示由你自己根据你仓库的历史来写。通用的清单已经内置。评审智能体缺的,是你的代码库总是出错的地方。
 - 在第一次尝试之前,确认每个角色所指定的运行时都已安装并登录。[要求](requirements.md#accounts-you-must-sign-in-to)列出了每一处登录。
 
-GitHub Copilot 和 Antigravity 只能在 `implement` 指定,别处都不行,而且两者都不报告费用。对花费来说,这意味着 `runtime.limits.run.usd` 永远不会在 Copilot 上让运行停下,当天的上限也看不到它。[每个智能体可以在哪里指定](reference.md#where-each-agent-may-be-named)有其余内容。
+GitHub Copilot 可以在 `implement` 和 `discuss.agent` 指定;Antigravity 只能在 `implement` 指定。两者都不报告费用,所以 `runtime.limits.run.usd` 永远不会让它们的运行停下。当天的上限看不到 Copilot 运行;只有当费率表里有 Antigravity 所用模型的一行时,它才计入 Antigravity 运行。[每个智能体可以在哪里指定](reference.md#where-each-agent-may-be-named)有其余内容。
 
 ## 一次运行和一天可以花多少
 
@@ -47,10 +49,7 @@ GitHub Copilot 和 Antigravity 只能在 `implement` 指定,别处都不行,而�
 
 ## 在哪里看花了多少
 
-- 每个读取日志的页面上的**页脚**,以两个数字显示今天的花费与上限的对比,即已报告的和估算的,从不加成一个数字。
-- 一旦今天的花费超过上限的 80 %,**栏**就会把它变成失败色。
-- 当天的上限、某人的暂停或某个运行时的用量限制让工作停下时,栏下的**横幅**会说明。
-- **`/spend`** 离页脚只有一次点击,完整显示花费和 pass 的限制。
+每个读取日志的页面的页脚,以已报告和估算两个数字显示今天的花费与上限的对比,`/report` 有每张票花了多少;花费还出现在哪里,见[看板](board.md#the-bar-and-the-footer)。
 
 ## 下一章
 

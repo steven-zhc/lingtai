@@ -10,12 +10,10 @@ a change.
 ## Why team
 
 Your tickets land on your own branch, `<you>/<machine>`, and `main` moves only
-through a PR you chose to submit. Nobody has to watch each landing, and one bad
-ticket is one `git revert` in the PR rather than a hole in `main`. A team
-project is the default for every new project, even for one person, because the
-review you would want from a colleague is the review of one PR.
+through a PR you chose to submit, so one bad ticket is one `git revert` in the
+PR rather than a hole in `main`.
 
-![A ticket's attempt lands on your branch with nobody asked; lingtai pr submit freezes it as <you>/<machine>-pr-<sha7>, and only a person's merge commit moves main.](img/team-flow.svg)
+![Each ticket's attempt is a branch agent/<n> cut from your branch <you>/<machine> and merged back with nobody asked; lingtai pr submit freezes your branch as <you>/<machine>-pr-<sha7>; a person merging that PR is the only way main moves, and main is then merged back into your branch once.](img/team-flow.svg)
 
 [Open the diagram at full size](img/team-flow.svg).
 
@@ -33,7 +31,7 @@ gh issue create -R <you>/chapter-garden --label feature --assignee @me \
 
 Repeat it for the second story. Keep `lingtai start` running and watch
 `lingtai board` until both cards are **Landed**. If two tickets do change the
-same file, an agent resolves the conflict; chapter 7 has the details.
+same file, an agent resolves the conflict; chapter 6 has the details.
 
 ## The Next PR
 
@@ -102,9 +100,9 @@ Merge the PR on GitHub with a merge commit, never a squash. Lingtai marks a PR
 Merged when GitHub reports it merged, so a squash-only repository still
 completes; a merge commit keeps your branch's history in `main`. The
 conductor then closes the PR's tickets and catches your branch up with `main`.
-Each new ticket from here is one more paid attempt, and each submit one more
-paid summary, so the cost follows the tickets you open.
 
 ## Next
 
-Next: [Without GitHub](local.md) — the same day on a checkout on your machine.
+[Writing a ticket](tickets.md): how to turn a task into tickets an agent can
+land. The same day on a checkout without GitHub is in
+[Without GitHub](tutorial/local-team.md).

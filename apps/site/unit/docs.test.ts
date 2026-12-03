@@ -23,6 +23,7 @@ import {
   resolveHref,
   servable,
   SECTIONS,
+  TUTORIAL_WAYS,
   slugify,
   slugOf,
   statuses,
@@ -66,7 +67,7 @@ describe('what the site publishes', () => {
 
   it('takes every decision in the directory, and not the archive', async () => {
     const all = await published()
-    expect(all).toContain('tutorial.md')
+    expect(all).toContain('tutorial/index.md')
     expect(all).toContain('decisions/0100-one-append-only-log.md')
     expect(all.filter((f) => f.startsWith('decisions/')).length).toBeGreaterThan(10)
     // The archive is history the code cites, never what is decided now.
@@ -85,7 +86,7 @@ describe('what the site publishes', () => {
   it('refuses a slug that climbs out of doc/', () => {
     expect(fileOf('../package')).toBeNull()
     expect(fileOf('../../package')).toBeNull()
-    expect(fileOf('tutorial')).toBe('tutorial.md')
+    expect(fileOf('tutorial')).toBe('tutorial/index.md')
   })
 
   it("serves a directory's index.md at the directory", async () => {
@@ -126,24 +127,37 @@ const proseOf = (text: string) =>
     .trim()
     .split(/\s+/).length
 
-describe('local is chapter 3, a project without GitHub', () => {
-  it('stays between 600 and 800 words, ends on Next, and sets no second home', async () => {
-    const body = await readFile(path.join(docRoot, 'local.md'), 'utf8')
-    const words = proseOf(body)
-    expect(words).toBeGreaterThanOrEqual(600)
-    expect(words).toBeLessThanOrEqual(800) // #1626
-    expect(
-      headingsOf(body)
-        .filter((h) => h.depth === 2)
-        .at(-1)?.text,
-    ).toBe('Next')
-    expect(body).toContain('(concepts.md)')
-    expect(body).not.toContain('export LINGTAI_HOME')
-    expect(body).not.toContain('--base')
+describe('the four ways through chapter 1', () => {
+  it.each(['github-team', 'github-solo', 'local-team', 'local-solo'])(
+    '%s stands alone: back to the overview, under 800 words, ends on Next',
+    async (way) => {
+      const body = await readFile(path.join(docRoot, `tutorial/${way}.md`), 'utf8')
+      expect(body).toContain('(index.md)')
+      expect(proseOf(tutorialProse(body))).toBeLessThan(800) // 0112 §14
+      expect(
+        headingsOf(body)
+          .filter((h) => h.depth === 2)
+          .at(-1)?.text,
+      ).toBe('Next')
+      expect(strayDetails(body)).toBe(0)
+      expect(body).not.toContain('export LINGTAI_HOME')
+      expect(body).not.toContain('--base')
+      if (way.endsWith('-solo')) {
+        expect(body).toContain('branch.main')
+        expect(body).toContain('Solo — just me')
+        expect(body).not.toContain('lingtai pr submit\n')
+      }
+    },
+  )
+
+  it('moves a local solo checkout off main before the first landing', async () => {
+    const body = await readFile(path.join(docRoot, 'tutorial/local-solo.md'), 'utf8')
+    expect(body).toContain('switch --detach')
+    expect(body).toContain('base-checked-out')
   })
 })
 
-describe('team is chapter 2, and draws its one flow', () => {
+describe('team is chapter 4, and draws its one flow', () => {
   it('stays within 800 words and embeds the diagram with its full-size link', async () => {
     const body = await readFile(path.join(docRoot, 'team.md'), 'utf8')
     expect(proseOf(body)).toBeGreaterThanOrEqual(600) // #1626
@@ -154,7 +168,7 @@ describe('team is chapter 2, and draws its one flow', () => {
   })
 })
 
-describe('concepts is chapter 4, one attempt', () => {
+describe('concepts is chapter 2, one attempt', () => {
   it('stays between 600 and 800 words, in four sections, ending at the board', async () => {
     const body = await readFile(path.join(docRoot, 'concepts.md'), 'utf8')
     const words = proseOf(body)
@@ -170,7 +184,7 @@ describe('concepts is chapter 4, one attempt', () => {
   })
 })
 
-describe('checks-and-spend is chapter 9, what is checked and what is spent', () => {
+describe('checks-and-spend is chapter 8, what is checked and what is spent', () => {
   it('stays between 600 and 800 words, in four sections and a Next, and keeps the ceiling', async () => {
     const body = await readFile(path.join(docRoot, 'checks-and-spend.md'), 'utf8')
     const words = proseOf(body)
@@ -193,7 +207,7 @@ describe('checks-and-spend is chapter 9, what is checked and what is spent', () 
   })
 })
 
-describe('safety is chapter 10, what an agent can reach', () => {
+describe('safety is chapter 9, what an agent can reach', () => {
   it('stays between 600 and 800 words, in four sections and a Next, and keeps every limit', async () => {
     const body = await readFile(path.join(docRoot, 'safety.md'), 'utf8')
     const words = proseOf(body)
@@ -210,11 +224,10 @@ describe('safety is chapter 10, what an agent can reach', () => {
       'When the host cannot sandbox',
       'Next',
     ])
-    expect(body).toContain('(solo.md)')
+    expect(body).toContain('(agents.md)')
     for (const limit of [
-      "**The run's own token is readable inside it.**",
-      "**Codex's login is readable to a Codex run**",
-      '**The Copilot token is readable to a Copilot run**',
+      "**A run's own credential is readable inside it**",
+      "a Claude Code run's long-lived token, a Copilot run's token, and Codex's login (`~/.codex/auth.json`)",
       '**A refused file read is not reported.**',
       '**`srt` is a research preview**',
       "**On macOS a run can read other processes' command lines**",
@@ -226,20 +239,7 @@ describe('safety is chapter 10, what an agent can reach', () => {
   })
 })
 
-describe('solo is chapter 11, solo mode', () => {
-  it('stays within 800 words, ends with a Next to chapter 12, and says where work lands', async () => {
-    const body = await readFile(path.join(docRoot, 'solo.md'), 'utf8')
-    expect(proseOf(body)).toBeLessThanOrEqual(800) // #1410
-    expect(headingsOf(body).some((h) => h.depth === 2 && h.text === 'Next')).toBe(true)
-    expect(body).toContain('(agents.md)')
-    expect(body).toContain('lingtai-base')
-    expect(body).toContain('branch.main')
-    expect(body).not.toContain('--base <') // add-github refuses --base
-    expect(body).toContain('source.assignee.take') // solo keeps a configured take
-  })
-})
-
-describe('agents is chapter 12, setting up the agents', () => {
+describe('agents is chapter 10, setting up the agents', () => {
   it('stays between 600 and 800 words, has one section per agent, and keeps every limit', async () => {
     const body = await readFile(path.join(docRoot, 'agents.md'), 'utf8')
     const words = proseOf(body)
@@ -270,30 +270,46 @@ describe('agents is chapter 12, setting up the agents', () => {
 
 // The tutorial's allowance (operator, 2026-12-03): a table (init's three questions) is reference rather than
 // prose, so it is left out of the count, and so is a step's GitHub-website way, which the site shows as a tab
-// beside the terminal's. Any `<details>` is reference material that belongs off the first-run path (#1061).
+// beside the terminal's, and a screenshot, which the site folds shut. Any `<details>` is reference material that belongs off the first-run path (#1061).
 const WEBSITE = /^\*\*GitHub website\*\*$[\s\S]*?(?=^## )/gm
-const tutorialProse = (text: string) => text.replace(WEBSITE, '').replace(/^\|.*\|$/gm, '')
+const SCREENSHOT = /^ *!\[[^\]]*\]\([^)\s]+ "screenshot"\)$/gm
+const tutorialProse = (text: string) =>
+  text
+    .replace(WEBSITE, '')
+    .replace(/^\|.*\|$/gm, '')
+    .replace(SCREENSHOT, '')
 const strayDetails = (text: string) => (text.match(/<details>/g) ?? []).length
 
 describe('the tutorial counts the website way and tables out', () => {
-  it('leaves a GitHub-website way and a table out of the count, and counts any fold', () => {
+  it('leaves a GitHub-website way, a table and a screenshot out of the count, and counts any fold', () => {
     const way = 'Step.\n\n**GitHub website**\n\nClick Fork and more words here.\n\n## Next\n'
     expect(proseOf(tutorialProse(way))).toBe(proseOf('Step.\n\n## Next\n'))
     expect(proseOf(tutorialProse('| a | b |\n|---|---|\n| c | d |\nword'))).toBe(1)
+    expect(proseOf(tutorialProse('word\n\n![Many words of alt.](img/a.png "screenshot")\n'))).toBe(1)
+    expect(proseOf(tutorialProse('word\n\n![A diagram.](img/a.svg)\n'))).toBe(3)
     expect(strayDetails('<details>\n<summary>More</summary>\n\nx\n\n</details>')).toBe(1)
   })
 })
 
 describe('the tutorial stays a first-run path', () => {
+  it('chooses a way on the overview, one card per way, the first recommended', async () => {
+    const body = await readFile(path.join(docRoot, 'tutorial/index.md'), 'utf8')
+    expect(proseOf(tutorialProse(body)), 'the overview has grown a tutorial of its own').toBeLessThan(400)
+    expect(body).toContain('| | Team | Solo |')
+    expect(body).toContain('[GitHub + Team](github-team.md) *Recommended*')
+    for (const way of TUTORIAL_WAYS) expect(body, way).toContain(`(${path.basename(way)})`)
+  })
+
   it('keeps the beginner path to init, one ticket and start', async () => {
-    const body = await readFile(path.join(docRoot, 'tutorial.md'), 'utf8')
+    const body = await readFile(path.join(docRoot, 'tutorial/github-team.md'), 'utf8')
+    expect(body).toContain('(index.md)')
     // #1061: a fact that is not on the first-run path goes to tutorial-more.md. The cap is 0112 §14's 800 (#1411).
     expect(proseOf(tutorialProse(body)), 'the first-run path has become a reference manual again').toBeLessThan(800)
     expect(strayDetails(body), 'the tutorial folds nothing').toBe(0)
     expect(body).not.toContain('CHAPTER_GARDEN_DIR')
     expect(body).not.toContain('$VISUAL')
     expect(body).not.toContain('--land hold')
-    expect(body).toContain('(team.md)')
+    expect(body).toContain('(../team.md)')
     expect(body).not.toContain('tutorial-more.md')
     expect(
       headingsOf(body)
@@ -451,7 +467,7 @@ describe('where a link inside a document goes', () => {
     expect(served).not.toContain('operating.md')
     expect(resolveHref('tutorial.md', 'recipe.md', served$)).toBe('/docs/recipe/')
     expect(resolveHref('recipe.md', 'plugins/run.md', served$)).toBe('/docs/plugins/run/')
-    expect(await readFile(path.join(docRoot, 'tutorial.md'), 'utf8')).toContain('(recipe.md)')
+    expect(await readFile(path.join(docRoot, 'tutorial/index.md'), 'utf8')).toContain('(../recipe.md)')
   })
 
   it('publishes the concepts page, built from doc/', async () => {
@@ -636,7 +652,8 @@ describe('treeOf', () => {
     expect(book).toBeDefined()
     for (const entry of book!.entries) {
       const row = BOOK.find((each) => slugOf(each.file) === entry.slug)
-      expect(entry.n, entry.slug).toBe(row?.n)
+      // A row numbered below 0 is before the chapters and carries no number.
+      expect(entry.n, entry.slug).toBe(row === undefined || row.n < 0 ? undefined : row.n)
     }
     for (const group of tree.filter((each) => each.id !== 'book')) {
       for (const entry of group.entries) expect(entry.n, entry.slug).toBeUndefined()
@@ -651,7 +668,7 @@ describe('treeOf', () => {
 
 describe('short titles with the old title as a subtitle', () => {
   const SHORT: Record<string, string> = {
-    'tutorial.md': 'Tutorial',
+    'tutorial/index.md': 'Tutorial',
     'concepts.md': 'Concepts',
     'recipe.md': 'Recipe',
     'cli.md': 'CLI',
@@ -676,33 +693,37 @@ describe('the book', () => {
   it('rises strictly in number, and the book section is BOOK in order', () => {
     for (let i = 1; i < BOOK.length; i++) expect(BOOK[i]!.n, BOOK[i]!.file).toBeGreaterThan(BOOK[i - 1]!.n)
     const book = SECTIONS.find((s) => s.id === 'book')
-    expect(book!.files).toEqual(BOOK.map((row) => row.file))
+    // A way through chapter 1 is listed under it, unnumbered.
+    const files = book!.files as string[]
+    expect(files.filter((file) => !TUTORIAL_WAYS.includes(file))).toEqual(BOOK.map((row) => row.file))
+    const overview = files.indexOf('tutorial/index.md')
+    expect(files.slice(overview + 1, overview + 1 + TUTORIAL_WAYS.length)).toEqual(TUTORIAL_WAYS)
   })
 
   const all = new Set(BOOK.map((row) => slugOf(row.file)))
 
   it('gives the chapters either side of one', () => {
     const near = neighboursOf('concepts', all)
-    expect(near.previous?.file).toBe('local.md')
+    expect(near.previous?.file).toBe('tutorial/index.md')
     expect(near.next?.file).toBe('board.md')
     expect(neighboursOf('board', all).previous?.file).toBe('concepts.md')
-    expect(neighboursOf('board', all).next?.file).toBe('tickets.md')
-    expect(neighboursOf('tickets', all).previous?.file).toBe('board.md')
+    expect(neighboursOf('board', all).next?.file).toBe('team.md')
+    expect(neighboursOf('tickets', all).previous?.file).toBe('team.md')
     expect(neighboursOf('tickets', all).next?.file).toBe('when-it-fails.md')
   })
 
   it('gives the first no previous and the last no next', () => {
-    expect(neighboursOf('install', all).previous).toBeNull()
+    expect(neighboursOf('fit', all).previous).toBeNull()
+    expect(neighboursOf('install', all).previous?.file).toBe('fit.md')
     expect(neighboursOf('tutorial', all).previous?.file).toBe('install.md')
-    expect(neighboursOf('safety', all).next?.file).toBe('solo.md')
-    expect(neighboursOf('solo', all).next?.file).toBe('agents.md')
+    expect(neighboursOf('safety', all).next?.file).toBe('agents.md')
     expect(neighboursOf('agents', all).next).toBeNull()
   })
 
   it('skips a chapter that is not served', () => {
     const without = new Set(all)
     without.delete('concepts')
-    expect(neighboursOf('team', without).next?.file).toBe('local.md')
+    expect(neighboursOf('tutorial', without).next?.file).toBe('board.md')
     expect(neighboursOf('when-it-fails', without).previous?.file).toBe('tickets.md')
     expect(neighboursOf('concepts', without)).toEqual({ previous: null, next: null })
   })

@@ -53,7 +53,7 @@ echo fish
     const body =
       '## Step\n\n**Terminal**\n\n```sh\ngh repo fork x\n```\n\n**GitHub website**\n\n1. Click **Fork**.\n\n## Next\n\nafter'
     const html = renderToStaticMarkup(
-      <Document slug="tutorial" source="tutorial.md" body={body} published={[]} lang="en" />,
+      <Document slug="tutorial" source="tutorial/index.md" body={body} published={[]} lang="en" />,
     )
     expect(html.match(/class="shell-tabs"/g)?.length).toBe(1)
     expect(html).toContain('data-shell="terminal"')
@@ -66,24 +66,72 @@ echo fish
   it('reads the Chinese labels on the Chinese page', () => {
     const body = '**终端**\n\n```sh\nx\n```\n\n**GitHub 网页**\n\n点 Fork'
     const html = renderToStaticMarkup(
-      <Document slug="tutorial" source="tutorial.md" body={body} published={[]} lang="zh" />,
+      <Document slug="tutorial" source="tutorial/index.md" body={body} published={[]} lang="zh" />,
     )
     expect(html).toContain('data-shell="web"')
     expect(html).toContain('GitHub 网页')
   })
 
-  it('publishes the first tutorial with two way tabs, steps 1 and 3, in both languages', () => {
+  it('folds an image titled "screenshot" under a line that opens it, in a list item too', () => {
+    const body = '1. Click **Fork**.\n\n   ![The Fork button.](img/a.png "screenshot")\n\n![A diagram.](img/b.svg)\n'
+    for (const [lang, label] of [
+      ['en', 'Show screenshot'],
+      ['zh', '看截图'],
+    ] as const) {
+      const html = renderToStaticMarkup(
+        <Document slug="tutorial" source="tutorial/index.md" body={body} published={[]} lang={lang} />,
+      )
+      expect(html.match(/<details class="screenshot">/g)?.length, lang).toBe(1)
+      expect(html).toContain(`<summary>${label}</summary><img`)
+      expect(html).toContain('alt="The Fork button."')
+      expect(html).not.toContain('title="screenshot"')
+      expect(html.indexOf('A diagram.')).toBeGreaterThan(html.indexOf('</details>'))
+    }
+  })
+
+  it('publishes the GitHub + Team way with two way tabs, steps 1 and 3, in both languages', () => {
     for (const [file, lang] of [
-      ['../../../doc/tutorial.md', 'en'],
-      ['../../../doc/zh/tutorial.md', 'zh'],
+      ['../../../doc/tutorial/github-team.md', 'en'],
+      ['../../../doc/zh/tutorial/github-team.md', 'zh'],
     ] as const) {
       const body = readFileSync(new URL(file, import.meta.url), 'utf8')
       const html = renderToStaticMarkup(
-        <Document slug="tutorial" source="tutorial.md" body={body} published={[]} lang={lang} />,
+        <Document
+          slug="tutorial/github-team"
+          source="tutorial/github-team.md"
+          body={body}
+          published={[]}
+          lang={lang}
+        />,
       )
       expect(html.match(/class="shell-tabs"/g)?.length, file).toBe(2)
+      expect(html.match(/<details class="screenshot">/g)?.length, file).toBe(9)
       expect(html).not.toContain('&lt;details&gt;')
     }
+  })
+
+  it("draws the overview's Team / Solo table as the chooser, in both languages, and no other table", () => {
+    for (const [file, lang] of [
+      ['../../../doc/tutorial/index.md', 'en'],
+      ['../../../doc/zh/tutorial/index.md', 'zh'],
+    ] as const) {
+      const body = readFileSync(new URL(file, import.meta.url), 'utf8')
+      const html = renderToStaticMarkup(
+        <Document slug="tutorial" source="tutorial/index.md" body={body} published={[]} lang={lang} />,
+      )
+      expect(html.match(/<table class="chooser">/g)?.length, file).toBe(1)
+      expect(html.match(/<a href="[^"]*"/g)?.filter((a) => a.includes('github-team')).length, file).toBe(1)
+    }
+    const other = renderToStaticMarkup(
+      <Document
+        slug="tutorial"
+        source="tutorial/index.md"
+        body={'| a | b |\n|---|---|\n| c | d |'}
+        published={[]}
+        lang="en"
+      />,
+    )
+    expect(other).not.toContain('chooser')
   })
 
   it('renders the second page with the diagram on the site build', () => {

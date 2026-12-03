@@ -1,6 +1,6 @@
 ---
 source: doc/recipe.md
-blob: 42e1102226758862bf6ebea2f6fa9d98ff93efa9
+blob: e0b1cd82e81035f05d1e11c85f73e8c0a2cca50b
 ---
 
 # 配方
@@ -13,11 +13,11 @@ blob: 42e1102226758862bf6ebea2f6fa9d98ff93efa9
 
 `$LINGTAI_HOME/<project>/recipe.yml`,`LINGTAI_HOME` 默认是 `~/.lingtai`,所以 Chapter Garden 的配方在 `~/.lingtai/chapter-garden/recipe.yml`。
 
-它**在你的仓库之外**,所以对它的修改从不出现在 diff 里。这不是沙箱:智能体以你的用户身份拥有文件访问权限,所以别让票去要求智能体编辑它。你可以手动编辑它。项目的日志(`prj-{project}`)记录了 Lingtai 读到的每个版本以及是谁做的;手动编辑会在下一次有东西读取该文件时被记录,所以两次读取之间保存两次只会留下第二次,而模式(schema)拒绝的文本哪里都不会记录。**没有任何东西会根据日志写回这个文件**:如果它不见了,尝试就会停下,直到你把它放回去。
+它**在你的仓库之外**,所以对它的修改从不出现在 diff 里。让智能体改不了它的,不是它在仓库之外,而是[沙箱](safety.md);不带沙箱的智能体能写你能写的任何文件,所以别让票去要求智能体编辑它。你可以手动编辑它。项目的日志(`prj-{project}`)记录了 Lingtai 读到的每个版本以及是谁做的;手动编辑会在下一次有东西读取该文件时被记录,所以两次读取之间保存两次只会留下第二次,而模式(schema)拒绝的文本哪里都不会记录。**没有任何东西会根据日志写回这个文件**:如果它不见了,尝试就会停下,直到你把它放回去。
 
 ## 一个选择会变成什么
 
-一次尝试有十个固定的步骤:`claim`、`admit`、`prepared`、`design`、`implement`、`build`、`review`、`proposed`、`merge`、`end`。这些步骤是同一个块。
+一次尝试有十个固定的步骤:`claim`、`admit`、`prepared`、`design`、`implement`、`build`、`review`、`proposed`、`merge`、`end`。在某个步骤运行什么,写在 `steps:` 下,以步骤名为键。
 
 | 你的选择 | 写在哪里 | 在哪个步骤起作用 |
 |---|---|---|

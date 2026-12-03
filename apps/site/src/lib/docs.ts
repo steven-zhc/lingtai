@@ -9,7 +9,7 @@ import { localise, type Lang } from './lang.ts'
 /**
  * The docs are a projection of `doc/`, and never a copy.
  *
- * `tutorial.md`, `reference.md`, `operating.md`, `decisions/` and
+ * `tutorial/`, `reference.md`, `operating.md`, `decisions/` and
  * `experiments/` are written for the repository and are read from it at build
  * time. Nothing here forks them, and there is no second copy to fall behind:
  * a file edited on `main` is the page the next build serves.
@@ -66,7 +66,7 @@ export const DOCS_PUBLIC = false
  * command guide the tutorial ends on (#545) — `recipe` — the guide to the file `init` wrote (#544) — and `plugins` — the parent page and the
  * fourteen under it, which are the recipe's vocabulary and were written for a
  * reader who has never seen the source. `safety` is the page the home page's
- * sandbox band links to (#809). `checks-and-spend` is chapter 9, what is checked, who reviews, and what a run and a day may spend (#1386). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 2, the second day on the fork: CI, check again, a review that asks for a change, back to the draft (#1343, #1626). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `tickets` is chapter 6, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `local` is chapter 3, a project without GitHub (#1626; `connect-github` was chapter 3 until then and is redirected). `solo` is chapter 11, solo mode (#1410). `install` is the page the tutorial sends a first-time reader to before chapter 1: install, `PATH`, check; not a chapter, so the book stays twelve. Nothing else in `doc/` has been through
+ * sandbox band links to (#809). `checks-and-spend` is chapter 8, what is checked, who reviews, and what a run and a day may spend (#1386). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 4, the second day on the fork: CI, check again, a review that asks for a change, back to the draft (#1343, #1626). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `tickets` is chapter 5, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `tutorial` is a directory: the overview, `tutorial/index.md`, and the four ways through chapter 1 under it — GitHub or local, team or solo; `local` (chapter 3 until then) and `solo` (chapter 11) became two of them and are redirected. `fit` comes before install and says honestly when to use Lingtai and when an agent on its own is the better tool; unnumbered, like the ways. `install` is the page the tutorial sends a first-time reader to before chapter 1: install, `PATH`, check; not a chapter, so the book stays ten. Nothing else in `doc/` has been through
  * that edit yet. A slug, as `slugOf` gives them; one names itself and, as a
  * directory, everything beneath it.
  *
@@ -74,11 +74,11 @@ export const DOCS_PUBLIC = false
  * `operating.md`, say — resolves to the file on GitHub instead (`resolveHref`).
  */
 export const PUBLIC_SLUGS = [
+  'fit',
   'install',
   'tutorial',
   'tutorial-more',
   'team',
-  'local',
   'concepts',
   'board',
   'tickets',
@@ -87,7 +87,6 @@ export const PUBLIC_SLUGS = [
   'cli',
   'requirements',
   'safety',
-  'solo',
   'agents',
   'checks-and-spend',
   'upgrading-to-0.16',
@@ -101,12 +100,13 @@ export function isPublicSlug(slug: string): boolean {
 }
 
 /**
- * Whether a page is one ADR 0112 §22 means to have in Chinese: the book (§13),
- * and the reference pages `install`, `requirements`, `upgrading-to-0.16` and `plugins/`.
+ * Whether a page is one ADR 0112 §22 means to have in Chinese: the book (§13)
+ * with the ways through chapter 1, and the reference pages `install`, `requirements`, `upgrading-to-0.16` and `plugins/`.
  * Every other servable page is English only.
  */
 export function isBilingual(slug: string): boolean {
   if (BOOK.some((row) => slugOf(row.file) === slug)) return true
+  if (TUTORIAL_WAYS.some((file) => slugOf(file) === slug)) return true
   return (
     slug === 'install' ||
     slug === 'requirements' ||
@@ -159,19 +159,26 @@ export interface BookRow {
 }
 
 export const BOOK: BookRow[] = [
+  { n: -1, part: 'Get started', file: 'fit.md' },
   { n: 0, part: 'Get started', file: 'install.md' },
-  { n: 1, part: 'Get started', file: 'tutorial.md' },
-  { n: 2, part: 'Get started', file: 'team.md' },
-  { n: 3, part: 'Get started', file: 'local.md' },
-  { n: 4, part: 'Understand it', file: 'concepts.md' },
-  { n: 5, part: 'Understand it', file: 'board.md' },
-  { n: 6, part: 'Every day', file: 'tickets.md' },
-  { n: 7, part: 'Every day', file: 'when-it-fails.md' },
-  { n: 8, part: 'Fit it to your project', file: 'recipe.md' },
-  { n: 9, part: 'Fit it to your project', file: 'checks-and-spend.md' },
-  { n: 10, part: 'Fit it to your project', file: 'safety.md' },
-  { n: 11, part: 'Fit it to your project', file: 'solo.md' },
-  { n: 12, part: 'Fit it to your project', file: 'agents.md' },
+  { n: 1, part: 'Get started', file: 'tutorial/index.md' },
+  { n: 2, part: 'Understand it', file: 'concepts.md' },
+  { n: 3, part: 'Understand it', file: 'board.md' },
+  { n: 4, part: 'Every day', file: 'team.md' },
+  { n: 5, part: 'Every day', file: 'tickets.md' },
+  { n: 6, part: 'Every day', file: 'when-it-fails.md' },
+  { n: 7, part: 'Fit it to your project', file: 'recipe.md' },
+  { n: 8, part: 'Fit it to your project', file: 'checks-and-spend.md' },
+  { n: 9, part: 'Fit it to your project', file: 'safety.md' },
+  { n: 10, part: 'Fit it to your project', file: 'agents.md' },
+]
+
+/** The ways through chapter 1, each its own page; the overview links to them. */
+export const TUTORIAL_WAYS = [
+  'tutorial/github-team.md',
+  'tutorial/github-solo.md',
+  'tutorial/local-team.md',
+  'tutorial/local-solo.md',
 ]
 
 /** The chapter number a file has in the book, or null. */
@@ -181,7 +188,7 @@ export function chapterOf(file: string): number | null {
 
 /** `4 · Concepts` — how a book entry is named in the tree and on the index. */
 export function chapterTitle(n: number | undefined | null, title: string): string {
-  return n === undefined || n === null ? title : `${n} · ${title}`
+  return n === undefined || n === null || n < 0 ? title : `${n} · ${title}`
 }
 
 /**
@@ -203,8 +210,9 @@ export const SECTIONS: Section[] = [
   {
     id: 'book',
     label: 'The book',
-    note: 'Install, then twelve chapters, read in order. Start at 0.',
-    files: BOOK.map((row) => row.file),
+    note: 'Who it is for, install, then ten chapters, read in order.',
+    // A tutorial way sits under the overview that chooses it, with no number of its own.
+    files: BOOK.flatMap((row) => (row.file === 'tutorial/index.md' ? [row.file, ...TUTORIAL_WAYS] : [row.file])),
   },
   {
     id: 'reference',
@@ -299,7 +307,7 @@ export const FRONT_PAGE_DOCS = [
   {
     title: 'Tutorial',
     href: '/docs/tutorial/',
-    source: 'tutorial.md',
+    source: 'tutorial/index.md',
     note: 'From a clone to a merged ticket, on your own repository.',
   },
   {
@@ -744,7 +752,8 @@ export function statusParts(status: string, hrefOf: (number: string) => string |
 export interface TreeGroup {
   id: string
   label: string
-  entries: { slug: string; title: string; n?: number }[]
+  /** `way` marks a tutorial way, drawn under the chapter that chooses it. */
+  entries: { slug: string; title: string; n?: number; way?: true }[]
 }
 
 /**
@@ -774,8 +783,10 @@ export async function treeOf(): Promise<TreeGroup[]> {
       label: section.label,
       entries: entries.map((entry) => {
         const title = entry.title.replace(/`/g, '')
+        if (section.id === 'book' && TUTORIAL_WAYS.includes(entry.source))
+          return { slug: entry.slug, title, way: true as const }
         const n = section.id === 'book' ? chapterOf(entry.source) : null
-        return n === null ? { slug: entry.slug, title } : { slug: entry.slug, title, n }
+        return n === null || n < 0 ? { slug: entry.slug, title } : { slug: entry.slug, title, n }
       }),
     })
   }

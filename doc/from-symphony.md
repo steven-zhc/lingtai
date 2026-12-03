@@ -71,7 +71,7 @@ done by hand.
    then `lingtai add <owner>/<repo> --base main`. `init` asks nothing about the
    recipe on a GitHub project; `add` does, and writes it — pass your install and
    build commands there as `--install` and `--build`, as the tutorial's
-   [GitHub part](tutorial.md) does. Label the issues you want taken with one of
+   [GitHub part](tutorial/index.md) does. Label the issues you want taken with one of
    the recipe's kinds.
 2. **Paste your project guidance into the `prompt:` beside an `agent:` at
    `implement:`** — the conventions, and how to validate a change. Leave out every

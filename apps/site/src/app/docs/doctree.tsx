@@ -22,7 +22,7 @@ export function DocTree({ groups, current, lang }: { groups: TreeGroup[]; curren
             <summary>{sectionWords(lang, group.id)?.label ?? group.label}</summary>
             <ul>
               {group.entries.map((entry) => (
-                <li key={entry.slug}>
+                <li key={entry.slug} className={entry.way ? 'way' : undefined}>
                   <Link
                     href={localise(lang, `/docs/${entry.slug}/`)}
                     title={entry.title}

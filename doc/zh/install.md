@@ -1,6 +1,6 @@
 ---
 source: doc/install.md
-blob: 55aea9f9cf2bf33d2a1babf63a005c421232794e
+blob: 18780c2f94153354681109246a0b6f516427fbb2
 ---
 
 # 安装
@@ -18,13 +18,13 @@ Lingtai 是这台机器上的一个命令行程序。装它要三步,大约五�
   |---|---|---|
   | [Claude Code](https://code.claude.com/docs/en/setup) | `claude` | 实现和评审 |
   | [Codex](https://github.com/openai/codex) | `codex login` | 实现和评审 |
-  | [GitHub Copilot CLI](https://docs.github.com/zh/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) | `copilot login` | 只能实现,所以还要配一个 Claude Code 或 Codex |
+  | [GitHub Copilot CLI](https://docs.github.com/zh/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) | `copilot login` | 能实现、能参与讨论,但不做评审,所以还要配一个 Claude Code 或 Codex |
 
-  两个更好:一个写代码,一个评审。
+  两个更好:一个写代码,一个评审。怎么安装、怎么登录,以及沙箱里运行要的 token,见第 10 章[设置智能体](agents.md)。
 
 **Lingtai 免费。** 它不收任何费用:没有账号,没有订阅,也不按票收钱。所有花费都是智能体的,由各家厂商从你的 Claude、ChatGPT 或 Copilot 订阅里扣,或者按你的 API key 计费。Lingtai 只负责把花了多少显示出来,并在达到你设的每日上限时停下。
 
-也不需要数据库。其他工具见[环境要求](requirements.md)。
+也不需要数据库:日志是这台机器上的一个 SQLite 文件,也可以改放到你自己的 Postgres 里。这一点和其他一切,见[环境要求](requirements.md)。
 
 ## Windows
 
@@ -42,7 +42,13 @@ Lingtai 是这台机器上的一个命令行程序。装它要三步,大约五�
 curl -fsSL https://lingtai.hczhang.com/install.sh | sh
 ```
 
-**成功的话,** 最后几行会有一行 ✓,以 `.local/bin/lingtai runs <版本>` 结尾,下一行是 `next: lingtai init`。
+**成功的话,** 会打印一行 ✓,以 `.local/bin/lingtai runs <版本>` 结尾,最后一行是:
+
+```
+next: lingtai init — set up the database, agent and project when you're ready
+```
+
+两者之间可能还有一行,以 `is not on your PATH — add it to your shell's profile to type lingtai` 结尾;第 2 步就是处理它的。在一个已经设置过的安装上再运行一次,它会说 `already runs <版本>`,最后一行换成 `setup already exists at ~/.lingtai/config.yml`。
 
 ## 第 2 步——让终端找得到 `lingtai`
 
@@ -66,7 +72,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
 fish_add_path ~/.local/bin
 ```
 
-不知道自己用的是哪个 shell?运行 `echo $SHELL` 就能看到。macOS 默认是 zsh。
+不知道自己用的是哪个 shell?运行 `echo $SHELL` 就能看到。macOS 默认是 zsh,除非你改过。
 
 ## 第 3 步——确认
 
@@ -79,8 +85,8 @@ lingtai version
 ## 出问题时
 
 - **`✗ no Lingtai is built for …`**:只支持 macOS 和 Linux,arm64 或 x64。
-- **`✗ … is not on PATH`**:安装程序缺 `curl`、`tar`,或者 `shasum`/`sha256sum`。用系统的包管理器装上,再运行一次。
-- **已经装过了:** 升级用 `lingtai upgrade`,不用再运行安装程序。
+- **`✗ … is not on PATH`**,或 **`✗ neither shasum nor sha256sum is on PATH`**:安装程序需要 `curl`、`tar`,以及 `shasum` 或 `sha256sum`。用系统的包管理器把缺的那个装上,再运行一次。
+- **已经装过了:** 升级用 `lingtai upgrade`。和安装程序不同,它会等正在运行的 Lingtai 做完手上的事,再切换版本。
 
 ## 附录:手册里用到的工具
 
@@ -88,9 +94,9 @@ lingtai version
 
 | 工具 | 哪一章用到 | 安装 |
 |---|---|---|
-| GitHub CLI(`gh`) | 第 1、2 章 | [cli.github.com](https://cli.github.com/) |
-| Node.js(带 npm) | 第 1 章,构建 Chapter Garden | [nodejs.org](https://nodejs.org/zh-cn/download) |
+| GitHub CLI(`gh`) | 教程中走 GitHub 的两篇,以及第 4 章 | [cli.github.com](https://cli.github.com/) |
+| Node.js(带 npm) | 教程,构建 Chapter Garden | [nodejs.org](https://nodejs.org/zh-cn/download) |
 
 ## 下一步
 
-去[教程](tutorial.md),用 Lingtai 完成第一张票。
+去[教程](tutorial/index.md),用 Lingtai 完成第一张票。

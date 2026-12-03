@@ -12,8 +12,9 @@ the change, what checks it, and whether a person approves before it lands.
 `~/.lingtai`, so Chapter Garden's is `~/.lingtai/chapter-garden/recipe.yml`.
 
 It is **outside your repository**, so a change to it never appears in a diff.
-That is not a sandbox: an agent runs with your user's file access, so keep
-tickets from asking one to edit it. You may edit it by hand. The project's log
+Being outside the repository is not what keeps an agent from editing it; the
+[sandbox](safety.md) is, and an unsandboxed agent can write any file you can,
+so keep tickets from asking one to edit it. You may edit it by hand. The project's log
 (`prj-{project}`) records each version Lingtai reads, and who made it; a hand
 edit is recorded the next time anything reads the file, so two saves between
 reads leave only the second, and text the schema refuses is recorded nowhere.
@@ -23,7 +24,8 @@ you put one back.
 ## What a choice becomes
 
 An attempt has ten fixed steps: `claim`, `admit`, `prepared`, `design`,
-`implement`, `build`, `review`, `proposed`, `merge`, `end`. The steps are one block.
+`implement`, `build`, `review`, `proposed`, `merge`, `end`. What runs at a step
+is written under `steps:`, keyed by the step's name.
 
 | You chose | Where it is written | Step it acts at |
 |---|---|---|
