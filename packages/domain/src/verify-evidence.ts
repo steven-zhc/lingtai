@@ -69,17 +69,22 @@ export function readEvidenceOfRed(text: string): RedLine[] {
   for (let i = 0; i < lines.length; i++) {
     const head = HEAD.exec(lines[i]!)
     if (head === null) continue
-    const uc = USE_CASE.exec(lines[i + 1] ?? '')
+    // A message may run over several lines (a value read from the page, a failure's own text): the use case line is
+    // the first one after the head that is one, and what lies between is the rest of the message.
+    let j = i + 1
+    while (j < lines.length && !USE_CASE.test(lines[j]!)) j++
+    const uc = USE_CASE.exec(lines[j] ?? '')
     if (uc === null) continue
-    const shot = SHOT.exec(lines[i + 2] ?? '')
+    const shot = SHOT.exec(lines[j + 1] ?? '')
     out.push({
       useCase: uc[1]!,
       useCaseLine: Number(uc[2]),
       stepLine: Number(head[2]),
       step: head[3]!,
-      message: head[4]!,
+      message: [head[4]!, ...lines.slice(i + 1, j)].join('\n'),
       screenshot: shot === null ? null : shot[1]!,
     })
+    i = j
   }
   return out
 }

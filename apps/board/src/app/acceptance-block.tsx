@@ -102,8 +102,8 @@ export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null
       </p>
       {view.stale === null ? null : (
         <p className="muted">
-          These results are of round {view.stale.round}, an earlier commit than this round ({view.stale.current}): this
-          commit's build has not written any yet.
+          These results are of round {view.stale.round}, an earlier commit than this one: this commit's build has not
+          written any yet.
         </p>
       )}
       {view.gone && view.cases.length > 0 ? (

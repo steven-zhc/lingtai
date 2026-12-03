@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { StepRows } from '../src/app/evidence.tsx'
 import { readAcceptance } from '../src/lib/acceptance-read.ts'
-import { acceptanceLine } from '../src/lib/acceptance-view.ts'
+import { acceptanceLine, onThisCommit } from '../src/lib/acceptance-view.ts'
 import type { VerifyIo } from '../src/lib/verify-files.ts'
 
 const RUN = 'pass-0123abcd-0123-4abc-8def-0123456789ab'
@@ -125,7 +125,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [ev(1, 0.25), ev(1, 0.5)],
       running: false,
-      currentRound: 1,
+      onThisCommit: () => true,
       evidence: null,
     })
     expect(view?.cases).toHaveLength(12)
@@ -157,7 +157,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [ev(2, 1)],
       running: false,
-      currentRound: 1,
+      onThisCommit: () => true,
       evidence: null,
     })
     expect(view?.gone).toBe(true)
@@ -170,7 +170,7 @@ describe('the build row with acceptance results', () => {
         runId: RUN,
         events: [],
         running: false,
-        currentRound: 1,
+        onThisCommit: () => true,
         evidence: null,
       }),
     ).toBeNull()
@@ -182,7 +182,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [],
       running: false,
-      currentRound: 1,
+      onThisCommit: () => true,
       evidence: null,
     })
     expect(done?.unreadable.map((u) => u.file)).toEqual(['torn-result.json'])
@@ -194,7 +194,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [],
       running: true,
-      currentRound: 1,
+      onThisCommit: () => true,
       evidence: null,
     })
     expect(live?.unreadable.map((u) => u.file)).toEqual(['torn-result.json'])
@@ -204,7 +204,7 @@ describe('the build row with acceptance results', () => {
     // One complete result beside one torn one is never 'N of N passed' alone.
     const mixed = await readAcceptance(
       fake(tree({ '1-1': { ...files, 'a-result.json': result('UC1', 3, 'passed') } })),
-      { runId: RUN, events: [], running: true, currentRound: 1, evidence: null },
+      { runId: RUN, events: [], running: true, onThisCommit: () => true, evidence: null },
     )
     expect(mixed?.cases).toHaveLength(1)
     expect(mixed?.unreadable).toHaveLength(1)
@@ -219,7 +219,7 @@ describe('the build row with acceptance results', () => {
           '1-2': { 'a-result.json': result('UC1', 3, 'passed') },
         }),
       ),
-      { runId: RUN, events: [], running: false, currentRound: 1, evidence: null },
+      { runId: RUN, events: [], running: false, onThisCommit: () => true, evidence: null },
     )
     expect(view?.round).toBe('1-2')
     expect(view?.executions).toBe(2)
@@ -247,7 +247,7 @@ describe('the build row with acceptance results', () => {
           '1-2': { 'a-result.json': result('UC1', 3, 'passed') },
         }),
       ),
-      { runId: RUN, events: [], running: false, currentRound: 1, evidence: null },
+      { runId: RUN, events: [], running: false, onThisCommit: () => true, evidence: null },
     )
     expect(view?.earlierRed.map((c) => [c.name, c.earlier])).toEqual([['UC1', '1-1']])
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
@@ -262,19 +262,19 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [],
       running: false,
-      currentRound: 2,
+      onThisCommit: (r) => r === 2,
       evidence: null,
     })
-    expect(view?.stale).toEqual({ round: 1, current: 2 })
+    expect(view?.stale).toEqual({ round: 1 })
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
     expect(html).toContain('acceptance of an earlier commit (round 1): 1 of 1 passed')
     expect(html).not.toContain('acceptance 1 of 1 passed')
-    expect(html).toContain('These results are of round 1, an earlier commit than this round (2)')
+    expect(html).toContain('These results are of round 1, an earlier commit than this one')
     const now = await readAcceptance(fake(tree({ '2-1': files })), {
       runId: RUN,
       events: [],
       running: false,
-      currentRound: 2,
+      onThisCommit: (r) => r === 2,
       evidence: null,
     })
     expect(now?.stale).toBeNull()
@@ -305,7 +305,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [ev(2, 1)],
       running: false,
-      currentRound: 2,
+      onThisCommit: (r) => r === 2,
       evidence,
     })
     expect(view?.gone).toBe(true)
@@ -324,7 +324,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [ev(2, 1)],
       running: false,
-      currentRound: 2,
+      onThisCommit: (r) => r === 2,
       evidence,
     })
     expect(noResults?.cases).toHaveLength(1)
@@ -347,7 +347,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [],
       running: false,
-      currentRound: 1,
+      onThisCommit: () => true,
       evidence: null,
     })
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
@@ -372,7 +372,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [],
       running: false,
-      currentRound: 1,
+      onThisCommit: () => true,
       evidence: null,
     })
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
@@ -394,7 +394,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [],
       running: false,
-      currentRound: 1,
+      onThisCommit: () => true,
       evidence: null,
     })
     expect(view?.cases[0]?.failed).toMatchObject({ line: null, readFrom: null, message: 'got "z"' })
@@ -418,7 +418,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [],
       running: false,
-      currentRound: 1,
+      onThisCommit: () => true,
       evidence: null,
     })
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
@@ -439,5 +439,20 @@ describe('the build row with acceptance results', () => {
     )
     expect(html).toContain('could not be read: EACCES')
     expect(html).toContain('the refusal text')
+  })
+})
+
+describe('whose commit the results are', () => {
+  const verify = (onSha: string) => ({ plugin: 'verify', onSha })
+  it('is the verify verdict’s sha against the head, not a round number', () => {
+    // Acceptance ran at round 3 on A; a fix on B executes at round 4 and fails before verify: A's results are not B's.
+    const input = { verdicts: [verify('A'), { plugin: 'run', onSha: 'B' }], headSha: 'B', runningRound: null, round: 3 }
+    expect(onThisCommit(input)).toBe(false)
+    // A clean base merge moves the head without spending a round.
+    expect(onThisCommit({ ...input, headSha: 'A' })).toBe(true)
+    expect(onThisCommit({ ...input, verdicts: [verify('B')], headSha: 'B' })).toBe(true)
+    // Running now at that round: what it has written so far is this commit's.
+    expect(onThisCommit({ ...input, runningRound: 3 })).toBe(true)
+    expect(onThisCommit({ ...input, runningRound: 4 })).toBe(false)
   })
 })

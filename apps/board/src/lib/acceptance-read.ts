@@ -150,8 +150,8 @@ function casesOfEvidence(text: string | null): AcceptanceCase[] {
  * The newest execution of the attempt's highest round, as the block draws it, and the failures of its earlier
  * executions that the newest does not repeat (a red first run whose rerun passed is still what the refusal rests on).
  *
- * Every unparsable result of every execution is said by name, and never drawn as `0 of 0`. Results of a round below
- * `currentRound` are of an earlier commit and carry `stale`. Where the directory is gone, the use cases come from the
+ * Every unparsable result of every execution is said by name, and never drawn as `0 of 0`. Results of a round that was not
+ * written for the commit the attempt is on carry `stale`. Where the directory is gone, the use cases come from the
  * refusal's text (`evidence`, the current build verdict's) where it has them.
  *
  * Null when the attempt never ran acceptance; `gone` when the log shows it did and the directory is absent.
@@ -163,16 +163,18 @@ export async function readAcceptance(
     events: readonly { type: string; data: unknown }[]
     /** Whether the `build` step is running now. */
     running: boolean
-    /** The fix round the attempt is in now: results of a lower round are of an earlier commit. */
-    currentRound: number
+    /**
+     * Whether a round's results were written for the commit the attempt is on now. It is the commit that settles it
+     * and never the round number: a fix round's number is not its execution round (a person's rounds are added back),
+     * and a clean base merge changes the head without spending a round.
+     */
+    onThisCommit: (round: number) => boolean
     /** The current build verdict's evidence, which holds the refusal's use case lines; null where there is none. */
     evidence: string | null
   },
 ): Promise<AcceptanceView | null> {
-  const staleOf = (round: number): AcceptanceView['stale'] =>
-    round < input.currentRound ? { round, current: input.currentRound } : null
-  const goneView = (round: number, executions: number): AcceptanceView => {
-    const stale = staleOf(round)
+  const staleOf = (round: number): AcceptanceView['stale'] => (input.onThisCommit(round) ? null : { round })
+  const goneView = (round: number, executions: number, stale = staleOf(round)): AcceptanceView => {
     return {
       round: `${round}`,
       executions,
@@ -198,7 +200,8 @@ export async function readAcceptance(
     })
   if (rounds.length === 0) {
     const last = lastAcceptanceRound(input.events)
-    if (last === null) return casesOfEvidence(input.evidence).length === 0 ? null : goneView(input.currentRound, 0)
+    // No round to name: the evidence is only ever of a verdict about this head, so it is this commit's.
+    if (last === null) return casesOfEvidence(input.evidence).length === 0 ? null : goneView(0, 0, null)
     return goneView(last, 0)
   }
   const top = Math.max(...rounds.map((x) => x.r))

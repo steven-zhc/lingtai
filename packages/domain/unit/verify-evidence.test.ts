@@ -45,6 +45,26 @@ describe('the refusal text and its reader', () => {
     ])
   })
 
+  it('reads a message that runs over several lines, and the lines after it', () => {
+    const text = evidenceOfRed(
+      'x.uc',
+      [
+        {
+          name: 'A',
+          line: 3,
+          message: null,
+          steps: [step(5, 'check: x = "Merged"', 'got "Open\nDraft", want = "Merged"')],
+        },
+        { name: 'B', line: 9, message: 'it\ndied', steps: [] },
+      ],
+      false,
+    )
+    expect(readEvidenceOfRed(text).map((l) => [l.useCase, l.stepLine, l.message])).toEqual([
+      ['A', 5, 'got "Open\nDraft", want = "Merged"'],
+      ['B', 9, 'it\ndied'],
+    ])
+  })
+
   it('reads nothing from a text that is not one', () => {
     expect(readEvidenceOfRed('the build failed: exit 1')).toEqual([])
   })

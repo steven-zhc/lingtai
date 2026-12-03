@@ -67,8 +67,8 @@ export interface AcceptanceView {
   zip: string | null
   /** The directory is gone: only what the log still holds is said, and `cases` are read back from its refusal text. */
   gone: boolean
-  /** Set when these results are of an earlier fix round than the attempt is in now: not this commit's. */
-  stale: { round: number; current: number } | null
+  /** Set when these results were written for an earlier commit than the attempt is on now: not this commit's. */
+  stale: { round: number } | null
 }
 
 type Param = { name?: unknown; value?: unknown }
@@ -199,4 +199,21 @@ export function acceptanceLine(v: AcceptanceView): string {
   if (first === undefined) return `${lead}${okCount} of ${n} passed${unread}`
   const how = first.earlier !== null ? ' red on the first run' : first.status === 'broken' ? ' could not run' : ' red'
   return `${lead}${okCount} of ${n} passed · ${first.name}${how}${where}${unread}`
+}
+
+/**
+ * Whether a round's acceptance results were written for the commit the attempt is on: the `verify` action's own
+ * verdict is about that head (`onSha`), or the build is running now at that round. The commit settles it and never the
+ * round number, which a person's rounds and a clean base merge each move apart from the head.
+ */
+export function onThisCommit(input: {
+  verdicts: readonly { plugin?: string; onSha: string }[]
+  headSha: string | null
+  /** The round the running `build` step is on, null where it is not running. */
+  runningRound: number | null
+  round: number
+}): boolean {
+  if (input.verdicts.some((v) => v.plugin === 'verify' && (input.headSha === null || v.onSha === input.headSha)))
+    return true
+  return input.runningRound !== null && input.runningRound === input.round
 }

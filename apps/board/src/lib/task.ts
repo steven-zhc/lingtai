@@ -110,7 +110,7 @@ import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { cache } from 'react'
 
 import { readAcceptance } from './acceptance-read.ts'
-import type { AcceptanceView } from './acceptance-view.ts'
+import { type AcceptanceView, onThisCommit } from './acceptance-view.ts'
 import { previousOf, type PreviousAttempt } from './attempt-why.ts'
 import {
   emptyIfUnbuilt,
@@ -2777,8 +2777,18 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
       runId: run.runId,
       events: attemptEvents,
       running: run.progress?.steps.find((p) => p.step === 'build')?.state === 'running',
-      // Results of a lower round are of an earlier commit: the round the attempt is in now is the highest it opened.
-      currentRound: Math.max(0, ...(state?.roundsOpened ?? [])),
+      // Whose commit the results are is the verify action's own verdict `onSha` against the head, never a round
+      // number: a verify that has not ended on this head wrote nothing for it, unless it is running now at that round.
+      onThisCommit: (round) =>
+        onThisCommit({
+          verdicts: Object.values(state?.steps ?? {}),
+          headSha: state?.headSha ?? null,
+          runningRound:
+            run.progress?.steps.find((p) => p.step === 'build')?.state === 'running'
+              ? (state?.step?.round ?? null)
+              : null,
+          round,
+        }),
       // The refusal's text, from the build verdicts about this head only: an earlier commit's is not this one's.
       evidence:
         run.steps
