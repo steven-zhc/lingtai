@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { type Envelope, type PrState, reducePr } from '@lingtai/domain'
+import { type Envelope, type PrState, catchUpOwed, reducePr } from '@lingtai/domain'
 import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -22,6 +22,7 @@ import {
   prFixTicketLink,
   prPage,
   previousOf,
+  catchUpWaitsOnPerson,
 } from '../src/lib/pr-page.ts'
 import { addBill, emptyBill } from '../src/lib/spend.ts'
 
@@ -288,7 +289,7 @@ describe('what Lingtai did', () => {
     expect(v.summary?.notes).toContain('no summary: the day ceiling')
   })
   it('a PR that never reached CI says no checks ran', () => {
-    expect(page([requested, started]).checks).toEqual({ head: 'no checks ran', rows: [] })
+    expect(page([requested, started]).checks).toEqual({ head: 'no checks ran', rows: [], flaky: null })
   })
 })
 
@@ -587,6 +588,27 @@ describe('where New pr-fix ticket goes follows the ticket source, not the remote
     const away = { ...recipe, repo: { remote: '/srv/x.git' }, source: { tickets: 'github' } } as unknown as Recipe
     const v = page(review, { recipe: away })
     expect(v.fix?.kind).toBe('link')
+  })
+})
+
+describe('the CI section says a re-run head was flaky', () => {
+  const rerun = (extra: object = {}): Spec => ['PrCiRerun', { headSha: 'f0f0f0f0', checks: ['e2e', 'unit'], ...extra }]
+  const following: Spec = ['PrCiFollowing', { headSha: 'f0f0f0f0' }]
+  const html = (specs: readonly Spec[]) => renderToStaticMarkup(<PrDetail project="p" view={page(specs)} host={null} />)
+
+  it('green on a head that was re-run: flaky, re-run, with the names', () => {
+    const view = page([requested, started, draftOpened, following, rerun(), green])
+    expect(view.checks.flaky).toEqual(['e2e', 'unit'])
+    expect(html([requested, started, draftOpened, following, rerun(), green])).toContain('flaky, re-run: e2e, unit')
+  })
+
+  it('green with no re-run, a refused re-run, or a red head: not flaky', () => {
+    expect(page([requested, started, draftOpened, following, green]).checks.flaky).toBeNull()
+    expect(
+      page([requested, started, draftOpened, following, rerun({ refused: 'denied' }), green]).checks.flaky,
+    ).toBeNull()
+    expect(page([requested, started, draftOpened, following, rerun(), red]).checks.flaky).toBeNull()
+    expect(html([requested, started, draftOpened, following, green])).not.toContain('flaky')
   })
 })
 
@@ -999,7 +1021,16 @@ describe('an empty Next PR', () => {
       open: null,
       ...(previous === undefined
         ? {}
-        : { previous: { pr: previous, codeHost: 'none' as const, frozenSha: null, caughtUp: null } }),
+        : {
+            previous: {
+              pr: previous,
+              codeHost: 'none' as const,
+              frozenSha: null,
+              caughtUp: null,
+              catchUpOwed: catchUpOwed(previous),
+              catchUpWaits: catchUpWaitsOnPerson(previous),
+            },
+          }),
       spend: null,
       stepNames: STEPS,
       now: new Date(),
@@ -1014,6 +1045,30 @@ describe('an empty Next PR', () => {
     expect(v.previous?.name).toBe('PR #88')
     expect(v.previous?.state).toBe('in progress')
     expect(v.poster.line).toBe(SMALL)
+  })
+  it('says an owed catch-up is owed, with its reason, and a waiting one waits on you', () => {
+    const merged = [
+      added('1'),
+      requested,
+      started,
+      draftOpened,
+      ['PrMerged', { how: 'host', headSha: 'a', mergeSha: 'b' }],
+    ]
+    const fail = (why: string): Spec => ['PrCatchUpFailed', { mainSha: 'm', why, detail: `reason ${why}` }]
+    const lead = (...more: Spec[]) => empty(reducePr(events([...merged, ...more] as Spec[]))).previous?.lead
+    expect(lead()).toBe(
+      "The previous PR's catch-up is still owed and retried automatically. The 2 tickets before went into",
+    )
+    expect(lead(fail('locked'))).toBe(
+      "The previous PR's catch-up is still owed and retried automatically, because reason locked. The 2 tickets before went into",
+    )
+    expect(lead(fail('conflict'))).toBe("The previous PR's catch-up is waiting on you. The 2 tickets before went into")
+    expect(lead(fail('from-a-later-board'))).toBe(
+      "The previous PR's catch-up is waiting on you. The 2 tickets before went into",
+    )
+    expect(lead(['PrCaughtUp', { mainSha: 'm', mergeCommit: 'c' }])).toBe(
+      'Nothing is waiting for the next PR. The 2 tickets before went into',
+    )
   })
   it('links the PR it names, to its page', () => {
     const pr = { ...reducePr(events([added('1'), requested, started, draftOpened])), n: 1 }
@@ -1207,6 +1262,29 @@ describe('a pr-fix on the PR (#1506)', () => {
     expect(v.history.some((h) => h.text.includes('taken'))).toBe(false)
     expect(v.fixing).toHaveLength(1)
   })
+  const opened = (head: string, issue: number): Spec[] => [
+    ['PrFixOpening', { headSha: head, marker: `<!-- lingtai:pr-fix pr=3 head=${head} -->` }] as Spec,
+    ['PrFixOpened', { headSha: head, issue }] as Spec,
+  ]
+  const limited = [...ciWait.slice(0, -1), ...opened('a1a1a1a1', 41), ...opened('b2b2b2b2', 42), ciWait.at(-1)!]
+  it('two pr-fixes opened and CI still red: the limit line names both tickets, each a link (0131 §6 item 4)', () => {
+    const v = page(limited)
+    expect(v.fixLimit?.text).toBe('Lingtai opened two pr-fixes and CI is still red: #41 and #42')
+    expect(v.fixLimit?.links).toEqual([
+      { text: '#41', href: '/p/p/ticket/41' },
+      { text: '#42', href: '/p/p/ticket/42' },
+    ])
+    // A person's own pr-fix stays unlimited.
+    expect(v.fix).not.toBeNull()
+    const html = renderToStaticMarkup(<PrDetail project="p" view={v} host={null} />)
+    expect(html).toContain('Lingtai opened two pr-fixes and CI is still red')
+    expect(html).toContain('href="/p/p/ticket/41"')
+    expect(html).toContain('href="/p/p/ticket/42"')
+  })
+  it('one pr-fix opened, or none: no limit line', () => {
+    expect(page([...ciWait.slice(0, -1), ...opened('a1a1a1a1', 41), ciWait.at(-1)!]).fixLimit).toBeUndefined()
+    expect(page(ciWait).fixLimit).toBeUndefined()
+  })
 })
 
 describe('Do is drawn only when it holds something (#1549)', () => {
@@ -1334,5 +1412,85 @@ describe('an ended PR shows its summary read-only, without the machine sentence 
   it('an open PR still has its Save', () => {
     const out = renderToStaticMarkup(<PrDetail project="p" view={page(review)} host={null} />)
     expect(out).toContain('Save')
+  })
+})
+
+describe('what Lingtai read under each failing check (#1610)', () => {
+  const failure = {
+    job: 'e2e',
+    step: 'Run tests',
+    command: 'pnpm test',
+    annotations: [{ path: 'src/a.ts', line: 7, message: 'boom' }],
+    excerpt: 'FAIL <b>x</b>\nexpected 1',
+  }
+  const twoRed: Spec = [
+    'PrChecked',
+    {
+      headSha: 'f0f0f0f0',
+      verdict: 'red',
+      checks: [
+        { name: 'unit', state: 'success', url: 'https://ci/1' },
+        { name: 'e2e', state: 'failure', url: '', failing: true },
+        { name: 'lint', state: 'failure', url: 'https://ci/3', failing: true },
+      ],
+    },
+  ]
+  const read = (headSha = 'f0f0f0f0'): Spec => [
+    'PrCiFailureRead',
+    {
+      headSha,
+      checks: [
+        { name: 'e2e', url: '', failure },
+        { name: 'lint', url: 'https://ci/3', unread: 'the App actions permission is missing' },
+        { name: 'unit', url: 'https://ci/1', unread: 'not failing' },
+      ],
+    },
+  ]
+  const pre: Spec[] = [requested, started, draftOpened]
+  const row = (v: PrPageView, name: string) => v.checks.rows.find((r) => r.name === name)
+
+  it('the read for the checks head gives a failing row its failure and another its reason, matched on the raw url', () => {
+    const v = page([...pre, twoRed, read()])
+    expect(row(v, 'e2e')?.failure).toEqual(failure)
+    expect(row(v, 'e2e')?.url).toBeNull()
+    expect(row(v, 'lint')?.unread).toBe('the App actions permission is missing')
+    expect(row(v, 'unit')).not.toHaveProperty('failure')
+    expect(row(v, 'unit')).not.toHaveProperty('unread')
+  })
+
+  it('a read for another head gives none', () => {
+    const v = page([...pre, twoRed, read('bbbbbbb2222222')])
+    for (const r of v.checks.rows) {
+      expect(r).not.toHaveProperty('failure')
+      expect(r).not.toHaveProperty('unread')
+    }
+  })
+
+  it('a head read red that later turns green with no new commit shows no old failure', () => {
+    const regreen: Spec = [
+      'PrChecked',
+      {
+        headSha: 'f0f0f0f0',
+        verdict: 'green',
+        checks: [
+          { name: 'e2e', state: 'success', url: '' },
+          { name: 'lint', state: 'success', url: 'https://ci/3' },
+        ],
+      },
+    ]
+    const v = page([...pre, twoRed, read(), regreen])
+    for (const r of v.checks.rows) {
+      expect(r).not.toHaveProperty('failure')
+      expect(r).not.toHaveProperty('unread')
+    }
+  })
+
+  it('draws the excerpt in a pre under its row, escaped, and the reason in the unread row', () => {
+    const out = renderToStaticMarkup(<PrDetail project="p" view={page([...pre, twoRed, read()])} host={null} />)
+    expect(out).toMatch(/<li[^>]*failing[^>]*>.*?<pre>FAIL &lt;b&gt;x&lt;\/b&gt;\nexpected 1<\/pre>/s)
+    expect(out).toContain('Run tests · pnpm test')
+    expect(out).toContain('src/a.ts:7 boom')
+    expect(out).not.toContain('<b>x</b>')
+    expect(out).toMatch(/lint<\/b>.*?https:\/\/ci\/3.*?not read: the App actions permission is missing<\/span><\/li>/s)
   })
 })

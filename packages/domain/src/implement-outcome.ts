@@ -242,3 +242,76 @@ export function disputedText(findings: readonly { index: number; why: string }[]
 export function unclearText(o: Extract<ImplementOutcome, { _tag: 'Unclear' }>): string {
   return askedText({ questions: o.questions, ...(o.said === undefined ? {} : { said: o.said }) })
 }
+
+/**
+ * What the changed-file list said about the ticket's acceptance script (0108 §21, #1647): it was not
+ * among the files, it was, or the list could not be read — which fails closed, as touched.
+ */
+export type ScriptCheck =
+  | { readonly _tag: 'Untouched' }
+  | { readonly _tag: 'Touched'; readonly path: string }
+  | { readonly _tag: 'Unreadable' }
+
+const normalPath = (p: string): string =>
+  p
+    .split('/')
+    .filter((s) => s !== '' && s !== '.')
+    .join('/')
+
+/**
+ * Git quotes a path with non-ASCII or control bytes (`core.quotePath`, on by default) as `"..."` with C escapes
+ * and three-digit octal bytes; this is the path it names, so `"\351\252\214.md"` equals `验.md`.
+ */
+export function unquoteGitPath(line: string): string {
+  if (line.length < 2 || !line.startsWith('"') || !line.endsWith('"')) return line
+  const named: Record<string, number> = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, '"': 34, '\\': 92 }
+  const bytes: number[] = []
+  const body = line.slice(1, -1)
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i]!
+    if (c !== '\\') {
+      // The run up to the next escape is encoded whole, so a supplementary character is never split in two.
+      const end = body.indexOf('\\', i)
+      const run = body.slice(i, end === -1 ? body.length : end)
+      bytes.push(...new TextEncoder().encode(run))
+      i += run.length - 1
+      continue
+    }
+    const octal = /^[0-7]{3}/.exec(body.slice(i + 1))
+    if (octal) {
+      bytes.push(parseInt(octal[0], 8))
+      i += 3
+    } else if (named[body[i + 1]!] !== undefined) {
+      bytes.push(named[body[i + 1]!]!)
+      i += 1
+    } else bytes.push(92)
+  }
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array(bytes))
+}
+
+/** `git diff --name-only --no-renames` names a renamed script as its own path, so equality is the whole rule. */
+export function scriptCheckOf(scriptPath: string, changed: readonly string[]): ScriptCheck {
+  const want = normalPath(scriptPath)
+  return changed.some((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))) === want)
+    ? { _tag: 'Touched', path: want }
+    : { _tag: 'Untouched' }
+}
+
+/**
+ * **An outcome whose commits change the acceptance script is `AgentFailed`**, whatever it declared (0108 §21):
+ * the script is the exam the work is graded by. One already `AgentFailed` keeps its tag and takes this `why`,
+ * the sentence the redo's agent has to act on.
+ */
+export function withScriptCheck(outcome: ImplementOutcome, check: ScriptCheck): ImplementOutcome {
+  switch (check._tag) {
+    case 'Untouched':
+      return outcome
+    case 'Touched':
+      return {
+        _tag: 'AgentFailed',
+        why: `the commits change the acceptance script ${check.path}, which is not the implementer's to edit; revert it`,
+      }
+    case 'Unreadable':
+      return { _tag: 'AgentFailed', why: 'could not list the changed files, so the acceptance script was not checked' }
+  }
+}

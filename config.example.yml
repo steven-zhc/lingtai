@@ -111,12 +111,8 @@ limits:
 # This API key is distinct from `codex login`; no key is passed to an agent.
 # Set all fields together here or as LINGTAI_CODEX_TEXT_* exported variables.
 # Prices must be conservative upper bounds in USD per million tokens for the
-# exact model. Without this complete block, Codex discussions refuse dispatch.
+# exact model. Without this complete block, model-only Codex triage refuses dispatch.
 # A bounded recipe.yml example for the same model:
-#   discuss:
-#     agent: codex
-#     model: gpt-5.1-codex
-#     limits: { turns: 2, wall: 30s }
 #   triage:
 #     agent: codex
 #     model: gpt-5.1-codex
@@ -127,7 +123,7 @@ limits:
 #     agent: codex
 #     tools: full
 #     limits: { turns: 40, wall: 5m, usd: 0.5 }
-# Discussion may make up to five calls per question. Verify the model's current
+# Verify the model's current
 # prices and set conservative upper bounds; API billing is separate from Codex login.
 # codex_text:
 #   approved: 'true'

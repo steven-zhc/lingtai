@@ -649,6 +649,14 @@ function bornAtOrAfterImplement(step: Step): boolean {
 }
 
 /**
+ * How many fix rounds `offerFor` would still offer: the one count that decides it, so the `verify` action (#1658)
+ * and the router cannot disagree about whether a round is left.
+ */
+export function fixRoundsLeft(policy: Pick<RoutingPolicy, 'refusalFixes'>, spent: Pick<Spent, 'rounds'>): number {
+  return Math.max(0, policy.refusalFixes - spent.rounds)
+}
+
+/**
  * **0120 §3's offer, built from the proposal, the two ceilings and what this
  * pass has already spent.**
  *
@@ -675,7 +683,7 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
       unavailable.push({ id, because: { _tag: 'NoCriterion' } })
       return
     }
-    if (spent.rounds >= policy.refusalFixes) {
+    if (fixRoundsLeft(policy, spent) === 0) {
       unavailable.push({
         id,
         because: {
@@ -720,6 +728,10 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
       break
     case 'BuildRed':
       round('fix-lines', 'implement', proposal.output.trim() !== '')
+      break
+    case 'EnvironmentFailed':
+      // Nothing is offered, as for `SandboxRefused`: the environment is the operator's to fix, and no diff can
+      // win a round against it (0108 §18, #1648).
       break
     case 'SandboxRefused':
       // Nothing is pushed, not even to `unavailable`: allowing a host or
@@ -910,6 +922,8 @@ export const BUILT_IN_FOR: Record<JudgeWhen, BuiltInJudge | null> = {
   'budget-exhausted': null,
   // Allowing a host or installing the sandbox is the operator's (#1157).
   'sandbox-refused': null,
+  // The environment a script runs in is the operator's to fix; no round is bought (0108 §18, #1648).
+  environment: null,
   // Free and mechanical: the base moved on the branch's own files, so merge it in
   // and build and review again (#593). Bounded by `BOUNDS.baseBranchMerges`, not by a judge.
   'base-moved': 'merge-the-base',

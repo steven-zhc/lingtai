@@ -1,8 +1,3 @@
-/**
- * `askBeforeGithubAdd` on a `gh` machine (#708): the saved login's access is
- * checked where the App check is on an App machine, before a recipe answer is
- * written, and the App is never consulted.
- */
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { ProjectFiles } from '@lingtai/project'
 import type { RecipeFiles } from '@lingtai/recipe'
@@ -14,6 +9,12 @@ import { parseDocument } from 'yaml'
 
 import { githubProjectAnswersEffect, type AskBeforeGithubAddDeps } from '../src/add-github.ts'
 import { githubEntryFor } from '../src/machine-askers.ts'
+/**
+ * `askBeforeGithubAdd` on a `gh` machine (#708): the saved login's access is
+ * checked where the App check is on an App machine, before a recipe answer is
+ * written, and the App is never consulted.
+ */
+import { fakeDiscussAgents } from '../test/discuss-fakes.ts'
 
 const fx = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => e })
 
@@ -58,6 +59,7 @@ function depsFor(over: Partial<TestDeps>) {
         return null
       }),
     auth: () => 'gh',
+    discussAgents: fakeDiscussAgents(),
     interactive: () => true,
     ghAccess: () => fx(async () => ({ login: 'sam', defaultBranch: 'main' })),
     picker: () =>
@@ -164,8 +166,6 @@ function authDep(answer: string, written: string[], asked: { message: string; de
         interactive: true,
         app: () => Effect.succeed({ configured: false }),
         ghStatus: () => Effect.succeed({ ok: true, login: 'me', scopes: ['repo', 'workflow'] }),
-        recipes: () => Effect.succeed([]),
-        run: () => Promise.resolve({ code: 0 }),
       },
       flags,
       'Nothing was written',

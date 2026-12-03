@@ -6,6 +6,8 @@
 import {
   catchUpOwed,
   catchUpWaits,
+  mergeBackOwed,
+  owedFailingTooLong,
   conflictOpen,
   syncRoundTransition,
   integrationStream,
@@ -20,6 +22,7 @@ import {
   recordBranchSynced,
   recordPrCaughtUp,
   recordPrCatchUpFailed,
+  recordPrMergeBackFailed,
   recordPrMerged,
   recordPrDraftOpened,
   recordPrOpened,
@@ -32,6 +35,7 @@ import { submitPr } from '@lingtai/project/test/submit'
 import type { Recipe } from '@lingtai/recipe'
 import type { MergeInWorktreeResult } from '@lingtai/repo'
 import { Deferred, Effect } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
 import { createLandingLane } from '../src/landing-lane.ts'
@@ -381,7 +385,7 @@ describe('the merge back', () => {
     expect(pushesOf(w)).toEqual([])
     const s = await state(store)
     expect(s.status).toBe('in-review')
-    expect(s.mergeBack).toEqual({ prHead: FROZEN, outcome: 'failed', why: 'red' })
+    expect(s.mergeBack).toMatchObject({ prHead: FROZEN, outcome: 'failed', why: 'red', owedSince: null })
     const failed = (await store.read(prStream('lingtai', 1))).at(-1)!
     expect(failed).toMatchObject({ type: 'PrMergeBackFailed', data: { why: 'red' } })
     // Once per head: a red merge back is not rebuilt on every later event.
@@ -1084,5 +1088,168 @@ describe('the catch-up', () => {
     const open = { ...now, status: 'in-review' as const }
     expect(syncRoundTransition(open, round)).not.toBeNull()
     expect(syncRoundTransition(open, { ...round, catchUp: true })).toBeNull()
+  })
+})
+
+/** What is owed and failing for an hour is the environment's (#1583, 0108 §24): measured from the first failure, never from a retry. */
+describe('owed and failing for an hour', () => {
+  const MIN = 60_000
+  /** Serves `f` with the daemon's clock `minutes` after the failures were recorded. */
+  const after = <A, E>(minutes: number, f: Effect.Effect<A, E>) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.adjust(Date.now() + minutes * MIN)
+        return yield* f
+      }).pipe(Effect.provide(TestClock.layer())),
+    )
+  const world = () => {
+    const w = aWorld()
+    w.ancestor = (a, b) => a === b
+    return w
+  }
+
+  it('a catch-up: unknown at t0 is still owed at 59 minutes and appends nothing, environment at 61, and a retry releases it', async () => {
+    const store = await merged()
+    const w = world()
+    await Effect.runPromise(
+      recordPrCatchUpFailed('lingtai', 1, { mainSha: MAIN, why: 'unknown', detail: 'the mirror is down' }, store),
+    )
+    expect((await state(store)).catchUp?.owedSince).toBeInstanceOf(Date)
+    w.mergeAnswer = () => ({ kind: 'failed', text: 'the mirror is down' })
+    const before = (await store.read(prStream('lingtai', 1))).length
+
+    await after(59, catchUpPersonal(ports(store, w), 'lingtai', 1))
+    // The attempt ran and failed the same way: nothing new is appended, and it is still owed.
+    expect((await store.read(prStream('lingtai', 1))).length).toBe(before)
+    expect(catchUpOwed(await state(store))).toBe(true)
+
+    await after(61, catchUpPersonal(ports(store, w), 'lingtai', 1))
+    const events = await store.read(prStream('lingtai', 1))
+    expect(events).toHaveLength(before + 1)
+    expect(events.at(-1)).toMatchObject({
+      type: 'PrCatchUpFailed',
+      data: { mainSha: MAIN, why: 'environment', detail: 'the mirror is down' },
+    })
+    expect(catchUpOwed(await state(store))).toBe(false)
+    expect(catchUpWaits(await state(store))).toBe(true)
+
+    // Nothing is tried again by itself.
+    const merges = w.merges.length
+    await after(120, catchUpPersonal(ports(store, w), 'lingtai', 1))
+    expect(w.merges).toHaveLength(merges)
+
+    // A person's retry releases it, as it does a conflict.
+    const ref = { project: 'lingtai', n: 1, mode: 'team' as const, codeHost: 'github' as const }
+    await Effect.runPromise(requestPrRetry(ref, { by: 'human:a' }, store))
+    expect(catchUpOwed(await state(store))).toBe(true)
+    expect((await state(store)).catchUp?.owedSince).toBeNull()
+  })
+
+  it('a merge back: environment on a head is not owed, and a new head is owed again', async () => {
+    const store = await inReview()
+    const w = world()
+    await Effect.runPromise(
+      recordPrMergeBackFailed('lingtai', 1, { prHead: FROZEN, why: 'unknown', detail: 'no route to origin' }, store),
+    )
+    w.mergeAnswer = () => ({ kind: 'failed', text: 'no route to origin' })
+    const before = (await store.read(prStream('lingtai', 1))).length
+
+    await after(59, mergePrBack(ports(store, w), 'lingtai', 1))
+    expect((await store.read(prStream('lingtai', 1))).length).toBe(before)
+    expect(mergeBackOwed(await state(store))).toBe(true)
+
+    await after(61, mergePrBack(ports(store, w), 'lingtai', 1))
+    expect((await store.read(prStream('lingtai', 1))).at(-1)).toMatchObject({
+      type: 'PrMergeBackFailed',
+      data: { prHead: FROZEN, why: 'environment', detail: 'no route to origin' },
+    })
+    expect(mergeBackOwed(await state(store))).toBe(false)
+
+    // A new head: a person pushed on the PR branch (the walk's own push step is not served in review).
+    const log = await store.read(prStream('lingtai', 1))
+    await store.append(prStream('lingtai', 1), log.at(-1)!.version, [
+      { type: 'PrPushed', actor: 'conductor', data: { headSha: OTHER, found: 'pushed' } } as never,
+    ])
+    const now = await state(store)
+    expect(now.lastPushed).toBe(OTHER)
+    expect(mergeBackOwed(now)).toBe(true)
+  })
+
+  it('a locked failure never counts toward the hour', async () => {
+    const store = await merged()
+    const w = world()
+    await Effect.runPromise(
+      recordPrCatchUpFailed('lingtai', 1, { mainSha: MAIN, why: 'locked', detail: 'paused by a person' }, store),
+    )
+    expect((await state(store)).catchUp?.owedSince).toBeNull()
+    const before = (await store.read(prStream('lingtai', 1))).length
+    await after(
+      61,
+      catchUpPersonal(
+        ports(store, w, { resolver: { locked: () => Effect.succeed('paused by a person') } as never }),
+        'lingtai',
+        1,
+      ),
+    )
+    expect((await store.read(prStream('lingtai', 1))).length).toBe(before)
+    expect(catchUpOwed(await state(store))).toBe(true)
+    expect((await store.read(prStream('lingtai', 1))).map((e) => e.data)).not.toContainEqual(
+      expect.objectContaining({ why: 'environment' }),
+    )
+  })
+
+  it('a locked failure between two unknown ones neither starts nor extends the run', async () => {
+    const store = await merged()
+    const failed = (why: 'unknown' | 'locked') =>
+      Effect.runPromise(recordPrCatchUpFailed('lingtai', 1, { mainSha: MAIN, why, detail: why }, store))
+    await failed('locked')
+    expect((await state(store)).catchUp?.owedSince).toBeNull()
+    await failed('unknown')
+    const since = (await state(store)).catchUp?.owedSince
+    expect(since).toBeInstanceOf(Date)
+    await failed('locked')
+    expect((await state(store)).catchUp?.owedSince).toEqual(since)
+  })
+
+  it('an unknown after an unlocked locked failure starts its own hour', async () => {
+    const store = await merged()
+    const failed = (why: 'unknown' | 'locked') =>
+      Effect.runPromise(recordPrCatchUpFailed('lingtai', 1, { mainSha: MAIN, why, detail: why }, store))
+    await failed('locked')
+    await failed('unknown')
+    const since = (await state(store)).catchUp?.owedSince
+    expect(since).toBeInstanceOf(Date)
+    // The locked failure's own time never stands in for a run: the hour starts at the unknown one.
+    expect(since).toEqual((await store.read(prStream('lingtai', 1))).at(-1)!.at)
+  })
+
+  it('a merge back failure of one head is not evidence against the next', async () => {
+    const store = await inReview()
+    const w = world()
+    await Effect.runPromise(
+      recordPrMergeBackFailed('lingtai', 1, { prHead: FROZEN, why: 'unknown', detail: 'down' }, store),
+    )
+    const log = await store.read(prStream('lingtai', 1))
+    await store.append(prStream('lingtai', 1), log.at(-1)!.version, [
+      { type: 'PrPushed', actor: 'conductor', data: { headSha: OTHER, found: 'pushed' } } as never,
+    ])
+    w.mergeAnswer = () => ({ kind: 'failed', text: 'down again' })
+    await after(61, mergePrBack(ports(store, w), 'lingtai', 1))
+    const events = await store.read(prStream('lingtai', 1))
+    expect(events.map((e) => e.data)).not.toContainEqual(expect.objectContaining({ why: 'environment' }))
+    expect(mergeBackOwed(await state(store))).toBe(true)
+  })
+
+  it('a state without owedSince counts the hour from its latest failing event', () => {
+    const at = new Date('2026-12-01T10:00:00Z')
+    const was = { outcome: 'failed', why: 'unknown', at } as const
+    expect(owedFailingTooLong(was, at.getTime() + 59 * MIN)).toBe(false)
+    expect(owedFailingTooLong(was, at.getTime() + 61 * MIN)).toBe(true)
+    // owedSince, where there is one, is the start; a locked latest failure never is.
+    const since = { ...was, owedSince: new Date(at.getTime() - 2 * 60 * MIN) }
+    expect(owedFailingTooLong(since, at.getTime())).toBe(true)
+    expect(owedFailingTooLong({ ...was, why: 'locked' }, at.getTime() + 600 * MIN)).toBe(false)
+    expect(owedFailingTooLong({ ...was, owedSince: null }, at.getTime() + 600 * MIN)).toBe(false)
+    expect(owedFailingTooLong(null, at.getTime() + 600 * MIN)).toBe(false)
   })
 })

@@ -72,6 +72,7 @@ export function SetupForm({ view }: { view: ReadView }) {
   const [checks, setChecks] = useState<CheckView[]>(view.checks.value)
   const [writer, setWriter] = useState(view.writer.value)
   const [reviewer, setReviewer] = useState(view.reviewer.value)
+  const [discuss, setDiscuss] = useState(view.discuss.value[0] ?? '')
   const [tickets, setTickets] = useState(view.tickets.value)
   const [kinds, setKinds] = useState(view.kinds.value.join(', '))
   const [heldBy, setHeldBy] = useState(view.heldBy.value)
@@ -112,6 +113,7 @@ export function SetupForm({ view }: { view: ReadView }) {
     checks: checks.filter((c) => c.ticked).map((c) => ({ name: c.name, run: c.run })),
     writer,
     reviewer,
+    discuss,
     tickets,
     kinds: kindsOf(kinds),
     heldBy,
@@ -328,7 +330,7 @@ export function SetupForm({ view }: { view: ReadView }) {
               {checks
                 .filter((c) => c.ticked)
                 .map((c) => c.run)
-                .join(' · ') || 'none — nothing checks a diff before review'}
+                .join(' · ') || 'none — no checks run on a change before review'}
             </span>
           }
           editor={
@@ -374,6 +376,31 @@ export function SetupForm({ view }: { view: ReadView }) {
             view.runtimes.length > 0
               ? choose(reviewer, setReviewer, [...signedIn, 'none'])
               : text(reviewer, setReviewer)
+          }
+        />
+        <Line
+          label="discuss agent"
+          note={view.discuss.note}
+          known={view.discuss.known}
+          changing={open === 'discuss'}
+          onChange={toggle('discuss')}
+          shown={
+            discuss === '' ? (
+              <span>none usable — discussions wait for one</span>
+            ) : (
+              <span className="mono">{discuss}</span>
+            )
+          }
+          editor={
+            view.discuss.value.length > 0 ? (
+              choose(discuss, setDiscuss, view.discuss.value)
+            ) : (
+              <span>
+                sign in to claude-code, codex or copilot (<span className="mono">lingtai token claude</span>,{' '}
+                <span className="mono">codex login</span>, <span className="mono">lingtai token copilot</span>) and
+                reload
+              </span>
+            )
           }
         />
       </>

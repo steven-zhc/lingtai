@@ -75,6 +75,9 @@ jobs:
         with:
           bun-version: 1.3.6
       - run: pnpm install --frozen-lockfile
+      # `packages/verify/integration/static-page.test.ts` drives a real Chromium. `--with-deps` brings the
+      # system libraries it needs on the Ubuntu runner; without them the browser does not launch.
+      - run: pnpm exec playwright install --with-deps chromium
       # The sandbox acceptance file (`packages/sandbox/integration/acceptance.test.ts`) runs the real srt, which
       # failed 13 tests with `ripgrep (rg) not found` before this step (#1334). The packages are the ones
       # `packages/sandbox/src/install.ts` names. Ubuntu 24.04 restricts unprivileged user namespaces through
@@ -111,7 +114,7 @@ jobs:
           try { console.log(await Effect.runPromise(createSchemaEffect(c))) } finally { await c.end() }
           "
       - name: test
-        run: pnpm test:integration --reporter=default --reporter=json --outputFile.json=integration-${{ matrix.store }}.json
+        run: pnpm test:integration --reporter=default --reporter=json --reporter=github-actions --outputFile.json=integration-${{ matrix.store }}.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:

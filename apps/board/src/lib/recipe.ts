@@ -38,6 +38,7 @@ import {
   kindOfAction,
   kindsOf,
   ceilingOf,
+  FIRST_USABLE_DISCUSS,
   limitsFor,
   parseDuration,
   provenanceSource,
@@ -722,6 +723,20 @@ export function describeAction(
     // were here to be drawn on the day it happened — the closed set is read here,
     // so the set is what this answers, and a reading with no case for a kind is a
     // `switch` that returns `undefined` on a page nobody would think to re-test.
+    case 'acceptance': {
+      const a = action as Extract<StepAction, { acceptance: string }>
+      return {
+        does: `${a.acceptance} writes the ticket's acceptance script from its body, and it is committed alone`,
+        bound: "one redo if the script does not parse; a person's script already at the path is kept",
+      }
+    }
+    case 'verify': {
+      const a = action as Extract<StepAction, { verify: string }>
+      return {
+        does: `runs the ticket's acceptance script in the \`${a.verify}\` environment`,
+        bound: "the environment's own timeout; a broken environment goes to a person",
+      }
+    }
     case 'worktree': {
       const a = action as Extract<StepAction, { worktree: { submodules: boolean } }>
       return {
@@ -992,7 +1007,7 @@ export function readRecipe(recipe: Recipe): Reading[] {
       // One `ask` call is one round, and `holdDiscussion` may make up to
       // `MAX_READ_ROUNDS + 1` of them for one question (`#243`).
       says:
-        `${recipe.discuss.agent}, ${recipe.discuss.model ?? 'its default model'}, ` +
+        `${recipe.discuss.agent ?? FIRST_USABLE_DISCUSS}, ${recipe.discuss.model ?? 'its default model'}, ` +
         `${recipe.discuss.limits.turns} turns and ${recipe.discuss.limits.wall} per round, ` +
         `up to ${MAX_READ_ROUNDS + 1} rounds per question`,
       keys: ['discuss.agent', 'discuss.model', 'discuss.limits.turns', 'discuss.limits.wall'],

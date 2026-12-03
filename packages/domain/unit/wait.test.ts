@@ -219,6 +219,17 @@ describe('allowedResolutions', () => {
       ])
     })
 
+    it('ReviewFindings held on an unreadable judge answer: no Approve, nothing was judged to merge (#1675)', () => {
+      const reason = parseReason({
+        _tag: 'ProposedEscalated',
+        run,
+        proposal: { _tag: 'ReviewFindings', findings: [] },
+        because: { _tag: 'UnreadableReply', raw: 'the judge answered nothing readable' },
+      })
+      expect(allowedResolutions(reason)).not.toContain('Approve')
+      expect(allowedResolutions(reason)).toContain('StartNewAttempt')
+    })
+
     it('does not offer a grant without a recorded failure criterion', () => {
       expect(allowedResolutions(parseProposed({ _tag: 'ReviewFindings', findings: [] }))).not.toContain('FixRefusal')
       expect(allowedResolutions(parseProposed({ _tag: 'BuildRed', output: '  ' }))).not.toContain('FixRefusal')
@@ -394,6 +405,15 @@ describe('allowedResolutions', () => {
       expect(allowedResolutions(parseProposed({ _tag: 'AnswerUnreadable', from: 'review', raw: 'garbled' }))).toEqual(
         expected,
       )
+    })
+
+    it('EnvironmentFailed: Requeue, Close — the environment is the operator’s, and no round is on offer', () => {
+      const reason = parseProposed({
+        _tag: 'EnvironmentFailed',
+        from: 'build',
+        said: 'the dev server did not answer on the port',
+      })
+      expect(allowedResolutions(reason)).toEqual(['StartNewAttempt', 'Close'])
     })
 
     it('SandboxRefused: Requeue, Close — allow the host or install the sandbox, then requeue', () => {

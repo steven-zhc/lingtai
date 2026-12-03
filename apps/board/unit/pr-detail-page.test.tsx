@@ -247,6 +247,33 @@ describe('one host request per render (#1549)', () => {
     expect(m.hostPull).toHaveBeenCalledWith('p', 88)
   })
 
+  it('a view carrying a failure and an unread row still asks the code host once', async () => {
+    const bar = pendingBar()
+    bar.answer()
+    const host = deferred<unknown>()
+    m.hostPull.mockReset().mockReturnValue(host.promise)
+    const rows = [
+      {
+        name: 'a',
+        result: 'failed',
+        url: null,
+        failing: true,
+        failure: { job: 'a', step: null, command: null, annotations: [], excerpt: 'x' },
+      },
+      { name: 'b', result: 'failed', url: 'https://ci/b', failing: true, unread: 'no permission' },
+    ]
+    const view = {
+      kind: 'pr',
+      n: 7,
+      fix: { kind: 'link', href: 'https://x/new' },
+      checks: { head: 'h', rows, flaky: null },
+    }
+    m.load.mockReturnValue(Promise.resolve([{ kind: 'team', ask: 88, status: 'in-review', view }, []]))
+    const el = detailOf(await page('7'))
+    await el.type(el.props)
+    expect(m.hostPull).toHaveBeenCalledTimes(1)
+  })
+
   it('asks nothing where the PR has no host number', async () => {
     const bar = pendingBar()
     bar.answer()

@@ -55,8 +55,6 @@ function setup(o: {
           app: () => Effect.succeed(o.app ?? { configured: false }),
           ghStatus: () => Effect.promise(o.ghStatus),
           ...(o.gh === undefined ? {} : { gh: o.gh }),
-          recipes: () => Effect.succeed([]),
-          run: () => Promise.resolve({ code: 0 }),
         }),
         flags,
         'Nothing was written',

@@ -26,13 +26,14 @@ import {
   liveTrialBuild,
   namedFromTyped,
   personalFallback,
+  readDiscussOffers,
   readRuntimeOffers,
   summariseRecipe,
   trialBaseEffect,
 } from '@lingtai/setup'
 import { Effect } from 'effect'
 
-import { askReviewer, askReviewerModel, askWriter, askWriterModel } from './agents.ts'
+import { askDiscuss, askReviewer, askReviewerModel, askWriter, askWriterModel } from './agents.ts'
 import { lift } from './exit.ts'
 import { askBudget, askConflictResolutions, askLandingChoice, askRefusalFixes, askWall } from './landing.ts'
 import { questionEffect, type Answered, type QuestionWorld } from './question.ts'
@@ -212,6 +213,24 @@ export function projectAskers(world: QuestionWorld): ProjectAskers {
 
     'reviewer-model': (d) =>
       askReviewerModel(world, { given: null, current: currentOf(d), validate: d.question.validate, kept: d.kept }),
+
+    discuss: (d) =>
+      Effect.gen(function* () {
+        // A failed read, or nothing usable with a failed probe, is refused by name and never offered as an empty list.
+        const read = yield* readDiscussOffers(d.ctx)
+        if ('refused' in read) return { refused: read.refused }
+        // Nothing usable asks nothing and keeps what is in force: a saved agent stays as it is, and with none saved
+        // the card says so and a login heals it (#1616). The default is that value, or `none` from the walk's default.
+        if (read.usable.length === 0) return { answer: d.default ?? 'none' }
+        return yield* askDiscuss(world, {
+          given: null,
+          offered: read.usable,
+          current: currentOf(d),
+          fallback: fallbackOf(d),
+          validate: d.question.validate,
+          kept: d.kept,
+        })
+      }),
 
     sandbox: (d) =>
       askSandboxMode(world, {
@@ -399,18 +418,18 @@ const askRegister = (
     kept: string
   },
 ): Effect.Effect<Answered, unknown> => {
-  const lands = `an attempt lands on ${input.base || 'the base branch'} with no one asking`
+  const lands = `each change lands on ${input.base || 'the base branch'} without anyone approving it`
   const asks =
     input.unseenEmptyBuild && input.unseenUnattended
-      ? `nothing checks a diff before review, and ${lands}`
+      ? `no checks run on a change before review, and ${lands}`
       : input.unseenEmptyBuild
-        ? 'nothing checks a diff before review'
+        ? 'no checks run on a change before review'
         : lands
   return questionEffect(world, {
     name: 'registering with these defaults',
     flag: '--defaults, or --build <cmd>|none and --land <branch>|hold to choose explicitly',
     given: input.given,
-    prompt: `${asks} — register anyway?`,
+    prompt: `${asks} — add this project anyway?`,
     choices: ['yes', 'no'],
     fallback: 'yes',
     kept: input.kept,

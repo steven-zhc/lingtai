@@ -8,6 +8,7 @@
     "./ticket": "./src/ticket/commands.ts",
     "./ci-providers": "./src/ci-providers.ts",
     "./run-log": "./src/run-log.ts",
+    "./environment-groups": "./src/environment-groups.ts",
     "./snapshot-state": "./src/snapshot-state.ts",
     "./projects": "./src/projects.ts",
     "./onboard": "./src/onboard.ts",

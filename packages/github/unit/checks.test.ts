@@ -42,6 +42,8 @@ describe('the checks reads and the ready mutation', () => {
           json({
             check_runs: [
               {
+                id: 11,
+                app: { slug: 'github-actions' },
                 name: 'test',
                 status: 'completed',
                 conclusion: 'success',
@@ -49,7 +51,7 @@ describe('the checks reads and the ready mutation', () => {
                 started_at: 's',
                 completed_at: 'c',
               },
-              { name: 'lint', status: 'in_progress', conclusion: null, html_url: 'v' },
+              { id: 12, name: 'lint', status: 'in_progress', conclusion: null, html_url: 'v' },
             ],
           }),
         ),

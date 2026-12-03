@@ -1,4 +1,4 @@
-import { Effect, Redacted } from 'effect'
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { MachineText } from '../src/claude-token.ts'
@@ -28,12 +28,9 @@ function world(initial: string | null, over: Partial<MachinePorts> = {}) {
     store: () => ({ store: null }),
     githubAuth: () => ({ kind: null, environment: false, written: false }),
     dayCeiling: () => ({ value: null, environment: false }),
-    tokenState: () => ({ environment: false, file: false, usable: false }),
     database: () => Effect.succeed({ ok: true }),
     ghStatus: () => Effect.succeed({ ok: false, reason: 'missing' } as never),
     app: () => Effect.succeed({ configured: false }),
-    recipes: () => Effect.succeed([]),
-    obtainToken: () => Effect.succeed(null),
     env: {},
     say: () => {},
     ...over,
@@ -123,17 +120,6 @@ describe('runSetupList', () => {
     expect(() => writeDayCeiling(ports.machine, PATH, 0)).toThrow()
   })
 
-  it('defers a question that is not needed, and asks it once when the draft needs it', async () => {
-    const { ports } = world('')
-    const list = machineQuestions(ports, { githubRequired: false }).filter((q) => q.id === 'claude-token')
-    const first = await run(list, input({ interactive: false }))
-    expect(first.entries).toEqual([])
-    expect(first.deferred).toHaveLength(1)
-    const draft = { sandbox: { enabled: true }, steps: {}, runtime: { agent: 'claude-code' } } as never
-    const need = await Effect.runPromise(list[0]!.needed!({ draft }).pipe(Effect.catch(() => Effect.succeed(false))))
-    expect(typeof need).toBe('boolean')
-  })
-
   it('refuses none for a GitHub project, by name, and takes gh where the login is ready', async () => {
     const { ports } = world('')
     const list = machineQuestions(ports, { githubRequired: true }).filter((q) => q.id === 'github')
@@ -157,194 +143,6 @@ describe('runSetupList', () => {
     const out = await run(list, input({ flags: { 'github-auth': 'app' } }))
     expect(out.entries[0]).toMatchObject({ pending: true, wrote: false })
     expect(state.writes).toBe(0)
-  })
-})
-
-const sandboxed = { runtime: { agent: 'claude-code' }, steps: {}, sandbox: { enabled: true } } as never
-
-describe('the token entry', () => {
-  const tokenList = (ports: MachinePorts) =>
-    machineQuestions(ports, { githubRequired: false }).filter((q) => q.id === 'claude-token')
-
-  it.each([null, Redacted.make('invalid-token')])(
-    'a failed token setup reports no effective change (%s)',
-    async (token) => {
-      let obtained = 0
-      const { ports, state } = world('', {
-        recipes: () => Effect.succeed([sandboxed]),
-        obtainToken: () => {
-          obtained++
-          return Effect.succeed(token)
-        },
-      })
-      const list = tokenList(ports)
-      const result = await run(list, input({ askers: { 'claude-token': () => Effect.succeed({ answer: 'run' }) } }))
-      expect(result.refused).toBeUndefined()
-      expect(obtained).toBe(1)
-      expect(state.writes).toBe(0)
-      expect(machineRows(list, result.entries)).toEqual([
-        { id: 'claude-token', label: 'claude token', group: 'machine', changed: false, text: 'skipped' },
-      ])
-    },
-  )
-
-  describe('the add card', () => {
-    const tokenRow = async (ports: MachinePorts, draft?: never) =>
-      (await Effect.runPromise(machineSnapshotRows(ports, draft))).filter((r) => r.id === 'claude-token')
-
-    it('says how to set one where a recipe needs it and none is set — never skipped', async () => {
-      const { ports } = world('', { recipes: () => Effect.succeed([sandboxed]) })
-      expect(await tokenRow(ports)).toEqual([
-        {
-          id: 'claude-token',
-          label: 'claude token',
-          group: 'machine',
-          changed: false,
-          text: 'not set — lingtai token claude',
-        },
-      ])
-    })
-
-    it('reads the added recipe, which the registered list may not hold yet', async () => {
-      const { ports } = world('', { recipes: () => Effect.succeed([]) })
-      expect(await tokenRow(ports)).toEqual([])
-      expect(await tokenRow(ports, sandboxed)).toHaveLength(1)
-    })
-
-    it.each([false, true])('is left out where no recipe needs one (token set: %s)', async (usable) => {
-      const { ports } = world('', {
-        recipes: () => Effect.succeed([]),
-        tokenState: () => ({ environment: false, file: usable, usable }),
-      })
-      expect(await tokenRow(ports)).toEqual([])
-    })
-
-    it('says it could not read an unreadable config, whatever the recipes need', async () => {
-      const said: string[] = []
-      for (const recipes of [[sandboxed], []]) {
-        const { ports } = world('', {
-          recipes: () => Effect.succeed(recipes),
-          tokenState: () => ({ unreadable: 'config.yml is not valid YAML' }),
-          say: (line: string) => said.push(line),
-        })
-        expect(await tokenRow(ports, sandboxed)).toEqual([
-          {
-            id: 'claude-token',
-            label: 'claude token',
-            group: 'machine',
-            changed: false,
-            text: 'could not read — config.yml is not valid YAML',
-          },
-        ])
-      }
-      expect(said).toEqual([])
-    })
-  })
-
-  it.each(['keep', 'skip'])('an existing token stays set after %s and in the add snapshot', async (answer) => {
-    for (const environment of [false, true]) {
-      const { ports, state } = world('', {
-        recipes: () => Effect.succeed([sandboxed]),
-        tokenState: () => ({ environment, file: !environment, usable: true }),
-        obtainToken: () => Effect.die('an existing token must not be obtained again'),
-      })
-      const list = tokenList(ports)
-      const result = await run(list, input({ askers: { 'claude-token': () => Effect.succeed({ answer }) } }))
-      const expected = {
-        id: 'claude-token',
-        label: 'claude token',
-        group: 'machine',
-        changed: false,
-        text: `set${environment ? ' — from LINGTAI_CLAUDE_OAUTH_TOKEN' : ''}`,
-      }
-      expect(result.refused).toBeUndefined()
-      expect(machineRows(list, result.entries)).toEqual([expected])
-      expect((await Effect.runPromise(machineSnapshotRows(ports))).find((r) => r.id === 'claude-token')).toEqual(
-        expected,
-      )
-      expect(state.writes).toBe(0)
-    }
-  })
-
-  it('a successful token setup reports the saved state without retaining credentials', async () => {
-    const { ports, state } = world('', {
-      recipes: () => Effect.succeed([sandboxed]),
-      obtainToken: () => Effect.succeed(Redacted.make('sk-ant-oat01-test-secret')),
-    })
-    const list = tokenList(ports)
-    const result = await run(list, input({ askers: { 'claude-token': () => Effect.succeed({ answer: 'run' }) } }))
-    expect(state.writes).toBe(1)
-    expect(machineRows(list, result.entries)).toEqual([
-      { id: 'claude-token', label: 'claude token', group: 'machine', changed: true, text: 'skipped → set' },
-    ])
-    expect(JSON.stringify(machineRows(list, result.entries))).not.toContain('test-secret')
-  })
-
-  it('is not asked where no recipe names claude-code with the sandbox on, and is asked once the draft does', async () => {
-    const { ports } = world('')
-    const list = tokenList(ports)
-    const none = await Effect.runPromise(
-      runSetupList(list, input({ askers: { 'claude-token': () => Effect.die('asked') } })),
-    )
-    expect(none.entries).toEqual([])
-    expect(none.deferred).toHaveLength(1)
-
-    const other = { runtime: { agent: 'codex' }, steps: {}, sandbox: { enabled: true } } as never
-    expect(await Effect.runPromise(list[0]!.needed!({ draft: other }))).toBe(false)
-
-    const seen: (string | null)[] = []
-    const asked = await Effect.runPromise(
-      runSetupList(
-        none.deferred,
-        input({
-          askers: {
-            'claude-token': (d) => {
-              seen.push(d.default)
-              return Effect.succeed({ answer: d.default! })
-            },
-          },
-        }),
-        { draft: sandboxed },
-      ),
-    )
-    expect(seen).toEqual(['skip'])
-    expect(asked.deferred).toEqual([])
-  })
-
-  it('a token that is set defaults to keep, which writes nothing', async () => {
-    const { state, ports } = world('claude:\n  oauth_token: sk-ant-oat01-x\n', {
-      tokenState: () => ({ environment: false, file: true, usable: true }),
-    })
-    const seen: (string | null)[] = []
-    const out = await Effect.runPromise(
-      runSetupList(
-        tokenList(ports),
-        input({
-          askers: {
-            'claude-token': (d) => {
-              seen.push(d.default)
-              return Effect.succeed({ answer: d.default! })
-            },
-          },
-        }),
-        { draft: sandboxed },
-      ),
-    )
-    expect(seen).toEqual(['keep'])
-    expect(out.entries[0]).toMatchObject({ wrote: false, after: 'keep' })
-    expect(state.writes).toBe(0)
-  })
-
-  it('--claude-token keep with no token is refused by name; the token itself is never a flag', async () => {
-    const { ports } = world('')
-    const kept = await Effect.runPromise(
-      runSetupList(tokenList(ports), input({ flags: { 'claude-token': 'keep' } }), { draft: sandboxed }),
-    )
-    expect(kept.refused).toContain('--claude-token keep')
-    const secret = await Effect.runPromise(
-      runSetupList(tokenList(ports), input({ flags: { 'claude-token': 'sk-ant-oat01-x' } }), { draft: sandboxed }),
-    )
-    expect(secret.refused).toContain('never a flag')
   })
 })
 
@@ -404,23 +202,6 @@ describe('a value that could not be read is not an absent one', () => {
 })
 
 describe('an exported value beside a flag', () => {
-  it('accepts --claude-token keep and skip beside an exported token, writing nothing', async () => {
-    for (const given of ['keep', 'skip']) {
-      const { state, ports } = world('', { tokenState: () => ({ environment: true, file: false, usable: true }) })
-      const list = machineQuestions(ports, { githubRequired: false }).filter((q) => q.id === 'claude-token')
-      const out = await Effect.runPromise(
-        runSetupList(list, input({ flags: { 'claude-token': given } }), {
-          draft: sandboxed,
-        }),
-      )
-      // The entry was reached and answered by the flag, not deferred: the comparison with the exported token ran.
-      expect(out.deferred).toEqual([])
-      expect(out.entries).toHaveLength(1)
-      expect(out.refused).toBeUndefined()
-      expect(state.writes).toBe(0)
-    }
-  })
-
   it('refuses an exported none for a command that needs GitHub, and accepts it for init', async () => {
     const ports = world('', { githubAuth: () => ({ kind: 'none', environment: true, written: true }) }).ports
     const github = (required: boolean) =>

@@ -146,7 +146,9 @@ export function withNoSpendFallback(
   rows: readonly SpendRow[],
 ): Record<Purpose, Bill> {
   if (attempts === 0) return bills
-  const accounted = new Set(rows.filter((r) => r.purpose === 'Action' && r.pass !== null).map((r) => r.pass)).size
+  const accounted = new Set(
+    rows.filter((r) => (r.purpose === 'Action' || r.purpose === 'Acceptance') && r.pass !== null).map((r) => r.pass),
+  ).size
   const unaccounted = attempts - accounted
   if (unaccounted <= 0) return bills
   return { ...bills, Work: addBill(bills.Work, unknownBill(unaccounted)) }
@@ -155,7 +157,7 @@ export function withNoSpendFallback(
 /** `Action` at round 0 is the work; at round 1 or above it is answering a refusal (0039 §3). */
 function purposeOf(row: SpendRow): Purpose {
   if (row.purpose === 'Pr') return 'PR'
-  if (row.purpose !== 'Action') return row.purpose
+  if (row.purpose !== 'Action' && row.purpose !== 'Acceptance') return row.purpose
   return row.round !== null && row.round > 0 ? 'Answering' : 'Work'
 }
 

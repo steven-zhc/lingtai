@@ -15,7 +15,9 @@ import { useRef, useState } from 'react'
  * from the DOM and copied the old way, so the button works wherever the line can
  * be read.
  */
-export function CopyCommand({ command }: { command: string }) {
+export type CopyCommandCopy = { label: string; copy: string; copied: string; announce: string }
+
+export function CopyCommand({ command, copy: words }: { command: string; copy: CopyCommandCopy }) {
   const [copied, setCopied] = useState(false)
   const text = useRef<HTMLElement>(null)
 
@@ -46,11 +48,11 @@ export function CopyCommand({ command }: { command: string }) {
     <div className="command install-line">
       <span aria-hidden="true">$</span>
       <code ref={text}>{command}</code>
-      <button type="button" className="copy" onClick={copy} aria-label="Copy the install command">
-        {copied ? 'Copied' : 'Copy'}
+      <button type="button" className="copy" onClick={copy} aria-label={words.label}>
+        {copied ? words.copied : words.copy}
       </button>
       <span className="sr-only" role="status" aria-live="polite">
-        {copied ? 'Copied to clipboard' : ''}
+        {copied ? words.announce : ''}
       </span>
     </div>
   )

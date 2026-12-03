@@ -118,15 +118,22 @@ describe('runtime: <project> limits', () => {
 
 describe('codexRoleRow', () => {
   it('titles a role with no codex_text', () => {
-    const row = codexRoleRow('alpha', 'discuss', undefined, () => undefined)
-    expect(row).toMatchObject({ name: 'discuss: alpha codex ready', status: 'fail' })
+    const row = codexRoleRow('alpha', 'triage', undefined, () => undefined)
+    expect(row).toMatchObject({ name: 'triage: alpha codex ready', status: 'fail' })
     PLAIN(row.title)
     expect(row.fix).toBeUndefined()
   })
 
   it('titles a role whose runtime cannot be built, and a differing model, apart', () => {
     const bad = codexRoleRow('alpha', 'triage', undefined, () => ({ apiKey: '' }) as never)
-    const other = codexRoleRow('alpha', 'discuss', 'other', () => ({ apiKey: 'k', model: 'priced' }) as never)
+    const other = codexRoleRow('alpha', 'triage', 'other', () => ({
+      apiKey: 'k',
+      model: 'priced',
+      maxOutputTokens: 32,
+      maxUsd: 1,
+      inputUsdPerMillion: 1,
+      outputUsdPerMillion: 1,
+    }))
     for (const row of [bad, other]) {
       expect(row.status).toBe('fail')
       PLAIN(row.title)
@@ -218,6 +225,26 @@ describe('per-project rows through declaredEnvironment', () => {
     expect(row.detail).not.toContain('signed in yourself')
   })
 
+  it('a signed-out codex runtime names lingtai token codex; did-not-start codex and signed-out claude-code name nothing', async () => {
+    const fixOf = async (agent: string, probe: object) => {
+      const rt = {
+        capabilities: { id: agent, enforces: ['wall'] },
+        checkAuth: async () => ({ loggedIn: false, method: null, detail: 'x', ...probe }),
+      } as never
+      const rows = await Effect.runPromise(
+        declaredEnvironment({}, () => Effect.succeed([state]), {
+          recipe: recipeOf(RECIPE.replace('agent: claude-code', `agent: ${agent}`)),
+          agentEnv: agentEnv([]),
+          runtimes: (() => [rt]) as never,
+        }),
+      )
+      return rows.find((r) => r.name === 'runtime: alpha signed in')!.fix
+    }
+    expect(await fixOf('codex', { state: 'signed-out' })).toBe('lingtai token codex')
+    expect(await fixOf('codex', { state: 'did-not-start' })).toBeUndefined()
+    expect(await fixOf('claude-code', { state: 'signed-out' })).toBeUndefined()
+  })
+
   it('env: an unreadable environment is titled and has no fix', async () => {
     const rows = await Effect.runPromise(
       declaredEnvironment({}, () => Effect.succeed([state]), {
@@ -254,7 +281,7 @@ describe('per-project rows through declaredEnvironment', () => {
     for (const row of rows) expect(row.project, row.name).toBe('alpha')
   })
 
-  it('runtime and steps signed-in rows are titled and carry no fix', async () => {
+  it('runtime and steps signed-in rows are titled, and only the signed-out codex one carries a fix', async () => {
     const recipe = recipeOf(RECIPE.replace('steps: {}', 'steps: { review: [{ name: x, prompt: y, agent: codex }] }'))
     const rows = await Effect.runPromise(
       declaredEnvironment({}, () => Effect.succeed([state]), {
@@ -268,7 +295,7 @@ describe('per-project rows through declaredEnvironment', () => {
     for (const row of signed) {
       expect(row.status).toBe('fail')
       PLAIN(row.title)
-      expect(row.fix).toBeUndefined()
+      expect(row.fix).toBe(row.name.includes('codex') ? 'lingtai token codex' : undefined)
       expect(firstLine(row)).not.toContain('needed by')
     }
     expect(signed[0]!.title).not.toBe(signed[1]!.title)
@@ -289,23 +316,25 @@ describe('per-project rows through declaredEnvironment', () => {
     expect(await statusOf(`${RECIPE}\ndiscuss: { agent: claude-code }\n`)).toBe('fail')
   })
 
-  it('discuss: an invalid codex_text is reported when the default agent cannot run (#1476)', async () => {
-    const rowsOf = async (text: string) =>
-      Effect.runPromise(
-        declaredEnvironment({}, () => Effect.succeed([state]), {
-          recipe: recipeOf(text),
-          agentEnv: agentEnv([]),
-          runtimes: (() => [signedOut('claude-code')]) as never,
-          codexText: () => {
-            throw new Error('codex_text.max_usd must be positive')
-          },
-        } as never),
-      )
-    const rows = await rowsOf(RECIPE)
-    const invalid = rows.find((r) => r.name === 'discuss: alpha codex_text')
-    expect(invalid?.status).toBe('fail')
-    expect(invalid?.detail).toContain('max_usd')
-    expect(rows.find((r) => r.name === 'discuss: alpha signed in')?.status).toBe('warn')
+  it('discuss: an absent agent with no usable runtime is a warn naming the three commands, never a fail (#1615)', async () => {
+    const rows = await Effect.runPromise(
+      declaredEnvironment({}, () => Effect.succeed([state]), {
+        recipe: recipeOf(RECIPE),
+        agentEnv: agentEnv([]),
+        runtimes: (() => [signedOut('claude-code'), signedOut('codex'), signedOut('copilot')]) as never,
+        discussPorts: (sandboxed: boolean) => ({
+          sandboxed,
+          probe: () => Effect.die('unused'),
+          claudeToken: () => ({ environment: false, file: true, usable: true }),
+          copilotToken: () => ({ environment: false, file: true, usable: true, classic: false }),
+        }),
+      } as never),
+    )
+    const row = rows.find((r) => r.name === 'discuss: alpha signed in')
+    expect(row?.status).toBe('warn')
+    expect(row?.detail).toContain('lingtai token claude, codex login, or lingtai token copilot')
+    expect(row?.detail).toContain('sandboxed anyway')
+    expect(JSON.stringify(rows)).not.toContain('discussions need claude-code signed in')
   })
 
   it('triage and discuss: signed out, limits and codex-ready rows are titled', async () => {
@@ -318,11 +347,12 @@ describe('per-project rows through declaredEnvironment', () => {
         codexText: () => undefined,
       }),
     )
-    for (const name of ['triage: alpha signed in', 'triage: alpha limits', 'discuss: alpha codex ready']) {
+    expect(rows.find((r) => r.name === 'discuss: alpha codex ready')).toBeUndefined()
+    for (const name of ['triage: alpha signed in', 'triage: alpha limits', 'discuss: alpha signed in']) {
       const row = rows.find((r) => r.name === name)!
       expect(row.status).not.toBe('ok')
       PLAIN(row.title)
-      expect(row.fix).toBeUndefined()
+      expect(row.fix).toBe(name.endsWith('signed in') ? 'lingtai token codex' : undefined)
     }
   })
 

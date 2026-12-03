@@ -740,7 +740,7 @@ describe('the one `claim` holds', () => {
    */
   it('has no `assignee:` plugin left in the closed set', () => {
     expect(PLUGINS.map((plugin) => plugin.key)).not.toContain('assignee')
-    expect(PLUGINS).toHaveLength(14)
+    expect(PLUGINS).toHaveLength(16)
     expect(pluginOf({ name: 'whose', assignee: { take: 'all' } })).toBeNull()
   })
 
@@ -1348,6 +1348,8 @@ describe("plugin.ts's own count of who carries a universal key", () => {
     'twelve',
     'thirteen',
     'fourteen',
+    'fifteen',
+    'sixteen',
   ] as const
   const carrying = (field: string) => PLUGINS.filter((plugin) => plugin.declares.includes(field)).length
 
@@ -1653,7 +1655,7 @@ describe('replay (0108 §23)', () => {
       PLUGINS.filter((p) => p.replay === 'safe')
         .map((p) => p.key)
         .sort(),
-    ).toEqual(['agent', 'backlog', 'file', 'file-brief', 'judge', 'run', 'watch', 'worktree'])
+    ).toEqual(['acceptance', 'agent', 'backlog', 'file', 'file-brief', 'judge', 'run', 'verify', 'watch', 'worktree'])
   })
 
   it('refuses an external plugin at a redo step or "*" at import, and accepts one at end', () => {

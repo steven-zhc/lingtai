@@ -42,6 +42,26 @@ describe('renderDecisions', () => {
       ].join('\n'),
     )
   })
+  it('prints a sentence repeated under one ADR once, at its oldest position', () => {
+    const out = renderDecisions({
+      ...base,
+      commits: [
+        { adr: '0121', sentence: 'x' },
+        { adr: '0121', sentence: 'y' },
+        { adr: '0121', sentence: 'x' },
+      ],
+    })
+    expect(out).toBe(
+      [
+        '## Decisions',
+        '',
+        '- [0121](https://github.com/o/r/blob/v2/doc/decisions/0121-cli.md)',
+        '  - x',
+        '  - y',
+        '',
+      ].join('\n'),
+    )
+  })
   it('prints a number with no file unlinked, and never matches a directory', () => {
     const out = renderDecisions({
       ...base,

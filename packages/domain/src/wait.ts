@@ -397,7 +397,10 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
     case 'ProposedEscalated':
       switch (reason.proposal._tag) {
         case 'ReviewFindings':
-          return ['Approve', 'StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
+          // #1675: a judge whose answer could not be read judged nothing, so there is no merge on offer.
+          return reason.because._tag === 'UnreadableReply'
+            ? ['StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
+            : ['Approve', 'StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         case 'ReviewEmpty':
           return ['Approve', 'StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         case 'BuildRed':
@@ -435,6 +438,7 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
         // requeue runs under the edited recipe or the repaired host (#1157).
         case 'SetupRefused':
         case 'SandboxRefused':
+        case 'EnvironmentFailed':
           return ['StartNewAttempt', 'Close']
         // 0108 §14: no reviewer ran, so `Approve` here waives nothing — it
         // means *review the clipped diff anyway* (#892) — and there is no round
@@ -800,6 +804,7 @@ export function continuationOf(
         case 'VerifyRed':
         case 'SetupRefused':
         case 'SandboxRefused':
+        case 'EnvironmentFailed':
         case 'AnswerUnreadable':
         case 'NothingProduced':
         case 'BudgetExhausted':
@@ -1264,6 +1269,36 @@ export const TRIAGE_ANSWER_JSON_SCHEMA: Record<string, unknown> = (() => {
   delete schema.$schema
   return schema
 })()
+
+/**
+ * `JudgeAnswer` as JSON Schema, for a runtime that enforces one (#1671), `$schema` stripped as the two above do.
+ * No envelope: a judge answers once, and `JudgeAnswer` is an object at the root. The schema cannot say which causes
+ * a judge may answer or that a question needs two answers; `causeIn` stays the last check.
+ */
+export const JUDGE_ANSWER_JSON_SCHEMA: Record<string, unknown> = (() => {
+  const schema = z.toJSONSchema(JudgeAnswer) as Record<string, unknown>
+  delete schema.$schema
+  return schema
+})()
+
+/**
+ * **The route judge's answer** (#1672), built per call because `next` is an enum of the destinations *this* call
+ * offered and never every destination there is. Generic over the destination type so the domain need not know
+ * the conductor's own. `offering` is never empty where a judge is asked (`replyFor` answers `NotAsked` below two).
+ */
+export function judgeRouteFor<D extends string>(offering: readonly D[]) {
+  return z.strictObject({
+    next: z.enum(offering as unknown as [D, ...D[]]),
+    why: z.string().max(TRIAGE_TEXT_MAX),
+  })
+}
+
+/** `judgeRouteFor(offering)` as JSON Schema, `$schema` stripped as the others here are. */
+export function judgeRouteJsonSchemaFor(offering: readonly string[]): Record<string, unknown> {
+  const schema = z.toJSONSchema(judgeRouteFor(offering)) as Record<string, unknown>
+  delete schema.$schema
+  return schema
+}
 
 /** The flat reply `parseTriage` reads, out of the envelope a runtime answered in. */
 export function unwrapTriageEnvelope(structured: unknown): unknown {

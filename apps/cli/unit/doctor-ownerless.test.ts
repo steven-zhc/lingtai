@@ -82,6 +82,14 @@ runtime: { name: x, prompt: y, agent: claude-code }
 steps: {}
 `
 
+/** A machine whose Claude token is set, so an absent `discuss.agent` resolves to Claude Code if its probe says so. */
+const discussPorts: NonNullable<DoctorReach['discussPorts']> = (sandboxed) => ({
+  sandboxed,
+  probe: () => Effect.die('the doctor probes through its own cache'),
+  claudeToken: () => ({ environment: false, file: true, usable: true }),
+  copilotToken: () => ({ environment: false, file: false, usable: false, classic: false }),
+})
+
 /** Claude Code and Codex, each counting how often it was asked. */
 function twoRuntimes(codexSignedIn = true) {
   const asks = { 'claude-code': 0, codex: 0 }
@@ -104,7 +112,12 @@ describe('declaredEnvironment, every agent a recipe dispatches', () => {
     const { asks, runtimes } = twoRuntimes(codexSignedIn)
     const recipe = recipeOf(RECIPE_OK.replace('steps: {}', steps))
     return Effect.runPromise(
-      declaredEnvironment({}, () => Effect.succeed([state]), { recipe, agentEnv: agentEnvStub, runtimes }),
+      declaredEnvironment({}, () => Effect.succeed([state]), {
+        recipe,
+        agentEnv: agentEnvStub,
+        runtimes,
+        discussPorts,
+      }),
     ).then((rows) => ({
       asks,
       rows: rows.filter((r) => /^(runtime|steps): .* signed in$/.test(r.name)),
@@ -139,9 +152,46 @@ describe('declaredEnvironment, every agent a recipe dispatches', () => {
   })
 })
 
+describe('declaredEnvironment, an absent discuss.agent across projects (#1615)', () => {
+  it('asks Copilot with its credential once, however many projects omit discuss.agent', async () => {
+    const asks: Array<{ id: string; credentialed: boolean }> = []
+    const runtimes = (() =>
+      (['claude-code', 'codex', 'copilot'] as const).map((id) => ({
+        capabilities: { id, enforces: ['wall'] },
+        checkAuth: async (env: Record<string, string>) => {
+          const credentialed = env['COPILOT_GITHUB_TOKEN'] !== undefined
+          asks.push({ id, credentialed })
+          const signedIn = id === 'copilot' && credentialed
+          return { state: signedIn ? 'signed-in' : 'signed-out', loggedIn: signedIn, method: null, detail: id }
+        },
+      })) as unknown as ReturnType<DoctorReach['runtimes']>) as DoctorReach['runtimes']
+    const states = [
+      { project: 'one', owner: null, base: 'main' },
+      { project: 'two', owner: null, base: 'main' },
+    ] as ProjectState[]
+    const rows = await Effect.runPromise(
+      declaredEnvironment({}, () => Effect.succeed(states), {
+        recipe: recipeOf(RECIPE_OK),
+        agentEnv: agentEnvStub,
+        runtimes,
+        discussPorts: (sandboxed: boolean) => ({
+          sandboxed,
+          probe: () => Effect.die('the doctor probes through its own cache'),
+          claudeToken: () => ({ environment: false, file: false, usable: false }),
+          copilotToken: () => ({ environment: false, file: true, usable: true, classic: false }),
+          copilotSecret: () => 'github_pat_x',
+        }),
+      }),
+    )
+    const discuss = rows.filter((r) => /^discuss: .* signed in$/.test(r.name))
+    expect(discuss.map((r) => r.status)).toEqual(['ok', 'ok'])
+    expect(asks.filter((a) => a.id === 'copilot' && a.credentialed)).toHaveLength(1)
+  })
+})
+
 describe('declaredEnvironment, a project with no owner', () => {
   it('asks the Codex CLI route about the CODEX_HOME a triage run is given', async () => {
-    const recipe = recipeOf(`${RECIPE_OK}\ntriage: { agent: codex, tools: full }\n`)
+    const recipe = recipeOf(`${RECIPE_OK}\ndiscuss: { agent: claude-code }\ntriage: { agent: codex, tools: full }\n`)
     const state = { project: 'esctest', owner: null, base: 'main' } as ProjectState
     const seen: Array<string | undefined> = []
     const saved = process.env['CODEX_HOME']
@@ -170,7 +220,7 @@ describe('declaredEnvironment, a project with no owner', () => {
   })
 
   it('names the Codex CLI route for triage.tools: full, without reading codex_text', async () => {
-    const recipe = recipeOf(`${RECIPE_OK}\ntriage: { agent: codex, tools: full }\n`)
+    const recipe = recipeOf(`${RECIPE_OK}\ndiscuss: { agent: claude-code }\ntriage: { agent: codex, tools: full }\n`)
     const state = { project: 'esctest', owner: null, base: 'main' } as ProjectState
     let probes = 0
     let textReads = 0
@@ -228,7 +278,7 @@ describe('declaredEnvironment, a project with no owner', () => {
         codexText: () => configured,
       }),
     )
-    expect(rows.find((row) => row.name === 'discuss: esctest codex ready')?.status).toBe('ok')
+    expect(rows.find((row) => row.name === 'discuss: esctest codex ready')).toBeUndefined()
     expect(rows.find((row) => row.name === 'triage: esctest codex ready')).toMatchObject({
       status: 'fail',
       detail: 'triage.model differs from codex_text.model and its configured prices',
@@ -243,7 +293,7 @@ describe('declaredEnvironment, a project with no owner', () => {
         codexText: () => undefined,
       }),
     )
-    expect(missing.filter((row) => row.name.endsWith('codex ready')).map((row) => row.status)).toEqual(['fail', 'fail'])
+    expect(missing.filter((row) => row.name.endsWith('codex ready')).map((row) => row.status)).toEqual(['fail'])
   })
 
   it('gives every row ok, by name, and builds no GitHub client', async () => {
@@ -256,6 +306,7 @@ describe('declaredEnvironment, a project with no owner', () => {
         recipe,
         agentEnv: agentEnvStub,
         runtimes: runtimesStub,
+        discussPorts,
       } satisfies Partial<DoctorReach>),
     )
 

@@ -21,7 +21,9 @@
     "test:db": "pnpm test:integration",
     "test:all": "vitest run",
     "lingtai": "node apps/cli/src/entry.ts",
+    "e2e:init": "node e2e/env/init.ts",
     "docs:cli": "node scripts/cli-doc.ts",
+    "docs:zh": "node scripts/zh-status.ts",
     "images:upload": "node scripts/doc-images.ts upload",
     "images:download": "node scripts/doc-images.ts download",
     "images:list": "node scripts/doc-images.ts list",
@@ -40,6 +42,7 @@
     "oxfmt": "0.71.0",
     "oxlint": "1.86.0",
     "oxlint-tsgolint": "7.0.2007",
+    "playwright": "1.65.2",
     "typescript": "^5.9.3",
     "vitest": "^4.1.11"
   }

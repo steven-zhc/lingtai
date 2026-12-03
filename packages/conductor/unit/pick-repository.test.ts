@@ -18,6 +18,7 @@ const WRITE = {
   contents: 'write',
   pull_requests: 'write',
   workflows: 'write',
+  actions: 'write',
   checks: 'read',
   statuses: 'read',
   metadata: 'read',
@@ -209,6 +210,7 @@ describe('choose over the App list', () => {
       'contents',
       'pull_requests',
       'workflows',
+      'actions',
       'checks',
       'statuses',
     ])
@@ -222,6 +224,7 @@ describe('choose over the App list', () => {
       'contents',
       'pull_requests',
       'workflows',
+      'actions',
       'checks',
       'statuses',
     ])

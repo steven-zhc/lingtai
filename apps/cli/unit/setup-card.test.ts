@@ -372,3 +372,28 @@ describe('the at once row (#1555)', () => {
     expect(row()).toEqual([])
   })
 })
+
+describe('the next row where no discussion runtime is usable (#1616)', () => {
+  const next = (rows: SetupRow[], given?: string): string[] =>
+    stripColour(renderSetupCard({ ...FACTS, ...(given === undefined ? {} : { next: given }), rows }))
+      .split('\n')
+      .filter((l) => /^\s+next\s/.test(l))
+  const none = item('discuss', 'discuss agent', 'none usable — discussions wait for one', 'attempt')
+
+  it('names the three commands instead of the first ticket', () => {
+    const [line] = next([...FACTS.rows!, none], 'lingtai ticket new --project p')
+    expect(line).toMatch(/next +lingtai token claude · codex login · lingtai token copilot$/)
+    expect(next([...FACTS.rows!, none], 'lingtai ticket new --project p')).toHaveLength(1)
+  })
+
+  it('names them even where there was no first-ticket command', () => {
+    expect(next([...FACTS.rows!, none])).toHaveLength(1)
+  })
+
+  it('leaves the first-ticket command alone where a runtime answers', () => {
+    const answered = item('discuss', 'discuss agent', 'codex', 'attempt')
+    expect(next([...FACTS.rows!, answered], 'lingtai ticket new --project p')[0]).toMatch(
+      /next +lingtai ticket new --project p$/,
+    )
+  })
+})

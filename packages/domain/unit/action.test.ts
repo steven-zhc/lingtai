@@ -77,6 +77,15 @@ describe('cleared', () => {
     expect(cleared(action)).toBe(false)
   })
 
+  it('verdict/EnvironmentFailed: not cleared', () => {
+    const action = parseAction({
+      ...base,
+      yields: 'verdict',
+      result: { _tag: 'EnvironmentFailed', said: 'start exited 1' },
+    })
+    expect(cleared(action)).toBe(false)
+  })
+
   it('verdict/Interrupted: not cleared', () => {
     const action = parseAction({ ...base, yields: 'verdict', result: { _tag: 'Interrupted', cause: 'crash' } })
     expect(cleared(action)).toBe(false)
@@ -443,6 +452,18 @@ describe('designOf', () => {
       designAction('draft from the agent', 'doc/design/the-shape.md'),
     ])
     expect(designOf(result)).toEqual({ document: 'draft from the agent', locator: 'doc/design/the-shape.md' })
+  })
+
+  it("an acceptance: written after the agent leaves the agent's document (#1646)", () => {
+    const acceptance = Action.parse({
+      ...base,
+      plugin: 'acceptance',
+      yields: 'design',
+      result: { _tag: 'Drafted', design: { document: '' } },
+    })
+    expect(designOf(outcome('design', [designAction("the agent's design"), acceptance]))).toEqual({
+      document: "the agent's design",
+    })
   })
 
   it('an Asked only: null', () => {

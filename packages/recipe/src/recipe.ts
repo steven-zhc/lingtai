@@ -29,6 +29,7 @@ import { PREFIX } from '@lingtai/env'
 import { z } from 'zod'
 
 import { UNBOUNDED, parseDuration } from './duration.ts'
+import { THE_PLACEHOLDER, positiveDuration, whyThePathEscapes } from './path-rules.ts'
 import {
   type Plugin,
   type PluginFields,
@@ -43,6 +44,7 @@ import {
   servesStep,
 } from './plugin.ts'
 import { SandboxBlock } from './sandbox-block.ts'
+import { VerifyBlock } from './verify-block.ts'
 
 /**
  * `runtime.limits.run.turns`: a count, or the word `unbounded` (#547).
@@ -428,56 +430,6 @@ export const agentPlugin = definePlugin('agent', {
     merge: notBuiltYet,
   },
 })
-
-/**
- * **Why a path is not inside the worktree, or `null` when it is** — the whole of
- * what `file:` refuses about its own field
- * ([0066](../../../doc/decisions-archive/0066-a-large-answer-is-a-locator-on-the-log.md) §6).
- *
- * A string and not `node:path`, because the answer has to be the same wherever
- * the recipe is read: `lingtai add` resolves on the operator's machine and the
- * daemon resolves on its own, and `path.isAbsolute` answers differently on
- * Windows. What is legal is a relative path with no `..` in it, which is the
- * same rule `git` itself applies to a pathspec.
- *
- * **Refused where it is written, and asked again about what the ticket made of
- * it** (`#310`). 0066 §6's *before a worktree, before an agent, before any
- * money* is still the rule for the string a person wrote — that is this
- * function's caller in `filePlugin` below. Since `{{issue}}` expands when the
- * action runs, there is a second string nobody wrote, and
- * `thePathForThisTicket` asks the same question about it; a `..` caught at run
- * time is one claim, one clone and one paid agent, and then a person answering a
- * refusal a schema line could have printed (§6's correction, `#299`).
- */
-export function whyThePathEscapes(written: string): string | null {
-  if (written === '') return 'it is empty, and a document has to be written somewhere'
-  if (/^[\\/]/.test(written) || /^[A-Za-z]:[\\/]/.test(written)) {
-    return 'it is absolute, and an absolute path names somewhere outside the tree this attempt owns'
-  }
-  if (written.startsWith('~')) {
-    return "it starts at a home directory, which is where Lingtai's own files live and is not the worktree"
-  }
-  const segments = written.split(/[\\/]/)
-  if (segments.includes('..')) {
-    return 'it contains a ".." segment, so where it lands depends on where the worktree is rather than on what is written here'
-  }
-  if (segments.some((segment) => segment === '')) {
-    return 'it has an empty segment, so it names a directory rather than a file to write'
-  }
-  return null
-}
-
-/**
- * **The one placeholder a `file:` path takes**, and the whole of the vocabulary
- * this field borrows ([0036](../../../doc/decisions-archive/0036-the-core-takes-a-ticket.md),
- * `#310`).
- *
- * `{{title}}` is deliberately not here: a title in a filename is a slug problem —
- * spaces, slashes, length, two tickets under one title — and none of it is worth
- * deciding for a path. Widening this is a decision somebody makes on purpose,
- * which is the point of writing the list down rather than matching `{{…}}`.
- */
-const THE_PLACEHOLDER = '{{issue}}'
 
 /**
  * **Why *that* placeholder is not the one** — the second half of the refusal
@@ -1584,6 +1536,52 @@ export const backlogPlugin = definePlugin('backlog', {
  * `as const`, so `ActionKind` and `StepAction` are read off it rather than
  * written down a second time.
  */
+/**
+ * **Runs the ticket's acceptance script in a named environment** (0132, #1648).
+ *
+ * `verify: web` reads the script at `verify.scripts` for this ticket from the worktree, starts the
+ * environment `verify.environments.web` declares, and has a model do each use case's steps. Green passes; red
+ * is a refusal at `build` and buys a fix round whose brief quotes the failing step; **an environment that did
+ * not work is not a refusal** — it goes to a person and buys no round (`environment`, 0108 §18).
+ *
+ * **Not a `run:`, on purpose.** A refused `run:` is rerun on the base to see whether the base was red too
+ * (`baseIsRed`), and a script is red on the base by design. And it runs **outside the sandbox**: srt never
+ * sets `allowLocalBinding`, so a sandboxed process cannot bind or reach localhost — which is why
+ * `sandbox.required: true` refuses it at resolve (the environment's `setup` and `start` are the project's own
+ * code).
+ *
+ * `replay: 'safe'`: each run writes only into a results directory and a `{tmp}` of its own (0108 §23).
+ */
+export const verifyPlugin = definePlugin('verify', {
+  replay: 'safe',
+  fields: {
+    /** The name of an environment in the recipe's own `verify.environments`. */
+    verify: z.string(),
+  },
+  /** After the `run:` checks: the pipeline stops at the first action that does not pass, so write it last. */
+  at: { build: notBuiltYet },
+})
+
+/**
+ * **Has an agent write the ticket's acceptance script from its body, and commits it alone** (0132 §7, #1646).
+ *
+ * `acceptance: claude-code` at `design` hands the ticket's body, the recipe's `verify.example` and the seed
+ * paths to the runtime, parses its answer as a script, and commits it at `verify.scripts` before `implement`
+ * starts. **A script a person already wrote is kept as it is** and no agent runs. It needs a `verify:` block:
+ * without one there is no path to commit to.
+ *
+ * It yields a design for `Asked` and for an unreadable answer, but **never returns a `document`**: the
+ * drafter's is what `implement` is briefed with. `replay: 'safe'`: a redone `design` writes the same path.
+ */
+export const acceptancePlugin = definePlugin('acceptance', {
+  replay: 'safe',
+  fields: {
+    /** The runtime that writes the script — the same enum as `agent:`. */
+    acceptance: RuntimeId,
+  },
+  at: { design: notBuiltYet },
+})
+
 export const PLUGINS = [
   runPlugin,
   agentPlugin,
@@ -1599,6 +1597,8 @@ export const PLUGINS = [
   queuePlugin,
   judgePlugin,
   backlogPlugin,
+  verifyPlugin,
+  acceptancePlugin,
 ] as const
 
 /**
@@ -1633,6 +1633,8 @@ export const StepAction = z.union([
   queuePlugin.schema,
   judgePlugin.schema,
   backlogPlugin.schema,
+  verifyPlugin.schema,
+  acceptancePlugin.schema,
 ])
 export type StepAction = z.infer<typeof StepAction>
 
@@ -1808,6 +1810,17 @@ const ONLY_ADMIT_CUTS =
   '(`branch.personal` in team mode) and nowhere else** (0104 §5): the base is one value that flows to ' +
   'the merge lane rather than a setting with two homes, so what an attempt lands cannot disagree with ' +
   'what it was cut from'
+
+/** Why a `verify:` is not legal anywhere but `build` (#1648). */
+const ONLY_BUILD_RUNS_THE_SCRIPT =
+  "the ticket's acceptance script is run against the change as built, once the `run:` checks beside it have " +
+  'passed, and that is `build` — a refusal there buys a fix round, which no other step does for a script'
+
+/** Why an `acceptance:` is not legal anywhere but `design` (#1646). */
+const ONLY_DESIGN_WRITES_THE_SCRIPT =
+  "the ticket's acceptance script is written from its body before any code, so that what it checks is what " +
+  'the ticket asked for rather than what was built, and that is `design` — after `implement` the author of the ' +
+  'change would be writing its own test'
 
 /**
  * **Why a `queue:` belongs at `claim` and nowhere else** — `ONLY_ADMIT_CUTS`'s
@@ -2176,6 +2189,8 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (kind === 'merge') return ONLY_THE_LANE_LANDS
   if (kind === 'worktree') return ONLY_ADMIT_CUTS
   if (kind === 'queue') return ONLY_CLAIM_TAKES
+  if (kind === 'verify') return ONLY_BUILD_RUNS_THE_SCRIPT
+  if (kind === 'acceptance') return ONLY_DESIGN_WRITES_THE_SCRIPT
   if (kind === 'file') return ONLY_DESIGN_KEEPS
   if (kind === 'file-brief') return ONLY_IMPLEMENT_READS_IT_BACK
   // Before the step branches and not after them, for `judge:`'s reason (`#270`):
@@ -2197,7 +2212,7 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (step === 'build') {
     return (
       '`build` is the independent build of what was written (0058 §3), and what it asks of an action is ' +
-      "a command's exit code — `run:` is the one plugin declared there, and none of the other three " +
+      "a command's exit code or a script's verdict — `run:` and `verify:` are the two plugins declared there, and none of the other three " +
       'builds anything. An agent asked to would be paid to read, and a cold read of the diff is ' +
       "`review`; a glob over the diff's file list and a hold on it are questions about a change already " +
       'built, which is `proposed`'
@@ -2228,9 +2243,10 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (step === 'design') {
     return (
       '`design` produces a document before any code, or nothing, which is an answer (0058 §3), so the ' +
-      'two plugins it carries are the one that can write one — `agent:`, which is the key `agentPlugin` ' +
-      'declares there, and at this step it drafts rather than reviews — and the one that keeps it, ' +
-      '`file:`, which writes it to a path and returns that path as the locator. No code has been written when ' +
+      'three plugins it carries are the one that can write one — `agent:`, which is the key `agentPlugin` ' +
+      'declares there, and at this step it drafts rather than reviews — the one that keeps it, ' +
+      '`file:`, which writes it to a path and returns that path as the locator, and the one that writes ' +
+      "the ticket's acceptance script, `acceptance:`, which commits it at `verify.scripts`. No code has been written when " +
       'this step runs, so a command has no diff to check and belongs at `build`, a cold read of one is ' +
       '`review`, and a glob has no file list to match. A hold is the one that reads as though it would ' +
       'work: a question about a change is a question about a change that exists, and `proposed:` is ' +
@@ -2904,10 +2920,10 @@ const Version = z
   })
 
 /**
- * The subset of `RuntimeId` a discussion may name — every runtime that can be
- * held to `tools: "none"` — and not `RuntimeId` itself, so a name nothing can
+ * The runtimes `tools: "none"` does not throw on — what `triage.agent` and the
+ * `pr:` summary may name — and not `RuntimeId` itself, so a name nothing can
  * run is refused when the recipe resolves rather than at the call a person is
- * watching (0070 §3, `#243`).
+ * watching (0070 §3, `#243`). A discussion has its own enum, `DiscussionAgent`.
  *
  * Codex qualifies through its separately configured model-only API route.
  * Without explicit API approval and configuration its row throws
@@ -2926,6 +2942,19 @@ const Version = z
  */
 export const DiscussAgent = z.enum(['claude-code', 'codex'])
 export type DiscussAgent = z.infer<typeof DiscussAgent>
+
+/**
+ * The runtimes a discussion may name (#1614, 0106 §6): each has a `tools: 'discussion'`
+ * row in `RUNTIMES`, and a discussion is always inside the sandbox (0127), which is
+ * the boundary for the two runtimes that cannot be given no tools. Not `DiscussAgent`:
+ * widening that would make Copilot legal for triage and the PR summary, where nothing
+ * bounds it. `apps/cli/unit/discuss-agent.test.ts` pins this list against the rows.
+ */
+export const DiscussionAgent = z.enum(['claude-code', 'codex', 'copilot'])
+export type DiscussionAgent = z.infer<typeof DiscussionAgent>
+
+/** What an absent `discuss.agent` reads as wherever it is printed; nothing printing it probes. */
+export const FIRST_USABLE_DISCUSS = `first usable of ${DiscussionAgent.options.join(', ')}`
 
 /**
  * **`discuss:`, a top-level node beside `steps:` and `subscribers:`, not a
@@ -2975,8 +3004,14 @@ export type DiscussAgent = z.infer<typeof DiscussAgent>
  * call may spend*.
  */
 export const Discuss = z.strictObject({
-  /** Which runtime answers. Enum-refused rather than `RuntimeId` — see `DiscussAgent`. */
-  agent: DiscussAgent.default('claude-code'),
+  /**
+   * Which runtime answers. Enum-refused rather than `RuntimeId` — see `DiscussionAgent`.
+   * **Absent on purpose, no `.default()`** (#1615, 0106 §6): absent means the first of
+   * `DiscussionAgent.options` this machine can run, resolved per question by
+   * `firstUsableDiscussAgent` in `packages/setup/src/discuss-agent.ts`. `forHash` does not write the old
+   * default back: absent and `claude-code` are two documents, so a recipe that never wrote one rehashes once.
+   */
+  agent: DiscussionAgent.optional(),
   /** `DISPATCH.model`'s meaning: absent is the runtime's own default. */
   model: DISPATCH.model,
   /** Appended after the fixed brief, never substituted for it. Absent adds nothing. */
@@ -3520,6 +3555,11 @@ export const Recipe = z
      * a default here would put the block into every project's `configHash` (`sandbox-block.ts`).
      */
     sandbox: SandboxBlock.optional(),
+    /**
+     * Where acceptance scripts live and the environments they run in (#1644, 0132 §1). **Optional and never
+     * defaulted**, for the same reason (`verify-block.ts`); `verifyOf` applies the defaults.
+     */
+    verify: VerifyBlock.optional(),
   })
   /**
    * **A dispatch may only narrow the ceiling, and a built-in judge has none**
@@ -3583,6 +3623,7 @@ export const Recipe = z
         }
         const named = [
           'agent' in action && typeof action.agent === 'string' ? ['agent', action.agent] : null,
+          'acceptance' in action && typeof action.acceptance === 'string' ? ['acceptance', action.acceptance] : null,
           'judge' in action && typeof action.judge === 'string' ? ['judge', action.judge] : null,
         ]
         for (const [key, value] of named.flatMap((n) => (n ? [n] : []))) {
@@ -3601,6 +3642,39 @@ export const Recipe = z
               )
             }
           }
+        }
+        if ('acceptance' in action && recipe.verify === undefined) {
+          refuse(
+            `steps.${step}'s "${action.name}" names \`acceptance: ${action.acceptance}\` — but the recipe has no ` +
+              '`verify:` block, so there is no `verify.scripts` path to commit the script to (0132 §7)',
+          )
+        }
+        if ('verify' in action) {
+          const declared = Object.keys(recipe.verify?.environments ?? {})
+          if (!declared.includes(action.verify)) {
+            refuse(
+              `steps.${step}'s "${action.name}" names \`verify: ${action.verify}\` — but the recipe declares ` +
+                (declared.length === 0
+                  ? 'no `verify.environments`'
+                  : `only ${declared.map((n) => `\`${n}\``).join(', ')} under \`verify.environments\``),
+            )
+          }
+          if (recipe.sandbox?.enabled && recipe.sandbox.required) {
+            // The environment's `setup` and `start` are the project's own code and run outside the sandbox (srt
+            // never sets `allowLocalBinding`), and `required` is a promise that no work runs unsandboxed.
+            refuse(
+              `steps.${step}'s "${action.name}" names \`verify: ${action.verify}\` — it starts the environment ` +
+                'outside the sandbox, which `sandbox.required: true` forbids — set `sandbox.required: false` ' +
+                '(0132, *Not built yet*)',
+            )
+          }
+        }
+        if ('judge' in action && action.when === 'environment') {
+          // The environment is the operator's to fix and no round is bought for it (0108 §18, #1648).
+          refuse(
+            `steps.${step}'s "${action.name}" names a \`judge:\` for \`when: environment\` — but a script's ` +
+              "environment is the operator's, so only a person is ever offered it and nothing judges it",
+          )
         }
         if ('judge' in action && action.when === 'sandbox-refused') {
           // Allowing a host or installing the sandbox is the operator's, and
@@ -3681,15 +3755,3 @@ export {
  * the fix loop had already made that false.
  */
 export const LIMIT_DEFAULTS = Recipe.shape.runtime.shape.limits.parse(undefined)
-
-/**
- * `parseDuration`, as a predicate: for a schema, where throwing is the wrong
- * shape.
- */
-function positiveDuration(text: string): boolean {
-  try {
-    return parseDuration(text) > 0
-  } catch {
-    return false
-  }
-}

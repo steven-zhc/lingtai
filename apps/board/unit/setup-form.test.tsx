@@ -24,6 +24,7 @@ const view = (target: ReadView['target']): ReadView => ({
   runtimes: [{ id: 'claude-code', signedIn: true, remedy: null, noTurnCeiling: false }],
   writer: line('claude-code'),
   reviewer: line('claude-code'),
+  discuss: line(['claude-code', 'codex']),
   tickets: line('github' as const),
   ticketsLocked: false,
   kinds: line(['bug']),
@@ -78,6 +79,19 @@ it('a local target shows the end line and keeps base disabled', async () => {
   const line = html.slice(base, html.indexOf('s2-line', base + 1))
   expect(line).toContain('made from the branch checked out')
   expect(line).not.toContain('s2-change')
+})
+
+describe('the checks row with nothing ticked', () => {
+  it('says no checks run on a change before review', async () => {
+    const { SetupForm } = await import('../src/app/setup/repository/read/setup-form.tsx')
+    const base = view({ kind: 'github', owner: 'o', repo: 'p' })
+    const html = renderToStaticMarkup(
+      <SetupForm
+        view={{ ...base, checks: line([{ name: 'test', run: 'pnpm test', ticked: false, why: 'a script' }]) }}
+      />,
+    )
+    expect(html).toContain('none — no checks run on a change before review')
+  })
 })
 
 describe('the sandbox step (#1160)', () => {
@@ -144,5 +158,13 @@ describe('the mode block (#1325)', () => {
     const html = await render({ kind: 'local', path: '/tmp/x' })
     expect(html).not.toContain('your GitHub login')
     expect(html).toContain('every ticket in this project')
+  })
+})
+
+describe('the discuss agent line (#1616)', () => {
+  it('shows who answers a discussion, beside the review agent', async () => {
+    const html = await render({ kind: 'github', owner: 'acme', repo: 'p' })
+    expect(label(html, 'discuss agent')).toBeGreaterThan(label(html, 'review agent'))
+    expect(html).toContain('<span class="mono">claude-code</span>')
   })
 })

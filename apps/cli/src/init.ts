@@ -136,10 +136,10 @@ import { type Queryable, type SchemaOutcome, createSchemaEffect } from '@lingtai
 import type { EventStore } from '@lingtai/event-store/store'
 import { ghStatusEffect, liveGh, type GhRun, type GhStatus } from '@lingtai/github'
 import { loadAllProjectsEffect, projectsOnDisk, recipePath, recipeText, recipeValue } from '@lingtai/project'
-import { kindsOf, resolveSource, ticketSourceOf, type SignedIn } from '@lingtai/recipe'
+import { kindsOf, type Recipe, resolveSource, ticketSourceOf, type SignedIn } from '@lingtai/recipe'
 import { machineRows, savedPhrases } from '@lingtai/setup'
 import { runSetupList, writeGithubAuth, writeStore, type SetupReader } from '@lingtai/setup'
-import { askRuntimesEffect, runtimeStateSentence, type RuntimeFound } from '@lingtai/setup'
+import { askRuntimesEffect, discussAgentsOf, runtimeStateSentence, type RuntimeFound } from '@lingtai/setup'
 import { Effect } from 'effect'
 import { Document, isMap, parseDocument } from 'yaml'
 
@@ -147,7 +147,7 @@ import { liveGithubDeps } from './add-github.ts'
 import { type AddWorld, githubProjectEffect } from './add.ts'
 import { checkAppEffect, pollForAppEffect, type AppCheck } from './app-check.ts'
 import { boardAtEffect, boardLock, builtBoardDir, serveBoardEffect } from './board.ts'
-import { liveSetupTokenRun } from './claude-token.ts'
+import { liveCredentialsStep } from './credentials-step.ts'
 import { lift, recovering } from './exit.ts'
 import {
   chooseFirstProjectEffect,
@@ -166,7 +166,7 @@ import { APP_WAIT_MS, waitForAppEffect } from './github-app.ts'
 import { liveMachineText } from './github-auth.ts'
 import { checkoutIssueForms, NO_FORMS, type IssueForms } from './issue-forms.ts'
 import { type RawStdin, waitForKeypress } from './keypress.ts'
-import { askTokenFor, machineSetup, registeredRecipes } from './machine-askers.ts'
+import { machineSetup } from './machine-askers.ts'
 import {
   addSteps,
   firstTicketStep,
@@ -279,6 +279,8 @@ export interface InitWorld {
   history: (project: string) => Effect.Effect<readonly string[], unknown>
   /** `FirstProjectWorld.sandboxHost` (#1160): absent asks no sandbox question. */
   sandboxHost?: FirstProjectWorld['sandboxHost']
+  /** The discussion runtimes usable here (#1616); absent reads the machine. A test names its own. */
+  discussAgents?: FirstProjectWorld['discussAgents']
   /**
    * The report `lingtai doctor` would print, formatted — printed at the end
    * and never allowed to set the exit code (#434). The live one imports
@@ -298,6 +300,11 @@ export interface InitWorld {
   }
   /** Whether there is a terminal to ask at; absent reads as true. Never inferred from `ask` answering nothing. */
   interactive?: boolean
+  /**
+   * The credentials step (#1613, 0125 §9), run just before the card is drawn — after the recipe is written and the
+   * project registered. The live one is `liveCredentialsStep`; absent asks nothing.
+   */
+  credentials?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<boolean | void, unknown>
   /** The directory `init` was run in (live: `process.cwd()`) — asked about when this machine already has projects (#756). */
   cwd: string
 }
@@ -462,13 +469,6 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
         app: world.app,
         ghStatus: world.ghStatus,
         ...(world.gh === undefined ? {} : { gh: world.gh }),
-        recipes: () =>
-          registeredRecipes({
-            projects: () => world.projects(),
-            home,
-            ...(world.store === undefined ? {} : { store: world.store }),
-          }),
-        run: liveSetupTokenRun(),
       },
       { githubRequired: false, command: 'lingtai init' },
     )
@@ -737,6 +737,8 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
       // log, the App — is the one this test or process was
       // handed, never `checkApp`, `loadAllProjects`, a bare `stateDir()`
       // reached for underneath it.
+      let loggedIn = false
+      const credentialsStep = world.credentials
       const firstProjectWorld: FirstProjectWorld = {
         ask: world.ask,
         log: world.log,
@@ -750,11 +752,23 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
         signedIn: world.signedIn,
         // Already probed above, for the "look" lines — a second probe for the
         // same run would ask every runtime whether it is signed in twice.
-        runtimes: () => Effect.succeed(runtimes),
+        // The probe above, until a credential flow ran: that changed what the card reads, so it is asked again then.
+        runtimes: () => (loggedIn ? world.runtimes() : Effect.succeed(runtimes)),
         ...(world.sandboxHost === undefined ? {} : { sandboxHost: world.sandboxHost }),
-        // The list's own entry, run again once the recipe is final: a first `init` has none until the project path
-        // has made one. An entry asked at its place above is not in `deferred`, so it is asked at most once.
-        claudeToken: (recipe, given) => askTokenFor(machine, world, given, recipe, listed.deferred),
+        discussAgents: world.discussAgents ?? ((host) => discussAgentsOf(host ?? sandboxHostHere())),
+        // The credentials step, run by this command just before the card (#1613); absent asks nothing.
+        ...(credentialsStep === undefined
+          ? {}
+          : {
+              credentials: (recipe, flags) =>
+                credentialsStep(recipe, flags).pipe(
+                  Effect.tap((offered) =>
+                    Effect.sync(() => {
+                      if (offered === true) loggedIn = true
+                    }),
+                  ),
+                ),
+            }),
         setupReader: world.setupReader,
         exists: world.exists,
         register: world.registerLocal,
@@ -813,11 +827,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
           {
             project: firstProjectWorld,
             ...(world.configuredCeiling === undefined ? {} : { configuredCeiling: world.configuredCeiling }),
-            // The token was asked at its place in the list: the project's own question is the list's deferred entry only.
-            githubDeps: {
-              ...(world.githubProject?.deps ?? liveGithubDeps),
-              claudeToken: (recipe, given) => askTokenFor(machine, world, given, recipe, listed.deferred),
-            },
+            githubDeps: world.githubProject?.deps ?? liveGithubDeps,
             ...(world.githubProject?.labels === undefined ? {} : { labels: world.githubProject.labels }),
             error: (line) => {
               flush()
@@ -866,6 +876,19 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
             return stop(`the recipe could not be read back from ${recipeFile}`)
           }
           held.length = 0
+          // The recipe is written and the project registered: offer each missing credential before the card says what is left.
+          let shown = runtimes
+          if (interactive && world.credentials !== undefined) {
+            const text = yield* recipeText(chosen.name, {
+              home,
+              ...(world.store === undefined ? {} : { store: world.store }),
+            })
+            if (text !== null) {
+              const offered = yield* world.credentials(resolveSource(text, recipeFile, recipeFile).recipe, flags)
+              // A flow that ran changed what the card reads: probe the runtimes again rather than print the earlier answer.
+              if (offered === true) shown = yield* world.runtimes()
+            }
+          }
           const end = yield* printSetupEndEffect(
             world,
             {
@@ -875,7 +898,7 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
               home,
               homeIsNew,
               userHome: world.env['HOME'] ?? '',
-              runtimes,
+              runtimes: shown,
               ...machineFact,
               rows: chosen.rows,
               ...(ceiling === undefined ? {} : { atOnce: chosen.card.atOnceFor(ceiling) }),
@@ -1280,6 +1303,19 @@ export function liveInitWorld(): InitWorld {
     endFrame: liveFrame.close,
     ask: liveAsk,
     spin: liveSpin,
+    credentials: (recipe, flags) =>
+      Effect.suspend(() =>
+        liveCredentialsStep(
+          {
+            ask: liveAsk,
+            log: liveFrame.log,
+            machine: liveMachineText(),
+            interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+            open: (url) => liveOpen(url),
+          },
+          'lingtai init',
+        )(recipe, flags),
+      ),
     git: () =>
       Effect.try({
         try: () => {

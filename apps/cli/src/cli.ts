@@ -1317,6 +1317,7 @@ const tokenCopilot = Command.make('copilot', { noColor }, (args) =>
   daemonHandler(args, () =>
     Effect.gen(function* () {
       const token = yield* lift(() => import('./copilot-token.ts'))
+      const { liveOpen } = yield* lift(() => import('./first-project.ts'))
       const { liveAsk } = yield* lift(() => import('./prompt.ts'))
       const { liveMachineText } = yield* lift(() => import('@lingtai/setup'))
       return yield* token.copilotTokenCommand(
@@ -1325,6 +1326,7 @@ const tokenCopilot = Command.make('copilot', { noColor }, (args) =>
           log: (line) => console.log(line),
           machine: liveMachineText(),
           interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+          open: (url) => liveOpen(url),
         }),
       )
     }).pipe(
@@ -1336,12 +1338,36 @@ const tokenCopilot = Command.make('copilot', { noColor }, (args) =>
   ),
 )
 
+const tokenCodex = Command.make('codex', { noColor }, (args) =>
+  daemonHandler(args, () =>
+    Effect.gen(function* () {
+      const token = yield* lift(() => import('./codex-token.ts'))
+      const { liveAsk } = yield* lift(() => import('./prompt.ts'))
+      return yield* token.codexTokenCommand(
+        token.liveCodexTokenWorld({
+          ask: liveAsk,
+          log: (line) => console.log(line),
+          interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+        }),
+      )
+    }).pipe(
+      printedBy((err) => {
+        console.error(err instanceof Error ? err.message : 'could not sign in')
+        return 1
+      }),
+    ),
+  ),
+)
+
 const tokenCommand = Command.make('token', {}, () =>
   Effect.suspend(() => {
     console.error(commandHelp('token'))
     return exitWith(2)
   }),
-).pipe(Command.withDescription(definitionOf('token').task), Command.withSubcommands([tokenClaude, tokenCopilot]))
+).pipe(
+  Command.withDescription(definitionOf('token').task),
+  Command.withSubcommands([tokenClaude, tokenCopilot, tokenCodex]),
+)
 
 const ceilingCommand = Command.make('ceiling', {}, () =>
   Effect.suspend(() => {
@@ -1527,6 +1553,42 @@ const service = Command.make('service').pipe(
   ]),
 )
 
+const verifyRunCommand = Command.make(
+  'run',
+  {
+    script: Argument.String('script'),
+    base: Flag.String('base').pipe(Flag.optional),
+    env: Flag.String('env').pipe(Flag.optional),
+    project: Flag.String('project').pipe(Flag.optional),
+    keep: Flag.Boolean('keep'),
+    seed: Flag.String('seed').pipe(Flag.optional),
+    out: Flag.String('out').pipe(Flag.optional),
+    noColor,
+  },
+  (args) =>
+    daemonHandler(args, () =>
+      Effect.gen(function* () {
+        const { verifyRun } = yield* lift(() => import('./verify.ts'))
+        return yield* verifyRun({
+          script: args.script,
+          base: args.base._tag === 'Some' ? args.base.value : null,
+          env: args.env._tag === 'Some' ? args.env.value : null,
+          project: args.project._tag === 'Some' ? args.project.value : null,
+          keep: args.keep,
+          seed: args.seed._tag === 'Some' ? args.seed.value : null,
+          out: args.out._tag === 'Some' ? args.out.value : null,
+        })
+      }),
+    ),
+).pipe(Command.withDescription('run an acceptance script in Chromium and write Allure results'))
+
+const verifyCommand = Command.make('verify', {}, () =>
+  Effect.suspend(() => {
+    console.error(commandHelp('verify'))
+    return exitWith(2)
+  }),
+).pipe(Command.withDescription(definitionOf('verify').task), Command.withSubcommands([verifyRunCommand]))
+
 export const root = Command.make('lingtai').pipe(
   Command.withSubcommands([
     version,
@@ -1567,6 +1629,7 @@ export const root = Command.make('lingtai').pipe(
     resume,
     ceilingCommand,
     tokenCommand,
+    verifyCommand,
   ]),
 )
 
@@ -1770,10 +1833,12 @@ export const cli = (
     }
     if (args.includes('--no-color')) applyNoColor()
     const json = args.some(jsonOn)
-    if (args[0] === 'add' && args.slice(1).some((a) => a === '--claude-token' || a.startsWith('--claude-token='))) {
-      // `add` asks the project list only (0125 §9). Refused by name rather than ignored, so a script that passed it learns.
-      const sentence =
-        "lingtai add: --claude-token is not a flag of add — the token is the machine's: lingtai token claude, or lingtai init --claude-token"
+    if (
+      (args[0] === 'init' || args[0] === 'add') &&
+      args.slice(1).some((a) => a === '--claude-token' || a.startsWith('--claude-token='))
+    ) {
+      // Setup offers each missing credential once the recipe is written (0125 §9), so there is no flag for it. Refused by name rather than ignored, so a script that passed it learns.
+      const sentence = `lingtai ${args[0]}: --claude-token is not a flag — the token is the machine's: lingtai token claude`
       if (args.some(jsonOn)) printJsonError(args[0], 'usage', sentence)
       else console.error(sentence)
       return 2

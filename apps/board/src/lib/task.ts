@@ -47,6 +47,7 @@ import {
   type CodeHost,
   prName,
   prStreamsWaitedBehind,
+  headMovedSinceBuild,
 } from '@lingtai/domain'
 import {
   allowedResolutions,
@@ -109,6 +110,9 @@ import { mirrorBranchSha, mirrorPathFor, refSha } from '@lingtai/repo'
 import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { cache } from 'react'
 
+import { readAcceptance } from './acceptance-read.ts'
+import { type AcceptanceView, currentBuildVerdicts, onThisCommit } from './acceptance-view.ts'
+import { previousOf, type PreviousAttempt } from './attempt-why.ts'
 import {
   emptyIfUnbuilt,
   compareUrl,
@@ -149,6 +153,7 @@ import {
 } from './spend.ts'
 import { timed, traced, tracedSync } from './timing.ts'
 import { triageHeadLine } from './triage-head.ts'
+import { realVerifyIo } from './verify-io.ts'
 
 export interface Finding {
   file: string
@@ -1829,7 +1834,8 @@ export function totalsOf(
   const byPurpose = billOf(rows)
   let inFlight = 0
   for (const run of runs) {
-    if (rows.some((row) => row.pass === run.runId && row.purpose === 'Action')) continue
+    if (rows.some((row) => row.pass === run.runId && (row.purpose === 'Action' || row.purpose === 'Acceptance')))
+      continue
     // Not ended is not unpriced: an attempt in flight has no receipt yet.
     if (run.outcome.state === 'running' || run.outcome.state === 'claimed') {
       inFlight += 1
@@ -1838,7 +1844,9 @@ export function totalsOf(
     byPurpose.Work = addBill(byPurpose.Work, unknownBill(1))
   }
   const fixRounds = new Set(
-    rows.filter((r) => r.purpose === 'Action' && r.round !== null && r.round >= 1).map((r) => `${r.pass}:${r.round}`),
+    rows
+      .filter((r) => (r.purpose === 'Action' || r.purpose === 'Acceptance') && r.round !== null && r.round >= 1)
+      .map((r) => `${r.pass}:${r.round}`),
   )
   return {
     attempts: runs.length,
@@ -2665,6 +2673,8 @@ export interface AttemptTabDetail {
   taskId: string
   project: string
   run: AttemptView
+  /** The attempt before this one, for the line's *why* clause (#1655); null for the first. */
+  previous?: PreviousAttempt | null
   /** The folded standing — `diagnosis`, `saidBy`, `deciding` and `state` are all the tab reads. */
   standing: StandingView
   /** This attempt's stream, as history rows. */
@@ -2679,6 +2689,31 @@ export interface AttemptTabDetail {
   expanded: ReadonlyMap<string, PromptShown>
   /** The attempt's recorded sandbox invocations (#1161): the small state mark beside each planned action. */
   sandbox?: readonly SandboxInvocation[]
+  /** The sandbox this attempt ran in (#1161), drawn in its Recipe (#1653); null where `sandboxProblem` says why not. */
+  sandboxView?: SandboxView | null
+  /** Why `sandboxView` could not be built: said inside Recipe, while the rest of the tab is drawn. */
+  sandboxProblem?: string | null
+  /** The attempt's acceptance results, read from its own `allure-results/` here and never in `loadTask` (#1651). */
+  acceptance?: AcceptanceView | null
+  /** Why `acceptance` could not be read: said in the build row, while the rest of the tab is drawn. */
+  acceptanceProblem?: string | null
+  /** What the short names of paths stand for: this process's own, which is the daemon's in the ordinary case. */
+  roots?: PathRoots
+}
+
+/**
+ * Whether attempt `n` is over: its claim's own recorded ending (released, asked, ...) — a reconciled or handed-over claim
+ * is over whether or not a later attempt exists yet — or a later attempt exists. But `TicketContinued` resumes the same
+ * claim and keeps its earlier `ended`, so a claim the ticket is held on now is running whatever it once recorded.
+ */
+export function attemptIsOver(
+  lifecycle: { status: string; runId?: string | null },
+  claims: readonly { runId: string; ended: unknown }[],
+  n: number,
+): boolean {
+  const held = lifecycle.status === 'claimed' ? (lifecycle.runId ?? null) : null
+  const claim = claims[n - 1]
+  return (claim !== undefined && claim.ended !== null && claim.runId !== held) || n < claims.length
 }
 
 /**
@@ -2693,7 +2728,7 @@ export interface AttemptTabDetail {
  * ticket does not have.
  */
 export async function loadAttemptTab(taskId: string, n: number): Promise<AttemptTabDetail | null> {
-  const { runs, streams, standing, own, claims, states } = await readAttempts(taskId)
+  const { runs, streams, standing, own, claims, states, ticketState } = await readAttempts(taskId)
   const run = runs[n - 1]
   if (run === undefined) return null
   const project = parseTicketStream(taskId)?.project ?? null
@@ -2724,65 +2759,67 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
     const shown = shownOf({ prompt: d.prompt, refs: d.refs }, context)
     if (shown !== null) expanded.set(`${line.streamId}@${line.version}`, shown)
   }
+  // The sandbox is a computation on the attempt state already read, so it costs nothing more. A view that throws is
+  // said in Recipe and the rest of the attempt is drawn.
+  let sandboxView: SandboxView | null = null
+  let sandboxProblem: string | null = null
+  try {
+    if (state !== undefined)
+      sandboxView = sandboxViewOf(state, project ?? '', attemptIsOver(ticketState.lifecycle, claims, n))
+  } catch (err) {
+    sandboxProblem = `The sandbox record could not be read: ${err instanceof Error ? err.message : String(err)}`
+  }
+  // The one place the disk is read for acceptance: this tab's loader, for the attempt chosen. A read that throws is
+  // said in the build row and the rest of the tab is drawn, as the sandbox's is.
+  let acceptance: AcceptanceView | null = null
+  let acceptanceProblem: string | null = null
+  try {
+    const buildRunning = run.progress?.steps.find((p) => p.step === 'build')?.state === 'running'
+    // One reading of whether the build's verdicts are about the head the attempt is on, for both what is said of the
+    // results and what is read from the refusal: neither may take a verdict a later head has outdated for current.
+    const headMoved = headMovedSinceBuild(attemptEvents)
+    acceptance = await readAcceptance(realVerifyIo(), {
+      runId: run.runId,
+      events: attemptEvents,
+      running: buildRunning,
+      // Whose commit the results are is the commit the directory recorded against the build verdicts, never a round
+      // number: a verify verdict alone proves nothing about a directory it may not have written.
+      onThisCommit: (resultsSha) =>
+        onThisCommit({
+          verdicts: Object.values(state?.steps ?? {}),
+          headSha: state?.headSha ?? null,
+          running: buildRunning,
+          headMoved,
+          resultsSha,
+        }),
+      // The refusal's text, from the build verdicts the same rule calls current (`currentBuildVerdicts`, the one
+      // `onThisCommit` reads): a head the attempt produced since, or a verdict on another commit, is not this one's. It is
+      // not `StepVerdict.stale`, which takes a clean base merge's verdicts, on a head the reducer never saw, for old.
+      evidence:
+        currentBuildVerdicts(Object.values(state?.steps ?? {}), headMoved)
+          .filter((v) => v.evidence !== null)
+          .map((v) => v.evidence)
+          .join('\n') || null,
+    })
+  } catch (err) {
+    acceptanceProblem = `The acceptance results could not be read: ${err instanceof Error ? err.message : String(err)}`
+  }
   return {
     taskId,
     project: project ?? '',
     run: recipe ? { ...run, recipe } : run,
+    previous: previousOf(runs[n - 2]),
     standing,
     events,
     promptShown,
     expanded,
     sandbox: state?.sandbox ?? [],
+    sandboxView,
+    sandboxProblem,
+    acceptance,
+    acceptanceProblem,
+    roots: { home: homedir(), lingtaiHome: stateDir(), project: project ?? '' },
   }
-}
-
-/**
- * Each claim's attempt stream, reduced, and nothing else: no spend, no plan, no recipe. The Sandbox tab is a record of
- * what ran, so it waits for none of what `readAttempts` also reads.
- */
-const readAttemptStates = cache(async (taskId: string) => {
-  const ticket = reduceTicket(await readOwn(taskId))
-  const claims = ticket.claims
-  const streams = await Promise.all(claims.map((c) => eventStore.read(c.runId)))
-  // `ended` is the claim's own recorded ending (released, asked, ...): a reconciled or handed-over claim is over
-  // whether or not a later attempt exists yet. But `TicketContinued` resumes the same claim and keeps its earlier
-  // `ended`, so a claim the ticket is held on now is running whatever it once recorded.
-  const held = ticket.lifecycle.status === 'claimed' ? ticket.lifecycle.runId : null
-  return streams.map((events, i) => ({
-    state: reduceAttempt(events),
-    ended: claims[i]!.ended !== null && claims[i]!.runId !== held,
-  }))
-})
-
-/** What the Sandbox tab shows (#1161): one attempt's recorded boundary, chosen by `?attempt=`. */
-export interface SandboxTabDetail {
-  taskId: string
-  project: string
-  /** Every attempt's number, oldest first: the switcher's links. */
-  attempts: readonly number[]
-  /** The attempt shown; null for a ticket with no attempt yet. */
-  selected: number | null
-  view: SandboxView | null
-  /** What the short names of paths stand for: this process's own, which is the daemon's in the ordinary case. */
-  roots: PathRoots
-}
-
-/**
- * The Sandbox tab's loader. **Never `loadTask`, and never the recipe**: the view is `reduceAttempt`'s `sandbox`
- * slice of the attempt's own stream, so a run from before a recipe change shows the rules it ran under. `wanted`
- * null is the newest attempt; null is returned for an attempt this ticket does not have.
- */
-export async function loadSandboxTab(taskId: string, wanted: number | null): Promise<SandboxTabDetail | null> {
-  const states = await readAttemptStates(taskId)
-  const project = parseTicketStream(taskId)?.project ?? ''
-  const attempts = states.map((_, i) => i + 1)
-  const selected = wanted ?? attempts.at(-1) ?? null
-  const roots: PathRoots = { home: homedir(), lingtaiHome: stateDir(), project }
-  if (selected === null) return { taskId, project, attempts, selected, view: null, roots }
-  const at = states[selected - 1]
-  if (at === undefined) return null
-  const over = at.ended || selected < states.length
-  return { taskId, project, attempts, selected, view: sandboxViewOf(at.state, project, over), roots }
 }
 
 /**
@@ -2880,4 +2917,14 @@ export async function loadTicketTab(taskId: string): Promise<TicketTabDetail | n
   // A PR is named by the one `prName`, which needs the project's code host: read only for a row that names another PR.
   const prNameOf = await prNamesFor(project, own)
   return { taskId, ticket, events: groupHistory(own, attempts, systemLine, prNameOf).flatMap((g) => g.lines) }
+}
+
+/**
+ * What *The whole ticket* needs of the log (#1653): the title, kind and labels the register and the ticket stream give,
+ * with **no GitHub and no rows** — the stream is read to fold it, as the layout's `loadTask` reads it, and is not turned
+ * into history lines. The body is `loadTicketAnswer`, which the layout's `loadTaskAnswer` awaits as well. Null only for
+ * an id a 404 may rest on.
+ */
+export async function loadTicketHead(taskId: string): Promise<TicketBase | null> {
+  return loadTicketBase(taskId, await readOwn(taskId))
 }

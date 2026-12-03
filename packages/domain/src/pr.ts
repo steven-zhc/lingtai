@@ -11,6 +11,7 @@
  */
 import type { Envelope, ToAppend } from './envelope.ts'
 import type { PayloadOf } from './events.ts'
+import { prFixLimitReached } from './pr-fix.ts'
 import { parsePrStream } from './streams.ts'
 
 export type PrStatus = 'draft' | 'requested' | 'in-progress' | 'waiting' | 'in-review' | 'refused' | 'merged' | 'closed'
@@ -77,6 +78,26 @@ export interface PrState {
   checks: PayloadOf<'PrChecked'> | null
   /** The head CI is following (`PrCiFollowing`): reset by `PrInProgress`, moved when the pull request's head moves. */
   following: string | null
+  /**
+   * The one re-run each head had (`PrCiRerun`), keyed by head: when it was recorded, the names of the checks sent, and why
+   * the provider refused it (null when it was accepted). **Nothing clears it** — not `PrInProgress`, not `PrCiFollowing`,
+   * the way `covers` is kept — so *Check again* on a head that was re-run does not re-run it a second time.
+   */
+  ciReruns: Readonly<
+    Record<string, { readonly at: Date; readonly checks: readonly string[]; readonly refused: string | null }>
+  >
+  /**
+   * The read of why the failing checks of a red head failed (`PrCiFailureRead`): the event for the latest head read.
+   * **`PrInProgress` keeps it** and `PrCiFollowing` clears it only for a different head, so a return through In progress
+   * or *Check again* on the same head does not read again. It holds one head: a head revisited after another is read again.
+   */
+  failureRead: PayloadOf<'PrCiFailureRead'> | null
+  /**
+   * The pr-fix ticket each head was given (`PrFixOpening`, then `PrFixOpened`), keyed by head: the marker its body ends
+   * with, when the intent was recorded, and the issue's number once it exists (null while only the intent is). **Nothing
+   * clears it** — not `PrInProgress`, not `PrCiFollowing` — so a head revisited after another is not opened for twice.
+   */
+  prFixes: Readonly<Record<string, { readonly marker: string; readonly at: Date; readonly issue: number | null }>>
   /** The latest `PrCiSkipped`: *no CI step*, and why. */
   ciSkipped: PayloadOf<'PrCiSkipped'> | null
   /** The steps recorded since the latest `PrInProgress`: a later pass through In progress starts empty. */
@@ -90,6 +111,15 @@ export interface PrState {
     readonly outcome: 'merged' | 'failed'
     /** Why it failed. `unknown` is a failure that proves nothing was pushed or not pushed: it is tried again. */
     readonly why: string | null
+    /** The latest failure's own words, and when it was recorded (#1583): what an `environment` failure repeats. */
+    readonly detail?: string | null
+    readonly at?: Date
+    /**
+     * When the current run of owed failures began (#1583): the first failing event's `at` for this head, kept by every
+     * later `unknown` and `locked` (a person's own lock neither starts nor extends it), cleared by anything else. Absent
+     * on a state that predates it: the latest failing event's `at` stands in.
+     */
+    readonly owedSince?: Date | null
   } | null
   /**
    * What the catch-up of `branch.personal` with `main` after the merge came to (`PrCaughtUp`, `PrCatchUpFailed`, #1371).
@@ -99,6 +129,10 @@ export interface PrState {
     readonly outcome: 'caught-up' | 'failed'
     readonly why: string | null
     readonly mergeCommit: string | null
+    /** The latest failure's own words, and when it was recorded; `owedSince` as in `mergeBack` (#1583). */
+    readonly detail?: string | null
+    readonly at?: Date
+    readonly owedSince?: Date | null
     readonly conflict?: PayloadOf<'PrCatchUpFailed'>['conflict']
     /** A failure that waited on a person, and has since been granted rounds or asked to retry: owed again. */
     readonly released: boolean
@@ -203,6 +237,9 @@ export const emptyPr: PrState = {
   pushedAt: null,
   checked: null,
   checks: null,
+  ciReruns: {},
+  failureRead: null,
+  prFixes: {},
   ciSkipped: null,
   following: null,
   steps: [],
@@ -325,6 +362,7 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
         following: d.headSha,
         checked: null,
         checks: null,
+        failureRead: state.failureRead?.headSha === d.headSha ? state.failureRead : null,
         ciSkipped: null,
         pushedAt: d.headSha === state.lastPushed ? state.pushedAt : event.at,
         status: state.status === 'waiting' ? 'in-progress' : state.status,
@@ -391,6 +429,38 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
     case 'PrCiSkipped': {
       const d = event.data as PayloadOf<'PrCiSkipped'>
       return { ...withStep(state, { step: 'ci', headSha: d.headSha }), ...at, ciSkipped: d }
+    }
+    case 'PrCiRerun': {
+      const d = event.data as PayloadOf<'PrCiRerun'>
+      return {
+        ...state,
+        ...at,
+        ciReruns: { ...state.ciReruns, [d.headSha]: { at: event.at, checks: d.checks, refused: d.refused ?? null } },
+      }
+    }
+    case 'PrCiFailureRead': {
+      const d = event.data as PayloadOf<'PrCiFailureRead'>
+      return { ...state, ...at, failureRead: d }
+    }
+    case 'PrFixOpening': {
+      const d = event.data as PayloadOf<'PrFixOpening'>
+      return {
+        ...state,
+        ...at,
+        prFixes: { ...state.prFixes, [d.headSha]: { marker: d.marker, at: event.at, issue: null } },
+      }
+    }
+    case 'PrFixOpened': {
+      const d = event.data as PayloadOf<'PrFixOpened'>
+      const had = state.prFixes[d.headSha]
+      return {
+        ...state,
+        ...at,
+        prFixes: {
+          ...state.prFixes,
+          [d.headSha]: { marker: had?.marker ?? '', at: had?.at ?? event.at, issue: d.issue },
+        },
+      }
     }
     case 'PrChecked': {
       const d = event.data as PayloadOf<'PrChecked'>
@@ -463,13 +533,22 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
     }
     case 'PrMergedBack':
     case 'PrMergeBackFailed': {
-      const d = event.data as { prHead: string; why?: string }
+      const d = event.data as { prHead: string; why?: string; detail?: string }
       const merged = event.type === 'PrMergedBack'
       const carried = merged ? state.tickets.slice(0, heldAt(state, d.prHead)).map((t) => t.ticket) : []
       return {
         ...state,
         ...at,
-        mergeBack: { prHead: d.prHead, outcome: merged ? 'merged' : 'failed', why: merged ? null : (d.why ?? null) },
+        mergeBack: {
+          prHead: d.prHead,
+          outcome: merged ? 'merged' : 'failed',
+          why: merged ? null : (d.why ?? null),
+          detail: merged ? null : (d.detail ?? null),
+          at: event.at,
+          owedSince: merged
+            ? null
+            : nextOwedSince(state.mergeBack?.prHead === d.prHead ? state.mergeBack : null, d.why ?? null, event.at),
+        },
         mergedBackTickets: [...new Set([...state.mergedBackTickets, ...carried])],
       }
     }
@@ -487,6 +566,11 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
           outcome: ok ? 'caught-up' : 'failed',
           why: ok ? null : (d.why ?? null),
           mergeCommit: ok ? (d.mergeCommit ?? null) : null,
+          detail: ok ? null : (d.detail ?? null),
+          at: event.at,
+          owedSince: ok
+            ? null
+            : nextOwedSince(state.catchUp?.released === true ? null : state.catchUp, d.why ?? null, event.at),
           ...(d.conflict === undefined || d.conflict === null ? {} : { conflict: d.conflict }),
           released: false,
         },
@@ -606,8 +690,61 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
 /** A merged PR whose catch-up failed on a person is owed it again once they have granted rounds or asked to retry. */
 const releaseCatchUp = (state: PrState, asked: boolean): PrState['catchUp'] =>
   asked && state.status === 'merged' && state.catchUp?.outcome === 'failed'
-    ? { ...state.catchUp, released: true }
+    ? { ...state.catchUp, released: true, owedSince: null }
     : state.catchUp
+
+/**
+ * The start of the run of owed failures a new failure belongs to (#1583). Only `unknown` is a failure that is owed and failing,
+ * so it starts a run at its own `at` or continues the one in `was`; `locked` is a person's own lock (0126) and passes the run
+ * through as it stood, never starting or extending one; any other failure waits on a person and ends it.
+ */
+const nextOwedSince = (
+  was: {
+    readonly outcome: string
+    readonly why: string | null
+    readonly owedSince?: Date | null
+    readonly at?: Date
+  } | null,
+  why: string | null,
+  at: Date,
+): Date | null => {
+  const running = was === null || was.outcome !== 'failed' ? null : runStart(was)
+  if (why === 'unknown') return running ?? at
+  if (why === 'locked') return running
+  return null
+}
+
+/**
+ * When a failed state's run began: its `owedSince` — where an explicit `null` is *no run*, not a missing value — and, on a state
+ * that predates the field (`undefined`), the latest failure's `at` only if that failure was `unknown`.
+ */
+const runStart = (was: {
+  readonly why: string | null
+  readonly owedSince?: Date | null
+  readonly at?: Date
+}): Date | null => (was.owedSince !== undefined ? was.owedSince : was.why === 'unknown' ? (was.at ?? null) : null)
+
+/** How long a catch-up or a merge back may stay owed and failing before it is an environment failure (0108 §24). */
+export const OWED_FAILING_MS = 60 * 60 * 1000
+
+/**
+ * Whether the latest failure of a catch-up or a merge back is `unknown` and has been owed for an hour at `now`: it is then
+ * recorded as `environment`, a wait on a person (#1583). A `locked` latest failure never is. Measured from `owedSince`, the
+ * first failure's `at`, because a repeat of the same failure appends nothing; a state without it counts from the latest `at`.
+ */
+export const owedFailingTooLong = (
+  was: {
+    readonly outcome: string
+    readonly why: string | null
+    readonly owedSince?: Date | null
+    readonly at?: Date
+  } | null,
+  now: number,
+): boolean => {
+  if (was === null || was.outcome !== 'failed' || was.why !== 'unknown') return false
+  const since = runStart(was)
+  return since !== null && now - since.getTime() >= OWED_FAILING_MS
+}
 
 /**
  * The commit the personal branch was frozen at: the **first** `PrInProgress`'s. `PrState.frozenSha` is the latest walk's, which
@@ -980,6 +1117,18 @@ export const catchUpOwed = (state: PrState): boolean => {
   return was.released
 }
 
+/** A PR in review whose last pushed commit has not been through the merge back, or is not known to have. */
+export const mergeBackOwed = (state: PrState): boolean => {
+  // A fix owed is built and pushed before anything merges back: the branch the merge would take is not the PR's yet.
+  if (state.status !== 'in-review' || state.lastPushed === null || state.fixOwed) return false
+  const was = state.mergeBack
+  // A failure of `unknown` could not tell whether a push landed, and one `locked` never started: both are looked at again;
+  // any other is the head's answer.
+  return (
+    was?.prHead !== state.lastPushed || (was.outcome === 'failed' && (was.why === 'unknown' || was.why === 'locked'))
+  )
+}
+
 /** The draft pull request is open; a step already recorded since the latest `PrInProgress` appends nothing. */
 export function draftOpenedTransition(
   state: PrState,
@@ -1007,6 +1156,75 @@ export function ciSkippedTransition(
   if (!walking(state) || state.steps.some((s) => s.step === 'ci')) return null
   if (skipped.headSha !== state.following) return null
   return { type: 'PrCiSkipped', actor: 'conductor', data: skipped }
+}
+
+/**
+ * The failing checks of a red head were re-run once (0131 §6). **One per head**: nothing is appended while the head has
+ * one, whether the provider accepted it or refused it, so a sweep or a *Check again* never re-runs the same head twice.
+ */
+export function ciRerunTransition(
+  state: PrState,
+  rerun: PayloadOf<'PrCiRerun'>,
+): ToAppend<PayloadOf<'PrCiRerun'>> | null {
+  if (!walking(state)) return null
+  if (rerun.headSha !== state.following) return null
+  if (state.ciReruns[rerun.headSha] !== undefined) return null
+  return { type: 'PrCiRerun', actor: 'conductor', data: rerun }
+}
+
+/**
+ * The failing checks of a red head were read (0131 §6 item 2). **One per head**: nothing is appended while the state
+ * holds a read for this head, so a sweep, a restart or a *Check again* never reads the same head twice.
+ */
+export function ciFailureReadTransition(
+  state: PrState,
+  read: PayloadOf<'PrCiFailureRead'>,
+): ToAppend<PayloadOf<'PrCiFailureRead'>> | null {
+  if (!walking(state)) return null
+  if (read.headSha !== state.following) return null
+  if (state.failureRead?.headSha === read.headSha) return null
+  return { type: 'PrCiFailureRead', actor: 'conductor', data: read }
+}
+
+/**
+ * The pr-fix for a red head is about to be opened (0131 §6 item 3). **One per head**: nothing is appended while the state
+ * holds an entry for this head, so a restart between the intent and the number goes on from what is recorded.
+ */
+export function prFixOpeningTransition(
+  state: PrState,
+  opening: PayloadOf<'PrFixOpening'>,
+): ToAppend<PayloadOf<'PrFixOpening'>> | null {
+  if (!walking(state)) return null
+  if (opening.headSha !== state.following) return null
+  if (state.prFixes[opening.headSha] !== undefined) return null
+  // At most two for the PR's whole life (0131 §6 item 4): a third head has no entry to resume.
+  if (prFixLimitReached(state, opening.headSha)) return null
+  return { type: 'PrFixOpening', actor: 'conductor', data: opening }
+}
+
+/**
+ * The pr-fix for a head exists, created or found by its marker. Nothing is appended once the head's number is recorded.
+ * **Whatever the PR has become since**: an issue that was created is a fact, and a closing sweep or a new head that
+ * landed while the create was in flight must not leave it unrecorded, with nothing to reconcile it later.
+ */
+export function prFixOpenedTransition(
+  state: PrState,
+  opened: PayloadOf<'PrFixOpened'>,
+): ToAppend<PayloadOf<'PrFixOpened'>> | null {
+  const had = state.prFixes[opened.headSha]
+  if (had === undefined || had.issue !== null) return null
+  return { type: 'PrFixOpened', actor: 'conductor', data: opened }
+}
+
+/**
+ * The names of the checks that were re-run when the latest verdict is a green on a head Lingtai re-ran: the head was
+ * flaky. A re-run the provider refused re-ran nothing, so a green after it is a person's re-run and not flaky. One rule
+ * for the PR page and `lingtai pr`.
+ */
+export function flakyOn(state: PrState): readonly string[] | null {
+  if (state.checks === null || state.checks.verdict !== 'green') return null
+  const rerun = state.ciReruns[state.checks.headSha]
+  return rerun === undefined || rerun.refused !== null ? null : rerun.checks
 }
 
 /**
@@ -1353,7 +1571,10 @@ function notAskable(
 export const catchUpWaits = (state: PrState): boolean =>
   state.status === 'merged' &&
   state.catchUp?.outcome === 'failed' &&
-  (state.catchUp.why === 'conflict' || state.catchUp.why === 'red' || state.catchUp.why === 'lost-push') &&
+  (state.catchUp.why === 'conflict' ||
+    state.catchUp.why === 'red' ||
+    state.catchUp.why === 'lost-push' ||
+    state.catchUp.why === 'environment') &&
   !state.catchUp.released
 
 /** The rounds a person gave for one commit: the sum of the grants that name it. */

@@ -118,7 +118,7 @@ function fake(files: Record<string, string | Error>) {
   return { client, asked, atHead, heads: () => heads }
 }
 
-const render = (run: AttemptView) => renderToStaticMarkup(<Attempt run={run} />)
+const render = (run: AttemptView) => renderToStaticMarkup(<Attempt run={run} open="recipe" />)
 
 beforeEach(() => forgetAttemptRecipes())
 
@@ -547,6 +547,8 @@ describe('describeAction, over the closed set', () => {
     },
     judge: { name: 'judge', judge: 'claude-code', when: 'findings' },
     backlog: { name: 'minors', backlog: 'minor' },
+    verify: { name: 'acceptance', verify: 'web' },
+    acceptance: { name: 'script', acceptance: 'claude-code' },
   } as unknown as Record<string, StepAction>
 
   it.each(PLUGINS.map((plugin) => plugin.key))('says what a %s action does', (kind) => {

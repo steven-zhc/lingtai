@@ -12,24 +12,31 @@ import { createHash } from 'node:crypto'
  */
 import {
   type CiCheck,
+  type CiFailure,
   type CodeHost,
   type ConflictEnd,
   type Envelope,
   type PayloadOf,
   type PrState,
+  FIRST_TIER,
+  PR_FIX_LABEL,
   integrationStream,
   isOpen,
   parsePrStream,
   parseTicketStream,
   prDescription,
+  prFixLimitReached,
+  prFixLimitSentence,
+  prFixDraft,
   prName,
   prStream,
   catchUpOwed,
+  mergeBackOwed,
   ciVerdict,
   reduceTicket,
   ticketStream,
 } from '@lingtai/domain'
-import type { RuntimeId, Usage } from '@lingtai/domain'
+import type { AcceptanceNotPassed, RuntimeId, Usage } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store/store'
 import { type GitHub, GitHubFailed, PermissionDenied, type PullState } from '@lingtai/github'
 import {
@@ -43,6 +50,10 @@ import {
   recordPrCiSkipped,
   recordPrCiFollowing,
   recordPrChecked,
+  recordPrCiFailureRead,
+  recordPrCiRerun,
+  recordPrFixOpening,
+  recordPrFixOpened,
   recordPrDraftOpened,
   recordPrDescriptionPushed,
   recordPrHeadAdopted,
@@ -59,7 +70,7 @@ import {
   recordPrStepDone,
   recordPrWaiting,
 } from '@lingtai/project'
-import { type Recipe, ciOf, modeOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
+import { type Recipe, assigneeTakenFor, ciOf, modeOf, remoteOf, ticketSourceOf } from '@lingtai/recipe'
 import type { MergeInWorktreeResult, StandMergeResult } from '@lingtai/repo'
 import { Clock, Effect, Result, Semaphore } from 'effect'
 
@@ -68,7 +79,7 @@ import { type LandingLane, landingLane } from './landing-lane.ts'
 import { asError, dropRef, fetchInto, fetchedRef, gitSaid, remoteSha, targetRef } from './pr-git.ts'
 import { outsideStep } from './pr-outside.ts'
 import { type PrSummarizer, summaryStep, topupStep } from './pr-summary.ts'
-import { buildStep, catchUpPersonal, mergeBackOwed, mergePrBack, syncStep } from './pr-sync.ts'
+import { buildStep, catchUpPersonal, mergePrBack, syncStep } from './pr-sync.ts'
 import { type IssueChannel, tellGitHubEffect } from './tell.ts'
 
 /** `git`'s answer in the project's mirror: its exit code (null when it never ran to one) and its stdout, trimmed. */
@@ -115,11 +126,24 @@ export interface PrPorts {
    * none`). **Absent, the `ci` step answers `again`**: a host that has not wired one reads nothing and decides nothing.
    */
   readonly ci?: (project: string, github: GitHub) => Effect.Effect<CiProviderShape | null, Error>
+  /**
+   * Where the board is, for a screenshot's link (#1676): `board.host` and the origin built from it. Null where it
+   * cannot be read; absent where the host has none. Either way a screenshot prints as a path.
+   */
+  readonly board?: () => { readonly host: string; readonly origin: string } | null
   /** What the description reads of each ticket: whether it is still open on GitHub, and what it cost. Null is unknown. */
   facts(
     project: string,
     tickets: readonly string[],
-  ): Effect.Effect<readonly { readonly ticket: string; readonly open: boolean | null; readonly spend: number | null }[]>
+  ): Effect.Effect<
+    readonly {
+      readonly ticket: string
+      readonly open: boolean | null
+      readonly spend: number | null
+      /** What its landing pass's `build` recorded about acceptance (#1658); `'unread'` where that could not be read. Absent: nothing known. */
+      readonly acceptance?: readonly AcceptanceNotPassed[] | null | 'unread'
+    }[]
+  >
   /**
    * The merge lane. **The conductor's own** (`landingLane`) by default and never a second one: a lane of its own would
    * order the push against nothing, and a pr-fix landing (#1341) and this push are the PR branch's two writers.
@@ -379,6 +403,17 @@ export const describePr = (
   project: string,
   n: number,
 ): Effect.Effect<{ title: string; body: string }, Error> =>
+  describeRead(ports, project, n).pipe(Effect.map(({ title, body }) => ({ title, body })))
+
+/**
+ * `describePr` and whether every fact it needed was read. **A description with an unread fact in it is for a person to
+ * see and is never taken as what the PR should say** (#1658): it is not recorded as pushed, so the next serve reads again.
+ */
+const describeRead = (
+  ports: PrPorts,
+  project: string,
+  n: number,
+): Effect.Effect<{ title: string; body: string; unread: boolean }, Error> =>
   Effect.gen(function* () {
     const state = yield* readPr(project, n, ports.store)
     const tickets = state?.tickets ?? []
@@ -387,20 +422,26 @@ export const describePr = (
       tickets.map((t) => t.ticket),
     )
     const recipe = yield* ports.recipe(project)
-    return prDescription({
+    const unread = facts.some((f) => f.acceptance === 'unread')
+    const described = prDescription({
       title: state?.summary?.title ?? null,
       summary: state?.summary?.text ?? null,
       ticketsAreIssues: ticketSourceOf(recipe) === 'github',
+      board: ports.board?.() ?? null,
       tickets: tickets.map((t) => {
         const read = facts.find((f) => f.ticket === t.ticket)
-        return { ...t, open: read?.open ?? null }
+        return { ...t, open: read?.open ?? null, acceptance: read?.acceptance ?? null }
       }),
     })
+    return { ...described, unread }
   })
 
 /** What names a description: the hash of the title and the body, so one that has not changed is not pushed again. */
 export const descriptionHash = (described: { title: string; body: string }): string =>
   createHash('sha256').update(`${described.title}\n${described.body}`, 'utf8').digest('hex')
+
+/** Whether the board's address is readable here, so a description may differ from the last push with nothing owed. */
+const boardKnown = (ports: PrPorts): boolean => (ports.board?.() ?? null) !== null
 
 /**
  * **The only push of a PR's description** (#1318): the title and body regenerated from the log — the summary, the tickets,
@@ -412,12 +453,24 @@ export const descriptionHash = (described: { title: string; body: string }): str
 export const pushDescription = (ports: PrPorts, project: string, n: number): Effect.Effect<void, Error> =>
   Effect.gen(function* () {
     const state = yield* readPr(project, n, ports.store)
-    if (state === null || !state.descriptionOwed || !isOpen(state) || state.host === null) return
+    if (state === null || !isOpen(state) || state.host === null) return
+    // Not owed, a description is still read again where the board has an address: a `board.host` changed since the last
+    // push moves the screenshot links with no event in the log (#1676). Unchanged, nothing is pushed or recorded.
+    const owed = state.descriptionOwed
+    if (!owed && !boardKnown(ports)) return
     const recipe = yield* ports.recipe(project)
     // On a remote that is not GitHub there is nothing to push to: `lingtai pr` prints the description.
     if (prHostOf(recipe) !== 'github') return
-    const described = yield* describePr(ports, project, n)
+    const described = yield* describeRead(ports, project, n)
+    if (described.unread) {
+      if (!owed) return
+      ports.log?.(
+        `pr ${project} PR #${state.host.number}: a ticket's acceptance could not be read; the description is owed still`,
+      )
+      return
+    }
     const hash = descriptionHash(described)
+    if (!owed && hash === state.descriptionPushed) return
     if (hash !== state.descriptionPushed) {
       const github = yield* ports.github(project)
       const number = state.host.number
@@ -426,7 +479,7 @@ export const pushDescription = (ports: PrPorts, project: string, n: number): Eff
         Effect.catch((err: unknown) => {
           if (err instanceof GitHubFailed && notThePersons(err)) {
             ports.log?.(
-              `pr ${project} PR #${number}: the description was not pushed (${err.message}); it is owed still`,
+              `pr ${project} PR #${number}: the description was not pushed (${err.message}); it is ${owed ? 'owed still' : 'made again at the next serve'}`,
             )
             return Effect.succeed(false)
           }
@@ -504,7 +557,9 @@ const openStep: PrStep = {
       if ('kind' in found) return found
       if (found.pulls[0] !== undefined) return existing('existing', found.pulls[0])
 
-      const described = yield* describePr(ports, project, n)
+      const described = yield* describeRead(ports, project, n)
+      // A body with an unread fact in it is not what the PR should open with: try again at the next serve (#1658).
+      if (described.unread) return { kind: 'again' } as StepAnswer
       const opened = yield* github
         .openDraftPull({ title: described.title, head: prBranch, base: recipe.branch.main, body: described.body })
         .pipe(
@@ -540,21 +595,202 @@ const failingLine = (f: { name: string; state: string; url: string }): string =>
 const checkKey = (c: { name: string; state: string; url: string }): string => JSON.stringify([c.name, c.state, c.url])
 
 /** `failing` is matched by name, state and link together: two checks may share a name and only one of them failed. */
+const isFailing = (c: CiCheck, failing: readonly { name: string; state: string; url: string }[] | undefined): boolean =>
+  failing?.some((f) => checkKey(f) === checkKey(c)) === true
+
 const checkRows = (checks: readonly CiCheck[], failing?: readonly { name: string; state: string; url: string }[]) =>
   checks.map((c) => ({
     name: c.name,
     state: c.state,
     url: c.url,
-    ...(failing?.some((f) => checkKey(f) === checkKey(c)) ? { failing: true } : {}),
+    ...(isFailing(c, failing) ? { failing: true } : {}),
     ...(c.artifacts !== undefined && c.artifacts.length > 0 ? { artifacts: [...c.artifacts] } : {}),
   }))
+
+/** What reading the failing checks of a red head may cost (0131 §6 item 2): each check, and all of them together. */
+const READ_EACH_MS = 60_000
+const READ_ALL_MS = 180_000
+/** More failing checks than this are recorded unread rather than read. */
+const READ_AT_MOST = 20
+
+/**
+ * Reads why each failing check failed, once, bounded: a check is a failure, or an `unread` reason as a value, never an
+ * absent row. A read that fails is that check's reason and never the step's failure; defects are not caught.
+ */
+const readFailures = (
+  failing: readonly CiCheck[],
+  failureOf: ((check: CiCheck) => Effect.Effect<CiFailure | null, Error>) | undefined,
+) =>
+  Effect.gen(function* () {
+    const deadline = (yield* Clock.currentTimeMillis) + READ_ALL_MS
+    const rows: PayloadOf<'PrCiFailureRead'>['checks'][number][] = []
+    for (const [i, c] of failing.entries()) {
+      const at = { name: c.name, url: c.url }
+      if (failureOf === undefined) {
+        rows.push({ ...at, unread: 'this CI cannot read its logs' })
+        continue
+      }
+      if (i >= READ_AT_MOST) {
+        rows.push({ ...at, unread: 'not read: more than 20 failing checks' })
+        continue
+      }
+      const remaining = deadline - (yield* Clock.currentTimeMillis)
+      if (remaining <= 0) {
+        rows.push({ ...at, unread: TIME_RAN_OUT })
+        continue
+      }
+      const result = yield* Effect.result(
+        failureOf(c).pipe(
+          Effect.timeoutOrElse({
+            duration: Math.min(READ_EACH_MS, remaining),
+            orElse: () => Effect.succeed(TIMED_OUT),
+          }),
+        ),
+      )
+      if (Result.isFailure(result)) {
+        const message = asError(result.failure).message
+        rows.push({ ...at, unread: message === '' ? 'the read failed' : message })
+      } else if (result.success === TIMED_OUT) rows.push({ ...at, unread: TIME_RAN_OUT })
+      else if (result.success === null || result.success.excerpt === '')
+        rows.push({ ...at, unread: 'no log for this check' })
+      else rows.push({ ...at, failure: { ...result.success, annotations: [...result.success.annotations] } })
+    }
+    return rows
+  })
+
+const TIME_RAN_OUT = 'not read: the time for reading ran out'
+const TIMED_OUT = Symbol('timed out')
+
+/** The marker a pr-fix's body ends with: `splitMarker`'s shape, naming the PR and the head it was opened for. */
+export const prFixMarker = (n: number, headSha: string): string => `<!-- lingtai:pr-fix pr=${n} head=${headSha} -->`
+
+/** Clocks disagree between this machine and GitHub's; the same hour `split-ticket.ts` allows. */
+const FIX_SKEW_MS = 60 * 60_000
+
+/**
+ * **A red that survived the re-run opens one `lingtai:pr-fix` ticket for the head** (0131 §6 items 3 and 4), carrying the
+ * failure that was read. Answers the words to add to the `ci-red` wait's detail: empty when a ticket exists or was opened,
+ * and the reason when none can be (a project without GitHub issues, a log that could not be read). A look or a create that
+ * *failed* answers `{ retry }` instead: the step puts it in the `ci-red` wait's detail, and *Check again* walks `ci`
+ * and lands here again. It never fails.
+ *
+ * **Once per head**: `PrFixOpening` is recorded before anything is created and `PrFixOpened` after; from the create to the
+ * append nothing can interrupt, since a create already sent cannot be taken back. A restart between the two finds the
+ * issue by its marker among those opened since the intent, and a create that failed is looked for the same way, because a
+ * timed-out create is not proof of absence.
+ */
+const openPrFix = (input: {
+  project: string
+  n: number
+  target: string
+  recipe: Recipe
+  github: GitHub
+  ports: PrPorts
+  detail: string
+}): Effect.Effect<string | { retry: string }> =>
+  Effect.gen(function* () {
+    const { project, n, target, recipe, github, ports } = input
+    // A project whose tickets are not GitHub issues has nothing to open one in: the board's button gives it a command.
+    if (ticketSourceOf(recipe) !== 'github') return " — no pr-fix opened: this project's tickets are not GitHub issues"
+    const state = yield* readPr(project, n, ports.store)
+    if (state === null || state.failureRead?.headSha !== target) return ''
+    // Two were opened already: a third red head waits on the person. Nothing is appended and nothing is sent.
+    if (prFixLimitReached(state, target)) return ` — no pr-fix opened: ${prFixLimitSentence(state)}`
+    const unread = state.failureRead.checks.flatMap((c) => ('unread' in c ? [`${c.name}: ${c.unread}`] : []))
+    if (unread.length > 0) return ` — no pr-fix opened: ${unread.join('; ')}`
+    if (state.prFixes[target]?.issue != null) return ''
+
+    const marker = prFixMarker(n, target)
+    // The page's own draft, given the wait this step is about to record: it writes the Problem row and the failing checks
+    // only for a PR that is waiting on `ci-red` for this head.
+    const wait = { step: 'ci', reason: 'ci-red', detail: input.detail, headSha: target } as NonNullable<PrState['wait']>
+    const draft = prFixDraft(prName(state, prHostOf(recipe)), { ...state, status: 'waiting', wait }, FIRST_TIER, {
+      failure: state.failureRead,
+      marker,
+    })
+    const body = draft.body(draft.checks.length, 0)
+    const assignee = assigneeTakenFor(recipe)
+
+    const open = Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const failedAt = (step: 'look' | 'create') => (error: unknown) => ({ step, error })
+        yield* recordPrFixOpening(project, n, { headSha: target, marker }, ports.store).pipe(
+          Effect.mapError(failedAt('create')),
+        )
+        const intent = (yield* readPr(project, n, ports.store).pipe(Effect.mapError(failedAt('create'))))?.prFixes[
+          target
+        ]
+        // A refused intent (the PR closed, or its head moved, since the read above) leaves nothing to find the issue by.
+        if (intent === undefined)
+          return yield* Effect.fail({
+            step: 'create',
+            error: new Error('the PR is no longer being followed on this head'),
+          })
+        const since = new Date((intent?.at ?? new Date(yield* Clock.currentTimeMillis)).getTime() - FIX_SKEW_MS)
+        const look = (): Effect.Effect<number | null, unknown> =>
+          github
+            .listIssuesSince(since)
+            .pipe(
+              Effect.map(
+                (listed) =>
+                  listed.filter((i) => i.body.includes(marker)).sort((a, b) => a.number - b.number)[0]?.number ?? null,
+              ),
+            )
+        // Nothing is sent yet, so a read that hangs may still be interrupted.
+        let issue = yield* restore(look()).pipe(Effect.mapError(failedAt('look')))
+        if (issue === null) {
+          const created = yield* Effect.result(
+            github.createIssue({
+              title: draft.title,
+              body,
+              labels: [PR_FIX_LABEL],
+              ...(assignee === null ? {} : { assignees: [assignee] }),
+            }),
+          )
+          if (Result.isSuccess(created)) issue = created.success.number
+          else {
+            // A timed-out create is not proof of absence: look by marker before failing.
+            const again = yield* Effect.result(look())
+            issue = Result.isSuccess(again) ? again.success : null
+            if (issue === null) return yield* Effect.fail({ step: 'create', error: created.failure })
+          }
+        }
+        yield* recordPrFixOpened(project, n, { headSha: target, issue }, ports.store).pipe(
+          Effect.mapError(failedAt('create')),
+        )
+        // A refusal here would leave the issue unrecorded and unreconciled: the marker lookup on Check again finds it.
+        const recorded = (yield* readPr(project, n, ports.store).pipe(Effect.mapError(failedAt('create'))))?.prFixes[
+          target
+        ]?.issue
+        if (recorded == null)
+          return yield* Effect.fail({
+            step: 'create',
+            error: new Error(`issue #${issue} was created and not recorded`),
+          })
+      }),
+    )
+    yield* open
+    return ''
+  }).pipe(
+    Effect.catch((failed: unknown) => {
+      const said = (step: 'look' | 'create' | undefined, error: unknown) =>
+        `${step === 'look' ? 'could not look for an existing pr-fix' : 'could not open the pr-fix'}: ${asError(error).message}`
+      return Effect.succeed({
+        retry:
+          typeof failed === 'object' && failed !== null && 'step' in failed && 'error' in failed
+            ? said((failed as { step: 'look' | 'create' }).step, (failed as { error: unknown }).error)
+            : said(undefined, failed),
+      })
+    }),
+  )
 
 /**
  * Reads the project's CI on the PR's head and decides **nothing itself**: `ciVerdict` does (#1339). It runs each time the
  * PR is served — the sweep's `resume` serves every PR In progress on its timer — and answers `again` while the checks
  * run, so there is one append path and one fence (`walkPr`'s target check). A read that fails appends nothing and is
  * read again; a missing permission is `PermissionDenied`, which `walkPr` turns into a wait `denied`.
- * Every CI wait is ended by *check again* (`lingtai pr retry`, #1314): Lingtai never re-runs a workflow.
+ * A red head's failing checks are re-run once through the provider first (0131 §6); a red that stays red, a refused
+ * re-run and a head with nothing to re-run wait on *check again* (`lingtai pr retry`, #1314).
  */
 const ciStep: PrStep = {
   name: 'ci',
@@ -611,10 +847,21 @@ const ciStep: PrStep = {
         // An `api` provider is started by Lingtai; an on-push one is started by the push, and `start` is a no-op.
         if (ci.capabilities.trigger === 'api' && checks.length === 0) yield* ci.start(head)
         const now = yield* Clock.currentTimeMillis
+        const current = yield* readPr(project, n, ports.store)
+        // The head's one re-run (0131 §6): a re-run that started something restarts the clock for this head, a refused one did not.
+        const rerun = current?.ciReruns[target]
+        const rerunAt = rerun !== undefined && rerun.refused === null ? rerun.at : undefined
         const verdict = ciVerdict({
-          checks,
+          // `ciVerdict` anchors its timeout on the oldest counted `startedAt`, so a check that survives from before the re-run
+          // must not carry an earlier start into the clock this head was given.
+          checks:
+            rerunAt === undefined
+              ? checks
+              : checks.map((c) =>
+                  c.startedAt !== undefined && c.startedAt < rerunAt ? { ...c, startedAt: rerunAt } : c,
+                ),
           required: settings.required,
-          pushedAt: (yield* readPr(project, n, ports.store))?.pushedAt ?? new Date(now),
+          pushedAt: rerunAt ?? current?.pushedAt ?? new Date(now),
           now: new Date(now),
           timeoutMs: settings.timeoutMs,
         })
@@ -635,6 +882,28 @@ const ciStep: PrStep = {
                 recordPrChecked(project, n, { headSha: target, verdict: 'green', checks: checkRows(checks) }, store),
             } as StepAnswer
           case 'red': {
+            // Once per head the failing checks are re-run through the provider and followed on; **recorded before the
+            // answer**, refused or not, so a sweep never re-runs (or retries a refused re-run) on the same head.
+            let notRerun = rerun?.refused ?? null
+            const names = new Set(verdict.failing.map((f) => f.name))
+            const rerunnable = checks.filter((c) => c.id !== undefined && names.has(c.name))
+            if (rerun === undefined && ci.capabilities.canRerun && ci.rerun !== undefined && rerunnable.length > 0) {
+              const sent = [...new Set(rerunnable.map((c) => c.name))]
+              const result = yield* Effect.result(ci.rerun(rerunnable))
+              if (Result.isSuccess(result)) {
+                yield* recordPrCiRerun(project, n, { headSha: target, checks: sent }, ports.store)
+                return { kind: 'again' } as StepAnswer
+              }
+              notRerun = asError(result.failure).message
+              yield* recordPrCiRerun(project, n, { headSha: target, checks: sent, refused: notRerun }, ports.store)
+            }
+            // Once per head, **before the red is recorded and the wait answers**: the state's `failureRead` says it was read,
+            // so a later sweep or a restart calls `failureOf` no more. The step never fails because a read did.
+            if (current?.failureRead?.headSha !== target) {
+              const failingChecks = checks.filter((c) => isFailing(c, verdict.failing))
+              const rows = yield* readFailures(failingChecks, ci.failureOf?.bind(ci))
+              yield* recordPrCiFailureRead(project, n, { headSha: target, checks: rows }, ports.store)
+            }
             // The verdict is recorded once per head; the wait that follows is `walkPr`'s own record.
             yield* recordPrChecked(
               project,
@@ -646,12 +915,19 @@ const ciStep: PrStep = {
               },
               ports.store,
             )
-            return {
-              kind: 'wait',
-              reason: 'ci-red',
-              detail: `CI failed on ${target.slice(0, 7)}: ${verdict.failing.map(failingLine).join('; ')}`,
-              headSha: target,
-            } as StepAnswer
+            const detail = `CI failed on ${target.slice(0, 7)}: ${verdict.failing.map(failingLine).join('; ')}${
+              notRerun === null ? '' : ` — not re-run: ${notRerun}`
+            }`
+            // Here and not after the wait: a PR that waits is no longer walked, so *Check again* is what comes back to this.
+            const opened = yield* openPrFix({ project, n, target, recipe, github, ports, detail })
+            // A failed look or create still waits on `ci-red`, with the failure in the detail: a PR that is not waiting would
+            // show In progress and offer nobody *Check again*, and a denied create would be retried on every sweep, in silence.
+            // *Check again* (`lingtai pr retry`) walks `ci` again and lands here, where the recorded intent finds an issue
+            // created meanwhile by its marker.
+            if (typeof opened !== 'string')
+              ports.log?.(`pr ${project} PR #${hostNumber}: ${opened.retry}; Check again tries once more`)
+            const opening = typeof opened === 'string' ? opened : ` — no pr-fix opened, ${opened.retry}`
+            return { kind: 'wait', reason: 'ci-red', detail: `${detail}${opening}`, headSha: target } as StepAnswer
           }
           case 'none-started':
             return {
@@ -1153,7 +1429,7 @@ export const servePendingPrs = (
             pr.status === 'in-progress' ||
             pr.pending !== null ||
             pr.fixOwed ||
-            (pr.descriptionOwed && pr.host !== null && isOpen(pr)) ||
+            ((pr.descriptionOwed || boardKnown(ports)) && pr.host !== null && isOpen(pr)) ||
             mergeBackOwed(pr) ||
             catchUpOwed(pr)) &&
           pr.n !== null
@@ -1191,12 +1467,16 @@ const bounded = (ports: PrPorts, ms: number): PrPorts => {
   return {
     ...ports,
     fetch: (project) => within('fetch', ports.fetch(project), () => new Error('the fetch timed out')),
-    // `facts` cannot fail: null is *unknown*, which is what a read that never answered is.
+    // `facts` cannot fail: null is *unknown*, which is what a read that never answered is. Its acceptance is `'unread'`
+    // and not absent: absent is *nothing known*, and a description rendered from it would strip a warning the PR shows.
     facts: (project, tickets) =>
       ports.facts(project, tickets).pipe(
         Effect.timeoutOrElse({
           duration: ms,
-          orElse: () => Effect.succeed(tickets.map((ticket) => ({ ticket, open: null, spend: null }))),
+          orElse: () =>
+            Effect.succeed(
+              tickets.map((ticket) => ({ ticket, open: null, spend: null, acceptance: 'unread' as const })),
+            ),
         }),
       ),
     // A push is a write and is waited for; every other `git` against the remote is a read (`ls-remote`).
@@ -1229,6 +1509,9 @@ const bounded = (ports: PrPorts, ms: number): PrPorts => {
           ...github,
           findOpenPull: (head) =>
             within('findOpenPull', github.findOpenPull(head), () => new GitHubFailed(0, 'pulls', 'timed out')),
+          // A look for an issue is a read; the create beside it is a write and is waited for, as a push is.
+          listIssuesSince: (since) =>
+            within('listIssuesSince', github.listIssuesSince(since), () => new GitHubFailed(0, 'issues', 'timed out')),
           getPull: (number) =>
             within('getPull', github.getPull(number), () => new GitHubFailed(0, `pulls/${number}`, 'timed out')),
           checkRunsAt: (sha) =>

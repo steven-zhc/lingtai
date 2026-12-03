@@ -31,6 +31,7 @@ import {
  */
 import { githubInitSteps, hereSteps, localInitSteps } from '../src/next-steps.ts'
 import { type NextStep, renderNextBlock, renderNextLine, stripColour } from '../src/output.ts'
+import { fakeDiscussAgents } from '../test/discuss-fakes.ts'
 import { liftPort } from '../test/first-project-world.ts'
 import { flagsFromArgv } from '../test/flags.ts'
 import { type InitTestWorld, type PromiseInitWorld, liftInitWorld, signalPort } from '../test/init-world.ts'
@@ -957,6 +958,7 @@ describe('lingtai init --github <owner>/<repo> runs the path lingtai add runs (#
       deps: {
         check: () => Effect.succeed(null),
         auth: () => 'gh',
+        discussAgents: fakeDiscussAgents(),
         interactive: () => true,
         ghAccess: () => Effect.succeed({ login: 'sam', defaultBranch: 'main' }),
         picker: () => Effect.succeed({ installations: [], installUrl: null }),

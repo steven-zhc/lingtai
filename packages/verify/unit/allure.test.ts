@@ -1,0 +1,132 @@
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import { type UseCaseOutcome, fsResultWriter, prepareResultsDir, toAllure } from '../src/index.ts'
+
+const outcome: UseCaseOutcome = {
+  name: 'UC1',
+  line: 3,
+  status: 'failed',
+  message: 'got "a", want = "b"',
+  trace: new Uint8Array([1, 2]),
+  start: 1,
+  stop: 5,
+  steps: [
+    {
+      line: 4,
+      name: 'do: open /x',
+      status: 'passed',
+      message: null,
+      screenshot: new Uint8Array([3]),
+      start: 1,
+      stop: 2,
+    },
+    {
+      line: 5,
+      name: 'look: x',
+      status: 'skipped',
+      message: 'not run before #1642',
+      screenshot: null,
+      start: 2,
+      stop: 2,
+    },
+  ],
+}
+
+describe('toAllure', () => {
+  it('is one result with a step per line, a screenshot per step that ran, and the trace', () => {
+    let n = 0
+    const { result, files } = toAllure(outcome, 'e2e/a.md', () => `id${++n}`)
+    expect(result.steps).toHaveLength(2)
+    expect(result.steps[0]!.attachments[0]).toMatchObject({ source: 'id1-attachment.png', type: 'image/png' })
+    expect(result.steps[1]!.attachments).toEqual([])
+    expect(result.attachments[0]).toMatchObject({ name: 'trace.zip', type: 'application/zip' })
+    expect(result.statusDetails).toEqual({ message: 'got "a", want = "b"' })
+    expect(files.map((f) => f.name).sort()).toEqual(['id1-attachment.png', 'id2-result.json', 'id3-attachment.zip'])
+  })
+  it('keeps one historyId per script and use case, so repeated runs line up', () => {
+    const a = toAllure(outcome, 'e2e/a.md', () => 'x').result.historyId
+    expect(toAllure(outcome, 'e2e/a.md', () => 'y').result.historyId).toBe(a)
+    expect(toAllure(outcome, 'e2e/b.md', () => 'y').result.historyId).not.toBe(a)
+  })
+})
+
+describe('a look: step', () => {
+  const looked: UseCaseOutcome = {
+    ...outcome,
+    status: 'passed',
+    message: null,
+    trace: null,
+    steps: [
+      {
+        line: 5,
+        name: 'look: x',
+        status: 'passed',
+        message: null,
+        screenshot: null,
+        look: {
+          verdict: 'NO',
+          reason: 'it is plain',
+          model: 'sonnet',
+          screenshotPath: '/res/shot-attachment.png',
+          screenshotSource: 'shot-attachment.png',
+        },
+        start: 1,
+        stop: 2,
+      },
+    ],
+  }
+  it('is passed, with the screenshot by its source and the verdict and reason as text, and writes no second PNG', () => {
+    let n = 0
+    const { result, files } = toAllure(looked, 'e2e/a.md', () => `id${++n}`)
+    expect(result.status).toBe('passed')
+    const step = result.steps[0]!
+    expect(step.status).toBe('passed')
+    expect(step.attachments).toEqual([
+      { name: 'screenshot', source: 'shot-attachment.png', type: 'image/png' },
+      { name: 'verdict', source: 'id1-attachment.txt', type: 'text/plain' },
+      { name: 'reason', source: 'id2-attachment.txt', type: 'text/plain' },
+    ])
+    const names = files.map((f) => f.name)
+    expect(names).not.toContain('shot-attachment.png')
+    expect(names.some((f) => f.endsWith('.png'))).toBe(false)
+    expect(files.find((f) => f.name === 'id1-attachment.txt')!.content).toBe('NO')
+    expect(files.find((f) => f.name === 'id2-attachment.txt')!.content).toBe('it is plain')
+  })
+})
+
+describe('the results directory', () => {
+  it('is written to, and refused once it holds results', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'verify-allure-'))
+    try {
+      const results = await Effect.runPromise(prepareResultsDir(dir))
+      await Effect.runPromise(fsResultWriter(results, 'e2e/a.md')(outcome))
+      expect((await readdir(results)).length).toBe(3)
+      const json = (await readdir(results)).find((f) => f.endsWith('-result.json'))!
+      expect(JSON.parse(await readFile(join(results, json), 'utf8')).name).toBe('UC1')
+      await expect(Effect.runPromise(prepareResultsDir(dir))).rejects.toThrow()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('toAllure, what the board draws (#1651)', () => {
+  it('writes each step’s script line and the element a failed check read from, and the use case’s line', () => {
+    const o: UseCaseOutcome = {
+      ...outcome,
+      steps: [{ ...outcome.steps[0]!, readFrom: 'heading "Open"' }, { ...outcome.steps[1]! }],
+    }
+    const { result } = toAllure(o, 'x.uc', () => 'id')
+    expect(result.parameters).toEqual([{ name: 'line', value: '3' }])
+    expect(result.steps?.[0]?.parameters).toEqual([
+      { name: 'line', value: '4' },
+      { name: 'read from', value: 'heading "Open"' },
+    ])
+    expect(result.steps?.[1]?.parameters).toEqual([{ name: 'line', value: '5' }])
+  })
+})

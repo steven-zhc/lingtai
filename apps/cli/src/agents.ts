@@ -205,6 +205,33 @@ export function askReviewer(
   })
 }
 
+/** Which agent answers when a ticket is discussed: a runtime a discussion can run on (#1616). Never `none`: nothing usable asks nothing. */
+export function askDiscuss(
+  world: QuestionWorld,
+  at: {
+    given: string | null
+    offered: readonly string[]
+    current: string | null
+    fallback?: string | undefined
+    validate: Validate
+    kept?: string | undefined
+  },
+): Effect.Effect<Answered, unknown> {
+  const choiceList = at.offered.join(', ')
+  return questionEffect(world, {
+    name: 'which agent answers when a ticket is discussed',
+    flag: `--discuss <${choiceList}>`,
+    given: at.given,
+    prompt: `which agent answers when a ticket is discussed (${choiceList})`,
+    offer: [...at.offered, ...(at.current !== null && !at.offered.includes(at.current) ? [at.current] : [])],
+    current: at.current,
+    ...(at.fallback === undefined ? {} : { fallback: at.fallback }),
+    detected: null,
+    validate: at.validate,
+    kept: at.kept,
+  })
+}
+
 /** Which model the writer runs on. */
 export function askWriterModel(
   world: QuestionWorld,

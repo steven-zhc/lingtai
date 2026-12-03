@@ -202,7 +202,9 @@ jobs:
           cat events-changed.md
       - name: Tickets landed
         # The merge lane lands without a pull request, so GitHub's generated
-        # notes miss it (#776). `git log` runs here so a failure fails the step
+        # notes miss it (#776). The log reads every merge in the range, because
+        # a team project's landings reach `main` behind a PR merge's second
+        # parent; the subject pattern keeps the other merges out. `git log` runs here so a failure fails the step
         # under -e before the script runs; with no previous release the range
         # would be `..<tag>`, a different range, so it is skipped.
         env:
@@ -210,19 +212,20 @@ jobs:
           PREV: ${{ steps.prev.outputs.tag }}
         run: |
           if [ -n "$PREV" ]; then
-            git log --first-parent --merges --format=%s "$PREV..${{ github.ref_name }}" > landings.txt
+            git log --merges --format=%s "$PREV..${{ github.ref_name }}" > landings.txt
           fi
           node apps/release/src/tickets-changed.ts "${{ github.repository }}" "${{ github.ref_name }}" ${PREV:+landings.txt "$PREV"} > tickets-changed.md
           cat tickets-changed.md
       - name: Decisions changed
-        # ADR commits (`NNNN: …`) land directly on the first-parent line; the
-        # ones inside an agent branch are already in the tickets section (#777).
+        # The log reads every non-merge commit in the range, because a team
+        # project's ADR commits (`NNNN: …`) reach `main` behind a PR merge's
+        # second parent (#777, #1624).
         # `git` runs here so a failure fails the step; the script reads files.
         env:
           PREV: ${{ steps.prev.outputs.tag }}
         run: |
           if [ -n "$PREV" ]; then
-            git log --first-parent --no-merges --format=%s "$PREV..${{ github.ref_name }}" > decision-commits.txt
+            git log --no-merges --format=%s "$PREV..${{ github.ref_name }}" > decision-commits.txt
             git ls-tree --name-only "${{ github.ref_name }}" doc/decisions/ > decision-files.txt
           fi
           node apps/release/src/decisions-changed.ts "${{ github.repository }}" "${{ github.ref_name }}" ${PREV:+decision-commits.txt decision-files.txt "$PREV"} > decisions-changed.md

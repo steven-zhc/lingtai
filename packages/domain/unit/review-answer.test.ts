@@ -6,6 +6,7 @@
  * an optional property and refuses a schema without `additionalProperties:
  * false` at every object level, so a change to `ReviewAnswer` that loses
  * either is a schema that fails at request time rather than at `pnpm test`.
+ * The strictness itself is walked by `conductor/unit/answer-schemas.test.ts`; what stays here is which keys.
  */
 import { describe, expect, it } from 'vitest'
 
@@ -25,10 +26,6 @@ describe('REVIEW_ANSWER_JSON_SCHEMA', () => {
     expect(REVIEW_ANSWER_JSON_SCHEMA.required).toHaveLength(3)
   })
 
-  it('refuses an unknown key at the top level', () => {
-    expect(REVIEW_ANSWER_JSON_SCHEMA.additionalProperties).toBe(false)
-  })
-
   const findingSchema = () => {
     const findings = REVIEW_ANSWER_JSON_SCHEMA.properties as Record<string, unknown>
     const array = findings.findings as Record<string, unknown>
@@ -41,10 +38,6 @@ describe('REVIEW_ANSWER_JSON_SCHEMA', () => {
       expect.arrayContaining(['file', 'line', 'claim', 'failureScenario', 'severity', 'class', 'reachableBecause']),
     )
     expect(finding.required).toHaveLength(7)
-  })
-
-  it('refuses an unknown key on a finding', () => {
-    expect(findingSchema().additionalProperties).toBe(false)
   })
 
   it("admits null on a finding's line, rather than refusing it", () => {

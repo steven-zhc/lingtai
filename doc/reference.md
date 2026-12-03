@@ -142,10 +142,10 @@ are not — one per work item, attempt, lane and project, forever.
 | Prefix | One per | State | Event types |
 |---|---|---|---|
 | `ticket-` | issue, `ticket-{project}-{issue}` | [TicketState](glossary.md#the-log-and-its-states) | [TicketDiscovered](events.json#TicketDiscovered), [TicketClaimed](events.json#TicketClaimed), [TicketContinued](events.json#TicketContinued), [TicketReleased](events.json#TicketReleased), [WaitStarted](events.json#WaitStarted), [WaitResolved](events.json#WaitResolved), [TicketSplit](events.json#TicketSplit), [SplitStarted](events.json#SplitStarted), [SplitChildWritten](events.json#SplitChildWritten), [SplitLinkWritten](events.json#SplitLinkWritten), [SplitFailed](events.json#SplitFailed), [TicketLinked](events.json#TicketLinked) *(retired)*, [TicketLanded](events.json#TicketLanded), [TicketSatisfied](events.json#TicketSatisfied), [TicketClosed](events.json#TicketClosed), [DispatchRefused](events.json#DispatchRefused), [RunSpent](events.json#RunSpent), [EndActionsResolved](events.json#EndActionsResolved), [IssueUpdated](events.json#IssueUpdated), [IssueUpdateFailed](events.json#IssueUpdateFailed), [DiscussionHeld](events.json#DiscussionHeld), [PromptEdited](events.json#PromptEdited), [TriageStarted](events.json#TriageStarted), [WaitTriaged](events.json#WaitTriaged) |
-| `pass-` | attempt, `pass-…` | [AttemptState](glossary.md#the-log-and-its-states) | [RunStarted](events.json#RunStarted), [RunPrompted](events.json#RunPrompted), [RunTouchedFile](events.json#RunTouchedFile), [RunContextExhausted](events.json#RunContextExhausted), [RunAwaitingInput](events.json#RunAwaitingInput), [RunProducedDiff](events.json#RunProducedDiff), [RunRefsPublished](events.json#RunRefsPublished), [RunKeptUncommitted](events.json#RunKeptUncommitted), [RunAppliedKeptWork](events.json#RunAppliedKeptWork) *(retired)*, [RunProposedCompletion](events.json#RunProposedCompletion), [RunFinished](events.json#RunFinished), [SandboxBoundaryRecorded](events.json#SandboxBoundaryRecorded), [SandboxConnectionsRefused](events.json#SandboxConnectionsRefused), [RunFailed](events.json#RunFailed), [RunSpent](events.json#RunSpent), [StepsResolved](events.json#StepsResolved), [StepStarted](events.json#StepStarted), [StepEnded](events.json#StepEnded), [MergeLaneWaited](events.json#MergeLaneWaited), [PassRouted](events.json#PassRouted) *(retired)*, [ProposalRouted](events.json#ProposalRouted), [StepRerunInPlace](events.json#StepRerunInPlace) *(retired)*, [StepRedone](events.json#StepRedone) |
+| `pass-` | attempt, `pass-…` | [AttemptState](glossary.md#the-log-and-its-states) | [RunStarted](events.json#RunStarted), [RunPrompted](events.json#RunPrompted), [RunTouchedFile](events.json#RunTouchedFile), [RunContextExhausted](events.json#RunContextExhausted), [RunAwaitingInput](events.json#RunAwaitingInput), [RunProducedDiff](events.json#RunProducedDiff), [RunRefsPublished](events.json#RunRefsPublished), [RunKeptUncommitted](events.json#RunKeptUncommitted), [RunAppliedKeptWork](events.json#RunAppliedKeptWork) *(retired)*, [RunProposedCompletion](events.json#RunProposedCompletion), [RunFinished](events.json#RunFinished), [SandboxBoundaryRecorded](events.json#SandboxBoundaryRecorded), [SandboxConnectionsRefused](events.json#SandboxConnectionsRefused), [RunFailed](events.json#RunFailed), [RunSpent](events.json#RunSpent), [StepsResolved](events.json#StepsResolved), [StepStarted](events.json#StepStarted), [StepEnded](events.json#StepEnded), [MergeLaneWaited](events.json#MergeLaneWaited), [PassRouted](events.json#PassRouted) *(retired)*, [ProposalRouted](events.json#ProposalRouted), [StepRerunInPlace](events.json#StepRerunInPlace) *(retired)*, [StepRedone](events.json#StepRedone), [AcceptanceModeDecided](events.json#AcceptanceModeDecided), [AcceptanceLooked](events.json#AcceptanceLooked) |
 | `int-` | base branch, `int-{project}-{base}` | [IntegrationState](glossary.md#the-log-and-its-states) | [IntegrationAttempted](events.json#IntegrationAttempted), [IntegrationRefused](events.json#IntegrationRefused), [IntegrationSucceeded](events.json#IntegrationSucceeded), [BaseChecked](events.json#BaseChecked), [BaseFixProposed](events.json#BaseFixProposed) |
 | `prj-` | repository, `prj-{project}` | [ProjectState](glossary.md#the-log-and-its-states) | [ProjectOnboardingStarted](events.json#ProjectOnboardingStarted) *(retired)*, [ProjectConfigured](events.json#ProjectConfigured), [ProjectRecipeChanged](events.json#ProjectRecipeChanged), [ProjectSandboxObserved](events.json#ProjectSandboxObserved), [ProjectRefused](events.json#ProjectRefused), [ProjectRecovered](events.json#ProjectRecovered), [ProjectPaused](events.json#ProjectPaused), [ProjectResumed](events.json#ProjectResumed), [ProjectPrNumbered](events.json#ProjectPrNumbered), [ProjectPrHosted](events.json#ProjectPrHosted) |
-| `pr-` | PR, `pr-{project}-{n}` | [PrState](glossary.md#the-log-and-its-states) | [RunPrompted](events.json#RunPrompted), [RunSpent](events.json#RunSpent), [StepEnded](events.json#StepEnded), [PrDraftTicketAdded](events.json#PrDraftTicketAdded), [PrSubmitRequested](events.json#PrSubmitRequested), [PrSubmitRefused](events.json#PrSubmitRefused), [PrInProgress](events.json#PrInProgress), [PrFixLanded](events.json#PrFixLanded), [PrStepDone](events.json#PrStepDone), [PrWaiting](events.json#PrWaiting), [PrPushed](events.json#PrPushed), [PrDraftOpened](events.json#PrDraftOpened), [PrCiSkipped](events.json#PrCiSkipped), [PrCiFollowing](events.json#PrCiFollowing), [PrChecked](events.json#PrChecked), [PrOpened](events.json#PrOpened), [BranchSynced](events.json#BranchSynced), [PrOutsideMerged](events.json#PrOutsideMerged), [PrMergedBack](events.json#PrMergedBack), [PrMergeBackFailed](events.json#PrMergeBackFailed), [PrCaughtUp](events.json#PrCaughtUp), [PrCatchUpFailed](events.json#PrCatchUpFailed), [SyncRoundStarted](events.json#SyncRoundStarted), [SyncRoundRefused](events.json#SyncRoundRefused), [PrMerged](events.json#PrMerged), [PrClosed](events.json#PrClosed), [PrRoundsGranted](events.json#PrRoundsGranted), [PrRetryRequested](events.json#PrRetryRequested), [PrHeadAdopted](events.json#PrHeadAdopted), [PrBackRequested](events.json#PrBackRequested), [PrSummaryWritten](events.json#PrSummaryWritten), [PrSummaryNotWritten](events.json#PrSummaryNotWritten), [PrSummaryEdited](events.json#PrSummaryEdited), [PrDescriptionPushed](events.json#PrDescriptionPushed) |
+| `pr-` | PR, `pr-{project}-{n}` | [PrState](glossary.md#the-log-and-its-states) | [RunPrompted](events.json#RunPrompted), [RunSpent](events.json#RunSpent), [StepEnded](events.json#StepEnded), [PrDraftTicketAdded](events.json#PrDraftTicketAdded), [PrSubmitRequested](events.json#PrSubmitRequested), [PrSubmitRefused](events.json#PrSubmitRefused), [PrInProgress](events.json#PrInProgress), [PrFixLanded](events.json#PrFixLanded), [PrStepDone](events.json#PrStepDone), [PrWaiting](events.json#PrWaiting), [PrPushed](events.json#PrPushed), [PrDraftOpened](events.json#PrDraftOpened), [PrCiSkipped](events.json#PrCiSkipped), [PrCiFollowing](events.json#PrCiFollowing), [PrChecked](events.json#PrChecked), [PrCiRerun](events.json#PrCiRerun), [PrCiFailureRead](events.json#PrCiFailureRead), [PrFixOpening](events.json#PrFixOpening), [PrFixOpened](events.json#PrFixOpened), [PrOpened](events.json#PrOpened), [BranchSynced](events.json#BranchSynced), [PrOutsideMerged](events.json#PrOutsideMerged), [PrMergedBack](events.json#PrMergedBack), [PrMergeBackFailed](events.json#PrMergeBackFailed), [PrCaughtUp](events.json#PrCaughtUp), [PrCatchUpFailed](events.json#PrCatchUpFailed), [SyncRoundStarted](events.json#SyncRoundStarted), [SyncRoundRefused](events.json#SyncRoundRefused), [PrMerged](events.json#PrMerged), [PrClosed](events.json#PrClosed), [PrRoundsGranted](events.json#PrRoundsGranted), [PrRetryRequested](events.json#PrRetryRequested), [PrHeadAdopted](events.json#PrHeadAdopted), [PrBackRequested](events.json#PrBackRequested), [PrSummaryWritten](events.json#PrSummaryWritten), [PrSummaryNotWritten](events.json#PrSummaryNotWritten), [PrSummaryEdited](events.json#PrSummaryEdited), [PrDescriptionPushed](events.json#PrDescriptionPushed) |
 | `ctl-` | control stream: `ctl-conductor` (one per machine) and `ctl-github-app` | [ControlState](glossary.md#the-log-and-its-states) (`ctl-conductor`); none for `ctl-github-app` | [ConductorPaused](events.json#ConductorPaused), [ConductorResumed](events.json#ConductorResumed), [DayCeilingReached](events.json#DayCeilingReached), [DayCeilingLifted](events.json#DayCeilingLifted), [ConductorShutdownRequested](events.json#ConductorShutdownRequested), [ConductorStarted](events.json#ConductorStarted), [ConductorShutdownWithdrawn](events.json#ConductorShutdownWithdrawn) *(retired)*, [QueueChanged](events.json#QueueChanged), [RunRequested](events.json#RunRequested), [ContinueRequested](events.json#ContinueRequested), [DiscussionRequested](events.json#DiscussionRequested), [Reconciled](events.json#Reconciled), [GitHubAppCreated](events.json#GitHubAppCreated) |
 | `chat-` | discussion, `chat-…` | [ChatState](glossary.md#the-log-and-its-states) | [RunSpent](events.json#RunSpent), [DiscussionAsked](events.json#DiscussionAsked), [DiscussionAnswered](events.json#DiscussionAnswered) |
 | `ext-` | extension, `ext-subscribers` (the only one so far) | none | [PluginFailed](events.json#PluginFailed) |
@@ -323,6 +323,57 @@ Checked when the recipe resolves, in `packages/recipe/src/sandbox.ts` and
   value (`packages/recipe/src/resolve.ts:295-305`): `tier: sandboxed` becomes
   `sandbox: { enabled: true, required: true }`, and `tier: guarded` or
   `tier: open` is deleted. Lingtai does not rewrite the file.
+
+### where a script runs — `verify`, the recipe's
+
+Checked when the recipe resolves, in `packages/recipe/src/verify-block.ts`
+([ADR 0132](decisions/0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §1 and §6). **Optional, and
+nothing in it is defaulted by the schema**, so a recipe without the block keeps the `configHash` it had;
+`verifyOf` in `settings.ts` supplies the defaults.
+
+| key | meaning | default |
+|---|---|---|
+| `scripts` | where a ticket's script lives; a relative path, no `..`, and it must contain `{{issue}}` | `e2e/tickets/{{issue}}.md` |
+| `example` | the example script, a relative path | `e2e/example.md` |
+| `environments.<name>` | where a script runs | none |
+
+An environment holds `runs-on` (only `local` until 0.18), `run` (only `ai` until 0.18), `workdir` (relative to
+the checkout's top level, default `.`), `env` (one-off values), `setup`, `start`, `ready` (an http URL), `seed`
+(a path in the repository, run as `<path> <name> '<json>'`, so it must be executable) and `timeout` (default
+`120s`, for `setup` and for `ready`).
+
+This repository's own, in the conducting recipe:
+
+```yaml
+verify:
+  environments:
+    web:
+      runs-on: local
+      run: ai
+      env:
+        LINGTAI_HOME: '{tmp}/home'
+        LINGTAI_BOARD_PORT: '{port}'
+        LINGTAI_BOARD_HOST: 127.0.0.1
+        NEXT_TELEMETRY_DISABLED: '1'
+      setup: pnpm e2e:init
+      start: pnpm --filter @lingtai/board dev
+      ready: http://127.0.0.1:{port}/
+      seed: e2e/env/seed/index.ts
+      timeout: 180s # the board's first start on a tree with no `.next` took 61 s
+```
+
+- `lingtai verify run <script> --env <name>` gives the run a fresh `{tmp}` directory and a free `{port}`,
+  expanded in `env` values, `setup`, `start` and `ready` (any other `{…}` is shell text), runs `setup`, starts
+  `start` in a process group of its own, waits for `ready` to answer, runs, and stops the group: `SIGTERM`,
+  five seconds, `SIGKILL`. The base is the origin of `ready`.
+- The process sees `PATH HOME TMPDIR LANG USER LOGNAME` and the declared `env` — never this process's own
+  environment. **An `env` value that reads a `LINGTAI_*` variable (`$LINGTAI_X`, `${LINGTAI_X}`) is refused**;
+  a key that starts with `LINGTAI_` is fine, it is a one-off value for the application.
+- `setup` failing, `start` exiting, or `ready` not answering is an *environment failure*: exit 2, the step and
+  the last 40 lines of its output, never red. The whole log is `<out>/environment.log`.
+- A group member that outlives the stop is named; so is a `{port}` that cannot be bound again. `{tmp}` is
+  removed unless `--keep`.
+- Stopped on a red, a failure, a defect and Ctrl+C. **A `SIGKILL` of the CLI itself cannot be covered.**
 
 ### what a run is given — `runtime.budget`, the recipe's
 
@@ -1102,7 +1153,7 @@ failure, not a number nobody was watching.
 | `apps/cli/src/source.ts` | `work-items` ×1 |
 | `apps/site/src/app/snapshot-board.tsx` | `work-items` ×1 |
 | `packages/conductor/src/discuss.ts` | `work-item` ×2 |
-| `packages/conductor/src/run-attempt.ts` | `work-item` ×1 |
+| `packages/conductor/src/step-outcome.ts` | `work-item` ×1 |
 | `packages/conductor/src/ticket-store.ts` | `work-items` ×1 |
 | `packages/domain/src/action.ts` | `work-item` ×1 |
 | `packages/domain/src/attempt-next.ts` | `work-item` ×2 |
@@ -1142,10 +1193,10 @@ English one, there is a row to put it in and three numbers that must agree.
 | file | token | of which English | the sentence |
 |---|---|---|---|
 
-## gate action — 14 keys, of which 4 produce a verdict
+## gate action — 16 keys, of which 5 produce a verdict
 
 What runs at a point. Source: `PLUGINS` and `kindOfAction` in
-`packages/recipe/src/recipe.ts`, each of the fourteen declared with
+`packages/recipe/src/recipe.ts`, each of the sixteen declared with
 `definePlugin` from `plugin.ts`.
 
 **Each one owns its schema and validates its own fields**
@@ -1163,7 +1214,7 @@ that stopped at the first bad field would make a person fix one thing per
 attempt, which is [#222](https://github.com/steven-zhc/lingtai/issues/222)'s
 lesson about the build step applied to configuration.
 
-A field may be marked `no_log`, and **none of the fourteen is today**: every field
+A field may be marked `no_log`, and **none of the sixteen is today**: every field
 they have is a name, a command, a prompt, a runtime, a model, a glob, a path, a
 branch, a strategy, a label, a flag,
 a severity or a GitHub login — and a login is not a credential, which is the distinction
@@ -1205,8 +1256,10 @@ written as a stand-in.
 | `worktree:` | — it cuts the branch the attempt owns, at `admit`, and reports the head the rest of the attempt is judged against. Two fields: `base`, which is the branch the work is cut from and lands on, and `submodules`, which is **required** — a block that named only the base would take `false` from a schema and override `repo.submodules` in silence | the mirror, and the cut (`provisionWorktree`), which the conductor hands it |
 | `merge:` | — it lands that branch. **`merge` reads it** (`#270`): one field, `strategy`, whose enum has one legal value because `integrate.ts` offers one, and the step reports the lane's own `reason` and decides nothing. **A legal list is checks, then the lane** — `merge: [{name: smoke, run: pnpm smoke}, {name: land it, merge: {strategy: merge-commit}}]`, and the lane alone is legal too. Both ways of getting it wrong are refused when the recipe resolves (0065 §8): anything written *after* a lane would run on a change already on the base, and a step written with checks and **no** lane would pass having landed nothing — releasing the ticket and buying a second agent for the same diff. `merge: []` is neither of those, so it resolves — and **it still merges**: the conductor sees an empty list and an omitted key as the same thing, so the default lane runs (`conduct.ts`'s `defaultsAt`, and `conduct-a-whole-attempt.test.ts`'s *lands onto main with `merge: []`*). 0065 §6's *`[]` runs nothing* is decided and not built, so an empty `merge:` is **not** the way to stop landing unattended — that is a `human:` at `proposed:` | the mirror, and the `base` it is *handed* |
 | `queue:` | — it picks which ticket is taken, and whether this machine may take it. **`claim` reads it** (`#269`): four fields, `kinds` `exclude` `backoff` `assignee`, all four of which are `source:`'s own (`source.assignee` since #1356) — and **all four are required**, because a block naming only its kinds would replace the other three in silence (`submodules`' rule on `worktree:`). One entry per step — a second `queue:` is refused by name, because the pipeline stops at the first action that did *not* pass and so two would read as *both must agree* rather than *first wins*. `backoff` rides on the block without being read here: it is the **queue turn**'s field, and that turn runs before an attempt exists to have steps | a GitHub client, the labels its `kinds` names, and for `assignee` this machine's login |
-| `judge:` | — it says which step is next when something refuses. **`proposed` reads it** (`#274`): one entry per `when:`, and the router takes the one whose direction matches | the set of steps the workflow offers it, and for nine of the fourteen directions an agent — `red` and `verify-failed` are answered by the `same-worktree` built-in and `base-moved` by `merge-the-base` (#593), which spend nothing, `already-done` is a rule's move (`check-done`, #1251: `review` checks the implementer's evidence at the base) and never asks a judge, and `sandbox-refused` is never judged at all (#1157): allowing a host or installing the sandbox is the operator's, so a `judge:` at it is refused when the recipe resolves. **The other nine cost a run each time they arrive**, and only where you declare a runtime for them — `#471`'s seven included, since `#472` wires `nextOf` to propose all of them: declare nothing and they reach a person, free, as they always did; declare one and it is asked every time the direction arrives. See §`judge:` below |
+| `judge:` | — it says which step is next when something refuses. **`proposed` reads it** (`#274`): one entry per `when:`, and the router takes the one whose direction matches | the set of steps the workflow offers it, and for nine of the fifteen directions an agent — `red` and `verify-failed` are answered by the `same-worktree` built-in and `base-moved` by `merge-the-base` (#593), which spend nothing, `already-done` is a rule's move (`check-done`, #1251: `review` checks the implementer's evidence at the base) and never asks a judge, `sandbox-refused` is never judged at all (#1157): allowing a host or installing the sandbox is the operator's, so a `judge:` at it is refused when the recipe resolves, and `environment` (#1648) is the same for the environment a `verify:` ran its script in. **The other nine cost a run each time they arrive**, and only where you declare a runtime for them — `#471`'s seven included, since `#472` wires `nextOf` to propose all of them: declare nothing and they reach a person, free, as they always did; declare one and it is asked every time the direction arrives. See §`judge:` below |
 | `backlog:` | — it says what a severity costs: at or below the bar a finding is filed and buys no round. No step reads it yet | nothing, and that is the reading to budget from — filing spends no agent |
+| `verify:` | — it runs the ticket's acceptance script in a named environment at `build`: green passes, red buys a fix round, and an environment that did not work goes to a person with no round bought | one environment name, a key of `verify.environments`; the script is the ticket's and is not the fixer's to change | what the model calls inside the script cost, billed one `RunSpent` per call, and a red is run once more in a fresh environment before it refuses |
+| `acceptance:` | — it has an agent write the ticket's acceptance script from its body, parses it, and commits it alone at `verify.scripts`, at `design` (0132 §7, `#1646`). It never returns a design: the drafter's is what `implement` is briefed with. A script a person already wrote is kept and no agent runs | a `verify:` block in the recipe, and the runtime it names |
 
 **`agent:` is the one key that changed meaning rather than arriving** (`#245`,
 [0063](decisions-archive/0063-every-setting-is-the-recipes.md) §2). It carried the

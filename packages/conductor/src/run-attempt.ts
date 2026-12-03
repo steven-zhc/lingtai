@@ -105,6 +105,7 @@ import {
   decideRoute,
   disputedOf,
   nextOf,
+  fixRoundsLeft,
   offerFor,
   redoAgentFailed,
   reviewSummaryOf,
@@ -142,7 +143,7 @@ import { causeBoundsFor, ceilingOf, routedVisit, replyFor } from './proposed-rou
 // than over a step's actions — two functions with one name would be exactly
 // the collision #466's own header warns against (`step-outcome.ts`'s own doc
 // comment).
-import { outcomeOf as stepOutcomeOf } from './step-outcome.ts'
+import { outcomeOf as stepOutcomeOf, REQUEUE_THIS_ITEM } from './step-outcome.ts'
 
 // ------------------------------------------------------- the ten, as data ----
 
@@ -478,6 +479,8 @@ export interface StepNeverRan extends LeftTheTreeAt {
   /** The runtime that was dispatched and met the wall (#1011); `at` is the action's name, or the judge's runtime. */
   readonly runtime: RuntimeId
   readonly detail: string
+  /** The wall is this project's (a pause, the day's ceiling) and not the account's: nothing is locked for it (#1648). */
+  readonly projectLocked?: true
 }
 
 /**
@@ -1734,6 +1737,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       ...options.context,
       onSha,
       round: roundsSpent,
+      // The same count `offerFor` decides on (#1658): `verify` on a `brief` ticket lands only when it is zero.
+      fixRoundsLeft: fixRoundsLeft({ refusalFixes: roundLimit }, { rounds: roundsSpent - personRounds }),
       conflictRound: conflictRoundsSpent,
       recheck,
       ...(landedOnBase === null ? {} : { landedOnBase }),
@@ -2903,7 +2908,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
     const settled: AttemptEnd =
       end ??
       (landed === null
-        ? { _tag: 'Requeued', cause: { _tag: 'NeverStarted', scope: 'work-item' } }
+        ? { _tag: 'Requeued', cause: { _tag: 'NeverStarted', scope: REQUEUE_THIS_ITEM } }
         : { _tag: 'Landed', integrated: landed })
     const outcome = outcomeOf(settled)
     record(
@@ -3421,6 +3426,7 @@ function endingOf(spec: StepSpec, result: PipelineResult): StepReport {
       at: result.neverRanAt.action,
       runtime: result.neverRanAt.runtime,
       detail: result.neverRanAt.detail,
+      ...(result.neverRanAt.projectLocked === undefined ? {} : { projectLocked: result.neverRanAt.projectLocked }),
     }
   }
   // **Asked before did-not-finish, and neither reads a string** (`#296`). The

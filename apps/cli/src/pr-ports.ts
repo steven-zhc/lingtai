@@ -1,5 +1,4 @@
 import { homedir } from 'node:os'
-import { join } from 'node:path'
 
 /**
  * The daemon's ports for serving a PR (0130 §5): the log, the project's recipe, the tickets that may be in the draft,
@@ -7,7 +6,6 @@ import { join } from 'node:path'
  *
  * Every IO is an `Effect` (0101 §6). `packages/conductor/src/pr.ts` is the serve; this is only what it is handed.
  */
-import type { RunSandbox } from '@lingtai/agent'
 import { NO_RUN_LOG, createRuntime, runtimeVersionOfEffect, writeUnhookedSettingsEffect } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
 import {
@@ -15,7 +13,6 @@ import {
   type PrPorts,
   type PrSummarizer,
   buildAt,
-  claudeConfigDirFor,
   decidePassSandbox,
   runtimesOf,
 } from '@lingtai/conductor'
@@ -23,8 +20,8 @@ import { ciProviderFor } from '@lingtai/conductor/ci-providers'
 import { projectClientEffect } from '@lingtai/conductor/filter'
 import { ownerlessClientEffect } from '@lingtai/conductor/ownerless'
 import { currentRecipeEffect } from '@lingtai/conductor/projects'
-import { ticketStream } from '@lingtai/domain'
-import { githubClientAuth, stateDir } from '@lingtai/env'
+import { type AcceptanceNotPassed, acceptanceNotPassedOf, StepEnded, ticketStream } from '@lingtai/domain'
+import { boardHost, boardUrl, githubClientAuth, stateDir } from '@lingtai/env'
 import type { EventStore } from '@lingtai/event-store/store'
 import { createGitHubClient, makeGitHub } from '@lingtai/github'
 import { loadProjectsEffect, readProjectStateEffect } from '@lingtai/project'
@@ -47,6 +44,7 @@ import { standInExcludes } from '@lingtai/sandbox'
 import { Effect } from 'effect'
 
 import { prepare } from './discuss.ts'
+import { runSandboxOf } from './run-sandbox.ts'
 import { processSandbox } from './sandbox.ts'
 import { tracedPorts } from './tracing.ts'
 
@@ -131,6 +129,33 @@ export function livePrPorts(
       }),
     )
   /**
+   * Whether the pass that landed a ticket passed its acceptance without being green (#1658): its last `build`
+   * `StepEnded`, off the pass's own stream, read by `acceptanceNotPassedOf`. Null where the ticket has no pass or no
+   * `build` on record; **`'unread'` where a read fails**, because an unreadable record is never taken as a pass.
+   */
+  const acceptanceOf = (
+    project: string,
+    ticket: string,
+  ): Effect.Effect<readonly AcceptanceNotPassed[] | null | 'unread'> =>
+    Effect.gen(function* () {
+      const claims = yield* Effect.tryPromise({ try: () => store.read(ticketStream(project, ticket)), catch: asError })
+      const runId = claims
+        .filter((e) => e.type === 'TicketClaimed' || e.type === 'TicketContinued')
+        .map((e) => (e.data as { runId?: string }).runId)
+        .filter((id): id is string => typeof id === 'string')
+        .at(-1)
+      if (runId === undefined) return null
+      const events = yield* Effect.tryPromise({ try: () => store.read(runId), catch: asError })
+      let found: AcceptanceNotPassed[] | null = null
+      for (const e of events) {
+        if (e.type !== 'StepEnded') continue
+        const ended = StepEnded.safeParse(e.data)
+        if (!ended.success) return 'unread' as const
+        if (ended.data.outcome.step === 'build') found = acceptanceNotPassedOf(ended.data.outcome)
+      }
+      return found
+    }).pipe(Effect.orElseSucceed(() => 'unread' as const))
+  /**
    * The `pr:` agent (#1318): **no tools**, as a discussion's is — an empty directory and a settings file that denies
    * everything (`prepare`), a runtime built with `tools: 'none'`, and nothing but what it needs to authenticate. Without
    * `locked` no summary run is made, for the reason no conflict round is: it would be new work outside every lock.
@@ -195,31 +220,15 @@ export function livePrPorts(
               // where it must and cannot, and unwrapped where the recipe turned it off or the runtime cannot be wrapped.
               const recipe = yield* recipeOf(project)
               const pass = yield* decidePassSandbox(recipe.sandbox, processSandbox)
-              const decision = invocationDecision(pass.decision, request.runtime)
-              const home = stateDir()
-              const service = pass.service
-              const sandbox: RunSandbox | undefined =
-                decision.kind === 'unsandboxed'
-                  ? undefined
-                  : {
-                      decision:
-                        decision.kind === 'sandboxed'
-                          ? { kind: 'sandboxed', project_additions: decision.project_additions }
-                          : { kind: 'refused', why: decision.why },
-                      project,
-                      mirror: mirrorPathFor(project, home),
-                      cache: join(home, 'cache', project),
-                      worktree: request.cwd,
-                      runDir: claudeConfigDirFor(home, request.runId),
-                      operatorClaudeDir: join(homedir(), '.claude'),
-                      hostHome: homedir(),
-                      codexNamed: runtimesOf(recipe).includes('codex'),
-                      read: [],
-                      wrap: (input) =>
-                        service === undefined
-                          ? Effect.fail({ message: 'no sandbox service in this process' })
-                          : service.wrap(input).pipe(Effect.mapError((e) => ({ message: String(e) }))),
-                    }
+              const sandbox = runSandboxOf(pass, {
+                project,
+                runtime: request.runtime,
+                codexNamed: runtimesOf(recipe).includes('codex'),
+                worktree: request.cwd,
+                runId: request.runId,
+                home: stateDir(),
+                hostHome: homedir(),
+              })
               const outcome = yield* runtime.run({
                 ...(sandbox === undefined ? {} : { sandbox }),
                 runId: request.runId,
@@ -332,6 +341,14 @@ export function livePrPorts(
         }
         return (yield* projectClientEffect(state)).client
       }).pipe(Effect.mapError(asError)),
+    // `boardHost` throws on a `board.host` it cannot read: a screenshot then prints as a path (#1676).
+    board: () => {
+      try {
+        return { host: boardHost(), origin: boardUrl() }
+      } catch {
+        return null
+      }
+    },
     facts: (project, tickets) =>
       Effect.gen(function* () {
         const github = yield* githubOf(project).pipe(Effect.orElseSucceed(() => null))
@@ -349,7 +366,8 @@ export function livePrPorts(
               rows === null || rows.length === 0 || rows.some((r) => r.costUsd === null)
                 ? null
                 : rows.reduce((sum, r) => sum + (r.costUsd ?? 0), 0)
-            return { ticket, open, spend }
+            const acceptance = yield* acceptanceOf(project, ticket)
+            return { ticket, open, spend, acceptance }
           }),
         )
       }),

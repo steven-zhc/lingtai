@@ -468,7 +468,7 @@ export type Judged =
   | { readonly noJudge: true }
   /**
    * **The judge answered, and the machine could not read it** (`#462`,
-   * 0120 §3's `UnreadableReply`) — `chosenIn`'s `null`, carried here rather
+   * 0120 §3's `UnreadableReply`) — `chosenIn`'s `{ unreadable }` (after the one second ask, #1674), carried here rather
    * than reduced into `held(...)`'s `next: 'waiting'` the way every other
    * unreadable answer still is. `named` is the entry's `name:`, for the same
    * reason every other answer here carries it; `raw` is the judge's own
@@ -505,6 +505,11 @@ export type Judged =
  * `#226` rule T2 is held to as well, *a plugin should wrap, not reimplement*.
  */
 export interface AttemptPorts {
+  /**
+   * `admit` — decide the acceptance mode, label the ticket by rule where no label is there, and record it
+   * (#1657). Absent where the recipe has no `verify:` block. It never fails: `admit` cannot refuse.
+   */
+  admitMode?(): Effect.Effect<void>
   /**
    * `end` — **the stream `claim`'s `queue:` action left the pass on**, or null
    * where the pass is about no item.
@@ -707,7 +712,11 @@ export function bodiesFor(ports: AttemptPorts): StepBodies {
      * `REFUSING_STEPS`, so a `failed` verdict here could not become a refusal
      * either.
      */
-    admit: () => Effect.succeed<StepPassed>({ ending: 'passed' }),
+    admit: () =>
+      (ports.admitMode?.() ?? Effect.void).pipe(
+        Effect.catchDefect(() => Effect.void),
+        Effect.as<StepPassed>({ ending: 'passed' }),
+      ),
 
     /**
      * The tree is ready to be worked in — **and this is the one of the six whose

@@ -45,6 +45,8 @@ export {
   type OpenPull,
   type PullState,
   type CheckRun,
+  type JobRun,
+  type CheckAnnotation,
   type CombinedStatus,
   type Label,
   type RateLimitAnswer,

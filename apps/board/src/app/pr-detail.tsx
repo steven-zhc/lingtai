@@ -343,6 +343,17 @@ export function PrDetail({
                       {l}
                     </p>
                   ))}
+                  {view.fixLimit === undefined ? null : (
+                    <p className="prp-small">
+                      {view.fixLimit.text}
+                      {view.fixLimit.links.map((l) => (
+                        <span key={l.href}>
+                          {' · '}
+                          <Link href={l.href}>{l.text}</Link>
+                        </span>
+                      ))}
+                    </p>
+                  )}
                   {view.wait.byHand.length === 0 ? null : (
                     <details className="pr-hand" open>
                       <summary>or resolve it by hand</summary>
@@ -377,6 +388,9 @@ export function PrDetail({
           {view.kind === 'draft' ? null : (
             <section className="prp-panel" aria-label="CI">
               <h2 className="sec-h">{`CI · ${view.checks.head}`}</h2>
+              {view.checks.flaky === null ? null : (
+                <p className="prp-flaky">{`flaky, re-run: ${view.checks.flaky.join(', ')}`}</p>
+              )}
               <ul className="prp-checks">
                 {view.checks.rows.map((c) => (
                   <li key={c.name} className={c.failing ? 'failing' : ''}>
@@ -385,6 +399,20 @@ export function PrDetail({
                       <a href={c.url} target="_blank" rel="noreferrer">
                         ↗
                       </a>
+                    )}
+                    {c.unread === undefined ? null : <span className="prp-unread">{` not read: ${c.unread}`}</span>}
+                    {c.failure === undefined ? null : (
+                      <div className="prp-failure">
+                        {c.failure.step === null && c.failure.command === null ? null : (
+                          <code className="prp-failure-cmd">
+                            {[c.failure.step, c.failure.command].filter((x) => x !== null).join(' · ')}
+                          </code>
+                        )}
+                        {c.failure.annotations.map((a, i) => (
+                          <div key={i} className="prp-failure-note">{`${a.path}:${a.line} ${a.message}`}</div>
+                        ))}
+                        <pre>{c.failure.excerpt}</pre>
+                      </div>
                     )}
                   </li>
                 ))}

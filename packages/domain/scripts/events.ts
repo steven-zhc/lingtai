@@ -68,6 +68,12 @@ export const NOT_YET_APPENDED: ReadonlySet<EventType> = new Set<EventType>(['Con
 
 export const ELSEWHERE: readonly { event: EventType; why: string; file: string; anchor: string }[] = [
   {
+    event: 'AcceptanceLooked',
+    why: "the pipeline builds the event for the `verify` action's `looked` callback and hands it to the pass's `emit`, so the finder cannot attribute it",
+    file: 'packages/actions/src/action.ts',
+    anchor: "type: 'AcceptanceLooked',",
+  },
+  {
     event: 'PromptEdited',
     why: 'the owner builds the event and hands it to its own append, so the finder cannot attribute it',
     file: 'packages/conductor/src/ticket/commands.ts',
@@ -357,6 +363,30 @@ export const ELSEWHERE: readonly { event: EventType; why: string; file: string; 
     anchor: "type: 'PrChecked',",
   },
   {
+    event: 'PrCiRerun',
+    why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
+    file: 'packages/domain/src/pr.ts',
+    anchor: "type: 'PrCiRerun',",
+  },
+  {
+    event: 'PrCiFailureRead',
+    why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
+    file: 'packages/domain/src/pr.ts',
+    anchor: "type: 'PrCiFailureRead',",
+  },
+  {
+    event: 'PrFixOpening',
+    why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
+    file: 'packages/domain/src/pr.ts',
+    anchor: "type: 'PrFixOpening',",
+  },
+  {
+    event: 'PrFixOpened',
+    why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
+    file: 'packages/domain/src/pr.ts',
+    anchor: "type: 'PrFixOpened',",
+  },
+  {
     event: 'PrOpened',
     why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
     file: 'packages/domain/src/pr.ts',
@@ -610,6 +640,8 @@ export const STREAMS = {
   FindingProposed: ['bkl-'],
   FindingDeclined: ['bkl-'],
   MergeLaneWaited: ['pass-'],
+  AcceptanceModeDecided: ['pass-'],
+  AcceptanceLooked: ['pass-'],
   IntegrationAttempted: ['int-'],
   IntegrationRefused: ['int-'],
   IntegrationSucceeded: ['int-'],
@@ -657,6 +689,10 @@ export const STREAMS = {
   PrCiSkipped: ['pr-'],
   PrCiFollowing: ['pr-'],
   PrChecked: ['pr-'],
+  PrCiRerun: ['pr-'],
+  PrCiFailureRead: ['pr-'],
+  PrFixOpening: ['pr-'],
+  PrFixOpened: ['pr-'],
   PrOpened: ['pr-'],
   BranchSynced: ['pr-'],
   PrOutsideMerged: ['pr-'],

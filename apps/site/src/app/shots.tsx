@@ -2,9 +2,16 @@
 
 import { useRef, useState } from 'react'
 
-import type { SHOTS } from './shots-list'
+/** What the page hands the picture's own words: its labels, and a tab and caption per shot. */
+export type ShotsCopy = {
+  tablist: string
+  dialog: string
+  previous: string
+  next: string
+  close: string
+}
 
-export type Shot = (typeof SHOTS)[number] & { src: string; full: string }
+export type Shot = { name: string; tab: string; caption: string; src: string; full: string }
 
 /**
  * The hero's picture: a browser-window frame holding one wide crop, four tabs
@@ -15,7 +22,7 @@ export type Shot = (typeof SHOTS)[number] & { src: string; full: string }
  * image. Script turns that click into a native `<dialog>` (focus trapped, Esc
  * closes); ← → move between the four and a click on the backdrop closes it.
  */
-export function Shots({ shots }: { shots: readonly Shot[] }) {
+export function Shots({ shots, copy }: { shots: readonly Shot[]; copy: ShotsCopy }) {
   const [active, setActive] = useState(0)
   const [shown, setShown] = useState(0)
   const box = useRef<HTMLDialogElement>(null)
@@ -47,7 +54,7 @@ export function Shots({ shots }: { shots: readonly Shot[] }) {
           </div>
         ))}
       </div>
-      <div className="shot-tabs" role="tablist" aria-label="Screenshots of the board">
+      <div className="shot-tabs" role="tablist" aria-label={copy.tablist}>
         {shots.map((s, i) => (
           <button
             type="button"
@@ -65,7 +72,7 @@ export function Shots({ shots }: { shots: readonly Shot[] }) {
       <dialog
         className="shot-box"
         ref={box}
-        aria-label="Full page screenshot"
+        aria-label={copy.dialog}
         onClick={(e) => {
           if (e.target === box.current) box.current?.close()
         }}
@@ -80,13 +87,13 @@ export function Shots({ shots }: { shots: readonly Shot[] }) {
         <div className="shot-foot">
           <p>{full.caption}</p>
           <div className="shot-nav">
-            <button type="button" className="shot-step" aria-label="Previous screenshot" onClick={() => step(-1)}>
+            <button type="button" className="shot-step" aria-label={copy.previous} onClick={() => step(-1)}>
               ←
             </button>
-            <button type="button" className="shot-step" aria-label="Next screenshot" onClick={() => step(1)}>
+            <button type="button" className="shot-step" aria-label={copy.next} onClick={() => step(1)}>
               →
             </button>
-            <button type="button" className="shot-step" aria-label="Close" onClick={() => box.current?.close()}>
+            <button type="button" className="shot-step" aria-label={copy.close} onClick={() => box.current?.close()}>
               ✕
             </button>
           </div>

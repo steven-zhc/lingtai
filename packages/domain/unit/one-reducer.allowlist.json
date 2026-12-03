@@ -289,6 +289,30 @@
   },
   {
     "file": "apps/cli/src/pr-ports.ts",
+    "function": "acceptanceOf",
+    "type": "StepEnded",
+    "count": 1,
+    "class": "select",
+    "reason": "Reads the landing pass's build outcome for the PR body's acceptance section (#1658); it keeps no state."
+  },
+  {
+    "file": "apps/cli/src/pr-ports.ts",
+    "function": "acceptanceOf",
+    "type": "TicketClaimed",
+    "count": 1,
+    "class": "select",
+    "reason": "Finds which pass last worked the ticket, to read its build outcome for the PR body (#1658)."
+  },
+  {
+    "file": "apps/cli/src/pr-ports.ts",
+    "function": "acceptanceOf",
+    "type": "TicketContinued",
+    "count": 1,
+    "class": "select",
+    "reason": "Finds which pass last worked the ticket, to read its build outcome for the PR body (#1658)."
+  },
+  {
+    "file": "apps/cli/src/pr-ports.ts",
     "function": "ticketBody",
     "type": "TicketClaimed",
     "count": 1,
@@ -342,6 +366,14 @@
     "count": 1,
     "class": "reaction",
     "reason": "Sums the pass's own spend in memory as it is appended, and keeps nothing after the pass (plan §1.5)."
+  },
+  {
+    "file": "packages/conductor/src/conduct.ts",
+    "function": "runOnce",
+    "type": "StepsResolved",
+    "count": 1,
+    "class": "select",
+    "reason": "The earliest StepsResolved on the attempt's own stream, for the recipe it began under (0132 §7); one event type, nothing reduced."
   },
   {
     "file": "packages/conductor/src/create-app.ts",

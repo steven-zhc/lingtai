@@ -6,12 +6,20 @@
  * listed here. Nothing about the body is stored: it is written when the PR is opened and when `lingtai pr` prints it.
  */
 
+import type { AcceptanceNotPassed } from './action.ts'
+import { hostIsReachable, verifyFileHref } from './verify-files.ts'
+
 /** One ticket the PR holds, with the fact read for it: `open` is null where it could not be read. */
 export interface DescribedTicket {
   readonly ticket: string
   readonly title: string
   /** Whether the ticket is still open on GitHub; null when that could not be read. */
   readonly open: boolean | null
+  /**
+   * Acceptance that passed without being green (#1658), null where it was green or nothing was recorded, `'unread'`
+   * where the log could not be read: an unreadable record is listed, never taken as a pass.
+   */
+  readonly acceptance?: readonly AcceptanceNotPassed[] | null | 'unread'
 }
 
 export interface DescribedPr {
@@ -23,6 +31,11 @@ export interface DescribedPr {
   readonly tickets: readonly DescribedTicket[]
   /** Whether the project's tickets are GitHub issues: only then does a ticket's number name one (`Closes #n`). */
   readonly ticketsAreIssues: boolean
+  /**
+   * Where the board is, for a screenshot's link (#1676): the configured `board.host` and the origin built from it.
+   * Null or absent: no link is made. A host that is unset, a wildcard or loopback makes none either.
+   */
+  readonly board?: { readonly host: string; readonly origin: string } | null
 }
 
 export type PrSection = (pr: DescribedPr) => string | null
@@ -32,6 +45,46 @@ const isGithubTicket = (ticket: string): boolean => /^\d+$/.test(ticket)
 const hasSummary = (pr: DescribedPr): boolean => pr.summary !== null && pr.summary.trim() !== ''
 
 const summarySection: PrSection = (pr) => (hasSummary(pr) ? (pr.summary ?? '').trim() : null)
+
+const label = (t: DescribedTicket, pr: DescribedPr): string =>
+  pr.ticketsAreIssues && isGithubTicket(t.ticket) ? `#${t.ticket}` : t.ticket
+
+/**
+ * A screenshot as a reader on the code host can use it: a link where it is one, a link through the board's file route
+ * where the board is reachable from elsewhere (#1676), else said to be on the machine.
+ */
+const shotOf = (screenshot: string, board: DescribedPr['board']): string => {
+  if (/^https?:\/\//.test(screenshot)) return `[screenshot](${screenshot})`
+  const href = board === null || board === undefined || !hostIsReachable(board.host) ? null : verifyFileHref(screenshot)
+  return href === null
+    ? `screenshot (on the conducting machine, not linked): \`${screenshot}\``
+    : `[screenshot](${board!.origin.replace(/\/+$/, '')}${href})`
+}
+
+/** What the person reading the PR must see first (0132 §8): a ticket that landed with its acceptance not passed. */
+const acceptanceSection: PrSection = (pr) => {
+  const flagged = pr.tickets.filter((t) => t.acceptance === 'unread' || (t.acceptance ?? []).length > 0)
+  if (flagged.length === 0) return null
+  const blocks = flagged.map((t) => {
+    const all = t.acceptance
+    if (all === 'unread' || all === null || all === undefined) return `- ${label(t, pr)} — acceptance could not be read`
+    return all
+      .map((a) => {
+        const env = all.length > 1 ? ` (${a.environment})` : ''
+        const head =
+          a.why === 'no-script'
+            ? `${label(t, pr)}${env} — no acceptance script: ${a.reason ?? 'no reason is recorded'}`
+            : `${label(t, pr)}${env} — acceptance not passed`
+        const lines = a.useCases.map(
+          (u) =>
+            `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot, pr.board)}`}`,
+        )
+        return [`- ${head}`, ...lines].join('\n')
+      })
+      .join('\n')
+  })
+  return ['**Acceptance not passed**', ...blocks].join('\n')
+}
 
 const ticketsSection: PrSection = (pr) => {
   if (pr.tickets.length === 0) return null
@@ -60,9 +113,9 @@ const footerSection: PrSection = (pr) =>
   `Made with Lingtai · ${pr.tickets.length} ticket${pr.tickets.length === 1 ? '' : 's'}`
 
 /** The sections Lingtai writes itself, under the person's or the agent's summary. */
-export const GENERATED_SECTIONS: readonly PrSection[] = [ticketsSection, footerSection]
+export const GENERATED_SECTIONS: readonly PrSection[] = [acceptanceSection, ticketsSection, footerSection]
 
-/** In the order they are rendered: the summary, the tickets, the footer. */
+/** In the order they are rendered: the summary, acceptance not passed, the tickets, the footer. */
 export const PR_SECTIONS: readonly PrSection[] = [summarySection, ...GENERATED_SECTIONS]
 
 /** The title and body of a PR. The title is the summary run's, or else the first ticket's (0131 §5). */

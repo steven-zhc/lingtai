@@ -28,6 +28,15 @@ logs/
 
 .DS_Store
 
+# Raster images under doc/ live in R2 (`pnpm images:upload`), not in git.
+# The site uses a local file when there is one and falls back to R2 when
+# there is not. SVGs stay in git.
+doc/**/*.png
+doc/**/*.jpg
+doc/**/*.jpeg
+doc/**/*.gif
+doc/**/*.webp
+
 # The site's build products. `public/doc/` is a copy of `doc/architecture.html`
 # that `apps/site` makes before every build, and `snapshot.json` is the board
 # read out of the log at build time — both are generated, and a copy of either

@@ -68,10 +68,19 @@
  * than leaving a dead one.
  */
 import { execFile as execFileCb } from 'node:child_process'
-import { readdir, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { basename, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
+import {
+  forgetPendingOf,
+  groupsDirOf,
+  isPendingFile,
+  parseGroup,
+  parsePending,
+  type RecordedGroup,
+  verifyRunDirOf,
+} from '@lingtai/conductor/environment-groups'
 import { claudeConfigDirFor } from '@lingtai/conductor/run-log'
 // A subpath, never the barrel — the rule `converge.ts` states and for the same
 // reason: `@lingtai/conductor`'s index pulls in the gate pipeline and its
@@ -84,6 +93,7 @@ import {
   parsePayload,
   type ProjectState,
   ticketStreamsOf,
+  VERIFY_KEEP_MS,
 } from '@lingtai/domain'
 import { paint } from '@lingtai/env/colour'
 import {
@@ -314,12 +324,35 @@ export interface ReconcileOptions {
    * `node:fs/promises`.
    */
   fs?: ClaudeDirFs
+  /** The filesystem the thirty-day sweep of `verify/` reads (`findOldVerifyDirsEffect`); a test hands in a fake. */
+  verifyFs?: VerifyDirFs
+  /** The clock that sweep compares mtimes to, in ms; a test hands in a fixed one. */
+  now?: () => number
+  /** The process table, for the environment groups a run left (`killEnvironmentsEffect`); a test hands in a fake. */
+  ps?: ProcessTable
 }
 
 /** What `findOrphanClaudeDirsEffect` and `removeOne` ask of the filesystem. */
 export interface ClaudeDirFs {
   readdir(path: string): Promise<readonly { name: string; isDirectory(): boolean }[]>
   rm(path: string, options: { recursive: true; force: true }): Promise<void>
+}
+
+/** What `findOldVerifyDirsEffect` asks of the filesystem: listing, and a stat that never follows a link. */
+export interface VerifyDirFs {
+  readdir(path: string): Promise<readonly { name: string; isDirectory(): boolean }[]>
+  lstat(path: string): Promise<{ mtimeMs: number }>
+}
+
+/** How long a run's acceptance results are kept (0132 §10): defined beside the board's *kept until*, so they cannot drift. */
+export { VERIFY_KEEP_MS }
+
+/** What a `verify/` finding's `actual` begins with when its age could not be read, so a reader can tell it is kept. */
+export const AGE_UNKNOWN = 'age unknown: '
+
+const realVerifyFs: VerifyDirFs = {
+  readdir: (path) => readdir(path, { withFileTypes: true }),
+  lstat: (path) => lstat(path),
 }
 
 export const findOrphansEffect = Effect.fn('daemon.findOrphans')(function* (options: ReconcileOptions = {}) {
@@ -637,6 +670,224 @@ export const killWorkerEffect = Effect.fn('daemon.killWorker')(function* (worker
   })
 })
 
+/** The leader's start time and command, and whether anything at all is in the group, from `ps -ax -o pid=,pgid=,lstart=,command=`. */
+export const groupMembersOf = (
+  stdout: string,
+  pgid: number,
+): { leader: { started: string; command: string } | null; any: boolean } => {
+  const inGroup = stdout
+    .split('\n')
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(line))
+    .filter((m): m is RegExpExecArray => m !== null && Number(m[2]) === pgid)
+  const leader = inGroup.find((m) => Number(m[1]) === pgid)
+  return {
+    leader: leader === undefined ? null : { started: leader[3]!.replace(/\s+/g, ' '), command: leader[4]!.trim() },
+    any: inGroup.length > 0,
+  }
+}
+
+/**
+ * Whether a group has members, and its leader's command. Signal 0 answers *is there a group* without `ps`; `ps` is
+ * asked only for the leader's command, and a group whose command cannot be read is reported and left.
+ */
+const membersOf = (pgid: number, ps: ProcessTable): Effect.Effect<ReturnType<typeof groupMembersOf> | null> =>
+  Effect.gen(function* () {
+    const there = yield* Effect.sync((): boolean => {
+      try {
+        process.kill(-pgid, 0)
+        return true
+      } catch (err) {
+        return (err as NodeJS.ErrnoException).code !== 'ESRCH'
+      }
+    })
+    if (!there) return { leader: null, any: false }
+    return yield* attempt(ps).pipe(
+      Effect.map((stdout) => groupMembersOf(stdout, pgid)),
+      Effect.catch(() => Effect.succeed(null)),
+    )
+  })
+
+/** The process table as `ps -ax -o pid=,pgid=,lstart=,command=` prints it, under `LC_ALL=C`. */
+export type ProcessTable = () => Promise<string>
+
+const realProcessTable: ProcessTable = () =>
+  execFile('ps', ['-ax', '-o', 'pid=,pgid=,lstart=,command='], { env: { ...process.env, LC_ALL: 'C' } }).then(
+    ({ stdout }) => stdout,
+  )
+
+/**
+ * Stops one environment group a dead conductor recorded, or says why it did not.
+ *
+ * The identity check is the kernel's: a pid is not handed out again while a process group of that number exists, so
+ * a group with members and no leader is the recorded one. A **leader** is checked against the **start time** recorded
+ * for it, because a group that has fully died leaves its number to be reused, and killing a stranger's group is not
+ * survivable. Never against the command line: `start` may `exec` into the application, which keeps the pid, the
+ * group and the start time and replaces the command line the record holds. A record with no start time (`ps` could
+ * not be read when it was made) is left and named when its leader is there. SIGKILL, for `killWorker`'s reason: nobody is waiting for this one to drain.
+ */
+const killGroupEffect = (group: RecordedGroup, ps: ProcessTable): Effect.Effect<{ fate: string; left: boolean }> =>
+  Effect.gen(function* () {
+    const named = `${group.step} group ${group.pgid}`
+    // `left` is a group that may still be ours and is running: the claim is not released over it. A stranger's group
+    // and another machine's are not ours to wait on.
+    const settled = (fate: string) => ({ fate, left: false })
+    const unsettled = (fate: string) => ({ fate, left: true })
+    if (group.host !== thisHost())
+      return settled(`${named} is on ${group.host}, not this machine — reported, not killed`)
+    const members = yield* membersOf(group.pgid, ps)
+    if (members === null) return unsettled(`${named} could not be read — reported, not killed`)
+    if (!members.any) return settled(`${named} is gone`)
+    if (members.leader !== null) {
+      if (group.started === null)
+        return unsettled(
+          `${named} has a leader, "${members.leader.command}", and no start time to tell it by — reported, not killed`,
+        )
+      if (members.leader.started !== group.started)
+        return settled(
+          `${named} is now "${members.leader.command}", started ${members.leader.started}, which is not ours — reported, not killed`,
+        )
+    }
+    return yield* Effect.sync(() => {
+      try {
+        process.kill(-group.pgid, 'SIGKILL')
+        return settled(`killed ${named} — "${group.command}"`)
+      } catch (err) {
+        return unsettled(`${named} could not be killed: ${(err as Error).message}`)
+      }
+    })
+  })
+
+/**
+ * The environment a `verify:` action started for a run, stopped before that run's claim is released.
+ *
+ * The groups are what `startEnvironment` recorded under `<run>/verify/groups/` (`@lingtai/conductor/environment-groups`):
+ * the daemon that started them was killed outright, so no finalizer ran, and the claim names a worker and not a
+ * group. Each recorded group is killed and its `{tmp}` removed, and its record with them. A record that cannot be
+ * acted on is left and named. Never fails.
+ */
+export const killEnvironmentsEffect = (home: string, runId: string, ps: ProcessTable = realProcessTable) =>
+  settleEnvironmentsEffect(home, runId, ps).pipe(Effect.map((settled) => settled.sentences))
+
+/** `killEnvironmentsEffect`, and whether any group it could not act on may still be ours and running (`left`). */
+const settleEnvironmentsEffect = Effect.fn('daemon.settleEnvironments')(function* (
+  home: string,
+  runId: string,
+  ps: ProcessTable,
+) {
+  const sentences: string[] = []
+  const left: string[] = []
+  // **Only a path that is not there is empty.** A directory that cannot be read — `EACCES`, `EIO` — may hold the
+  // record of a group that is still running, and an empty list is how a claim would be released over it.
+  const unreadable = (what: string, err: unknown): void => {
+    const code = (err as { code?: unknown } | null)?.code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return
+    const fate = `${what} could not be read (${(err as Error | null)?.message ?? String(err)}) — whether an environment is still running cannot be known`
+    sentences.push(fate)
+    left.push(fate)
+  }
+  const projects = yield* attempt(() => readdir(join(home, 'runs'), { withFileTypes: true })).pipe(
+    Effect.catch((err) =>
+      Effect.sync(() => {
+        unreadable(join(home, 'runs'), err)
+        return [] as { name: string; isDirectory(): boolean }[]
+      }),
+    ),
+  )
+  for (const project of projects) {
+    if (!project.isDirectory()) continue
+    const dir = groupsDirOf(verifyRunDirOf(home, project.name, runId))
+    const files = yield* attempt(() => readdir(dir)).pipe(
+      Effect.catch((err) =>
+        Effect.sync(() => {
+          unreadable(dir, err)
+          return [] as string[]
+        }),
+      ),
+    )
+    // The groups this directory records, by step and `{tmp}`: a pending record beside the group it announced is that
+    // group's own and says nothing more (`onSpawned` removes it, and may be the thing that did not happen).
+    const recorded: Array<{ step: string; tmp: string; owner: number; host: string }> = []
+    for (const file of files) {
+      if (!file.endsWith('.json') || isPendingFile(file)) continue
+      const text = yield* attempt(() => readFile(join(dir, file), 'utf8')).pipe(
+        Effect.catch(() => Effect.succeed(null)),
+      )
+      const group = text === null ? null : parseGroup(text)
+      if (group !== null) recorded.push(group)
+    }
+    // The pending records removed along with the group they announced, so that the loop does not meet them again.
+    const spentPending = new Set<string>()
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue
+      const path = join(dir, file)
+      if (isPendingFile(file)) {
+        if (spentPending.has(file)) continue
+        // A spawn announced and never followed by a group's record: the conductor died between the spawn and the
+        // write, so whether a group exists, and which, cannot be known. The claim is not released over it.
+        const text = yield* attempt(() => readFile(path, 'utf8')).pipe(Effect.catch(() => Effect.succeed(null)))
+        const pending = text === null ? null : parsePending(text)
+        if (pending !== null && (pending.owner === process.pid || pending.host !== thisHost())) continue
+        if (
+          pending !== null &&
+          recorded.some(
+            (g) =>
+              g.step === pending.step && g.tmp === pending.tmp && g.owner === pending.owner && g.host === pending.host,
+          )
+        ) {
+          // The group was recorded: its own record is what is killed or left, and this one is spent. One that cannot
+          // be removed is said and holds the claim, rather than outliving the record that explains it.
+          const removed = yield* attempt(() => rm(path, { force: true })).pipe(Effect.result)
+          if (removed._tag === 'Failure') {
+            const fate = `${path} is spent but could not be removed (${(removed.failure as Error).message}) — reported`
+            sentences.push(fate)
+            left.push(fate)
+          }
+          continue
+        }
+        const fate = `${path} names a ${pending?.step ?? 'step'} spawned and never recorded — its group cannot be found, reported, not killed`
+        sentences.push(fate)
+        left.push(fate)
+        continue
+      }
+      const text = yield* attempt(() => readFile(path, 'utf8')).pipe(Effect.catch(() => Effect.succeed(null)))
+      const group = text === null ? null : parseGroup(text)
+      if (group === null) {
+        sentences.push(`${path} is not a recorded group — reported, not killed`)
+        left.push(path)
+        continue
+      }
+      if (group.owner === process.pid) continue
+      const { fate, left: stillThere } = yield* killGroupEffect(group, ps)
+      sentences.push(fate)
+      if (stillThere) left.push(fate)
+      // Only a group that is over is forgotten; a record naming a stranger or another host stays to be read.
+      if (!/gone$|^killed /.test(fate)) continue
+      // `{tmp}` is the environment's own directory, named by `startEnvironment`; nothing else is removed on its say.
+      if (isAbsolute(group.tmp) && basename(group.tmp).startsWith('lingtai-env-')) {
+        yield* attempt(() => rm(group.tmp, { recursive: true, force: true })).pipe(Effect.ignore)
+      }
+      // **The pending record that announced this group goes first, and the group's own record last**: the group's
+      // record is what explains the pending one, and a restart between the two deletions must not find a pending
+      // record with nothing beside it, which no scan could ever account for.
+      const cleared = yield* Effect.try({
+        try: () => forgetPendingOf(dir, group),
+        catch: (e) => e as Error,
+      }).pipe(Effect.result)
+      if (cleared._tag === 'Failure') {
+        const fate = `${group.step} group ${group.pgid}'s pending record could not be removed (${cleared.failure.message}) — its record is kept`
+        sentences.push(fate)
+        left.push(fate)
+        continue
+      }
+      // Spent only when it was this group's own and is gone: a record that names another spawn is left standing
+      // and is read on its own turn, since its group was never recorded and the claim is not released over it.
+      if (cleared.success) spentPending.add(`pending-${group.step}.json`)
+      yield* attempt(() => rm(path, { force: true })).pipe(Effect.ignore)
+    }
+  }
+  return { sentences, left }
+})
+
 /** Host and pid, as `conductorWorker` writes them. Null when it is not that. */
 function parseWorker(worker: string): { host: string; pid: number } | null {
   const at = worker.lastIndexOf(':')
@@ -699,13 +950,27 @@ const releaseOne = (f: Finding, store: EventStore, options: ReconcileOptions, lo
           // is one with something still spending against it — and releasing the
           // ticket while that runs is how two agents end up on one branch.
           //
-          // Whichever way it goes, the claim is released: what changes is whether
-          // the sentence says `killed` or names a process nobody dared touch.
+          // Whichever way the worker goes, the claim is released: what changes is whether the sentence says
+          // `killed` or names a process nobody dared touch. The environment it started is the exception: see below.
           beforeAppend: (held) =>
             Effect.gen(function* () {
               const fate = yield* killWorkerEffect(held.worker)
               f.actual = `${f.actual} — ${fate}`
               log(paint.pass(`reconciled: ${f.stream} worker ${held.worker} — ${fate}`))
+              // The environment a `verify:` started under that run: a group of its own, which the worker's death left.
+              const settled = yield* settleEnvironmentsEffect(
+                options.home ?? defaultHome(),
+                held.runId,
+                options.ps ?? realProcessTable,
+              )
+              for (const ended of settled.sentences) {
+                f.actual = `${f.actual} — ${ended}`
+                log(paint.pass(`reconciled: ${f.stream} environment — ${ended}`))
+              }
+              // An environment that may still be running is not abandoned by releasing the claim: another attempt
+              // would start beside it. The claim stays, and the next reconcile asks again.
+              if (settled.left.length > 0)
+                return yield* Effect.fail(new Error(`its environment is not stopped — ${settled.left.join('; ')}`))
             }),
         },
       )
@@ -807,6 +1072,103 @@ export const findOrphanClaudeDirsEffect = Effect.fn('daemon.findOrphanClaudeDirs
   return findings
 })
 
+/**
+ * A run's `verify/` directory (#1648) once nothing in it has been touched for thirty days (0132 §10).
+ *
+ * The newest mtime of the directory and everything under it, read with `lstat` so a link is never followed, decides.
+ * A directory is written only by its own run, which ended weeks before, so there is nothing between this check and the
+ * recursive `rm` that `removeOne` makes. A removal that fails is reported and left, and — not being `once` — comes back
+ * on the next start from the same rule. Reconcile runs when a conductor starts, so the thirty days are checked then.
+ */
+export const findOldVerifyDirsEffect = Effect.fn('daemon.findOldVerifyDirs')(function* (
+  options: ReconcileOptions = {},
+) {
+  const fs = options.verifyFs ?? realVerifyFs
+  const now = (options.now ?? Date.now)()
+  const root = join(options.home ?? defaultHome(), 'runs')
+
+  // An absent directory is empty; any other failure is a failure to look.
+  const absent =
+    <A>(fallback: A) =>
+    (err: unknown) =>
+      isEnoent(err) ? Effect.succeed(fallback) : Effect.fail(err)
+  const dirsIn = (path: string) =>
+    attempt(() => fs.readdir(path)).pipe(
+      Effect.map((entries) => entries.filter((e) => e.isDirectory()).map((e) => e.name)),
+      Effect.catch(absent([] as string[])),
+    )
+
+  // Unknown is not old: a read that fails with anything but ENOENT leaves the newest mtime unknown, and nothing found
+  // later can make it known, so the walk stops there rather than skipping the entry. ENOENT is `ok: null`, as gone.
+  type Probe<A> = { ok: A | null } | { unknown: string }
+  const probe = <A>(path: string, read: () => Promise<A>): Effect.Effect<Probe<A>> =>
+    attempt(read).pipe(
+      Effect.map((ok): Probe<A> => ({ ok })),
+      Effect.catch((err) =>
+        Effect.succeed<Probe<A>>(
+          isEnoent(err)
+            ? { ok: null }
+            : { unknown: `${path} could not be read: ${err instanceof Error ? err.message : String(err)}` },
+        ),
+      ),
+    )
+
+  const newestUnder = (top: string): Effect.Effect<{ newest: number } | { unknown: string }> =>
+    Effect.gen(function* () {
+      let newest = 0
+      const pending = [top]
+      for (let dir = pending.pop(); dir !== undefined; dir = pending.pop()) {
+        const here = dir
+        const self = yield* probe(here, () => fs.lstat(here))
+        if ('unknown' in self) return self
+        if (self.ok === null) continue
+        newest = Math.max(newest, self.ok.mtimeMs)
+        const listed = yield* probe(here, () => fs.readdir(here))
+        if ('unknown' in listed) return listed
+        for (const e of listed.ok ?? []) {
+          if (e.isDirectory()) pending.push(join(here, e.name))
+          else {
+            const child = join(here, e.name)
+            const got = yield* probe(child, () => fs.lstat(child))
+            if ('unknown' in got) return got
+            if (got.ok !== null) newest = Math.max(newest, got.ok.mtimeMs)
+          }
+        }
+      }
+      return { newest }
+    })
+
+  const findings: Finding[] = []
+  for (const project of yield* dirsIn(root)) {
+    for (const runId of yield* dirsIn(join(root, project))) {
+      if (!(yield* dirsIn(join(root, project, runId))).includes('verify')) continue
+      const path = join(root, project, runId, 'verify')
+      const walked = yield* newestUnder(path)
+      if ('unknown' in walked) {
+        // Kept in both modes: reconcile removes only a finding whose action is `removed`.
+        findings.push({
+          stream: runId,
+          expected: 'no acceptance results older than thirty days',
+          actual: `${AGE_UNKNOWN}${walked.unknown}`,
+          action: 'reported',
+          path,
+        })
+        continue
+      }
+      const newest = walked.newest
+      if (newest === 0 || now - newest <= VERIFY_KEEP_MS) continue
+      findings.push({
+        stream: runId,
+        expected: 'no acceptance results older than thirty days',
+        actual: `${path}, last written ${new Date(newest).toISOString()}`,
+        action: options.dryRun ? 'reported' : 'removed',
+        path,
+      })
+    }
+  }
+  return findings
+})
+
 export const reconcileEffect = Effect.fn('daemon.reconcile')(function* (options: ReconcileOptions = {}) {
   const log = options.log ?? (() => {})
   const store = logOf(options)
@@ -836,6 +1198,7 @@ export const reconcileEffect = Effect.fn('daemon.reconcile')(function* (options:
     ...(yield* findOrphansEffect({ ...options, abandoned })),
     ...(yield* findOrphanLogsEffect(options)),
     ...(yield* findOrphanClaudeDirsEffect(options)),
+    ...(yield* findOldVerifyDirsEffect(options)),
     ...foreign,
   ]
 

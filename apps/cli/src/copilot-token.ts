@@ -9,10 +9,12 @@
  */
 import { join } from 'node:path'
 
+import { sandboxFactsOf } from '@lingtai/agent/sandbox-facts'
 import { copilotTokenState, stateDir } from '@lingtai/env'
 import { copilotEnvironmentWinsSentence, type MachineText, setCopilotTokenEffect } from '@lingtai/setup'
 import { Effect, Redacted } from 'effect'
 
+import { printCredentialSteps } from './credential-steps.ts'
 import type { QuestionWorld } from './question.ts'
 
 export interface CopilotTokenWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
@@ -23,10 +25,16 @@ export interface CopilotTokenWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
   env: NodeJS.ProcessEnv
   /** Whether there is a terminal to ask at. */
   interactive: boolean
+  /** Opens a browser at a URL; false when none could be. */
+  open: (url: string) => Promise<boolean>
 }
 
+const COPILOT_TOKEN_URL = sandboxFactsOf('copilot')?.credentialSteps?.url ?? ''
+
 /** `copilotTokenState` over this world's file; a read that threw is `unreadable`, never *not set*. */
-const stateOf = (world: Pick<CopilotTokenWorld, 'machine' | 'path' | 'env'>): ReturnType<typeof copilotTokenState> => {
+export const stateOf = (
+  world: Pick<CopilotTokenWorld, 'machine' | 'path' | 'env'>,
+): ReturnType<typeof copilotTokenState> => {
   try {
     return copilotTokenState(world.env, world.path, world.machine.read(world.path))
   } catch {
@@ -43,6 +51,7 @@ export const copilotTokenCommand = (world: CopilotTokenWorld): Effect.Effect<0 |
       return 1 as const
     }
     if (!world.interactive) {
+      printCredentialSteps(world, 'copilot')
       world.log('this needs a terminal — or set copilot.github_token in ~/.lingtai/config.yml by hand')
       return 1 as const
     }
@@ -57,6 +66,21 @@ export const copilotTokenCommand = (world: CopilotTokenWorld): Effect.Effect<0 |
         world.log('kept — nothing was changed')
         return 0 as const
       }
+    }
+    return yield* copilotTokenFlow(world)
+  })
+
+/** The flow `lingtai token copilot` runs once it has decided to: the steps, the browser, the paste, the write. Exit code 0 saved or skipped, 1 refused. */
+export const copilotTokenFlow = (world: CopilotTokenWorld): Effect.Effect<0 | 1, unknown> =>
+  Effect.gen(function* () {
+    printCredentialSteps(world, 'copilot')
+    const browser = yield* Effect.tryPromise(() =>
+      world.ask('', { message: 'open it in your browser? (yes / no)', defaultValue: 'yes', choices: ['yes', 'no'] }),
+    )
+    if (browser === 'no') {
+      world.log(`open ${COPILOT_TOKEN_URL}`)
+    } else if (!(yield* Effect.tryPromise(() => world.open(COPILOT_TOKEN_URL)))) {
+      world.log(`no browser could be opened here — open ${COPILOT_TOKEN_URL}`)
     }
     const pasted = yield* Effect.tryPromise(() =>
       world.ask('', {
@@ -85,6 +109,6 @@ export const copilotTokenCommand = (world: CopilotTokenWorld): Effect.Effect<0 |
 
 /** The live world for `lingtai token copilot`. */
 export const liveCopilotTokenWorld = (
-  base: Pick<CopilotTokenWorld, 'ask' | 'log' | 'machine' | 'interactive'>,
+  base: Pick<CopilotTokenWorld, 'ask' | 'log' | 'machine' | 'interactive' | 'open'>,
   env: NodeJS.ProcessEnv = process.env,
 ): CopilotTokenWorld => ({ ...base, path: join(stateDir(env), 'config.yml'), env })

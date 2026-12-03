@@ -530,6 +530,16 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
     if (!behind?.issue) throw new Error('no behind')
     return `Merge waited behind ${behind.issue}`
   },
+  AcceptanceModeDecided: (d) => {
+    const mode = d['mode']
+    if (d['by'] === 'unread') return 'Acceptance was not decided: the ticket could not be read'
+    if (mode !== 'spec' && mode !== 'brief') throw new Error('no mode')
+    return d['by'] === 'label'
+      ? `Acceptance is ${mode}, by the label on the ticket`
+      : `Acceptance is ${mode}, by the rule`
+  },
+  AcceptanceLooked: (d) =>
+    `Look at ${need(d, 'script')}:${need(d, 'line')} answered ${need(d, 'verdict')}: ${String(d['reason'] ?? '')}`,
   BaseChecked: (d) =>
     `Base ${need(d, 'base')} at ${sha(d, 'baseSha')} ${d['ok'] === true ? 'passed' : 'failed'} ${need(d, 'command')}`,
   BaseFixProposed: (d) => `Ticket #${need(d, 'externalRef')} was opened to make ${need(d, 'base')} green`,
@@ -560,6 +570,17 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
     d['verdict'] === 'green'
       ? `CI is green on ${sha(d, 'headSha')}`
       : `CI is red on ${sha(d, 'headSha')}: ${failingChecks(d['checks'])}`,
+  PrCiRerun: (d) =>
+    d['refused'] === undefined
+      ? `CI re-ran the failing checks on ${sha(d, 'headSha')} once`
+      : `CI was not re-run on ${sha(d, 'headSha')}: ${clip(d['refused'])}`,
+  PrCiFailureRead: (d) => {
+    const checks = Array.isArray(d['checks']) ? d['checks'] : []
+    const unread = checks.filter((c) => typeof c === 'object' && c !== null && 'unread' in c).length
+    return `CI's failing checks on ${sha(d, 'headSha')} were read: ${checks.length - unread} of ${checks.length}`
+  },
+  PrFixOpening: (d) => `A pr-fix ticket is being opened for the red head ${sha(d, 'headSha')}`,
+  PrFixOpened: (d) => `The pr-fix ticket for ${sha(d, 'headSha')} is #${need(d, 'issue')}`,
   PrOpened: (d, r) =>
     d['host'] === 'github'
       ? `The PR is in review on GitHub as #${need(d, 'number')}`

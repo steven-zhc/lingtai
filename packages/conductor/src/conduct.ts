@@ -26,7 +26,7 @@ import {
   afterOpeningLines,
   rerunId,
 } from '@lingtai/actions'
-import type { LandedCommit, LandedPath, LandedTitle } from '@lingtai/actions'
+import type { LandedCommit, LandedPath, LandedTitle, VerifyMachine, VerifyRunAnswer } from '@lingtai/actions'
 import { FAILED, markFailed } from '@lingtai/actions/spans'
 import {
   NO_RUN_LOG,
@@ -62,6 +62,7 @@ import {
   waitWords,
   prName,
   DIFF_FLAGS,
+  declinedReasonIn,
 } from '@lingtai/domain'
 import {
   UNREACHABLE_WAITS,
@@ -95,8 +96,11 @@ import {
   type ImplementOutcome,
   type ProjectState,
 } from '@lingtai/domain'
+import { scriptCheckOf, withScriptCheck, type ScriptCheck } from '@lingtai/domain'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
+  JUDGE_ANSWER_JSON_SCHEMA,
+  judgeRouteJsonSchemaFor,
   continuationOf,
   grantCriterion,
   answerStepOf,
@@ -111,6 +115,7 @@ import { stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog, readThroughSnapshot, type Snapshot } from '@lingtai/event-store'
 import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLanded } from '@lingtai/project'
 import { readBacklogEffect } from '@lingtai/projector'
+import { DEFAULT_SCRIPTS, VerifyBlock, thePathForThisTicket } from '@lingtai/recipe'
 /**
  * One work item, claim through merge — **and since `#256` the sequence is not
  * here.**
@@ -233,6 +238,7 @@ import {
   backoffOf,
   branchOf,
   ceilingOf,
+  acceptanceOn,
   modeOf,
   numericTurns,
   parseDuration,
@@ -245,6 +251,7 @@ import {
   type StepAction,
 } from '@lingtai/recipe'
 import { DEFAULT_ACTION, invocationDecision, isBuiltInJudge, type SandboxDecision } from '@lingtai/recipe'
+import { verifyOf } from '@lingtai/recipe/settings'
 import {
   mirrorPathFor,
   mirrorWrite,
@@ -259,6 +266,7 @@ import { standInExcludes, type SandboxApi } from '@lingtai/sandbox'
 import { Cause, type Duration, Effect, Exit, Result } from 'effect'
 
 import { reachAccountLimit, readAccount } from './account.ts'
+import { appendOnce } from './append-once.ts'
 import { armsOnOriginEffect } from './arms.ts'
 import {
   type Brief,
@@ -288,11 +296,21 @@ import { baseStateEffect, buildRunsOf } from './base-red.ts'
 import { agentBranch } from './branches.ts'
 import { landedFor, linksOfClient, runnableNowEffect, type TicketSource } from './discover.ts'
 import type { TerminalOutcome } from './end-step.ts'
+import { verifyRunDirOf } from './environment-groups.ts'
 import { readWhatAFileKept } from './file-port.ts'
 import { fixBriefParts, grantedAdviceFromState } from './fix.ts'
-import { flakyPortOf } from './flaky-port.ts'
-import { causeIn, chosenIn, judgePrompt, judgePromptParts } from './judge-agent.ts'
+import { flakyPortOf, verifyFlakyPortOf } from './flaky-port.ts'
+import {
+  causeIn,
+  chosenIn,
+  judgePrompt,
+  judgePromptParts,
+  reaskSection,
+  unreadSentence,
+  type Unread,
+} from './judge-agent.ts'
 import { type Declared, judgeDeclaredAt } from './judge.ts'
+import { acceptanceSubject, makeKeep, makeWhoWrote } from './keep-port.ts'
 import {
   commitWipExceptPlanted,
   keptRunPort,
@@ -300,7 +318,7 @@ import {
   resetToHead,
   restoreAfterReview,
 } from './kept-run-port.ts'
-import { PR_FIX_LABEL, labelsFor } from './labels.ts'
+import { PR_FIX_LABEL, acceptanceModeOf, labelsFor } from './labels.ts'
 import { type LandingLane, landingLane } from './landing-lane.ts'
 import { type PersonalBranchPort } from './personal-branch.ts'
 import { AgentHost, Repo } from './ports.ts'
@@ -338,7 +356,13 @@ import {
 } from './sandbox-record.ts'
 import { smokeWhere as smokeWhereOf } from './smoke-where.ts'
 import { stepsResolved } from './steps-resolved.ts'
-import { type RefChannel, tellGitHubAboutEffect, tellGitHubEffect } from './tell.ts'
+import {
+  type RefChannel,
+  admitAcceptanceEffect,
+  briefAfterAdmit,
+  tellGitHubAboutEffect,
+  tellGitHubEffect,
+} from './tell.ts'
 import { githubTicketStore, type Tickets } from './ticket-store.ts'
 import {
   claimTicketEffect,
@@ -351,6 +375,7 @@ import {
   type SplitChildBrief,
 } from './ticket/commands.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
+import { readExampleIn, readScriptIn } from './verify-script.ts'
 
 /** How many times a person asked for `RedoStep` on `runId`'s waits: one summand of a rerun's dispatch suffix (#1218). */
 /** The releases of `runId` that each started a rerun of it: an account limit's lift and a redo a stop interrupted (#1398). */
@@ -462,7 +487,7 @@ export interface AgentRefusal {
    * line does not have. The file is the same either way, which is what `at`
    * carries and why this is a field beside it rather than a third value of it.
    */
-  key: 'agent' | 'judge'
+  key: 'agent' | 'judge' | 'acceptance'
 }
 
 /**
@@ -518,7 +543,9 @@ export function agentRefusal(
           ? { key: 'agent', wants: action.agent }
           : 'judge' in action && !isBuiltInJudge(action.judge)
             ? { key: 'judge', wants: action.judge }
-            : null
+            : 'acceptance' in action
+              ? { key: 'acceptance', wants: action.acceptance }
+              : null
       if (second === null || second.wants === dispatched) continue
       // **Dispatched, not refused, since `#314`.** A runtime that is merely not
       // the pass's default is a thing the recipe is allowed to say; `runtimeFor`
@@ -566,6 +593,13 @@ export interface RunOnceOptions {
   /** The recipe this run obeys. `currentRecipe` — the machine's file — unless a test says otherwise. */
   recipe?: () => Promise<ResolvedRecipe>
   runtime: Runtime
+  /**
+   * **The machine a `verify:` action runs a ticket's script on** (#1648): a fresh environment, a browser and the
+   * claude-code runtime for the model calls. The host's, built at its edge like `sandbox:`, because a browser and a
+   * process group are not the conductor's. Absent, a recipe that declares a `verify:` is refused by name when the
+   * step is built (`no verify lane was supplied`), as it is for every other kind a host did not supply.
+   */
+  verify?: VerifyMachine
   /**
    * **How a runtime a *step* named is built** — `createRuntime` unless a test
    * says otherwise (`#314`, 0070 §7).
@@ -863,6 +897,19 @@ function approvalOf(
 /** srt's own explanation out of a `SandboxWrapFailed`'s `cause`. */
 const causeText = (cause: unknown): string =>
   cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : 'no explanation was given'
+
+/**
+ * What the release says when the pass was cut off: an interruption whose cause also carries a defect (an observation
+ * the log refused while the caller aborted, #1649) names it, since the release is all that outlives the run.
+ */
+export function interruptedReasonOf(exit: Exit.Exit<unknown, unknown>): string {
+  const lost = Exit.isFailure(exit)
+    ? exit.cause.reasons
+        .filter(Cause.isDieReason)
+        .map((r) => (r.defect instanceof Error ? r.defect.message : String(r.defect)))
+    : []
+  return lost.length === 0 ? 'the run was interrupted' : `the run was interrupted; ${lost.join('; ')}`
+}
 
 export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, never, Repo | AgentHost> {
   const run: Effect.Effect<RunOnceResult, never, Repo | AgentHost> = Effect.gen(function* () {
@@ -2237,6 +2284,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       const landedAt = (): string | null => mergeCommit
       /** The tree, once `admit`'s `worktree:` action has cut it. */
       let worktree: Worktree | null = null
+      /** Whether the ticket is `lingtai:brief` (0132 §8): `null` until the claim read its labels, and when it has neither. */
+      let ticketIsBrief: boolean | null = null
       /**
        * That tree, for the step that briefs an agent on it — or a throw naming
        * what did not run.
@@ -2463,6 +2512,41 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       const gitHere = (args: string[]) => repo.git(args, { token: options.token, env: options.gitEnv, cwd })
       /** …as an Effect: a failure here is a defect, not a verdict. */
       const gitOrDieEffect = (args: string[]) => Effect.orDie(gitHere(args))
+      /**
+       * **The `verify:` block the attempt began under** (0132 §7, #1647): the earliest `StepsResolved` on this
+       * attempt's own stream, so a recipe edited mid-attempt does not move the script. `null` is no block, and
+       * `'unreadable'` is one that does not parse or a stream that cannot be read. Read once per pass.
+       */
+      let attemptVerify: { scripts: string } | 'unreadable' | null | undefined
+      const attemptVerifyOf = Effect.gen(function* () {
+        if (attemptVerify !== undefined) return attemptVerify
+        const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
+        if (Result.isFailure(read)) return 'unreadable' as const
+        const first = read.success.find((e) => e.type === 'StepsResolved')
+        const recorded = (first?.data as { recipe?: Record<string, unknown> } | undefined)?.recipe
+        const raw: unknown = recorded === undefined ? recipe.verify : recorded.verify
+        if (raw === undefined) return (attemptVerify = null)
+        const parsed = VerifyBlock.safeParse(raw)
+        return (attemptVerify = parsed.success
+          ? { scripts: parsed.data.scripts ?? DEFAULT_SCRIPTS }
+          : ('unreadable' as const))
+      })
+      /**
+       * **Did the commits since `since` change the ticket's acceptance script** (0108 §21, #1647)? No block, no
+       * check and no git. The list is read with `changedFilesArgs` and **fails closed**: a list that cannot be
+       * read is `Unreadable`, never untouched, so it does not go through `gitOrDieEffect`.
+       */
+      const acceptanceScriptCheck = (ref: string, since: string) =>
+        Effect.gen(function* () {
+          const verify = yield* attemptVerifyOf
+          if (verify === null) return { _tag: 'Untouched' } as ScriptCheck
+          if (verify === 'unreadable') return { _tag: 'Unreadable' } as ScriptCheck
+          const where = thePathForThisTicket(verify.scripts, ref)
+          if ('escapes' in where) return { _tag: 'Unreadable' } as ScriptCheck
+          const listed = yield* Effect.result(gitHere(changedFilesArgs(since)))
+          if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as ScriptCheck
+          return scriptCheckOf(where.path, listed.success.split('\n'))
+        })
       /**
        * `retry` is the waits for a command that may not reach origin (#1029): the same single
        * run, with `retryUnreachable` inside it.
@@ -3340,6 +3424,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // implementer's brief and the cold reviewer both want it, and a run still
           // costs one call for it.
           const issue = yield* Effect.promise(() => tickets.getIssue(options.issue))
+          // 0132 §8: a person's label wins, and a ticket with neither is *unknown*, which is never a pass.
+          const labelNames = issue.labels.map((l) => (typeof l === 'string' ? l : l.name))
+          // Only the labels, and by `acceptanceModeOf`'s own precedence (spec first): `admit`'s decision overwrites this.
+          const labelled = acceptanceModeOf({ kind: null, body: '', labels: labelNames }).found[0]
+          ticketIsBrief = labelled === undefined ? null : labelled === 'brief'
           // **One uninterruptible region, from the claim call to the assignment of
           // `onStream`** (#1056). The claim's append may have committed by the time
           // the call returns, and `onStream` is the whole of *this run may hold the
@@ -3711,99 +3800,158 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           log(`judging a "${on.when}" with ${asKnown} — ${named}`)
           runLog.note('judge', `${on.when}: asking ${asKnown}`)
 
-          // Set inside the `.catch` below: `dispatched.run` threw rather than
-          // returning, so the `RunOutcome` beneath it is made up by this
-          // function and not reported by the process — the `RunSpent` the
-          // ticket asks for is "whose process returned a `RunOutcome`", and
-          // this one did not.
-          let threw = false
           // Built once, for the prompt record and for the `RunSpent` below (#923).
           const judgeFor: SpentFor = { _tag: 'Judge', when: on.when }
           const judgeParts = judgePromptParts(on)
           const judgePromptText = judgePrompt(on)
           const judgeEnv = runnableEnv(env.values)
           const runtimeVersion = yield* runtimeVersionOfEffect(dispatched, judgeEnv, worktree?.path ?? home)
-          yield* Effect.promise(() =>
-            recordPrompt(
-              store,
-              runId,
-              {
-                for: judgeFor,
-                promptVersion: `judge@${judgePromptText.length}`,
-                runtimeVersion,
-                prompt: judgeParts,
-              },
-              log,
-            ),
-          )
-          // Only a defect is the crash outcome; an interruption stays one. The
-          // run's own interruption waits for the agent to stop before it continues.
           const judgeRunId = `${runId}:judge:${on.when}:${continuation?.resumedWaitId ?? 'start'}:${judgements}`
-          const outcome = yield* dispatched
-            .run({
-              // The count is in it, so two arrivals on one pass are two
-              // sessions: a judge asked whether it still agrees with itself
-              // is the warm-review failure `sessionIdFor` exists to avoid,
-              // and a session id reused is the refusal `#195` cost a run.
-              // The wait this continuation resumes is in it too, since the
-              // count restarts in each one (#580). See `judgements`.
-              runId: judgeRunId,
-              // The worktree where there is one, and the conductor's own
-              // directory where `admit` never cut one. Nothing is read from
-              // either — the prompt says so — but a process still needs a
-              // directory that exists to start in. A sandboxed judge with no
-              // worktree starts in its own run directory instead: the
-              // conductor's is read-denied inside srt (#1150).
-              cwd:
-                worktree?.path ?? (judgeDecision.kind === 'unsandboxed' ? home : claudeConfigDirFor(home, judgeRunId)),
-              ...(yield* sandboxOf(
-                judgeDecision,
-                { runId: judgeRunId, worktree: worktree?.path },
-                { stream: runId, step: 'proposed', action: `judge:${on.when}`, runtime: dispatched.capabilities.id },
-              )),
-              prompt: judgePromptText,
-              ...(declared.model === undefined ? {} : { model: declared.model }),
-              settingsPath: settings.success,
-              log: taggedTrace(runLog, `judge:${on.when}`),
-              traceTools: true,
-              env: judgeEnv,
-              limits: spendFor(declared.limits),
-            })
-            .pipe(
-              Effect.catchDefect((err) =>
-                Effect.sync(() => {
-                  threw = true
-                  return {
-                    exitCode: null,
-                    turns: 0,
-                    durationMs: 0,
-                    costUsd: null,
-                    failure: { kind: 'crash' as const, detail: (err as Error).message },
-                    text: null,
-                    sessionId: '',
-                    usage: undefined,
-                  }
-                }),
-              ),
-            )
+          // **One dispatch** (#1674): the prompt record, the run, and its own `RunSpent`. Called once, and a second
+          // time only where the first answer could not be read — written out below, never in a loop.
+          const dispatchOnce = (promptText: string, parts: RecordPart[], thisRunId: string) =>
+            Effect.gen(function* () {
+              // Set inside the `.catch` below: `dispatched.run` threw rather than returning, so the `RunOutcome`
+              // beneath it is made up by this function and not reported by the process.
+              let threw = false
+              yield* Effect.promise(() =>
+                recordPrompt(
+                  store,
+                  runId,
+                  {
+                    for: judgeFor,
+                    promptVersion: `judge@${promptText.length}`,
+                    runtimeVersion,
+                    prompt: parts,
+                  },
+                  log,
+                ),
+              )
+              // Only a defect is the crash outcome; an interruption stays one. The
+              // run's own interruption waits for the agent to stop before it continues.
+              const outcome = yield* dispatched
+                .run({
+                  // The count is in it, so two arrivals on one pass are two
+                  // sessions: a judge asked whether it still agrees with itself
+                  // is the warm-review failure `sessionIdFor` exists to avoid,
+                  // and a session id reused is the refusal `#195` cost a run.
+                  // The wait this continuation resumes is in it too, since the
+                  // count restarts in each one (#580). See `judgements`.
+                  runId: thisRunId,
+                  // The worktree where there is one, and the conductor's own
+                  // directory where `admit` never cut one. Nothing is read from
+                  // either — the prompt says so — but a process still needs a
+                  // directory that exists to start in. A sandboxed judge with no
+                  // worktree starts in its own run directory instead: the
+                  // conductor's is read-denied inside srt (#1150).
+                  cwd:
+                    worktree?.path ??
+                    (judgeDecision.kind === 'unsandboxed' ? home : claudeConfigDirFor(home, thisRunId)),
+                  ...(yield* sandboxOf(
+                    judgeDecision,
+                    { runId: thisRunId, worktree: worktree?.path },
+                    {
+                      stream: runId,
+                      step: 'proposed',
+                      action: `judge:${on.when}`,
+                      runtime: dispatched.capabilities.id,
+                    },
+                  )),
+                  prompt: promptText,
+                  ...(declared.model === undefined ? {} : { model: declared.model }),
+                  // #1671: where the runtime enforces a schema, the findings judge answers under one.
+                  // #1672: and every other judge under the route schema for its own offer.
+                  ...(dispatched.capabilities.acceptsOutputSchema === true
+                    ? {
+                        // A schema sent to a runtime is held by `ANSWER_SCHEMAS` (domain `answer-schemas.ts`); add new ones there.
+                        outputSchema:
+                          on.when === 'findings' ? JUDGE_ANSWER_JSON_SCHEMA : judgeRouteJsonSchemaFor(on.offering),
+                      }
+                    : {}),
+                  settingsPath: settings.success,
+                  log: taggedTrace(runLog, `judge:${on.when}`),
+                  traceTools: true,
+                  env: judgeEnv,
+                  limits: spendFor(declared.limits),
+                })
+                .pipe(
+                  Effect.catchDefect((err) =>
+                    Effect.sync(() => {
+                      threw = true
+                      return {
+                        exitCode: null,
+                        turns: 0,
+                        durationMs: 0,
+                        costUsd: null,
+                        failure: { kind: 'crash' as const, detail: (err as Error).message },
+                        text: null,
+                        structured: undefined,
+                        sessionId: '',
+                        usage: undefined,
+                      }
+                    }),
+                  ),
+                )
 
-          // **Who was asked is part of what it cost** (`#314`). This string is
-          // still the whole record of the *decision* — there is no `JudgeAsked`
-          // to reduce — and a `judge:` bought from a cheap model is one whose
-          // model has to be readable on `PassRouted.why` afterwards, or the
-          // saving is unprovable.
-          const spent = `${asKnown} · ${outcome.turns} turns${outcome.costUsd === null ? '' : `, $${outcome.costUsd.toFixed(2)}`}`
-          runLog.note('judge', `${on.when}: ${outcome.failure?.kind ?? 'answered'} · ${spent}`)
-          // **One `RunSpent` per dispatch whose process returned a `RunOutcome`**
-          // (`#495`, 0110 *Consequences*) — whether the judge answered, answered
-          // something the offer did not contain, or answered nothing. `threw`
-          // excludes the one path where nothing came back to report: the
-          // `.catch` above makes up a `RunOutcome` so the rest of this function
-          // can read one, and `RunSpent.turns`/`.costUsd` may never be invented
-          // numbers (`events.ts`'s own doc on `RunSpent`).
-          if (!threw) {
-            yield* appendNow(runId, [runSpentFrom(outcome, judgeFor, runtime)])
+              // **Who was asked is part of what it cost** (`#314`). This string is
+              // still the whole record of the *decision* — there is no `JudgeAsked`
+              // to reduce — and a `judge:` bought from a cheap model is one whose
+              // model has to be readable on `PassRouted.why` afterwards, or the
+              // saving is unprovable.
+              const spent = `${asKnown} · ${outcome.turns} turns${outcome.costUsd === null ? '' : `, $${outcome.costUsd.toFixed(2)}`}`
+              runLog.note('judge', `${on.when}: ${outcome.failure?.kind ?? 'answered'} · ${spent}`)
+              // **One `RunSpent` per dispatch whose process returned a `RunOutcome`**
+              // (`#495`, 0110 *Consequences*) — whether the judge answered, answered
+              // something the offer did not contain, or answered nothing. `threw`
+              // excludes the one path where nothing came back to report: the
+              // `.catch` above makes up a `RunOutcome` so the rest of this function
+              // can read one, and `RunSpent.turns`/`.costUsd` may never be invented
+              // numbers (`events.ts`'s own doc on `RunSpent`).
+              if (!threw) {
+                yield* appendNow(runId, [runSpentFrom(outcome, judgeFor, runtime)])
+              }
+              return { outcome, spent }
+            })
+
+          // Why an outcome could not be read, or null where it was read (a refusal is read) or failed some other way.
+          const unreadOf = (o: { text: string | null; structured?: unknown }): Unread | null => {
+            const r =
+              on.when === 'findings' ? causeIn(o.text, o.structured) : chosenIn(o.text, on.offering, o.structured)
+            return 'unreadable' in r ? r.unreadable : null
           }
+          const unreadReason = (o: {
+            failure?: { kind: string; detail: string } | null
+            text: string | null
+            structured?: unknown
+          }): string | null => {
+            if (o.failure) return o.failure.kind === 'no-structured-answer' ? o.failure.detail : null
+            const u = unreadOf(o)
+            return u === null ? null : unreadSentence(u)
+          }
+          const first = yield* dispatchOnce(judgePromptText, judgeParts, judgeRunId)
+          let outcome = first.outcome
+          let spent = first.spent
+          const firstOutcome = first.outcome
+          // **Ask once more** (#1674, 0108 §6): a first answer that could not be read, or the runtime's
+          // `no-structured-answer`, is asked again in a new session with its own text and the reason. A refused
+          // answer is readable and is not re-asked; a crash, a timeout or a wall is held as before.
+          const firstWhy = unreadReason(outcome)
+          let reasked: string | null = null
+          if (firstWhy !== null) {
+            const section = reaskSection(
+              outcome.structured !== undefined ? (JSON.stringify(outcome.structured) ?? null) : outcome.text,
+              firstWhy,
+            )
+            const second = yield* dispatchOnce(
+              `${judgePromptText}\n\n${section}`,
+              [...judgeParts, `\n\n${section}`],
+              `${judgeRunId}:reask`,
+            )
+            reasked = firstWhy
+            spent = `${first.spent}; asked again: ${second.spent}`
+            outcome = second.outcome
+          }
+
           /**
            * **A quota wall is the account's, so it locks that account rather than
            * backing off this item** (0031 §3) — the third depth that wall is met at, after the
@@ -3842,10 +3990,22 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 `${outcome.failure.detail} — so the attempt is held for a person (${spent})`,
             )
           }
+          const shown = (o: { text: string | null; structured?: unknown }): string => {
+            const whole = o.structured !== undefined ? (JSON.stringify(o.structured) ?? '') : (o.text ?? '')
+            return whole.length > 2_000 ? `${whole.slice(0, 2_000)} (cut)` : whole
+          }
+          // Both tries' answers, first then second, where the second ask also failed (#1675); one answer otherwise.
+          const bothShown = (): string =>
+            reasked === null
+              ? shown(outcome)
+              : `first answer:\n${shown(firstOutcome)}\n\nsecond answer:\n${shown(outcome)}`
+          // Both tries are named where the second is also unreadable (the wording is #1675's).
+          const both = (why: string): string =>
+            reasked === null ? '' : ` (asked again, after: ${reasked}; and again: ${why})`
           if (on.when === 'findings') {
             // 0108 §6: the judge answers a cause, and the route applies `actionFor` to it (`replyFor`).
-            const read = causeIn(outcome.text)
-            if (read !== null && 'cause' in read) {
+            const read = causeIn(outcome.text, outcome.structured)
+            if ('cause' in read) {
               return { cause: read.cause, named, why: `the "${named}" judge: ${read.summary} (${spent})` }
             }
             markFailed()
@@ -3853,15 +4013,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               unreadable: {
                 named,
                 raw:
-                  (read === null
-                    ? `the "${named}" judge's answer was not readable as one cause`
+                  ('unreadable' in read
+                    ? `the "${named}" judge's answer was not readable as one cause: ${unreadSentence(read.unreadable)}${both(unreadSentence(read.unreadable))}`
                     : `the "${named}" judge answered ${read.refused}, which a judge at findings may not answer (0118 §5)`) +
-                  ` (${spent}):\n${(outcome.text ?? '').slice(0, 2_000)}`,
+                  ` (${spent}):\n${bothShown()}`,
               },
             }
           }
-          const chose = chosenIn(outcome.text)
-          if (chose === null) {
+          const chose = chosenIn(outcome.text, on.offering, outcome.structured)
+          if ('unreadable' in chose) {
             // `#462`: a judge's own unreadable answer is `Judged.unreadable`
             // now, not reduced into `held`'s `next: 'waiting'` — it becomes
             // `JudgeReply.Unreadable` in `replyFor`, which `decideRoute` reads
@@ -3871,14 +4031,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               unreadable: {
                 named,
                 raw:
-                  `the "${named}" judge's answer was not readable as one of the steps it was offered ` +
-                  `(${spent}):\n${(outcome.text ?? '').slice(0, 2_000)}`,
+                  `the "${named}" judge's answer was not readable as one of the steps it was offered: ${unreadSentence(chose.unreadable)}${both(unreadSentence(chose.unreadable))} ` +
+                  `(${spent}):\n${shown(outcome)}`,
               },
             }
           }
-          // Held to the offer by `judged` in `attempt-steps.ts` and never here — a
-          // destination the set did not contain is refused by name there, with the
-          // ceiling that took it away, which is the one place that knows both.
+          // `chosenIn` classifies the answer; `judged` in `attempt-steps.ts` still says why a `refused` one was
+          // refused — by name, with the ceiling that took it away, which is the one place that knows both.
+          if ('refused' in chose)
+            return { next: chose.refused, named, why: `the "${named}" judge: ${chose.why} (${spent})` }
           return { next: chose.next, named, why: `the "${named}" judge: ${chose.why} (${spent})` }
         })
 
@@ -4559,51 +4720,35 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * that then failed is `notKept`, because the evidence says *committed to the
        * branch* and that has to be true where it says it.
        */
-      const keep = (spec: { readonly path: string; readonly document: string }): Effect.Effect<KeptAnswer> =>
-        Effect.gen(function* () {
-          const at = join(cwd, spec.path)
-          const written = yield* Effect.result(
+      // Lifted into `keep-port.ts` (#1646), so a test can reach what it commits: the argv is the claim.
+      const writeInWorktree = (path: string, text: string) =>
+        Effect.map(
+          Effect.result(
             Effect.tryPromise({
               try: () =>
-                mkdir(dirname(at), { recursive: true }).then(() =>
-                  writeFile(at, spec.document.endsWith('\n') ? spec.document : `${spec.document}\n`, 'utf8'),
+                mkdir(dirname(join(cwd, path)), { recursive: true }).then(() =>
+                  writeFile(join(cwd, path), text, 'utf8'),
                 ),
               catch: (error) => error as Error,
             }),
-          )
-          if (Result.isFailure(written)) return { notKept: written.failure.message }
-
-          // `-f`, so a project whose own `.gitignore` covers the path it asked for
-          // is told by `git add` rather than by a note that silently never landed:
-          // a plain `git add --` answers *the following paths are ignored* and
-          // exits 0, and this keep would then report a commit it did not make.
-          // Narrow by construction — the argument is the one path just written,
-          // and `--only` below keeps the commit to it too.
-          const added = yield* gitAskedEffect(['add', '-f', '--', spec.path])
-          if (Result.isFailure(added)) return { notKept: `git add refused it: ${added.failure.detail}` }
-          // `--quiet` implies `--exit-code`, so a *right* here is *nothing staged*
-          // and a left is a difference to commit — the one place in this file where
-          // the failing branch is the ordinary one.
-          const staged = yield* gitAskedEffect(['diff', '--cached', '--quiet', '--', spec.path])
-          if (Result.isFailure(staged)) {
-            // `--only`, so a commit at `design` cannot pick up anything else the
-            // worktree happens to be holding: what this action is answering for is
-            // the one path it wrote.
-            const committed = yield* gitAskedEffect([
-              'commit',
-              '-m',
-              `docs(design): the shape for #${options.issue}`,
-              '--only',
-              '--',
-              spec.path,
-            ])
-            if (Result.isFailure(committed)) {
-              return { notKept: `git commit refused it: ${committed.failure.detail}` }
-            }
-          }
-          const head = yield* gitAskedEffect(['rev-parse', 'HEAD'])
-          return Result.isFailure(head) ? { at: spec.path } : { at: spec.path, head: head.success }
-        })
+          ),
+          (written) =>
+            Result.isFailure(written) ? Result.fail({ detail: written.failure.message }) : Result.succeed(undefined),
+        )
+      const keep = (spec: { readonly path: string; readonly document: string }): Effect.Effect<KeptAnswer> =>
+        makeKeep({
+          git: gitAskedEffect,
+          write: writeInWorktree,
+          message: `docs(design): the shape for #${options.issue}`,
+        })(spec)
+      /** The `acceptance:` at `design`: its own subject, a dirty path refused, and who wrote a path last (#1646). */
+      const keepScript = makeKeep({
+        git: gitAskedEffect,
+        write: writeInWorktree,
+        message: acceptanceSubject(String(options.issue)),
+        guardDirty: true,
+      })
+      const whoWroteScript = makeWhoWrote(gitAskedEffect, String(options.issue))
 
       /**
        * `keptRun` — the git a `run:` at `implement` needs, in its own module so
@@ -4707,6 +4852,49 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               Result.isSuccess(got) ? got.success.trim() : undefined,
             ),
         }),
+        ...(options.verify === undefined
+          ? {}
+          : {
+              verify: {
+                readScript: (path) => readScriptIn(worktree?.path ?? '', path),
+                run: (spec) => {
+                  const definition = verifyOf(recipe).environments[spec.environment]
+                  if (definition === undefined || worktree === null) {
+                    return Effect.succeed<VerifyRunAnswer>({
+                      _tag: 'EnvironmentFailed',
+                      said:
+                        definition === undefined
+                          ? `the recipe has no verify.environments.${spec.environment}`
+                          : 'the ticket has no worktree to run in',
+                    })
+                  }
+                  return options.verify!({
+                    ...spec,
+                    definition,
+                    worktree: worktree.path,
+                    runDir: verifyRunDirOf(home, project, runId),
+                  })
+                },
+                get brief() {
+                  return ticketIsBrief
+                },
+                // Read from this attempt's own stream, only where a `brief` ticket has no script (#1676).
+                declinedReason: () =>
+                  Effect.tryPromise(() => store.read(runId)).pipe(
+                    Effect.map((events) => declinedReasonIn(events)),
+                    Effect.orElseSucceed(() => null),
+                  ),
+                scripts: verifyOf(recipe).scripts,
+                issue: String(options.issue),
+                flaky: verifyFlakyPortOf({
+                  diffPaths: () => {
+                    const baseSha = continuation?.diffBaseSha ?? worktree?.baseSha ?? null
+                    return baseSha === null ? Effect.succeed(null) : pathsBetween(`${baseSha}...HEAD`)
+                  },
+                  backlog: () => readBacklogEffect({ project }),
+                }),
+              },
+            }),
         agent: {
           runtime: options.runtime,
           issue,
@@ -4782,6 +4970,18 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // placeholder a `file:` path expands and the one a `prompt:` expands are
         // one number (`#310`).
         file: { keep, issue },
+        // The acceptance script at `design` (0132 §7, #1646): kept alone, under its own subject, by the recipe's own
+        // `verify.scripts`, from the example and the seeds the recipe names.
+        acceptance: {
+          keep: keepScript,
+          whoWrote: whoWroteScript,
+          get brief() {
+            return ticketIsBrief
+          },
+          scripts: verifyOf(recipe).scripts,
+          example: () => readExampleIn(cwd, verifyOf(recipe).example),
+          seeds: Object.entries(verifyOf(recipe).environments).map(([name, env]) => ({ name, seed: env.seed ?? null })),
+        },
         // The ninth, and the other end of the eighth: `implement`'s
         // `file-brief:` action reads the design back through this (0069 §4,
         // `#301`). Its own row rather than a field on `file` above, because the
@@ -5031,25 +5231,35 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * `PipelineOptions` gives — *an action that ran but whose verdict was never
        * recorded is the failure this design exists to remove.*
        */
+      // An event is asked of `emit` again when its append was refused (a receipt the pipeline kept, #1648), and a
+      // refusal does not say the append did not commit: the acknowledgement may be what was lost. So each event
+      // remembers the head it was appended at, and a later ask for the same event looks past that head for it
+      // before writing, and the money it carries is counted once.
+      const appendedAt = new WeakMap<object, number>()
+      const counted = new WeakSet<AttemptEvent>()
+      // An observation the log refuses is not the pass's defect: the `verify` action says it in its evidence and its
+      // verdict stands (#1649), so it is the one event here that is not remembered.
+      const OBSERVATIONS: ReadonlySet<string> = new Set(['AcceptanceLooked'])
       const emit = (event: AttemptEvent): Effect.Effect<number> =>
-        Effect.suspend(() => {
-          // An action's dispatch bills through here (`runActionPipeline`), not `runSpentFrom`.
-          if (event.type === 'RunSpent') {
-            const costUsd = (event.data as { costUsd?: number | null }).costUsd
-            if (costUsd === null || costUsd === undefined) {
-              spent.unknown += 1
-              spent.usage = addUsage(spent.usage, (event.data as { usage?: Usage }).usage ?? [])
-            } else spent.usd += costUsd
-          }
-          // The version it landed at, which is what a `PassRouted` names (#931).
-          return appendNow(runId, [
-            {
+        (OBSERVATIONS.has(event.type) ? <A>(e: Effect.Effect<A>) => e : remembered)(
+          Effect.gen(function* () {
+            // An action's dispatch bills through here (`runActionPipeline`), not `runSpentFrom`.
+            if (event.type === 'RunSpent' && !counted.has(event)) {
+              counted.add(event)
+              const costUsd = (event.data as { costUsd?: number | null }).costUsd
+              if (costUsd === null || costUsd === undefined) {
+                spent.unknown += 1
+                spent.usage = addUsage(spent.usage, (event.data as { usage?: Usage }).usage ?? [])
+              } else spent.usd += costUsd
+            }
+            const data = parsePayload(event.type, event.data)
+            return yield* appendOnce(store, runId, appendedAt, event, {
               type: event.type,
               actor: 'conductor',
-              data: parsePayload(event.type, event.data),
-            } as ToAppend,
-          ])
-        })
+              data,
+            } as ToAppend)
+          }),
+        )
 
       /**
        * `implement`, the first time — the hook, the agent, and the receipt.
@@ -5388,9 +5598,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     findingsOffered: 0,
                   })
             if (failedRun !== null) {
+              // A commit that changed the acceptance script is named in the `why` the redo reads (#1647),
+              // though the run ended abnormally.
+              const checkedRun = withScriptCheck(
+                failedRun,
+                left === startedAt ? { _tag: 'Untouched' } : yield* acceptanceScriptCheck(brief.ticket.ref, startedAt),
+              )
               return {
                 stopped: `${outcome.failure.kind}: ${outcome.failure.detail}`,
-                declared: failedRun,
+                declared: checkedRun,
                 ...kept,
               }
             }
@@ -5452,12 +5668,18 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             doneWhen: doneWhenItems(claimedBody),
             offersAlreadyDone: claimedAt !== undefined,
           })
-          const decided: ImplementOutcome =
+          const decidedPre: ImplementOutcome =
             decidedRaw._tag === 'AlreadyDone' && claimedAt !== undefined
               ? { ...decidedRaw, baseSha: continuation?.diffBaseSha ?? tree.baseSha, bodyVersion: claimedAt }
               : decidedRaw._tag === 'AgentFailed' && read === null
                 ? withUnreadTail(decidedRaw, outcome.text ?? null)
                 : decidedRaw
+          // **An outcome whose commits change the acceptance script is `AgentFailed`** (0108 §21, #1647),
+          // measured from the step's first start like the receipt above.
+          const decided = withScriptCheck(
+            decidedPre,
+            head === startedAt ? { _tag: 'Untouched' } : yield* acceptanceScriptCheck(brief.ticket.ref, startedAt),
+          )
           const moved = head !== startedAt
           // `keepUncommittedWork` still reads *no commits* where nothing moved (#1243).
           stoppedBy = decided._tag === 'AgentFailed' ? 'agent-failed' : moved ? null : 'no-commits'
@@ -5807,10 +6029,19 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   findingsOffered: offered,
                 })
               : null
-          const decidedFix =
+          const decidedFixPre =
             decidedFixRaw !== null && decidedFixRaw._tag === 'AgentFailed' && fixed.failure == null && readFix === null
               ? withUnreadTail(decidedFixRaw, fixed.text)
               : decidedFixRaw
+          // The round's commits change the acceptance script too (#1647), measured from the round's first start.
+          // A `null` is a crash the walk reruns: there is no outcome to correct yet.
+          const decidedFix =
+            decidedFixPre === null
+              ? null
+              : withScriptCheck(
+                  decidedFixPre,
+                  !committed ? { _tag: 'Untouched' } : yield* acceptanceScriptCheck(brief.ticket.ref, roundStart),
+                )
           if (
             !committed ||
             cutOffTransient ||
@@ -5923,6 +6154,40 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         readEnd,
         mode: modeOf(recipe),
         recordEnd,
+        // Acceptance is on only where the recipe has a `verify:` block (#1657): with none, `admit` is what it was.
+        ...(acceptanceOn(recipe)
+          ? {
+              admitMode: () =>
+                Effect.gen(function* () {
+                  if (took === null) return
+                  const told = yield* admitAcceptanceEffect({
+                    store,
+                    github: options.client,
+                    ticketId: took.ticketId,
+                    kind: took.kind,
+                  })
+                  if (told === null) return
+                  // The decision `verify` reads is the one recorded here, not the claim's own read of the labels.
+                  // A read that failed recorded an unknown mode, and unknown is `spec`: the claim's label is not kept.
+                  ticketIsBrief = briefAfterAdmit(told)
+                  const data =
+                    'unread' in told
+                      ? { mode: null, by: 'unread', found: [], reason: null, write: null, error: told.error }
+                      : {
+                          ...told.decided,
+                          write: told.write,
+                          ...(told.error === undefined ? {} : { error: told.error }),
+                        }
+                  yield* appendNow(runId, [
+                    {
+                      type: 'AcceptanceModeDecided',
+                      actor: 'conductor',
+                      data: parsePayload('AcceptanceModeDecided', data),
+                    },
+                  ])
+                }),
+            }
+          : {}),
       }
 
       // ---- the pass ----------------------------------------------------------
@@ -6751,7 +7016,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
          * by the pipeline, which is what `held` excludes — and the request is only
          * worth making where origin is holding something to merge (`onOrigin`).
          */
-        const judged = stopped === null || stopped.ending.ending === 'refused'
+        const unreadable = reason._tag === 'ProposedEscalated' && reason.because._tag === 'UnreadableReply'
+        const judged = (stopped === null || stopped.ending.ending === 'refused') && !unreadable
         /**
          * **`ApprovalRequested` is gone (#502), and so is the event it used to
          * compose this from** — a person reading the ticket's own question is
@@ -6766,7 +7032,20 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           !held && judged && onOrigin !== null
             ? `Merge ${branch} into ${attemptBase()} anyway? ${said_.line}` +
               (whatRefused(stopped) === null ? '' : ` (\`${whatRefused(stopped)}\`)`)
-            : said_.line
+            : reason._tag === 'ProposedEscalated' && reason.because._tag === 'UnreadableReply'
+              ? // #1675: the judge's answer was not readable, so nothing was judged and
+                // no merge is on offer. The raw answer goes in a code fence rather than
+                // through `said`, which collapses whitespace and cuts at 400. The fence is longer than any
+                // run of backticks in the text, so the text is shown exactly as it was read.
+                (() => {
+                  const raw = reason.because.raw
+                  const fence = '`'.repeat(Math.max(3, ...[...raw.matchAll(/`+/g)].map((m) => m[0].length + 1)))
+                  return (
+                    `${branch} into ${attemptBase()} is waiting on you. ` +
+                    `The judge's answer could not be read:\n\n${fence}\n${raw}\n${fence}`
+                  )
+                })()
+              : said_.line
         /**
          * **The offer needs its own `signoff`, now that `ApprovalRequested` is
          * gone (#502).** The comment above only covers `approve.ts`'s own
@@ -6862,7 +7141,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       // `never-ran` met something account-wide, so every queued item on that runtime would meet it
       // identically: the item is released like any other failure and nothing else
       // on that runtime is taken until the lock lifts.
-      if (stopped?.ending.ending === 'never-ran') {
+      if (stopped?.ending.ending === 'never-ran' && stopped.ending.projectLocked === undefined) {
         const at = stopped.ending.at
         const round = wallMetBy()
         yield* standDownAccount(
@@ -6928,7 +7207,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       }),
       // A run that was interrupted still has to give the item back. `release` is
       // idempotent, so the paths above that already released are unaffected.
-      Effect.ensuring(
+      // The exit is read too: an interruption whose cause carries a defect (an observation the log refused while the
+      // caller aborted, #1649) says so in the release, because the claim's own record is all that outlives the run.
+      Effect.onExit((exit) =>
         Effect.gen(function* () {
           // Interrupted while a step waited to be redone: the next claim redoes it and quotes what it was to (#1398).
           // A stream that cannot be read is not a stream with no redo in it: the read is asked again, and where it
@@ -6945,7 +7226,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           }
           const pending = continuableRedoOf(events.success)
           yield* release(
-            'the run was interrupted',
+            interruptedReasonOf(exit),
             pending === null ? null : { _tag: 'StepRedoPending', runId, step: pending.step },
           )
         }),

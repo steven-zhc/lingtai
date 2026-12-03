@@ -11,7 +11,16 @@
  * That is why the mock's frame 11 (*`e4c4ae6` · not in this PR*) draws as frame 08: no event names that commit while the
  * PR is in review.
  */
-import { type Envelope, type PayloadOf, type PrState, prStepRows } from '@lingtai/domain'
+import {
+  type Envelope,
+  type PayloadOf,
+  type PrState,
+  catchUpOwed,
+  emptyPr,
+  mergeBackOwed,
+  prStepRows,
+  reducePrEvent,
+} from '@lingtai/domain'
 import { prName } from '@lingtai/domain'
 
 import { type DraftTicket, waitWord } from './pr-board.ts'
@@ -362,7 +371,25 @@ export function prBranches(
     } else w.tail = walks[walks.length - 2]?.tail ?? null
   }
 
+  // The state just after each event, folded by the domain's own reducer: whether a failure is owed is asked of the state
+  // its own event produced, so a `locked` catch-up stays ordinary once a later one has caught up.
+  let running: PrState = emptyPr
+  // The newest failure's node, which a retry or a grant after it can turn from waiting to owed: the drawing says what the
+  // reducer's state says now, as `catchUpOwed` and the next-PR page do, not what was true when the failure was recorded.
+  let lastFailure: {
+    readonly node: RawNode
+    readonly owedNow: (state: PrState) => boolean
+    readonly redraw: (owed: boolean) => void
+  } | null = null
+  const redraw = (node: RawNode, drawn: Omit<RawNode, 'id' | 'walk'>, edgeAt: number, owed: boolean) => {
+    const next: RawNode = { id: node.id, walk: node.walk, ...drawn }
+    nodes[nodes.indexOf(node)] = next
+    const edge = edges[edgeAt]
+    if (edge !== undefined) edges[edgeAt] = { ...edge, state: owed ? 'todo' : 'red' }
+    nowNode = next
+  }
   for (const e of events) {
+    running = reducePrEvent(running, e)
     const w = walk as Walk | null
     switch (e.type) {
       case 'PrInProgress':
@@ -474,18 +501,23 @@ export function prBranches(
         if (w === null) break
         closeWalk(w)
         const d = e.data as PayloadOf<'PrMergeBackFailed'>
-        const node = add(
-          {
-            lane: 'personal',
-            kind: 'waiting',
-            label: `merge back: ${WAIT_WORDS_BACK[d.why]}`,
-            sha: d.prHead,
-            tone: 'red',
-            title: d.detail,
-          },
-          w.n,
-        )
-        if (w.tail !== null) edges.push({ from: w.tail.id, to: node.id, kind: 'back', state: 'red' })
+        const drawn = (owed: boolean): Omit<RawNode, 'id' | 'walk'> => ({
+          lane: 'personal',
+          kind: owed ? 'todo' : 'waiting',
+          label: owed
+            ? `merge back owed, retried automatically, because ${d.detail}`
+            : `merge back: ${WAIT_WORDS_BACK[d.why]}`,
+          sha: d.prHead,
+          ...(owed ? {} : { tone: 'red' as const }),
+          title: d.detail,
+        })
+        const owed = mergeBackOwed(running)
+        const node = add(drawn(owed), w.n)
+        const at =
+          w.tail === null
+            ? -1
+            : edges.push({ from: w.tail.id, to: node.id, kind: 'back', state: owed ? 'todo' : 'red' }) - 1
+        lastFailure = { node, owedNow: mergeBackOwed, redraw: (o) => redraw(node, drawn(o), at, o) }
         failedHeads.add(d.prHead)
         nowNode = node
         break
@@ -508,18 +540,20 @@ export function prBranches(
       case 'PrCatchUpFailed': {
         const d = e.data as PayloadOf<'PrCatchUpFailed'>
         const main = mainOfCatchUp(d.mainSha, w?.n ?? 0)
-        const node = add(
-          {
-            lane: 'personal',
-            kind: 'waiting',
-            label: `catch-up: ${WAIT_WORDS_BACK[d.why]}`,
-            sha: null,
-            tone: 'red',
-            title: d.detail,
-          },
-          w?.n ?? 0,
-        )
-        edges.push({ from: main.id, to: node.id, kind: 'catch-up', state: 'red' })
+        const drawn = (owed: boolean): Omit<RawNode, 'id' | 'walk'> => ({
+          lane: 'personal',
+          kind: owed ? 'todo' : 'waiting',
+          label: owed
+            ? `catch-up owed, retried automatically, because ${d.detail}`
+            : `catch-up: ${WAIT_WORDS_BACK[d.why]}`,
+          sha: null,
+          ...(owed ? {} : { tone: 'red' as const }),
+          title: d.detail,
+        })
+        const owed = catchUpOwed(running)
+        const node = add(drawn(owed), w?.n ?? 0)
+        const at = edges.push({ from: main.id, to: node.id, kind: 'catch-up', state: owed ? 'todo' : 'red' }) - 1
+        lastFailure = { node, owedNow: catchUpOwed, redraw: (o) => redraw(node, drawn(o), at, o) }
         nowNode = node
         break
       }
@@ -570,6 +604,14 @@ export function prBranches(
         break
     }
   }
+  // A failure drawn as waiting that a retry or a grant has since released is owed now: nothing newer has replaced it.
+  const failure = lastFailure as {
+    node: RawNode
+    owedNow: (s: PrState) => boolean
+    redraw: (o: boolean) => void
+  } | null
+  if (failure !== null && nowNode === failure.node && failure.node.kind === 'waiting' && failure.owedNow(running))
+    failure.redraw(true)
 
   const latest = walk as Walk | null
   if (latest !== null) closeWalk(latest)
@@ -722,25 +764,32 @@ function foldWith(
     }
   }
   const into = (n: { id: string }): string => survivor.get(n.id) ?? n.id
-  const seen = new Set<string>()
+  const seen = new Map<string, number>()
   const kept: BranchEdge[] = []
   for (const e of edges) {
     const from = survivor.get(e.from) ?? e.from
     const to = survivor.get(e.to) ?? e.to
     const key = `${from}-${to}`
-    if (from === to || seen.has(key)) continue
-    seen.add(key)
+    if (from === to) continue
+    const was = seen.get(key)
+    if (was !== undefined) {
+      // Merge-back failures on one head are one dot and one connector, and the latest failure says what state it is in.
+      if (e.kind === 'back' && kept[was]!.kind === 'back') kept[was] = { ...kept[was]!, state: e.state }
+      continue
+    }
+    seen.set(key, kept.length)
     kept.push({ ...e, from, to })
   }
   return { nodes: out, edges: kept, into }
 }
 
-const WAIT_WORDS_BACK: Record<'conflict' | 'red' | 'unknown' | 'lost-push' | 'locked', string> = {
+const WAIT_WORDS_BACK: Record<'conflict' | 'red' | 'unknown' | 'lost-push' | 'locked' | 'environment', string> = {
   conflict: 'conflicts',
   red: 'build red',
   unknown: 'could not tell',
   'lost-push': 'push lost',
-  locked: 'agent locked out',
+  locked: 'agent locked out', // only when a lock is not owed (never, today): owed work is drawn from its detail
+  environment: 'environment failing',
 }
 
 // ── Where it goes ───────────────────────────────────────────────────────────────────────────────────────────────────

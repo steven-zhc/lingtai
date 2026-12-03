@@ -1,6 +1,33 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
+/**
+ * `lingtai run --once <project> --issue <n>` — Phase 1's whole shape.
+ *
+ * One nominated issue, discovery through merge, with a person watching. It is
+ * deliberately not "take the queue": `agent-loop.sh` is still working the same
+ * repository on an hourly cycle, and the two must never both claim a ticket.
+ * Nominating by number is the safety rule, not a limitation of the plumbing.
+ *
+ * It takes the queue now, and nomination is no longer the safety rule — the
+ * conductor lock is (#93). **This command is a conductor**: it runs the same
+ * `runQueue` the daemon's pass does, so it holds the same lock, and a
+ * second one is turned away rather than racing for the same ticket. See
+ * `conductor-lock.ts`.
+ *
+ * **And it reads the pause, which the lock does not carry** (#166). The lock is
+ * about concurrency — one conductor at a time — and a pause is about consent:
+ * `lingtai pause "migrating the database"` with no daemon up left the lock free,
+ * and a `lingtai run` from a cron entry took it and dispatched an agent against
+ * the database being moved. A pause standing on the log stops this command,
+ * daemon or none — before the lock, and again before every ticket after the
+ * first. That is this command's rule and not every conductor's: a daemon obeys
+ * only the pauses appended after it started (`since`, #159), so a daemon
+ * started over a standing pause takes work a `lingtai run` beside it would not.
+ * See `heedThePause` below for why this read is not scoped the way the daemon's
+ * is.
+ */
+import type { VerifyMachine } from '@lingtai/actions'
 import { createRuntime, type Runtime } from '@lingtai/agent'
 import {
   AgentHost,
@@ -52,35 +79,10 @@ import { symbol } from './output.ts'
 import { livePrPorts } from './pr-ports.ts'
 import { Projector, ProjectorLive } from './projector.ts'
 import { startRates } from './rates.ts'
-/**
- * `lingtai run --once <project> --issue <n>` — Phase 1's whole shape.
- *
- * One nominated issue, discovery through merge, with a person watching. It is
- * deliberately not "take the queue": `agent-loop.sh` is still working the same
- * repository on an hourly cycle, and the two must never both claim a ticket.
- * Nominating by number is the safety rule, not a limitation of the plumbing.
- *
- * It takes the queue now, and nomination is no longer the safety rule — the
- * conductor lock is (#93). **This command is a conductor**: it runs the same
- * `runQueue` the daemon's pass does, so it holds the same lock, and a
- * second one is turned away rather than racing for the same ticket. See
- * `conductor-lock.ts`.
- *
- * **And it reads the pause, which the lock does not carry** (#166). The lock is
- * about concurrency — one conductor at a time — and a pause is about consent:
- * `lingtai pause "migrating the database"` with no daemon up left the lock free,
- * and a `lingtai run` from a cron entry took it and dispatched an agent against
- * the database being moved. A pause standing on the log stops this command,
- * daemon or none — before the lock, and again before every ticket after the
- * first. That is this command's rule and not every conductor's: a daemon obeys
- * only the pauses appended after it started (`since`, #159), so a daemon
- * started over a standing pause takes work a `lingtai run` beside it would not.
- * See `heedThePause` below for why this read is not scoped the way the daemon's
- * is.
- */
 import { processSandbox } from './sandbox.ts'
 import { releaseSandbox } from './sandbox.ts'
 import { flushTracing, startTracing, tracedPorts } from './tracing.ts'
+import { verifyMachineFor } from './verify-lane.ts'
 
 /** Lingtai's own checkout — the hook binary and the prompt template. */
 const root = repoRoot()
@@ -330,6 +332,8 @@ interface CommonPassOptions {
   merge?: boolean
   hookBinary: string
   sandbox?: typeof processSandbox
+  /** The machine a `verify:` action runs a ticket's script on (#1648). */
+  verify?: VerifyMachine
   promptVersion: string
   log: (line: string) => void
   /** Set only for a project with no owner — `ownerlessClient`'s own remote (`#352`). */
@@ -540,6 +544,7 @@ export function run(
           merge: options.merge,
           hookBinary,
           sandbox: processSandbox,
+          verify: verifyMachineFor(options.project, locked),
           promptVersion: `ticket@${prompt.length}`,
           log,
           remote,
@@ -582,6 +587,7 @@ export function run(
           merge: options.merge,
           hookBinary,
           sandbox: processSandbox,
+          verify: verifyMachineFor(options.project, locked),
           promptVersion: `ticket@${prompt.length}`,
           log,
           // A team project's `branch.personal` the remote has none of is made at `branch.main`'s tip (#1358).

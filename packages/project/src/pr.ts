@@ -38,6 +38,10 @@ import {
   ciSkippedTransition,
   ciFollowingTransition,
   checkedTransition,
+  ciFailureReadTransition,
+  prFixOpeningTransition,
+  prFixOpenedTransition,
+  ciRerunTransition,
   openedTransition,
   mergedTransition,
   closedTransition,
@@ -649,6 +653,51 @@ export const recordPrChecked = (project: string, n: number, checked: PayloadOf<'
     project,
     n,
     (state) => checkedTransition(state, checked),
+    (_state, appended) => appended,
+  )
+
+/** The failing checks of the PR's head were re-run once. A head that has one appends nothing. */
+export const recordPrCiRerun = (project: string, n: number, rerun: PayloadOf<'PrCiRerun'>, store: EventStore) =>
+  transitionPr(
+    store,
+    project,
+    n,
+    (state) => ciRerunTransition(state, rerun),
+    (_state, appended) => appended,
+  )
+
+/** The failing checks of the PR's head were read once. A head that has a read appends nothing. */
+export const recordPrCiFailureRead = (
+  project: string,
+  n: number,
+  read: PayloadOf<'PrCiFailureRead'>,
+  store: EventStore,
+) =>
+  transitionPr(
+    store,
+    project,
+    n,
+    (state) => ciFailureReadTransition(state, read),
+    (_state, appended) => appended,
+  )
+
+/** The pr-fix for the head is about to be opened. A head that has an entry appends nothing. */
+export const recordPrFixOpening = (project: string, n: number, opening: PayloadOf<'PrFixOpening'>, store: EventStore) =>
+  transitionPr(
+    store,
+    project,
+    n,
+    (state) => prFixOpeningTransition(state, opening),
+    (_state, appended) => appended,
+  )
+
+/** The pr-fix for the head exists. A head whose number is recorded appends nothing. */
+export const recordPrFixOpened = (project: string, n: number, opened: PayloadOf<'PrFixOpened'>, store: EventStore) =>
+  transitionPr(
+    store,
+    project,
+    n,
+    (state) => prFixOpenedTransition(state, opened),
     (_state, appended) => appended,
   )
 

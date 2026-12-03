@@ -28,10 +28,34 @@ import { Finding, RefusalReason, Step } from './vocabulary.ts'
 export const WaitId = z.string().brand<'WaitId'>()
 export type WaitId = z.infer<typeof WaitId>
 
+/**
+ * **A `brief` ticket's acceptance that passed without being green** (0132 §8, #1658): red after the fix rounds, or
+ * no script written. A field and not prose, so the PR's body and the board find it without reading evidence.
+ * `reason` is `null` where nothing recorded one. A screenshot is an absolute path, not a URL.
+ */
+export const AcceptanceNotPassed = z.object({
+  /** The `verify.environments` name it ran in: a ticket may carry several `verify` actions, one flag each. */
+  environment: z.string(),
+  why: z.enum(['red', 'no-script']),
+  scriptPath: z.string(),
+  reason: z.string().nullable(),
+  useCases: z.array(
+    z.object({
+      name: z.string(),
+      line: z.number().int().nonnegative(),
+      status: z.enum(['passed', 'failed', 'broken', 'skipped']),
+      screenshot: z.string().nullable(),
+    }),
+  ),
+})
+export type AcceptanceNotPassed = z.infer<typeof AcceptanceNotPassed>
+
 /** A `verdict` action's completed result: what a check or a reviewer found. */
 export const Assessment = z.object({
   verdict: z.enum(['accepted', 'refused']),
   findings: z.array(Finding),
+  /** Set when acceptance passed without being green (#1658); absent when it passed. Old rows parse unchanged. */
+  acceptance: AcceptanceNotPassed.optional(),
   /** The cold reviewer's summary of the change (0103 §3, #890); absent on a row written before it. */
   summary: z.string().optional(),
   /** Set when the reviewer read only the first `read` of `of` characters of the diff (#892); absent means not clipped. */
@@ -116,6 +140,17 @@ export const DiffTooLarge = z.object({
 })
 export type DiffTooLarge = z.infer<typeof DiffTooLarge>
 
+/**
+ * The environment a `verify:` runs the ticket's script in did not work (0132, #1648): it would not start, a
+ * step could not be read, a model did not answer. It judged nothing about the change, so it is not a refusal
+ * and buys no round: it goes to a person. `said` is the sentence they read.
+ */
+export const EnvironmentFailed = z.object({
+  _tag: z.literal('EnvironmentFailed'),
+  said: z.string(),
+})
+export type EnvironmentFailed = z.infer<typeof EnvironmentFailed>
+
 /** A mechanical operation did not happen: a file not kept, a tree not cut or not restored. */
 export const NotDone = z.object({ _tag: z.literal('NotDone') })
 export type NotDone = z.infer<typeof NotDone>
@@ -146,6 +181,7 @@ const VerdictAction = ActionBase.extend({
     z.object({ _tag: z.literal('Completed'), assessment: Assessment }),
     AnswerUnreadable,
     DiffTooLarge,
+    EnvironmentFailed,
     Interrupted,
     NeverStarted,
     Waived,
@@ -195,7 +231,13 @@ const DesignAction = ActionBase.extend({
   result: z.discriminatedUnion('_tag', [
     // `head`: a `file:` destination's own commit, where keeping the design
     // moved the branch. Absent for the drafting agent, which never commits.
-    z.object({ _tag: z.literal('Drafted'), design: Design, head: z.string().nullable().optional() }),
+    z.object({
+      _tag: z.literal('Drafted'),
+      design: Design,
+      head: z.string().nullable().optional(),
+      // The acceptance agent's reason for writing no script, on a `brief` ticket (#1676).
+      declined: z.object({ reason: z.string().min(1) }).optional(),
+    }),
     // `questions`: what was asked in triage's shape (#1253); `question` is its text. Absent on a row written before.
     z.object({
       _tag: z.literal('Asked'),
@@ -296,6 +338,7 @@ export function cleared(action: Action): boolean {
           return true
         case 'AnswerUnreadable':
         case 'DiffTooLarge':
+        case 'EnvironmentFailed':
         case 'Interrupted':
         case 'NeverStarted':
         case 'NotReached':
@@ -415,13 +458,33 @@ export function headOf(outcome: StepOutcome): string | null {
   return head
 }
 
-/** The design of the step's last `Drafted` — a `file:` after an agent wins, with its locator. */
+/**
+ * The design of the step's last `Drafted` — a `file:` after an agent wins, with its locator.
+ *
+ * **An `acceptance:` is skipped** (#1646): it yields `design` for `Asked` and `AnswerUnreadable`, but what it
+ * drafts is a script it committed and not a design, so written after the agent it would otherwise answer `''`.
+ */
 export function designOf(outcome: StepOutcome): Design | null {
   let design: Design | null = null
   for (const action of outcome.actions) {
+    if (action.plugin === 'acceptance') continue
     if (action.yields === 'design' && action.result._tag === 'Drafted') design = action.result.design
   }
   return design
+}
+
+/**
+ * The reason the acceptance agent gave for writing no script, from one `design` step's outcome (#1676): the last
+ * `acceptance` action whose result is `Drafted`. Every other outcome is `null`.
+ */
+export function declinedReasonOf(outcome: StepOutcome): string | null {
+  if (outcome.step !== 'design') return null
+  let reason: string | null = null
+  for (const action of outcome.actions) {
+    if (action.plugin !== 'acceptance') continue
+    if (action.result._tag === 'Drafted') reason = action.result.declined?.reason ?? null
+  }
+  return reason
 }
 
 /**
@@ -446,6 +509,21 @@ export function reviewSummaryOf(
     ...(typeof found.summary === 'string' ? { summary: found.summary } : {}),
     ...(found.clipped === undefined ? {} : { clipped: found.clipped }),
   }
+}
+
+/**
+ * Every acceptance that passed without being green at this step (#1658): one per `verify` action that carries it, in the
+ * order they ran. Empty when none does. Every reader calls this and none walks the actions itself.
+ */
+export function acceptanceNotPassedOf(outcome: StepOutcome): AcceptanceNotPassed[] {
+  const found: AcceptanceNotPassed[] = []
+  for (const action of outcome.actions) {
+    if (action.yields === 'verdict' && action.result._tag === 'Completed') {
+      const a = action.result.assessment.acceptance
+      if (a !== undefined) found.push(a)
+    }
+  }
+  return found
 }
 
 /**

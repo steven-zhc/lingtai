@@ -9,7 +9,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 
-const world = vi.hoisted(() => ({ closed: [] as string[], store: null as unknown }))
+const world = vi.hoisted(() => ({ closed: [] as string[], store: null as unknown, runtimes: [] as string[] }))
 
 vi.mock('node:fs/promises', async (importActual) => ({
   ...(await importActual<typeof import('node:fs/promises')>()),
@@ -30,10 +30,13 @@ vi.mock('@lingtai/agent', async (importActual) => {
             world.closed.push(how)
           }),
       }),
-    createRuntime: () => ({
-      capabilities: {},
-      run: () => E.die(new Error('boom')),
-    }),
+    createRuntime: (agent: string) => {
+      world.runtimes.push(agent)
+      return {
+        capabilities: {},
+        run: () => E.die(new Error('boom')),
+      }
+    },
   }
 })
 vi.mock('@lingtai/project', async (importActual) => ({
@@ -59,9 +62,28 @@ vi.mock('@lingtai/event-store', async (importActual) => {
   return { ...(await importActual<typeof import('@lingtai/event-store')>()), eventStore }
 })
 
-import type { DiscussionRequest } from '@lingtai/domain'
+import type { AuthStatus } from '@lingtai/agent'
+import { chatStream, type DiscussionRequest } from '@lingtai/domain'
+import type { EventStore } from '@lingtai/event-store'
+import type { SandboxApi } from '@lingtai/sandbox'
+import { type FirstUsablePorts } from '@lingtai/setup'
 
 import { answerDiscussion, answerOutstandingQueued } from '../src/discuss.ts'
+
+/**
+ * The sandbox decision this file tests: the host can sandbox, so `DISCUSSION_SANDBOX` decides `sandboxed`.
+ * `undefined` as `answerDiscussion`'s service means the real host, so every call passes this instead.
+ * `readHost` still runs: a relative or unset `HOME` or `TMPDIR` would still be read and refuse.
+ */
+const sandboxedHost = Effect.succeed<SandboxApi>({
+  hostCanSandbox: Effect.void,
+  wrap: () => Effect.succeed({ argv: ['/w'], env: {}, commandId: 'c' }),
+  refusedConnections: () => Effect.succeed({ kind: 'unreadable', why: 'unused' } as never),
+  policyOf: () => {
+    throw new Error('unused')
+  },
+  fingerprintOf: () => 'fp',
+})
 
 const request = (): DiscussionRequest => ({
   chatId: crypto.randomUUID(),
@@ -71,12 +93,20 @@ const request = (): DiscussionRequest => ({
   by: 'human:test',
 })
 
+/** Claude Code is signed in with a token: what every case here ran on before an absent agent was resolved. */
+const claudeUsable = (sandboxed: boolean): FirstUsablePorts => ({
+  sandboxed,
+  probe: () => Effect.succeed({ state: 'signed-in', loggedIn: true, detail: 'ok', method: null } as AuthStatus),
+  claudeToken: () => ({ environment: false, file: true, usable: true }),
+  copilotToken: () => ({ unreadable: 'unused' }),
+})
+
 describe('answerDiscussion', () => {
   it('deletes the run log and logs the crash once when the runtime dies', async () => {
     world.closed.length = 0
     const lines: string[] = []
 
-    await Effect.runPromise(answerDiscussion(request(), (line) => lines.push(line)))
+    await Effect.runPromise(answerDiscussion(request(), (line) => lines.push(line), sandboxedHost, claudeUsable))
 
     expect(world.closed).toEqual(['delete'])
     expect(lines.filter((l) => l.includes('crash — boom'))).toHaveLength(1)
@@ -93,11 +123,57 @@ describe('answerDiscussion', () => {
       answerOutstandingQueued({
         log: (line) => lines.push(line),
         control: () => Effect.succeed({ discussions: [req] } as never),
-        answer: answerDiscussion,
+        answer: (r, l) => answerDiscussion(r, l, sandboxedHost, claudeUsable),
       }),
     )
 
     expect(out).toEqual({ answered: 1, heldBack: 0 })
     expect(world.closed).toEqual(['delete'])
+  })
+})
+
+describe('answerDiscussion, an absent discuss.agent (#1615)', () => {
+  const only =
+    (id: 'claude-code' | 'codex' | 'copilot', probed: string[] = []) =>
+    (sandboxed: boolean): FirstUsablePorts => ({
+      sandboxed,
+      probe: (probe) => {
+        probed.push(probe)
+        const signedIn = probe === id
+        return Effect.succeed({
+          state: signedIn ? 'signed-in' : 'signed-out',
+          loggedIn: signedIn,
+          detail: 'x',
+          method: null,
+        } as AuthStatus)
+      },
+      claudeToken: () => ({ environment: false, file: false, usable: false }),
+      copilotToken: () => ({ environment: false, file: false, usable: false, classic: false }),
+    })
+  const eventsOf = async (chatId: string) =>
+    (await (world.store as EventStore).read(chatStream(chatId))).map((e) => (e as unknown as { type: string }).type)
+
+  it('with only Codex usable dispatches codex', async () => {
+    world.runtimes.length = 0
+    const lines: string[] = []
+    await Effect.runPromise(answerDiscussion(request(), (l) => lines.push(l), sandboxedHost, only('codex')))
+    expect(world.runtimes.length).toBeGreaterThan(0)
+    expect(new Set(world.runtimes)).toEqual(new Set(['codex']))
+    expect(lines.some((l) => l.includes('codex (first usable)'))).toBe(true)
+  })
+
+  it('with none usable records a failed answer naming the three commands and starts no run', async () => {
+    world.runtimes.length = 0
+    const req = request()
+    await Effect.runPromise(answerDiscussion(req, () => {}, sandboxedHost, only('antigravity' as never)))
+    expect(world.runtimes).toEqual([])
+    const events = await eventsOf(req.chatId)
+    expect(events).toEqual(['DiscussionAsked', 'DiscussionAnswered'])
+    const answered = (await (world.store as EventStore).read(chatStream(req.chatId))).at(-1) as unknown as {
+      payload?: { failure?: string }
+      data?: { failure?: string }
+    }
+    const failure = answered.payload?.failure ?? answered.data?.failure
+    expect(failure).toContain('lingtai token claude, codex login, or lingtai token copilot')
   })
 })

@@ -95,7 +95,7 @@ describe('resolveLocalRecipe', () => {
     expect(silent.provenance?.['runtime.budget.attempts']).toBe('5 ← default')
     // `discuss:` is a recipe that names no discussion — the row exists and
     // says `default`, not nothing (#243).
-    expect(silent.provenance?.['discuss.agent']).toBe('claude-code ← default')
+    expect(silent.provenance?.['discuss.agent']).toBe('first usable of claude-code, codex, copilot ← default')
     expect(silent.provenance?.['discuss.limits.turns']).toBe('40 ← default')
 
     const spoken = await Effect.runPromise(

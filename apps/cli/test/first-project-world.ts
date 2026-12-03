@@ -8,6 +8,7 @@ import type { RecipeFiles } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import type { FirstProjectWorld, GitResult } from '../src/first-project.ts'
+import { fakeDiscussAgents } from './discuss-fakes.ts'
 
 type Github = FirstProjectWorld['github']
 
@@ -19,9 +20,20 @@ export type FirstProjectTestWorld = FirstProjectWorld & { files: RecipeFiles }
 
 export interface PromiseFirstProjectWorld extends Omit<
   FirstProjectWorld,
-  'git' | 'exists' | 'projects' | 'runtimes' | 'register' | 'history' | 'inFlight' | 'removeMirror' | 'github'
+  | 'git'
+  | 'exists'
+  | 'projects'
+  | 'runtimes'
+  | 'register'
+  | 'history'
+  | 'inFlight'
+  | 'removeMirror'
+  | 'github'
+  | 'discussAgents'
 > {
   files: RecipeFiles
+  /** Absent, Claude is the one usable discussion runtime: no test probes a machine. */
+  discussAgents?: FirstProjectWorld['discussAgents']
   git: (dir: string, args: readonly string[]) => Promise<GitResult>
   exists: (path: string) => Promise<boolean>
   projects: () => Promise<Effect.Success<ReturnType<FirstProjectWorld['projects']>>>
@@ -53,6 +65,7 @@ export function liftFirstProjectWorld(w: PromiseFirstProjectWorld): FirstProject
   const { inFlight, removeMirror, github, ...rest } = w
   return {
     ...rest,
+    discussAgents: w.discussAgents ?? fakeDiscussAgents(),
     git: liftPort(w.git),
     exists: liftPort(w.exists),
     projects: liftPort(w.projects),

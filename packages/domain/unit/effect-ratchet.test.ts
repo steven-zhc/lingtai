@@ -49,6 +49,7 @@ const PACKAGES = [
   'packages/project',
   'packages/recipe',
   'packages/sandbox',
+  'packages/verify',
 ] as const
 
 /**

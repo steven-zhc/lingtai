@@ -19,9 +19,7 @@ describe('copilotTokenRow', () => {
   it('fails on a classic token, naming it and never a value', async () => {
     const row = await Effect.runPromise(copilotTokenRow(() => Effect.succeed('classic')))
     expect(row.status).toBe('fail')
-    expect(row.detail).toContain('classic')
-    expect(row.detail).toContain('ghp_')
-    expect(row.detail).toContain('Copilot ignores')
+    expect(row.detail).toBe('a classic ghp_ token')
   })
 
   it('unset is ok with how to make one when no sandboxed project names copilot, a fail when one does', async () => {
@@ -32,7 +30,7 @@ describe('copilotTokenRow', () => {
       ),
     )
     expect(quiet.status).toBe('ok')
-    expect(quiet.detail).toContain('copilot.github_token')
+    expect(quiet.detail).toBe('not set')
     const named = await Effect.runPromise(
       copilotTokenRow(
         () => Effect.succeed('unset'),
@@ -40,12 +38,11 @@ describe('copilotTokenRow', () => {
       ),
     )
     expect(named.status).toBe('fail')
-    expect(named.detail).toContain('LINGTAI_COPILOT_GITHUB_TOKEN')
+    expect(named.detail).toBe('not set')
   })
 
-  it('the fail rows carry the command as their fix, and the doctor wording starts the classic detail', async () => {
+  it('the fail rows carry the command as their fix, and no detail carries the how-to', async () => {
     const classic = await Effect.runPromise(copilotTokenRow(() => Effect.succeed('classic')))
-    expect(classic.detail.startsWith('the value is ')).toBe(true)
     expect(classic.fix).toBe('lingtai token copilot')
     expect(nextOf([classic])).toBe('lingtai token copilot')
     const named = await Effect.runPromise(
@@ -55,10 +52,9 @@ describe('copilotTokenRow', () => {
       ),
     )
     expect(named.fix).toBe('lingtai token copilot')
-    expect(named.detail).toContain('lingtai token copilot')
     expect(nextOf([named])).toBe('lingtai token copilot')
     const quiet = await Effect.runPromise(copilotTokenRow(() => Effect.succeed('unset')))
-    expect(quiet.detail).toContain('lingtai token copilot')
+    expect(quiet.detail).toBe('not set')
     expect(quiet.fix).toBeUndefined()
   })
 

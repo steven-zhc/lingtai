@@ -22,7 +22,7 @@
  */
 import { z } from 'zod'
 
-import { StepOutcome, WaitId } from './action.ts'
+import { StepOutcome, WaitId, declinedReasonOf } from './action.ts'
 import { RequeueCause } from './attempt-next.ts'
 import { PromptRefEntry } from './prompt-ref.ts'
 import { StoredJudgeWhen } from './proposal.ts'
@@ -704,6 +704,19 @@ export const SpentFor = z.discriminatedUnion('_tag', [
     name: z.string(),
     round: z.number().int().nonnegative(),
     grant: WaitId.optional(),
+  }),
+  /**
+   * One model call inside a `verify:`'s script run (0132, #1648): `step`, `name` and `round` find the action,
+   * and `useCase` and `line` find the call, since N calls would otherwise share an `Action`'s key. Billed
+   * as an `Action` is: the work at round 0, an answer to a refusal after.
+   */
+  z.object({
+    _tag: z.literal('Acceptance'),
+    step: Step,
+    name: z.string(),
+    round: z.number().int().nonnegative(),
+    useCase: z.string(),
+    line: z.number().int().nonnegative(),
   }),
   z.object({ _tag: z.literal('Judge'), when: StoredJudgeWhen }),
   z.object({ _tag: z.literal('Triage'), waitId: WaitId }),
@@ -1517,6 +1530,23 @@ export const StepEnded = z.object({
   outcome: StepOutcome,
 })
 
+/**
+ * The acceptance agent's reason for writing no script, from the **last** `design` `StepEnded` among a stream's
+ * events and from it alone (#1676): a redone `design` that wrote a script answers `null` however an earlier one
+ * ended, and a last one that does not parse answers `null` rather than falling back to an earlier.
+ */
+export function declinedReasonIn(events: readonly { readonly type: string; readonly data: unknown }[]): string | null {
+  let last: unknown = undefined
+  for (const e of events) {
+    if (e.type !== 'StepEnded') continue
+    const step = (e.data as { outcome?: { step?: unknown } } | null)?.outcome?.step
+    if (step === 'design') last = e.data
+  }
+  if (last === undefined) return null
+  const parsed = StepEnded.safeParse(last)
+  return parsed.success ? declinedReasonOf(parsed.data.outcome) : null
+}
+
 // --------------------------------------------------------------- backlog ----
 
 /**
@@ -2119,7 +2149,7 @@ export const OutboxFailed = z.object({
 export const IssueUpdated = z.object({
   project: z.string(),
   issue: z.string(),
-  change: z.enum(['comment', 'labels', 'closed', 'body', 'refs', 'comment-edited']),
+  change: z.enum(['comment', 'labels', 'labels-added', 'closed', 'body', 'refs', 'comment-edited']),
   /** Whatever identifies what happened: a comment id, the labels that were set, the refs deleted. */
   detail: z.string(),
   /**
@@ -2146,10 +2176,67 @@ export const IssueUpdated = z.object({
 export const IssueUpdateFailed = z.object({
   project: z.string(),
   issue: z.string(),
-  change: z.enum(['comment', 'labels', 'closed', 'body', 'refs', 'comment-edited']),
+  change: z.enum(['comment', 'labels', 'labels-added', 'closed', 'body', 'refs', 'comment-edited']),
   error: z.string(),
   /** Set on a failed `comment-edited` (#750): the wait whose comment was not rewritten. */
   waitId: z.string().optional(),
+})
+
+/**
+ * The attempt's acceptance mode, decided at `admit` (0132 §8, #1657): `spec` or `brief`.
+ *
+ * `by: 'label'` is a label already on the issue — a person's, or one an earlier attempt added and nobody
+ * removed, which GitHub cannot tell apart. `by: 'rule'` is the fixed rule, and then `write` says whether the
+ * additive label write landed. `by: 'unread'` is an issue `admit` could not read: no mode, nothing written.
+ * Absent where the recipe has no `verify:` block.
+ *
+ * @summary An attempt decided whether its ticket's acceptance is a contract (spec) or a best effort (brief).
+ */
+export const AcceptanceModeDecided = z.object({
+  /** Null where the issue could not be read (`by: 'unread'`): nothing was decided. */
+  mode: z.enum(['spec', 'brief']).nullable(),
+  by: z.enum(['label', 'rule', 'unread']),
+  /** The mode labels the issue carried, `[]` when none. */
+  found: z.array(z.enum(['spec', 'brief'])),
+  /** For the rule: why. Null when a label decided. */
+  reason: z.enum(['bug', 'no-use-cases', 'use-cases']).nullable(),
+  /**
+   * For the rule: `added` (written and recorded), `failed` (GitHub refused), `unrecorded` (the label is on
+   * the issue, its `IssueUpdated` append did not land). Null when a label decided or nothing was read.
+   */
+  write: z.enum(['added', 'failed', 'unrecorded']).nullable(),
+  /** What went wrong: the read that failed, the write GitHub refused, or the append that did not land. */
+  error: z.string().optional(),
+})
+
+/**
+ * What one `look:` in an acceptance script saw (0132 §9, #1649): an observation, never a gate. One per `look:` the
+ * run reached, appended by the `verify` action after the script ran. `action`, `round` and `attempt` find the run,
+ * and with `line` the one observation: the §17 rerun and every fix round run the script again on the same stream.
+ *
+ * @summary An acceptance script's look step recorded what the model saw on the page.
+ */
+export const AcceptanceLooked = z.object({
+  /** The script as placed in the worktree, which will not last: the question is on the event (rule 2). */
+  script: z.string(),
+  useCase: z.string(),
+  /** The line of the `look:` in the script. */
+  line: z.number().int().nonnegative(),
+  /** The script line as written, e.g. `look: the title is "Merged"`. Not a pass step, as `SpentFor`'s `step` is. */
+  step: z.string(),
+  verdict: z.enum(['YES', 'NO', 'INVALID']),
+  reason: z.string(),
+  /** Where the screenshot was written, deleted after thirty days; null when none was taken. */
+  screenshot: z.string().nullable(),
+  /** The model asked; null when no call was made. */
+  model: z.string().nullable(),
+  /** Observation first (0132 §9): a later gate adds a member and does not change the event. */
+  mode: z.enum(['observe']),
+  /** The `verify:` action that ran the script. */
+  action: z.string(),
+  round: z.number().int().nonnegative(),
+  /** 1, or 2 for the red-then-green rerun. */
+  attempt: z.union([z.literal(1), z.literal(2)]),
 })
 
 /** @summary GitHub reported a change to a project's issues, so the queue needs another look. */
@@ -2715,6 +2802,64 @@ export const PrCiSkipped = z.object({ headSha: z.string().min(1), why: z.string(
 export const PrCiFollowing = z.object({ headSha: z.string().min(1) })
 
 /**
+ * The `ci` step re-ran the failing checks of a red head once, through the provider, and keeps following it (0131 §6).
+ * Recorded **once per head**, before the step answers: with `refused` when the provider would not (the reason), so a
+ * later sweep neither re-runs nor retries a re-run the host refused. A green `PrChecked` on a head with one is a flaky check.
+ *
+ * @summary A PR's CI re-ran the failing checks of a red head once: green on the re-run is flaky, refused names why.
+ */
+export const PrCiRerun = z.object({
+  headSha: z.string().min(1),
+  checks: z.array(z.string()),
+  refused: z.string().optional(),
+})
+
+/**
+ * The `ci` step read why each failing check of a red head failed, through the provider, once per head (0131 §6 item 2).
+ * Recorded **before the red `PrChecked`**. A check is either read (`failure`: the job, its failed step and command, the
+ * annotations and an excerpt of the log) or unread, with the reason as a value (`unread`): never an absent row and never
+ * an empty `failure`, so a later pr-fix opens only when every failing check was read.
+ *
+ * @summary A red PR head's failing checks were read once: each one's failure, or the reason it could not be read.
+ */
+export const PrCiFailureRead = z.object({
+  headSha: z.string().min(1),
+  checks: z.array(
+    z.union([
+      z.object({
+        name: z.string(),
+        url: z.string(),
+        failure: z.object({
+          job: z.string(),
+          step: z.string().nullable(),
+          command: z.string().nullable(),
+          annotations: z.array(z.object({ path: z.string(), line: z.number(), message: z.string() })),
+          excerpt: z.string().min(1),
+        }),
+      }),
+      z.object({ name: z.string(), url: z.string(), unread: z.string().min(1) }),
+    ]),
+  ),
+})
+
+/**
+ * The `ci` step is about to open a `lingtai:pr-fix` ticket for a red head whose failing checks were all read (0131 §6
+ * item 3). **The intent**, appended before anything is created: `marker` is the HTML comment the issue's body ends with,
+ * so a restart looks for it among the issues opened since and never creates a second.
+ *
+ * @summary A PR's red head is about to get a pr-fix ticket opened for it, carrying the failure that was read.
+ */
+export const PrFixOpening = z.object({ headSha: z.string().min(1), marker: z.string().min(1) })
+
+/**
+ * The pr-fix ticket for a red head exists (0131 §6 item 3): `issue` is its number, whether Lingtai created it or found it
+ * by its marker. **One per head**, so a sweep that finds this appends nothing.
+ *
+ * @summary A PR's red head has its pr-fix ticket: this issue number, created or found by its marker.
+ */
+export const PrFixOpened = z.object({ headSha: z.string().min(1), issue: z.number().int().positive() })
+
+/**
  * The project's CI finished on the PR's head: `green` (the `ci` step is done) or `red` (the PR then waits on a person).
  * `checks` are the ones read, by name, state and link; a check's `artifacts` are links to what it left on the CI platform.
  *
@@ -2803,13 +2948,14 @@ export const PrMergedBack = z.object({
 
 /**
  * The merge of a PR's branch back into `branch.personal` did not complete; with `unknown` it is not known whether the push landed, and the head stays owed. **The PR's own state
- * does not change**: it is in review either way, and what conflicts is met at the next submit's sync.
+ * does not change**: it is in review either way, and what conflicts is met at the next submit's sync. `environment` is an `unknown`
+ * that stayed owed for an hour (#1583, 0108 §24): a wait on a person, tried again only once the PR has a new head.
  *
  * @summary Merging a PR's branch back into the personal branch did not complete; with why unknown, whether the push landed is not known.
  */
 export const PrMergeBackFailed = z.object({
   prHead: z.string().min(1),
-  why: z.enum(['conflict', 'red', 'unknown', 'lost-push', 'locked']),
+  why: z.enum(['conflict', 'red', 'unknown', 'lost-push', 'locked', 'environment']),
   detail: z.string(),
   /** Set when the merge back conflicted and the agent did not resolve it (#1313). */
   conflict: ConflictEnd.nullable().optional(),
@@ -2828,13 +2974,14 @@ export const PrCaughtUp = z.object({
 
 /**
  * The catch-up of the personal branch with `main` did not complete; `unknown` and `locked` stay owed and are tried again, any
- * other waits on a person's grant or retry. The same `why` set as `PrMergeBackFailed`.
+ * other waits on a person's grant or retry. The same `why` set as `PrMergeBackFailed`; `environment` is an `unknown` that stayed owed
+ * for an hour (#1583), and a person's retry releases it.
  *
  * @summary Catching the personal branch up with main did not complete.
  */
 export const PrCatchUpFailed = z.object({
   mainSha: z.string().min(1),
-  why: z.enum(['conflict', 'red', 'unknown', 'lost-push', 'locked']),
+  why: z.enum(['conflict', 'red', 'unknown', 'lost-push', 'locked', 'environment']),
   detail: z.string(),
   conflict: ConflictEnd.nullable().optional(),
 })
@@ -3287,6 +3434,8 @@ export const EVENTS = {
   OutboxDelivered,
   OutboxFailed,
   IssueUpdated,
+  AcceptanceModeDecided,
+  AcceptanceLooked,
   IssueUpdateFailed,
   QueueChanged,
   RunRequested,
@@ -3318,6 +3467,10 @@ export const EVENTS = {
   PrCiSkipped,
   PrCiFollowing,
   PrChecked,
+  PrCiRerun,
+  PrCiFailureRead,
+  PrFixOpening,
+  PrFixOpened,
   PrOpened,
   BranchSynced,
   PrOutsideMerged,
@@ -3430,8 +3583,10 @@ export const EVENT_AT = {
   ConductorShutdownWithdrawn: [],
   OutboxDelivered: [],
   OutboxFailed: [],
-  IssueUpdated: ['claim', 'end', 'outside'],
-  IssueUpdateFailed: ['claim', 'end', 'outside'],
+  AcceptanceModeDecided: ['admit'],
+  AcceptanceLooked: ['build'],
+  IssueUpdated: ['claim', 'admit', 'end', 'outside'],
+  IssueUpdateFailed: ['claim', 'admit', 'end', 'outside'],
   QueueChanged: ['outside'],
   RunRequested: ['outside'],
   ContinueRequested: ['outside'],
@@ -3462,6 +3617,10 @@ export const EVENT_AT = {
   PrCiSkipped: ['outside'],
   PrCiFollowing: ['outside'],
   PrChecked: ['outside'],
+  PrCiRerun: ['outside'],
+  PrCiFailureRead: ['outside'],
+  PrFixOpening: ['outside'],
+  PrFixOpened: ['outside'],
   PrOpened: ['outside'],
   BranchSynced: ['outside'],
   PrOutsideMerged: ['outside'],

@@ -11,9 +11,7 @@ describe('addressKind', () => {
     ['/p/x/ticket/3/attempt/abc', { kind: 'attempt-segment', project: 'x', n: 3 }],
     ['/p/x/ticket/3/attempt/0', { kind: 'attempt-segment', project: 'x', n: 3 }],
     ['/p/x/ticket/3/attempt/9', { kind: 'attempt', project: 'x', n: 3, attempt: 9 }],
-    ['/p/x/ticket/3/sandbox', { kind: 'sandbox', project: 'x', n: 3, attempt: null }],
     ['/p/x/ticket/3', { kind: 'ticket', project: 'x', n: 3 }],
-    ['/p/x/ticket/3/history', { kind: 'ticket', project: 'x', n: 3 }],
     ['/p/x/ticket', { kind: 'other', project: 'x' }],
     ['/p/x/ticket/3/attempt/1/more', { kind: 'other', project: 'x' }],
     ['/p/x/pr/4', { kind: 'other', project: 'x' }],
@@ -22,14 +20,9 @@ describe('addressKind', () => {
     expect(addressKind(path)).toEqual(kind)
   })
 
-  it('reads the sandbox attempt from the query', () => {
-    expect(addressKind('/p/x/ticket/3/sandbox', '?attempt=9')).toEqual({
-      kind: 'sandbox',
-      project: 'x',
-      n: 3,
-      attempt: 9,
-    })
-    expect(addressKind('/p/x/ticket/3/sandbox', '?attempt=zero')).toMatchObject({ attempt: null })
+  it('has no sandbox or history address: the proxy redirects them before the not-found page can see them (#1653)', () => {
+    expect(addressKind('/p/x/ticket/3/sandbox')).toEqual({ kind: 'other', project: 'x' })
+    expect(addressKind('/p/x/ticket/3/history')).toEqual({ kind: 'other', project: 'x' })
   })
 
   it('is null outside /p/<project>', () => {

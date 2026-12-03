@@ -13,8 +13,6 @@ import {
   type RuntimeCapabilities,
   createRuntime,
   everyRuntime,
-  CLASSIC_COPILOT_TOKEN_SENTENCE,
-  NO_COPILOT_TOKEN_SENTENCE,
 } from '@lingtai/agent'
 /**
  * `lingtai doctor` — the old `preflight()`, generalised.
@@ -65,12 +63,14 @@ import {
 import { currentRecipeEffect, hostHere } from '@lingtai/conductor/projects'
 import { readFetchNote, readRateSnapshot } from '@lingtai/conductor/rate-snapshot'
 import {
+  AGE_UNKNOWN,
   codeCurrencyEffect,
   type Currency,
   codeRoot,
   conductorLockHolder,
   describeCurrency,
   describeInFlight,
+  findOldVerifyDirsEffect,
   findOrphanClaudeDirsEffect,
   findOrphanLogsEffect,
   findOrphansEffect,
@@ -172,7 +172,7 @@ import {
 } from '@lingtai/recipe'
 import { gitEffect } from '@lingtai/repo'
 import { installFor } from '@lingtai/sandbox'
-import { remedyFor } from '@lingtai/setup'
+import { discussionFirstUsablePorts, firstUsableDiscussAgent, remedyFor, type FirstUsablePorts } from '@lingtai/setup'
 import { Cause, Effect, Redacted } from 'effect'
 import pg from 'pg'
 import { parse as parseYaml } from 'yaml'
@@ -1265,6 +1265,8 @@ export const DEFERRED: { name: string; detail: string }[] = [
  * `reach` are unchanged (#242, #349).
  */
 export interface DoctorReach {
+  /** The credential reads behind an absent `discuss.agent`'s row; a test injects them. */
+  discussPorts?: (sandboxed: boolean) => FirstUsablePorts
   /** Told when each step starts and ends; `lingtai doctor` draws a spinner from it. */
   onProgress?: (p: DoctorProgress) => void
   /** As `daemonLiveness` and `daemonCurrency` already take it. */
@@ -1458,6 +1460,35 @@ export function daemonLiveness(
       detail: `${beat.state}${stopping}${side}${starting}, last beat ${Math.round(age / 1000)}s ago${paused}${asked}`,
     }
   })
+}
+
+/**
+ * Whether `lingtai verify` can run here: Playwright in this build, and Chromium installed. **Never `fail`**:
+ * `lingtai restart` refuses on a failed doctor, and a machine that never runs `verify` must not have its
+ * restarts blocked by a browser it does not use. Nothing downloads Chromium.
+ */
+export function chromiumCheck(): Effect.Effect<CheckResult> {
+  const name = 'runtime: chromium for verify'
+  return Effect.gen(function* () {
+    const verify = yield* Effect.tryPromise({ try: () => import('@lingtai/verify/playwright'), catch: (e) => e })
+    const pw = yield* verify.loadPlaywright
+    const there = yield* verify.chromiumInstalled(pw)
+    return there
+      ? ({ name, status: 'ok', detail: 'Chromium is installed for `lingtai verify`' } satisfies CheckResult)
+      : ({
+          name,
+          status: 'info',
+          detail: 'Chromium is not installed, so `lingtai verify` will refuse — pnpm exec playwright install chromium',
+        } satisfies CheckResult)
+  }).pipe(
+    Effect.catch(() =>
+      Effect.succeed<CheckResult>({
+        name,
+        status: 'info',
+        detail: 'Playwright is not in this build, so `lingtai verify` will refuse',
+      }),
+    ),
+  )
 }
 
 /**
@@ -1910,6 +1941,7 @@ function orphans(
       findOrphansEffect({ dryRun: true }),
       findOrphanLogsEffect({ dryRun: true }),
       findOrphanClaudeDirsEffect({ dryRun: true }),
+      findOldVerifyDirsEffect({ dryRun: true }),
     ]).pipe(Effect.map((both) => both.flat())),
 ): Effect.Effect<CheckResult> {
   return Effect.map(
@@ -2015,13 +2047,22 @@ function orphansRow(found: Orphan[] | null): CheckResult {
     return { name: 'worktrees: reconciliation', status: 'ok', detail: 'nothing left over' }
   }
   const mysteries = found.filter((f) => f.once)
-  const repairable = found.filter((f) => !f.once)
+  // A run's `verify/` directory past its thirty days (#1650) is named by path, since a run id says nothing of what goes.
+  const unknownAge = found.filter((f) => !f.once && f.path.endsWith('/verify') && f.actual.startsWith(AGE_UNKNOWN))
+  const expired = found.filter((f) => !f.once && f.path.endsWith('/verify') && !unknownAge.includes(f))
+  const repairable = found.filter((f) => !f.once && !expired.includes(f) && !unknownAge.includes(f))
   const clauses = [
     mysteries.length > 0 ? `${mysteries.length} a person removes: ${mysteries.map((f) => f.path).join(', ')}` : '',
     // Only this group is cleared by starting the daemon; a mystery is reported,
     // never removed.
     repairable.length > 0
       ? `${repairable.length} lingtai daemon removes on startup: ${repairable.map((f) => f.stream).join(', ')}`
+      : '',
+    expired.length > 0
+      ? `${expired.length} acceptance results older than thirty days, which lingtai daemon removes on startup: ${expired.map((f) => f.path).join(', ')}`
+      : '',
+    unknownAge.length > 0
+      ? `${unknownAge.length} acceptance results of unknown age, kept: ${unknownAge.map((f) => f.path).join(', ')}`
       : '',
   ].filter((c) => c !== '')
   return {
@@ -2964,12 +3005,17 @@ export function recipeRow(f: ProjectFilter, dispatched: string, signedIn: readon
  */
 /**
  * An ACP agent runs unpriced: it reports tokens and no dollars, and names no
- * model, so `run.usd` and the day's ceiling do not see its runs. `info`, since
+ * model (except antigravity, which names its model), so the dollar limits do
+ * not see its runs (antigravity's day's spend counts with a fetched rate row, #1302). `info`, since
  * nothing a person does on the day makes it otherwise (a rate row plus a model
  * the agent never reports).
  */
 export function unpricedRow(project: string, agent: RuntimeId, recipe: Recipe, keys: readonly string[]): CheckResult {
   const ceiling = ceilingOf(recipe).run
+  const bound =
+    ceiling.turns === UNBOUNDED
+      ? `its ${ceiling.wall} wall time and has no turn limit`
+      : `its ${ceiling.turns}-turn limit and its ${ceiling.wall} wall time`
   return {
     name: `runtime: ${project} ${agent} unpriced`,
     project,
@@ -2977,10 +3023,9 @@ export function unpricedRow(project: string, agent: RuntimeId, recipe: Recipe, k
     title: `${project}: ${agent} runs unpriced`,
     detail:
       (agent === 'antigravity'
-        ? `${agent} reports tokens and no cost, but names its model: a fetched rate row lets the day ceiling count its spend, but run.usd never stops a run on it (an ACP run is bounded by turns and wall only) · `
-        : `${agent} reports tokens and no cost, and names no model: run.usd and the day ceiling do not count its runs · `) +
-      `bounded by turns ${ceiling.turns === UNBOUNDED ? 'unbounded' : ceiling.turns} and wall ${ceiling.wall} · ` +
-      `needed by ${keys.join(', ')}`,
+        ? `${agent}'s runs report tokens but no cost, though they name their model: with a fetched rate row the daily dollar limit counts their spend, but the per-run dollar limit never stops one, so each run is stopped only by ${bound}. `
+        : `${agent}'s runs report tokens but no cost or model, so the dollar limits do not count them: each run is stopped only by ${bound}. `) +
+      `Used at ${keys.join(', ')}.`,
   }
 }
 
@@ -3398,6 +3443,7 @@ function authRowOf(
     name,
     status: 'fail',
     title: `${project}'s ${label} agent, ${agent}, ${stateTitle(status.state)}`,
+    ...(agent === 'codex' && signedOut ? { fix: 'lingtai token codex' } : {}),
     detail:
       (agent === 'antigravity' && signedOut
         ? `${agent} reports ${status.detail}. This probe answers for the session doctor runs in; if the conductor runs ` +
@@ -3427,7 +3473,7 @@ function capitalise(s: string): string {
 /** Check the separately billed, tool-free route named by a recipe role. */
 export function codexRoleRow(
   project: string,
-  role: 'discuss' | 'triage',
+  role: 'triage',
   model: string | undefined,
   configured: () => CodexTextConfig | undefined,
 ): CheckResult {
@@ -3436,7 +3482,7 @@ export function codexRoleRow(
 
 function codexRoleRowOf(
   project: string,
-  role: 'discuss' | 'triage',
+  role: 'triage',
   model: string | undefined,
   configured: () => CodexTextConfig | undefined,
 ): CheckResult {
@@ -3457,9 +3503,7 @@ function codexRoleRowOf(
     return { name, status: 'ok', detail: `model-only API route ready for ${role}; separately billed` }
   } catch (err) {
     const remedy =
-      role === 'triage'
-        ? ' — or set triage.tools: full to run the Codex CLI with tools on its own login, which needs no codex_text'
-        : ''
+      ' — or set triage.tools: full to run the Codex CLI with tools on its own login, which needs no codex_text'
     const noConfig = err instanceof NoCodexText
     const cause = noConfig ? err.cause : (err as Error)
     return {
@@ -3473,57 +3517,12 @@ function codexRoleRowOf(
   }
 }
 
-/**
- * The discuss row of a recipe that never wrote `discuss:` (#1476): the agent is the schema's default, nobody chose
- * it, so a default that cannot run is a warning — a pass needs no discussion. A declared one keeps its `fail`.
- */
-export function defaultDiscussRow(row: CheckResult, declared: boolean): CheckResult {
-  if (declared || row.status !== 'fail') return row
-  return {
-    ...row,
-    status: 'warn',
-    title: 'discussions need claude-code signed in, or codex_text configured',
-  }
-}
-
-/** A `codex_text` that is configured but wrong is a failure of its own, never the same as none configured. */
-export function invalidCodexText(
-  project: string,
-  configured: () => CodexTextConfig | undefined,
-): CheckResult | undefined {
-  try {
-    configured()
-    return undefined
-  } catch (err) {
-    return {
-      name: `discuss: ${project} codex_text`,
-      project,
-      status: 'fail',
-      title: `codex_text configuration for ${project} is invalid`,
-      detail: err instanceof Error ? err.message : String(err),
-    }
-  }
-}
-
-/** Whether the recipe's own text has a top-level `discuss:` key; a preset cannot supply one. */
-function declaresDiscuss(source: string): boolean {
-  try {
-    const doc: unknown = parseYaml(source)
-    return typeof doc === 'object' && doc !== null && !Array.isArray(doc) && 'discuss' in doc
-  } catch {
-    return true
-  }
-}
-
 /** `claudeOauthToken` as a boolean Effect that keeps the reader's own sentence, which `Effect.try` alone would replace. */
 export const readClaudeToken = (env?: NodeJS.ProcessEnv): Effect.Effect<boolean, Error> =>
   Effect.try({
     try: () => claudeOauthToken(env) !== undefined,
     catch: (err) => (err instanceof Error ? err : new Error('could not be read')),
   })
-
-const NO_CLAUDE_TOKEN_REMEDY =
-  'not set — `lingtai token claude` (or `claude setup-token`, then `claude.oauth_token` in ~/.lingtai/config.yml)'
 
 /**
  * Whether a sandboxed Claude Code run has a long-lived token to hold (0127 §8).
@@ -3546,7 +3545,8 @@ export function claudeTokenRow(
         Effect.map((named): CheckResult => ({
           name,
           status: named.length > 0 ? 'fail' : 'ok',
-          detail: NO_CLAUDE_TOKEN_REMEDY,
+          detail: 'not set',
+          ...(named.length > 0 ? { fix: 'lingtai token claude' } : {}),
           // The projects whose need made it fail: a setup counts the row only when its own project is among them.
           ...(named.length > 0 ? { projects: named } : {}),
         })),
@@ -3590,7 +3590,7 @@ export function copilotTokenRow(
         return Effect.succeed({
           name,
           status: 'fail',
-          detail: `${CLASSIC_COPILOT_TOKEN_SENTENCE.replace(/^the Copilot token is /, 'the value is ')}`,
+          detail: 'a classic ghp_ token',
           fix: 'lingtai token copilot',
         })
       }
@@ -3600,15 +3600,14 @@ export function copilotTokenRow(
             ? {
                 name,
                 status: 'fail',
-                detail: `not set — ${NO_COPILOT_TOKEN_SENTENCE}`,
+                detail: 'not set',
                 fix: 'lingtai token copilot',
                 projects: named,
               }
             : {
                 name,
                 status: 'ok',
-                detail:
-                  'not set — `lingtai token copilot` makes one with a fine-grained token with Copilot Requests, or set `copilot.github_token` in ~/.lingtai/config.yml',
+                detail: 'not set',
               },
         ),
       )
@@ -3627,6 +3626,78 @@ class NoCodexText extends Error {
     super(cause.message)
     this.cause = cause
   }
+}
+
+/**
+ * The discuss row of a recipe that names no `discuss.agent` (#1615): the first of claude-code, codex, copilot a
+ * discussion can run on, by the same function a question resolves with. `ok` names it; none is a `warn`, because a
+ * pass needs no discussion. Probes share `asked`, so each runtime is spawned once across every project.
+ */
+function firstUsableDiscussRow(
+  project: string,
+  asked: Map<RuntimeId, AuthStatus | null>,
+  // The probe a sandboxed run's credential is checked by. The credential is the machine's, the same for every
+  // project, so it is asked once across projects as `asked` is.
+  askedWithCredential: Map<RuntimeId, AuthStatus | null>,
+  runtimes: readonly Pick<Runtime, 'capabilities' | 'checkAuth'>[],
+  sandboxHost: LookupReach['sandboxHost'],
+  discussPorts: (sandboxed: boolean) => FirstUsablePorts = discussionFirstUsablePorts,
+): Effect.Effect<CheckResult> {
+  return Effect.gen(function* () {
+    const name = `discuss: ${project} signed in`
+    // An absent or skipped host check is read as able: the `sandbox: host` row already reports one that cannot.
+    const sandboxed = sandboxHost === undefined || sandboxHost === 'skip' ? true : (yield* verdictOf(sandboxHost)).can
+    const said = new Map<string, AuthStatus>()
+    const base = discussPorts(sandboxed)
+    const found = yield* firstUsableDiscussAgent({
+      ...base,
+      probe: (id, extra) =>
+        Effect.gen(function* () {
+          const runtime = runtimes.find((r) => r.capabilities.id === id)
+          let status: AuthStatus | null
+          if (extra !== undefined) {
+            if (!askedWithCredential.has(id)) {
+              askedWithCredential.set(
+                id,
+                runtime?.checkAuth ? yield* lift(() => runtime.checkAuth!({ ...runnableEnv({}), ...extra })) : null,
+              )
+            }
+            status = askedWithCredential.get(id) ?? null
+          } else {
+            if (!asked.has(id)) {
+              asked.set(id, runtime?.checkAuth ? yield* lift(() => runtime.checkAuth!(runnableEnv({}))) : null)
+            }
+            status = asked.get(id) ?? null
+          }
+          if (status === null)
+            return { state: 'did-not-start', loggedIn: false, detail: 'it cannot be asked' } as AuthStatus
+          said.set(id, status)
+          return status
+        }).pipe(Effect.catchCause(() => Effect.die('probe failed'))),
+    })
+    if ('agent' in found) {
+      return {
+        name,
+        project,
+        status: 'ok' as const,
+        detail: `${found.agent} (first usable) — ${said.get(found.agent)?.detail ?? 'signed in'}`,
+      }
+    }
+    return {
+      name,
+      project,
+      status: 'warn' as const,
+      title:
+        found.none === 'unreadable'
+          ? `${project}: could not read which discussion runtime is signed in`
+          : `${project}: no discussion runtime is usable`,
+      detail:
+        `${found.reasons.join('; ')}\n` +
+        (found.none === 'unreadable'
+          ? 'nothing was assumed; fix what could not be read'
+          : 'run lingtai token claude, codex login, or lingtai token copilot'),
+    }
+  })
 }
 
 export function declaredEnvironment(
@@ -3655,6 +3726,7 @@ export function declaredEnvironment(
     const results: CheckResult[] = []
     /** One spawn per runtime across every project — see `dispatchedAuthRow`. */
     const asked = new Map<RuntimeId, AuthStatus | null>()
+    const askedWithCredential = new Map<RuntimeId, AuthStatus | null>()
     const askedTriageCli = new Map<RuntimeId, AuthStatus | null>()
     for (const project of projects) {
       if (!project.project) {
@@ -3803,22 +3875,38 @@ export function declaredEnvironment(
                   'wall is enforced; turns is passed to the runtime and not enforced; usd is not observed ' +
                   '(the CLI receipt carries no dollars), so the out-of-usd check never fires',
               })
-            } else if (selected?.agent === 'codex') {
+            } else if (role === 'triage' && selected?.agent === 'codex') {
               results.push(
                 codexRoleRow(project.project!, role, selected.model, reach.codexText ?? (() => codexTextConfig(env))),
               )
-            } else if (selected) {
-              const row = yield* dispatchedAuthRow(project.project!, selected.agent, asked, runtimes, role, [
-                `${role}.agent`,
-              ])
-              const declared = role === 'discuss' && declaresDiscuss(resolved.source)
-              results.push(role === 'discuss' ? defaultDiscussRow(row, declared) : row)
-              // `init` treats an invalid codex_text as absent and so names no Codex discuss agent; this is where the
-              // configuration error is reported, since the Codex row above runs only for a recipe that selects Codex.
-              if (role === 'discuss' && !declared && row.status === 'fail') {
-                const invalid = invalidCodexText(project.project!, reach.codexText ?? (() => codexTextConfig(env)))
-                if (invalid) results.push(invalid)
+            } else if (role === 'discuss') {
+              const sandboxNote =
+                resolved.recipe.sandbox === undefined || !resolved.recipe.sandbox.enabled
+                  ? "discussions are sandboxed anyway, with the built-in defaults and none of this project's additions"
+                  : undefined
+              const declaredAgent = resolved.recipe.discuss.agent
+              if (declaredAgent !== undefined) {
+                const row = yield* dispatchedAuthRow(project.project!, declaredAgent, asked, runtimes, role, [
+                  'discuss.agent',
+                ])
+                results.push(sandboxNote === undefined ? row : { ...row, detail: `${row.detail}\n${sandboxNote}` })
+              } else {
+                const row = yield* firstUsableDiscussRow(
+                  project.project!,
+                  asked,
+                  askedWithCredential,
+                  runtimes,
+                  reach.sandboxHost,
+                  reach.discussPorts,
+                )
+                results.push(sandboxNote === undefined ? row : { ...row, detail: `${row.detail}\n${sandboxNote}` })
               }
+            } else if (role === 'triage' && resolved.recipe.triage) {
+              results.push(
+                yield* dispatchedAuthRow(project.project!, resolved.recipe.triage.agent, asked, runtimes, role, [
+                  `${role}.agent`,
+                ]),
+              )
             }
           }
         }),
@@ -4335,6 +4423,7 @@ export function runDoctor(
       yield* step('the daemon', daemonLiveness(reach.status, reach.pause).pipe(Effect.orDie, Effect.map(push)))
       yield* step('daemon currency', daemonCurrency(reach.status).pipe(Effect.orDie, Effect.map(push)))
       yield* step('paused projects', pausedProjects(loadE).pipe(Effect.map(pushAll)))
+      yield* step('chromium for verify', chromiumCheck().pipe(Effect.map(push)))
       yield* step(
         'account limits',
         (
@@ -4407,6 +4496,7 @@ export function runDoctor(
       // for thirty-nine minutes only one of them was measured.
       yield* step('daemon currency', daemonCurrency().pipe(Effect.orDie, Effect.map(push)))
       yield* step('paused projects', pausedProjects(loadE).pipe(Effect.map(pushAll)))
+      yield* step('chromium for verify', chromiumCheck().pipe(Effect.map(push)))
       yield* step(
         'account limits',
         accountLimits(undefined, loadE, (state) => recipeLookup(reach)(state, undefined)).pipe(Effect.map(pushAll)),

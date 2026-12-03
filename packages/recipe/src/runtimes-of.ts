@@ -1,6 +1,6 @@
 import type { RuntimeId } from '@lingtai/domain'
 
-import { isBuiltInJudge, type Recipe } from './recipe.ts'
+import { FIRST_USABLE_DISCUSS, isBuiltInJudge, type Recipe } from './recipe.ts'
 import type { ResolvedRecipe } from './resolve.ts'
 import { callForPr, modeOf } from './settings.ts'
 
@@ -16,6 +16,7 @@ export function runtimesOf(recipe: Pick<ResolvedRecipe['recipe'], 'runtime' | 's
   for (const actions of Object.values(recipe.steps)) {
     for (const action of actions) {
       if ('agent' in action) seen.add(action.agent)
+      else if ('acceptance' in action) seen.add(action.acceptance)
       else if ('judge' in action && !isBuiltInJudge(action.judge)) seen.add(action.judge)
     }
   }
@@ -42,5 +43,5 @@ export function stepsFollowingRuntime(recipe: Recipe): { agent: string; steps: s
   if (modeOf(recipe) === 'team' && recipe.pr?.agent === undefined && callForPr(recipe).agent === recipe.runtime.agent) {
     steps.push('PR summary (runs with no tools)')
   }
-  return { agent: recipe.runtime.agent, steps, discuss: recipe.discuss.agent }
+  return { agent: recipe.runtime.agent, steps, discuss: recipe.discuss.agent ?? FIRST_USABLE_DISCUSS }
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { claudeTokenRow, readClaudeToken } from '../src/doctor.ts'
+import { claudeTokenRow, nextOf, readClaudeToken } from '../src/doctor.ts'
 
 const TOKEN = 'sk-ant-oat01-FAKE-0000'
 
@@ -15,8 +15,8 @@ describe('claudeTokenRow', () => {
     expect(set).toMatchObject({ status: 'ok', detail: 'set' })
     const unset = await Effect.runPromise(claudeTokenRow(() => Effect.succeed(false)))
     expect(unset.status).toBe('ok')
-    expect(unset.detail).toContain('claude setup-token')
-    expect(unset.detail).toContain('claude.oauth_token')
+    expect(unset.detail).toBe('not set')
+    expect(unset.fix).toBeUndefined()
   })
 
   it('fails when unset and a sandboxed project names claude-code', async () => {
@@ -27,7 +27,9 @@ describe('claudeTokenRow', () => {
       ),
     )
     expect(row.status).toBe('fail')
-    expect(row.detail).toContain('lingtai token claude')
+    expect(row.detail).toBe('not set')
+    expect(row.fix).toBe('lingtai token claude')
+    expect(nextOf([row])).toBe('lingtai token claude')
   })
 
   it('is ok with the remedy when unset and no sandboxed project names it', async () => {
@@ -38,7 +40,8 @@ describe('claudeTokenRow', () => {
       ),
     )
     expect(row.status).toBe('ok')
-    expect(row.detail).toContain('lingtai token claude')
+    expect(row.detail).toBe('not set')
+    expect(row.fix).toBeUndefined()
   })
 
   it('never asks the lookup when the token is set', async () => {

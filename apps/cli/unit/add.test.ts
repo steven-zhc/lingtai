@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parseDocument } from 'yaml'
 
 import { type AddWorld, addFlowEffect, githubProjectEffect } from '../src/add.ts'
+import { fakeDiscussAgents } from '../test/discuss-fakes.ts'
 
 const fx = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => e })
 type AddTestWorld = AddWorld & { project: FirstProjectTestWorld }
@@ -167,7 +168,7 @@ describe('addFlow at a TTY asks the project and recipe questions, and nothing be
     // answers every question beneath it without asking again — and then the summary's confirm.
     for (const prompt of asked.slice(1)) {
       expect(prompt).toMatch(
-        /the directory of the repository on this machine|the branch this project's recipe governs and merges into|use this setup\?|register anyway\?/,
+        /the directory of the repository on this machine|the branch this project's recipe governs and merges into|use this setup\?|add this project anyway\?/,
       )
     }
     expect(asked.length).toBeGreaterThan(1)
@@ -205,6 +206,66 @@ describe('addFlow at a TTY asks the project and recipe questions, and nothing be
     // The last thing printed is the block's last line.
     expect(rows.at(-1)).toBe('3 lingtai start — takes it, if nothing is taking work already')
     expect(rows.find((l) => l.startsWith('[next] 1 lingtai board'))).toBeDefined()
+  })
+})
+
+describe('a local add offers the credentials once the recipe is written and the project registered (#1613)', () => {
+  it('the offer is made after the recipe is on disk and after register, and is handed the recipe and the flags', async () => {
+    const { world, logged } = ttyHarness()
+    const order: string[] = []
+    const register = world.project.register
+    world.project.register = (payload) => {
+      order.push('register')
+      return register(payload)
+    }
+    let recipeAtOffer: string | null = null
+    let handed: unknown
+    world.project.credentials = (recipe, flags) =>
+      Effect.gen(function* () {
+        order.push('offer')
+        recipeAtOffer = yield* Effect.promise(async () => world.project.files.read(recipePath('repo', HOME)))
+        handed = { agent: recipe.runtime.agent, flags }
+        logged.push('<offer>')
+      })
+    expect(await addFlow(flagsFromArgv(['--mode', 'solo']), world)).toBe(0)
+    expect(order).toEqual(['register', 'offer'])
+    expect(recipeAtOffer).toMatch(/agent:\s*claude-code/)
+    expect(handed).toMatchObject({ agent: 'claude-code', flags: { mode: 'solo' } })
+    // Before the card, which is where doctor reads what is still missing.
+    const text = logged.join('\n')
+    expect(text.indexOf('<offer>')).toBeLessThan(text.indexOf('add  repo'))
+  })
+
+  it('probes the runtimes again for the card only when a credential flow ran', async () => {
+    const probes = async (ran: boolean | undefined) => {
+      const { world } = ttyHarness()
+      const runtimes = world.project.runtimes
+      let n = 0
+      world.project.runtimes = () => {
+        n++
+        return runtimes()
+      }
+      world.project.credentials = () => Effect.succeed(ran)
+      expect(await addFlow(flagsFromArgv(['--mode', 'solo']), world)).toBe(0)
+      return n
+    }
+    const without = await probes(false)
+    expect(await probes(undefined)).toBe(without)
+    expect(await probes(true)).toBe(without + 1)
+  })
+
+  it('a Ctrl+C in the offer keeps the recipe and the registration, and the add stops with that error', async () => {
+    const { world } = ttyHarness()
+    let registered = 0
+    const register = world.project.register
+    world.project.register = (payload) => {
+      registered += 1
+      return register(payload)
+    }
+    world.project.credentials = () => Effect.fail(new Error('interrupted at the token'))
+    await expect(addFlow(flagsFromArgv(['--mode', 'solo']), world)).rejects.toThrow('interrupted at the token')
+    expect(registered).toBe(1)
+    expect(await world.project.files.read(recipePath('repo', HOME))).not.toBeNull()
   })
 })
 
@@ -276,6 +337,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
     h.world.githubDeps = {
       check: () => Effect.succeed(null),
       auth: () => 'gh',
+      discussAgents: fakeDiscussAgents(),
       interactive: () => true,
       ghAccess: () => Effect.succeed({ login: 'sam', defaultBranch: 'main' }),
       picker: () => fx(async () => ({ installations: [], installUrl: null })),
@@ -340,8 +402,6 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
             interactive: true,
             app: () => Effect.succeed({ configured: false }),
             ghStatus: () => fx(status),
-            recipes: () => Effect.succeed([]),
-            run: () => Promise.resolve({ code: 0 }),
           },
           flags,
           'Nothing was written',
@@ -878,6 +938,7 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
     ['writer-model', false],
     ['reviewer', false],
     ['reviewer-model', false],
+    ['discuss', false],
     ['sandbox', false],
     ['sandbox-hosts', false],
     ['install', false],

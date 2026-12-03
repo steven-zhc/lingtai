@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import type { MetadataRoute } from 'next'
 
 import { DOCS_PUBLIC, isPublicSlug, repoRoot, servable, slugOf } from '@/lib/docs'
+import { localise } from '@/lib/lang'
 
 import { SITE_URL } from './chrome'
 
@@ -27,12 +28,34 @@ export interface SitemapPage {
 
 /** Which pages the export holds, given the servable files and what is public. Pure, so a unit test can hold it. */
 export function sitemapPages(files: readonly string[], docsPublic: boolean): SitemapPage[] {
-  const pages: SitemapPage[] = [{ path: '/', source: 'apps/site/src/app/page.tsx' }]
+  const pages: SitemapPage[] = [{ path: '/', source: 'apps/site/src/app/(en)/page.tsx' }]
   if (docsPublic) pages.push({ path: '/docs/', source: null })
   for (const file of files) pages.push({ path: `/docs/${slugOf(file)}/`, source: `doc/${file}` })
   if (docsPublic || isPublicSlug('events')) pages.push({ path: '/docs/events/', source: 'doc/events.json' })
   const seen = new Set<string>()
   return pages.filter((p) => (seen.has(p.path) ? false : (seen.add(p.path), true)))
+}
+
+export interface SitemapEntry extends SitemapPage {
+  /** The English page's path, whichever of the pair this entry is. */
+  english: string
+  /** The `/zh/` twin's path. */
+  chinese: string
+}
+
+/**
+ * Each page beside its `/zh/` twin, English first. Every page the export holds
+ * has a twin, so the rule is `localise` and nothing is listed alone; a pure
+ * function so a unit test can hold the pairing.
+ */
+export function withTwins(pages: readonly SitemapPage[]): SitemapEntry[] {
+  return pages.flatMap((page) => {
+    const chinese = localise('zh', page.path)
+    return [
+      { ...page, english: page.path, chinese },
+      { ...page, path: chinese, english: page.path, chinese },
+    ]
+  })
 }
 
 /**
@@ -55,12 +78,13 @@ function lastCommitted(file: string): Date | null {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  return sitemapPages(await servable(), DOCS_PUBLIC).map(({ path, source }) => {
+  return withTwins(sitemapPages(await servable(), DOCS_PUBLIC)).map(({ path, source, english, chinese }) => {
     const lastModified = source === null ? null : lastCommitted(source)
     return {
       url: `${SITE_URL}${path}`,
       ...(lastModified === null ? {} : { lastModified }),
-      priority: path === '/' ? 1 : 0.7,
+      priority: english === '/' ? 1 : 0.7,
+      alternates: { languages: { en: `${SITE_URL}${english}`, 'zh-CN': `${SITE_URL}${chinese}` } },
     }
   })
 }

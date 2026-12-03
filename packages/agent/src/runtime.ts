@@ -158,9 +158,10 @@ export interface Spawned {
   /** The executable, as spawned. */
   command: string
   /**
-   * argv as applied, except for the prompt: it stands in as `PROMPT_ELIDED`,
-   * because the document itself is on the run's stream as `RunPrompted` and
-   * does not want to be there twice (#88).
+   * argv as applied, except for the prompt: where a runtime puts it in argv, it
+   * stands in as `PROMPT_ELIDED`, because the document itself is on the run's
+   * stream as `RunPrompted` and does not want to be there twice (#88). Claude
+   * Code reads its prompt on stdin, so its argv is exactly what was spawned.
    */
   args: readonly string[]
 }
@@ -206,6 +207,8 @@ export interface RunOutcome {
    * existed.
    */
   structured?: unknown
+  /** Names of the tools whose calls the permission rules refused, where the runtime reports it (#1643). */
+  deniedTools?: readonly string[]
 }
 
 /**

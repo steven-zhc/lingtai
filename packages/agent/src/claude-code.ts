@@ -143,6 +143,8 @@ interface ClaudeResult {
    * rather than recovered from `result` a second time.
    */
   structured_output?: unknown
+  /** Tool calls the permission rules refused; each names its tool (#1643). */
+  permission_denials?: { tool_name?: string }[]
 }
 
 /** One model's line in `modelUsage`. Extra fields the receipt carries are not read. */
@@ -185,10 +187,11 @@ export function usageFromModelUsage(modelUsage: Record<string, ClaudeModelUsage>
 /**
  * What stands in for the prompt in a recorded argv.
  *
- * `claude -p <prompt>` carries the whole document, and the whole document is
- * already on the run's stream as `RunPrompted` (#88). Recording it twice would
- * put 4.6 KB in front of the fields somebody opened `RunStarted` to read, and
- * the two copies could then disagree.
+ * Codex's `codex exec <prompt>` carries the whole document in argv, and the
+ * whole document is already on the run's stream as `RunPrompted` (#88).
+ * Recording it twice would put KBs in front of the fields somebody opened
+ * `RunStarted` to read, and the two copies could then disagree. Claude Code
+ * reads its prompt on stdin, so its argv has nothing to elide.
  */
 export const PROMPT_ELIDED = '<prompt: recorded as RunPrompted>'
 
@@ -219,18 +222,18 @@ export function spawnEnvFor(env: Record<string, string>): Record<string, string>
 /**
  * argv, in one place.
  *
- * `run` and `invocation` call this with the only thing that differs between
- * them, so what the log says was run and what was run are the same list.
+ * `run` and `invocation` make the same call, so what the log says was run and
+ * what was run are the same list. The prompt is not in it: `-p` with no
+ * argument reads it from stdin (#1629), which has no per-argument size limit.
  */
 function argsFor(
   request: Invocable,
-  prompt: string,
   extraArgs: readonly string[],
   permissionMode: PermissionMode,
+  readDir?: string,
 ): string[] {
   return [
     '-p',
-    prompt,
     // Parsed, not scraped, and arriving as it happens. See the module header.
     '--output-format',
     'stream-json',
@@ -293,6 +296,8 @@ function argsFor(
     // this flag answered `stop_reason: "tool_use"`, so the prose the prompt
     // asks for is not a thing the model can produce instead (`#369`).
     ...(request.outputSchema ? ['--json-schema', JSON.stringify(request.outputSchema)] : []),
+    // The one place a run's reach widens (#1643): a single directory it may read, named by the caller.
+    ...(readDir === undefined ? [] : ['--add-dir', readDir]),
     ...extraArgs,
   ]
 }
@@ -321,6 +326,11 @@ export interface ClaudeCodeOptions {
   extraArgs?: readonly string[]
   /** Defaults to `bypassPermissions`. See `PermissionMode`. */
   permissionMode?: PermissionMode
+  /**
+   * One absolute directory the run may read (`--add-dir`). The allow rule that scopes `Read` to it is the
+   * caller's settings file; this only adds the directory to the working set.
+   */
+  readDir?: string
   /** Replaces `node:child_process`'s `spawn`: `pnpm test` runs no process. */
   spawn?: typeof spawn
   /** Replaces `process.kill`, so a test can stand in for a group that outlives the CLI. */
@@ -424,11 +434,11 @@ export function createClaudeCodeRuntime(options: ClaudeCodeOptions = {}): Runtim
       return claudeCodeAuth(binary, env)
     },
 
-    /** The same list `run` spawns, with the prompt standing in. */
+    /** The same list `run` spawns. */
     invocation(request: Invocable): Spawned {
       return {
         command: binary,
-        args: argsFor(request, PROMPT_ELIDED, options.extraArgs ?? [], permissionMode),
+        args: argsFor(request, options.extraArgs ?? [], permissionMode, options.readDir),
       }
     },
 
@@ -446,7 +456,7 @@ export function createClaudeCodeRuntime(options: ClaudeCodeOptions = {}): Runtim
  */
 export const claudeCodeRun = (options: ClaudeCodeOptions, request: RunRequest): Effect.Effect<RunOutcome> => {
   const binary = options.binary ?? 'claude'
-  const args = argsFor(request, request.prompt, options.extraArgs ?? [], options.permissionMode ?? 'bypassPermissions')
+  const args = argsFor(request, options.extraArgs ?? [], options.permissionMode ?? 'bypassPermissions', options.readDir)
   // Absent is today's run, untouched: the same command, the same filtered environment.
   const sandbox = request.sandbox
   if (sandbox === undefined) {
@@ -512,7 +522,7 @@ const runChild = Effect.fn('agent.run')(function* (
       // `spawnEnvFor` (`#492`), and nothing else — one of the three real
       // boundaries (doc/decisions-archive/0007).
       env: launch.env as NodeJS.ProcessEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
       // Its own process group
       // ([0030](../../../doc/decisions-archive/0030-shutting-down-safely.md) §3).
       //
@@ -528,6 +538,14 @@ const runChild = Effect.fn('agent.run')(function* (
       // claim names before it releases it (§5, `daemon/reconcile.ts`).
       detached: true,
     })
+
+    // The prompt rides stdin, never argv (#1629): Linux refuses one argument
+    // over 128 KB. The listener records and does nothing else — the outcome is
+    // the child's own `error` and `close` below (a child that exited before
+    // reading fails the write with EPIPE; a failed spawn errors stdin too).
+    child.stdin.on('error', (err) => trace.note('stdin', err.message))
+    // One call writes and closes; Node drains it while stdout is read.
+    child.stdin.end(request.prompt)
 
     /**
      * The **end** of stdout, not all of it.
@@ -716,6 +734,15 @@ const runChild = Effect.fn('agent.run')(function* (
         failure,
         sessionId,
         usage,
+        // The tools the run asked for and was refused, by name: an answer given after a refused Read is
+        // not an answer about the file (#1643).
+        ...(Array.isArray(parsed?.permission_denials) && parsed.permission_denials.length > 0
+          ? {
+              deniedTools: parsed.permission_denials.map((d) =>
+                typeof d?.tool_name === 'string' ? d.tool_name : 'unknown',
+              ),
+            }
+          : {}),
         // Only on a clean answer, and only where the flag was sent: the
         // forced tool call's own argument, handed back on the receipt
         // (`#369`). A failed run has nothing here either way —

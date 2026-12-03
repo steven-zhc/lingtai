@@ -260,6 +260,9 @@ function noSuchTicket(project: string, number: number): Error {
   return new Error(`no ticket #${number} for project ${JSON.stringify(project)}`)
 }
 
+/** How many times `addLabels` reads again when the labels changed under it. */
+const ADD_LABELS_ATTEMPTS = 5
+
 function parseLabels(labels: string): { name: string; color: null }[] {
   return (JSON.parse(labels) as string[]).map((name) => ({ name, color: null }))
 }
@@ -302,6 +305,8 @@ export interface DbTicketsEffects {
   editComment(number: number, commentId: number, body: string): Effect.Effect<void, Error>
   commentBodies(number: number): Effect.Effect<readonly string[]>
   setLabels(number: number, labels: readonly string[]): Effect.Effect<void, Error>
+  /** The union of the stored labels and these; never removes one. */
+  addLabels(number: number, labels: readonly string[]): Effect.Effect<void, Error>
   closeIssue(number: number, reason?: Parameters<Tickets['closeIssue']>[1]): Effect.Effect<void, Error>
   updateBody(number: number, body: string, opts?: Parameters<Tickets['updateBody']>[2]): Effect.Effect<void, Error>
   updateFields(
@@ -479,6 +484,34 @@ export function makeDbTickets(sql: TicketSql, project: string, options: DbTicket
         if (rows.length === 0) return yield* Effect.fail(noSuchTicket(project, number))
       }),
 
+    addLabels: (number, labels) =>
+      Effect.gen(function* () {
+        yield* ensureReady
+        // Compare-and-set: the UPDATE lands only while the column still holds what the SELECT read, so a
+        // label a person's edit added in between is read again, never replaced (#1657).
+        for (let attempt = 0; attempt < ADD_LABELS_ATTEMPTS; attempt++) {
+          const found = yield* query<{ labels: unknown }>(
+            `SELECT labels FROM tickets WHERE project = $1 AND number = $2`,
+            [project, number],
+          )
+          if (found.length === 0) return yield* Effect.fail(noSuchTicket(project, number))
+          const raw = found[0]!.labels
+          const rawText = typeof raw === 'string' ? raw : JSON.stringify(raw ?? [])
+          const stored: string[] = Array.isArray(raw)
+            ? (raw as string[])
+            : typeof raw === 'string'
+              ? (JSON.parse(raw) as string[])
+              : []
+          const whole = [...new Set([...stored, ...labels])]
+          const landed = yield* query<{ number: number }>(
+            `UPDATE tickets SET labels = $3, updated_at = $4 WHERE project = $1 AND number = $2 AND labels = $5 RETURNING number`,
+            [project, number, JSON.stringify(whole), now().toISOString(), rawText],
+          )
+          if (landed.length > 0) return
+        }
+        return yield* Effect.fail(new Error(`labels on ticket #${number} kept changing; none added`))
+      }),
+
     closeIssue: (number) =>
       Effect.gen(function* () {
         yield* ensureReady
@@ -627,6 +660,7 @@ export function promiseDbTickets(t: DbTicketsEffects): DbTickets {
     editComment: (number, commentId, body) => runPort(t.editComment(number, commentId, body)),
     commentBodies: (number) => runPort(t.commentBodies(number)),
     setLabels: (number, labels) => runPort(t.setLabels(number, labels)),
+    addLabels: (number, labels) => runPort(t.addLabels(number, labels)),
     closeIssue: (number, reason) => runPort(t.closeIssue(number, reason)),
     updateBody: (number, body, opts) => runPort(t.updateBody(number, body, opts)),
     updateFields: (number, expected, next) => runPort(t.updateFields(number, expected, next)),

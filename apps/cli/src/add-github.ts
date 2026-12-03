@@ -34,7 +34,7 @@ import { makePersonalBranch as sharedMakePersonalBranch } from '@lingtai/conduct
 import { alreadyOnboarded, choose, type Choice, refusalLines } from '@lingtai/conductor/pick-repository'
 import { sandboxHostHere } from '@lingtai/conductor/projects'
 import { liveHistoryEffect } from '@lingtai/conductor/ticket-history'
-import { codexTextConfig, githubApp, githubAuthKind, githubClientAuth, hasGitHubApp, stateDir } from '@lingtai/env'
+import { githubApp, githubAuthKind, githubClientAuth, hasGitHubApp } from '@lingtai/env'
 import {
   createGitHubClient,
   type GitHubClient,
@@ -46,7 +46,7 @@ import {
   parseSlug,
 } from '@lingtai/github'
 import { defaultStore, draftRecipe, listPrs, recipePath } from '@lingtai/project'
-import { type Recipe, type RecipeChange, resolveSource, ticketSourceOf } from '@lingtai/recipe'
+import { type RecipeChange, resolveSource, ticketSourceOf } from '@lingtai/recipe'
 import { attemptsAtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import {
   type Answers,
@@ -64,16 +64,14 @@ import {
   type SetupRow,
   summariseRecipe,
 } from '@lingtai/setup'
-import { askRuntimesEffect, proposeSetup, type RuntimeFound } from '@lingtai/setup'
-import { previewSetup } from '@lingtai/setup'
+import { askRuntimesEffect, discussAgentsOf, type DiscussOffers, proposeSetup, type RuntimeFound } from '@lingtai/setup'
 import { SAID, ENV_PLANT_AT } from '@lingtai/setup'
 import { Effect } from 'effect'
 
 import { checkAppEffect } from './app-check.ts'
-import { addClaudeTokenAsk, liveClaudeTokenWorld } from './claude-token.ts'
 import { lift, recovering } from './exit.ts'
 import { livePickerEffect } from './first-project.ts'
-import { type GithubAuthAnswer, liveMachineText } from './github-auth.ts'
+import type { GithubAuthAnswer } from './github-auth.ts'
 import { githubEntryFor, liveMachineWorld } from './machine-askers.ts'
 import { projectAskers, liveTrialPort } from './project-askers.ts'
 import { changedOf, fetchedRates, toolOnPath } from './project-support.ts'
@@ -208,8 +206,6 @@ export interface AskBeforeGithubAddDeps {
   runtimes: () => Effect.Effect<readonly RuntimeFound[], unknown>
   /** `askRecipe`'s `history` — `ticket-<project>-*` streams already in the log for this project. */
   history: (project: string) => Effect.Effect<readonly string[], unknown>
-  /** Asks for the sandboxed Claude Code token once the recipe is final (#1169). `init` passes the machine list's; `add` passes `addClaudeTokenAsk`, the one machine question 0125 §9 allows it — only where the recipe needs a token and none is set. Absent asks nothing, and it never refuses the add. */
-  claudeToken?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<void, unknown>
   /**
    * How this machine reaches GitHub, asked where nothing (or `none`) is in force (0114 §1, #1487) — the machine
    * list's own GitHub entry, with `none` refused as an answer. Absent asks nothing, and `kind` stays null.
@@ -219,6 +215,8 @@ export interface AskBeforeGithubAddDeps {
   defaultBranch?: (owner: string, repo: string, reach: Reach) => Effect.Effect<string, unknown>
   /** The host check for the sandbox step (#1160), read only for a recipe that is new; absent asks no sandbox question. */
   sandboxHost?: () => NonNullable<ProposalReaders['host']>
+  /** Which discussion runtimes are usable here (#1616): the host answer is the sandbox step's; absent, the reader reads the host itself. */
+  discussAgents: (host: ProposalReaders['host']) => Effect.Effect<DiscussOffers, unknown>
   /** Where a line said between the questions goes: the frame's `log`; absent is `console.log`. */
   log?: (line: string) => void
   /** Draws a refusal as the frame's closing line; true when it did, so absent or false falls back to `console.error`. */
@@ -240,19 +238,7 @@ export const liveGithubDeps: AskBeforeGithubAddDeps = {
   runtimes: askRuntimesEffect,
   history: liveHistoryEffect,
   sandboxHost: () => sandboxHostHere(),
-  claudeToken: (recipe, flags) =>
-    Effect.suspend(() => {
-      const how = interactivity(false)
-      return addClaudeTokenAsk({
-        ...liveClaudeTokenWorld({
-          ask: liveAsk,
-          log: liveFrame.log,
-          machine: liveMachineText(),
-          interactive: how.stdinIsTTY && how.stdoutIsTTY,
-        }),
-        kept: KEPT,
-      })(recipe, flags)
-    }),
+  discussAgents: (host) => discussAgentsOf(host ?? sandboxHostHere()),
   log: liveFrame.log,
   refuse: liveFrame.refuse,
   githubAuth: (flags) =>
@@ -548,16 +534,20 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
   const ref = base ?? (typeof savedMain === 'string' && savedMain !== '' ? savedMain : yield* defaultBranch)
   const reader = yield* deps.reader(owner, repo, reach, ref)
 
+  const host = deps.sandboxHost !== undefined ? deps.sandboxHost() : undefined
+  // Read once: the proposal's line and the list's question are one answer.
+  const discussAgents = yield* Effect.cached(deps.discussAgents(host))
   const proposal = yield* proposeSetup(
     { kind: 'github', owner, repo },
     {
       setupReader: reader,
+      discussAgents: () => discussAgents,
       defaultBranch: () => defaultBranch,
       runtimes: () => Effect.succeed(runtimes),
       history: (project) => deps.history(project),
       origin: () => Effect.succeed(null),
       // The sandbox step is asked wherever the host is read, on a rerun too (#1474).
-      ...(deps.sandboxHost !== undefined ? { host: deps.sandboxHost() } : {}),
+      ...(host !== undefined ? { host } : {}),
     },
   )
 
@@ -623,7 +613,7 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
     history: (project) => deps.history(project),
     prs: (project) => defaultStore().pipe(Effect.flatMap((store) => listPrs(project, store))),
     proposal,
-    codexText: Effect.try(() => codexTextConfig() !== undefined),
+    discussAgents,
     onPath: (tool) => lift(() => toolOnPath(tool)),
     ...(reach === undefined || ref === null
       ? {}
@@ -713,15 +703,6 @@ export const githubProjectAnswersEffect = Effect.fn('add-github.githubProjectAns
       return 1
     }
     log(`made ${name} from origin/${from} and pushed it`)
-  }
-  if (deps.claudeToken !== undefined) {
-    // The recipe is a draft until `applySetup` writes it, so its final form is the preview of the answers.
-    const final = yield* attempt(
-      previewSetup({ home: stateDir() }, answers).pipe(
-        Effect.map((text) => resolveSource(text, recipePath(repo), recipePath(repo)).recipe),
-      ),
-    )
-    if ('ok' in final) yield* deps.claudeToken(final.ok, flags).pipe(Effect.catch(() => Effect.void))
   }
   const finalText = onDisk.text()
   const hints: string[] = (() => {

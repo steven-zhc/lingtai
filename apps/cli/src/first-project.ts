@@ -15,7 +15,7 @@ import { repositoryList } from '@lingtai/conductor/repository-list'
 import { liveHistoryEffect } from '@lingtai/conductor/ticket-history'
 import { held } from '@lingtai/daemon'
 import type { ProjectState } from '@lingtai/domain'
-import { boardHost, boardPort, boardReachHost, codexTextConfig, githubAuthKind, stateDir } from '@lingtai/env'
+import { boardHost, boardPort, boardReachHost, githubAuthKind, stateDir } from '@lingtai/env'
 import { paint } from '@lingtai/env/colour'
 import type { Locker } from '@lingtai/env/lock'
 import type { EventStore } from '@lingtai/event-store/store'
@@ -36,7 +36,14 @@ import { branchOf, resolveSource, type Recipe, type ResolvedRecipe, type SignedI
 import { attemptsAtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import { mirrorPathFor } from '@lingtai/repo'
 import { type Picker, type ProposalReaders, type RepositoryList, type SetupReader } from '@lingtai/setup'
-import { askRuntimesEffect, NO_GITHUB_ORIGIN, proposeSetup, type RuntimeFound } from '@lingtai/setup'
+import {
+  askRuntimesEffect,
+  discussAgentsOf,
+  type DiscussOffers,
+  NO_GITHUB_ORIGIN,
+  proposeSetup,
+  type RuntimeFound,
+} from '@lingtai/setup'
 import { applySetup, keptSentence, liveTrialBuild, SetupWriteError } from '@lingtai/setup'
 import {
   END_ACTIONS,
@@ -55,7 +62,7 @@ import { Cause, Effect } from 'effect'
 
 import { checkAppEffect, pollForAppEffect, type AppCheck } from './app-check.ts'
 import { boardAtEffect } from './board.ts'
-import { addClaudeTokenAsk, liveClaudeTokenWorld } from './claude-token.ts'
+import { liveCredentialsStep } from './credentials-step.ts'
 import { lift } from './exit.ts'
 import {
   APP_WAIT_MS,
@@ -169,13 +176,14 @@ export interface FirstProjectWorld extends QuestionWorld {
   /** `stateDir()` unless a test says otherwise. */
   home: string
   /**
-   * Asks for the sandboxed Claude Code token once the recipe is final (#1169). `init` passes the machine list's; `add` passes
-   * `addClaudeTokenAsk`, the one machine question 0125 §9 allows it (only where a token is needed and none is set). Absent asks
-   * nothing. It never refuses the add: the token belongs to the machine, not the project.
+   * The credentials step (#1613, 0125 §9): offered once the recipe is written and the project registered, by the
+   * command just before it draws the card — never from inside the write. Absent asks nothing. It never refuses the add.
    */
-  claudeToken?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<void, unknown>
+  credentials?: (recipe: Recipe, flags: Record<string, string>) => Effect.Effect<boolean | void, unknown>
   /** The host check for the sandbox step (#1160), read only for a recipe that is new; absent asks no sandbox question. */
   sandboxHost?: () => NonNullable<ProposalReaders['host']>
+  /** Which discussion runtimes are usable here (#1616): the host answer is the sandbox step's; absent, `sandboxHostHere()` is read, never taken as able. */
+  discussAgents: (host: ProposalReaders['host']) => Effect.Effect<DiscussOffers, unknown>
   signedIn: SignedIn
   /** Every runtime, asked whether it is installed and signed in — never probed twice (`AskAgentsAt`'s own rule). */
   runtimes: () => Effect.Effect<readonly RuntimeFound[], unknown>
@@ -617,14 +625,18 @@ function runLocalBranch(
     }
     const runtimes = yield* world.runtimes()
     const reader = world.setupReader(toplevel)
+    const host = world.sandboxHost === undefined ? undefined : world.sandboxHost()
+    // Read once: the proposal's line and the list's question are one answer.
+    const discussAgents = yield* Effect.cached(world.discussAgents(host))
     const proposal = yield* proposeSetup(
       { kind: 'local', path: toplevel },
       {
         setupReader: reader,
+        discussAgents: () => discussAgents,
         defaultBranch: () => Effect.succeed(LINGTAI_BASE),
         runtimes: () => Effect.succeed(runtimes),
         history: world.history,
-        ...(world.sandboxHost === undefined ? {} : { host: world.sandboxHost() }),
+        ...(host === undefined ? {} : { host }),
         origin: (dir) =>
           Effect.gen(function* () {
             const remotes = yield* world.git(dir, ['remote'])
@@ -686,7 +698,7 @@ function runLocalBranch(
         (world.store === undefined ? defaultStore() : Effect.succeed(world.store)).pipe(
           Effect.flatMap((store) => listPrs(project, store)),
         ),
-      codexText: Effect.try(() => codexTextConfig() !== undefined),
+      discussAgents,
       onPath: (tool) => lift(() => toolOnPath(tool)),
       defaultBranch: Effect.gen(function* () {
         const head = yield* world.git(toplevel, ['symbolic-ref', '--short', '-q', 'HEAD'])
@@ -828,7 +840,6 @@ function runLocalBranch(
       tips.delete(make.name)
     })
     if (!switching) yield* makeBranch
-    if (world.claudeToken !== undefined) yield* world.claudeToken(recipe, flags).pipe(Effect.catch(() => Effect.void))
     yield* removeMirror
     const resolved = yield* resolveDraftRecipeEffect(name, finalText, {
       home: world.home,
@@ -1267,6 +1278,7 @@ export function liveFirstProjectWorld(options: LiveFirstProjectOptions): FirstPr
     by: `human:${userInfo().username}`,
     home,
     sandboxHost: () => sandboxHostHere(),
+    discussAgents: (host) => discussAgentsOf(host ?? sandboxHostHere()),
     signedIn: signedInHere,
     runtimes: askRuntimesEffect,
     setupReader: liveSetupReader,
@@ -1275,17 +1287,18 @@ export function liveFirstProjectWorld(options: LiveFirstProjectOptions): FirstPr
     // the registration, so a refusal before that keeps none of them.
     kept: options.kept ?? 'Nothing was written',
     command: 'lingtai add',
-    claudeToken: (recipe, flags) =>
+    credentials: (recipe, flags) =>
       Effect.suspend(() =>
-        addClaudeTokenAsk({
-          ...liveClaudeTokenWorld({
+        liveCredentialsStep(
+          {
             ask: liveAsk,
             log: options.log,
             machine: liveMachineText(),
             interactive: interactivity(false).stdinIsTTY && interactivity(false).stdoutIsTTY,
-          }),
-          kept: options.kept ?? 'Nothing was written',
-        })(recipe, flags),
+            open: (url) => liveOpen(url),
+          },
+          'lingtai add',
+        )(recipe, flags),
       ),
     register: (payload) =>
       addLocalEffect(

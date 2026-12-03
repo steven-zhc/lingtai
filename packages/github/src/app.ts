@@ -165,7 +165,8 @@ const appJwtEffect = (auth: AppAuth, path: string): Effect.Effect<string, GitHub
 /**
  * One request to GitHub — the only place a header is built or a non-2xx is
  * turned into a `GitHubFailed`. A rejection from `fetch`, or a 2xx whose body
- * does not parse, is a `GitHubFailed` with status 0.
+ * does not parse, is a `GitHubFailed` with status 0. An empty 2xx body is not a parse failure: it reads as `undefined`,
+ * as a 204 does (a 201 from `rerun-failed-jobs` can come with none).
  */
 export const githubJson = <T>(
   method: string,
@@ -211,7 +212,10 @@ export const githubJson = <T>(
                     }))
                   : response.status === 204
                     ? Promise.resolve({ ok: true, data: undefined })
-                    : response.json().then((data: unknown) => ({ ok: true, data }))
+                    : response.text().then((text) => ({
+                        ok: true,
+                        data: text === '' ? undefined : (JSON.parse(text) as unknown),
+                      }))
               },
             ),
           (result) => !result.ok,
@@ -228,6 +232,125 @@ export const githubJson = <T>(
       return yield* new GitHubFailed(result.status, path, message, result.limits)
     }
     return result.data as T
+  })
+
+/** The most text `githubText` reads: a body over this fails saying so and is never truncated. */
+export const MAX_TEXT_BYTES = 32 * 1024 * 1024
+
+/**
+ * The text of `response`, or null when it passes `cap` bytes. Over `content-length` fails before reading; otherwise the
+ * running count is checked as the body arrives and the reader is cancelled, so a body with no length is capped too.
+ */
+const readCapped = (response: Response, cap: number): Promise<string | null> => {
+  const length = Number(response.headers.get('content-length'))
+  if (Number.isFinite(length) && length > cap) {
+    return (response.body?.cancel() ?? Promise.resolve()).then(() => null)
+  }
+  if (response.body === null) return Promise.resolve('')
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let total = 0
+  let text = ''
+  const step = (): Promise<string | null> =>
+    reader.read().then(({ done, value }) => {
+      if (done) return text + decoder.decode()
+      total += value.byteLength
+      if (total > cap) return reader.cancel().then(() => null)
+      text += decoder.decode(value, { stream: true })
+      return step()
+    })
+  return step()
+}
+
+type TextResult =
+  | { kind: 'text'; text: string }
+  | { kind: 'redirect'; location: string | null }
+  | { kind: 'api'; status: number; text: string; limits: RateLimitHeaders }
+  | { kind: 'fail'; message: string }
+
+/** GitHub's `message` from an error body, else its first 400 characters. */
+const messageOf = (text: string): string => {
+  try {
+    return (JSON.parse(text) as { message?: string }).message ?? text.slice(0, 400)
+  } catch {
+    // Not JSON. The raw prefix is more useful than nothing.
+    return text.slice(0, 400)
+  }
+}
+
+/**
+ * A plain-text read (#1609): `GET` with `githubJson`'s headers and `redirect: 'manual'`. A redirect's `Location` is
+ * pre-signed storage: it is fetched at once **without** the token, which goes only to `api.github.com`, and never
+ * logged or recorded. Only the first hop is a GitHub answer; a non-2xx from the second is `GitHubFailed(0, …)` saying
+ * which status, so a storage 403 is never read as a missing permission. A body over `MAX_TEXT_BYTES` fails.
+ */
+export const githubText = (path: string, token: string): Effect.Effect<string, GitHubFailed> =>
+  Effect.gen(function* () {
+    const result = yield* Effect.tryPromise({
+      // One `tryPromise` owns the signal from the first request to the last byte of the second body.
+      try: (signal) =>
+        observedRequest<TextResult>(
+          'GET',
+          path,
+          (report) =>
+            fetch(`${GITHUB_API}${path}`, {
+              method: 'GET',
+              redirect: 'manual',
+              headers: {
+                accept: 'application/vnd.github+json',
+                'x-github-api-version': '2022-11-28',
+                'user-agent': 'lingtai',
+                authorization: `Bearer ${token}`,
+              },
+              signal,
+            }).then((response): Promise<TextResult> => {
+              report(remainingOf(response))
+              if (response.status >= 300 && response.status < 400) {
+                return Promise.resolve({ kind: 'redirect', location: response.headers.get('location') })
+              }
+              if (!response.ok) {
+                return response.text().then((text) => ({
+                  kind: 'api',
+                  status: response.status,
+                  text,
+                  limits: rateLimitHeadersOf(response),
+                }))
+              }
+              return readCapped(response, MAX_TEXT_BYTES).then((text) =>
+                text === null ? { kind: 'fail', message: 'the body is over 32 MiB' } : { kind: 'text', text },
+              )
+            }),
+          (first) => first.kind === 'api',
+        ).then((first): Promise<TextResult> => {
+          if (first.kind !== 'redirect') return Promise.resolve(first)
+          if (first.location === null || first.location === '') {
+            return Promise.resolve({ kind: 'fail', message: 'GitHub redirected with no Location' })
+          }
+          // No `authorization`: the URL is pre-signed and short-lived.
+          return fetch(new URL(first.location, GITHUB_API).toString(), {
+            method: 'GET',
+            headers: { 'user-agent': 'lingtai' },
+            signal,
+          }).then((storage): Promise<TextResult> => {
+            if (!storage.ok) {
+              // The body is not quoted: a storage error can echo the signature.
+              return (storage.body?.cancel() ?? Promise.resolve()).then((): TextResult => ({
+                kind: 'fail',
+                message: `the log storage answered ${storage.status}`,
+              }))
+            }
+            return readCapped(storage, MAX_TEXT_BYTES).then((text): TextResult =>
+              text === null ? { kind: 'fail', message: 'the log is over 32 MiB' } : { kind: 'text', text },
+            )
+          })
+        }),
+      catch: failed(path),
+    })
+    if (result.kind === 'api')
+      return yield* new GitHubFailed(result.status, path, messageOf(result.text), result.limits)
+    if (result.kind === 'fail') return yield* new GitHubFailed(0, path, result.message)
+    if (result.kind === 'redirect') return yield* new GitHubFailed(0, path, 'GitHub redirected twice')
+    return result.text
   })
 
 /** Which installation covers a repository, as an Effect. */
@@ -271,6 +394,7 @@ export const REQUIRED_PERMISSIONS: { name: string; level: 'read' | 'write'; why:
   { name: 'contents', level: 'write', why: 'cloning, pushing agent/*, merging into base' },
   { name: 'pull_requests', level: 'write', why: 'opening and reading pull requests' },
   { name: 'workflows', level: 'write', why: 'pushing changes to .github/workflows' },
+  { name: 'actions', level: 'write', why: "reading a job and its log, and re-running a run's failed jobs" },
   { name: 'checks', level: 'read', why: "reading a PR's check runs" },
   { name: 'statuses', level: 'read', why: "reading a PR's commit statuses" },
   { name: 'metadata', level: 'read', why: 'required by GitHub for any App' },

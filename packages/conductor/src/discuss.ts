@@ -339,6 +339,8 @@ Your conclusion is one of two things a person could already have written: a
 sentence for the next attempt's prompt, or a sentence for the GitHub ticket.
 Nothing else. Be short; the answer to "why is this stuck" is usually four lines.
 
+This discussion uses no tools: do not run, read or write anything yourself. The only files you may read are the ones Lingtai serves you, asked for below.
+
 ## The work item
 
 ${evidence.ticketId}${evidence.attempt === null ? '' : ` · the question is about attempt ${evidence.attempt}`}
@@ -489,6 +491,12 @@ export interface DiscussionTurnOptions {
    * type-checks straight through.
    */
   runtime: RuntimeId
+  /**
+   * Set when no runtime could be chosen (#1615): the turn is asked and answered as failed with this
+   * sentence, and `version`, `recordPrompt` and `ask` are never called — a prompt nobody was sent is not
+   * recorded. `runtime` is then only a placeholder.
+   */
+  unrunnable?: string
 }
 
 /** What one question cost and what it concluded. */
@@ -561,6 +569,12 @@ export function holdDiscussionEffect(ports: DiscussionPorts, options: Discussion
         durationMs,
         failure: data.failure,
       })
+
+    // No runtime could be chosen (#1615): asked and answered as failed, and nothing is built, recorded or run.
+    if (options.unrunnable !== undefined) {
+      yield* answer({ text: '', cannot: [], proposal: null, failure: options.unrunnable })
+      return { costUsd: null, answered: false, proposal: null }
+    }
 
     for (let round = 0; round <= MAX_READ_ROUNDS; round += 1) {
       const prompt = buildBrief({

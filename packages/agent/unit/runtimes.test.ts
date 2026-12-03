@@ -177,3 +177,84 @@ describe('the preference order, where more than one is signed in', () => {
     expect(prefer([])).toBeNull()
   })
 })
+
+describe("the claude-code row's setting sources (#1628)", () => {
+  const request = {
+    runId: 'pass-1',
+    cwd: '/tmp/tree',
+    settingsPath: '/state/runs/run-1/settings.json',
+    env: {},
+    limits: { turns: 150, wallMs: 3_600_000 },
+  }
+  const argsOf = (options?: Parameters<(typeof RUNTIMES)['claude-code']>[0]) =>
+    RUNTIMES['claude-code'](options).invocation!(request).args
+
+  it('reads no user-level settings or MCP servers where tools is none', () => {
+    const args = argsOf({ tools: 'none' })
+    const i = args.indexOf('--setting-sources')
+    expect(args[i + 1]).toBe('project,local')
+    expect(args).toContain('--strict-mcp-config')
+    expect(args).toContain('--settings')
+  })
+
+  it('leaves a full run and a default run alone', () => {
+    for (const args of [argsOf({ tools: 'full' }), argsOf()]) {
+      expect(args).not.toContain('--setting-sources')
+      expect(args).not.toContain('--strict-mcp-config')
+    }
+  })
+})
+
+describe('the claude-code row reading one directory (#1643)', () => {
+  const request = {
+    runId: 'pass-1',
+    cwd: '/tmp/tree',
+    settingsPath: '/state/runs/run-1/settings.json',
+    env: {},
+    limits: { turns: 150, wallMs: 3_600_000 },
+  }
+  const argsOf = (options?: Parameters<(typeof RUNTIMES)['claude-code']>[0]) =>
+    RUNTIMES['claude-code'](options).invocation!(request).args
+
+  it('is a default-mode run with the same setting sources as none and exactly one --add-dir', () => {
+    const args = argsOf({ tools: { read: '/r' } })
+    expect(args[args.indexOf('--permission-mode') + 1]).toBe('default')
+    expect(args[args.indexOf('--setting-sources') + 1]).toBe('project,local')
+    expect(args).toContain('--strict-mcp-config')
+    expect(args.filter((a) => a === '--add-dir')).toHaveLength(1)
+    expect(args[args.indexOf('--add-dir') + 1]).toBe('/r')
+  })
+
+  it('leaves tools none exactly as it was, with no --add-dir', () => {
+    expect(argsOf({ tools: 'none' })).toEqual([
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--settings',
+      '/state/runs/run-1/settings.json',
+      '--permission-mode',
+      'default',
+      '--session-id',
+      expect.any(String),
+      '--max-turns',
+      '150',
+      '--setting-sources',
+      'project,local',
+      '--strict-mcp-config',
+    ])
+  })
+
+  it('leaves full and default with no --add-dir and bypassPermissions', () => {
+    for (const args of [argsOf({ tools: 'full' }), argsOf()]) {
+      expect(args).not.toContain('--add-dir')
+      expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions')
+    }
+  })
+
+  it('is refused by name by every other runtime', () => {
+    for (const id of ['copilot', 'antigravity', 'codex'] as const) {
+      expect(() => RUNTIMES[id]({ tools: { read: '/r' } })).toThrow(ToolsCannotBeDenied)
+    }
+  })
+})

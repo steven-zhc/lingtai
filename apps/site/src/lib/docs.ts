@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { imageType } from './doc-images.ts'
+import { localise, type Lang } from './lang.ts'
 
 /**
  * The docs are a projection of `doc/`, and never a copy.
@@ -64,7 +66,7 @@ export const DOCS_PUBLIC = false
  * command guide the tutorial ends on (#545) — `recipe` — the guide to the file `init` wrote (#544) — and `plugins` — the parent page and the
  * fourteen under it, which are the recipe's vocabulary and were written for a
  * reader who has never seen the source. `safety` is the page the home page's
- * sandbox band links to (#809). `checks-and-spend` is chapter 9, what is checked, who reviews, and what a run and a day may spend (#1386). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 2, the team day on Chapter Garden (#1343). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `tickets` is chapter 6, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `connect-github` is chapter 3, your own repository on GitHub (#1382). `solo` is chapter 11, solo mode (#1410). Nothing else in `doc/` has been through
+ * sandbox band links to (#809). `checks-and-spend` is chapter 9, what is checked, who reviews, and what a run and a day may spend (#1386). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 2, the second day on the fork: CI, check again, a review that asks for a change, back to the draft (#1343, #1626). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `tickets` is chapter 6, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `local` is chapter 3, a project without GitHub (#1626; `connect-github` was chapter 3 until then and is redirected). `solo` is chapter 11, solo mode (#1410). Nothing else in `doc/` has been through
  * that edit yet. A slug, as `slugOf` gives them; one names itself and, as a
  * directory, everything beneath it.
  *
@@ -75,7 +77,7 @@ export const PUBLIC_SLUGS = [
   'tutorial',
   'tutorial-more',
   'team',
-  'connect-github',
+  'local',
   'concepts',
   'board',
   'tickets',
@@ -95,6 +97,16 @@ export const PUBLIC_SLUGS = [
 
 export function isPublicSlug(slug: string): boolean {
   return PUBLIC_SLUGS.some((each) => slug === each || slug.startsWith(`${each}/`))
+}
+
+/**
+ * Whether a page is one ADR 0112 §22 means to have in Chinese: the book (§13),
+ * and the reference pages `requirements`, `upgrading-to-0.16` and `plugins/`.
+ * Every other servable page is English only.
+ */
+export function isBilingual(slug: string): boolean {
+  if (BOOK.some((row) => slugOf(row.file) === slug)) return true
+  return slug === 'requirements' || slug === 'upgrading-to-0.16' || slug === 'plugins' || slug.startsWith('plugins/')
 }
 
 /** The files the site serves right now, relative to `doc/`. */
@@ -142,7 +154,7 @@ export interface BookRow {
 export const BOOK: BookRow[] = [
   { n: 1, part: 'Get started', file: 'tutorial.md' },
   { n: 2, part: 'Get started', file: 'team.md' },
-  { n: 3, part: 'Get started', file: 'connect-github.md' },
+  { n: 3, part: 'Get started', file: 'local.md' },
   { n: 4, part: 'Understand it', file: 'concepts.md' },
   { n: 5, part: 'Understand it', file: 'board.md' },
   { n: 6, part: 'Every day', file: 'tickets.md' },
@@ -390,8 +402,10 @@ export async function unpublished(): Promise<string[]> {
     const here = path.join(docRoot, dir)
     for (const entry of await readdir(here, { withFileTypes: true })) {
       const rel = dir ? `${dir}/${entry.name}` : entry.name
-      if (entry.isDirectory()) await walk(rel)
-      else if (entry.name.endsWith('.md') && rel !== 'README.md' && !taken.has(rel)) found.push(rel)
+      // `doc/zh/` is the translation layer, not a section: its files are the Chinese pages of files already listed.
+      if (entry.isDirectory()) {
+        if (!(dir === '' && entry.name === 'zh')) await walk(rel)
+      } else if (entry.name.endsWith('.md') && rel !== 'README.md' && !taken.has(rel)) found.push(rel)
     }
   }
   await walk('')
@@ -494,7 +508,12 @@ export async function entriesOf(section: Section): Promise<DocEntry[]> {
  * `/docs/plugins/`, and a `run.md` beside it is relative to the directory the
  * file is in rather than to the route it is served at.
  */
-export function resolveHref(from: string, href: string, isPublished: (file: string) => boolean): string {
+export function resolveHref(
+  from: string,
+  href: string,
+  isPublished: (file: string) => boolean,
+  lang: Lang = 'en',
+): string {
   if (href === '' || /^[a-z]+:/i.test(href) || href.startsWith('#') || href.startsWith('//')) return href
 
   const fromDir = path.posix.dirname(from)
@@ -507,9 +526,9 @@ export function resolveHref(from: string, href: string, isPublished: (file: stri
 
   if (rel.startsWith('../')) return GITHUB_BLOB + rel.replace(/^(\.\.\/)+/, '') + suffix
   // The manifest is a file on GitHub and a page here (#630).
-  if (rel === 'events.json' && isPublicSlug('events')) return `/docs/events/${suffix}`
+  if (rel === 'events.json' && isPublicSlug('events')) return localise(lang, `/docs/events/${suffix}`)
   if (/^img\/[a-z0-9-]+\.svg$/.test(rel)) return `/img/docs/${rel.slice('img/'.length)}${suffix}`
-  if (rel.endsWith('.md') && isPublished(rel)) return `/docs/${slugOf(rel)}/${suffix}`
+  if (rel.endsWith('.md') && isPublished(rel)) return localise(lang, `/docs/${slugOf(rel)}/${suffix}`)
   if (DOCS_PUBLIC && HTML_DOCS.some((d) => d.file === rel)) return `/doc/${rel}${suffix}`
   return `${GITHUB_BLOB}doc/${rel}${suffix}`
 }
@@ -519,9 +538,9 @@ export function resolveHref(from: string, href: string, isPublished: (file: stri
  * file when there is one, and its R2 copy otherwise (#1470).
  *
  * Only a lower-case raster image is looked up. Anything else — an SVG, which stays
- * in git — gets what it always did, present or not. A local file under `img/` is
- * `/img/docs/…` only when that route serves it (`imageType`), otherwise the file on
- * GitHub, so the page never points at a route that would 404. An `exists` that
+ * in git — gets what it always did, present or not. A local raster under `img/` is
+ * `/img/docs/…` only when that route serves it (`imageType`), otherwise its R2 copy
+ * (git does not carry rasters), so the page never points at a route that would 404. An `exists` that
  * throws counts as absent.
  */
 export function docImageSrc(
@@ -539,13 +558,18 @@ export function docImageSrc(
     return resolveHref('README.md', pathUnderDoc, () => false)
   }
   if (!/\.(png|jpe?g|gif|webp)$/.test(file)) return local()
+  // A raster is ignored by git, so GitHub never has it: one the route cannot serve
+  // goes to R2, not to a blob link that would 404.
+  const r2 = DOC_IMAGES_BASE + file + suffix
   let present = false
   try {
     present = exists(file)
   } catch {
     present = false
   }
-  return present ? local() : DOC_IMAGES_BASE + file + suffix
+  if (!present) return r2
+  const served = local()
+  return served.startsWith('/img/docs/') ? served : r2
 }
 
 /**
@@ -642,7 +666,8 @@ export function headingsOf(body: string): Heading[] {
     if (hashes === undefined || label === undefined) continue
 
     const text = flatten(label)
-    const base = slugify(text)
+    // A heading of only punctuation or emoji slugifies to nothing, and an empty id is no anchor.
+    const base = slugify(text) || 'section'
     // GitHub's own de-duplication: a second `## Done when` in one file is
     // `#done-when-1`. Two headings sharing an id would send both contents
     // entries to the first one.
@@ -754,4 +779,97 @@ export async function treeOf(): Promise<TreeGroup[]> {
     }
   }
   return groups
+}
+
+/**
+ * The git blob id of `bytes`, as `git hash-object` answers it: `sha1("blob " + length + "\0" + bytes)`.
+ *
+ * The length is the byte length and the input is bytes, never a decoded string — a CRLF or a BOM
+ * changes the answer, and a decode and re-encode would lose both.
+ */
+export function gitBlob(bytes: Uint8Array): string {
+  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
+}
+
+export type Translation =
+  | { state: 'missing' }
+  | { state: 'malformed'; reason: string }
+  | { state: 'found'; source: string; blob: string; body: string; title: string }
+
+/** Reads a translation's front matter and strips it. `zhText` is null when `doc/zh/<file>` does not exist. */
+export function readTranslation(file: string, zhText: string | null): Translation {
+  if (zhText === null) return { state: 'missing' }
+  const text = zhText.replace(/^\uFEFF/, '')
+  const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)
+  if (match === null) return { state: 'malformed', reason: 'no front matter' }
+  const fields = new Map<string, string>()
+  for (const line of (match[1] ?? '').split(/\r?\n/)) {
+    if (line.trim() === '') continue
+    const pair = /^([a-z]+):[ \t]*(.*?)[ \t]*$/.exec(line)
+    // A line that is not `key: value` (a merge marker, say) or a key given twice is ambiguous, never current.
+    if (pair?.[1] === undefined) return { state: 'malformed', reason: `unrecognised front matter line: ${line}` }
+    if (fields.has(pair[1])) return { state: 'malformed', reason: `duplicate front matter field: ${pair[1]}` }
+    fields.set(pair[1], pair[2] ?? '')
+  }
+  const source = fields.get('source')
+  const blob = fields.get('blob')
+  if (source !== `doc/${file}`)
+    return { state: 'malformed', reason: `source is ${source ?? 'missing'}, want doc/${file}` }
+  if (blob === undefined || !/^[0-9a-f]{40}$/.test(blob))
+    return { state: 'malformed', reason: 'blob is not 40 lower-case hex characters' }
+  const body = text.slice(match[0].length)
+  const title = /^#\s+(.+?)\s*#*\s*$/m.exec(body)?.[1] ?? ''
+  return { state: 'found', source, blob, body, title: flatten(title) }
+}
+
+export type Found = Extract<Translation, { state: 'found' }>
+export type Translated = Exclude<Translation, { state: 'found' }> | (Found & { current: boolean })
+
+/**
+ * `doc/zh/<file>` read against its English file. `found` carries `current`: whether the recorded blob is
+ * still the English file's. Any read failure but a missing Chinese file is `malformed`, never `missing`.
+ */
+export async function translationOf(
+  file: string,
+  read: (relative: string) => Promise<Uint8Array> = (relative) => readFile(path.join(docRoot, relative)),
+): Promise<Translated> {
+  for (const rel of [file, `zh/${file}`]) {
+    const full = path.resolve(docRoot, rel)
+    if (!full.startsWith(docRoot + path.sep)) return { state: 'malformed', reason: 'path leaves doc/' }
+  }
+  let zh: string | null
+  try {
+    zh = new TextDecoder().decode(await read(`zh/${file}`))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') zh = null
+    else return { state: 'malformed', reason: error instanceof Error ? error.message : String(error) }
+  }
+  const parsed = readTranslation(file, zh)
+  if (parsed.state !== 'found') return parsed
+  try {
+    return { ...parsed, current: gitBlob(await read(file)) === parsed.blob }
+  } catch (error) {
+    return { state: 'malformed', reason: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export type Notice = 'none' | 'behind' | 'pending' | 'english-only'
+
+/**
+ * What a `/zh/` page shows: the Chinese body when a usable translation exists, else the English one, and the
+ * notice that says which. `malformed` reads as `missing` to a reader; its reason goes to `pnpm docs:zh`.
+ */
+export function pageBodyOf(
+  english: { body: string; title: string },
+  translation: Translated,
+  bilingual: boolean,
+): { body: string; title: string; notice: Notice; translated: boolean } {
+  if (!bilingual) return { ...english, notice: 'english-only', translated: false }
+  if (translation.state !== 'found') return { ...english, notice: 'pending', translated: false }
+  return {
+    body: translation.body,
+    title: translation.title === '' ? english.title : translation.title,
+    notice: translation.current ? 'none' : 'behind',
+    translated: true,
+  }
 }

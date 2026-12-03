@@ -8,6 +8,7 @@ import { machineFileFrom } from '@lingtai/env'
 import { ROOT_CONTEXT, SpanStatusCode, context, trace } from '@opentelemetry/api'
 import { InMemorySpanExporter, type ReadableSpan } from '@opentelemetry/sdk-trace-base'
 import { Effect } from 'effect'
+import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -44,6 +45,12 @@ vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND')
   },
+  // What a client component in the layout's tree reads when the tree is rendered to markup.
+  useRouter: () => ({ refresh() {}, push() {}, replace() {}, prefetch() {} }),
+  usePathname: () => '/p/p/ticket/999',
+  useSearchParams: () => new URLSearchParams(),
+  useSelectedLayoutSegments: () => [],
+  useSelectedLayoutSegment: () => null,
 }))
 vi.mock('@lingtai/project', async (orig) => ({
   ...(await orig<object>()),
@@ -65,6 +72,7 @@ vi.mock('../src/lib/board.ts', async (orig) => ({ ...(await orig<object>()), onB
 
 import TaskLayout from '../src/app/p/[project]/ticket/[n]/layout.tsx'
 import { controlObserve } from '../src/lib/locks.ts'
+import { standingOf, totalsOf } from '../src/lib/task.ts'
 import { installTracing } from '../src/lib/telemetry.ts'
 import { ApiContext, traced, tracedEffect } from '../src/lib/timing.ts'
 
@@ -257,5 +265,52 @@ describe('controlObserve (#1360)', () => {
     const root = named(all, 'read A')[0]!
     expect(named(all, 'control.events').map((s) => parentOf(all, s))).toEqual([root])
     expect(named(all, 'control.reduce').map((s) => parentOf(all, s))).toEqual([root])
+  })
+})
+
+describe('a ticket the log has nothing on (#1620)', () => {
+  const child = createElement('p', { id: 'the-page' }, 'the ticket page')
+  const drawn = async () => {
+    const element = await render(() =>
+      TaskLayout({ params: Promise.resolve({ project: 'p', n: '999' }), children: child }),
+    )
+    const { prerender } = await import('react-dom/static')
+    const stream = await prerender(element)
+    return new Response(stream.prelude).text()
+  }
+
+  it('draws the task page around its child, not Next’s not-found, for a known project and a ticket with no events', async () => {
+    h.loadTask.mockImplementation(async () => ({
+      taskId: 'ticket-p-999',
+      waiting: { previous: null, next: null },
+      inFlight: null,
+      startEstimate: null,
+      unpushedMirror: null,
+      standing: standingOf([], []),
+      want: null,
+      ticket: { project: 'p', ref: '999', title: null, kind: null, labels: [], url: null, compareUrl: null },
+      runs: [],
+      discussions: [],
+      held: null,
+      totals: totalsOf([]),
+      spendCurrency: { lag: 0 },
+      events: 0,
+    }))
+    h.loadTaskAnswer.mockImplementation(async () => ({
+      ticket: { found: false, askedGitHub: true, title: null, labels: [], url: null, body: null, problem: 'Not Found' },
+      outgoing: null,
+      queued: null,
+    }))
+    const html = await drawn()
+    // A ticket with no attempt has no record, and the child page is drawn inside the record (#1653).
+    expect(html).toContain('class="tright"')
+    expect(html).toContain('Not in Lingtai yet')
+    expect(html).not.toContain('Nothing on ticket')
+  })
+
+  it('still answers not-found for an unknown project', async () => {
+    h.loadProjects.mockResolvedValue([])
+    h.readProject.mockImplementation(async () => null)
+    await expect(render(layout)).rejects.toThrow('NEXT_NOT_FOUND')
   })
 })

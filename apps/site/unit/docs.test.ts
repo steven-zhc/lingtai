@@ -126,12 +126,12 @@ const proseOf = (text: string) =>
     .trim()
     .split(/\s+/).length
 
-describe('connect-github is chapter 3, your own repository', () => {
+describe('local is chapter 3, a project without GitHub', () => {
   it('stays between 600 and 800 words, ends on Next, and sets no second home', async () => {
-    const body = await readFile(path.join(docRoot, 'connect-github.md'), 'utf8')
+    const body = await readFile(path.join(docRoot, 'local.md'), 'utf8')
     const words = proseOf(body)
     expect(words).toBeGreaterThanOrEqual(600)
-    expect(words).toBeLessThanOrEqual(800) // #1382
+    expect(words).toBeLessThanOrEqual(800) // #1626
     expect(
       headingsOf(body)
         .filter((h) => h.depth === 2)
@@ -146,6 +146,7 @@ describe('connect-github is chapter 3, your own repository', () => {
 describe('team is chapter 2, and draws its one flow', () => {
   it('stays within 800 words and embeds the diagram with its full-size link', async () => {
     const body = await readFile(path.join(docRoot, 'team.md'), 'utf8')
+    expect(proseOf(body)).toBeGreaterThanOrEqual(600) // #1626
     expect(proseOf(body)).toBeLessThanOrEqual(800) // #1425
     expect(body).toContain('(img/team-flow.svg)')
     expect(body).toContain('[Open the diagram at full size](img/team-flow.svg)')
@@ -284,9 +285,12 @@ describe('the tutorial stays a first-run path', () => {
         .map((h) => h.text),
     ).toEqual([
       'Before you start',
-      'Step 1 — Set up this machine',
-      'Step 2 — Open one ticket',
-      'Step 3 — Start',
+      'Step 1 — Fork Chapter Garden',
+      'Step 2 — Set up this machine',
+      'Step 3 — Open one issue',
+      'Step 4 — Start',
+      'Step 5 — Submit and merge your PR',
+      'Step 6 — Offer it upstream',
       'Next',
     ])
   })
@@ -373,7 +377,8 @@ describe('where a link inside a document goes', () => {
     const yes = () => true
     const no = () => false
     expect(docImageSrc('img/tutorial-site.png', yes)).toBe('/img/docs/tutorial-site.png')
-    expect(docImageSrc('milestone/0.16.0/pr.png', yes)).toBe(`${GITHUB_BLOB}doc/milestone/0.16.0/pr.png`)
+    expect(docImageSrc('milestone/0.16.0/pr.png', yes)).toBe(`${DOC_IMAGES_BASE}milestone/0.16.0/pr.png`)
+    expect(docImageSrc('screenshot.png', yes)).toBe(`${DOC_IMAGES_BASE}screenshot.png`)
     expect(docImageSrc('milestone/0.16.0/pr.png', no)).toBe(`${DOC_IMAGES_BASE}milestone/0.16.0/pr.png`)
     expect(docImageSrc('img/tutorial-site.png', no)).toBe(`${DOC_IMAGES_BASE}img/tutorial-site.png`)
     expect(docImageSrc('img/recipe.svg', yes)).toBe('/img/docs/recipe.svg')
@@ -384,8 +389,8 @@ describe('where a link inside a document goes', () => {
     expect(docImageSrc('img/tutorial-site.png', boom)).toBe(`${DOC_IMAGES_BASE}img/tutorial-site.png`)
     expect(docImageSrc('img/tutorial-site.png#preview', yes)).toBe('/img/docs/tutorial-site.png#preview')
     expect(docImageSrc('img/example.png?v=2', no)).toBe(`${DOC_IMAGES_BASE}img/example.png?v=2`)
-    // the route serves only a flat lower-case png/svg, so a present file it cannot serve is the GitHub link
-    expect(docImageSrc('img/016/x.png', yes)).toBe(`${GITHUB_BLOB}doc/img/016/x.png`)
+    // the route serves only a flat lower-case png/svg, so a present file it cannot serve is its R2 copy, never a GitHub link
+    expect(docImageSrc('img/016/x.png', yes)).toBe(`${DOC_IMAGES_BASE}img/016/x.png`)
   })
 
   it('sends a link to the events manifest to its page', () => {
@@ -661,7 +666,7 @@ describe('the book', () => {
 
   it('gives the chapters either side of one', () => {
     const near = neighboursOf('concepts', all)
-    expect(near.previous?.file).toBe('connect-github.md')
+    expect(near.previous?.file).toBe('local.md')
     expect(near.next?.file).toBe('board.md')
     expect(neighboursOf('board', all).previous?.file).toBe('concepts.md')
     expect(neighboursOf('board', all).next?.file).toBe('tickets.md')
@@ -679,7 +684,7 @@ describe('the book', () => {
   it('skips a chapter that is not served', () => {
     const without = new Set(all)
     without.delete('concepts')
-    expect(neighboursOf('team', without).next?.file).toBe('connect-github.md')
+    expect(neighboursOf('team', without).next?.file).toBe('local.md')
     expect(neighboursOf('when-it-fails', without).previous?.file).toBe('tickets.md')
     expect(neighboursOf('concepts', without)).toEqual({ previous: null, next: null })
   })

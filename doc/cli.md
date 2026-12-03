@@ -20,6 +20,7 @@ Generated from `apps/cli/src/commands.ts` and the parser; `lingtai --help` print
 | serve, stop or inspect the board | [lingtai board](#lingtai-board) |
 | the values a project’s agents are given | [lingtai env](#lingtai-env) |
 | replay the end step for items that landed | [lingtai end](#lingtai-end) |
+| run an acceptance script in Chromium and write Allure results | [lingtai verify](#lingtai-verify) |
 
 ### lingtai add
 
@@ -363,6 +364,49 @@ lingtai end replay [<project>] [--issue <n>]
 
 ```sh
 lingtai end replay lingtai --issue <n>
+```
+
+### lingtai verify
+
+Run an acceptance script in Chromium and write Allure results.
+
+Reads only.
+
+```text
+lingtai verify run <script> --base <url> [--seed <command>] [--out <dir>]
+lingtai verify run <script> --env <name> [--project <p>] [--keep] [--out <d>]
+  Runs each use case of an acceptance script (ADR 0132) in Chromium: `do:` and
+  text `check:` steps, one model call each to pick an element or read a value;
+  code checks the value came from that element and does every comparison.
+  Writes <dir>/allure-results/ — one result per use case, a step per line, a
+  screenshot per step, a trace.zip per use case — and prints the path and
+  `npx allure serve <path>`. Prints the model calls and their spend; appends
+  no event. `look:` and `check: style` steps are skipped for now.
+  --base <url>      an application you started; `do: open /path` joins it
+  --env <name>      a recipe environment (verify.environments):
+                    sets up {tmp} and {port}, runs setup and start, waits for
+                    ready, runs the script, and stops the process group on
+                    every exit: red, a crash and Ctrl+C. A SIGKILL of this
+                    command cannot be covered. One of --base and --env; an
+                    environment brings its own seed, so not --seed
+  --project <p>     which project --env reads the recipe of (default: the
+                    only one registered)
+  --keep            keep the environment's {tmp} and print where it is
+  --seed <command>  run as `<command> <name> '<json>'` for each `given:`;
+                    without it a `given:` is broken
+  --out <dir>       where allure-results/ goes (default: a new directory under
+                    the system temp); refused if allure-results/ exists
+  Exits 0 when every use case passed, 1 when one failed or was broken, 2 when
+  the run could not start (a script that does not parse, Chromium not
+  installed, the base not reachable, an environment that failed: its step
+  and output tail are printed, the whole log is <dir>/environment.log)
+  and 130 when interrupted. Chromium is
+  never downloaded for you: pnpm exec playwright install chromium
+```
+
+```sh
+lingtai verify run e2e/tickets/1547.md --base http://localhost:3000
+lingtai verify run e2e/tickets/1547.md --env web
 ```
 
 ## Waiting on you
@@ -712,7 +756,7 @@ lingtai account lift github
 | remove orphan worktrees and run logs no longer owed | [lingtai clean](#lingtai-clean) |
 | how far projections lag, and rebuild one | [lingtai projection](#lingtai-projection) |
 | the events this version writes, by step | [lingtai events](#lingtai-events) |
-| set the token a sandboxed Claude Code or Copilot run holds | [lingtai token](#lingtai-token) |
+| set the Claude, Copilot or Codex credential a sandboxed run holds | [lingtai token](#lingtai-token) |
 
 ### lingtai init
 
@@ -740,8 +784,6 @@ lingtai init [flags]
       the signed-in gh login, the App, or none. gh is checked, not trusted
   --day-usd <dollars|none>
       the most one day may spend, default 100; none removes it
-  --claude-token <keep|skip>
-      the sandboxed Claude Code token, asked only where a recipe needs it
   --main <branch>           the branch a local project governs
   --mode <team|solo>        does anyone else work here? team is the default
   --personal <branch>       team mode: the branch Lingtai works on
@@ -935,13 +977,14 @@ lingtai events TicketReleased --json
 
 ### lingtai token
 
-Set the token a sandboxed Claude Code or Copilot run holds.
+Set the Claude, Copilot or Codex credential a sandboxed run holds.
 
 Changes state.
 
 ```text
 lingtai token claude
-  Runs `claude setup-token` for you and writes what it prints to
+  Prints how to get the token first, then runs `claude setup-token` for
+  you and writes what it prints to
   claude.oauth_token in ~/.lingtai/config.yml (0600), keeping every other
   key. If that cannot be read from its output, asks you to paste the
   token at a hidden prompt. A token already set is asked about: replace
@@ -952,15 +995,23 @@ lingtai token claude
   user-level CLAUDE.md, skills/ and agents/, but no MCP servers, plugins,
   settings.json or login.
 lingtai token copilot
-  Asks, at a hidden prompt, for a fine-grained personal access token
+  Prints how to get the token first and offers to open the GitHub new-token
+  page in your browser. Asks, at a hidden prompt, for a fine-grained
+  personal access token
   (github_pat_…) with the Copilot Requests permission and writes it to
   copilot.github_token in ~/.lingtai/config.yml (0600), keeping every other
   key. A classic ghp_ token, which Copilot ignores, is refused by name.
   LINGTAI_COPILOT_GITHUB_TOKEN, when exported, wins over the file. Needs a
   terminal. The token is never printed, logged or put on a command line.
+lingtai token codex
+  Prints how Codex signs in, runs `codex login` with your terminal, then
+  reads `codex login status` and says whether you are signed in. Codex
+  keeps the login; Lingtai stores nothing. Asks first when already signed
+  in. Needs a terminal.
 ```
 
 ```sh
 lingtai token claude
 lingtai token copilot
+lingtai token codex
 ```

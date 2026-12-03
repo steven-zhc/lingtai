@@ -1457,9 +1457,13 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
       'RunPrompted',
       'SandboxBoundaryRecorded',
       'RunSpent',
+      // Asked once more (#1674): a second judge run, with its own prompt and its own `RunSpent`.
+      'RunPrompted',
+      'SandboxBoundaryRecorded',
+      'RunSpent',
       'ProposalRouted',
       'RunRefsPublished',
-      'StepEnded',
+      // No merge-anyway signoff (#1675): nothing was judged, so nothing is on offer.
       'RunRefsPublished',
     ])
     const hold = theHold(await theItem(store))

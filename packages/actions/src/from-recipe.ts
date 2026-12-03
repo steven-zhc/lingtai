@@ -19,6 +19,12 @@ import {
 } from '@lingtai/recipe'
 import type { Effect } from 'effect'
 
+import {
+  makeAcceptanceAction,
+  acceptancePortDepsFrom,
+  type AcceptanceActionDeps,
+  type AcceptancePortDeps,
+} from './acceptance-action.ts'
 import { type ActionPort } from './action.ts'
 import {
   type AgentActionDeps,
@@ -44,6 +50,7 @@ import {
 import { makeMergeAction, mergePortDepsFrom, type MergeActionDeps, type MergePortDeps } from './merge-action.ts'
 import { type CommandRunner, type FlakyPort, type RunSandbox, makeProcessAction } from './process-action.ts'
 import { makeQueueAction, queuePortDepsFrom, type QueueActionDeps, type QueuePortDeps } from './queue-action.ts'
+import { makeVerifyAction, verifyPortDepsFrom, type VerifyActionDeps, type VerifyPortDeps } from './verify-action.ts'
 import { makeWatchAction, watchPortDepsFrom, type WatchActionDeps, type WatchPortDeps } from './watch-action.ts'
 import { type WorkActionDeps, type WorkPortDeps, makeWorkAction, workPortDepsFrom } from './work-action.ts'
 import {
@@ -116,6 +123,13 @@ export interface ActionDeps {
    */
   merge?: MergeActionDeps
   /**
+   * The machine a `verify:` action runs the ticket's script on, and the script's place (#1648).
+   *
+   * Optional for the reason the others are, and absent it refuses a `verify:` action by name rather than becoming
+   * a step that passes having run nothing — which at `build` is a change nobody checked against its use cases.
+   */
+  verify?: VerifyActionDeps
+  /**
    * The take a `queue:` action runs — `runnableNow` and `claimTicket`, as the
    * conductor already calls them (0065 §2, `#269`).
    *
@@ -135,6 +149,8 @@ export interface ActionDeps {
    * written.
    */
   file?: FileActionDeps
+  /** The keep and the reads an `acceptance:` at `design` runs (#1646). Absent, the action is refused by name. */
+  acceptance?: AcceptanceActionDeps
   /**
    * The read a `file-brief:` action runs — the other end of the same
    * destination, and what turns a locator back into the document an agent is
@@ -210,8 +226,11 @@ export interface ActionPortDeps {
   /** The branch a `worktree:` action cuts from: `branchOf`'s answer, never the block's own. */
   base?: string
   merge?: MergePortDeps
+  verify?: VerifyPortDeps
   queue?: QueuePortDeps
   file?: FilePortDeps
+  /** The keep and the reads an `acceptance:` at `design` runs (#1646); Effects already. */
+  acceptance?: AcceptancePortDeps
   fileBrief?: FileBriefPortDeps
   env?: ActionDeps['env']
   keptRun?: KeptRunPortDeps
@@ -236,8 +255,10 @@ export const actionPortDepsFrom = (deps: ActionDeps): ActionPortDeps => {
     worktree: deps.worktree === undefined ? undefined : worktreePortDepsFrom(deps.worktree),
     base: deps.base,
     merge: deps.merge === undefined ? undefined : mergePortDepsFrom(deps.merge),
+    verify: deps.verify === undefined ? undefined : verifyPortDepsFrom(deps.verify),
     queue: deps.queue === undefined ? undefined : queuePortDepsFrom(deps.queue),
     file: deps.file === undefined ? undefined : filePortDepsFrom(deps.file),
+    acceptance: deps.acceptance === undefined ? undefined : acceptancePortDepsFrom(deps.acceptance),
     fileBrief: deps.fileBrief === undefined ? undefined : fileBriefPortDepsFrom(deps.fileBrief),
     env: deps.env,
     keptRun: deps.keptRun === undefined ? undefined : keptRunPortDepsFrom(deps.keptRun),
@@ -534,6 +555,25 @@ export function actionPortsFromRecipe(
       // its own would manufacture a disagreement between what the pass cut and
       // what it lands (0061 §4, `mergePlugin` in `@lingtai/recipe`).
       return [makeMergeAction({ name: action.name, strategy: action.merge.strategy }, deps.merge)]
+    }
+
+    if ('acceptance' in action) {
+      if (!deps.acceptance) {
+        throw new ActionUnavailableError(action.name, kind, 'no acceptance keep was supplied to actionsFromRecipe')
+      }
+      if (!deps.agent) {
+        throw new ActionUnavailableError(action.name, kind, 'no reviewer was supplied to actionsFromRecipe')
+      }
+      // Under its own runtime, as `agent:` is, so the spend bills under the one the recipe named.
+      const writing = dispatchDeps({ ...deps, agent: deps.agent }, { agent: action.acceptance })
+      return [makeAcceptanceAction({ name: action.name }, writing, deps.acceptance)]
+    }
+
+    if ('verify' in action) {
+      if (!deps.verify) {
+        throw new ActionUnavailableError(action.name, kind, 'no verify lane was supplied to actionsFromRecipe')
+      }
+      return [makeVerifyAction({ name: action.name, environment: action.verify }, deps.verify)]
     }
 
     if ('queue' in action) {

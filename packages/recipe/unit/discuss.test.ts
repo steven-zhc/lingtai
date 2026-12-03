@@ -30,7 +30,8 @@ describe('discuss:, absent', () => {
   it('resolves to the stated defaults, readable rather than missing', async () => {
     const { recipe } = await resolve(BASE)
     expect(recipe.discuss).toEqual(DISCUSS_DEFAULTS)
-    expect(recipe.discuss).toEqual({ agent: 'claude-code', limits: { turns: 40, wall: '5m' } })
+    expect(recipe.discuss).toEqual({ limits: { turns: 40, wall: '5m' } })
+    expect(recipe.discuss.agent).toBeUndefined()
   })
 })
 

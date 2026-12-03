@@ -32,7 +32,7 @@ import type {
   ToAppend,
 } from '@lingtai/domain'
 import { askedText, cleared, resolveOffer, stepEndedsOf, stepOutcomesOf, waitWords, STEPS } from '@lingtai/domain'
-import type { WaitReason } from '@lingtai/domain/wait'
+import { JUDGE_ANSWER_JSON_SCHEMA, type WaitReason } from '@lingtai/domain/wait'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { ProjectFiles, recipePath, recipeValue } from '@lingtai/project'
 import { seedRecipe } from '@lingtai/project/test/seed-recipe'
@@ -2010,6 +2010,66 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
   })
 
   /**
+   * **The findings judge is run under `JUDGE_ANSWER_JSON_SCHEMA` where the runtime enforces a schema, and under none
+   * where it does not** (#1671) — the prompt keeps its written shape either way.
+   */
+  it.each([
+    { accepts: true, schema: true },
+    { accepts: false, schema: false },
+  ])(
+    'runs the findings judge with a schema only where the runtime accepts one: $accepts',
+    async ({ accepts, schema }) => {
+      const store = memoryStore()
+      const did: string[] = []
+      const said: string[] = []
+      const ports = fakePorts(did, store)
+
+      const ran: string[] = []
+      const sent: unknown[] = []
+      const judging: typeof refusingRuntime = {
+        ...refusingRuntime,
+        capabilities: { ...refusingRuntime.capabilities, acceptsOutputSchema: accepts },
+        run: (request) =>
+          Effect.gen(function* () {
+            ran.push(request.runId)
+            if (!request.runId.includes(':judge:')) return yield* refusingRuntime.run(request)
+            sent.push('outputSchema' in request ? request.outputSchema : undefined)
+            return {
+              ...(yield* refusingRuntime.run(request)),
+              text: '{"cause": {"_tag": "FixableLines", "fixes": []}, "summary": "two lines are wrong"}',
+            }
+          }),
+      }
+      const git = ports.repo.git
+      ports.repo.git = (args, o) => {
+        const rounds = ran.filter((id) => id.includes(':judge:')).length
+        return args[0] === 'rev-parse' && rounds > 0 ? Effect.succeed(`${'d'.repeat(39)}${rounds}`) : git(args, o)
+      }
+
+      await once(
+        {
+          project,
+          client: fakeGitHub(said, JUDGED_BY_AN_AGENT),
+          runtime: judging,
+          issue: 7,
+          hookBinary: '/tmp/fake/lingtai-hook',
+          prompt: 'fix {{issue}}',
+          merge: false,
+          home: '/tmp/fake-home',
+          store,
+        },
+        ports,
+      )
+
+      expect(sent.length).toBeGreaterThan(0)
+      for (const outputSchema of sent) {
+        if (schema) expect(outputSchema).toBe(JUDGE_ANSWER_JSON_SCHEMA)
+        else expect(outputSchema).toBeUndefined()
+      }
+    },
+  )
+
+  /**
    * **A judge that answers something the offer did not contain still gets its
    * `RunSpent`** (`#495`). `JUDGED_BY_AN_AGENT`'s `restarts: 0` leaves
    * `restart` on the offer's `unavailable` list rather than off it (a ceiling
@@ -2132,7 +2192,7 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
    * the process never answering: it ran, it billed, and what it said just was
    * not a choice (`judge-agent.ts`'s own doc on `chosenIn`).
    */
-  it('appends `RunSpent` once when the judge answers something unreadable', async () => {
+  it('appends `RunSpent` for each of the two runs when the judge answers something unreadable twice', async () => {
     const store = memoryStore()
     const did: string[] = []
     const said: string[] = []
@@ -2165,11 +2225,14 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
       fakePorts(did, store),
     )
 
-    expect(ran.filter((id) => id.includes(':judge:'))).toHaveLength(1)
+    // Asked once more (#1674), and never a third time.
+    const judgeRuns = ran.filter((id) => id.includes(':judge:'))
+    expect(judgeRuns).toHaveLength(2)
+    expect(judgeRuns[1]).toBe(`${judgeRuns[0]}:reask`)
 
     const [, run] = [...streams(store)].find(([id]) => id.startsWith('pass-'))!
     const judgeSpent = run.filter((e) => e.type === 'RunSpent' && (e.data as RunSpent).for._tag === 'Judge')
-    expect(judgeSpent).toHaveLength(1)
+    expect(judgeSpent).toHaveLength(2)
     expect(judgeSpent[0]!.data).toMatchObject({ for: { _tag: 'Judge', when: 'findings' }, runtime: 'claude-code' })
 
     const routed = run
@@ -2178,6 +2241,7 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
     expect(routed).toHaveLength(1)
     expect(routed[0]!.to).toBe('waiting')
     expect(routed[0]!.why).toContain('could not be read')
+    expect(routed[0]!.why).toContain('asked again')
 
     expect(result).toMatchObject({ ok: 'held', step: 'proposed' })
   })
@@ -2543,7 +2607,8 @@ runtime:
     )
     if (result.ok === false) throw new Error(`stopped at ${result.stage}: ${result.detail}`)
 
-    expect(models).toEqual(['haiku'])
+    // The unreadable answer was asked for once more (#1674), of the same model.
+    expect(models).toEqual(['haiku', 'haiku'])
     const [, run] = [...streams(store)].find(([id]) => id.startsWith('pass-'))!
     const routed = run
       .filter((e) => e.type === 'ProposalRouted')

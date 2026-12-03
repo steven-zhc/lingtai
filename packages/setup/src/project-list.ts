@@ -1,5 +1,5 @@
 /**
- * The project list (ADR 0125 §9, `doc/design/1523.md` §4, `doc/design/1529.md` §2–§5, #1531): the 25 questions
+ * The project list (ADR 0125 §9, `doc/design/1523.md` §4, `doc/design/1529.md` §2–§5, #1531): the 26 questions
  * `lingtai add` and `init` ask about one project, as descriptors on #1527's runner. Each says what is in force, what
  * the system's default is, when it applies, what it writes and what it records for the entries after it. A terminal or
  * a board supplies an asker per id (#1529); CLI commands share the preview walk in `project-preview.ts`.
@@ -28,6 +28,8 @@ import {
   ceilingOf,
   conflictResolutionsChange,
   followedJudgeIndex,
+  DiscussionAgent,
+  FIRST_USABLE_DISCUSS,
   followWriterJudgeChanges,
   holdRemovalChanges,
   isImplementOnlyAgent,
@@ -48,6 +50,7 @@ import {
 import { Effect } from 'effect'
 
 import { type SetupReader, detectSetupEffect, type DetectedSetup } from './detect-setup.ts'
+import { unreadableOffersSentence, type DiscussOffers } from './discuss-agent.ts'
 import { defaultPersonalBranch } from './personal-branch.ts'
 import { portCause } from './port-cause.ts'
 import {
@@ -93,7 +96,7 @@ import { ticketSourceOf, type TicketSourceName } from './ticket-source.ts'
 // ---------------------------------------------------------------------------------------------------------------
 // The ids and their flags
 
-/** The 25 entries, in the order the list asks them (design §4, with its item 21 as four). */
+/** The 26 entries, in the order the list asks them (design §4, with its item 21 as four). */
 export const PROJECT_QUESTION_IDS = [
   'where',
   'mode',
@@ -106,6 +109,7 @@ export const PROJECT_QUESTION_IDS = [
   'writer-model',
   'reviewer',
   'reviewer-model',
+  'discuss',
   'sandbox',
   'sandbox-hosts',
   'install',
@@ -141,6 +145,7 @@ const FLAGS_OF: Record<ProjectQuestionId, readonly string[]> = {
   'writer-model': ['model'],
   reviewer: ['reviewer'],
   'reviewer-model': ['reviewer-model'],
+  discuss: ['discuss'],
   sandbox: ['sandbox'],
   'sandbox-hosts': ['sandbox-hosts'],
   install: ['install'],
@@ -249,8 +254,8 @@ export interface ProjectPorts {
   prs: (project: string) => Effect.Effect<readonly PrState[], unknown>
   /** What `proposeSetup` read; absent, the sandbox is not asked and detection is read here. */
   proposal?: Proposal
-  /** Whether a new recipe may name Codex as its discuss agent (#1476); a failure reads as false. */
-  codexText: Effect.Effect<boolean, unknown>
+  /** Which discussion runtimes are usable here (#1615's rule); read once, cheap is the caller's. */
+  discussAgents: Effect.Effect<DiscussOffers, unknown>
   onPath: (tool: string) => Effect.Effect<boolean, unknown>
   /** The trial run; absent where there is no checkout to cut, and `checks` then says so. */
   trial?: (
@@ -278,12 +283,16 @@ export interface ProjectAnswers {
   history?: readonly string[]
   writer?: string
   reviewer?: string
+  /** The discussion agent the answers settle on: a runtime, or `none` where none is usable (#1616). */
+  discuss?: string
   /**
    * The runtimes a default passed over, recorded where the default was taken (#1554): presentation reads settled
    * state and never runs a port, so the sign-in fact is written down by `write` and only read back. Set only when
    * neither a person nor a flag answered and nothing was in force (0125 §9).
    */
   passedOver?: { writer?: PassedOver[]; reviewer?: PassedOver[] }
+  /** Why each runtime is not usable, recorded where `none` was settled, so the card reads it back (#1616). */
+  discussReasons?: string[]
   sandbox?: 'on' | 'off'
   install?: string | null
   checks?: string[]
@@ -693,11 +702,9 @@ function writerNotes(ctx: ProjectContext): string[] {
   const resolved = ctx.view.resolved()
   if (resolved === null) return out
   const f = stepsFollowingRuntime(resolved.recipe)
-  const follow =
-    f.steps.length === 0
-      ? ''
-      : `${f.steps.join(', ')} ${f.agent === ctx.answers.writer ? (f.steps.length === 1 ? 'follows the implement agent' : 'follow the implement agent') : `${f.steps.length === 1 ? 'runs' : 'run'} on ${f.agent}`} · `
-  return [...out, `${follow}discuss: ${f.discuss}`]
+  if (f.steps.length === 0) return out
+  const follow = `${f.steps.join(', ')} ${f.agent === ctx.answers.writer ? (f.steps.length === 1 ? 'follows the implement agent' : 'follow the implement agent') : `${f.steps.length === 1 ? 'runs' : 'run'} on ${f.agent}`}`
+  return [...out, follow]
 }
 
 function reviewerNotes(ctx: ProjectContext): string[] {
@@ -709,6 +716,39 @@ function reviewerNotes(ctx: ProjectContext): string[] {
   }
   return out
 }
+
+/** What the card says where no discussion runtime is usable (#1616). */
+export const NONE_USABLE_SENTENCE = 'none usable — discussions wait for one'
+/** The three commands that make a discussion runtime usable, in `DiscussionAgent.options` order. */
+export const DISCUSS_REMEDIES = ['lingtai token claude', 'codex login', 'lingtai token copilot'] as const
+
+/** The recipe's own discussion agent, else the rule's own words: it stays absent and the first usable one answers. */
+const discussAgentOf = (view: ProjectView): string => text(view.get(['discuss', 'agent'])) ?? FIRST_USABLE_DISCUSS
+
+function discussNotes(ctx: ProjectContext): string[] {
+  if (ctx.answers.discuss !== 'none') return []
+  return [
+    ...(ctx.answers.discussReasons ?? []),
+    `run ${DISCUSS_REMEDIES.join(', ')} and run setup again to be offered one`,
+  ]
+}
+
+/**
+ * The usable discussion runtimes. A failed read is the refusal that carries the port's words, and so is nothing usable
+ * where a read failed: that is *unknown*, never *none usable*, and settling it as `none` would write the recipe on a guess.
+ */
+export const readDiscussOffers = (ctx: ProjectContext): Effect.Effect<DiscussOffers | { refused: string }> =>
+  portCause(() => ctx.ports.discussAgents).pipe(
+    Effect.match({
+      onSuccess: (read) =>
+        read.usable.length === 0 && read.unreadable
+          ? { refused: `${unreadableOffersSentence(read)}. ${ctx.kept}` }
+          : read,
+      onFailure: (error) => ({
+        refused: `could not read which agents can answer a discussion — ${errorText(error)}. ${ctx.kept}`,
+      }),
+    }),
+  )
 
 const limitPresentation = (label: string, read: (view: ProjectView) => unknown) => presentation(label, 'limits', read)
 
@@ -730,7 +770,7 @@ const entry = (
 })
 
 /**
- * The project list: 25 descriptors in design order. What the ports say about the run's shape (local or GitHub, a
+ * The project list: 26 descriptors in design order. What the ports say about the run's shape (local or GitHub, a
  * checkout, a trial, a proposal) is read from `ports` here; what they do is called through `ctx.ports`, the same
  * object, so an asker sees it too. Nothing is read until the runner walks the list.
  */
@@ -1202,16 +1242,6 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
             ],
           })
         }
-        // The schema's discuss agent is claude-code. Where that cannot run and the model-only Codex route is
-        // configured, a new recipe names Codex instead; never `discuss.model`.
-        if (!rerun(ctx)) {
-          const read = yield* readRuntimes(ctx)
-          if ('refused' in read) return read
-          if (read.runtimes.find((r) => r.id === 'claude-code')?.signedIn !== true) {
-            const codex = yield* portCause(() => ctx.ports.codexText).pipe(Effect.catch(() => Effect.succeed(false)))
-            if (codex) changes.push({ path: ['discuss', 'agent'], value: 'codex' })
-          }
-        }
         return append(ctx, changes)
       }),
   })
@@ -1364,6 +1394,67 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     row: (value, before) => (value === '' ? "the runtime's own default" : rowOf(value, before)),
   })
 
+  // ---- the discussion agent: who answers when a ticket is discussed (#1616, 0106 §6) ------------------------------
+
+  const discuss = entry('discuss', {
+    presentation: {
+      label: 'discuss agent',
+      group: 'attempt',
+      order: 10,
+      before: (ctx) => (rerun(ctx) ? discussAgentOf(projectView(ctx.start, [])) : undefined),
+      value: (ctx) => ctx.answers.discuss ?? discussAgentOf(ctx.view),
+      format: (v) => (v === 'none' ? NONE_USABLE_SENTENCE : String(v)),
+      notes: discussNotes,
+    },
+    name: 'which agent answers when a ticket is discussed',
+    flag: `--discuss <${DiscussionAgent.options.join('|')}>`,
+    fromFlags: (flags) => flags['discuss'] ?? null,
+    // The recipe's own declared agent, never the resolved one: an absent `discuss.agent` is the rule's own words, and
+    // asking the first usable runtime at each question is what a recipe that declares nothing means (#1615).
+    inForce: (ctx) => inForceOf(text(atStart(ctx, ['discuss', 'agent']))),
+    systemDefault: (ctx) =>
+      readDiscussOffers(ctx).pipe(
+        Effect.map((read) => {
+          if ('refused' in read) return read
+          const first = read.usable[0]
+          if (first !== undefined) return first
+          // The one place `none` comes from: a default that settled on nothing usable, never a flag (flags skip this),
+          // so `validate` below can tell the two apart by what was recorded here.
+          ctx.answers.discussReasons = read.reasons
+          return 'none'
+        }),
+      ),
+    validate: (answer, ctx) =>
+      Effect.gen(function* () {
+        const read = yield* readDiscussOffers(ctx)
+        if ('refused' in read) return read.refused
+        // `none` is the default's own word where nothing is usable, never a value a flag may name: only a default that
+        // settled on it (`systemDefault`, which a flag skips) records the reasons this reads.
+        if (answer === 'none' && ctx.answers.discussReasons !== undefined && read.usable.length === 0) return null
+        if (!(DiscussionAgent.options as readonly string[]).includes(answer)) {
+          return `${answer} cannot answer a discussion — choose one of ${DiscussionAgent.options.join(', ')}`
+        }
+        if (read.usable.includes(answer as DiscussionAgent)) return null
+        const kept = text(atStart(ctx, ['discuss', 'agent']))
+        if (kept !== null && answer === kept) return null
+        const why = read.reasons.find((r) => r.startsWith(`${answer} `) || r.startsWith(`${answer}.`))
+        const choose = read.usable.length === 0 ? 'none is usable now' : `choose one of ${read.usable.join(', ')}`
+        return `${why ?? `${answer} is not usable here`} — ${choose}`
+      }),
+    write: (answer, inForce, ctx) =>
+      Effect.gen(function* () {
+        const read = yield* readDiscussOffers(ctx)
+        if ('refused' in read) return read
+        ctx.answers.discuss = answer
+        ctx.answers.discussReasons = answer === 'none' ? read.reasons : []
+        // Nothing usable writes nothing: the absent-means-first-usable rule decides at question time (#1615).
+        if (answer === 'none') return { wrote: false }
+        // Equal to what the recipe declares writes nothing; equal to the schema's default does not (#1616).
+        if (inForce !== null && !('fault' in inForce) && inForce.value === answer) return { wrote: false }
+        return append(ctx, [{ path: ['discuss', 'agent'], value: answer }])
+      }),
+  })
+
   // ---- the sandbox ----------------------------------------------------------------------------------------------
 
   const sandbox = entry('sandbox', {
@@ -1495,7 +1586,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
       'checks',
       'attempt',
       (v) => runActionsIn(presentedActions(v, 'build')).map((a) => a.run),
-      (v) => (v.length === 0 ? 'none — nothing checks a diff before review' : v.join(' · ')),
+      (v) => (v.length === 0 ? 'none — no checks run on a change before review' : v.join(' · ')),
     ),
     name: 'the build steps',
     flag: '--build <command> (repeatable), or --build none',
@@ -1974,6 +2065,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     writerModel,
     reviewer,
     reviewerModel,
+    discuss,
     sandbox,
     sandboxHosts,
     install,

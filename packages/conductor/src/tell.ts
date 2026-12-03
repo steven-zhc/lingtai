@@ -34,7 +34,7 @@ import { context } from '@opentelemetry/api'
 import { Effect, Result } from 'effect'
 
 import { agentBranch, armPrefix } from './branches.ts'
-import { foreignLabels, LANDED_LABEL } from './labels.ts'
+import { acceptanceModeOf, BRIEF_LABEL, foreignLabels, LANDED_LABEL, SPEC_LABEL } from './labels.ts'
 import type { Tickets } from './ticket-store.ts'
 import { recordIssueUpdate } from './ticket/commands.ts'
 
@@ -152,7 +152,10 @@ export function split(ticketId: string): { project: string; issue: number } | nu
  * `recorded: null` is `split(ticketId)` failing — the ticketId did not parse,
  * so nothing was tried and nothing was appended either.
  */
-export type Told = { recorded: 'IssueUpdated' } | { recorded: 'IssueUpdateFailed'; error: unknown } | { recorded: null }
+export type Told =
+  | { recorded: 'IssueUpdated' }
+  | { recorded: 'IssueUpdateFailed'; error: unknown }
+  | { recorded: null; error?: unknown; wrote?: boolean }
 
 /**
  * Do it, and append what happened. Never throws.
@@ -221,6 +224,111 @@ export function tellGitHubEffect(options: TellOptions): Effect.Effect<Told> {
     }),
   )
 }
+
+/**
+ * The additive label write (#1657): add these and remove nothing, then record `IssueUpdated` or
+ * `IssueUpdateFailed` with `change: 'labels-added'`. Never throws.
+ *
+ * Apart from `tellGitHubEffect` so `IssueChannel` need not carry a verb `discuss.ts` and the board never
+ * call. A failed add is never converged (`converge.ts` excludes the kind): the next `admit` reads that the
+ * label is missing and adds it again.
+ */
+export function addLabelsEffect(options: {
+  store: EventStore
+  github: Pick<Tickets, 'addLabels'>
+  ticketId: string
+  labels: readonly string[]
+}): Effect.Effect<Told> {
+  return Effect.uninterruptible(
+    Effect.gen(function* () {
+      const { store, github, ticketId, labels } = options
+      const target = split(ticketId)
+      if (target === null) return { recorded: null } as const
+      const { project, issue } = target
+      const written = yield* Effect.result(
+        attempt(() => github.addLabels(issue, labels)).pipe(Effect.catchDefect((defect) => Effect.fail(defect))),
+      )
+      if (Result.isFailure(written)) {
+        const err = written.failure
+        const appended = yield* Effect.result(
+          recordIssueUpdate(store, ticketId, 'IssueUpdateFailed', {
+            project,
+            issue: String(issue),
+            change: 'labels-added',
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        )
+        // The record is the thing the caller is told about: one that did not land is not `recorded`.
+        if (Result.isFailure(appended)) return { recorded: null, error: appended.failure } as const
+        return { recorded: 'IssueUpdateFailed', error: err } as const
+      }
+      const appended = yield* Effect.result(
+        recordIssueUpdate(store, ticketId, 'IssueUpdated', {
+          project,
+          issue: String(issue),
+          change: 'labels-added',
+          detail: labels.join(','),
+        }),
+      )
+      // The label is on the issue; only its record is missing. `wrote` says so, so a caller does not
+      // report a write that landed as one that failed.
+      if (Result.isFailure(appended)) return { recorded: null, error: appended.failure, wrote: true } as const
+      return { recorded: 'IssueUpdated' } as const
+    }),
+  )
+}
+
+/**
+ * `admit`'s decision (#1657), made from the ticket as it is now and not as the claim read it: a person
+ * may have labelled it while the worktree was made. Reads the issue, decides, adds the mode label only
+ * where the rule chose it, and records through `addLabelsEffect`. `unread` where the issue could not be
+ * read: nothing is decided on a snapshot, the caller records that it could not be read, and the next
+ * attempt's `admit` asks again. `write` is `unrecorded` where the label landed and its audit append did not,
+ * and `failed` only where GitHub refused. Never throws.
+ */
+export function admitAcceptanceEffect(options: {
+  store: EventStore
+  github: Pick<Tickets, 'addLabels' | 'getIssue'>
+  ticketId: string
+  kind: string | null
+}): Effect.Effect<
+  | { decided: ReturnType<typeof acceptanceModeOf>; write: 'added' | 'failed' | 'unrecorded' | null; error?: string }
+  | { unread: true; error: string }
+  | null
+> {
+  return Effect.gen(function* () {
+    const { store, github, ticketId, kind } = options
+    const target = split(ticketId)
+    if (target === null) return null
+    const read = yield* Effect.result(
+      attempt(() => github.getIssue(target.issue)).pipe(Effect.catchDefect((defect) => Effect.fail(defect))),
+    )
+    if (Result.isFailure(read)) return { unread: true, error: errorText(read.failure) }
+    const live = read.success
+    const decided = acceptanceModeOf({ kind, body: live.body, labels: live.labels.map((l) => l.name) })
+    if (decided.by !== 'rule') return { decided, write: null }
+    const told = yield* addLabelsEffect({
+      store,
+      github,
+      ticketId,
+      labels: [decided.mode === 'spec' ? SPEC_LABEL : BRIEF_LABEL],
+    })
+    if (told.recorded === 'IssueUpdated') return { decided, write: 'added' as const }
+    const error = told.error === undefined ? {} : { error: errorText(told.error) }
+    if (told.recorded === null && told.wrote === true) return { decided, write: 'unrecorded' as const, ...error }
+    return { decided, write: 'failed' as const, ...error }
+  })
+}
+
+/**
+ * What `verify` reads as *is this ticket `brief`* once admit has recorded its decision (#1658): `null` where the read
+ * failed, because an unknown mode is `spec` and the claim's own read of the labels must not outlive it.
+ */
+export const briefAfterAdmit = (
+  told: NonNullable<ReturnType<typeof admitAcceptanceEffect> extends Effect.Effect<infer A> ? A : never>,
+): boolean | null => ('unread' in told ? null : told.decided.mode === 'brief')
+
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** A port's promise as an Effect whose failure is whatever it rejected with. */
 const attempt = <A>(call: () => Promise<A>): Effect.Effect<A, unknown> =>

@@ -108,7 +108,7 @@ before the claim by `agentRefusal` (`conduct.ts`).
 
 ## Related
 
-- [`plugins/index.md`](index.md) — the fourteen, and which step each serves.
+- [`plugins/index.md`](index.md) — the sixteen, and which step each serves.
 - [`agent.md`](agent.md) — `model` and `limits` work as they do there; also the paid reviewer a `findings` judge reads.
 - [`human.md`](human.md) — holding at `proposed` for a person.
 - [`reference.md`](../reference.md) — the recipe's fields and `runtime.limits`.

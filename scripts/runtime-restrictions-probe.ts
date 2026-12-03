@@ -210,7 +210,17 @@ async function launch(row: Row, cwd: string, settingsPath: string, prompt: strin
   })
   if (!spawned) throw new Error(`${row.runtime} has no invocation()`)
   const args = spawned.args.map((a) => (a === PROMPT_ELIDED ? prompt : a))
-  const child = spawn(spawned.command, args, { cwd, env: runnableEnv({}), stdio: ['ignore', 'pipe', 'pipe'] })
+  // Claude Code reads its prompt on stdin (#1629); Codex still takes it in argv.
+  const onStdin = row.runtime === 'claude'
+  const child = spawn(spawned.command, args, {
+    cwd,
+    env: runnableEnv({}),
+    stdio: [onStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+  })
+  if (onStdin) {
+    child.stdin?.on('error', () => {})
+    child.stdin?.end(prompt)
+  }
   let out = ''
   child.stdout.on('data', (d) => (out += d))
   child.stderr.on('data', (d) => (out += d))

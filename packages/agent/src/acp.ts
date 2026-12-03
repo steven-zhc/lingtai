@@ -4,10 +4,15 @@
  * one process group and recorded the way a Claude Code run is.
  *
  * **The record, never the mediation.** Lingtai refuses no tool call (ADR 0016
- * §6), so every `session/request_permission` is answered *allow once* and noted;
- * the run's `UserPromptSubmit` goes to the hook socket before `session/prompt`,
- * and an unreachable socket means no prompt — the run is not allowed to be
- * unrecorded. That is what `canFailClosed: true` stands for here.
+ * §6), so for an implement run every `session/request_permission` is answered
+ * *allow once* and noted; the run's `UserPromptSubmit` goes to the hook socket
+ * before `session/prompt`, and an unreachable socket means no prompt — the run is
+ * not allowed to be unrecorded. That is what `canFailClosed: true` stands for here.
+ *
+ * **A discussion is the one exception** (`AcpOptions.discussion`, #1614, 0106 §6):
+ * every request is answered *reject once* (or `cancelled`), there is no hook
+ * socket and nothing is recorded per tool call — the trace notes are the whole
+ * record, and the sandbox is the boundary. `canFailClosed` does not hold for it.
  *
  * **A finished turn is not a success.** Copilot ends `end_turn` with the error
  * as the reply text when it cannot do the work (019 E9), so the profile names the
@@ -314,6 +319,12 @@ export interface AcpOptions {
   killWaitMs?: number
   /** The ports a sandboxed run reads through; a test replaces them (#1301). */
   sandbox?: CopilotSandboxPorts
+  /**
+   * A discussion (#1614, 0106 §6): every `session/request_permission` is answered *reject*, and the run
+   * does not need the hook socket. Only `RUNTIMES.copilot` sets it, and only for `tools: 'discussion'`;
+   * an implement run never does.
+   */
+  discussion?: boolean
 }
 
 export function createAcpRuntime(options: AcpOptions = {}): Runtime {
@@ -436,10 +447,13 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
   const cancelWaitMs = options.cancelWaitMs ?? CANCEL_WAIT_MS
   const killWaitMs = options.killWaitMs ?? TERM_TO_KILL_MS
   const started = Date.now()
-  const socketPath = request.env['LINGTAI_HOOK_SOCKET']
-  const hookRunId = request.env['LINGTAI_HOOK_RUN_ID']
+  const discussion = options.discussion === true
+  const socketPath = request.env['LINGTAI_HOOK_SOCKET'] ?? ''
+  const hookRunId = request.env['LINGTAI_HOOK_RUN_ID'] ?? ''
 
-  if (!socketPath || !hookRunId) {
+  // `canFailClosed` (header) does not hold for a discussion: nothing is recorded per tool call, every
+  // permission request is refused, and the sandbox is the boundary. So it needs no hook socket.
+  if (!discussion && (!socketPath || !hookRunId)) {
     // Wiring that is wrong, as `lingtai-hook` reads it: never a run that is exempt.
     return outcomeOf(started, {
       turns: 0,
@@ -507,6 +521,11 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
         stderrTail.trim() === '' ? message : `${message}\nstderr: ${stderrTail.trim()}`
 
       const record = (payload: Record<string, unknown>) => {
+        if (discussion) {
+          // No socket for a discussion: the trace note is the only record.
+          note('tool', String(payload['tool_name']))
+          return
+        }
         const sent = send(socketPath, hookRunId, { session_id: sessionId, ...payload }).then(
           (reply) => {
             if (reply.allow) return
@@ -602,8 +621,17 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
 
       lingtaiClient()
         .onRequest('session/request_permission', ({ params }) => {
-          // *Allow once*, never a reject and never an auto mode (0.16.md): Lingtai
-          // refuses no tool call, it writes down that one was asked.
+          // An implement run: *allow once*, never a reject and never an auto mode (0.16.md):
+          // Lingtai refuses no tool call, it writes down that one was asked. A discussion
+          // is the exception, below, and its calls are not hooked.
+          if (discussion) {
+            // A discussion uses no tools: every request is refused (0106 §6).
+            const reject = params.options.find((o) => o.kind === 'reject_once')
+            note('permission', `asked ${params.toolCall.title ?? params.toolCall.toolCallId}: rejected`)
+            return reject
+              ? { outcome: { outcome: 'selected' as const, optionId: reject.optionId } }
+              : { outcome: { outcome: 'cancelled' as const } }
+          }
           const allow = params.options.find((o) => o.kind === 'allow_once')
           note(
             'permission',
@@ -641,21 +669,23 @@ export const acpRun = Effect.fn('agent.run')(function* (options: AcpOptions, req
             })
             .then(() => unlessWall())
             .then(() =>
-              send(socketPath, hookRunId, {
-                hook_event_name: 'UserPromptSubmit',
-                session_id: sessionId,
-                prompt,
-              }).then(
-                (reply) => {
-                  if (!reply.allow)
-                    throw new HookRefused(`the hook socket ${socketPath} refused: ${reply.reason ?? ''}`)
-                },
-                (error: unknown) => {
-                  throw new HookRefused(
-                    `the hook socket ${socketPath} could not be reached: ${(error as Error).message}`,
-                  )
-                },
-              ),
+              discussion
+                ? undefined
+                : send(socketPath, hookRunId, {
+                    hook_event_name: 'UserPromptSubmit',
+                    session_id: sessionId,
+                    prompt,
+                  }).then(
+                    (reply) => {
+                      if (!reply.allow)
+                        throw new HookRefused(`the hook socket ${socketPath} refused: ${reply.reason ?? ''}`)
+                    },
+                    (error: unknown) => {
+                      throw new HookRefused(
+                        `the hook socket ${socketPath} could not be reached: ${(error as Error).message}`,
+                      )
+                    },
+                  ),
             )
             .then(() => unlessWall())
             .then(() => {

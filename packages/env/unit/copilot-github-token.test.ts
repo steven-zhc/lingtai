@@ -40,9 +40,21 @@ describe('copilotGithubToken', () => {
     expect(message).not.toContain(FAKE)
   })
 
+  it('says classic when the token that wins is a ghp_ one — the environment first', () => {
+    const file = `copilot:\n  github_token: github_pat_${'a'.repeat(20)}\n`
+    expect(copilotTokenState({}, '/fake/config.yml', file)).toMatchObject({ usable: true, classic: false })
+    expect(
+      copilotTokenState({ LINGTAI_COPILOT_GITHUB_TOKEN: `ghp_${'a'.repeat(20)}` }, '/fake/config.yml', file),
+    ).toMatchObject({ classic: true })
+    expect(
+      copilotTokenState({}, '/fake/config.yml', `copilot:\n  github_token: ghp_${'a'.repeat(20)}\n`),
+    ).toMatchObject({ classic: true })
+    expect(copilotTokenState({}, '/fake/config.yml', null)).toMatchObject({ usable: false, classic: false })
+  })
+
   it('reports where it is set, never the value', () => {
     const state = copilotTokenState({}, '/fake/config.yml', `copilot:\n  github_token: ${FAKE}\n`)
-    expect(state).toEqual({ environment: false, file: true, usable: true })
+    expect(state).toEqual({ environment: false, file: true, usable: true, classic: false })
     expect(JSON.stringify(state)).not.toContain(FAKE)
   })
 })
