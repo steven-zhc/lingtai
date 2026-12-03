@@ -299,7 +299,15 @@ import { verifyRunDirOf } from './environment-groups.ts'
 import { readWhatAFileKept } from './file-port.ts'
 import { fixBriefParts, grantedAdviceFromState } from './fix.ts'
 import { flakyPortOf, verifyFlakyPortOf } from './flaky-port.ts'
-import { causeIn, chosenIn, judgePrompt, judgePromptParts } from './judge-agent.ts'
+import {
+  causeIn,
+  chosenIn,
+  judgePrompt,
+  judgePromptParts,
+  reaskSection,
+  unreadSentence,
+  type Unread,
+} from './judge-agent.ts'
 import { type Declared, judgeDeclaredAt } from './judge.ts'
 import { acceptanceSubject, makeKeep, makeWhoWrote } from './keep-port.ts'
 import {
@@ -3791,34 +3799,35 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           log(`judging a "${on.when}" with ${asKnown} — ${named}`)
           runLog.note('judge', `${on.when}: asking ${asKnown}`)
 
-          // Set inside the `.catch` below: `dispatched.run` threw rather than
-          // returning, so the `RunOutcome` beneath it is made up by this
-          // function and not reported by the process — the `RunSpent` the
-          // ticket asks for is "whose process returned a `RunOutcome`", and
-          // this one did not.
-          let threw = false
           // Built once, for the prompt record and for the `RunSpent` below (#923).
           const judgeFor: SpentFor = { _tag: 'Judge', when: on.when }
           const judgeParts = judgePromptParts(on)
           const judgePromptText = judgePrompt(on)
           const judgeEnv = runnableEnv(env.values)
           const runtimeVersion = yield* runtimeVersionOfEffect(dispatched, judgeEnv, worktree?.path ?? home)
+          const judgeRunId = `${runId}:judge:${on.when}:${continuation?.resumedWaitId ?? 'start'}:${judgements}`
+          // **One dispatch** (#1674): the prompt record, the run, and its own `RunSpent`. Called once, and a second
+          // time only where the first answer could not be read — written out below, never in a loop.
+          const dispatchOnce = (promptText: string, parts: RecordPart[], thisRunId: string) =>
+            Effect.gen(function* () {
+          // Set inside the `.catch` below: `dispatched.run` threw rather than returning, so the `RunOutcome`
+          // beneath it is made up by this function and not reported by the process.
+          let threw = false
           yield* Effect.promise(() =>
             recordPrompt(
               store,
               runId,
               {
                 for: judgeFor,
-                promptVersion: `judge@${judgePromptText.length}`,
+                promptVersion: `judge@${promptText.length}`,
                 runtimeVersion,
-                prompt: judgeParts,
+                prompt: parts,
               },
               log,
             ),
           )
           // Only a defect is the crash outcome; an interruption stays one. The
           // run's own interruption waits for the agent to stop before it continues.
-          const judgeRunId = `${runId}:judge:${on.when}:${continuation?.resumedWaitId ?? 'start'}:${judgements}`
           const outcome = yield* dispatched
             .run({
               // The count is in it, so two arrivals on one pass are two
@@ -3827,7 +3836,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               // and a session id reused is the refusal `#195` cost a run.
               // The wait this continuation resumes is in it too, since the
               // count restarts in each one (#580). See `judgements`.
-              runId: judgeRunId,
+              runId: thisRunId,
               // The worktree where there is one, and the conductor's own
               // directory where `admit` never cut one. Nothing is read from
               // either — the prompt says so — but a process still needs a
@@ -3835,13 +3844,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               // worktree starts in its own run directory instead: the
               // conductor's is read-denied inside srt (#1150).
               cwd:
-                worktree?.path ?? (judgeDecision.kind === 'unsandboxed' ? home : claudeConfigDirFor(home, judgeRunId)),
+                worktree?.path ?? (judgeDecision.kind === 'unsandboxed' ? home : claudeConfigDirFor(home, thisRunId)),
               ...(yield* sandboxOf(
                 judgeDecision,
-                { runId: judgeRunId, worktree: worktree?.path },
+                { runId: thisRunId, worktree: worktree?.path },
                 { stream: runId, step: 'proposed', action: `judge:${on.when}`, runtime: dispatched.capabilities.id },
               )),
-              prompt: judgePromptText,
+              prompt: promptText,
               ...(declared.model === undefined ? {} : { model: declared.model }),
               // #1671: where the runtime enforces a schema, the findings judge answers under one.
               // #1672: and every other judge under the route schema for its own offer.
@@ -3894,6 +3903,46 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           if (!threw) {
             yield* appendNow(runId, [runSpentFrom(outcome, judgeFor, runtime)])
           }
+          return { outcome, spent }
+            })
+
+          // Why an outcome could not be read, or null where it was read (a refusal is read) or failed some other way.
+          const unreadOf = (o: { text: string | null; structured?: unknown }): Unread | null => {
+            const r = on.when === 'findings' ? causeIn(o.text, o.structured) : chosenIn(o.text, on.offering, o.structured)
+            return 'unreadable' in r ? r.unreadable : null
+          }
+          const unreadReason = (o: {
+            failure?: { kind: string; detail: string } | null
+            text: string | null
+            structured?: unknown
+          }): string | null => {
+            if (o.failure) return o.failure.kind === 'no-structured-answer' ? o.failure.detail : null
+            const u = unreadOf(o)
+            return u === null ? null : unreadSentence(u)
+          }
+          const first = yield* dispatchOnce(judgePromptText, judgeParts, judgeRunId)
+          let outcome = first.outcome
+          let spent = first.spent
+          // **Ask once more** (#1674, 0108 §6): a first answer that could not be read, or the runtime's
+          // `no-structured-answer`, is asked again in a new session with its own text and the reason. A refused
+          // answer is readable and is not re-asked; a crash, a timeout or a wall is held as before.
+          const firstWhy = unreadReason(outcome)
+          let reasked: string | null = null
+          if (firstWhy !== null) {
+            const section = reaskSection(
+              outcome.structured !== undefined ? (JSON.stringify(outcome.structured) ?? null) : outcome.text,
+              firstWhy,
+            )
+            const second = yield* dispatchOnce(
+              `${judgePromptText}\n\n${section}`,
+              [...judgeParts, `\n\n${section}`],
+              `${judgeRunId}:reask`,
+            )
+            reasked = firstWhy
+            spent = `${first.spent}; asked again: ${second.spent}`
+            outcome = second.outcome
+          }
+
           /**
            * **A quota wall is the account's, so it locks that account rather than
            * backing off this item** (0031 §3) — the third depth that wall is met at, after the
@@ -3932,10 +3981,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 `${outcome.failure.detail} — so the attempt is held for a person (${spent})`,
             )
           }
+          const shown = (o: { text: string | null; structured?: unknown }): string =>
+            (o.structured !== undefined ? (JSON.stringify(o.structured) ?? '') : (o.text ?? '')).slice(0, 2_000)
+          // Both tries are named where the second is also unreadable (the wording is #1675's).
+          const both = (why: string): string =>
+            reasked === null ? '' : ` (asked again, after: ${reasked}; and again: ${why})`
           if (on.when === 'findings') {
             // 0108 §6: the judge answers a cause, and the route applies `actionFor` to it (`replyFor`).
             const read = causeIn(outcome.text, outcome.structured)
-            if (read !== null && 'cause' in read) {
+            if ('cause' in read) {
               return { cause: read.cause, named, why: `the "${named}" judge: ${read.summary} (${spent})` }
             }
             markFailed()
@@ -3943,15 +3997,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               unreadable: {
                 named,
                 raw:
-                  (read === null
-                    ? `the "${named}" judge's answer was not readable as one cause`
+                  ('unreadable' in read
+                    ? `the "${named}" judge's answer was not readable as one cause: ${unreadSentence(read.unreadable)}${both(unreadSentence(read.unreadable))}`
                     : `the "${named}" judge answered ${read.refused}, which a judge at findings may not answer (0118 §5)`) +
-                  ` (${spent}):\n${(outcome.structured !== undefined ? (JSON.stringify(outcome.structured) ?? '') : (outcome.text ?? '')).slice(0, 2_000)}`,
+                  ` (${spent}):\n${shown(outcome)}`,
               },
             }
           }
           const chose = chosenIn(outcome.text, on.offering, outcome.structured)
-          if (chose === null) {
+          if ('unreadable' in chose) {
             // `#462`: a judge's own unreadable answer is `Judged.unreadable`
             // now, not reduced into `held`'s `next: 'waiting'` — it becomes
             // `JudgeReply.Unreadable` in `replyFor`, which `decideRoute` reads
@@ -3961,8 +4015,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               unreadable: {
                 named,
                 raw:
-                  `the "${named}" judge's answer was not readable as one of the steps it was offered ` +
-                  `(${spent}):\n${(outcome.structured !== undefined ? (JSON.stringify(outcome.structured) ?? '') : (outcome.text ?? '')).slice(0, 2_000)}`,
+                  `the "${named}" judge's answer was not readable as one of the steps it was offered: ${unreadSentence(chose.unreadable)}${both(unreadSentence(chose.unreadable))} ` +
+                  `(${spent}):\n${shown(outcome)}`,
               },
             }
           }
