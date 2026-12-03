@@ -468,7 +468,7 @@ export type Judged =
   | { readonly noJudge: true }
   /**
    * **The judge answered, and the machine could not read it** (`#462`,
-   * 0120 §3's `UnreadableReply`) — `chosenIn`'s `null`, carried here rather
+   * 0120 §3's `UnreadableReply`) — `chosenIn`'s `{ unreadable }` (after the one second ask, #1674), carried here rather
    * than reduced into `held(...)`'s `next: 'waiting'` the way every other
    * unreadable answer still is. `named` is the entry's `name:`, for the same
    * reason every other answer here carries it; `raw` is the judge's own

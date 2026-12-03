@@ -24,7 +24,15 @@ import { TRIAGE_TEXT_MAX } from '@lingtai/domain'
 import { describe, expect, it } from 'vitest'
 
 import type { Judging } from '../src/attempt-steps.ts'
-import { causeIn, chosenIn, judgePrompt, judgePromptParts } from '../src/judge-agent.ts'
+import {
+  causeIn,
+  chosenIn,
+  judgePrompt,
+  judgePromptParts,
+  reaskSection,
+  unreadSentence,
+  type Unread,
+} from '../src/judge-agent.ts'
 
 const BLOCKER: ActionFinding = {
   file: 'packages/conductor/src/conduct.ts',
@@ -156,12 +164,16 @@ describe('what it answered', () => {
   })
 
   it('does not fall back to the text when structured fails the parse', () => {
-    expect(chosenIn('{"next": "claim", "why": "ok"}', OFFER, { nope: 1 })).toBeNull()
+    expect(chosenIn('{"next": "claim", "why": "ok"}', OFFER, { nope: 1 })).toMatchObject({
+      unreadable: { kind: 'shape' },
+    })
   })
 
   /** `JudgeRoute` is strict: an extra key is not read. Do not "fix" this with `.passthrough()`. */
   it('does not read an answer with an extra key', () => {
-    expect(chosenIn('{"next": "implement", "why": "x", "confidence": "high"}', OFFER)).toBeNull()
+    expect(chosenIn('{"next": "implement", "why": "x", "confidence": "high"}', OFFER)).toMatchObject({
+      unreadable: { kind: 'shape' },
+    })
   })
 
   it('fills a blank structured why', () => {
@@ -175,13 +187,17 @@ describe('what it answered', () => {
    * the card rather than filing it as a choice somebody made.
    */
   it('answers nothing for an answer that names no destination', () => {
-    expect(chosenIn(null, OFFER)).toBeNull()
-    expect(chosenIn('', OFFER)).toBeNull()
-    expect(chosenIn('I think they should probably start over, honestly.', OFFER)).toBeNull()
+    expect(chosenIn(null, OFFER)).toMatchObject({ unreadable: { kind: 'not-json' } })
+    expect(chosenIn('', OFFER)).toMatchObject({ unreadable: { kind: 'not-json' } })
+    expect(chosenIn('I think they should probably start over, honestly.', OFFER)).toMatchObject({
+      unreadable: { kind: 'not-json' },
+    })
     // A readable object naming something that is not a step at all.
-    expect(chosenIn('{"next": "start-over", "why": "the approach"}', OFFER)).toBeNull()
+    expect(chosenIn('{"next": "start-over", "why": "the approach"}', OFFER)).toMatchObject({
+      unreadable: { kind: 'shape' },
+    })
     // And a truncated answer parses at no position, which stays a refusal.
-    expect(chosenIn('{"next": "claim", "why": "the sea', OFFER)).toBeNull()
+    expect(chosenIn('{"next": "claim", "why": "the sea', OFFER)).toMatchObject({ unreadable: { kind: 'not-json' } })
   })
 
   /** A choice with no reason is still a choice, and the card still gets a sentence. */
@@ -269,9 +285,8 @@ One JSON object, and nothing else that could be read as one:
 \`\`\`
 
 \`next\` must be one of \`waiting\`, \`claim\`, \`implement\`. An answer
-naming anything else is refused and the pass is held for a person — you will not
-be asked again, so a destination you are unsure of is worth less than
-\`waiting\` with your reason on it.`)
+naming anything else is refused and the pass is held for a person; a refusal is final, so a destination you are unsure of is worth less than
+\`waiting\` with your reason on it. An answer that cannot be read at all is asked for once more, with the reason.`)
   })
 })
 
@@ -330,7 +345,7 @@ describe('a judge at findings answers a cause (0108 §6)', () => {
         summary: 's',
       })
     expect(causeIn(question('q'))).toMatchObject({ cause: { _tag: 'UndecidedQuestion' } })
-    expect(causeIn(question('q'.repeat(TRIAGE_TEXT_MAX + 1)))).toBeNull()
+    expect(causeIn(question('q'.repeat(TRIAGE_TEXT_MAX + 1)))).toMatchObject({ unreadable: { kind: 'shape' } })
   })
 
   it('does not read two causes that differ only past the bound as one', () => {
@@ -340,7 +355,7 @@ describe('a judge at findings answers a cause (0108 §6)', () => {
       JSON.stringify({ cause: fix(`${shared} keep the check`), summary: 's' }),
       JSON.stringify({ cause: fix(`${shared} remove the check`), summary: 's' }),
     ].join('\n')
-    expect(causeIn(text)).toBeNull()
+    expect(causeIn(text)).toMatchObject({ unreadable: { kind: 'not-one-answer' } })
   })
 
   it('tells the judge the bound', () => {
@@ -356,27 +371,27 @@ describe('a judge at findings answers a cause (0108 §6)', () => {
         '{"cause": {"_tag": "UndecidedQuestion", "questions": [{"id": "q", "text": "which?", "answers": [{"id": "a", "text": "A"}], "recommended": "a"}]}, "summary": "s"}',
       ),
     ).toMatchObject({ refused: expect.any(String) })
-    expect(causeIn('{"next": "implement", "why": "lines"}')).toBeNull()
+    expect(causeIn('{"next": "implement", "why": "lines"}')).toMatchObject({ unreadable: { kind: 'shape' } })
     // two different causes are an ambiguous answer, not the first of them
     expect(
       causeIn(
         '```json\n{"cause": {"_tag": "FixableLines", "fixes": []}, "summary": "a"}\n```\n```json\n{"cause": {"_tag": "WrongApproach", "why": "w"}, "summary": "b"}\n```',
       ),
-    ).toBeNull()
+    ).toMatchObject({ unreadable: { kind: 'not-one-answer' } })
     // two unfenced answers are ambiguous too, not the last of them
     expect(
       causeIn(
         '{"cause": {"_tag": "WrongApproach", "why": "w"}, "summary": "a"} then {"cause": {"_tag": "FixableLines", "fixes": []}, "summary": "b"}',
       ),
-    ).toBeNull()
+    ).toMatchObject({ unreadable: { kind: 'not-one-answer' } })
     // prose with braces before the answer does not hide it
     expect(
       causeIn(
         'The shape is {cause, summary}. Mine: {"cause":{"_tag":"WrongApproach","why":"seam"},"summary":"restart"}',
       ),
     ).toMatchObject({ cause: { _tag: 'WrongApproach' } })
-    expect(causeIn('nothing')).toBeNull()
-    expect(causeIn(null)).toBeNull()
+    expect(causeIn('nothing')).toMatchObject({ unreadable: { kind: 'not-json' } })
+    expect(causeIn(null)).toMatchObject({ unreadable: { kind: 'not-json' } })
   })
 })
 
@@ -410,7 +425,9 @@ describe('causeIn reads the structured answer first (#1671)', () => {
   })
 
   it('does not fall back to the text when structured fails JudgeAnswer', () => {
-    expect(causeIn(JSON.stringify(question(two)), { cause: { _tag: 'FixableLines' } })).toBeNull()
+    expect(causeIn(JSON.stringify(question(two)), { cause: { _tag: 'FixableLines' } })).toMatchObject({
+      unreadable: { kind: 'shape' },
+    })
   })
 
   it('does not read the text beside a valid structured answer', () => {
@@ -420,7 +437,59 @@ describe('causeIn reads the structured answer first (#1671)', () => {
 
   it("leaves #1608's recorded text unreadable, with and without structured undefined", () => {
     const text = readFileSync(new URL('../test/judge-answer-1608.txt', import.meta.url), 'utf8').trim()
-    expect(causeIn(text)).toBeNull()
-    expect(causeIn(text, undefined)).toBeNull()
+    expect(causeIn(text)).toMatchObject({ unreadable: { kind: 'not-json' } })
+    expect(causeIn(text, undefined)).toMatchObject({ unreadable: { kind: 'not-json' } })
+  })
+})
+
+describe('why an answer could not be read (#1674)', () => {
+  const OFFER = ['waiting', 'claim', 'implement'] as const
+  it("says not-json, with a position inside the judge's own text", () => {
+    const text = 'Here is my answer: {"cause": {"_tag": "WrongApproach", "why": "w"}, "summary": "s"'
+    const read = causeIn(text)
+    expect(read).toMatchObject({ unreadable: { kind: 'not-json' } })
+    const detail = (read as { unreadable: { detail: string } }).unreadable.detail
+    const at = Number(/position (\d+)/.exec(detail)?.[1])
+    expect(at).toBeGreaterThan(text.indexOf('{'))
+    expect(at).toBeLessThanOrEqual(text.length)
+    expect(unreadSentence((read as { unreadable: Unread }).unreadable)).toContain('not valid JSON')
+  })
+
+  it('says shape, not not-json, for a fenced object that parsed and failed validation', () => {
+    expect(causeIn('```json\n{"summary":"s"}\n```')).toEqual({ unreadable: { kind: 'shape', path: 'cause' } })
+    expect(chosenIn('```json\n{"next":"start-over","why":"x"}\n```', OFFER)).toEqual({
+      unreadable: { kind: 'shape', path: 'next' },
+    })
+  })
+
+  it('says not-one-answer for two different causes', () => {
+    const text =
+      '{"cause": {"_tag": "WrongApproach", "why": "w"}, "summary": "a"} then {"cause": {"_tag": "FixableLines", "fixes": []}, "summary": "b"}'
+    expect(causeIn(text)).toEqual({ unreadable: { kind: 'not-one-answer' } })
+  })
+
+  it('says shape, with the first issue path', () => {
+    expect(causeIn(null, { cause: { _tag: 'FixableLines' }, summary: 's' })).toMatchObject({
+      unreadable: { kind: 'shape', path: expect.stringContaining('cause') },
+    })
+    expect(causeIn(null, { summary: 's' })).toEqual({ unreadable: { kind: 'shape', path: 'cause' } })
+    expect(chosenIn(null, OFFER, { next: 'claim', why: 'x', extra: 1 })).toMatchObject({
+      unreadable: { kind: 'shape' },
+    })
+  })
+
+  it('does not call a refusal unreadable', () => {
+    expect(causeIn('{"cause": {"_tag": "SetupBroken", "what": "x", "repair": "y"}, "summary": "s"}')).toEqual({
+      refused: 'SetupBroken',
+    })
+    expect(chosenIn('{"next": "merge", "why": "x"}', OFFER)).toMatchObject({ refused: 'merge' })
+  })
+
+  it('puts the previous answer and the reason in the second ask, cut at 8,000', () => {
+    const section = reaskSection('x'.repeat(9_000), 'it was not valid JSON')
+    expect(section).toContain('it was not valid JSON')
+    expect(section).toContain('x'.repeat(8_000))
+    expect(section).not.toContain('x'.repeat(8_001))
+    expect(reaskSection(null, 'the runtime gave up')).toContain('the runtime gave up')
   })
 })

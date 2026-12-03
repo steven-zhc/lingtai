@@ -98,7 +98,10 @@ fixes the actions, their bounds and the endings that router works inside.
      that `when:`. It reads only the step's own evidence (the findings, the
      fixer's objection, the implementer's per-item evidence), so it is cheap
      and is the usual path; this repository declares `judge: claude-code` at
-     `findings`. Where no judge is declared, triage answers instead.
+     `findings`. Where no judge is declared, triage answers instead. An answer
+     the system cannot read is asked for once more, in a new session, with that
+     answer and why it was not read, before a person is; a second one that cannot
+     be read goes to a person, and a refused answer is not asked again.
    - Where a wait would otherwise open — a run that met `run.turns` or
      `run.wall`, a diff too large to review (§14), a setup that failed for a
      reason no rule knows, a bound

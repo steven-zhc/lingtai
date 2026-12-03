@@ -2192,7 +2192,7 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
    * the process never answering: it ran, it billed, and what it said just was
    * not a choice (`judge-agent.ts`'s own doc on `chosenIn`).
    */
-  it('appends `RunSpent` once when the judge answers something unreadable', async () => {
+  it('appends `RunSpent` for each of the two runs when the judge answers something unreadable twice', async () => {
     const store = memoryStore()
     const did: string[] = []
     const said: string[] = []
@@ -2225,11 +2225,14 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
       fakePorts(did, store),
     )
 
-    expect(ran.filter((id) => id.includes(':judge:'))).toHaveLength(1)
+    // Asked once more (#1674), and never a third time.
+    const judgeRuns = ran.filter((id) => id.includes(':judge:'))
+    expect(judgeRuns).toHaveLength(2)
+    expect(judgeRuns[1]).toBe(`${judgeRuns[0]}:reask`)
 
     const [, run] = [...streams(store)].find(([id]) => id.startsWith('pass-'))!
     const judgeSpent = run.filter((e) => e.type === 'RunSpent' && (e.data as RunSpent).for._tag === 'Judge')
-    expect(judgeSpent).toHaveLength(1)
+    expect(judgeSpent).toHaveLength(2)
     expect(judgeSpent[0]!.data).toMatchObject({ for: { _tag: 'Judge', when: 'findings' }, runtime: 'claude-code' })
 
     const routed = run
@@ -2238,6 +2241,7 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
     expect(routed).toHaveLength(1)
     expect(routed[0]!.to).toBe('waiting')
     expect(routed[0]!.why).toContain('could not be read')
+    expect(routed[0]!.why).toContain('asked again')
 
     expect(result).toMatchObject({ ok: 'held', step: 'proposed' })
   })
@@ -2603,7 +2607,8 @@ runtime:
     )
     if (result.ok === false) throw new Error(`stopped at ${result.stage}: ${result.detail}`)
 
-    expect(models).toEqual(['haiku'])
+    // The unreadable answer was asked for once more (#1674), of the same model.
+    expect(models).toEqual(['haiku', 'haiku'])
     const [, run] = [...streams(store)].find(([id]) => id.startsWith('pass-'))!
     const routed = run
       .filter((e) => e.type === 'ProposalRouted')

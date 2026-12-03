@@ -227,7 +227,7 @@ One JSON object, and nothing else that could be read as one:
 \`\`\`
 
 Answer with exactly one of those. A \`fixes\` entry names \`path\` (or null where no one file applies), \`line\` (or null) and \`what\` to change; a question has an \`id\`, \`text\`, \`answers\` and a \`recommended\` answer id; a question
-carries two to four answers. Every text field is at most ${TRIAGE_TEXT_MAX} characters and prose over it is cut; an \`id\`, \`path\` or \`recommended\` over it is not read. An answer that is not one cause is not read, and you will not be asked again.`
+carries two to four answers. Every text field is at most ${TRIAGE_TEXT_MAX} characters and prose over it is cut; an \`id\`, \`path\` or \`recommended\` over it is not read. An answer that is not one cause is not read: you are asked once more, with your answer and why it could not be read, and a second answer that is not read goes to a person.`
 }
 
 function judgeText(on: Judging, evidence: string): string {
@@ -270,9 +270,8 @@ One JSON object, and nothing else that could be read as one:
 \`\`\`
 
 \`next\` must be one of ${on.offering.map((to) => `\`${to}\``).join(', ')}. An answer
-naming anything else is refused and the pass is held for a person — you will not
-be asked again, so a destination you are unsure of is worth less than
-\`waiting\` with your reason on it.`
+naming anything else is refused and the pass is held for a person; a refusal is final, so a destination you are unsure of is worth less than
+\`waiting\` with your reason on it. An answer that cannot be read at all is asked for once more, with the reason.`
 }
 
 /** A destination the pass has a name for — not necessarily one that was offered. */
@@ -293,8 +292,7 @@ function isDestination(value: unknown): value is Destination {
  * A judge that answered nothing readable has not judged, exactly as a reviewer
  * whose answer will not parse has not reviewed (`agent-action.ts`), and the
  * caller says so in the words on the card rather than filing it as a choice
- * somebody made. What it must not do is retry: an agent that cannot answer the
- * question twice costs twice and terminates no sooner.
+ * somebody made. It says why (`Unread`), because the caller asks once more with the reason (#1674); it does not retry itself.
  *
  * **A destination it was not offered is returned as `refused`, not dropped**, and that is the
  * one case where being permissive here is the safe thing. `chosenIn` classifies; `decideRoute` still says why. The refusal a person
@@ -310,13 +308,13 @@ export function chosenIn(
 ):
   | { readonly next: Destination; readonly why: string }
   | { readonly refused: Destination; readonly why: string }
-  | null {
+  | { readonly unreadable: Unread } {
   // #1672: an answer a runtime enforced is the one candidate, and the text is not read beside it.
   if (structured !== undefined) {
     const one = readRoute(structured, offering)
-    return one === 'skip' ? null : one
+    return 'skip' in one ? { unreadable: { kind: 'shape', path: one.skip } } : one
   }
-  if (!text) return null
+  if (!text) return { unreadable: EMPTY }
 
   const candidates: string[] = []
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/g) ?? []
@@ -324,6 +322,7 @@ export function chosenIn(
   for (let i = text.length - 1; i >= 0; i--) if (text[i] === '{') candidates.push(text.slice(i))
   candidates.push(text)
 
+  let skipped: string | null = null
   for (const candidate of candidates) {
     let raw: unknown
     try {
@@ -332,10 +331,12 @@ export function chosenIn(
       continue
     }
     const one = readRoute(raw, offering)
-    if (one !== 'skip') return one
+    if (!('skip' in one)) return one
+    skipped ??= one.skip
   }
 
-  return null
+  // A brace candidate that does not parse is the reason an inner object that parses was not an answer.
+  return { unreadable: notJson(text) ?? { kind: 'shape', path: skipped ?? 'next' } }
 }
 
 /**
@@ -349,9 +350,9 @@ function readRoute(
 ):
   | { readonly next: Destination; readonly why: string }
   | { readonly refused: Destination; readonly why: string }
-  | 'skip' {
+  | { readonly skip: string } {
   const value = cutProse(raw)
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return 'skip'
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return { skip: 'next' }
   const why = (value as { why?: unknown }).why
   const filled = {
     ...(value as Record<string, unknown>),
@@ -361,7 +362,7 @@ function readRoute(
   if (parsed.success) return { next: parsed.data.next, why: parsed.data.why }
   const next = (value as { next?: unknown }).next
   if (isDestination(next) && !offering.includes(next)) return { refused: next, why: filled.why }
-  return 'skip'
+  return { skip: pathOf(parsed.error.issues[0]?.path, 'next') }
 }
 
 const CAUSE_TAGS = [
@@ -377,20 +378,24 @@ const CAUSE_TAGS = [
 /**
  * **The cause a judge at `findings` answered** (0108 §6): `{ cause }` where it is one of `JUDGE_CAUSES` and
  * within the bounds triage's is, `{ refused }` naming a cause a judge may not answer or a question with fewer than
- * two answers, and null where there is no cause to read. Prose over the bound is cut; nothing else is repaired, and nothing is asked again.
+ * two answers, and `{ unreadable }` where there is no cause to read, saying which of three ways (`Unread`). Prose over the bound is cut; nothing else is repaired. Asking once more is the caller's (#1674).
  */
 export function causeIn(
   text: string | null,
   structured?: unknown,
-): { readonly cause: Cause; readonly summary: string } | { readonly refused: string } | null {
+):
+  | { readonly cause: Cause; readonly summary: string }
+  | { readonly refused: string }
+  | { readonly unreadable: Unread } {
   // #1671: an answer a runtime enforced is the one candidate, and the text is not read beside it — a result text that
   // restates it differently must not void it. It meets the same rules as a candidate found in text.
   if (structured !== undefined) {
     const one = readCandidate(structured)
-    if (one === null || one.kind === 'skip') return null
+    if (one.kind === 'invalid') return { unreadable: { kind: 'shape', path: one.path } }
+    if (one.kind === 'skip') return { unreadable: { kind: 'shape', path: 'cause' } }
     return one.kind === 'refused' ? { refused: one.refused } : one.read
   }
-  if (!text) return null
+  if (!text) return { unreadable: EMPTY }
   const candidates = jsonCandidates(text)
   // Every balanced object in the text is a candidate too, so two unfenced answers are two candidates and
   // not one suffix that fails to parse and hides the first.
@@ -405,7 +410,7 @@ export function causeIn(
       continue
     }
     const one = readCandidate(raw)
-    if (one === null) return null
+    if (one.kind === 'invalid') return { unreadable: { kind: 'shape', path: one.path } }
     if (one.kind === 'skip') continue
     if (one.kind === 'refused') {
       found.push({ cause: one.cause, summary: '', key: one.key })
@@ -416,7 +421,8 @@ export function causeIn(
   }
   // The same answer seen through several candidates (a fence, then the text) is one answer; two different
   // causes are an ambiguous one, and an ambiguous answer is not read.
-  if (new Set(found.map((f) => f.key)).size !== 1) return null
+  if (found.length === 0) return { unreadable: notJson(text) ?? { kind: 'shape', path: 'cause' } }
+  if (new Set(found.map((f) => f.key)).size !== 1) return { unreadable: { kind: 'not-one-answer' } }
   if (refused !== null) return { refused }
   const { cause, summary } = found[0]!
   return { cause, summary }
@@ -424,11 +430,12 @@ export function causeIn(
 
 type Candidate =
   | { kind: 'skip' }
+  | { kind: 'invalid'; path: string }
   | { kind: 'refused'; refused: string; cause: Cause; key: string }
   | { kind: 'read'; read: { cause: Cause; summary: string }; key: string }
 
-/** The rules one parsed answer meets, in text or structured: null where it fails `JudgeAnswer`, which ends the reading. */
-function readCandidate(raw: unknown): Candidate | null {
+/** The rules one parsed answer meets, in text or structured: `invalid` where it fails `JudgeAnswer`, which ends the reading. */
+function readCandidate(raw: unknown): Candidate {
   // Ambiguity is judged on the cause as written: cutting could make two different causes identical.
   const key = JSON.stringify((raw as { cause?: unknown } | null)?.cause)
   const value = cutProse(raw)
@@ -439,7 +446,7 @@ function readCandidate(raw: unknown): Candidate | null {
     return { kind: 'refused', refused: tag, cause: cause as Cause, key }
   }
   const parsed = JudgeAnswer.safeParse(value)
-  if (!parsed.success) return null
+  if (!parsed.success) return { kind: 'invalid', path: pathOf(parsed.error.issues[0]?.path, 'cause') }
   const parsedCause = parsed.data.cause as Cause
   if (triageQuestionsOf(parsedCause).some(({ question }) => question.answers.length < 2)) {
     return { kind: 'refused', refused: 'a question with fewer than two answers', cause: parsedCause, key }
@@ -486,4 +493,85 @@ function balancedObjects(text: string): string[] {
     } else i++
   }
   return out
+}
+
+/** Why a judge's answer could not be read (#1674): the three ways, kept distinct so the second ask can name which. */
+export type Unread =
+  | { readonly kind: 'not-json'; readonly detail: string }
+  | { readonly kind: 'not-one-answer' }
+  | { readonly kind: 'shape'; readonly path: string }
+
+const EMPTY: Unread = { kind: 'not-json', detail: 'the answer was empty' }
+
+/** One sentence for an `Unread`, shared by the second ask and the held reason so they always agree. */
+export function unreadSentence(u: Unread): string {
+  switch (u.kind) {
+    case 'not-json':
+      return `it was not valid JSON (${u.detail})`
+    case 'not-one-answer':
+      return 'it held more than one different cause, so it was not one answer'
+    case 'shape':
+      return `it did not fit the answer's shape at \`${u.path}\``
+  }
+}
+
+function pathOf(path: readonly PropertyKey[] | undefined, fallback: string): string {
+  return path === undefined || path.length === 0 ? fallback : path.map(String).join('.')
+}
+
+/** The parser's complaint about the brace candidate, its position counted from the start of the judge's own text; null where it parses. */
+function notJson(text: string): Unread | null {
+  // A candidate that parsed (a fenced block, or the text as a whole) was validated and failed on its shape, so it is not
+  // reported as not-JSON by reparsing the text around it.
+  for (const block of text.match(/```(?:json)?\s*([\s\S]*?)```/g) ?? []) {
+    try {
+      JSON.parse(
+        block
+          .replace(/```(?:json)?/g, '')
+          .replace(/```/g, '')
+          .trim(),
+      )
+      return null
+    } catch {
+      // not this one
+    }
+  }
+  try {
+    JSON.parse(text.trim())
+    return null
+  } catch {
+    // fall through to the brace candidate
+  }
+  const brace = text.indexOf('{')
+  if (brace < 0) return { kind: 'not-json', detail: 'no `{` in the answer' }
+  try {
+    JSON.parse(text.slice(brace).trim())
+    return null
+  } catch (err) {
+    const message = (err as Error).message.replace(/\s*\(line \d+ column \d+\)/, '')
+    return {
+      kind: 'not-json',
+      detail: message.replace(/position (\d+)/, (_, n: string) => `position ${Number(n) + brace}`),
+    }
+  }
+}
+
+const REASK_CUT = 8_000
+
+/**
+ * **The section a second ask adds to `judgePrompt`** (#1674): the judge's own previous answer and why it could not be
+ * read. `previous` is null where the runtime gave no text at all, and `why` is then the runtime's own detail.
+ */
+export function reaskSection(previous: string | null, why: string): string {
+  const shown =
+    previous === null || previous.trim() === ''
+      ? 'There was no text to show: the runtime gave no answer.'
+      : `Here it is:\n\n\`\`\`\n${previous.slice(0, REASK_CUT)}\n\`\`\``
+  return `## Your previous answer could not be read
+
+Your previous answer could not be read: ${why}.
+
+${shown}
+
+Answer again with one object in the shape above. This is the last time you are asked; an answer that cannot be read goes to a person.`
 }
