@@ -1278,6 +1278,25 @@ export const JUDGE_ANSWER_JSON_SCHEMA: Record<string, unknown> = (() => {
   return schema
 })()
 
+/**
+ * **The route judge's answer** (#1672), built per call because `next` is an enum of the destinations *this* call
+ * offered and never every destination there is. Generic over the destination type so the domain need not know
+ * the conductor's own. `offering` is never empty where a judge is asked (`replyFor` answers `NotAsked` below two).
+ */
+export function judgeRouteFor<D extends string>(offering: readonly D[]) {
+  return z.strictObject({
+    next: z.enum(offering as unknown as [D, ...D[]]),
+    why: z.string().max(TRIAGE_TEXT_MAX),
+  })
+}
+
+/** `judgeRouteFor(offering)` as JSON Schema, `$schema` stripped as the others here are. */
+export function judgeRouteJsonSchemaFor(offering: readonly string[]): Record<string, unknown> {
+  const schema = z.toJSONSchema(judgeRouteFor(offering)) as Record<string, unknown>
+  delete schema.$schema
+  return schema
+}
+
 /** The flat reply `parseTriage` reads, out of the envelope a runtime answered in. */
 export function unwrapTriageEnvelope(structured: unknown): unknown {
   // Not validated here: an answer must reach `parseTriage` whole,

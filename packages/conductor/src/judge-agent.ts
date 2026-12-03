@@ -32,7 +32,7 @@ import type { ActionFinding } from '@lingtai/actions'
  * one to argue with. A judge cannot widen what it cannot see.
  */
 import { askedText, cutProse, type JudgeWhen, STEPS, TRIAGE_TEXT_MAX, triageQuestionsOf } from '@lingtai/domain'
-import { JUDGE_CAUSES, JudgeAnswer, type Cause } from '@lingtai/domain/wait'
+import { JUDGE_CAUSES, JudgeAnswer, judgeRouteFor, type Cause } from '@lingtai/domain/wait'
 
 import type { Judging } from './attempt-steps.ts'
 import { jsonCandidates } from './read-step.ts'
@@ -296,14 +296,26 @@ function isDestination(value: unknown): value is Destination {
  * somebody made. What it must not do is retry: an agent that cannot answer the
  * question twice costs twice and terminates no sooner.
  *
- * **A destination it was not offered is returned, not dropped**, and that is the
- * one case where being permissive here is the safe thing. The refusal a person
+ * **A destination it was not offered is returned as `refused`, not dropped**, and that is the
+ * one case where being permissive here is the safe thing. `chosenIn` classifies; `decideRoute` still says why. The refusal a person
  * reads names what the judge asked for and which entry of the recipe to edit —
  * `judged` in `attempt-steps.ts` builds it — and a null here would lose that,
  * leaving *the judge said nothing* on the card for a judge that said `implement`
  * with every round spent.
  */
-export function chosenIn(text: string | null): { readonly next: Destination; readonly why: string } | null {
+export function chosenIn(
+  text: string | null,
+  offering: readonly Destination[],
+  structured?: unknown,
+):
+  | { readonly next: Destination; readonly why: string }
+  | { readonly refused: Destination; readonly why: string }
+  | null {
+  // #1672: an answer a runtime enforced is the one candidate, and the text is not read beside it.
+  if (structured !== undefined) {
+    const one = readRoute(structured, offering)
+    return one === 'skip' ? null : one
+  }
   if (!text) return null
 
   const candidates: string[] = []
@@ -313,24 +325,43 @@ export function chosenIn(text: string | null): { readonly next: Destination; rea
   candidates.push(text)
 
   for (const candidate of candidates) {
-    let value: unknown
+    let raw: unknown
     try {
-      value = cutProse(JSON.parse(candidate.trim()))
+      raw = JSON.parse(candidate.trim())
     } catch {
       continue
     }
-    const next = (value as { next?: unknown })?.next
-    if (!isDestination(next)) continue
-    const why = (value as { why?: unknown })?.why
-    return {
-      next,
-      // Its own words are what `waiting` displays (0043), so a judge that chose
-      // and explained nothing still leaves a sentence rather than an empty card.
-      why: typeof why === 'string' && why.trim() !== '' ? why.trim() : 'it gave no reason',
-    }
+    const one = readRoute(raw, offering)
+    if (one !== 'skip') return one
   }
 
   return null
+}
+
+/**
+ * One parsed answer through `JudgeRoute` for this offer: read, `refused` where `next` is a destination the pass has
+ * but this call did not offer, or `skip`. A missing or blank `why` is filled in before the parse, because `waiting`
+ * displays it (0043) and a pass that named a valid destination is not refused for it.
+ */
+function readRoute(
+  raw: unknown,
+  offering: readonly Destination[],
+):
+  | { readonly next: Destination; readonly why: string }
+  | { readonly refused: Destination; readonly why: string }
+  | 'skip' {
+  const value = cutProse(raw)
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return 'skip'
+  const why = (value as { why?: unknown }).why
+  const filled = {
+    ...(value as Record<string, unknown>),
+    why: typeof why === 'string' && why.trim() !== '' ? why.trim() : 'it gave no reason',
+  }
+  const parsed = judgeRouteFor(offering).safeParse(filled)
+  if (parsed.success) return { next: parsed.data.next, why: parsed.data.why }
+  const next = (value as { next?: unknown }).next
+  if (isDestination(next) && !offering.includes(next)) return { refused: next, why: filled.why }
+  return 'skip'
 }
 
 const CAUSE_TAGS = [
