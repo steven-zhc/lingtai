@@ -2777,6 +2777,14 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
       runId: run.runId,
       events: attemptEvents,
       running: run.progress?.steps.find((p) => p.step === 'build')?.state === 'running',
+      // Results of a lower round are of an earlier commit: the round the attempt is in now is the highest it opened.
+      currentRound: Math.max(0, ...(state?.roundsOpened ?? [])),
+      // The refusal's text, from the build verdicts about this head only: an earlier commit's is not this one's.
+      evidence:
+        run.steps
+          .filter((v) => v.step.startsWith('build:') && !v.stale && v.evidence !== null)
+          .map((v) => v.evidence)
+          .join('\n') || null,
     })
   } catch (err) {
     acceptanceProblem = `The acceptance results could not be read: ${err instanceof Error ? err.message : String(err)}`

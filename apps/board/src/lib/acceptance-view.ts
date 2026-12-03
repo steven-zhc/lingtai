@@ -39,6 +39,8 @@ export interface AcceptanceCase {
   trace: string | null
   /** Whether the same step failed with the same message in the execution before this one. */
   sameAsBefore: boolean
+  /** The `<round>-<k>` of an earlier execution this use case failed in, which the newest passed or did not reach. */
+  earlier: string | null
 }
 
 export interface AcceptanceView {
@@ -47,9 +49,14 @@ export interface AcceptanceView {
   /** How many executions this round has: two means this is the automatic rerun, or another environment's run. */
   executions: number
   cases: AcceptanceCase[]
+  /**
+   * Use cases that failed in an earlier execution of the round and are not red in the newest: the automatic rerun
+   * passing does not retire a failure the refusal may still rest on (`verify-action`'s *red then green*).
+   */
+  earlierRed: AcceptanceCase[]
   /** Result files that did not parse, with why; said whenever they exist and never drawn as a count of zero. */
   unreadable: { file: string; why: string }[]
-  /** Whether the run may still be writing: an unreadable file is then a half-written one. */
+  /** Whether the run may still be writing: an unreadable file may then be a half-written one, and is said so. */
   running: boolean
   durationMs: number | null
   /** The sum of the use cases' billed calls; `null` is unknown, never a smaller sum. */
@@ -58,8 +65,10 @@ export interface AcceptanceView {
   keptUntil: number | null
   /** The directory as one zip, `/api/verify/<runId>/<round>/allure-results.zip`; null where the directory is gone. */
   zip: string | null
-  /** The directory is gone: only what the log still holds is said. */
+  /** The directory is gone: only what the log still holds is said, and `cases` are read back from its refusal text. */
   gone: boolean
+  /** Set when these results are of an earlier fix round than the attempt is in now: not this commit's. */
+  stale: { round: number; current: number } | null
 }
 
 type Param = { name?: unknown; value?: unknown }
@@ -96,7 +105,7 @@ export function parseResult(
   text: string,
   readText: (source: string) => string | null,
   href: (source: string) => string | null,
-): { ok: true; value: Omit<AcceptanceCase, 'sameAsBefore'> } | { ok: false; why: string } {
+): { ok: true; value: Omit<AcceptanceCase, 'sameAsBefore' | 'earlier'> } | { ok: false; why: string } {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -170,20 +179,24 @@ export const spanOf = (cases: readonly { start: number; stop: number }[]): numbe
 
 /** `a of b passed`, and which failed: the row's one line. Never `0 of 0` — a view with no use case says what is wrong. */
 export function acceptanceLine(v: AcceptanceView): string {
-  if (v.gone) return 'acceptance results removed after thirty days'
+  // Results of an earlier fix round are never drawn as this commit's: the lead says whose they are.
+  const lead = v.stale === null ? 'acceptance ' : `acceptance of an earlier commit (round ${v.stale.round}): `
+  if (v.gone) return `${lead}${v.stale === null ? 'results ' : ''}removed after thirty days`
   const n = v.cases.length
   if (n === 0)
-    return v.unreadable.length > 0
-      ? `${v.unreadable.length} result${v.unreadable.length === 1 ? '' : 's'} could not be read`
-      : v.running
-        ? 'acceptance running, nothing written yet'
-        : 'no result written'
-  const bad = v.cases.filter((c) => c.status !== 'passed')
-  const okCount = n - bad.length
+    return v.stale === null
+      ? v.unreadable.length > 0
+        ? `${v.unreadable.length} result${v.unreadable.length === 1 ? '' : 's'} could not be read`
+        : v.running
+          ? 'acceptance running, nothing written yet'
+          : 'no result written'
+      : `${lead}${v.unreadable.length > 0 ? `${v.unreadable.length} could not be read` : 'no result written'}`
+  const bad = [...v.cases.filter((c) => c.status !== 'passed'), ...v.earlierRed]
+  const okCount = v.cases.filter((c) => c.status === 'passed').length
   const first = bad[0]
   const where = first?.line == null ? '' : ` at line ${first.failed?.line ?? first.line}`
   const unread = v.unreadable.length > 0 ? ` · ${v.unreadable.length} unreadable` : ''
-  return bad.length === 0
-    ? `acceptance ${okCount} of ${n} passed${unread}`
-    : `acceptance ${okCount} of ${n} passed · ${first!.name}${first!.status === 'broken' ? ' could not run' : ' red'}${where}${unread}`
+  if (first === undefined) return `${lead}${okCount} of ${n} passed${unread}`
+  const how = first.earlier !== null ? ' red on the first run' : first.status === 'broken' ? ' could not run' : ' red'
+  return `${lead}${okCount} of ${n} passed · ${first.name}${how}${where}${unread}`
 }

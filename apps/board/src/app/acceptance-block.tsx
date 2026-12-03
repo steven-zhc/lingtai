@@ -19,13 +19,13 @@ function UseCase({ c, n }: { c: AcceptanceCase; n: number }) {
       <summary>
         <span className="uc">UC{n}</span> {c.name}
         <span className="line">
-          {broken ? ' could not run' : ' red'}
+          {c.earlier !== null ? ' red on the first run, not on the rerun' : broken ? ' could not run' : ' red'}
           {f?.line != null ? ` at line ${f.line}` : ''}
         </span>
       </summary>
       {f === null ? (
         c.message === null ? null : (
-          <p className="no">{c.message}</p>
+          <p className={broken ? 'hold' : 'no'}>{c.message}</p>
         )
       ) : (
         <div className="ucbody">
@@ -48,16 +48,22 @@ function UseCase({ c, n }: { c: AcceptanceCase; n: number }) {
           {c.trace === null ? null : <a href={`/trace/index.html?trace=${encodeURIComponent(c.trace)}`}>trace ↗</a>}
         </div>
       )}
-      {c.looks.length === 0 ? null : (
-        <details className="look">
-          <summary>with an observation</summary>
-          {c.looks.map((l) => (
-            <p key={l.line ?? l.name} className="muted">
-              <code>{l.name}</code> — {l.look?.verdict}: {l.look?.reason}
-            </p>
-          ))}
-        </details>
-      )}
+      <Looks c={c} />
+    </details>
+  )
+}
+
+/** A `look:` observation, opened with its verdict and reason: a use case's own, passed or not, and never in `--fail`. */
+function Looks({ c, label = 'with an observation' }: { c: AcceptanceCase; label?: string }) {
+  if (c.looks.length === 0) return null
+  return (
+    <details className="look">
+      <summary>{label}</summary>
+      {c.looks.map((l) => (
+        <p key={l.line ?? l.name} className="muted">
+          <code>{l.name}</code> — {l.look?.verdict}: {l.look?.reason}
+        </p>
+      ))}
     </details>
   )
 }
@@ -71,7 +77,13 @@ export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null
       </div>
     )
   const order = view.cases.map((c, i) => ({ c, n: i + 1 }))
-  const bad = order.filter(({ c }) => c.status !== 'passed')
+  const bad = [
+    ...order.filter(({ c }) => c.status !== 'passed'),
+    ...view.earlierRed.map((c, i) => ({
+      c,
+      n: order.find((o) => o.c.name === c.name)?.n ?? view.cases.length + i + 1,
+    })),
+  ]
   const good = order.filter(({ c }) => c.status === 'passed')
   return (
     <div className="acc">
@@ -88,9 +100,19 @@ export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null
         )}
         {view.keptUntil === null ? '' : ` · kept until ${when(view.keptUntil)}`}
       </p>
+      {view.stale === null ? null : (
+        <p className="muted">
+          These results are of round {view.stale.round}, an earlier commit than this round ({view.stale.current}): this
+          commit's build has not written any yet.
+        </p>
+      )}
+      {view.gone && view.cases.length > 0 ? (
+        <p className="muted">The use cases below are read from the refusal's text; the results are gone.</p>
+      ) : null}
       {view.unreadable.map((u) => (
         <p key={u.file} className="no">
-          1 result could not be read: <code>{u.file}</code> — {u.why}
+          1 result could not be read{view.running ? ' yet (the run is still writing it)' : ''}: <code>{u.file}</code> —{' '}
+          {u.why}
         </p>
       ))}
       {problem ? <p className="no">{problem}</p> : null}
@@ -104,11 +126,14 @@ export function AcceptanceBlock({ view, problem }: { view: AcceptanceView | null
             {good.length === view.cases.length ? '' : ` of ${view.cases.length}`}
           </summary>
           {good.map(({ c, n }) => (
-            <p key={`${c.line}-${c.name}`}>
-              <span className="uc">UC{n}</span> {c.name}
-              {c.checks > 0 ? ` · ${c.checksPassed} of ${c.checks} checks` : ''}
-              {c.looks.length > 0 ? ' · with an observation' : ''}
-            </p>
+            <div key={`${c.line}-${c.name}`}>
+              <p>
+                <span className="uc">UC{n}</span> {c.name}
+                {c.checks > 0 ? ` · ${c.checksPassed} of ${c.checks} checks` : ''}
+                {c.looks.length > 0 ? ' · with an observation' : ''}
+              </p>
+              <Looks c={c} label="the observation" />
+            </div>
           ))}
         </details>
       )}

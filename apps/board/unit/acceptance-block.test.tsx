@@ -1,8 +1,10 @@
+import { evidenceOfRed } from '@lingtai/domain'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
 import { StepRows } from '../src/app/evidence.tsx'
 import { readAcceptance } from '../src/lib/acceptance-read.ts'
+import { acceptanceLine } from '../src/lib/acceptance-view.ts'
 import type { VerifyIo } from '../src/lib/verify-files.ts'
 
 const RUN = 'pass-0123abcd-0123-4abc-8def-0123456789ab'
@@ -123,6 +125,8 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [ev(1, 0.25), ev(1, 0.5)],
       running: false,
+      currentRound: 1,
+      evidence: null,
     })
     expect(view?.cases).toHaveLength(12)
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
@@ -149,28 +153,65 @@ describe('the build row with acceptance results', () => {
   })
 
   it('says the directory is gone, with no links and no thumbnail, when the log shows it existed', async () => {
-    const view = await readAcceptance(fake({ h: { runs: {} } }), { runId: RUN, events: [ev(2, 1)], running: false })
+    const view = await readAcceptance(fake({ h: { runs: {} } }), {
+      runId: RUN,
+      events: [ev(2, 1)],
+      running: false,
+      currentRound: 1,
+      evidence: null,
+    })
     expect(view?.gone).toBe(true)
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
     expect(html).toContain('acceptance results removed after thirty days')
     expect(html).not.toContain('<img')
     expect(html).not.toContain('allure-results.zip')
-    expect(await readAcceptance(fake({ h: { runs: {} } }), { runId: RUN, events: [], running: false })).toBeNull()
+    expect(
+      await readAcceptance(fake({ h: { runs: {} } }), {
+        runId: RUN,
+        events: [],
+        running: false,
+        currentRound: 1,
+        evidence: null,
+      }),
+    ).toBeNull()
   })
 
   it('names an unparsable result and never draws 0 of 0', async () => {
     const files = { 'torn-result.json': enc('{"name": "UC1", "sta') }
-    const done = await readAcceptance(fake(tree({ '1-1': files })), { runId: RUN, events: [], running: false })
+    const done = await readAcceptance(fake(tree({ '1-1': files })), {
+      runId: RUN,
+      events: [],
+      running: false,
+      currentRound: 1,
+      evidence: null,
+    })
     expect(done?.unreadable.map((u) => u.file)).toEqual(['torn-result.json'])
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={done} />)
     expect(html).toContain('1 result could not be read: <code>torn-result.json</code>')
     expect(html).not.toContain('0 of 0')
-    // While the step runs it may be half written: skipped, and said nowhere.
-    const live = await readAcceptance(fake(tree({ '1-1': files })), { runId: RUN, events: [], running: true })
-    expect(live?.unreadable).toEqual([])
+    // While the step runs it may be half written: still said by name, and said to be still being written.
+    const live = await readAcceptance(fake(tree({ '1-1': files })), {
+      runId: RUN,
+      events: [],
+      running: true,
+      currentRound: 1,
+      evidence: null,
+    })
+    expect(live?.unreadable.map((u) => u.file)).toEqual(['torn-result.json'])
+    expect(
+      renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={live} />),
+    ).toContain('could not be read yet (the run is still writing it)')
+    // One complete result beside one torn one is never 'N of N passed' alone.
+    const mixed = await readAcceptance(
+      fake(tree({ '1-1': { ...files, 'a-result.json': result('UC1', 3, 'passed') } })),
+      { runId: RUN, events: [], running: true, currentRound: 1, evidence: null },
+    )
+    expect(mixed?.cases).toHaveLength(1)
+    expect(mixed?.unreadable).toHaveLength(1)
+    expect(acceptanceLine(mixed!)).toBe('acceptance 1 of 1 passed · 1 unreadable')
   })
 
-  it('draws only the newest execution: an earlier torn directory is not a result of its own', async () => {
+  it('says an earlier execution’s torn result by its directory, and never as a result of its own', async () => {
     const view = await readAcceptance(
       fake(
         tree({
@@ -178,12 +219,165 @@ describe('the build row with acceptance results', () => {
           '1-2': { 'a-result.json': result('UC1', 3, 'passed') },
         }),
       ),
-      { runId: RUN, events: [], running: false },
+      { runId: RUN, events: [], running: false, currentRound: 1, evidence: null },
     )
     expect(view?.round).toBe('1-2')
     expect(view?.executions).toBe(2)
-    expect(view?.unreadable).toEqual([])
+    expect(view?.unreadable.map((u) => u.file)).toEqual(['1-1/torn-result.json'])
     expect(view?.cases.map((c) => c.name)).toEqual(['UC1'])
+  })
+
+  it('keeps a use case that failed on the first run and passed on the rerun, with its own screenshot and trace', async () => {
+    const red = result(
+      'UC1',
+      3,
+      'failed',
+      [
+        step('check: x = "y"', 4, 'failed', {
+          statusDetails: { message: 'got "z"' },
+          attachments: [{ name: 'screenshot', source: 'shot-attachment.png' }],
+        }),
+      ],
+      [{ name: 'trace.zip', source: 'tr-attachment.zip' }],
+    )
+    const view = await readAcceptance(
+      fake(
+        tree({
+          '1-1': { 'a-result.json': red, 'shot-attachment.png': new Uint8Array([1]) },
+          '1-2': { 'a-result.json': result('UC1', 3, 'passed') },
+        }),
+      ),
+      { runId: RUN, events: [], running: false, currentRound: 1, evidence: null },
+    )
+    expect(view?.earlierRed.map((c) => [c.name, c.earlier])).toEqual([['UC1', '1-1']])
+    const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+    expect(html).toContain('red on the first run, not on the rerun at line 4')
+    expect(html).toContain(`/api/verify/${RUN}/1-1/shot-attachment.png`)
+    expect(html).toContain('acceptance 1 of 1 passed · UC1 red on the first run at line 4')
+  })
+
+  it('does not present an earlier fix round’s results as this commit’s', async () => {
+    const files = { 'a-result.json': result('UC1', 3, 'passed') }
+    const view = await readAcceptance(fake(tree({ '1-1': files })), {
+      runId: RUN,
+      events: [],
+      running: false,
+      currentRound: 2,
+      evidence: null,
+    })
+    expect(view?.stale).toEqual({ round: 1, current: 2 })
+    const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+    expect(html).toContain('acceptance of an earlier commit (round 1): 1 of 1 passed')
+    expect(html).not.toContain('acceptance 1 of 1 passed')
+    expect(html).toContain('These results are of round 1, an earlier commit than this round (2)')
+    const now = await readAcceptance(fake(tree({ '2-1': files })), {
+      runId: RUN,
+      events: [],
+      running: false,
+      currentRound: 2,
+      evidence: null,
+    })
+    expect(now?.stale).toBeNull()
+  })
+
+  it('draws the use case lines from the refusal’s text when the directory is gone', async () => {
+    const evidence = evidenceOfRed(
+      'x.uc',
+      [
+        {
+          name: 'UC12 fails',
+          line: 130,
+          message: null,
+          steps: [
+            {
+              line: 132,
+              name: 'check: the title = "Merged"',
+              status: 'failed',
+              message: 'got "Open"',
+              screenshot: '/x.png',
+            },
+          ],
+        },
+      ],
+      false,
+    )
+    const view = await readAcceptance(fake({ h: { runs: {} } }), {
+      runId: RUN,
+      events: [ev(2, 1)],
+      running: false,
+      currentRound: 2,
+      evidence,
+    })
+    expect(view?.gone).toBe(true)
+    expect(view?.cases.map((c) => [c.name, c.failed?.line, c.failed?.message])).toEqual([
+      ['UC12 fails', 132, 'got "Open"'],
+    ])
+    const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+    expect(html).toContain('UC12 fails')
+    expect(html).toContain('at line 132')
+    expect(html).toContain('got &quot;Open&quot;')
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain('allure-results.zip')
+    // A directory without allure-results is gone too, and reads the same text.
+    const bare = fake({ h: { runs: { proj: { [RUN]: { verify: { '2-1': {} } } } } } })
+    const noResults = await readAcceptance(bare, {
+      runId: RUN,
+      events: [ev(2, 1)],
+      running: false,
+      currentRound: 2,
+      evidence,
+    })
+    expect(noResults?.cases).toHaveLength(1)
+  })
+
+  it('opens a passed use case’s observation with its verdict and reason', async () => {
+    const files = {
+      'p-result.json': result('UC1', 3, 'passed', [
+        step('look: the card', 4, 'passed', {
+          attachments: [
+            { name: 'verdict', source: 'v-attachment.txt' },
+            { name: 'reason', source: 'r-attachment.txt' },
+          ],
+        }),
+      ]),
+      'v-attachment.txt': enc('NO'),
+      'r-attachment.txt': enc('the card is blank'),
+    }
+    const view = await readAcceptance(fake(tree({ '1-1': files })), {
+      runId: RUN,
+      events: [],
+      running: false,
+      currentRound: 1,
+      evidence: null,
+    })
+    const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+    expect(html).toMatch(/<details class="passed">.*<details class="look"><summary>the observation<\/summary>/)
+    expect(html).toContain('NO: the card is blank')
+  })
+
+  it('says a broken use case with no failed step in the refusal style, never the failure colour', async () => {
+    const files = {
+      'b-result.json': enc(
+        JSON.stringify({
+          name: 'UC1',
+          status: 'broken',
+          start: 1,
+          stop: 2,
+          statusDetails: { message: 'the browser never started' },
+          steps: [],
+        }),
+      ),
+    }
+    const view = await readAcceptance(fake(tree({ '1-1': files })), {
+      runId: RUN,
+      events: [],
+      running: false,
+      currentRound: 1,
+      evidence: null,
+    })
+    const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
+    expect(html).toContain('<p class="hold">the browser never started</p>')
+    expect(html).not.toContain('<p class="no">the browser never started</p>')
   })
 
   it('reads a result written before #1651, which has no line or element', async () => {
@@ -200,6 +394,8 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [],
       running: false,
+      currentRound: 1,
+      evidence: null,
     })
     expect(view?.cases[0]?.failed).toMatchObject({ line: null, readFrom: null, message: 'got "z"' })
   })
@@ -218,7 +414,13 @@ describe('the build row with acceptance results', () => {
       'v-attachment.txt': enc('NO'),
       'r-attachment.txt': enc('the card is blank'),
     }
-    const view = await readAcceptance(fake(tree({ '1-1': files })), { runId: RUN, events: [], running: false })
+    const view = await readAcceptance(fake(tree({ '1-1': files })), {
+      runId: RUN,
+      events: [],
+      running: false,
+      currentRound: 1,
+      evidence: null,
+    })
     const html = renderToStaticMarkup(<StepRows verdicts={verdict as never} progress={progress} acceptance={view} />)
     expect(html).toContain('<details class="ucx hold" open="">')
     expect(html).not.toContain('ucx red')

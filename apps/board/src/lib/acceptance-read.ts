@@ -1,6 +1,13 @@
 import { join } from 'node:path'
 
-import { lastAcceptanceRound, spentIn, VERIFY_KEEP_MS, VERIFY_NAME, VERIFY_ROUND } from '@lingtai/domain'
+import {
+  lastAcceptanceRound,
+  readEvidenceOfRed,
+  spentIn,
+  VERIFY_KEEP_MS,
+  VERIFY_NAME,
+  VERIFY_ROUND,
+} from '@lingtai/domain'
 
 import {
   type AcceptanceCase,
@@ -65,7 +72,7 @@ interface Execution {
 }
 
 /** One `<round>-<k>/allure-results/`: every regular file read once, and each result parsed against this directory's own. */
-async function readExecution(io: VerifyIo, dir: string, running: boolean, route: string): Promise<Execution | null> {
+async function readExecution(io: VerifyIo, dir: string, route: string): Promise<Execution | null> {
   const results = join(dir, 'allure-results')
   const st = await orNull(() => io.lstat(results))
   if (st === null || !st.isDirectory()) return null
@@ -95,20 +102,57 @@ async function readExecution(io: VerifyIo, dir: string, running: boolean, route:
       (source) => texts.get(source) ?? null,
       (source) => (VERIFY_NAME.test(source) ? `${route}/${source}` : null),
     )
-    // A file that does not parse while its step is running may be half written: it is skipped, and the next refresh
-    // reads it. Otherwise it is said by name.
-    if (parsed.ok) cases.push({ ...parsed.value, sameAsBefore: false })
-    else if (!running) unreadable.push({ file, why: parsed.why })
+    // A file that does not parse is said by name whether or not the step is still running: while it runs the file may
+    // be half written, and the view says so (`running`), but a result is never left out of what is reported.
+    if (parsed.ok) cases.push({ ...parsed.value, sameAsBefore: false, earlier: null })
+    else unreadable.push({ file, why: parsed.why })
   }
   return { cases: inScriptOrder(cases), unreadable, newest }
 }
 
+/** The use cases the refusal's text names, read back: what a page can still say once the results are gone. */
+function casesOfEvidence(text: string | null): AcceptanceCase[] {
+  const byCase = new Map<string, AcceptanceCase>()
+  for (const l of text === null ? [] : readEvidenceOfRed(text)) {
+    const key = `${l.useCaseLine}-${l.useCase}`
+    if (byCase.has(key)) continue
+    const own = l.step === l.useCase && l.stepLine === l.useCaseLine
+    byCase.set(key, {
+      name: l.useCase,
+      line: l.useCaseLine,
+      status: 'failed',
+      message: own ? l.message : null,
+      start: 0,
+      stop: 0,
+      checks: 0,
+      checksPassed: 0,
+      failed: own
+        ? null
+        : {
+            name: l.step,
+            status: 'failed',
+            message: l.message,
+            line: l.stepLine,
+            readFrom: null,
+            screenshot: null,
+            look: null,
+          },
+      looks: [],
+      trace: null,
+      sameAsBefore: false,
+      earlier: null,
+    })
+  }
+  return inScriptOrder([...byCase.values()])
+}
+
 /**
- * The newest execution of the attempt's highest round, as the block draws it.
+ * The newest execution of the attempt's highest round, as the block draws it, and the failures of its earlier
+ * executions that the newest does not repeat (a red first run whose rerun passed is still what the refusal rests on).
  *
- * Only that directory is drawn. Its earlier siblings are the same round's other executions (the automatic rerun of
- * §17, or another environment's), counted in `execution` and compared only to say a failure was the same both times:
- * an earlier directory is never rendered as a result of its own, so an unreadable one cannot appear as `0 of 0`.
+ * Every unparsable result of every execution is said by name, and never drawn as `0 of 0`. Results of a round below
+ * `currentRound` are of an earlier commit and carry `stale`. Where the directory is gone, the use cases come from the
+ * refusal's text (`evidence`, the current build verdict's) where it has them.
  *
  * Null when the attempt never ran acceptance; `gone` when the log shows it did and the directory is absent.
  */
@@ -119,8 +163,31 @@ export async function readAcceptance(
     events: readonly { type: string; data: unknown }[]
     /** Whether the `build` step is running now. */
     running: boolean
+    /** The fix round the attempt is in now: results of a lower round are of an earlier commit. */
+    currentRound: number
+    /** The current build verdict's evidence, which holds the refusal's use case lines; null where there is none. */
+    evidence: string | null
   },
 ): Promise<AcceptanceView | null> {
+  const staleOf = (round: number): AcceptanceView['stale'] =>
+    round < input.currentRound ? { round, current: input.currentRound } : null
+  const goneView = (round: number, executions: number): AcceptanceView => {
+    const stale = staleOf(round)
+    return {
+      round: `${round}`,
+      executions,
+      cases: stale === null ? casesOfEvidence(input.evidence) : [],
+      earlierRed: [],
+      unreadable: [],
+      running: input.running,
+      durationMs: null,
+      costUsd: spentIn(input.events, round),
+      keptUntil: null,
+      zip: null,
+      gone: true,
+      stale,
+    }
+  }
   const verify = await verifyDirOf(io, input.runId)
   const dirs = verify === null ? [] : ((await dirNames(io, verify)) ?? [])
   const rounds = dirs
@@ -131,44 +198,52 @@ export async function readAcceptance(
     })
   if (rounds.length === 0) {
     const last = lastAcceptanceRound(input.events)
-    if (last === null) return null
-    return {
-      round: `${last}`,
-      executions: 0,
-      cases: [],
-      unreadable: [],
-      running: input.running,
-      durationMs: null,
-      costUsd: spentIn(input.events, last),
-      keptUntil: null,
-      zip: null,
-      gone: true,
-    }
+    if (last === null) return casesOfEvidence(input.evidence).length === 0 ? null : goneView(input.currentRound, 0)
+    return goneView(last, 0)
   }
   const top = Math.max(...rounds.map((x) => x.r))
   const mine = rounds.filter((x) => x.r === top).sort((a, b) => a.k - b.k)
   const latest = mine[mine.length - 1]!
-  const route = `/api/verify/${input.runId}/${latest.name}`
-  const now = await readExecution(io, join(verify!, latest.name), input.running, route)
-  const before =
-    mine.length > 1 ? await readExecution(io, join(verify!, mine[mine.length - 2]!.name), true, route) : null
-  const cases = (now?.cases ?? []).map((c) => ({
+  const routeOf = (name: string) => `/api/verify/${input.runId}/${name}`
+  const route = routeOf(latest.name)
+  const now = await readExecution(io, join(verify!, latest.name), route)
+  const earlier: { name: string; ex: Execution }[] = []
+  for (const e of mine.slice(0, -1)) {
+    const ex = await readExecution(io, join(verify!, e.name), routeOf(e.name))
+    if (ex !== null) earlier.push({ name: e.name, ex })
+  }
+  if (now === null) return goneView(top, mine.length)
+  const before = earlier[earlier.length - 1]?.ex ?? null
+  const cases = now.cases.map((c) => ({
     ...c,
     sameAsBefore: sameFailure(
       c,
       before?.cases.find((b) => b.name === c.name),
     ),
   }))
+  // A use case red in an earlier execution and not red in the newest: the newest's own line (red) already says the rest.
+  const stillRed = new Set(cases.filter((c) => c.status !== 'passed').map((c) => c.name))
+  const lost = new Map<string, AcceptanceCase>()
+  for (const { name, ex } of earlier)
+    for (const c of ex.cases)
+      if (c.status === 'failed' || c.status === 'broken') {
+        if (!stillRed.has(c.name)) lost.set(c.name, { ...c, earlier: name })
+      } else lost.delete(c.name)
   return {
     round: latest.name,
     executions: mine.length,
     cases,
-    unreadable: now?.unreadable ?? [],
+    earlierRed: inScriptOrder([...lost.values()]),
+    unreadable: [
+      ...earlier.flatMap(({ name, ex }) => ex.unreadable.map((u) => ({ ...u, file: `${name}/${u.file}` }))),
+      ...now.unreadable,
+    ],
     running: input.running,
     durationMs: spanOf(cases),
     costUsd: spentIn(input.events, top),
-    keptUntil: now === null || now.newest === 0 ? null : now.newest + VERIFY_KEEP_MS,
-    zip: now === null ? null : `${route}/allure-results.zip`,
-    gone: now === null,
+    keptUntil: now.newest === 0 ? null : now.newest + VERIFY_KEEP_MS,
+    zip: `${route}/allure-results.zip`,
+    gone: false,
+    stale: staleOf(top),
   }
 }
