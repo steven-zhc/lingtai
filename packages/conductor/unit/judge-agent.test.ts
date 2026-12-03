@@ -103,12 +103,15 @@ describe('what a runtime judge is asked', () => {
 })
 
 describe('what it answered', () => {
+  const OFFER = ['implement', 'claim', 'waiting'] as const
   /** The ordinary case: one fenced object, and the reason travels with it. */
   it('reads a fenced answer', () => {
-    expect(chosenIn('Having read them:\n\n```json\n{"next": "claim", "why": "the seam is wrong"}\n```')).toEqual({
-      next: 'claim',
-      why: 'the seam is wrong',
-    })
+    expect(chosenIn('Having read them:\n\n```json\n{"next": "claim", "why": "the seam is wrong"}\n```', OFFER)).toEqual(
+      {
+        next: 'claim',
+        why: 'the seam is wrong',
+      },
+    )
   })
 
   /**
@@ -123,7 +126,7 @@ describe('what it answered', () => {
       'The finding cites `StepPassed` = `{ending:"passed"}`, which is right.\n\n' +
       '{"next": "implement", "why": "two lines, and the shape is right"}'
 
-    expect(chosenIn(said)).toEqual({ next: 'implement', why: 'two lines, and the shape is right' })
+    expect(chosenIn(said, OFFER)).toEqual({ next: 'implement', why: 'two lines, and the shape is right' })
   })
 
   /**
@@ -136,11 +139,33 @@ describe('what it answered', () => {
    * — sending somebody to look for a broken model instead of a number they can
    * raise.
    */
-  it('returns a destination that was not on offer, so the refusal can name it', () => {
-    expect(chosenIn('{"next": "merge", "why": "just land it"}')).toEqual({
-      next: 'merge',
+  it('returns a destination that was not on offer as refused, so the refusal can name it', () => {
+    expect(chosenIn('{"next": "merge", "why": "just land it"}', OFFER)).toEqual({
+      refused: 'merge',
       why: 'just land it',
     })
+  })
+
+  /** #1672: `structured` is read before, and instead of, the text. */
+  it('reads structured in the offer though the text is broken', () => {
+    expect(chosenIn('not json', OFFER, { next: 'claim', why: 'the seam' })).toEqual({ next: 'claim', why: 'the seam' })
+  })
+
+  it('refuses a structured next outside the offer', () => {
+    expect(chosenIn(null, OFFER, { next: 'merge', why: 'land it' })).toEqual({ refused: 'merge', why: 'land it' })
+  })
+
+  it('does not fall back to the text when structured fails the parse', () => {
+    expect(chosenIn('{"next": "claim", "why": "ok"}', OFFER, { nope: 1 })).toBeNull()
+  })
+
+  /** `JudgeRoute` is strict: an extra key is not read. Do not "fix" this with `.passthrough()`. */
+  it('does not read an answer with an extra key', () => {
+    expect(chosenIn('{"next": "implement", "why": "x", "confidence": "high"}', OFFER)).toBeNull()
+  })
+
+  it('fills a blank structured why', () => {
+    expect(chosenIn(null, OFFER, { next: 'waiting', why: '' })).toEqual({ next: 'waiting', why: 'it gave no reason' })
   })
 
   /**
@@ -150,19 +175,19 @@ describe('what it answered', () => {
    * the card rather than filing it as a choice somebody made.
    */
   it('answers nothing for an answer that names no destination', () => {
-    expect(chosenIn(null)).toBeNull()
-    expect(chosenIn('')).toBeNull()
-    expect(chosenIn('I think they should probably start over, honestly.')).toBeNull()
+    expect(chosenIn(null, OFFER)).toBeNull()
+    expect(chosenIn('', OFFER)).toBeNull()
+    expect(chosenIn('I think they should probably start over, honestly.', OFFER)).toBeNull()
     // A readable object naming something that is not a step at all.
-    expect(chosenIn('{"next": "start-over", "why": "the approach"}')).toBeNull()
+    expect(chosenIn('{"next": "start-over", "why": "the approach"}', OFFER)).toBeNull()
     // And a truncated answer parses at no position, which stays a refusal.
-    expect(chosenIn('{"next": "claim", "why": "the sea')).toBeNull()
+    expect(chosenIn('{"next": "claim", "why": "the sea', OFFER)).toBeNull()
   })
 
   /** A choice with no reason is still a choice, and the card still gets a sentence. */
   it('keeps a destination whose reason is missing', () => {
-    expect(chosenIn('{"next": "waiting"}')).toEqual({ next: 'waiting', why: 'it gave no reason' })
-    expect(chosenIn('{"next": "waiting", "why": "   "}')).toEqual({
+    expect(chosenIn('{"next": "waiting"}', OFFER)).toEqual({ next: 'waiting', why: 'it gave no reason' })
+    expect(chosenIn('{"next": "waiting", "why": "   "}', OFFER)).toEqual({
       next: 'waiting',
       why: 'it gave no reason',
     })

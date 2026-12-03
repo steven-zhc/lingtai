@@ -99,6 +99,7 @@ import { scriptCheckOf, withScriptCheck, type ScriptCheck } from '@lingtai/domai
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
   JUDGE_ANSWER_JSON_SCHEMA,
+  judgeRouteJsonSchemaFor,
   continuationOf,
   grantCriterion,
   answerStepOf,
@@ -3843,8 +3844,12 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               prompt: judgePromptText,
               ...(declared.model === undefined ? {} : { model: declared.model }),
               // #1671: where the runtime enforces a schema, the findings judge answers under one.
-              ...(on.when === 'findings' && dispatched.capabilities.acceptsOutputSchema === true
-                ? { outputSchema: JUDGE_ANSWER_JSON_SCHEMA }
+              // #1672: and every other judge under the route schema for its own offer.
+              ...(dispatched.capabilities.acceptsOutputSchema === true
+                ? {
+                    outputSchema:
+                      on.when === 'findings' ? JUDGE_ANSWER_JSON_SCHEMA : judgeRouteJsonSchemaFor(on.offering),
+                  }
                 : {}),
               settingsPath: settings.success,
               log: taggedTrace(runLog, `judge:${on.when}`),
@@ -3944,7 +3949,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               },
             }
           }
-          const chose = chosenIn(outcome.text)
+          const chose = chosenIn(outcome.text, on.offering, outcome.structured)
           if (chose === null) {
             // `#462`: a judge's own unreadable answer is `Judged.unreadable`
             // now, not reduced into `held`'s `next: 'waiting'` — it becomes
@@ -3956,13 +3961,14 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 named,
                 raw:
                   `the "${named}" judge's answer was not readable as one of the steps it was offered ` +
-                  `(${spent}):\n${(outcome.text ?? '').slice(0, 2_000)}`,
+                  `(${spent}):\n${(outcome.structured !== undefined ? (JSON.stringify(outcome.structured) ?? '') : (outcome.text ?? '')).slice(0, 2_000)}`,
               },
             }
           }
-          // Held to the offer by `judged` in `attempt-steps.ts` and never here — a
-          // destination the set did not contain is refused by name there, with the
-          // ceiling that took it away, which is the one place that knows both.
+          // `chosenIn` classifies the answer; `judged` in `attempt-steps.ts` still says why a `refused` one was
+          // refused — by name, with the ceiling that took it away, which is the one place that knows both.
+          if ('refused' in chose)
+            return { next: chose.refused, named, why: `the "${named}" judge: ${chose.why} (${spent})` }
           return { next: chose.next, named, why: `the "${named}" judge: ${chose.why} (${spent})` }
         })
 
