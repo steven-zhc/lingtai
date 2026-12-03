@@ -2777,17 +2777,14 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
       runId: run.runId,
       events: attemptEvents,
       running: run.progress?.steps.find((p) => p.step === 'build')?.state === 'running',
-      // Whose commit the results are is the verify action's own verdict `onSha` against the head, never a round
-      // number: a verify that has not ended on this head wrote nothing for it, unless it is running now at that round.
-      onThisCommit: (round) =>
+      // Whose commit the results are is the commit the directory recorded against the build verdicts, never a round
+      // number: a verify verdict alone proves nothing about a directory it may not have written.
+      onThisCommit: (resultsSha) =>
         onThisCommit({
           verdicts: Object.values(state?.steps ?? {}),
           headSha: state?.headSha ?? null,
-          runningRound:
-            run.progress?.steps.find((p) => p.step === 'build')?.state === 'running'
-              ? (state?.step?.round ?? null)
-              : null,
-          round,
+          running: run.progress?.steps.find((p) => p.step === 'build')?.state === 'running',
+          resultsSha,
         }),
       // The refusal's text, from the build verdicts about this head only: an earlier commit's is not this one's.
       evidence:

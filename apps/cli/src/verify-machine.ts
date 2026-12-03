@@ -8,6 +8,7 @@
  * fails: whatever stops a run from being read — the browser, the environment, a write — is `EnvironmentFailed`.
  * An abort or a drain is `Interrupted`, which the action turns into an interruption and never a verdict.
  */
+import { execFile } from 'node:child_process'
 import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 
@@ -152,6 +153,17 @@ export const makeVerifyMachine =
           return locked(`the run was stopped unfinished: the project is locked — ${lockedAtStart}`)
         const dir = yield* claimDir(request.runDir, request.round)
         const results = yield* prepareResultsDir(dir)
+        // Whose commit these results are (#1651): the board compares it with the commit its verdicts are about, because
+        // a verdict can exist without this directory (the script unreadable) and a head can move without a round.
+        yield* Effect.tryPromise({
+          try: () =>
+            new Promise<string>((done, fail) =>
+              execFile('git', ['rev-parse', 'HEAD'], { cwd: request.worktree }, (err, out) =>
+                err === null ? done(out.trim()) : fail(err),
+              ),
+            ).then((sha) => writeFile(join(dir, 'commit'), `${sha}\n`)),
+          catch: asError,
+        }).pipe(Effect.ignore)
         const abort = new AbortController()
         const onAbort = (): void => abort.abort()
         request.signal?.addEventListener('abort', onAbort, { once: true })

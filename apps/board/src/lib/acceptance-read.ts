@@ -164,17 +164,18 @@ export async function readAcceptance(
     /** Whether the `build` step is running now. */
     running: boolean
     /**
-     * Whether a round's results were written for the commit the attempt is on now. It is the commit that settles it
-     * and never the round number: a fix round's number is not its execution round (a person's rounds are added back),
-     * and a clean base merge changes the head without spending a round.
+     * Whether results written at a commit are the attempt's now: `sha` is the commit the results directory recorded
+     * (`commit`), null where it recorded none, and undefined where there is no directory to ask. It is the commit that
+     * settles it and never the round number, which a person's rounds and a clean base merge each move apart from the head.
      */
-    onThisCommit: (round: number) => boolean
+    onThisCommit: (sha: string | null | undefined) => boolean
     /** The current build verdict's evidence, which holds the refusal's use case lines; null where there is none. */
     evidence: string | null
   },
 ): Promise<AcceptanceView | null> {
-  const staleOf = (round: number): AcceptanceView['stale'] => (input.onThisCommit(round) ? null : { round })
-  const goneView = (round: number, executions: number, stale = staleOf(round)): AcceptanceView => {
+  const staleOf = (round: number, sha: string | null | undefined): AcceptanceView['stale'] =>
+    input.onThisCommit(sha) ? null : { round }
+  const goneView = (round: number, executions: number, stale = staleOf(round, undefined)): AcceptanceView => {
     return {
       round: `${round}`,
       executions,
@@ -216,6 +217,9 @@ export async function readAcceptance(
     if (ex !== null) earlier.push({ name: e.name, ex })
   }
   if (now === null) return goneView(top, mine.length)
+  // The commit the newest execution wrote its results at; a directory that recorded none is of an unknown commit.
+  const recorded = await orNull(() => io.readFile(join(verify!, latest.name, 'commit')))
+  const sha = recorded === null ? null : decode(recorded).trim() || null
   const before = earlier[earlier.length - 1]?.ex ?? null
   const cases = now.cases.map((c) => ({
     ...c,
@@ -247,6 +251,6 @@ export async function readAcceptance(
     keptUntil: now.newest === 0 ? null : now.newest + VERIFY_KEEP_MS,
     zip: `${route}/allure-results.zip`,
     gone: false,
-    stale: staleOf(top),
+    stale: staleOf(top, sha),
   }
 }

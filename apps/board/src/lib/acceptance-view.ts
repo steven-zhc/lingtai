@@ -202,18 +202,31 @@ export function acceptanceLine(v: AcceptanceView): string {
 }
 
 /**
- * Whether a round's acceptance results were written for the commit the attempt is on: the `verify` action's own
- * verdict is about that head (`onSha`), or the build is running now at that round. The commit settles it and never the
- * round number, which a person's rounds and a clean base merge each move apart from the head.
+ * Whether acceptance results written at `resultsSha` are the attempt's now. The `verify` action's verdict being about
+ * the head is not enough: that verdict may have been made without writing a directory (the script unreadable), and
+ * the head may have moved (a clean base merge) without the reducer's `headSha` knowing. So the results' own recorded
+ * commit must be the one a verify verdict is about, and no `build` verdict may be about a different commit.
+ *
+ * `resultsSha` is null for a directory that recorded none (never this commit's), and undefined where there is no
+ * directory, which only the verdict can speak for.
  */
 export function onThisCommit(input: {
-  verdicts: readonly { plugin?: string; onSha: string }[]
+  verdicts: readonly { step?: string; plugin?: string; onSha: string }[]
   headSha: string | null
-  /** The round the running `build` step is on, null where it is not running. */
-  runningRound: number | null
-  round: number
+  /** Whether the `build` step is running now. */
+  running: boolean
+  resultsSha: string | null | undefined
 }): boolean {
-  if (input.verdicts.some((v) => v.plugin === 'verify' && (input.headSha === null || v.onSha === input.headSha)))
-    return true
-  return input.runningRound !== null && input.runningRound === input.round
+  const build = input.verdicts.filter((v) => v.step === undefined || v.step.startsWith('build:'))
+  const verified = (sha: string): boolean => build.some((v) => v.plugin === 'verify' && v.onSha === sha)
+  const agree = (sha: string): boolean => build.every((v) => v.onSha === sha)
+  if (input.resultsSha === null) return false
+  if (input.resultsSha === undefined) return input.headSha !== null && verified(input.headSha) && agree(input.headSha)
+  // Running now: what the run has written so far is this commit's if the verdicts it has made are about the same one.
+  if (input.running) return build.every((v) => v.plugin === 'verify' || v.onSha === input.resultsSha)
+  return (
+    (input.headSha === null || input.headSha === input.resultsSha) &&
+    verified(input.resultsSha) &&
+    agree(input.resultsSha)
+  )
 }

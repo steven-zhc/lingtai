@@ -75,7 +75,12 @@ const tree = (dirs: Record<string, Record<string, Uint8Array>>): Node => ({
     runs: {
       proj: {
         [RUN]: {
-          verify: Object.fromEntries(Object.entries(dirs).map(([d, files]) => [d, { 'allure-results': files }])),
+          verify: Object.fromEntries(
+            Object.entries(dirs).map(([d, { commit, ...files }]) => [
+              d,
+              { 'allure-results': files, ...(commit === undefined ? {} : { commit }) },
+            ]),
+          ),
         },
       },
     },
@@ -257,12 +262,12 @@ describe('the build row with acceptance results', () => {
   })
 
   it('does not present an earlier fix round’s results as this commit’s', async () => {
-    const files = { 'a-result.json': result('UC1', 3, 'passed') }
+    const files = { 'a-result.json': result('UC1', 3, 'passed'), commit: enc('A\n') }
     const view = await readAcceptance(fake(tree({ '1-1': files })), {
       runId: RUN,
       events: [],
       running: false,
-      onThisCommit: (r) => r === 2,
+      onThisCommit: (sha) => sha === 'B',
       evidence: null,
     })
     expect(view?.stale).toEqual({ round: 1 })
@@ -270,11 +275,11 @@ describe('the build row with acceptance results', () => {
     expect(html).toContain('acceptance of an earlier commit (round 1): 1 of 1 passed')
     expect(html).not.toContain('acceptance 1 of 1 passed')
     expect(html).toContain('These results are of round 1, an earlier commit than this one')
-    const now = await readAcceptance(fake(tree({ '2-1': files })), {
+    const now = await readAcceptance(fake(tree({ '2-1': { ...files, commit: enc('B') } })), {
       runId: RUN,
       events: [],
       running: false,
-      onThisCommit: (r) => r === 2,
+      onThisCommit: (sha) => sha === 'B',
       evidence: null,
     })
     expect(now?.stale).toBeNull()
@@ -305,7 +310,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [ev(2, 1)],
       running: false,
-      onThisCommit: (r) => r === 2,
+      onThisCommit: () => true,
       evidence,
     })
     expect(view?.gone).toBe(true)
@@ -324,7 +329,7 @@ describe('the build row with acceptance results', () => {
       runId: RUN,
       events: [ev(2, 1)],
       running: false,
-      onThisCommit: (r) => r === 2,
+      onThisCommit: () => true,
       evidence,
     })
     expect(noResults?.cases).toHaveLength(1)
@@ -443,16 +448,28 @@ describe('the build row with acceptance results', () => {
 })
 
 describe('whose commit the results are', () => {
-  const verify = (onSha: string) => ({ plugin: 'verify', onSha })
-  it('is the verify verdict’s sha against the head, not a round number', () => {
-    // Acceptance ran at round 3 on A; a fix on B executes at round 4 and fails before verify: A's results are not B's.
-    const input = { verdicts: [verify('A'), { plugin: 'run', onSha: 'B' }], headSha: 'B', runningRound: null, round: 3 }
-    expect(onThisCommit(input)).toBe(false)
-    // A clean base merge moves the head without spending a round.
-    expect(onThisCommit({ ...input, headSha: 'A' })).toBe(true)
-    expect(onThisCommit({ ...input, verdicts: [verify('B')], headSha: 'B' })).toBe(true)
-    // Running now at that round: what it has written so far is this commit's.
-    expect(onThisCommit({ ...input, runningRound: 3 })).toBe(true)
-    expect(onThisCommit({ ...input, runningRound: 4 })).toBe(false)
+  const v = (plugin: string, onSha: string) => ({ step: `build:${plugin}`, plugin, onSha })
+  const base = { headSha: 'A', running: false, resultsSha: 'A' as string | null | undefined }
+  it('is the commit the directory recorded, which a verify verdict on the head must also be about', () => {
+    expect(onThisCommit({ ...base, verdicts: [v('run', 'A'), v('verify', 'A')] })).toBe(true)
+  })
+  it('is not the head after a clean base merge, when a build command before verify failed on the merged head', () => {
+    // headSha is still A (a merge moves no `headSha`), but the failed `run` verdict says the build is on B.
+    const verdicts = [v('run', 'B'), v('verify', 'A')]
+    expect(onThisCommit({ ...base, verdicts })).toBe(false)
+    expect(onThisCommit({ ...base, verdicts, running: true })).toBe(false)
+  })
+  it('is not a verify verdict that wrote no directory: the earlier directory recorded another commit', () => {
+    expect(onThisCommit({ ...base, headSha: 'B', verdicts: [v('verify', 'B')] })).toBe(false)
+  })
+  it('is never a directory that recorded no commit; gone is judged by the verdict alone', () => {
+    expect(onThisCommit({ ...base, resultsSha: null, verdicts: [v('verify', 'A')] })).toBe(false)
+    expect(onThisCommit({ ...base, resultsSha: undefined, verdicts: [v('verify', 'A')] })).toBe(true)
+    expect(onThisCommit({ ...base, resultsSha: undefined, verdicts: [] })).toBe(false)
+  })
+  it('is this commit’s while the build runs, when the verdicts it has made so far agree', () => {
+    expect(onThisCommit({ ...base, running: true, headSha: 'Z', verdicts: [v('run', 'A'), v('verify', 'old')] })).toBe(
+      true,
+    )
   })
 })
