@@ -93,6 +93,7 @@ import {
   parsePayload,
   type ProjectState,
   ticketStreamsOf,
+  VERIFY_KEEP_MS,
 } from '@lingtai/domain'
 import { paint } from '@lingtai/env/colour'
 import {
@@ -343,8 +344,8 @@ export interface VerifyDirFs {
   lstat(path: string): Promise<{ mtimeMs: number }>
 }
 
-/** How long a run's acceptance results are kept (0132 §10). */
-export const VERIFY_KEEP_MS = 30 * 24 * 60 * 60 * 1000
+/** How long a run's acceptance results are kept (0132 §10): defined beside the board's *kept until*, so they cannot drift. */
+export { VERIFY_KEEP_MS }
 
 const realVerifyFs: VerifyDirFs = {
   readdir: (path) => readdir(path, { withFileTypes: true }),

@@ -253,7 +253,13 @@ export function AttemptTab({
           <Segs steps={run.progress.steps} at={null} labels />
         </div>
       )}
-      <StepRows verdicts={run.steps} progress={run.progress} open={stoppedAt} />
+      <StepRows
+        verdicts={run.steps}
+        progress={run.progress}
+        open={stoppedAt}
+        acceptance={detail.acceptance ?? null}
+        acceptanceProblem={detail.acceptanceProblem ?? null}
+      />
 
       {deciding && standing.diagnosis?.raw?.trim() ? (
         <RawEvidence raw={standing.diagnosis.raw} said={standing.saidBy?.replace(':', ' / ') ?? null} />
