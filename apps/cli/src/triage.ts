@@ -1492,7 +1492,8 @@ const waitTriageWithin = (
                   // below stays the last check, and the route that cannot carry a
                   // schema keeps the brief's own sentence (#582).
                   ...(runtime.capabilities.acceptsOutputSchema === true
-                    ? { outputSchema: TRIAGE_ANSWER_JSON_SCHEMA }
+                    ? // A schema sent to a runtime is held by `ANSWER_SCHEMAS` (domain `answer-schemas.ts`); add new ones there.
+                      { outputSchema: TRIAGE_ANSWER_JSON_SCHEMA }
                     : {}),
                   signal,
                 })

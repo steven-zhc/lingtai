@@ -1128,6 +1128,7 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
                     // The cold reviewer's own flag (`#369`): the only action that sends one.
                     // Each adapter turns it into the runtime's own way of forcing the shape
                     // — `claude-code.ts`'s `--json-schema`, `codex.ts`'s `--output-schema`.
+                    // A schema sent to a runtime is held by `ANSWER_SCHEMAS` (domain `answer-schemas.ts`); add new ones there.
                     outputSchema: REVIEW_ANSWER_JSON_SCHEMA,
                     // The recipe's, or the key is not sent at all — `RunRequest.model` is
                     // optional and the adapter omits `--model` without it, which is what
