@@ -450,26 +450,35 @@ describe('the build row with acceptance results', () => {
 describe('whose commit the results are', () => {
   const v = (plugin: string, onSha: string) => ({ step: `build:${plugin}`, plugin, onSha })
   const base = { headSha: 'A', running: false, resultsSha: 'A' as string | null | undefined }
-  it('is the commit the directory recorded, which a verify verdict on the head must also be about', () => {
+  it('is the commit the directory recorded, which a verify verdict must also be about', () => {
     expect(onThisCommit({ ...base, verdicts: [v('run', 'A'), v('verify', 'A')] })).toBe(true)
   })
+  it('is the merged head’s when the reducer’s headSha was never moved by a clean base merge', () => {
+    // headSha is still A, but the repeated build wrote its results on B and every verdict says B.
+    const verdicts = [v('run', 'B'), v('verify', 'B')]
+    expect(onThisCommit({ ...base, resultsSha: 'B', verdicts })).toBe(true)
+    expect(onThisCommit({ ...base, resultsSha: undefined, verdicts })).toBe(true)
+  })
   it('is not the head after a clean base merge, when a build command before verify failed on the merged head', () => {
-    // headSha is still A (a merge moves no `headSha`), but the failed `run` verdict says the build is on B.
-    const verdicts = [v('run', 'B'), v('verify', 'A')]
-    expect(onThisCommit({ ...base, verdicts })).toBe(false)
-    expect(onThisCommit({ ...base, verdicts, running: true })).toBe(false)
+    expect(onThisCommit({ ...base, verdicts: [v('run', 'B'), v('verify', 'A')] })).toBe(false)
   })
   it('is not a verify verdict that wrote no directory: the earlier directory recorded another commit', () => {
     expect(onThisCommit({ ...base, headSha: 'B', verdicts: [v('verify', 'B')] })).toBe(false)
   })
-  it('is never a directory that recorded no commit; gone is judged by the verdict alone', () => {
+  it('is never a directory that recorded no commit; gone is judged by the verdicts alone', () => {
     expect(onThisCommit({ ...base, resultsSha: null, verdicts: [v('verify', 'A')] })).toBe(false)
     expect(onThisCommit({ ...base, resultsSha: undefined, verdicts: [v('verify', 'A')] })).toBe(true)
     expect(onThisCommit({ ...base, resultsSha: undefined, verdicts: [] })).toBe(false)
   })
-  it('is this commit’s while the build runs, when the verdicts it has made so far agree', () => {
-    expect(onThisCommit({ ...base, running: true, headSha: 'Z', verdicts: [v('run', 'A'), v('verify', 'old')] })).toBe(
-      true,
-    )
+  it('is not the previous build’s results while the next build runs, whatever the retained verdicts say', () => {
+    // Head moved to B and B's build started; the verdicts on A are still the state's until StepEnded.
+    const verdicts = [v('run', 'A'), v('verify', 'A')]
+    expect(onThisCommit({ ...base, running: true, headSha: 'B', resultsSha: 'A', verdicts })).toBe(false)
+  })
+  it('is this commit’s while the build runs only where the head is the commit the directory recorded', () => {
+    expect(
+      onThisCommit({ ...base, running: true, headSha: 'A', resultsSha: 'A', verdicts: [v('verify', 'old')] }),
+    ).toBe(true)
+    expect(onThisCommit({ ...base, running: true, headSha: null, resultsSha: 'A', verdicts: [] })).toBe(false)
   })
 })

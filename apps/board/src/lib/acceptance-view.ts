@@ -202,13 +202,22 @@ export function acceptanceLine(v: AcceptanceView): string {
 }
 
 /**
- * Whether acceptance results written at `resultsSha` are the attempt's now. The `verify` action's verdict being about
- * the head is not enough: that verdict may have been made without writing a directory (the script unreadable), and
- * the head may have moved (a clean base merge) without the reducer's `headSha` knowing. So the results' own recorded
- * commit must be the one a verify verdict is about, and no `build` verdict may be about a different commit.
+ * Whether acceptance results written at `resultsSha` are the attempt's now.
+ *
+ * Neither the reducer's `headSha` nor the verdicts in `state.steps` is a clock on its own. `headSha` is not moved by a
+ * clean base merge (`conduct.ts`'s `mergeBase` returns the new head without telling the reducer, and `StepEnded`
+ * records the build's verdicts on it without updating it either), so it is never *required* to equal the results' commit
+ * once the build is over. And the verdicts a `StepStarted` leaves in place are the *previous* invocation's: they arrive
+ * together at `StepEnded`, so while the build runs they say nothing about what the running one has written.
+ *
+ * - **Over:** the results' own recorded commit must be the one a `verify` verdict is about, and every `build` verdict
+ *   must be about that same commit (a build command that failed on a merged head makes the directory an earlier one).
+ * - **Running:** the verdicts are the last build's, so they prove nothing; only the reducer's head can say, and only by
+ *   being equal. A head that differs (or is unknown) leaves the results labelled as an earlier commit's, which is the
+ *   safe reading.
  *
  * `resultsSha` is null for a directory that recorded none (never this commit's), and undefined where there is no
- * directory, which only the verdict can speak for.
+ * directory, which only the verdicts can speak for.
  */
 export function onThisCommit(input: {
   verdicts: readonly { step?: string; plugin?: string; onSha: string }[]
@@ -221,12 +230,10 @@ export function onThisCommit(input: {
   const verified = (sha: string): boolean => build.some((v) => v.plugin === 'verify' && v.onSha === sha)
   const agree = (sha: string): boolean => build.every((v) => v.onSha === sha)
   if (input.resultsSha === null) return false
-  if (input.resultsSha === undefined) return input.headSha !== null && verified(input.headSha) && agree(input.headSha)
-  // Running now: what the run has written so far is this commit's if the verdicts it has made are about the same one.
-  if (input.running) return build.every((v) => v.plugin === 'verify' || v.onSha === input.resultsSha)
-  return (
-    (input.headSha === null || input.headSha === input.resultsSha) &&
-    verified(input.resultsSha) &&
-    agree(input.resultsSha)
-  )
+  if (input.running) return input.resultsSha !== undefined && input.headSha === input.resultsSha
+  if (input.resultsSha === undefined) {
+    const sha = build.find((v) => v.plugin === 'verify')?.onSha
+    return sha !== undefined && agree(sha)
+  }
+  return verified(input.resultsSha) && agree(input.resultsSha)
 }
