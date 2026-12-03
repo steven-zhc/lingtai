@@ -69,6 +69,7 @@ import {
   conductorLockHolder,
   describeCurrency,
   describeInFlight,
+  findOldVerifyDirsEffect,
   findOrphanClaudeDirsEffect,
   findOrphanLogsEffect,
   findOrphansEffect,
@@ -1939,6 +1940,7 @@ function orphans(
       findOrphansEffect({ dryRun: true }),
       findOrphanLogsEffect({ dryRun: true }),
       findOrphanClaudeDirsEffect({ dryRun: true }),
+      findOldVerifyDirsEffect({ dryRun: true }),
     ]).pipe(Effect.map((both) => both.flat())),
 ): Effect.Effect<CheckResult> {
   return Effect.map(
@@ -2044,13 +2046,18 @@ function orphansRow(found: Orphan[] | null): CheckResult {
     return { name: 'worktrees: reconciliation', status: 'ok', detail: 'nothing left over' }
   }
   const mysteries = found.filter((f) => f.once)
-  const repairable = found.filter((f) => !f.once)
+  // A run's `verify/` directory past its thirty days (#1650) is named by path, since a run id says nothing of what goes.
+  const expired = found.filter((f) => !f.once && f.path.endsWith('/verify'))
+  const repairable = found.filter((f) => !f.once && !expired.includes(f))
   const clauses = [
     mysteries.length > 0 ? `${mysteries.length} a person removes: ${mysteries.map((f) => f.path).join(', ')}` : '',
     // Only this group is cleared by starting the daemon; a mystery is reported,
     // never removed.
     repairable.length > 0
       ? `${repairable.length} lingtai daemon removes on startup: ${repairable.map((f) => f.stream).join(', ')}`
+      : '',
+    expired.length > 0
+      ? `${expired.length} acceptance results older than thirty days, which lingtai daemon removes on startup: ${expired.map((f) => f.path).join(', ')}`
       : '',
   ].filter((c) => c !== '')
   return {

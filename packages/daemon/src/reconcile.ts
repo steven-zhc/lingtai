@@ -68,7 +68,7 @@
  * than leaving a dead one.
  */
 import { execFile as execFileCb } from 'node:child_process'
-import { readdir, readFile, rm, stat } from 'node:fs/promises'
+import { lstat, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -323,6 +323,10 @@ export interface ReconcileOptions {
    * `node:fs/promises`.
    */
   fs?: ClaudeDirFs
+  /** The filesystem the thirty-day sweep of `verify/` reads (`findOldVerifyDirsEffect`); a test hands in a fake. */
+  verifyFs?: VerifyDirFs
+  /** The clock that sweep compares mtimes to, in ms; a test hands in a fixed one. */
+  now?: () => number
   /** The process table, for the environment groups a run left (`killEnvironmentsEffect`); a test hands in a fake. */
   ps?: ProcessTable
 }
@@ -331,6 +335,20 @@ export interface ReconcileOptions {
 export interface ClaudeDirFs {
   readdir(path: string): Promise<readonly { name: string; isDirectory(): boolean }[]>
   rm(path: string, options: { recursive: true; force: true }): Promise<void>
+}
+
+/** What `findOldVerifyDirsEffect` asks of the filesystem: listing, and a stat that never follows a link. */
+export interface VerifyDirFs {
+  readdir(path: string): Promise<readonly { name: string; isDirectory(): boolean }[]>
+  lstat(path: string): Promise<{ mtimeMs: number }>
+}
+
+/** How long a run's acceptance results are kept (0132 §10). */
+export const VERIFY_KEEP_MS = 30 * 24 * 60 * 60 * 1000
+
+const realVerifyFs: VerifyDirFs = {
+  readdir: (path) => readdir(path, { withFileTypes: true }),
+  lstat: (path) => lstat(path),
 }
 
 export const findOrphansEffect = Effect.fn('daemon.findOrphans')(function* (options: ReconcileOptions = {}) {
@@ -1050,6 +1068,71 @@ export const findOrphanClaudeDirsEffect = Effect.fn('daemon.findOrphanClaudeDirs
   return findings
 })
 
+/**
+ * A run's `verify/` directory (#1648) once nothing in it has been touched for thirty days (0132 §10).
+ *
+ * The newest mtime of the directory and everything under it, read with `lstat` so a link is never followed, decides.
+ * A directory is written only by its own run, which ended weeks before, so there is nothing between this check and the
+ * recursive `rm` that `removeOne` makes. A removal that fails is reported and left, and — not being `once` — comes back
+ * on the next start from the same rule. Reconcile runs when a conductor starts, so the thirty days are checked then.
+ */
+export const findOldVerifyDirsEffect = Effect.fn('daemon.findOldVerifyDirs')(function* (
+  options: ReconcileOptions = {},
+) {
+  const fs = options.verifyFs ?? realVerifyFs
+  const now = (options.now ?? Date.now)()
+  const root = join(options.home ?? defaultHome(), 'runs')
+
+  // An absent directory is empty; any other failure is a failure to look.
+  const absent =
+    <A>(fallback: A) =>
+    (err: unknown) =>
+      isEnoent(err) ? Effect.succeed(fallback) : Effect.fail(err)
+  const dirsIn = (path: string) =>
+    attempt(() => fs.readdir(path)).pipe(
+      Effect.map((entries) => entries.filter((e) => e.isDirectory()).map((e) => e.name)),
+      Effect.catch(absent([] as string[])),
+    )
+
+  const newestUnder = (top: string) =>
+    Effect.gen(function* () {
+      let newest = 0
+      const pending = [top]
+      for (let dir = pending.pop(); dir !== undefined; dir = pending.pop()) {
+        const self = yield* attempt(() => fs.lstat(dir)).pipe(Effect.catch(absent(null)))
+        if (self === null) continue
+        newest = Math.max(newest, self.mtimeMs)
+        const entries = yield* attempt(() => fs.readdir(dir)).pipe(Effect.catch(absent([])))
+        for (const e of entries) {
+          if (e.isDirectory()) pending.push(join(dir, e.name))
+          else {
+            const st = yield* attempt(() => fs.lstat(join(dir, e.name))).pipe(Effect.catch(absent(null)))
+            if (st !== null) newest = Math.max(newest, st.mtimeMs)
+          }
+        }
+      }
+      return newest
+    })
+
+  const findings: Finding[] = []
+  for (const project of yield* dirsIn(root)) {
+    for (const runId of yield* dirsIn(join(root, project))) {
+      if (!(yield* dirsIn(join(root, project, runId))).includes('verify')) continue
+      const path = join(root, project, runId, 'verify')
+      const newest = yield* newestUnder(path)
+      if (newest === 0 || now - newest <= VERIFY_KEEP_MS) continue
+      findings.push({
+        stream: runId,
+        expected: 'no acceptance results older than thirty days',
+        actual: `${path}, last written ${new Date(newest).toISOString()}`,
+        action: options.dryRun ? 'reported' : 'removed',
+        path,
+      })
+    }
+  }
+  return findings
+})
+
 export const reconcileEffect = Effect.fn('daemon.reconcile')(function* (options: ReconcileOptions = {}) {
   const log = options.log ?? (() => {})
   const store = logOf(options)
@@ -1079,6 +1162,7 @@ export const reconcileEffect = Effect.fn('daemon.reconcile')(function* (options:
     ...(yield* findOrphansEffect({ ...options, abandoned })),
     ...(yield* findOrphanLogsEffect(options)),
     ...(yield* findOrphanClaudeDirsEffect(options)),
+    ...(yield* findOldVerifyDirsEffect(options)),
     ...foreign,
   ]
 
