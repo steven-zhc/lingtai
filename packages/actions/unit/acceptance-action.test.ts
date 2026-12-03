@@ -117,6 +117,23 @@ describe('declining (#1676)', () => {
     expect(result.declined).toBeUndefined()
     expect(kept).toHaveLength(1)
   })
+
+  it('the retry says a brief ticket needs a reason, and never that it is spec', async () => {
+    const runtime = runtimeReplying(outcome('```no-script\n\n```'), outcome('```no-script\n\n```'))
+    const { action } = build(runtime, undefined, undefined, true)
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen[1]!.prompt).toContain('needs a reason')
+    expect(runtime.seen[1]!.prompt).not.toContain('is `spec`')
+    expect(result.evidence).toContain('needs a reason')
+    expect(result.evidence).not.toContain('is `spec`')
+  })
+
+  it('the retry says a spec ticket may not decline', async () => {
+    const runtime = runtimeReplying(outcome(DECLINE), outcome(DECLINE))
+    const { action } = build(runtime, undefined, undefined, false)
+    await Effect.runPromise(action.run(context))
+    expect(runtime.seen[1]!.prompt).toContain('allowed only where the ticket is `brief`')
+  })
 })
 
 describe('the acceptance action', () => {

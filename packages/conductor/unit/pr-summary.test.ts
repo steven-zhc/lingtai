@@ -1,4 +1,4 @@
-import { SpentFor, prStream, reducePr, ticketStream } from '@lingtai/domain'
+import { type AcceptanceNotPassed, SpentFor, prStream, reducePr, ticketStream } from '@lingtai/domain'
 import type { Envelope } from '@lingtai/domain'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import type { EventStore } from '@lingtai/event-store/store'
@@ -23,7 +23,7 @@ import {
   joinedSinceSummary,
   parseSummary,
 } from '../src/pr-summary.ts'
-import { type PrPorts, type PrStep, IN_PROGRESS_STEPS, servePr } from '../src/pr.ts'
+import { type PrPorts, type PrStep, IN_PROGRESS_STEPS, servePendingPrs, servePr } from '../src/pr.ts'
 
 const team = {
   mode: 'team',
@@ -80,6 +80,10 @@ interface World {
   runs: number
   open: Record<string, boolean | null>
   pullState: OpenPull['state']
+  /** What `ports.board` answers: where the board is, for a screenshot's link (#1676). */
+  board?: { host: string; origin: string } | null
+  /** Ticket 1's acceptance, as `facts` reads it. */
+  acceptance?: AcceptanceNotPassed[] | null
 }
 
 const aWorld = (): World => ({
@@ -146,7 +150,15 @@ function ports(store: EventStore, w: World, options: { summarizer?: boolean } = 
     tickets: () => Effect.fail(new Error('no ticket channel')),
     github: () => Effect.succeed(github),
     facts: (_project, tickets) =>
-      Effect.succeed(tickets.map((ticket) => ({ ticket, open: w.open[ticket] ?? null, spend: 0.5 }))),
+      Effect.succeed(
+        tickets.map((ticket) => ({
+          ticket,
+          open: w.open[ticket] ?? null,
+          spend: 0.5,
+          ...(ticket === '1' && w.acceptance !== undefined ? { acceptance: w.acceptance } : {}),
+        })),
+      ),
+    board: () => w.board ?? null,
     git: (_project, args) =>
       mainAnswer(args) !== null
         ? Effect.succeed(mainAnswer(args)!)
@@ -456,6 +468,42 @@ describe('the top-up, after CI', () => {
     await serve(ports(store, w), named('summary', 'topup'))
     expect(w.runs).toBe(2)
     expect(w.patches).toHaveLength(1)
+  })
+
+  it('a board.host changed since the last push moves the screenshot links with no new event (#1676)', async () => {
+    const { store, w } = await opened()
+    const shot =
+      '/h/.lingtai/runs/lingtai/pass-12345678-1234-1234-1234-123456789abc/verify/1-0/allure-results/ab-attachment.png'
+    w.acceptance = [
+      {
+        environment: 'web',
+        why: 'red',
+        scriptPath: 'e2e/tickets/1.md',
+        reason: null,
+        useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot: shot }],
+      },
+    ]
+    w.board = { host: '127.0.0.1', origin: 'http://127.0.0.1:3000' }
+    const sweep = () => Effect.runPromise(servePendingPrs(ports(store, w), ['lingtai'], named('summary', 'topup')))
+    await sweep()
+    expect(w.patches).toHaveLength(1)
+    expect(w.patches[0]!.body).toContain(`\`${shot}\``)
+    expect(w.patches[0]!.body).not.toContain('](http')
+
+    // Nothing is owed, and the operator names an address a teammate can reach.
+    expect((await state(store)).descriptionOwed).toBe(false)
+    w.board = { host: 'board.example.com', origin: 'http://board.example.com:3000' }
+    await sweep()
+    expect(w.patches).toHaveLength(2)
+    expect(w.patches[1]!.body).toContain(
+      '[screenshot](http://board.example.com:3000/api/verify/pass-12345678-1234-1234-1234-123456789abc/1-0/ab-attachment.png)',
+    )
+
+    // The same address again pushes nothing and records nothing.
+    const before = (await events(store)).length
+    await sweep()
+    expect(w.patches).toHaveLength(2)
+    expect((await events(store)).length).toBe(before)
   })
 
   it('goes on with the summary it has when locked, and still pushes the description with the new ticket', async () => {

@@ -203,8 +203,11 @@ export function scriptTextOf(document: string): string {
   return fenced !== null && !fenced[1]!.includes('\n```') ? fenced[1]! : document.trim()
 }
 
-const NO_DECLINE =
-  'a `no-script` answer needs a reason, and is allowed only where this ticket is `brief`; this ticket is `spec`, so a script is required'
+/** Why a `no-script` answer was refused: said of the ticket's own mode, and a `brief` one is told what is missing. */
+const noDecline = (brief: boolean): string =>
+  brief
+    ? 'a `no-script` answer needs a reason in its fence; give one, or write the script'
+    : 'a `no-script` answer is allowed only where the ticket is `brief`; this ticket is not, so a script is required'
 
 function refusalsText(refusals: readonly { line: number | null; text: string; reason: string }[]): string {
   return refusals
@@ -334,7 +337,7 @@ export function makeAcceptanceAction(
         let script = scriptTextOf(one.answer.document ?? '')
         let parsed =
           first1 === 'refused'
-            ? ({ ok: false, refusals: [{ line: null, text: '', reason: NO_DECLINE }] } as const)
+            ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
             : parseScript(script)
         let spent = one.spent
         if (!parsed.ok) {
@@ -361,7 +364,7 @@ export function makeAcceptanceAction(
           script = scriptTextOf(two.answer.document ?? '')
           parsed =
             second === 'refused'
-              ? ({ ok: false, refusals: [{ line: null, text: '', reason: NO_DECLINE }] } as const)
+              ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
               : parseScript(script)
           if (!parsed.ok) {
             return {

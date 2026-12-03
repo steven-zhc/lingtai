@@ -440,6 +440,9 @@ const describeRead = (
 export const descriptionHash = (described: { title: string; body: string }): string =>
   createHash('sha256').update(`${described.title}\n${described.body}`, 'utf8').digest('hex')
 
+/** Whether the board's address is readable here, so a description may differ from the last push with nothing owed. */
+const boardKnown = (ports: PrPorts): boolean => (ports.board?.() ?? null) !== null
+
 /**
  * **The only push of a PR's description** (#1318): the title and body regenerated from the log — the summary, the tickets,
  * `Closes #…` — and put on the code host when they differ from what was last pushed. Run at the end of every serve, so one
@@ -450,18 +453,24 @@ export const descriptionHash = (described: { title: string; body: string }): str
 export const pushDescription = (ports: PrPorts, project: string, n: number): Effect.Effect<void, Error> =>
   Effect.gen(function* () {
     const state = yield* readPr(project, n, ports.store)
-    if (state === null || !state.descriptionOwed || !isOpen(state) || state.host === null) return
+    if (state === null || !isOpen(state) || state.host === null) return
+    // Not owed, a description is still read again where the board has an address: a `board.host` changed since the last
+    // push moves the screenshot links with no event in the log (#1676). Unchanged, nothing is pushed or recorded.
+    const owed = state.descriptionOwed
+    if (!owed && !boardKnown(ports)) return
     const recipe = yield* ports.recipe(project)
     // On a remote that is not GitHub there is nothing to push to: `lingtai pr` prints the description.
     if (prHostOf(recipe) !== 'github') return
     const described = yield* describeRead(ports, project, n)
     if (described.unread) {
+      if (!owed) return
       ports.log?.(
         `pr ${project} PR #${state.host.number}: a ticket's acceptance could not be read; the description is owed still`,
       )
       return
     }
     const hash = descriptionHash(described)
+    if (!owed && hash === state.descriptionPushed) return
     if (hash !== state.descriptionPushed) {
       const github = yield* ports.github(project)
       const number = state.host.number
@@ -470,7 +479,7 @@ export const pushDescription = (ports: PrPorts, project: string, n: number): Eff
         Effect.catch((err: unknown) => {
           if (err instanceof GitHubFailed && notThePersons(err)) {
             ports.log?.(
-              `pr ${project} PR #${number}: the description was not pushed (${err.message}); it is owed still`,
+              `pr ${project} PR #${number}: the description was not pushed (${err.message}); it is ${owed ? 'owed still' : 'made again at the next serve'}`,
             )
             return Effect.succeed(false)
           }
@@ -1420,7 +1429,7 @@ export const servePendingPrs = (
             pr.status === 'in-progress' ||
             pr.pending !== null ||
             pr.fixOwed ||
-            (pr.descriptionOwed && pr.host !== null && isOpen(pr)) ||
+            ((pr.descriptionOwed || boardKnown(ports)) && pr.host !== null && isOpen(pr)) ||
             mergeBackOwed(pr) ||
             catchUpOwed(pr)) &&
           pr.n !== null
