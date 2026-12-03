@@ -21,8 +21,9 @@ A local repository and one agent, which is what chapter 3, [a project without Gi
 - **One** of Claude Code or Codex, installed and signed in (GitHub Copilot CLI
   and Antigravity are optional extras for `implement` alone; see
   [where each agent may be named](reference.md#where-each-agent-may-be-named)), and every role in
-  the recipe set to it: `discuss.agent` defaults to `claude-code`, so a
-  Codex-only setup must say so there or it ends up needing `claude`.
+  the recipe set to it. Leaving `discuss.agent` out takes the first usable of
+  `claude-code`, `codex` and `copilot`, so a Codex-only setup needs nothing
+  more there.
 - The installer's own needs: `curl`, `sh`, `tar`, and `shasum` or `sha256sum`.
 - No GitHub, no database server, no account with Lingtai. The log is a SQLite
   file at `~/.lingtai/lingtai.db`.
@@ -33,7 +34,7 @@ A local repository and one agent, which is what chapter 3, [a project without Gi
   `repo` and `workflow` scopes (`--github-auth gh`, the default). A team: a
   GitHub App you create and install ([github.md](github.md)). Lingtai's actions
   then appear as that account.
-- **…use Codex for discussion or triage without tools.** A separately billed
+- **…use Codex for triage without tools.** A separately billed
   OpenAI API key (`codex_text`); the Codex login does not supply it.
 - **…want it to keep running after you close the terminal.** `lingtai service`,
   using `launchctl` or `systemctl --user`, which the OS already has. It runs
@@ -58,8 +59,8 @@ Where a table says "any recent", the code does not check a version.
 | --- | --- | --- | --- | --- | --- |
 | `git` | Always | Any recent; 2.38 for conflict triage | Worktrees, branches, the clone Lingtai keeps of each repository, the merge lane | None. `lingtai init` runs `git --version` and stops if it fails | `packages/repo/src/git.ts:44`, `apps/cli/src/init.ts:1007`; the 2.38 check is `packages/repo/src/mirror.ts:158` |
 | `gh` | The project is a GitHub one and `init` chose `--github-auth gh`, its default. A `--local` project does not use it | Any recent | Lingtai acts on GitHub as your login | `github: gh login` | `apps/cli/src/github-auth.ts:3`, `apps/cli/src/doctor.ts:957` |
-| `claude` | Any role in the recipe runs `claude-code`. `discuss.agent` defaults to it, so leaving `discuss:` out needs it even when `runtime.agent` is `codex` | Any recent | The agent that does the work | `runtime: signed in` and `runtime: <project> signed in` report whether it is signed in; neither checks the binary on its own | `packages/agent/src/claude-code.ts:402`, `:431` |
-| `codex` | Any role in the recipe runs `codex`: `runtime.agent`, `discuss.agent`, `triage`, a step's `agent:` or a `judge:` | Any recent | The agent that does the work | `runtime: signed in` and `runtime: <project> signed in` report whether it is signed in; neither checks the binary on its own | `packages/agent/src/codex.ts:1107`, `:1181` |
+| `claude` | Any role in the recipe runs `claude-code`. A discussion that takes it is sandboxed and needs `claude.oauth_token`; without one an absent `discuss.agent` passes it over for the next usable runtime | Any recent | The agent that does the work | `runtime: signed in` and `runtime: <project> signed in` report whether it is signed in; neither checks the binary on its own | `packages/agent/src/claude-code.ts:402`, `:431` |
+| `codex` | Any role in the recipe runs `codex`: `runtime.agent`, `discuss.agent`, `triage`, a step's `agent:` or a `judge:`. A discussion runs the CLI on its own login, read-only, and needs no `codex_text` | Any recent | The agent that does the work | `runtime: signed in` and `runtime: <project> signed in` report whether it is signed in; neither checks the binary on its own | `packages/agent/src/codex.ts:1107`, `:1181` |
 | `copilot` | Only when a step's `agent:` at `implement` names `copilot` | 1.0.112 (measured 2026-11-19) | The agent that does that step's work | `steps: <project> <agent> signed in` | `packages/agent/src/acp-session.ts`, `apps/cli/src/doctor.ts:3494` |
 | `agy` | Only when a step's `agent:` at `implement` names `antigravity` | 1.5.9 (measured 2026-11-19) | The agent that does that step's work | `steps: <project> <agent> signed in` | `packages/agent/src/acp-session.ts`, `apps/cli/src/doctor.ts:3494` |
 | Node.js | A source checkout only. An installed copy carries the Node it was built with | 26 or later | Runs the CLI, the conductor and the board from source | `node: at or above the floor` | `package.json:8`, `.node-version`, `apps/cli/src/doctor.ts:2489` |
@@ -83,7 +84,7 @@ Where a table says "any recent", the code does not check a version.
 | GitHub API, for your repository | The project is a GitHub one, authenticated as your `gh` login or as the App. A `--local` project does not use it | Issues, labels and branches | `github: gh login` under `gh` auth. Under an App, `github: installation and labels` is listed by `doctor` as deferred and checks nothing; `lingtai add` checks the App's permissions before it records a repository | `apps/cli/src/doctor.ts:957`, `:1063` |
 | GitHub Releases API and release downloads | `lingtai upgrade`, and the version question `doctor` asks | Which release is newest, and the artifacts of the one you ask for. An allowlist naming only the API is not enough | `release: newest`, for an installed copy only | `apps/cli/src/install.ts:59`, `:326`, `:735` |
 | Your agent's provider | Always, through `claude` or `codex` | The work itself | None | The README row on [what is sent](../README.md) |
-| `api.openai.com`, directly | The runtime is `codex` and discussion or triage is model-only (no `tools: full`) | The Responses call that `codex` the CLI is not used for; billed separately from the Codex login | None | `packages/agent/src/codex-text.ts:65`, `packages/agent/src/runtimes.ts:116`, `config.example.yml` |
+| `api.openai.com`, directly | The runtime is `codex` and triage is model-only (no `tools: full`) | The Responses call that `codex` the CLI is not used for; billed separately from the Codex login | None | `packages/agent/src/codex-text.ts:65`, `packages/agent/src/runtimes.ts:116`, `config.example.yml` |
 | Postgres | `database.url` is set. The default is a SQLite file at `~/.lingtai/lingtai.db`, which needs nothing | The log, if you chose to keep it there | `postgres: pooled connection`, `postgres: direct connection is session mode`, and the `schema:` checks. Use the direct host, never a pooler | `apps/cli/src/doctor.ts:317`, `:322`, `config.example.yml` |
 | Telegram | A `telegram` subscriber is in your recipe | Posts the notification you asked for | None | The README row on [what is sent](../README.md) |
 
@@ -95,12 +96,12 @@ it.
 
 | What | Needed when | Why | `lingtai doctor` check |
 | --- | --- | --- | --- |
-| Claude Code | Any role runs `claude-code`, including the `discuss` default | The agent runs as you. Lingtai probes `claude auth status` before it starts one | `runtime: signed in` and `runtime: <project> signed in` |
+| Claude Code | Any role runs `claude-code`, including a `discuss` that takes it (sandboxed, with `claude.oauth_token`) | The agent runs as you. Lingtai probes `claude auth status` before it starts one | `runtime: signed in` and `runtime: <project> signed in` |
 | Codex | Any role runs `codex` | Same, with `codex login status` | `runtime: signed in` and `runtime: <project> signed in` |
 | A signed-in `gh` with the `repo` and `workflow` scopes (`gh auth login --scopes repo,workflow`) | The project is a GitHub one and `init` chose `--github-auth gh`, its default: one person lends Lingtai their own login. A `--local` project needs none | Lingtai acts on GitHub as you | `github: gh login` reports `ok` and names the account |
 | A GitHub App you create and install on the repository | The project is a GitHub one run by a team ([0114](https://github.com/steven-zhc/lingtai/blob/main/doc/decisions/0114-a-github-app-not-a-token.md)). A `--local` project needs none | Lingtai acts on GitHub as the App, not as you | `github: app credentials` (`skip` under `gh`). `lingtai add` checks the App's permissions before it records a repository |
 | GitHub access for `git` | You run `git` against the repository yourself, and for a remote that is not served by the App | A run's own push and fetch use an installation token of the App in App mode, and the token `gh auth token` prints in `gh` mode (`packages/repo/src/git.ts:47`, `packages/github/src/client.ts:382`), so they need no personal key; your own clone and any push you make use your SSH key or credentials, which Lingtai does not store | None |
-| A separately billed OpenAI API key (`codex_text`) | The runtime is `codex` and discussion or triage is model-only | The Responses API is called directly, and the Codex login does not supply the key. Put the `codex_text` block from `config.example.yml` in `~/.lingtai/config.yml` (the example file itself is never read), or export it as `LINGTAI_CODEX_TEXT_*` variables (`packages/env/src/index.ts:187`) | `discuss: <project> codex ready` and `triage: <project> codex ready` |
+| A separately billed OpenAI API key (`codex_text`) | The runtime is `codex` and triage is model-only | The Responses API is called directly, and the Codex login does not supply the key. Put the `codex_text` block from `config.example.yml` in `~/.lingtai/config.yml` (the example file itself is never read), or export it as `LINGTAI_CODEX_TEXT_*` variables (`packages/env/src/index.ts:187`) | `triage: <project> codex ready` |
 | A Claude token, for a sandboxed run | A project is sandboxed and a role runs `claude-code`: the login in `~/.claude/.credentials.json` is denied to the run | The run uses a long-lived token instead ([below](#tokens-for-a-sandboxed-run)) | `claude: long-lived token` |
 | A Copilot token, for a sandboxed run | A project is sandboxed and a step names `copilot` | The run is handed a fine-grained token instead of `gh`'s login ([below](#tokens-for-a-sandboxed-run)) | `copilot: token` |
 | Copilot's own login, for an unsandboxed run | A step names `copilot` and the project is not sandboxed | The agent runs as you | `copilot login`, or `gh`'s own login |
@@ -115,7 +116,6 @@ The steps to make each token, and what each agent needs, are in [Setting up the 
 `lingtai doctor` reports sign-in through `runtime: signed in` (any runtime) and
 `runtime: <project> signed in` (the runtime that project dispatches), both off
 the probes in `packages/agent/src/auth.ts:31` and `:95`
-(`apps/cli/src/doctor.ts:788`, `:2080`). The `codex_text` block is checked per role by
-`discuss: <project> codex ready` and `triage: <project> codex ready`
-(`apps/cli/src/doctor.ts:2102`), which report a missing block or a `model`
+(`apps/cli/src/doctor.ts:788`, `:2080`). The `codex_text` block is checked for triage by
+`triage: <project> codex ready` (`apps/cli/src/doctor.ts:3477`), which reports a missing block or a `model`
 that differs from `codex_text.model`.

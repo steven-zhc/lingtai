@@ -18,7 +18,7 @@ That runs `claude setup-token` and saves the result as `claude.oauth_token` in `
 
 **Where it may be named.** Anywhere: `runtime.agent`, `discuss`, triage, a step's `agent:`, a `judge:`.
 
-**Check it.** `runtime: <project> signed in` names the runtime that project dispatches; `runtime: signed in` passes when any agent is signed in, so it cannot show Claude is. `claude: long-lived token` fails when a sandboxed project's attempts run `claude-code` and no token is set. A project that uses Claude only for `discuss` or triage does not fail it.
+**Check it.** `runtime: <project> signed in` names the runtime that project dispatches; `runtime: signed in` passes when any agent is signed in, so it cannot show Claude is. `claude: long-lived token` fails when a sandboxed project's attempts run `claude-code` and no token is set. A project that uses Claude only for `discuss` or triage does not fail it. Every discussion runs sandboxed, so a Claude discussion needs `lingtai token claude`, or Claude is passed over for the next usable runtime; `discuss: <project> signed in` names the runtime taken.
 
 ## Codex
 
@@ -26,11 +26,11 @@ That runs `claude setup-token` and saves the result as `claude.oauth_token` in `
 
 **Sandboxed.** No extra token: the login stays readable to a Codex run. That is a limit, and [the safety chapter](safety.md) owns it.
 
-A separately billed OpenAI API key (`codex_text`) is needed only when `discuss` or triage uses Codex without tools. The Codex login does not supply it; [requirements](requirements.md#accounts-you-must-sign-in-to) has the block to put in `~/.lingtai/config.yml`.
+A separately billed OpenAI API key (`codex_text`) is needed only when triage uses Codex without tools. A Codex discussion runs the Codex CLI on its own login, read-only, and does not need it. The Codex login does not supply it; [requirements](requirements.md#accounts-you-must-sign-in-to) has the block to put in `~/.lingtai/config.yml`.
 
 **Where it may be named.** Anywhere Claude Code may be.
 
-**Check it.** `runtime: <project> signed in` for Codex; `runtime: signed in` passes when any agent is signed in, so it proves nothing about Codex. For the key, `discuss: <project> codex ready` and `triage: <project> codex ready` for the `codex_text` key.
+**Check it.** `runtime: <project> signed in` for Codex; `runtime: signed in` passes when any agent is signed in, so it proves nothing about Codex. For the key, `triage: <project> codex ready` for the `codex_text` key.
 
 ## GitHub Copilot
 
