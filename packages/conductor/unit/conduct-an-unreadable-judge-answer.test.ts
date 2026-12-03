@@ -7,8 +7,8 @@
  */
 import { readFileSync } from 'node:fs'
 
-import type { Runtime } from '@lingtai/agent'
-import type { JudgeReply, RouteDecision, RouteOffer, RunOutcome, RunSpent } from '@lingtai/domain'
+import type { RunOutcome, Runtime } from '@lingtai/agent'
+import type { JudgeReply, RouteDecision, RouteOffer, RunSpent } from '@lingtai/domain'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
