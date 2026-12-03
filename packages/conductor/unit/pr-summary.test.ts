@@ -23,7 +23,7 @@ import {
   joinedSinceSummary,
   parseSummary,
 } from '../src/pr-summary.ts'
-import { type PrPorts, type PrStep, IN_PROGRESS_STEPS, servePendingPrs, servePr } from '../src/pr.ts'
+import { type PrPorts, type PrStep, IN_PROGRESS_STEPS, makePrHandlers, servePendingPrs, servePr } from '../src/pr.ts'
 
 const team = {
   mode: 'team',
@@ -503,6 +503,32 @@ describe('the top-up, after CI', () => {
     const before = (await events(store)).length
     await sweep()
     expect(w.patches).toHaveLength(2)
+    expect((await events(store)).length).toBe(before)
+  })
+
+  it('a facts read that times out never strips a warning the PR shows, and records nothing as pushed (#1676)', async () => {
+    const { store, w } = await opened()
+    w.acceptance = [
+      {
+        environment: 'web',
+        why: 'red',
+        scriptPath: 'e2e/tickets/1.md',
+        reason: 'the page did not render',
+        useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot: null }],
+      },
+    ]
+    w.board = { host: 'board.example.com', origin: 'http://board.example.com:3000' }
+    const steps = named('summary', 'topup')
+    await Effect.runPromise(makePrHandlers(ports(store, w), steps, 20).resume())
+    expect(w.patches).toHaveLength(1)
+    expect(w.patches[0]!.body).toContain('Acceptance not passed')
+    expect((await state(store)).descriptionOwed).toBe(false)
+
+    // The next daemon resume: the board is configured and readable, and the facts read never answers.
+    const before = (await events(store)).length
+    const hung: PrPorts = { ...ports(store, w), facts: () => Effect.never }
+    await Effect.runPromise(makePrHandlers(hung, steps, 20).resume())
+    expect(w.patches).toHaveLength(1)
     expect((await events(store)).length).toBe(before)
   })
 

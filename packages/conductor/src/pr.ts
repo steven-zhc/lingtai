@@ -1467,12 +1467,16 @@ const bounded = (ports: PrPorts, ms: number): PrPorts => {
   return {
     ...ports,
     fetch: (project) => within('fetch', ports.fetch(project), () => new Error('the fetch timed out')),
-    // `facts` cannot fail: null is *unknown*, which is what a read that never answered is.
+    // `facts` cannot fail: null is *unknown*, which is what a read that never answered is. Its acceptance is `'unread'`
+    // and not absent: absent is *nothing known*, and a description rendered from it would strip a warning the PR shows.
     facts: (project, tickets) =>
       ports.facts(project, tickets).pipe(
         Effect.timeoutOrElse({
           duration: ms,
-          orElse: () => Effect.succeed(tickets.map((ticket) => ({ ticket, open: null, spend: null }))),
+          orElse: () =>
+            Effect.succeed(
+              tickets.map((ticket) => ({ ticket, open: null, spend: null, acceptance: 'unread' as const })),
+            ),
         }),
       ),
     // A push is a write and is waited for; every other `git` against the remote is a read (`ls-remote`).
