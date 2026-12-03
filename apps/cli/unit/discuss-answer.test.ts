@@ -65,9 +65,25 @@ vi.mock('@lingtai/event-store', async (importActual) => {
 import type { AuthStatus } from '@lingtai/agent'
 import { chatStream, type DiscussionRequest } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
+import type { SandboxApi } from '@lingtai/sandbox'
 import { type FirstUsablePorts } from '@lingtai/setup'
 
 import { answerDiscussion, answerOutstandingQueued } from '../src/discuss.ts'
+
+/**
+ * The sandbox decision this file tests: the host can sandbox, so `DISCUSSION_SANDBOX` decides `sandboxed`.
+ * `undefined` as `answerDiscussion`'s service means the real host, so every call passes this instead.
+ * `readHost` still runs: a relative or unset `HOME` or `TMPDIR` would still be read and refuse.
+ */
+const sandboxedHost = Effect.succeed<SandboxApi>({
+  hostCanSandbox: Effect.void,
+  wrap: () => Effect.succeed({ argv: ['/w'], env: {}, commandId: 'c' }),
+  refusedConnections: () => Effect.succeed({ kind: 'unreadable', why: 'unused' } as never),
+  policyOf: () => {
+    throw new Error('unused')
+  },
+  fingerprintOf: () => 'fp',
+})
 
 const request = (): DiscussionRequest => ({
   chatId: crypto.randomUUID(),
@@ -90,7 +106,7 @@ describe('answerDiscussion', () => {
     world.closed.length = 0
     const lines: string[] = []
 
-    await Effect.runPromise(answerDiscussion(request(), (line) => lines.push(line), undefined, claudeUsable))
+    await Effect.runPromise(answerDiscussion(request(), (line) => lines.push(line), sandboxedHost, claudeUsable))
 
     expect(world.closed).toEqual(['delete'])
     expect(lines.filter((l) => l.includes('crash — boom'))).toHaveLength(1)
@@ -107,7 +123,7 @@ describe('answerDiscussion', () => {
       answerOutstandingQueued({
         log: (line) => lines.push(line),
         control: () => Effect.succeed({ discussions: [req] } as never),
-        answer: (r, l) => answerDiscussion(r, l, undefined, claudeUsable),
+        answer: (r, l) => answerDiscussion(r, l, sandboxedHost, claudeUsable),
       }),
     )
 
@@ -140,7 +156,7 @@ describe('answerDiscussion, an absent discuss.agent (#1615)', () => {
   it('with only Codex usable dispatches codex', async () => {
     world.runtimes.length = 0
     const lines: string[] = []
-    await Effect.runPromise(answerDiscussion(request(), (l) => lines.push(l), undefined, only('codex')))
+    await Effect.runPromise(answerDiscussion(request(), (l) => lines.push(l), sandboxedHost, only('codex')))
     expect(world.runtimes.length).toBeGreaterThan(0)
     expect(new Set(world.runtimes)).toEqual(new Set(['codex']))
     expect(lines.some((l) => l.includes('codex (first usable)'))).toBe(true)
@@ -149,7 +165,7 @@ describe('answerDiscussion, an absent discuss.agent (#1615)', () => {
   it('with none usable records a failed answer naming the three commands and starts no run', async () => {
     world.runtimes.length = 0
     const req = request()
-    await Effect.runPromise(answerDiscussion(req, () => {}, undefined, only('antigravity' as never)))
+    await Effect.runPromise(answerDiscussion(req, () => {}, sandboxedHost, only('antigravity' as never)))
     expect(world.runtimes).toEqual([])
     const events = await eventsOf(req.chatId)
     expect(events).toEqual(['DiscussionAsked', 'DiscussionAnswered'])
