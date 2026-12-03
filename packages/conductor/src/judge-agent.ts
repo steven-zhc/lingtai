@@ -521,6 +521,27 @@ function pathOf(path: readonly PropertyKey[] | undefined, fallback: string): str
 
 /** The parser's complaint about the brace candidate, its position counted from the start of the judge's own text; null where it parses. */
 function notJson(text: string): Unread | null {
+  // A candidate that parsed (a fenced block, or the text as a whole) was validated and failed on its shape, so it is not
+  // reported as not-JSON by reparsing the text around it.
+  for (const block of text.match(/```(?:json)?\s*([\s\S]*?)```/g) ?? []) {
+    try {
+      JSON.parse(
+        block
+          .replace(/```(?:json)?/g, '')
+          .replace(/```/g, '')
+          .trim(),
+      )
+      return null
+    } catch {
+      // not this one
+    }
+  }
+  try {
+    JSON.parse(text.trim())
+    return null
+  } catch {
+    // fall through to the brace candidate
+  }
   const brace = text.indexOf('{')
   if (brace < 0) return { kind: 'not-json', detail: 'no `{` in the answer' }
   try {

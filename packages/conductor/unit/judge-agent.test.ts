@@ -455,6 +455,13 @@ describe('why an answer could not be read (#1674)', () => {
     expect(unreadSentence((read as { unreadable: Unread }).unreadable)).toContain('not valid JSON')
   })
 
+  it('says shape, not not-json, for a fenced object that parsed and failed validation', () => {
+    expect(causeIn('```json\n{"summary":"s"}\n```')).toEqual({ unreadable: { kind: 'shape', path: 'cause' } })
+    expect(chosenIn('```json\n{"next":"start-over","why":"x"}\n```', OFFER)).toEqual({
+      unreadable: { kind: 'shape', path: 'next' },
+    })
+  })
+
   it('says not-one-answer for two different causes', () => {
     const text =
       '{"cause": {"_tag": "WrongApproach", "why": "w"}, "summary": "a"} then {"cause": {"_tag": "FixableLines", "fixes": []}, "summary": "b"}'

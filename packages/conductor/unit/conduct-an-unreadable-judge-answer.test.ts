@@ -24,7 +24,8 @@ import {
   streams,
 } from '../test/one-attempt.ts'
 
-const VALID = '{"cause": {"_tag": "WrongApproach", "why": "restart it"}, "summary": "restart it"}'
+const SECOND = 'the second answer, and only it'
+const VALID = `{"cause": {"_tag": "WrongApproach", "why": "restart it"}, "summary": "${SECOND}"}`
 /** #1608's recorded text (`../test/judge-answer-1608.txt`): a sound `UndecidedQuestion` that does not read. */
 const RECORDED_1608 = readFileSync(new URL('../test/judge-answer-1608.txt', import.meta.url), 'utf8').trim()
 const ONE_ANSWER_QUESTION = JSON.stringify({
@@ -91,8 +92,9 @@ describe('a judge whose answer cannot be read is asked once more', () => {
     expect(out.prompts[1]).toContain('Your previous answer could not be read')
     expect(out.prompts[1]).toContain(RECORDED_1608.slice(0, 200))
     // The second answer's cause is the one routed: `WrongApproach` meets `newAttempts: 0`.
-    expect(JSON.stringify(out.routed)).toContain('newAttempts')
-    expect(JSON.stringify(out.routed)).toContain('asked again')
+    // The second answer is the judgement: its own summary is on the route, and the first was not held as unreadable.
+    expect(JSON.stringify(out.routed)).toContain(SECOND)
+    expect(JSON.stringify(out.routed)).not.toContain('not readable')
   })
 
   it('holds the attempt for a person after exactly two runs when both are unreadable', async () => {
@@ -117,7 +119,8 @@ describe('a judge whose answer cannot be read is asked once more', () => {
     expect(out.judgeRuns).toHaveLength(2)
     expect(out.judgeRuns[1]).toBe(`${out.judgeRuns[0]}:reask`)
     expect(out.prompts[1]).toContain('the runtime could not make its answer fit the schema')
-    expect(JSON.stringify(out.routed)).toContain('newAttempts')
+    expect(JSON.stringify(out.routed)).toContain(SECOND)
+    expect(JSON.stringify(out.routed)).not.toContain('could not be read')
   })
 
   it('goes to a person, after two runs, when both fail `no-structured-answer`', async () => {
@@ -209,5 +212,10 @@ describe('a route judge whose answer cannot be read is asked once more', () => {
     )
     expect(judgeRuns.length).toBeGreaterThanOrEqual(2)
     expect(judgeRuns[1]).toBe(`${judgeRuns[0]}:reask`)
+    // The second answer is the one routed: its own reason is on the route, and the first was not held as unreadable.
+    const [, run] = [...streams(store)].find(([id]) => id.startsWith('pass-'))!
+    const routed = JSON.stringify(run.filter((e) => e.type === 'ProposalRouted').map((e) => e.data))
+    expect(routed).toContain('the objection does not hold')
+    expect(routed).not.toContain('not readable')
   })
 })
