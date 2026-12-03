@@ -1,13 +1,13 @@
 ---
 source: doc/requirements.md
-blob: 7f086ca191ca09763389981cd6224e91ff2813ab
+blob: bd04091fb9afd7a30d6eea01e5b858568de6ae79
 ---
 
 # 需求
 
 *Lingtai 需要什么——最低要求很短;其余都是你自己的选择*
 
-在读[教程](tutorial.md)之前先读这一页;或者当 `lingtai doctor` 抱怨某样你不知道自己需要的东西时,也读这一页。从 Symphony 转来,担心 Linear?见[从 Symphony 转来](from-symphony.md)。
+安装 Lingtai 见[安装](install.md)。在读[教程](tutorial.md)之前先读这一页;或者当 `lingtai doctor` 抱怨某样你不知道自己需要的东西时,也读这一页。从 Symphony 转来,担心 Linear?见[从 Symphony 转来](from-symphony.md)。
 
 本页不讲:**你的项目需要什么**(你的 recipe 里的 `run:` 命令及其调用的一切,是项目自己的要求,不是 Lingtai 的;见 `packages/actions/src/command.ts:403`、`packages/conductor/src/conduct.ts:490`),以及**构建一个发布版需要什么**(`bun`、`next build` 和 `node --build-sea`;安装和运行发布版一个都不需要)。
 

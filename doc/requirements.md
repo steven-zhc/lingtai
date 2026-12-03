@@ -2,7 +2,7 @@
 
 *What Lingtai needs — the minimum is short; everything else is a choice you make*
 
-Read this before [the tutorial](tutorial.md), or when `lingtai doctor`
+To install Lingtai, see [Install](install.md). Read this before [the tutorial](tutorial.md), or when `lingtai doctor`
 complains about something you did not know you needed. Coming from Symphony and
 wondering about Linear? See [coming from Symphony](from-symphony.md).
 

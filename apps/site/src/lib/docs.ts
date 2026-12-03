@@ -66,7 +66,7 @@ export const DOCS_PUBLIC = false
  * command guide the tutorial ends on (#545) — `recipe` — the guide to the file `init` wrote (#544) — and `plugins` — the parent page and the
  * fourteen under it, which are the recipe's vocabulary and were written for a
  * reader who has never seen the source. `safety` is the page the home page's
- * sandbox band links to (#809). `checks-and-spend` is chapter 9, what is checked, who reviews, and what a run and a day may spend (#1386). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 2, the second day on the fork: CI, check again, a review that asks for a change, back to the draft (#1343, #1626). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `tickets` is chapter 6, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `local` is chapter 3, a project without GitHub (#1626; `connect-github` was chapter 3 until then and is redirected). `solo` is chapter 11, solo mode (#1410). Nothing else in `doc/` has been through
+ * sandbox band links to (#809). `checks-and-spend` is chapter 9, what is checked, who reviews, and what a run and a day may spend (#1386). `when-it-fails` is what Lingtai does when something breaks, for a reader who has run the tutorial (#1295). `team` is chapter 2, the second day on the fork: CI, check again, a review that asks for a change, back to the draft (#1343, #1626). `upgrading-to-0.16` is the one page a project made before 0.16 needs to take it over without unholding a ticket (#1330). `tickets` is chapter 6, how to write a ticket an agent can work, taken from the old best-practices page (#1383). `local` is chapter 3, a project without GitHub (#1626; `connect-github` was chapter 3 until then and is redirected). `solo` is chapter 11, solo mode (#1410). `install` is the page the tutorial sends a first-time reader to before chapter 1: install, `PATH`, check; not a chapter, so the book stays twelve. Nothing else in `doc/` has been through
  * that edit yet. A slug, as `slugOf` gives them; one names itself and, as a
  * directory, everything beneath it.
  *
@@ -74,6 +74,7 @@ export const DOCS_PUBLIC = false
  * `operating.md`, say — resolves to the file on GitHub instead (`resolveHref`).
  */
 export const PUBLIC_SLUGS = [
+  'install',
   'tutorial',
   'tutorial-more',
   'team',
@@ -101,12 +102,18 @@ export function isPublicSlug(slug: string): boolean {
 
 /**
  * Whether a page is one ADR 0112 §22 means to have in Chinese: the book (§13),
- * and the reference pages `requirements`, `upgrading-to-0.16` and `plugins/`.
+ * and the reference pages `install`, `requirements`, `upgrading-to-0.16` and `plugins/`.
  * Every other servable page is English only.
  */
 export function isBilingual(slug: string): boolean {
   if (BOOK.some((row) => slugOf(row.file) === slug)) return true
-  return slug === 'requirements' || slug === 'upgrading-to-0.16' || slug === 'plugins' || slug.startsWith('plugins/')
+  return (
+    slug === 'install' ||
+    slug === 'requirements' ||
+    slug === 'upgrading-to-0.16' ||
+    slug === 'plugins' ||
+    slug.startsWith('plugins/')
+  )
 }
 
 /** The files the site serves right now, relative to `doc/`. */
@@ -152,6 +159,7 @@ export interface BookRow {
 }
 
 export const BOOK: BookRow[] = [
+  { n: 0, part: 'Get started', file: 'install.md' },
   { n: 1, part: 'Get started', file: 'tutorial.md' },
   { n: 2, part: 'Get started', file: 'team.md' },
   { n: 3, part: 'Get started', file: 'local.md' },
@@ -195,7 +203,7 @@ export const SECTIONS: Section[] = [
   {
     id: 'book',
     label: 'The book',
-    note: 'Twelve chapters, read in order. Start at 1.',
+    note: 'Install, then twelve chapters, read in order. Start at 0.',
     files: BOOK.map((row) => row.file),
   },
   {

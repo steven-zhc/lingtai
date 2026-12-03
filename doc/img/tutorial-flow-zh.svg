@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 0 896 130" role="img" aria-labelledby="title description">
+<title id="title">第一章:从派生到上游</title>
+<desc id="description">六步:派生 Chapter Garden;开一张票(GitHub issue);Lingtai 接手,一个智能体实现、一个评审;改动落地到你的分支;你提交 PR 并合并进派生仓库的 main;可选:提交给上游,在 cg.hczhang.com 上线。</desc>
+<style>
+:root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--accf:rgba(11,106,112,.14)}
+@media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--accf:rgba(84,198,204,.16)}}
+text{font:13px ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Noto Sans CJK SC",sans-serif;fill:var(--fg)}
+.name{font-size:13px;font-weight:600}.note{font-size:11.5px;fill:var(--mute)}.num{font-size:11px;fill:var(--mute)}
+.box{fill:var(--fill);stroke:var(--line);stroke-width:1.2}.accent{fill:var(--accf);stroke:var(--acc);stroke-width:1.5}.opt{fill:none;stroke:var(--line);stroke-width:1.2;stroke-dasharray:4 3}
+.arrow{stroke:var(--line);stroke-width:1.4;fill:none}.head{fill:var(--line)}
+</style>
+<rect class="box" x="0" y="40" width="124" height="64" rx="6"/>
+<text class="num" x="62.0" y="30" text-anchor="middle">1</text>
+<text class="name" x="62.0" y="68" text-anchor="middle">派生</text>
+<text class="note" x="62.0" y="87" text-anchor="middle">你自己的副本</text>
+<path class="arrow" d="M127 72.0 H143"/><path class="head" d="M143 68.0 l6 4 -6 4z"/>
+<rect class="box" x="148" y="40" width="124" height="64" rx="6"/>
+<text class="num" x="210.0" y="30" text-anchor="middle">2</text>
+<text class="name" x="210.0" y="68" text-anchor="middle">开票</text>
+<text class="note" x="210.0" y="87" text-anchor="middle">一个 GitHub issue</text>
+<path class="arrow" d="M275 72.0 H291"/><path class="head" d="M291 68.0 l6 4 -6 4z"/>
+<rect class="accent" x="296" y="40" width="124" height="64" rx="6"/>
+<text class="num" x="358.0" y="30" text-anchor="middle">3</text>
+<text class="name" x="358.0" y="68" text-anchor="middle">Lingtai 接手</text>
+<text class="note" x="358.0" y="87" text-anchor="middle">实现、评审</text>
+<path class="arrow" d="M423 72.0 H439"/><path class="head" d="M439 68.0 l6 4 -6 4z"/>
+<rect class="box" x="444" y="40" width="124" height="64" rx="6"/>
+<text class="num" x="506.0" y="30" text-anchor="middle">4</text>
+<text class="name" x="506.0" y="68" text-anchor="middle">落地</text>
+<text class="note" x="506.0" y="87" text-anchor="middle">在你的分支上</text>
+<path class="arrow" d="M571 72.0 H587"/><path class="head" d="M587 68.0 l6 4 -6 4z"/>
+<rect class="box" x="592" y="40" width="124" height="64" rx="6"/>
+<text class="num" x="654.0" y="30" text-anchor="middle">5</text>
+<text class="name" x="654.0" y="68" text-anchor="middle">你的 PR</text>
+<text class="note" x="654.0" y="87" text-anchor="middle">合并进 main</text>
+<path class="arrow" d="M719 72.0 H735"/><path class="head" d="M735 68.0 l6 4 -6 4z"/>
+<rect class="opt" x="740" y="40" width="124" height="64" rx="6"/>
+<text class="num" x="802.0" y="30" text-anchor="middle">6</text>
+<text class="name" x="802.0" y="68" text-anchor="middle">上游</text>
+<text class="note" x="802.0" y="87" text-anchor="middle">可选,上线</text>
+</svg>

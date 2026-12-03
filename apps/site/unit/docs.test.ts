@@ -268,12 +268,28 @@ describe('agents is chapter 12, setting up the agents', () => {
   })
 })
 
+// The tutorial's allowance (operator, 2026-12-03): a table (init's three questions) is reference rather than
+// prose, so it is left out of the count, and so is a step's GitHub-website way, which the site shows as a tab
+// beside the terminal's. Any `<details>` is reference material that belongs off the first-run path (#1061).
+const WEBSITE = /^\*\*GitHub website\*\*$[\s\S]*?(?=^## )/gm
+const tutorialProse = (text: string) => text.replace(WEBSITE, '').replace(/^\|.*\|$/gm, '')
+const strayDetails = (text: string) => (text.match(/<details>/g) ?? []).length
+
+describe('the tutorial counts the website way and tables out', () => {
+  it('leaves a GitHub-website way and a table out of the count, and counts any fold', () => {
+    const way = 'Step.\n\n**GitHub website**\n\nClick Fork and more words here.\n\n## Next\n'
+    expect(proseOf(tutorialProse(way))).toBe(proseOf('Step.\n\n## Next\n'))
+    expect(proseOf(tutorialProse('| a | b |\n|---|---|\n| c | d |\nword'))).toBe(1)
+    expect(strayDetails('<details>\n<summary>More</summary>\n\nx\n\n</details>')).toBe(1)
+  })
+})
+
 describe('the tutorial stays a first-run path', () => {
   it('keeps the beginner path to init, one ticket and start', async () => {
     const body = await readFile(path.join(docRoot, 'tutorial.md'), 'utf8')
     // #1061: a fact that is not on the first-run path goes to tutorial-more.md. The cap is 0112 §14's 800 (#1411).
-    expect(proseOf(body), 'the first-run path has become a reference manual again').toBeLessThan(800)
-    expect(body).not.toContain('<details>')
+    expect(proseOf(tutorialProse(body)), 'the first-run path has become a reference manual again').toBeLessThan(800)
+    expect(strayDetails(body), 'the tutorial folds nothing').toBe(0)
     expect(body).not.toContain('CHAPTER_GARDEN_DIR')
     expect(body).not.toContain('$VISUAL')
     expect(body).not.toContain('--land hold')
@@ -290,7 +306,8 @@ describe('the tutorial stays a first-run path', () => {
       'Step 3 — Open one issue',
       'Step 4 — Start',
       'Step 5 — Submit and merge your PR',
-      'Step 6 — Offer it upstream',
+      'Step 6 (optional) — Offer it upstream',
+      'If you get stuck',
       'Next',
     ])
   })
@@ -675,7 +692,8 @@ describe('the book', () => {
   })
 
   it('gives the first no previous and the last no next', () => {
-    expect(neighboursOf('tutorial', all).previous).toBeNull()
+    expect(neighboursOf('install', all).previous).toBeNull()
+    expect(neighboursOf('tutorial', all).previous?.file).toBe('install.md')
     expect(neighboursOf('safety', all).next?.file).toBe('solo.md')
     expect(neighboursOf('solo', all).next?.file).toBe('agents.md')
     expect(neighboursOf('agents', all).next).toBeNull()

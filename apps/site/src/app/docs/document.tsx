@@ -25,16 +25,19 @@ const HIGHLIGHT = {
 }
 const SANITIZE = {
   ...defaultSchema,
-  tagNames: [...(defaultSchema.tagNames ?? []), 'details', 'summary'],
   attributes: {
     ...defaultSchema.attributes,
-    div: [...(defaultSchema.attributes?.div ?? []), ['className', 'shell-tabs']],
+    div: [...(defaultSchema.attributes?.div ?? []), ['className', 'shell-tabs', 'way-tabs', 'way-panel']],
     p: [...(defaultSchema.attributes?.p ?? []), ['className', 'subtitle']],
   },
 }
 
+/** The labels a page writes above each variant, in the order the tabs show
+ * them: the same three as `shell-tabs.tsx`. Each is a whole command, so a
+ * reader copies theirs and edits nothing. */
 const SHELLS = [
-  { label: 'posix shell (bash, zsh)', lang: 'sh' },
+  { label: 'zsh', lang: 'sh' },
+  { label: 'bash', lang: 'sh' },
   { label: 'fish', lang: 'fish' },
 ] as const
 type MarkdownNode = {
@@ -46,37 +49,55 @@ type MarkdownNode = {
   data?: { hName?: string; hProperties?: { className: string[] } }
 }
 
-/** GitHub renders Markdown inside `<details>`; project the same disclosure on
- * the site without enabling arbitrary raw HTML. */
-function remarkTutorialDetails() {
-  return (tree: { children: MarkdownNode[] }) => {
+/** The tutorial's two ways through a step, as each language's page labels
+ * them: the same order as the tabs `ShellTabs` draws for `way-tabs`. */
+export const WAYS: Record<Lang, readonly [string, string]> = {
+  en: ['Terminal', 'GitHub website'],
+  zh: ['终端', 'GitHub 网页'],
+}
+
+const boldOnly = (node: MarkdownNode | undefined, text: string) =>
+  node?.type === 'paragraph' &&
+  node.children?.length === 1 &&
+  node.children[0]?.type === 'strong' &&
+  node.children[0].children?.length === 1 &&
+  node.children[0].children[0]?.type === 'text' &&
+  node.children[0].children[0].value === text
+
+/** A step that can be done two ways writes both, each under its bold label: the
+ * terminal first, then the GitHub website, which runs to the next heading. On
+ * GitHub the file reads as both, one after the other; the site shows them as two
+ * tabs, the terminal open. */
+function remarkWayTabs(lang: Lang) {
+  const [terminal, website] = WAYS[lang]
+  return () => (tree: { children: MarkdownNode[] }) => {
     for (let i = 0; i < tree.children.length; i++) {
-      const opening = tree.children[i]
-      if (opening?.type !== 'html') continue
-      const match = opening.value?.trim().match(/^<details>\s*<summary>([^<]+)<\/summary>$/)
-      if (!match) continue
-      const end = tree.children.findIndex(
-        (node, index) => index > i && node.type === 'html' && node.value?.trim() === '</details>',
-      )
-      if (end < 0) continue
-      tree.children.splice(i, end - i + 1, {
-        type: 'tutorialDetails',
-        data: { hName: 'details' },
-        children: [
-          { type: 'paragraph', data: { hName: 'summary' }, children: [{ type: 'text', value: match[1] }] },
-          ...tree.children.slice(i + 1, end),
-        ],
+      if (!boldOnly(tree.children[i], terminal)) continue
+      const web = tree.children.findIndex((node, index) => index > i && boldOnly(node, website))
+      if (web < 0) continue
+      const next = tree.children.findIndex((node, index) => index > web && node.type === 'heading')
+      const end = next < 0 ? tree.children.length : next
+      const panel = (children: MarkdownNode[]): MarkdownNode => ({
+        type: 'wayPanel',
+        data: { hName: 'div', hProperties: { className: ['way-panel'] } },
+        children,
+      })
+      tree.children.splice(i, end - i, {
+        type: 'wayTabs',
+        data: { hName: 'div', hProperties: { className: ['way-tabs'] } },
+        children: [panel(tree.children.slice(i + 1, web)), panel(tree.children.slice(web + 1, end))],
       })
     }
   }
 }
 
-/** Group the tutorial's two labelled code fences for the site only. The
- * Markdown source keeps every variant visible when read on GitHub. */
+/** Group a page's labelled code fences, one per shell, into tabs for the site
+ * only. The Markdown source keeps every variant visible when read on GitHub. */
 function remarkShellTabs() {
   return (tree: { children: MarkdownNode[] }) => {
-    for (let i = 0; i <= tree.children.length - 4; i++) {
-      const group = tree.children.slice(i, i + 4)
+    const size = SHELLS.length * 2
+    for (let i = 0; i <= tree.children.length - size; i++) {
+      const group = tree.children.slice(i, i + size)
       const matches = SHELLS.every(({ label: text, lang }, index) => {
         const label = group[index * 2]
         const code = group[index * 2 + 1]
@@ -92,10 +113,10 @@ function remarkShellTabs() {
         )
       })
       if (!matches) continue
-      tree.children.splice(i, 4, {
+      tree.children.splice(i, size, {
         type: 'shellTabs',
         data: { hName: 'div', hProperties: { className: ['shell-tabs'] } },
-        children: [group[1]!, group[3]!],
+        children: group.filter((_, index) => index % 2 === 1),
       })
     }
   }
@@ -121,8 +142,8 @@ function remarkSubtitle() {
  * A file from `doc/`, rendered.
  *
  * The file is not rewritten, reformatted, or summarised. Links and anchors
- * follow the repository source; the tutorial's shell variants are grouped
- * into tabs for the site while all three remain in its Markdown source.
+ * follow the repository source; a page's shell variants are grouped
+ * into tabs for the site while every one remains in its Markdown source.
  *
  * **Links are resolved.** A doc file's links are written for somebody reading
  * the repository: `decisions-archive/0022-the-seams.md`, `../../packages/domain/src/events.ts`.
@@ -210,6 +231,18 @@ export function Document({
   const components: Components = {
     div({ node, children, className, ...rest }) {
       if (className === 'shell-tabs') return <ShellTabs>{children}</ShellTabs>
+      if (className === 'way-tabs')
+        return (
+          <ShellTabs
+            tabs={[
+              { name: WAYS[lang][0], value: 'terminal' },
+              { name: WAYS[lang][1], value: 'web' },
+            ]}
+            legend={lang === 'zh' ? '选择做法' : 'Choose how'}
+          >
+            {children}
+          </ShellTabs>
+        )
       return (
         <div className={className} {...rest}>
           {children}
@@ -252,7 +285,8 @@ export function Document({
         remarkPlugins={[
           remarkGfm,
           remarkSubtitle,
-          ...(slug === 'tutorial' ? [remarkShellTabs, remarkTutorialDetails] : []),
+          ...(slug === 'tutorial' || slug === 'install' ? [remarkShellTabs] : []),
+          ...(slug === 'tutorial' ? [remarkWayTabs(lang)] : []),
         ]}
         rehypePlugins={[
           [rehypeSanitize, SANITIZE],

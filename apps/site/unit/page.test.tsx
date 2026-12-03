@@ -127,6 +127,7 @@ describe("the home page's argument", () => {
     expect(hrefs).toEqual(inMenu.map((s) => `/docs/${s}/`).sort((a, b) => hrefs.indexOf(a) - hrefs.indexOf(b)))
     expect(new Set(hrefs)).toEqual(new Set(inMenu.map((s) => `/docs/${s}/`)))
     expect(DOCS_MENU.map((d) => d.label)).toEqual([
+      'Install',
       'Tutorial',
       'Concepts',
       'Requirements',
@@ -145,6 +146,7 @@ describe("the home page's argument", () => {
     const home = await prose()
     expect(DOCS_PUBLIC).toBe(false)
     expect(PUBLIC_SLUGS).toEqual([
+      'install',
       'tutorial',
       'tutorial-more',
       'team',
