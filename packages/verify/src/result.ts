@@ -19,6 +19,8 @@ export interface StepOutcome {
   status: StepStatus
   /** The failure in one line. */
   message: string | null
+  /** A failed `check:`: the snapshot's line for the element the value was read from, or `the address` (#1651). */
+  readFrom?: string
   screenshot: Uint8Array | null
   /** Only a `look:` step that got as far as an answer. */
   look?: LookOutcome

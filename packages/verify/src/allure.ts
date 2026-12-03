@@ -54,7 +54,11 @@ export function toAllure(
             attach('reason', s.look.reason, 'text/plain', 'txt'),
           ]),
     ],
-    parameters: [],
+    // Where the line is in the script, and what a failed check read from: the board draws both (#1651).
+    parameters: [
+      { name: 'line', value: String(s.line) },
+      ...(s.readFrom === undefined ? [] : [{ name: 'read from', value: s.readFrom }]),
+    ],
   }))
   const uuid = newId()
   const result: TestResult = {
@@ -71,7 +75,7 @@ export function toAllure(
     statusDetails: outcome.message === null ? {} : { message: outcome.message },
     labels: [{ name: 'suite', value: scriptPath }],
     links: [],
-    parameters: [],
+    parameters: [{ name: 'line', value: String(outcome.line) }],
     steps,
     attachments: outcome.trace === null ? [] : [attach('trace.zip', outcome.trace, 'application/zip', 'zip')],
   }

@@ -1,0 +1,90 @@
+/**
+ * The refusal text an acceptance run leaves in the log (#1651): written by `evidenceOfRed` and read back by
+ * `readEvidenceOfRed`, in one module so that a change to the wording fails the round-trip test and not the board's
+ * build row, which draws its use case lines from this text once the results directory is gone.
+ */
+
+/** What `evidenceOfRed` needs of a use case read back from `allure-results/`. */
+export interface RedUseCase {
+  readonly name: string
+  readonly line: number
+  readonly message: string | null
+  readonly steps: readonly {
+    readonly line: number
+    readonly name: string
+    readonly status: string
+    readonly message: string | null
+    readonly screenshot: string | null
+  }[]
+}
+
+const failedAt = (what: string): string => what.replace(/\s+/g, ' ').trim()
+
+/** One block per failed use case, the fixer's brief (`outputHalf` quotes it whole). */
+export function evidenceOfRed(scriptPath: string, red: readonly RedUseCase[], twice: boolean): string {
+  const blocks = red.map((useCase) => {
+    const failing = useCase.steps.filter((s) => s.status === 'failed' || s.status === 'broken')
+    const lines = (failing.length === 0 ? [null] : failing).map((step) => {
+      const head =
+        step === null
+          ? `${scriptPath}:${useCase.line}  ${useCase.name}  — ${useCase.message ?? 'failed'}`
+          : `${scriptPath}:${step.line}  ${failedAt(step.name)}  — ${step.message ?? 'failed'}`
+      const shot = step?.screenshot ?? null
+      return [
+        head,
+        `  use case: ${useCase.name} (line ${useCase.line})`,
+        ...(shot === null ? [] : [`  screenshot: ${shot}`]),
+      ].join('\n')
+    })
+    return lines.join('\n')
+  })
+  return [
+    ...(twice ? ['The script was red on both runs; this is the second.'] : []),
+    ...blocks,
+    '',
+    `The script (${scriptPath}) is the ticket's and is not to be changed. A step you believe is wrong is answered ` +
+      'with `Disputed`, naming its line.',
+  ].join('\n')
+}
+
+/** One failing line of `evidenceOfRed`'s text, read back. */
+export interface RedLine {
+  readonly useCase: string
+  readonly useCaseLine: number
+  /** The failing step's script line and text; `step` is the use case's own name where no step failed. */
+  readonly stepLine: number
+  readonly step: string
+  readonly message: string
+  readonly screenshot: string | null
+}
+
+const HEAD = /^(.+?):(\d+) {2}(.*?) {2}— (.*)$/
+const USE_CASE = /^ {2}use case: (.*) \(line (\d+)\)$/
+const SHOT = /^ {2}screenshot: (.*)$/
+
+/** The failing lines in a text `evidenceOfRed` wrote, in order; nothing for any other text. */
+export function readEvidenceOfRed(text: string): RedLine[] {
+  const lines = text.split('\n')
+  const out: RedLine[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const head = HEAD.exec(lines[i]!)
+    if (head === null) continue
+    // A message may run over several lines (a value read from the page, a failure's own text): the use case line is
+    // the first one after the head that is one, and what lies between is the rest of the message.
+    let j = i + 1
+    while (j < lines.length && !USE_CASE.test(lines[j]!)) j++
+    const uc = USE_CASE.exec(lines[j] ?? '')
+    if (uc === null) continue
+    const shot = SHOT.exec(lines[j + 1] ?? '')
+    out.push({
+      useCase: uc[1]!,
+      useCaseLine: Number(uc[2]),
+      stepLine: Number(head[2]),
+      step: head[3]!,
+      message: [head[4]!, ...lines.slice(i + 1, j)].join('\n'),
+      screenshot: shot === null ? null : shot[1]!,
+    })
+    i = j
+  }
+  return out
+}

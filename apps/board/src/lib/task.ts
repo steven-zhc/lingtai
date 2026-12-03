@@ -47,6 +47,7 @@ import {
   type CodeHost,
   prName,
   prStreamsWaitedBehind,
+  headMovedSinceBuild,
 } from '@lingtai/domain'
 import {
   allowedResolutions,
@@ -109,6 +110,8 @@ import { mirrorBranchSha, mirrorPathFor, refSha } from '@lingtai/repo'
 import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { cache } from 'react'
 
+import { readAcceptance } from './acceptance-read.ts'
+import { type AcceptanceView, currentBuildVerdicts, onThisCommit } from './acceptance-view.ts'
 import { previousOf, type PreviousAttempt } from './attempt-why.ts'
 import {
   emptyIfUnbuilt,
@@ -150,6 +153,7 @@ import {
 } from './spend.ts'
 import { timed, traced, tracedSync } from './timing.ts'
 import { triageHeadLine } from './triage-head.ts'
+import { realVerifyIo } from './verify-io.ts'
 
 export interface Finding {
   file: string
@@ -2689,6 +2693,10 @@ export interface AttemptTabDetail {
   sandboxView?: SandboxView | null
   /** Why `sandboxView` could not be built: said inside Recipe, while the rest of the tab is drawn. */
   sandboxProblem?: string | null
+  /** The attempt's acceptance results, read from its own `allure-results/` here and never in `loadTask` (#1651). */
+  acceptance?: AcceptanceView | null
+  /** Why `acceptance` could not be read: said in the build row, while the rest of the tab is drawn. */
+  acceptanceProblem?: string | null
   /** What the short names of paths stand for: this process's own, which is the daemon's in the ordinary case. */
   roots?: PathRoots
 }
@@ -2761,6 +2769,41 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
   } catch (err) {
     sandboxProblem = `The sandbox record could not be read: ${err instanceof Error ? err.message : String(err)}`
   }
+  // The one place the disk is read for acceptance: this tab's loader, for the attempt chosen. A read that throws is
+  // said in the build row and the rest of the tab is drawn, as the sandbox's is.
+  let acceptance: AcceptanceView | null = null
+  let acceptanceProblem: string | null = null
+  try {
+    const buildRunning = run.progress?.steps.find((p) => p.step === 'build')?.state === 'running'
+    // One reading of whether the build's verdicts are about the head the attempt is on, for both what is said of the
+    // results and what is read from the refusal: neither may take a verdict a later head has outdated for current.
+    const headMoved = headMovedSinceBuild(attemptEvents)
+    acceptance = await readAcceptance(realVerifyIo(), {
+      runId: run.runId,
+      events: attemptEvents,
+      running: buildRunning,
+      // Whose commit the results are is the commit the directory recorded against the build verdicts, never a round
+      // number: a verify verdict alone proves nothing about a directory it may not have written.
+      onThisCommit: (resultsSha) =>
+        onThisCommit({
+          verdicts: Object.values(state?.steps ?? {}),
+          headSha: state?.headSha ?? null,
+          running: buildRunning,
+          headMoved,
+          resultsSha,
+        }),
+      // The refusal's text, from the build verdicts the same rule calls current (`currentBuildVerdicts`, the one
+      // `onThisCommit` reads): a head the attempt produced since, or a verdict on another commit, is not this one's. It is
+      // not `StepVerdict.stale`, which takes a clean base merge's verdicts, on a head the reducer never saw, for old.
+      evidence:
+        currentBuildVerdicts(Object.values(state?.steps ?? {}), headMoved)
+          .filter((v) => v.evidence !== null)
+          .map((v) => v.evidence)
+          .join('\n') || null,
+    })
+  } catch (err) {
+    acceptanceProblem = `The acceptance results could not be read: ${err instanceof Error ? err.message : String(err)}`
+  }
   return {
     taskId,
     project: project ?? '',
@@ -2773,6 +2816,8 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
     sandbox: state?.sandbox ?? [],
     sandboxView,
     sandboxProblem,
+    acceptance,
+    acceptanceProblem,
     roots: { home: homedir(), lingtaiHome: stateDir(), project: project ?? '' },
   }
 }

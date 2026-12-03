@@ -1,0 +1,262 @@
+import { join } from 'node:path'
+
+import {
+  lastAcceptanceRound,
+  readEvidenceOfRed,
+  spentIn,
+  VERIFY_KEEP_MS,
+  VERIFY_NAME,
+  VERIFY_ROUND,
+} from '@lingtai/domain'
+
+import {
+  type AcceptanceCase,
+  type AcceptanceView,
+  inScriptOrder,
+  keyed,
+  parseResult,
+  sameFailure,
+  spanOf,
+} from './acceptance-view.ts'
+import type { VerifyIo } from './verify-files.ts'
+
+/**
+ * The disk half of an attempt's acceptance block (#1651). It is called by `loadAttemptTab` and by no other loader, so
+ * the layout's `loadTask` never reads the disk per attempt (0118 §2: only the chosen attempt is sent).
+ *
+ * It reads through the injected `VerifyIo` that #1650's routes use, never follows a link, and treats only *absent* as
+ * null: a read that fails for any other reason throws, and the caller says so rather than drawing nothing.
+ */
+
+const absent = (err: unknown): boolean => {
+  const code = (err as { code?: unknown } | null)?.code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+async function orNull<A>(f: () => Promise<A>): Promise<A | null> {
+  try {
+    return await f()
+  } catch (err) {
+    if (absent(err)) return null
+    throw err
+  }
+}
+
+const dirNames = async (io: VerifyIo, path: string): Promise<{ name: string; isDirectory(): boolean }[] | null> =>
+  orNull(() => io.readdir(path)).then((l) => (l === null ? null : [...l]))
+
+/** `runs/<project>/<runId>/verify`, found as #1650 finds a run: by walking the projects, never from the URL. */
+async function verifyDirOf(io: VerifyIo, runId: string): Promise<string | null> {
+  const runs = join(io.home, 'runs')
+  for (const project of (await dirNames(io, runs)) ?? []) {
+    if (!project.isDirectory()) continue
+    let path = join(runs, project.name)
+    let found = true
+    for (const part of [runId, 'verify']) {
+      path = join(path, part)
+      const st = await orNull(() => io.lstat(path))
+      if (st === null || !st.isDirectory()) {
+        found = false
+        break
+      }
+    }
+    if (found) return path
+  }
+  return null
+}
+
+const decode = (b: Uint8Array): string => new TextDecoder().decode(b)
+
+interface Execution {
+  cases: AcceptanceCase[]
+  unreadable: { file: string; why: string }[]
+  newest: number
+}
+
+/** One `<round>-<k>/allure-results/`: every regular file read once, and each result parsed against this directory's own. */
+async function readExecution(io: VerifyIo, dir: string, route: string): Promise<Execution | null> {
+  const results = join(dir, 'allure-results')
+  const st = await orNull(() => io.lstat(results))
+  if (st === null || !st.isDirectory()) return null
+  const listed = await dirNames(io, results)
+  if (listed === null) return null
+  let newest = st.mtimeMs ?? 0
+  const texts = new Map<string, string>()
+  const resultFiles: string[] = []
+  for (const { name } of [...listed].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const path = join(results, name)
+    const f = await orNull(() => io.lstat(path))
+    if (f === null || !f.isFile()) continue
+    newest = Math.max(newest, f.mtimeMs ?? 0)
+    if (name.endsWith('-result.json')) resultFiles.push(name)
+    else if (name.endsWith('.txt')) {
+      const body = await orNull(() => io.readFile(path))
+      if (body !== null) texts.set(name, decode(body))
+    }
+  }
+  const cases: Omit<AcceptanceCase, 'key' | 'sameAsBefore' | 'earlier'>[] = []
+  const unreadable: { file: string; why: string }[] = []
+  for (const file of resultFiles) {
+    const body = await orNull(() => io.readFile(join(results, file)))
+    if (body === null) continue
+    const parsed = parseResult(
+      decode(body),
+      (source) => texts.get(source) ?? null,
+      (source) => (VERIFY_NAME.test(source) ? `${route}/${source}` : null),
+    )
+    // A file that does not parse is said by name whether or not the step is still running: while it runs the file may
+    // be half written, and the view says so (`running`), but a result is never left out of what is reported.
+    if (parsed.ok) cases.push(parsed.value)
+    else unreadable.push({ file, why: parsed.why })
+  }
+  return {
+    cases: keyed(inScriptOrder(cases)).map((c) => ({ ...c, sameAsBefore: false, earlier: null })),
+    unreadable,
+    newest,
+  }
+}
+
+/** The use cases the refusal's text names, read back: what a page can still say once the results are gone. */
+function casesOfEvidence(text: string | null): AcceptanceCase[] {
+  const byCase = new Map<string, AcceptanceCase>()
+  for (const l of text === null ? [] : readEvidenceOfRed(text)) {
+    const key = `${l.useCaseLine}:${l.useCase}`
+    if (byCase.has(key)) continue
+    const own = l.step === l.useCase && l.stepLine === l.useCaseLine
+    byCase.set(key, {
+      key,
+      name: l.useCase,
+      line: l.useCaseLine,
+      status: 'failed',
+      message: own ? l.message : null,
+      start: 0,
+      stop: 0,
+      checks: 0,
+      checksPassed: 0,
+      failed: own
+        ? null
+        : {
+            name: l.step,
+            status: 'failed',
+            message: l.message,
+            line: l.stepLine,
+            readFrom: null,
+            screenshot: null,
+            look: null,
+          },
+      looks: [],
+      trace: null,
+      sameAsBefore: false,
+      earlier: null,
+    })
+  }
+  return inScriptOrder([...byCase.values()])
+}
+
+/**
+ * The newest execution of the attempt's highest round, as the block draws it, and the failures of its earlier
+ * executions that the newest does not repeat (a red first run whose rerun passed is still what the refusal rests on).
+ *
+ * Every unparsable result of every execution is said by name, and never drawn as `0 of 0`. Results of a round that was not
+ * written for the commit the attempt is on carry `stale`. Where the directory is gone, the use cases come from the
+ * refusal's text (`evidence`, the current build verdict's) where it has them.
+ *
+ * Null when the attempt never ran acceptance; `gone` when the log shows it did and the directory is absent.
+ */
+export async function readAcceptance(
+  io: VerifyIo,
+  input: {
+    runId: string
+    events: readonly { type: string; data: unknown }[]
+    /** Whether the `build` step is running now. */
+    running: boolean
+    /**
+     * Whether results written at a commit are the attempt's now: `sha` is the commit the results directory recorded
+     * (`commit`), null where it recorded none, and undefined where there is no directory to ask. It is the commit that
+     * settles it and never the round number, which a person's rounds and a clean base merge each move apart from the head.
+     */
+    onThisCommit: (sha: string | null | undefined) => boolean
+    /** The current build verdict's evidence, which holds the refusal's use case lines; null where there is none. */
+    evidence: string | null
+  },
+): Promise<AcceptanceView | null> {
+  const staleOf = (round: number, sha: string | null | undefined): AcceptanceView['stale'] =>
+    input.onThisCommit(sha) ? null : { round }
+  const goneView = (round: number, executions: number, stale = staleOf(round, undefined)): AcceptanceView => {
+    return {
+      round: `${round}`,
+      executions,
+      cases: stale === null ? casesOfEvidence(input.evidence) : [],
+      earlierRed: [],
+      unreadable: [],
+      running: input.running,
+      durationMs: null,
+      costUsd: spentIn(input.events, round),
+      keptUntil: null,
+      zip: null,
+      gone: true,
+      stale,
+    }
+  }
+  const verify = await verifyDirOf(io, input.runId)
+  const dirs = verify === null ? [] : ((await dirNames(io, verify)) ?? [])
+  const rounds = dirs
+    .filter((d) => d.isDirectory() && VERIFY_ROUND.test(d.name))
+    .map((d) => {
+      const [r, k] = d.name.split('-').map(Number) as [number, number]
+      return { name: d.name, r, k }
+    })
+  if (rounds.length === 0) {
+    const last = lastAcceptanceRound(input.events)
+    // No round to name: the evidence is only ever of a verdict about this head, so it is this commit's.
+    if (last === null) return casesOfEvidence(input.evidence).length === 0 ? null : goneView(0, 0, null)
+    return goneView(last, 0)
+  }
+  const top = Math.max(...rounds.map((x) => x.r))
+  const mine = rounds.filter((x) => x.r === top).sort((a, b) => a.k - b.k)
+  const latest = mine[mine.length - 1]!
+  const routeOf = (name: string) => `/api/verify/${input.runId}/${name}`
+  const route = routeOf(latest.name)
+  const now = await readExecution(io, join(verify!, latest.name), route)
+  const earlier: { name: string; ex: Execution }[] = []
+  for (const e of mine.slice(0, -1)) {
+    const ex = await readExecution(io, join(verify!, e.name), routeOf(e.name))
+    if (ex !== null) earlier.push({ name: e.name, ex })
+  }
+  if (now === null) return goneView(top, mine.length)
+  // The commit the newest execution wrote its results at; a directory that recorded none is of an unknown commit.
+  const recorded = await orNull(() => io.readFile(join(verify!, latest.name, 'commit')))
+  const sha = recorded === null ? null : decode(recorded).trim() || null
+  const before = earlier[earlier.length - 1]?.ex ?? null
+  const cases = now.cases.map((c) => ({
+    ...c,
+    sameAsBefore: sameFailure(
+      c,
+      before?.cases.find((b) => b.key === c.key),
+    ),
+  }))
+  // A use case red in an earlier execution and not red in the newest: the newest's own line (red) already says the rest.
+  const stillRed = new Set(cases.filter((c) => c.status !== 'passed').map((c) => c.key))
+  const lost = new Map<string, AcceptanceCase>()
+  for (const { name, ex } of earlier)
+    for (const c of ex.cases)
+      if (c.status === 'failed' || c.status === 'broken') {
+        if (!stillRed.has(c.key)) lost.set(c.key, { ...c, earlier: name })
+      } else lost.delete(c.key)
+  return {
+    round: latest.name,
+    executions: mine.length,
+    cases,
+    earlierRed: inScriptOrder([...lost.values()]),
+    unreadable: [
+      ...earlier.flatMap(({ name, ex }) => ex.unreadable.map((u) => ({ ...u, file: `${name}/${u.file}` }))),
+      ...now.unreadable,
+    ],
+    running: input.running,
+    durationMs: spanOf(cases),
+    costUsd: spentIn(input.events, top),
+    keptUntil: now.newest === 0 ? null : now.newest + VERIFY_KEEP_MS,
+    zip: `${route}/allure-results.zip`,
+    gone: false,
+    stale: staleOf(top, sha),
+  }
+}

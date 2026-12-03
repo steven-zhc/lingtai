@@ -312,6 +312,37 @@ export function stepsOn(state: AttemptState): StepState[] {
 }
 
 /**
+ * Whether the attempt produced a head after its last `build` step ended. Nothing in the reduced state says so: `headSha`
+ * is moved by `RunProducedDiff` and `RunProposedCompletion` and by nothing else, while `StepEnded` records the build's
+ * verdicts on the commit they were made on, which a clean base merge makes a head the reducer never saw. So the order of
+ * the events is the only evidence: a build verdict is about an earlier head than the attempt's now exactly when one of
+ * those two events named a head after it, which is a fixer's round that has not been built yet.
+ *
+ * False where the stream shows no `build` step ended: there is no verdict then for it to outdate.
+ */
+export function headMovedSinceBuild(events: readonly { type: string; data: unknown }[]): boolean {
+  let head: string | null = null
+  // The commit the last `build` ended on: the one its own actions name, which a clean base merge makes a head the
+  // reducer has not been told of; the last reported head only where the outcome names none.
+  let builtOn: string | null | undefined
+  let moved = false
+  for (const e of events) {
+    const d = e.data as { headSha?: unknown; outcome?: { step?: unknown; actions?: unknown } } | null
+    if ((e.type === 'RunProducedDiff' || e.type === 'RunProposedCompletion') && typeof d?.headSha === 'string') {
+      head = d.headSha
+      // A head that only publishes the commit the build ran on, late, is not new work.
+      if (builtOn !== undefined) moved = head !== builtOn
+    } else if (e.type === 'StepEnded' && d?.outcome?.step === 'build') {
+      const actions = Array.isArray(d.outcome.actions) ? (d.outcome.actions as { onSha?: unknown }[]) : []
+      const named = actions.map((a) => a?.onSha).filter((x): x is string => typeof x === 'string' && x !== '')
+      builtOn = named.length > 0 ? named[named.length - 1]! : head
+      moved = false
+    }
+  }
+  return moved
+}
+
+/**
  * The files the agent touched: each path once, at the position of its first
  * touch, with the op of its last.
  */

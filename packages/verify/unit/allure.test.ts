@@ -114,3 +114,19 @@ describe('the results directory', () => {
     }
   })
 })
+
+describe('toAllure, what the board draws (#1651)', () => {
+  it('writes each step’s script line and the element a failed check read from, and the use case’s line', () => {
+    const o: UseCaseOutcome = {
+      ...outcome,
+      steps: [{ ...outcome.steps[0]!, readFrom: 'heading "Open"' }, { ...outcome.steps[1]! }],
+    }
+    const { result } = toAllure(o, 'x.uc', () => 'id')
+    expect(result.parameters).toEqual([{ name: 'line', value: '3' }])
+    expect(result.steps?.[0]?.parameters).toEqual([
+      { name: 'line', value: '4' },
+      { name: 'read from', value: 'heading "Open"' },
+    ])
+    expect(result.steps?.[1]?.parameters).toEqual([{ name: 'line', value: '5' }])
+  })
+})

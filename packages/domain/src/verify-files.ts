@@ -3,6 +3,9 @@
  * (#1650, #1676). Pure: the route guards with these, and `verifyFileHref` builds the route's path from a path on disk.
  */
 
+/** How long a run's acceptance results are kept (0132 §10); the daemon's sweep and the task page's *kept until* read this. */
+export const VERIFY_KEEP_MS = 30 * 24 * 60 * 60 * 1000
+
 /** `attemptStream`'s `pass-{uuid}`. */
 export const VERIFY_RUN_ID = /^pass-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** `claimDir`'s `<round>-<k>`; it also keeps `verify/groups/` out of reach. */
