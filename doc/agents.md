@@ -18,7 +18,7 @@ That runs `claude setup-token` and saves the result as `claude.oauth_token` in `
 
 **Where it may be named.** Anywhere: `runtime.agent`, `discuss`, triage, a step's `agent:`, a `judge:`.
 
-**Check it.** `runtime: <project> signed in` names the runtime that project dispatches; `runtime: signed in` passes when any agent is signed in, so it cannot show Claude is. `claude: long-lived token` fails when a sandboxed project's attempts run `claude-code` and no token is set. A project that uses Claude only for `discuss` or triage does not fail it. Discussions are sandboxed: one on Claude needs `lingtai token claude`, else the next usable runtime runs (`discuss: <project> signed in`).
+**Check it.** `runtime: <project> signed in` names the runtime that project dispatches; `runtime: signed in` passes when any agent is signed in, so it cannot show Claude is. `claude: long-lived token` fails when a sandboxed project's attempts run `claude-code` and no token is set. A project that uses Claude only for `discuss` or triage does not fail it. Discussions are sandboxed and one on Claude needs `lingtai token claude`. With `discuss.agent` left out, a missing token passes Claude over for the next usable runtime (`discuss: <project> signed in`); with `discuss.agent: claude-code` written, nothing falls back and the discussion refuses.
 
 ## Codex
 
@@ -34,7 +34,7 @@ A separately billed OpenAI API key (`codex_text`) is needed only when triage use
 
 ## GitHub Copilot
 
-Copilot runs only as the `agent:` at `implement`, and it is unpriced: it reports no cost, so `runtime.limits.run.usd` never stops it. It is not an equal of the two above; [the reference](reference.md#where-each-agent-may-be-named) has every place it is refused.
+Copilot runs as the `agent:` at `implement` and, sandboxed with `copilot.github_token`, as a discussion; it is unpriced: it reports no cost, so `runtime.limits.run.usd` never stops it. It is not an equal of the two above; [the reference](reference.md#where-each-agent-may-be-named) has every place it is refused.
 
 **Install and sign in.** Install the Copilot CLI ([GitHub's guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli); 1.0.112 was measured) and run `copilot login`.
 
@@ -46,7 +46,7 @@ lingtai token copilot
 
 Make it on GitHub: Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token (`github.com/settings/personal-access-tokens/new`). Set the resource owner to your own account, and under Account permissions choose *Copilot Requests* only. Copy the `github_pat_…` token, run the command and paste it at the prompt. A classic `ghp_` token is refused by name, because Copilot ignores it without a word. The token is saved as `copilot.github_token`; `LINGTAI_COPILOT_GITHUB_TOKEN` is read first and wins over the file. Only its shape is checked, not its permission or expiry. Without one the run is refused with *a sandboxed Copilot run needs a fine-grained token*. The run also reaches `*.githubcopilot.com` and writes `~/.copilot`.
 
-**Where it may be named.** The `agent:` of an action at `implement`.
+**Where it may be named.** The `agent:` of an action at `implement`, and `discuss.agent`.
 
 **Check it.** `steps: <project> <agent> signed in` reports sign-in. `copilot: token` fails when it is unset and a sandboxed project names `copilot`, and fails for a classic token.
 
