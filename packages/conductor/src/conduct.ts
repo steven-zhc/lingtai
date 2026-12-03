@@ -62,6 +62,7 @@ import {
   waitWords,
   prName,
   DIFF_FLAGS,
+  declinedReasonIn,
 } from '@lingtai/domain'
 import {
   UNREACHABLE_WAITS,
@@ -4877,6 +4878,12 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 get brief() {
                   return ticketIsBrief
                 },
+                // Read from this attempt's own stream, only where a `brief` ticket has no script (#1676).
+                declinedReason: () =>
+                  Effect.tryPromise(() => store.read(runId)).pipe(
+                    Effect.map((events) => declinedReasonIn(events)),
+                    Effect.orElseSucceed(() => null),
+                  ),
                 scripts: verifyOf(recipe).scripts,
                 issue: String(options.issue),
                 flaky: verifyFlakyPortOf({
@@ -4968,6 +4975,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         acceptance: {
           keep: keepScript,
           whoWrote: whoWroteScript,
+          get brief() {
+            return ticketIsBrief
+          },
           scripts: verifyOf(recipe).scripts,
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
           seeds: Object.entries(verifyOf(recipe).environments).map(([name, env]) => ({ name, seed: env.seed ?? null })),

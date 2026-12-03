@@ -22,7 +22,7 @@
  */
 import { z } from 'zod'
 
-import { StepOutcome, WaitId } from './action.ts'
+import { StepOutcome, WaitId, declinedReasonOf } from './action.ts'
 import { RequeueCause } from './attempt-next.ts'
 import { PromptRefEntry } from './prompt-ref.ts'
 import { StoredJudgeWhen } from './proposal.ts'
@@ -1529,6 +1529,25 @@ export const StepEnded = z.object({
   runId: z.string(),
   outcome: StepOutcome,
 })
+
+/**
+ * The acceptance agent's reason for writing no script, from the **last** `design` `StepEnded` among a stream's
+ * events and from it alone (#1676): a redone `design` that wrote a script answers `null` however an earlier one
+ * ended, and a last one that does not parse answers `null` rather than falling back to an earlier.
+ */
+export function declinedReasonIn(
+  events: readonly { readonly type: string; readonly data: unknown }[],
+): string | null {
+  let last: unknown = undefined
+  for (const e of events) {
+    if (e.type !== 'StepEnded') continue
+    const step = (e.data as { outcome?: { step?: unknown } } | null)?.outcome?.step
+    if (step === 'design') last = e.data
+  }
+  if (last === undefined) return null
+  const parsed = StepEnded.safeParse(last)
+  return parsed.success ? declinedReasonOf(parsed.data.outcome) : null
+}
 
 // --------------------------------------------------------------- backlog ----
 
