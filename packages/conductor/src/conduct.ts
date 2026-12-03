@@ -3810,105 +3810,112 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // time only where the first answer could not be read — written out below, never in a loop.
           const dispatchOnce = (promptText: string, parts: RecordPart[], thisRunId: string) =>
             Effect.gen(function* () {
-          // Set inside the `.catch` below: `dispatched.run` threw rather than returning, so the `RunOutcome`
-          // beneath it is made up by this function and not reported by the process.
-          let threw = false
-          yield* Effect.promise(() =>
-            recordPrompt(
-              store,
-              runId,
-              {
-                for: judgeFor,
-                promptVersion: `judge@${promptText.length}`,
-                runtimeVersion,
-                prompt: parts,
-              },
-              log,
-            ),
-          )
-          // Only a defect is the crash outcome; an interruption stays one. The
-          // run's own interruption waits for the agent to stop before it continues.
-          const outcome = yield* dispatched
-            .run({
-              // The count is in it, so two arrivals on one pass are two
-              // sessions: a judge asked whether it still agrees with itself
-              // is the warm-review failure `sessionIdFor` exists to avoid,
-              // and a session id reused is the refusal `#195` cost a run.
-              // The wait this continuation resumes is in it too, since the
-              // count restarts in each one (#580). See `judgements`.
-              runId: thisRunId,
-              // The worktree where there is one, and the conductor's own
-              // directory where `admit` never cut one. Nothing is read from
-              // either — the prompt says so — but a process still needs a
-              // directory that exists to start in. A sandboxed judge with no
-              // worktree starts in its own run directory instead: the
-              // conductor's is read-denied inside srt (#1150).
-              cwd:
-                worktree?.path ?? (judgeDecision.kind === 'unsandboxed' ? home : claudeConfigDirFor(home, thisRunId)),
-              ...(yield* sandboxOf(
-                judgeDecision,
-                { runId: thisRunId, worktree: worktree?.path },
-                { stream: runId, step: 'proposed', action: `judge:${on.when}`, runtime: dispatched.capabilities.id },
-              )),
-              prompt: promptText,
-              ...(declared.model === undefined ? {} : { model: declared.model }),
-              // #1671: where the runtime enforces a schema, the findings judge answers under one.
-              // #1672: and every other judge under the route schema for its own offer.
-              ...(dispatched.capabilities.acceptsOutputSchema === true
-                ? {
-                    // A schema sent to a runtime is held by `ANSWER_SCHEMAS` (domain `answer-schemas.ts`); add new ones there.
-                    outputSchema:
-                      on.when === 'findings' ? JUDGE_ANSWER_JSON_SCHEMA : judgeRouteJsonSchemaFor(on.offering),
-                  }
-                : {}),
-              settingsPath: settings.success,
-              log: taggedTrace(runLog, `judge:${on.when}`),
-              traceTools: true,
-              env: judgeEnv,
-              limits: spendFor(declared.limits),
-            })
-            .pipe(
-              Effect.catchDefect((err) =>
-                Effect.sync(() => {
-                  threw = true
-                  return {
-                    exitCode: null,
-                    turns: 0,
-                    durationMs: 0,
-                    costUsd: null,
-                    failure: { kind: 'crash' as const, detail: (err as Error).message },
-                    text: null,
-                    structured: undefined,
-                    sessionId: '',
-                    usage: undefined,
-                  }
-                }),
-              ),
-            )
+              // Set inside the `.catch` below: `dispatched.run` threw rather than returning, so the `RunOutcome`
+              // beneath it is made up by this function and not reported by the process.
+              let threw = false
+              yield* Effect.promise(() =>
+                recordPrompt(
+                  store,
+                  runId,
+                  {
+                    for: judgeFor,
+                    promptVersion: `judge@${promptText.length}`,
+                    runtimeVersion,
+                    prompt: parts,
+                  },
+                  log,
+                ),
+              )
+              // Only a defect is the crash outcome; an interruption stays one. The
+              // run's own interruption waits for the agent to stop before it continues.
+              const outcome = yield* dispatched
+                .run({
+                  // The count is in it, so two arrivals on one pass are two
+                  // sessions: a judge asked whether it still agrees with itself
+                  // is the warm-review failure `sessionIdFor` exists to avoid,
+                  // and a session id reused is the refusal `#195` cost a run.
+                  // The wait this continuation resumes is in it too, since the
+                  // count restarts in each one (#580). See `judgements`.
+                  runId: thisRunId,
+                  // The worktree where there is one, and the conductor's own
+                  // directory where `admit` never cut one. Nothing is read from
+                  // either — the prompt says so — but a process still needs a
+                  // directory that exists to start in. A sandboxed judge with no
+                  // worktree starts in its own run directory instead: the
+                  // conductor's is read-denied inside srt (#1150).
+                  cwd:
+                    worktree?.path ??
+                    (judgeDecision.kind === 'unsandboxed' ? home : claudeConfigDirFor(home, thisRunId)),
+                  ...(yield* sandboxOf(
+                    judgeDecision,
+                    { runId: thisRunId, worktree: worktree?.path },
+                    {
+                      stream: runId,
+                      step: 'proposed',
+                      action: `judge:${on.when}`,
+                      runtime: dispatched.capabilities.id,
+                    },
+                  )),
+                  prompt: promptText,
+                  ...(declared.model === undefined ? {} : { model: declared.model }),
+                  // #1671: where the runtime enforces a schema, the findings judge answers under one.
+                  // #1672: and every other judge under the route schema for its own offer.
+                  ...(dispatched.capabilities.acceptsOutputSchema === true
+                    ? {
+                        // A schema sent to a runtime is held by `ANSWER_SCHEMAS` (domain `answer-schemas.ts`); add new ones there.
+                        outputSchema:
+                          on.when === 'findings' ? JUDGE_ANSWER_JSON_SCHEMA : judgeRouteJsonSchemaFor(on.offering),
+                      }
+                    : {}),
+                  settingsPath: settings.success,
+                  log: taggedTrace(runLog, `judge:${on.when}`),
+                  traceTools: true,
+                  env: judgeEnv,
+                  limits: spendFor(declared.limits),
+                })
+                .pipe(
+                  Effect.catchDefect((err) =>
+                    Effect.sync(() => {
+                      threw = true
+                      return {
+                        exitCode: null,
+                        turns: 0,
+                        durationMs: 0,
+                        costUsd: null,
+                        failure: { kind: 'crash' as const, detail: (err as Error).message },
+                        text: null,
+                        structured: undefined,
+                        sessionId: '',
+                        usage: undefined,
+                      }
+                    }),
+                  ),
+                )
 
-          // **Who was asked is part of what it cost** (`#314`). This string is
-          // still the whole record of the *decision* — there is no `JudgeAsked`
-          // to reduce — and a `judge:` bought from a cheap model is one whose
-          // model has to be readable on `PassRouted.why` afterwards, or the
-          // saving is unprovable.
-          const spent = `${asKnown} · ${outcome.turns} turns${outcome.costUsd === null ? '' : `, $${outcome.costUsd.toFixed(2)}`}`
-          runLog.note('judge', `${on.when}: ${outcome.failure?.kind ?? 'answered'} · ${spent}`)
-          // **One `RunSpent` per dispatch whose process returned a `RunOutcome`**
-          // (`#495`, 0110 *Consequences*) — whether the judge answered, answered
-          // something the offer did not contain, or answered nothing. `threw`
-          // excludes the one path where nothing came back to report: the
-          // `.catch` above makes up a `RunOutcome` so the rest of this function
-          // can read one, and `RunSpent.turns`/`.costUsd` may never be invented
-          // numbers (`events.ts`'s own doc on `RunSpent`).
-          if (!threw) {
-            yield* appendNow(runId, [runSpentFrom(outcome, judgeFor, runtime)])
-          }
-          return { outcome, spent }
+              // **Who was asked is part of what it cost** (`#314`). This string is
+              // still the whole record of the *decision* — there is no `JudgeAsked`
+              // to reduce — and a `judge:` bought from a cheap model is one whose
+              // model has to be readable on `PassRouted.why` afterwards, or the
+              // saving is unprovable.
+              const spent = `${asKnown} · ${outcome.turns} turns${outcome.costUsd === null ? '' : `, $${outcome.costUsd.toFixed(2)}`}`
+              runLog.note('judge', `${on.when}: ${outcome.failure?.kind ?? 'answered'} · ${spent}`)
+              // **One `RunSpent` per dispatch whose process returned a `RunOutcome`**
+              // (`#495`, 0110 *Consequences*) — whether the judge answered, answered
+              // something the offer did not contain, or answered nothing. `threw`
+              // excludes the one path where nothing came back to report: the
+              // `.catch` above makes up a `RunOutcome` so the rest of this function
+              // can read one, and `RunSpent.turns`/`.costUsd` may never be invented
+              // numbers (`events.ts`'s own doc on `RunSpent`).
+              if (!threw) {
+                yield* appendNow(runId, [runSpentFrom(outcome, judgeFor, runtime)])
+              }
+              return { outcome, spent }
             })
 
           // Why an outcome could not be read, or null where it was read (a refusal is read) or failed some other way.
           const unreadOf = (o: { text: string | null; structured?: unknown }): Unread | null => {
-            const r = on.when === 'findings' ? causeIn(o.text, o.structured) : chosenIn(o.text, on.offering, o.structured)
+            const r =
+              on.when === 'findings' ? causeIn(o.text, o.structured) : chosenIn(o.text, on.offering, o.structured)
             return 'unreadable' in r ? r.unreadable : null
           }
           const unreadReason = (o: {

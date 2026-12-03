@@ -335,7 +335,8 @@ export function chosenIn(
     skipped ??= one.skip
   }
 
-  return { unreadable: skipped === null ? notJson(text) : { kind: 'shape', path: skipped } }
+  // A brace candidate that does not parse is the reason an inner object that parses was not an answer.
+  return { unreadable: notJson(text) ?? { kind: 'shape', path: skipped ?? 'next' } }
 }
 
 /**
@@ -401,7 +402,6 @@ export function causeIn(
   candidates.push(...balancedObjects(text))
   const found: { cause: Cause; summary: string; key: string }[] = []
   let refused: string | null = null
-  let parsedAny = false
   for (const candidate of candidates) {
     let raw: unknown
     try {
@@ -409,7 +409,6 @@ export function causeIn(
     } catch {
       continue
     }
-    parsedAny = true
     const one = readCandidate(raw)
     if (one.kind === 'invalid') return { unreadable: { kind: 'shape', path: one.path } }
     if (one.kind === 'skip') continue
@@ -422,7 +421,7 @@ export function causeIn(
   }
   // The same answer seen through several candidates (a fence, then the text) is one answer; two different
   // causes are an ambiguous one, and an ambiguous answer is not read.
-  if (found.length === 0) return { unreadable: parsedAny ? { kind: 'shape', path: 'cause' } : notJson(text) }
+  if (found.length === 0) return { unreadable: notJson(text) ?? { kind: 'shape', path: 'cause' } }
   if (new Set(found.map((f) => f.key)).size !== 1) return { unreadable: { kind: 'not-one-answer' } }
   if (refused !== null) return { refused }
   const { cause, summary } = found[0]!
@@ -520,13 +519,13 @@ function pathOf(path: readonly PropertyKey[] | undefined, fallback: string): str
   return path === undefined || path.length === 0 ? fallback : path.map(String).join('.')
 }
 
-/** The parser's complaint about the brace candidate, its position counted from the start of the judge's own text. */
-function notJson(text: string): Unread {
+/** The parser's complaint about the brace candidate, its position counted from the start of the judge's own text; null where it parses. */
+function notJson(text: string): Unread | null {
   const brace = text.indexOf('{')
   if (brace < 0) return { kind: 'not-json', detail: 'no `{` in the answer' }
   try {
     JSON.parse(text.slice(brace).trim())
-    return { kind: 'not-json', detail: 'no object in the answer could be read' }
+    return null
   } catch (err) {
     const message = (err as Error).message.replace(/\s*\(line \d+ column \d+\)/, '')
     return {
