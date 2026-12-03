@@ -32,7 +32,7 @@ import type {
   ToAppend,
 } from '@lingtai/domain'
 import { askedText, cleared, resolveOffer, stepEndedsOf, stepOutcomesOf, waitWords, STEPS } from '@lingtai/domain'
-import type { WaitReason } from '@lingtai/domain/wait'
+import { JUDGE_ANSWER_JSON_SCHEMA, type WaitReason } from '@lingtai/domain/wait'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { ProjectFiles, recipePath, recipeValue } from '@lingtai/project'
 import { seedRecipe } from '@lingtai/project/test/seed-recipe'
@@ -2008,6 +2008,66 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
 
     expect(result).toMatchObject({ ok: 'held', step: 'proposed' })
   })
+
+  /**
+   * **The findings judge is run under `JUDGE_ANSWER_JSON_SCHEMA` where the runtime enforces a schema, and under none
+   * where it does not** (#1671) — the prompt keeps its written shape either way.
+   */
+  it.each([
+    { accepts: true, schema: true },
+    { accepts: false, schema: false },
+  ])(
+    'runs the findings judge with a schema only where the runtime accepts one: $accepts',
+    async ({ accepts, schema }) => {
+      const store = memoryStore()
+      const did: string[] = []
+      const said: string[] = []
+      const ports = fakePorts(did, store)
+
+      const ran: string[] = []
+      const sent: unknown[] = []
+      const judging: typeof refusingRuntime = {
+        ...refusingRuntime,
+        capabilities: { ...refusingRuntime.capabilities, acceptsOutputSchema: accepts },
+        run: (request) =>
+          Effect.gen(function* () {
+            ran.push(request.runId)
+            if (!request.runId.includes(':judge:')) return yield* refusingRuntime.run(request)
+            sent.push('outputSchema' in request ? request.outputSchema : undefined)
+            return {
+              ...(yield* refusingRuntime.run(request)),
+              text: '{"cause": {"_tag": "FixableLines", "fixes": []}, "summary": "two lines are wrong"}',
+            }
+          }),
+      }
+      const git = ports.repo.git
+      ports.repo.git = (args, o) => {
+        const rounds = ran.filter((id) => id.includes(':judge:')).length
+        return args[0] === 'rev-parse' && rounds > 0 ? Effect.succeed(`${'d'.repeat(39)}${rounds}`) : git(args, o)
+      }
+
+      await once(
+        {
+          project,
+          client: fakeGitHub(said, JUDGED_BY_AN_AGENT),
+          runtime: judging,
+          issue: 7,
+          hookBinary: '/tmp/fake/lingtai-hook',
+          prompt: 'fix {{issue}}',
+          merge: false,
+          home: '/tmp/fake-home',
+          store,
+        },
+        ports,
+      )
+
+      expect(sent.length).toBeGreaterThan(0)
+      for (const outputSchema of sent) {
+        if (schema) expect(outputSchema).toBe(JUDGE_ANSWER_JSON_SCHEMA)
+        else expect(outputSchema).toBeUndefined()
+      }
+    },
+  )
 
   /**
    * **A judge that answers something the offer did not contain still gets its

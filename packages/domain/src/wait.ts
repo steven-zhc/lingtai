@@ -1267,6 +1267,17 @@ export const TRIAGE_ANSWER_JSON_SCHEMA: Record<string, unknown> = (() => {
   return schema
 })()
 
+/**
+ * `JudgeAnswer` as JSON Schema, for a runtime that enforces one (#1671), `$schema` stripped as the two above do.
+ * No envelope: a judge answers once, and `JudgeAnswer` is an object at the root. The schema cannot say which causes
+ * a judge may answer or that a question needs two answers; `causeIn` stays the last check.
+ */
+export const JUDGE_ANSWER_JSON_SCHEMA: Record<string, unknown> = (() => {
+  const schema = z.toJSONSchema(JudgeAnswer) as Record<string, unknown>
+  delete schema.$schema
+  return schema
+})()
+
 /** The flat reply `parseTriage` reads, out of the envelope a runtime answered in. */
 export function unwrapTriageEnvelope(structured: unknown): unknown {
   // Not validated here: an answer must reach `parseTriage` whole,

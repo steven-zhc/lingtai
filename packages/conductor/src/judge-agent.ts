@@ -350,7 +350,15 @@ const CAUSE_TAGS = [
  */
 export function causeIn(
   text: string | null,
+  structured?: unknown,
 ): { readonly cause: Cause; readonly summary: string } | { readonly refused: string } | null {
+  // #1671: an answer a runtime enforced is the one candidate, and the text is not read beside it — a result text that
+  // restates it differently must not void it. It meets the same rules as a candidate found in text.
+  if (structured !== undefined) {
+    const one = readCandidate(structured)
+    if (one === null || one.kind === 'skip') return null
+    return one.kind === 'refused' ? { refused: one.refused } : one.read
+  }
   if (!text) return null
   const candidates = jsonCandidates(text)
   // Every balanced object in the text is a candidate too, so two unfenced answers are two candidates and
@@ -365,31 +373,47 @@ export function causeIn(
     } catch {
       continue
     }
-    // Ambiguity is judged on the cause as written: cutting could make two different causes identical.
-    const key = JSON.stringify((raw as { cause?: unknown } | null)?.cause)
-    const value = cutProse(raw)
-    const cause = (value as { cause?: { _tag?: unknown } } | null)?.cause
-    if (cause === undefined || cause === null || typeof cause !== 'object') continue
-    const tag = cause._tag
-    if (typeof tag === 'string' && CAUSE_TAGS.includes(tag) && !(JUDGE_CAUSES as readonly string[]).includes(tag)) {
-      found.push({ cause: cause as Cause, summary: '', key })
-      refused ??= tag
+    const one = readCandidate(raw)
+    if (one === null) return null
+    if (one.kind === 'skip') continue
+    if (one.kind === 'refused') {
+      found.push({ cause: one.cause, summary: '', key: one.key })
+      refused ??= one.refused
       continue
     }
-    const parsed = JudgeAnswer.safeParse(value)
-    if (!parsed.success) return null
-    if (triageQuestionsOf(parsed.data.cause as Cause).some(({ question }) => question.answers.length < 2)) {
-      found.push({ cause: parsed.data.cause as Cause, summary: '', key })
-      refused ??= 'a question with fewer than two answers'
-      continue
-    }
-    found.push({ cause: parsed.data.cause as Cause, summary: parsed.data.summary.trim(), key })
+    found.push({ ...one.read, key: one.key })
   }
   // The same answer seen through several candidates (a fence, then the text) is one answer; two different
   // causes are an ambiguous one, and an ambiguous answer is not read.
   if (new Set(found.map((f) => f.key)).size !== 1) return null
   if (refused !== null) return { refused }
-  return found[0]!
+  const { cause, summary } = found[0]!
+  return { cause, summary }
+}
+
+type Candidate =
+  | { kind: 'skip' }
+  | { kind: 'refused'; refused: string; cause: Cause; key: string }
+  | { kind: 'read'; read: { cause: Cause; summary: string }; key: string }
+
+/** The rules one parsed answer meets, in text or structured: null where it fails `JudgeAnswer`, which ends the reading. */
+function readCandidate(raw: unknown): Candidate | null {
+  // Ambiguity is judged on the cause as written: cutting could make two different causes identical.
+  const key = JSON.stringify((raw as { cause?: unknown } | null)?.cause)
+  const value = cutProse(raw)
+  const cause = (value as { cause?: { _tag?: unknown } } | null)?.cause
+  if (cause === undefined || cause === null || typeof cause !== 'object') return { kind: 'skip' }
+  const tag = cause._tag
+  if (typeof tag === 'string' && CAUSE_TAGS.includes(tag) && !(JUDGE_CAUSES as readonly string[]).includes(tag)) {
+    return { kind: 'refused', refused: tag, cause: cause as Cause, key }
+  }
+  const parsed = JudgeAnswer.safeParse(value)
+  if (!parsed.success) return null
+  const parsedCause = parsed.data.cause as Cause
+  if (triageQuestionsOf(parsedCause).some(({ question }) => question.answers.length < 2)) {
+    return { kind: 'refused', refused: 'a question with fewer than two answers', cause: parsedCause, key }
+  }
+  return { kind: 'read', read: { cause: parsedCause, summary: parsed.data.summary.trim() }, key }
 }
 
 /** Each outermost balanced `{…}` that parses as JSON, in order; a brace that opens no parseable object is skipped. */
