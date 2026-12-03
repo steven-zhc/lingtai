@@ -98,6 +98,7 @@ import {
 import { scriptCheckOf, withScriptCheck, type ScriptCheck } from '@lingtai/domain'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
+  JUDGE_ANSWER_JSON_SCHEMA,
   continuationOf,
   grantCriterion,
   answerStepOf,
@@ -3841,6 +3842,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               )),
               prompt: judgePromptText,
               ...(declared.model === undefined ? {} : { model: declared.model }),
+              // #1671: where the runtime enforces a schema, the findings judge answers under one.
+              ...(on.when === 'findings' && dispatched.capabilities.acceptsOutputSchema === true
+                ? { outputSchema: JUDGE_ANSWER_JSON_SCHEMA }
+                : {}),
               settingsPath: settings.success,
               log: taggedTrace(runLog, `judge:${on.when}`),
               traceTools: true,
@@ -3858,6 +3863,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     costUsd: null,
                     failure: { kind: 'crash' as const, detail: (err as Error).message },
                     text: null,
+                    structured: undefined,
                     sessionId: '',
                     usage: undefined,
                   }
@@ -3922,7 +3928,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           }
           if (on.when === 'findings') {
             // 0108 §6: the judge answers a cause, and the route applies `actionFor` to it (`replyFor`).
-            const read = causeIn(outcome.text)
+            const read = causeIn(outcome.text, outcome.structured)
             if (read !== null && 'cause' in read) {
               return { cause: read.cause, named, why: `the "${named}" judge: ${read.summary} (${spent})` }
             }
@@ -3934,7 +3940,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   (read === null
                     ? `the "${named}" judge's answer was not readable as one cause`
                     : `the "${named}" judge answered ${read.refused}, which a judge at findings may not answer (0118 §5)`) +
-                  ` (${spent}):\n${(outcome.text ?? '').slice(0, 2_000)}`,
+                  ` (${spent}):\n${(outcome.structured !== undefined ? (JSON.stringify(outcome.structured) ?? '') : (outcome.text ?? '')).slice(0, 2_000)}`,
               },
             }
           }

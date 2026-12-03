@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import type { ActionFinding } from '@lingtai/actions'
 /**
  * **An agent, paid for a judgement** — the prompt it is given and the reading of
@@ -350,5 +352,50 @@ describe('a judge at findings answers a cause (0108 §6)', () => {
     ).toMatchObject({ cause: { _tag: 'WrongApproach' } })
     expect(causeIn('nothing')).toBeNull()
     expect(causeIn(null)).toBeNull()
+  })
+})
+
+describe('causeIn reads the structured answer first (#1671)', () => {
+  const question = (answers: { id: string; text: string }[]) => ({
+    cause: {
+      _tag: 'UndecidedQuestion',
+      questions: [{ id: 'q', text: 'which?', answers, recommended: 'a' }],
+    },
+    summary: 'a person has to choose',
+  })
+  const two = [
+    { id: 'a', text: 'A' },
+    { id: 'b', text: 'B' },
+  ]
+
+  it('reads a valid structured answer whose text is broken JSON', () => {
+    const read = causeIn('{"cause": {"_tag": "UndecidedQuestion"', question(two))
+    expect(read).toMatchObject({ cause: { _tag: 'UndecidedQuestion' }, summary: 'a person has to choose' })
+  })
+
+  it('refuses a structured question with one answer, as its text form is', () => {
+    const one = question([{ id: 'a', text: 'A' }])
+    const refused = { refused: 'a question with fewer than two answers' }
+    expect(causeIn(null, one)).toEqual(refused)
+    expect(causeIn(JSON.stringify(one))).toEqual(refused)
+  })
+
+  it('refuses a structured cause a judge may not answer', () => {
+    expect(causeIn(null, { cause: { _tag: 'SetupBroken' }, summary: 's' })).toEqual({ refused: 'SetupBroken' })
+  })
+
+  it('does not fall back to the text when structured fails JudgeAnswer', () => {
+    expect(causeIn(JSON.stringify(question(two)), { cause: { _tag: 'FixableLines' } })).toBeNull()
+  })
+
+  it('does not read the text beside a valid structured answer', () => {
+    const other = { cause: { _tag: 'WrongApproach', why: 'other' }, summary: 'other' }
+    expect(causeIn(JSON.stringify(other), question(two))).toMatchObject({ cause: { _tag: 'UndecidedQuestion' } })
+  })
+
+  it("leaves #1608's recorded text unreadable, with and without structured undefined", () => {
+    const text = readFileSync(new URL('../test/judge-answer-1608.txt', import.meta.url), 'utf8').trim()
+    expect(causeIn(text)).toBeNull()
+    expect(causeIn(text, undefined)).toBeNull()
   })
 })
