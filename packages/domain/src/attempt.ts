@@ -322,14 +322,24 @@ export function stepsOn(state: AttemptState): StepState[] {
  */
 export function headMovedSinceBuild(events: readonly { type: string; data: unknown }[]): boolean {
   let head: string | null = null
-  let builtAt: string | null | undefined
+  // The commit the last `build` ended on: the one its own actions name, which a clean base merge makes a head the
+  // reducer has not been told of; the last reported head only where the outcome names none.
+  let builtOn: string | null | undefined
+  let moved = false
   for (const e of events) {
-    const d = e.data as { headSha?: unknown; outcome?: { step?: unknown } } | null
-    if ((e.type === 'RunProducedDiff' || e.type === 'RunProposedCompletion') && typeof d?.headSha === 'string')
+    const d = e.data as { headSha?: unknown; outcome?: { step?: unknown; actions?: unknown } } | null
+    if ((e.type === 'RunProducedDiff' || e.type === 'RunProposedCompletion') && typeof d?.headSha === 'string') {
       head = d.headSha
-    else if (e.type === 'StepEnded' && d?.outcome?.step === 'build') builtAt = head
+      // A head that only publishes the commit the build ran on, late, is not new work.
+      if (builtOn !== undefined) moved = head !== builtOn
+    } else if (e.type === 'StepEnded' && d?.outcome?.step === 'build') {
+      const actions = Array.isArray(d.outcome.actions) ? (d.outcome.actions as { onSha?: unknown }[]) : []
+      const named = actions.map((a) => a?.onSha).filter((x): x is string => typeof x === 'string' && x !== '')
+      builtOn = named.length > 0 ? named[named.length - 1]! : head
+      moved = false
+    }
   }
-  return builtAt !== undefined && builtAt !== head
+  return moved
 }
 
 /**

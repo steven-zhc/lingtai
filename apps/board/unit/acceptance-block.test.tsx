@@ -514,6 +514,12 @@ describe('whether a head was produced after the build', () => {
       true,
     )
   })
+  it('is not so where a late head names the commit the build ran on, though the reducer remembered another', () => {
+    const builtOnB = { type: 'StepEnded', data: { outcome: { step: 'build', actions: [{ onSha: 'B' }] } } }
+    expect(headMovedSinceBuild([diff('A'), builtOnB, diff('B')])).toBe(false)
+    expect(headMovedSinceBuild([diff('A'), builtOnB, diff('C')])).toBe(true)
+    expect(headMovedSinceBuild([diff('A'), builtOnB])).toBe(false)
+  })
   it('keeps the refusal’s text only of verdicts about one commit and no later head', () => {
     const a = { step: 'build:run', plugin: 'run', onSha: 'B', evidence: 'x' }
     const b = { step: 'build:verify', plugin: 'verify', onSha: 'B', evidence: 'y' }
