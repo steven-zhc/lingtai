@@ -23,9 +23,11 @@
 import Link from 'next/link'
 import { useState, useTransition } from 'react'
 
+import { type AcceptanceView, acceptanceLine } from '@/lib/acceptance-view'
 import type { DiffFile } from '@/lib/diff'
 import type { AttemptProgress } from '@/lib/progress'
 
+import { AcceptanceBlock } from './acceptance-block.tsx'
 import { loadDiff } from './actions.ts'
 
 export interface StepEvidence {
@@ -197,12 +199,25 @@ export function StepRows({
   verdicts,
   progress,
   open = null,
+  acceptance = null,
+  acceptanceProblem = null,
 }: {
   verdicts: readonly StepEvidence[]
   progress: AttemptProgress | null
   open?: string | null
+  acceptance?: AcceptanceView | null
+  acceptanceProblem?: string | null
 }) {
-  const { rows, silent } = silentSteps(verdicts, progress)
+  const found = silentSteps(verdicts, progress)
+  let { rows, silent } = found
+  // The acceptance results are about the commit on disk, so the build row exists whenever they do, even where the
+  // verdict it would hang on is the previous commit's (a fix round's build is still running).
+  const owed = acceptance !== null || acceptanceProblem !== null
+  if (owed && !rows.includes('build') && (progress?.steps.some((p) => p.step === 'build') ?? false)) {
+    const order = progress?.steps.map((p) => p.step as string) ?? []
+    rows = [...rows, 'build'].sort((a, b) => order.indexOf(a) - order.indexOf(b))
+    silent = silent.filter((x) => x !== 'build')
+  }
   const by = saysOf(verdicts)
   return (
     <div className="steprows">
@@ -216,7 +231,11 @@ export function StepRows({
           <details key={name} className="srow" open={open === name}>
             <summary>
               <span className={`n ${tone}`}>{name}</span>
-              <span className="said1">{oneLine(g, state)}</span>
+              <span className="said1">
+                {name === 'build' && acceptance != null && !acceptance.gone
+                  ? `${acceptanceLine(acceptance)} · ${oneLine(g, state)}`
+                  : oneLine(g, state)}
+              </span>
               {chips.length === 0 ? null : (
                 <span className="chips2">
                   {chips.map((c) => (
@@ -239,6 +258,7 @@ export function StepRows({
             ) : null}
             {/* The log tail for a build, the matched files for a `watch` hold, the
                 question for a human gate. Whatever the gate had to say. */}
+            {name === 'build' ? <AcceptanceBlock view={acceptance} problem={acceptanceProblem} /> : null}
             {g?.evidence ? <pre className="gevidence">{g.evidence}</pre> : null}
             {/* What the actions the latest round did not reach said last time, kept
                 apart so it is never read as the step's present state. */}

@@ -193,12 +193,22 @@ function isAddress(actual: string, value: string): boolean {
   }
 }
 
-type Done = { status: StepStatus; message: string | null }
+type Done = { status: StepStatus; message: string | null; readFrom?: string }
 const ok: Done = { status: 'passed', message: null }
 const fail = (message: string): Done => ({ status: 'failed', message })
 const broken = (message: string): Done => ({ status: 'broken', message })
 
 const inSnapshot = (snapshot: string, ref: string): boolean => snapshot.includes(`[ref=${ref}]`)
+
+/** The snapshot's own line for `ref`: its role and accessible name, which is all Lingtai has to name an element by. */
+const snapshotLine = (snapshot: string, ref: string): string | null => {
+  const at = snapshot.split('\n').find((l) => l.includes(`[ref=${ref}]`))
+  return at === undefined ? null : at.trim().replace(/^-\s*/, '')
+}
+
+/** A failure that names the element the value was read from (#1651). */
+const failReading = (message: string, readFrom: string | null): Done =>
+  readFrom === null ? fail(message) : { status: 'failed', message, readFrom }
 
 /** Runs one use case's steps on a page. Never fails: every problem is a step's status. */
 function runSteps(
@@ -409,13 +419,19 @@ function runSteps(
             const inElement =
               partsInOrder(text, value.split(', ')) || (el.success.href !== '' && el.success.href === value)
             if (!inElement) {
-              last = fail(`provenance: "${read.value}" is not in ${read.ref}'s text "${text.slice(0, 200)}"`)
+              last = failReading(
+                `provenance: "${read.value}" is not in ${read.ref}'s text "${text.slice(0, 200)}"`,
+                snapshotLine(snapshot.success, read.ref),
+              )
               continue
             }
           }
           if (read.ref !== 'url') actual = read.value
           if (compare(step.op, actual, step.expected)) return ok
-          last = fail(`got "${actual}", want ${step.op} "${step.expected}"`)
+          last = failReading(
+            `got "${actual}", want ${step.op} "${step.expected}"`,
+            read.ref === 'url' ? 'the address' : snapshotLine(snapshot.success, read.ref),
+          )
         }
         return last
       })
@@ -478,7 +494,16 @@ function runSteps(
           }
         }
       }
-      out.push({ line: step.line, name, status: final.status, message: final.message, screenshot, start, stop })
+      out.push({
+        line: step.line,
+        name,
+        status: final.status,
+        message: final.message,
+        ...(final.readFrom === undefined ? {} : { readFrom: final.readFrom }),
+        screenshot,
+        start,
+        stop,
+      })
       // A failed `do:` and any broken step end the use case; a failed `check:` does not.
       if (final.status === 'broken' || (final.status === 'failed' && step.kind === 'do')) halted = true
     }

@@ -109,6 +109,8 @@ import { mirrorBranchSha, mirrorPathFor, refSha } from '@lingtai/repo'
 import { SpanStatusCode, trace } from '@opentelemetry/api'
 import { cache } from 'react'
 
+import { readAcceptance } from './acceptance-read.ts'
+import { type AcceptanceView, onThisCommit } from './acceptance-view.ts'
 import { previousOf, type PreviousAttempt } from './attempt-why.ts'
 import {
   emptyIfUnbuilt,
@@ -150,6 +152,7 @@ import {
 } from './spend.ts'
 import { timed, traced, tracedSync } from './timing.ts'
 import { triageHeadLine } from './triage-head.ts'
+import { realVerifyIo } from './verify-io.ts'
 
 export interface Finding {
   file: string
@@ -2689,6 +2692,10 @@ export interface AttemptTabDetail {
   sandboxView?: SandboxView | null
   /** Why `sandboxView` could not be built: said inside Recipe, while the rest of the tab is drawn. */
   sandboxProblem?: string | null
+  /** The attempt's acceptance results, read from its own `allure-results/` here and never in `loadTask` (#1651). */
+  acceptance?: AcceptanceView | null
+  /** Why `acceptance` could not be read: said in the build row, while the rest of the tab is drawn. */
+  acceptanceProblem?: string | null
   /** What the short names of paths stand for: this process's own, which is the daemon's in the ordinary case. */
   roots?: PathRoots
 }
@@ -2761,6 +2768,34 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
   } catch (err) {
     sandboxProblem = `The sandbox record could not be read: ${err instanceof Error ? err.message : String(err)}`
   }
+  // The one place the disk is read for acceptance: this tab's loader, for the attempt chosen. A read that throws is
+  // said in the build row and the rest of the tab is drawn, as the sandbox's is.
+  let acceptance: AcceptanceView | null = null
+  let acceptanceProblem: string | null = null
+  try {
+    acceptance = await readAcceptance(realVerifyIo(), {
+      runId: run.runId,
+      events: attemptEvents,
+      running: run.progress?.steps.find((p) => p.step === 'build')?.state === 'running',
+      // Whose commit the results are is the commit the directory recorded against the build verdicts, never a round
+      // number: a verify verdict alone proves nothing about a directory it may not have written.
+      onThisCommit: (resultsSha) =>
+        onThisCommit({
+          verdicts: Object.values(state?.steps ?? {}),
+          headSha: state?.headSha ?? null,
+          running: run.progress?.steps.find((p) => p.step === 'build')?.state === 'running',
+          resultsSha,
+        }),
+      // The refusal's text, from the build verdicts about this head only: an earlier commit's is not this one's.
+      evidence:
+        run.steps
+          .filter((v) => v.step.startsWith('build:') && !v.stale && v.evidence !== null)
+          .map((v) => v.evidence)
+          .join('\n') || null,
+    })
+  } catch (err) {
+    acceptanceProblem = `The acceptance results could not be read: ${err instanceof Error ? err.message : String(err)}`
+  }
   return {
     taskId,
     project: project ?? '',
@@ -2773,6 +2808,8 @@ export async function loadAttemptTab(taskId: string, n: number): Promise<Attempt
     sandbox: state?.sandbox ?? [],
     sandboxView,
     sandboxProblem,
+    acceptance,
+    acceptanceProblem,
     roots: { home: homedir(), lingtaiHome: stateDir(), project: project ?? '' },
   }
 }

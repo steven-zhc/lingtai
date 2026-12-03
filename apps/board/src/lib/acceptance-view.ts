@@ -1,0 +1,232 @@
+/**
+ * What an attempt's build row shows of its acceptance run (#1651): a pure reduce of one `allure-results/` directory
+ * (0132 §10). It is type-only towards `task.ts` and imports nothing server-side, so `evidence.tsx` (`'use client'`) can
+ * import its types.
+ *
+ * **One directory is one execution.** A step's screenshot, verdict and reason are the attachments written on that step
+ * in that directory, so what a use case shows is never paired with another execution's file by position or by name.
+ */
+
+export interface AcceptanceStep {
+  name: string
+  status: string
+  message: string | null
+  /** The script line, from the `line` parameter; null for a result written before #1651. */
+  line: number | null
+  /** The snapshot line of the element a failed `check:` read its value from; null where none was recorded. */
+  readFrom: string | null
+  /** This step's own screenshot, as the board route that serves it; null where it is not servable. */
+  screenshot: string | null
+  /** A `look:` step's observation, read from this step's own attachments. */
+  look: { verdict: string; reason: string } | null
+}
+
+export interface AcceptanceCase {
+  name: string
+  line: number | null
+  status: string
+  message: string | null
+  start: number
+  stop: number
+  /** `check:` steps, and how many of them passed. */
+  checks: number
+  checksPassed: number
+  /** The step that failed or broke, the first one; null for a passed use case. */
+  failed: AcceptanceStep | null
+  /** The `look:` observations, in step order. */
+  looks: AcceptanceStep[]
+  /** The use case's `trace.zip` as a board route. */
+  trace: string | null
+  /** Whether the same step failed with the same message in the execution before this one. */
+  sameAsBefore: boolean
+  /** The `<round>-<k>` of an earlier execution this use case failed in, which the newest passed or did not reach. */
+  earlier: string | null
+}
+
+export interface AcceptanceView {
+  /** The `<round>-<k>` directory this is read from. */
+  round: string
+  /** How many executions this round has: two means this is the automatic rerun, or another environment's run. */
+  executions: number
+  cases: AcceptanceCase[]
+  /**
+   * Use cases that failed in an earlier execution of the round and are not red in the newest: the automatic rerun
+   * passing does not retire a failure the refusal may still rest on (`verify-action`'s *red then green*).
+   */
+  earlierRed: AcceptanceCase[]
+  /** Result files that did not parse, with why; said whenever they exist and never drawn as a count of zero. */
+  unreadable: { file: string; why: string }[]
+  /** Whether the run may still be writing: an unreadable file may then be a half-written one, and is said so. */
+  running: boolean
+  durationMs: number | null
+  /** The sum of the use cases' billed calls; `null` is unknown, never a smaller sum. */
+  costUsd: number | null
+  /** The earliest date the directory can be removed, ms since epoch; null where no mtime was read. */
+  keptUntil: number | null
+  /** The directory as one zip, `/api/verify/<runId>/<round>/allure-results.zip`; null where the directory is gone. */
+  zip: string | null
+  /** The directory is gone: only what the log still holds is said, and `cases` are read back from its refusal text. */
+  gone: boolean
+  /** Set when these results were written for an earlier commit than the attempt is on now: not this commit's. */
+  stale: { round: number } | null
+}
+
+type Param = { name?: unknown; value?: unknown }
+type Att = { name?: unknown; source?: unknown }
+interface RawStep {
+  name?: unknown
+  status?: unknown
+  statusDetails?: { message?: unknown }
+  start?: unknown
+  stop?: unknown
+  parameters?: Param[]
+  attachments?: Att[]
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' ? v : null)
+const param = (ps: Param[] | undefined, name: string): string | null => {
+  const p = (ps ?? []).find((x) => x?.name === name)
+  return p === undefined ? null : str(p.value)
+}
+const lineOf = (ps: Param[] | undefined): number | null => {
+  const n = Number(param(ps, 'line'))
+  return Number.isInteger(n) && n > 0 ? n : null
+}
+const attach = (as: Att[] | undefined, name: string): string | null => {
+  const a = (as ?? []).find((x) => x?.name === name)
+  return a === undefined ? null : str(a.source)
+}
+
+const hrefOf = (source: string | null, href: (s: string) => string | null): string | null =>
+  source === null ? null : href(source)
+
+/** One `*-result.json`: the use case, or why it is not one. */
+export function parseResult(
+  text: string,
+  readText: (source: string) => string | null,
+  href: (source: string) => string | null,
+): { ok: true; value: Omit<AcceptanceCase, 'sameAsBefore' | 'earlier'> } | { ok: false; why: string } {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch (err) {
+    return { ok: false, why: err instanceof Error ? err.message : String(err) }
+  }
+  const r = raw as {
+    name?: unknown
+    status?: unknown
+    statusDetails?: { message?: unknown }
+    start?: unknown
+    stop?: unknown
+    parameters?: Param[]
+    steps?: RawStep[]
+    attachments?: Att[]
+  } | null
+  if (r === null || typeof r !== 'object' || typeof r.name !== 'string' || typeof r.status !== 'string')
+    return { ok: false, why: 'not an Allure result: it has no name or status' }
+  const steps: AcceptanceStep[] = (Array.isArray(r.steps) ? r.steps : []).map((s) => {
+    const verdict = attach(s.attachments, 'verdict')
+    const reason = attach(s.attachments, 'reason')
+    const v = verdict === null ? null : readText(verdict)
+    return {
+      name: str(s.name) ?? '',
+      status: str(s.status) ?? 'unknown',
+      message: str(s.statusDetails?.message),
+      line: lineOf(s.parameters),
+      readFrom: param(s.parameters, 'read from'),
+      screenshot: hrefOf(attach(s.attachments, 'screenshot'), href),
+      look:
+        v === null ? null : { verdict: v.trim(), reason: (reason === null ? null : readText(reason))?.trim() ?? '' },
+    }
+  })
+  const checks = steps.filter((s) => s.name.startsWith('check:'))
+  return {
+    ok: true,
+    value: {
+      name: r.name,
+      line: lineOf(r.parameters),
+      status: r.status,
+      message: str(r.statusDetails?.message),
+      start: typeof r.start === 'number' ? r.start : 0,
+      stop: typeof r.stop === 'number' ? r.stop : 0,
+      checks: checks.length,
+      checksPassed: checks.filter((s) => s.status === 'passed').length,
+      failed: steps.find((s) => s.status === 'failed' || s.status === 'broken') ?? null,
+      looks: steps.filter((s) => s.look !== null),
+      trace: hrefOf(attach(r.attachments, 'trace.zip'), href),
+    },
+  }
+}
+
+/** Use cases in script order: by `line` where it was written, else by `start`. */
+export const inScriptOrder = <T extends { line: number | null; start: number }>(cases: T[]): T[] =>
+  [...cases].sort((a, b) => (a.line !== null && b.line !== null ? a.line - b.line : a.start - b.start))
+
+/**
+ * Whether `now` failed where `before` did: the same use case, the same step and the same message. The two runs of one
+ * script (0132 §17) failing alike is said once, as *the same both times*.
+ */
+export function sameFailure(now: AcceptanceCase, before: AcceptanceCase | undefined): boolean {
+  if (before === undefined || now.failed === null || before.failed === null) return false
+  return (
+    now.name === before.name && now.failed.name === before.failed.name && now.failed.message === before.failed.message
+  )
+}
+
+/** The span from the earliest start to the latest stop; null where nothing parsed. */
+export const spanOf = (cases: readonly { start: number; stop: number }[]): number | null =>
+  cases.length === 0 ? null : Math.max(...cases.map((c) => c.stop)) - Math.min(...cases.map((c) => c.start))
+
+/** `a of b passed`, and which failed: the row's one line. Never `0 of 0` — a view with no use case says what is wrong. */
+export function acceptanceLine(v: AcceptanceView): string {
+  // Results of an earlier fix round are never drawn as this commit's: the lead says whose they are.
+  const lead = v.stale === null ? 'acceptance ' : `acceptance of an earlier commit (round ${v.stale.round}): `
+  if (v.gone) return `${lead}${v.stale === null ? 'results ' : ''}removed after thirty days`
+  const n = v.cases.length
+  if (n === 0)
+    return v.stale === null
+      ? v.unreadable.length > 0
+        ? `${v.unreadable.length} result${v.unreadable.length === 1 ? '' : 's'} could not be read`
+        : v.running
+          ? 'acceptance running, nothing written yet'
+          : 'no result written'
+      : `${lead}${v.unreadable.length > 0 ? `${v.unreadable.length} could not be read` : 'no result written'}`
+  const bad = [...v.cases.filter((c) => c.status !== 'passed'), ...v.earlierRed]
+  const okCount = v.cases.filter((c) => c.status === 'passed').length
+  const first = bad[0]
+  const where = first?.line == null ? '' : ` at line ${first.failed?.line ?? first.line}`
+  const unread = v.unreadable.length > 0 ? ` · ${v.unreadable.length} unreadable` : ''
+  if (first === undefined) return `${lead}${okCount} of ${n} passed${unread}`
+  const how = first.earlier !== null ? ' red on the first run' : first.status === 'broken' ? ' could not run' : ' red'
+  return `${lead}${okCount} of ${n} passed · ${first.name}${how}${where}${unread}`
+}
+
+/**
+ * Whether acceptance results written at `resultsSha` are the attempt's now. The `verify` action's verdict being about
+ * the head is not enough: that verdict may have been made without writing a directory (the script unreadable), and
+ * the head may have moved (a clean base merge) without the reducer's `headSha` knowing. So the results' own recorded
+ * commit must be the one a verify verdict is about, and no `build` verdict may be about a different commit.
+ *
+ * `resultsSha` is null for a directory that recorded none (never this commit's), and undefined where there is no
+ * directory, which only the verdict can speak for.
+ */
+export function onThisCommit(input: {
+  verdicts: readonly { step?: string; plugin?: string; onSha: string }[]
+  headSha: string | null
+  /** Whether the `build` step is running now. */
+  running: boolean
+  resultsSha: string | null | undefined
+}): boolean {
+  const build = input.verdicts.filter((v) => v.step === undefined || v.step.startsWith('build:'))
+  const verified = (sha: string): boolean => build.some((v) => v.plugin === 'verify' && v.onSha === sha)
+  const agree = (sha: string): boolean => build.every((v) => v.onSha === sha)
+  if (input.resultsSha === null) return false
+  if (input.resultsSha === undefined) return input.headSha !== null && verified(input.headSha) && agree(input.headSha)
+  // Running now: what the run has written so far is this commit's if the verdicts it has made are about the same one.
+  if (input.running) return build.every((v) => v.plugin === 'verify' || v.onSha === input.resultsSha)
+  return (
+    (input.headSha === null || input.headSha === input.resultsSha) &&
+    verified(input.resultsSha) &&
+    agree(input.resultsSha)
+  )
+}

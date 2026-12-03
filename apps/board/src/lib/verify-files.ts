@@ -29,7 +29,7 @@ export interface VerifyIo {
   home: string
   readdir(path: string): Promise<readonly { name: string; isDirectory(): boolean }[]>
   /** Never follows a link. */
-  lstat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean }>
+  lstat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean; mtimeMs?: number }>
   readFile(path: string): Promise<Uint8Array>
 }
 
