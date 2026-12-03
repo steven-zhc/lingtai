@@ -6998,7 +6998,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
          * by the pipeline, which is what `held` excludes — and the request is only
          * worth making where origin is holding something to merge (`onOrigin`).
          */
-        const judged = stopped === null || stopped.ending.ending === 'refused'
+        const unreadable = reason._tag === 'ProposedEscalated' && reason.because._tag === 'UnreadableReply'
+        const judged = (stopped === null || stopped.ending.ending === 'refused') && !unreadable
         /**
          * **`ApprovalRequested` is gone (#502), and so is the event it used to
          * compose this from** — a person reading the ticket's own question is
@@ -7013,7 +7014,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           !held && judged && onOrigin !== null
             ? `Merge ${branch} into ${attemptBase()} anyway? ${said_.line}` +
               (whatRefused(stopped) === null ? '' : ` (\`${whatRefused(stopped)}\`)`)
-            : said_.line
+            : reason._tag === 'ProposedEscalated' && reason.because._tag === 'UnreadableReply'
+              ? // #1675: the judge's answer was not readable, so nothing was judged and
+                // no merge is on offer. The raw answer goes in a code fence rather than
+                // through `said`, which collapses whitespace and cuts at 400.
+                `${branch} into ${attemptBase()} is waiting on you. ` +
+                `The judge's answer could not be read:\n\n\`\`\`\n${reason.because.raw.replaceAll('```', "'''")}\n\`\`\``
+              : said_.line
         /**
          * **The offer needs its own `signoff`, now that `ApprovalRequested` is
          * gone (#502).** The comment above only covers `approve.ts`'s own
