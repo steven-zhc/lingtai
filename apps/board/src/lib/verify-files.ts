@@ -1,3 +1,6 @@
+import { join } from 'node:path'
+import { crc32 } from 'node:zlib'
+
 /**
  * What the board serves of a run's acceptance results (#1650, 0132 §10): one file of
  * `runs/<project>/<runId>/verify/<round>/allure-results/`, and that directory as one zip.
@@ -6,15 +9,11 @@
  * `/` and `%252F` as `%2F`: neither character is in any pattern below. **Never `decodeURIComponent` here** — that is
  * the second decode `/api/run/[runId]` does. Every refusal is the same 404 as a missing file.
  */
-import { join } from 'node:path'
-import { crc32 } from 'node:zlib'
+import { VERIFY_NAME, VERIFY_ROUND, VERIFY_RUN_ID } from '@lingtai/domain'
 
-/** `attemptStream`'s `pass-{uuid}`. */
-const RUN_ID = /^pass-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-/** `claimDir`'s `<round>-<k>`; it also keeps `verify/groups/` out of reach. */
-const ROUND = /^\d+-\d+$/
-/** A file Allure wrote: `<uuid>-attachment.png`, `<uuid>-attachment.zip`, `<uuid>-result.json`. */
-const NAME = /^[A-Za-z0-9_-]+\.(png|zip|json)$/
+const RUN_ID = VERIFY_RUN_ID
+const ROUND = VERIFY_ROUND
+const NAME = VERIFY_NAME
 
 const TYPES: Record<string, string> = { png: 'image/png', zip: 'application/zip', json: 'application/json' }
 

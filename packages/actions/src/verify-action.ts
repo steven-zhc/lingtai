@@ -159,9 +159,7 @@ export const verifyPortDepsFrom = (deps: VerifyActionDeps): VerifyPortDeps => ({
   get brief() {
     return deps.brief
   },
-  ...(deps.declinedReason === undefined
-    ? {}
-    : { declinedReason: () => liftPromise(() => deps.declinedReason!()) }),
+  ...(deps.declinedReason === undefined ? {} : { declinedReason: () => liftPromise(() => deps.declinedReason!()) }),
   scripts: deps.scripts,
   issue: deps.issue,
   ...(deps.flaky === undefined ? {} : { flaky: (ask: VerifyFlakyAsk) => liftPromise(() => deps.flaky!(ask)) }),
@@ -259,7 +257,11 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         if (read._tag === 'Absent') {
           // An unknown value is never a pass: only a ticket known to be `brief` passes without a script (0132 §8).
           if (deps.brief !== true) {
-            return { verdict: 'failed', evidence: `no script was written at ${path}`, findings: [] } satisfies ActionResult
+            return {
+              verdict: 'failed',
+              evidence: `no script was written at ${path}`,
+              findings: [],
+            } satisfies ActionResult
           }
           // A script at the path means one exists, so this is read only here, from the last `design` step (#1676).
           const reason = deps.declinedReason === undefined ? null : yield* deps.declinedReason()

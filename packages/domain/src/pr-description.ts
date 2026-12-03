@@ -7,6 +7,7 @@
  */
 
 import type { AcceptanceNotPassed } from './action.ts'
+import { hostIsReachable, verifyFileHref } from './verify-files.ts'
 
 /** One ticket the PR holds, with the fact read for it: `open` is null where it could not be read. */
 export interface DescribedTicket {
@@ -30,6 +31,11 @@ export interface DescribedPr {
   readonly tickets: readonly DescribedTicket[]
   /** Whether the project's tickets are GitHub issues: only then does a ticket's number name one (`Closes #n`). */
   readonly ticketsAreIssues: boolean
+  /**
+   * Where the board is, for a screenshot's link (#1676): the configured `board.host` and the origin built from it.
+   * Null or absent: no link is made. A host that is unset, a wildcard or loopback makes none either.
+   */
+  readonly board?: { readonly host: string; readonly origin: string } | null
 }
 
 export type PrSection = (pr: DescribedPr) => string | null
@@ -43,11 +49,17 @@ const summarySection: PrSection = (pr) => (hasSummary(pr) ? (pr.summary ?? '').t
 const label = (t: DescribedTicket, pr: DescribedPr): string =>
   pr.ticketsAreIssues && isGithubTicket(t.ticket) ? `#${t.ticket}` : t.ticket
 
-/** A screenshot as a reader on the code host can use it: a link where it is one, else said to be on the machine. */
-const shotOf = (screenshot: string): string =>
-  /^https?:\/\//.test(screenshot)
-    ? `[screenshot](${screenshot})`
-    : `screenshot (on the conducting machine, not linked): \`${screenshot}\``
+/**
+ * A screenshot as a reader on the code host can use it: a link where it is one, a link through the board's file route
+ * where the board is reachable from elsewhere (#1676), else said to be on the machine.
+ */
+const shotOf = (screenshot: string, board: DescribedPr['board']): string => {
+  if (/^https?:\/\//.test(screenshot)) return `[screenshot](${screenshot})`
+  const href = board === null || board === undefined || !hostIsReachable(board.host) ? null : verifyFileHref(screenshot)
+  return href === null
+    ? `screenshot (on the conducting machine, not linked): \`${screenshot}\``
+    : `[screenshot](${board!.origin.replace(/\/+$/, '')}${href})`
+}
 
 /** What the person reading the PR must see first (0132 §8): a ticket that landed with its acceptance not passed. */
 const acceptanceSection: PrSection = (pr) => {
@@ -65,7 +77,7 @@ const acceptanceSection: PrSection = (pr) => {
             : `${label(t, pr)}${env} — acceptance not passed`
         const lines = a.useCases.map(
           (u) =>
-            `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot)}`}`,
+            `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot, pr.board)}`}`,
         )
         return [`- ${head}`, ...lines].join('\n')
       })

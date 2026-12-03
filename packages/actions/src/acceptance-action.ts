@@ -332,7 +332,10 @@ export function makeAcceptanceAction(
         if (first1 !== null && first1 !== 'refused') return declinedResult(first1, one.spent)
 
         let script = scriptTextOf(one.answer.document ?? '')
-        let parsed = first1 === 'refused' ? ({ ok: false, refusals: [{ line: null, text: '', reason: NO_DECLINE }] } as const) : parseScript(script)
+        let parsed =
+          first1 === 'refused'
+            ? ({ ok: false, refusals: [{ line: null, text: '', reason: NO_DECLINE }] } as const)
+            : parseScript(script)
         let spent = one.spent
         if (!parsed.ok) {
           const again = composePrompt([

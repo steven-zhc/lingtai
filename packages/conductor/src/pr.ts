@@ -126,6 +126,11 @@ export interface PrPorts {
    * none`). **Absent, the `ci` step answers `again`**: a host that has not wired one reads nothing and decides nothing.
    */
   readonly ci?: (project: string, github: GitHub) => Effect.Effect<CiProviderShape | null, Error>
+  /**
+   * Where the board is, for a screenshot's link (#1676): `board.host` and the origin built from it. Null where it
+   * cannot be read; absent where the host has none. Either way a screenshot prints as a path.
+   */
+  readonly board?: () => { readonly host: string; readonly origin: string } | null
   /** What the description reads of each ticket: whether it is still open on GitHub, and what it cost. Null is unknown. */
   facts(
     project: string,
@@ -422,6 +427,7 @@ const describeRead = (
       title: state?.summary?.title ?? null,
       summary: state?.summary?.text ?? null,
       ticketsAreIssues: ticketSourceOf(recipe) === 'github',
+      board: ports.board?.() ?? null,
       tickets: tickets.map((t) => {
         const read = facts.find((f) => f.ticket === t.ticket)
         return { ...t, open: read?.open ?? null, acceptance: read?.acceptance ?? null }

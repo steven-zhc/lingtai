@@ -21,7 +21,7 @@ import { projectClientEffect } from '@lingtai/conductor/filter'
 import { ownerlessClientEffect } from '@lingtai/conductor/ownerless'
 import { currentRecipeEffect } from '@lingtai/conductor/projects'
 import { type AcceptanceNotPassed, acceptanceNotPassedOf, StepEnded, ticketStream } from '@lingtai/domain'
-import { githubClientAuth, stateDir } from '@lingtai/env'
+import { boardHost, boardUrl, githubClientAuth, stateDir } from '@lingtai/env'
 import type { EventStore } from '@lingtai/event-store/store'
 import { createGitHubClient, makeGitHub } from '@lingtai/github'
 import { loadProjectsEffect, readProjectStateEffect } from '@lingtai/project'
@@ -341,6 +341,14 @@ export function livePrPorts(
         }
         return (yield* projectClientEffect(state)).client
       }).pipe(Effect.mapError(asError)),
+    // `boardHost` throws on a `board.host` it cannot read: a screenshot then prints as a path (#1676).
+    board: () => {
+      try {
+        return { host: boardHost(), origin: boardUrl() }
+      } catch {
+        return null
+      }
+    },
     facts: (project, tickets) =>
       Effect.gen(function* () {
         const github = yield* githubOf(project).pipe(Effect.orElseSucceed(() => null))

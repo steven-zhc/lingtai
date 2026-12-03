@@ -1535,9 +1535,7 @@ export const StepEnded = z.object({
  * events and from it alone (#1676): a redone `design` that wrote a script answers `null` however an earlier one
  * ended, and a last one that does not parse answers `null` rather than falling back to an earlier.
  */
-export function declinedReasonIn(
-  events: readonly { readonly type: string; readonly data: unknown }[],
-): string | null {
+export function declinedReasonIn(events: readonly { readonly type: string; readonly data: unknown }[]): string | null {
   let last: unknown = undefined
   for (const e of events) {
     if (e.type !== 'StepEnded') continue

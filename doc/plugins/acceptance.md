@@ -63,6 +63,26 @@ build:
 > the recipe is refused when it resolves, before a worktree, before an agent, before any money, by a
 > sentence saying a script is written from the ticket's body before any code, which is `design`.
 
+### Declining, on a `brief` ticket
+
+A `brief` ticket (0132 §8) may get no script. Its prompt says so, and the agent then answers with a single fence
+instead of a script:
+
+````
+```no-script
+why nothing here can be checked by a person in a browser
+```
+````
+
+- The action passes, commits nothing, and records the reason on the `design` step's result (`declined`). `verify`
+  reads it from the attempt's last `design` step, only where no script exists, and fills the reason of *Acceptance
+  not passed* on the PR. A script at `verify.scripts` always wins: it means a script exists.
+- On a `spec` ticket, or one whose mode is unknown, the same answer is refused like a script that does not parse:
+  the agent is asked once more, and a second refusal is `AnswerUnreadable`. An empty reason is refused everywhere.
+- The PR links a screenshot through the board's file route (#1650) only where `board.host` names an address
+  reachable from elsewhere. Unset, `0.0.0.0`, `::`, `localhost` and any loopback address print the path as before,
+  since a link to the conducting machine's own loopback is dead on the code host.
+
 ## Related
 
 - [`verify`](verify.md) — runs the script this one writes, at `build`.

@@ -114,3 +114,75 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
     expect(body).toContain('#5 — acceptance could not be read')
   })
 })
+
+describe('a PR body links screenshots through the board (#1676)', () => {
+  const RUN = 'pass-0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d'
+  const FILE = `/home/u/.lingtai/runs/proj/${RUN}/verify/1-0/allure-results/abc-attachment.png`
+  const withShot = (screenshot: string, board: DescribedPr['board']) =>
+    prDescription({
+      ...pr([
+        {
+          ticket: '5',
+          title: 'Five',
+          open: true,
+          acceptance: [
+            {
+              environment: 'web',
+              why: 'red',
+              scriptPath: 'e2e/tickets/5.md',
+              reason: null,
+              useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot }],
+            },
+          ],
+        },
+      ]),
+      board,
+    }).body
+
+  it('shows the reason a script was declined', () => {
+    const { body } = prDescription(
+      pr([
+        {
+          ticket: '5',
+          title: 'Five',
+          open: true,
+          acceptance: [
+            {
+              environment: 'web',
+              why: 'no-script',
+              scriptPath: 'e2e/5.md',
+              reason: 'a refactor with no page',
+              useCases: [],
+            },
+          ],
+        },
+      ]),
+    )
+    expect(body).toContain('no acceptance script: a refactor with no page')
+  })
+
+  it('links a verify/ screenshot when the host is reachable', () => {
+    const body = withShot(FILE, { host: '10.1.2.3', origin: 'http://10.1.2.3:3000' })
+    expect(body).toContain(`[screenshot](http://10.1.2.3:3000/api/verify/${RUN}/1-0/abc-attachment.png)`)
+  })
+
+  it.each([
+    ['unset', null],
+    ['absent', undefined],
+    ['0.0.0.0', { host: '0.0.0.0', origin: 'http://127.0.0.1:3000' }],
+    ['::', { host: '::', origin: 'http://[::1]:3000' }],
+    ['localhost', { host: 'localhost', origin: 'http://localhost:3000' }],
+    ['127.0.0.1', { host: '127.0.0.1', origin: 'http://127.0.0.1:3000' }],
+    ['0:0:0:0:0:0:0:1', { host: '0:0:0:0:0:0:0:1', origin: 'http://[::1]:3000' }],
+    ['::ffff:127.0.0.1', { host: '::ffff:127.0.0.1', origin: 'http://127.0.0.1:3000' }],
+  ])('prints the path for host %s', (_name, board) => {
+    const body = withShot(FILE, board)
+    expect(body).toContain(`not linked): \`${FILE}\``)
+    expect(body).not.toContain('/api/verify/')
+  })
+
+  it('prints a path outside verify/ even with a reachable host', () => {
+    const body = withShot('/runs/x/shot.png', { host: '10.1.2.3', origin: 'http://10.1.2.3:3000' })
+    expect(body).toContain('not linked): `/runs/x/shot.png`')
+  })
+})
