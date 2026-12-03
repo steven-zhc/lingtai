@@ -11,6 +11,7 @@
     "./spend": "./src/spend.ts",
     "./test/litellm-fixture": "./test/litellm-fixture.ts",
     "./test/events": "./test/events.ts",
+    "./test/strict-shape": "./test/strict-shape.ts",
     "./test/histories": "./test/histories.ts",
     "./test/support": "./test/support.ts"
   },

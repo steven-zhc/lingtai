@@ -3847,6 +3847,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               // #1672: and every other judge under the route schema for its own offer.
               ...(dispatched.capabilities.acceptsOutputSchema === true
                 ? {
+                    // A schema sent to a runtime is held by `ANSWER_SCHEMAS` (domain `answer-schemas.ts`); add new ones there.
                     outputSchema:
                       on.when === 'findings' ? JUDGE_ANSWER_JSON_SCHEMA : judgeRouteJsonSchemaFor(on.offering),
                   }

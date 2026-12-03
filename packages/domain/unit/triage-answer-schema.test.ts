@@ -13,8 +13,7 @@ const answer: Node = schema.properties.answer.anyOf[0]
 const causes: Node[] = answer.properties.cause.oneOf
 
 describe('TRIAGE_ANSWER_JSON_SCHEMA', () => {
-  it('is an object at the root with no generator statement, both keys required', () => {
-    expect(schema.type).toBe('object')
+  it('has no generator statement, both keys required', () => {
     expect(schema).not.toHaveProperty('$schema')
     expect(schema.required).toEqual(expect.arrayContaining(['read', 'answer']))
     expect(schema.properties.read.anyOf[0].maxItems).toBe(READS_PER_TURN)
