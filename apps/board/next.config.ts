@@ -25,6 +25,9 @@ const config: NextConfig = {
     '@lingtai/event-store',
     '@lingtai/setup',
   ],
+  // The trace viewer finds its files with `require.resolve('playwright-core/package.json')` at request time (#1650); bundled,
+  // that resolve would become a module id and name no directory.
+  serverExternalPackages: ['playwright-core'],
   // What `pnpm build` ships (#183, 0049): a `server.js` and only the files it
   // traces, rather than a tree that needs `pnpm install` beside it.
   output: 'standalone',

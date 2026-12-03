@@ -125,6 +125,9 @@ importers:
       next:
         specifier: 16.3.3
         version: 16.3.3(@opentelemetry/api@1.10.0)(@types/node@26.4.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      playwright-core:
+        specifier: 1.65.2
+        version: 1.65.2
       react:
         specifier: 19.2.8
         version: 19.2.8
