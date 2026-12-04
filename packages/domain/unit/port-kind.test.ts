@@ -42,6 +42,11 @@ describe('portKind', () => {
     ['killed', seen({ port: 'gh', killed: true }), 'lasting'],
     ['token-expired', seen({ status: 401, text: 'The installation token has expired' }), 'lasting'],
     ['unauthorised', seen({ status: 401, text: 'Bad credentials' }), 'lasting'],
+    ['unauthorised-app', seen({ auth: 'app', status: 401, text: 'Bad credentials' }), 'lasting'],
+    ['unauthorised-gh', seen({ auth: 'gh', status: 401, text: 'Bad credentials' }), 'lasting'],
+    ['unauthorised-gh', seen({ port: 'gh', status: 401 }), 'lasting'],
+    ['forbidden-app', seen({ auth: 'app', status: 403, text: 'Resource not accessible by integration' }), 'lasting'],
+    ['forbidden-gh', seen({ auth: 'gh', status: 403, text: 'Resource not accessible by integration' }), 'lasting'],
     ['forbidden', seen({ status: 403, text: 'Resource not accessible by integration' }), 'lasting'],
     ['gh-missing', seen({ port: 'gh', errno: 'ENOENT' }), 'lasting'],
     ['git-missing', seen({ port: 'git', errno: 'ENOENT' }), 'lasting'],
@@ -52,6 +57,13 @@ describe('portKind', () => {
     expect(a.row).toBe(row)
     expect(a.kind).toBe(kind)
     if (kind === 'lasting') expect(a.repair === null).toBe(row === 'killed')
+  })
+
+  it('repairs the credential that failed, never the other one', () => {
+    expect(portKind(seen({ auth: 'app', status: 401 })).repair).not.toMatch(/gh auth/)
+    expect(portKind(seen({ auth: 'gh', status: 403, text: 'Resource not accessible' })).repair).not.toMatch(/App/)
+    expect(portKind(seen({ port: 'store', sqliteCode: 'SQLITE_CANTOPEN' })).repair).toMatch(/lingtai\.db/)
+    expect(portKind(seen({ port: 'store', sqliteCode: 'SQLITE_CANTOPEN' })).repair).not.toMatch(/database:/)
   })
 
   it('answers unknown for an empty PortSeen, an unmatched exit and ENOTFOUND', () => {
