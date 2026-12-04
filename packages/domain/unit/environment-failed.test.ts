@@ -32,8 +32,59 @@ describe('EnvironmentFailed', () => {
     })
   })
 
-  it('cannot happen anywhere but build', () => {
-    expect(() => nextOf(failed('review'), run)).toThrow(/EnvironmentFailed cannot happen at review/)
+  it('is proposed at any step, from that step', () => {
+    expect(nextOf(failed('review'), run)).toEqual({
+      _tag: 'Propose',
+      proposal: { _tag: 'EnvironmentFailed', from: 'review', said: 'start exited 1' },
+    })
+  })
+
+  it('carries the failure words, retries and repair', () => {
+    const environment = {
+      said: 'the commit action could not go on',
+      detail: 'HTTP 401',
+      retries: 0,
+      repair: 'gh auth login',
+    }
+    const outcome = StepOutcome.parse({
+      step: 'implement',
+      round: 0,
+      environment,
+      actions: [
+        Action.parse({
+          plugin: 'run',
+          name: 'commit',
+          onSha: 'sha',
+          evidence: 'threw',
+          yields: 'commit',
+          result: { _tag: 'NotDone' },
+        }),
+      ],
+    })
+    expect(nextOf(outcome, run)).toEqual({
+      _tag: 'Propose',
+      proposal: { _tag: 'EnvironmentFailed', from: 'implement', ...environment },
+    })
+  })
+
+  it('wins over a refused host: a revoked token explains it, not the other way round', () => {
+    const outcome = StepOutcome.parse({
+      ...failed('build'),
+      sandbox: { refused: ['api.github.com'] },
+      environment: { said: 'token revoked', retries: 0, repair: 'gh auth login' },
+    })
+    expect(nextOf(outcome, run)).toMatchObject({
+      _tag: 'Propose',
+      proposal: { _tag: 'EnvironmentFailed', said: 'token revoked', repair: 'gh auth login' },
+    })
+  })
+
+  it('parses with `said` alone, as every event written before the fields did', () => {
+    expect(Proposal.parse({ _tag: 'EnvironmentFailed', from: 'merge', said: 'x' })).toEqual({
+      _tag: 'EnvironmentFailed',
+      from: 'merge',
+      said: 'x',
+    })
   })
 
   it('is answered under `environment`, which no built-in or judge answers', () => {

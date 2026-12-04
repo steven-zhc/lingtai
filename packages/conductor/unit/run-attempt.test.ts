@@ -3327,8 +3327,17 @@ describe('a run a transient API error cut off is run again in place (#1201)', ()
     expect(result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed', cause: 'crash' } })
   })
 
-  /** Every action at `at` throws (#1585); every other step is the watching default. */
-  const throwingAt = (at: 'build' | 'review') => {
+  /** Each step's action yields what the real one does, so the result the catch makes is read by the real cell. */
+  const YIELDS_AT = {
+    prepared: 'worktree',
+    implement: 'commit',
+    build: 'verdict',
+    review: 'verdict',
+    merge: 'merge',
+  } as const
+
+  /** Every action at `at` throws `error` (#1585); every other step is the watching default. */
+  const throwingAt = (at: keyof typeof YIELDS_AT, error: Error = new Error('port died')) => {
     const { actionsAt: base } = watchingActions()
     const actionsAt: AttemptOptions['actionsAt'] = (step, actions) =>
       step === at
@@ -3336,15 +3345,19 @@ describe('a run a transient API error cut off is run again in place (#1201)', ()
             {
               name: `the ${at} action`,
               kind: 'run',
-              yields: 'verdict',
+              yields: YIELDS_AT[at],
               run: async () => {
-                throw new Error('port died')
+                throw error
               },
             },
           ]
         : base(step, actions)
     return actionsAt
   }
+
+  /** What a spent port loop throws (#1595): the failure's four fields on the error. */
+  const portError = (kind: 'transient' | 'lasting' | 'unknown', retries: number, repair: string | null) =>
+    Object.assign(new Error('HTTP 401'), { kind, row: null, repair, retries })
 
   it('redoes a review whose action always throws up to stepRedos, then reaches a person, with no fix round (#1585)', async () => {
     const { bodies } = watching()
@@ -3389,6 +3402,57 @@ describe('a run a transient API error cut off is run again in place (#1201)', ()
       reason: { _tag: 'AgentCrashed', step: 'build', cause: 'crash' },
     })
     expect(seen.some((e) => e.type === 'StepRedone')).toBe(false)
+  })
+
+  describe.each(['prepared', 'implement', 'review', 'merge'] as const)('a port failure thrown at %s (#1689)', (at) => {
+    it.each([
+      ['lasting', portError('lasting', 0, 'gh auth login')],
+      ['unknown after its retry', portError('unknown', 1, null)],
+    ])('%s ends the step as EnvironmentFailed, redone nowhere', async (_name, error) => {
+      const { bodies } = watching()
+      const { emit, seen } = events()
+
+      const result = await walkOnTestClock({
+        recipe: recipeWith({}),
+        context,
+        emit,
+        bodies,
+        actionsAt: throwingAt(at, error),
+      })
+
+      expect(result.end).toMatchObject({
+        _tag: 'WaitOnPerson',
+        reason: {
+          _tag: 'ProposedEscalated',
+          proposal: {
+            _tag: 'EnvironmentFailed',
+            from: at,
+            detail: 'HTTP 401',
+            retries: (error as { retries: number }).retries,
+          },
+        },
+      })
+      expect(seen.some((e) => e.type === 'StepRedone')).toBe(false)
+    })
+  })
+
+  it('a transient port failure with its retries spent stays a crash, redone in place (#1689, 0108 §24)', async () => {
+    const { bodies } = watching()
+    const { emit, seen } = events()
+
+    const result = await walkOnTestClock({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: throwingAt('review', portError('transient', 3, null)),
+    })
+
+    expect(seen.filter((e) => e.type === 'StepRedone')).toHaveLength(BOUNDS.stepRedos)
+    expect(result.end).toMatchObject({
+      _tag: 'WaitOnPerson',
+      reason: { _tag: 'AgentCrashed', step: 'review', cause: 'crash' },
+    })
   })
 
   /** Agent steps that crash with each detail in turn (per step), then pass. */
