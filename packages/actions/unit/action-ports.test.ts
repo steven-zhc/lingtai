@@ -62,7 +62,7 @@ describe('promiseAction and fromPromiseAction', () => {
     expect(calls).toBe(1)
   })
 
-  it('turns a hand-written action that throws synchronously into a failed verdict', async () => {
+  it('turns a hand-written action that throws synchronously into a did-not-finish crash', async () => {
     const fake: Action = {
       name: 'sync',
       kind: 'run',
@@ -72,12 +72,16 @@ describe('promiseAction and fromPromiseAction', () => {
       },
     }
     const result = await runActionPipeline({ step: 'build', actions: [fake], context: ctx, emit: () => {} })
-    expect(result.results[0]).toMatchObject({ verdict: 'failed', evidence: 'the sync action threw: sync boom' })
+    expect(result.results[0]).toMatchObject({
+      verdict: 'did-not-finish',
+      interrupted: 'crash',
+      evidence: 'the sync action threw: sync boom',
+    })
   })
 })
 
 describe('runActionPipeline', () => {
-  it('turns a rejecting dep into a failed verdict and skips what follows', async () => {
+  it('turns a rejecting dep into a did-not-finish crash and skips what follows', async () => {
     const deps: WorktreeActionDeps = { cut: () => Promise.reject(new Error('boom')) }
     const after: Action = { name: 'after', kind: 'run', yields: 'verdict', run: async () => PASSED }
     const result = await runActionPipeline({
@@ -87,9 +91,16 @@ describe('runActionPipeline', () => {
       emit: () => {},
     })
     expect(result.ok).toBe(false)
-    expect(result.failedAt).toBe('wt')
+    expect(result.failedAt).toBeNull()
+    expect(result.didNotFinishAt).toMatchObject({ action: 'wt' })
     expect(result.results).toEqual([
-      { action: 'wt', verdict: 'failed', evidence: 'the wt action threw: boom', findings: [] },
+      {
+        action: 'wt',
+        verdict: 'did-not-finish',
+        interrupted: 'crash',
+        evidence: 'the wt action threw: boom',
+        findings: [],
+      },
     ])
     expect(result.skipped).toEqual(['after'])
   })
@@ -176,7 +187,8 @@ describe('runActionPipeline', () => {
         emit: () => {},
       }),
     )
-    expect(result.failedAt).toBe('two')
+    expect(result.failedAt).toBeNull()
+    expect(result.didNotFinishAt).toMatchObject({ action: 'two' })
     expect(result.results[1]!.evidence).toBe('the two action threw: x')
   })
 })

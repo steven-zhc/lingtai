@@ -512,16 +512,17 @@ describe('nextOf: Advance along the spine', () => {
 })
 
 describe('nextOf: impossible cells throw ImpossibleOutcomeError', () => {
-  it('AgentCrashed cannot happen at build', () => {
-    expect(() => nextOf(outcome('build', [action('verdict', { _tag: 'Interrupted', cause: 'crash' })]), run)).toThrow(
-      ImpossibleOutcomeError,
-    )
+  it.each(['admit', 'prepared', 'build'] as const)('a thrown action at %s is AgentCrashed (#1585)', (step) => {
+    expect(nextOf(outcome(step, [action('verdict', { _tag: 'Interrupted', cause: 'crash' })]), run)).toMatchObject({
+      _tag: 'WaitOnPerson',
+      reason: { _tag: 'AgentCrashed', step, cause: 'crash' },
+    })
   })
 
-  it('AgentCrashed cannot happen at prepared', () => {
-    expect(() =>
-      nextOf(outcome('prepared', [action('verdict', { _tag: 'Interrupted', cause: 'crash' })]), run),
-    ).toThrow(ImpossibleOutcomeError)
+  it.each(['claim', 'end'] as const)('nextOf still refuses %s', (step) => {
+    expect(() => nextOf(outcome(step, [action('verdict', { _tag: 'Interrupted', cause: 'crash' })]), run)).toThrow(
+      ImpossibleOutcomeError,
+    )
   })
 
   it('AnswerUnreadable cannot happen at build', () => {

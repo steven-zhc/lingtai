@@ -506,7 +506,9 @@ function interruptedAs(
       proposal: { _tag: 'BudgetExhausted', from: step, kind: cause, turns: null, costUsd: null, detail },
     }
   }
-  if (step !== 'design' && step !== 'implement' && step !== 'review' && step !== 'proposed' && step !== 'merge') {
+  // A thrown action (#1585) can stop at `admit`, `prepared` and `build` too, so
+  // only `claim` and `end` are refused; `nextOf` throws for those first.
+  if (step === 'claim' || step === 'end') {
     throw new ImpossibleOutcomeError(step, 'agent', `AgentCrashed{${cause}} cannot happen at ${step}`)
   }
   return { _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed', run, step, cause, detail } }
