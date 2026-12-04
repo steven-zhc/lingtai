@@ -40,7 +40,7 @@ value in seven.
    | `given: <name> <json>` | code: the environment's seed entry (`seed:` in §6), called in the environment with the name and arguments | it fails — an environment failure, not a red (§6) |
    | `do: open /path` | code: navigation, no model | the page does not load |
    | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot; Playwright acts | no element matches |
-   | `check: <description> <op> <expected>` | the model returns a value and the element it read it from; code checks the value is in that element's `textContent` (or is the page's address), then compares with `=`, `contains`, `matches` or `count =` | the comparison fails |
+   | `check: <description> <op> <expected>` | the model returns a value and the element it read it from; code checks the value is in that element's `textContent`, whitespace aside (or is the page's address), then compares with `=`, `contains`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
    | `check: style <property> of <description> = <value>` | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
    | `look: <question>` | the model answers YES, NO or INVALID with a reason, from a screenshot | never, until §9 says otherwise |
 
