@@ -201,6 +201,34 @@ describe('check:', () => {
     expect(bad.summary.results[0]!.steps[0]!.message).toMatch(/^provenance:/)
   })
 
+  describe('count = 0', () => {
+    const nf = answer({ found: false, value: '', ref: null, reason: 'no such notice on the page' })
+    const scriptOf = (op: string) => `## a\n- do: open /x\n- check: the notices ${op}`
+
+    it('passes when nothing is found, and the step carries the reason', async () => {
+      const r = await run(scriptOf('count = "0"'), { page: { elements }, answers: [nf] })
+      const step = r.summary.results[0]!.steps[1]!
+      expect(step.status).toBe('passed')
+      expect(step.message).toContain('no such notice on the page')
+    })
+
+    it.each(['count = "1"', '= "Merged"', 'contains "Merged"', 'matches "Merged"'])(
+      '%s still fails on not found',
+      async (op) => {
+        const r = await run(scriptOf(op), { page: { elements }, answers: [nf, nf] })
+        const step = r.summary.results[0]!.steps[1]!
+        expect(step.status).toBe('failed')
+        expect(step.message).toMatch(/^not found:/)
+      },
+    )
+
+    it('a found, non-empty value still fails', async () => {
+      const a = answer({ found: true, value: 'Merged', ref: 'e1', reason: '' })
+      const r = await run(scriptOf('count = "0"'), { page: { elements }, answers: [a, a] })
+      expect(r.summary.results[0]!.steps[1]!.status).toBe('failed')
+    })
+  })
+
   it('a failed check does not end its use case', async () => {
     const script = '## a\n- do: open /x\n- check: t = "Closed"\n- check: t = "Merged"'
     const r = await run(script, { page: { elements }, answers: [MERGED, MERGED, MERGED] })
@@ -228,6 +256,32 @@ describe('provenance is whole', () => {
   it('a list in the wrong order is not in the element', async () => {
     const a = answer({ found: true, value: 'PR 2, PR 1', ref: 'e1', reason: '' })
     const r = await run(list, { page: { elements: { e1: { text: 'PR 1 PR 2' } } }, answers: [a, a] })
+    expect(r.summary.results[0]!.steps[1]!.message).toMatch(/^provenance:/)
+  })
+  it('whitespace the model left out does not fail provenance', async () => {
+    const a = answer({ found: true, value: '本页尚未翻译，以下为英文原文。英文页面', ref: 'e1', reason: '' })
+    const r = await run('## a\n- do: open /x\n- check: the notice contains "本页尚未翻译"', {
+      page: { elements: { e1: { text: '本页尚未翻译，以下为英文原文。 英文页面' } } },
+      answers: [a],
+    })
+    const step = r.summary.results[0]!.steps[1]!
+    expect(step.status).toBe('passed')
+    expect(step.message ?? '').not.toMatch(/^provenance:/)
+  })
+  it('an invented value still fails provenance', async () => {
+    const a = answer({ found: true, value: '已翻译', ref: 'e1', reason: '' })
+    const r = await run('## a\n- do: open /x\n- check: the notice contains "x"', {
+      page: { elements: { e1: { text: '本页尚未翻译，以下为英文原文。 英文页面' } } },
+      answers: [a, a],
+    })
+    expect(r.summary.results[0]!.steps[1]!.message).toMatch(/^provenance:/)
+  })
+  it('a value of only whitespace is not in the element', async () => {
+    const a = answer({ found: true, value: '   ', ref: 'e1', reason: '' })
+    const r = await run('## a\n- do: open /x\n- check: the notice contains "x"', {
+      page: { elements: { e1: { text: 'PR 1 PR 2' } } },
+      answers: [a, a],
+    })
     expect(r.summary.results[0]!.steps[1]!.message).toMatch(/^provenance:/)
   })
   it('a fragment of the address is not the address', async () => {

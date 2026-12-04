@@ -1182,7 +1182,15 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
                     spent: spentOf(outcome, deps.runtime),
                   }
                 : undefined
-            const restored = yield* deps.restore(context.onSha)
+            // A restore that gives no answer is a failed restore, never a bare throw: a throw carries no
+            // `restoreFailed`, so the conductor would redo the review from a head it never put right (#1585).
+            // `Effect.suspend` puts the call itself under the handler: a native port whose `restore` throws
+            // synchronously would otherwise throw before `catchCause` is attached.
+            const restored: RestoreAnswer = yield* Effect.suspend(() => deps.restore(context.onSha)).pipe(
+              Effect.catchCause((cause) =>
+                Effect.succeed<RestoreAnswer>({ failed: `the restore threw: ${errorMessage(Cause.squash(cause))}` }),
+              ),
+            )
             let restoredNote: string | undefined
             if ('restored' in restored) {
               restoredNote = restored.restored
@@ -1198,11 +1206,25 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
                   evidence: boundedEvidence(`${answered.evidence}\n${failure}`),
                   restoreFailed: failure,
                 }
-              throw new Error(
-                thrown === undefined
-                  ? failure
-                  : `${failure} (the review had also thrown: ${errorMessage(thrown.error)})`,
-              )
+              // An interruption is not a crash, but it must not drop `restoreFailed` either: it is answered as
+              // an abort that still carries it, so the conductor resets the tree before anything reads it.
+              const interruptedOnly =
+                thrown !== undefined && Exit.isFailure(dispatched) && Cause.hasInterruptsOnly(dispatched.cause)
+              // No verdict, so the review did not finish (#1585): a crash that still carries `restoreFailed`, so the
+              // conductor resets the tree (and refuses a redo it cannot put right) before another reviewer reads it.
+              return {
+                verdict: 'did-not-finish' as const,
+                interrupted: interruptedOnly ? ('aborted' as const) : ('crash' as const),
+                evidence: boundedEvidence(
+                  `the ${spec.name} action ${interruptedOnly ? 'was interrupted' : 'threw'}: ${
+                    thrown === undefined
+                      ? failure
+                      : `${failure} (the review had also thrown: ${errorMessage(thrown.error)})`
+                  }`,
+                ),
+                findings: [],
+                restoreFailed: failure,
+              }
             }
             if (thrown !== undefined) {
               // An interruption goes on once the tree is back; there is no error to ride on.

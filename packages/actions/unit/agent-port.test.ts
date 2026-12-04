@@ -4,7 +4,7 @@
  * and the late getters.
  */
 import type { RunOutcome, RunRequest, Runtime } from '@lingtai/agent'
-import { Effect, Exit, Fiber } from 'effect'
+import { Cause, Effect, Exit, Fiber } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { makeAgentAction, agentPortDepsFrom } from '../src/agent-action.ts'
@@ -115,6 +115,24 @@ describe('the review as an Effect (#1043)', () => {
     expect(order).toEqual(['run settled', 'restored'])
   })
 
+  it('answers restoreFailed when a native restore throws synchronously after a thrown review (#1585)', async () => {
+    const runtime = runtimeOf(() => Effect.die(new Error('the runtime fell over')))
+    const deps = agentPortDepsFrom(baseDeps(runtime))
+    const port = makeAgentAction(
+      { name: 'review', prompt: '' },
+      {
+        ...deps,
+        restore: () => {
+          throw new Error('git went away')
+        },
+      },
+    )
+    const result = await Effect.runPromise(port.run(context))
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.interrupted).toBe('crash')
+    expect(result.restoreFailed).toMatch(/could not be restored.*git went away/)
+  })
+
   it('keeps a restore that fails after an interruption', async () => {
     const runtime = runtimeOf(() => Effect.callback<RunOutcome>(() => Effect.void))
     const port = makeAgentAction(
@@ -127,10 +145,9 @@ describe('the review as an Effect (#1043)', () => {
     void exit
     const done = await Effect.runPromise(Fiber.await(fiber))
     expect(Exit.isFailure(done)).toBe(true)
-    if (Exit.isFailure(done)) {
-      const defects = done.cause.reasons.flatMap((r) => (r._tag === 'Die' ? [String((r.defect as Error).message)] : []))
-      expect(defects.join('\n')).toContain('git said no')
-    }
+    // The fiber itself was interrupted, so the interruption is what ends it; the failed restore is answered
+    // as a `restoreFailed` result (#1585) rather than a bare throw, and the note is on the log.
+    if (Exit.isFailure(done)) expect(Cause.hasInterrupts(done.cause)).toBe(true)
   })
 
   it('falls back to a full review when the fix delta cannot be read', async () => {

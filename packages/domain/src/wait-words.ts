@@ -282,12 +282,11 @@ function escalatedColumns(
     case 'ReviewFindings': {
       const detail = reasonText !== '' ? reasonText : reviewFindingsOwnText(proposal)
       const question = why(detail ?? '')
-      const recommendation = proposal.findings.length === 0 ? APPROVE_EVERY_STEP_PASSED : null
-      return judgement(question, run, detail, recommendation)
+      return judgement(question, run, detail, null)
     }
     case 'ReviewEmpty': {
       const question = why(reasonText !== '' ? reasonText : proposal.said)
-      return judgement(question, run, proposal.said, APPROVE_EVERY_STEP_PASSED)
+      return judgement(question, run, proposal.said, null)
     }
     case 'AlreadyDone': {
       const detail = proposal.items.map((i) => `${i.item}: ${i.evidence}`).join('\n')

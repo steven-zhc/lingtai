@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { RepoFailed } from '../src/git.ts'
-import { retryUnreachable } from '../src/network.ts'
+import { pushSettled, retryUnreachable, staleLeaseSettled } from '../src/network.ts'
 
 const kindOf = (text: string) => classify({ platform: 'git', text })?.kind
 const isUnreachable = (text: string): boolean => kindOf(text) === 'unreachable'
@@ -135,5 +135,29 @@ describe('isRemoteError (#1125)', () => {
     expect(f.calls()).toBe(3)
     expect(err.detail).toContain('(after 3 tries)')
     expect(isRemoteErrorFailure(err)).toBe(true)
+  })
+})
+
+describe('pushSettled', () => {
+  it('runs the look inside each try, so a look that is unreachable once is another try of the push', async () => {
+    let pushes = 0
+    let reads = 0
+    const push = Effect.suspend(() => {
+      pushes++
+      return Effect.fail(new RepoFailed({ operation: 'git push', detail: 'x', stderr: '! [rejected] (stale info)' }))
+    })
+    const git = (args: string[]) =>
+      Effect.suspend(() => {
+        expect(args[0]).toBe('ls-remote')
+        reads++
+        return reads === 1
+          ? Effect.fail(new RepoFailed({ operation: 'git ls-remote', detail: 'x', stderr: 'Connection reset' }))
+          : Effect.succeed('abc123\trefs/heads/agent/1\n')
+      })
+    const out = await Effect.runPromise(
+      pushSettled(push, staleLeaseSettled(git, [['refs/heads/agent/1', 'abc123']]), ['0 millis', '0 millis']),
+    )
+    expect(out).toBe('')
+    expect(pushes).toBe(2)
   })
 })

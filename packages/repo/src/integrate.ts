@@ -77,7 +77,7 @@ import { type Duration, Effect, Result } from 'effect'
 import { type GitRunOptions, RepoFailed, type TokenSource, gitEffect } from './git.ts'
 import { landingSubject } from './landing-subject.ts'
 import { mirrorWrite } from './mirror-lock.ts'
-import { retryUnreachable } from './network.ts'
+import { pushSettled, retryUnreachable } from './network.ts'
 import { worktreePath } from './worktree.ts'
 
 export interface IntegrateOptions {
@@ -657,18 +657,21 @@ export function integrateEffect(options: IntegrateOptions): Effect.Effect<Integr
         // rejected by origin rather than overwritten by a merge that descends from the old head (#1341). It is the head the lane
         // merged onto, which may be past `expectBase` when others pushed (#1353).
         const lease = fetchedBase === undefined ? [] : [`--force-with-lease=refs/heads/${options.base}:${fetchedBase}`]
-        const pushTry = at(['push', ...lease, 'origin', `HEAD:refs/heads/${options.base}`], cwd).pipe(
-          Effect.catchTag('RepoFailed', (err) => {
-            const said = classify({ platform: 'git', text: err.stderr ?? err.detail })?.kind
-            return said === 'remote-error' || said === 'push-rejected'
-              ? landedAlready.pipe(
-                  Effect.orElseSucceed(() => false),
-                  Effect.flatMap((landed) => (landed ? Effect.succeed('') : Effect.fail(err))),
-                )
-              : Effect.fail(err)
-          }),
+        const pushed = yield* Effect.result(
+          pushSettled(
+            at(['push', ...lease, 'origin', `HEAD:refs/heads/${options.base}`], cwd),
+            (err) => {
+              const said = classify({ platform: 'git', text: err.stderr ?? err.detail })?.kind
+              return said === 'remote-error' || said === 'push-rejected'
+                ? landedAlready.pipe(
+                    Effect.orElseSucceed(() => false),
+                    Effect.flatMap((landed) => (landed ? Effect.succeed('') : Effect.fail(err))),
+                  )
+                : Effect.fail(err)
+            },
+            waits,
+          ),
         )
-        const pushed = yield* Effect.result(retryUnreachable(pushTry, waits))
         if (Result.isFailure(pushed)) {
           // A push that failed for some other reason is not this lane's business
           // to read, and goes to the unexpected channel at the bottom.

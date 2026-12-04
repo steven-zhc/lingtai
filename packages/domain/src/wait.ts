@@ -228,9 +228,9 @@ const StandingReason = z.discriminatedUnion('_tag', [
  * outside `runAttempt` (0120 §6), and the walk itself — `nextOf` throwing, or a
  * body answering something other than `passed` with no deciding action to
  * read — can stop at `admit`, `prepared` or `build` too, none of which an
- * *agent's own* `Interrupted` could ever name (`attempt-next.ts:309`'s guard is
- * narrower, and stays narrower: it is still about what an agent's outcome may
- * claim, not about where the shell itself may stop).
+ * *agent's own* `Interrupted` could ever name (a thrown action is a crash too, #1585, so
+ * `attempt-next`'s `interruptedAs` answers `AgentCrashed` at `admit`, `prepared`
+ * and `build` as well, and refuses only `claim` and `end`).
  */
 const AgentCrashed = z.object({
   _tag: z.literal('AgentCrashed'),
