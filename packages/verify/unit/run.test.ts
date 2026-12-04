@@ -258,6 +258,32 @@ describe('provenance is whole', () => {
     const r = await run(list, { page: { elements: { e1: { text: 'PR 1 PR 2' } } }, answers: [a, a] })
     expect(r.summary.results[0]!.steps[1]!.message).toMatch(/^provenance:/)
   })
+  it('whitespace the model left out does not fail provenance', async () => {
+    const a = answer({ found: true, value: '本页尚未翻译，以下为英文原文。英文页面', ref: 'e1', reason: '' })
+    const r = await run('## a\n- do: open /x\n- check: the notice contains "本页尚未翻译"', {
+      page: { elements: { e1: { text: '本页尚未翻译，以下为英文原文。 英文页面' } } },
+      answers: [a],
+    })
+    const step = r.summary.results[0]!.steps[1]!
+    expect(step.status).toBe('passed')
+    expect(step.message ?? '').not.toMatch(/^provenance:/)
+  })
+  it('an invented value still fails provenance', async () => {
+    const a = answer({ found: true, value: '已翻译', ref: 'e1', reason: '' })
+    const r = await run('## a\n- do: open /x\n- check: the notice contains "x"', {
+      page: { elements: { e1: { text: '本页尚未翻译，以下为英文原文。 英文页面' } } },
+      answers: [a, a],
+    })
+    expect(r.summary.results[0]!.steps[1]!.message).toMatch(/^provenance:/)
+  })
+  it('a value of only whitespace is not in the element', async () => {
+    const a = answer({ found: true, value: '   ', ref: 'e1', reason: '' })
+    const r = await run('## a\n- do: open /x\n- check: the notice contains "x"', {
+      page: { elements: { e1: { text: 'PR 1 PR 2' } } },
+      answers: [a, a],
+    })
+    expect(r.summary.results[0]!.steps[1]!.message).toMatch(/^provenance:/)
+  })
   it('a fragment of the address is not the address', async () => {
     const u = answer({ found: true, value: '/card/2', ref: 'url', reason: '' })
     const r = await run('## a\n- check: the address matches /card/2$', {
