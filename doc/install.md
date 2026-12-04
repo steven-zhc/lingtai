@@ -14,12 +14,13 @@ steps and about five minutes.
   |---|---|---|
   | [Claude Code](https://code.claude.com/docs/en/setup) | `claude` | implement and review |
   | [Codex](https://github.com/openai/codex) | `codex login` | implement and review |
-  | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) | `copilot login` | implements and discusses but never reviews, so it needs Claude Code or Codex beside it |
+  | [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) | `copilot login` | implement and discuss. Not review yet: this release wires Lingtai's hook into Copilot only at `implement`, so pair it with Claude Code or Codex |
 
   Two is better: one implements, the other reviews. Installing each, signing
   in, and the token a sandboxed run needs are in
   [Setting up agents](agents.md), chapter 10.
 
+<!-- site: callout -->
 **Lingtai is free.** It charges nothing: no account, no
 subscription, no fee per ticket. Every cost is your agent's, billed by its own
 vendor to your Claude, ChatGPT or Copilot subscription, or to your API key.
@@ -54,15 +55,14 @@ curl -fsSL https://lingtai.hczhang.com/install.sh | sh
 next: lingtai init — set up the database, agent and project when you're ready
 ```
 
-A line ending `is not on your PATH — add it to your shell's profile to type lingtai`
-may come between them; step 2 is for that. Run over an install that has been
-set up, it says `already runs <version>` and ends with
+A line ending `is not on your PATH …` may come between them; step 2 fixes
+it. If Lingtai was set up here before, the last line is
 `setup already exists at ~/.lingtai/config.yml` instead.
 
 ## Step 2 — Let your shell find `lingtai`
 
-If the installer printed `… .local/bin is not on your PATH`, run the line for
-your shell, then **open a new terminal**:
+If the installer printed `… .local/bin is not on your PATH`, run the command
+below for your shell, then **open a new terminal**:
 
 **zsh**
 
@@ -107,6 +107,7 @@ lingtai version
 Lingtai does not need these. The chapters use them, for the example project and
 for working with GitHub, so install them before the chapter that asks.
 
+<!-- site: keytable -->
 | Tool | Used in | Install |
 |---|---|---|
 | GitHub CLI (`gh`) | the tutorial's GitHub ways, and chapter 4 | [cli.github.com](https://cli.github.com/) |

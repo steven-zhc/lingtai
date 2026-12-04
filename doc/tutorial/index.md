@@ -9,28 +9,28 @@ read the one page that fits.
 
 **1. Where is the code?**
 
-- **GitHub**: the repository is on GitHub, and a ticket is one of its issues.
-- **Local**: the repository is only on this machine, and no GitHub account is
+<!-- site: pair -->
+- **GitHub.** The repository is on GitHub, and a ticket is one of its issues.
+- **Local.** The repository is only on this machine, and no GitHub account is
   needed. A ticket is kept in Lingtai's own record, made with `lingtai ticket`.
 
 **2. Does anybody else work in this repository?**
-
-- **Yes**: choose **Team**. If you are not sure, choose it too; it is what
-  `lingtai init` suggests.
-- **Only you**: choose **Solo**.
-
-## How Team and Solo differ
 
 Either way, an agent implements every ticket and another reviews it before it
 lands. What differs is the branch it lands on.
 
 ![Team: tickets land on your own branch, and main moves when you merge it. Solo: each ticket lands on main.](../img/tutorial-modes.svg)
 
-**Team.** Each ticket lands on a branch of your own. When a few have landed, you
-submit them together and merge them into `main`: on GitHub that is a pull
-request, and on this machine it is a branch you merge yourself.
+<!-- site: pair -->
+- **Team.** Each ticket lands on a branch of your own. When a few have landed,
+  you submit them together and merge them into `main`: on GitHub that is a pull
+  request, and on this machine it is a branch you merge yourself.
 
-**Solo.** Each ticket lands on `main` by itself once its review passes.
+  *Choose it if anybody else does, or if you are not sure; it is what `lingtai init` suggests.*
+
+- **Solo.** Each ticket lands on `main` by itself once its review passes.
+
+  *Choose it if only you work here.*
 
 You can change the mode later, in the project's [recipe](../recipe.md).
 

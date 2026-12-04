@@ -2,20 +2,31 @@
 
 *Tutorial — fork a site, open an issue, and it lands on main by itself*
 
-Choose this when the repository is on GitHub and nobody else works in it. Each
-ticket is an issue; once its review passes, it lands on `main` with nobody
-approving it, and the issue is closed. There is no pull request to submit or
-merge.
+Choose this when the repository is on GitHub and nobody else works in it: each
+ticket lands on `main` by itself. We use
+[Chapter Garden](https://github.com/steven-zhc/chapter-garden), a small fiction
+site: you fork it and ask for a new chapter of one of its stories.
 
-We use [Chapter Garden](https://github.com/steven-zhc/chapter-garden), a small
-fiction site: you fork it, open an issue asking for a new chapter of one of its
-stories, and an agent writes it, another reviews it, and it lands on your
-fork's `main`.
-
+<!-- site: callout -->
 **What it costs.** About ten minutes of your own time. A ticket like this one
 usually costs $1 to $2 and takes the agents a few minutes. On a Claude or
 ChatGPT subscription it comes out of your plan's usage limits; only an API key
 is billed for it.
+
+## What Solo changes
+
+<!-- site: panel -->
+- Every issue with a kind label and no `lingtai:hold` is taken; nobody is
+  assigned.
+- Each ticket lands on the recipe's `branch.main`, your fork's default branch,
+  once its review passes, with nobody approving it; its issue is closed when it
+  lands.
+- There is no PR step: `lingtai pr submit` is refused in a solo project.
+
+To switch to Team later, edit the recipe: nothing switches a project by
+itself. [Upgrading to 0.16](../upgrading-to-0.16.md#4-switching-to-team-if-you-want-it)
+has the YAML, and [the recipe](../recipe.md) the keys. Team refuses
+`take: all` and `take: unassigned`; solo refuses `branch.personal`.
 
 ## Before you start
 
@@ -32,8 +43,7 @@ GitHub through its sign-in.
 gh auth login --hostname github.com --scopes repo,workflow
 ```
 
-This is the GitHub + Solo way. For another, go back to the
-[tutorial](index.md) and pick yours.
+Another way suits you better? Go back to the [tutorial](index.md).
 
 ## Step 1 — Fork Chapter Garden
 
@@ -73,26 +83,28 @@ lingtai init --github "$(gh api user -q .login)/chapter-garden"
 ```
 
 `init` sets up this machine, then adds your fork as a project with the labels
-Lingtai reads. Three of its questions need an answer of their own; press Enter
-at every other one to take its default:
+Lingtai reads. Answer these questions as shown, and press Enter at every other
+one to take its default:
 
-| Question | Answer |
+<!-- site: keytable -->
+| Question | How to answer |
 |---|---|
 | `the most one day may spend, in dollars …` | Type `10`. Lingtai stops for the day once that is spent |
 | `Does anyone else work on this repository?` | Press Down to *Solo — just me: each ticket lands on main by itself*, then Enter |
 | `each change lands on main without anyone approving it — add this project anyway?` | Press Enter (yes) |
 
 When `init` offers to set up the Claude Code token, answer yes and finish the
-sign-in in the browser. That is the token the sandboxed agent uses; skip it and
-the first ticket fails until you run `lingtai token claude`.
+sign-in in the browser. The sandboxed agent uses that token; skip it and the
+first ticket fails until you run `lingtai token claude`.
 
-**You got it right when** `init` ends on `✓ ready`.
+**You got it right when** `init` ends on `✓ ready`. You can change any answer
+later, in the project's [recipe](../recipe.md).
 
 ## Step 3 — Open one issue
 
-The `feature` label was made on your fork in step 2. A solo project takes every
-issue with a kind label, so there is nobody to assign. Create it once; a second
-issue is a second paid ticket.
+The issue asks for a new chapter, with the `feature` label `init` made on your
+fork. A solo project takes every issue with a kind label, so there is nobody to
+assign. Open it once; a second one is a second paid ticket.
 
 **Terminal**
 
@@ -138,21 +150,20 @@ gh issue create -R "$(gh api user -q .login)/chapter-garden" --label feature \
 lingtai start
 ```
 
-Leave it running. In a second terminal, run `lingtai board`; the board opens in
-your browser.
+This starts the conductor, which takes tickets and runs the agents. Leave it
+running, and open the board in a second terminal:
 
-**What happens:** the card moves from **Queued** to **Running**: one agent
-writes the chapter and another reviews it, and a problem the review raises goes
-back for a fix. A few minutes later the card is **Landed**: Lingtai has merged
-the change into your fork's `main`, pushed it, and closed the issue.
+```sh
+lingtai board
+```
 
-If the card stops in **Waiting on you**, Lingtai needs a decision. Open the
-card: it says why, and what you can choose.
+The card moves from **Queued** to **Running**: one agent writes the chapter and
+another reviews it; a problem the review raises goes back for a fix, and the
+card stays in **Running** meanwhile. A few minutes later it is **Landed**:
+Lingtai has merged the change into your fork's `main` and pushed it.
 
 **You got it right when** your fork's latest commit on `main` is a merge of
 `agent/1`, and the issue is closed.
-
-**That is it.** Step 5 is optional.
 
 ## Step 5 (optional) — Offer it upstream
 
@@ -167,33 +178,25 @@ gh pr create --repo steven-zhc/chapter-garden --head "$(gh api user -q .login):m
 This is an ordinary GitHub pull request, and Lingtai takes no part in it. Once
 the upstream merges it, your chapter is live.
 
-## What Solo changes
-
-- Every issue with a kind label and no `lingtai:hold` is taken; nobody is
-  assigned.
-- Each ticket lands on the recipe's `branch.main`, your fork's default branch,
-  and its issue is closed when it lands.
-- There is no PR step: `lingtai pr submit` is refused in a solo project.
+**Done.** One ticket, implemented and reviewed by agents, landed on `main` by
+itself.
 
 ## If you get stuck
 
-- **`gh` says you are not signed in, or lack a scope:** run the
+<!-- site: cards -->
+- **The card stops in Waiting on you.** Lingtai needs a decision. Open the
+  card: it says why, and what you can choose.
+- **The first ticket fails at once for a missing token.** Run
+  `lingtai token claude`, then send the ticket round again, as
+  [When something fails](../when-it-fails.md) shows.
+- **`gh` says you are not signed in, or lack a scope.** Run the
   `gh auth login` line from *Before you start* again.
-- **The first ticket fails at once for a missing token:** run
-  `lingtai token claude`, then see [When something fails](../when-it-fails.md)
-  to send the ticket round again.
-- **The card stays in Queued:** check that the issue is on your fork and has
+- **The card stays in Queued.** Check that the issue is on your fork and has
   the `feature` label.
 
-## Switching to Team later
-
-Edit the recipe; nothing moves a project between the modes by itself.
-[Upgrading to 0.16](../upgrading-to-0.16.md#4-switching-to-team-if-you-want-it)
-has the YAML for going to team, and [the recipe](../recipe.md) has the keys.
-Team refuses `take: all` and `take: unassigned`; solo refuses
-`branch.personal`.
+Anything else: [When something fails](../when-it-fails.md).
 
 ## Next
 
-Next: [Concepts](../concepts.md), what a ticket does between start and
-landing. [Team mode](../team.md) is for working beside other people.
+[Concepts](../concepts.md) is what a ticket does between start and landing.
+[Team mode](../team.md) is for working beside other people.

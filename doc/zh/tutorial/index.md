@@ -1,6 +1,6 @@
 ---
 source: doc/tutorial/index.md
-blob: 3194f9eda0f1d61dd2a43d8c66378dc2ec9d35b3
+blob: 8f185e19213fc950c3f99bc0a75310ecb22e1a0a
 ---
 
 # 教程
@@ -13,23 +13,24 @@ Lingtai 怎么用,取决于两个问题。回答完,只看对应的那一篇就�
 
 **1. 代码放在哪?**
 
-- **GitHub**:仓库在 GitHub 上,票就是它的 issue。
-- **本地**:仓库只在这台机器上,不需要 GitHub 账号。票存在 Lingtai 自己的记录里,用 `lingtai ticket` 开。
+<!-- site: pair -->
+- **GitHub。** 仓库在 GitHub 上,票就是它的 issue。
+- **本地。** 仓库只在这台机器上,不需要 GitHub 账号。票存在 Lingtai 自己的记录里,用 `lingtai ticket` 开。
 
 **2. 还有别人在这个仓库里工作吗?**
-
-- **有**:选 **Team**。拿不准也选它,`lingtai init` 建议的就是它。
-- **只有你**:选 **Solo**。
-
-## Team 和 Solo 的区别
 
 两种方式下,每张票都由一个智能体实现、另一个评审,通过才落地。区别只在落到哪个分支。
 
 ![Team:票落在你自己的分支上,你合并时 main 才变。Solo:每张票直接落到 main。](../img/tutorial-modes-zh.svg)
 
-**Team。** 每张票先落在你自己的分支上。攒了几张,你一起提交,合并进 `main`:在 GitHub 上那是一个 PR;在本地,是一个由你自己合并的分支。
+<!-- site: pair -->
+- **Team。** 每张票先落在你自己的分支上。攒了几张,你一起提交,合并进 `main`:在 GitHub 上那是一个 PR;在本地,是一个由你自己合并的分支。
 
-**Solo。** 每张票通过评审后,直接落到 `main`。
+  *有别人在,或者拿不准,就选它;`lingtai init` 建议的就是它。*
+
+- **Solo。** 每张票通过评审后,直接落到 `main`。
+
+  *只有你自己,就选它。*
 
 以后想换,可以在项目的[配方](../recipe.md)里改。
 

@@ -17,6 +17,7 @@ stops where the recipe says a person decides.
 
 `proposed` decides where a ticket goes next, back or on; what runs at each step is yours to name in the recipe.
 
+<!-- site: keytable -->
 | Step | What happens, and why it is its own step |
 |---|---|
 | `claim` | Takes the next ticket by a rule in the recipe, so you can read why this one was picked. |

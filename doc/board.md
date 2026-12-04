@@ -10,6 +10,7 @@ The board is where you watch an attempt and choose when it waits on you. Its bar
 
 A ticket sits in one of four columns, and a ticket is in exactly one at a time.
 
+<!-- site: cards -->
 - **Queued**: open, not yet taken.
 - **Running**: an attempt is working it now.
 - **Waiting on you**: the attempt stopped where the recipe says a person decides. This is the column to open first. Automatic triage may resolve a wait and send the ticket back to work without you; otherwise it stays until you choose, and nothing is lost while it waits.
@@ -33,6 +34,7 @@ The footer sits on the home page and on the ticket, PR, recipe, report, landed a
 
 ## Keys
 
+<!-- site: keytable -->
 | Key | Where | What |
 |---|---|---|
 | `⌘K` / `Ctrl+K` | outside a field | open search |

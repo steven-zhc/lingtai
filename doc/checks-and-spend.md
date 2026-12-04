@@ -6,14 +6,16 @@ A recipe decides what must pass before review, which model reviews, and what a r
 
 ## What goes at `build:`
 
-A check runs once per attempt, not once per ticket, so its cost is its runtime multiplied by how often your tickets fail it. Keep the checks that refuse.
+<!-- site: callout -->
+A check runs once per attempt, not once per ticket, so its cost is its runtime multiplied by how often your tickets fail it. **Keep the checks that refuse.**
 
-- Put what makes the worktree usable at `prepared`, the cheapest place to fail. Install dependencies there.
-- Put the checks you would not merge without at `build`, and nothing else. `build` refuses, and a refusal buys the agent a round to fix it.
-- Keep the AI review at `review`. It and `verify:` are the checks that cost model money.
-- A red `run:` check at `build`, `proposed` or `merge` runs once more at once; an agent is never rerun. A red that turns green on the rerun, whose failing tests are not in your diff and have failed on the base before, does not stop the attempt. It is filed as a minor finding.
-- Add a new check only on a green base, or every ticket queues behind it.
-- For every check, make it fail once on purpose and watch the attempt refuse.
+<!-- site: cards -->
+- **Put what makes the worktree usable at `prepared`**, the cheapest place to fail. Install dependencies there.
+- **Put the checks you would not merge without at `build`**, and nothing else. `build` refuses, and a refusal buys the agent a round to fix it.
+- **Keep the AI review at `review`.** It and `verify:` are the checks that cost model money.
+- **A red `run:` check at `build`, `proposed` or `merge` runs once more at once**; an agent is never rerun. A red that turns green on the rerun, whose failing tests are not in your diff and have failed on the base before, does not stop the attempt. It is filed as a minor finding.
+- **Add a new check only on a green base**, or every ticket queues behind it.
+- **For every check, make it fail once on purpose** and watch the attempt refuse.
 
 A [`verify:`](plugins/verify.md), written last at `build`, runs the ticket's acceptance script: a model carries out each use case's steps in an environment the recipe declares, and every model call is recorded as spend. Green passes, red buys a fix round, and an environment that does not work goes to a person with no round. It runs outside the sandbox, so a recipe with `sandbox.required: true` that names one is refused.
 

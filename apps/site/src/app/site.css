@@ -943,21 +943,6 @@ td code {
   font-size: 16px;
   line-height: 1.72;
 }
-.tutorial-prose h1 {
-  margin-bottom: 20px;
-  font-size: clamp(36px, 5vw, 52px);
-  line-height: 1.05;
-}
-.tutorial-prose > h1 + p:not(.subtitle),
-.tutorial-prose > h1 + p.subtitle + p {
-  margin-bottom: 12px;
-  color: var(--ink-2);
-  font-size: 18px;
-  line-height: 1.6;
-}
-.tutorial-prose h1:has(+ .subtitle) {
-  margin-bottom: 0;
-}
 .tutorial-prose blockquote {
   margin: 24px 0 34px;
   padding: 14px 16px;
@@ -1917,6 +1902,16 @@ footer.foot a {
 .prose table.b-keytable td:nth-child(3) {
   color: var(--muted);
 }
+/* Two columns, a key and its answer: the key column is as wide as its
+ * longest key and no wider, and the answer is prose that wraps. */
+.prose table.b-keytable tr:has(> td:nth-child(2):last-child) td:first-child {
+  width: 1%;
+}
+.prose table.b-keytable td:nth-child(2):last-child {
+  width: auto;
+  white-space: normal;
+  font-size: 14.5px;
+}
 .prose ol.b-steps {
   list-style: none;
   padding: 0;
@@ -2027,7 +2022,9 @@ footer.foot a {
   .prose ul.b-todo li:nth-last-child(-n + 2):nth-child(odd) {
     border-bottom: 1px solid var(--rule);
   }
-  .prose table.b-keytable td:first-child {
+  .prose table.b-keytable td:first-child,
+  .prose table.b-keytable tr:has(> td:nth-child(2):last-child) td:first-child {
+    width: auto;
     white-space: normal;
   }
   .prose ol.b-steps li:not(:last-child)::after {

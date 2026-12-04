@@ -1,6 +1,6 @@
 ---
 source: doc/concepts.md
-blob: 98e6bf7a1d9dc4e2fbc17bfd4da6f418d74a0f35
+blob: ce5273eddbbe1630f6d2014b7c908a458a8c7ff7
 ---
 
 # 概念
@@ -21,6 +21,7 @@ Lingtai 在一次**尝试**里处理一张票:十个步骤。本章跟着教程�
 
 由 `proposed` 决定一张票接下来往回走还是往前走;每一步运行什么,由你在配方里指定。
 
+<!-- site: keytable -->
 | 步骤 | 这一步做什么,为什么单独成一步 |
 |---|---|
 | `claim` | 按配方里的规则取下一张票,所以你能看出为什么选了这一张。 |

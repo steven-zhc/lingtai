@@ -1,6 +1,6 @@
 ---
 source: doc/safety.md
-blob: 066e0a03a6dddd1c1039e6db0ba9c201100d82d6
+blob: c3a5839bc01b4f3183dc1b1e65b7ae1f0c0486f4
 ---
 
 # 安全
@@ -15,13 +15,14 @@ Lingtai 启动的智能体可以运行在一个沙箱边界之内:[`srt`](https:
 
 ## 沙箱拒绝什么、允许什么
 
-**读取**是除下列之外的一切:`~/.ssh`、`~/.aws`、`~/.config/gh`、`~/.gnupg`、`~/.netrc`、`~/.docker/config.json`、`~/.kube`、`~/.npmrc`、`~/.claude/.credentials.json`、整个 `~/.lingtai`,以及项目自己的 `deny`。macOS 的 `~/Library/Keychains` 和 Linux 的 `/var/run/docker.sock` 也一样。这次运行的 worktree、仓库镜像(`~/.lingtai/repos/<project>.git`)和缓存,会在 `~/.lingtai` 之内重新被允许;镜像里有每一个提交和引用,而不只是检出的内容。
+<!-- site: cards -->
+- **读取。** 除下列之外的一切:`~/.ssh`、`~/.aws`、`~/.config/gh`、`~/.gnupg`、`~/.netrc`、`~/.docker/config.json`、`~/.kube`、`~/.npmrc`、`~/.claude/.credentials.json`、整个 `~/.lingtai`,以及项目自己的 `deny`。macOS 的 `~/Library/Keychains` 和 Linux 的 `/var/run/docker.sock` 也一样。这次运行的 worktree、仓库镜像(`~/.lingtai/repos/<project>.git`)和缓存,会在 `~/.lingtai` 之内重新被允许;镜像里有每一个提交和引用,而不只是检出的内容。
 
-**写入**是一份允许列表:worktree、镜像、临时目录、项目的缓存和它的 `write`。每个运行时再加一个目录:Claude Code 加它自己的配置目录,Codex 加 `~/.codex` 的全部,但 `config.toml`、`AGENTS.md` 和 `rules` 除外,所以 Codex 运行即使配方里没有任何 `write`,也能修改 `~/.codex/auth.json`。镜像的 `config`、`hooks/` 和 `info/` 不可写,所以运行无法让 git 执行它的代码。
+- **写入。** 一份允许列表:worktree、镜像、临时目录、项目的缓存和它的 `write`。每个运行时再加一个目录:Claude Code 加它自己的配置目录,Codex 加 `~/.codex` 的全部,但 `config.toml`、`AGENTS.md` 和 `rules` 除外,所以 Codex 运行即使配方里没有任何 `write`,也能修改 `~/.codex/auth.json`。镜像的 `config`、`hooks/` 和 `info/` 不可写,所以运行无法让 git 执行它的代码。
 
-**网络**是内置主机(Anthropic、OpenAI、`claude.ai`、npm、GitHub)加上项目的 `network.allow`,别无其他。Copilot 运行,且只有它,还会访问 `*.githubcopilot.com` 并写入 `~/.copilot`。被拒绝的连接会显示在任务页面的 Sandbox 标签页上,如果运行随后失败,该步骤会停下来等你处理,不给修复轮(无论如何都成功的运行会继续往下走);`sentry.io` 之类的遥测主机会被拒绝,但不显示。
+- **网络。** 内置主机(Anthropic、OpenAI、`claude.ai`、npm、GitHub)加上项目的 `network.allow`,别无其他。Copilot 运行,且只有它,还会访问 `*.githubcopilot.com` 并写入 `~/.copilot`。被拒绝的连接会显示在任务页面的 Sandbox 标签页上,如果运行随后失败,该步骤会停下来等你处理,不给修复轮(无论如何都成功的运行会继续往下走);`sentry.io` 之类的遥测主机会被拒绝,但不显示。
 
-**被包裹的:** Claude Code、Codex、每一个 `run:` 命令和基线检查。**不被包裹的:**订阅者,以及合并通道自己的 `git`,它负责推送和合并。
+- **被包裹的。** Claude Code、Codex、每一个 `run:` 命令和基线检查。**不被包裹的:**订阅者,以及合并通道自己的 `git`,它负责推送和合并。
 
 ## 打开它
 
@@ -51,8 +52,9 @@ sandbox:
 
 ## 当主机无法使用沙箱
 
-- `required: false`(默认):运行会**不带沙箱**继续,并且每一次都有标记。项目处于*降级*状态;`lingtai doctor` 会这么说。
-- `required: true`:配方解析时项目就被拒绝,并*停止*,直到主机能使用沙箱。如果主机在一次尝试进行当中失去了沙箱,这次尝试会失败,不给修复轮。
+<!-- site: pair -->
+- **`required: false`** 默认值。运行会**不带沙箱**继续,并且每一次都有标记。项目处于*降级*状态;`lingtai doctor` 会这么说。
+- **`required: true`** 配方解析时项目就被拒绝,并*停止*,直到主机能使用沙箱。如果主机在一次尝试进行当中失去了沙箱,这次尝试会失败,不给修复轮。
 
 **在这个版本里,Antigravity 在任何主机上都不能带沙箱运行**:它不带沙箱运行,而 `required: true` 会拒绝指定了它的配方。
 

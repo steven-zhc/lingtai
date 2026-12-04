@@ -120,10 +120,12 @@ const RESOLUTION_LABELS = [
 ]
 
 // Shell variants and chaff repeat what a reader only needs once, so prose is
-// counted without code blocks.
+// counted without code blocks, and without the `<!-- site: … -->` comments that
+// only tell the site how to draw a block.
 const proseOf = (text: string) =>
   text
     .replace(/```[\s\S]*?```/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
     .trim()
     .split(/\s+/).length
 

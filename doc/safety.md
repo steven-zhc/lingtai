@@ -10,13 +10,14 @@ An agent Lingtai launches can run inside one sandbox boundary: [`srt`](https://g
 
 ## What the sandbox refuses and allows
 
-**Reads** are everything except `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, `~/.netrc`, `~/.docker/config.json`, `~/.kube`, `~/.npmrc`, `~/.claude/.credentials.json`, the whole of `~/.lingtai`, and the project's own `deny`. So are macOS `~/Library/Keychains` and Linux `/var/run/docker.sock`. The run's worktree, the repository mirror (`~/.lingtai/repos/<project>.git`) and cache are allowed back inside `~/.lingtai`; the mirror holds every commit and ref, not only the checkout.
+<!-- site: cards -->
+- **Reads.** Everything except `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.gnupg`, `~/.netrc`, `~/.docker/config.json`, `~/.kube`, `~/.npmrc`, `~/.claude/.credentials.json`, the whole of `~/.lingtai`, and the project's own `deny`. macOS `~/Library/Keychains` and Linux `/var/run/docker.sock` are refused too. The run's worktree, the repository mirror (`~/.lingtai/repos/<project>.git`) and cache are allowed back inside `~/.lingtai`; the mirror holds every commit and ref, not only the checkout.
 
-**Writes** are an allowlist: the worktree, the mirror, the temp directories, the project's cache and its `write`. Each runtime adds one directory: Claude Code its own configuration directory, and Codex all of `~/.codex` except `config.toml`, `AGENTS.md` and `rules`, so a Codex run can change `~/.codex/auth.json` without any `write` in the recipe. The mirror's `config`, `hooks/` and `info/` are not writable, so a run cannot make git run its code.
+- **Writes.** An allowlist: the worktree, the mirror, the temp directories, the project's cache and its `write`. Each runtime adds one directory: Claude Code its own configuration directory, and Codex all of `~/.codex` except `config.toml`, `AGENTS.md` and `rules`, so a Codex run can change `~/.codex/auth.json` without any `write` in the recipe. The mirror's `config`, `hooks/` and `info/` are not writable, so a run cannot make git run its code.
 
-**Network** is the built-in hosts (Anthropic, OpenAI, `claude.ai`, npm, GitHub) plus the project's `network.allow`, and nothing else. A Copilot run, and no other, also reaches `*.githubcopilot.com` and writes `~/.copilot`. A refused connection shows on the task page's Sandbox tab, and if the run then fails the step stops for you with no fix round (a run that succeeds anyway goes on); telemetry hosts such as `sentry.io` are refused and not shown.
+- **Network.** The built-in hosts (Anthropic, OpenAI, `claude.ai`, npm, GitHub) plus the project's `network.allow`, and nothing else. A Copilot run, and no other, also reaches `*.githubcopilot.com` and writes `~/.copilot`. A refused connection shows on the task page's Sandbox tab, and if the run then fails the step stops for you with no fix round (a run that succeeds anyway goes on); telemetry hosts such as `sentry.io` are refused and not shown.
 
-**Wrapped:** Claude Code, Codex, every `run:` command and the base check. Not wrapped: a subscriber, and the merge lane's own `git`, which pushes and merges.
+- **Wrapped.** Claude Code, Codex, every `run:` command and the base check. Not wrapped: a subscriber, and the merge lane's own `git`, which pushes and merges.
 
 ## Turning it on
 
@@ -46,8 +47,9 @@ Entries only add, paths are `~/…` or absolute, and a protected path is refused
 
 ## When the host cannot sandbox
 
-- `required: false` (the default): runs go ahead **unsandboxed**, and each is marked. The project is *degraded*; `lingtai doctor` says so.
-- `required: true`: the project is refused when its recipe resolves, and *stopped* until the host can sandbox. If a host loses the sandbox in the middle of an attempt, the attempt fails with no fix round.
+<!-- site: pair -->
+- **`required: false`** The default. Runs go ahead **unsandboxed**, and each is marked. The project is *degraded*; `lingtai doctor` says so.
+- **`required: true`** The project is refused when its recipe resolves, and *stopped* until the host can sandbox. If a host loses the sandbox in the middle of an attempt, the attempt fails with no fix round.
 
 **Antigravity cannot run sandboxed on any host** in this release: it runs unsandboxed, and `required: true` refuses a recipe that names it.
 

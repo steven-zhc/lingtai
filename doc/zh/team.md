@@ -1,6 +1,6 @@
 ---
 source: doc/team.md
-blob: 497426421b221b5bfbc6a438b98435cf370afeb3
+blob: 5edf22157ecaf286575a963f5dc29e411ae32a9a
 ---
 
 # Team 模式
@@ -11,25 +11,16 @@ blob: 497426421b221b5bfbc6a438b98435cf370afeb3
 
 ## 为什么用 team
 
-你的票落地到你自己的分支 `<you>/<machine>`,而 `main` 只通过你选择提交的 PR 才会移动,所以一张有问题的票只是 PR 里的一次 `git revert`,而不是 `main` 上的一个窟窿。
+<!-- site: callout -->
+你的票落地到你自己的分支 `<you>/<machine>`,而 `main` 只通过你选择提交的 PR 才会移动,所以**一张有问题的票只是 PR 里的一次 `git revert`,而不是 `main` 上的一个窟窿**。
 
 ![每张票的尝试是从你的分支 <you>/<machine> 切出的 agent/<n>,不问任何人就合并回去;lingtai pr submit 把你的分支冻结为 <you>/<machine>-pr-<sha7>;只有人合并这个 PR 才会移动 main,之后 main 会被合并回你的分支一次。](img/team-flow.svg)
 
 [查看图的完整尺寸](img/team-flow.svg)。
 
-## 更多的票
-
-从书架上再挑两个故事,让两处改动涉及不同的文件,并为每个故事开一个 issue。每个只运行一次:再运行一次就是再一张票,再一次付费的尝试,即一个实现智能体和一个评审智能体。
-
-```sh
-gh issue create -R <you>/chapter-garden --label feature --assignee @me \
-  --title "Add the next chapter to <first story>" \
-  --body "Find the latest chapter of this story and write one new chapter that continues it. Follow the story's existing language, chapter numbering, and Markdown layout. Keep earlier chapters unchanged."
-```
-
-对第二个故事重复一遍。让 `lingtai start` 保持运行,并观察 `lingtai board`,直到两张卡片都进入 **Landed**。如果两张票确实改了同一个文件,会由智能体来解决冲突;第 6 章有详细说明。
-
 ## 下一个 PR
+
+每张落到 `<you>/<machine>` 上的票,都会进下一个 PR。照第 1 章再开两个 issue(挑两个不同的故事,免得改到同一个文件),两张都 **Landed** 之后:
 
 ```sh
 lingtai pr

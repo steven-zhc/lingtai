@@ -1,6 +1,6 @@
 ---
 source: doc/install.md
-blob: 18780c2f94153354681109246a0b6f516427fbb2
+blob: 7e3bb3baed0675f9c0e4666180ca965aa1c5dfee
 ---
 
 # 安装
@@ -18,10 +18,11 @@ Lingtai 是这台机器上的一个命令行程序。装它要三步,大约五�
   |---|---|---|
   | [Claude Code](https://code.claude.com/docs/en/setup) | `claude` | 实现和评审 |
   | [Codex](https://github.com/openai/codex) | `codex login` | 实现和评审 |
-  | [GitHub Copilot CLI](https://docs.github.com/zh/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) | `copilot login` | 能实现、能参与讨论,但不做评审,所以还要配一个 Claude Code 或 Codex |
+  | [GitHub Copilot CLI](https://docs.github.com/zh/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) | `copilot login` | 实现和讨论。暂时不能评审:这一版 Lingtai 只在 `implement` 这一步给 Copilot 接上了钩子,所以要再配一个 Claude Code 或 Codex |
 
   两个更好:一个写代码,一个评审。怎么安装、怎么登录,以及沙箱里运行要的 token,见第 10 章[设置智能体](agents.md)。
 
+<!-- site: callout -->
 **Lingtai 免费。** 它不收任何费用:没有账号,没有订阅,也不按票收钱。所有花费都是智能体的,由各家厂商从你的 Claude、ChatGPT 或 Copilot 订阅里扣,或者按你的 API key 计费。Lingtai 只负责把花了多少显示出来,并在达到你设的每日上限时停下。
 
 也不需要数据库:日志是这台机器上的一个 SQLite 文件,也可以改放到你自己的 Postgres 里。这一点和其他一切,见[环境要求](requirements.md)。
@@ -48,11 +49,11 @@ curl -fsSL https://lingtai.hczhang.com/install.sh | sh
 next: lingtai init — set up the database, agent and project when you're ready
 ```
 
-两者之间可能还有一行,以 `is not on your PATH — add it to your shell's profile to type lingtai` 结尾;第 2 步就是处理它的。在一个已经设置过的安装上再运行一次,它会说 `already runs <版本>`,最后一行换成 `setup already exists at ~/.lingtai/config.yml`。
+中间可能还有一行以 `is not on your PATH …` 结尾,第 2 步会处理。如果这台机器之前设置过 Lingtai,最后一行会是 `setup already exists at ~/.lingtai/config.yml`。
 
 ## 第 2 步——让终端找得到 `lingtai`
 
-如果安装时打印了 `… .local/bin is not on your PATH`,运行你所用 shell 的那一行,然后**开一个新终端**:
+如果安装时提示 `… .local/bin is not on your PATH`,按你用的 shell 运行下面对应的命令,然后**新开一个终端**:
 
 **zsh**
 
@@ -92,6 +93,7 @@ lingtai version
 
 这些不是 Lingtai 需要的。手册的章节会用到它们:示例项目要用,和 GitHub 打交道也要用。到了用它的那一章之前装好就行。
 
+<!-- site: keytable -->
 | 工具 | 哪一章用到 | 安装 |
 |---|---|---|
 | GitHub CLI(`gh`) | 教程中走 GitHub 的两篇,以及第 4 章 | [cli.github.com](https://cli.github.com/) |

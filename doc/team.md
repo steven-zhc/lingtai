@@ -9,31 +9,20 @@ a change.
 
 ## Why team
 
+<!-- site: callout -->
 Your tickets land on your own branch, `<you>/<machine>`, and `main` moves only
-through a PR you chose to submit, so one bad ticket is one `git revert` in the
-PR rather than a hole in `main`.
+through a PR you chose to submit, so **one bad ticket is one `git revert` in the
+PR rather than a hole in `main`**.
 
 ![Each ticket's attempt is a branch agent/<n> cut from your branch <you>/<machine> and merged back with nobody asked; lingtai pr submit freezes your branch as <you>/<machine>-pr-<sha7>; a person merging that PR is the only way main moves, and main is then merged back into your branch once.](img/team-flow.svg)
 
 [Open the diagram at full size](img/team-flow.svg).
 
-## More tickets
-
-Pick two other stories from the bookshelf, so the two changes touch different
-files, and open one issue for each. Run each once: another run is another
-ticket and another paid attempt, an implement agent and a review agent.
-
-```sh
-gh issue create -R <you>/chapter-garden --label feature --assignee @me \
-  --title "Add the next chapter to <first story>" \
-  --body "Find the latest chapter of this story and write one new chapter that continues it. Follow the story's existing language, chapter numbering, and Markdown layout. Keep earlier chapters unchanged."
-```
-
-Repeat it for the second story. Keep `lingtai start` running and watch
-`lingtai board` until both cards are **Landed**. If two tickets do change the
-same file, an agent resolves the conflict; chapter 6 has the details.
-
 ## The Next PR
+
+Every ticket that lands on `<you>/<machine>` goes into the next PR. Open two
+more issues as in chapter 1, for two different stories so the changes do not
+touch the same file, and once both are **Landed**:
 
 ```sh
 lingtai pr

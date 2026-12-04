@@ -6,11 +6,10 @@ Things go wrong while a ticket is being built: an API is down, a test is flaky, 
 
 ## The three tiers
 
-**A rule** answers first. It is fixed in advance and costs nothing: wait and try again, merge the new main, run the checks once more.
-
-**An AI** answers when a rule cannot tell, where your recipe declares one. **Triage** (`triage:`) reads what happened and names a cause; Lingtai picks the action that cause calls for. **A judge** (`judge:` at `proposed:`) picks one of the moves it is offered and is never offered more than the limits left.
-
-**A person** is last, and is asked only where a limit is spent, a ticket is unclear, or the environment is broken. Lingtai never answers those for you.
+<!-- site: steps -->
+1. **A rule** answers first. It is fixed in advance and costs nothing: wait and try again, merge the new main, run the checks once more.
+2. **An AI** answers when a rule cannot tell, where your recipe declares one. **Triage** (`triage:`) reads what happened and names a cause; Lingtai picks the action that cause calls for. **A judge** (`judge:` at `proposed:`) picks one of the moves it is offered and is never offered more than the limits left.
+3. **A person** is last, and is asked only where a limit is spent, a ticket is unclear, or the environment is broken. Lingtai never answers those for you.
 
 Past its limit, a tier hands up to the next one.
 

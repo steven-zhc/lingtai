@@ -63,6 +63,7 @@ type MarkdownNode = {
   title?: string | null
   data?: { hName?: string; hProperties?: { className: string[] } }
   ordered?: boolean | null
+  spread?: boolean | null
 }
 
 /** What a folded screenshot's closed line says, in each language. */
@@ -268,7 +269,19 @@ function remarkBlocks() {
         next.children?.forEach((item, at) => item.children?.unshift(span('b-who', who[at] ?? '')))
       }
       if (block === 'cards' || block === 'compare' || block === 'pair') {
+        // A card is a column of paragraphs: a tight list would put its words
+        // straight into the flex box, one line per bold or code span.
+        next.spread = true
         for (const item of next.children ?? []) {
+          item.spread = true
+          // `**Queued**: open` reads as one sentence on GitHub; on a card the
+          // bold is the title, so the `:` or `,` after it would open the body.
+          const lead = item.children?.[0]
+          const after = lead?.type === 'paragraph' && lead.children?.[0]?.type === 'strong' ? lead.children[1] : undefined
+          if (after?.type === 'text' && after.value !== undefined) {
+            const body = after.value.replace(/^[\s:;,.：；，。]+/, '')
+            if (body !== after.value) after.value = body.charAt(0).toUpperCase() + body.slice(1)
+          }
           for (const part of item.children ?? []) {
             if (part.type === 'paragraph' && part.children?.[0]?.type === 'emphasis') classed(part, 'b-foot')
           }

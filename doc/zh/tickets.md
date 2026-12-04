@@ -1,6 +1,6 @@
 ---
 source: doc/tickets.md
-blob: c44f4ab84655cd9fb22ea174c7f47e91806d80e9
+blob: 16ad9bf467b96b1ef15e72e5918a94c822f45cf3
 ---
 
 # 写一张票
@@ -51,28 +51,36 @@ blob: c44f4ab84655cd9fb22ea174c7f47e91806d80e9
 - **只有一句话**
 
   ```text
-  Title: Next chapter
-  Body:  Add a chapter to The Sun's Ninth Minute.
+  Title: Fix pagination
+  Body:  The orders list is broken.
   ```
 
-  *会怎样:* 智能体要猜写哪一章、用什么语言和格式;评审没有尺子可量。
+  *会怎样:* 智能体要猜是哪个列表、坏在哪里;评审没有尺子可量。
 
 - **能照着做的**
 
   ```text
-  Title: Add the next chapter to The Sun's Ninth Minute
+  Title: /api/orders repeats an order on page 2
   Body:
-  Find the latest chapter of this story and write one new
-  chapter that continues it. Follow the story's language,
-  chapter numbering and Markdown layout.
+  Problem: when two orders share a created_at,
+  the last order of page 1 is also first on page 2.
+
+  Watch out: the mobile app caches pages by number;
+  keep the page size and the URL as they are.
+
+  Evidence: src/orders/list.ts:42 sorts by
+  created_at only, so ties come back in any order.
 
   Done when:
-  - [ ] a new chapter follows the last one, numbered after it
-  - [ ] no earlier chapter changed
-  - [ ] the new chapter appears on the site
+  - [ ] the list sorts by created_at, then by id
+  - [ ] a test with two orders in the same second
+        sees each exactly once across two pages
+  - [ ] the existing tests pass
+
+  Out of scope: cursor-based paging.
   ```
 
-  *会怎样:* 没有要猜的地方,评审逐条对照。
+  *会怎样:* 没有要猜的地方,陷阱在动代码前就读到了,评审逐条对照。
 
 ## 开票前自查
 
