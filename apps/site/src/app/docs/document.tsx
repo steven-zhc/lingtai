@@ -277,7 +277,8 @@ function remarkBlocks() {
           // `**Queued**: open` reads as one sentence on GitHub; on a card the
           // bold is the title, so the `:` or `,` after it would open the body.
           const lead = item.children?.[0]
-          const after = lead?.type === 'paragraph' && lead.children?.[0]?.type === 'strong' ? lead.children[1] : undefined
+          const after =
+            lead?.type === 'paragraph' && lead.children?.[0]?.type === 'strong' ? lead.children[1] : undefined
           if (after?.type === 'text' && after.value !== undefined) {
             const body = after.value.replace(/^[\s:;,.：；，。]+/, '')
             if (body !== after.value) after.value = body.charAt(0).toUpperCase() + body.slice(1)
