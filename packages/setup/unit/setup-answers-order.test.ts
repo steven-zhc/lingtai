@@ -189,3 +189,47 @@ describe('a local project seeds steps.end like a GitHub one (#1562)', () => {
     expect(endOf({ ...local, closeOnEnd: false }, true)).toEqual([])
   })
 })
+
+describe('the triage block of a new recipe (#1684)', () => {
+  const form = (writer: string, local: boolean, signedIn: string[]): SetupForm => ({
+    project: 'repo',
+    target: local ? { kind: 'local', path: '/x/repo' } : { kind: 'github', owner: 'o', repo: 'r' },
+    base: 'main',
+    remote: local ? '/x/repo' : null,
+    install: '',
+    checks: [],
+    writer,
+    reviewer: 'none',
+    discuss: '',
+    signedIn,
+    tickets: local ? 'db' : 'github',
+    kinds: ['bug'],
+    heldBy: '',
+    closeOnEnd: false,
+    personApprovesMerge: false,
+    limits: { turns: 300, wall: '1h', refusalFixes: 3, conflictResolutions: 3, newAttempts: 1 },
+    turnsUnbounded: false,
+    sandbox: null,
+    mode: 'solo',
+    personal: '',
+    login: null,
+  })
+  const triageOf = (f: SetupForm, rewrite = false) => setupChanges(f, rewrite).find((c) => c.path[0] === 'triage')
+
+  it.each([true, false])('names the implement runtime, local %s', (local) => {
+    expect(triageOf(form('claude-code', local, []))?.value).toEqual({ agent: 'claude-code' })
+    expect(triageOf(form('codex', local, []))?.value).toEqual({ agent: 'codex', tools: 'full' })
+  })
+
+  it('falls back to claude-code when the writer cannot triage and it is signed in', () => {
+    expect(triageOf(form('copilot', false, ['claude-code']))?.value).toEqual({ agent: 'claude-code' })
+  })
+
+  it('writes none when the writer cannot triage and claude-code is not signed in', () => {
+    expect(triageOf(form('copilot', false, ['codex']))).toBeUndefined()
+  })
+
+  it('never gives a recipe already on disk the block', () => {
+    expect(triageOf(form('claude-code', false, []), true)).toBeUndefined()
+  })
+})

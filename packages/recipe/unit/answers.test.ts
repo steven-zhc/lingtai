@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import {
   budgetChange,
   findingsJudgeChanges,
+  triageFor,
   followWriterJudgeChanges,
   kindsChanges,
   landingChanges,
@@ -18,6 +19,7 @@ import {
   ticketsChange,
   wallChange,
 } from '../src/answers.ts'
+import { Triage } from '../src/recipe.ts'
 
 const HOLD = { name: 'hold every attempt', human: "Land this? The setup was answered 'hold'." }
 const HAND_WRITTEN_HOLD = { name: 'approval', human: 'Merge this? It is my own code.' }
@@ -174,5 +176,40 @@ describe('followWriterJudgeChanges (#1523)', () => {
 
   it('writes no judge for a writer that cannot judge', () => {
     expect(followWriterJudgeChanges('codex', 'copilot', [])).toEqual([])
+  })
+})
+
+describe('triageFor (#1684)', () => {
+  it('a claude-code writer triages with claude-code', () => {
+    expect(triageFor('claude-code', [])).toEqual({ value: { agent: 'claude-code' } })
+  })
+
+  it('a codex writer triages with codex and its own tools, which need no codex_text', () => {
+    expect(triageFor('codex', [])).toEqual({ value: { agent: 'codex', tools: 'full' } })
+  })
+
+  it.each(['copilot', 'antigravity'])('%s cannot triage: claude-code when it is signed in', (writer) => {
+    expect(triageFor(writer, ['claude-code', 'codex'])).toEqual({ value: { agent: 'claude-code' } })
+  })
+
+  it.each(['copilot', 'antigravity'])(
+    '%s cannot triage: no block, and a sentence, when claude-code is not signed in',
+    (writer) => {
+      // Never codex: its `tools: full` is a cost only a codex project agreed to.
+      const decided = triageFor(writer, ['codex'])
+      expect(decided).toHaveProperty('none')
+      expect((decided as { none: string }).none).toContain(writer)
+    },
+  )
+
+  it('no block where which agents are signed in could not be read', () => {
+    expect(triageFor('copilot', null)).toHaveProperty('none')
+  })
+
+  it('every block it writes resolves', () => {
+    for (const writer of ['claude-code', 'codex', 'copilot']) {
+      const decided = triageFor(writer, ['claude-code'])
+      if ('value' in decided) expect(Triage.safeParse(decided.value).success).toBe(true)
+    }
   })
 })
