@@ -143,8 +143,8 @@ async function firstRunText(over: Partial<ProjectPorts> = {}, flags: Record<stri
 }
 
 describe('the list', () => {
-  it('has the 26 ids in design order', () => {
-    expect(PROJECT_QUESTION_IDS).toHaveLength(26)
+  it('has the 27 ids in design order', () => {
+    expect(PROJECT_QUESTION_IDS).toHaveLength(27)
     expect(projectList(ports()).map((q) => q.id)).toEqual([...PROJECT_QUESTION_IDS])
     expect(PROJECT_QUESTION_IDS.slice(0, 7)).toEqual([
       'where',

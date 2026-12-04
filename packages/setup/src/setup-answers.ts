@@ -11,6 +11,7 @@ import {
   refusalFixesChange,
   type Said,
   ticketsChange,
+  triageFor,
   turnsChange,
   unboundedTurnsChange,
   wallChange,
@@ -60,6 +61,7 @@ export const SAID: Said = {
   'runtime.limits': 'what one attempt may spend before it comes back to you',
   env: "what the agent's environment is filtered to",
   discuss: 'who answers when a ticket is discussed',
+  triage: 'who reads a hold no rule answers',
 }
 
 /** `steps.end` of a new GitHub project: close the ticket when landed, and when a person ended it. */
@@ -99,6 +101,8 @@ export interface SetupForm {
   reviewer: string
   /** The runtime that answers a discussion; empty where none is usable, which writes nothing (#1616). */
   discuss: string
+  /** The runtimes signed in here: where the writer cannot triage, `claude-code` is the fallback only if it is one (#1684). */
+  signedIn: string[]
   tickets: TicketsProposal['source']
   kinds: string[]
   /** A label that holds a ticket back; empty for none. */
@@ -233,6 +237,12 @@ export function setupChanges(
 
   // The discussion agent: written as chosen, and nothing where no runtime is usable (#1615's absent rule decides then).
   if (form.discuss !== '') changes.push({ path: ['discuss', 'agent'], value: form.discuss })
+
+  // A new recipe declares who triages a hold (#1684); one already on disk is never given the block, as for the sandbox.
+  if (!rewrite) {
+    const triage = triageFor(form.writer, form.signedIn)
+    if ('value' in triage) changes.push({ path: ['triage'], value: triage.value })
+  }
 
   // A recipe already on disk is never given the block (#1160): the step is asked of a new one only.
   if (!rewrite && form.sandbox !== null) changes.push(...sandboxChanges(form.sandbox))

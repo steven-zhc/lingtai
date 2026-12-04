@@ -27,6 +27,7 @@ const FORM: SetupForm = {
   writer: 'claude-code',
   reviewer: 'none',
   discuss: '',
+  signedIn: [],
   tickets: 'github',
   kinds: ['bug', 'feature'],
   heldBy: '',

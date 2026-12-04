@@ -7,7 +7,7 @@
  * descriptor's.
  *
  * `ProjectAskers` is typed over every id but two, so a question added to the list without an asker fails `tsc`.
- * `where` is always `fixed` and takes no flag, so it has no asker; `findings-judge` is `derive`.
+ * `where` is always `fixed` and takes no flag, so it has no asker; `findings-judge` and `triage` are `derive`.
  */
 import { keyIn, recipePath, type ProjectView } from '@lingtai/project'
 import {
@@ -50,8 +50,11 @@ import {
 import { askKindsList, askTicketSource } from './source.ts'
 import { askBaseBranch, askLogin, askMakeBranch, askMode, askPersonal, type Mode } from './team.ts'
 
-/** Every id the terminal asks. `where` is fixed from the ports and `findings-judge` is derived: neither is asked. */
-export type ProjectAskers = Record<Exclude<ProjectQuestionId, 'where' | 'findings-judge'>, Asker<ProjectContext>>
+/** Every id the terminal asks. `where` is fixed from the ports and `findings-judge` and `triage` are derived: none is asked. */
+export type ProjectAskers = Record<
+  Exclude<ProjectQuestionId, 'where' | 'findings-judge' | 'triage'>,
+  Asker<ProjectContext>
+>
 
 type Decision = Decided<ProjectContext>
 

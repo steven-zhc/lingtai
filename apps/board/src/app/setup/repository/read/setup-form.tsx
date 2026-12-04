@@ -114,6 +114,7 @@ export function SetupForm({ view }: { view: ReadView }) {
     writer,
     reviewer,
     discuss,
+    signedIn: view.runtimes.filter((r) => r.signedIn).map((r) => r.id),
     tickets,
     kinds: kindsOf(kinds),
     heldBy,

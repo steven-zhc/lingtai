@@ -42,6 +42,7 @@ import {
   refusalFixesChange,
   SETUP_KINDS,
   ticketsChange,
+  triageFor,
   unboundedTurnsChange,
   wallChange,
   type RecipeChange,
@@ -119,6 +120,7 @@ export const PROJECT_QUESTION_IDS = [
   'kinds',
   'landing',
   'findings-judge',
+  'triage',
   'refusal-fixes',
   'conflict-resolutions',
   'wall',
@@ -155,6 +157,7 @@ const FLAGS_OF: Record<ProjectQuestionId, readonly string[]> = {
   kinds: ['kinds'],
   landing: ['land'],
   'findings-judge': [],
+  triage: [],
   'refusal-fixes': ['refusal-fixes', 'rounds'],
   'conflict-resolutions': ['conflict-resolutions'],
   wall: ['wall'],
@@ -770,7 +773,7 @@ const entry = (
 })
 
 /**
- * The project list: 26 descriptors in design order. What the ports say about the run's shape (local or GitHub, a
+ * The project list: 27 descriptors in design order. What the ports say about the run's shape (local or GitHub, a
  * checkout, a trial, a proposal) is read from `ports` here; what they do is called through `ctx.ports`, the same
  * object, so an asker sees it too. Nothing is read until the runner walks the list.
  */
@@ -1929,6 +1932,43 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
       }),
   })
 
+  // ---- triage: who reads a hold no rule answers (#1684) ----------------------------------------------------------
+  // Derived from the writer, never asked, and written to a new recipe only: a recipe already on disk is as a person
+  // left it, and an absent `triage:` there stays absent (0118 §3).
+
+  const triage = entry('triage', {
+    presentation: presentation(
+      'triage',
+      'attempt',
+      (v) => {
+        const declared = v.resolved()?.recipe.triage
+        return declared === undefined
+          ? null
+          : declared.tools === 'full'
+            ? `${declared.agent} (tools on)`
+            : declared.agent
+      },
+      (v) => (v === null ? 'off' : String(v)),
+      10.5,
+    ),
+    name: 'who triages a hold no rule answers',
+    flag: '(derived from the implement agent)',
+    applies: (ctx) => !rerun(ctx),
+    derive: (ctx) => ctx.answers.writer ?? '',
+    write: (answer, _inForce, ctx) =>
+      Effect.gen(function* () {
+        if (answer === '') return { wrote: false }
+        const read = yield* readRuntimes(ctx)
+        const signedIn = 'refused' in read ? null : read.runtimes.filter((r) => r.signedIn).map((r) => r.id)
+        const decided = triageFor(answer, signedIn)
+        if ('none' in decided) {
+          ctx.log.push(decided.none)
+          return { wrote: false }
+        }
+        return append(ctx, [{ path: ['triage'], value: decided.value }])
+      }),
+  })
+
   // ---- the limits ----------------------------------------------------------------------------------------------
 
   const limits = (ctx: ProjectContext) => {
@@ -2075,6 +2115,7 @@ export function projectList(ports: ProjectPorts): readonly ProjectQuestion[] {
     kinds,
     landing,
     findingsJudge,
+    triage,
     refusalFixes,
     conflictResolutions,
     wall,
