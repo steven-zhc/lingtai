@@ -1287,11 +1287,14 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         if (lostLooks.length > 0) return yield* Effect.die(new Error(lostLooks.join('\n')))
         return yield* Effect.failCause(exit.cause)
       } else {
-        // An action that throws is an action that failed. The alternative is an
+        // An action that throws did not finish: it gave no verdict, so it is a
+        // crash and never a refusal (#1585). A step that did not finish is redone
+        // within `stepRedos` (0108 §12), or reaches a person. The alternative is an
         // exception escaping the pipeline and a run ending with no verdict at all.
         // (Every port's error channel is `never`, so what is left is a defect.)
         result = {
-          verdict: 'failed',
+          verdict: 'did-not-finish',
+          interrupted: 'crash',
           evidence: `the ${action.name} action threw: ${(Cause.squash(exit.cause) as Error).message}`,
           findings: [],
         }

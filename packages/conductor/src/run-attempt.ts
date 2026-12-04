@@ -3402,7 +3402,7 @@ function threw(spec: StepSpec, error: unknown): StepDidNotFinish {
     ending: 'did-not-finish',
     because: 'threw',
     // No action to name: `runActionPipeline` has already turned a throwing
-    // action into a verdict, so what arrives here is the step's own body or the
+    // action into a did-not-finish (#1585), so what arrives here is the step's own body or the
     // building of its list.
     at: null,
     detail: `the \`${spec.step}\` step threw: ${error instanceof Error ? error.message : String(error)}`,

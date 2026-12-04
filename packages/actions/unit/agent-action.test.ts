@@ -1908,7 +1908,8 @@ describe('RunSpent, on every branch (#494)', () => {
         emit: (e) => void events.push(e),
       })
 
-      expect(result.failedAt).toBe('review')
+      expect(result.failedAt).toBeNull()
+      expect(result.didNotFinishAt).toMatchObject({ action: 'review' })
       expect(runSpentEvents(events)).toHaveLength(0)
     })
   })
@@ -2361,9 +2362,27 @@ describe('the worktree after a review (#587)', () => {
     expect(result.evidence).toMatch(/could not be restored.*index\.lock exists$/)
   })
 
-  it('throws when the restore fails and the review had thrown too, naming both failures', async () => {
+  it('answers a crash that carries restoreFailed when the restore fails and the review had thrown too (#1585)', async () => {
     const both = withRestore(async () => ({ failed: 'index.lock exists' }), throwing)
-    await expect(both.action.run(context)).rejects.toThrow(/index\.lock exists.*the runtime fell over/)
+    const result = await both.action.run(context)
+
+    // Not a bare throw: a throw carries no `restoreFailed`, so the conductor would redo the review from a
+    // head that is the reviewer's own commit and record its pass against the commit it never read.
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.interrupted).toBe('crash')
+    expect(result.restoreFailed).toMatch(/could not be restored.*index\.lock exists/)
+    expect(result.evidence).toMatch(/index\.lock exists.*the runtime fell over/)
+  })
+
+  it('answers a crash that carries restoreFailed when the restore itself throws (#1585)', async () => {
+    const { action } = withRestore(async () => {
+      throw new Error('git went away')
+    }, throwing)
+    const result = await action.run(context)
+
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.interrupted).toBe('crash')
+    expect(result.restoreFailed).toMatch(/could not be restored.*git went away/)
   })
 
   it('does not restore when there was nothing to review', async () => {

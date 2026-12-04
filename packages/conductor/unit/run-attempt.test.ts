@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { rerunId, type Action, type ActionContext, type ActionFinding, type ActionResult } from '@lingtai/actions'
-import { STEPS, type ImplementOutcome, type Step } from '@lingtai/domain'
+import { BOUNDS, STEPS, type ImplementOutcome, type Step } from '@lingtai/domain'
 import { StepMap, type StepAction } from '@lingtai/recipe'
 /**
  * The pass, read against the decision rather than against a diff.
@@ -3325,6 +3325,70 @@ describe('a run a transient API error cut off is run again in place (#1201)', ()
 
     expect(seen.filter((e) => e.type === 'StepRedone')).toHaveLength(3)
     expect(result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed', cause: 'crash' } })
+  })
+
+  /** Every action at `at` throws (#1585); every other step is the watching default. */
+  const throwingAt = (at: 'build' | 'review') => {
+    const { actionsAt: base } = watchingActions()
+    const actionsAt: AttemptOptions['actionsAt'] = (step, actions) =>
+      step === at
+        ? [
+            {
+              name: `the ${at} action`,
+              kind: 'run',
+              yields: 'verdict',
+              run: async () => {
+                throw new Error('port died')
+              },
+            },
+          ]
+        : base(step, actions)
+    return actionsAt
+  }
+
+  it('redoes a review whose action always throws up to stepRedos, then reaches a person, with no fix round (#1585)', async () => {
+    const { bodies } = watching()
+    const { emit, seen } = events()
+
+    const result = await walkOnTestClock({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: throwingAt('review'),
+    })
+
+    const redone = seen.filter((e) => e.type === 'StepRedone')
+    expect(redone).toHaveLength(BOUNDS.stepRedos)
+    expect(redone.every((e) => (e.data as { step?: string }).step === 'review')).toBe(true)
+    expect(result.end).toMatchObject({
+      _tag: 'WaitOnPerson',
+      reason: { _tag: 'AgentCrashed', step: 'review', cause: 'crash' },
+    })
+    // No refusal, so no fix round was bought: `implement` ran once, the first time, and never again.
+    const implementStarts = seen.filter(
+      (e) => e.type === 'StepStarted' && (e.data as { step?: string }).step === 'implement',
+    )
+    expect(implementStarts).toHaveLength(1)
+  })
+
+  it('a build action that throws is AgentCrashed at build, never a red build (#1585)', async () => {
+    const { bodies } = watching()
+    const { emit, seen } = events()
+
+    const result = await walkOnTestClock({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: throwingAt('build'),
+    })
+
+    expect(result.end).toMatchObject({
+      _tag: 'WaitOnPerson',
+      reason: { _tag: 'AgentCrashed', step: 'build', cause: 'crash' },
+    })
+    expect(seen.some((e) => e.type === 'StepRedone')).toBe(false)
   })
 
   /** Agent steps that crash with each detail in turn (per step), then pass. */
