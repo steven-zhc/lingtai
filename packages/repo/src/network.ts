@@ -32,3 +32,58 @@ export const retryUnreachable = <A, R>(
       yield* Effect.sleep(wait)
     }
   })
+
+/**
+ * The push rule, in one place (#1688): `retryUnreachable` around `push`, with `settle` run
+ * inside each try on a failure. A push is never retried blind (#1125) — a 5xx or a lost
+ * reply may have been applied, so a failed try is *looked at* by `settle`, which either
+ * returns a success (the push is done) or the failure this try ends with. `settle` runs
+ * inside each try, so what it reads is retried with the command; `pushSettled` never
+ * inspects or rewrites what it returns. `settle` is required so every push states its look;
+ * `Effect.fail` means "no look".
+ */
+export const pushSettled = <R>(
+  push: Effect.Effect<string, RepoFailed, R>,
+  settle: (err: RepoFailed) => Effect.Effect<string, RepoFailed, R>,
+  waits: readonly Duration.Input[] = UNREACHABLE_WAITS,
+): Effect.Effect<string, RepoFailed, R> =>
+  retryUnreachable(
+    Effect.gen(function* () {
+      const tried = yield* Effect.result(push)
+      return Result.isSuccess(tried) ? tried.success : yield* settle(tried.failure)
+    }),
+    waits,
+  )
+
+/**
+ * The look for a push leased to a sha (#1125): on `stale info`, ask origin with `ls-remote`
+ * and accept the push if every expected ref is already at its sha. A failed read that is
+ * `unreachable` returns its own failure (so the try is retried); any other returns the
+ * push's error. `git` is the caller's runner, since this package cannot reach the conductor's.
+ */
+export const staleLeaseSettled =
+  <R>(
+    git: (args: string[]) => Effect.Effect<string, RepoFailed, R>,
+    expect: ReadonlyArray<readonly [ref: string, sha: string]>,
+  ) =>
+  (err: RepoFailed): Effect.Effect<string, RepoFailed, R> =>
+    !/stale info/i.test(err.stderr ?? err.detail)
+      ? Effect.fail(err)
+      : Effect.gen(function* () {
+          const listed = yield* Effect.result(git(['ls-remote', 'origin', ...expect.map(([ref]) => ref)]))
+          if (Result.isFailure(listed)) {
+            return yield* Effect.fail(
+              classify({ platform: 'git', text: listed.failure.stderr ?? listed.failure.detail })?.kind ===
+                'unreachable'
+                ? listed.failure
+                : err,
+            )
+          }
+          const held = new Map(
+            listed.success
+              .split('\n')
+              .map((line) => line.split(/\s+/))
+              .map(([sha, ref]) => [ref, sha] as const),
+          )
+          return expect.every(([ref, sha]) => held.get(ref) === sha) ? '' : yield* Effect.fail(err)
+        })
