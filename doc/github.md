@@ -294,10 +294,6 @@ has the states). On GitHub:
 - **What the team does there is read back.** A merged PR closes every ticket it
   held; one closed without merging gives its tickets to the draft, and its code stays on the personal branch. Lingtai finds out on the
   daemon's sweep, which reads the one open PR, and when the PR page renders.
-- **Merge it with a merge commit.** The merge lane's own merges are `--no-ff`, so
-  one ticket the team refuses is one `git revert`. **A squash merge still counts
-  as merged, and loses that: one ticket = one `git revert` is gone, because the
-  tickets are no longer separate commits on `main`.** A rebase merge is the same.
 - **One personal branch is one machine's.** The conductor lock is a file on one
   machine, and a conductor that takes it releases every claim another worker
   recorded, so two machines on one log would release each other's claims, and two

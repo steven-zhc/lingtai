@@ -37,6 +37,10 @@ landed on your branch since the last PR was frozen. Submit it as in chapter 1,
 with `lingtai pr submit`; a submit with nothing landed is refused, and a
 refused submit returns the PR to the draft.
 
+From the submit on, four parties take turns; the sections below go through each turn.
+
+![You submit; Lingtai pushes the PR branch and opens a draft PR; GitHub's CI runs the checks, and when they fail you rerun the job on GitHub and choose Check again; once they pass Lingtai adds the summary and marks it ready; a reviewer who wants a change tells you, you open a pr-fix issue on GitHub, Lingtai takes it, and an agent pushes the fix as a new commit; the reviewer merges it; Lingtai closes the tickets and merges main into your branch.](img/pr-flow.svg)
+
 ## CI waits
 
 The conductor pushes the PR's branch and opens a draft pull request on GitHub.
@@ -85,10 +89,9 @@ step runs.
 
 ## Merge
 
-Merge the PR on GitHub with a merge commit, never a squash. Lingtai marks a PR
-Merged when GitHub reports it merged, so a squash-only repository still
-completes; a merge commit keeps your branch's history in `main`. The
-conductor then closes the PR's tickets and catches your branch up with `main`.
+Merge the PR on GitHub as your repository allows. Lingtai marks it Merged when
+GitHub reports it merged, then closes the PR's tickets and catches your branch
+up with `main`.
 
 ## Next
 

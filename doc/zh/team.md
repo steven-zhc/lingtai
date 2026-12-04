@@ -1,6 +1,6 @@
 ---
 source: doc/team.md
-blob: 5edf22157ecaf286575a963f5dc29e411ae32a9a
+blob: f8f9b95267134bbefb03c49722a390c5cdc36158
 ---
 
 # Team 模式
@@ -32,6 +32,10 @@ Next PR: 2 ticket(s) landed on <you>/<machine>
 
 草稿是项目的下一个 PR,尚未提交。它包含自上一个 PR 冻结以来落地到你分支上的全部内容。像第 1 章那样用 `lingtai pr submit` 提交它;没有任何落地时提交会被拒绝,而被拒绝的提交会让 PR 回到草稿。
 
+从提交开始,四方轮流出手;下面几节逐一讲每一步。
+
+![你提交;Lingtai 推送 PR 分支并开草稿 PR;GitHub 的 CI 跑检查,失败时你在 GitHub 重跑再选 Check again;通过后 Lingtai 写好摘要并标为 ready;评审者要改动时告诉你,你在 GitHub 开一张 pr-fix issue,Lingtai 领走它,智能体把修复作为新提交推上去;评审者合并;Lingtai 关票并把 main 合回你的分支。](img/pr-flow-zh.svg)
+
 ## CI 等待
 
 指挥器(conductor)会推送 PR 的分支,并在 GitHub 上打开一个草稿拉取请求。如果你的派生仓库有在 `pull_request` 上运行的工作流,PR 会等待其头部提交上的每一项检查;如果没有,PR 页面会说明没有 CI 步骤。这不需要在配方里写任何东西:`pr.ci.required` 只是缩小哪些检查算数。检查通过后,PR 会补上它的摘要,并在通过的那个头部提交上标记为就绪。运行 `lingtai pr` 来跟踪。
@@ -62,7 +66,7 @@ lingtai pr back
 
 ## 合并
 
-在 GitHub 上用合并提交来合并这个 PR,绝不要压缩。GitHub 报告 PR 已合并时,Lingtai 就把它标记为 Merged,所以只允许压缩合并的仓库仍然能走完;合并提交则把你分支的历史保留在 `main` 里。随后指挥器会关闭该 PR 的票,并让你的分支追上 `main`。
+按你仓库允许的方式在 GitHub 上合并这个 PR。GitHub 报告 PR 已合并时,Lingtai 就把它标记为 Merged,随后关闭该 PR 的票,并让你的分支追上 `main`。
 
 ## 下一章
 
