@@ -44,7 +44,7 @@ export type Classified =
 /** The waits between tries: three tries in all, so the count is never written apart from the list. */
 export const UNREACHABLE_WAITS: readonly `${number} seconds`[] = ['10 seconds', '30 seconds']
 
-interface RowBase {
+export interface RowBase {
   /** What the generated page says the row recognises. */
   readonly says: string
 }

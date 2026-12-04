@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import { FAILURE_ROWS, classify, unreachableCause } from '../src/failure/classify.ts'
-import { spliceRecognised } from '../src/failure/doc.ts'
+import { splicePorts, spliceRecognised } from '../src/failure/doc.ts'
 import { rerunInPlace } from '../src/failure/respond.ts'
 
 const git = (text: string) => classify({ platform: 'git', text })?.kind ?? null
@@ -129,6 +129,10 @@ describe('doc/design/platform-errors.md', () => {
     const doc = readFileSync(fileURLToPath(new URL('../../../doc/design/platform-errors.md', import.meta.url)), 'utf8')
     expect(
       doc === spliceRecognised(doc),
+      'doc/design/platform-errors.md is stale — run `pnpm docs:errors` and commit it',
+    ).toBe(true)
+    expect(
+      doc === splicePorts(spliceRecognised(doc)),
       'doc/design/platform-errors.md is stale — run `pnpm docs:errors` and commit it',
     ).toBe(true)
   })

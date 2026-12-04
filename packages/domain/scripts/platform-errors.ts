@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { spliceRecognised } from '../src/failure/doc.ts'
+import { splicePorts, spliceRecognised } from '../src/failure/doc.ts'
 
 const path = fileURLToPath(new URL('../../../doc/design/platform-errors.md', import.meta.url))
-writeFileSync(path, spliceRecognised(readFileSync(path, 'utf8')))
+writeFileSync(path, splicePorts(spliceRecognised(readFileSync(path, 'utf8'))))
