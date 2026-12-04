@@ -7,7 +7,6 @@ import {
   claudeTokenRow,
   copilotTokenRow,
   formatReport,
-  holdLabelRow,
   inScope,
   limitsRow,
   nextOf,
@@ -24,14 +23,12 @@ import {
 const recipe = { runtime: { limits: { run: { turns: 5, wall: '1h' } } }, steps: {} } as never
 const unresolved = (project: string) => ({ project, ok: false, problem: 'bad' }) as never
 const spelling = (project: string) => ({ project, ok: false, oldSpellings: ['x'] }) as never
-const held = (project: string) => ({ project, ok: true, exclude: ['agent:hold'] }) as never
 
 describe('per-project rows name their project', () => {
   it('every builder sets `project` on the row it makes', () => {
     const rows: [string, CheckResult | null | undefined][] = [
       ['recipeRow', recipeRow(unresolved('p'), 'claude-code')],
       ['recipeSpellings', recipeSpellings([spelling('p')])[0]],
-      ['holdLabelRow', holdLabelRow(held('p'))],
       ['limitsRow', limitsRow('p', recipe, { id: 'codex', enforces: ['wall'] } as never)],
       ['unpricedRow', unpricedRow('p', 'antigravity', recipe, ['runtime.agent'])],
       ['unsandboxedRow', unsandboxedRow('p', 'antigravity', recipe)],
