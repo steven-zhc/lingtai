@@ -59,6 +59,8 @@ describe('waitWords', () => {
       action: 'approve',
       why: 'every step passed on this diff; approving merges what this run produced',
     })
+    const finding = { severity: 'minor', file: 'x.ts', line: 1, claim: 'c', failureScenario: 's' } as const
+    expect(waitWords(injected, { branch: '', base: '', findings: [finding] }).diagnosis?.recommendation).toBeNull()
   })
 
   it('names a held pass in one sentence, short name included', () => {
@@ -158,17 +160,34 @@ describe('waitWords', () => {
     expect(cols.diagnosis?.done).toContain('No agent was bought')
   })
 
-  it('recommends approve on a ProposedEscalated/ReviewEmpty carrying no findings', () => {
+  it('recommends nothing on a ProposedEscalated/ReviewEmpty, since a review that refused did not pass (#1691)', () => {
     const reason: WaitReason = {
       _tag: 'ProposedEscalated',
       run: { runId: 'pass-1' },
       proposal: { _tag: 'ReviewEmpty', said: '', findings: [] },
       because: { _tag: 'NotAsked' },
     }
-    expect(waitWords(reason, { branch: 'agent/1', base: 'main', findings: [] }).diagnosis?.recommendation).toEqual({
-      action: 'approve',
-      why: 'every step passed on this diff; approving merges what this run produced',
-    })
+    expect(waitWords(reason, { branch: 'agent/1', base: 'main', findings: [] }).diagnosis?.recommendation).toBeNull()
+  })
+
+  it('recommends nothing on a ReviewEmpty whose review action threw (#1691)', () => {
+    const reason: WaitReason = {
+      _tag: 'ProposedEscalated',
+      run: { runId: 'pass-1' },
+      proposal: { _tag: 'ReviewEmpty', said: 'the review action threw: worktree restore failed', findings: [] },
+      because: { _tag: 'NotAsked' },
+    }
+    expect(waitWords(reason, { branch: 'agent/1', base: 'main', findings: [] }).diagnosis?.recommendation).toBeNull()
+  })
+
+  it('recommends nothing on a ProposedEscalated/ReviewFindings with no findings (#1691)', () => {
+    const reason: WaitReason = {
+      _tag: 'ProposedEscalated',
+      run: { runId: 'pass-1' },
+      proposal: { _tag: 'ReviewFindings', findings: [] },
+      because: { _tag: 'NotAsked' },
+    }
+    expect(waitWords(reason, { branch: 'agent/1', base: 'main', findings: [] }).diagnosis?.recommendation).toBeNull()
   })
 
   it('composes the step prefix for CheckRefused, with needs acknowledgement', () => {
