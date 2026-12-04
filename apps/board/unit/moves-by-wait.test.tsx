@@ -119,6 +119,13 @@ describe('the moves row draws exactly allowedResolutions (#442)', () => {
     expect([...pinned].sort()).toEqual([...declared].sort())
   })
 
+  it('recommends approve for the merge signoff with no findings and for no other wait (#1691)', () => {
+    const approving = WAIT_FIXTURES.filter((fx) => standingFor(fx).diagnosis?.recommendation?.action === 'approve')
+    expect(approving.map((fx) => fx.name)).toEqual(['signoffrequired'])
+    const reason = standingFor(approving[0]!).reason
+    expect(reason).toMatchObject({ _tag: 'SignoffRequired', step: 'merge' })
+  })
+
   for (const fx of WAIT_FIXTURES) {
     it(`${fx.tag} — ${fx.name}`, () => {
       const standing = standingFor(fx)
