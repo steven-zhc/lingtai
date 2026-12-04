@@ -203,14 +203,16 @@ const lines = (drawn: readonly Drawn[]) =>
 
 describe('the record is typed over every id the terminal asks', () => {
   it('a missing key fails tsc', () => {
-    // @ts-expect-error `where` and `findings-judge` are left out on purpose; every other id has an asker
+    // @ts-expect-error `where`, `findings-judge` and `triage` are left out on purpose; every other id has an asker
     const partial: ProjectAskers = { mode: () => Effect.succeed({ answer: 'team' }) }
     expect(Object.keys(partial)).toEqual(['mode'])
   })
 
-  it('covers every id of the list but the two that are never asked', () => {
+  it('covers every id of the list but the three that are never asked', () => {
     const asked = Object.keys(projectAskers(terminal([]))).sort()
-    expect(asked).toEqual(PROJECT_QUESTION_IDS.filter((id) => id !== 'where' && id !== 'findings-judge').sort())
+    expect(asked).toEqual(
+      PROJECT_QUESTION_IDS.filter((id) => id !== 'where' && id !== 'findings-judge' && id !== 'triage').sort(),
+    )
   })
 })
 

@@ -95,6 +95,32 @@ export function findingsJudgeChanges(
   ]
 }
 
+/** What `triageFor` decided: the block a new recipe declares, or the sentence saying why it declares none. */
+export type TriageDecision = { value: { agent: 'claude-code' } | { agent: 'codex'; tools: 'full' } } | { none: string }
+
+/**
+ * The `triage:` a new recipe declares (#1684): the runtime that writes also triages, where it can. `DiscussAgent` is
+ * `claude-code | codex`, so any other writer (`copilot`, an implement-only agent) falls back to `claude-code` where
+ * that is in `signedIn`, and otherwise declares nothing — a block that does not resolve is never written, and a
+ * fallback never goes to codex, whose `tools: full` is a cost only a codex project agreed to. Codex is written with
+ * `tools: full`: its default `tools: none` needs `codex_text` configured, which a fresh project has not.
+ * `limits`, `model` and `prompt` are never written; the schema's defaults stand.
+ */
+export function triageFor(writer: string | null, signedIn: readonly string[] | null): TriageDecision {
+  if (writer === 'claude-code') return { value: { agent: 'claude-code' } }
+  if (writer === 'codex') return { value: { agent: 'codex', tools: 'full' } }
+  const who = writer === null || writer.trim() === '' ? 'the implement agent' : writer
+  if (signedIn === null) {
+    return {
+      none: `no triage: ${who} cannot triage and which agents are signed in could not be read — every hold waits for you; add \`triage:\` once one is`,
+    }
+  }
+  if (signedIn.includes('claude-code')) return { value: { agent: 'claude-code' } }
+  return {
+    none: `no triage: ${who} cannot triage and claude-code is not signed in — every hold waits for you; add \`triage:\` once one is`,
+  }
+}
+
 /**
  * The index of the judge that follows the writer (#1523): the first `findings` judge, when it names `writer`.
  * It is the one `judgeDeclaredAt` reads, and the one init itself wrote (#1448, #1519); a judge naming any other

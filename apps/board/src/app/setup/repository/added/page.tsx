@@ -37,15 +37,17 @@ function tokenSay(recipe: Parameters<typeof needsClaudeToken>[0]): TokenSay {
   }
 }
 
-async function read(project: string | undefined): Promise<{ added: Added; token: TokenSay }> {
-  if (project === undefined || project === '') return { added: { state: 'none' }, token: { say: 'none' } }
+async function read(project: string | undefined): Promise<{ added: Added; token: TokenSay; triageOff: boolean }> {
+  if (project === undefined || project === '') {
+    return { added: { state: 'none' }, token: { say: 'none' }, triageOff: false }
+  }
   const loaded = await readProject(project).then(
     (state) => ({ ok: true as const, state }),
     () => ({ ok: false as const }),
   )
-  if (!loaded.ok) return { added: { state: 'unreadable', project }, token: { say: 'none' } }
+  if (!loaded.ok) return { added: { state: 'unreadable', project }, token: { say: 'none' }, triageOff: false }
   const state = loaded.state
-  if (state === null) return { added: { state: 'unregistered', project }, token: { say: 'none' } }
+  if (state === null) return { added: { state: 'unregistered', project }, token: { say: 'none' }, triageOff: false }
   const name = state.project ?? project
   const recipe = recipePath(name)
   const resolved = await currentRecipe(state).then(
@@ -61,6 +63,7 @@ async function read(project: string | undefined): Promise<{ added: Added; token:
         read: { ok: false, problem: resolved.message.replace(/\s*\n\s*/g, ' ').trim() },
       },
       token: { say: 'none' },
+      triageOff: false,
     }
   }
   const queue = queueOf(resolved.recipe)
@@ -80,12 +83,14 @@ async function read(project: string | undefined): Promise<{ added: Added; token:
       },
     },
     token: tokenSay(resolved.recipe),
+    // No `triage:` in the recipe: every hold waits for a person, and a project made without one is never told (#1684).
+    triageOff: resolved.recipe.triage === undefined,
   }
 }
 
 export default async function AddedPage({ searchParams }: { searchParams: Promise<{ project?: string }> }) {
   const { project } = await searchParams
-  const { added, token } = await read(project)
+  const { added, token, triageOff } = await read(project)
   return (
     <main className="detail">
       <SetupBar step="Repository" />
@@ -94,6 +99,18 @@ export default async function AddedPage({ searchParams }: { searchParams: Promis
           <ObjectTitle tag="setup" tone="muted" title="Repository" meta="added" />
           <AddedCard {...added} />
         </section>
+        {triageOff ? (
+          <section>
+            <h2 className="sec-h">
+              Triage <small>off</small>
+            </h2>
+            <p>
+              This recipe declares no <code>triage:</code>, so a ticket that is too big, or any hold no rule answers,
+              waits for you instead of being split. Setup writes it with the implement agent where that agent can
+              triage, or where claude-code is signed in; add <code>triage:</code> to the recipe once one is.
+            </p>
+          </section>
+        ) : null}
         {token.say === 'unreadable' ? (
           <section>
             <h2 className="sec-h">

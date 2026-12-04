@@ -1,6 +1,6 @@
 ---
 source: doc/recipe.md
-blob: fdc185c92d08c56ce783ca4845aa42b39aa89eb2
+blob: 33707e567c4a1962b68fdad5267050ffe43cd726
 ---
 
 # 配方
@@ -132,6 +132,12 @@ lingtai doctor
 ### 用你自己的仓库?
 
 setup 会针对仓库根目录的技术栈建议安装和构建命令:Node、Python、Go、Java 或 Rust。只有 `requirements.txt` 的 Python 项目,得到的是一条让你自己输入安装命令的提示,而不是一个建议。
+
+## 分诊
+
+`triage:` 指定由哪个智能体来读规则回答不了的 hold,比如太大的票。新项目的配方自带这一块:实现智能体是 claude-code 时,setup 写入 `triage: { agent: claude-code }`;是 codex 时写入 `triage: { agent: codex, tools: full }`,此时分诊用 Codex CLI 自己的登录、带工具运行,不需要另配 API 密钥。无法分诊的实现智能体(copilot、antigravity)在 `claude-code` 已登录时用它,否则不写 `triage:`,并在 setup 的摘要里说明。限额不会写入,使用默认值(40 轮、5 分钟、每次 $0.50)。
+
+删掉这一块即可关闭分诊;之后每个 hold 都等你处理。已有的配方不会被补上这一块。
 
 ## 其余所有的键
 

@@ -24,7 +24,7 @@ Limits marked **recipe** are settings; the rest are fixed in code.
 | A flaky test | The checks run again once on the same code | Rule | One rerun. Red twice means it is real, and the agent fixes it |
 | AI review found a bug, or the checks stay red | The agent fixes the lines on top of its own work | Rule for red checks; AI judge for review findings if your recipe declares a `judge:`, otherwise you | 6 fixes (**recipe**). Then a fresh start from main, at most 2 (**recipe**), or it asks you |
 | The ticket is unclear | It stops before guessing and asks you; your answer goes into the ticket | You | 5 stops per ticket. After that it waits for you |
-| The ticket is too big | It is split into parts that run in order | AI judge, if your recipe declares `triage:`; otherwise you | Split once, into at most 8 parts. A part still too big comes to you |
+| The ticket is too big | It is split into parts that run in order | AI judge, if your recipe declares `triage:` (setup writes it into a new project's recipe where it can); otherwise you | Split once, into at most 8 parts. A part still too big comes to you |
 | Someone else changed main | The new main is merged in, the checks run again, then it lands | Rule | 10 merges per attempt. Then it asks you |
 | Merging main conflicts | A fix round resolves the conflict | Rule | 6 resolutions (**recipe**) |
 | Origin refused the landing | Transient errors are retried; any other refusal goes to a judge if one is declared, otherwise to you | Rule | 3 times. Then it asks you |
@@ -32,7 +32,7 @@ Limits marked **recipe** are settings; the rest are fixed in code.
 | The base is already red | One fix ticket is opened for the first red commit | Rule | One per first red commit |
 | The setup is broken | No guessing: it asks you straight away | You | No limit and no tries |
 
-**The AI judge rows need setup.** Splitting a big ticket needs `triage:` in your recipe, and a judgement on review findings needs `judge:` at `proposed:`. Neither has a default; without them the ticket waits for you at that point. Rule rows need nothing.
+**The AI judge rows need setup.** Splitting a big ticket needs `triage:` in your recipe, and a judgement on review findings needs `judge:` at `proposed:`. Setup writes `triage:` into a new project's recipe: claude-code for a claude-code project, codex with its tools on for a codex one, and for an agent that cannot triage (copilot, antigravity) claude-code if it is signed in; otherwise no `triage:` is written, setup says so, and a big ticket waits for you. It writes a `judge:` for review findings only where the implement agent can judge, and a recipe made earlier has whatever its setup wrote, which you can read in the file. Delete `triage:` to turn triage off; without it, or without `judge:`, the ticket waits for you at that point. Rule rows need nothing.
 
 A failure not listed here is answered the same way; the full list is in the [reference](reference.md).
 
