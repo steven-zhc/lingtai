@@ -60,15 +60,26 @@ export class PortSpent extends Error {
 }
 
 /**
- * Run `effect`, retrying by `portKind(seenOf(error))`. `seenOf` returns null for an error that is
+ * Run `effect`, retrying by `portKind(seenOf(error))`. Without `spent` the error type gains `PortSpent`
+ * (a lasting failure no longer reaches a handler for the port's own tagged error); a port that must
+ * keep its own type passes `spent` and gets `E` back. `seenOf` returns null for an error that is
  * not this loop's, which leaves at once and unchanged. The error a loop ends with is
  * `spent(last, failure)` — a new error carrying the four fields, the last one as its cause.
  */
 export function retryPort<A, E, R>(
   effect: Effect.Effect<A, E, R>,
   seenOf: (e: E) => PortSeen | null,
-  spent: (last: E, failure: PortFailure) => E = (last, failure) => new PortSpent(failure, last) as unknown as E,
-): Effect.Effect<A, E, R> {
+): Effect.Effect<A, E | PortSpent, R>
+export function retryPort<A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  seenOf: (e: E) => PortSeen | null,
+  spent: (last: E, failure: PortFailure) => E,
+): Effect.Effect<A, E, R>
+export function retryPort<A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  seenOf: (e: E) => PortSeen | null,
+  spent: (last: E, failure: PortFailure) => E | PortSpent = (last, failure) => new PortSpent(failure, last),
+): Effect.Effect<A, E | PortSpent, R> {
   return Effect.gen(function* () {
     const policy = yield* RetryPolicy
     const onRetry = yield* OnRetry

@@ -153,12 +153,16 @@ and is tried once more. A rate limit is never on this table.
 - `unreachable` (git), transient: git could not reach origin, by the words of `classify`'s `unreachable` row.
 - `remote-error` (git), transient: the server answered a push with a 5xx, by the words of `classify`'s `remote-error` row.
 - `token-expired` (github), lasting: a 401 saying the installation token expired or was revoked: the App must be looked at, not `gh auth login`. Repair: check the GitHub App credentials in `~/.lingtai/config.yml` (`github.app_id`, its private key and installation).
-- `unauthorised`, lasting: a 401: the credential was refused. Repair: gh auth login.
-- `forbidden`, lasting: a 403 that is not a rate limit: a permission is missing. Repair: grant the GitHub App the permission the request needs, in the App's settings.
+- `unauthorised-app`, lasting: a 401 on a request made with the GitHub App's credentials: the App's credential was refused. Repair: check the GitHub App credentials in `~/.lingtai/config.yml` (`github.app_id`, its private key and installation).
+- `unauthorised-gh`, lasting: a 401 on a request made with `gh`'s credentials: `gh` is not signed in, or its token was refused. Repair: gh auth login.
+- `unauthorised`, lasting: a 401 where the port does not say which credential it used. Repair: check which credential Lingtai uses: the GitHub App in `~/.lingtai/config.yml`, or else `gh auth status` (and `gh auth login` if it is signed out).
+- `forbidden-app`, lasting: a 403 that is not a rate limit, on a request made with the GitHub App's credentials: a permission is missing. Repair: grant the GitHub App the permission the request needs, in the App's settings.
+- `forbidden-gh`, lasting: a 403 that is not a rate limit, on a request made with `gh`'s credentials: the signed-in account or its token scopes lack a permission. Repair: gh auth refresh --scopes <the scope the request needs>, or sign in as an account with access.
+- `forbidden`, lasting: a 403 that is not a rate limit, where the port does not say which credential it used: a permission is missing. Repair: grant the permission the request needs to the credential Lingtai uses: the GitHub App's settings, or `gh auth refresh --scopes <scope>` for `gh`.
 - `gh-missing` (gh), lasting: `errno` `ENOENT` on spawning `gh`: the command is not installed. Repair: install gh (https://cli.github.com).
 - `git-missing` (git), lasting: `errno` `ENOENT` on spawning `git`: the command is not installed. Repair: install git.
 - `gh-signed-out` (gh), lasting: `gh` exit code 4: it is not authenticated. Repair: gh auth login.
-- `sqlite-cantopen` (store), lasting: `SQLITE_CANTOPEN`: the database file cannot be opened. Repair: check the `database:` key in `~/.lingtai/config.yml` names a path whose directory exists and is writable.
+- `sqlite-cantopen` (store), lasting: `SQLITE_CANTOPEN`: the database file, `lingtai.db` under the state directory, cannot be opened. Repair: check that `lingtai.db` in the state directory (`~/.lingtai`, or `LINGTAI_HOME` when exported) can be opened: the directory exists and the file is readable and writable by this user.
 
 <!-- end generated ports -->
 

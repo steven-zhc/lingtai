@@ -29,6 +29,8 @@ export interface PortSeen {
   readonly sqliteCode?: string
   readonly sqlState?: string
   readonly text?: string
+  /** Which credential a GitHub request used: the App's, or `gh`'s. Absent when the port cannot say. */
+  readonly auth?: 'app' | 'gh'
   /** `x-ratelimit-remaining`; read only by the guard that keeps a rate limit out of this table. */
   readonly ratelimitRemaining?: number | null
 }
@@ -46,6 +48,9 @@ export interface PortRow extends RowBase {
 }
 
 const is5xx = (s: PortSeen): boolean => s.status !== undefined && s.status >= 500 && s.status <= 599
+
+/** The credential behind a GitHub failure: what the port says, else `gh` for the `gh` port, else unknown. */
+const authOf = (s: PortSeen): 'app' | 'gh' | undefined => s.auth ?? (s.port === 'gh' ? 'gh' : undefined)
 
 const gitText = (s: PortSeen, kind: 'unreachable' | 'remote-error'): boolean => {
   if (s.port !== 'git' || s.text === undefined || s.text === '') return false
@@ -131,20 +136,52 @@ export const PORT_ROWS: readonly PortRow[] = [
     repair:
       'check the GitHub App credentials in `~/.lingtai/config.yml` (`github.app_id`, its private key and installation)',
     says: 'a 401 saying the installation token expired or was revoked: the App must be looked at, not `gh auth login`.',
-    matches: (s) => s.port === 'github' && s.status === 401 && /expired|revoked/i.test(s.text ?? ''),
+    matches: (s) =>
+      s.port === 'github' && authOf(s) !== 'gh' && s.status === 401 && /expired|revoked/i.test(s.text ?? ''),
+  },
+  {
+    name: 'unauthorised-app',
+    kind: 'lasting',
+    repair:
+      'check the GitHub App credentials in `~/.lingtai/config.yml` (`github.app_id`, its private key and installation)',
+    says: "a 401 on a request made with the GitHub App's credentials: the App's credential was refused.",
+    matches: (s) => authOf(s) === 'app' && s.status === 401,
+  },
+  {
+    name: 'unauthorised-gh',
+    kind: 'lasting',
+    repair: 'gh auth login',
+    says: "a 401 on a request made with `gh`'s credentials: `gh` is not signed in, or its token was refused.",
+    matches: (s) => authOf(s) === 'gh' && s.status === 401,
   },
   {
     name: 'unauthorised',
     kind: 'lasting',
-    repair: 'gh auth login',
-    says: 'a 401: the credential was refused.',
+    repair:
+      'check which credential Lingtai uses: the GitHub App in `~/.lingtai/config.yml`, or else `gh auth status` (and `gh auth login` if it is signed out)',
+    says: 'a 401 where the port does not say which credential it used.',
     matches: (s) => s.status === 401,
+  },
+  {
+    name: 'forbidden-app',
+    kind: 'lasting',
+    repair: "grant the GitHub App the permission the request needs, in the App's settings",
+    says: "a 403 that is not a rate limit, on a request made with the GitHub App's credentials: a permission is missing.",
+    matches: (s) => authOf(s) === 'app' && s.status === 403,
+  },
+  {
+    name: 'forbidden-gh',
+    kind: 'lasting',
+    repair: 'gh auth refresh --scopes <the scope the request needs>, or sign in as an account with access',
+    says: "a 403 that is not a rate limit, on a request made with `gh`'s credentials: the signed-in account or its token scopes lack a permission.",
+    matches: (s) => authOf(s) === 'gh' && s.status === 403,
   },
   {
     name: 'forbidden',
     kind: 'lasting',
-    repair: "grant the GitHub App the permission the request needs, in the App's settings",
-    says: 'a 403 that is not a rate limit: a permission is missing.',
+    repair:
+      "grant the permission the request needs to the credential Lingtai uses: the GitHub App's settings, or `gh auth refresh --scopes <scope>` for `gh`",
+    says: 'a 403 that is not a rate limit, where the port does not say which credential it used: a permission is missing.',
     matches: (s) => s.status === 403,
   },
   {
@@ -175,8 +212,9 @@ export const PORT_ROWS: readonly PortRow[] = [
     name: 'sqlite-cantopen',
     port: 'store',
     kind: 'lasting',
-    repair: 'check the `database:` key in `~/.lingtai/config.yml` names a path whose directory exists and is writable',
-    says: '`SQLITE_CANTOPEN`: the database file cannot be opened.',
+    repair:
+      'check that `lingtai.db` in the state directory (`~/.lingtai`, or `LINGTAI_HOME` when exported) can be opened: the directory exists and the file is readable and writable by this user',
+    says: '`SQLITE_CANTOPEN`: the database file, `lingtai.db` under the state directory, cannot be opened.',
     matches: (s) => s.sqliteCode === 'SQLITE_CANTOPEN',
   },
 ]
