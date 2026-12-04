@@ -199,7 +199,7 @@ describe('previewOf (#971)', () => {
   it('is the text applySetup would write, and writes nothing', async () => {
     const f = files()
     const out = await run(previewOf(FORM, { home: HOME }).pipe(Effect.provideService(ProjectFiles, f)))
-    expect(out).toEqual({ text: expect.stringContaining('agent: claude-code') })
+    expect(out).toEqual({ text: expect.stringContaining('agent: claude-code'), notes: [] })
     expect(f.store.size).toBe(0)
   })
 })
@@ -218,7 +218,7 @@ describe('a check whose command carries ":" (#971)', () => {
         { home: HOME },
       ).pipe(Effect.provideService(ProjectFiles, files())),
     )
-    expect(out).toEqual({ text: expect.stringContaining('lint-check') })
+    expect(out).toEqual({ text: expect.stringContaining('lint-check'), notes: [] })
   })
 })
 
@@ -236,7 +236,7 @@ describe('two checks whose names collide once ":" is replaced (#971)', () => {
         { home: HOME },
       ).pipe(Effect.provideService(ProjectFiles, files())),
     )
-    expect(out).toEqual({ text: expect.stringContaining('lint-check-2') })
+    expect(out).toEqual({ text: expect.stringContaining('lint-check-2'), notes: [] })
   })
 })
 

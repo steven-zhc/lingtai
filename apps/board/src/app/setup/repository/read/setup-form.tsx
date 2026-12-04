@@ -701,6 +701,13 @@ export function SetupForm({ view }: { view: ReadView }) {
               <small>preview — nothing is written until Add</small>
             </div>
             <FileView text={preview.text} />
+            {'notes' in preview
+              ? preview.notes.map((note) => (
+                  <p key={note} className="note">
+                    {note}
+                  </p>
+                ))
+              : null}
           </div>
         )}
       </div>

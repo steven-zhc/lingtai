@@ -81,7 +81,11 @@ export async function previewAdd(form: SetupForm): Promise<Preview> {
       wallMs: parseDuration(limits.run.wall),
       steps: boundsBesides(recipe, 'implement'),
     })
-    return { text: previewed.text, ceiling: { summary: reading.summary, sentences: ceilingSentences(reading) } }
+    return {
+      text: previewed.text,
+      notes: previewed.notes,
+      ceiling: { summary: reading.summary, sentences: ceilingSentences(reading) },
+    }
   } catch (err) {
     return { refused: (err as Error).message }
   }

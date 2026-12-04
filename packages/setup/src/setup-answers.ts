@@ -186,6 +186,16 @@ export function sandboxChanges(answer: { enabled: boolean; allow: readonly strin
 
 /** The changes, in `askRecipe`'s order. */
 /**
+ * The sentence saying why a new recipe declares no `triage:` (#1684), or `null` where it declares one or the recipe is
+ * already on disk. The preview shows it beside the file, so a person sees triage is off before Add.
+ */
+export function triageNote(form: Pick<SetupForm, 'writer' | 'signedIn'>, rewrite: boolean): string | null {
+  if (rewrite) return null
+  const triage = triageFor(form.writer, form.signedIn)
+  return 'none' in triage ? triage.none : null
+}
+
+/**
  * **`rewrite` is a recipe already on disk** — a registration that failed after
  * the write, now retried. `setRecipe` sets only the paths it is given, so an
  * answer that is the default and is normally omitted would leave the failed

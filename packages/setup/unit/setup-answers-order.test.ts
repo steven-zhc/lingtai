@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { previewSetup } from '../src/apply-setup.ts'
 import { personalFix } from '../src/personal-branch.ts'
-import { END_ACTIONS, refusalOf, type SetupForm, setupAnswers, setupChanges } from '../src/setup-answers.ts'
+import { END_ACTIONS, refusalOf, type SetupForm, setupAnswers, setupChanges, triageNote } from '../src/setup-answers.ts'
 
 /** #978: the preview a person reads lists the steps in the order the loop reaches them. */
 describe('the preview of a new GitHub recipe', () => {
@@ -231,5 +231,17 @@ describe('the triage block of a new recipe (#1684)', () => {
 
   it('never gives a recipe already on disk the block', () => {
     expect(triageOf(form('claude-code', false, []), true)).toBeUndefined()
+  })
+})
+
+describe('the sentence for a triage that is off (#1684)', () => {
+  it('is said where the writer cannot triage and claude-code is not signed in', () => {
+    expect(triageNote({ writer: 'copilot', signedIn: ['codex'] }, false)).toContain('no triage')
+  })
+
+  it('is not said where a block is written, or where the recipe is already on disk', () => {
+    expect(triageNote({ writer: 'copilot', signedIn: ['claude-code'] }, false)).toBeNull()
+    expect(triageNote({ writer: 'claude-code', signedIn: [] }, false)).toBeNull()
+    expect(triageNote({ writer: 'copilot', signedIn: [] }, true)).toBeNull()
   })
 })
