@@ -20,6 +20,8 @@ A ticket sits in one of four columns, and a ticket is in exactly one at a time.
 
 Only a team project has it, because only a team project opens pull requests. Each pull request sits in one of five states, shown as a strip across the page.
 
+![The PR page of a team project: the Next PR in Draft holds two landed tickets and offers Submit PR; In progress, Waiting on you, In review and Merged are empty, and the line above them says lingtai-base → main.](img/board-pr.png)
+
 - **Draft**: local work not yet submitted. No pull request exists on the host; the page offers Submit PR.
 - **In progress**: an agent is still working.
 - **Waiting on you**: it needs your answer.

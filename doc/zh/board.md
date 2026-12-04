@@ -1,6 +1,6 @@
 ---
 source: doc/board.md
-blob: 8fa01e1305c002b3e6565a6d37223c50f4c0ef96
+blob: a651a2421566dcfc995172ec48452accd893c66c
 ---
 
 # 看板
@@ -24,6 +24,8 @@ blob: 8fa01e1305c002b3e6565a6d37223c50f4c0ef96
 ## PR 视图
 
 只有 team 项目才有,因为只有 team 项目会开拉取请求。每个拉取请求处于五种状态之一,以横贯页面的一条带显示。
+
+![一个 team 项目的 PR 页面:草稿列里的 Next PR 装着两张已落地的票,并提供 Submit PR;进行中、等你处理、评审中和已合并都是空的,上方一行写着 lingtai-base → main。](img/board-pr.png)
 
 - **草稿(Draft)**:尚未提交的本地工作。主机上还没有拉取请求;页面提供 Submit PR。
 - **进行中(In progress)**:智能体仍在工作。
