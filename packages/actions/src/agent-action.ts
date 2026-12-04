@@ -1198,11 +1198,24 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
                   evidence: boundedEvidence(`${answered.evidence}\n${failure}`),
                   restoreFailed: failure,
                 }
-              throw new Error(
-                thrown === undefined
-                  ? failure
-                  : `${failure} (the review had also thrown: ${errorMessage(thrown.error)})`,
-              )
+              // An interruption is not a crash: there is no answer to carry, so the failure is raised as before.
+              if (thrown !== undefined && Exit.isFailure(dispatched) && Cause.hasInterruptsOnly(dispatched.cause))
+                throw new Error(`${failure} (the review had also thrown: ${errorMessage(thrown.error)})`)
+              // No verdict, so the review did not finish (#1585): a crash that still carries `restoreFailed`, so the
+              // conductor resets the tree (and refuses a redo it cannot put right) before another reviewer reads it.
+              return {
+                verdict: 'did-not-finish' as const,
+                interrupted: 'crash' as const,
+                evidence: boundedEvidence(
+                  `the ${spec.name} action threw: ${
+                    thrown === undefined
+                      ? failure
+                      : `${failure} (the review had also thrown: ${errorMessage(thrown.error)})`
+                  }`,
+                ),
+                findings: [],
+                restoreFailed: failure,
+              }
             }
             if (thrown !== undefined) {
               // An interruption goes on once the tree is back; there is no error to ride on.

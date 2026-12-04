@@ -3365,8 +3365,11 @@ describe('a run a transient API error cut off is run again in place (#1201)', ()
       _tag: 'WaitOnPerson',
       reason: { _tag: 'AgentCrashed', step: 'review', cause: 'crash' },
     })
-    // Three redos and nothing else: no refusal, so no fix round was bought.
-    expect(seen.filter((e) => e.type === 'StepRedone')).toHaveLength(BOUNDS.stepRedos)
+    // No refusal, so no fix round was bought: `implement` ran once, the first time, and never again.
+    const implementStarts = seen.filter(
+      (e) => e.type === 'StepStarted' && (e.data as { step?: string }).step === 'implement',
+    )
+    expect(implementStarts).toHaveLength(1)
   })
 
   it('a build action that throws is AgentCrashed at build, never a red build (#1585)', async () => {
