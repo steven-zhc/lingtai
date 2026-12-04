@@ -1908,7 +1908,8 @@ describe('RunSpent, on every branch (#494)', () => {
         emit: (e) => void events.push(e),
       })
 
-      expect(result.failedAt).toBe('review')
+      expect(result.failedAt).toBeNull()
+      expect(result.didNotFinishAt).toMatchObject({ action: 'review' })
       expect(runSpentEvents(events)).toHaveLength(0)
     })
   })
