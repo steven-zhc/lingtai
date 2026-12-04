@@ -1,6 +1,6 @@
 ---
 source: doc/tickets.md
-blob: 34c9ed35e5c2a297eb5cf40e2ea13e36d3a55165
+blob: 2d73781d46b1528b5d2dda707251a714473feebc
 ---
 
 # 写一张票
@@ -47,7 +47,7 @@ blob: 34c9ed35e5c2a297eb5cf40e2ea13e36d3a55165
 
 ## 搁置还没准备好的
 
-默认用 `lingtai:hold` 搁置一张票,读过之后再移除这个标签。hold 之所以有效,只是因为配方的 `exclude` 列表点了它的名。你没放在那里的标签什么也排除不了。
+默认用 `lingtai:hold` 搁置一张票,读过之后再移除这个标签。hold 是内置的:无论配方怎么写,它都会让智能体在每个项目上避开这张票。配方的 `exclude` 列表用来在此之上加上你自己的标签。
 
 最初几次对某个仓库运行时,使用 `lingtai run <project> --issue <n> --no-merge`。它会做发现、认领、worktree、智能体和检查关口,然后停下来询问([`lingtai run`](cli.md#lingtai-run))。
 

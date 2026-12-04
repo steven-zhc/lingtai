@@ -145,6 +145,25 @@ describe('considerIssue', () => {
     )
   })
 
+  describe("Lingtai's own hold is built in", () => {
+    const bare = { ...queue, exclude: [] }
+    const held = { skip: 'excluded-label', label: 'lingtai:hold' }
+
+    it('skips lingtai:hold with no exclude list, in any case', () => {
+      expect(considerIssue(issue({ number: 20, labels: ['bug', 'lingtai:hold'] }), bare, SOLO)).toMatchObject(held)
+      expect(considerIssue(issue({ number: 21, labels: ['bug', 'Lingtai:Hold'] }), bare, SOLO)).toMatchObject(held)
+    })
+
+    it('is a whole name: lingtai:followup is still taken', () => {
+      expect(considerIssue(issue({ number: 22, labels: ['bug', 'lingtai:followup'] }), bare, SOLO).skip).toBeNull()
+    })
+
+    it('gives the same result when the recipe lists it too, spelled as Lingtai spells it', () => {
+      const listed = { ...queue, exclude: ['Lingtai:Hold'] }
+      expect(considerIssue(issue({ number: 23, labels: ['bug', 'lingtai:hold'] }), listed, SOLO)).toMatchObject(held)
+    })
+  })
+
   it("takes a label of the repository's own that no enum ever had", () => {
     expect(considerIssue(issue({ number: 9, labels: ['documentation'] }), queue, SOLO).skip).toBeNull()
   })

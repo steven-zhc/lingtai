@@ -35,7 +35,7 @@ import { Effect } from 'effect'
 
 // `ticketStream` and its inverse moved to `domain` (0022): the projector
 // needs them and must not depend on this package.
-import { LANDED_LABEL, PR_FIX_LABEL, normaliseLabel } from './labels.ts'
+import { HOLD_LABEL, LANDED_LABEL, PR_FIX_LABEL, normaliseLabel } from './labels.ts'
 import type { Tickets } from './ticket-store.ts'
 
 /**
@@ -224,8 +224,10 @@ export interface Considered {
   /** Null when the issue should be discovered. */
   skip: SkipReason | null
   /**
-   * The `source.exclude` entry that holds the issue, spelled as the recipe
-   * spells it — the first in the recipe's order. Null for every other outcome.
+   * The label that holds the issue: Lingtai's own `HOLD_LABEL` as Lingtai
+   * spells it (the built-in check runs first), else the `source.exclude` entry
+   * as the recipe spells it — the first in the recipe's order. Null for every
+   * other outcome.
    */
   label: string | null
 }
@@ -258,8 +260,14 @@ export function considerIssue(issue: TicketListing, queue: QueueSettings, select
     return { issue, skip: 'pr-fix-elsewhere', label: null }
   }
 
-  // Every reason an issue is not this agent's comes from the recipe. There used
-  // to be one more, hardcoded here: any label starting `agent:` meant the issue
+  // Lingtai's own hold, whatever the recipe says (0109 §3: `lingtai:hold` is
+  // the core's idea). One whole name, never the `lingtai:` prefix:
+  // `lingtai:followup` is ready work. Checked before `exclude`, so the label
+  // is reported as Lingtai spells it.
+  if (labels.includes(HOLD_LABEL)) return { issue, skip: 'excluded-label', label: HOLD_LABEL }
+
+  // Apart from that one label, every reason an issue is not this agent's comes
+  // from the recipe. There used to be one more, hardcoded here: any label starting `agent:` meant the issue
   // was owned by the old shell loop, and Lingtai skipped it. That was a guess
   // about a namespace, made in the core, about a repository it cannot see —
   // exactly the shape of thing 0016 §7 removed everywhere else.
@@ -346,7 +354,7 @@ export interface Offered {
   skipped: {
     ref: number
     reason: SkipReason
-    /** The `source.exclude` label behind an `excluded-label` skip, as the recipe spells it; null otherwise. */
+    /** The label behind an `excluded-label` skip: `HOLD_LABEL` as Lingtai spells it, else the `source.exclude` entry as the recipe spells it; null otherwise. */
     label: string | null
     title: string
     /** The recipe's kind for the issue, or null when it carries none. */

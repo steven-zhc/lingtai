@@ -991,12 +991,15 @@ const KINDS = z.array(z.string()).min(1)
  * Labels of yours that must keep the agent off a ticket, matched
  * case-insensitively by whole name.
  *
- * **This is the only reason an issue is passed over for its labels.** There
- * was a rule in `discover.ts` too, skipping anything labelled `agent:*` as
+ * **Apart from one built-in, this is the only reason an issue is passed over
+ * for its labels.** The built-in is Lingtai's own `lingtai:hold`, skipped in
+ * `discover.ts` on every project whatever this list says (0109 §3); this list
+ * adds a repository's own labels on top of it. There was a rule in `discover.ts` too, skipping anything labelled `agent:*` as
  * belonging to another system; it is gone. A namespace is not a meaning —
  * `lingtai:hold` and `lingtai:followup` share a prefix and mean opposite
- * things — and which of a repository's labels are holds is a fact that
- * repository has and this schema does not.
+ * things — so the one built-in is a single whole name, never a prefix, and
+ * which of a repository's *other* labels are holds is a fact that repository
+ * has and this schema does not.
  *
  * Whole names rather than patterns, deliberately: `agent:*` would have to
  * be spelled with an exception for the one label in it that means "ready",
@@ -1004,8 +1007,9 @@ const KINDS = z.array(z.string()).min(1)
  *
  * **Declared without its default**, which `SOURCE_FIELDS` adds and
  * `QUEUE_FIELDS` does not: a `queue:` block that named only its kinds would
- * take `[]` here and drop the hold list, which is a `lingtai:hold` ticket
- * claimed and an agent dispatched on work a person was holding.
+ * take `[]` here and drop the hold list, which is a ticket the repository's own
+ * hold label sits on claimed and an agent dispatched on work a person was
+ * holding.
  */
 const EXCLUDE = z.array(z.string())
 

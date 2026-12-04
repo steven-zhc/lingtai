@@ -89,7 +89,7 @@ export interface ProposalReaders {
   host?: { answer: HostAnswer; install: SandboxInstall | null; builtIns: readonly string[] }
 }
 
-/** A new recipe excludes no label: `source.exclude` defaults to `[]`, so nothing is held until somebody says so. */
+/** A new recipe excludes no label: `lingtai:hold` is built in, and `source.exclude` (default `[]`) is for the repository's own labels. */
 export const DEFAULT_HELD_BY = null
 /** What `lingtai add` seeds at `steps.end` for a new project, GitHub (`add-github.ts`) or local. */
 export const DEFAULT_END = ['close the ticket when landed', 'close the ticket when a person ended it']
@@ -362,7 +362,11 @@ export function proposeSetup(target: SetupTarget, readers: ProposalReaders): Eff
       discuss,
       tickets,
       kinds: { known: true, value: [...SETUP_KINDS], because: 'the default, in priority order' },
-      heldBy: { known: true, value: DEFAULT_HELD_BY, because: 'a new recipe excludes no label' },
+      heldBy: {
+        known: true,
+        value: DEFAULT_HELD_BY,
+        because: "lingtai:hold is built in; source.exclude is for the repository's own labels",
+      },
       end: { known: true, value: DEFAULT_END, because: 'what a new project is seeded with' },
       sandbox,
       limits: {

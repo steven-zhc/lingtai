@@ -42,7 +42,7 @@ The queue orders by kind and then by number, so a ticket that depends on another
 
 ## Hold what is not ready
 
-Hold a ticket by default with `lingtai:hold`, and remove the label once you have read it. A hold works only because the recipe's `exclude` list names it. A label you have not put there excludes nothing.
+Hold a ticket by default with `lingtai:hold`, and remove the label once you have read it. The hold is built in: it keeps the agent off a ticket on every project, whatever the recipe says. The recipe's `exclude` list adds your own labels on top of it.
 
 For your first runs against a repository, use `lingtai run <project> --issue <n> --no-merge`. It does discovery, claim, worktree, agent and gates, and then it stops and asks ([`lingtai run`](cli.md#lingtai-run)).
 
