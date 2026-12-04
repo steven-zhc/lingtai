@@ -391,6 +391,9 @@ function runSteps(
             continue
           }
           if (!read.found) {
+            // `count = 0` is how a script says "this is not on the page".
+            if (step.op === 'count =' && Number(step.expected) === 0)
+              return { status: 'passed', message: `nothing found: ${read.reason}` }
             last = fail(`not found: ${read.reason}`)
             continue
           }
