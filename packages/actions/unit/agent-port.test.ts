@@ -4,7 +4,7 @@
  * and the late getters.
  */
 import type { RunOutcome, RunRequest, Runtime } from '@lingtai/agent'
-import { Effect, Exit, Fiber } from 'effect'
+import { Cause, Effect, Exit, Fiber } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { makeAgentAction, agentPortDepsFrom } from '../src/agent-action.ts'
@@ -127,10 +127,9 @@ describe('the review as an Effect (#1043)', () => {
     void exit
     const done = await Effect.runPromise(Fiber.await(fiber))
     expect(Exit.isFailure(done)).toBe(true)
-    if (Exit.isFailure(done)) {
-      const defects = done.cause.reasons.flatMap((r) => (r._tag === 'Die' ? [String((r.defect as Error).message)] : []))
-      expect(defects.join('\n')).toContain('git said no')
-    }
+    // The fiber itself was interrupted, so the interruption is what ends it; the failed restore is answered
+    // as a `restoreFailed` result (#1585) rather than a bare throw, and the note is on the log.
+    if (Exit.isFailure(done)) expect(Cause.hasInterrupts(done.cause)).toBe(true)
   })
 
   it('falls back to a full review when the fix delta cannot be read', async () => {

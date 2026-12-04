@@ -2374,6 +2374,17 @@ describe('the worktree after a review (#587)', () => {
     expect(result.evidence).toMatch(/index\.lock exists.*the runtime fell over/)
   })
 
+  it('answers a crash that carries restoreFailed when the restore itself throws (#1585)', async () => {
+    const { action } = withRestore(async () => {
+      throw new Error('git went away')
+    }, throwing)
+    const result = await action.run(context)
+
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.interrupted).toBe('crash')
+    expect(result.restoreFailed).toMatch(/could not be restored.*git went away/)
+  })
+
   it('does not restore when there was nothing to review', async () => {
     const { action, calls } = withRestore(async () => ({ untouched: true }), reviewer(outcome()), '  ')
 
