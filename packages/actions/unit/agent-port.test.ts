@@ -115,6 +115,24 @@ describe('the review as an Effect (#1043)', () => {
     expect(order).toEqual(['run settled', 'restored'])
   })
 
+  it('answers restoreFailed when a native restore throws synchronously after a thrown review (#1585)', async () => {
+    const runtime = runtimeOf(() => Effect.die(new Error('the runtime fell over')))
+    const deps = agentPortDepsFrom(baseDeps(runtime))
+    const port = makeAgentAction(
+      { name: 'review', prompt: '' },
+      {
+        ...deps,
+        restore: () => {
+          throw new Error('git went away')
+        },
+      },
+    )
+    const result = await Effect.runPromise(port.run(context))
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.interrupted).toBe('crash')
+    expect(result.restoreFailed).toMatch(/could not be restored.*git went away/)
+  })
+
   it('keeps a restore that fails after an interruption', async () => {
     const runtime = runtimeOf(() => Effect.callback<RunOutcome>(() => Effect.void))
     const port = makeAgentAction(

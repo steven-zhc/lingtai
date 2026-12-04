@@ -1184,13 +1184,13 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
                 : undefined
             // A restore that gives no answer is a failed restore, never a bare throw: a throw carries no
             // `restoreFailed`, so the conductor would redo the review from a head it never put right (#1585).
-            const restored: RestoreAnswer = yield* deps
-              .restore(context.onSha)
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.succeed<RestoreAnswer>({ failed: `the restore threw: ${errorMessage(Cause.squash(cause))}` }),
-                ),
-              )
+            // `Effect.suspend` puts the call itself under the handler: a native port whose `restore` throws
+            // synchronously would otherwise throw before `catchCause` is attached.
+            const restored: RestoreAnswer = yield* Effect.suspend(() => deps.restore(context.onSha)).pipe(
+              Effect.catchCause((cause) =>
+                Effect.succeed<RestoreAnswer>({ failed: `the restore threw: ${errorMessage(Cause.squash(cause))}` }),
+              ),
+            )
             let restoredNote: string | undefined
             if ('restored' in restored) {
               restoredNote = restored.restored
