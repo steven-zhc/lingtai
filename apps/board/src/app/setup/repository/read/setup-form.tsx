@@ -114,6 +114,7 @@ export function SetupForm({ view }: { view: ReadView }) {
     writer,
     reviewer,
     discuss,
+    signedIn: view.runtimes.filter((r) => r.signedIn).map((r) => r.id),
     tickets,
     kinds: kindsOf(kinds),
     heldBy,
@@ -700,6 +701,13 @@ export function SetupForm({ view }: { view: ReadView }) {
               <small>preview — nothing is written until Add</small>
             </div>
             <FileView text={preview.text} />
+            {'notes' in preview
+              ? preview.notes.map((note) => (
+                  <p key={note} className="note">
+                    {note}
+                  </p>
+                ))
+              : null}
           </div>
         )}
       </div>

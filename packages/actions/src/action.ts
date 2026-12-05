@@ -46,7 +46,8 @@ import type {
   ComposedPrompt,
   WaitId,
 } from '@lingtai/domain'
-import type { AcceptanceNotPassed, ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
+import { needsAPerson, portFailureOf } from '@lingtai/domain'
+import type { AcceptanceNotPassed, PortFailure, ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
 import { context as otelContext } from '@opentelemetry/api'
 import { Cause, Effect } from 'effect'
 
@@ -143,11 +144,23 @@ interface ActionResultFields {
   /** The restore after a review failed, with the sentence (#1599). */
   restoreFailed?: string
   /**
-   * Set beside `verdict: 'failed'` by the `verify:` action where **the environment it ran the script in did
-   * not work** (#1648, 0108 §18): the sentence a person reads. It judged nothing about the change, so it is not
-   * a refusal that buys a round — the conductor reads it into `EnvironmentFailed` and a person is asked.
+   * The restore's own failure, where the port classified it (#1690): read only where a step stopped on a tree
+   * that could not be put back, and never to replace the verdict.
    */
-  environment?: string
+  restoreFailure?: PortFailure
+  /**
+   * Set beside `verdict: 'failed'` where **the environment did not work** (#1648, 0108 §18): the `verify:`
+   * action's script would not run, or the pipeline's catch met a port failure that is `lasting`, or `unknown`
+   * after its retry (#1689, 0108 §24). `said` is the sentence a person reads; `detail`, `retries` and `repair`
+   * are the port failure's own words, retries and repair command. It judged nothing about the change, so it is
+   * not a refusal that buys a round — the conductor reads it into `EnvironmentFailed` and a person is asked.
+   */
+  environment?: {
+    said: string
+    detail?: string
+    retries?: number
+    repair?: string | null
+  }
   /**
    * Set beside `verdict: 'never-ran'` where what stopped the action is **this project's** (a person's pause, the
    * day's ceiling) and not the runtime's account (#1648): the item goes back to the queue, and no account is
@@ -822,7 +835,12 @@ export interface PipelineResult {
    * that had to read `evidence` to tell it from a refusal would be the second
    * reader of a sentence that 0031 §1 exists to prevent.
    */
-  didNotFinishAt: { action: string; detail: string; because?: string } | null
+  didNotFinishAt: {
+    action: string
+    detail: string
+    because?: string
+    environment?: NonNullable<ActionResult['environment']>
+  } | null
   /**
    * The action whose agent **stopped and asked something** (0058 §3c) — and
    * `didNotFinishAt`'s sibling rather than a flavour of it, since `#296`.
@@ -859,8 +877,9 @@ export interface PipelineResult {
     /** That the host lost the sandbox, with the sentence (#1157). `ActionResult.sandboxUnavailable`. */
     sandboxUnavailable?: string
     restoreFailed?: string
-    /** That the environment a script ran in did not work, with the sentence. `ActionResult.environment`. */
-    environment?: string
+    restoreFailure?: PortFailure
+    /** That the environment did not work, with the sentence and a port failure's fields. `ActionResult.environment`. */
+    environment?: NonNullable<ActionResult['environment']>
     /** `ActionResult.projectLocked`. */
     projectLocked?: true
     /** `ActionResult.clipped`. */
@@ -1287,14 +1306,32 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         if (lostLooks.length > 0) return yield* Effect.die(new Error(lostLooks.join('\n')))
         return yield* Effect.failCause(exit.cause)
       } else {
-        // An action that throws is an action that failed. The alternative is an
+        // An action that throws did not finish: it gave no verdict, so it is a
+        // crash and never a refusal (#1585). A step that did not finish is redone
+        // within `stepRedos` (0108 §12), or reaches a person. The alternative is an
         // exception escaping the pipeline and a run ending with no verdict at all.
         // (Every port's error channel is `never`, so what is left is a defect.)
-        result = {
-          verdict: 'failed',
-          evidence: `the ${action.name} action threw: ${(Cause.squash(exit.cause) as Error).message}`,
-          findings: [],
-        }
+        const thrown = Cause.squash(exit.cause)
+        const message = (thrown as Error).message
+        const evidence = `the ${action.name} action threw: ${message}`
+        // A port failure that will not mend is a person's, with the words and the repair (0108 §24, #1689): a
+        // `lasting` one, or an `unknown` one that failed again after its retry. A `transient` one stays a crash
+        // and is redone, and so does an error that carries no fields.
+        const failure = portFailureOf(thrown)
+        result =
+          failure !== null && needsAPerson(failure)
+            ? {
+                verdict: 'failed',
+                evidence,
+                findings: [],
+                environment: {
+                  said: `the ${action.name} action could not go on: ${failure.row ?? message}`,
+                  detail: message,
+                  retries: failure.retries,
+                  repair: failure.repair,
+                },
+              }
+            : { verdict: 'did-not-finish', interrupted: 'crash', evidence, findings: [] }
       }
       context.log?.note(tag, `${result.verdict} · after ${elapsed(Date.now() - started)}${round}`)
 
@@ -1325,6 +1362,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         ...(result.acceptance === undefined ? {} : { acceptance: result.acceptance }),
         ...(result.sandboxUnavailable === undefined ? {} : { sandboxUnavailable: result.sandboxUnavailable }),
         ...(result.restoreFailed === undefined ? {} : { restoreFailed: result.restoreFailed }),
+        ...(result.restoreFailure === undefined ? {} : { restoreFailure: result.restoreFailure }),
         ...(result.environment === undefined ? {} : { environment: result.environment }),
         ...(result.projectLocked === undefined ? {} : { projectLocked: result.projectLocked }),
         // Spread for `head`'s reason, read by `becauseFrom` in `run-attempt.ts` with the
@@ -1394,6 +1432,18 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         if (result.restoreFailed === undefined || index === actions.length - 1) continue
         const problem = options.putBack === undefined ? 'nothing here can reset the worktree' : yield* options.putBack()
         if (problem === null) continue
+        // A restore that failed for a lasting reason is a person's, with the words and the repair (0108 §24, #1690).
+        // Only here, where the step stopped on it: a tree that was put back reads nothing, and a verdict is never replaced.
+        const why = result.restoreFailure
+        const environment =
+          why !== undefined && needsAPerson(why)
+            ? {
+                said: `the ${action.name} step could not put the worktree back: ${why.row ?? result.restoreFailed}`,
+                detail: `${result.restoreFailed}; ${problem}`,
+                retries: why.retries,
+                repair: why.repair,
+              }
+            : undefined
         return {
           ok: false,
           failedAt: null,
@@ -1403,6 +1453,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
             action: action.name,
             detail: `${result.restoreFailed}; ${problem}`,
             because: 'worktree-not-restored',
+            ...(environment === undefined ? {} : { environment }),
           },
           askedAt: null,
           results,

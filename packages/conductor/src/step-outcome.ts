@@ -148,7 +148,7 @@ function verdictResultOf(outcome: ActionOutcomeEntry): ResultOf<'verdict'> {
       // `Completed{refused, []}` and so `ReviewEmpty`, and a declared judge is
       // paid for that. No reviewer ran (0108 §14).
       // An environment that did not work judged nothing: it is a person's, never a refusal (#1648, 0108 §18).
-      if (outcome.environment !== undefined) return { _tag: 'EnvironmentFailed', said: outcome.environment }
+      if (outcome.environment !== undefined) return { _tag: 'EnvironmentFailed', ...outcome.environment }
       if (outcome.diffTooLarge !== undefined) {
         return { _tag: 'DiffTooLarge', size: outcome.diffTooLarge.size, limit: outcome.diffTooLarge.limit }
       }
@@ -159,8 +159,9 @@ function verdictResultOf(outcome: ActionOutcomeEntry): ResultOf<'verdict'> {
       // A project's own lock requeues the item and says nothing about the account (#1648).
       return { _tag: 'NeverStarted', scope: outcome.projectLocked === undefined ? 'conductor' : REQUEUE_THIS_ITEM }
     case 'did-not-finish':
-      // Every `did-not-finish` a `verdict`-yielding action reports is an
-      // agent's crash, timeout, abort or ceiling (`agent-action.ts:576-580`);
+      // A `did-not-finish` a `verdict`-yielding action reports is an agent's
+      // crash, timeout, abort or ceiling (`agent-action.ts:576-580`), or any
+      // action that threw (`runActionPipeline`'s catch, #1585);
       // a result with no `interrupted` is a test literal or a caller that has
       // not set it, read as a crash rather than refused.
       return { _tag: 'Interrupted', cause: outcome.interrupted ?? 'crash' }
@@ -190,9 +191,9 @@ function signoffResultOf(outcome: ActionOutcomeEntry): ResultOf<'signoff'> {
       // reaches here by throwing — `human:` never returns anything but
       // `needs-approval` (`human-action.ts`), and a request-approval `watch:`
       // never returns anything but `passed`/`needs-approval` either. Every
-      // instance of these three verdicts is `runActionPipeline`'s own catch
-      // (`action.ts:729-737`) and never the action's own answer, so this is
-      // reachable — a `watch:`'s `deps.changedFiles()` throws whenever its
+      // instance of these three verdicts is `runActionPipeline`'s own doing —
+      // a thrown action is a `did-not-finish` (#1585) — and never the action's
+      // own answer, so this is reachable — a `watch:`'s `deps.changedFiles()` throws whenever its
       // dependency rejects. `NotDone`, the same "a mechanical operation did
       // not happen" cell `commit`/`design`/`worktree`/`nothing` already carry,
       // rather than `Completed{requested}`: that shape reads as a genuine ask
@@ -232,8 +233,8 @@ function commitResultOf(outcome: ActionOutcomeEntry): ResultOf<'commit'> {
         }
       }
       // A setup broken before any agent ran — `conduct.ts`'s four `the hook …`
-      // sentences — and never a throw: `runActionPipeline`'s catch always
-      // answers `verdict: 'failed'` (the case below), never `did-not-finish`.
+      // sentences — and never a throw: a thrown action is `did-not-finish`
+      // with `interrupted` set, and is read above, before this cell (#1585).
       // 0120 §4 assigns `commit`'s `NotDone` to `Propose{SetupRefused}` since
       // `#472` regardless of cause, and this cell is squarely that: the hook never
       // ran at all, which is not one of the five words `Interrupted` names
@@ -242,9 +243,8 @@ function commitResultOf(outcome: ActionOutcomeEntry): ResultOf<'commit'> {
       return { _tag: 'NotDone' }
     case 'failed':
     case 'needs-approval':
-      // A kept `run:`'s own clean failure (`kept-run-action.ts:80`), or any
-      // commit-yielding action's dependency throwing: a mechanical operation
-      // did not happen. No `commit`-yielding action ever asks.
+      // A kept `run:`'s own clean failure (`kept-run-action.ts:80`): a
+      // mechanical operation did not happen. No `commit`-yielding action ever asks.
       return { _tag: 'NotDone' }
   }
 }
@@ -368,7 +368,15 @@ export function outcomeOf(
   result: PipelineResult,
 ): StepOutcome {
   const built = actions.map((action, i) => actionOf(action, result.results[i], onSha))
-  return { step, round, actions: droppingNotReachedAfterACleared(built) }
+  // The pipeline stops at the first action that did not pass, so the last result is the deciding one and the only
+  // one that can carry an environment failure (#1689).
+  const environment = result.results.at(-1)?.environment
+  return {
+    step,
+    round,
+    actions: droppingNotReachedAfterACleared(built),
+    ...(environment === undefined ? {} : { environment }),
+  }
 }
 
 /**

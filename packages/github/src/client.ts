@@ -22,6 +22,9 @@ import {
   githubText,
   forgetAuthEntry,
   installationOf,
+  retryRead,
+  withRetry,
+  type GitHubRetry,
   tokenSourceOf,
   runGitHub,
 } from './app.ts'
@@ -660,6 +663,11 @@ export interface CreateClientOptions {
    * `retry`. It cannot fail: a lock that could not be written answers `fail`.
    */
   onRateLimited?: RateLimitedPort
+  /**
+   * The retry loops' own waits and where a retry is told (0108 §24). Absent, the context's: the daemon's policy and
+   * no line. The board passes its short policy; the conductor passes a run-log line.
+   */
+  retry?: GitHubRetry
 }
 
 /** What a port answers a rate-limited call with. */
@@ -823,20 +831,22 @@ export const makeGitHub = (
         return attempt
       }
     const locking = lockingWith(options.onRateLimited)
+    const retrying = withRetry(options.retry)
     let installation: Installation | null = null
     let token: E<string>
     let forget: () => void = () => {}
     if (isGh(auth)) {
       // No installation: the saved login is a person's, and each call asks `gh` afresh.
       const run = options.gh ?? liveGh
-      token = Effect.suspend(() => ghTokenEffect(run))
+      // The token's own loop takes the client's retry settings: a write reads it outside `retrying`.
+      token = retrying(Effect.suspend(() => ghTokenEffect(run)))
     } else {
-      const found: Installation = options.installation ?? (yield* locking(installationOf(auth, owner, repo)))
+      const found: Installation = options.installation ?? (yield* locking(retrying(installationOf(auth, owner, repo))))
       installation = found
       const source = yield* tokenSourceOf(auth, found.id)
       // A mint answering 401 or 404 says the installation or key is no longer good: forget it.
       // A git 401 never reaches here; the next mint or request drops the entry instead.
-      token = Effect.tapError(source, (err) =>
+      token = Effect.tapError(retrying(source), (err) =>
         err.status === 401 || err.status === 404
           ? Effect.sync(() => forgetAuthEntry(auth, owner, repo, found, source))
           : Effect.void,
@@ -846,28 +856,25 @@ export const makeGitHub = (
 
     const build = (port: RateLimitedPort | undefined): GitHub => {
       const locking = lockingWith(port)
-      const send = <T>(method: string, path: string, body?: unknown): E<T> =>
-        locking(
-          Effect.flatMap(token, (t) =>
-            // Only a 401 here: a 404 is as likely a missing issue as a lost installation.
-            Effect.tapError(githubJson<T>(method, path, t, body), (err) =>
-              err.status === 401 ? Effect.sync(forget) : Effect.void,
-            ),
-          ),
-        )
+      const send = <T>(method: string, path: string, body?: unknown): E<T> => {
+        const request = (t: string): E<T> =>
+          // Only a 401 here: a 404 is as likely a missing issue as a lost installation.
+          Effect.tapError(githubJson<T>(method, path, t, body), (err) =>
+            err.status === 401 ? Effect.sync(forget) : Effect.void,
+          )
+        // Only a `GET` is retried by kind (0108 §24), inside the rate-limit lock and never around a write.
+        return locking(method === 'GET' ? retrying(retryRead(token, request)) : Effect.flatMap(token, request))
+      }
 
       /** One attempt (a read or a write) bounded at 60 s, inside the rate-limit lock so a wait for a limit is not counted as a timeout. */
-      const bounded = <T>(path: string, call: (t: string) => E<T>): E<T> =>
+      const bounded = <T>(path: string, call: (t: string) => E<T>, write = false): E<T> =>
         locking(
           Effect.tapError(
             // The token's acquisition is inside the bound: a stalled access_tokens request times out too.
-            Effect.timeoutOrElse(
-              Effect.flatMap(token, (t) => call(t)),
-              {
-                duration: READ_TIMEOUT,
-                orElse: () => Effect.fail(new GitHubFailed(0, path, 'timed out')),
-              },
-            ),
+            Effect.timeoutOrElse(write ? Effect.flatMap(token, (t) => call(t)) : retrying(retryRead(token, call)), {
+              duration: READ_TIMEOUT,
+              orElse: () => Effect.fail(new GitHubFailed(0, path, 'timed out')),
+            }),
             (err) => (err.status === 401 ? Effect.sync(forget) : Effect.void),
           ),
         )
@@ -1269,7 +1276,7 @@ export const makeGitHub = (
 
         rerunFailedJobs: Effect.fn('github.rerunFailedJobs')(function* (runId: number) {
           const path = `${repoPath}/actions/runs/${runId}/rerun-failed-jobs`
-          yield* asActionsWrite(bounded<unknown>(path, (t) => githubJson('POST', path, t)))
+          yield* asActionsWrite(bounded<unknown>(path, (t) => githubJson('POST', path, t), true))
         }),
 
         annotations: Effect.fn('github.annotations')(function* (checkRunId: number) {

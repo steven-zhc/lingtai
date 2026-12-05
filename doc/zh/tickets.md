@@ -1,6 +1,6 @@
 ---
 source: doc/tickets.md
-blob: 16ad9bf467b96b1ef15e72e5918a94c822f45cf3
+blob: 4d16bf9429daf97a6b8f1932a18f953387f36037
 ---
 
 # 写一张票
@@ -94,7 +94,7 @@ blob: 16ad9bf467b96b1ef15e72e5918a94c822f45cf3
 - 改同样文件的票,用 *blocked by* 排了先后
 - 带了 kind 标签;还没准备好就加 `lingtai:hold`
 
-*blocked by* 在 GitHub 里设置,或者用 `lingtai ticket new --blocked-by`。只有当你的配方的 `source.exclude` 列出了 `lingtai:hold`,它才会把票搁住;新的配方不排除任何标签。
+*blocked by* 在 GitHub 里设置,或者用 `lingtai ticket new --blocked-by`。`lingtai:hold` 是内置的:无论配方怎么写,它都会让智能体在每个项目上避开这张票;`source.exclude` 用来在此之上加上你自己的标签。
 
 ## 最佳实践
 

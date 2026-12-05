@@ -111,6 +111,7 @@ describe('project preview boundary', () => {
       ['findings-judge', 'attempt'],
       ['reviewer', 'attempt'],
       ['discuss', 'attempt'],
+      ['triage', 'attempt'],
       ['sandbox', 'project'],
       ['install', 'attempt'],
       ['checks', 'attempt'],

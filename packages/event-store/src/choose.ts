@@ -1,3 +1,13 @@
+import { chosenStore } from '@lingtai/env'
+import { Effect, Layer } from 'effect'
+
+import { closableOnceEffect } from './closable.ts'
+import { createDb } from './db.ts'
+import { Events, type EventsPort, makePostgresEvents } from './event-store.ts'
+import { createPostgresLog, type Log } from './log.ts'
+import { KEPT_IDLE_MS, makePostgresLogSql, makePostgresQueries, Queries, type QueriesPort } from './queries.ts'
+import { makeSqlSnapshots, Snapshots, type SnapshotsPort } from './snapshots.ts'
+import { promiseLogSql, promiseQueries, promiseSnapshots, promiseStore, promiseWaker } from './store-face.ts'
 /**
  * The log this process runs, opened from the written choice (#179).
  *
@@ -37,16 +47,7 @@
  * opens all three stores in one Postgres process and reads
  * `process.moduleLoadList` back.
  */
-import { chosenStore } from '@lingtai/env'
-import { Effect, Layer } from 'effect'
-
-import { closableOnceEffect } from './closable.ts'
-import { createDb } from './db.ts'
-import { Events, type EventsPort, makePostgresEvents } from './event-store.ts'
-import { createPostgresLog, type Log } from './log.ts'
-import { KEPT_IDLE_MS, makePostgresLogSql, makePostgresQueries, Queries, type QueriesPort } from './queries.ts'
-import { makeSqlSnapshots, Snapshots, type SnapshotsPort } from './snapshots.ts'
-import { promiseLogSql, promiseQueries, promiseSnapshots, promiseStore, promiseWaker } from './store-face.ts'
+import { retryReads } from './store-retry.ts'
 import { LogSql, type LogSqlPort, type TicketSql } from './ticket-sql.ts'
 import { makePostgresWaker, type WakerPort } from './wake.ts'
 
@@ -100,7 +101,7 @@ const openEffect: Effect.Effect<Opened> = Effect.gen(function* () {
     // database, and never a direct name that points at one either: a stale one
     // left exported is the same split by another route.
     const db = createDb(choice.url, { idleTimeoutMillis: KEPT_IDLE_MS })
-    const events = makePostgresEvents(db)
+    const events = retryReads(makePostgresEvents(db))
     const queries = makePostgresQueries({ url: choice.url })
     const logSql = makePostgresLogSql({ url: choice.url })
     const snapshots = makeSqlSnapshots(logSql)
@@ -129,7 +130,7 @@ const openEffect: Effect.Effect<Opened> = Effect.gen(function* () {
   }
   const sqlite = yield* Effect.promise(() => import('./sqlite.ts'))
   const db = sqlite.openSqliteLog(choice.path)
-  const events = sqlite.makeSqliteEvents(db)
+  const events = retryReads(sqlite.makeSqliteEvents(db))
   const queries = sqlite.makeSqliteQueries(db)
   const logSql = sqlite.makeSqliteLogSql(db)
   const snapshots = makeSqlSnapshots(logSql)

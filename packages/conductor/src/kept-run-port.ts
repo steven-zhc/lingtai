@@ -30,6 +30,7 @@
 import { posix } from 'node:path'
 
 import type { CleanAnswer, KeptRunAnswer, RestoreAnswer } from '@lingtai/actions'
+import { portFailureOf, type PortFailure } from '@lingtai/domain'
 import { Effect, Result } from 'effect'
 
 /**
@@ -170,6 +171,15 @@ function statusLines(porcelain: string): string[] {
   return porcelain.split(porcelain.includes('\0') ? '\0' : '\n').filter((line) => line.trim() !== '')
 }
 
+/**
+ * A refused git step, as the answer `failed` says: the sentence, and the port failure git's own error carries
+ * when it carries one (#1690). The kind is read here because this is the one place that has the error object.
+ */
+function refusedBy(what: string, failure: { readonly detail: string }): { failed: string; failure?: PortFailure } {
+  const classified = portFailureOf(failure)
+  return { failed: `${what} refused it: ${failure.detail}`, ...(classified === null ? {} : { failure: classified }) }
+}
+
 const STATUS = ['status', '--porcelain', '-z', '--untracked-files=all']
 
 /**
@@ -191,11 +201,11 @@ export function restoreAfterReview(options: {
   return (onSha) =>
     Effect.gen(function* () {
       const head = yield* git(['rev-parse', 'HEAD'])
-      if (Result.isFailure(head)) return { failed: `git rev-parse refused it: ${head.failure.detail}` }
+      if (Result.isFailure(head)) return refusedBy('git rev-parse', head.failure)
       // Per file, not per directory: plain porcelain collapses an untracked
       // directory to `?? private/`, which would never equal `?? private/.env.local`.
       const status = yield* git(STATUS)
-      if (Result.isFailure(status)) return { failed: `git status refused it: ${status.failure.detail}` }
+      if (Result.isFailure(status)) return refusedBy('git status', status.failure)
       // The worktree is cut detached. A branch checked out in it is the
       // reviewer's doing, and `reset` would move that branch's tip.
       const symbolic = yield* git(['symbolic-ref', '-q', 'HEAD'])
@@ -228,21 +238,21 @@ export function restoreAfterReview(options: {
       // `reset` below clears the merge state.
       if (branch !== '') {
         const detached = yield* git(['update-ref', '--no-deref', 'HEAD', head.success.trim()])
-        if (Result.isFailure(detached)) return { failed: `git update-ref refused it: ${detached.failure.detail}` }
+        if (Result.isFailure(detached)) return refusedBy('git update-ref', detached.failure)
       }
       const reset = yield* git(['reset', '--mixed', onSha])
-      if (Result.isFailure(reset)) return { failed: `git reset refused it: ${reset.failure.detail}` }
+      if (Result.isFailure(reset)) return refusedBy('git reset', reset.failure)
       const checkout = yield* git(['checkout', '--', '.'])
-      if (Result.isFailure(checkout)) return { failed: `git checkout refused it: ${checkout.failure.detail}` }
+      if (Result.isFailure(checkout)) return refusedBy('git checkout', checkout.failure)
       // `-ff`: a single `-f` skips a nested repository and exits 0.
       // `-e` takes a gitignore pattern, so a path with `[`, `*`, `?` or `\` in it
       // would name some other file, or none: escape it to the one literal path.
       const literal = plantAt.replace(/[\\*?[\] ]/g, '\\$&')
       const cleaned = yield* git(['clean', '-ffd', '-e', `/${literal}`])
-      if (Result.isFailure(cleaned)) return { failed: `git clean refused it: ${cleaned.failure.detail}` }
+      if (Result.isFailure(cleaned)) return refusedBy('git clean', cleaned.failure)
       // A command that exited 0 has not shown the tree is clean: ask again.
       const after = yield* git(STATUS)
-      if (Result.isFailure(after)) return { failed: `git status refused it: ${after.failure.detail}` }
+      if (Result.isFailure(after)) return refusedBy('git status', after.failure)
       if (!onlyThePlantedFileIsDirty(after.success, plantAt)) {
         return {
           failed: `the worktree is still dirty after the restore: ${statusLines(after.success).slice(0, 10).join(', ')}`,
@@ -265,7 +275,7 @@ export function restoreAfterReview(options: {
 export function resetToHead(options: {
   git: GitHere
   plantAt: string
-}): Effect.Effect<{ readonly head: string } | { readonly failed: string }> {
+}): Effect.Effect<{ readonly head: string } | { readonly failed: string; readonly failure?: PortFailure }> {
   const { git } = options
   const plantAt = posix.normalize(options.plantAt)
   return Effect.gen(function* () {
@@ -273,21 +283,21 @@ export function resetToHead(options: {
     // staged the planted env file, which `HEAD` lacks, and `--hard` deletes a staged file. Mixed unstages it
     // and leaves it on disk; the checkout puts every tracked file back, and the clean takes the rest.
     const reset = yield* git(['reset', '--mixed', 'HEAD'])
-    if (Result.isFailure(reset)) return { failed: `git reset refused it: ${reset.failure.detail}` }
+    if (Result.isFailure(reset)) return refusedBy('git reset', reset.failure)
     const checkout = yield* git(['checkout', '--', '.'])
-    if (Result.isFailure(checkout)) return { failed: `git checkout refused it: ${checkout.failure.detail}` }
+    if (Result.isFailure(checkout)) return refusedBy('git checkout', checkout.failure)
     // `-ff` and the escape are `restoreAfterReview`'s, for the same two reasons.
     const literal = plantAt.replace(/[\\*?[\] ]/g, '\\$&')
     const cleaned = yield* git(['clean', '-ffd', '-e', `/${literal}`])
-    if (Result.isFailure(cleaned)) return { failed: `git clean refused it: ${cleaned.failure.detail}` }
+    if (Result.isFailure(cleaned)) return refusedBy('git clean', cleaned.failure)
     const head = yield* git(['rev-parse', 'HEAD'])
-    if (Result.isFailure(head)) return { failed: `git rev-parse refused it: ${head.failure.detail}` }
+    if (Result.isFailure(head)) return refusedBy('git rev-parse', head.failure)
     // The worktree is cut detached. A branch a reviewer left checked out is not the attempt's to advance, and the
     // reset kept it attached. Whether HEAD is symbolic is not read: `symbolic-ref -q` answers a failure both for
     // a detached HEAD and for a command that did not answer, and a failed read is not an absence. Detach where
     // HEAD already is, always: with `--no-deref` it writes the same sha to a HEAD that is already detached (#1599).
     const detached = yield* git(['update-ref', '--no-deref', 'HEAD', head.success.trim()])
-    if (Result.isFailure(detached)) return { failed: `git update-ref refused it: ${detached.failure.detail}` }
+    if (Result.isFailure(detached)) return refusedBy('git update-ref', detached.failure)
     return { head: head.success.trim() }
   })
 }

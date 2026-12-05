@@ -391,6 +391,9 @@ function runSteps(
             continue
           }
           if (!read.found) {
+            // `count = 0` is how a script says "this is not on the page".
+            if (step.op === 'count =' && Number(step.expected) === 0)
+              return { status: 'passed', message: `nothing found: ${read.reason}` }
             last = fail(`not found: ${read.reason}`)
             continue
           }
@@ -416,8 +419,15 @@ function runSteps(
             }
             const text = norm(el.success.text)
             const value = norm(read.value)
+            // Provenance sets whitespace aside on both sides (the model cannot see where a space falls
+            // between inline pieces). Split before stripping, so a list keeps its parts; an empty part
+            // is never found.
+            const strip = (t: string) => t.replace(/\s+/g, '')
+            const bare = strip(text)
+            const parts = value.split(', ').map(strip)
             const inElement =
-              partsInOrder(text, value.split(', ')) || (el.success.href !== '' && el.success.href === value)
+              (parts.every((p) => p !== '') && partsInOrder(bare, parts)) ||
+              (el.success.href !== '' && el.success.href === value)
             if (!inElement) {
               last = failReading(
                 `provenance: "${read.value}" is not in ${read.ref}'s text "${text.slice(0, 200)}"`,

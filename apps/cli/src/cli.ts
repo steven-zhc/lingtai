@@ -18,6 +18,7 @@ import { applyNoColor, heading, printJson, printJsonError, stripColour, symbol }
 import { parseRestartArgs, type RestartArgs } from './restart.ts'
 import { createSteps } from './steps.ts'
 import { refusal, renderVerdict, VERBS, verdictJson, type Answered } from './verdict.ts'
+import type { VerifyOptions } from './verify.ts'
 import { versionFacts, versionLine } from './version.ts'
 import { addOptions, flagsOf, initOptions, valuelessFlag } from './wizard-options.ts'
 
@@ -644,9 +645,15 @@ export interface Runners {
   upgrade: (request: UpgradeRequest) => Effect.Effect<number, unknown>
   rollback: (request: RollbackRequest) => Effect.Effect<number, unknown>
   uninstall: (request: UninstallRequest) => Effect.Effect<number, unknown>
+  verify: (options: VerifyOptions) => Effect.Effect<number, unknown>
 }
 
 const liveRunners: Runners = {
+  verify: (options) =>
+    Effect.gen(function* () {
+      const { verifyRun } = yield* lift(() => import('./verify.ts'))
+      return yield* verifyRun(options)
+    }),
   run: (request) =>
     Effect.gen(function* () {
       const { run: runAttempt } = yield* lift(() => import('./run.ts'))
@@ -1560,7 +1567,7 @@ const verifyRunCommand = Command.make(
     base: Flag.String('base').pipe(Flag.optional),
     env: Flag.String('env').pipe(Flag.optional),
     project: Flag.String('project').pipe(Flag.optional),
-    keep: Flag.Boolean('keep'),
+    keep: Flag.Boolean('keep').pipe(Flag.withDefault(false)),
     seed: Flag.String('seed').pipe(Flag.optional),
     out: Flag.String('out').pipe(Flag.optional),
     noColor,
@@ -1568,8 +1575,7 @@ const verifyRunCommand = Command.make(
   (args) =>
     daemonHandler(args, () =>
       Effect.gen(function* () {
-        const { verifyRun } = yield* lift(() => import('./verify.ts'))
-        return yield* verifyRun({
+        return yield* runners.verify({
           script: args.script,
           base: args.base._tag === 'Some' ? args.base.value : null,
           env: args.env._tag === 'Some' ? args.env.value : null,

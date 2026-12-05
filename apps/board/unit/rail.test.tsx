@@ -47,9 +47,9 @@ import { describe, expect, it } from 'vitest'
 
 import { landedCount } from '../src/app/footer.tsx'
 import { Card, LandedRow } from '../src/app/page.tsx'
-import { Rail } from '../src/app/rail.tsx'
+import { Rail, segTitle } from '../src/app/rail.tsx'
 import { LANDED_OPEN, WAITING_RAILS, railCandidates, toCard } from '../src/lib/board.ts'
-import { progressOf, spentOf, type AttemptProgress } from '../src/lib/progress.ts'
+import { progressOf, spentOf, type AttemptProgress, type StepProgress } from '../src/lib/progress.ts'
 import { planOf, type PlanView } from '../src/lib/queued.ts'
 import { emptyBill, grantedOf, type Bill } from '../src/lib/spend.ts'
 
@@ -1405,5 +1405,32 @@ describe('a judge at proposed whose reason did not come up', () => {
     expect(title).toContain('findings')
     expect(title).not.toContain("Lingtai's bug")
     expect(title).not.toContain('Lingtai&#x27;s bug')
+  })
+})
+
+describe('segTitle on an asked step (#1572)', () => {
+  const seg = (step: Step, actions: StepProgress['actions'], planned: string[] = []): StepProgress =>
+    ({ step, planned, state: 'asked', actions }) as StepProgress
+
+  it('says a proposed step is held for you, with its question', () => {
+    const p = seg('proposed', [{ name: 'conductor:judge', state: 'asked', question: 'approve?' }], ['judge-x'])
+    expect(segTitle(p)).toBe('proposed: held for you — approve?')
+  })
+  it('says the same at merge for conductor:unfixed', () => {
+    const p = seg('merge', [{ name: 'conductor:unfixed', state: 'asked', question: 'unfixed findings' }])
+    expect(segTitle(p)).toBe('merge: held for you — unfixed findings')
+  })
+  it('clips a long question to 120 characters', () => {
+    const p = seg('proposed', [{ name: 'a', state: 'asked', question: 'q'.repeat(300) }])
+    expect(segTitle(p)).toBe(`proposed: held for you — ${'q'.repeat(119)}…`)
+  })
+  it('says only held for you when no question is on hand', () => {
+    expect(segTitle(seg('proposed', [{ name: 'a', state: 'asked' }]))).toBe('proposed: held for you')
+  })
+  it('keeps the agent sentence at design and implement', () => {
+    for (const step of ['design', 'implement'] as const) {
+      const t = segTitle(seg(step, [{ name: 'agent', state: 'asked', question: 'which base?' }], ['agent']))
+      expect(t).toContain('its agent stopped and asked something (0058 §3c)')
+    }
   })
 })

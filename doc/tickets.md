@@ -89,7 +89,7 @@ The smaller the ticket, the less it needs: a typo is a title and one line of *Do
 - Tickets that change the same files are ordered with *blocked by*
 - It has a kind label, and `lingtai:hold` if it is not ready
 
-Set *blocked by* in GitHub or with `lingtai ticket new --blocked-by`. `lingtai:hold` holds a ticket only once your recipe's `source.exclude` lists it; a new recipe excludes no label.
+Set *blocked by* in GitHub or with `lingtai ticket new --blocked-by`. `lingtai:hold` keeps the agent off a ticket on every project, whatever the recipe says; `source.exclude` adds your own labels on top of it.
 
 ## Best practice
 

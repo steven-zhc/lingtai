@@ -59,6 +59,8 @@ describe('waitWords', () => {
       action: 'approve',
       why: 'every step passed on this diff; approving merges what this run produced',
     })
+    const finding = { severity: 'minor', file: 'x.ts', line: 1, claim: 'c', failureScenario: 's' } as const
+    expect(waitWords(injected, { branch: '', base: '', findings: [finding] }).diagnosis?.recommendation).toBeNull()
   })
 
   it('names a held pass in one sentence, short name included', () => {
@@ -158,17 +160,34 @@ describe('waitWords', () => {
     expect(cols.diagnosis?.done).toContain('No agent was bought')
   })
 
-  it('recommends approve on a ProposedEscalated/ReviewEmpty carrying no findings', () => {
+  it('recommends nothing on a ProposedEscalated/ReviewEmpty, since a review that refused did not pass (#1691)', () => {
     const reason: WaitReason = {
       _tag: 'ProposedEscalated',
       run: { runId: 'pass-1' },
       proposal: { _tag: 'ReviewEmpty', said: '', findings: [] },
       because: { _tag: 'NotAsked' },
     }
-    expect(waitWords(reason, { branch: 'agent/1', base: 'main', findings: [] }).diagnosis?.recommendation).toEqual({
-      action: 'approve',
-      why: 'every step passed on this diff; approving merges what this run produced',
-    })
+    expect(waitWords(reason, { branch: 'agent/1', base: 'main', findings: [] }).diagnosis?.recommendation).toBeNull()
+  })
+
+  it('recommends nothing on a ReviewEmpty whose review action threw (#1691)', () => {
+    const reason: WaitReason = {
+      _tag: 'ProposedEscalated',
+      run: { runId: 'pass-1' },
+      proposal: { _tag: 'ReviewEmpty', said: 'the review action threw: worktree restore failed', findings: [] },
+      because: { _tag: 'NotAsked' },
+    }
+    expect(waitWords(reason, { branch: 'agent/1', base: 'main', findings: [] }).diagnosis?.recommendation).toBeNull()
+  })
+
+  it('recommends nothing on a ProposedEscalated/ReviewFindings with no findings (#1691)', () => {
+    const reason: WaitReason = {
+      _tag: 'ProposedEscalated',
+      run: { runId: 'pass-1' },
+      proposal: { _tag: 'ReviewFindings', findings: [] },
+      because: { _tag: 'NotAsked' },
+    }
+    expect(waitWords(reason, { branch: 'agent/1', base: 'main', findings: [] }).diagnosis?.recommendation).toBeNull()
   })
 
   it('composes the step prefix for CheckRefused, with needs acknowledgement', () => {
@@ -310,5 +329,45 @@ describe('unavailableText (#1447)', () => {
     })
     expect(text).toContain('the round a person granted is used')
     expect(text).not.toContain('is spent')
+  })
+
+  describe('EnvironmentFailed', () => {
+    const words = (extra: Record<string, unknown>) =>
+      waitWords({
+        _tag: 'ProposedEscalated',
+        run: { runId: 'pass-1' },
+        proposal: { _tag: 'EnvironmentFailed', from: 'review', said: 'the review action could not go on', ...extra },
+        because: { _tag: 'NotAsked' },
+      } as unknown as WaitReason)
+
+    it('says environment failure with the port words, retries and repair', () => {
+      const w = words({ detail: 'gh: not logged in', retries: 3, repair: 'gh auth login' })
+      expect(w.line).toBe(
+        'environment failure at the `review` step: gh: not logged in (after 3 retries). Repair: `gh auth login`',
+      )
+      expect(w.line).not.toContain('refused')
+      expect(w.diagnosis?.recommendation).toBeNull()
+    })
+
+    it('reads said alone', () => {
+      const w = words({ from: 'build', said: 'the dev server did not answer' })
+      expect(w.line).toBe('environment failure at the `build` step: the dev server did not answer')
+      expect(w.line).not.toContain('refused')
+      expect(w.diagnosis?.recommendation).toBeNull()
+    })
+
+    it('prints no retries at 0 and no repair when null', () => {
+      const w = words({ detail: 'boom', retries: 0, repair: null })
+      expect(w.line).toBe('environment failure at the `review` step: boom')
+      expect(w.line).not.toContain('refused')
+      expect(w.diagnosis?.recommendation).toBeNull()
+    })
+
+    it('falls back to said when detail is empty', () => {
+      const w = words({ detail: '  ', said: 'it broke' })
+      expect(w.line).toBe('environment failure at the `review` step: it broke')
+      expect(w.line).not.toContain('refused')
+      expect(w.diagnosis?.recommendation).toBeNull()
+    })
   })
 })

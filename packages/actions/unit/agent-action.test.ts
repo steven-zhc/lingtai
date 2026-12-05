@@ -1908,7 +1908,8 @@ describe('RunSpent, on every branch (#494)', () => {
         emit: (e) => void events.push(e),
       })
 
-      expect(result.failedAt).toBe('review')
+      expect(result.failedAt).toBeNull()
+      expect(result.didNotFinishAt).toMatchObject({ action: 'review' })
       expect(runSpentEvents(events)).toHaveLength(0)
     })
   })
@@ -2348,6 +2349,39 @@ describe('the worktree after a review (#587)', () => {
     expect(result.evidence).toMatch(/could not be restored.*index\.lock exists$/)
   })
 
+  it("copies the restore's failure onto the result and keeps the verdict (#1690)", async () => {
+    const failure = { kind: 'lasting' as const, retries: 0, row: 'the token was revoked', repair: 'gh auth login' }
+    const { action } = withRestore(
+      async () => ({ failed: 'index.lock exists', failure }),
+      reviewer(outcome({ text: '{"findings":[]}' })),
+    )
+    const kept = await action.run(context)
+    expect(kept.verdict).toBe('passed')
+    expect(kept.restoreFailure).toEqual(failure)
+
+    const crashed = await withRestore(async () => ({ failed: 'index.lock exists', failure }), throwing).action.run(
+      context,
+    )
+    expect(crashed.verdict).toBe('did-not-finish')
+    expect(crashed.restoreFailure).toEqual(failure)
+
+    const bare = await withRestore(async () => ({ failed: 'index.lock exists' }), throwing).action.run(context)
+    expect('restoreFailure' in bare).toBe(false)
+  })
+
+  it('classifies a restore that threw, when the error carries the fields (#1690)', async () => {
+    const failure = { kind: 'lasting' as const, retries: 0, row: 'git is missing', repair: 'install git' }
+    const { action } = withRestore(
+      async () => {
+        throw Object.assign(new Error('spawn git ENOENT'), failure)
+      },
+      reviewer(outcome({ text: '{"findings":[]}' })),
+    )
+    const result = await action.run(context)
+    expect(result.verdict).toBe('passed')
+    expect(result.restoreFailure).toEqual(failure)
+  })
+
   it('keeps a refusal and its finding when the restore fails (#1599)', async () => {
     const refusing = outcome({ text: JSON.stringify({ findings: [finding()] }) })
     const plain = await actionWith(refusing).run(context)
@@ -2361,9 +2395,27 @@ describe('the worktree after a review (#587)', () => {
     expect(result.evidence).toMatch(/could not be restored.*index\.lock exists$/)
   })
 
-  it('throws when the restore fails and the review had thrown too, naming both failures', async () => {
+  it('answers a crash that carries restoreFailed when the restore fails and the review had thrown too (#1585)', async () => {
     const both = withRestore(async () => ({ failed: 'index.lock exists' }), throwing)
-    await expect(both.action.run(context)).rejects.toThrow(/index\.lock exists.*the runtime fell over/)
+    const result = await both.action.run(context)
+
+    // Not a bare throw: a throw carries no `restoreFailed`, so the conductor would redo the review from a
+    // head that is the reviewer's own commit and record its pass against the commit it never read.
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.interrupted).toBe('crash')
+    expect(result.restoreFailed).toMatch(/could not be restored.*index\.lock exists/)
+    expect(result.evidence).toMatch(/index\.lock exists.*the runtime fell over/)
+  })
+
+  it('answers a crash that carries restoreFailed when the restore itself throws (#1585)', async () => {
+    const { action } = withRestore(async () => {
+      throw new Error('git went away')
+    }, throwing)
+    const result = await action.run(context)
+
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.interrupted).toBe('crash')
+    expect(result.restoreFailed).toMatch(/could not be restored.*git went away/)
   })
 
   it('does not restore when there was nothing to review', async () => {

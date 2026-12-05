@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { rerunId, type Action, type ActionContext, type ActionFinding, type ActionResult } from '@lingtai/actions'
-import { STEPS, type ImplementOutcome, type Step } from '@lingtai/domain'
+import { BOUNDS, STEPS, type ImplementOutcome, type PortFailure, type Step } from '@lingtai/domain'
 import { StepMap, type StepAction } from '@lingtai/recipe'
 /**
  * The pass, read against the decision rather than against a diff.
@@ -2120,7 +2120,8 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
   /** #1599: a review that kept its verdict through a failed restore leaves a tree the next step must not stand in. */
   describe('after a review whose worktree restore failed (#1599)', () => {
     const walk = async (
-      resetToHead: () => Promise<{ head: string } | { failed: string }>,
+      resetToHead: () => Promise<{ head: string } | { failed: string; failure?: PortFailure }>,
+      restoreFailure?: PortFailure,
     ): Promise<{ order: string[]; result: Awaited<ReturnType<typeof runAttempt>> }> => {
       const order: string[] = []
       const { bodies } = watching()
@@ -2150,6 +2151,7 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
                 },
               ],
               restoreFailed: 'the worktree could not be restored to abc1234 after the review: index.lock exists',
+              ...(restoreFailure === undefined ? {} : { restoreFailure }),
             }),
           ]
         return actions.length > 0 ? [canned('check', PASSED)] : []
@@ -2186,6 +2188,81 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
           because: 'worktree-not-restored',
           detail: expect.stringMatching(/index\.lock exists.*git reset refused it/),
         },
+      })
+    })
+
+    describe('a tree that cannot be put back for a lasting reason (#1690)', () => {
+      const lasting: PortFailure = {
+        kind: 'lasting',
+        retries: 0,
+        row: 'the token was revoked',
+        repair: 'gh auth login',
+      }
+      const waitsOnTheEnvironment = (result: Awaited<ReturnType<typeof runAttempt>>) =>
+        expect(result.end).toMatchObject({
+          _tag: 'WaitOnPerson',
+          reason: {
+            _tag: 'ProposedEscalated',
+            proposal: {
+              _tag: 'EnvironmentFailed',
+              from: 'implement',
+              said: expect.stringContaining('the token was revoked'),
+              detail: expect.stringMatching(/index\.lock exists.*git reset refused it/),
+              retries: expect.any(Number),
+              repair: 'gh auth login',
+            },
+            because: { _tag: 'NotAsked' },
+          },
+        })
+
+      it('waits as EnvironmentFailed when the restore failed lastingly', async () => {
+        const { result } = await walk(async () => ({ failed: 'git reset refused it' }), lasting)
+        waitsOnTheEnvironment(result)
+      })
+
+      it('waits as EnvironmentFailed when the restore is unknown after its retry', async () => {
+        const { result } = await walk(async () => ({ failed: 'git reset refused it' }), {
+          ...lasting,
+          kind: 'unknown',
+          retries: 1,
+        })
+        waitsOnTheEnvironment(result)
+      })
+
+      it("uses the reset's failure when the restore carried none", async () => {
+        const { result } = await walk(async () => ({ failed: 'git reset refused it', failure: lasting }))
+        waitsOnTheEnvironment(result)
+      })
+
+      it("prefers the restore's failure over the reset's", async () => {
+        const { result } = await walk(
+          async () => ({
+            failed: 'git reset refused it',
+            failure: { ...lasting, row: 'something else', repair: 'other' },
+          }),
+          lasting,
+        )
+        waitsOnTheEnvironment(result)
+      })
+
+      it("uses the reset's lasting failure when the restore's is a spent transient one", async () => {
+        const { result } = await walk(async () => ({ failed: 'git reset refused it', failure: lasting }), {
+          ...lasting,
+          kind: 'transient',
+          retries: 3,
+        })
+        waitsOnTheEnvironment(result)
+      })
+
+      it('stays a crash when the failure is a spent transient one, or carries no fields', async () => {
+        const spent = await walk(async () => ({ failed: 'git reset refused it' }), {
+          ...lasting,
+          kind: 'transient',
+          retries: 3,
+        })
+        expect(spent.result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed' } })
+        const plain = await walk(async () => ({ failed: 'git reset refused it' }))
+        expect(plain.result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed' } })
       })
     })
 
@@ -3325,6 +3402,134 @@ describe('a run a transient API error cut off is run again in place (#1201)', ()
 
     expect(seen.filter((e) => e.type === 'StepRedone')).toHaveLength(3)
     expect(result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed', cause: 'crash' } })
+  })
+
+  /** Each step's action yields what the real one does, so the result the catch makes is read by the real cell. */
+  const YIELDS_AT = {
+    prepared: 'worktree',
+    implement: 'commit',
+    build: 'verdict',
+    review: 'verdict',
+    merge: 'merge',
+  } as const
+
+  /** Every action at `at` throws `error` (#1585); every other step is the watching default. */
+  const throwingAt = (at: keyof typeof YIELDS_AT, error: Error = new Error('port died')) => {
+    const { actionsAt: base } = watchingActions()
+    const actionsAt: AttemptOptions['actionsAt'] = (step, actions) =>
+      step === at
+        ? [
+            {
+              name: `the ${at} action`,
+              kind: 'run',
+              yields: YIELDS_AT[at],
+              run: async () => {
+                throw error
+              },
+            },
+          ]
+        : base(step, actions)
+    return actionsAt
+  }
+
+  /** What a spent port loop throws (#1595): the failure's four fields on the error. */
+  const portError = (kind: 'transient' | 'lasting' | 'unknown', retries: number, repair: string | null) =>
+    Object.assign(new Error('HTTP 401'), { kind, row: null, repair, retries })
+
+  it('redoes a review whose action always throws up to stepRedos, then reaches a person, with no fix round (#1585)', async () => {
+    const { bodies } = watching()
+    const { emit, seen } = events()
+
+    const result = await walkOnTestClock({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: throwingAt('review'),
+    })
+
+    const redone = seen.filter((e) => e.type === 'StepRedone')
+    expect(redone).toHaveLength(BOUNDS.stepRedos)
+    expect(redone.every((e) => (e.data as { step?: string }).step === 'review')).toBe(true)
+    expect(result.end).toMatchObject({
+      _tag: 'WaitOnPerson',
+      reason: { _tag: 'AgentCrashed', step: 'review', cause: 'crash' },
+    })
+    // No refusal, so no fix round was bought: `implement` ran once, the first time, and never again.
+    const implementStarts = seen.filter(
+      (e) => e.type === 'StepStarted' && (e.data as { step?: string }).step === 'implement',
+    )
+    expect(implementStarts).toHaveLength(1)
+  })
+
+  it('a build action that throws is AgentCrashed at build, never a red build (#1585)', async () => {
+    const { bodies } = watching()
+    const { emit, seen } = events()
+
+    const result = await walkOnTestClock({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: throwingAt('build'),
+    })
+
+    expect(result.end).toMatchObject({
+      _tag: 'WaitOnPerson',
+      reason: { _tag: 'AgentCrashed', step: 'build', cause: 'crash' },
+    })
+    expect(seen.some((e) => e.type === 'StepRedone')).toBe(false)
+  })
+
+  describe.each(['prepared', 'implement', 'review', 'merge'] as const)('a port failure thrown at %s (#1689)', (at) => {
+    it.each([
+      ['lasting', portError('lasting', 0, 'gh auth login')],
+      ['unknown after its retry', portError('unknown', 1, null)],
+    ])('%s ends the step as EnvironmentFailed, redone nowhere', async (_name, error) => {
+      const { bodies } = watching()
+      const { emit, seen } = events()
+
+      const result = await walkOnTestClock({
+        recipe: recipeWith({}),
+        context,
+        emit,
+        bodies,
+        actionsAt: throwingAt(at, error),
+      })
+
+      expect(result.end).toMatchObject({
+        _tag: 'WaitOnPerson',
+        reason: {
+          _tag: 'ProposedEscalated',
+          proposal: {
+            _tag: 'EnvironmentFailed',
+            from: at,
+            detail: 'HTTP 401',
+            retries: (error as { retries: number }).retries,
+          },
+        },
+      })
+      expect(seen.some((e) => e.type === 'StepRedone')).toBe(false)
+    })
+  })
+
+  it('a transient port failure with its retries spent stays a crash, redone in place (#1689, 0108 §24)', async () => {
+    const { bodies } = watching()
+    const { emit, seen } = events()
+
+    const result = await walkOnTestClock({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: throwingAt('review', portError('transient', 3, null)),
+    })
+
+    expect(seen.filter((e) => e.type === 'StepRedone')).toHaveLength(BOUNDS.stepRedos)
+    expect(result.end).toMatchObject({
+      _tag: 'WaitOnPerson',
+      reason: { _tag: 'AgentCrashed', step: 'review', cause: 'crash' },
+    })
   })
 
   /** Agent steps that crash with each detail in turn (per step), then pass. */

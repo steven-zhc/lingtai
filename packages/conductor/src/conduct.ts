@@ -255,8 +255,8 @@ import { verifyOf } from '@lingtai/recipe/settings'
 import {
   mirrorPathFor,
   mirrorWrite,
-  retryUnreachable,
-  type RepoFailed,
+  pushSettled,
+  staleLeaseSettled,
   worktreePath,
   type TokenSource,
   type Worktree,
@@ -2547,24 +2547,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as ScriptCheck
           return scriptCheckOf(where.path, listed.success.split('\n'))
         })
-      /**
-       * `retry` is the waits for a command that may not reach origin (#1029): the same single
-       * run, with `retryUnreachable` inside it.
-       */
-      const gitAskedEffect = (
-        args: string[],
-        retry?: readonly Duration.Input[],
-        recover?: (err: RepoFailed) => Effect.Effect<string, RepoFailed>,
-      ) => {
-        // `recover` runs inside each try, so what it reads is retried with the command.
-        const once = recover
-          ? Effect.gen(function* () {
-              const r = yield* Effect.result(gitHere(args))
-              return Result.isSuccess(r) ? r.success : yield* recover(r.failure)
-            })
-          : gitHere(args)
-        return Effect.result(retry ? retryUnreachable(once, retry) : once)
-      }
+      const gitAskedEffect = (args: string[]) => Effect.result(gitHere(args))
       /**
        * …for a command that writes the mirror's refs or worktree metadata,
        * which a worktree shares with it: one at a time per mirror, for that
@@ -3181,39 +3164,24 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             // applied leaves the next try's lease stale, so — as `landNow` does — a stale lease
             // is settled by asking origin what it holds. One command moves two refs and is not
             // atomic, so neither is inferred from the other: both must be where this push put them.
-            const pushed = yield* gitAskedEffect(
-              [
-                'push',
-                `--force-with-lease=refs/heads/${branch}:${lease ?? ''}`,
-                'origin',
-                'HEAD:refs/heads/' + branch,
-                `+HEAD:refs/heads/${arm}`,
-              ],
-              options.unreachableWaits ?? UNREACHABLE_WAITS,
-              (err) =>
-                /stale info/i.test(err.stderr ?? err.detail)
-                  ? Effect.gen(function* () {
-                      const listed = yield* Effect.result(
-                        gitHere(['ls-remote', 'origin', `refs/heads/${branch}`, `refs/heads/${arm}`]),
-                      )
-                      if (Result.isFailure(listed))
-                        return yield* Effect.fail(
-                          classify({ platform: 'git', text: listed.failure.stderr ?? listed.failure.detail })?.kind ===
-                            'unreachable'
-                            ? listed.failure
-                            : err,
-                        )
-                      const held = new Map(
-                        listed.success
-                          .split('\n')
-                          .map((line) => line.split(/\s+/))
-                          .map(([sha, ref]) => [ref, sha] as const),
-                      )
-                      return held.get(`refs/heads/${branch}`) === head && held.get(`refs/heads/${arm}`) === head
-                        ? ''
-                        : yield* Effect.fail(err)
-                    })
-                  : Effect.fail(err),
+            // `settle` runs inside each try, so what it reads is retried with the command.
+            const pushed = yield* Effect.result(
+              pushSettled(
+                Effect.suspend(() =>
+                  gitHere([
+                    'push',
+                    `--force-with-lease=refs/heads/${branch}:${lease ?? ''}`,
+                    'origin',
+                    'HEAD:refs/heads/' + branch,
+                    `+HEAD:refs/heads/${arm}`,
+                  ]),
+                ),
+                staleLeaseSettled(gitHere, [
+                  [`refs/heads/${branch}`, head],
+                  [`refs/heads/${arm}`, head],
+                ]),
+                options.unreachableWaits ?? UNREACHABLE_WAITS,
+              ),
             )
             if (Result.isFailure(pushed)) {
               // **One exit code for two refspecs, so a failure is asked which**
@@ -3221,9 +3189,12 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               // rejects the leased `agent/<n>`, and exits non-zero with the commits
               // on origin. Forced and at the same head, this second push is a no-op
               // where the arm already went and fails again where the transport broke.
-              const armAlone = yield* gitAskedEffect(
-                ['push', 'origin', `+HEAD:refs/heads/${arm}`],
-                options.unreachableWaits ?? UNREACHABLE_WAITS,
+              const armAlone = yield* Effect.result(
+                pushSettled(
+                  Effect.suspend(() => gitHere(['push', 'origin', `+HEAD:refs/heads/${arm}`])),
+                  Effect.fail,
+                  options.unreachableWaits ?? UNREACHABLE_WAITS,
+                ),
               )
               if (Result.isSuccess(armAlone)) {
                 runLog.note(
@@ -4138,28 +4109,19 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // A lease that no longer matches may mean a push whose reply was lost landed after all:
           // if origin already holds the sha being landed, the push is done. The check is part of
           // each try, so a failed read is another try rather than an early exit.
-          const pushed = yield* gitAskedEffect(
-            [
-              'push',
-              `--force-with-lease=refs/heads/${branch}:${lease ?? ''}`,
-              'origin',
-              `${on.onSha}:refs/heads/${branch}`,
-            ],
-            options.unreachableWaits ?? UNREACHABLE_WAITS,
-            (err) =>
-              /stale info/i.test(err.stderr ?? err.detail)
-                ? Effect.gen(function* () {
-                    const listed = yield* Effect.result(gitHere(['ls-remote', 'origin', `refs/heads/${branch}`]))
-                    if (Result.isFailure(listed))
-                      return yield* Effect.fail(
-                        classify({ platform: 'git', text: listed.failure.stderr ?? listed.failure.detail })?.kind ===
-                          'unreachable'
-                          ? listed.failure
-                          : err,
-                      )
-                    return listed.success.split(/\s/)[0] === on.onSha ? '' : yield* Effect.fail(err)
-                  })
-                : Effect.fail(err),
+          const pushed = yield* Effect.result(
+            pushSettled(
+              Effect.suspend(() =>
+                gitHere([
+                  'push',
+                  `--force-with-lease=refs/heads/${branch}:${lease ?? ''}`,
+                  'origin',
+                  `${on.onSha}:refs/heads/${branch}`,
+                ]),
+              ),
+              staleLeaseSettled(gitHere, [[`refs/heads/${branch}`, on.onSha]]),
+              options.unreachableWaits ?? UNREACHABLE_WAITS,
+            ),
           )
           if (Result.isFailure(pushed)) {
             const said = classify({ platform: 'git', text: pushed.failure.stderr ?? pushed.failure.detail })?.kind

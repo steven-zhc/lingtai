@@ -31,6 +31,7 @@ import {
   type SetupReader,
   type SetupTarget,
   SetupWriteError,
+  triageNote,
 } from '@lingtai/setup'
 import { Effect } from 'effect'
 
@@ -210,12 +211,23 @@ export function recipeIsNew(project: string, ports: { home?: string } = {}) {
 export function previewOf(
   form: SetupForm,
   ports: { home?: string } = {},
-): Effect.Effect<{ text: string } | { refused: string }, never> {
+): Effect.Effect<{ text: string; notes: string[] } | { refused: string }, never> {
   const refused = refusalOf(form)
   if (refused !== null) return Effect.succeed({ refused })
-  return answersFor(form, ports).pipe(
-    Effect.flatMap((answers) => previewSetup(ports, answers)),
-    Effect.match({ onSuccess: (text) => ({ text }), onFailure: (err) => ({ refused: err.message }) }),
+  return draftRecipe(form.project, ports.home === undefined ? {} : { home: ports.home }).pipe(
+    Effect.mapError((err) => new SetupWriteError(`could not read the recipe: ${reasonOf(err)}`)),
+    Effect.flatMap((draft) => {
+      const claim = draft.get(['steps', 'claim'])
+      const rewrite = draft.text() !== null
+      return previewSetup(ports, setupAnswers(form, rewrite, Array.isArray(claim) ? claim : null)).pipe(
+        // Why the file carries no `triage:`, said beside it (#1684): the block's absence alone explains nothing.
+        Effect.map((text) => {
+          const note = triageNote(form, rewrite)
+          return { text, notes: note === null ? [] : [note] }
+        }),
+      )
+    }),
+    Effect.match({ onSuccess: (done) => done, onFailure: (err) => ({ refused: err.message }) }),
   )
 }
 

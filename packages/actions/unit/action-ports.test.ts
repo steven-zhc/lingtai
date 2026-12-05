@@ -6,6 +6,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 
+import type { PortFailure } from '@lingtai/domain'
 import { context, ROOT_CONTEXT, type Context, type ContextManager } from '@opentelemetry/api'
 import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -62,7 +63,7 @@ describe('promiseAction and fromPromiseAction', () => {
     expect(calls).toBe(1)
   })
 
-  it('turns a hand-written action that throws synchronously into a failed verdict', async () => {
+  it('turns a hand-written action that throws synchronously into a did-not-finish crash', async () => {
     const fake: Action = {
       name: 'sync',
       kind: 'run',
@@ -72,12 +73,56 @@ describe('promiseAction and fromPromiseAction', () => {
       },
     }
     const result = await runActionPipeline({ step: 'build', actions: [fake], context: ctx, emit: () => {} })
-    expect(result.results[0]).toMatchObject({ verdict: 'failed', evidence: 'the sync action threw: sync boom' })
+    expect(result.results[0]).toMatchObject({
+      verdict: 'did-not-finish',
+      interrupted: 'crash',
+      evidence: 'the sync action threw: sync boom',
+    })
+  })
+})
+
+describe('a thrown port failure (#1689)', () => {
+  const throwing = (error: Error): Action => ({
+    name: 'ported',
+    kind: 'run',
+    yields: 'verdict',
+    run: async () => {
+      throw error
+    },
+  })
+  const failure = (kind: string, retries: number, repair: string | null) =>
+    Object.assign(new Error('HTTP 401'), { kind, row: null, repair, retries })
+  const resultOf = async (error: Error) =>
+    (await runActionPipeline({ step: 'review', actions: [throwing(error)], context: ctx, emit: () => {} })).results[0]
+
+  it.each([
+    ['lasting', failure('lasting', 0, 'gh auth login'), 0, 'gh auth login'],
+    ['unknown after its retry', failure('unknown', 1, null), 1, null],
+  ])('%s is failed with the environment, its words, retries and repair', async (_name, error, retries, repair) => {
+    expect(await resultOf(error)).toMatchObject({
+      verdict: 'failed',
+      evidence: 'the ported action threw: HTTP 401',
+      environment: {
+        said: 'the ported action could not go on: HTTP 401',
+        detail: 'HTTP 401',
+        retries,
+        repair,
+      },
+    })
+  })
+
+  it.each([
+    ['unknown never retried', failure('unknown', 0, null)],
+    ['transient', failure('transient', 3, null)],
+    ['a plain error', new Error('HTTP 401')],
+  ])('%s stays a crash', async (_name, error) => {
+    expect(await resultOf(error)).toMatchObject({ verdict: 'did-not-finish', interrupted: 'crash' })
+    expect(await resultOf(error)).not.toHaveProperty('environment')
   })
 })
 
 describe('runActionPipeline', () => {
-  it('turns a rejecting dep into a failed verdict and skips what follows', async () => {
+  it('turns a rejecting dep into a did-not-finish crash and skips what follows', async () => {
     const deps: WorktreeActionDeps = { cut: () => Promise.reject(new Error('boom')) }
     const after: Action = { name: 'after', kind: 'run', yields: 'verdict', run: async () => PASSED }
     const result = await runActionPipeline({
@@ -87,9 +132,16 @@ describe('runActionPipeline', () => {
       emit: () => {},
     })
     expect(result.ok).toBe(false)
-    expect(result.failedAt).toBe('wt')
+    expect(result.failedAt).toBeNull()
+    expect(result.didNotFinishAt).toMatchObject({ action: 'wt' })
     expect(result.results).toEqual([
-      { action: 'wt', verdict: 'failed', evidence: 'the wt action threw: boom', findings: [] },
+      {
+        action: 'wt',
+        verdict: 'did-not-finish',
+        interrupted: 'crash',
+        evidence: 'the wt action threw: boom',
+        findings: [],
+      },
     ])
     expect(result.skipped).toEqual(['after'])
   })
@@ -117,6 +169,60 @@ describe('runActionPipeline', () => {
     expect(result.didNotFinishAt).toMatchObject({ action: 'first reviewer', because: 'worktree-not-restored' })
     expect(result.results[0]).toMatchObject({ verdict: 'passed', restoreFailed: 'the worktree could not be restored' })
     expect(result.skipped).toEqual(['second reviewer'])
+  })
+
+  describe('what a worktree that cannot be put back says about the environment (#1690)', () => {
+    const stoppedWith = async (restoreFailure?: PortFailure) => {
+      const first: Action = {
+        name: 'first reviewer',
+        kind: 'run',
+        yields: 'verdict',
+        run: async () => ({
+          ...PASSED,
+          restoreFailed: 'the worktree could not be restored',
+          ...(restoreFailure === undefined ? {} : { restoreFailure }),
+        }),
+      }
+      const second: Action = { name: 'second reviewer', kind: 'run', yields: 'verdict', run: async () => PASSED }
+      return Effect.runPromise(
+        runActionPipelineEffect({
+          step: 'review',
+          actions: [first, second].map(fromPromiseAction),
+          context: ctx,
+          emit: () => {},
+          putBack: () => Effect.succeed('git reset refused it'),
+        }),
+      )
+    }
+    const failure: PortFailure = { kind: 'lasting', retries: 0, row: 'the token was revoked', repair: 'gh auth login' }
+
+    it('carries environment for a lasting failure', async () => {
+      const result = await stoppedWith(failure)
+      expect(result.didNotFinishAt).toMatchObject({
+        because: 'worktree-not-restored',
+        environment: {
+          said: expect.stringContaining('the token was revoked'),
+          detail: 'the worktree could not be restored; git reset refused it',
+          retries: 0,
+          repair: 'gh auth login',
+        },
+      })
+    })
+
+    it('carries it for an unknown failure after its retry', async () => {
+      const result = await stoppedWith({ ...failure, kind: 'unknown', retries: 1 })
+      expect(result.didNotFinishAt?.environment).toBeDefined()
+    })
+
+    it('carries none for a spent transient failure, an unknown one not yet retried, or no fields', async () => {
+      expect(
+        (await stoppedWith({ ...failure, kind: 'transient', retries: 3 })).didNotFinishAt?.environment,
+      ).toBeUndefined()
+      expect(
+        (await stoppedWith({ ...failure, kind: 'unknown', retries: 0 })).didNotFinishAt?.environment,
+      ).toBeUndefined()
+      expect((await stoppedWith()).didNotFinishAt?.environment).toBeUndefined()
+    })
   })
 
   it('goes on to the next reviewer when the worktree is put back after a failed restore (#1599)', async () => {
@@ -176,7 +282,8 @@ describe('runActionPipeline', () => {
         emit: () => {},
       }),
     )
-    expect(result.failedAt).toBe('two')
+    expect(result.failedAt).toBeNull()
+    expect(result.didNotFinishAt).toMatchObject({ action: 'two' })
     expect(result.results[1]!.evidence).toBe('the two action threw: x')
   })
 })

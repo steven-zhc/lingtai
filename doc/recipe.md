@@ -161,6 +161,20 @@ Setup suggests install and build commands for the stack at the repository root:
 Node, Python, Go, Java or Rust. A Python project with only `requirements.txt`
 gets a note asking you to type the install command, not a suggestion.
 
+## Triage
+
+`triage:` names the agent that reads a hold no rule can answer, such as a ticket
+that is too big. A new project's recipe carries it: setup writes
+`triage: { agent: claude-code }` when the implement agent is claude-code, and
+`triage: { agent: codex, tools: full }` when it is codex, where triage runs the
+Codex CLI with tools on its own login and needs no separate API key. An implement
+agent that cannot triage (copilot, antigravity) gets `claude-code` if that is
+signed in, and otherwise no `triage:`, which setup says in its summary. Limits are
+not written; the defaults apply (40 turns, 5 minutes, $0.50 a run).
+
+Delete the block to turn triage off; every hold then waits for you. Recipes that
+already exist are never given one.
+
 ## Every other key
 
 [Plugins](plugins/index.md) has every key and where it may be written; `sandbox:`

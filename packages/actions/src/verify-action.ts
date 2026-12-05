@@ -175,7 +175,7 @@ const environmentFailure = (said: string): ActionResult => ({
   verdict: 'failed',
   evidence: said,
   findings: [],
-  environment: said,
+  environment: { said },
 })
 
 /**

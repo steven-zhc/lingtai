@@ -23,6 +23,7 @@ import { closableOnceEffect, type ClosableOnceEffect, KEPT_IDLE_MS } from '@ling
 import { Effect } from 'effect'
 
 import { makePostgresProjections } from './postgres.ts'
+import { retryProjectionReads } from './store-retry.ts'
 import type { ProjectionsPort } from './store.ts'
 
 export interface ProjectionStoreOptions {
@@ -61,16 +62,20 @@ export const openProjections = (options: ProjectionStoreOptions = {}): Effect.Ef
     const choice = chosenStore()
     if (choice.store === 'postgres') {
       return Effect.sync(() =>
-        makePostgresProjections({
-          url: options.url ?? choice.url,
-          ...(options.max === undefined ? {} : { max: options.max }),
-          ...(options.allowExitOnIdle ? { allowExitOnIdle: true } : {}),
-          ...(options.idleTimeoutMillis === undefined ? {} : { idleTimeoutMillis: options.idleTimeoutMillis }),
-        }),
+        retryProjectionReads(
+          makePostgresProjections({
+            url: options.url ?? choice.url,
+            ...(options.max === undefined ? {} : { max: options.max }),
+            ...(options.allowExitOnIdle ? { allowExitOnIdle: true } : {}),
+            ...(options.idleTimeoutMillis === undefined ? {} : { idleTimeoutMillis: options.idleTimeoutMillis }),
+          }),
+        ),
       )
     }
     return Effect.promise(() => import('./sqlite.ts')).pipe(
-      Effect.map((sqlite) => sqlite.makeSqliteProjections(sqlite.openSqliteProjections(choice.path))),
+      Effect.map((sqlite) =>
+        retryProjectionReads(sqlite.makeSqliteProjections(sqlite.openSqliteProjections(choice.path))),
+      ),
     )
   })
 

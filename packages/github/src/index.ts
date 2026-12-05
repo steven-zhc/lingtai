@@ -5,6 +5,8 @@ export {
   forgetGitHubAuthCache,
   GITHUB_API,
   GitHubFailed,
+  githubRetryLog,
+  type GitHubRetry,
   gapRemedyLines,
   installationForRepo,
   installationForRepoEffect,

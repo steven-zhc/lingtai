@@ -56,7 +56,7 @@ import { lockedEffect, makeGuard, readControlEffect } from '@lingtai/daemon'
 import { accountWords, type ControlState, type ProjectState } from '@lingtai/domain'
 import { githubClientAuth, hasGitHubAuth, repoRoot, stateDir } from '@lingtai/env'
 import { eventStore, log as theLog, type EventStore } from '@lingtai/event-store'
-import { createGitHubClient, type CreateClientOptions, type GitHubClient } from '@lingtai/github'
+import { createGitHubClient, githubRetryLog, type CreateClientOptions, type GitHubClient } from '@lingtai/github'
 import { listPrs, readProject } from '@lingtai/project'
 import {
   boundsBesides,
@@ -423,6 +423,7 @@ export function run(
             owner,
             repo: options.project,
             onRateLimited: githubLimitPort(options.store ?? eventStore, log, { wait: false }),
+            retry: githubRetryLog(log),
           }),
         // `NotInstalledError` says what to do about it, and every other failure
         // here is the App or the network. Either way a person reads one line.

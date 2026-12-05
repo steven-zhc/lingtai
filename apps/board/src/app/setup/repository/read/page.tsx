@@ -2,7 +2,6 @@ import { hostname } from 'node:os'
 
 import { ghLoginHere, proposalFor, projectNameOf, readLocalTarget, recipeIsNew } from '@lingtai/conductor/add-from-page'
 import { sandboxHostHere } from '@lingtai/conductor/projects'
-import { loadAllProjects } from '@lingtai/project'
 /**
  * Step 2 of adding a repository (#971): what Lingtai read, every proposed line
  * with its *change*, the two decisions, and the recipe beside them. The page
@@ -10,6 +9,8 @@ import { loadAllProjects } from '@lingtai/project'
  * editable empty line (`proposeSetup`'s `known: false`), and Add is still
  * possible. Nothing is written until Add.
  */
+import { BOARD_RETRY_POLICY, RetryPolicy } from '@lingtai/env'
+import { loadAllProjects } from '@lingtai/project'
 import { verdictOf } from '@lingtai/recipe'
 import { alreadyAdded, defaultPersonalBranch, LINGTAI_BASE, machineName } from '@lingtai/setup'
 import { alreadyAddedSentence, type SetupTarget } from '@lingtai/setup'
@@ -32,7 +33,7 @@ type Params = { repo?: string; path?: string }
 async function teamViewOf(target: SetupTarget, checkedOut: string | null): Promise<TeamView> {
   const host = machineName(hostname())
   if (target.kind === 'local') return { login: null, host, personal: LINGTAI_BASE, checkedOut }
-  const login = await Effect.runPromise(ghLoginHere)
+  const login = await Effect.runPromise(Effect.provideService(ghLoginHere, RetryPolicy, BOARD_RETRY_POLICY))
   return { login, host, personal: login === null ? '' : defaultPersonalBranch(login, hostname()), checkedOut: null }
 }
 

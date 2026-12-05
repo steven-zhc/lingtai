@@ -599,7 +599,7 @@ fixes the actions, their bounds and the endings that router works inside.
       `retry-after`, a SQLite error code — and by words only where a tool gives
       nothing else (some of git's), and only in §19's table. Three kinds:
       - **transient**: a timeout, a killed process, `ECONNRESET`, `ETIMEDOUT`,
-        `EAI_AGAIN`, a 5xx, a 429 with `retry-after`, `SQLITE_BUSY`, git's
+        `EAI_AGAIN`, a 5xx, `SQLITE_BUSY`, git's
         `index.lock` held — retried;
       - **lasting**: a missing command (`ENOENT`), signed out, a 401, a 403 that
         is a permission, an expired token, a missing file — never retried,
@@ -623,6 +623,18 @@ fixes the actions, their bounds and the endings that router works inside.
     - **A failed action keeps what was already decided.** A review's verdict is
       recorded before the worktree is restored; a restore that then fails is
       retried as above and never takes the verdict with it.
+    - **Nesting, and the rate limit.** A loop wraps exactly one port call and
+      never a call that itself retries, or the waits multiply: a call made
+      inside another loop or inside a recovery (`ls-remote` inside a push's
+      recovery, `landedAlready`'s fetch) runs once; the token keeps its own
+      loop, and a request's loop re-reads the token each try and passes a token
+      failure through; a timeout outside a loop stays and bounds it. A rate
+      limit (a 429, or a 403 read as one) is never in a loop: the client's
+      rate-limit lock answers it, and a `retry-after` is read only on a 5xx.
+      The bound is the sum of the policy's waits: each wait is the larger of
+      the policy's and the `retry-after`, capped at the policy's last wait and
+      at what is left of the total, so a `retry-after` of 5 s waits 5, 10 and
+      27 s on the daemon's policy.
     - **Retries are seen, not stored.** Each retry is a line in the run log, and
       a result that came after retries says *after 2 retries* in its evidence.
       Retries are not events. A failure that reaches a person is named an

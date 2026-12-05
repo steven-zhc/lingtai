@@ -141,13 +141,19 @@ export const DiffTooLarge = z.object({
 export type DiffTooLarge = z.infer<typeof DiffTooLarge>
 
 /**
- * The environment a `verify:` runs the ticket's script in did not work (0132, #1648): it would not start, a
- * step could not be read, a model did not answer. It judged nothing about the change, so it is not a refusal
- * and buys no round: it goes to a person. `said` is the sentence they read.
+ * The environment a step ran in did not work: a `verify:`'s script would not start, a step could not be read, a
+ * model did not answer (0132, #1648), or a port failed for good — `lasting`, or `unknown` after its retry (0108
+ * §24, #1689). It judged nothing about the change, so it is not a refusal and buys no round: it goes to a person.
+ * `said` is the sentence they read; `detail`, `retries` and `repair` are a port failure's own words, the retries
+ * spent and the command that repairs it. All three are absent where the failure was not a port's, and in an event
+ * written before they existed.
  */
 export const EnvironmentFailed = z.object({
   _tag: z.literal('EnvironmentFailed'),
   said: z.string(),
+  detail: z.string().optional(),
+  retries: z.number().int().nonnegative().optional(),
+  repair: z.string().nullable().optional(),
 })
 export type EnvironmentFailed = z.infer<typeof EnvironmentFailed>
 
@@ -317,6 +323,19 @@ export const StepOutcome = z.object({
     .object({
       refused: z.array(z.string()).optional(),
       unavailable: z.string().optional(),
+    })
+    .optional(),
+  /**
+   * The environment failure the deciding action ended on (#1689), read by `nextOf` and nothing else: it answers
+   * `EnvironmentFailed` at any step, ahead of the action's own red proposal and of `sandbox`. Absent when the
+   * action said nothing of the kind, or the outcome was written before the field existed.
+   */
+  environment: z
+    .object({
+      said: z.string(),
+      detail: z.string().optional(),
+      retries: z.number().int().nonnegative().optional(),
+      repair: z.string().nullable().optional(),
     })
     .optional(),
 })

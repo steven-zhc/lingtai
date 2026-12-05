@@ -197,7 +197,7 @@ export function nextOf(outcome: StepOutcome, run: AttemptRef): NextOfResult {
   }
 
   if (action !== null && !cleared(action)) {
-    return sandboxRefusedOr(outcome, fellShortAs(step, action, run))
+    return environmentFailedOr(outcome, sandboxRefusedOr(outcome, fellShortAs(step, action, run)))
   }
 
   if (step === 'merge') {
@@ -241,11 +241,11 @@ function verdictFellShort(step: Step, action: OfYields<'verdict'>, run: AttemptR
       return answerUnreadable(step, action.result.raw)
     case 'DiffTooLarge':
       return diffTooLarge(step, action.result.size, action.result.limit)
-    case 'EnvironmentFailed':
-      // Only the `verify:` at `build` yields one, and it judged nothing: a person, with no round bought (0108 §18).
-      if (step !== 'build')
-        throw new ImpossibleOutcomeError(step, 'verdict', `EnvironmentFailed cannot happen at ${step}`)
-      return { _tag: 'Propose', proposal: { _tag: 'EnvironmentFailed', from: step, said: action.result.said } }
+    case 'EnvironmentFailed': {
+      // It judged nothing, at any step: a person, with no round bought (0108 §18, #1689).
+      const { _tag: _, ...failure } = action.result
+      return { _tag: 'Propose', proposal: { _tag: 'EnvironmentFailed', from: step, ...failure } }
+    }
     case 'Interrupted':
       return interruptedAs(step, action.result.cause, action.evidence, run)
     case 'Waived':
@@ -399,6 +399,20 @@ function nothingFellShort(step: Step, action: OfYields<'nothing'>): NextOfResult
 }
 
 /**
+ * **A step whose environment did not work goes to a person, at any step** (0108 §24, #1689). Where the outcome
+ * carries an environment failure — a port failure that is `lasting`, or `unknown` after its retry, which the
+ * pipeline's catch read — and the answer is not an advance, the answer is `EnvironmentFailed`, whatever red the
+ * deciding action's own result mapped to: nothing was judged about the change. It is applied outside
+ * `sandboxRefusedOr`, because a revoked token explains a refused host and not the other way round.
+ */
+function environmentFailedOr(outcome: StepOutcome, answer: NextOfResult): NextOfResult {
+  const environment = outcome.environment
+  if (environment === undefined) return answer
+  if (answer._tag !== 'Propose' && answer._tag !== 'WaitOnPerson') return answer
+  return { _tag: 'Propose', proposal: { _tag: 'EnvironmentFailed', from: outcome.step, ...environment } }
+}
+
+/**
  * **A step the sandbox refused or could not provide goes to a person** (0127
  * §14, #1157). Where the answer is one of the four red proposals a refused
  * host or a lost sandbox would explain, and the outcome carries one, it is
@@ -506,7 +520,9 @@ function interruptedAs(
       proposal: { _tag: 'BudgetExhausted', from: step, kind: cause, turns: null, costUsd: null, detail },
     }
   }
-  if (step !== 'design' && step !== 'implement' && step !== 'review' && step !== 'proposed' && step !== 'merge') {
+  // A thrown action (#1585) can stop at `admit`, `prepared` and `build` too, so
+  // only `claim` and `end` are refused; `nextOf` throws for those first.
+  if (step === 'claim' || step === 'end') {
     throw new ImpossibleOutcomeError(step, 'agent', `AgentCrashed{${cause}} cannot happen at ${step}`)
   }
   return { _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed', run, step, cause, detail } }
