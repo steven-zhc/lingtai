@@ -23,6 +23,8 @@ import {
   forgetAuthEntry,
   installationOf,
   retryRead,
+  withRetry,
+  type GitHubRetry,
   tokenSourceOf,
   runGitHub,
 } from './app.ts'
@@ -661,6 +663,11 @@ export interface CreateClientOptions {
    * `retry`. It cannot fail: a lock that could not be written answers `fail`.
    */
   onRateLimited?: RateLimitedPort
+  /**
+   * The retry loops' own waits and where a retry is told (0108 §24). Absent, the context's: the daemon's policy and
+   * no line. The board passes its short policy; the conductor passes a run-log line.
+   */
+  retry?: GitHubRetry
 }
 
 /** What a port answers a rate-limited call with. */
@@ -824,6 +831,7 @@ export const makeGitHub = (
         return attempt
       }
     const locking = lockingWith(options.onRateLimited)
+    const retrying = withRetry(options.retry)
     let installation: Installation | null = null
     let token: E<string>
     let forget: () => void = () => {}
@@ -832,12 +840,12 @@ export const makeGitHub = (
       const run = options.gh ?? liveGh
       token = Effect.suspend(() => ghTokenEffect(run))
     } else {
-      const found: Installation = options.installation ?? (yield* locking(installationOf(auth, owner, repo)))
+      const found: Installation = options.installation ?? (yield* locking(retrying(installationOf(auth, owner, repo))))
       installation = found
       const source = yield* tokenSourceOf(auth, found.id)
       // A mint answering 401 or 404 says the installation or key is no longer good: forget it.
       // A git 401 never reaches here; the next mint or request drops the entry instead.
-      token = Effect.tapError(source, (err) =>
+      token = Effect.tapError(retrying(source), (err) =>
         err.status === 401 || err.status === 404
           ? Effect.sync(() => forgetAuthEntry(auth, owner, repo, found, source))
           : Effect.void,
@@ -854,7 +862,7 @@ export const makeGitHub = (
             err.status === 401 ? Effect.sync(forget) : Effect.void,
           )
         // Only a `GET` is retried by kind (0108 §24), inside the rate-limit lock and never around a write.
-        return locking(method === 'GET' ? retryRead(token, request) : Effect.flatMap(token, request))
+        return locking(method === 'GET' ? retrying(retryRead(token, request)) : Effect.flatMap(token, request))
       }
 
       /** One attempt (a read or a write) bounded at 60 s, inside the rate-limit lock so a wait for a limit is not counted as a timeout. */
@@ -862,7 +870,7 @@ export const makeGitHub = (
         locking(
           Effect.tapError(
             // The token's acquisition is inside the bound: a stalled access_tokens request times out too.
-            Effect.timeoutOrElse(write ? Effect.flatMap(token, (t) => call(t)) : retryRead(token, call), {
+            Effect.timeoutOrElse(write ? Effect.flatMap(token, (t) => call(t)) : retrying(retryRead(token, call)), {
               duration: READ_TIMEOUT,
               orElse: () => Effect.fail(new GitHubFailed(0, path, 'timed out')),
             }),

@@ -25,7 +25,7 @@ import {
   prName,
   runStepOf,
 } from '@lingtai/domain'
-import { githubClientAuth, hasGitHubAuth } from '@lingtai/env'
+import { BOARD_RETRY_POLICY, githubClientAuth, hasGitHubAuth } from '@lingtai/env'
 import type { EventStore } from '@lingtai/event-store/store'
 import { type GitHub, makeGitHub } from '@lingtai/github'
 import {
@@ -430,7 +430,9 @@ export async function placeViewsOf(project: string | undefined): Promise<PlaceVi
 /** The project's GitHub, or null where there is no App, no owner or the client could not be made: never a failure. */
 const githubOf = (project: string, owner: string | null): Effect.Effect<GitHub | null> => {
   if (owner === null || owner === '' || !hasGitHubAuth()) return Effect.succeed(null)
-  return makeGitHub({ auth: githubClientAuth(), owner, repo: project }).pipe(Effect.orElseSucceed(() => null))
+  return makeGitHub({ auth: githubClientAuth(), owner, repo: project, retry: { policy: BOARD_RETRY_POLICY } }).pipe(
+    Effect.orElseSucceed(() => null),
+  )
 }
 
 /**
@@ -684,7 +686,12 @@ export async function readHostPull(project: string, number: number): Promise<Hos
     if (state === null || state === undefined) return { kind: 'failed', reason: `no project named ${project}` }
     if (!hasGitHubAuth()) return { kind: 'failed', reason: 'no GitHub App configured' }
     if (!state.owner) return { kind: 'failed', reason: 'no owner recorded for this project' }
-    const options = { auth: githubClientAuth(), owner: state.owner, repo: project }
+    const options = {
+      auth: githubClientAuth(),
+      owner: state.owner,
+      repo: project,
+      retry: { policy: BOARD_RETRY_POLICY },
+    }
     return await Effect.runPromise(
       makeGitHub(options).pipe(
         Effect.flatMap((github) => github.getPull(number)),

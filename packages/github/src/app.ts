@@ -26,7 +26,7 @@ import { createSign } from 'node:crypto'
  * what GitHub asks for.
  */
 import { classify, type PortFailure, type PortKind, type PortSeen } from '@lingtai/domain'
-import { RetryPolicy, retryPort } from '@lingtai/env'
+import { OnRetry, RetryPolicy, type RetryLine, retryPort } from '@lingtai/env'
 import { Data, Duration, Effect, Ref, Semaphore } from 'effect'
 
 import type { BodyChanged } from './client.ts'
@@ -252,10 +252,13 @@ export const retryRead = <A>(
 ): Effect.Effect<A, GitHubFailed> =>
   Effect.gen(function* () {
     const policy = yield* RetryPolicy
+    const onRetry = yield* OnRetry
     const ceiling = Duration.toMillis(policy[policy.length - 1] ?? Duration.zero)
     // A `retry-after` past the policy's longest wait is an answer to give up on, not to wait out in part.
+    let lastSeen: GitHubFailed | null = null
     const seenOf = (e: GitHubFailed | FromCredential): PortSeen | null => {
       const seen = seenOfGitHub(e)
+      if (!(e instanceof FromCredential)) lastSeen = e
       return seen !== null &&
         seen.retryAfter !== undefined &&
         seen.retryAfter !== null &&
@@ -270,6 +273,14 @@ export const retryRead = <A>(
       ),
       seenOf,
       spentGitHub,
+    ).pipe(
+      // The line says which request and how it failed, never the token or a header.
+      Effect.provideService(OnRetry, (line) =>
+        onRetry({
+          ...line,
+          ...(lastSeen === null ? {} : { path: lastSeen.path, status: lastSeen.status, errno: lastSeen.errno }),
+        }),
+      ),
     )
   }).pipe(
     Effect.catchIf(
@@ -277,6 +288,31 @@ export const retryRead = <A>(
       (e) => Effect.fail(e.error),
     ),
   )
+
+/** The loop's own settings for a client: the waits, and where each retry is told. Absent, the context's (the daemon's). */
+export interface GitHubRetry {
+  readonly policy?: ReadonlyArray<Duration.Duration>
+  readonly onRetry?: (line: RetryLine) => Effect.Effect<void>
+}
+
+/** A client's retry settings that say each retry on `log` (the run log): which request, how it failed, how long it waits. */
+export const githubRetryLog = (log: (line: string) => void): GitHubRetry => ({
+  onRetry: (line) =>
+    Effect.sync(() =>
+      log(
+        `github: retrying ${line.path ?? 'a request'} (${line.status === undefined || line.status === 0 ? (line.errno ?? 'no answer') : line.status}${line.row === null ? '' : `, ${line.row}`}), try ${line.attempt} of ${line.of} after ${Duration.toSeconds(line.wait)}s`,
+      ),
+    ),
+})
+
+/** Runs `eff` with a client's retry settings in place of the context's. */
+export const withRetry =
+  (retry: GitHubRetry | undefined) =>
+  <A, E, R>(eff: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
+    if (retry === undefined) return eff
+    const policy = retry.policy === undefined ? eff : Effect.provideService(eff, RetryPolicy, retry.policy)
+    return retry.onRetry === undefined ? policy : Effect.provideService(policy, OnRetry, retry.onRetry)
+  }
 
 /** The App's JWT, as an Effect: it is signed per use, and a key that will not sign is a failure and not a throw. */
 const appJwtEffect = (auth: AppAuth, path: string): Effect.Effect<string, GitHubFailed> =>
