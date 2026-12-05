@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 822" role="img" aria-labelledby="title description">
+<title id="title">A PR from submit to merge</title>
+<desc id="description">You submit; Lingtai pushes the PR branch and opens a draft PR; GitHub&#x27;s CI runs the checks, and when they fail you rerun the job on GitHub and choose Check again; once they pass Lingtai adds the summary and marks it ready; a reviewer who wants a change tells you, you open a pr-fix issue on GitHub (the board links to the form), Lingtai takes it, and an agent pushes the fix as a new commit; the reviewer merges it; Lingtai closes the tickets and merges main into your branch.</desc>
+<style>
+:root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--accf:rgba(11,106,112,.14);--bg:#fff;--warn:#a5502a;--warnf:rgba(165,80,42,.07)}
+@media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--accf:rgba(84,198,204,.16);--bg:#0f181c;--warn:#e39a74;--warnf:rgba(227,154,116,.08)}}
+text{font:13px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--fg)}
+.who{font-size:14px;font-weight:600;text-anchor:middle}.sub{font-size:11.5px;fill:var(--mute);text-anchor:middle}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+.lab{text-anchor:middle}.self{text-anchor:start}
+.lab,.self{paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.life{stroke:var(--line);stroke-width:1.2;stroke-dasharray:3 5}
+.hp{fill:var(--accf);stroke:var(--acc);stroke-width:1.4}.hs{fill:var(--fill);stroke:var(--line);stroke-width:1.4}
+.m{fill:none;stroke:var(--fg);stroke-width:1.4;marker-end:url(#a)}.mp{fill:none;stroke:var(--acc);stroke-width:1.8;marker-end:url(#ap)}
+.fr{fill:var(--warnf);stroke:var(--warn);stroke-width:1.2;stroke-dasharray:5 4}.frt{font-size:11.5px;font-weight:600;fill:var(--warn)}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--fg)"/></marker><marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker></defs>
+<rect class="fr" x="24" y="262" width="852" height="100" rx="6"/>
+<text class="frt" x="34" y="278">checks failed</text>
+<rect class="fr" x="24" y="464" width="852" height="186" rx="6"/>
+<text class="frt" x="34" y="480">changes asked for</text>
+<path class="life" d="M120 66V806"/>
+<path class="life" d="M340 66V806"/>
+<path class="life" d="M560 66V806"/>
+<path class="life" d="M780 66V806"/>
+<rect class="hp" x="48" y="20" width="144" height="46" rx="8"/>
+<text class="who" x="120" y="48">You</text>
+<rect class="hs" x="268" y="20" width="144" height="46" rx="8"/>
+<text class="who" x="340" y="48">Lingtai</text>
+<rect class="hs" x="488" y="20" width="144" height="46" rx="8"/>
+<text class="who" x="560" y="48">GitHub</text>
+<rect class="hp" x="708" y="20" width="144" height="46" rx="8"/>
+<text class="who" x="780" y="41">Reviewer</text><text class="sub" x="780" y="57">you or a teammate</text>
+<path class="mp" d="M124 100H336"/>
+<text class="lab mono" x="230.0" y="92">lingtai pr submit</text>
+<path class="m" d="M344 146H556"/>
+<text class="lab" x="450.0" y="138">push the PR branch, open a draft PR</text>
+<path class="m" d="M560 184h34v18h-31"/>
+<text class="self" x="604" y="197">CI runs the checks on the head</text>
+<path class="m" d="M556 244H344"/>
+<text class="lab" x="450.0" y="236">check results</text>
+<path class="mp" d="M124 300H556"/>
+<text class="lab" x="340.0" y="292">rerun the failed job on GitHub</text>
+<path class="mp" d="M124 342H336"/>
+<text class="lab" x="230.0" y="334">Check again (lingtai pr retry)</text>
+<path class="m" d="M344 400H556"/>
+<text class="lab" x="450.0" y="392">add the summary, mark it ready</text>
+<path class="m" d="M564 446H776"/>
+<text class="lab" x="670.0" y="438">ready for review</text>
+<path class="mp" d="M776 502H124"/>
+<text class="lab" x="450.0" y="494">say what must change (Lingtai doesn&#x27;t read comments)</text>
+<path class="mp" d="M124 544H556"/>
+<text class="lab" x="340.0" y="536">open a pr-fix issue on GitHub (the board links to it)</text>
+<path class="m" d="M556 586H344"/>
+<text class="lab" x="450.0" y="578">the queue takes the ticket</text>
+<path class="m" d="M344 628H556"/>
+<text class="lab" x="450.0" y="620">an agent pushes the fix; CI reruns</text>
+<path class="mp" d="M776 688H564"/>
+<text class="lab" x="670.0" y="680">merge the PR</text>
+<path class="m" d="M556 734H344"/>
+<text class="lab" x="450.0" y="726">merged</text>
+<path class="m" d="M340 772h34v18h-31"/>
+<text class="self" x="384" y="785">close the tickets, merge main into your branch</text>
+</svg>

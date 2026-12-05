@@ -1,43 +1,75 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 400" role="img" aria-labelledby="title description">
-<title id="title">One Chapter Garden ticket, its ten steps and its two ways back</title>
-<desc id="description">A ticket goes through claim, admit, prepared, design, implement, build, review, proposed, merge and end. A red build or a refusing review returns to implement in the same worktree and on the same branch: a fix round. At the proposed wait a person can continue the saved work, or start over from the base branch, which begins a new attempt in a fresh worktree. The ticket ends landed, closed or still waiting.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 452" role="img" aria-labelledby="title description">
+<title id="title">One attempt: ten steps, and every way back goes through proposed</title>
+<desc id="description">A ticket goes through claim, admit, prepared, design, implement, build, review, proposed, merge and end. A refused setup, a red build, the review's findings, an agent's question and a refused merge all arrive at proposed, the one step that decides what is next: first a rule, then a judge the recipe names, and a person only when neither answers. Going back either continues the same attempt at implement, in the same worktree, or starts a new attempt from the base branch at claim.</desc>
 <style>
 :root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--accf:rgba(11,106,112,.14);--warn:#a4540a;--warnf:rgba(164,84,10,.12)}
 @media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--accf:rgba(84,198,204,.16);--warn:#e8a25c;--warnf:rgba(232,162,92,.14)}}
 text{font:13px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--fg)}
-.title{font-size:15px;font-weight:700}.step{font-size:10.5px;fill:var(--mute)}.name{font-size:13px;font-weight:600}.note{font-size:12px;fill:var(--mute)}.acct{fill:var(--acc);font-size:12px;font-weight:600}.wrn{fill:var(--warn);font-size:12px;font-weight:600}
+.title{font-size:15px;font-weight:700}.step{font-size:10px;fill:var(--mute)}.name{font-size:12.5px;font-weight:600}.note{font-size:12px;fill:var(--mute)}.lbl{font-size:11px;fill:var(--mute)}
+.acct{fill:var(--acc);font-size:12px;font-weight:600}.wrn{fill:var(--warn);font-size:12px;font-weight:600}.h{font-size:13px;font-weight:700}
 .box{fill:var(--fill);stroke:var(--line);stroke-width:1.2}.accent{fill:var(--accf);stroke:var(--acc);stroke-width:1.5}.hold{fill:var(--warnf);stroke:var(--warn);stroke-width:1.6}
-.arrow{fill:none;stroke:var(--line);stroke-width:1.5;marker-end:url(#arrow)}.back{fill:none;stroke:var(--acc);stroke-width:1.8;marker-end:url(#arrow)}.again{fill:none;stroke:var(--warn);stroke-width:1.8;stroke-dasharray:6 4;marker-end:url(#arrow)}
+.arrow{fill:none;stroke:var(--line);stroke-width:1.5;marker-end:url(#arrow)}.back{fill:none;stroke:var(--acc);stroke-width:2;marker-end:url(#arrow)}.again{fill:none;stroke:var(--warn);stroke-width:2;stroke-dasharray:6 4;marker-end:url(#arrow)}
 </style>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
-<text class="title" x="18" y="27">one ticket · one attempt · two ways back</text>
-<rect class="box" x="18" y="50" width="76" height="46" rx="6"/><text class="step" x="26" y="67">1</text><text class="name" x="26" y="86">claim</text>
-<rect class="box" x="104" y="50" width="76" height="46" rx="6"/><text class="step" x="112" y="67">2</text><text class="name" x="112" y="86">admit</text>
-<rect class="box" x="190" y="50" width="86" height="46" rx="6"/><text class="step" x="198" y="67">3</text><text class="name" x="198" y="86">prepared</text>
-<rect class="box" x="286" y="50" width="76" height="46" rx="6"/><text class="step" x="294" y="67">4</text><text class="name" x="294" y="86">design</text>
-<rect class="accent" x="372" y="50" width="96" height="46" rx="6"/><text class="step" x="380" y="67">5</text><text class="name" x="380" y="86">implement</text>
-<rect class="accent" x="478" y="50" width="76" height="46" rx="6"/><text class="step" x="486" y="67">6</text><text class="name" x="486" y="86">build</text>
-<rect class="accent" x="564" y="50" width="76" height="46" rx="6"/><text class="step" x="572" y="67">7</text><text class="name" x="572" y="86">review</text>
-<rect class="hold" x="650" y="50" width="96" height="46" rx="6"/><text class="step" x="658" y="67">8</text><text class="name" x="658" y="86">proposed</text>
-<rect class="box" x="756" y="50" width="90" height="46" rx="6"/><text class="step" x="764" y="67">9 · 10</text><text class="name" x="764" y="86">merge, end</text>
-<path class="arrow" d="M94 73H102"/><path class="arrow" d="M180 73H188"/><path class="arrow" d="M276 73H284"/><path class="arrow" d="M362 73H370"/><path class="arrow" d="M468 73H476"/><path class="arrow" d="M554 73H562"/><path class="arrow" d="M640 73H648"/><path class="arrow" d="M746 73H754"/>
-<path class="back" d="M516 96V150H420V98"/>
-<path class="back" d="M602 96V122H516"/>
-<text class="acct" x="18" y="146">Inside the attempt: a fix round</text>
-<text class="note" x="18" y="164">A red build or a refusing review goes back to implement,</text>
-<text class="note" x="18" y="180">in the same worktree, on the same branch. Still the same attempt.</text>
-<path class="arrow" d="M698 96V230"/>
-<rect class="hold" x="380" y="232" width="440" height="40" rx="6"/>
-<text class="wrn" x="394" y="256">Waiting on you, at proposed. What you pick decides what is next.</text>
-<rect class="accent" x="18" y="300" width="400" height="76" rx="7"/>
-<text class="acct" x="32" y="322">Continue the saved work</text>
-<text class="note" x="32" y="342">Approve and continue · Fix the refusal on the saved work</text>
-<text class="note" x="32" y="360">Same branch. The attempt resumes there; it is not a fresh one.</text>
-<rect class="hold" x="446" y="300" width="400" height="76" rx="7"/>
-<text class="wrn" x="460" y="322">Start over from the base branch</text>
-<text class="note" x="460" y="342">You: Start a new attempt from base · Add to the ticket and start a new attempt</text>
-<text class="note" style="font-size:11px" x="460" y="360">A new attempt back at claim, in a fresh worktree. Dashed: restart or requeue.</text>
-<path class="arrow" d="M620 272V298"/>
-<path class="arrow" d="M420 272H320V298"/>
-<path class="again" d="M646 376V392H8V73H16"/>
+
+<text class="title" x="16" y="28">one attempt · ten steps · every way back goes through proposed</text>
+
+<!-- the spine -->
+<rect class="box" x="16" y="56" width="76" height="44" rx="6"/><text class="step" x="23" y="70">1</text><text class="name" x="23" y="89">claim</text>
+<rect class="box" x="100" y="56" width="76" height="44" rx="6"/><text class="step" x="107" y="70">2</text><text class="name" x="107" y="89">admit</text>
+<rect class="box" x="184" y="56" width="76" height="44" rx="6"/><text class="step" x="191" y="70">3</text><text class="name" x="191" y="89">prepared</text>
+<rect class="box" x="268" y="56" width="76" height="44" rx="6"/><text class="step" x="275" y="70">4</text><text class="name" x="275" y="89">design</text>
+<rect class="box" x="352" y="56" width="76" height="44" rx="6"/><text class="step" x="359" y="70">5</text><text class="name" x="359" y="89">implement</text>
+<rect class="box" x="436" y="56" width="76" height="44" rx="6"/><text class="step" x="443" y="70">6</text><text class="name" x="443" y="89">build</text>
+<rect class="box" x="520" y="56" width="76" height="44" rx="6"/><text class="step" x="527" y="70">7</text><text class="name" x="527" y="89">review</text>
+<rect class="accent" x="604" y="56" width="76" height="44" rx="6"/><text class="step" x="611" y="70">8</text><text class="name" x="611" y="89">proposed</text>
+<rect class="box" x="688" y="56" width="76" height="44" rx="6"/><text class="step" x="695" y="70">9</text><text class="name" x="695" y="89">merge</text>
+<rect class="box" x="772" y="56" width="76" height="44" rx="6"/><text class="step" x="779" y="70">10</text><text class="name" x="779" y="89">end</text>
+<path class="arrow" d="M92 78H99"/><path class="arrow" d="M176 78H183"/><path class="arrow" d="M260 78H267"/><path class="arrow" d="M344 78H351"/><path class="arrow" d="M428 78H435"/><path class="arrow" d="M512 78H519"/><path class="arrow" d="M596 78H603"/><path class="arrow" d="M680 78H687"/><path class="arrow" d="M764 78H771"/>
+
+<!-- what arrives at the router -->
+<path class="arrow" d="M222 100V166"/><text class="lbl" x="228" y="122">setup refused</text>
+<path class="arrow" d="M474 100V166"/><text class="lbl" x="480" y="136">red</text>
+<path class="arrow" d="M558 100V166"/><text class="lbl" x="564" y="136">findings</text>
+<path class="arrow" d="M726 100V166"/><text class="lbl" x="732" y="128">merge refused,</text><text class="lbl" x="732" y="142">verify red</text>
+<!-- the two ways back -->
+<path class="back" d="M398 168V102"/><text class="acct" x="310" y="156">same attempt</text>
+<path class="again" d="M54 168V102"/><text class="wrn" x="62" y="136">new attempt</text>
+
+<!-- the router -->
+<rect class="accent" x="16" y="168" width="832" height="52" rx="8"/>
+<text class="h" x="32" y="189">proposed decides what is next</text>
+<text class="note" x="32" y="208">A refusal, the review's findings or an agent's question all come here. First a rule, then a judge the recipe names, then you.</text>
+<path class="arrow" d="M149 220V246"/><path class="arrow" d="M432 220V246"/><path class="arrow" d="M715 220V246"/>
+
+<!-- who answers -->
+<rect class="box" x="16" y="248" width="266" height="130" rx="8"/>
+<text class="h" x="30" y="270">1 · A rule, free</text>
+<text class="note" x="30" y="292">A red build or a failed verify goes</text>
+<text class="note" x="30" y="308">back to implement with the error.</text>
+<text class="note" x="30" y="330">main moved under the branch: it is</text>
+<text class="note" x="30" y="346">merged in, then build and review.</text>
+<text class="acct" x="30" y="368">same attempt</text>
+
+<rect class="box" x="299" y="248" width="266" height="130" rx="8"/>
+<text class="h" x="313" y="270">2 · A judge, if the recipe names one</text>
+<text class="note" x="313" y="292">An agent reads the findings and picks:</text>
+<text class="note" x="313" y="308">fix the lines, or redo the approach.</text>
+<text class="note" x="313" y="330">Nothing declared for a cause:</text>
+<text class="note" x="313" y="346">it goes to you.</text>
+<text class="acct" x="313" y="368">same attempt</text><text class="note" x="400" y="368">or</text><text class="wrn" x="418" y="368">new attempt</text>
+
+<rect class="hold" x="582" y="248" width="266" height="170" rx="8"/>
+<text class="wrn" x="596" y="270" style="font-size:13px">3 · Waiting on you</text>
+<text class="acct" x="596" y="292">Approve and continue</text>
+<text class="acct" x="596" y="310">Fix the refusal on the saved work</text>
+<text class="acct" x="596" y="328">Answer the question</text>
+<text class="wrn" x="596" y="350">Start a new attempt from base</text>
+<text class="wrn" x="596" y="368">Add to the ticket and start a new attempt</text>
+<text class="note" x="596" y="390">Close the ticket</text>
+<text class="note" x="596" y="408" style="font-size:11px">end runs on every outcome.</text>
+
+<!-- legend -->
+<path class="back" d="M18 404H46"/><text class="note" x="54" y="408">same attempt: back to implement, same worktree and branch</text>
+<path class="again" d="M18 430H46"/><text class="note" x="54" y="434">new attempt: back to claim, a fresh worktree from the base branch</text>
 </svg>

@@ -23,18 +23,35 @@ const HIGHLIGHT = {
   languages: { bash, sh: bash, zsh: bash, fish: bash, typescript, ts: typescript, yaml },
   detect: false,
 }
+/** An element's allowed attributes with more class names added. The default
+ * schema already lists `className` for some (`ul`'s `contains-task-list`), and
+ * a second `className` entry beside it is ignored, so the two are merged. */
+const withClasses = (tag: string, ...names: string[]) => {
+  const own = defaultSchema.attributes?.[tag] ?? []
+  const isClass = (entry: (typeof own)[number]) => Array.isArray(entry) && entry[0] === 'className'
+  const given = own.filter(isClass).flatMap((entry) => (entry as unknown[]).slice(1) as string[])
+  return [...own.filter((entry) => !isClass(entry)), ['className', ...given, ...names]] as typeof own
+}
 const SANITIZE = {
   ...defaultSchema,
-  tagNames: [...(defaultSchema.tagNames ?? []), 'details', 'summary'],
   attributes: {
     ...defaultSchema.attributes,
-    div: [...(defaultSchema.attributes?.div ?? []), ['className', 'shell-tabs']],
-    p: [...(defaultSchema.attributes?.p ?? []), ['className', 'subtitle']],
+    div: [...(defaultSchema.attributes?.div ?? []), ['className', 'shell-tabs', 'way-tabs', 'way-panel', 'b-panel']],
+    p: [...(defaultSchema.attributes?.p ?? []), ['className', 'subtitle', 'b-callout', 'b-band', 'b-foot']],
+    details: [...(defaultSchema.attributes?.details ?? []), ['className', 'screenshot']],
+    table: [...(defaultSchema.attributes?.table ?? []), ['className', 'chooser', 'b-keytable']],
+    ol: withClasses('ol', 'b-chips', 'b-steps'),
+    ul: withClasses('ul', 'b-cards', 'b-two', 'b-compare', 'b-pair', 'b-todo'),
+    span: [...(defaultSchema.attributes?.span ?? []), ['className', 'b-tag', 'b-who', 'b-half']],
   },
 }
 
+/** The labels a page writes above each variant, in the order the tabs show
+ * them: the same three as `shell-tabs.tsx`. Each is a whole command, so a
+ * reader copies theirs and edits nothing. */
 const SHELLS = [
-  { label: 'posix shell (bash, zsh)', lang: 'sh' },
+  { label: 'zsh', lang: 'sh' },
+  { label: 'bash', lang: 'sh' },
   { label: 'fish', lang: 'fish' },
 ] as const
 type MarkdownNode = {
@@ -43,40 +60,97 @@ type MarkdownNode = {
   depth?: number
   value?: string
   lang?: string | null
+  title?: string | null
   data?: { hName?: string; hProperties?: { className: string[] } }
+  ordered?: boolean | null
+  spread?: boolean | null
 }
 
-/** GitHub renders Markdown inside `<details>`; project the same disclosure on
- * the site without enabling arbitrary raw HTML. */
-function remarkTutorialDetails() {
-  return (tree: { children: MarkdownNode[] }) => {
+/** What a folded screenshot's closed line says, in each language. */
+export const SCREENSHOT: Record<Lang, string> = { en: 'Show screenshot', zh: '看截图' }
+
+/** A paragraph that is one image titled `"screenshot"` — `![…](img/x.png "screenshot")` —
+ * is folded on the site under a line that opens it, so a page stays short and a
+ * reader opens the picture only to compare. On GitHub the image shows as it is.
+ * Anywhere on the page, a list item's included. */
+function remarkScreenshots(lang: Lang) {
+  const fold = (nodes: MarkdownNode[]) => {
+    nodes.forEach((node, i) => {
+      const image = node.children?.[0]
+      if (
+        node.type === 'paragraph' &&
+        node.children?.length === 1 &&
+        image?.type === 'image' &&
+        image.title === 'screenshot'
+      ) {
+        image.title = null
+        nodes[i] = {
+          type: 'screenshot',
+          data: { hName: 'details', hProperties: { className: ['screenshot'] } },
+          children: [
+            {
+              type: 'screenshotLabel',
+              data: { hName: 'summary' },
+              children: [{ type: 'text', value: SCREENSHOT[lang] }],
+            },
+            image,
+          ],
+        }
+      } else if (node.children) fold(node.children)
+    })
+  }
+  return () => (tree: { children: MarkdownNode[] }) => fold(tree.children)
+}
+
+/** The tutorial's two ways through a step, as each language's page labels
+ * them: the same order as the tabs `ShellTabs` draws for `way-tabs`. */
+export const WAYS: Record<Lang, readonly [string, string]> = {
+  en: ['Terminal', 'GitHub website'],
+  zh: ['终端', 'GitHub 网页'],
+}
+
+const boldOnly = (node: MarkdownNode | undefined, text: string) =>
+  node?.type === 'paragraph' &&
+  node.children?.length === 1 &&
+  node.children[0]?.type === 'strong' &&
+  node.children[0].children?.length === 1 &&
+  node.children[0].children[0]?.type === 'text' &&
+  node.children[0].children[0].value === text
+
+/** A step that can be done two ways writes both, each under its bold label: the
+ * terminal first, then the GitHub website, which runs to the next heading. On
+ * GitHub the file reads as both, one after the other; the site shows them as two
+ * tabs, the terminal open. */
+function remarkWayTabs(lang: Lang) {
+  const [terminal, website] = WAYS[lang]
+  return () => (tree: { children: MarkdownNode[] }) => {
     for (let i = 0; i < tree.children.length; i++) {
-      const opening = tree.children[i]
-      if (opening?.type !== 'html') continue
-      const match = opening.value?.trim().match(/^<details>\s*<summary>([^<]+)<\/summary>$/)
-      if (!match) continue
-      const end = tree.children.findIndex(
-        (node, index) => index > i && node.type === 'html' && node.value?.trim() === '</details>',
-      )
-      if (end < 0) continue
-      tree.children.splice(i, end - i + 1, {
-        type: 'tutorialDetails',
-        data: { hName: 'details' },
-        children: [
-          { type: 'paragraph', data: { hName: 'summary' }, children: [{ type: 'text', value: match[1] }] },
-          ...tree.children.slice(i + 1, end),
-        ],
+      if (!boldOnly(tree.children[i], terminal)) continue
+      const web = tree.children.findIndex((node, index) => index > i && boldOnly(node, website))
+      if (web < 0) continue
+      const next = tree.children.findIndex((node, index) => index > web && node.type === 'heading')
+      const end = next < 0 ? tree.children.length : next
+      const panel = (children: MarkdownNode[]): MarkdownNode => ({
+        type: 'wayPanel',
+        data: { hName: 'div', hProperties: { className: ['way-panel'] } },
+        children,
+      })
+      tree.children.splice(i, end - i, {
+        type: 'wayTabs',
+        data: { hName: 'div', hProperties: { className: ['way-tabs'] } },
+        children: [panel(tree.children.slice(i + 1, web)), panel(tree.children.slice(web + 1, end))],
       })
     }
   }
 }
 
-/** Group the tutorial's two labelled code fences for the site only. The
- * Markdown source keeps every variant visible when read on GitHub. */
+/** Group a page's labelled code fences, one per shell, into tabs for the site
+ * only. The Markdown source keeps every variant visible when read on GitHub. */
 function remarkShellTabs() {
   return (tree: { children: MarkdownNode[] }) => {
-    for (let i = 0; i <= tree.children.length - 4; i++) {
-      const group = tree.children.slice(i, i + 4)
+    const size = SHELLS.length * 2
+    for (let i = 0; i <= tree.children.length - size; i++) {
+      const group = tree.children.slice(i, i + size)
       const matches = SHELLS.every(({ label: text, lang }, index) => {
         const label = group[index * 2]
         const code = group[index * 2 + 1]
@@ -92,16 +166,133 @@ function remarkShellTabs() {
         )
       })
       if (!matches) continue
-      tree.children.splice(i, 4, {
+      tree.children.splice(i, size, {
         type: 'shellTabs',
         data: { hName: 'div', hProperties: { className: ['shell-tabs'] } },
-        children: [group[1]!, group[3]!],
+        children: group.filter((_, index) => index % 2 === 1),
       })
     }
   }
 }
 import { docImageSrc, headingsOf, resolveHref } from '@/lib/docs'
 import { t, type Lang } from '@/lib/lang'
+
+/** The pages set as the tutorial: the overview, which chooses a way, and each way. */
+export const TUTORIAL_PAGES = [
+  'tutorial',
+  'tutorial/github-team',
+  'tutorial/github-solo',
+  'tutorial/local-team',
+  'tutorial/local-solo',
+]
+
+const cellText = (node: MarkdownNode | undefined): string =>
+  node?.value ?? (node?.children ?? []).map(cellText).join('')
+
+/** The overview's table whose header reads `| | Team | Solo |` is the chooser:
+ * on GitHub it stays a table, and the site draws each cell as a card that opens
+ * its page. */
+function remarkChooser() {
+  return (tree: { children: MarkdownNode[] }) => {
+    for (const node of tree.children) {
+      const header = node.type === 'table' ? node.children?.[0]?.children : undefined
+      if (header?.map((cell) => cellText(cell).trim()).join('|') !== '|Team|Solo') continue
+      node.data = { hProperties: { className: ['chooser'] } }
+    }
+  }
+}
+
+/** The blocks a page can ask for, each by the comment written just above it. */
+const BLOCKS = ['callout', 'chips', 'cards', 'panel', 'steps', 'band', 'keytable', 'compare', 'pair', 'todo'] as const
+type Block = (typeof BLOCKS)[number]
+const MARKER = /^<!--\s*site:\s*([a-z]+)((?:\s+[a-z]+="[^"]*")*)\s*-->$/
+
+const classed = (node: MarkdownNode, ...className: string[]) => {
+  node.data = { ...node.data, hProperties: { className } }
+}
+const span = (className: string, value: string): MarkdownNode => ({
+  type: 'blockSpan',
+  data: { hName: 'span', hProperties: { className: [className] } },
+  children: [{ type: 'text', value }],
+})
+
+/**
+ * A page asks for a block with an HTML comment on the line above it —
+ * `<!-- site: cards -->` above a list. GitHub hides the comment and shows the
+ * list; the site draws the list as cards. The words stay the file's, so the
+ * English and the Chinese page are drawn alike. What each block takes:
+ *
+ * - `callout`: a paragraph, its bold the question in large type.
+ * - `chips`: an ordered list, drawn as a row of numbered steps.
+ * - `cards`: a list, each item a card; its leading bold the title, a paragraph
+ *   that starts in italics its footer. `tag="…"` puts a label on every card.
+ * - `panel`: everything up to the next heading, in one box; a list in it is a
+ *   checklist.
+ * - `steps`: an ordered list, as numbered steps with arrows between them;
+ *   `who="A|B|C"` names who does each.
+ * - `band`: a paragraph split at its `;` (or `,`) into two halves.
+ * - `keytable`: a table whose first column names each row.
+ * - `compare`: a list of two, side by side, the first the one not to copy.
+ * - `pair`: a list of two, side by side, two equal choices: neither is the wrong one.
+ * - `todo`: a list, as empty boxes to tick.
+ */
+function remarkBlocks() {
+  return (tree: { children: MarkdownNode[] }) => {
+    for (let i = 0; i < tree.children.length; i++) {
+      const found = tree.children[i]?.type === 'html' ? MARKER.exec(tree.children[i]?.value?.trim() ?? '') : null
+      const block = found?.[1] as Block | undefined
+      const next = tree.children[i + 1]
+      if (found === null || block === undefined || !BLOCKS.includes(block) || next === undefined) continue
+      const attr = Object.fromEntries([...(found[2] ?? '').matchAll(/([a-z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]))
+      tree.children.splice(i, 1)
+      if (block === 'panel') {
+        const end = tree.children.findIndex((node, at) => at > i && node.type === 'heading')
+        const stop = end < 0 ? tree.children.length : end
+        tree.children.splice(i, stop - i, {
+          type: 'blockPanel',
+          data: { hName: 'div', hProperties: { className: ['b-panel'] } },
+          children: tree.children.slice(i, stop),
+        })
+        continue
+      }
+      if (block === 'band') {
+        const text = next.children?.length === 1 ? next.children[0]?.value : undefined
+        const halves = text?.replace(/[。.]$/, '').split(/[;；,，]\s*/)
+        if (halves?.length !== 2) continue
+        next.children = halves.map((half) => span('b-half', half))
+      }
+      if (block === 'cards' && attr.tag !== undefined) {
+        for (const item of next.children ?? []) item.children?.unshift(span('b-tag', attr.tag))
+      }
+      if (block === 'steps' && attr.who !== undefined) {
+        const who = attr.who.split('|')
+        next.children?.forEach((item, at) => item.children?.unshift(span('b-who', who[at] ?? '')))
+      }
+      if (block === 'cards' || block === 'compare' || block === 'pair') {
+        // A card is a column of paragraphs: a tight list would put its words
+        // straight into the flex box, one line per bold or code span.
+        next.spread = true
+        for (const item of next.children ?? []) {
+          item.spread = true
+          // `**Queued**: open` reads as one sentence on GitHub; on a card the
+          // bold is the title, so the `:` or `,` after it would open the body.
+          const lead = item.children?.[0]
+          const after =
+            lead?.type === 'paragraph' && lead.children?.[0]?.type === 'strong' ? lead.children[1] : undefined
+          if (after?.type === 'text' && after.value !== undefined) {
+            const body = after.value.replace(/^[\s:;,.：；，。]+/, '')
+            if (body !== after.value) after.value = body.charAt(0).toUpperCase() + body.slice(1)
+          }
+          for (const part of item.children ?? []) {
+            if (part.type === 'paragraph' && part.children?.[0]?.type === 'emphasis') classed(part, 'b-foot')
+          }
+        }
+      }
+      if (block === 'cards' && (next.children?.length ?? 0) !== 3) classed(next, 'b-cards', 'b-two')
+      else classed(next, `b-${block}`)
+    }
+  }
+}
 
 /**
  * The page's subtitle: the paragraph straight after the `h1` that is one
@@ -121,8 +312,8 @@ function remarkSubtitle() {
  * A file from `doc/`, rendered.
  *
  * The file is not rewritten, reformatted, or summarised. Links and anchors
- * follow the repository source; the tutorial's shell variants are grouped
- * into tabs for the site while all three remain in its Markdown source.
+ * follow the repository source; a page's shell variants are grouped
+ * into tabs for the site while every one remains in its Markdown source.
  *
  * **Links are resolved.** A doc file's links are written for somebody reading
  * the repository: `decisions-archive/0022-the-seams.md`, `../../packages/domain/src/events.ts`.
@@ -210,6 +401,18 @@ export function Document({
   const components: Components = {
     div({ node, children, className, ...rest }) {
       if (className === 'shell-tabs') return <ShellTabs>{children}</ShellTabs>
+      if (className === 'way-tabs')
+        return (
+          <ShellTabs
+            tabs={[
+              { name: WAYS[lang][0], value: 'terminal' },
+              { name: WAYS[lang][1], value: 'web' },
+            ]}
+            legend={lang === 'zh' ? '选择做法' : 'Choose how'}
+          >
+            {children}
+          </ShellTabs>
+        )
       return (
         <div className={className} {...rest}>
           {children}
@@ -247,12 +450,15 @@ export function Document({
   }
 
   return (
-    <div className={slug === 'tutorial' ? 'prose tutorial-prose' : 'prose'}>
+    <div className={TUTORIAL_PAGES.includes(slug) ? 'prose tutorial-prose' : 'prose'}>
       <ReactMarkdown
         remarkPlugins={[
           remarkGfm,
           remarkSubtitle,
-          ...(slug === 'tutorial' ? [remarkShellTabs, remarkTutorialDetails] : []),
+          remarkBlocks,
+          remarkScreenshots(lang),
+          ...(TUTORIAL_PAGES.includes(slug) || slug === 'install' ? [remarkShellTabs] : []),
+          ...(TUTORIAL_PAGES.includes(slug) ? [remarkWayTabs(lang), remarkChooser] : []),
         ]}
         rehypePlugins={[
           [rehypeSanitize, SANITIZE],

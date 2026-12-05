@@ -1,6 +1,6 @@
 ---
 source: doc/upgrading-to-0.16.md
-blob: a43e04fbdfe3f485348d9de6e840628b62c8dd1c
+blob: c8ef6303c4ea8f5559d5ceb46c6976c4e1a7d475
 ---
 
 # 升级到 0.16
@@ -98,9 +98,8 @@ source:
     take: mine
 ```
 
-team 项目只接分配给那个 login 的票,把它们落地到 `branch.personal`,并通过你提交的 PR 到达 `main`:见 [PR 的一生](team.md)和 [GitHub 上 team 项目的 PR](github.md#a-team-projects-pr)。recipe 会拒绝 team 模式下的 `take: all` 或 `take: unassigned`,也会拒绝 solo 模式下的 `branch.personal`,每一次都点名指出。切换之前要知道两件事:
+team 项目只接分配给那个 login 的票,把它们落地到 `branch.personal`,并通过你提交的 PR 到达 `main`:见 [PR 的一生](team.md)和 [GitHub 上 team 项目的 PR](github.md#a-team-projects-pr)。recipe 会拒绝 team 模式下的 `take: all` 或 `take: unassigned`,也会拒绝 solo 模式下的 `branch.personal`,每一次都点名指出。切换之前要知道一件事:
 
-- **squash 合并会丢掉合并提交保留的东西。** 用合并提交来合并 PR,团队拒绝的那一张票就是一次 `git revert`。squash 仍然算作已合并,但那些票不再是各自独立的提交。
 - **两个人共用一个 Postgres 日志不受支持。** 一个个人分支对应一台机器。
 
 这两个决定见 [0130](decisions/0130-a-project-is-solo-or-team.md) 和 [0131](decisions/0131-a-pr-goes-from-draft-to-merged.md)。

@@ -6,8 +6,11 @@ The board is where you watch an attempt and choose when it waits on you. Its bar
 
 ## The columns
 
+![The board for one project: a ticket queued, two running, one waiting on you because the agent asked which tagline to use, and two landed. The bar is at the top and the footer at the bottom.](img/board.png)
+
 A ticket sits in one of four columns, and a ticket is in exactly one at a time.
 
+<!-- site: cards -->
 - **Queued**: open, not yet taken.
 - **Running**: an attempt is working it now.
 - **Waiting on you**: the attempt stopped where the recipe says a person decides. This is the column to open first. Automatic triage may resolve a wait and send the ticket back to work without you; otherwise it stays until you choose, and nothing is lost while it waits.
@@ -17,6 +20,8 @@ A ticket sits in one of four columns, and a ticket is in exactly one at a time.
 
 Only a team project has it, because only a team project opens pull requests. Each pull request sits in one of five states, shown as a strip across the page.
 
+![The PR page of a team project: the Next PR in Draft holds two landed tickets and offers Submit PR; In progress, Waiting on you, In review and Merged are empty, and the line above them says lingtai-base → main.](img/board-pr.png)
+
 - **Draft**: local work not yet submitted. No pull request exists on the host; the page offers Submit PR.
 - **In progress**: an agent is still working.
 - **Waiting on you**: it needs your answer.
@@ -25,12 +30,13 @@ Only a team project has it, because only a team project opens pull requests. Eac
 
 ## The bar and the footer
 
-The bar carries three things: the filter, health and the headline. Health is green and silent until something is wrong, and then a sentence beside it names the fault and the command that fixes it. It reports how far the projections lag and whether the daemon is alive, not whether a connection is open. A banner under the bar names any lock that stops a project's work: a person's pause, the day's spend ceiling, or a runtime's usage limit.
+The bar carries three things: the filter, health and the headline. Health is green and silent until something is wrong, and then a sentence beside it names the fault and the command that fixes it. It checks that the board has caught up with what happened and that the daemon is alive, not only that the page is connected. A banner under the bar names any lock that stops a project's work: a person's pause, the day's spend ceiling, or a runtime's usage limit.
 
-The footer sits on the pages that read the log. It shows today's spend against the ceiling, the landed count, how current the projections are, and links to the report and spend pages.
+The footer sits on the home page and on the ticket, PR, recipe, report, landed and backlog pages. It shows today's spend against the day's ceiling, how far behind the board is, and, on the home page, how many tickets landed.
 
 ## Keys
 
+<!-- site: keytable -->
 | Key | Where | What |
 |---|---|---|
 | `⌘K` / `Ctrl+K` | outside a field | open search |
@@ -53,12 +59,12 @@ The rule for all of them: no key is bound while focus is in an input, a textarea
 
 ## Other pages
 
-- `/spend`: what runs cost.
-- `/report`: what each ticket cost and did.
+- `/report`: what each ticket cost and did, and today's spend.
+- `/landed`: what Lingtai changed, newest first, a card per landed ticket.
 - `/backlog`: the minor findings passing gates raised.
-- `/recipe`: the recipe a project runs.
-- `/setup`: the conductor's setup.
+- `/p/<project>/recipe`: the recipe a project runs.
+- `/setup/claude-token`: the token a sandboxed Claude Code run holds.
 
 ## Next
 
-[Writing a ticket an agent can work](tickets.md)
+[Team mode](team.md): your tickets land on your own branch and reach `main` through a PR. Working solo? Skip to [Writing a ticket](tickets.md).
