@@ -57,7 +57,7 @@ describe('ghTokenEffect', () => {
   const fail = (run: GhRun) => Effect.runPromise(Effect.flip(ghTokenEffect(run)))
   it.each([
     [async () => ({ missing: true as const }), 'gh is not installed — install the GitHub CLI and run `gh auth login`'],
-    [async () => ({ code: 1, stdout: '', stderr: '' }), 'gh auth token exited 1: no output'],
+    [async () => ({ code: 4, stdout: '', stderr: '' }), 'gh auth token exited 4: no output'],
     [async () => ({ code: 0, stdout: '\n', stderr: '' }), 'gh answered no token — run `gh auth login`'],
   ] as [GhRun, string][])('fails with a status-0 GitHubFailed', async (run, detail) => {
     const err = await fail(run)

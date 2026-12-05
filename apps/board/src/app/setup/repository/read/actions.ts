@@ -10,6 +10,7 @@ import {
   type PersonalCheck,
 } from '@lingtai/conductor/add-from-page'
 import { ceilingReading, ceilingSentences } from '@lingtai/conductor/ceiling'
+import { BOARD_RETRY_POLICY, RetryPolicy } from '@lingtai/env'
 import { recipePath } from '@lingtai/project'
 import { resolveSource } from '@lingtai/recipe'
 import { parseDuration } from '@lingtai/recipe/duration'
@@ -38,7 +39,11 @@ async function trusted(form: SetupForm): Promise<SetupForm | { refused: string }
     const { owner, repo } = form.target
     if (!SLUG.test(owner) || !SLUG.test(repo)) return { refused: `${owner}/${repo} is not a repository` }
     // A `gh` machine's login is read here and overrides the page's; an App machine acts for nobody, so the typed one stands (`refusalOf` checks its shape).
-    const login = form.mode === 'team' ? ((await Effect.runPromise(ghLoginHere)) ?? (form.login?.trim() || null)) : null
+    const login =
+      form.mode === 'team'
+        ? ((await Effect.runPromise(Effect.provideService(ghLoginHere, RetryPolicy, BOARD_RETRY_POLICY))) ??
+          (form.login?.trim() || null))
+        : null
     return {
       ...form,
       project: repo,

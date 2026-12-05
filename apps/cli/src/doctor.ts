@@ -1146,6 +1146,7 @@ function ghRow(status: GhStatus): CheckResult {
       missing: 'gh is not installed',
       'too-old': 'gh is too old to report its login',
       unparsed: 'gh gave no readable login status',
+      'timed-out': 'gh did not answer in 15s',
       'no-account': 'gh is not signed in to github.com',
       'signed-out': 'gh is not signed in to github.com',
     } as const
