@@ -2567,11 +2567,18 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             detail: `the ${at} step did not start: ${sentence}; ${problem}`,
           }
           // A tree that could not be put back for a lasting reason is a person's, with the repair (0108 §24, #1690).
-          // The restore's own failure is read first; the reset's own is the fallback, and either alone is enough.
-          const why = restoreFailure ?? ('failure' in back ? back.failure : undefined)
+          // The restore's own failure is read first, but only if it warrants a person: a spent transient one must
+          // not mask a reset failure that does. Either alone is enough.
+          const resetFailure = 'failure' in back ? back.failure : undefined
+          const why =
+            restoreFailure !== undefined && needsAPerson(restoreFailure)
+              ? restoreFailure
+              : resetFailure !== undefined && needsAPerson(resetFailure)
+                ? resetFailure
+                : undefined
           const ending: StepDidNotFinish = {
             ...plain,
-            ...(why !== undefined && needsAPerson(why)
+            ...(why !== undefined
               ? {
                   environment: {
                     said: `the ${at} step could not put the worktree back: ${why.row ?? sentence}`,
@@ -2982,7 +2989,9 @@ export function claimStepEffect(options: AttemptPortOptions): Effect.Effect<Step
  * (`decidingAction(outcome) === null`, or no `outcome` at all). `end` cannot
  * be skipped over this (0058 §3), so the walk forces a `AttemptEnd` anyway:
  * `never-ran` is the account-wide wall every other `NeverStarted` dispatch
- * already requeues on (0031 §3); anything else is reported as a crash so a
+ * already requeues on (0031 §3); anything else is reported as a crash, except a `did-not-finish` that carries
+ * `environment` (a tree that could not be put back for a lasting reason), which is the `EnvironmentFailed`
+ * wait with its repair (#1690), so a
  * person is told rather than the pass vanishing with nothing on the log.
  *
  * **Lossy on purpose.** `AgentCrashed`'s own `detail` is this ending's

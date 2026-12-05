@@ -2245,6 +2245,15 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
         waitsOnTheEnvironment(result)
       })
 
+      it("uses the reset's lasting failure when the restore's is a spent transient one", async () => {
+        const { result } = await walk(async () => ({ failed: 'git reset refused it', failure: lasting }), {
+          ...lasting,
+          kind: 'transient',
+          retries: 3,
+        })
+        waitsOnTheEnvironment(result)
+      })
+
       it('stays a crash when the failure is a spent transient one, or carries no fields', async () => {
         const spent = await walk(async () => ({ failed: 'git reset refused it' }), {
           ...lasting,
