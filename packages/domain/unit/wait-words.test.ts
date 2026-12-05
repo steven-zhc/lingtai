@@ -330,4 +330,44 @@ describe('unavailableText (#1447)', () => {
     expect(text).toContain('the round a person granted is used')
     expect(text).not.toContain('is spent')
   })
+
+  describe('EnvironmentFailed', () => {
+    const words = (extra: Record<string, unknown>) =>
+      waitWords({
+        _tag: 'ProposedEscalated',
+        run: { runId: 'pass-1' },
+        proposal: { _tag: 'EnvironmentFailed', from: 'review', said: 'the review action could not go on', ...extra },
+        because: { _tag: 'NotAsked' },
+      } as unknown as WaitReason)
+
+    it('says environment failure with the port words, retries and repair', () => {
+      const w = words({ detail: 'gh: not logged in', retries: 3, repair: 'gh auth login' })
+      expect(w.line).toBe(
+        'environment failure at the `review` step: gh: not logged in (after 3 retries). Repair: `gh auth login`',
+      )
+      expect(w.line).not.toContain('refused')
+      expect(w.diagnosis?.recommendation).toBeNull()
+    })
+
+    it('reads said alone', () => {
+      const w = words({ from: 'build', said: 'the dev server did not answer' })
+      expect(w.line).toBe('environment failure at the `build` step: the dev server did not answer')
+      expect(w.line).not.toContain('refused')
+      expect(w.diagnosis?.recommendation).toBeNull()
+    })
+
+    it('prints no retries at 0 and no repair when null', () => {
+      const w = words({ detail: 'boom', retries: 0, repair: null })
+      expect(w.line).toBe('environment failure at the `review` step: boom')
+      expect(w.line).not.toContain('refused')
+      expect(w.diagnosis?.recommendation).toBeNull()
+    })
+
+    it('falls back to said when detail is empty', () => {
+      const w = words({ detail: '  ', said: 'it broke' })
+      expect(w.line).toBe('environment failure at the `review` step: it broke')
+      expect(w.line).not.toContain('refused')
+      expect(w.diagnosis?.recommendation).toBeNull()
+    })
+  })
 })

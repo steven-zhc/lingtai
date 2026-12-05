@@ -151,6 +151,8 @@ export interface ActionProgress {
   state: StepState
   /** Set when this entry is a `judge:` (#1546), with the reason it answers. */
   judge?: { when: string }
+  /** The evidence of an action whose verdict is `asked`: the asking action's own words. */
+  question?: string
 }
 
 export interface StepProgress {
@@ -416,6 +418,11 @@ export function progressOf(
     const mine: (readonly [string, StepState])[] = Object.entries(state.steps)
       .filter(([k]) => k.startsWith(prefix))
       .map(([k, v]) => [k.slice(prefix.length), v.verdict] as const)
+    const questions = new Map<string, string>(
+      Object.entries(state.steps)
+        .filter(([k, v]) => k.startsWith(prefix) && v.verdict === 'asked' && v.evidence !== null && v.evidence !== '')
+        .map(([k, v]) => [k.slice(prefix.length), v.evidence as string] as const),
+    )
     // `claim` runs before the walk and gets no step events (#463), but an attempt
     // stream exists only after a claim passed (`conduct.ts`), so it is drawn
     // passed. A verdict the stream does carry wins over the one made up here.
@@ -461,15 +468,20 @@ export function progressOf(
     // the recipe leaves empty is that case, and dropping it would draw a point
     // a person is being asked about as having nothing in it.
     const extra = mine.map(([name]) => name).filter((name) => !planned.includes(name))
-    const actions = [...planned, ...extra].map((name) => ({
-      name,
-      ...(judges.has(name) ? { judge: judges.get(name) } : {}),
+    const actions = [...planned, ...extra].map((name) => {
       // A point that ran nothing at all says so in every cell rather than
       // leaving them reading as *not reached yet*.
-      state:
+      const st: StepState =
         byAction.get(name) ??
-        (stepState === 'never-ran' ? 'never-ran' : stepState === 'skipped' ? 'skipped' : 'pending'),
-    }))
+        (stepState === 'never-ran' ? 'never-ran' : stepState === 'skipped' ? 'skipped' : 'pending')
+      const question = st === 'asked' ? questions.get(name) : undefined
+      return {
+        name,
+        ...(judges.has(name) ? { judge: judges.get(name) } : {}),
+        state: st,
+        ...(question !== undefined ? { question } : {}),
+      }
+    })
     return { step, planned, state: stepState, actions }
   })
 

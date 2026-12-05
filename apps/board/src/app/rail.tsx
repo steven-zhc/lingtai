@@ -79,8 +79,20 @@ function labelTone(p: StepProgress, at: string | null): string {
   return 'l-done'
 }
 
+/**
+ * Steps where `asked` is always a person's hold: a `signoff` reduces to `asked` (`attempt.ts` `verdictOf`)
+ * and only `humanPlugin.at` (`proposed`) and the conductor's own hold (`proposed`, `merge`) write one.
+ */
+const HELD_FOR_A_PERSON: readonly string[] = ['proposed', 'merge']
+
+/** The rule of `wait-words.ts`'s `said`: one line, trimmed, `n - 1` characters then an ellipsis. */
+function clip(text: string, n: number): string {
+  const one = text.replace(/\s+/g, ' ').trim()
+  return one.length > n ? `${one.slice(0, n - 1)}…` : one
+}
+
 /** What a segment says on hover: what was configured there, and what came of it. */
-function segTitle(p: StepProgress): string {
+export function segTitle(p: StepProgress): string {
   if (p.actions.length === 0) return `${p.step}: nothing configured, so nothing runs`
   if (p.state === 'never-ran') {
     const ran = p.actions.filter((a) => a.name !== '' && a.judge === undefined && p.planned.includes(a.name))
@@ -88,6 +100,10 @@ function segTitle(p: StepProgress): string {
   }
   if (p.state === 'did-not-finish') {
     return `${p.step}: ${p.planned.join(', ')} — its agent started and produced no verdict (0057)`
+  }
+  if (p.state === 'asked' && HELD_FOR_A_PERSON.includes(p.step)) {
+    const q = p.actions.find((a) => a.state === 'asked' && a.question !== undefined)?.question
+    return q === undefined ? `${p.step}: held for you` : `${p.step}: held for you — ${clip(q, 120)}`
   }
   if (p.state === 'asked') {
     return `${p.step}: ${p.planned.join(', ')} — its agent stopped and asked something (0058 §3c)`
