@@ -25,6 +25,8 @@ import { createSign } from 'node:crypto'
  * No dependency for the JWT: `node:crypto` signs RS256, which is the whole of
  * what GitHub asks for.
  */
+import { classify, type PortFailure, type PortKind, type PortSeen } from '@lingtai/domain'
+import { retryPort } from '@lingtai/env'
 import { Data, Effect, Ref, Semaphore } from 'effect'
 
 import type { BodyChanged } from './client.ts'
@@ -84,9 +86,31 @@ export class GitHubFailed extends Data.TaggedError('GitHubFailed')<{
   readonly ratelimitRemaining: number | null
   readonly ratelimitReset: number | null
   readonly retryAfter: number | null
+  /** The `fetch` rejection's `cause.code` (`ECONNRESET`, …) when it gave one. */
+  readonly errno: string | null
+  /** The answer cannot change on a repeat (an oversized body, a redirect with no `Location`). */
+  readonly lasting: boolean
+  /** The classification a retry loop ended with (0108 §24); null on a failure that never went through one. */
+  readonly kind: PortKind | null
+  readonly row: string | null
+  readonly repair: string | null
+  readonly retries: number
 }> {
-  constructor(status: number, path: string, detail: string, limits?: Partial<RateLimitHeaders>) {
+  constructor(
+    status: number,
+    path: string,
+    detail: string,
+    limits?: Partial<RateLimitHeaders>,
+    extra?: { errno?: string | null; lasting?: boolean; failure?: PortFailure; cause?: unknown },
+  ) {
     super({
+      errno: extra?.errno ?? null,
+      lasting: extra?.lasting ?? false,
+      kind: extra?.failure?.kind ?? null,
+      row: extra?.failure?.row ?? null,
+      repair: extra?.failure?.repair ?? null,
+      retries: extra?.failure?.retries ?? 0,
+      ...(extra?.cause === undefined ? {} : { cause: extra.cause }),
       status,
       path,
       detail,
@@ -155,8 +179,90 @@ function failed(path: string) {
   return (err: unknown): GitHubFailed =>
     err instanceof GitHubFailed
       ? err
-      : new GitHubFailed(0, path, (err as Error | null | undefined)?.message ?? String(err))
+      : new GitHubFailed(0, path, (err as Error | null | undefined)?.message ?? String(err), undefined, {
+          errno: errnoOf(err),
+        })
 }
+
+/** Node's `fetch` puts the system error on the rejection's `cause.code`; a rejection with none has no errno. */
+const errnoOf = (err: unknown): string | null => {
+  const code = (err as { cause?: { code?: unknown } } | null | undefined)?.cause?.code
+  return typeof code === 'string' ? code : null
+}
+
+/**
+ * A credential's failure inside a request's loop. The loop passes it through unclassified (D2): a token
+ * has its own loop, and the same `GitHubFailed` would otherwise be retried twice. Never leaves this package.
+ */
+export class FromCredential {
+  readonly error: GitHubFailed
+  constructor(error: GitHubFailed) {
+    this.error = error
+  }
+}
+
+/** What a retry loop around a GitHub call reads: a rate limit and a credential's failure are not its own. */
+export const seenOfGitHub = (e: GitHubFailed | FromCredential): PortSeen | null => {
+  if (e instanceof FromCredential) return null
+  if (
+    classify({
+      platform: 'github',
+      status: e.status,
+      text: e.detail,
+      ratelimitRemaining: e.ratelimitRemaining,
+      retryAfter: e.retryAfter,
+    })?.kind === 'rate-limited'
+  )
+    return null
+  return {
+    port: 'github',
+    status: e.status,
+    ...(e.errno === null ? {} : { errno: e.errno }),
+    ...(e.status >= 500 && e.retryAfter !== null ? { retryAfter: e.retryAfter } : {}),
+    ...(e.lasting ? { lasting: true } : {}),
+  }
+}
+
+/** The failure a spent loop ends with: the last try's own, with its classification and the last as its cause. */
+export const spentGitHub = (
+  last: GitHubFailed | FromCredential,
+  failure: PortFailure,
+): GitHubFailed | FromCredential =>
+  last instanceof FromCredential
+    ? last
+    : new GitHubFailed(
+        last.status,
+        last.path,
+        last.detail,
+        {
+          ratelimitRemaining: last.ratelimitRemaining,
+          ratelimitReset: last.ratelimitReset,
+          retryAfter: last.retryAfter,
+        },
+        { errno: last.errno, lasting: last.lasting, failure, cause: last },
+      )
+
+/**
+ * A read, retried by kind (0108 §24): each try reads the credential again, then sends the request. A failure of
+ * the credential ends the loop as it is; every other failure is classified.
+ */
+export const retryRead = <A>(
+  credential: Effect.Effect<string, GitHubFailed>,
+  request: (credential: string) => Effect.Effect<A, GitHubFailed>,
+): Effect.Effect<A, GitHubFailed> =>
+  retryPort(
+    Effect.flatMap(
+      Effect.mapError(credential, (e): GitHubFailed | FromCredential => new FromCredential(e)),
+      (c) => request(c),
+    ),
+    seenOfGitHub,
+    spentGitHub,
+  ).pipe(
+    Effect.catchIf(
+      (e): e is FromCredential => e instanceof FromCredential,
+      (e) => Effect.fail(e.error),
+    ),
+  )
 
 /** The App's JWT, as an Effect: it is signed per use, and a key that will not sign is a failure and not a throw. */
 const appJwtEffect = (auth: AppAuth, path: string): Effect.Effect<string, GitHubFailed> =>
@@ -348,7 +454,7 @@ export const githubText = (path: string, token: string): Effect.Effect<string, G
     })
     if (result.kind === 'api')
       return yield* new GitHubFailed(result.status, path, messageOf(result.text), result.limits)
-    if (result.kind === 'fail') return yield* new GitHubFailed(0, path, result.message)
+    if (result.kind === 'fail') return yield* new GitHubFailed(0, path, result.message, undefined, { lasting: true })
     if (result.kind === 'redirect') return yield* new GitHubFailed(0, path, 'GitHub redirected twice')
     return result.text
   })
@@ -360,8 +466,7 @@ export const installationForRepoEffect = (
   repo: string,
 ): Effect.Effect<Installation, GitHubFailed | NotInstalledError> => {
   const path = `/repos/${owner}/${repo}/installation`
-  return appJwtEffect(auth, path).pipe(
-    Effect.flatMap((jwt) => githubJson<RawInstallation>('GET', path, jwt)),
+  return retryRead(appJwtEffect(auth, path), (jwt) => githubJson<RawInstallation>('GET', path, jwt)).pipe(
     Effect.map((raw) => toInstallation(raw, owner)),
     // 404 here means "no installation covers this repository", which is not the
     // same as "no such repository" and reads very differently to whoever is
@@ -473,8 +578,13 @@ export const installationToken = (
 
     // `tryPromise` hands `fetch` a signal that aborts when the fiber is
     // interrupted, which is how a caller's signal stops the request itself.
-    const fetchToken = appJwtEffect(auth, path).pipe(
-      Effect.flatMap((jwt) => githubJson<{ token: string; expires_at: string }>('POST', path, jwt)),
+    // The minting `POST` is retried by kind: safe to repeat, two valid tokens change nothing else. The loop sits
+    // inside the permit (see above, "one refresh at a time"): outside it the next queued caller would take the
+    // permit during a wait and send its own mint. This is not a 0122 mirror permit, so `retry.ts`'s "no wait holds
+    // a permit" does not apply.
+    const fetchToken = retryRead(appJwtEffect(auth, path), (jwt) =>
+      githubJson<{ token: string; expires_at: string }>('POST', path, jwt),
+    ).pipe(
       Effect.tap((raw) => Ref.set(cached, { token: raw.token, expiresAtMs: Date.parse(raw.expires_at) })),
       Effect.map((raw) => raw.token),
     )

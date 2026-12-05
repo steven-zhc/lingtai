@@ -24,6 +24,8 @@ export interface PortSeen {
   readonly exitCode?: number | null
   readonly errno?: string
   readonly status?: number
+  /** The port knows the answer it got cannot change on a repeat (an oversized body, a redirect with no `Location`). */
+  readonly lasting?: boolean
   /** Seconds, as the server sent them. Read only on a 5xx. */
   readonly retryAfter?: number | null
   readonly sqliteCode?: string
@@ -80,6 +82,12 @@ export const PORT_ROWS: readonly PortRow[] = [
     kind: 'lasting',
     says: 'the process was killed by a signal Lingtai did not send as a timeout: a caller interrupted it, so it is never retried.',
     matches: (s) => s.killed === true && s.timedOut !== true,
+  },
+  {
+    name: 'unusable-answer',
+    kind: 'lasting',
+    says: 'the port got an answer it cannot use and knows a repeat reads the same: it is never retried.',
+    matches: (s) => s.lasting === true,
   },
   errnoRow('ECONNRESET', '`errno` `ECONNRESET`: the connection was dropped.'),
   errnoRow('ETIMEDOUT', '`errno` `ETIMEDOUT`: the connection timed out.'),
@@ -183,6 +191,13 @@ export const PORT_ROWS: readonly PortRow[] = [
       "grant the permission the request needs to the credential Lingtai uses: the GitHub App's settings, or `gh auth refresh --scopes <scope>` for `gh`",
     says: 'a 403 that is not a rate limit, where the port does not say which credential it used: a permission is missing.',
     matches: (s) => s.status === 403,
+  },
+  {
+    name: 'client-error',
+    port: 'github',
+    kind: 'lasting',
+    says: 'a 4xx other than 401, 403 and 408 (a 404, a 422): the request was refused, and the same request is refused again.',
+    matches: (s) => s.status !== undefined && s.status >= 400 && s.status <= 499 && s.status !== 408,
   },
   {
     name: 'gh-missing',
