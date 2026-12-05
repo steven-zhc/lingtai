@@ -1,52 +1,108 @@
 # Writing a ticket
 
-*How to write a ticket an agent can work*
+*How to turn a task into tickets an agent can land*
 
-A ticket is the one thing you write that Lingtai turns into work. This chapter covers its body, its size, its order and when to hold it.
+Apart from a kind label, Lingtai requires none of this. A ticket's body is the agent's prompt and the reviewer's yardstick; writing it this way is how the AI builds what you had in mind.
 
-## Write the body as the prompt
+<!-- site: callout -->
+Ask one thing: **could somebody who missed the discussion do the work from this ticket alone, and tell when it is done?**
 
-The ticket body is the agent's prompt, pasted whole, and the review agent reads it too. What the body leaves undecided, the agent guesses and the review agent refuses. So write it to be worked from, not filed.
+## The principle: one ticket, one thing
 
-A body should settle six things:
+Split a large task into small ones, and make every ticket:
 
-- **What is wrong**, as the failure you saw and not the area it is in.
-- **What done looks like**, as checkboxes that a person or a test can check.
-- **The trap**: what costs money, fails silently, or has been got wrong before. Put it where a tired reader reaches it first, never in the third paragraph.
-- **The evidence**: the exact output, and `file.ts:line` for every claim about the code. A claim nobody found the line for does not go in.
-- **The edges**: one line per case and the rule for it, such as a read that fails, a process that restarts, or a value that is null.
-- **What is out of scope**: what a review agent must not hold the ticket to. One line here stops a review agent chasing something nobody wanted.
+<!-- site: cards -->
+- **Single.** One feature, one fix, one change, and nothing beside it.
 
-This repository opens each ticket with a four-row table (Problem, Want, Fix, Watch out). That is one house style; use any shape that settles the six things.
+  *Ask:* can I say what the diff that closes it looks like?
 
-The agent is told to commit each piece that works as it finishes it, so a run that is cut off is redone from its head and loses only the piece in progress. Write the ticket so that its pieces can be committed one at a time.
+- **Landable.** One attempt can finish it and land it, and you can check the result in one sitting.
 
-## Size it for one attempt
+  *Ask:* is the honest answer "it depends on what the agent finds"? Then it is research, not a ticket.
 
-One ticket is one attempt, with a result you can check in one sitting. Before you file, ask: *can I name the shape of the diff that would close this?* If the honest answer is *it depends what the agent finds*, it is research wearing a ticket's clothes, and a run is the most expensive way to do research.
+- **Checkable.** A person or a test can check every line of what done means.
 
-- Split along seams. A ticket that makes four decisions is four tickets.
-- Give documentation its own ticket, since it grows a code ticket every round.
-- If two tickets touch the same files, make the second wait for the first.
-- If the ticket turns on a fact about a dependency, say how to check that fact. If you cannot say how, that uncertainty is the item: file it as one.
+  *Ask:* what will the reviewer hold the change against?
 
-Size is the biggest lever on cost. With one configuration, a 27-turn ticket cost $0.92 and a 239-turn ticket cost $17.24. Changing the model from Opus to Sonnet was worth about 2.19× per turn, which is far less than the gap between those two tickets.
+A large task can be an epic with its tickets attached as sub-issues: Lingtai works the tickets, never the epic. A ticket still too big for one run can be split once, into at most 8 parts: by triage if your recipe declares `triage:`, otherwise by you. It is checked against its own *Done when* once they close.
 
-A ticket still too big for one run is split by the system, once, into up to 8 children. The parent keeps its *Done when* and waits behind them. When the last child closes, the parent is taken once more and checked against that list. So the parent's *Done when* is the contract: write it as if nobody will read the children.
+## What the body says
 
-## Order it with kinds and blocked by
+<!-- site: keytable -->
+| | | How |
+|---|---|---|
+| **Problem** | **Required** | The failure you saw, not the area it is in |
+| **Done when** | **Required** | Checkboxes a person or a test can check |
+| **Watch out** | Recommended | What costs money, fails silently or went wrong before; put it first |
+| **Evidence** | Recommended | The exact output; a claim about code says which file and line |
+| **Edges** | Recommended | One line per case with its rule: a read that fails, a restart, an empty value |
+| **Out of scope** | Recommended | What the reviewer must not hold this ticket to |
 
-Give every ticket a kind label. The recipe's list of kinds is the vocabulary, the filter and the priority order at once: the earlier kind wins when a ticket carries two, and a ticket with none is invisible to the queue. [The queue plugin](plugins/queue.md) says all of this.
+The smaller the ticket, the less it needs: a typo is a title and one line of *Done when*. A `feature` ticket can add a `## Use cases` section, a sentence or two each, for Lingtai's acceptance step to check.
 
-The queue orders by kind and then by number, so a ticket that depends on another may be taken first. Put a chain in the ticket's own *blocked by*, never in the body. That is GitHub's dependency on an issue, or `--blocked-by` when you create a local ticket with `lingtai ticket new` ([the flag](cli.md#lingtai-ticket)). The queue passes over a ticket with an open blocker and takes it again on its own once the last blocker closes, with no hold to remove.
+## An example
 
-## Hold what is not ready
+<!-- site: compare -->
+- **One sentence**
 
-Hold a ticket by default with `lingtai:hold`, and remove the label once you have read it. The hold is built in: it keeps the agent off a ticket on every project, whatever the recipe says. The recipe's `exclude` list adds your own labels on top of it.
+  ```text
+  Title: Fix pagination
+  Body:  The orders list is broken.
+  ```
 
-For your first runs against a repository, use `lingtai run <project> --issue <n> --no-merge`. It does discovery, claim, worktree, agent and gates, and then it stops and asks ([`lingtai run`](cli.md#lingtai-run)).
+  *What happens:* the agent guesses which list and what is broken; the reviewer has nothing to measure against.
 
-To decide something before work starts, use [`lingtai ask`](cli.md#lingtai-ask). It holds the ticket, and `lingtai answer` hands it back with the answer on the record. [`lingtai now`](cli.md#lingtai-now) jumps the backoff.
+- **Something to work from**
+
+  ```text
+  Title: /api/orders repeats an order on page 2
+  Body:
+  Problem: when two orders share a created_at,
+  the last order of page 1 is also first on page 2.
+
+  Watch out: the mobile app caches pages by number;
+  keep the page size and the URL as they are.
+
+  Evidence: src/orders/list.ts:42 sorts by
+  created_at only, so ties come back in any order.
+
+  Done when:
+  - [ ] the list sorts by created_at, then by id
+  - [ ] a test with two orders in the same second
+        sees each exactly once across two pages
+  - [ ] the existing tests pass
+
+  Out of scope: cursor-based paging.
+  ```
+
+  *What happens:* nothing is left to guess, the trap is read before the code, and the reviewer checks line by line.
+
+## Before you open it
+
+<!-- site: todo -->
+- It does one thing, and I can say what its diff looks like
+- Every line of *Done when* can be checked
+- The trap is at the top, not in the third paragraph
+- Every claim about the code says where
+- It says what is out of scope
+- Documentation is a ticket of its own
+- Tickets that change the same files are ordered with *blocked by*
+- It has a kind label, and `lingtai:hold` if it is not ready
+
+Set *blocked by* in GitHub or with `lingtai ticket new --blocked-by`. `lingtai:hold` keeps the agent off a ticket on every project, whatever the recipe says; `source.exclude` adds your own labels on top of it.
+
+## Best practice
+
+<!-- site: cards -->
+- **Size is the biggest lever.** On the same setup a 27-turn ticket cost $0.92 and a 239-turn one $17.24. Switching from Opus to Sonnet cuts the cost of a turn only about 2.19 times.
+
+- **Split along the seams.** A ticket that makes four decisions is four tickets. A fact you are not sure of is a ticket too: open one to find out.
+
+- **Decide first with `lingtai ask`.** It holds the ticket; `lingtai answer` hands it back with the answer on record.
+
+## Let Claude Code write it with you
+
+Put the [write-ticket skill](skills/write-ticket/SKILL.md) in your project's `.claude/skills/write-ticket/`. Ask Claude Code to write something up as tickets: it splits the task by this chapter's principle, asks what is still open, checks each draft against the list above, and hands them to you to open.
 
 ## Next
 

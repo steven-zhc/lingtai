@@ -1,19 +1,19 @@
 ---
 source: doc/requirements.md
-blob: 7f086ca191ca09763389981cd6224e91ff2813ab
+blob: 25f2d80b0de7f1f205cf1d1b072259d064393ac2
 ---
 
 # 需求
 
 *Lingtai 需要什么——最低要求很短;其余都是你自己的选择*
 
-在读[教程](tutorial.md)之前先读这一页;或者当 `lingtai doctor` 抱怨某样你不知道自己需要的东西时,也读这一页。从 Symphony 转来,担心 Linear?见[从 Symphony 转来](from-symphony.md)。
+安装 Lingtai 见[安装](install.md)。在读[教程](tutorial/index.md)之前先读这一页;或者当 `lingtai doctor` 抱怨某样你不知道自己需要的东西时,也读这一页。从 Symphony 转来,担心 Linear?见[从 Symphony 转来](from-symphony.md)。
 
 本页不讲:**你的项目需要什么**(你的 recipe 里的 `run:` 命令及其调用的一切,是项目自己的要求,不是 Lingtai 的;见 `packages/actions/src/command.ts:403`、`packages/conductor/src/conduct.ts:490`),以及**构建一个发布版需要什么**(`bun`、`next build` 和 `node --build-sea`;安装和运行发布版一个都不需要)。
 
 ## 最低要求
 
-一个本地仓库和一个 agent,这正是第 3 章[没有 GitHub 的项目](local.md)所用的(`--local`)。
+一个本地仓库和一个 agent,这正是教程里两篇本地教程(比如[本地 + Team](tutorial/local-team.md))所用的(`--local`)。
 
 - macOS 或 Linux,带有 `git` 和 `ps`。
 - Claude Code 或 Codex **二选一**,已安装并已登录(GitHub Copilot CLI 和 Antigravity 是可选的附加项,只用于 `implement`;见[各个 agent 可以在哪里被指定](reference.md#where-each-agent-may-be-named)),并且 recipe 里的每个角色都设为它:`discuss.agent` 默认是 `claude-code`,所以只用 Codex 的环境必须在那里写明,否则最终还是需要 `claude`。
@@ -52,7 +52,7 @@ blob: 7f086ca191ca09763389981cd6224e91ff2813ab
 | `tar` | 安装,以及已安装副本上的 `lingtai upgrade` | 任意较新版本 | 解开发布包 | 无 | `apps/site/public/install.sh:66`, `apps/cli/src/install.ts:404` |
 | `shasum` 或 `sha256sum` | 安装 | 任意较新版本 | 校验下载;两者都没有时安装器拒绝继续 | 无 | `apps/site/public/install.sh:67-73` |
 | `lsof` | 已安装副本上的 `lingtai upgrade` | 任意较新版本 | 找出仍在使用旧版本目录的进程 | 无 | `apps/cli/src/install.ts:802` |
-| `curl` 和 `sh` | 安装,仅一次;安装器在做任何事之前也会先检查 `curl` | 任意较新版本 | 教程里的一行安装命令 | 无 | [tutorial.md](tutorial.md) |
+| `curl` 和 `sh` | 安装,仅一次;安装器在做任何事之前也会先检查 `curl` | 任意较新版本 | 教程里的一行安装命令 | 无 | [tutorial.md](tutorial/index.md) |
 | `open`(macOS)或 `xdg-open`(Linux) | 可选 | 任意较新版本 | 在浏览器里打开看板或 GitHub App 页面;没有它时 Lingtai 会打印地址 | 无 | `apps/cli/src/board-world.ts:56`, `apps/cli/src/init.ts:1054` |
 | `terminal-notifier` 或 `osascript`(macOS) | 可选,用于桌面通知 | 任意较新版本 | 有问题在等你时显示通知;`osascript` 随 macOS 提供,是后备方案 | 无 | `apps/cli/src/notify.ts:68`, `:124` |
 | `$EDITOR` | 可选,用于 `lingtai ticket` | 任意 | 打开票的表单 | 无 | `apps/cli/src/ticket.ts:87` |

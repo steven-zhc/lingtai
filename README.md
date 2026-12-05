@@ -32,68 +32,34 @@ cost.
 
 ## Install
 
-You need Git and Claude Code or Codex, signed in, plus Node.js and npm for the example below. The rest is on [requirements](https://lingtai.hczhang.com/docs/requirements/).
+You need Git, and Claude Code or Codex signed in. Everything else is on [requirements](https://lingtai.hczhang.com/docs/requirements/).
 
 ```sh
 curl -fsSL https://lingtai.hczhang.com/install.sh | sh
 ```
 
-## Try it in five minutes
-
-1. Clone the example, and make a bare repository beside it the checkout's `origin`, so Lingtai pushes and merges there and the original is never touched:
+## Start
 
 ```sh
-export CHAPTER_GARDEN_DIR="$HOME/workspace/chapter-garden"
-mkdir -p "$(dirname "$CHAPTER_GARDEN_DIR")"
-git clone https://github.com/steven-zhc/chapter-garden.git "$CHAPTER_GARDEN_DIR"
-git clone --bare "$CHAPTER_GARDEN_DIR" "$CHAPTER_GARDEN_DIR.git"
-git -C "$CHAPTER_GARDEN_DIR" remote set-url origin "$CHAPTER_GARDEN_DIR.git"
+lingtai init --github <owner>/<repo>   # or: lingtai init --local <dir>
+lingtai start                          # leave it running
+lingtai board                          # in a second terminal
 ```
 
-2. Register it, using a local SQLite log and holding for your approval before anything merges (for Codex instead of Claude Code, pass `--agent codex --reviewer codex`):
+`init` asks a few questions and writes the project's recipe. Then open a ticket — a GitHub issue with a kind label such as `feature` (and, in a team project, assigned to you), or `lingtai ticket new` for a local project — and watch it on the board.
 
-```sh
-lingtai init --store sqlite --local "$CHAPTER_GARDEN_DIR" \
-  --base main \
-  --agent claude-code --reviewer claude-code \
-  --install 'npm ci' --build 'npm run check' \
-  --build 'npm run build' --defaults --land hold
-```
-
-3. Open a ticket. Your editor opens on a form: write the request there, and continue when Lingtai prints `created #N`.
-
-   ```sh
-   lingtai ticket new --project chapter-garden
-   ```
-
-4. Start Lingtai in one terminal and leave it running. In a second terminal, open the board:
-
-   ```sh
-   lingtai start
-   lingtai board
-   ```
-
-5. When the ticket is waiting on you, read the change on the board and press **Approve**, or approve from a terminal; then pull to see the merged change (a new terminal has no `CHAPTER_GARDEN_DIR`, so the path is the one from step 1):
-
-   ```sh
-   lingtai approve chapter-garden --issue <ticket-number>
-   git -C "$HOME/workspace/chapter-garden" pull
-   ```
-
-Every option, Fish, a request to paste, and GitHub instead: [the tutorial](https://lingtai.hczhang.com/docs/tutorial/).
+The [tutorial](https://lingtai.hczhang.com/docs/tutorial/) walks one ticket through, from install to landed, in about ten minutes of your time. It has four ways: GitHub or a local checkout, working alone or with a team.
 
 ## Before you run it
 
-- The agent runs on your machine, as you, in its own worktree; Lingtai's own credentials are not in its environment.
-- Claude Code has no sandbox unless you turn one on: it can read any file you can, `~/.ssh` included. Codex runs sandboxed for writes.
-- How to narrow it, per runtime: [safety](https://lingtai.hczhang.com/docs/safety/).
+- The agent runs on your machine, in a worktree of its own. A new project runs it in a sandbox: it cannot read your keys or logins, and reaches only an allowlist of hosts. See [safety](https://lingtai.hczhang.com/docs/safety/).
+- Lingtai is free. What a run costs is your agent's, and a daily ceiling stops it: see [checks and spend](https://lingtai.hczhang.com/docs/checks-and-spend/).
 - Report a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## Learn more
 
-- [Concepts](https://lingtai.hczhang.com/docs/concepts/)
-- [The tutorial](https://lingtai.hczhang.com/docs/tutorial/)
-- [The guide](https://lingtai.hczhang.com/docs/guide/)
+- [The handbook](https://lingtai.hczhang.com/docs/fit/): who it is for, install, the tutorial, then one chapter per idea
+- [Concepts](https://lingtai.hczhang.com/docs/concepts/): what happens to one ticket
 - [Why it is built this way](doc/why.md)
 
 ## License

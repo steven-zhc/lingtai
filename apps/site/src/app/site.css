@@ -63,34 +63,90 @@ body {
   display: flex;
   flex-direction: column;
 }
-main { flex: 1 0 auto; }
+main {
+  flex: 1 0 auto;
+}
 
-.wrap { max-width: 76rem; margin: 0 auto; padding: 0 24px; }
-.narrow { max-width: var(--measure); }
+.wrap {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.narrow {
+  max-width: var(--measure);
+}
 
 /* --- the bar -------------------------------------------------------------
    The board's `.bar`, with the site's own links in it. The classes are the
    board's own, so the two read as one product rather than as a product and a
    page about it. */
-.bar a { color: var(--ink-2); text-decoration: none; }
-.bar a:hover { color: var(--accent-ink); }
-.bar .spacer { flex: 1 1 auto; }
-/* The Docs menu: a <details>, so it opens from the keyboard with no script. */
-.docs-menu { position: relative; margin-left: 18px; }
-.docs-menu summary { cursor: pointer; list-style: none; color: var(--ink-2); font-size: 14px; }
-.docs-menu summary::-webkit-details-marker { display: none; }
-.docs-menu summary::after { content: " ▾"; font-size: 10px; }
-.docs-menu summary:hover, .docs-menu[open] summary { color: var(--accent-ink); }
-.docs-menu summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.docs-menu-list {
-  position: absolute; top: calc(100% + 10px); left: -12px; z-index: 20; min-width: 15rem; padding: 6px;
-  background: var(--surface); border: 1px solid var(--rule-2); border-radius: 8px;
-  box-shadow: 0 14px 34px rgba(15, 24, 28, .12);
+.bar a {
+  color: var(--ink-2);
+  text-decoration: none;
 }
-.docs-menu-list a { display: block; padding: 7px 10px; border-radius: 5px; font-size: 14px; }
-.docs-menu-list a:hover { background: var(--accent-soft); }
-.docs-menu-list small { display: block; color: var(--muted); font-size: 11.5px; }
-.docs-menu-list hr { border: 0; border-top: 1px solid var(--rule); margin: 6px 4px; }
+.bar a:hover {
+  color: var(--accent-ink);
+}
+.bar .spacer {
+  flex: 1 1 auto;
+}
+/* The Docs menu: a <details>, so it opens from the keyboard with no script. */
+.docs-menu {
+  position: relative;
+  margin-left: 18px;
+}
+.docs-menu summary {
+  cursor: pointer;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.docs-menu summary::-webkit-details-marker {
+  display: none;
+}
+.docs-menu summary::after {
+  content: ' ▾';
+  font-size: 10px;
+}
+.docs-menu summary:hover,
+.docs-menu[open] summary {
+  color: var(--accent-ink);
+}
+.docs-menu summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.docs-menu-list {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: -12px;
+  z-index: 20;
+  min-width: 15rem;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--rule-2);
+  border-radius: 8px;
+  box-shadow: 0 14px 34px rgba(15, 24, 28, 0.12);
+}
+.docs-menu-list a {
+  display: block;
+  padding: 7px 10px;
+  border-radius: 5px;
+  font-size: 14px;
+}
+.docs-menu-list a:hover {
+  background: var(--accent-soft);
+}
+.docs-menu-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.docs-menu-list hr {
+  border: 0;
+  border-top: 1px solid var(--rule);
+  margin: 6px 4px;
+}
 
 /* --- the way in ----------------------------------------------------------
    The one coral thing. */
@@ -105,28 +161,70 @@ main { flex: 1 0 auto; }
   text-decoration: none;
   border: 1px solid transparent;
 }
-.way-in:hover { filter: brightness(1.06); }
-.way-in:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.way-in:hover {
+  filter: brightness(1.06);
+}
+.way-in:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
 
 /* Everything else that goes somewhere. Teal, which is what structure is. */
-.link { color: var(--accent-ink); text-decoration: none; border-bottom: 1px solid var(--rule-2); }
-.link:hover { border-bottom-color: var(--accent); }
+.link {
+  color: var(--accent-ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--rule-2);
+}
+.link:hover {
+  border-bottom-color: var(--accent);
+}
 
 /* --- sections ------------------------------------------------------------ */
-section { padding: 56px 0; border-top: 1px solid var(--rule); }
-section:first-of-type { border-top: none; }
-h1, h2, h3 { letter-spacing: -0.02em; line-height: 1.2; margin: 0 0 14px; }
-h1 { font-size: clamp(30px, 4.4vw, 46px); font-weight: 600; }
-h2 { font-size: 24px; font-weight: 600; }
-h3 { font-size: 16px; font-weight: 600; }
+section {
+  padding: 56px 0;
+  border-top: 1px solid var(--rule);
+}
+section:first-of-type {
+  border-top: none;
+}
+h1,
+h2,
+h3 {
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin: 0 0 14px;
+}
+h1 {
+  font-size: clamp(30px, 4.4vw, 46px);
+  font-weight: 600;
+}
+h2 {
+  font-size: 24px;
+  font-weight: 600;
+}
+h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
 /* Every section is announced by the same small mono line the board uses for a
    column head, so a reader who has seen the product recognises the page. */
 .kicker {
-  font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em;
-  text-transform: uppercase; color: var(--muted); margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 10px;
 }
-.lede { font-size: 18px; line-height: 1.55; color: var(--ink-2); max-width: var(--measure); }
-p { max-width: var(--measure); }
+.lede {
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  max-width: var(--measure);
+}
+p {
+  max-width: var(--measure);
+}
 
 /* --- hero ----------------------------------------------------------------
    The thesis on the left and the board on the right, because the board *is*
@@ -136,20 +234,59 @@ p { max-width: var(--measure); }
    It stacks below 1080px. Below that the board would be narrower than its own
    lanes and the sentence would be the thing squeezed, and of the two the
    sentence is the one that has to survive a phone. */
-.hero { padding: 64px 0 48px; display: grid; gap: 44px; align-items: start; grid-template-columns: minmax(0, 26rem) minmax(0, 1fr); }
-.hero h1 { font-size: clamp(29px, 3.4vw, 40px); max-width: 20ch; }
-.hero .lede { margin: 18px 0 26px; font-size: 17px; }
-.hero .row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-.hero .second { color: var(--ink-2); text-decoration: none; font-size: 15px; }
-.hero .second:hover { color: var(--accent-ink); }
+.hero {
+  padding: 64px 0 48px;
+  display: grid;
+  gap: 44px;
+  align-items: start;
+  grid-template-columns: minmax(0, 26rem) minmax(0, 1fr);
+}
+.hero h1 {
+  font-size: clamp(29px, 3.4vw, 40px);
+  max-width: 20ch;
+}
+.hero .lede {
+  margin: 18px 0 26px;
+  font-size: 17px;
+}
+.hero .row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.hero .second {
+  color: var(--ink-2);
+  text-decoration: none;
+  font-size: 15px;
+}
+.hero .second:hover {
+  color: var(--accent-ink);
+}
 /* Said in the hero because it is the question a landing page usually dodges,
    and quietly because it is a fact and not a boast. */
-.hero-note { margin: 22px 0 0; font-size: 13px; color: var(--muted); }
-.board-cap { margin: 0 0 12px; font-size: 13px; color: var(--ink-2); max-width: none; }
+.hero-note {
+  margin: 22px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.board-cap {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--ink-2);
+  max-width: none;
+}
 
 @media (max-width: 1080px) {
-  .hero { grid-template-columns: minmax(0, 1fr); gap: 34px; padding-top: 48px; }
-  .hero h1, .hero .lede { max-width: var(--measure); }
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 34px;
+    padding-top: 48px;
+  }
+  .hero h1,
+  .hero .lede {
+    max-width: var(--measure);
+  }
 }
 
 /* The board at hero width, which is narrower than a console window. Beside the
@@ -157,8 +294,14 @@ p { max-width: var(--measure); }
    scrollbar: a lane here is a photograph of a lane and does not have to be
    workable. */
 @media (min-width: 1081px) {
-  .hero .snap .col { min-width: 0; padding: 10px 8px 14px; }
-  .hero .snap .col.quiet { flex: 0 1 12rem; min-width: 8rem; }
+  .hero .snap .col {
+    min-width: 0;
+    padding: 10px 8px 14px;
+  }
+  .hero .snap .col.quiet {
+    flex: 0 1 12rem;
+    min-width: 8rem;
+  }
 }
 
 /* Stacked, the lanes keep the product's own widths and the board scrolls
@@ -167,57 +310,124 @@ p { max-width: var(--measure); }
    which is the part that has to survive a small screen — goes off the edge
    with it. */
 @media (max-width: 1080px) {
-  .snap { overflow-x: auto; overflow-y: hidden; }
+  .snap {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
 }
 
 /* --- the board, as a photograph ------------------------------------------
    The lanes are the board's own markup and the board's own CSS. What this adds
    is the frame around it and the sentence under it: `.cols` is written for a
    full window and would otherwise take one here. */
-.snap { border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; background: var(--surface); }
-.snap .cols { min-height: 0; border-bottom: none; }
-.snap .col { padding-bottom: 14px; }
-.snap-head {
-  display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap;
-  padding: 10px 12px; border-bottom: 1px solid var(--rule); background: var(--surface);
-  font-size: 12px; color: var(--muted);
+.snap {
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface);
 }
-.snap-head b { color: var(--ink); font-weight: 600; }
-.snap-head .when { font-family: var(--mono); font-size: 11px; }
+.snap .cols {
+  min-height: 0;
+  border-bottom: none;
+}
+.snap .col {
+  padding-bottom: 14px;
+}
+.snap-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--muted);
+}
+.snap-head b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.snap-head .when {
+  font-family: var(--mono);
+  font-size: 11px;
+}
 /* A card whose repository is not public. Not a gap in the board — a card with
    its name off, which is a different fact and has to look like one. */
-.snap .withheld { color: var(--muted); font-style: italic; }
-.snap-note { margin-top: 12px; font-size: 13px; color: var(--muted); max-width: var(--measure); }
+.snap .withheld {
+  color: var(--muted);
+  font-style: italic;
+}
+.snap-note {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+  max-width: var(--measure);
+}
 
 /* No snapshot. The board's own "could not be filled" style, because that is
    exactly what this is: not an empty board, a board that was never taken. */
 .no-snapshot {
-  border: 1px solid var(--rule); border-left: 2px solid var(--signal); border-radius: 4px;
-  background: var(--signal-soft); color: var(--signal);
-  padding: 18px 20px; font-size: 14px;
+  border: 1px solid var(--rule);
+  border-left: 2px solid var(--signal);
+  border-radius: 4px;
+  background: var(--signal-soft);
+  color: var(--signal);
+  padding: 18px 20px;
+  font-size: 14px;
 }
-.no-snapshot code { font-family: var(--mono); font-size: 12.5px; }
+.no-snapshot code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
 
 /* --- the loop ------------------------------------------------------------
    Three ideas and no more (#116). The steps used to be listed here and are
    not: naming all of them is the mechanism, and a reader who wants the list has
    the reference. */
-.grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); margin-top: 20px; }
-.grid > div { background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 16px 18px; }
-.grid h3 { margin-bottom: 6px; }
-.grid p { font-size: 14px; color: var(--ink-2); margin: 0; }
+.grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  margin-top: 20px;
+}
+.grid > div {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 16px 18px;
+}
+.grid h3 {
+  margin-bottom: 6px;
+}
+.grid p {
+  font-size: 14px;
+  color: var(--ink-2);
+  margin: 0;
+}
 
 /* --- your repository sets the rules --------------------------------------
    The recipe, at the size it actually is. The claim is that Lingtai asks a
    repository for one file, so the file is on the page and a reader can see how
    long it is rather than take the sentence's word for it. */
 .recipe {
-  background: var(--surface); border: 1px solid var(--rule); border-radius: 3px;
-  padding: 14px 16px; margin: 20px 0 8px; overflow-x: auto;
-  font-family: var(--mono); font-size: 12.5px; line-height: 1.6; color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 14px 16px;
+  margin: 20px 0 8px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
   max-width: min(100%, 56ch);
 }
-.recipe-note { font-size: 12.5px; color: var(--muted); margin: 0; }
+.recipe-note {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin: 0;
+}
 
 /* The second coral thing on the front page, and the last one anywhere on this
    site. See the rule at the top of this file for why it is a panel and not a
@@ -227,13 +437,23 @@ p { max-width: var(--measure); }
   /* Sized to the sentence, not to the page: a full-width panel around text
      that stops at the measure reads as a box somebody forgot to fill. */
   max-width: calc(var(--measure) + 40px);
-  margin: 26px 0 0; padding: 16px 20px;
-  background: var(--surface); border: 1px solid var(--rule);
-  border-left: 3px solid var(--way-in); border-radius: 3px;
+  margin: 26px 0 0;
+  padding: 16px 20px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--way-in);
+  border-radius: 3px;
 }
-.claim p { margin: 0; color: var(--ink-2); }
-.claim p + p { margin-top: 10px; }
-.claim b { color: var(--ink); }
+.claim p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.claim p + p {
+  margin-top: 10px;
+}
+.claim b {
+  color: var(--ink);
+}
 
 /* --- when it goes wrong --------------------------------------------------
    Two tickets side by side, one stopped and one landed, wearing the board's
@@ -242,16 +462,39 @@ p { max-width: var(--measure); }
    accents: `--held` for an attempt that ended without landing, `--pass` for one
    that merged. Not `--signal`, which on the board means a person is being
    waited on *now*; both of these are history. */
-.cases { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); margin: 22px 0 0; }
-.case {
-  background: var(--surface); border: 1px solid var(--rule);
-  border-left: 2px solid var(--rule-2); border-radius: 3px; padding: 15px 18px;
+.cases {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  margin: 22px 0 0;
 }
-.case.landed { border-left-color: var(--pass); }
-.case.stuck { border-left-color: var(--held); }
-.case h3 { margin: 8px 0 8px; }
-.case p { font-size: 14px; color: var(--ink-2); margin: 0 0 12px; max-width: none; }
-.case .src { font-size: 12px; color: var(--muted); margin: 12px 0 0; }
+.case {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-left: 2px solid var(--rule-2);
+  border-radius: 3px;
+  padding: 15px 18px;
+}
+.case.landed {
+  border-left-color: var(--pass);
+}
+.case.stuck {
+  border-left-color: var(--held);
+}
+.case h3 {
+  margin: 8px 0 8px;
+}
+.case p {
+  font-size: 14px;
+  color: var(--ink-2);
+  margin: 0 0 12px;
+  max-width: none;
+}
+.case .src {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 12px 0 0;
+}
 
 /* --- open ----------------------------------------------------------------
    What is not built, on the front page. `lingtai doctor` prints an
@@ -259,61 +502,205 @@ p { max-width: var(--measure); }
    cannot see is a check you will forget you never had. A page whose claim is
    that you can see what happened cannot hide its own gaps and still be making
    that claim — so this section is styled to be read, not to be survived. */
-.open { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px; }
-.open li {
-  background: var(--surface); border: 1px solid var(--rule);
-  border-left: 2px solid var(--held); border-radius: 3px; padding: 13px 16px;
+.open {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
 }
-.open b { color: var(--ink); }
-.open span { color: var(--ink-2); }
-.open code, .prose code, p code, li code, td code {
-  font-family: var(--mono); font-size: 0.88em;
-  background: var(--surface-2); border: 1px solid var(--rule);
-  border-radius: 2px; padding: 0.5px 4px;
+.open li {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-left: 2px solid var(--held);
+  border-radius: 3px;
+  padding: 13px 16px;
+}
+.open b {
+  color: var(--ink);
+}
+.open span {
+  color: var(--ink-2);
+}
+.open code,
+.prose code,
+p code,
+li code,
+td code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  padding: 0.5px 4px;
 }
 
 /* --- docs ---------------------------------------------------------------- */
-.doc-section { padding: 34px 0; border-top: 1px solid var(--rule); }
-.doc-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 2px; }
-.doc-list a { display: block; padding: 9px 10px; border-radius: 3px; text-decoration: none; color: var(--ink); border: 1px solid transparent; }
-.doc-list a:hover { background: var(--surface); border-color: var(--rule); }
-.doc-list .t { font-weight: 500; }
-.doc-list .s { font-family: var(--mono); font-size: 10.5px; color: var(--muted); margin-left: 8px; }
-.doc-list .l { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; max-width: 90ch; }
+.doc-section {
+  padding: 34px 0;
+  border-top: 1px solid var(--rule);
+}
+.doc-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.doc-list a {
+  display: block;
+  padding: 9px 10px;
+  border-radius: 3px;
+  text-decoration: none;
+  color: var(--ink);
+  border: 1px solid transparent;
+}
+.doc-list a:hover {
+  background: var(--surface);
+  border-color: var(--rule);
+}
+.doc-list .t {
+  font-weight: 500;
+}
+.doc-list .s {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-left: 8px;
+}
+.doc-list .l {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 2px;
+  max-width: 90ch;
+}
 
 /* The rendered document. Measure and leading are the whole typographic budget:
    there is no serif coming to make this comfortable. */
-.prose { max-width: var(--measure); font-size: 15.5px; line-height: 1.7; }
-.prose h1 { font-size: 30px; margin: 0 0 18px; }
-.prose h2 { font-size: 21px; margin: 40px 0 12px; padding-top: 14px; border-top: 1px solid var(--rule); }
-.prose h3 { font-size: 16.5px; margin: 28px 0 8px; }
-.prose h4 { font-size: 15px; margin: 22px 0 6px; }
-.prose p, .prose li { max-width: none; }
-.prose ul, .prose ol { padding-left: 22px; }
-.prose li { margin: 4px 0; }
-.prose a { color: var(--accent-ink); text-decoration: none; border-bottom: 1px solid var(--rule-2); }
-.prose a:hover { border-bottom-color: var(--accent); }
+.prose {
+  max-width: var(--measure);
+  font-size: 15.5px;
+  line-height: 1.7;
+}
+.prose h1 {
+  font-size: 30px;
+  margin: 0 0 18px;
+}
+.prose h2 {
+  font-size: 21px;
+  margin: 40px 0 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+.prose h3 {
+  font-size: 16.5px;
+  margin: 28px 0 8px;
+}
+.prose h4 {
+  font-size: 15px;
+  margin: 22px 0 6px;
+}
+.prose p,
+.prose li {
+  max-width: none;
+}
+.prose ul,
+.prose ol {
+  padding-left: 22px;
+}
+.prose li {
+  margin: 4px 0;
+}
+.prose a {
+  color: var(--accent-ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--rule-2);
+}
+.prose a:hover {
+  border-bottom-color: var(--accent);
+}
 .prose blockquote {
-  margin: 18px 0; padding: 2px 0 2px 16px;
-  border-left: 2px solid var(--rule-2); color: var(--ink-2);
+  margin: 18px 0;
+  padding: 2px 0 2px 16px;
+  border-left: 2px solid var(--rule-2);
+  color: var(--ink-2);
 }
 .prose pre {
-  background: var(--surface); border: 1px solid var(--rule); border-radius: 3px;
-  padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.55;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.55;
   /* A code block is the one thing on a documentation page that is allowed past
      the measure: wrapping a command is worse than scrolling it. */
   max-width: min(100%, 92ch);
 }
-.prose pre code { background: none; border: none; padding: 0; font-size: inherit; }
-.prose table { border-collapse: collapse; margin: 18px 0; font-size: 14px; width: 100%; }
-.prose th, .prose td { border: 1px solid var(--rule); padding: 7px 10px; text-align: left; vertical-align: top; }
-.prose th { background: var(--surface-2); font-weight: 600; }
+.prose pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+}
+.prose table {
+  border-collapse: collapse;
+  margin: 18px 0;
+  font-size: 14px;
+  width: 100%;
+}
+.prose th,
+.prose td {
+  border: 1px solid var(--rule);
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.prose th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
 /* A TL;DR table is written \`| | |\` so it is a table on GitHub; its header row
    is empty by construction, and drawn it is a grey bar over nothing. */
-.prose thead:not(:has(th:not(:empty))) { display: none; }
-.prose table:not(:has(thead th:not(:empty))) td:first-child { width: 8.5rem; white-space: nowrap; font-weight: 600; background: var(--surface-2); }
-.prose hr { border: none; border-top: 1px solid var(--rule); margin: 28px 0; }
-.prose img { max-width: 100%; }
+.prose thead:not(:has(th:not(:empty))) {
+  display: none;
+}
+.prose table:not(:has(thead th:not(:empty))) td:first-child {
+  width: 8.5rem;
+  white-space: nowrap;
+  font-weight: 600;
+  background: var(--surface-2);
+}
+.prose hr {
+  border: none;
+  border-top: 1px solid var(--rule);
+  margin: 28px 0;
+}
+.prose details.screenshot {
+  margin: 6px 0 16px;
+}
+.prose details.screenshot > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 0.875rem;
+  color: var(--accent-ink);
+}
+.prose details.screenshot > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.prose details.screenshot[open] > summary {
+  margin-bottom: 8px;
+}
+.prose details.screenshot img {
+  display: block;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+.prose img {
+  max-width: 100%;
+}
 
 /* A document and its contents. The document keeps the measure; the contents
    takes the room the measure leaves over, which is why the rail is on the
@@ -323,84 +710,181 @@ p { max-width: var(--measure); }
    stacks at 1080px, the same breakpoint the hero uses, and there the
    contents goes *above* the document: on a phone the whole problem is the
    scroll, so a list of sections after the scroll would be furniture. */
-.doc-wrap { max-width: 96rem; }
+.doc-wrap {
+  max-width: 96rem;
+}
 .doc-layout {
-  display: grid; gap: 24px; align-items: start; justify-content: center;
+  display: grid;
+  gap: 24px;
+  align-items: start;
+  justify-content: center;
   grid-template-columns: 13rem minmax(0, 60rem) 10rem;
 }
 /* The document fills its column. A measure of about 80 characters at 16px is
    what long-form reading tolerates best; the column is that measure, so the
    text and the contents beside it sit together rather than across a gutter. */
-.doc-layout .prose { max-width: none; font-size: 16px; line-height: 1.72; }
+.doc-layout .prose {
+  max-width: none;
+  font-size: 16px;
+  line-height: 1.72;
+}
 
 /* The tree, on the left: sticky like the contents, and the same rule on the
    same side as everything else in the page. */
 .doctree {
-  position: sticky; top: 20px;
-  max-height: calc(100vh - 40px); overflow-y: auto;
-  font-size: 13px; line-height: 1.4;
+  position: sticky;
+  top: 20px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.4;
 }
-.doctree details { margin: 0 0 14px; }
+.doctree details {
+  margin: 0 0 14px;
+}
 .doctree summary {
-  cursor: pointer; font: 600 11px/1.2 var(--mono, ui-monospace, monospace);
-  letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
-  padding: 4px 0; list-style: none;
+  cursor: pointer;
+  font: 600 11px/1.2 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 4px 0;
+  list-style: none;
 }
-.doctree summary::-webkit-details-marker { display: none; }
-.doctree summary::before { content: "▸"; display: inline-block; width: 1em; }
-.doctree details[open] > summary::before { content: "▾"; }
-.doctree ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 1px; }
+.doctree summary::-webkit-details-marker {
+  display: none;
+}
+.doctree summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 1em;
+}
+.doctree details[open] > summary::before {
+  content: '▾';
+}
+.doctree ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+}
 .doctree a {
-  display: block; padding: 4px 8px; border-left: 2px solid transparent;
-  color: var(--ink-2); text-decoration: none; border-radius: 0 3px 3px 0;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: block;
+  padding: 4px 8px;
+  border-left: 2px solid transparent;
+  color: var(--ink-2);
+  text-decoration: none;
+  border-radius: 0 3px 3px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.doctree a:hover { color: var(--accent-ink); background: var(--surface); }
-.doctree a[aria-current="page"] {
-  color: var(--ink); font-weight: 600; border-left-color: var(--accent);
+.doctree a:hover {
+  color: var(--accent-ink);
   background: var(--surface);
 }
-.doc-layout > article { min-width: 0; }
+.doctree a[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 600;
+  border-left-color: var(--accent);
+  background: var(--surface);
+}
+.doctree li.way a {
+  padding-left: 22px;
+}
+.doc-layout > article {
+  min-width: 0;
+}
 
 .contents {
-  position: sticky; top: 20px;
-  max-height: calc(100vh - 40px); overflow-y: auto;
-  border-left: 1px solid var(--rule); padding-left: 14px;
-  font-size: 13px; line-height: 1.45;
+  position: sticky;
+  top: 20px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  border-left: 1px solid var(--rule);
+  padding-left: 14px;
+  font-size: 13px;
+  line-height: 1.45;
 }
-.contents ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
-.contents li.sub { padding-left: 12px; font-size: 12.5px; }
-.contents a { color: var(--ink-2); text-decoration: none; }
-.contents a:hover { color: var(--accent-ink); }
+.contents ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+.contents li.sub {
+  padding-left: 12px;
+  font-size: 12.5px;
+}
+.contents a {
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.contents a:hover {
+  color: var(--accent-ink);
+}
 
 @media (min-width: 1081px) and (max-width: 1240px) {
-  .doc-layout { grid-template-columns: minmax(0, 1fr) 10rem; }
-  .doctree { display: none; }
+  .doc-layout {
+    grid-template-columns: minmax(0, 1fr) 10rem;
+  }
+  .doctree {
+    display: none;
+  }
 }
 
 @media (max-width: 1080px) {
-  .doc-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .doc-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
   .doctree {
-    position: static; max-height: 9.5rem; order: -2;
-    border: 1px solid var(--rule); border-radius: 3px; padding: 12px 14px; background: var(--surface);
+    position: static;
+    max-height: 9.5rem;
+    order: -2;
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    padding: 12px 14px;
+    background: var(--surface);
   }
   .contents {
-    order: -1; position: static; max-height: none;
-    border-left: none; border: 1px solid var(--rule); border-radius: 3px;
-    padding: 12px 14px; background: var(--surface);
+    order: -1;
+    position: static;
+    max-height: none;
+    border-left: none;
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    padding: 12px 14px;
+    background: var(--surface);
   }
 }
 
 /* An anchor on every heading, because a heading you cannot link to is a page
    you have to describe by scroll position. Visible on hover and on focus, so
    it is reachable from the keyboard and invisible when nobody is asking. */
-.prose h2, .prose h3, .prose h4 { scroll-margin-top: 16px; }
-.prose h2 .anchor, .prose h3 .anchor, .prose h4 .anchor {
-  margin-left: 8px; border: none; color: var(--rule-2);
-  font-weight: 400; opacity: 0; text-decoration: none;
+.prose h2,
+.prose h3,
+.prose h4 {
+  scroll-margin-top: 16px;
 }
-.prose h2:hover .anchor, .prose h3:hover .anchor, .prose h4:hover .anchor,
-.prose .anchor:focus-visible { opacity: 1; }
+.prose h2 .anchor,
+.prose h3 .anchor,
+.prose h4 .anchor {
+  margin-left: 8px;
+  border: none;
+  color: var(--rule-2);
+  font-weight: 400;
+  opacity: 0;
+  text-decoration: none;
+}
+.prose h2:hover .anchor,
+.prose h3:hover .anchor,
+.prose h4:hover .anchor,
+.prose .anchor:focus-visible {
+  opacity: 1;
+}
 
 /* What the repository says about a decision, above the decision. `--signal` is
    the board's own attention colour, and it means here what it means there:
@@ -408,146 +892,350 @@ p { max-width: var(--measure); }
    outright gets it; one that is in force does not, whatever else its status
    says. */
 .status {
-  margin: 0 0 22px; font-family: var(--mono); font-size: 11.5px;
-  letter-spacing: 0.02em; color: var(--muted);
+  margin: 0 0 22px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  color: var(--muted);
   max-width: var(--measure);
 }
-.status a { color: var(--accent-ink); }
-.status.superseded {
-  color: var(--signal); background: var(--signal-soft);
-  border-left: 2px solid var(--signal);
-  padding: 8px 12px; border-radius: 0 3px 3px 0;
+.status a {
+  color: var(--accent-ink);
 }
-.status.superseded a { color: var(--signal); text-decoration: underline; }
+.status.superseded {
+  color: var(--signal);
+  background: var(--signal-soft);
+  border-left: 2px solid var(--signal);
+  padding: 8px 12px;
+  border-radius: 0 3px 3px 0;
+}
+.status.superseded a {
+  color: var(--signal);
+  text-decoration: underline;
+}
 
 /* Where this page came from. On every rendered document, because a projection
    that does not say what it is a projection of is indistinguishable from a
    copy. */
 .source {
-  margin: 40px 0 0; padding-top: 14px; border-top: 1px solid var(--rule);
-  font-size: 12.5px; color: var(--muted);
+  margin: 40px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+  font-size: 12.5px;
+  color: var(--muted);
 }
-.source a { color: var(--muted); }
+.source a {
+  color: var(--muted);
+}
 
 /* The subtitle under a page's title: the long name the short title replaced. */
-.prose p.subtitle { margin: 4px 0 20px; color: var(--muted); font-size: 18px; line-height: 1.5; }
+.prose p.subtitle {
+  margin: 4px 0 20px;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1.5;
+}
 
 /* The tutorial is a path, not a reference page. Its source is still the same
    Markdown file the repository reads; this only makes the steps scan like the
    sequence they describe. */
-.tutorial-prose { font-size: 16px; line-height: 1.72; }
-.tutorial-prose h1 {
-  margin-bottom: 20px;
-  font-size: clamp(36px, 5vw, 52px); line-height: 1.05;
+.tutorial-prose {
+  font-size: 16px;
+  line-height: 1.72;
 }
-.tutorial-prose > h1 + p:not(.subtitle),
-.tutorial-prose > h1 + p.subtitle + p {
-  margin-bottom: 12px;
-  color: var(--ink-2); font-size: 18px; line-height: 1.6;
-}
-.tutorial-prose h1:has(+ .subtitle) { margin-bottom: 0; }
 .tutorial-prose blockquote {
-  margin: 24px 0 34px; padding: 14px 16px;
-  border: 1px solid var(--rule); border-left: 3px solid var(--accent);
-  border-radius: 4px; background: var(--surface);
-}
-.tutorial-prose blockquote p { margin: 0; color: var(--ink-2); }
-.tutorial-prose h2 {
-  margin: 54px 0 18px; padding: 15px 0 0;
-  border-top: 2px solid var(--rule-2);
-  font-size: 25px; line-height: 1.15;
-}
-.tutorial-prose h2[id^="step-"] { border-top-color: var(--accent); }
-.tutorial-prose h3 { margin-top: 32px; font-size: 18px; }
-.tutorial-prose img {
-  display: block; width: 100%; height: auto; margin: 22px 0 26px;
-  padding: 14px 10px; border: 1px solid var(--rule); border-radius: 6px;
+  margin: 24px 0 34px;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
   background: var(--surface);
 }
-.tutorial-prose img[src="/img/docs/recipe.svg"] {
+.tutorial-prose blockquote p {
+  margin: 0;
+  color: var(--ink-2);
+}
+.tutorial-prose h2 {
+  margin: 54px 0 18px;
+  padding: 15px 0 0;
+  border-top: 2px solid var(--rule-2);
+  font-size: 25px;
+  line-height: 1.15;
+}
+.tutorial-prose h2[id^='step-'] {
+  border-top-color: var(--accent);
+}
+/* The tutorial overview's chooser: a table in the Markdown, so GitHub reads it
+   as one; here each cell is a card, and the whole card opens its page. The
+   recommended way has the accent border and the one filled pill. */
+.tutorial-prose table.chooser {
+  display: table;
+  width: 100%;
+  margin: 18px 0 26px;
+  border: 0;
+  border-collapse: separate;
+  border-spacing: 12px;
+  table-layout: fixed;
+  margin-left: -12px;
+  width: calc(100% + 24px);
+}
+.tutorial-prose table.chooser th,
+.tutorial-prose table.chooser td:first-child {
+  background: none !important;
+}
+.tutorial-prose table.chooser th,
+.tutorial-prose table.chooser td {
+  border: 0;
+  padding: 0;
+  vertical-align: top;
+  text-align: left;
+}
+.tutorial-prose table.chooser thead th {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.tutorial-prose table.chooser th:first-child,
+.tutorial-prose table.chooser td:first-child {
+  width: 76px;
+  vertical-align: middle;
+  color: var(--ink-2);
+  font-size: var(--fs-md);
+}
+.tutorial-prose table.chooser td:not(:first-child) {
+  position: relative;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.55;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    transform 0.15s;
+}
+.tutorial-prose table.chooser td:not(:first-child):hover {
+  border-color: var(--accent);
+  box-shadow: 0 4px 14px rgb(11 106 112 / 0.12);
+  transform: translateY(-1px);
+}
+.tutorial-prose table.chooser td:not(:first-child):has(em) {
+  border: 2px solid var(--accent);
+  padding: 15px 17px 17px;
+}
+.tutorial-prose table.chooser tr {
+  background: none;
+}
+.tutorial-prose table.chooser td a {
+  border: 0;
+  box-shadow: none;
+  background: none;
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  text-decoration: none;
+}
+.tutorial-prose table.chooser td a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+.tutorial-prose table.chooser td a:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tutorial-prose table.chooser td em {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  padding: 2px 9px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+}
+.tutorial-prose table.chooser td code {
+  font-size: 0.92em;
+}
+@media (max-width: 640px) {
+  .tutorial-prose table.chooser,
+  .tutorial-prose table.chooser tbody,
+  .tutorial-prose table.chooser tr,
+  .tutorial-prose table.chooser td {
+    display: block;
+    width: auto;
+    margin: 0 0 12px;
+  }
+  .tutorial-prose table.chooser thead {
+    display: none;
+  }
+}
+.tutorial-prose h3 {
+  margin-top: 32px;
+  font-size: 18px;
+}
+.tutorial-prose img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 22px 0 26px;
+  padding: 14px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.tutorial-prose img[src='/img/docs/recipe.svg'] {
   width: min(900px, 100%);
   margin-left: auto;
   margin-right: auto;
 }
 .tutorial-prose pre {
-  max-width: 100%; margin: 18px 0; border-left: 3px solid var(--accent);
-  box-shadow: 0 3px 10px rgba(15, 24, 28, .035);
+  max-width: 100%;
+  margin: 18px 0;
+  border-left: 3px solid var(--accent);
+  box-shadow: 0 3px 10px rgba(15, 24, 28, 0.035);
 }
-.tutorial-prose details {
-  margin: 22px 0; padding: 12px 16px;
-  border: 1px solid var(--rule); border-radius: 4px;
-  background: var(--surface);
-}
-.tutorial-prose details summary {
-  cursor: pointer; font-weight: 600; color: var(--accent-ink);
-}
-.tutorial-prose details summary:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 3px;
-}
-.tutorial-prose details table { margin: 18px 0; }
-.tutorial-prose details > :last-child { margin-bottom: 0; }
 .visually-hidden {
-  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
-.tutorial-prose .shell-tabs { margin: 20px 0; }
-.tutorial-prose .shell-tab-list {
-  display: flex; gap: 4px; border: 0; border-bottom: 1px solid var(--rule);
-  margin: 0; padding: 0;
+.shell-tabs {
+  margin: 20px 0;
 }
-.tutorial-prose .shell-tab-list label {
-  cursor: pointer; font: 600 13px/1.4 var(--mono); color: var(--muted);
-  border-bottom: 2px solid transparent; padding: 8px 14px; margin-bottom: -1px;
+.shell-tab-list {
+  display: flex;
+  gap: 4px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  margin: 0;
+  padding: 0;
 }
-.tutorial-prose .shell-tab-list label:hover { color: var(--ink); }
-.tutorial-prose .shell-tab-list label:has(input:checked) {
-  color: var(--accent-ink); border-bottom-color: var(--accent);
+.shell-tab-list label {
+  cursor: pointer;
+  font: 600 13px/1.4 var(--mono);
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+  padding: 8px 14px;
+  margin-bottom: -1px;
 }
-.tutorial-prose .shell-tab-list label:has(input:focus-visible) {
-  outline: 2px solid var(--accent); outline-offset: -2px;
+.shell-tab-list label:hover {
+  color: var(--ink);
 }
-.tutorial-prose .shell-tab-list input {
-  position: absolute; opacity: 0; width: 1px; height: 1px;
+.shell-tab-list label:has(input:checked) {
+  color: var(--accent-ink);
+  border-bottom-color: var(--accent);
 }
-.tutorial-prose .shell-panel { display: none; }
-.tutorial-prose .shell-tabs:has(input[value="posix"]:checked) > .shell-panel[data-shell="posix"],
-.tutorial-prose .shell-tabs:has(input[value="fish"]:checked) > .shell-panel[data-shell="fish"] { display: block; }
-.tutorial-prose .shell-tabs pre { margin: 0; border-top: 0; border-radius: 0 0 3px 3px; }
-.tutorial-prose ul, .tutorial-prose ol { padding-left: 24px; }
-.tutorial-prose li { margin: 8px 0; padding-left: 3px; }
-.tutorial-prose hr { margin: 42px 0; }
-.doc-layout:has(.tutorial-prose) .contents { padding-left: 18px; }
+.shell-tab-list label:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.shell-tab-list input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.shell-panel {
+  display: none;
+}
+.shell-tabs:has(input[value='zsh']:checked) > .shell-panel[data-shell='zsh'],
+.shell-tabs:has(input[value='bash']:checked) > .shell-panel[data-shell='bash'],
+.shell-tabs:has(input[value='terminal']:checked) > .shell-panel[data-shell='terminal'],
+.shell-tabs:has(input[value='web']:checked) > .shell-panel[data-shell='web'],
+.shell-tabs:has(input[value='fish']:checked) > .shell-panel[data-shell='fish'] {
+  display: block;
+}
+.shell-tabs pre {
+  margin: 0;
+  border-top: 0;
+  border-radius: 0 0 3px 3px;
+}
+.tutorial-prose ul,
+.tutorial-prose ol {
+  padding-left: 24px;
+}
+.tutorial-prose li {
+  margin: 8px 0;
+  padding-left: 3px;
+}
+.tutorial-prose hr {
+  margin: 42px 0;
+}
+.doc-layout:has(.tutorial-prose) .contents {
+  padding-left: 18px;
+}
 .doc-layout:has(.tutorial-prose) .contents li:not(.sub) a {
-  display: grid; grid-template-columns: 7px 1fr; gap: 9px; align-items: baseline;
+  display: grid;
+  grid-template-columns: 7px 1fr;
+  gap: 9px;
+  align-items: baseline;
 }
 .doc-layout:has(.tutorial-prose) .contents li:not(.sub) a::before {
-  content: ""; width: 6px; height: 6px; border-radius: 50%;
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   background: var(--rule-2);
 }
-.doc-layout:has(.tutorial-prose) .contents li:not(.sub) a:hover::before { background: var(--accent); }
+.doc-layout:has(.tutorial-prose) .contents li:not(.sub) a:hover::before {
+  background: var(--accent);
+}
 
 @media (max-width: 1080px) {
   /* On a narrow screen the tutorial is read in order. Repeating its full path
      before step one is navigation furniture, not help. */
-  .doc-layout:has(.tutorial-prose) .contents { display: none; }
+  .doc-layout:has(.tutorial-prose) .contents {
+    display: none;
+  }
 }
 
 footer.foot {
-  border-top: 1px solid var(--rule); background: var(--surface);
-  padding: 28px 0 40px; font-size: 13px; color: var(--muted);
+  border-top: 1px solid var(--rule);
+  background: var(--surface);
+  padding: 28px 0 40px;
+  font-size: 13px;
+  color: var(--muted);
 }
-footer.foot .wrap { max-width: 80rem; }
+footer.foot .wrap {
+  max-width: 80rem;
+}
 .foot-layout {
-  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
-  gap: clamp(36px, 6vw, 88px); align-items: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: clamp(36px, 6vw, 88px);
+  align-items: start;
 }
-footer.foot p { max-width: none; margin: 0; }
-footer.foot a { color: var(--ink-2); }
+footer.foot p {
+  max-width: none;
+  margin: 0;
+}
+footer.foot a {
+  color: var(--ink-2);
+}
 
 @media (max-width: 700px) {
-  .foot-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .foot-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
 }
-
 
 /* Colour for a document, from the palette's own tokens and nothing new.
    `.prose` was one ink on one ground; a reader skimming a reference page needs
@@ -556,114 +1244,388 @@ footer.foot a { color: var(--ink-2); }
    rules at the top of this file say it is. */
 
 /* A heading starts with a short teal rule, so the sections read as a sequence. */
-.prose h2 { position: relative; }
+.prose h2 {
+  position: relative;
+}
 .prose h2::before {
-  content: ""; position: absolute; top: -1px; left: 0;
-  width: 44px; height: 3px; background: var(--accent); border-radius: 2px;
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 44px;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 2px;
 }
 
 /* Code in prose, tinted rather than boxed. */
 .prose :not(pre) > code {
-  background: var(--accent-soft); color: var(--accent-ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
   border-color: transparent;
 }
 
 /* Bold is the sentence's point, so it is highlighted the way a pen would. */
-.prose p strong, .prose li strong {
+.prose p strong,
+.prose li strong {
   background: linear-gradient(transparent 58%, var(--signal-soft) 58%);
-  color: var(--ink); padding: 0 1px;
+  color: var(--ink);
+  padding: 0 1px;
 }
 
 /* A quotation is a refusal or a rule's own words: an amber edge says so. */
 .prose blockquote {
-  border-left: 3px solid var(--signal); background: var(--signal-soft);
-  padding: 8px 14px; border-radius: 0 4px 4px 0; color: var(--ink);
+  border-left: 3px solid var(--signal);
+  background: var(--signal-soft);
+  padding: 8px 14px;
+  border-radius: 0 4px 4px 0;
+  color: var(--ink);
 }
-.prose blockquote p { margin: 4px 0; }
-.prose blockquote code { background: rgba(255, 255, 255, .5); }
-@media (prefers-color-scheme: dark) { .prose blockquote code { background: rgba(0, 0, 0, .25); } }
+.prose blockquote p {
+  margin: 4px 0;
+}
+.prose blockquote code {
+  background: rgba(255, 255, 255, 0.5);
+}
+@media (prefers-color-scheme: dark) {
+  .prose blockquote code {
+    background: rgba(0, 0, 0, 0.25);
+  }
+}
 
 /* A parameters table: a teal head and quiet stripes. */
-.prose th { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--rule-2); }
-.prose tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+.prose th {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: var(--rule-2);
+}
+.prose tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+}
 
 /* The TL;DR table: teal for what it is, red for what it refuses, amber for the trap. */
 .prose table:not(:has(thead th:not(:empty))) {
-  border: 1px solid var(--rule-2); border-top: 3px solid var(--accent);
-  border-radius: 4px; overflow: hidden;
+  border: 1px solid var(--rule-2);
+  border-top: 3px solid var(--accent);
+  border-radius: 4px;
+  overflow: hidden;
 }
 .prose table:not(:has(thead th:not(:empty))) td:first-child {
-  background: var(--accent-soft); color: var(--accent-ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
-.prose table:not(:has(thead th:not(:empty))) tr[data-row="refuses"] td:first-child { background: var(--fail-soft); color: var(--fail); box-shadow: inset 3px 0 0 var(--fail); }
-.prose table:not(:has(thead th:not(:empty))) tr[data-row="watch"] td { background: var(--signal-soft); }
-.prose table:not(:has(thead th:not(:empty))) tr[data-row="watch"] td:first-child { background: var(--signal-soft); color: var(--signal); box-shadow: inset 3px 0 0 var(--signal); }
+.prose table:not(:has(thead th:not(:empty))) tr[data-row='refuses'] td:first-child {
+  background: var(--fail-soft);
+  color: var(--fail);
+  box-shadow: inset 3px 0 0 var(--fail);
+}
+.prose table:not(:has(thead th:not(:empty))) tr[data-row='watch'] td {
+  background: var(--signal-soft);
+}
+.prose table:not(:has(thead th:not(:empty))) tr[data-row='watch'] td:first-child {
+  background: var(--signal-soft);
+  color: var(--signal);
+  box-shadow: inset 3px 0 0 var(--signal);
+}
 
 /* Code blocks carry the tutorial's teal edge on every page. */
-.prose pre { border-left: 3px solid var(--accent); }
+.prose pre {
+  border-left: 3px solid var(--accent);
+}
 
 /* The tree and the way back. */
-.doctree summary { color: var(--accent-ink); }
-.doctree a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); }
-.kicker a, .kicker a:visited { color: var(--accent-ink); }
+.doctree summary {
+  color: var(--accent-ink);
+}
+.doctree a[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.kicker a,
+.kicker a:visited {
+  color: var(--accent-ink);
+}
 
 /* Code in a document: the whole width of the column, like the quote beside it,
    and coloured from the palette — teal for a key, green for a value, purple for
    a literal, amber for the list marker, muted for a comment. */
-.doc-layout .prose pre { max-width: none; font-size: 13px; line-height: 1.6; }
-.prose .hljs-attr, .prose .hljs-keyword, .prose .hljs-title { color: var(--accent-ink); }
-.prose .hljs-string { color: var(--pass); }
-.prose .hljs-number, .prose .hljs-literal { color: var(--held); }
-.prose .hljs-bullet, .prose .hljs-meta, .prose .hljs-variable, .prose .hljs-template-variable { color: var(--signal); }
-.prose .hljs-built_in, .prose .hljs-type { color: var(--accent); }
-.prose .hljs-comment { color: var(--muted); font-style: italic; }
-.prose .hljs-punctuation, .prose .hljs-operator { color: var(--ink-2); }
+.doc-layout .prose pre {
+  max-width: none;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.prose .hljs-attr,
+.prose .hljs-keyword,
+.prose .hljs-title {
+  color: var(--accent-ink);
+}
+.prose .hljs-string {
+  color: var(--pass);
+}
+.prose .hljs-number,
+.prose .hljs-literal {
+  color: var(--held);
+}
+.prose .hljs-bullet,
+.prose .hljs-meta,
+.prose .hljs-variable,
+.prose .hljs-template-variable {
+  color: var(--signal);
+}
+.prose .hljs-built_in,
+.prose .hljs-type {
+  color: var(--accent);
+}
+/* A comment is the prose that says what the next command does: set in the page's
+   own sans, upright (CJK has no italic) and lighter, so it reads as a caption to
+   the command rather than as another command. */
+.prose .hljs-comment {
+  color: color-mix(in srgb, var(--muted) 70%, white);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-style: normal;
+}
+.prose .hljs-punctuation,
+.prose .hljs-operator {
+  color: var(--ink-2);
+}
 
 /* --- /docs/events/ (#630) ------------------------------------------------- */
 /* The drawing scrolls inside its own box, never the page. */
-.events { min-width: 0; }
-.ev-drawing { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: flex-start; overflow-x: auto; margin: 0 0 10px; padding: 8px 0 10px; background: var(--ground); border-bottom: 1px solid var(--rule); }
-.ev-spine, .ev-lane { list-style: none; margin: 0; padding: 0; display: flex; }
-.ev-spine { flex: 1; min-width: 0; }
-@media (max-width: 1240px) { .ev-spine { min-width: 760px; } }
-.ev-lane { margin-left: 14px; padding-left: 14px; border-left: 2px dashed var(--rule-2); gap: 10px; }
-.ev-spine li { flex: 1 1 0; min-width: 0; position: relative; text-align: center; }
-.ev-spine li::before { content: ""; position: absolute; top: 11px; left: -50%; width: 100%; height: 2px; z-index: 0; background: var(--rule-2); }
-.ev-spine li:first-child::before { display: none; }
-.ev-node { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--ink-2); position: relative; }
-.ev-spine .ev-node { width: 100%; }
-.ev-lane .ev-node { min-width: 3.4rem; }
-.ev-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ev-dot { position: relative; z-index: 1; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); color: var(--accent-ink); font: 600 11px/20px var(--mono); text-align: center; }
-.ev-node.apart .ev-dot { border-style: dashed; }
-.ev-node:hover:not(:disabled) .ev-dot { background: var(--accent-soft); }
-.ev-node[aria-pressed="true"] .ev-dot { background: var(--accent); color: var(--surface); }
-.ev-node[aria-pressed="true"] .ev-step { color: var(--ink); font-weight: 600; }
-.ev-drawing.filtering .ev-node[aria-pressed="false"] .ev-dot { border-color: var(--rule-2); color: var(--muted); }
-.ev-drawing.filtering .ev-node[aria-pressed="false"] .ev-step { color: var(--muted); }
-.ev-node:disabled { cursor: default; }
-.ev-node:disabled .ev-dot { border-color: var(--rule-2); color: var(--muted); }
-.ev-node:disabled .ev-step { color: var(--muted); }
-.ev-clear { flex-basis: 100%; text-align: left; margin-top: 8px; font: inherit; font-size: 12px; color: var(--accent-ink); background: none; border: 0; padding: 0; cursor: pointer; }
-.ev-step { font: 500 11px var(--mono); white-space: nowrap; }
-.ev-count { font-family: var(--mono); font-size: 11px; color: var(--muted); }
-.ev-group { padding: 0; border-top: 0; scroll-margin-top: calc(var(--ev-spine, 190px) + 18px); }
-.ev-group h2 { font-size: 18px; margin: 28px 0 8px; }
-@media (max-width: 760px) { .ev-step { display: none; } .ev-lane { margin-left: 6px; padding-left: 6px; } }
-.events a { color: var(--accent-ink); text-decoration: none; border-bottom: 1px solid var(--rule-2); }
-.events a:hover { border-bottom-color: var(--accent); }
-.events .ev-count a, .events .contents a { border-bottom: 0; }
-.ev { border-top: 1px solid var(--rule); padding: 10px 0; font-size: 14px; scroll-margin-top: calc(var(--ev-spine, 190px) + 18px); }
-.ev p { margin: 0 0 4px; max-width: none; }
-.ev-name { font: 500 13px var(--mono); color: var(--ink); overflow-wrap: anywhere; }
-.ev-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; align-items: center; }
-.ev-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
-.ev-tag { font-size: 11px; color: var(--muted); border: 1px solid var(--rule-2); border-radius: 3px; padding: 0 5px; }
-.ev-chip { cursor: pointer; background: none; font-family: var(--mono); font-size: 11px; color: var(--ink-2); border: 1px solid var(--rule-2); border-radius: 3px; padding: 0 5px; }
-.ev-meta { color: var(--muted); font: 11.5px/1.55 var(--mono); overflow-wrap: anywhere; }
-.ev-meta a { white-space: nowrap; }
-.ev-meta code { background: var(--surface-2); padding: 1px 5px; border-radius: 3px; }
-.ev-count a, .contents .ev-count { margin-left: 4px; }
+.events {
+  min-width: 0;
+}
+.ev-drawing {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  overflow-x: auto;
+  margin: 0 0 10px;
+  padding: 8px 0 10px;
+  background: var(--ground);
+  border-bottom: 1px solid var(--rule);
+}
+.ev-spine,
+.ev-lane {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+}
+.ev-spine {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 1240px) {
+  .ev-spine {
+    min-width: 760px;
+  }
+}
+.ev-lane {
+  margin-left: 14px;
+  padding-left: 14px;
+  border-left: 2px dashed var(--rule-2);
+  gap: 10px;
+}
+.ev-spine li {
+  flex: 1 1 0;
+  min-width: 0;
+  position: relative;
+  text-align: center;
+}
+.ev-spine li::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: -50%;
+  width: 100%;
+  height: 2px;
+  z-index: 0;
+  background: var(--rule-2);
+}
+.ev-spine li:first-child::before {
+  display: none;
+}
+.ev-node {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-2);
+  position: relative;
+}
+.ev-spine .ev-node {
+  width: 100%;
+}
+.ev-lane .ev-node {
+  min-width: 3.4rem;
+}
+.ev-node:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.ev-dot {
+  position: relative;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  color: var(--accent-ink);
+  font: 600 11px/20px var(--mono);
+  text-align: center;
+}
+.ev-node.apart .ev-dot {
+  border-style: dashed;
+}
+.ev-node:hover:not(:disabled) .ev-dot {
+  background: var(--accent-soft);
+}
+.ev-node[aria-pressed='true'] .ev-dot {
+  background: var(--accent);
+  color: var(--surface);
+}
+.ev-node[aria-pressed='true'] .ev-step {
+  color: var(--ink);
+  font-weight: 600;
+}
+.ev-drawing.filtering .ev-node[aria-pressed='false'] .ev-dot {
+  border-color: var(--rule-2);
+  color: var(--muted);
+}
+.ev-drawing.filtering .ev-node[aria-pressed='false'] .ev-step {
+  color: var(--muted);
+}
+.ev-node:disabled {
+  cursor: default;
+}
+.ev-node:disabled .ev-dot {
+  border-color: var(--rule-2);
+  color: var(--muted);
+}
+.ev-node:disabled .ev-step {
+  color: var(--muted);
+}
+.ev-clear {
+  flex-basis: 100%;
+  text-align: left;
+  margin-top: 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent-ink);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.ev-step {
+  font: 500 11px var(--mono);
+  white-space: nowrap;
+}
+.ev-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.ev-group {
+  padding: 0;
+  border-top: 0;
+  scroll-margin-top: calc(var(--ev-spine, 190px) + 18px);
+}
+.ev-group h2 {
+  font-size: 18px;
+  margin: 28px 0 8px;
+}
+@media (max-width: 760px) {
+  .ev-step {
+    display: none;
+  }
+  .ev-lane {
+    margin-left: 6px;
+    padding-left: 6px;
+  }
+}
+.events a {
+  color: var(--accent-ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--rule-2);
+}
+.events a:hover {
+  border-bottom-color: var(--accent);
+}
+.events .ev-count a,
+.events .contents a {
+  border-bottom: 0;
+}
+.ev {
+  border-top: 1px solid var(--rule);
+  padding: 10px 0;
+  font-size: 14px;
+  scroll-margin-top: calc(var(--ev-spine, 190px) + 18px);
+}
+.ev p {
+  margin: 0 0 4px;
+  max-width: none;
+}
+.ev-name {
+  font: 500 13px var(--mono);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ev-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+  align-items: center;
+}
+.ev-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+}
+.ev-tag {
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--rule-2);
+  border-radius: 3px;
+  padding: 0 5px;
+}
+.ev-chip {
+  cursor: pointer;
+  background: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-2);
+  border: 1px solid var(--rule-2);
+  border-radius: 3px;
+  padding: 0 5px;
+}
+.ev-meta {
+  color: var(--muted);
+  font: 11.5px/1.55 var(--mono);
+  overflow-wrap: anywhere;
+}
+.ev-meta a {
+  white-space: nowrap;
+}
+.ev-meta code {
+  background: var(--surface-2);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.ev-count a,
+.contents .ev-count {
+  margin-left: 4px;
+}
 
 /* The one line a /zh/ page carries until it has a translation. */
 .lang-note {
@@ -672,4 +1634,405 @@ footer.foot a { color: var(--ink-2); }
   border-left: 3px solid var(--ink-3, currentColor);
   color: var(--ink-2);
   font-size: 14px;
+}
+
+/* A way through a tutorial step: its panel holds prose and pictures as well as
+   a command, so it needs room the shell panels' bare code block does not. */
+.shell-panel[data-shell='web'] {
+  padding: 4px 0 0;
+}
+.shell-panel[data-shell='web'] img {
+  max-width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+
+/* The blocks a page asks for with `<!-- site: NAME -->` above a list, a
+ * paragraph or a table (`remarkBlocks` in `docs/document.tsx`). The file stays
+ * plain Markdown, so GitHub reads it as text; every rule here hangs off a class
+ * that plugin put on one element. */
+.prose ol.b-chips {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  counter-reset: b-chips;
+}
+.prose ol.b-chips li {
+  margin: 0;
+  padding: 3px 9px;
+  font-family: var(--font-mono, ui-monospace, Menlo, monospace);
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  counter-increment: b-chips;
+}
+.prose ol.b-chips li::before {
+  content: counter(b-chips) ' ';
+  color: var(--accent);
+}
+.prose p.b-callout {
+  margin: 26px 0 8px;
+  padding: 16px 22px;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--accent-soft);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+}
+.prose p.b-callout strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--accent-ink);
+}
+.prose ul.b-cards,
+.prose ul.b-compare,
+.prose ul.b-pair {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+.prose ul.b-cards.b-two,
+.prose ul.b-compare,
+.prose ul.b-pair {
+  grid-template-columns: 1fr 1fr;
+}
+.prose ul.b-cards > li,
+.prose ul.b-compare > li,
+.prose ul.b-pair > li {
+  margin: 0;
+  padding: 18px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.prose .b-tag {
+  align-self: flex-start;
+  margin-bottom: 10px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--signal);
+  background: var(--signal-soft);
+  border-radius: 10px;
+}
+.prose ul.b-cards > li > p,
+.prose ul.b-compare > li > p,
+.prose ul.b-pair > li > p {
+  margin: 0 0 12px;
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+.prose ul.b-cards > li > p > strong:first-child,
+.prose ul.b-compare > li > p > strong:first-child,
+.prose ul.b-pair > li > p > strong:first-child {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 16.5px;
+}
+.prose ul.b-cards > li > p.b-foot,
+.prose ul.b-compare > li > p.b-foot,
+.prose ul.b-pair > li > p.b-foot {
+  margin: auto 0 0;
+  padding-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+  border-top: 1px dashed var(--rule);
+}
+.prose p.b-foot em:first-child {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--ink);
+}
+.prose ul.b-compare > li > pre {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+}
+.prose ul.b-compare > li > pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.prose ul.b-compare > li:first-child {
+  border-color: var(--fail);
+  border-style: dashed;
+}
+.prose ul.b-compare > li:first-child > p > strong:first-child {
+  color: var(--fail);
+}
+.prose ul.b-compare > li:last-child {
+  border: 1.5px solid var(--pass);
+}
+.prose ul.b-compare > li:last-child > p > strong:first-child {
+  color: var(--pass);
+}
+/* Two equal choices: the same accent on both, so neither reads as the wrong one. */
+.prose ul.b-pair > li {
+  border-top: 3px solid var(--accent);
+}
+.prose ul.b-pair > li > p > strong:first-child {
+  color: var(--accent-ink);
+}
+.prose div.b-panel {
+  overflow: hidden;
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  border-radius: 8px;
+}
+.prose div.b-panel > p {
+  margin: 0;
+  padding: 18px 22px;
+  line-height: 1.7;
+  background: var(--accent-soft);
+}
+.prose div.b-panel > p strong {
+  color: var(--accent-ink);
+}
+.prose div.b-panel > ul {
+  list-style: none;
+  margin: 0;
+  padding: 8px 22px 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+}
+.prose div.b-panel > ul li,
+.prose ul.b-todo li {
+  position: relative;
+  margin: 0;
+  padding: 9px 0 9px 30px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  border-bottom: 1px solid var(--rule);
+}
+.prose div.b-panel > ul li:last-child {
+  border-bottom: 0;
+}
+.prose div.b-panel > ul li::before {
+  content: '✓';
+  position: absolute;
+  left: 0;
+  top: 11px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--pass);
+  background: var(--pass-soft);
+  border-radius: 50%;
+}
+.prose ul.b-todo {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 6px 22px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.prose ul.b-todo li:nth-last-child(-n + 2):nth-child(odd),
+.prose ul.b-todo li:last-child {
+  border-bottom: 0;
+}
+.prose ul.b-todo li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 12px;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--muted);
+  border-radius: 4px;
+}
+.prose table.b-keytable {
+  width: 100%;
+  margin: 16px 0 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.prose table.b-keytable thead {
+  display: none;
+}
+.prose table.b-keytable td {
+  padding: 11px 16px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  vertical-align: top;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+.prose table.b-keytable tr:first-child td {
+  border-top: 0;
+}
+.prose table.b-keytable td:first-child {
+  width: 22%;
+  white-space: nowrap;
+}
+.prose table.b-keytable td:nth-child(2) {
+  width: 1%;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.prose table.b-keytable td:nth-child(2) strong {
+  padding: 2px 8px;
+  font-weight: 600;
+  color: var(--held);
+  background: var(--held-soft);
+  border-radius: 10px;
+}
+.prose table.b-keytable td:nth-child(3) {
+  color: var(--muted);
+}
+/* Two columns, a key and its answer: the key column is as wide as its
+ * longest key and no wider, and the answer is prose that wraps. */
+.prose table.b-keytable tr:has(> td:nth-child(2):last-child) td:first-child {
+  width: 1%;
+}
+.prose table.b-keytable td:nth-child(2):last-child {
+  width: auto;
+  white-space: normal;
+  font-size: 14.5px;
+}
+.prose ol.b-steps {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 28px;
+  counter-reset: b-step;
+}
+.prose ol.b-steps li {
+  position: relative;
+  margin: 0;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  counter-increment: b-step;
+}
+.prose ol.b-steps li:not(:last-child)::after {
+  content: '→';
+  position: absolute;
+  right: -22px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 18px;
+  color: var(--muted);
+}
+.prose ol.b-steps li:last-child {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.prose .b-who {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--held);
+}
+.prose ol.b-steps li:last-child .b-who {
+  color: var(--accent);
+}
+.prose ol.b-steps li > strong:first-of-type {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 15.5px;
+  color: var(--ink);
+}
+.prose ol.b-steps li > strong:first-of-type::before {
+  content: counter(b-step);
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--surface);
+  background: var(--ink);
+  border-radius: 50%;
+}
+.prose p.b-band {
+  margin: 8px 0 0;
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 28px;
+  font-size: 12.5px;
+  text-align: center;
+}
+.prose .b-half {
+  padding: 6px;
+  border-radius: var(--radius);
+  color: var(--held);
+  background: var(--held-soft);
+}
+.prose .b-half:last-child {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+/* Titles and labels are bold in the file; drawn as blocks they are titles,
+ * not a pen's highlight. */
+.prose p.b-callout strong,
+.prose ul.b-cards li strong,
+.prose ul.b-compare li strong,
+.prose ul.b-pair li strong,
+.prose ol.b-steps li strong,
+.prose div.b-panel p strong,
+.prose table.b-keytable strong {
+  background: none;
+  padding: 0;
+}
+@media (max-width: 760px) {
+  .prose ul.b-cards,
+  .prose ul.b-cards.b-two,
+  .prose ul.b-compare,
+  .prose ul.b-pair,
+  .prose ul.b-todo,
+  .prose div.b-panel > ul,
+  .prose ol.b-steps,
+  .prose p.b-band {
+    grid-template-columns: 1fr;
+  }
+  .prose ul.b-todo li:nth-last-child(-n + 2):nth-child(odd) {
+    border-bottom: 1px solid var(--rule);
+  }
+  .prose table.b-keytable td:first-child,
+  .prose table.b-keytable tr:has(> td:nth-child(2):last-child) td:first-child {
+    width: auto;
+    white-space: normal;
+  }
+  .prose ol.b-steps li:not(:last-child)::after {
+    content: '↓';
+    right: auto;
+    left: 50%;
+    top: auto;
+    bottom: -26px;
+    transform: translateX(-50%);
+  }
 }

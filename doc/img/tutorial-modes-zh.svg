@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 190" role="img" aria-labelledby="title description">
+<title id="title">Team 和 Solo:票落在哪里</title>
+<desc id="description">Team:票先落在你自己的分支上,你合并时 main 才变。Solo:每张票直接落到 main。</desc>
+<style>
+:root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--bg:#fff}
+@media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--bg:#0f181c}}
+text{font:13px ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Noto Sans CJK SC",sans-serif;fill:var(--fg)}
+.h{font-size:15px;font-weight:600}.note{font-size:12px;fill:var(--acc)}.lab{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;fill:var(--mute)}
+.panel{fill:var(--fill);stroke:var(--line);stroke-width:1}.main{stroke:var(--line);stroke-width:3;fill:none}.br{stroke:var(--acc);stroke-width:3;fill:none}
+.m{fill:var(--bg);stroke:var(--fg);stroke-width:2}.t{fill:var(--acc);stroke:var(--acc);stroke-width:2}
+</style>
+<rect class="panel" x="1" y="1" width="428" height="186" rx="8"/>
+<text class="h" x="20" y="30">Team</text>
+<text class="lab" x="20" y="79">main</text>
+<path class="main" d="M70 75 H410"/>
+<path class="br" d="M100 75 C130 75 130 135 160 135 H310 C340 135 340 75 370 75"/>
+<circle class="m" cx="100" cy="75" r="7"/><circle class="m" cx="370" cy="75" r="8"/>
+<circle class="t" cx="185" cy="135" r="7"/>
+<circle class="t" cx="235" cy="135" r="7"/>
+<circle class="t" cx="285" cy="135" r="7"/>
+<text class="lab" x="20" y="139">你的分支</text>
+<text class="note" x="235" y="165" text-anchor="middle">每张票落在这里</text>
+<text class="note" x="370" y="55" text-anchor="middle">你合并</text>
+<rect class="panel" x="451" y="1" width="428" height="186" rx="8"/>
+<text class="h" x="470" y="30">Solo</text>
+<text class="lab" x="470" y="109">main</text>
+<path class="main" d="M520 105 H860"/>
+<circle class="m" cx="550" cy="105" r="7"/>
+<circle class="t" cx="630" cy="105" r="7"/>
+<circle class="t" cx="700" cy="105" r="7"/>
+<circle class="t" cx="770" cy="105" r="7"/>
+<text class="note" x="700" y="140" text-anchor="middle">每张票直接落到 main</text>
+</svg>

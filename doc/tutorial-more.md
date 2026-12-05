@@ -2,7 +2,7 @@
 
 *Tutorial, continued — the options, a hold and a refusal*
 
-[The tutorial](tutorial.md) gets one ticket to land with defaults. This page is
+[The tutorial](tutorial/index.md) gets one ticket to land with defaults. This page is
 what it left out: what each `init` option means, holding every attempt for your
 approval and watching a check refuse. The
 examples use the same Chapter Garden checkout.
@@ -22,7 +22,7 @@ lingtai init --store sqlite --local chapter-garden \
 | Option                     | Meaning                                                            |
 | -------------------------- | ------------------------------------------------------------------ |
 | `--store sqlite`           | Keeps Lingtai's log on this machine; no database server is needed. |
-| `--local chapter-garden`   | Registers your checkout without a GitHub App ([the tutorial](tutorial.md) registers a fork instead). |
+| `--local chapter-garden`   | Registers your checkout without a GitHub App ([the tutorial](tutorial/index.md) registers a fork instead). |
 | `--agent claude-code`      | Uses the Claude Code account you signed in to for the change.      |
 | `--reviewer claude-code`   | Uses the same account for the AI review.                           |
 | `--install 'npm ci'`       | Installs Chapter Garden's dependencies in each worktree.           |

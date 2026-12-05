@@ -29,69 +29,35 @@ Lingtai（灵台）接收一个由票组成的队列，把它们交给编码 age
 
 ## Install
 
-你需要 Git 和已登录的 Claude Code 或 Codex，下面的示例还需要 Node.js 和 npm；其余要求见 [requirements](https://lingtai.hczhang.com/docs/requirements/)。
+你需要 Git，以及已登录的 Claude Code 或 Codex。其余要求见[环境要求](https://lingtai.hczhang.com/zh/docs/requirements/)。
 
 ```sh
 curl -fsSL https://lingtai.hczhang.com/install.sh | sh
 ```
 
-## Try it in five minutes
-
-1. 先克隆它，再在旁边建一个裸仓库，作为这份检出的 `origin`，这样 Lingtai 会推送并合并到那里，原仓库不会被碰到：
+## Start
 
 ```sh
-export CHAPTER_GARDEN_DIR="$HOME/workspace/chapter-garden"
-mkdir -p "$(dirname "$CHAPTER_GARDEN_DIR")"
-git clone https://github.com/steven-zhc/chapter-garden.git "$CHAPTER_GARDEN_DIR"
-git clone --bare "$CHAPTER_GARDEN_DIR" "$CHAPTER_GARDEN_DIR.git"
-git -C "$CHAPTER_GARDEN_DIR" remote set-url origin "$CHAPTER_GARDEN_DIR.git"
+lingtai init --github <owner>/<repo>   # 或:lingtai init --local <dir>
+lingtai start                          # 让它一直运行
+lingtai board                          # 在第二个终端里
 ```
 
-2. 把它注册到 Lingtai，使用本地 SQLite 日志，并在任何合并之前等你批准（用 Codex 而不是 Claude Code 时，改为 `--agent codex --reviewer codex`）：
+`init` 会问几个问题，写好项目的配方。然后开一张票——GitHub 上带类型标签(如 `feature`)的 issue(team 项目里还要指派给你自己)，本地项目则用 `lingtai ticket new`——在看板上看它走完。
 
-```sh
-lingtai init --store sqlite --local "$CHAPTER_GARDEN_DIR" \
-  --base main \
-  --agent claude-code --reviewer claude-code \
-  --install 'npm ci' --build 'npm run check' \
-  --build 'npm run build' --defaults --land hold
-```
-
-3. 开一张票。编辑器会打开一份表单：在里面写下请求，等 Lingtai 打印出 `created #N` 再继续。
-
-   ```sh
-   lingtai ticket new --project chapter-garden
-   ```
-
-4. 在一个终端里启动 Lingtai 并让它一直运行；在第二个终端里打开看板：
-
-   ```sh
-   lingtai start
-   lingtai board
-   ```
-
-5. 当这张票在等你时，在看板上阅读改动并按下 **Approve**，也可以在终端里批准；然后 pull 就能看到合并后的改动（新开的终端里没有 `CHAPTER_GARDEN_DIR`，路径用第 1 步设置的那个）：
-
-   ```sh
-   lingtai approve chapter-garden --issue <ticket-number>
-   git -C "$HOME/workspace/chapter-garden" pull
-   ```
-
-全部选项、Fish、可直接粘贴的请求，以及改用 GitHub：见 [tutorial](https://lingtai.hczhang.com/docs/tutorial/)。
+[教程](https://lingtai.hczhang.com/zh/docs/tutorial/)带你把一张票从安装走到落地，你自己动手大约十分钟。它有四种走法：GitHub 或本地检出，一个人或和团队一起。
 
 ## Before you run it
 
-- agent 在你的机器上以你的身份运行，在它自己的工作树里；Lingtai 自己的凭据不在它的环境里。
-- Claude Code 除非你自己开启，否则没有沙箱：它可以读取任何你能读的文件，包括 `~/.ssh`。Codex 的写入在沙箱中运行。
-- 如何按运行时收窄权限：见 [safety](https://lingtai.hczhang.com/docs/safety/)。
+- 智能体在你的机器上运行，在它自己的工作树里。新项目会把它放进沙箱：读不到你的密钥和登录信息，只能访问允许清单里的主机。见[安全](https://lingtai.hczhang.com/zh/docs/safety/)。
+- Lingtai 本身免费。运行的花费是你的智能体的，每天的花费上限会让它停下：见[检查与花费](https://lingtai.hczhang.com/zh/docs/checks-and-spend/)。
 - 报告漏洞：见 [SECURITY.md](SECURITY.md)。
 
 ## Learn more
 
-- [Concepts](https://lingtai.hczhang.com/docs/concepts/)
-- [The tutorial](https://lingtai.hczhang.com/docs/tutorial/)
-- [The guide](https://lingtai.hczhang.com/docs/guide/)
-- [Why it is built this way](doc/why.md)
+- [手册](https://lingtai.hczhang.com/zh/docs/fit/)：适合谁、安装、教程，然后一章讲一件事
+- [概念](https://lingtai.hczhang.com/zh/docs/concepts/)：一张票经历了什么
+- [为什么这样设计](doc/why.md)
 
 ## License
 
