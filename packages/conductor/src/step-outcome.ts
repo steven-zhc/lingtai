@@ -148,7 +148,7 @@ function verdictResultOf(outcome: ActionOutcomeEntry): ResultOf<'verdict'> {
       // `Completed{refused, []}` and so `ReviewEmpty`, and a declared judge is
       // paid for that. No reviewer ran (0108 §14).
       // An environment that did not work judged nothing: it is a person's, never a refusal (#1648, 0108 §18).
-      if (outcome.environment !== undefined) return { _tag: 'EnvironmentFailed', said: outcome.environment }
+      if (outcome.environment !== undefined) return { _tag: 'EnvironmentFailed', ...outcome.environment }
       if (outcome.diffTooLarge !== undefined) {
         return { _tag: 'DiffTooLarge', size: outcome.diffTooLarge.size, limit: outcome.diffTooLarge.limit }
       }
@@ -368,7 +368,15 @@ export function outcomeOf(
   result: PipelineResult,
 ): StepOutcome {
   const built = actions.map((action, i) => actionOf(action, result.results[i], onSha))
-  return { step, round, actions: droppingNotReachedAfterACleared(built) }
+  // The pipeline stops at the first action that did not pass, so the last result is the deciding one and the only
+  // one that can carry an environment failure (#1689).
+  const environment = result.results.at(-1)?.environment
+  return {
+    step,
+    round,
+    actions: droppingNotReachedAfterACleared(built),
+    ...(environment === undefined ? {} : { environment }),
+  }
 }
 
 /**

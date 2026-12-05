@@ -80,6 +80,46 @@ describe('promiseAction and fromPromiseAction', () => {
   })
 })
 
+describe('a thrown port failure (#1689)', () => {
+  const throwing = (error: Error): Action => ({
+    name: 'ported',
+    kind: 'run',
+    yields: 'verdict',
+    run: async () => {
+      throw error
+    },
+  })
+  const failure = (kind: string, retries: number, repair: string | null) =>
+    Object.assign(new Error('HTTP 401'), { kind, row: null, repair, retries })
+  const resultOf = async (error: Error) =>
+    (await runActionPipeline({ step: 'review', actions: [throwing(error)], context: ctx, emit: () => {} })).results[0]
+
+  it.each([
+    ['lasting', failure('lasting', 0, 'gh auth login'), 0, 'gh auth login'],
+    ['unknown after its retry', failure('unknown', 1, null), 1, null],
+  ])('%s is failed with the environment, its words, retries and repair', async (_name, error, retries, repair) => {
+    expect(await resultOf(error)).toMatchObject({
+      verdict: 'failed',
+      evidence: 'the ported action threw: HTTP 401',
+      environment: {
+        said: 'the ported action could not go on: HTTP 401',
+        detail: 'HTTP 401',
+        retries,
+        repair,
+      },
+    })
+  })
+
+  it.each([
+    ['unknown never retried', failure('unknown', 0, null)],
+    ['transient', failure('transient', 3, null)],
+    ['a plain error', new Error('HTTP 401')],
+  ])('%s stays a crash', async (_name, error) => {
+    expect(await resultOf(error)).toMatchObject({ verdict: 'did-not-finish', interrupted: 'crash' })
+    expect(await resultOf(error)).not.toHaveProperty('environment')
+  })
+})
+
 describe('runActionPipeline', () => {
   it('turns a rejecting dep into a did-not-finish crash and skips what follows', async () => {
     const deps: WorktreeActionDeps = { cut: () => Promise.reject(new Error('boom')) }

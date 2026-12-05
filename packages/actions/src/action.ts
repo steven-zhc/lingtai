@@ -46,6 +46,7 @@ import type {
   ComposedPrompt,
   WaitId,
 } from '@lingtai/domain'
+import { portFailureOf } from '@lingtai/domain'
 import type { AcceptanceNotPassed, ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
 import { context as otelContext } from '@opentelemetry/api'
 import { Cause, Effect } from 'effect'
@@ -143,11 +144,18 @@ interface ActionResultFields {
   /** The restore after a review failed, with the sentence (#1599). */
   restoreFailed?: string
   /**
-   * Set beside `verdict: 'failed'` by the `verify:` action where **the environment it ran the script in did
-   * not work** (#1648, 0108 §18): the sentence a person reads. It judged nothing about the change, so it is not
-   * a refusal that buys a round — the conductor reads it into `EnvironmentFailed` and a person is asked.
+   * Set beside `verdict: 'failed'` where **the environment did not work** (#1648, 0108 §18): the `verify:`
+   * action's script would not run, or the pipeline's catch met a port failure that is `lasting`, or `unknown`
+   * after its retry (#1689, 0108 §24). `said` is the sentence a person reads; `detail`, `retries` and `repair`
+   * are the port failure's own words, retries and repair command. It judged nothing about the change, so it is
+   * not a refusal that buys a round — the conductor reads it into `EnvironmentFailed` and a person is asked.
    */
-  environment?: string
+  environment?: {
+    said: string
+    detail?: string
+    retries?: number
+    repair?: string | null
+  }
   /**
    * Set beside `verdict: 'never-ran'` where what stopped the action is **this project's** (a person's pause, the
    * day's ceiling) and not the runtime's account (#1648): the item goes back to the queue, and no account is
@@ -859,8 +867,8 @@ export interface PipelineResult {
     /** That the host lost the sandbox, with the sentence (#1157). `ActionResult.sandboxUnavailable`. */
     sandboxUnavailable?: string
     restoreFailed?: string
-    /** That the environment a script ran in did not work, with the sentence. `ActionResult.environment`. */
-    environment?: string
+    /** That the environment did not work, with the sentence and a port failure's fields. `ActionResult.environment`. */
+    environment?: NonNullable<ActionResult['environment']>
     /** `ActionResult.projectLocked`. */
     projectLocked?: true
     /** `ActionResult.clipped`. */
@@ -1292,12 +1300,27 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         // within `stepRedos` (0108 §12), or reaches a person. The alternative is an
         // exception escaping the pipeline and a run ending with no verdict at all.
         // (Every port's error channel is `never`, so what is left is a defect.)
-        result = {
-          verdict: 'did-not-finish',
-          interrupted: 'crash',
-          evidence: `the ${action.name} action threw: ${(Cause.squash(exit.cause) as Error).message}`,
-          findings: [],
-        }
+        const thrown = Cause.squash(exit.cause)
+        const message = (thrown as Error).message
+        const evidence = `the ${action.name} action threw: ${message}`
+        // A port failure that will not mend is a person's, with the words and the repair (0108 §24, #1689): a
+        // `lasting` one, or an `unknown` one that failed again after its retry. A `transient` one stays a crash
+        // and is redone, and so does an error that carries no fields.
+        const failure = portFailureOf(thrown)
+        result =
+          failure !== null && (failure.kind === 'lasting' || (failure.kind === 'unknown' && failure.retries >= 1))
+            ? {
+                verdict: 'failed',
+                evidence,
+                findings: [],
+                environment: {
+                  said: `the ${action.name} action could not go on: ${failure.row ?? message}`,
+                  detail: message,
+                  retries: failure.retries,
+                  repair: failure.repair,
+                },
+              }
+            : { verdict: 'did-not-finish', interrupted: 'crash', evidence, findings: [] }
       }
       context.log?.note(tag, `${result.verdict} · after ${elapsed(Date.now() - started)}${round}`)
 

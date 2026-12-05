@@ -268,14 +268,19 @@ const SandboxRefused = z.object({
 type SandboxRefused = z.infer<typeof SandboxRefused>
 
 /**
- * **The environment a `verify:` ran the ticket's script in did not work** (0108 §18, #1648): it would not
- * start, a model did not answer, a step could not be read. Nothing was judged about the change, so no round
- * is bought and no judge is asked: a person is. `said` is the sentence they read. Only `build` has one.
+ * **The environment a step ran in did not work** (0108 §18, §24, #1648, #1689): a `verify:`'s script would not
+ * start, a model did not answer, or a port failed for good. Nothing was judged about the change, so no round
+ * is bought and no judge is asked: a person is. `said` is the sentence they read; `detail`, `retries` and
+ * `repair` are a port failure's own words, retries and repair command, absent where it was not a port's.
+ * Any step has one.
  */
 const EnvironmentFailedProposal = z.object({
   _tag: z.literal('EnvironmentFailed'),
   from: Step,
   said: z.string(),
+  detail: z.string().optional(),
+  retries: z.number().int().nonnegative().optional(),
+  repair: z.string().nullable().optional(),
 })
 type EnvironmentFailedProposal = z.infer<typeof EnvironmentFailedProposal>
 
