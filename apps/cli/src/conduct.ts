@@ -54,7 +54,7 @@ import { waitMoves } from '@lingtai/domain/wait'
 import { githubClientAuth, hasGitHubAuth, machineDayCeiling, repoRoot, stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog } from '@lingtai/event-store'
 import type { SnapshotWriter } from '@lingtai/event-store/snapshot-writer'
-import { createGitHubClient, type CreateClientOptions, type GitHubClient } from '@lingtai/github'
+import { createGitHubClient, githubRetryLog, type CreateClientOptions, type GitHubClient } from '@lingtai/github'
 import { loadProjectsEffect, recordTurn } from '@lingtai/project'
 import type { Recipe, ResolvedRecipe } from '@lingtai/recipe'
 import {
@@ -330,6 +330,7 @@ export function conductWork(
             owner,
             repo: name,
             onRateLimited: githubLimitPort(store, options.log, { wait: false }),
+            retry: githubRetryLog(options.log),
           }),
         )
         where.ref = project.base ?? (yield* Effect.promise(() => client.defaultBranch()))
@@ -898,6 +899,7 @@ function anyWantsMany(
             owner,
             repo: name,
             onRateLimited: githubLimitPort(eventStore, log, { wait: false }),
+            retry: githubRetryLog(log),
           }),
         )
         const base = project.base ?? (yield* Effect.promise(() => client.defaultBranch()))

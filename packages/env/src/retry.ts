@@ -40,6 +40,10 @@ export interface RetryLine {
   /** The most more tries this kind of failure allows. */
   readonly of: number
   readonly wait: Duration.Duration
+  /** What the port knows of the failure it is retrying: the request, and how it failed. Set by the port, not the loop. */
+  readonly path?: string
+  readonly status?: number
+  readonly errno?: string | null
 }
 
 /** Told before each wait; the daemon writes a run-log line. Nothing by default. */

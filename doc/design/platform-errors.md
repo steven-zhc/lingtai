@@ -140,6 +140,7 @@ and is tried once more. A rate limit is never on this table.
 
 - `timed-out`, transient: the port gave up waiting on its own timeout.
 - `killed`, lasting: the process was killed by a signal Lingtai did not send as a timeout: a caller interrupted it, so it is never retried.
+- `unusable-answer`, lasting: the port knows a repeat cannot change the answer (an oversized body, a redirect with no `Location`, a `retry-after` past the longest wait): it is never retried.
 - `errno-ECONNRESET`, transient: `errno` `ECONNRESET`: the connection was dropped.
 - `errno-ETIMEDOUT`, transient: `errno` `ETIMEDOUT`: the connection timed out.
 - `errno-EAI_AGAIN`, transient: `errno` `EAI_AGAIN`: the resolver had a temporary failure.
@@ -159,6 +160,7 @@ and is tried once more. A rate limit is never on this table.
 - `forbidden-app`, lasting: a 403 that is not a rate limit, on a request made with the GitHub App's credentials: a permission is missing. Repair: grant the GitHub App the permission the request needs, in the App's settings.
 - `forbidden-gh`, lasting: a 403 that is not a rate limit, on a request made with `gh`'s credentials: the signed-in account or its token scopes lack a permission. Repair: gh auth refresh --scopes <the scope the request needs>, or sign in as an account with access.
 - `forbidden`, lasting: a 403 that is not a rate limit, where the port does not say which credential it used: a permission is missing. Repair: grant the permission the request needs to the credential Lingtai uses: the GitHub App's settings, or `gh auth refresh --scopes <scope>` for `gh`.
+- `client-error` (github), lasting: a 4xx other than 401, 403 and 408 (a 404, a 422): the request was refused, and the same request is refused again.
 - `gh-missing` (gh), lasting: `errno` `ENOENT` on spawning `gh`: the command is not installed. Repair: install gh (https://cli.github.com).
 - `git-missing` (git), lasting: `errno` `ENOENT` on spawning `git`: the command is not installed. Repair: install git.
 - `gh-signed-out` (gh), lasting: `gh` exit code 4: it is not authenticated. Repair: gh auth login.
