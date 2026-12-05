@@ -1,13 +1,14 @@
 /** A read, and the token mint, retried by kind (#1594), over a stubbed `fetch` and `TestClock`. */
 import { generateKeyPairSync } from 'node:crypto'
 
-import { OnRetry, type RetryLine } from '@lingtai/env'
+import { BOARD_RETRY_POLICY, OnRetry, type RetryLine } from '@lingtai/env'
 import { Duration, Effect, Fiber } from 'effect'
 import { TestClock } from 'effect/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   forgetGitHubAuthCache,
+  githubRetryLog,
   installationForRepoEffect,
   makeGitHub,
   type AppAuth,
@@ -183,25 +184,62 @@ describe('a read retried by kind', () => {
     expect(seconds).toBe(0)
   })
 
-  it('reads the token each try, and a failing token source is called once, not four times', async () => {
-    stub(
-      (n) => (n < 3 ? json({ message: 'bad gateway' }, 502) : json([])),
-      () => minted(++mints),
-    )
-    await clocked(read())
-    expect(requests.map((r) => r.authorization)).toEqual(['Bearer ghs_1', 'Bearer ghs_1', 'Bearer ghs_1'])
+  it('reads the credential again on every try: a token near its end is minted afresh each time', async () => {
+    // A token with 30 s left is never handed out (more than 60 s are needed), so each try reads, and mints, anew.
+    const shortLived = () =>
+      json({ token: `ghs_${++mints}`, expires_at: new Date(Date.now() + 30_000).toISOString() }, 201)
+    stub((n) => (n < 3 ? json({ message: 'bad gateway' }, 502) : json([])), shortLived)
+    const { result } = await clocked(read())
+    expect(result._tag).toBe('Success')
+    // Credential acquisition outside the loop would send all three with `ghs_1` and mint once.
+    expect(requests.map((r) => r.authorization)).toEqual(['Bearer ghs_1', 'Bearer ghs_2', 'Bearer ghs_3'])
+    expect(mints).toBe(3)
+  })
 
-    // A source that fails with a transient 503: without the credential wrapper the request loop would retry it.
+  it('a credential that fails 503 is retried by its own loop once, and the request loop does not retry it again', async () => {
+    let mintRequests = 0
     stub(
       () => json([]),
-      () => json({ message: 'down' }, 503),
+      () => (++mintRequests, json({ message: 'down' }, 503)),
     )
-    forgetGitHubAuthCache()
-    const { error } = await flipped(
-      Effect.flatMap(makeGitHub({ auth, owner: 'o', repo: 'r', installation }), (g) => g.matchingRefs('x')),
-    )
-    expect(error.status).toBe(503)
+    const { error } = await flipped(read())
+    expect(error).toMatchObject({ status: 503, kind: 'transient', retries: 3 })
+    // One mint sequence is 1 + 3 tries; the request loop passing the failure on gives 4, not 4 x 4.
+    expect(mintRequests).toBe(4)
     expect(requests).toHaveLength(0)
+  })
+
+  it("the board policy ends a read after three requests and 3 s, where the daemon's takes four and 42 s", async () => {
+    stub(() => json({ message: 'bad gateway' }, 502))
+    const board = await flipped(
+      Effect.flatMap(client({ retry: { policy: BOARD_RETRY_POLICY } }), (g) => g.matchingRefs('x')),
+    )
+    expect(board.error).toMatchObject({ status: 502, retries: 2 })
+    expect(requests).toHaveLength(3)
+    expect(board.seconds).toBe(3)
+
+    stub(() => json({ message: 'bad gateway' }, 502))
+    const daemon = await flipped(read())
+    expect(requests).toHaveLength(4)
+    expect(daemon.seconds).toBe(42)
+  })
+
+  it("a retry is told with the request path and what it met, through the client's own onRetry", async () => {
+    stub((n) => (n < 3 ? json({ message: 'bad gateway' }, 502) : json([])))
+    const lines: RetryLine[] = []
+    const told: string[] = []
+    const retry = { onRetry: (line: RetryLine) => Effect.sync(() => void lines.push(line)) }
+    await clocked(Effect.flatMap(client({ retry }), (g) => g.matchingRefs('x')))
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toMatchObject({ status: 502, row: 'server-error' })
+    expect(lines[0]?.path).toContain('matching-refs')
+
+    stub((n) => (n < 2 ? reset() : json([])))
+    const logged = githubRetryLog((line) => void told.push(line))
+    await clocked(Effect.flatMap(client({ retry: logged }), (g) => g.matchingRefs('x')))
+    expect(told).toHaveLength(1)
+    expect(told[0]).toMatch(/matching-refs.*ECONNRESET/)
+    expect(told[0]).not.toMatch(/ghs_|authorization/i)
   })
 
   it('a job read answered 502 then 200 succeeds; 502 forever fails timed out at 60 s, never later', async () => {
@@ -211,12 +249,13 @@ describe('a read retried by kind', () => {
     const ok = await clocked(Effect.flatMap(client(), (g) => g.job(9)))
     expect(ok.result._tag).toBe('Success')
 
-    // The tries' own waits (2 + 10 + 30 s) all fit in 60 s, so a slow GitHub is cut by the bound: make each try hang.
-    stub(() => new Promise<Response>(() => {}))
+    // Three 502s spend the waits (2 + 10 + 30 s) and the fourth try hangs: the 60 s bound is the whole loop's, so it
+    // ends at 60 s and not at 42 s + 60 s. A bound reset on each try would end this at 102 s.
+    stub((n) => (n <= 3 ? json({ message: 'bad gateway' }, 502) : new Promise<Response>(() => {})))
     const { error, seconds } = await flipped(Effect.flatMap(client(), (g) => g.job(9)))
     expect(error.detail).toBe('timed out')
-    expect(seconds).toBeLessThanOrEqual(61)
-    expect(seconds).toBeGreaterThanOrEqual(60)
+    expect(requests).toHaveLength(4)
+    expect(seconds).toBe(60)
   })
 
   it('githubText failures are lasting and are not retried', async () => {
