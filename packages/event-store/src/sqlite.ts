@@ -46,6 +46,7 @@ import type { Log } from './log.ts'
 import type { LogQueries, QueriesPort, UnconvergedUpdate } from './queries.ts'
 import { makeSqlSnapshots, type SnapshotStore } from './snapshots.ts'
 import { promiseLogSql, promiseQueries, promiseSnapshots, promiseStore, promiseWaker } from './store-face.ts'
+import { isSqliteBusy } from './store-seen.ts'
 import type { LogSqlPort, TicketSql } from './ticket-sql.ts'
 import type { Waker, WakerPort } from './wake.ts'
 
@@ -77,10 +78,6 @@ export const POLL_MS = 100
  * keeps trying before its session gives up.
  */
 const BUSY_MS = 5_000
-
-/** `SQLITE_BUSY` and `SQLITE_LOCKED`: somebody else has the file for now. */
-const SQLITE_BUSY = 5
-const SQLITE_LOCKED = 6
 
 /**
  * `node:sqlite`, loaded when a log is first opened rather than when this file
@@ -142,14 +139,6 @@ export function openSqliteLog(path: string, busyMs: number = BUSY_MS): DatabaseS
     db.close()
     throw err
   }
-}
-
-/** Whether `err` is somebody else holding the file, which waiting cures. */
-function isBusy(err: unknown): boolean {
-  const code = (err as { errcode?: unknown }).errcode
-  if (typeof code !== 'number') return false
-  const primary = code & 0xff
-  return primary === SQLITE_BUSY || primary === SQLITE_LOCKED
 }
 
 /**
@@ -427,7 +416,7 @@ export function makePollingWaker(options: PollingWakerOptions): WakerPort {
         )
         const first = yield* attempt.pipe(
           Effect.retry({
-            while: (err: unknown) => isBusy(err) && Date.now() < giveUp,
+            while: (err: unknown) => isSqliteBusy(err) && Date.now() < giveUp,
             schedule: Schedule.spaced(Math.min(every, POLL_MS)),
           }),
           Effect.orDie,
@@ -442,7 +431,7 @@ export function makePollingWaker(options: PollingWakerOptions): WakerPort {
             } catch (err) {
               // Busy is somebody else's instant on the file, not a lost session:
               // the next poll asks again.
-              if (isBusy(err)) return poll
+              if (isSqliteBusy(err)) return poll
               // A file that cannot be read can wake nobody. Said once, and the
               // subscriber opens another session — whose catch-up read is what
               // recovers anything this one missed.
