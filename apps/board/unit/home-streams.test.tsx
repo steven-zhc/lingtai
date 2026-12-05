@@ -8,7 +8,7 @@ import { prerender } from 'react-dom/static'
  * boundary keyed by the project (#1037). Every read is pending here, so what
  * renders is the shell and every fallback.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const startBoard = vi.hoisted(() =>
   vi.fn<(project?: string) => { queueAsk: Promise<unknown>; board: Promise<unknown> }>(() => ({
@@ -44,6 +44,8 @@ vi.mock('@lingtai/env', async (orig) => ({
   shownHome: () => '~/lingtai-trial/a',
 }))
 vi.mock('../src/app/live.tsx', () => ({ Live: () => <span className="live" /> }))
+
+import { setStoreRetryPolicy } from '@lingtai/event-store/store-retry'
 
 import { Health } from '../src/app/health.tsx'
 import { Live } from '../src/app/live.tsx'
@@ -107,8 +109,13 @@ const settled = async (project?: string) => {
 }
 
 beforeEach(() => {
+  // A read this file does not mock reaches a store that is not there and fails at once; the store's own loop
+  // (#1598) would wait out the daemon's 2 s on it, longer than the page is given here.
+  setStoreRetryPolicy([])
   allPending()
 })
+
+afterEach(() => setStoreRetryPolicy(undefined))
 
 describe('the shell, with every read pending', () => {
   it('names the chosen project and draws the four columns before any read returns', async () => {
