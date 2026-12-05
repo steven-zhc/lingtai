@@ -86,7 +86,7 @@ export const PORT_ROWS: readonly PortRow[] = [
   {
     name: 'unusable-answer',
     kind: 'lasting',
-    says: 'the port got an answer it cannot use and knows a repeat reads the same: it is never retried.',
+    says: 'the port knows a repeat cannot change the answer (an oversized body, a redirect with no `Location`, a `retry-after` past the longest wait): it is never retried.',
     matches: (s) => s.lasting === true,
   },
   errnoRow('ECONNRESET', '`errno` `ECONNRESET`: the connection was dropped.'),

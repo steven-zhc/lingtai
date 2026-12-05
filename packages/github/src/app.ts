@@ -26,8 +26,8 @@ import { createSign } from 'node:crypto'
  * what GitHub asks for.
  */
 import { classify, type PortFailure, type PortKind, type PortSeen } from '@lingtai/domain'
-import { retryPort } from '@lingtai/env'
-import { Data, Effect, Ref, Semaphore } from 'effect'
+import { RetryPolicy, retryPort } from '@lingtai/env'
+import { Data, Duration, Effect, Ref, Semaphore } from 'effect'
 
 import type { BodyChanged } from './client.ts'
 import { type RateLimitHeaders, observedRequest, rateLimitHeadersOf, remainingOf } from './observe.ts'
@@ -250,14 +250,28 @@ export const retryRead = <A>(
   credential: Effect.Effect<string, GitHubFailed>,
   request: (credential: string) => Effect.Effect<A, GitHubFailed>,
 ): Effect.Effect<A, GitHubFailed> =>
-  retryPort(
-    Effect.flatMap(
-      Effect.mapError(credential, (e): GitHubFailed | FromCredential => new FromCredential(e)),
-      (c) => request(c),
-    ),
-    seenOfGitHub,
-    spentGitHub,
-  ).pipe(
+  Effect.gen(function* () {
+    const policy = yield* RetryPolicy
+    const ceiling = Duration.toMillis(policy[policy.length - 1] ?? Duration.zero)
+    // A `retry-after` past the policy's longest wait is an answer to give up on, not to wait out in part.
+    const seenOf = (e: GitHubFailed | FromCredential): PortSeen | null => {
+      const seen = seenOfGitHub(e)
+      return seen !== null &&
+        seen.retryAfter !== undefined &&
+        seen.retryAfter !== null &&
+        seen.retryAfter * 1000 > ceiling
+        ? { ...seen, lasting: true }
+        : seen
+    }
+    return yield* retryPort(
+      Effect.flatMap(
+        Effect.mapError(credential, (e): GitHubFailed | FromCredential => new FromCredential(e)),
+        (c) => request(c),
+      ),
+      seenOf,
+      spentGitHub,
+    )
+  }).pipe(
     Effect.catchIf(
       (e): e is FromCredential => e instanceof FromCredential,
       (e) => Effect.fail(e.error),

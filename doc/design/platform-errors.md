@@ -140,7 +140,7 @@ and is tried once more. A rate limit is never on this table.
 
 - `timed-out`, transient: the port gave up waiting on its own timeout.
 - `killed`, lasting: the process was killed by a signal Lingtai did not send as a timeout: a caller interrupted it, so it is never retried.
-- `unusable-answer`, lasting: the port got an answer it cannot use and knows a repeat reads the same: it is never retried.
+- `unusable-answer`, lasting: the port knows a repeat cannot change the answer (an oversized body, a redirect with no `Location`, a `retry-after` past the longest wait): it is never retried.
 - `errno-ECONNRESET`, transient: `errno` `ECONNRESET`: the connection was dropped.
 - `errno-ETIMEDOUT`, transient: `errno` `ETIMEDOUT`: the connection timed out.
 - `errno-EAI_AGAIN`, transient: `errno` `EAI_AGAIN`: the resolver had a temporary failure.
