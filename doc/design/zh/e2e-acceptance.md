@@ -2,6 +2,8 @@
 
 *2026-11-29 起草，11-30 改成"自己的测试子系统"；12-01 加上原型 022 的结果、Playwright Test Agents 的调研，以及样式检查和 `look:` 观察模式两项决定。§一 列出的是已经定的；还没开票。定稿后翻成英文。上游：[why-big-tickets-stop.md](why-big-tickets-stop.md) §3.3–§3.4，[0.18 起草票](../../milestone/0.18.0/0.18-zh.md)，[acceptance.md](../acceptance.md)，[0.17 讨论稿](../../milestone/0.17.0/0.17-zh.md)。*
 
+*12-04：epic #1639 已经落地（只剩 #1642），怎么用、一步一步怎么跑，见 [acceptance-guide.md](acceptance-guide.md)。*
+
 ## 一、要做成什么
 
 票里写用例；design 阶段把用例写成一份**人和 AI 都读得懂的验收脚本**（介于用例和代码之间的"伪代码"）；实现做完、lint / typecheck / 单元测试都过了以后，由 AI 读这份脚本，在 Playwright 驱动的真浏览器里一步步跑，判定这张票做没做完。绿了才进 review。
