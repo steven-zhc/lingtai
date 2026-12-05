@@ -29,7 +29,16 @@ import { makeStream } from '@lingtai/domain/test/support'
 import type { SpendRow } from '@lingtai/projector'
 import { describe, expect, it } from 'vitest'
 
-import { AGENT, describeHeld, elapsed, progressOf, spentOf, type StepState } from '../src/lib/progress.ts'
+import { segTitle } from '../src/app/rail.tsx'
+import {
+  AGENT,
+  describeHeld,
+  elapsed,
+  progressOf,
+  spentOf,
+  type StepProgress,
+  type StepState,
+} from '../src/lib/progress.ts'
 import { grantedOf } from '../src/lib/spend.ts'
 
 let seq = 0n
@@ -705,5 +714,41 @@ describe('a judge at proposed that was never asked', () => {
 
   it('keeps today answer, never-ran, when the StepsResolved carries no recipe', () => {
     expect(proposed(landed([JUDGE], undefined))?.state).toBe('never-ran')
+  })
+})
+
+describe('a person-held step carries its question (#1572)', () => {
+  it('names the question on the asked action, and never names a judge that did not run', () => {
+    seq = 0n
+    const hold: Action = {
+      plugin: 'conductor',
+      name: 'conductor:judge',
+      onSha: 'b1b8694',
+      evidence: 'approve the merge?',
+      yields: 'signoff',
+      result: { _tag: 'Completed', requested: { question: 'approve the merge?' } },
+    } as unknown as Action
+    const events = [
+      at('2026-09-04T17:12:30Z', 'RunStarted', {
+        ticketId: 'ticket-lingtai-59',
+        invocation: { command: 'claude', args: [], tier: 'guarded', limits: { turns: 150, wallMs: 3_600_000 } },
+      }),
+      at('2026-09-04T17:12:30Z', 'StepsResolved', {
+        runId: 'pass-59',
+        configHash: 'abc',
+        steps: STEPS.map((step) => ({
+          step,
+          actions: step === 'proposed' ? ['send findings back to the writer'] : [],
+        })),
+      }),
+      at('2026-09-04T17:21:00Z', 'StepStarted', started('proposed')),
+      at('2026-09-04T17:22:00Z', 'StepEnded', ended('proposed', [hold])),
+    ]
+    const step = progressOf(reduceAttempt(events), PLAN)?.steps.find((s) => s.step === 'proposed')
+    const asked = step?.actions.find((a) => a.name === 'conductor:judge')
+    expect(asked?.state).toBe('asked')
+    expect(asked?.question).toBe('approve the merge?')
+    expect(segTitle(step as StepProgress)).toBe('proposed: held for you — approve the merge?')
+    expect(segTitle(step as StepProgress)).not.toContain('send findings')
   })
 })

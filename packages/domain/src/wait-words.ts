@@ -308,12 +308,17 @@ function escalatedColumns(
           : `the sandbox refused a connection to ${proposal.hosts.join(', ')}`
       return acknowledgement(stepLine(proposal.from, 'refused', detail), run, proposal.output)
     }
-    case 'EnvironmentFailed':
-      return acknowledgement(
-        stepLine(proposal.from, 'refused', `the environment did not work: ${proposal.said}`),
-        run,
-        proposal.said,
+    case 'EnvironmentFailed': {
+      // Not a verdict, so never "refused" (0108 §24): the port's own words, then what a person acts on.
+      const body = said(
+        proposal.detail !== undefined && proposal.detail.trim() !== '' ? proposal.detail : proposal.said,
       )
+      const retries =
+        proposal.retries !== undefined && proposal.retries > 0 ? ` (after ${proposal.retries} retries)` : ''
+      const repair = (proposal.repair ?? '').replace(/\s+/g, ' ').trim()
+      const line = `environment failure at the \`${proposal.from}\` step: ${body}${retries}${repair === '' ? '' : `. Repair: \`${repair}\``}`
+      return acknowledgement(line, run, proposal.said)
+    }
     case 'AnswerUnreadable': {
       if (proposal.from === 'review' || proposal.from === 'proposed') {
         const prefix =
