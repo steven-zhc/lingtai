@@ -18,7 +18,7 @@
  */
 import { offerCreation } from '@lingtai/conductor/create-app'
 import { repositoryList } from '@lingtai/conductor/repository-list'
-import { githubAuthKind } from '@lingtai/env'
+import { BOARD_RETRY_POLICY, githubAuthKind, RetryPolicy } from '@lingtai/env'
 import { Effect } from 'effect'
 
 import { SetupBar } from '@/app/global-bars.tsx'
@@ -36,7 +36,7 @@ async function read(auth: 'app' | 'gh' | null): Promise<Source> {
     const list = await Effect.runPromise(
       repositoryList(auth, {
         installUrl: () => offerCreation().then((offer) => offer.installUrl),
-      }).pipe(Effect.timeout('20 seconds')),
+      }).pipe(Effect.provideService(RetryPolicy, BOARD_RETRY_POLICY), Effect.timeout('20 seconds')),
     )
     return { list: viewOf(list) }
   } catch (err) {

@@ -108,14 +108,14 @@ export function githubAuthAsker(world: GithubAuthWorld, cancel: { command?: stri
           () => Effect.sync(() => void process.off('SIGINT', ignore)),
         )
         current = yield* world.github.ghStatus()
-        if (!('missing' in result) && result.code === 0 && current.ok && ghNotReady(current) === null) {
+        if ('code' in result && result.code === 0 && current.ok && ghNotReady(current) === null) {
           world.log(`github       gh, signed in as ${current.login}`)
           return { answer: 'gh' }
         }
         world.log(
           'missing' in result
             ? 'github       gh is not installed'
-            : result.code !== 0
+            : 'code' in result && result.code !== 0
               ? `github       gh ${args[0]} ${args[1]} exited ${result.code}`
               : 'github       gh signed in, but it is still not usable',
         )

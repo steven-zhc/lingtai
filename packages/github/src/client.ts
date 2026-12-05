@@ -838,7 +838,8 @@ export const makeGitHub = (
     if (isGh(auth)) {
       // No installation: the saved login is a person's, and each call asks `gh` afresh.
       const run = options.gh ?? liveGh
-      token = Effect.suspend(() => ghTokenEffect(run))
+      // The token's own loop takes the client's retry settings: a write reads it outside `retrying`.
+      token = retrying(Effect.suspend(() => ghTokenEffect(run)))
     } else {
       const found: Installation = options.installation ?? (yield* locking(retrying(installationOf(auth, owner, repo))))
       installation = found
