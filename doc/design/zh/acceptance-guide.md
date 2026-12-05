@@ -47,7 +47,7 @@ epic 的 20 张子票，**19 张已经落地，只剩 #1642（`check: style`）�
 | `admit` 时贴 spec / brief | ✅ #1657 | `packages/conductor/src/labels.ts:104-121` |
 | 红了之后 spec 和 brief 各怎么走 | ✅ #1658 | `verify-action.ts:212-233` |
 | `## Use cases` 怎么写 | ✅ #1659 | `CLAUDE.md:137` |
-| **在本项目里真正打开** | ❌ **还没打开**：运行中的 recipe（`~/.lingtai/lingtai/recipe.yml`）里没有 `verify:` 配置块，`design:` 和 `build:` 也都没有声明这两个动作 | — |
+| **在本项目里真正打开** | ✅ **2026-12-05 打开**：运行中的 recipe（`~/.lingtai/lingtai/recipe.yml`，hash `fe78d4a1f312`）加了 `verify.environments.web`，`design:` 最后加了 `script`（`acceptance: claude-code`），`build:` 最后加了 `acceptance`（`verify: web`）；GitHub 上建好了 `lingtai:spec` 和 `lingtai:brief` 两个标签 | 改之前的备份：`~/.lingtai/lingtai/recipe.yml.bak-20261205-verify` |
 
 **第一次用时发现的三个工具 bug 已经修好，并合进了 `main`：**
 
@@ -57,7 +57,7 @@ epic 的 20 张子票，**19 张已经落地，只剩 #1642（`check: style`）�
 
 修好以后，附录里的脚本 9 个用例全绿。
 
-**文档有一处不准：** `doc/reference.md:345` 说"This repository's own, in the conducting recipe"，下面贴了一个 `web` 环境。实际上运行中的 recipe 里**没有**这一块，那段配置是写给你粘贴用的。
+`doc/reference.md:345` 说"This repository's own, in the conducting recipe"，下面贴了一个 `web` 环境。2026-12-05 之前运行中的 recipe 里其实没有这一块；现在照这段原样加上了。
 
 ---
 
@@ -171,6 +171,16 @@ npx allure serve /tmp/verify-1547/allure-results
 `e2e/tickets/1547.md` 有两个用例：
 - 第一个用 `prHistory` 造出一个已合并的 PR、一个关掉的 PR，然后打开 `/p/demo/pr`，检查最后一列的标题、卡片顺序和状态标签；
 - 第二个点开关掉的那张卡片，检查跳到的地址和页面上的说明。
+
+**不要在你平时跑看板的那个仓库里跑 `--env web`**：Next 16 不允许同一个目录同时跑两个 `next dev`，环境会起不来（`⨯ Another next dev server is already running`），算环境故障。要另开一个 worktree 再跑：
+
+```bash
+git worktree add --detach /tmp/wt-verify origin/main && cd /tmp/wt-verify && CI=true pnpm install --frozen-lockfile
+pnpm -s lingtai verify run e2e/tickets/1547.md --env web --project lingtai --out /tmp/verify-1547
+cd - && git worktree remove --force /tmp/wt-verify
+```
+
+流水线里没有这个问题：每次尝试都在自己的 worktree 里跑。2026-12-05 这样跑的结果：环境正常起来；UC2 通过；UC1 红，因为脚本期望 `PR 2, PR 1`，页面现在显示 `PR #2, PR #1`。#1547 落地之后卡片名字加了 `#`，旧脚本没跟着改。
 
 看板第一次启动大约 60 秒（`timeout: 180s` 的注释里有）。起不来算**环境故障**，退出码 2，会打印出是哪一步、输出的最后 40 行，完整日志在 `<out>/environment.log`。环境故障不算红。
 
@@ -317,7 +327,7 @@ pnpm -s lingtai service status        # daemon  up
 3. **一个 `verify:` 动作只对应一个环境。** 官网的票拿到 `web`（看板）环境去跑一定是红的，官网也还没有自己的环境。
 4. **`check: style` 没做**（#1642），018 实验里样式类的缺陷暂时抓不到；**`look:` 只观察不拦。**
 5. **我们现在的票几乎都没写 `## Use cases`。** 打开之后它们全是 brief，流水线不会被卡住，但验收也拦不住什么。
-6. 文档 `doc/reference.md:345` 说运行中的 recipe 里已经有 `web` 环境，实际没有。
+6. **旧票的脚本会过时。** 页面后来又改了，脚本没人更新，比如 #1547 的 `PR 2` 变成了 `PR #2`。
 
 ---
 
