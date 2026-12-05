@@ -49,13 +49,13 @@ epic 的 20 张子票，**19 张已经落地，只剩 #1642（`check: style`）�
 | `## Use cases` 怎么写 | ✅ #1659 | `CLAUDE.md:137` |
 | **在本项目里真正打开** | ❌ **还没打开**：运行中的 recipe（`~/.lingtai/lingtai/recipe.yml`）里没有 `verify:` 配置块，`design:` 和 `build:` 也都没有声明这两个动作 | — |
 
-**还有三个工具 bug，已经修好但还在 studio 上，没进 `main`：**
+**第一次用时发现的三个工具 bug 已经修好，并合进了 `main`：**
 
 - #1685：不加 `--keep` 就跑不起来；
 - #1686：`count = 0` 永远失败；
 - #1687：中文页面上出处核对误判。
 
-合并下一个 PR 之前，手动跑时要**加上 `--keep=false`**，并且避免用 `count = 0`。
+修好以后，附录里的脚本 9 个用例全绿。
 
 **文档有一处不准：** `doc/reference.md:345` 说"This repository's own, in the conducting recipe"，下面贴了一个 `web` 环境。实际上运行中的 recipe 里**没有**这一块，那段配置是写给你粘贴用的。
 
@@ -87,23 +87,22 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3300/zh/   # 200 就�
 pnpm -s lingtai verify run \
   /tmp/site-zh.md \
   --base http://localhost:3300 \
-  --keep=false \
   --out /tmp/verify-site
 ```
 
-**你应该看到的**（今天实际跑出来的结果）：
+**你应该看到的**（2026-12-04 在合进修复后的 `main` 上实际跑出来的结果）：
 
 ```
-failed  UC1: … — not found:          ← count = 0 那一步，#1686 合并后就好
-failed  UC2: … — not found:          ← 同上
+passed  UC1: the English front page carries the new slogan and lede, and nothing Chinese
+passed  UC2: the Chinese front page has the operator's hero, word for word
 passed  UC3: the header switch goes to the same page in Chinese and back
 passed  UC4: a reader who chose Chinese is sent from / to /zh/, and only from /
 passed  UC5: switching back to English is remembered too
-failed  UC6: … — not found: The banner has no link labelled 文档 or Docs …   ← 我脚本写错了，那是下拉按钮；附录里的版本已经删掉了这一步
+passed  UC6: a page that is English only says so under /zh/, and is not a 404
 passed  UC7: a translation whose English changed says the English governs
-failed  UC8: … — provenance: "…原文。英文页面" is not in e60's text "…原文。 英文页面"   ← #1687
-failed  UC9: … — not found:          ← count = 0
-36 haiku calls $0.0977, 2.7s median, 102.0s total
+passed  UC8: a page with no translation yet shows the English under a notice
+passed  UC9: a current translation has no notice and is in Chinese
+30 haiku calls $0.0900, 2.7s median, 84.3s total
 results: /tmp/verify-site/allure-results
 npx allure serve /tmp/verify-site/allure-results
 ```
@@ -165,7 +164,7 @@ verify:
 然后跑仓库里现成的那份脚本：#1547，"一个没合并就关掉的 PR"。
 
 ```bash
-pnpm -s lingtai verify run e2e/tickets/1547.md --env web --keep=false --out /tmp/verify-1547
+pnpm -s lingtai verify run e2e/tickets/1547.md --env web --out /tmp/verify-1547
 npx allure serve /tmp/verify-1547/allure-results
 ```
 
@@ -255,7 +254,7 @@ A refactor with no behaviour a person can see in a browser.
 
 ## 四、第三步：在流水线里打开（改 recipe，重启 daemon）
 
-**建议等 #1685–#1687 合进 `main`、daemon 重启以后再做。**
+**先确认 daemon 跑的是包含 #1685–#1687 的代码**（`pnpm -s lingtai doctor` 的 `daemon: currency`），不是的话按下面的步骤重启。
 
 在第二步那个 `verify:` 配置块的基础上，再改两处 `steps:`：
 
@@ -317,15 +316,14 @@ pnpm -s lingtai service status        # daemon  up
 2. **seed 只有两个。** 大部分看板场景造不出数据，后台类的 spec 票会因为这个红。
 3. **一个 `verify:` 动作只对应一个环境。** 官网的票拿到 `web`（看板）环境去跑一定是红的，官网也还没有自己的环境。
 4. **`check: style` 没做**（#1642），018 实验里样式类的缺陷暂时抓不到；**`look:` 只观察不拦。**
-5. **三个工具 bug 还在 studio 上**（#1685–#1687）。
-6. **我们现在的票几乎都没写 `## Use cases`。** 打开之后它们全是 brief，流水线不会被卡住，但验收也拦不住什么。
-7. 文档 `doc/reference.md:345` 说运行中的 recipe 里已经有 `web` 环境，实际没有。
+5. **我们现在的票几乎都没写 `## Use cases`。** 打开之后它们全是 brief，流水线不会被卡住，但验收也拦不住什么。
+6. 文档 `doc/reference.md:345` 说运行中的 recipe 里已经有 `web` 环境，实际没有。
 
 ---
 
 ## 附录：官网中英双语的验收脚本（2026-12-04）
 
-用 `--base http://localhost:3300` 跑。UC1、UC2、UC9 里的 `count = 0` 要等 #1686 进 `main` 才会过；UC8 要等 #1687。
+用 `--base http://localhost:3300` 跑，9 个用例全绿。
 
 ````markdown
 # 1427: the site reads in English and in Chinese, English by default
