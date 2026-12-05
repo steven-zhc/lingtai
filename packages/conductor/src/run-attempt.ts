@@ -21,6 +21,7 @@ import {
   type ActionContext,
   type ActionEvent,
   type ActionFinding,
+  type ActionResult,
   type ActionVerdict,
   type PipelineResult,
   type SentBack,
@@ -124,7 +125,8 @@ import {
   type StepOutcome,
   type WaitId,
 } from '@lingtai/domain'
-import type { CeilingReached, RuntimeId, TriageQuestion } from '@lingtai/domain'
+import { needsAPerson } from '@lingtai/domain'
+import type { CeilingReached, PortFailure, RuntimeId, TriageQuestion } from '@lingtai/domain'
 
 /** Which kind of redo a `StepRedone` is (#1480): the same five values as the event's `cause`. */
 type StepRedoneCause = 'transient' | 'crash' | 'agent-did-not-finish' | 'registry-5xx' | 'answer-unreadable'
@@ -400,6 +402,8 @@ export interface StepDidNotFinish extends LeftTheTreeAt {
   readonly because: string
   readonly at: string | null
   readonly detail: string
+  /** Set where the tree could not be put back for a reason that will not mend, so a person is told how (#1690). */
+  readonly environment?: NonNullable<ActionResult['environment']>
 }
 
 /**
@@ -949,7 +953,7 @@ export interface AttemptOptions {
   /** `AttemptPortOptions.stepRedoWaits`: a test walking on the real clock hands none, and waits none. */
   readonly stepRedoWaits?: readonly Duration.Input[]
   /** `AttemptPortOptions.resetToHead`, as a promise (#1245). */
-  readonly resetToHead?: () => Promise<{ readonly head: string } | { readonly failed: string }>
+  readonly resetToHead?: () => Promise<ResetAnswer>
   /** `AttemptPortOptions.saveHead`, as a promise (#1398). */
   readonly saveHead?: () => Promise<{ readonly failed: string } | null>
   /**
@@ -1126,6 +1130,12 @@ export interface AttemptOptions {
 }
 
 /** What `AttemptOptions.mergeBase` answers. */
+/**
+ * What a reset of the worktree to the attempt's head answered: the head it left, or that it failed, with the port
+ * failure git's own error carried where it carried one (#1690).
+ */
+type ResetAnswer = { readonly head: string } | { readonly failed: string; readonly failure?: PortFailure }
+
 type MergeBaseAnswer = { readonly head: string } | { readonly failed: string }
 /**
  * What `AttemptPortOptions.mergeForConflict` answers (#1120): the merge is standing in
@@ -1200,7 +1210,7 @@ export interface AttemptPortOptions {
    * head it stands at, or why it could not be made to; a step is never redone on a tree nobody can vouch for,
    * so an attempt handed none ends a redo at a person.
    */
-  readonly resetToHead?: () => Effect.Effect<{ readonly head: string } | { readonly failed: string }>
+  readonly resetToHead?: () => Effect.Effect<ResetAnswer>
   /**
    * **Records the head a redo after an unreadable outcome will reset to, before its `StepRedone` is written** (#1398): a process killed
    * during the wait finalizes nothing, so the head the next claim continues from must already be on the run's
@@ -1389,7 +1399,8 @@ export interface AttemptOver {
    * Every one of those is forced into a `AttemptEnd` anyway, because `end`
    * cannot be skipped — `never-ran` becomes `Requeued{NeverStarted{scope:
    * 'conductor'}}`, same as an agent meeting the account-wide wall always
-   * has; anything else becomes `WaitOnPerson{AgentCrashed{cause: 'crash'}}`,
+   * has; anything else becomes `WaitOnPerson{AgentCrashed{cause: 'crash'}}`
+   * (a tree that could not be put back for a lasting reason is the `EnvironmentFailed` wait instead, #1690),
    * so a person is told rather than the pass vanishing. `stopped` is where
    * the actual ending survives, and `conduct.ts` reads it instead
    * of `end.reason` exactly where this is `true`.
@@ -1458,7 +1469,7 @@ export function outcomeOf(end: AttemptEnd): TerminalOutcome {
 }
 
 /** What is wrong with a reset after a review's failed restore, or null when HEAD is the head that was reviewed (#1599). */
-function resetProblemAt(onSha: string, back: { readonly head: string } | { readonly failed: string }): string | null {
+function resetProblemAt(onSha: string, back: ResetAnswer): string | null {
   return 'failed' in back
     ? `the reset also failed: ${back.failed}`
     : back.head === onSha
@@ -1602,10 +1613,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      */
     let onSha = options.context.onSha
     /** The sentence of a review's failed restore, until a reset has put the tree back (#1599). */
-    let unrestored: string | null = null
+    let unrestored: { readonly said: string; readonly failure?: PortFailure } | null = null
     /** What is wrong with a reset after a failed restore, or null when the tree is back at the head that was reviewed (#1599). */
-    const resetProblem = (back: { readonly head: string } | { readonly failed: string }): string | null =>
-      resetProblemAt(onSha, back)
+    const resetProblem = (back: ResetAnswer): string | null => resetProblemAt(onSha, back)
     let recheck: readonly ActionFinding[] = options.from?.findings ?? options.context.recheck ?? []
     /** What landed on the base, for the review after a `base-moved` merge (#594); cleared by the first fix round after a review has seen it. */
     let landedOnBase: {
@@ -1886,7 +1896,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           return cannot(`the worktree could not be put back to the attempt's head — ${reset.failed}`)
         // A review's failed restore may have left the reviewer's commit: the reset keeps it, so HEAD must be the reviewed one.
         const problem = unrestored === null ? null : resetProblem(reset)
-        if (problem !== null) return cannot(`${unrestored}; ${problem}`)
+        if (problem !== null) return cannot(`${unrestored?.said}; ${problem}`)
         unrestored = null
         // A conflict round's fixer stands in a `--no-commit` merge, which the reset just aborted: stand it up again.
         const merging = redo.visit.context.conflictMerge
@@ -2543,18 +2553,41 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       // **A review's restore failed, so the tree is the reviewer's, not the head's** (#587, #1599). Whatever
       // runs next in this worktree resets first, or the attempt stops: never on a tree it did not leave.
       if (unrestored !== null) {
-        const sentence: string = unrestored
+        const { said: sentence, failure: restoreFailure } = unrestored
         const back =
           options.resetToHead === undefined
             ? { failed: 'this attempt was handed no way to reset the worktree' }
             : yield* options.resetToHead()
         const problem = resetProblem(back)
         if (problem !== null) {
-          const ending: StepDidNotFinish = {
+          const plain: StepDidNotFinish = {
             ending: 'did-not-finish',
             because: 'worktree-not-restored',
             at: null,
             detail: `the ${at} step did not start: ${sentence}; ${problem}`,
+          }
+          // A tree that could not be put back for a lasting reason is a person's, with the repair (0108 §24, #1690).
+          // The restore's own failure is read first, but only if it warrants a person: a spent transient one must
+          // not mask a reset failure that does. Either alone is enough.
+          const resetFailure = 'failure' in back ? back.failure : undefined
+          const why =
+            restoreFailure !== undefined && needsAPerson(restoreFailure)
+              ? restoreFailure
+              : resetFailure !== undefined && needsAPerson(resetFailure)
+                ? resetFailure
+                : undefined
+          const ending: StepDidNotFinish = {
+            ...plain,
+            ...(why !== undefined
+              ? {
+                  environment: {
+                    said: `the ${at} step could not put the worktree back: ${why.row ?? sentence}`,
+                    detail: `${sentence}; ${problem}`,
+                    retries: why.retries,
+                    repair: why.repair,
+                  },
+                }
+              : {}),
           }
           record({ step: at, ending, results: [] })
           stopped = { step: at, ending }
@@ -2666,7 +2699,14 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         }),
       )
       lastVisit = { context: visitContext, reached: visitedBefore, startedAt: recordedStartedAt }
-      unrestored = reached.results.find((r) => r.restoreFailed !== undefined)?.restoreFailed ?? null
+      const unrestoredBy = reached.results.find((r) => r.restoreFailed !== undefined)
+      unrestored =
+        unrestoredBy?.restoreFailed === undefined
+          ? null
+          : {
+              said: unrestoredBy.restoreFailed,
+              ...(unrestoredBy.restoreFailure === undefined ? {} : { failure: unrestoredBy.restoreFailure }),
+            }
       // Only a review that was actually read: an unreadable answer, a reviewer
       // that never ran or did not finish, or an action skipped before the agent
       // reached the head read nothing (#671). One reader is enough: a pipeline
@@ -2949,7 +2989,9 @@ export function claimStepEffect(options: AttemptPortOptions): Effect.Effect<Step
  * (`decidingAction(outcome) === null`, or no `outcome` at all). `end` cannot
  * be skipped over this (0058 §3), so the walk forces a `AttemptEnd` anyway:
  * `never-ran` is the account-wide wall every other `NeverStarted` dispatch
- * already requeues on (0031 §3); anything else is reported as a crash so a
+ * already requeues on (0031 §3); anything else is reported as a crash, except a `did-not-finish` that carries
+ * `environment` (a tree that could not be put back for a lasting reason), which is the `EnvironmentFailed`
+ * wait with its repair (#1690), so a
  * person is told rather than the pass vanishing with nothing on the log.
  *
  * **Lossy on purpose.** `AgentCrashed`'s own `detail` is this ending's
@@ -2961,6 +3003,19 @@ export function claimStepEffect(options: AttemptPortOptions): Effect.Effect<Step
 function unansweredEnd(step: Step, run: AttemptRef, ending: StepReport): AttemptEnd {
   if (ending.ending === 'never-ran') {
     return { _tag: 'Requeued', cause: { _tag: 'NeverStarted', scope: 'conductor' } }
+  }
+  // A tree that could not be put back for a lasting reason is the environment's, not the agent's (#1690): a
+  // person is offered it with the repair, and no judge is (a script's environment is the operator's, recipe.ts).
+  if (ending.ending === 'did-not-finish' && ending.environment !== undefined) {
+    return {
+      _tag: 'WaitOnPerson',
+      reason: {
+        _tag: 'ProposedEscalated',
+        run,
+        proposal: { _tag: 'EnvironmentFailed', from: step, ...ending.environment },
+        because: { _tag: 'NotAsked' },
+      },
+    }
   }
   return {
     _tag: 'WaitOnPerson',
@@ -3452,6 +3507,7 @@ function endingOf(spec: StepSpec, result: PipelineResult): StepReport {
       because: result.didNotFinishAt.because ?? 'did-not-finish',
       at: result.didNotFinishAt.action,
       detail: result.didNotFinishAt.detail,
+      ...(result.didNotFinishAt.environment === undefined ? {} : { environment: result.didNotFinishAt.environment }),
     }
   }
   if (result.heldAt !== null) {

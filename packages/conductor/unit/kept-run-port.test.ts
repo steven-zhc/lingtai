@@ -242,6 +242,40 @@ describe('restoreAfterReview (#587)', () => {
   })
 })
 
+describe("the restore's failure kind (#1690)", () => {
+  const ON = 'a'.repeat(40)
+  const fields = { kind: 'lasting' as const, retries: 0, row: 'the token was revoked', repair: 'gh auth login' }
+
+  it("answers the port failure when git's error carries one, and none when it does not", async () => {
+    const carrying = fakeGit({
+      'rev-parse HEAD': Result.succeed('b'.repeat(40)),
+      [`reset --mixed ${ON}`]: Result.fail({ detail: 'denied', ...fields }),
+    })
+    expect(await Effect.runPromise(restoreAfterReview({ git: carrying.git, plantAt: PLANT })(ON))).toEqual({
+      failed: 'git reset refused it: denied',
+      failure: fields,
+    })
+    const bare = fakeGit({
+      'rev-parse HEAD': Result.succeed('b'.repeat(40)),
+      [`reset --mixed ${ON}`]: Result.fail({ detail: 'denied' }),
+    })
+    const answer = await Effect.runPromise(restoreAfterReview({ git: bare.git, plantAt: PLANT })(ON))
+    expect(answer).toEqual({ failed: 'git reset refused it: denied' })
+    expect('failure' in answer).toBe(false)
+  })
+
+  it('resetToHead answers the same way', async () => {
+    const carrying = fakeGit({ 'reset --mixed HEAD': Result.fail({ detail: 'denied', ...fields }) })
+    expect(await Effect.runPromise(resetToHead({ git: carrying.git, plantAt: PLANT }))).toEqual({
+      failed: 'git reset refused it: denied',
+      failure: fields,
+    })
+    const bare = fakeGit({ 'reset --mixed HEAD': Result.fail({ detail: 'denied' }) })
+    const answer = await Effect.runPromise(resetToHead({ git: bare.git, plantAt: PLANT }))
+    expect('failure' in answer).toBe(false)
+  })
+})
+
 describe('the restore under interruption (#1043, #587)', () => {
   it('runs whole when the review is interrupted during its dispatch', async () => {
     const ON = 'a'.repeat(40)

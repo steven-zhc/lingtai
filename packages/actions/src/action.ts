@@ -46,8 +46,8 @@ import type {
   ComposedPrompt,
   WaitId,
 } from '@lingtai/domain'
-import { portFailureOf } from '@lingtai/domain'
-import type { AcceptanceNotPassed, ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
+import { needsAPerson, portFailureOf } from '@lingtai/domain'
+import type { AcceptanceNotPassed, PortFailure, ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
 import { context as otelContext } from '@opentelemetry/api'
 import { Cause, Effect } from 'effect'
 
@@ -143,6 +143,11 @@ interface ActionResultFields {
   sandboxUnavailable?: string
   /** The restore after a review failed, with the sentence (#1599). */
   restoreFailed?: string
+  /**
+   * The restore's own failure, where the port classified it (#1690): read only where a step stopped on a tree
+   * that could not be put back, and never to replace the verdict.
+   */
+  restoreFailure?: PortFailure
   /**
    * Set beside `verdict: 'failed'` where **the environment did not work** (#1648, 0108 §18): the `verify:`
    * action's script would not run, or the pipeline's catch met a port failure that is `lasting`, or `unknown`
@@ -830,7 +835,12 @@ export interface PipelineResult {
    * that had to read `evidence` to tell it from a refusal would be the second
    * reader of a sentence that 0031 §1 exists to prevent.
    */
-  didNotFinishAt: { action: string; detail: string; because?: string } | null
+  didNotFinishAt: {
+    action: string
+    detail: string
+    because?: string
+    environment?: NonNullable<ActionResult['environment']>
+  } | null
   /**
    * The action whose agent **stopped and asked something** (0058 §3c) — and
    * `didNotFinishAt`'s sibling rather than a flavour of it, since `#296`.
@@ -867,6 +877,7 @@ export interface PipelineResult {
     /** That the host lost the sandbox, with the sentence (#1157). `ActionResult.sandboxUnavailable`. */
     sandboxUnavailable?: string
     restoreFailed?: string
+    restoreFailure?: PortFailure
     /** That the environment did not work, with the sentence and a port failure's fields. `ActionResult.environment`. */
     environment?: NonNullable<ActionResult['environment']>
     /** `ActionResult.projectLocked`. */
@@ -1308,7 +1319,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         // and is redone, and so does an error that carries no fields.
         const failure = portFailureOf(thrown)
         result =
-          failure !== null && (failure.kind === 'lasting' || (failure.kind === 'unknown' && failure.retries >= 1))
+          failure !== null && needsAPerson(failure)
             ? {
                 verdict: 'failed',
                 evidence,
@@ -1351,6 +1362,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         ...(result.acceptance === undefined ? {} : { acceptance: result.acceptance }),
         ...(result.sandboxUnavailable === undefined ? {} : { sandboxUnavailable: result.sandboxUnavailable }),
         ...(result.restoreFailed === undefined ? {} : { restoreFailed: result.restoreFailed }),
+        ...(result.restoreFailure === undefined ? {} : { restoreFailure: result.restoreFailure }),
         ...(result.environment === undefined ? {} : { environment: result.environment }),
         ...(result.projectLocked === undefined ? {} : { projectLocked: result.projectLocked }),
         // Spread for `head`'s reason, read by `becauseFrom` in `run-attempt.ts` with the
@@ -1420,6 +1432,18 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         if (result.restoreFailed === undefined || index === actions.length - 1) continue
         const problem = options.putBack === undefined ? 'nothing here can reset the worktree' : yield* options.putBack()
         if (problem === null) continue
+        // A restore that failed for a lasting reason is a person's, with the words and the repair (0108 §24, #1690).
+        // Only here, where the step stopped on it: a tree that was put back reads nothing, and a verdict is never replaced.
+        const why = result.restoreFailure
+        const environment =
+          why !== undefined && needsAPerson(why)
+            ? {
+                said: `the ${action.name} step could not put the worktree back: ${why.row ?? result.restoreFailed}`,
+                detail: `${result.restoreFailed}; ${problem}`,
+                retries: why.retries,
+                repair: why.repair,
+              }
+            : undefined
         return {
           ok: false,
           failedAt: null,
@@ -1429,6 +1453,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
             action: action.name,
             detail: `${result.restoreFailed}; ${problem}`,
             because: 'worktree-not-restored',
+            ...(environment === undefined ? {} : { environment }),
           },
           askedAt: null,
           results,

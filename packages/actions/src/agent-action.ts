@@ -54,7 +54,15 @@
  */
 import { runtimeVersionOfEffect, type RunOutcome, type RunSandbox, type Runtime } from '@lingtai/agent'
 import type { RunTrace } from '@lingtai/agent/run-log'
-import { AskedQuestions, askedText, type RuntimeId, type Step, type TriageQuestion } from '@lingtai/domain'
+import {
+  AskedQuestions,
+  askedText,
+  portFailureOf,
+  type PortFailure,
+  type RuntimeId,
+  type Step,
+  type TriageQuestion,
+} from '@lingtai/domain'
 import {
   composePrompt,
   REFUSED_ABOUT,
@@ -126,7 +134,10 @@ export interface AgentActionSpec {
  * (`#587`): nothing, or it put the tree back and says what it found, or it
  * could not. Plain text, for the run log and `evidence`.
  */
-export type RestoreAnswer = { readonly untouched: true } | { readonly restored: string } | { readonly failed: string }
+export type RestoreAnswer =
+  | { readonly untouched: true }
+  | { readonly restored: string }
+  | { readonly failed: string; readonly failure?: PortFailure }
 
 /**
  * A diff and the two commits it was run between (#927). `from` and `to` are full
@@ -1187,9 +1198,14 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
             // `Effect.suspend` puts the call itself under the handler: a native port whose `restore` throws
             // synchronously would otherwise throw before `catchCause` is attached.
             const restored: RestoreAnswer = yield* Effect.suspend(() => deps.restore(context.onSha)).pipe(
-              Effect.catchCause((cause) =>
-                Effect.succeed<RestoreAnswer>({ failed: `the restore threw: ${errorMessage(Cause.squash(cause))}` }),
-              ),
+              Effect.catchCause((cause) => {
+                // An interrupt carries no fields, so it never classifies.
+                const classified = portFailureOf(Cause.squash(cause))
+                return Effect.succeed<RestoreAnswer>({
+                  failed: `the restore threw: ${errorMessage(Cause.squash(cause))}`,
+                  ...(classified === null ? {} : { failure: classified }),
+                })
+              }),
             )
             let restoredNote: string | undefined
             if ('restored' in restored) {
@@ -1205,6 +1221,7 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
                   ...answered,
                   evidence: boundedEvidence(`${answered.evidence}\n${failure}`),
                   restoreFailed: failure,
+                  ...(restored.failure === undefined ? {} : { restoreFailure: restored.failure }),
                 }
               // An interruption is not a crash, but it must not drop `restoreFailed` either: it is answered as
               // an abort that still carries it, so the conductor resets the tree before anything reads it.
@@ -1224,6 +1241,7 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
                 ),
                 findings: [],
                 restoreFailed: failure,
+                ...(restored.failure === undefined ? {} : { restoreFailure: restored.failure }),
               }
             }
             if (thrown !== undefined) {

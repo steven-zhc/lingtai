@@ -6,6 +6,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 
+import type { PortFailure } from '@lingtai/domain'
 import { context, ROOT_CONTEXT, type Context, type ContextManager } from '@opentelemetry/api'
 import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -168,6 +169,60 @@ describe('runActionPipeline', () => {
     expect(result.didNotFinishAt).toMatchObject({ action: 'first reviewer', because: 'worktree-not-restored' })
     expect(result.results[0]).toMatchObject({ verdict: 'passed', restoreFailed: 'the worktree could not be restored' })
     expect(result.skipped).toEqual(['second reviewer'])
+  })
+
+  describe('what a worktree that cannot be put back says about the environment (#1690)', () => {
+    const stoppedWith = async (restoreFailure?: PortFailure) => {
+      const first: Action = {
+        name: 'first reviewer',
+        kind: 'run',
+        yields: 'verdict',
+        run: async () => ({
+          ...PASSED,
+          restoreFailed: 'the worktree could not be restored',
+          ...(restoreFailure === undefined ? {} : { restoreFailure }),
+        }),
+      }
+      const second: Action = { name: 'second reviewer', kind: 'run', yields: 'verdict', run: async () => PASSED }
+      return Effect.runPromise(
+        runActionPipelineEffect({
+          step: 'review',
+          actions: [first, second].map(fromPromiseAction),
+          context: ctx,
+          emit: () => {},
+          putBack: () => Effect.succeed('git reset refused it'),
+        }),
+      )
+    }
+    const failure: PortFailure = { kind: 'lasting', retries: 0, row: 'the token was revoked', repair: 'gh auth login' }
+
+    it('carries environment for a lasting failure', async () => {
+      const result = await stoppedWith(failure)
+      expect(result.didNotFinishAt).toMatchObject({
+        because: 'worktree-not-restored',
+        environment: {
+          said: expect.stringContaining('the token was revoked'),
+          detail: 'the worktree could not be restored; git reset refused it',
+          retries: 0,
+          repair: 'gh auth login',
+        },
+      })
+    })
+
+    it('carries it for an unknown failure after its retry', async () => {
+      const result = await stoppedWith({ ...failure, kind: 'unknown', retries: 1 })
+      expect(result.didNotFinishAt?.environment).toBeDefined()
+    })
+
+    it('carries none for a spent transient failure, an unknown one not yet retried, or no fields', async () => {
+      expect(
+        (await stoppedWith({ ...failure, kind: 'transient', retries: 3 })).didNotFinishAt?.environment,
+      ).toBeUndefined()
+      expect(
+        (await stoppedWith({ ...failure, kind: 'unknown', retries: 0 })).didNotFinishAt?.environment,
+      ).toBeUndefined()
+      expect((await stoppedWith()).didNotFinishAt?.environment).toBeUndefined()
+    })
   })
 
   it('goes on to the next reviewer when the worktree is put back after a failed restore (#1599)', async () => {

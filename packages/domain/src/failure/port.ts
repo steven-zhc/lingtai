@@ -297,3 +297,10 @@ export function portFailureOf(error: unknown): PortFailure | null {
   }
   return null
 }
+
+/**
+ * Whether a port failure is a person's rather than a redo's (0108 §24): `lasting`, or `unknown` after its
+ * retry. A `transient` one is spent on a redo, which can still succeed.
+ */
+export const needsAPerson = (failure: PortFailure): boolean =>
+  failure.kind === 'lasting' || (failure.kind === 'unknown' && failure.retries >= 1)

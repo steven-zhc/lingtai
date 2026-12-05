@@ -2349,6 +2349,39 @@ describe('the worktree after a review (#587)', () => {
     expect(result.evidence).toMatch(/could not be restored.*index\.lock exists$/)
   })
 
+  it("copies the restore's failure onto the result and keeps the verdict (#1690)", async () => {
+    const failure = { kind: 'lasting' as const, retries: 0, row: 'the token was revoked', repair: 'gh auth login' }
+    const { action } = withRestore(
+      async () => ({ failed: 'index.lock exists', failure }),
+      reviewer(outcome({ text: '{"findings":[]}' })),
+    )
+    const kept = await action.run(context)
+    expect(kept.verdict).toBe('passed')
+    expect(kept.restoreFailure).toEqual(failure)
+
+    const crashed = await withRestore(async () => ({ failed: 'index.lock exists', failure }), throwing).action.run(
+      context,
+    )
+    expect(crashed.verdict).toBe('did-not-finish')
+    expect(crashed.restoreFailure).toEqual(failure)
+
+    const bare = await withRestore(async () => ({ failed: 'index.lock exists' }), throwing).action.run(context)
+    expect('restoreFailure' in bare).toBe(false)
+  })
+
+  it('classifies a restore that threw, when the error carries the fields (#1690)', async () => {
+    const failure = { kind: 'lasting' as const, retries: 0, row: 'git is missing', repair: 'install git' }
+    const { action } = withRestore(
+      async () => {
+        throw Object.assign(new Error('spawn git ENOENT'), failure)
+      },
+      reviewer(outcome({ text: '{"findings":[]}' })),
+    )
+    const result = await action.run(context)
+    expect(result.verdict).toBe('passed')
+    expect(result.restoreFailure).toEqual(failure)
+  })
+
   it('keeps a refusal and its finding when the restore fails (#1599)', async () => {
     const refusing = outcome({ text: JSON.stringify({ findings: [finding()] }) })
     const plain = await actionWith(refusing).run(context)

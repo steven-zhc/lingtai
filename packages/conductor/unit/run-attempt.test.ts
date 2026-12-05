@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { rerunId, type Action, type ActionContext, type ActionFinding, type ActionResult } from '@lingtai/actions'
-import { BOUNDS, STEPS, type ImplementOutcome, type Step } from '@lingtai/domain'
+import { BOUNDS, STEPS, type ImplementOutcome, type PortFailure, type Step } from '@lingtai/domain'
 import { StepMap, type StepAction } from '@lingtai/recipe'
 /**
  * The pass, read against the decision rather than against a diff.
@@ -2120,7 +2120,8 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
   /** #1599: a review that kept its verdict through a failed restore leaves a tree the next step must not stand in. */
   describe('after a review whose worktree restore failed (#1599)', () => {
     const walk = async (
-      resetToHead: () => Promise<{ head: string } | { failed: string }>,
+      resetToHead: () => Promise<{ head: string } | { failed: string; failure?: PortFailure }>,
+      restoreFailure?: PortFailure,
     ): Promise<{ order: string[]; result: Awaited<ReturnType<typeof runAttempt>> }> => {
       const order: string[] = []
       const { bodies } = watching()
@@ -2150,6 +2151,7 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
                 },
               ],
               restoreFailed: 'the worktree could not be restored to abc1234 after the review: index.lock exists',
+              ...(restoreFailure === undefined ? {} : { restoreFailure }),
             }),
           ]
         return actions.length > 0 ? [canned('check', PASSED)] : []
@@ -2186,6 +2188,81 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
           because: 'worktree-not-restored',
           detail: expect.stringMatching(/index\.lock exists.*git reset refused it/),
         },
+      })
+    })
+
+    describe('a tree that cannot be put back for a lasting reason (#1690)', () => {
+      const lasting: PortFailure = {
+        kind: 'lasting',
+        retries: 0,
+        row: 'the token was revoked',
+        repair: 'gh auth login',
+      }
+      const waitsOnTheEnvironment = (result: Awaited<ReturnType<typeof runAttempt>>) =>
+        expect(result.end).toMatchObject({
+          _tag: 'WaitOnPerson',
+          reason: {
+            _tag: 'ProposedEscalated',
+            proposal: {
+              _tag: 'EnvironmentFailed',
+              from: 'implement',
+              said: expect.stringContaining('the token was revoked'),
+              detail: expect.stringMatching(/index\.lock exists.*git reset refused it/),
+              retries: expect.any(Number),
+              repair: 'gh auth login',
+            },
+            because: { _tag: 'NotAsked' },
+          },
+        })
+
+      it('waits as EnvironmentFailed when the restore failed lastingly', async () => {
+        const { result } = await walk(async () => ({ failed: 'git reset refused it' }), lasting)
+        waitsOnTheEnvironment(result)
+      })
+
+      it('waits as EnvironmentFailed when the restore is unknown after its retry', async () => {
+        const { result } = await walk(async () => ({ failed: 'git reset refused it' }), {
+          ...lasting,
+          kind: 'unknown',
+          retries: 1,
+        })
+        waitsOnTheEnvironment(result)
+      })
+
+      it("uses the reset's failure when the restore carried none", async () => {
+        const { result } = await walk(async () => ({ failed: 'git reset refused it', failure: lasting }))
+        waitsOnTheEnvironment(result)
+      })
+
+      it("prefers the restore's failure over the reset's", async () => {
+        const { result } = await walk(
+          async () => ({
+            failed: 'git reset refused it',
+            failure: { ...lasting, row: 'something else', repair: 'other' },
+          }),
+          lasting,
+        )
+        waitsOnTheEnvironment(result)
+      })
+
+      it("uses the reset's lasting failure when the restore's is a spent transient one", async () => {
+        const { result } = await walk(async () => ({ failed: 'git reset refused it', failure: lasting }), {
+          ...lasting,
+          kind: 'transient',
+          retries: 3,
+        })
+        waitsOnTheEnvironment(result)
+      })
+
+      it('stays a crash when the failure is a spent transient one, or carries no fields', async () => {
+        const spent = await walk(async () => ({ failed: 'git reset refused it' }), {
+          ...lasting,
+          kind: 'transient',
+          retries: 3,
+        })
+        expect(spent.result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed' } })
+        const plain = await walk(async () => ({ failed: 'git reset refused it' }))
+        expect(plain.result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed' } })
       })
     })
 
