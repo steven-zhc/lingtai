@@ -2543,7 +2543,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       const casesPathAcceptanceRanUnder = (r: typeof recipe) =>
         Effect.gen(function* () {
           const today = verifyOf(r).cases
-          if (r.verify === undefined || r.verify.cases !== undefined) return today
+          // A block that names today's default is no more an answer than one that names nothing: the file may
+          // still sit at the retired default. Only a path of the operator's own is one the attempt ran under.
+          if (r.verify === undefined || (r.verify.cases !== undefined && r.verify.cases !== DEFAULT_CASES)) return today
           const at = (template: string) => {
             const placed = thePathForThisTicket(template, String(options.issue))
             return 'escapes' in placed ? null : placed.path
@@ -2552,7 +2554,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             const path = at(template)
             return path === null
               ? Effect.succeed(false)
-              : Effect.map(Effect.result(gitHere(['cat-file', '-e', `HEAD:${path}`])), Result.isSuccess)
+              : // `ls-tree` answers an absent path with nothing and a failure with a failure, so a git that
+                // could not be asked is a defect here and never *absent* (`cat-file -e` said both with one exit).
+                Effect.map(gitOrDieEffect(['ls-tree', '--name-only', 'HEAD', '--', path]), (out) => out.trim() !== '')
           }
           const [current, retired] = [yield* has(today), yield* has(RETIRED_DEFAULT_SCRIPTS)]
           return retired && !current ? RETIRED_DEFAULT_SCRIPTS : today
