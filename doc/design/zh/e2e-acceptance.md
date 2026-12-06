@@ -460,14 +460,28 @@ verify:
 | 写法 | 是什么 | 谁给 |
 |---|---|---|
 | `{tmp}` | 这次运行的临时目录 | Lingtai 每次新建 |
-| `{port:<名字>}` | 一个空闲端口 | 用户在 `ports:` 里声明名字，Lingtai 每次给每个名字挑一个 |
+| `{port:<名字>}` | 一个端口 | 用户在 `ports:` 里声明名字和值；不写值就由 Lingtai 每次挑一个空闲的 |
 
-**没有"主端口"**，每个端口都有名字，名字由用户起。一个端口的应用也写 `ports: [web]`、用 `{port:web}`。现在的裸 `{port}` 去掉（Lingtai 自己的 recipe 改成 `{port:board}`）。
+**没有"主端口"**，每个端口都有名字，名字由用户起。一个端口的应用也要声明 `ports: { web: }`，用 `{port:web}`。
+
+**`ports:` 是名字到值的表**：
+
+```yaml
+ports:
+  web:          # 不写值（或写 auto）：Lingtai 每次挑一个空闲端口，这是默认，也是推荐
+  api: 8080     # 写了值：就用 8080
+```
+
+- **默认挑空闲端口**：两个 attempt 同时验收也不撞，一次运行一套端口。
+- **写死的端口**：有的应用改不了端口（第三方组件、写死在配置里的回调地址），就写死。代价是同一台机器上**用到这个端口的验收一次只能跑一个**：Lingtai 按端口号加锁，另一个等它跑完，等待记在 run log 里；端口被别的程序占着，就是环境故障，报"端口 8080 被占用"。
+- 值只能是空、`auto` 或 1024–65535 的整数；别的写法 recipe 解析时拒绝。现在的裸 `{port}` 去掉（Lingtai 自己的 recipe 改成 `{port:board}`）。
 
 ```yaml
 environments:
   web:
-    ports: [web, api]                   # 声明有哪些端口；用了没声明的名字，recipe 解析时就拒绝
+    ports:                              # 声明有哪些端口；用了没声明的名字，recipe 解析时就拒绝
+      web:                              # 不写值：每次挑空闲端口
+      api:
     env:
       PORT: '{port:web}'
       API_PORT: '{port:api}'
@@ -481,7 +495,7 @@ environments:
 
 **替换发生在哪**：`env`、`setup`、`start`、`ready`、`open`（已有，只认 `{tmp}` 和 `{port}`，`environment.ts:89-91`），**加上 `SEED.md` 的正文和 `given:` 那句话**——Lingtai 交给 Haiku 之前先换好。所以 `SEED.md` 里直接写 `curl -X POST http://127.0.0.1:{port:api}/api/login`、`cp -r sample-home {tmp}/home`，和 recipe 里的写法一模一样，不用记另一套变量名。用 `env` 里的名字（`$API_URL`）也行，两种都通。
 
-沙箱放行 `ports:` 里声明的每一个端口，别的照旧连不到。
+沙箱放行 `ports:` 里每个端口这次的值，别的照旧连不到。
 
 `seed:`（单个入口程序）去掉，由 `verify.seeds` 取代。
 
@@ -562,7 +576,8 @@ verify:
     web:
       runs-on: local
       run: ai
-      ports: [web]
+      ports:
+        web:
       env:
         DATABASE_URL: 'postgres://localhost:5432/app_{port:web}'
         PORT: '{port:web}'
