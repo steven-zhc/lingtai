@@ -363,7 +363,7 @@ AutoQA-Agent 和我们最像：Markdown 用例、走 Claude Code 登录、能导
 | 层 | 是什么 | 改得多不多 | 谁定 |
 |---|---|---|---|
 | **环境** | 被测应用和一个人使用它要搭的一切：Web 是应用加数据库，后台是服务加数据库，CLI 是一条命令，手机是模拟器跑 App | 项目定了基本不动 | **AI 读代码和配置起草，用户确认**；之后 AI 不改它 |
-| **数据和状态** | 每个用例开始前系统里有什么：数据库里的行、一个目录和里面的文件、应用自己的对象 | 每张票都可能要新的 | **0.17 用户提供 seed；AI 自己写 seed 放 0.18** |
+| **数据和状态** | 每个用例开始前系统里有什么：数据库里的行、一个目录和里面的文件、应用自己的对象 | 每张票都可能要新的 | **0.17 用户提供 seed，由 agent 帮着写（`write-seed`）；流水线里 AI 自己写放 0.18** |
 | **外部依赖** | 时间、GitHub、第三方 API | 偶尔改 | 逻辑上单独一层，**实现落在环境里**：项目自己的 mock 服务或测试服务，在 `env` 里指过去，或在 `start` 里一起起来。系统不另外提供替身 |
 
 **环境不交给 AI 维护，是因为环境就是门禁。** 写代码的 agent 能改环境，就能把环境改成让自己通过的样子（#180 把 recipe 移出仓库是同一个道理）。环境起不来算环境故障，交给人，不买修复轮（ADR 0132 §6）。**每次一份干净的环境**定成原则，不让用户配：新的 `{tmp}`、新端口、新库，跑完删掉。
@@ -465,6 +465,25 @@ verify:
 
 > `verify init` → 确认环境、改示例 seed → `verify seed "一个余额 100 的账户"` 看一眼 → 写一张带 Use cases 的票 → 在任务页上看截图和结果
 
+### 让 agent 帮着写 seed（0.17）
+
+0.17 不让验收 agent 在流水线里自己写 seed（那是 0.18），但**用户写 seed 时有 agent 帮**：说一句要什么，agent 读代码写出 `SEED.md` 和脚本，自己试到生效，交给用户看。
+
+写法放在**一个 skill** 里，叫 `write-seed`，内容是：
+
+1. `SEED.md` 的格式：开头 `name` / `description` / `params`，正文写给执行 seed 的 agent，最后一行写"生效的样子"。
+2. **找造数据的入口，按这个顺序**：应用自己的 API → 应用自己的 CLI 或框架的 seed 机制（`rails runner`、`loaddata`、`prisma db seed`）→ SQL 脚本 → 复制目录。越靠前越不容易造出应用自己写不出来的状态。
+3. 脚本只用环境给的 `env`、`{tmp}`、`{port}`；不碰 seed 目录以外的文件，**不改应用代码**。
+4. 写完用 `lingtai verify seed --name <名字> "<一句话>"` 试，按"生效的样子"核对；不生效就改，直到生效。
+5. 先看 `e2e/seeds/` 里有没有能加参数复用的，有就改那一个，不新建。
+
+同一份 skill 用在两处：
+
+- **`lingtai verify seed new "<一句话>"`**：Lingtai 起一个 agent，拿这份 skill 当提示词，写好、试好，停下来给用户看 diff，用户确认才留下。
+- **`verify init` 把它放进项目的 `.claude/skills/write-seed/`**：用户在自己的 Claude Code 里说"帮我写一个余额 100 的账户 seed"，用的是同一套写法。
+
+和 0.18 的区别：0.17 是**用户叫 agent 写、用户确认**；0.18 是验收 agent 在 design 阶段缺 seed 时**自己写**，跟脚本一起进 PR。
+
 ### Lingtai 自己
 
 `e2e/env/seed/seeds.ts` 里的 `project` 和 `prHistory` 改写成 `e2e/seeds/project/` 和 `e2e/seeds/pr-history/` 两个 `SEED.md` 目录，用命令入口（还是调 conductor 自己的 record 函数），作为第一个例子。
@@ -473,7 +492,8 @@ verify:
 
 | 0.17 | 0.18 |
 |---|---|
-| `SEED.md` 格式、`verify.seeds` 可配置 | AI 自己写 seed（验收 agent 缺 seed 时新建一个目录） |
+| `SEED.md` 格式、`verify.seeds` 可配置 | 验收 agent 在 design 缺 seed 时自己写，跟脚本一起进 PR |
+| `write-seed` skill、`verify seed new`：用户叫 agent 写 seed，试到生效，用户确认 | |
 | 三个工具：运行命令（SQL 也走它）、复制目录、调 API | 快照（导出再恢复） |
 | design 写 `given:` 提示词，build 由 Haiku 执行，记录执行了什么 | 按记录重放，不调模型 |
 | `verify init`（起草环境 + 示例 seed）、`verify seed` | `runs-on: docker`，读项目的 `docker-compose.yml` |
