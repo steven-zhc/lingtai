@@ -42,7 +42,7 @@ export interface MirrorOptions {
 
 /** The commit a ref points at, or null when the mirror has no such ref. */
 export const refShaEffect = (options: MirrorOptions & { ref: string }): Effect.Effect<string | null> =>
-  gitEffect(['rev-parse', '--verify', `${options.ref}^{commit}`], {
+  gitEffect(['rev-parse', '--verify', '--quiet', `${options.ref}^{commit}`], {
     cwd: mirrorPathFor(options.project, options.home),
     signal: options.signal,
   }).pipe(Effect.orElseSucceed(() => null))

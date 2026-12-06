@@ -1,14 +1,15 @@
 import { UNREACHABLE_WAITS, classify } from '@lingtai/domain'
 import { type Duration, Effect, Result } from 'effect'
 
-import { RepoFailed } from './git.ts'
+import { InsideRetry, RepoFailed } from './git.ts'
 
 /**
  * Run `effect` again while it fails because origin could not be reached, or
  * answered a push with a 5xx (`remote-error`, #1125).
  *
- * **Wrap the permit, never the other way round**: `retryUnreachable(mirrorWrite(…))`
- * takes and releases a permit per try and sleeps with none held (0122 §6, #1026).
+ * **The push rule's only user** (#1597): a fetch is retried by the git port itself, or by
+ * `retryGit(mirrorWrite(…))` when it holds a permit — which takes and releases a permit per try and
+ * sleeps with none held (0122 §6, #1026).
  *
  * When the tries run out the last `RepoFailed` comes back with `(after N tries)`
  * on its detail; a caller reads it with `classify`.
@@ -48,10 +49,11 @@ export const pushSettled = <R>(
   waits: readonly Duration.Input[] = UNREACHABLE_WAITS,
 ): Effect.Effect<string, RepoFailed, R> =>
   retryUnreachable(
+    // Inside a push's try the git port runs each command once (D2): this loop is the one that retries.
     Effect.gen(function* () {
       const tried = yield* Effect.result(push)
       return Result.isSuccess(tried) ? tried.success : yield* settle(tried.failure)
-    }),
+    }).pipe(Effect.provideService(InsideRetry, true)),
     waits,
   )
 
