@@ -758,6 +758,9 @@ importers:
       '@lingtai/sandbox':
         specifier: workspace:*
         version: link:../sandbox
+      '@lingtai/verify':
+        specifier: workspace:*
+        version: link:../verify
       effect:
         specifier: ^4.1.2
         version: 4.1.2

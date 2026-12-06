@@ -1,6 +1,6 @@
 /**
- * An environment a script runs in (ADR 0132 §6, #1644): a fresh `{tmp}` and a free `{port}`, `setup`, `start`,
- * a wait for `ready`, and — when the scope closes, however it closes — a stop that kills the process group and
+ * An environment a script runs in (ADR 0132 §6, #1644, #1695): a fresh `{run:dir}` and a port for each name in
+ * `ports`, `setup`, `start`, a wait for every `ready`, and — when the scope closes, however it closes — a stop that kills the process group and
  * says what survived it.
  *
  * A separate export, like `./playwright`, because it spawns processes. It takes a plain `EnvironmentSpec` and
@@ -19,6 +19,8 @@ import { join, resolve } from 'node:path'
 
 import { Data, Effect, type Scope } from 'effect'
 
+import { type PortWant, expand, parsePortValue } from './placeholders.ts'
+
 export class EnvironmentFailed extends Data.TaggedError('EnvironmentFailed')<{
   /** `port`, `setup`, `start` or `ready`. */
   readonly step: string
@@ -32,8 +34,13 @@ export class EnvironmentFailed extends Data.TaggedError('EnvironmentFailed')<{
 export interface EnvironmentSpec {
   env?: Record<string, string> | undefined
   setup?: string | undefined
+  /** Each name's port: `free`, a number, or either marked `/tcp` (`./placeholders.ts`). */
+  ports?: Record<string, number | string> | undefined
   start: string
-  ready: string
+  /** A URL or a list of them: the run starts once every one has answered. */
+  ready: string | readonly string[]
+  /** Where the browser starts. When absent, the origin of the first `ready`. */
+  open?: string | undefined
   seed?: string | undefined
   /** A duration like `120s`, `2m` or `500ms`. */
   timeout: string
@@ -44,7 +51,7 @@ export interface StartOptions {
   cwd: string
   /** The checkout's top level, which `seed` is a path in. */
   root: string
-  /** Keep `{tmp}` instead of removing it at stop. */
+  /** Keep `{run:dir}` instead of removing it at stop. */
   keep?: boolean
   signal?: AbortSignal
   /** Called when `start`'s process ends after the environment was handed over: the application is gone. */
@@ -54,12 +61,12 @@ export interface StartOptions {
   /**
    * Called synchronously, the moment a step's detached process group exists, so that whoever hosts this can record
    * it somewhere a restart can read: a `SIGKILL` of this process runs no finalizer and no `exit` listener, and the
-   * group outlives it. `command` is the group leader's command line as `ps` prints it; `tmp` is the `{tmp}` to remove
-   * with it.
+   * group outlives it. `command` is the group leader's command line as `ps` prints it; `tmp` is the `{run:dir}` to
+   * remove with it. The key keeps its old name: the records on disk were written under it, and a restart reads them.
    */
   onGroup?: (group: { pgid: number; step: string; command: string; started: string | null; tmp: string }) => void
   /**
-   * Called **before** a group is spawned, with the step and `{tmp}`. A `SIGKILL` between the spawn and the first
+   * Called **before** a group is spawned, with the step and `{run:dir}` (as `tmp`). A `SIGKILL` between the spawn and the first
    * `onGroup` leaves a group no record names; this is the record that exists first, and a restart that finds it
    * with no group beside it does not release the claim. It may throw: the step then fails and nothing is spawned.
    */
@@ -73,12 +80,14 @@ export interface StartOptions {
 }
 
 export interface RunningEnvironment {
-  /** The origin of the expanded `ready` URL. */
+  /** `open` when given, else the origin of the first expanded `ready` URL. */
   base: string
   /** The absolute path of the seed entry, or null. */
   seed: string | null
-  tmp: string
-  port: number
+  /** `{run:dir}`. */
+  dir: string
+  /** The port each name got, and whether it is not HTTP. */
+  ports: Record<string, { port: number; tcp: boolean }>
   /** The environment the commands ran with, for the seed. */
   processEnv: Record<string, string>
   cwd: string
@@ -86,11 +95,7 @@ export interface RunningEnvironment {
 
 const CARRY = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'USER', 'LOGNAME'] as const
 
-/** `{tmp}` and `{port}`; any other `{…}` is shell text and is left alone. */
-export const expand = (text: string, vars: { tmp: string; port: number }): string =>
-  text.replaceAll('{tmp}', vars.tmp).replaceAll('{port}', String(vars.port))
-
-/** The origin of an expanded `ready` URL: the only URL an environment names. */
+/** The origin of an expanded `ready` URL. */
 export const baseOf = (ready: string): string | null => {
   try {
     const url = new URL(ready)
@@ -126,19 +131,30 @@ const durationMs = (text: string): number => {
   return Number(m[1]) * { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 }[m[2] as 'ms' | 's' | 'm' | 'h']
 }
 
-const listenOn = (port: number): Effect.Effect<number, Error> =>
-  Effect.callback<number, Error>((resume) => {
+/** A port bound on 127.0.0.1 and held until `close`. */
+export interface Probe {
+  port: number
+  close: () => Promise<void>
+}
+
+/** Binds `port` (0 for any) and keeps listening, so that nothing else — including the next probe — gets it. */
+const bindOn = (port: number): Effect.Effect<Probe, Error> =>
+  Effect.callback<Probe, Error>((resume) => {
     const server = createServer()
     server.once('error', (e) => resume(Effect.fail(e)))
     server.listen(port, '127.0.0.1', () => {
       const address = server.address()
       const bound = typeof address === 'object' && address !== null ? address.port : 0
-      server.close(() => resume(Effect.succeed(bound)))
+      resume(Effect.succeed({ port: bound, close: () => new Promise<void>((done) => server.close(() => done())) }))
     })
     return Effect.sync(() => {
       server.close()
     })
   })
+
+/** Whether `port` can be bound now. */
+const listenOn = (port: number): Effect.Effect<number, Error> =>
+  bindOn(port).pipe(Effect.flatMap((probe) => Effect.promise(() => probe.close()).pipe(Effect.map(() => probe.port))))
 
 const alive = (pgid: number): boolean => {
   try {
@@ -200,9 +216,9 @@ const holderOf = (port: number): string => {
 
 /**
  * The stop: `SIGTERM` to the group, up to five seconds, `SIGKILL`; then name any member still alive and say
- * whether `{port}` can be bound again, which it cannot when something left the group (`setsid`).
+ * whether each port can be bound again, which it cannot when something left the group (`setsid`).
  */
-const stopGroup = (pgid: number, port: number, note: (line: string) => void): Effect.Effect<void> =>
+const stopGroup = (pgid: number, ports: readonly number[], note: (line: string) => void): Effect.Effect<void> =>
   Effect.gen(function* () {
     if (alive(pgid)) {
       killGroup(pgid, 'SIGTERM')
@@ -211,8 +227,47 @@ const stopGroup = (pgid: number, port: number, note: (line: string) => void): Ef
       for (let waited = 0; waited < 1_000 && alive(pgid); waited += 50) yield* Effect.sleep(50)
     }
     for (const member of survivorsOf(pgid)) note(`still alive after stop: ${member}`)
-    const free = yield* listenOn(port).pipe(Effect.result)
-    if (free._tag === 'Failure') note(`port ${port} still held after stop${holderOf(port)}`)
+    for (const port of ports) {
+      const free = yield* listenOn(port).pipe(Effect.result)
+      if (free._tag === 'Failure') note(`port ${port} still held after stop${holderOf(port)}`)
+    }
+  })
+
+/**
+ * The ports an environment declares, taken together: every probe stays bound until each name has its number, so two
+ * names never get the same one (the system hands out distinct ports to sockets that are open at once), and a number
+ * wanted later finds an earlier `free` probe holding it. A number that cannot be bound is replaced by a free port
+ * and `note` says so; nothing is locked. Fails with the sentence of the first `ports` value that is not one.
+ */
+export const takePorts = (
+  declared: Readonly<Record<string, number | string>>,
+  bind: (port: number) => Effect.Effect<Probe, Error>,
+  note: (line: string) => void,
+): Effect.Effect<Record<string, { port: number; tcp: boolean }>, Error> =>
+  Effect.gen(function* () {
+    const probes: Probe[] = []
+    const taken: Record<string, { port: number; tcp: boolean }> = {}
+    const release = Effect.promise(() => Promise.all(probes.map((p) => p.close())).then(() => undefined))
+    yield* Effect.gen(function* () {
+      for (const [name, value] of Object.entries(declared)) {
+        const parsed: PortWant | string = parsePortValue(value)
+        if (typeof parsed === 'string') return yield* Effect.fail(new Error(`ports.${name}: ${parsed}`))
+        let probe: Probe | null = null
+        if (parsed.want !== 'free') {
+          const wanted = yield* bind(parsed.want).pipe(Effect.result)
+          if (wanted._tag === 'Success') probe = wanted.success
+        }
+        if (probe === null) {
+          probe = yield* bind(0)
+          if (parsed.want !== 'free')
+            note(`port ${name}: ${parsed.want} is held${holderOf(parsed.want)}, using ${probe.port}`)
+        }
+        probes.push(probe)
+        taken[name] = { port: probe.port, tcp: parsed.tcp }
+      }
+    }).pipe(Effect.onError(() => release))
+    yield* release
+    return taken
   })
 
 /** Runs one command to its end in a group of its own; fails with the step and the tail of its output. */
@@ -329,7 +384,7 @@ export const startEnvironment = (
     const note = (line: string): void => options.log?.(line)
     const timeoutMs = durationMs(spec.timeout)
 
-    const port = yield* listenOn(0).pipe(
+    const taken = yield* takePorts(spec.ports ?? {}, bindOn, note).pipe(
       Effect.mapError(
         (e) =>
           new EnvironmentFailed({ step: 'port', message: `no free port: ${e.message}`, tail: '', interrupted: false }),
@@ -343,7 +398,10 @@ export const startEnvironment = (
           else rmSync(dir, { recursive: true, force: true })
         }),
     )
-    const vars = { tmp, port }
+    const vars = {
+      dir: tmp,
+      ports: Object.fromEntries(Object.entries(taken).map(([name, t]) => [name, t.port])),
+    }
     const env: Record<string, string> = {}
     for (const name of options.carry ?? CARRY) {
       const value = process.env[name]
@@ -354,18 +412,24 @@ export const startEnvironment = (
 
     if (spec.setup !== undefined) yield* runStep('setup', expand(spec.setup, vars), where, timeoutMs, options, tmp)
 
-    const ready = expand(spec.ready, vars)
-    const base = baseOf(ready)
-    if (base === null) {
-      return yield* Effect.fail(
-        new EnvironmentFailed({
-          step: 'ready',
-          message: `ready is "${ready}", which is not an http(s) URL`,
-          tail: '',
-          interrupted: false,
-        }),
-      )
+    const readies = (typeof spec.ready === 'string' ? [spec.ready] : [...spec.ready]).map((url) => expand(url, vars))
+    const opened = spec.open === undefined ? null : expand(spec.open, vars)
+    for (const [field, url] of [
+      ...readies.map((u) => ['ready', u] as const),
+      ...(opened === null ? [] : [['open', opened] as const]),
+    ]) {
+      if (baseOf(url) === null) {
+        return yield* Effect.fail(
+          new EnvironmentFailed({
+            step: 'ready',
+            message: `${field} is "${url}", which is not an http(s) URL`,
+            tail: '',
+            interrupted: false,
+          }),
+        )
+      }
     }
+    const base = opened ?? baseOf(readies[0]!)!
 
     const startTail = new Tail()
     let exit: { code: number | null; error?: string } | null = null
@@ -436,7 +500,9 @@ export const startEnvironment = (
       (c) => {
         const pgid = c.pid
         if (pgid === undefined) return Effect.void
-        return stopGroup(pgid, port, note).pipe(Effect.ensuring(Effect.sync(() => options.onGroupGone?.(pgid))))
+        return stopGroup(pgid, Object.values(vars.ports), note).pipe(
+          Effect.ensuring(Effect.sync(() => options.onGroupGone?.(pgid))),
+        )
       },
     )
     // A hard `process.exit` does not close the scope: this listener is what kills the group then.
@@ -448,6 +514,7 @@ export const startEnvironment = (
     }
 
     const deadline = Date.now() + timeoutMs
+    const waiting = new Set(readies)
     for (;;) {
       if (options.signal?.aborted === true) {
         return yield* Effect.fail(
@@ -456,14 +523,17 @@ export const startEnvironment = (
       }
       if (exit !== null)
         return yield* Effect.fail(exitFailure(exit as { code: number | null; error?: string }, 'before ready answered'))
-      const answered = yield* Effect.tryPromise({
-        try: () => fetch(ready, { signal: AbortSignal.timeout(2_000), redirect: 'manual' }),
-        catch: (e) => e,
-      }).pipe(
-        Effect.map(() => true),
-        Effect.catch(() => Effect.succeed(false)),
-      )
-      if (answered) {
+      for (const url of waiting) {
+        const answered = yield* Effect.tryPromise({
+          try: () => fetch(url, { signal: AbortSignal.timeout(2_000), redirect: 'manual' }),
+          catch: (e) => e,
+        }).pipe(
+          Effect.map(() => true),
+          Effect.catch(() => Effect.succeed(false)),
+        )
+        if (answered) waiting.delete(url)
+      }
+      if (waiting.size === 0) {
         // An answer is only the application's if `start` is still running once it has had a moment to lose a
         // port race (EADDRINUSE): whoever answered may be another process, so exit during or just after the
         // request fails the start.
@@ -476,7 +546,7 @@ export const startEnvironment = (
         return yield* Effect.fail(
           new EnvironmentFailed({
             step: 'ready',
-            message: `${ready} did not answer within ${timeoutMs / 1000}s`,
+            message: `${[...waiting].join(', ')} did not answer within ${timeoutMs / 1000}s`,
             tail: startTail.tail(),
             interrupted: false,
           }),
@@ -489,8 +559,8 @@ export const startEnvironment = (
     return {
       base,
       seed: spec.seed === undefined ? null : resolve(options.root, spec.seed),
-      tmp,
-      port,
+      dir: tmp,
+      ports: taken,
       processEnv: env,
       cwd: where.cwd,
     }

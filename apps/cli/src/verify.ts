@@ -41,7 +41,7 @@ export interface VerifyOptions {
   env: string | null
   /** The project `--env` reads the recipe of; null is the only registered one. */
   project: string | null
-  /** Keep the environment's `{tmp}` instead of removing it at stop. */
+  /** Keep the environment's `{run:dir}` instead of removing it at stop. */
   keep: boolean
   /** A shell command run as `<command> <name> '<json>'` for each `given:`. Only with `base`. */
   seed: string | null
@@ -337,7 +337,7 @@ export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<Env
 /**
  * Starts the environment in the caller's scope — its release stops it, however the scope closes — and says why
  * it could not as an exit code (2, or 130 when Ctrl+C came first). The whole log goes to
- * `<out>/environment.log`, because `{tmp}` is removed at stop: that finalizer is registered before the
+ * `<out>/environment.log`, because `{run:dir}` is removed at stop: that finalizer is registered before the
  * environment's, so it runs after the stop and holds the stop's notes too.
  */
 export const enterEnvironment = (

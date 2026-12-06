@@ -32,9 +32,10 @@ const chromiumInstalled = existsSync(pw.chromium.executablePath())
 const SERVER = `node -e "require('http').createServer((q,r)=>r.end('<h1>up</h1>')).listen(process.env.PORT,'127.0.0.1')"`
 
 const spec = (over: Partial<EnvironmentSpec> = {}): EnvironmentSpec => ({
-  env: { PORT: '{port}' },
+  ports: { web: 'free' },
+  env: { PORT: '{port:web}' },
   start: `sleep 300 & ${SERVER}`,
-  ready: 'http://127.0.0.1:{port}/',
+  ready: 'http://127.0.0.1:{port:web}/',
   timeout: '20s',
   ...over,
 })
@@ -65,8 +66,8 @@ describe('an environment', () => {
       ),
     )
     expect(seen.status).toBe(200)
-    expect(await portFree(seen.e.port)).toBe(true)
-    expect(existsSync(seen.e.tmp)).toBe(false)
+    expect(await portFree(seen.e.ports['web']!.port)).toBe(true)
+    expect(existsSync(seen.e.dir)).toBe(false)
     expect(lines.filter((l) => l.includes('still alive') || l.includes('still held'))).toEqual([])
   }, 60_000)
 
@@ -76,7 +77,7 @@ describe('an environment', () => {
       Effect.scoped(
         Effect.gen(function* () {
           const e = yield* startEnvironment(spec(), { cwd: process.cwd(), root: process.cwd() })
-          port = e.port
+          port = e.ports['web']!.port
           return yield* Effect.fail('red')
         }),
       ).pipe(Effect.result),

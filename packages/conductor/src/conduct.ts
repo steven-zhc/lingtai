@@ -118,7 +118,7 @@ import { readBacklogEffect } from '@lingtai/projector'
 import {
   DEFAULT_CASES,
   RETIRED_DEFAULT_SCRIPTS,
-  VerifyBlock,
+  RecordedVerifyBlock,
   casesPathOfRecorded,
   thePathForThisTicket,
 } from '@lingtai/recipe'
@@ -2540,7 +2540,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // The path the event itself recorded is where the file was, and outranks a block that names today's
         // default explicitly: the file may still sit at the retired one.
         const path = recorded === undefined ? named : (ranUnder ?? named)
-        const parsed = VerifyBlock.safeParse(rest)
+        const parsed = RecordedVerifyBlock.safeParse(rest)
         return (attemptVerify = parsed.success ? { cases: path } : ('unreadable' as const))
       })
       const casesPathAcceptanceRanUnder = (r: typeof recipe) =>

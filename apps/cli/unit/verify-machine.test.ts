@@ -122,7 +122,7 @@ const parts = (
             recorded: existsSync(join(root, 'run', 'verify', 'groups', `${g.pgid}.json`)),
           })
         }
-        return { base: 'http://127.0.0.1:1', seed: null, tmp: '', port: 1, processEnv: {}, cwd: root }
+        return { base: 'http://127.0.0.1:1', seed: null, dir: '', ports: {}, processEnv: {}, cwd: root }
       }),
       () =>
         Effect.sync(() => {
