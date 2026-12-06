@@ -2540,6 +2540,23 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         const parsed = VerifyBlock.safeParse(rest)
         return (attemptVerify = parsed.success ? { cases: path } : ('unreadable' as const))
       })
+      const casesPathAcceptanceRanUnder = (r: typeof recipe) =>
+        Effect.gen(function* () {
+          const today = verifyOf(r).cases
+          if (r.verify === undefined || r.verify.cases !== undefined) return today
+          const at = (template: string) => {
+            const placed = thePathForThisTicket(template, String(options.issue))
+            return 'escapes' in placed ? null : placed.path
+          }
+          const has = (template: string) => {
+            const path = at(template)
+            return path === null
+              ? Effect.succeed(false)
+              : Effect.map(Effect.result(gitHere(['cat-file', '-e', `HEAD:${path}`])), Result.isSuccess)
+          }
+          const [current, retired] = [yield* has(today), yield* has(RETIRED_DEFAULT_SCRIPTS)]
+          return retired && !current ? RETIRED_DEFAULT_SCRIPTS : today
+        })
       /**
        * **Did the commits since `since` change the ticket's acceptance script** (0108 §21, #1647)? No block, no
        * check and no git. The list is read with `changedFilesArgs` and **fails closed**: a list that cannot be
@@ -5381,11 +5398,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     }),
                   },
                 ])
+                // **The path the attempt's acceptance ran under, captured now and not assumed** (0132 §7): this
+                // event is written after `design`, so an attempt whose acceptance was committed before the
+                // rename and resumed after it has its file at the retired default, not today's.
+                const casesPath = yield* casesPathAcceptanceRanUnder(resolved.recipe)
                 yield* appendNow(runId, [
                   {
                     type: 'StepsResolved',
                     actor: 'conductor',
-                    data: parsePayload('StepsResolved', stepsResolved(runId, resolved)),
+                    data: parsePayload('StepsResolved', stepsResolved(runId, resolved, casesPath)),
                   },
                 ])
 
