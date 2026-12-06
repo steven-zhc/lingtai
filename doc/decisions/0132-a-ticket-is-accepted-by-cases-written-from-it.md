@@ -188,17 +188,21 @@ supplies it as **seeds** (§12).
     model that runs it how to make the state and, last, what the state looks like
     once it has taken. Lingtai knows no kind of data: SQL, a copied directory, the
     application's own API or CLI are all commands the body names.
-    - **Running one.** For each `given:` line, the build model (Haiku) is given the
-      seed's body and the line's sentence, placeholders expanded, and one tool: a
-      shell whose working directory is the seed's. It runs in the sandbox (0127):
+    - **Running one.** For each `given:` line, the build model (`verify.seedModel`,
+      Haiku by default) is given the seed's body and the line's sentence,
+      placeholders expanded, and proposes shell commands one at a time; it has no
+      tools of its own. Lingtai runs each command in a shell whose working
+      directory is the seed's, feeds the output back, and stops at done, 20 turns,
+      the environment's `timeout` or $0.50. The shell is Lingtai's process, not
+      the model's, so it holds no credential. It runs in the sandbox (0127):
       it may write only `{run:dir}`, the seed directory is read-only, it sees the
       environment's `env` and nothing of the conductor's, and it reaches no host
       but this machine. HTTP reaches only the ports this run declared, through the
       sandbox's proxy, with `no_proxy` cleared so a client does not go round it.
       A `/tcp` port cannot be opened alone, since a database client does not use
       the proxy: when the environment declares one, the shell may reach every port
-      on this machine, and `seeds.log` and the report say so. Every command, its exit code and the end of its
-      output go to `seeds.log`.
+      on this machine, and `seeds.log` and the report say so. Every command, its exit code and its whole output
+      go to `seeds.log`.
     - **Signing in.** A seed that signs in writes its cookies to
       `{run:dir}/cookies.txt` in curl's `-c` format, and Lingtai loads them into
       the browser before the case's first `do:`.
