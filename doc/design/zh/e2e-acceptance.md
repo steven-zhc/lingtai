@@ -418,17 +418,20 @@ params:
 
 找不到合适的 seed：`spec` 票停下来，看板写"缺测试数据：<描述>"；`brief` 票回 `no-script` 并写明原因。
 
-**build（Haiku，每次）：** 把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。它**只有三个工具，都限制在这个 seed 的目录里**：
+**build（Haiku，每次）：** 一个用例要几个 seed 就写几行 `given:`，按顺序执行。每一行，把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。它**只有四个工具**：
 
-| 工具 | 做什么 |
-|---|---|
-| 运行命令 | 执行 seed 目录里的一个可执行文件，可以带一个 JSON 参数 |
-| 执行 SQL | 把 seed 目录里的一个 `.sql` 交给环境声明的数据库客户端（从 stdin 读） |
-| 复制目录 | 把 seed 目录里的一个子目录复制到环境指定的位置 |
+| 工具 | 做什么 | 范围 |
+|---|---|---|
+| 运行命令 | 执行 seed 目录里的一个可执行文件，可以带一个 JSON 参数 | 只能是 seed 目录里的文件 |
+| 执行 SQL | 把 seed 目录里的一个 `.sql` 交给数据库客户端，从 stdin 读 | 客户端见下 |
+| 复制目录 | 把 seed 目录里的一个子目录复制到 `{tmp}` 下的某个位置，位置由 `SEED.md` 或 `given:` 定 | 目标只能在这次运行的 `{tmp}` 里 |
+| 调 API | 向被测应用发 HTTP 请求：方法、路径、JSON 体；返回状态和响应体，后一个请求可以用前一个的结果（比如新建的 id） | 只能发到 `ready` 的 origin；这次运行共用一个 cookie 罐 |
 
-没有自由 shell，读写不到 seed 目录以外（复制的目标除外）。**它实际执行了什么都记进报告**（"执行了 `create.sh '{"balance":100}'`"），造错了查得到；0.18 可以照这份记录直接重放，省掉模型调用。
+没有自由 shell，碰不到 seed 目录和 `{tmp}` 以外的东西，也连不到别的主机。**它实际执行了什么都记进报告**（"执行了 `create.sh '{"balance":100}'`""`POST /api/accounts` → 201"），造错了查得到；0.18 可以照这份记录直接重放，省掉模型调用。
 
-环境里对应加两项：
+**cookie 罐和浏览器共用**：调 API 登录以后，后面的 `do:` 在浏览器里就是已登录的。这样"一个已登录用户"这种 seed 不用在页面上点登录。
+
+**环境只多一项，seed 看得到环境：**
 
 ```yaml
 verify:
@@ -436,10 +439,15 @@ verify:
   seeds: e2e/seeds                    # 新：seed 目录，可配置
   environments:
     web:
+      env:
+        DATABASE_URL: 'sqlite:{tmp}/app.db'
       # ……setup / start / ready 不变
-      sql: sqlite3 {tmp}/app.db       # 新：SQL 交给谁执行
-      files: '{tmp}/work'             # 新：目录复制到哪
+      sql: sqlite3 {tmp}/app.db       # 新：执行 SQL 的命令，从 stdin 读
 ```
+
+- **`sql` 放环境里，是因为库是环境的**：每次运行库都在新的 `{tmp}` 下，一个应用通常一个库，所有 seed 共用。一个 seed 要连别的库，在它的 `SEED.md` 开头写 `sql:` 覆盖。
+- **复制的目标不放环境里**：每个 seed、每个用例要的目录不一样（一个 CLI 用例要 `{tmp}/repo`，另一个要 `{tmp}/home/.config`），所以由 `SEED.md` 写默认位置，`given:` 可以改，系统只管它落在 `{tmp}` 里。
+- seed 的命令和 SQL 看得到环境的 `env`（`DATABASE_URL` 等）和 `{tmp}` `{port}`，和 `start` 看到的一样；看不到 daemon 自己的变量。
 
 `seed:`（单个入口程序）去掉，由 `verify.seeds` 取代。
 
@@ -465,7 +473,7 @@ verify:
 | 0.17 | 0.18 |
 |---|---|
 | `SEED.md` 格式、`verify.seeds` 可配置 | AI 自己写 seed（验收 agent 缺 seed 时新建一个目录） |
-| 三个工具：命令、SQL、目录 | HTTP 型（调应用 API）、快照（导出再恢复） |
+| 四个工具：命令、SQL、目录、调 API | 快照（导出再恢复） |
 | design 写 `given:` 提示词，build 由 Haiku 执行，记录执行了什么 | 按记录重放，不调模型 |
 | `verify init`（起草环境 + 示例 seed）、`verify seed` | `runs-on: docker`，读项目的 `docker-compose.yml` |
 | `implement` 不能改 seed 目录 | CLI 步骤类型（跑命令、查输出和文件） |
@@ -473,9 +481,9 @@ verify:
 
 ### 还没定的
 
-1. 一个用例要两个 seed（"一个用户" 加 "他的三条待办"）时，写两行 `given:` 还是一行里说清楚？倾向：两行，按顺序执行。
-2. `verify seed` 找到多个候选时：列出来让人选，还是选最像的那个并说明理由？倾向：选一个并说明，`--name` 可以指定。
-3. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
+1. ~~一个用例要两个 seed 时怎么写？~~ 12-06 定了：多行 `given:`，按顺序执行。
+2. ~~`verify seed` 找到多个候选时？~~ 12-06 定了：选最像的一个并说明理由，`--name` 可以指定。
+3. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds`、`sql` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
 
 ## 来源
 
