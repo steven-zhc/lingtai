@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { verifyFlakyPortOf } from '../src/flaky-port.ts'
 
 const ask = {
-  scriptPath: 'e2e/tickets/1648.md',
+  scriptPath: 'e2e/cases/1648.md',
   environment: 'web',
   red: [{ name: 'A closed PR', line: 3, status: 'failed' as const, message: null, steps: [] }],
 }

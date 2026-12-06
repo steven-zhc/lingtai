@@ -65,7 +65,10 @@ export function makeKeep(options: KeepPortOptions) {
 }
 
 /** The subject an `acceptance:`'s own commit carries: how a later run tells its script from a person's. */
-export const acceptanceSubject = (issue: string): string => `test(acceptance): the script for #${issue}`
+export const acceptanceSubject = (issue: string): string => `test(acceptance): the cases for #${issue}`
+
+/** The subject before the rename, read only off commits already in a history (0132 §7): an attempt's own file. */
+const retiredAcceptanceSubject = (issue: string): string => `test(acceptance): the script for #${issue}`
 
 /**
  * Whose script is at `path`: the last commit that touched it, by its subject — **and only while the path is in
@@ -81,6 +84,8 @@ export function makeWhoWrote(git: GitHere, issue: string) {
       if (Result.isFailure(log)) return { _tag: 'unreadable', detail: log.failure.detail }
       const subject = log.success.trim()
       if (subject === '') return { _tag: 'nobody' }
-      return subject === acceptanceSubject(issue) ? { _tag: 'ours' } : { _tag: 'a-person' }
+      return subject === acceptanceSubject(issue) || subject === retiredAcceptanceSubject(issue)
+        ? { _tag: 'ours' }
+        : { _tag: 'a-person' }
     })
 }

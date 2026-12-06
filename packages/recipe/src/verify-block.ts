@@ -1,9 +1,9 @@
 /**
- * The recipe's `verify:` block (#1644, ADR 0132 §1 and §6): where a project keeps its acceptance scripts and the
+ * The recipe's `verify:` block (#1644, ADR 0132 §1 and §6): where a project keeps its acceptance cases and the
  * environments they run in.
  *
  * **Optional on `Recipe` and never defaulted**, for the reason `sandbox:` is (`sandbox-block.ts`): a default would
- * put the block into every project's `configHash`. `scripts`, `example` and `environments` carry no default
+ * put the block into every project's `configHash`. `cases`, `example` and `environments` carry no default
  * either; `verifyOf` in `settings.ts` applies them. Only `workdir` and `timeout` default, inside an environment
  * somebody wrote.
  *
@@ -14,8 +14,8 @@ import { z } from 'zod'
 
 import { THE_PLACEHOLDER, positiveDuration, whyThePathEscapes } from './path-rules.ts'
 
-/** Where scripts and the example live when the block does not say. */
-export const DEFAULT_SCRIPTS = 'e2e/tickets/{{issue}}.md'
+/** Where the cases and the example live when the block does not say. */
+export const DEFAULT_CASES = 'e2e/cases/{{issue}}.md'
 export const DEFAULT_EXAMPLE = 'e2e/example.md'
 
 /** A variable of Lingtai's own named inside a value: `$LINGTAI_X` or `${LINGTAI_X}`. */
@@ -80,20 +80,20 @@ const Environment = z
 
 export const VerifyBlock = z
   .strictObject({
-    scripts: z.string().optional(),
+    cases: z.string().optional(),
     example: z.string().optional(),
     environments: z.record(z.string(), Environment).optional(),
   })
   .superRefine((block, ctx) => {
-    if (block.scripts !== undefined) {
-      const why = whyThePathEscapes(block.scripts)
+    if (block.cases !== undefined) {
+      const why = whyThePathEscapes(block.cases)
       if (why !== null) {
-        ctx.addIssue({ code: 'custom', path: ['scripts'], message: `scripts: "${block.scripts}" is refused — ${why}` })
-      } else if (!block.scripts.includes(THE_PLACEHOLDER)) {
+        ctx.addIssue({ code: 'custom', path: ['cases'], message: `cases: "${block.cases}" is refused — ${why}` })
+      } else if (!block.cases.includes(THE_PLACEHOLDER)) {
         ctx.addIssue({
           code: 'custom',
-          path: ['scripts'],
-          message: `scripts: "${block.scripts}" has no ${THE_PLACEHOLDER}, so every ticket would share one script`,
+          path: ['cases'],
+          message: `cases: "${block.cases}" has no ${THE_PLACEHOLDER}, so every ticket would share one cases file`,
         })
       }
     }
@@ -107,3 +107,22 @@ export const VerifyBlock = z
 
 export type VerifyBlock = z.infer<typeof VerifyBlock>
 export type VerifyEnvironment = z.infer<typeof Environment>
+
+/** Where scripts lived before the rename: the default an event written then, with no path of its own, ran under. */
+export const RETIRED_DEFAULT_SCRIPTS = 'e2e/tickets/{{issue}}.md'
+
+/**
+ * Where an attempt's cases file was, read off the `verify` block its own `StepsResolved` recorded (0132 §7:
+ * a recipe edited mid-attempt does not move it). **The one place the old key `scripts` is read**, and only out
+ * of an event already in the log: `cases`, else `scripts`, else `fallback` — the default the event itself ran
+ * under (`casesPath` on it, or `RETIRED_DEFAULT_SCRIPTS` where it has none), never today's. `rest` is the block
+ * without `scripts`, for `VerifyBlock` (which is strict and would refuse it).
+ */
+export function casesPathOfRecorded(raw: unknown, fallback: string = DEFAULT_CASES): { path: string; rest: unknown } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { path: fallback, rest: raw }
+  const { scripts, ...rest } = raw as Record<string, unknown>
+  const cases = rest['cases']
+  if (typeof cases === 'string') return { path: cases, rest }
+  if (typeof scripts === 'string') return { path: scripts, rest }
+  return { path: fallback, rest }
+}

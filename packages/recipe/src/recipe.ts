@@ -1543,7 +1543,7 @@ export const backlogPlugin = definePlugin('backlog', {
 /**
  * **Runs the ticket's acceptance script in a named environment** (0132, #1648).
  *
- * `verify: web` reads the script at `verify.scripts` for this ticket from the worktree, starts the
+ * `verify: web` reads the script at `verify.cases` for this ticket from the worktree, starts the
  * environment `verify.environments.web` declares, and has a model do each use case's steps. Green passes; red
  * is a refusal at `build` and buys a fix round whose brief quotes the failing step; **an environment that did
  * not work is not a refusal** — it goes to a person and buys no round (`environment`, 0108 §18).
@@ -1570,7 +1570,7 @@ export const verifyPlugin = definePlugin('verify', {
  * **Has an agent write the ticket's acceptance script from its body, and commits it alone** (0132 §7, #1646).
  *
  * `acceptance: claude-code` at `design` hands the ticket's body, the recipe's `verify.example` and the seed
- * paths to the runtime, parses its answer as a script, and commits it at `verify.scripts` before `implement`
+ * paths to the runtime, parses its answer as a script, and commits it at `verify.cases` before `implement`
  * starts. **A script a person already wrote is kept as it is** and no agent runs. It needs a `verify:` block:
  * without one there is no path to commit to.
  *
@@ -2250,7 +2250,7 @@ function whyThatPair(step: Step, kind: ActionKind): string {
       'three plugins it carries are the one that can write one — `agent:`, which is the key `agentPlugin` ' +
       'declares there, and at this step it drafts rather than reviews — the one that keeps it, ' +
       '`file:`, which writes it to a path and returns that path as the locator, and the one that writes ' +
-      "the ticket's acceptance script, `acceptance:`, which commits it at `verify.scripts`. No code has been written when " +
+      "the ticket's acceptance script, `acceptance:`, which commits it at `verify.cases`. No code has been written when " +
       'this step runs, so a command has no diff to check and belongs at `build`, a cold read of one is ' +
       '`review`, and a glob has no file list to match. A hold is the one that reads as though it would ' +
       'work: a question about a change is a question about a change that exists, and `proposed:` is ' +
@@ -3650,7 +3650,7 @@ export const Recipe = z
         if ('acceptance' in action && recipe.verify === undefined) {
           refuse(
             `steps.${step}'s "${action.name}" names \`acceptance: ${action.acceptance}\` — but the recipe has no ` +
-              '`verify:` block, so there is no `verify.scripts` path to commit the script to (0132 §7)',
+              '`verify:` block, so there is no `verify.cases` path to commit the script to (0132 §7)',
           )
         }
         if ('verify' in action) {

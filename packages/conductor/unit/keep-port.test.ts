@@ -22,7 +22,7 @@ function fakeGit(answers: Record<string, Answer> = {}) {
 }
 
 const write = () => Effect.succeed(Result.succeed(undefined) as Result.Result<void, { detail: string }>)
-const PATH = 'e2e/tickets/58.md'
+const PATH = 'e2e/cases/58.md'
 
 describe('keeping the script', () => {
   it('adds, checks the index and commits with --only on that one path', async () => {
@@ -33,7 +33,7 @@ describe('keeping the script', () => {
       ['status', '--porcelain', '--ignored', '--untracked-files=all', '--', PATH],
       ['add', '-f', '--', PATH],
       ['diff', '--cached', '--quiet', '--', PATH],
-      ['commit', '-m', 'test(acceptance): the script for #58', '--only', '--', PATH],
+      ['commit', '-m', 'test(acceptance): the cases for #58', '--only', '--', PATH],
       ['rev-parse', 'HEAD'],
     ])
     expect(kept).toEqual({ at: PATH, head: 'c'.repeat(40) })
@@ -98,7 +98,7 @@ describe('who wrote the script', () => {
   })
   it('nobody where the last commit that touched the path deleted it', async () => {
     expect(await ask(Result.succeed('chore: drop the script'), Result.succeed(''))).toEqual({ _tag: 'nobody' })
-    expect(await ask(Result.succeed('test(acceptance): the script for #58'), Result.succeed(''))).toEqual({
+    expect(await ask(Result.succeed('test(acceptance): the cases for #58'), Result.succeed(''))).toEqual({
       _tag: 'nobody',
     })
   })
@@ -109,10 +109,10 @@ describe('who wrote the script', () => {
     })
   })
   it("ours on the action's own subject, exactly", async () => {
-    expect(await ask(Result.succeed('test(acceptance): the script for #58\n'))).toEqual({ _tag: 'ours' })
+    expect(await ask(Result.succeed('test(acceptance): the cases for #58\n'))).toEqual({ _tag: 'ours' })
   })
   it("a person on any other subject, including another ticket's", async () => {
-    expect(await ask(Result.succeed('test(acceptance): the script for #59'))).toEqual({ _tag: 'a-person' })
+    expect(await ask(Result.succeed('test(acceptance): the cases for #59'))).toEqual({ _tag: 'a-person' })
     expect(await ask(Result.succeed('fix: my own specification'))).toEqual({ _tag: 'a-person' })
   })
   it('unreadable, and never nobody, where git fails', async () => {

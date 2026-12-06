@@ -26,7 +26,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
             {
               environment: 'web',
               why: 'red',
-              scriptPath: 'e2e/tickets/5.md',
+              scriptPath: 'e2e/cases/5.md',
               reason: null,
               useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot: '/runs/x/shot.png' }],
             },
@@ -53,14 +53,12 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
             ticket: '5',
             title: 'Five',
             open: true,
-            acceptance: [
-              { environment: 'web', why: 'no-script', scriptPath: 'e2e/tickets/5.md', reason, useCases: [] },
-            ],
+            acceptance: [{ environment: 'web', why: 'no-script', scriptPath: 'e2e/cases/5.md', reason, useCases: [] }],
           },
         ]),
       ).body
-    expect(flagged('a copy change')).toContain('#5 — no acceptance script: a copy change')
-    expect(flagged(null)).toContain('no acceptance script: no reason is recorded')
+    expect(flagged('a copy change')).toContain('#5 — no acceptance cases: a copy change')
+    expect(flagged(null)).toContain('no acceptance cases: no reason is recorded')
   })
 
   it('a url screenshot is a link', () => {
@@ -129,7 +127,7 @@ describe('a PR body links screenshots through the board (#1676)', () => {
             {
               environment: 'web',
               why: 'red',
-              scriptPath: 'e2e/tickets/5.md',
+              scriptPath: 'e2e/cases/5.md',
               reason: null,
               useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot }],
             },
@@ -158,7 +156,7 @@ describe('a PR body links screenshots through the board (#1676)', () => {
         },
       ]),
     )
-    expect(body).toContain('no acceptance script: a refactor with no page')
+    expect(body).toContain('no acceptance cases: a refactor with no page')
   })
 
   it('links a verify/ screenshot when the host is reachable', () => {

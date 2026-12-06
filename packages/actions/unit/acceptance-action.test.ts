@@ -74,16 +74,25 @@ function build(
       }),
     whoWrote: () => Effect.sync(() => who[Math.min(asked++, who.length - 1)]!),
     brief,
-    scripts: 'e2e/tickets/{{issue}}.md',
+    cases: 'e2e/cases/{{issue}}.md',
     example: () => Effect.succeed('## an example\ndo: open /\n'),
     seeds: [{ name: 'web', seed: 'e2e/seed.ts' }],
   })
   return { action, kept }
 }
 
-const DECLINE = '```no-script\nnothing here can be seen in a browser\n```'
+const DECLINE = '```no-cases\nnothing here can be seen in a browser\n```'
 
 describe('declining (#1676)', () => {
+  it('a retired `no-script` fence is not a decline: it does not parse, and is sent back once', async () => {
+    const runtime = runtimeReplying(outcome('```no-script\nnothing here can be seen in a browser\n```'), outcome(GOOD))
+    const { action, kept } = build(runtime, undefined, undefined, true)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.declined).toBeUndefined()
+    expect(runtime.seen).toHaveLength(2)
+    expect(kept).toHaveLength(1)
+  })
+
   it('a brief ticket may decline: passed, the reason recorded, nothing committed', async () => {
     const runtime = runtimeReplying(outcome(DECLINE))
     const { action, kept } = build(runtime, undefined, undefined, true)
@@ -94,7 +103,7 @@ describe('declining (#1676)', () => {
     expect(result.document).toBeUndefined()
     expect(kept).toEqual([])
     expect(runtime.seen).toHaveLength(1)
-    expect(runtime.seen[0]!.prompt).toContain('```no-script')
+    expect(runtime.seen[0]!.prompt).toContain('```no-cases')
   })
 
   it.each([false, null])('brief=%s: the same answer is refused twice, and nothing is kept', async (brief) => {
@@ -102,7 +111,7 @@ describe('declining (#1676)', () => {
     const { action, kept } = build(runtime, undefined, undefined, brief)
     const result = await Effect.runPromise(action.run(context))
     expect(runtime.seen).toHaveLength(2)
-    expect(runtime.seen[0]!.prompt).not.toContain('```no-script')
+    expect(runtime.seen[0]!.prompt).not.toContain('```no-cases')
     expect(result.verdict).toBe('failed')
     expect(result.unreadable).toBe(true)
     expect(result.declined).toBeUndefined()
@@ -110,7 +119,7 @@ describe('declining (#1676)', () => {
   })
 
   it('an empty reason is refused even on a brief ticket', async () => {
-    const runtime = runtimeReplying(outcome('```no-script\n\n```'), outcome(GOOD))
+    const runtime = runtimeReplying(outcome('```no-cases\n\n```'), outcome(GOOD))
     const { action, kept } = build(runtime, undefined, undefined, true)
     const result = await Effect.runPromise(action.run(context))
     expect(runtime.seen).toHaveLength(2)
@@ -119,7 +128,7 @@ describe('declining (#1676)', () => {
   })
 
   it('the retry says a brief ticket needs a reason, and never that it is spec', async () => {
-    const runtime = runtimeReplying(outcome('```no-script\n\n```'), outcome('```no-script\n\n```'))
+    const runtime = runtimeReplying(outcome('```no-cases\n\n```'), outcome('```no-cases\n\n```'))
     const { action } = build(runtime, undefined, undefined, true)
     const result = await Effect.runPromise(action.run(context))
     expect(runtime.seen[1]!.prompt).toContain('needs a reason')
@@ -142,7 +151,7 @@ describe('the acceptance action', () => {
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
     expect(result.verdict).toBe('passed')
-    expect(kept).toEqual([{ path: 'e2e/tickets/58.md', document: GOOD.trim() }])
+    expect(kept).toEqual([{ path: 'e2e/cases/58.md', document: GOOD.trim() }])
     expect(result.head).toBe(HEAD)
     // Either of these would replace the design `implement` is briefed with (`designFrom`).
     expect(result.document).toBeUndefined()
@@ -216,7 +225,7 @@ describe('the acceptance action', () => {
     const { action, kept } = build(runtime, [{ _tag: 'a-person' }])
     const result = await Effect.runPromise(action.run(context))
     expect(result.verdict).toBe('passed')
-    expect(result.evidence).toContain('a script was already written')
+    expect(result.evidence).toContain('cases were already written')
     expect(runtime.seen).toEqual([])
     expect(kept).toEqual([])
   })
@@ -243,7 +252,7 @@ describe('the acceptance action', () => {
     const { action, kept } = build(runtime, [{ _tag: 'nobody' }, { _tag: 'a-person' }])
     const result = await Effect.runPromise(action.run(context))
     expect(result.verdict).toBe('passed')
-    expect(result.evidence).toContain('a script was already written')
+    expect(result.evidence).toContain('cases were already written')
     expect(kept).toEqual([])
   })
 

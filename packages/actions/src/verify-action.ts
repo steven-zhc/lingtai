@@ -135,8 +135,13 @@ export interface VerifyActionDeps {
    * and the ticket is `brief`. Absent, or `null`: no reason is recorded.
    */
   declinedReason?: () => Promise<string | null>
-  /** The recipe's `verify.scripts`, with the placeholder unexpanded (`verifyOf(recipe).scripts`). */
-  scripts: string
+  /** The recipe's `verify.cases`, with the placeholder unexpanded (`verifyOf(recipe).cases`). */
+  cases: string
+  /**
+   * The path the attempt's own recorded `verify` block names, placeholder unexpanded (0132 §7: a recipe edited
+   * mid-attempt does not move it). Absent: `cases`. `null`: it cannot be told, and nothing is verified.
+   */
+  attemptCases?: () => Promise<string | null>
   /** The ticket's reference, for the placeholder. */
   issue: string
   /** Answers a red then green. Absent: nothing can say it is not this diff's, so it is red (0108 §17). */
@@ -148,7 +153,8 @@ export interface VerifyPortDeps {
   run(spec: VerifyRunSpec): Effect.Effect<VerifyRunAnswer>
   brief: boolean | null
   declinedReason?: () => Effect.Effect<string | null>
-  scripts: string
+  cases: string
+  attemptCases?: () => Effect.Effect<string | null>
   issue: string
   flaky?: (ask: VerifyFlakyAsk) => Effect.Effect<VerifyFlakyAnswer>
 }
@@ -160,7 +166,8 @@ export const verifyPortDepsFrom = (deps: VerifyActionDeps): VerifyPortDeps => ({
     return deps.brief
   },
   ...(deps.declinedReason === undefined ? {} : { declinedReason: () => liftPromise(() => deps.declinedReason!()) }),
-  scripts: deps.scripts,
+  cases: deps.cases,
+  ...(deps.attemptCases === undefined ? {} : { attemptCases: () => liftPromise(() => deps.attemptCases!()) }),
   issue: deps.issue,
   ...(deps.flaky === undefined ? {} : { flaky: (ask: VerifyFlakyAsk) => liftPromise(() => deps.flaky!(ask)) }),
 })
@@ -203,9 +210,15 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
       const withLost = (r: ActionResult): ActionResult =>
         lostLooks.length === 0 ? r : { ...r, evidence: [r.evidence, ...lostLooks].join('\n') }
       const body = Effect.gen(function* () {
-        const placed = thePathForThisTicket(deps.scripts, deps.issue)
+        const named = deps.attemptCases === undefined ? deps.cases : yield* deps.attemptCases()
+        if (named === null) {
+          return environmentFailure(
+            "the attempt's own record of `verify.cases` could not be read, so which cases file belongs to it is not known",
+          )
+        }
+        const placed = thePathForThisTicket(named, deps.issue)
         if ('escapes' in placed) {
-          return environmentFailure(`verify.scripts does not name a path inside the worktree: ${placed.escapes}`)
+          return environmentFailure(`verify.cases does not name a path inside the worktree: ${placed.escapes}`)
         }
         const path = placed.path
 
@@ -224,13 +237,13 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
 
         const read = yield* deps.readScript(path)
         if (read._tag === 'Unreadable')
-          return environmentFailure(`the script at ${path} could not be read: ${read.said}`)
+          return environmentFailure(`the cases at ${path} could not be read: ${read.said}`)
         if (read._tag === 'Absent') {
           // An unknown value is never a pass: only a ticket known to be `brief` passes without a script (0132 §8).
           if (deps.brief !== true) {
             return {
               verdict: 'failed',
-              evidence: `no script was written at ${path}`,
+              evidence: `no cases were written at ${path}`,
               findings: [],
             } satisfies ActionResult
           }
@@ -238,7 +251,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           const reason = deps.declinedReason === undefined ? null : yield* deps.declinedReason()
           return {
             verdict: 'passed',
-            evidence: `no acceptance script: ${reason ?? 'no reason is recorded'} (${path})`,
+            evidence: `no acceptance cases: ${reason ?? 'no reason is recorded'} (${path})`,
             findings: [],
             acceptance: notPassed(spec.environment, 'no-script', path, reason, []),
           } satisfies ActionResult
@@ -253,7 +266,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             {
               verdict: 'failed',
               evidence:
-                `${quoted}\n\nThe script (${path}) is the ticket's and is not to be changed. A step you believe is ` +
+                `${quoted}\n\nThe cases (${path}) are the ticket's and is not to be changed. A step you believe is ` +
                 'wrong is answered with `Disputed`, naming its line.',
               findings: [],
             },

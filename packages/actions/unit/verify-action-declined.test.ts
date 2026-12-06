@@ -13,7 +13,7 @@ function build(read: VerifyScriptRead, brief: boolean | null, declinedReason?: (
     run: () => Effect.die('the script must not run'),
     brief,
     ...(declinedReason === undefined ? {} : { declinedReason }),
-    scripts: 'e2e/tickets/{{issue}}.md',
+    cases: 'e2e/cases/{{issue}}.md',
     issue: '58',
   }
   return makeVerifyAction({ name: 'verify', environment: 'web' }, deps)
@@ -27,7 +27,7 @@ describe('verify with no script (#1676)', () => {
     expect(result.verdict).toBe('passed')
     expect(result.acceptance?.why).toBe('no-script')
     expect(result.acceptance?.reason).toBe('nothing to see')
-    expect(result.evidence).toContain('no acceptance script: nothing to see')
+    expect(result.evidence).toContain('no acceptance cases: nothing to see')
   })
 
   it.each([
@@ -56,5 +56,31 @@ describe('verify with no script (#1676)', () => {
       ).run(context),
     )
     expect(asked).toBe(0)
+  })
+
+  it("never reads a path other than the attempt's own, and stops where it cannot be told", async () => {
+    const reads: string[] = []
+    const deps = (attemptCases: string | null): VerifyPortDeps => ({
+      readScript: (path) => {
+        reads.push(path)
+        return Effect.succeed({ _tag: 'Absent' })
+      },
+      run: () => Effect.die('the script must not run'),
+      brief: null,
+      cases: 'e2e/cases/{{issue}}.md',
+      attemptCases: () => Effect.succeed(attemptCases),
+      issue: '58',
+    })
+    const absent = await Effect.runPromise(
+      makeVerifyAction({ name: 'verify', environment: 'web' }, deps('e2e/cases/{{issue}}.md')).run(context),
+    )
+    expect(absent.verdict).toBe('failed')
+    expect(reads).toEqual(['e2e/cases/58.md'])
+    reads.length = 0
+    const unknown = await Effect.runPromise(
+      makeVerifyAction({ name: 'verify', environment: 'web' }, deps(null)).run(context),
+    )
+    expect(unknown.verdict).not.toBe('passed')
+    expect(reads).toEqual([])
   })
 })
