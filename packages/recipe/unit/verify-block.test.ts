@@ -146,15 +146,14 @@ describe('the retired verify.scripts', () => {
 
 describe('casesPathOfRecorded', () => {
   it('reads cases, then scripts, off a recorded block, and leaves a block VerifyBlock accepts', () => {
-    expect(casesPathOfRecorded({ cases: 'a/{{issue}}.md' }).paths).toEqual(['a/{{issue}}.md'])
+    expect(casesPathOfRecorded({ cases: 'a/{{issue}}.md' }).path).toBe('a/{{issue}}.md')
     const old = casesPathOfRecorded({ scripts: 'b/{{issue}}.md', example: 'x.md' })
-    expect(old.paths).toEqual(['b/{{issue}}.md'])
+    expect(old.path).toBe('b/{{issue}}.md')
     expect(old.rest).toEqual({ example: 'x.md' })
   })
 
-  it('guards both defaults when the block named neither key', () => {
-    const both = ['e2e/cases/{{issue}}.md', 'e2e/tickets/{{issue}}.md']
-    expect(casesPathOfRecorded({}).paths).toEqual(both)
-    expect(casesPathOfRecorded({ environments: {} }).paths).toEqual(both)
+  it('is the default cases path, and no other, when the block named neither key', () => {
+    expect(casesPathOfRecorded({}).path).toBe('e2e/cases/{{issue}}.md')
+    expect(casesPathOfRecorded({ environments: {} }).path).toBe('e2e/cases/{{issue}}.md')
   })
 })

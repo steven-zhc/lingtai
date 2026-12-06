@@ -108,25 +108,17 @@ export const VerifyBlock = z
 export type VerifyBlock = z.infer<typeof VerifyBlock>
 export type VerifyEnvironment = z.infer<typeof Environment>
 
-/** Read only off events already in the log: what a recorded block that named neither key meant before the rename. */
-const RETIRED_DEFAULT = 'e2e/tickets/{{issue}}.md'
-
 /**
  * Where an attempt's cases file was, read off the `verify` block its own `StepsResolved` recorded (0132 §7:
  * a recipe edited mid-attempt does not move it). **The one place the old key `scripts` is read**, and only out
- * of an event already in the log.
- *
- * `paths` are in the order to look: what the block named (`cases`, else `scripts`), or, where it named neither,
- * `DEFAULT_CASES` then `RETIRED_DEFAULT` — the schema never filled the default in, so such a block meant the
- * old one. `rest` is the block without `scripts`, for `VerifyBlock` (which is strict and would refuse it).
+ * of an event already in the log: `cases`, else `scripts`, else `DEFAULT_CASES`. `rest` is the block without
+ * `scripts`, for `VerifyBlock` (which is strict and would refuse it).
  */
-export function casesPathOfRecorded(raw: unknown): { paths: string[]; rest: unknown } {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { paths: [DEFAULT_CASES, RETIRED_DEFAULT], rest: raw }
-  }
+export function casesPathOfRecorded(raw: unknown): { path: string; rest: unknown } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { path: DEFAULT_CASES, rest: raw }
   const { scripts, ...rest } = raw as Record<string, unknown>
   const cases = rest['cases']
-  if (typeof cases === 'string') return { paths: [cases], rest }
-  if (typeof scripts === 'string') return { paths: [scripts], rest }
-  return { paths: [DEFAULT_CASES, RETIRED_DEFAULT], rest }
+  if (typeof cases === 'string') return { path: cases, rest }
+  if (typeof scripts === 'string') return { path: scripts, rest }
+  return { path: DEFAULT_CASES, rest }
 }

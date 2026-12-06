@@ -290,11 +290,11 @@ export function unquoteGitPath(line: string): string {
 }
 
 /** `git diff --name-only --no-renames` names a renamed script as its own path, so equality is the whole rule. */
-export function scriptCheckOf(casesPaths: string | readonly string[], changed: readonly string[]): ScriptCheck {
-  const wanted = (typeof casesPaths === 'string' ? [casesPaths] : casesPaths).map(normalPath)
-  const touched = changed.map((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))))
-  const hit = wanted.find((want) => touched.includes(want))
-  return hit === undefined ? { _tag: 'Untouched' } : { _tag: 'Touched', path: hit }
+export function scriptCheckOf(scriptPath: string, changed: readonly string[]): ScriptCheck {
+  const want = normalPath(scriptPath)
+  return changed.some((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))) === want)
+    ? { _tag: 'Touched', path: want }
+    : { _tag: 'Untouched' }
 }
 
 /**

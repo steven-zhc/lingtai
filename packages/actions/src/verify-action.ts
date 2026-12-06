@@ -138,11 +138,10 @@ export interface VerifyActionDeps {
   /** The recipe's `verify.cases`, with the placeholder unexpanded (`verifyOf(recipe).cases`). */
   cases: string
   /**
-   * The paths the attempt's own recorded `verify` block names, placeholder unexpanded, in the order to look
-   * (0132 §7: a recipe edited mid-attempt does not move them). Absent: `cases` alone. The first one that is not
-   * `Absent` is read; the last is the one named when none exists.
+   * The path the attempt's own recorded `verify` block names, placeholder unexpanded (0132 §7: a recipe edited
+   * mid-attempt does not move it). Absent: `cases`. `null`: it cannot be told, and nothing is verified.
    */
-  attemptCases?: () => Promise<readonly string[]>
+  attemptCases?: () => Promise<string | null>
   /** The ticket's reference, for the placeholder. */
   issue: string
   /** Answers a red then green. Absent: nothing can say it is not this diff's, so it is red (0108 §17). */
@@ -155,7 +154,7 @@ export interface VerifyPortDeps {
   brief: boolean | null
   declinedReason?: () => Effect.Effect<string | null>
   cases: string
-  attemptCases?: () => Effect.Effect<readonly string[]>
+  attemptCases?: () => Effect.Effect<string | null>
   issue: string
   flaky?: (ask: VerifyFlakyAsk) => Effect.Effect<VerifyFlakyAnswer>
 }
@@ -211,14 +210,17 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
       const withLost = (r: ActionResult): ActionResult =>
         lostLooks.length === 0 ? r : { ...r, evidence: [r.evidence, ...lostLooks].join('\n') }
       const body = Effect.gen(function* () {
-        const named = deps.attemptCases === undefined ? [deps.cases] : yield* deps.attemptCases()
-        const placedAll = (named.length === 0 ? [deps.cases] : named).map((p) => thePathForThisTicket(p, deps.issue))
-        const refused = placedAll.find((p) => 'escapes' in p)
-        if (refused !== undefined && 'escapes' in refused) {
-          return environmentFailure(`verify.cases does not name a path inside the worktree: ${refused.escapes}`)
+        const named = deps.attemptCases === undefined ? deps.cases : yield* deps.attemptCases()
+        if (named === null) {
+          return environmentFailure(
+            "the attempt's own record of `verify.cases` could not be read, so which cases file belongs to it is not known",
+          )
         }
-        const paths = placedAll.flatMap((p) => ('path' in p ? [p.path] : []))
-        let path = paths[0]!
+        const placed = thePathForThisTicket(named, deps.issue)
+        if ('escapes' in placed) {
+          return environmentFailure(`verify.cases does not name a path inside the worktree: ${placed.escapes}`)
+        }
+        const path = placed.path
 
         // A `brief` ticket (0132 §8) with no fix round left lands: what would be a red is a pass that says so (#1658).
         // An absent count means some are left, and an unknown mode is `spec`: neither is ever a pass.
@@ -233,12 +235,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               }
             : failed
 
-        let read = yield* deps.readScript(path)
-        for (const next of paths.slice(1)) {
-          if (read._tag !== 'Absent') break
-          path = next
-          read = yield* deps.readScript(path)
-        }
+        const read = yield* deps.readScript(path)
         if (read._tag === 'Unreadable')
           return environmentFailure(`the cases at ${path} could not be read: ${read.said}`)
         if (read._tag === 'Absent') {

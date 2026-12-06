@@ -2517,7 +2517,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * attempt's own stream, so a recipe edited mid-attempt does not move the cases. `null` is no block, and
        * `'unreadable'` is one that does not parse or a stream that cannot be read. Read once per pass.
        */
-      let attemptVerify: { cases: readonly string[] } | 'unreadable' | null | undefined
+      let attemptVerify: { cases: string } | 'unreadable' | null | undefined
       const attemptVerifyOf = Effect.gen(function* () {
         if (attemptVerify !== undefined) return attemptVerify
         const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
@@ -2527,9 +2527,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         const raw: unknown = recorded === undefined ? recipe.verify : recorded.verify
         if (raw === undefined) return (attemptVerify = null)
         // The old key `scripts` is read here and nowhere else, out of an event already in the log (0132 §7).
-        const { paths, rest } = casesPathOfRecorded(raw)
+        const { path, rest } = casesPathOfRecorded(raw)
         const parsed = VerifyBlock.safeParse(rest)
-        return (attemptVerify = parsed.success ? { cases: paths } : ('unreadable' as const))
+        return (attemptVerify = parsed.success ? { cases: path } : ('unreadable' as const))
       })
       /**
        * **Did the commits since `since` change the ticket's acceptance script** (0108 §21, #1647)? No block, no
@@ -2541,12 +2541,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const verify = yield* attemptVerifyOf
           if (verify === null) return { _tag: 'Untouched' } as ScriptCheck
           if (verify === 'unreadable') return { _tag: 'Unreadable' } as ScriptCheck
-          const wheres = verify.cases.map((c) => thePathForThisTicket(c, ref))
-          const placed = wheres.flatMap((w) => ('path' in w ? [w.path] : []))
-          if (placed.length !== wheres.length) return { _tag: 'Unreadable' } as ScriptCheck
+          const where = thePathForThisTicket(verify.cases, ref)
+          if ('escapes' in where) return { _tag: 'Unreadable' } as ScriptCheck
           const listed = yield* Effect.result(gitHere(changedFilesArgs(since)))
           if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as ScriptCheck
-          return scriptCheckOf(placed, listed.success.split('\n'))
+          return scriptCheckOf(where.path, listed.success.split('\n'))
         })
       const gitAskedEffect = (args: string[]) => Effect.result(gitHere(args))
       /**
@@ -4848,10 +4847,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     Effect.orElseSucceed(() => null),
                   ),
                 cases: verifyOf(recipe).cases,
-                // The paths this attempt began under, not the live recipe's (0132 §7).
+                // The path this attempt began under, not the live recipe's (0132 §7); null where it cannot be told.
                 attemptCases: () =>
                   Effect.map(attemptVerifyOf, (v) =>
-                    v === null || v === 'unreadable' ? [verifyOf(recipe).cases] : v.cases,
+                    v === 'unreadable' ? null : v === null ? verifyOf(recipe).cases : v.cases,
                   ),
                 issue: String(options.issue),
                 flaky: verifyFlakyPortOf({

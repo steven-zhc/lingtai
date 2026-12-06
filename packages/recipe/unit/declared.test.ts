@@ -43,6 +43,12 @@ describe('checkDeclared', () => {
     expect(() => checkDeclared(`${MINIMAL}extends: pnpm-workspace\nsteps:\n`, '/r.yml')).not.toThrow()
   })
 
+  it('refuses verify.scripts naming verify.cases, as resolve does', () => {
+    expect(() => checkDeclared(`${MINIMAL}verify:\n  scripts: e2e/tickets/{{issue}}.md\n`, '/r.yml')).toThrow(
+      /verify\.cases/,
+    )
+  })
+
   it('passes extends: without consulting a preset', () => {
     expect(() => checkDeclared(`${MINIMAL}extends: no-such-preset\n`, '/r.yml')).not.toThrow()
   })
