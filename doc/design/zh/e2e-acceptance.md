@@ -420,19 +420,22 @@ params:
 
 找不到合适的 seed：`spec` 票停下来，看板写"缺测试数据：<描述>"；`brief` 票回 `no-script` 并写明原因。
 
-**build（Haiku，每次）：** 一个用例要几个 seed 就写几行 `given:`，按顺序执行。每一行，把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。它**只有三个工具**：
+**build（Haiku，每次）：** 一个用例要几个 seed 就写几行 `given:`，按顺序执行。每一行，把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。
 
-| 工具 | 做什么 | 范围 |
-|---|---|---|
-| 运行命令 | 执行 seed 目录里的一个可执行文件，可以带一个 JSON 参数 | 只能是 seed 目录里的文件 |
-| 复制目录 | 把 seed 目录里的一个子目录复制到 `{tmp}` 下的某个位置，位置由 `SEED.md` 或 `given:` 定 | 目标只能在这次运行的 `{tmp}` 里 |
-| 调 API | 向被测应用发 HTTP 请求：方法、路径、JSON 体；返回状态和响应体，后一个请求可以用前一个的结果（比如新建的 id） | 只能发到 `ready` 的 origin；这次运行共用一个 cookie 罐 |
+**系统不规定造数据的方式，只给一个工具：在 seed 目录里跑 shell 命令。** 跑 SQL、复制目录、调 API、跑应用自己的 CLI，全由 `SEED.md` 写明怎么做（`sqlite3 "$DB" < accounts.sql`、`cp -r sample-home "$TMP/home"`、`curl -X POST "$BASE/api/login" ...`）。系统不认识任何一种数据，新加一种方式不用改 Lingtai。
 
-**SQL 不单独算一个工具**：库是什么、用哪个客户端，每个应用都不一样，有的根本不是 SQL。所以 seed 目录里放一个脚本去跑它的 `.sql`（`sqlite3 "$DB" < accounts.sql`、`psql "$DATABASE_URL" -f accounts.sql`），`SEED.md` 正文写明怎么调，和其他 seed 一样走"运行命令"。
+**安全不靠限制工具的形状，靠沙箱**（ADR 0127 那一套）：
 
-没有自由 shell，碰不到 seed 目录和 `{tmp}` 以外的东西，也连不到别的主机。**它实际执行了什么都记进报告**（"执行了 `create.sh '{"balance":100}'`""`POST /api/accounts` → 201"），造错了查得到；0.18 可以照这份记录直接重放，省掉模型调用。
+| | |
+|---|---|
+| 工作目录 | seed 目录 |
+| 能写 | 这次运行的 `{tmp}`；seed 目录只读 |
+| 看得到的变量 | 环境的 `env`，加 `TMP`（`{tmp}`）、`PORT`（`{port}`）、`BASE`（`ready` 的 origin）；看不到 daemon 自己的变量和密钥 |
+| 网络 | 只能连这次运行的应用（`BASE`），连不到别的主机 |
 
-**cookie 罐和浏览器共用**：调 API 登录以后，后面的 `do:` 在浏览器里就是已登录的。这样"一个已登录用户"这种 seed 不用在页面上点登录。
+**它实际执行了什么都记进报告**（每条命令、退出码、输出的最后几行），造错了查得到；0.18 可以照这份记录直接重放，省掉模型调用。
+
+**登录状态交给浏览器**：seed 用 `curl` 登录拿到的 cookie 到不了浏览器。约定：seed 把 cookie 写到 `$TMP/cookies.txt`（curl 的 `-c` 格式），系统在跑 `do:` 之前装进浏览器。`SEED.md` 里写一句"登录后把 cookie 存到 `$TMP/cookies.txt`"就行。
 
 **环境里不加任何 seed 专用的项**，只加 seed 目录的位置：
 
@@ -494,7 +497,7 @@ verify:
 |---|---|
 | `SEED.md` 格式、`verify.seeds` 可配置 | 验收 agent 在 design 缺 seed 时自己写，跟脚本一起进 PR |
 | `write-seed` skill、`verify seed new`：用户叫 agent 写 seed，试到生效，用户确认 | |
-| 三个工具：运行命令（SQL 也走它）、复制目录、调 API | 快照（导出再恢复） |
+| 一个工具：在 seed 目录里跑 shell 命令，放在沙箱里；怎么造数据全由 `SEED.md` 说 | 快照（导出再恢复） |
 | design 写 `given:` 提示词，build 由 Haiku 执行，记录执行了什么 | 按记录重放，不调模型 |
 | `verify init`（起草环境 + 示例 seed）、`verify seed` | `runs-on: docker`，读项目的 `docker-compose.yml` |
 | `implement` 不能改 seed 目录 | CLI 步骤类型（跑命令、查输出和文件） |
@@ -504,7 +507,8 @@ verify:
 
 1. ~~一个用例要两个 seed 时怎么写？~~ 12-06 定了：多行 `given:`，按顺序执行。
 2. ~~`verify seed` 找到多个候选时？~~ 12-06 定了：选最像的一个并说明理由，`--name` 可以指定。
-3. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
+3. 沙箱现在不许连本机端口（`verify` 的环境就是因此放在沙箱外跑的，见 recipe 注释）。seed 的命令要连这次的应用，需要沙箱放行**这一个端口**；做之前先量一下现在的沙箱能不能只放一个端口。
+4. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
 
 ## 十三、一张票从头到尾（完整例子）
 
@@ -569,7 +573,7 @@ params:
 ---
 
 运行 create.sh，参数是 JSON，例如 '{"balance":100}'；它建用户 seed-user（密码 seed-pass）和一个账户。
-建好以后调 API 登录：POST /api/login，body {"user":"seed-user","password":"seed-pass"}，这样浏览器也是已登录的。
+建好以后登录：`curl -c "$TMP/cookies.txt" -X POST "$BASE/api/login" -H 'content-type: application/json' -d '{"user":"seed-user","password":"seed-pass"}'`，浏览器就是已登录的。
 冻结金额用 frozen，不要算进 balance。
 生效的样子：打开 / 时右上角显示 seed-user。
 ```
@@ -686,10 +690,10 @@ build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（de
 | | |
 |---|---|
 | 输入 | `e2e/seeds/account/SEED.md` 的正文 + `given:` 后面那句话 |
-| 谁做 | Haiku，只有三个工具：运行 seed 目录里的命令、把 seed 目录里的子目录复制进 `{tmp}`、向 `ready` 的 origin 发 HTTP 请求（cookie 和浏览器共用） |
-| 做什么（UC1） | `run create.sh '{"balance":100}'` → 退出码 0；`POST /api/login` → 200 |
+| 谁做 | Haiku，只有一个工具：在 seed 目录里跑 shell 命令（沙箱：只写 `{tmp}`，只连这次的应用） |
+| 做什么（UC1） | `./create.sh '{"balance":100}'` → 退出码 0；`curl -c $TMP/cookies.txt -X POST $BASE/api/login ...` → 200 |
 | 核对 | 按 `SEED.md` 的"生效的样子"：打开 /，右上角是 seed-user |
-| 产出 | `seeds.log`：每个工具调用一行（工具、参数、退出码或状态码） |
+| 产出 | `seeds.log`：每条命令、退出码、输出的最后几行；`$TMP/cookies.txt` 装进浏览器 |
 | 失败 | seed 没生效 → 不算功能红，当环境故障交给人（`implement` 改不了 seed，修复轮修不了它） |
 
 **5d. 每个用例：跑步骤【已有】**
@@ -763,7 +767,7 @@ design ┬ 设计 agent ──────────→ doc/design/42.md      
 implement（改不了脚本和 seed）──→ 代码提交
   ▼
 build ─ lint/typecheck/test 绿
-      └ verify: 起环境 → 每个用例：Haiku 按 SEED.md 造数据 → 核对生效 → do/check/look
+      └ verify: 起环境 → 每个用例：Haiku 按 SEED.md 跑命令造数据（沙箱里） → 核对生效 → do/check/look
                  → allure-results + seeds.log + environment.log
   ▼
 绿 → review → 落地          红 → 修复轮 → 再 build          环境/seed 坏 → 人
