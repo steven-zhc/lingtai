@@ -366,7 +366,7 @@ AutoQA-Agent 和我们最像：Markdown 用例、走 Claude Code 登录、能导
 | **数据和状态** | 每个用例开始前系统里有什么：数据库里的行、一个目录和里面的文件、应用自己的对象 | 每张票都可能要新的 | **0.17 用户提供 seed，由 agent 帮着写（`write-seed`）；流水线里 AI 自己写放 0.18** |
 | **外部依赖** | 时间、GitHub、第三方 API | 偶尔改 | 逻辑上单独一层，**实现落在环境里**：项目自己的 mock 服务或测试服务，在 `env` 里指过去，或在 `start` 里一起起来。系统不另外提供替身 |
 
-**环境不交给 AI 维护，是因为环境就是门禁。** 写代码的 agent 能改环境，就能把环境改成让自己通过的样子（#180 把 recipe 移出仓库是同一个道理）。环境起不来算环境故障，交给人，不买修复轮（ADR 0132 §6）。**每次一份干净的环境**定成原则，不让用户配：新的 `{tmp}`、新端口、新库，跑完删掉。
+**环境不交给 AI 维护，是因为环境就是门禁。** 写代码的 agent 能改环境，就能把环境改成让自己通过的样子（#180 把 recipe 移出仓库是同一个道理）。环境起不来算环境故障，交给人，不买修复轮（ADR 0132 §6）。**每次一份干净的环境**定成原则，不让用户配：新的 `{run:dir}`、新端口、新库，跑完删掉。
 
 **数据最难**：只靠需求描述，AI 不一定知道怎么造出"一个处于某种状态的 PR"，要读很多代码；Lingtai 是领域封装得好才读得出来，很多项目做不到。所以 0.17 由用户提供 seed，系统负责让它好写、好试、好找。
 
@@ -422,20 +422,20 @@ params:
 
 **build（Haiku，每次）：** 一个用例要几个 seed 就写几行 `given:`，按顺序执行。每一行，把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。
 
-**系统不规定造数据的方式，只给一个工具：在 seed 目录里跑 shell 命令。** 跑 SQL、复制目录、调 API、跑应用自己的 CLI，全由 `SEED.md` 写明怎么做（`sqlite3 "$DB" < accounts.sql`、`cp -r sample-home {tmp}/home`、`curl -X POST http://127.0.0.1:{port:api}/api/login ...`）。系统不认识任何一种数据，新加一种方式不用改 Lingtai。
+**系统不规定造数据的方式，只给一个工具：在 seed 目录里跑 shell 命令。** 跑 SQL、复制目录、调 API、跑应用自己的 CLI，全由 `SEED.md` 写明怎么做（`sqlite3 "$DB" < accounts.sql`、`cp -r sample-home {run:dir}/home`、`curl -X POST http://127.0.0.1:{port:api}/api/login ...`）。系统不认识任何一种数据，新加一种方式不用改 Lingtai。
 
 **安全不靠限制工具的形状，靠沙箱**（ADR 0127 那一套）：
 
 | | |
 |---|---|
 | 工作目录 | seed 目录 |
-| 能写 | 这次运行的 `{tmp}`；seed 目录只读 |
+| 能写 | 这次运行的 `{run:dir}`；seed 目录只读 |
 | 看得到的变量 | 环境的 `env`（`DATABASE_URL`、`API_URL` 这些用户自己声明的名字）；看不到 daemon 自己的变量和密钥。Lingtai 不另外发明变量名 |
 | 网络 | 只能连这次运行声明的端口（`ports:`），连不到别的主机 |
 
 **它实际执行了什么都记进报告**（每条命令、退出码、输出的最后几行），造错了查得到；0.18 可以照这份记录直接重放，省掉模型调用。
 
-**登录状态交给浏览器**：seed 用 `curl` 登录拿到的 cookie 到不了浏览器。约定：seed 把 cookie 写到 `{tmp}/cookies.txt`（curl 的 `-c` 格式），系统在跑 `do:` 之前装进浏览器。`SEED.md` 里写一句"登录后把 cookie 存到 `{tmp}/cookies.txt`"就行。
+**登录状态交给浏览器**：seed 用 `curl` 登录拿到的 cookie 到不了浏览器。约定：seed 把 cookie 写到 `{run:dir}/cookies.txt`（curl 的 `-c` 格式），系统在跑 `do:` 之前装进浏览器。`SEED.md` 里写一句"登录后把 cookie 存到 `{run:dir}/cookies.txt`"就行。
 
 **环境里不加任何 seed 专用的项**，只加 seed 目录的位置：
 
@@ -446,20 +446,20 @@ verify:
   environments:
     web:
       env:
-        DATABASE_URL: 'sqlite:{tmp}/app.db'
+        DATABASE_URL: 'sqlite:{run:dir}/app.db'
       # ……setup / start / ready 不变
 ```
 
-怎么造数据全由 `SEED.md` 说明：造出什么、参数、用哪个脚本或命令、复制到哪里、调哪个 API。**复制的目标**也由 `SEED.md` 写默认位置，`given:` 可以改，系统只管它落在 `{tmp}` 里。
+怎么造数据全由 `SEED.md` 说明：造出什么、参数、用哪个脚本或命令、复制到哪里、调哪个 API。**复制的目标**也由 `SEED.md` 写默认位置，`given:` 可以改，系统只管它落在 `{run:dir}` 里。
 - seed 的命令看得到环境的 `env`（`DATABASE_URL` 等），和 `start` 看到的一样；看不到 daemon 自己的变量。
 
 ### 占位符：一种写法，到处一样
 
-环境里会变的值只有两种，都用 `{…}` 写，**写在哪里都是同一个名字、同一个值**：
+环境里会变的值只有两种，都用 `{类别:名字}` 写，**写在哪里都是同一个名字、同一个值**：
 
 | 写法 | 是什么 | 谁给 |
 |---|---|---|
-| `{tmp}` | 这次运行的临时目录 | Lingtai 每次新建 |
+| `{run:dir}` | 这次运行的目录：每次新建、跑完就删 | Lingtai 每次新建 |
 | `{port:<名字>}` | 一个端口 | 用户在 `ports:` 里声明名字和值；不写值就由 Lingtai 每次挑一个空闲的 |
 
 **没有"主端口"**，每个端口都有名字，名字由用户起。一个端口的应用也要声明 `ports: { web: }`，用 `{port:web}`。
@@ -474,7 +474,7 @@ ports:
 
 - **默认挑空闲端口**：两个 attempt 同时验收也不撞，一次运行一套端口。
 - **写死的端口**：有的应用改不了端口（第三方组件、写死在配置里的回调地址），就写死。代价是同一台机器上**用到这个端口的验收一次只能跑一个**：Lingtai 按端口号加锁，另一个等它跑完，等待记在 run log 里；端口被别的程序占着，就是环境故障，报"端口 8080 被占用"。
-- 值只能是空、`auto` 或 1024–65535 的整数；别的写法 recipe 解析时拒绝。现在的裸 `{port}` 去掉（Lingtai 自己的 recipe 改成 `{port:board}`）。
+- 值只能是空、`auto` 或 1024–65535 的整数；别的写法 recipe 解析时拒绝。现在的 `{tmp}` 和裸 `{port}` 去掉，不留旧写法（Lingtai 自己的 recipe 改成 `{run:dir}/home` 和 `{port:board}`）。`{run:dir}` 不叫 `{tmp}`，是因为它容易和系统的 `TMPDIR` 搞混；也不叫 `workdir`，那是环境里已有的字段（仓库里的工作目录）。以后要加别的运行期的值，也是 `{run:<名字>}`。
 
 ```yaml
 environments:
@@ -493,7 +493,7 @@ environments:
     open: http://127.0.0.1:{port:web}/  # 浏览器从这里开始，脚本里的 /transfer 拼在它后面
 ```
 
-**替换发生在哪**：`env`、`setup`、`start`、`ready`、`open`（已有，只认 `{tmp}` 和 `{port}`，`environment.ts:89-91`），**加上 `SEED.md` 的正文和 `given:` 那句话**——Lingtai 交给 Haiku 之前先换好。所以 `SEED.md` 里直接写 `curl -X POST http://127.0.0.1:{port:api}/api/login`、`cp -r sample-home {tmp}/home`，和 recipe 里的写法一模一样，不用记另一套变量名。用 `env` 里的名字（`$API_URL`）也行，两种都通。
+**替换发生在哪**：`env`、`setup`、`start`、`ready`、`open`（已有，只认 `{run:dir}` 和 `{port}`，`environment.ts:89-91`），**加上 `SEED.md` 的正文和 `given:` 那句话**——Lingtai 交给 Haiku 之前先换好。所以 `SEED.md` 里直接写 `curl -X POST http://127.0.0.1:{port:api}/api/login`、`cp -r sample-home {run:dir}/home`，和 recipe 里的写法一模一样，不用记另一套变量名。用 `env` 里的名字（`$API_URL`）也行，两种都通。
 
 沙箱放行 `ports:` 里每个端口这次的值，别的照旧连不到。
 
@@ -520,7 +520,7 @@ environments:
 
 1. `SEED.md` 的格式：开头 `name` / `description` / `params`，正文写给执行 seed 的 agent，最后一行写"生效的样子"。
 2. **找造数据的入口，按这个顺序**：应用自己的 API → 应用自己的 CLI 或框架的 seed 机制（`rails runner`、`loaddata`、`prisma db seed`）→ SQL 脚本 → 复制目录。越靠前越不容易造出应用自己写不出来的状态。
-3. 脚本只用环境的 `env`、`{tmp}`、`{port:<名字>}`；不碰 seed 目录以外的文件，**不改应用代码**。
+3. 脚本只用环境的 `env`、`{run:dir}`、`{port:<名字>}`；不碰 seed 目录以外的文件，**不改应用代码**。
 4. 写完用 `lingtai verify seed --name <名字> "<一句话>"` 试，按"生效的样子"核对；不生效就改，直到生效。
 5. 先看 `e2e/seeds/` 里有没有能加参数复用的，有就改那一个，不新建。
 
@@ -620,7 +620,7 @@ params:
 ---
 
 运行 create.sh，参数是 JSON，例如 '{"balance":100}'；它建用户 seed-user（密码 seed-pass）和一个账户。
-建好以后登录：`curl -c {tmp}/cookies.txt -X POST http://127.0.0.1:{port:web}/api/login -H 'content-type: application/json' -d '{"user":"seed-user","password":"seed-pass"}'`，浏览器就是已登录的。
+建好以后登录：`curl -c {run:dir}/cookies.txt -X POST http://127.0.0.1:{port:web}/api/login -H 'content-type: application/json' -d '{"user":"seed-user","password":"seed-pass"}'`，浏览器就是已登录的。
 冻结金额用 frozen，不要算进 balance。
 生效的样子：打开 / 时右上角显示 seed-user。
 ```
@@ -726,7 +726,7 @@ params:
 | | |
 |---|---|
 | 输入 | recipe 的 `environments.web` |
-| 做什么 | 建 `{tmp}`、给 `ports:` 里每个名字挑空闲端口，填进 `env`/`setup`/`start`/`ready`；跑 `setup`；在独立进程组里跑 `start`；等 `ready` 有回应 |
+| 做什么 | 建 `{run:dir}`、给 `ports:` 里每个名字挑空闲端口，填进 `env`/`setup`/`start`/`ready`；跑 `setup`；在独立进程组里跑 `start`；等 `ready` 有回应 |
 | 看得到的变量 | 只有 `PATH HOME TMPDIR LANG USER LOGNAME` 和声明的 `env` |
 | 失败 | 环境故障：交给人，不买修复轮，日志在 `environment.log` |
 
@@ -737,10 +737,10 @@ build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（de
 | | |
 |---|---|
 | 输入 | `e2e/seeds/account/SEED.md` 的正文 + `given:` 后面那句话 |
-| 谁做 | Haiku，只有一个工具：在 seed 目录里跑 shell 命令（沙箱：只写 `{tmp}`，只连这次的应用） |
+| 谁做 | Haiku，只有一个工具：在 seed 目录里跑 shell 命令（沙箱：只写 `{run:dir}`，只连这次的应用） |
 | 做什么（UC1） | `./create.sh '{"balance":100}'` → 退出码 0；`curl -c /var/…/lingtai-env-a1B2c3/cookies.txt -X POST http://127.0.0.1:53124/api/login ...`（`{…}` 已换好） → 200 |
 | 核对 | 按 `SEED.md` 的"生效的样子"：打开 /，右上角是 seed-user |
-| 产出 | `seeds.log`：每条命令、退出码、输出的最后几行；`{tmp}/cookies.txt` 装进浏览器 |
+| 产出 | `seeds.log`：每条命令、退出码、输出的最后几行；`{run:dir}/cookies.txt` 装进浏览器 |
 | 失败 | seed 没生效 → 不算功能红，当环境故障交给人（`implement` 改不了 seed，修复轮修不了它） |
 
 **5d. 每个用例：跑步骤【已有】**
