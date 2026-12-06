@@ -431,7 +431,7 @@ params:
 | 工作目录 | seed 目录 |
 | 能写 | 这次运行的 `{run:dir}`；seed 目录只读 |
 | 看得到的变量 | 环境的 `env`（`DATABASE_URL`、`API_URL` 这些用户自己声明的名字）；看不到 daemon 自己的变量和密钥。Lingtai 不另外发明变量名 |
-| 网络 | 只能连这次运行声明的端口（`ports:`），连不到别的主机 |
+| 网络 | HTTP 只能连这次运行声明的端口（`ports:`），连不到别的主机；声明了 `/tcp` 端口时本机端口全开（见下面"占位符"一节） |
 
 **它实际执行了什么都记进报告**（每条命令、退出码、输出的最后几行），造错了查得到；0.18 可以照这份记录直接重放，省掉模型调用。
 
@@ -497,7 +497,7 @@ environments:
 
 **替换发生在哪**：`env`、`setup`、`start`、`ready`、`open`、`reset`、`clean`（前五个已有，只认 `{run:dir}` 和 `{port}`，`environment.ts:89-91`），**加上 `SEED.md` 的正文和 `given:` 那句话**——Lingtai 交给 Haiku 之前先换好。所以 `SEED.md` 里直接写 `curl -X POST http://127.0.0.1:{port:api}/api/login`、`cp -r sample-home {run:dir}/home`，和 recipe 里的写法一模一样，不用记另一套变量名。用 `env` 里的名字（`$API_URL`）也行，两种都通。
 
-沙箱放行 `ports:` 里每个端口这次的值，别的照旧连不到。
+沙箱放行 `ports:` 里每个端口这次的值，别的照旧连不到。**HTTP 端口按端口号放行**（沙箱代理的白名单写 `127.0.0.1:<端口>`、`localhost:<端口>`）。数据库这类不走 HTTP 的端口，客户端不认代理，只能直连，而沙箱只能"本机端口全开"（`allowLocalBinding`），没法只开一个：所以这种端口在 `ports:` 里**标成 `/tcp`**，例如 `db: 5432/tcp`、`cache: free/tcp`；环境里有 `/tcp` 端口时，seed 的 shell 打开 `allowLocalBinding`，`seeds.log` 和报告里写明"这次本机所有端口都可达"。没有 `/tcp` 端口的项目保持只放行声明的端口（12-06 定）。
 
 `seed:`（单个入口程序）去掉，由 `verify.seeds` 取代。
 
@@ -573,7 +573,7 @@ environments:
 
 1. ~~一个用例要两个 seed 时怎么写？~~ 12-06 定了：多行 `given:`，按顺序执行。
 2. ~~`verify seed` 找到多个候选时？~~ 12-06 定了：选最像的一个并说明理由，`--name` 可以指定。
-3. 沙箱现在不许连本机端口（`verify` 的环境就是因此放在沙箱外跑的，见 recipe 注释）。seed 的命令要连这次的应用，需要沙箱放行**这一个端口**；做之前先量一下现在的沙箱能不能只放一个端口。
+3. ~~沙箱能不能只放一个端口？~~ 12-06 在本机量过（`@anthropic-ai/sandbox-runtime` 0.0.83，macOS）：白名单写 `127.0.0.1:47811`，经沙箱代理的 HTTP 请求 47811 回 200、47812 回 403；直连本机端口一律不通；`allowLocalBinding: true` 时直连本机**所有**端口都通，没法只开一个。另外沙箱默认设 `no_proxy=localhost,127.0.0.1`，curl 会绕开代理直连然后被拦，Lingtai 执行 seed 时要把 `no_proxy`/`NO_PROXY` 清空。Linux 的沙箱是 bubblewrap，行为没量。所以定成上面"网络"那一行的规则。
 4. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
 
 ## 十三、一张票从头到尾（完整例子）

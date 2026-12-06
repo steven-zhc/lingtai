@@ -92,6 +92,8 @@ supplies it as **seeds** (§12).
      is no primary port. A fixed port is locked by number on the host, so the
      acceptance runs that use it go one at a time, the wait written to the run
      log; a fixed port another program holds is an environment failure naming it.
+     A port that is not HTTP (a database's) is marked `/tcp`, as in `db: 5432/tcp`
+     or `cache: free/tcp`; §12 says what that opens.
    - **`ready` is a URL or a list of them;** the run starts when every one
      answers. **`open`** is where the browser starts, and a `do: open /path` is
      relative to it.
@@ -188,8 +190,12 @@ supplies it as **seeds** (§12).
       seed's body and the line's sentence, placeholders expanded, and one tool: a
       shell whose working directory is the seed's. It runs in the sandbox (0127):
       it may write only `{run:dir}`, the seed directory is read-only, it sees the
-      environment's `env` and nothing of the conductor's, and it reaches only the
-      ports this run declared. Every command, its exit code and the end of its
+      environment's `env` and nothing of the conductor's, and it reaches no host
+      but this machine. HTTP reaches only the ports this run declared, through the
+      sandbox's proxy, with `no_proxy` cleared so a client does not go round it.
+      A `/tcp` port cannot be opened alone, since a database client does not use
+      the proxy: when the environment declares one, the shell may reach every port
+      on this machine, and `seeds.log` and the report say so. Every command, its exit code and the end of its
       output go to `seeds.log`.
     - **Signing in.** A seed that signs in writes its cookies to
       `{run:dir}/cookies.txt` in curl's `-c` format, and Lingtai loads them into
