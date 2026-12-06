@@ -101,14 +101,15 @@ supplies it as **seeds** (§12).
    - **`reset` and `clean` keep cases apart.** `reset` runs before every case but
      the first and returns the data to what `setup` left, without restarting
      `start`; with no `reset`, the whole environment is stopped, `{run:dir}`
-     removed, and `setup` and `start` run again between cases. `clean` runs once
+     removed, and `setup` and `start` run again between cases. A `reset` that fails falls
+     back to that restart for the case, and the log says so. `clean` runs once
      after `start` is stopped, on a failure too, and removes what lies outside
      `{run:dir}` (a database `setup` created); a `clean` that fails is written to
      the log and changes no verdict. So every case starts from clean data.
    - The conductor starts and stops an environment, never an agent, and an
      environment holds only one-off values, never a real secret. The processes
      see `PATH HOME TMPDIR LANG USER LOGNAME` and the declared `env`.
-   - **An environment failure** is `setup` or `reset` failing, `start` exiting,
+   - **An environment failure** is `setup` failing, a restart failing, `start` exiting,
      a `ready` not answering, a fixed port held, or the cases not parsing. It goes
      to a person and buys no fix round (0108 §18).
 
