@@ -268,7 +268,7 @@ verify:
 
 ## 八、流水线里怎么走
 
-1. **design**：验收 agent 只拿到票正文、`e2e/example.md` 和 `e2e/env/seed/` 的函数清单，**不看实现**，写出 `e2e/tickets/<票号>.md`，单独提交一次。它不用跑浏览器：页面可能还不存在，脚本里也没有选择器。
+1. **design**：和设计 agent **并行**（§十三 第 3 步）。验收 agent 只拿到票正文、`e2e/example.md` 和 `e2e/env/seed/` 的函数清单，**不看实现**，写出 `e2e/tickets/<票号>.md`，单独提交一次。它不用跑浏览器：页面可能还不存在，脚本里也没有选择器。
 2. **implement**：实现 agent 看得到脚本，但**不能改它**。implement 的 diff 碰到这个文件就拒绝。
 3. **build**：lint、typecheck、单元测试都绿了，才起环境跑验收。
    - 绿 → 进 review。
@@ -607,7 +607,15 @@ params:
 | 做什么 | 按固定规则：人贴的标签优先；`bug` 或没有 `## Use cases` → `brief`；否则 `spec`（`labels.ts:104-121`） |
 | 产出 | 标签 `lingtai:spec`。`spec` 的意思是：验收红了、修复轮用完，就停下等人，不落地 |
 
-### 第 3 步：design，两个 agent 依次跑
+### 第 3 步：design，两个 agent 并行跑【0.17 新：现在是依次跑】
+
+两个 agent 互不依赖：验收 agent 只看票正文，不看设计稿，所以不用等设计 agent。**一起开始，两个都完成了 design 才算完**，省下一个 agent 的时间。
+
+- **现在的代码是依次跑的**：一个 step 里的动作按顺序一个一个执行（`conduct.ts` 按 `recipe.steps` 的顺序走）。并行要改执行器，0.17 要开一张票。
+- **能并行的前提已经有了**：两个 agent 都只**回答**，不在工作树里写文件、不提交（验收 agent 的提示词写明 *do not edit a file … do not commit*，`acceptance-action.ts:142-144`）；提交由 Lingtai 在两个都答完以后按顺序做：先设计稿，再脚本。所以并行不会在同一个工作树里打架。
+- **一个失败了**：另一个照样跑完，结果保留；design 这一步算失败，按现在的规则走（重做 design 时两个都重跑）。
+- **花费和并发**：同时多一个 agent 在跑，`runtime.concurrency` 不变（它数的是 attempt，不是 agent）。
+
 
 **3a. 设计 agent（"shape it"）【已有】**
 
@@ -748,8 +756,9 @@ build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（de
 票 #42（Use cases）
   │ admit：贴 spec
   ▼
-design ─ 设计 agent ──────────→ doc/design/42.md
-       └ 验收 agent ─ 读 SEED.md 开头 → e2e/tickets/42.md（given: 写好 seed 名和提示词）
+design ┬ 设计 agent ──────────→ doc/design/42.md          ┐ 并行，
+       └ 验收 agent ─ 读 SEED.md 开头 → e2e/tickets/42.md ┘ 都完成才往下
+                     （given: 写好 seed 名和提示词）
   ▼
 implement（改不了脚本和 seed）──→ 代码提交
   ▼
