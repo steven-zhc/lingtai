@@ -85,26 +85,34 @@ or a board with its stuck work removed, would contradict the pitch.
     catch. The root `.node-version` (`26`) lets a provider's build run the `.ts`
     scripts directly.
 13. **The docs are a book, and a reader goes through it in order.** The reading
-    path is twelve chapters in four parts; a reader who goes page by page learns
+    path is ten chapters in four parts; a reader who goes page by page learns
     every feature they need, simple to deep, without jumping.
 
     | Part                  | #   | Chapter                                                                        | File                 |
     | --------------------- | --- | ------------------------------------------------------------------------------ | -------------------- |
-    | Get started           | 1   | Land your first ticket — local, every default, about ten minutes              | `tutorial.md`        |
+    | Get started           | 1   | Land your first ticket — two questions choose one of four ways, about ten minutes | `tutorial/index.md` |
     |                       | 2   | The second day on your fork — more tickets, CI waits, check again, a review that asks for a change, back to the draft | `team.md` |
-    |                       | 3   | Without GitHub — a local checkout, `lingtai ticket new`, `lingtai-base`, merged by hand | `local.md` |
-    | Understand it         | 4   | How an attempt goes — the ten steps, why a card stops where it does          | `concepts.md`        |
-    |                       | 5   | The board — what each column means, the PR view, the keys                     | `board.md`           |
-    | Every day             | 6   | Writing a ticket an agent can work                                             | `tickets.md`         |
-    |                       | 7   | When something fails                                                           | `when-it-fails.md`   |
-    | Fit it to your project | 8  | The recipe                                                                     | `recipe.md`          |
-    |                       | 9   | Checks, review and spend                                                       | `checks-and-spend.md` |
-    |                       | 10  | The sandbox and what an agent can reach                                        | `safety.md`          |
-    |                       | 11  | Solo mode — when to pick it, where work lands, how to switch                   | `solo.md`            |
-    |                       | 12  | Setting up the agents — install, sign in, the sandbox token and where each may be named | `agents.md` |
+    | Understand it         | 3   | How an attempt goes — the ten steps, why a card stops where it does          | `concepts.md`        |
+    |                       | 4   | The board — what each column means, the PR view, the keys                     | `board.md`           |
+    | Every day             | 5   | Writing a ticket an agent can work                                             | `tickets.md`         |
+    |                       | 6   | When something fails                                                           | `when-it-fails.md`   |
+    | Fit it to your project | 7  | The recipe                                                                     | `recipe.md`          |
+    |                       | 8   | Checks, review and spend                                                       | `checks-and-spend.md` |
+    |                       | 9   | The sandbox and what an agent can reach                                        | `safety.md`          |
+    |                       | 10  | Setting up the agents — install, sign in, the sandbox token and where each may be named | `agents.md` |
 
-    Chapters 1 and 2 use Chapter Garden's fork on GitHub, in one home; chapter 3
-    is the same project with no GitHub, on a local checkout.
+    Chapter 1 is an overview and four ways under it, one page each, with no
+    number of their own: GitHub or local, team or solo
+    (`tutorial/github-team.md`, `github-solo.md`, `local-team.md`,
+    `local-solo.md`). The overview asks where the code is and whether anybody
+    else works in it, and the reader follows one way only. Each way is the same
+    example, a new chapter for a Chapter Garden story, and stands alone. Chapter
+    2 continues the GitHub + Team way's fork.
+
+    Before chapter 1, and before `install.md`, `fit.md` answers whether to
+    use Lingtai at all: when an agent on its own is the better tool, when
+    Lingtai earns its place, and how the two are used together. It has no
+    number, so the book stays ten chapters.
 14. **A chapter is 600–800 words and never more than 800**, counted as `wc -w`
     over the file with fenced code blocks removed. A chapter answers one
     question, and its first screen gives the answer. A shorter chapter is fine
@@ -128,7 +136,7 @@ or a board with its stuck work removed, would contradict the pitch.
     `reference.md`, `design.md`, `roadmap.md`, `why.md`, `from-symphony.md` —
     stay in `doc/` and stay published under §6, but no chapter sends a newcomer
     to them. A chapter that takes over one of them (`tickets.md` from
-    `guide.md`, chapter 3 from `tutorial-more.md`) says so in its own ticket.
+    `guide.md`, a chapter from `tutorial-more.md`) says so in its own ticket.
 20. **The slogan and the front page's hero intro are not chapters and are not
     edited under this rule.**
 21. **A flow is drawn and a board page is shown, as a figure.** A chapter uses
@@ -164,7 +172,7 @@ or a board with its stuck work removed, would contradict the pitch.
       goes to the same page in the other language and remembers the choice;
       nothing redirects on the browser's language, so a first visit is English.
     - **A translation is a file in `doc/zh/`** at its English file's path —
-      `doc/zh/tutorial.md`, `doc/zh/plugins/agent.md` — so §5 holds. It names
+      `doc/zh/tutorial/index.md`, `doc/zh/plugins/agent.md` — so §5 holds. It names
       the git blob of the English file it was translated from, and it never
       carries a fact the English page lacks.
     - **English changes first and never waits for a translation.** A Chinese

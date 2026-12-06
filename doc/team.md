@@ -9,33 +9,20 @@ a change.
 
 ## Why team
 
+<!-- site: callout -->
 Your tickets land on your own branch, `<you>/<machine>`, and `main` moves only
-through a PR you chose to submit. Nobody has to watch each landing, and one bad
-ticket is one `git revert` in the PR rather than a hole in `main`. A team
-project is the default for every new project, even for one person, because the
-review you would want from a colleague is the review of one PR.
+through a PR you chose to submit, so **one bad ticket is one `git revert` in the
+PR rather than a hole in `main`**.
 
-![A ticket's attempt lands on your branch with nobody asked; lingtai pr submit freezes it as <you>/<machine>-pr-<sha7>, and only a person's merge commit moves main.](img/team-flow.svg)
+![Each ticket's attempt is a branch agent/<n> cut from your branch <you>/<machine> and merged back with nobody asked; lingtai pr submit freezes your branch as <you>/<machine>-pr-<sha7>; a person merging that PR is the only way main moves, and main is then merged back into your branch once.](img/team-flow.svg)
 
 [Open the diagram at full size](img/team-flow.svg).
 
-## More tickets
-
-Pick two other stories from the bookshelf, so the two changes touch different
-files, and open one issue for each. Run each once: another run is another
-ticket and another paid attempt, an implement agent and a review agent.
-
-```sh
-gh issue create -R <you>/chapter-garden --label feature --assignee @me \
-  --title "Add the next chapter to <first story>" \
-  --body "Find the latest chapter of this story and write one new chapter that continues it. Follow the story's existing language, chapter numbering, and Markdown layout. Keep earlier chapters unchanged."
-```
-
-Repeat it for the second story. Keep `lingtai start` running and watch
-`lingtai board` until both cards are **Landed**. If two tickets do change the
-same file, an agent resolves the conflict; chapter 7 has the details.
-
 ## The Next PR
+
+Every ticket that lands on `<you>/<machine>` goes into the next PR. Open two
+more issues as in chapter 1, for two different stories so the changes do not
+touch the same file, and once both are **Landed**:
 
 ```sh
 lingtai pr
@@ -49,6 +36,10 @@ The draft is the project's next PR, not yet submitted. It holds everything
 landed on your branch since the last PR was frozen. Submit it as in chapter 1,
 with `lingtai pr submit`; a submit with nothing landed is refused, and a
 refused submit returns the PR to the draft.
+
+From the submit on, four parties take turns; the sections below go through each turn.
+
+![You submit; Lingtai pushes the PR branch and opens a draft PR; GitHub's CI runs the checks, and when they fail you rerun the job on GitHub and choose Check again; once they pass Lingtai adds the summary and marks it ready; a reviewer who wants a change tells you, you open a pr-fix issue on GitHub, Lingtai takes it, and an agent pushes the fix as a new commit; the reviewer merges it; Lingtai closes the tickets and merges main into your branch.](img/pr-flow.svg)
 
 ## CI waits
 
@@ -98,13 +89,12 @@ step runs.
 
 ## Merge
 
-Merge the PR on GitHub with a merge commit, never a squash. Lingtai marks a PR
-Merged when GitHub reports it merged, so a squash-only repository still
-completes; a merge commit keeps your branch's history in `main`. The
-conductor then closes the PR's tickets and catches your branch up with `main`.
-Each new ticket from here is one more paid attempt, and each submit one more
-paid summary, so the cost follows the tickets you open.
+Merge the PR on GitHub as your repository allows. Lingtai marks it Merged when
+GitHub reports it merged, then closes the PR's tickets and catches your branch
+up with `main`.
 
 ## Next
 
-Next: [Without GitHub](local.md) — the same day on a checkout on your machine.
+[Writing a ticket](tickets.md): how to turn a task into tickets an agent can
+land. The same day on a checkout without GitHub is in
+[Without GitHub](tutorial/local-team.md).

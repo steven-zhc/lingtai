@@ -6,14 +6,18 @@ A recipe decides what must pass before review, which model reviews, and what a r
 
 ## What goes at `build:`
 
-A check runs once per attempt, not once per ticket, so its cost is its runtime multiplied by how often your tickets fail it. Keep the checks that refuse.
+<!-- site: callout -->
+A check runs once per attempt, not once per ticket, so its cost is its runtime multiplied by how often your tickets fail it. **Keep the checks that refuse.**
 
-- Put what makes the worktree usable at `prepared`, the cheapest place to fail. Install dependencies there.
-- Put the checks you would not merge without at `build`, and nothing else. `build` refuses, and a refusal buys the agent a round to fix it.
-- Keep the AI review at `review`. It is the one check that costs agent money.
-- A red check runs twice. A red that turns green on the rerun, whose failing tests are not in your diff and have failed on the base before, does not stop the attempt. It is filed as a minor finding.
-- Add a new check only on a green base, or every ticket queues behind it.
-- For every check, make it fail once on purpose and watch the attempt refuse.
+<!-- site: cards -->
+- **Put what makes the worktree usable at `prepared`**, the cheapest place to fail. Install dependencies there.
+- **Put the checks you would not merge without at `build`**, and nothing else. `build` refuses, and a refusal buys the agent a round to fix it.
+- **Keep the AI review at `review`.** It and `verify:` are the checks that cost model money.
+- **A red `run:` check at `build`, `proposed` or `merge` runs once more at once**; an agent is never rerun. A red that turns green on the rerun, whose failing tests are not in your diff and have failed on the base before, does not stop the attempt. It is filed as a minor finding.
+- **Add a new check only on a green base**, or every ticket queues behind it.
+- **For every check, make it fail once on purpose** and watch the attempt refuse.
+
+A [`verify:`](plugins/verify.md), written last at `build`, runs the ticket's acceptance script: a model carries out each use case's steps in an environment the recipe declares, and every model call is recorded as spend. Green passes, red buys a fix round, and an environment that does not work goes to a person with no round. It runs outside the sandbox, so a recipe with `sandbox.required: true` that names one is refused.
 
 To stop for a person, declare a [`human:`](plugins/human.md) or [`watch:`](plugins/watch.md) at `proposed:`, never at `merge:`. A [`run:`](plugins/run.md) written at a step that is redone whole must be safe to run twice. Every key and where it may be written is in [Plugins](plugins/index.md).
 
@@ -26,7 +30,7 @@ A recipe names an agent and a model per action, not once. `agent:` and `model:` 
 - Write the review prompt yourself, from your own repository's history. The generic checklist is already built in. What a review agent lacks is what your codebase keeps getting wrong.
 - Check that every runtime a role names is installed and signed in before the first attempt. [Requirements](requirements.md#accounts-you-must-sign-in-to) lists each sign-in.
 
-GitHub Copilot and Antigravity can be named at `implement` and nowhere else, and neither reports a cost. For spend that means `runtime.limits.run.usd` never stops a run on Copilot, and the day's ceiling cannot see it. [Where each agent may be named](reference.md#where-each-agent-may-be-named) has the rest.
+GitHub Copilot can be named at `implement` and at `discuss.agent`; Antigravity only at `implement`. Neither reports a cost, so `runtime.limits.run.usd` never stops a run on either. The day's ceiling cannot see a Copilot run, and counts an Antigravity run only when the rate card has a row for its model. [Where each agent may be named](reference.md#where-each-agent-may-be-named) has the rest.
 
 ## What a run and a day may spend
 
@@ -42,10 +46,7 @@ The ceiling counts what runs reported plus rate-card estimates for the runs that
 
 ## Where you see what was spent
 
-- **The footer** on every page that reads the log shows today's spend as two figures against the ceiling, reported and estimated, never summed into one.
-- **The bar** turns today's spend to the fail colour once it passes 80 % of the ceiling.
-- **A banner** under the bar says when the day's ceiling, a person's pause or a runtime's usage limit has stopped work.
-- **`/spend`** is one click from the footer, with spend and the pass limits in full.
+The footer of every page that reads the log shows today's spend against the ceiling as two figures, reported and estimated, and `/report` has what each ticket cost; [the board](board.md#the-bar-and-the-footer) says where else spend appears.
 
 ## Next
 

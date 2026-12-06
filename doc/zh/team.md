@@ -1,6 +1,6 @@
 ---
 source: doc/team.md
-blob: a9dc957f9924f4e3f627b1177d3f00090bfe77fc
+blob: f8f9b95267134bbefb03c49722a390c5cdc36158
 ---
 
 # Team 模式
@@ -11,25 +11,16 @@ blob: a9dc957f9924f4e3f627b1177d3f00090bfe77fc
 
 ## 为什么用 team
 
-你的票落地到你自己的分支 `<you>/<machine>`,而 `main` 只通过你选择提交的 PR 才会移动。没有人需要盯着每一次落地,一张有问题的票只是 PR 里的一次 `git revert`,而不是 `main` 上的一个窟窿。每个新项目默认都是 team 项目,即使只有一个人,因为你希望同事做的评审,就是对一个 PR 的评审。
+<!-- site: callout -->
+你的票落地到你自己的分支 `<you>/<machine>`,而 `main` 只通过你选择提交的 PR 才会移动,所以**一张有问题的票只是 PR 里的一次 `git revert`,而不是 `main` 上的一个窟窿**。
 
-![一张票的尝试在没人被询问的情况下落地到你的分支;lingtai pr submit 把它冻结为 <you>/<machine>-pr-<sha7>,只有人的合并提交才会移动 main。](img/team-flow.svg)
+![每张票的尝试是从你的分支 <you>/<machine> 切出的 agent/<n>,不问任何人就合并回去;lingtai pr submit 把你的分支冻结为 <you>/<machine>-pr-<sha7>;只有人合并这个 PR 才会移动 main,之后 main 会被合并回你的分支一次。](img/team-flow.svg)
 
 [查看图的完整尺寸](img/team-flow.svg)。
 
-## 更多的票
-
-从书架上再挑两个故事,让两处改动涉及不同的文件,并为每个故事开一个 issue。每个只运行一次:再运行一次就是再一张票,再一次付费的尝试,即一个实现智能体和一个评审智能体。
-
-```sh
-gh issue create -R <you>/chapter-garden --label feature --assignee @me \
-  --title "Add the next chapter to <first story>" \
-  --body "Find the latest chapter of this story and write one new chapter that continues it. Follow the story's existing language, chapter numbering, and Markdown layout. Keep earlier chapters unchanged."
-```
-
-对第二个故事重复一遍。让 `lingtai start` 保持运行,并观察 `lingtai board`,直到两张卡片都进入 **Landed**。如果两张票确实改了同一个文件,会由智能体来解决冲突;第 7 章有详细说明。
-
 ## 下一个 PR
+
+每张落到 `<you>/<machine>` 上的票,都会进下一个 PR。照第 1 章再开两个 issue(挑两个不同的故事,免得改到同一个文件),两张都 **Landed** 之后:
 
 ```sh
 lingtai pr
@@ -40,6 +31,10 @@ Next PR: 2 ticket(s) landed on <you>/<machine>
 ```
 
 草稿是项目的下一个 PR,尚未提交。它包含自上一个 PR 冻结以来落地到你分支上的全部内容。像第 1 章那样用 `lingtai pr submit` 提交它;没有任何落地时提交会被拒绝,而被拒绝的提交会让 PR 回到草稿。
+
+从提交开始,四方轮流出手;下面几节逐一讲每一步。
+
+![你提交;Lingtai 推送 PR 分支并开草稿 PR;GitHub 的 CI 跑检查,失败时你在 GitHub 重跑再选 Check again;通过后 Lingtai 写好摘要并标为 ready;评审者要改动时告诉你,你在 GitHub 开一张 pr-fix issue,Lingtai 领走它,智能体把修复作为新提交推上去;评审者合并;Lingtai 关票并把 main 合回你的分支。](img/pr-flow-zh.svg)
 
 ## CI 等待
 
@@ -71,8 +66,8 @@ lingtai pr back
 
 ## 合并
 
-在 GitHub 上用合并提交来合并这个 PR,绝不要压缩。GitHub 报告 PR 已合并时,Lingtai 就把它标记为 Merged,所以只允许压缩合并的仓库仍然能走完;合并提交则把你分支的历史保留在 `main` 里。随后指挥器会关闭该 PR 的票,并让你的分支追上 `main`。从这里起,每一张新票是又一次付费的尝试,每一次提交是又一份付费的摘要,所以花费跟着你开的票走。
+按你仓库允许的方式在 GitHub 上合并这个 PR。GitHub 报告 PR 已合并时,Lingtai 就把它标记为 Merged,随后关闭该 PR 的票,并让你的分支追上 `main`。
 
 ## 下一章
 
-下一章:[不用 GitHub](local.md)——同样的一天,在你机器上的一个检出里。
+[写一张票](tickets.md):怎样把一个任务写成智能体能落地的票。同样的一天放在一个不用 GitHub 的检出里,见[不用 GitHub](tutorial/local-team.md)。

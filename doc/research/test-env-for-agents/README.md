@@ -1,6 +1,6 @@
 # 测试环境对开发 agent 有没有帮助
 
-**开始于** 2026-12-01 · **状态** 讨论中；第二种的做法已定（conductor 提供测试服务），协议待讨论；还没有开始对照实验。
+**开始于** 2026-12-01 · **状态** 讨论中；第二种的做法和协议的规则已定（2026-12-03），写进 ADR 0133；还没有开始对照实验。
 
 这个目录放这一个研究主题的全部材料：问题、文献、实验设计、每次实验的记录和原始数据。以后写论文时，从这里取。
 
@@ -35,9 +35,9 @@ agent 不在沙箱里开浏览器。**agent 向 conductor 发测试请求，cond
 - **更快**：浏览器在 host 上正常多进程运行，不受任何拦截。
 - **和第一种是同一套东西**：conductor 本来就要为 `build` 起环境、跑脚本（ADR 0132），这个服务只是让 agent 在写代码时也能调用它。
 
-[023](023-a-sandboxed-agent-reaches-one-port.md) 量出来的"经代理只放行一个端口"保留为备选，不采用。
+[023](../../experiments/023-a-sandboxed-agent-reaches-one-port.md) 量出来的"经代理只放行一个端口"保留为备选，不采用。
 
-### 协议草图（待讨论）
+### 协议草图
 
 **通道**：沿用 agent 已经在用的 hook socket。`lingtai-hook` 在沙箱里连 unix socket，写一行、读一行（`packages/hook/src/lingtai-hook.ts:55-70`）；沙箱专门放行这个目录（`packages/sandbox/src/policy.ts:101-102`、`:187`），而且这个目录对 agent 只读（`:156`）。agent 这边是一条命令（比如 `lingtai-try`），或者一个 MCP 工具，替它发请求。
 
@@ -58,13 +58,20 @@ agent 不在沙箱里开浏览器。**agent 向 conductor 发测试请求，cond
 | `screenshots` | 每步截图的路径，放在 agent 读得到的地方（工作树外、沙箱允许读的目录） |
 | `spentUsd` | 这次请求花了多少 |
 
-### 要先定下来的问题
+### 已定的规则（2026-12-03）
 
-- **agent 能不能看到验收脚本？** 默认不能：请求里只能放 agent 自己写的脚本，conductor 不会替它跑隐藏的验收脚本。否则它就是对着考题写代码（这本身是实验的丙组，要单独开）。
-- **环境用哪份代码？** agent 还没 commit 的改动也要能测，所以环境要从工作树起，不是从最后一次 commit 起。`fresh` 的重启要多久，决定 agent 能问得多频繁。
-- **限额**：每次 attempt 最多问几次、最多花多少，超了就拒绝。花费记成 `RunSpent`。
-- **并发**：同一个 attempt 同一时间只跑一个请求，其余排队或拒绝。
-- **一个请求最长跑多久**，超时算 `broken`。
+- **谁能看到验收脚本，按角色分。** 写脚本的 agent（`design`）能看；跑验收的一方（`build` 时的 conductor 和运行器）能看；实现的 agent **看不到**，请求里只能放它自己写的脚本，conductor 不替它跑验收脚本；review 的 agent 看不看都可以。先这样跑，看测试能不能收敛；收不敛，再考虑让实现的 agent 只读。
+- **环境用工作树起**，包括还没 commit 的改动。环境要多久起来因项目而异，不写死。
+- **按健康检查，不按时间间隔。** 环境的健康检查通过之后才跑请求；没通过时请求等着，等的时间算在"环境起来最多等多久"里。
+- **限额都在 recipe 里，有默认值，用户可改**：
+
+  | 项 | 默认 |
+  |---|---|
+  | 每个 attempt 最多试跑几次 | 10 次，超了拒绝 |
+  | 每个 attempt 试跑最多花多少 | $2，超了拒绝；花费记成 `RunSpent` |
+  | 同时跑几个 | 1，其余排队 |
+  | 一次请求最长跑多久 | 5 分钟，超时算没通过 |
+  | 环境起来最多等多久 | 3 分钟 |
 
 ## 已有的研究（2026-12-01 检索）
 
@@ -105,7 +112,7 @@ Lingtai 有现成的条件：每张票的轮数和花费都在事件日志里，
 
 ## 实验计划
 
-1. **技术前提**：沙箱能不能只对测试环境开放，浏览器能不能在沙箱里起来。**已完成，见 [023](023-a-sandboxed-agent-reaches-one-port.md)**：通过 srt 自己的代理，`localhost:<端口>` 只放行那一个端口；Chromium 用 `--single-process` 能起来。之后决定改走 conductor 测试服务，023 作为备选保留。
+1. **技术前提**：沙箱能不能只对测试环境开放，浏览器能不能在沙箱里起来。**已完成，见 [023](../../experiments/023-a-sandboxed-agent-reaches-one-port.md)**：通过 srt 自己的代理，`localhost:<端口>` 只放行那一个端口；Chromium 用 `--single-process` 能起来。之后决定改走 conductor 测试服务，023 作为备选保留。
 2. **测试服务**：定协议，做出 conductor 这一侧的服务和 agent 这一侧的命令。依赖第一种（`build` 里的验收）先做好，因为起环境、跑脚本是同一套代码。
 3. **试点**：挑 10 张左右已经落地的前端票，从各自原来的 base 重跑，同一张票两组都跑（配对设计）：
    - 甲组：开发 agent 不能访问环境（现状）；
@@ -127,5 +134,5 @@ Lingtai 有现成的条件：每张票的轮数和花费都在事件日志里，
 | 文件 | 内容 |
 |---|---|
 | `README.md` | 本页：问题、文献、计划 |
-| [`023-a-sandboxed-agent-reaches-one-port.md`](023-a-sandboxed-agent-reaches-one-port.md) | 实验 023 的记录 |
+| [`023-a-sandboxed-agent-reaches-one-port.md`](../../experiments/023-a-sandboxed-agent-reaches-one-port.md) | 实验 023 的记录 |
 | `023/` | 023 的脚本（`probe.ts`、`browser.mjs`）和原始结果（`results/`） |

@@ -1,32 +1,73 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 320" role="img" aria-labelledby="title description">
-<title id="title">A ticket lands on your branch, and main moves only through a PR</title>
-<desc id="description">A ticket's attempt lands on your branch, with nobody asked; lingtai pr submit freezes it as &lt;you&gt;/&lt;machine&gt;-pr-&lt;sha7&gt;, and only a person's merge commit moves main. Everything landed since the last PR is the draft, and the tickets close when the PR merges.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 438" role="img" aria-labelledby="title description">
+<title id="title">How the branches meet in a team project</title>
+<desc id="description">Each ticket's attempt is a branch agent/&lt;n&gt; cut from your branch &lt;you&gt;/&lt;machine&gt;, and lands back on it with a merge commit, with nobody asked. lingtai pr submit freezes your branch's tip and pushes it as &lt;you&gt;/&lt;machine&gt;-pr-&lt;sha7&gt;; work keeps landing on your branch meanwhile. A person merging that PR is the only way main moves, and main is then merged back into your branch once.</desc>
 <style>
-:root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--accf:rgba(11,106,112,.14)}
-@media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--accf:rgba(84,198,204,.16)}}
+:root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--accf:rgba(11,106,112,.14);--bg:#fff}
+@media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--accf:rgba(84,198,204,.16);--bg:#0f181c}}
 text{font:13px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--fg)}
-.title{font-size:15px;font-weight:700}.step{font-size:10.5px;fill:var(--mute)}.name{font-size:13px;font-weight:600}.note{font-size:12px;fill:var(--mute)}.acct{fill:var(--acc);font-size:12px;font-weight:600}
-.box{fill:var(--fill);stroke:var(--line);stroke-width:1.2}.accent{fill:var(--accf);stroke:var(--acc);stroke-width:1.5}.lane{fill:none;stroke:var(--line);stroke-width:1;stroke-dasharray:5 4}
-.arrow{fill:none;stroke:var(--line);stroke-width:1.5;marker-end:url(#arrow)}.back{fill:none;stroke:var(--acc);stroke-width:1.8;marker-end:url(#arrow)}
+.lane-name{font-size:12.5px;font-weight:600}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.note{font-size:12px;fill:var(--mute)}.badge-t{font-size:10.5px;font-weight:700;fill:var(--bg);text-anchor:middle}
+.guide{stroke:var(--line);stroke-width:1;stroke-dasharray:2 5;opacity:.6}
+.br{fill:none;stroke:var(--line);stroke-width:2}.main{fill:none;stroke:var(--acc);stroke-width:2.6}.pr{fill:none;stroke:var(--acc);stroke-width:2;stroke-dasharray:6 4}
+.c{fill:var(--bg);stroke:var(--line);stroke-width:2}.m{fill:var(--line)}.ma{fill:var(--acc)}.badge{fill:var(--acc)}
+.arrow{fill:none;stroke:var(--line);stroke-width:2;marker-end:url(#arrow)}.arrow-a{fill:none;stroke:var(--acc);stroke-width:2;marker-end:url(#arrow)}
 </style>
-<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
-<rect class="lane" x="10" y="8" width="844" height="162" rx="8"/>
-<text class="title" x="26" y="30">&lt;you&gt;/&lt;machine&gt; · your branch</text>
-<rect class="box" x="26" y="44" width="140" height="52" rx="6"/><text class="step" x="34" y="60">1</text><text class="name" x="34" y="80">Ticket</text>
-<rect class="box" x="194" y="44" width="140" height="52" rx="6"/><text class="step" x="202" y="60">2</text><text class="name" x="202" y="80">Attempt</text>
-<rect class="box" x="362" y="44" width="140" height="52" rx="6"/><text class="step" x="370" y="60">3</text><text class="name" x="370" y="80">Lands on your branch</text>
-<rect class="box" x="530" y="44" width="140" height="52" rx="6"/><text class="step" x="538" y="60">4</text><text class="name" x="538" y="80">Draft</text>
-<rect class="box" x="698" y="44" width="152" height="52" rx="6"/><text class="step" x="706" y="60">5</text><text class="name" x="706" y="80">lingtai pr submit</text>
-<path class="arrow" d="M166 70H192"/><path class="arrow" d="M334 70H360"/><path class="arrow" d="M502 70H528"/><path class="arrow" d="M670 70H696"/>
-<text class="note" x="34" y="116">A local ticket, or an</text><text class="note" x="34" y="132">issue assigned to you</text>
-<text class="note" x="202" y="116">An agent writes it;</text><text class="note" x="202" y="132">checks and review pass</text>
-<text class="note" x="370" y="116">Nobody asked.</text><text class="note" x="370" y="132">Tickets stay open.</text>
-<text class="note" x="538" y="116">Everything landed</text><text class="note" x="538" y="132">since the last PR</text>
-<text class="note" x="698" y="116">Freezes one commit,</text><text class="note" x="698" y="132">pushes it to</text><text class="note" x="698" y="148">&lt;you&gt;/&lt;machine&gt;-pr-&lt;sha7&gt;</text>
-<path class="back" d="M842 96V208"/>
-<rect class="lane" x="10" y="190" width="844" height="112" rx="8"/>
-<text class="title" x="26" y="212">main</text>
-<rect class="accent" x="530" y="226" width="312" height="60" rx="6"/><text class="step" x="540" y="242">6</text>
-<text class="acct" x="540" y="259">A person merges &lt;you&gt;/&lt;machine&gt;-pr-&lt;sha7&gt;</text>
-<text class="note" x="540" y="277">Merge commit · tickets close</text>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
+
+<!-- lane names and guides -->
+<text class="lane-name" x="16" y="54">main</text>
+<text class="mono" x="16" y="124">&lt;you&gt;/&lt;machine&gt;-pr-&lt;sha7&gt;</text>
+<text class="lane-name" x="16" y="194">&lt;you&gt;/&lt;machine&gt;</text><text class="note" x="16" y="210">your branch</text>
+<text class="mono" x="16" y="264">agent/&lt;n&gt;</text><text class="note" x="16" y="280">one per ticket</text>
+<path class="guide" d="M210 50H850M210 120H850M210 190H850M210 260H850"/>
+
+<!-- main -->
+<path class="main" d="M210 50H846"/>
+<circle class="c" cx="210" cy="50" r="5"/>
+<!-- your branch starts at main -->
+<path class="br" d="M210 50C240 50 230 190 260 190H846"/>
+<!-- agent/1 -->
+<path class="br" d="M270 190C285 190 280 260 295 260H335C350 260 345 190 360 190"/>
+<circle class="c" cx="305" cy="260" r="4.5"/><circle class="c" cx="330" cy="260" r="4.5"/>
+<text class="note" x="300" y="284">#1</text>
+<!-- agent/2 -->
+<path class="br" d="M375 190C390 190 385 260 400 260H445C460 260 455 190 470 190"/>
+<circle class="c" cx="410" cy="260" r="4.5"/><circle class="c" cx="440" cy="260" r="4.5"/>
+<text class="note" x="405" y="284">#2</text>
+<!-- agent/3, after the freeze -->
+<path class="br" d="M480 190C495 190 490 260 505 260H555C570 260 565 190 580 190"/>
+<circle class="c" cx="520" cy="260" r="4.5"/><circle class="c" cx="550" cy="260" r="4.5"/>
+<text class="note" x="515" y="284">#3</text>
+<!-- landings on your branch -->
+<circle class="m" cx="360" cy="190" r="6"/><circle class="m" cx="470" cy="190" r="6"/><circle class="m" cx="580" cy="190" r="6"/>
+<!-- freeze and PR branch -->
+<path class="pr" d="M470 190C495 190 490 120 515 120H530"/>
+<circle class="c" cx="535" cy="120" r="5.5" style="stroke:var(--acc)"/>
+<!-- the PR merges into main -->
+<path class="arrow-a" d="M541 120C590 120 600 50 642 50"/>
+<circle class="ma" cx="650" cy="50" r="7"/>
+<!-- main merged back into your branch, once -->
+<path class="arrow" d="M656 54C690 70 690 190 712 190"/>
+<circle class="m" cx="720" cy="190" r="6"/>
+<!-- branch ends -->
+<path class="arrow-a" d="M800 50H850"/><path class="arrow" d="M800 190H850"/>
+
+<!-- badges -->
+<circle class="badge" cx="360" cy="168" r="9"/><text class="badge-t" x="360" y="172">1</text>
+<circle class="badge" cx="535" cy="98" r="9"/><text class="badge-t" x="535" y="102">2</text>
+<circle class="badge" cx="580" cy="168" r="9"/><text class="badge-t" x="580" y="172">3</text>
+<circle class="badge" cx="650" cy="28" r="9"/><text class="badge-t" x="650" y="32">4</text>
+<circle class="badge" cx="720" cy="168" r="9"/><text class="badge-t" x="720" y="172">5</text>
+
+<!-- legend -->
+<circle class="badge" cx="25" cy="322" r="9"/><text class="badge-t" x="25" y="326">1</text>
+<text x="42" y="326">Each attempt lands on your branch as a merge commit. Nobody is asked.</text>
+<circle class="badge" cx="25" cy="346" r="9"/><text class="badge-t" x="25" y="350">2</text>
+<text x="42" y="350"><tspan class="mono">lingtai pr submit</tspan> freezes your branch's tip and pushes it as <tspan class="mono">&lt;you&gt;/&lt;machine&gt;-pr-&lt;sha7&gt;</tspan>.</text>
+<circle class="badge" cx="25" cy="370" r="9"/><text class="badge-t" x="25" y="374">3</text>
+<text x="42" y="374">Tickets keep landing meanwhile; they are the next PR's draft.</text>
+<circle class="badge" cx="25" cy="394" r="9"/><text class="badge-t" x="25" y="398">4</text>
+<text x="42" y="398">A person merges the PR: the only way main moves.</text>
+<circle class="badge" cx="25" cy="418" r="9"/><text class="badge-t" x="25" y="422">5</text>
+<text x="42" y="422">main is merged back into your branch, once.</text>
 </svg>

@@ -26,6 +26,8 @@ export const INSTALL_URL = `${SITE_URL}/install.sh`
  */
 /** The public docs, in the order the Docs menu lists them. A rule is drawn after `rule`. Words are `menu_<slug>` and `menu_<slug>_note` in the dictionaries. */
 export const DOCS_MENU: { slug: string; label: string; note?: string; rule?: boolean }[] = [
+  { slug: 'fit', label: "Who it's for", note: 'Lingtai, or an agent on its own' },
+  { slug: 'install', label: 'Install', note: 'Five minutes, before the tutorial' },
   { slug: 'tutorial', label: 'Tutorial', note: 'One ticket, start to finish' },
   { slug: 'concepts', label: 'Concepts', note: 'The steps of an attempt' },
   { slug: 'requirements', label: 'Requirements', note: 'What it needs' },

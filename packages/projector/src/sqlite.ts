@@ -36,6 +36,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { DatabaseSync } from 'node:sqlite'
 
 import type { TriageResult } from '@lingtai/domain/wait'
+import { isSqliteBusy } from '@lingtai/event-store/store-seen'
 import { Effect, Exit, Fiber, Semaphore } from 'effect'
 
 import type { BacklogEntry } from './backlog.ts'
@@ -77,10 +78,6 @@ function sqlite(): typeof import('node:sqlite') {
   return mod
 }
 
-/** `SQLITE_BUSY` and `SQLITE_LOCKED`: somebody else has the file for now. */
-const SQLITE_BUSY = 5
-const SQLITE_LOCKED = 6
-
 /** How long a transaction keeps trying to start before it gives up. */
 const BUSY_MS = 5_000
 
@@ -93,13 +90,6 @@ const CHECKPOINTS = `
     last_seq   integer not null,
     updated_at text not null
   )`
-
-function isBusy(err: unknown): boolean {
-  const code = (err as { errcode?: unknown }).errcode
-  if (typeof code !== 'number') return false
-  const primary = code & 0xff
-  return primary === SQLITE_BUSY || primary === SQLITE_LOCKED
-}
 
 /** A table no projector has made yet. An empty read, never a failure — `42P01`'s twin. */
 function isMissingTable(err: unknown): boolean {
@@ -519,7 +509,7 @@ export function makeSqliteProjections(db: DatabaseSync): ProjectionsPort {
           db.exec('BEGIN IMMEDIATE')
           return true
         } catch (err) {
-          if (!isBusy(err) || Date.now() >= giveUp) throw err
+          if (!isSqliteBusy(err) || Date.now() >= giveUp) throw err
           return false
         }
       })

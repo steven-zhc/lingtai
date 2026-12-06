@@ -161,11 +161,8 @@ A team project takes only the tickets assigned to that login, lands them on
 [A PR's life](team.md)
 and [a team project's PR on GitHub](github.md#a-team-projects-pr). The recipe
 refuses `take: all` or `take: unassigned` in team mode, and `branch.personal` in a
-solo one, each by name. Two things to know before you switch:
+solo one, each by name. One thing to know before you switch:
 
-- **A squash merge loses what a merge commit keeps.** Merge a PR with a merge
-  commit and one ticket the team refuses is one `git revert`. A squash still
-  counts as merged, but the tickets are no longer separate commits.
 - **Two people on one Postgres log is not supported.** One personal branch is
   one machine's.
 

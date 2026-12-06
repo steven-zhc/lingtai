@@ -9,7 +9,7 @@ them and that, measured rather than remembered.
 
 ## What a stranger does today
 
-[`tutorial.md`](../tutorial.md) opens with four prerequisites:
+[`tutorial.md`](../tutorial/index.md) opens with four prerequisites:
 
 > - **Postgres of its own.** Not a database belonging to a project you manage.
 > - **A GitHub App**, installed on the repository you want managed.

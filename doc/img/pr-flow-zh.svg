@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 822" role="img" aria-labelledby="title description">
+<title id="title">一个 PR 从提交到合并</title>
+<desc id="description">你提交;Lingtai 推送 PR 分支并开草稿 PR;GitHub 的 CI 跑检查,失败时你在 GitHub 重跑再选 Check again;通过后 Lingtai 写摘要并标为 ready;评审者要改动时告诉你,你在 GitHub 开一张 pr-fix issue(看板上有链接),Lingtai 领走它,智能体把修复作为新提交推上去;评审者合并;Lingtai 关票并把 main 合回你的分支。</desc>
+<style>
+:root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--accf:rgba(11,106,112,.14);--bg:#fff;--warn:#a5502a;--warnf:rgba(165,80,42,.07)}
+@media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--accf:rgba(84,198,204,.16);--bg:#0f181c;--warn:#e39a74;--warnf:rgba(227,154,116,.08)}}
+text{font:13px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--fg)}
+.who{font-size:14px;font-weight:600;text-anchor:middle}.sub{font-size:11.5px;fill:var(--mute);text-anchor:middle}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+.lab{text-anchor:middle}.self{text-anchor:start}
+.lab,.self{paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.life{stroke:var(--line);stroke-width:1.2;stroke-dasharray:3 5}
+.hp{fill:var(--accf);stroke:var(--acc);stroke-width:1.4}.hs{fill:var(--fill);stroke:var(--line);stroke-width:1.4}
+.m{fill:none;stroke:var(--fg);stroke-width:1.4;marker-end:url(#a)}.mp{fill:none;stroke:var(--acc);stroke-width:1.8;marker-end:url(#ap)}
+.fr{fill:var(--warnf);stroke:var(--warn);stroke-width:1.2;stroke-dasharray:5 4}.frt{font-size:11.5px;font-weight:600;fill:var(--warn)}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--fg)"/></marker><marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--acc)"/></marker></defs>
+<rect class="fr" x="24" y="262" width="852" height="100" rx="6"/>
+<text class="frt" x="34" y="278">检查失败</text>
+<rect class="fr" x="24" y="464" width="852" height="186" rx="6"/>
+<text class="frt" x="34" y="480">要求改动</text>
+<path class="life" d="M120 66V806"/>
+<path class="life" d="M340 66V806"/>
+<path class="life" d="M560 66V806"/>
+<path class="life" d="M780 66V806"/>
+<rect class="hp" x="48" y="20" width="144" height="46" rx="8"/>
+<text class="who" x="120" y="48">你</text>
+<rect class="hs" x="268" y="20" width="144" height="46" rx="8"/>
+<text class="who" x="340" y="48">Lingtai</text>
+<rect class="hs" x="488" y="20" width="144" height="46" rx="8"/>
+<text class="who" x="560" y="48">GitHub</text>
+<rect class="hp" x="708" y="20" width="144" height="46" rx="8"/>
+<text class="who" x="780" y="41">评审者</text><text class="sub" x="780" y="57">你或同事</text>
+<path class="mp" d="M124 100H336"/>
+<text class="lab mono" x="230.0" y="92">lingtai pr submit</text>
+<path class="m" d="M344 146H556"/>
+<text class="lab" x="450.0" y="138">推送 PR 分支，开草稿 PR</text>
+<path class="m" d="M560 184h34v18h-31"/>
+<text class="self" x="604" y="197">CI 在 head 上跑检查</text>
+<path class="m" d="M556 244H344"/>
+<text class="lab" x="450.0" y="236">检查结果</text>
+<path class="mp" d="M124 300H556"/>
+<text class="lab" x="340.0" y="292">在 GitHub 重跑失败的作业</text>
+<path class="mp" d="M124 342H336"/>
+<text class="lab" x="230.0" y="334">Check again（lingtai pr retry）</text>
+<path class="m" d="M344 400H556"/>
+<text class="lab" x="450.0" y="392">写好摘要，标为 ready</text>
+<path class="m" d="M564 446H776"/>
+<text class="lab" x="670.0" y="438">可以评审了</text>
+<path class="mp" d="M776 502H124"/>
+<text class="lab" x="450.0" y="494">说要改什么（Lingtai 不读评论）</text>
+<path class="mp" d="M124 544H556"/>
+<text class="lab" x="340.0" y="536">在 GitHub 开 pr-fix issue（看板上有链接）</text>
+<path class="m" d="M556 586H344"/>
+<text class="lab" x="450.0" y="578">领走这张票</text>
+<path class="m" d="M344 628H556"/>
+<text class="lab" x="450.0" y="620">智能体推上修复，CI 再跑</text>
+<path class="mp" d="M776 688H564"/>
+<text class="lab" x="670.0" y="680">合并 PR</text>
+<path class="m" d="M556 734H344"/>
+<text class="lab" x="450.0" y="726">已合并</text>
+<path class="m" d="M340 772h34v18h-31"/>
+<text class="self" x="384" y="785">关票，把 main 合回你的分支</text>
+</svg>

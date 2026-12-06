@@ -9,7 +9,7 @@ this text had gone stale against
 `RESERVED` denylist, the outbox, and the third environment layer. Each of those
 is marked where it appears.
 
-If you have never run this, read [tutorial.md](tutorial.md) first: it is the
+If you have never run this, read [tutorial.md](tutorial/index.md) first: it is the
 same path with none of the reasons. This file is the reasons.
 
 ---

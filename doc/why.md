@@ -3,7 +3,7 @@
 *Why Lingtai is built this way*
 
 The design argument, moved out of the root README so that it can start with
-what to type. For the commands, begin at the [tutorial](tutorial.md).
+what to type. For the commands, begin at the [tutorial](tutorial/index.md).
 
 Lingtai takes a queue of work, hands items to coding agents — several attempts at
 once, each in a worktree of its own — holds each at a series of steps, and
