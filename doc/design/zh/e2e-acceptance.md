@@ -4,6 +4,8 @@
 
 *12-04：epic #1639 已经落地（只剩 #1642），怎么用、一步一步怎么跑，见 [acceptance-guide.md](acceptance-guide.md)。*
 
+*12-05：测试前的环境和数据怎么给，定了三层和 `SEED.md`，见 §十二。§七、§八 里关于 `seed:` 单个入口程序的写法，由 §十二 取代。*
+
 ## 一、要做成什么
 
 票里写用例；design 阶段把用例写成一份**人和 AI 都读得懂的验收脚本**（介于用例和代码之间的"伪代码"）；实现做完、lint / typecheck / 单元测试都过了以后，由 AI 读这份脚本，在 Playwright 驱动的真浏览器里一步步跑，判定这张票做没做完。绿了才进 review。
@@ -341,7 +343,7 @@ AutoQA-Agent 和我们最像：Markdown 用例、走 Claude Code 登录、能导
 ## 十一、还要定的
 
 1. **改已有页面的 `spec` 票，要不要在 base 上先跑一次验收？** AI 比选择器宽容，"点停止按钮"在旧页面上可能点到另一个相似的按钮，然后通过，这样的验收什么也没测。代价是一次 AI 跑。倾向：改已有页面的 `spec` 票在 design 结束时对 base 跑一次，和 implement 同时进行；新页面和 `brief` 票省掉；把"base 上居然绿了"的次数记下来。0.18 有了导出以后，这一步几乎不花钱。
-2. **准备数据的函数谁来写？** 0.17 人写几个常用的；验收 agent 缺函数时，能不能自己加在 `e2e/env/seed/` 下？加的话它就改到了脚本以外的代码。倾向：可以加，review 单独看。
+2. ~~**准备数据的函数谁来写？**~~ 12-05 定了，见 §十二：0.17 用户写 `SEED.md`，AI 写 seed 放 0.18。原文：**准备数据的函数谁来写？** 0.17 人写几个常用的；验收 agent 缺函数时，能不能自己加在 `e2e/env/seed/` 下？加的话它就改到了脚本以外的代码。倾向：可以加，review 单独看。
 3. ~~**每步启动 `claude -p` 太慢怎么办？**~~ 022 量过：每步 3.5 秒左右，不慢，0.17 不需要常驻会话。
 4. **缓存放哪？** 0.17 放在 `~/.lingtai/<project>/` 下，不进仓库，实现 agent 改不到。0.18 导出以后，导出的代码进仓库。
 5. **看板冷启动慢不慢？** 022 量过：全新的树 61 秒，有缓存后 4–19 秒。attempt 每次都是全新的树，所以每次 60 秒左右。还要量"先 build 一次再 start"要多久，再决定换不换（§七）。
@@ -351,6 +353,129 @@ AutoQA-Agent 和我们最像：Markdown 用例、走 Claude Code 登录、能导
 9. **子系统叫什么？** 暂名 `verify`。
 10. **读源码排在哪一步？** 原型先做了，没读。快照不用搬了（Playwright 自带），导出交给 generator；还值得读的只剩 Stagehand 的 `act` / `extract` 提示词（`prompt.ts` / `inference.ts`），022 自己写的提示词已经能用。倾向：第 2 步写提示词时再读，不单独排一天。
 11. **样式检查支持哪些写法？** 0.17 原定支持"某个属性 = 值"（值可以是 `var(--x)`）和"有没有溢出"两种（§四）。前一种在 #1642 上两次都没做成，judge 和 triage 都判为方向错。而且写脚本的 agent 和实现页面的 agent 会选不同的写法和结构，所以比 CSS 属性值本身就不可靠。#1642 已 hold（2026-12-02）。调研见 [research/style-checks-in-acceptance.md](../../research/style-checks-in-acceptance.md)。倾向：断言只描述渲染结果（几何、颜色对色板），整体像不像交给 `look:`。等写过几个页面的脚本再定。
+
+## 十二、测试前的环境和数据（12-05 讨论定的）
+
+0.17 的验收要让用户**用起来顺手**：给一个应用配好环境、写几个 seed、写一张带用例的票，就能在任务页上看到结果。缺了这一节，"用户提供 seed"就说不清怎么提供，功能用不起来。
+
+### 三层
+
+| 层 | 是什么 | 改得多不多 | 谁定 |
+|---|---|---|---|
+| **环境** | 被测应用和一个人使用它要搭的一切：Web 是应用加数据库，后台是服务加数据库，CLI 是一条命令，手机是模拟器跑 App | 项目定了基本不动 | **AI 读代码和配置起草，用户确认**；之后 AI 不改它 |
+| **数据和状态** | 每个用例开始前系统里有什么：数据库里的行、一个目录和里面的文件、应用自己的对象 | 每张票都可能要新的 | **0.17 用户提供 seed；AI 自己写 seed 放 0.18** |
+| **外部依赖** | 时间、GitHub、第三方 API | 偶尔改 | 逻辑上单独一层，**实现落在环境里**：项目自己的 mock 服务或测试服务，在 `env` 里指过去，或在 `start` 里一起起来。系统不另外提供替身 |
+
+**环境不交给 AI 维护，是因为环境就是门禁。** 写代码的 agent 能改环境，就能把环境改成让自己通过的样子（#180 把 recipe 移出仓库是同一个道理）。环境起不来算环境故障，交给人，不买修复轮（ADR 0132 §6）。**每次一份干净的环境**定成原则，不让用户配：新的 `{tmp}`、新端口、新库，跑完删掉。
+
+**数据最难**：只靠需求描述，AI 不一定知道怎么造出"一个处于某种状态的 PR"，要读很多代码；Lingtai 是领域封装得好才读得出来，很多项目做不到。所以 0.17 由用户提供 seed，系统负责让它好写、好试、好找。
+
+### seed 是一个目录，像 skill 一样自己说明自己
+
+借 Anthropic skill 的结构：每个 seed 一个目录，开头写**它造出什么、什么时候用、参数**，正文写**给 agent 的说明**，旁边放它要用的文件。系统不规定数据有几种类型，由 seed 自己说明；解析交给 agent。
+
+```
+e2e/seeds/                  # 可配置：verify.seeds，默认 e2e/seeds
+  account/
+    SEED.md
+    create.sh               # 命令：收到 '<json>'
+    plans.sql               # SQL
+    sample-home/            # 目录：原样复制过去
+```
+
+```markdown
+---
+name: account
+description: 一个已登录用户和他的一个账户，余额可指定。用例里出现"账户""余额"时用它。
+params:
+  balance: 数字，默认 0
+---
+
+先运行 create.sh 建用户和账户，参数照 params 填；要带套餐时再执行 plans.sql。
+余额是"可用余额"，冻结金额用 frozen 参数，不要算进 balance。
+生效的样子：页面右上角显示用户名 seed-user。
+```
+
+最后一行**怎么确认生效**是推荐写的：先查它，没生效时报告写"seed 没生效"，不算功能红。
+
+内存里的对象不单独算一种：进程一重启就没了，要么应用启动时从库或文件读进来（归 SQL 或目录），要么用应用自己的代码造（归命令，`bin/rails runner`、`loaddata`、`prisma db seed` 都是这一种）。
+
+### design 写提示词，build 交给 Haiku 执行
+
+不另外发明一种"编译后"的格式：**脚本里的 `given:` 那一行就是保存下来的提示词。**
+
+**design（验收 agent，一次）：**
+
+1. 按票的 Use cases 写用例（已有）。
+2. 扫 seed 目录里每个 `SEED.md` 的开头，给每个用例挑 seed，读正文，写出 `given:`：seed 名字，加上把参数和注意事项说清楚的一句话。
+
+```markdown
+## UC1: 余额足够时可以转账
+- given: account —— 一个已登录用户，可用余额 100，没有冻结金额
+- do: 打开 /transfer，向 bob 转 30
+- check: 页面上的可用余额 = 70
+```
+
+找不到合适的 seed：`spec` 票停下来，看板写"缺测试数据：<描述>"；`brief` 票回 `no-script` 并写明原因。
+
+**build（Haiku，每次）：** 把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。它**只有三个工具，都限制在这个 seed 的目录里**：
+
+| 工具 | 做什么 |
+|---|---|
+| 运行命令 | 执行 seed 目录里的一个可执行文件，可以带一个 JSON 参数 |
+| 执行 SQL | 把 seed 目录里的一个 `.sql` 交给环境声明的数据库客户端（从 stdin 读） |
+| 复制目录 | 把 seed 目录里的一个子目录复制到环境指定的位置 |
+
+没有自由 shell，读写不到 seed 目录以外（复制的目标除外）。**它实际执行了什么都记进报告**（"执行了 `create.sh '{"balance":100}'`"），造错了查得到；0.18 可以照这份记录直接重放，省掉模型调用。
+
+环境里对应加两项：
+
+```yaml
+verify:
+  scripts: e2e/tickets/{{issue}}.md   # 已有，可配置
+  seeds: e2e/seeds                    # 新：seed 目录，可配置
+  environments:
+    web:
+      # ……setup / start / ready 不变
+      sql: sqlite3 {tmp}/app.db       # 新：SQL 交给谁执行
+      files: '{tmp}/work'             # 新：目录复制到哪
+```
+
+`seed:`（单个入口程序）去掉，由 `verify.seeds` 取代。
+
+### seed 也是考题
+
+`implement` 不能改 seed 目录，和不能改脚本一样（#1647 现在只守着脚本）。seed 要改，在 design 改，或者由人改。
+
+### 让第一次上手就顺
+
+- **`lingtai verify init`**：AI 读 `package.json`、`docker-compose.yml`、`.env.example`、迁移目录和 README 的"本地运行"，起草 `verify.environments`，当场起一次看 `ready` 通不通，不通就改，通了交给用户确认；同时生成**一个示例 seed**（最小的 `SEED.md` 加项目第一张表的 SQL）。
+- **`lingtai verify seed "<一句话>"`**：不开票、不写脚本，单独试 seed。起一份临时环境，找 seed、造数据，把地址给用户（或者停在那个页面），用户看一眼对不对。写完 `SEED.md` 马上能试。
+
+用户在 0.17 的整条路：
+
+> `verify init` → 确认环境、改示例 seed → `verify seed "一个余额 100 的账户"` 看一眼 → 写一张带 Use cases 的票 → 在任务页上看截图和结果
+
+### Lingtai 自己
+
+`e2e/env/seed/seeds.ts` 里的 `project` 和 `prHistory` 改写成 `e2e/seeds/project/` 和 `e2e/seeds/pr-history/` 两个 `SEED.md` 目录，用命令入口（还是调 conductor 自己的 record 函数），作为第一个例子。
+
+### 0.17 / 0.18
+
+| 0.17 | 0.18 |
+|---|---|
+| `SEED.md` 格式、`verify.seeds` 可配置 | AI 自己写 seed（验收 agent 缺 seed 时新建一个目录） |
+| 三个工具：命令、SQL、目录 | HTTP 型（调应用 API）、快照（导出再恢复） |
+| design 写 `given:` 提示词，build 由 Haiku 执行，记录执行了什么 | 按记录重放，不调模型 |
+| `verify init`（起草环境 + 示例 seed）、`verify seed` | `runs-on: docker`，读项目的 `docker-compose.yml` |
+| `implement` 不能改 seed 目录 | CLI 步骤类型（跑命令、查输出和文件） |
+| Lingtai 的两个 seed 改成新格式 | |
+
+### 还没定的
+
+1. 一个用例要两个 seed（"一个用户" 加 "他的三条待办"）时，写两行 `given:` 还是一行里说清楚？倾向：两行，按顺序执行。
+2. `verify seed` 找到多个候选时：列出来让人选，还是选最像的那个并说明理由？倾向：选一个并说明，`--name` 可以指定。
+3. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
 
 ## 来源
 

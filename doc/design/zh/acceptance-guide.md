@@ -347,7 +347,7 @@ pnpm -s lingtai service status        # daemon  up
 | 一个项目一个环境 | 一个项目多个环境（看板和官网分开）、脚本里声明环境 |
 | `check:`，以及只观察的 `look:` | `check: style`（#1642）、`look:` 做门禁、导出 Playwright 代码 |
 
-**环境和数据的原则（讨论中）：** 环境由用户在 recipe 里声明，AI 可以起草，但不改；每次测试一份干净、不可变的环境；数据优先用项目的 seed，其次在页面上点出来，都不行就交给人。
+**环境和数据（12-05 定了，详见 [e2e-acceptance.md](e2e-acceptance.md) §十二：三层、`SEED.md`、`verify init` / `verify seed`）：** 环境由用户在 recipe 里声明，AI 可以起草，但不改；每次测试一份干净、不可变的环境；数据优先用项目的 seed，其次在页面上点出来，都不行就交给人。
 
 **发布前还差的四件：**
 
