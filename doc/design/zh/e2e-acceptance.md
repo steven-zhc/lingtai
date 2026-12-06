@@ -398,7 +398,7 @@ params:
 生效的样子：页面右上角显示用户名 seed-user。
 ```
 
-最后一行**怎么确认生效**是推荐写的：先查它，没生效时报告写"seed 没生效"，不算功能红。
+最后一行**怎么确认生效**是推荐写的，两种写法都行（12-06 定）：写成**命令**（`curl -b {run:dir}/cookies.txt http://127.0.0.1:{port:app}/api/me` 返回 seed-user、查库有这一行），Haiku 在 shell 里查；写成**页面上看到什么**（"打开 / 右上角是 seed-user"），系统装好 cookie 后在浏览器里查一次，结果拦流程。命令的写法便宜、稳定，也不受这张票改页面的影响，`write-seed` 推荐它。没生效**算红、买修复轮**（见 §十三 5f）：seed 在主分支上试过，分支上变的只有代码。
 
 内存里的对象不单独算一种：进程一重启就没了，要么应用启动时从库或文件读进来（归 SQL 或目录），要么用应用自己的代码造（归命令，`bin/rails runner`、`loaddata`、`prisma db seed` 都是这一种）。
 
@@ -495,11 +495,31 @@ environments:
     open: http://127.0.0.1:{port:app}/  # 浏览器从这里开始，用例文件里的 /transfer 拼在它后面
 ```
 
-**替换发生在哪**：`env`、`setup`、`start`、`ready`、`open`（已有，只认 `{run:dir}` 和 `{port}`，`environment.ts:89-91`），**加上 `SEED.md` 的正文和 `given:` 那句话**——Lingtai 交给 Haiku 之前先换好。所以 `SEED.md` 里直接写 `curl -X POST http://127.0.0.1:{port:api}/api/login`、`cp -r sample-home {run:dir}/home`，和 recipe 里的写法一模一样，不用记另一套变量名。用 `env` 里的名字（`$API_URL`）也行，两种都通。
+**替换发生在哪**：`env`、`setup`、`start`、`ready`、`open`、`reset`、`clean`（前五个已有，只认 `{run:dir}` 和 `{port}`，`environment.ts:89-91`），**加上 `SEED.md` 的正文和 `given:` 那句话**——Lingtai 交给 Haiku 之前先换好。所以 `SEED.md` 里直接写 `curl -X POST http://127.0.0.1:{port:api}/api/login`、`cp -r sample-home {run:dir}/home`，和 recipe 里的写法一模一样，不用记另一套变量名。用 `env` 里的名字（`$API_URL`）也行，两种都通。
 
 沙箱放行 `ports:` 里每个端口这次的值，别的照旧连不到。
 
 `seed:`（单个入口程序）去掉，由 `verify.seeds` 取代。
+
+### 用例之间隔开：`reset` 和 `clean`（12-06 定）
+
+一次验收起一份环境，几个用例依次跑。上一个用例留下的数据（转走的 30、已经建好的 seed-user）不能串到下一个，所以环境加两个可选的命令：
+
+| | 什么时候跑 | 做什么 | 没写 |
+|---|---|---|---|
+| `reset` | 每个用例开始前（第一个除外） | 把数据恢复到 `setup` 刚做完的样子，应用进程不重启：清库重建、删掉 `{run:dir}` 里应用写的文件 | 每个用例之间**整个环境重起**（停进程、删 `{run:dir}`、重新 `setup` 和 `start`）：慢，但一样干净 |
+| `clean` | 最后一个用例跑完、停掉 `start` 之后；验收中途失败也跑 | 清掉 `{run:dir}` 以外的东西：`dropdb app_{port:app}`、外部服务里建的测试账号 | 只删 `{run:dir}`（这一步一直做） |
+
+```yaml
+environments:
+  web:
+    setup: createdb app_{port:app} && pnpm prisma migrate deploy
+    start: pnpm start
+    reset: pnpm prisma migrate reset --force --skip-seed
+    clean: dropdb app_{port:app}
+```
+
+`reset` 失败算环境故障；`clean` 失败只记进 `environment.log`，不改判定。两个都是环境的项，归用户定，AI 不改；`verify init` 起草时会试着写上。所以"每个用例从干净的数据开始"由系统保证，`reset` 只是让它更快。
 
 ### seed 也是考题
 
@@ -528,7 +548,7 @@ environments:
 
 同一份 skill 用在两处：
 
-- **`lingtai verify seed new "<一句话>"`**：Lingtai 起一个 agent，拿这份 skill 当提示词，写好、试好，停下来给用户看 diff，用户确认才留下。
+- **`lingtai verify seed new "<一句话>"`**：Lingtai 起一个 agent，拿这份 skill 当提示词，在一个新 worktree 的新分支（`seed/<名字>`）上写好、试好、提交，打印 diff 给用户看。用户满意就跑 **`lingtai verify seed merge <名字>`**，合回个人分支（team 项目是 `branch.personal`，solo 是 `main`），之后开始的 attempt 都从那里切出，就看得到这个 seed；不满意就丢掉分支。不动用户当前的工作区（12-06 定）。
 - **`verify init` 把它放进项目的 `.claude/skills/write-seed/`**：用户在自己的 Claude Code 里说"帮我写一个余额 100 的账户 seed"，用的是同一套写法。
 
 和 0.18 的区别：0.17 是**用户叫 agent 写、用户确认**；0.18 是验收 agent 在 design 阶段缺 seed 时**自己写**，跟用例文件一起进 PR。
@@ -542,7 +562,7 @@ environments:
 | 0.17 | 0.18 |
 |---|---|
 | `SEED.md` 格式、`verify.seeds` 可配置 | 验收 agent 在 design 缺 seed 时自己写，跟用例文件一起进 PR |
-| `write-seed` skill、`verify seed new`：用户叫 agent 写 seed，试到生效，用户确认 | |
+| `write-seed` skill、`verify seed new`：用户叫 agent 写 seed，试到生效，在新分支上提交，`verify seed merge` 合回个人分支 | |
 | 一个工具：在 seed 目录里跑 shell 命令，放在沙箱里；怎么造数据全由 `SEED.md` 说 | 快照（导出再恢复） |
 | design 写 `given:` 提示词，build 由 Haiku 执行，记录执行了什么 | 按记录重放，不调模型 |
 | `verify init`（起草环境 + 示例 seed）、`verify seed` | `runs-on: docker`，读项目的 `docker-compose.yml` |
@@ -585,6 +605,8 @@ verify:
         PORT: '{port:app}'
       setup: createdb app_{port:app} && pnpm prisma migrate deploy
       start: pnpm start
+      reset: pnpm prisma migrate reset --force --skip-seed
+      clean: dropdb app_{port:app}
       ready: http://127.0.0.1:{port:app}/health
       open: http://127.0.0.1:{port:app}/
       timeout: 120s
@@ -666,7 +688,7 @@ params:
 
 - **现在的代码是依次跑的**：一个 step 里的动作按顺序一个一个执行（`conduct.ts` 按 `recipe.steps` 的顺序走）。并行要改执行器，0.17 要开一张票。
 - **能并行的前提已经有了**：两个 agent 都只**回答**，不在工作树里写文件、不提交（验收 agent 的提示词写明 *do not edit a file … do not commit*，`acceptance-action.ts:142-144`）；提交由 Lingtai 在两个都答完以后按顺序做：先设计稿，再用例文件。所以并行不会在同一个工作树里打架。
-- **一个失败了**：另一个照样跑完，结果保留；design 这一步算失败，按现在的规则走（重做 design 时两个都重跑）。
+- **一个失败了**：另一个照样跑完，但 design 这一步算失败；重做 design 时**两个都重跑**，成功那个的回答不留（按现在的规则，0108 §12；12-06 定）。
 - **花费和并发**：同时多一个 agent 在跑，`runtime.concurrency` 不变（它数的是 attempt，不是 agent）。
 
 
@@ -728,7 +750,7 @@ params:
 | | |
 |---|---|
 | 输入 | recipe 的 `environments.web` |
-| 做什么 | 建 `{run:dir}`、给 `ports:` 里每个名字挑空闲端口，填进 `env`/`setup`/`start`/`ready`；跑 `setup`；在独立进程组里跑 `start`；等 `ready` 有回应 |
+| 做什么 | 建 `{run:dir}`、给 `ports:` 里每个名字挑空闲端口，填进 `env`/`setup`/`start`/`ready`；跑 `setup`；在独立进程组里跑 `start`；等 `ready` 有回应。每个用例之间跑 `reset`（没写 `reset` 就整个重起），最后跑 `clean` |
 | 看得到的变量 | 只有 `PATH HOME TMPDIR LANG USER LOGNAME` 和声明的 `env` |
 | 失败 | 环境故障：交给人，不买修复轮，日志在 `environment.log` |
 
@@ -741,9 +763,9 @@ build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（de
 | 输入 | `e2e/seeds/account/SEED.md` 的正文 + `given:` 后面那句话 |
 | 谁做 | Haiku，只有一个工具：在 seed 目录里跑 shell 命令（沙箱：只写 `{run:dir}`，只连这次的应用） |
 | 做什么（UC1） | `./create.sh '{"balance":100}'` → 退出码 0；`curl -c /var/…/lingtai-env-a1B2c3/cookies.txt -X POST http://127.0.0.1:53124/api/login ...`（`{…}` 已换好） → 200 |
-| 核对 | 按 `SEED.md` 的"生效的样子"：打开 /，右上角是 seed-user |
+| 核对 | 按 `SEED.md` 的"生效的样子"。这个例子写的是页面（"打开 / 右上角是 seed-user"），所以 cookie 装进浏览器后由系统在浏览器里查，结果拦流程；写成命令的（`curl -b {run:dir}/cookies.txt …/api/me` 返回 seed-user）由 Haiku 在 shell 里查 |
 | 产出 | `seeds.log`：每条命令、退出码、输出的最后几行；`{run:dir}/cookies.txt` 装进浏览器 |
-| 失败 | seed 没生效 → 不算功能红，当环境故障交给人（`implement` 改不了 seed，修复轮修不了它） |
+| 失败 | seed 没生效 → 算红，买修复轮（见 5f） |
 
 **5d. 每个用例：跑步骤【已有】**
 
@@ -791,7 +813,8 @@ build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（de
 |---|---|
 | 全部用例 passed | build 绿，进 review |
 | 有 failed（`check:` 不成立或 `do:` 找不到元素） | 和单元测试红一样，**买一轮修复**：修复 agent 拿到失败的那一步、读到的值、截图，回到同一个工作树改代码，再跑一遍 build |
-| 环境故障 / seed 没生效 | 交给人，不买修复轮 |
+| seed 没生效 | **算红，买一轮修复**（12-06 定）：seed 在主分支上试过，分支上变的只有代码，多半是代码把登录、迁移这类东西改坏了。修复 agent 拿到 `seeds.log`，提示里写明 seed 改不了、要改的是代码；真是 seed 自己坏了，修复轮用完就停下等人 |
+| 环境故障（`setup`/`start`/`ready`/`reset` 失败） | 交给人，不买修复轮 |
 | 修复轮用完还红 | `spec`：停下等人；`brief`：照样落地，PR 上写"验收没过" |
 
 ### 第 6 步：review、落地、看结果【已有】
@@ -819,7 +842,7 @@ build ─ lint/typecheck/test 绿
       └ verify: 起环境 → 每个用例：Haiku 按 SEED.md 跑命令造数据（沙箱里） → 核对生效 → do/check/look
                  → allure-results + seeds.log + environment.log
   ▼
-绿 → review → 落地          红 → 修复轮 → 再 build          环境/seed 坏 → 人
+绿 → review → 落地          红 → 修复轮 → 再 build          环境坏 → 人
 ```
 
 ## 来源
