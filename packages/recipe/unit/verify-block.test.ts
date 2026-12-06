@@ -150,7 +150,11 @@ describe('the verify block', () => {
 
 describe('ports, ready, open and the placeholders (#1695)', () => {
   const withEnv = (lines: string): string =>
-    withVerify(environments().replace('      run: ai', `      run: ai\n${lines}`))
+    withVerify(
+      `  environments:\n    web:\n      runs-on: local\n      start: node serve.js\n      run: ai\n` +
+        (lines.includes('ready') ? '' : '      ready: http://127.0.0.1:1/\n') +
+        `${lines}\n`,
+    )
   it('resolves ports, a list ready and open', async () => {
     const text = withVerify(
       `  environments:\n    web:\n      runs-on: local\n      start: node serve.js\n      ports:\n        web: free\n        api: 8080/tcp\n` +

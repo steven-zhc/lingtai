@@ -384,14 +384,15 @@ lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
   no event. `look:` and `check: style` steps are skipped for now.
   --base <url>      an application you started; `do: open /path` joins it
   --env <name>      a recipe environment (verify.environments):
-                    sets up {tmp} and {port}, runs setup and start, waits for
-                    ready, runs the cases, and stops the process group on
-                    every exit: red, a crash and Ctrl+C. A SIGKILL of this
-                    command cannot be covered. One of --base and --env; an
-                    environment brings its own seed, so not --seed
+                    sets up {run:dir} and its {port:<name>}s, runs setup and
+                    start, waits for ready, runs the cases, and stops the
+                    process group on every exit: red, a crash and Ctrl+C. A
+                    SIGKILL of this command cannot be covered. One of --base
+                    and --env; an environment brings its own seed, so not
+                    --seed
   --project <p>     which project --env reads the recipe of (default: the
                     only one registered)
-  --keep            keep the environment's {tmp} and print where it is
+  --keep            keep the environment's {run:dir} and print where it is
   --seed <command>  run as `<command> <name> '<json>'` for each `given:`;
                     without it a `given:` is broken
   --out <dir>       where allure-results/ goes (default: a new directory under
