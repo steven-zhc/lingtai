@@ -206,9 +206,11 @@ supplies it as **seeds** (§12).
     - **Signing in.** A seed that signs in writes its cookies to
       `{run:dir}/cookies.txt` in curl's `-c` format, and Lingtai loads them into
       the browser before the case's first `do:`.
-    - **Taking.** The state is checked as the body's last line says: a command,
-      which the model runs in the shell, or what a page shows, which Lingtai checks
-      in the browser once the cookies are loaded. A seed that does not take is red
+    - **Taking.** The state is checked as the body's last line says:
+      `taken-if: <command>`, run in the seed's shell, exit 0 is taken; or
+      `taken-when: <what a page shows>`, which Lingtai checks in the browser once
+      the cookies are loaded, the model answering YES or NO. With neither, the
+      seed is taken when the model says done and its last command exited 0. A seed that does not take is red
       and buys a fix round, not an environment failure: the seed was tried on the
       branch it came from, and on this branch only the code has changed.
 
