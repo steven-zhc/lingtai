@@ -81,9 +81,10 @@ claude --version                        # 模型调用走本机已登录的 clau
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3300/zh/   # 200 就行；不在跑的话：cd apps/site && pnpm dev
 ```
 
-脚本我今天写好了一份，共 9 个用例，测中英双语和新 slogan，全文在本文末尾的**附录**。先把附录里的内容存成 `/tmp/site-zh.md`。
+脚本我今天写好了一份，共 9 个用例，测中英双语和新 slogan，全文在本文末尾的**附录**。第一条命令把附录里的脚本取出来存成 `/tmp/site-zh.md`（在仓库根目录运行）：
 
 ```bash
+awk '/^````markdown/{f=1;next} /^````/{f=0} f' doc/design/zh/acceptance-guide.md > /tmp/site-zh.md
 pnpm -s lingtai verify run \
   /tmp/site-zh.md \
   --base http://localhost:3300 \
