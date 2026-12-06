@@ -89,9 +89,10 @@ supplies it as **seeds** (§12).
    - **`ports` maps each name to a value, and the value is required:** `free`, a
      port Lingtai asks the system for on every run, or an integer from 1024 to
      65535. Anything else, an empty value included, is refused at resolve. There
-     is no primary port. A fixed port is locked by number on the host, so the
-     acceptance runs that use it go one at a time, the wait written to the run
-     log; a fixed port another program holds is an environment failure naming it.
+     is no primary port. A number is the port wanted, not a promise: when it is
+     held, by another run or any program, Lingtai takes a free port instead and
+     the environment log says which. Nothing is locked, and every placeholder
+     carries the port the run actually got.
      A port that is not HTTP (a database's) is marked `/tcp`, as in `db: 5432/tcp`
      or `cache: free/tcp`; §12 says what that opens.
    - **`ready` is a URL or a list of them;** the run starts when every one
