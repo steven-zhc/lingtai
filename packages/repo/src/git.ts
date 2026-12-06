@@ -380,11 +380,11 @@ export const gitWith =
 /** The one place `git` is spawned. */
 export const gitEffect = gitWith(spawnGit)
 
-/** The board's face over a spawn: its shorter policy, three tries and 3 s of waiting. */
+/** The board's git over a spawn: its shorter policy, three tries and 3 s of waiting. */
 export const boardGitWith =
   (spawn: SpawnGit) =>
-  (args: string[], options: GitRunOptions = {}): Promise<string> =>
-    Effect.runPromise(gitWith(spawn)(args, options).pipe(Effect.provideService(RetryPolicy, BOARD_RETRY_POLICY)))
+  (args: string[], options: GitRunOptions = {}): Effect.Effect<string, RepoFailed> =>
+    gitWith(spawn)(args, options).pipe(Effect.provideService(RetryPolicy, BOARD_RETRY_POLICY))
 
 /**
  * The promise face. `apps/board/src/app/actions.ts` is a Next.js server action
@@ -392,5 +392,5 @@ export const boardGitWith =
  * board, so it runs under the board policy.
  */
 export function git(args: string[], options: GitRunOptions = {}): Promise<string> {
-  return boardGitWith(spawnGit)(args, options)
+  return Effect.runPromise(boardGitWith(spawnGit)(args, options))
 }
