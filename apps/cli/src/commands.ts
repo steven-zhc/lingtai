@@ -778,7 +778,7 @@ export const COMMANDS = [
     usage: [
       'lingtai verify run <cases> --base <url> [--seed <command>] [--out <dir>]',
       'lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]',
-      '  Runs each use case of an acceptance cases file (ADR 0132) in Chromium: `do:` and',
+      '  Runs each use case of a cases file (ADR 0132) in Chromium: `do:` and',
       '  text `check:` steps, one model call each to pick an element or read a value;',
       '  code checks the value came from that element and does every comparison.',
       '  Writes <dir>/allure-results/ — one result per use case, a step per line, a',

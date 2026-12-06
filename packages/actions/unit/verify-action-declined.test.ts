@@ -27,7 +27,7 @@ describe('verify with no script (#1676)', () => {
     expect(result.verdict).toBe('passed')
     expect(result.acceptance?.why).toBe('no-script')
     expect(result.acceptance?.reason).toBe('nothing to see')
-    expect(result.evidence).toContain('no acceptance script: nothing to see')
+    expect(result.evidence).toContain('no acceptance cases: nothing to see')
   })
 
   it.each([
@@ -56,5 +56,30 @@ describe('verify with no script (#1676)', () => {
       ).run(context),
     )
     expect(asked).toBe(0)
+  })
+
+  it("reads the attempt's retired default when the cases path is absent, for spec and brief alike", async () => {
+    const OLD = 'e2e/tickets/58.md'
+    const reads: string[] = []
+    const deps = (brief: boolean | null): VerifyPortDeps => ({
+      readScript: (path) => {
+        reads.push(path)
+        return Effect.succeed(
+          path === OLD ? { _tag: 'Text', text: '# 58: t\n\n## a\ncheck: nope\n' } : { _tag: 'Absent' },
+        )
+      },
+      run: () => Effect.die('stop after the read'),
+      brief,
+      cases: 'e2e/cases/{{issue}}.md',
+      attemptCases: () => Effect.succeed(['e2e/cases/{{issue}}.md', 'e2e/tickets/{{issue}}.md']),
+      issue: '58',
+    })
+    for (const brief of [null, true]) {
+      reads.length = 0
+      await Effect.runPromise(makeVerifyAction({ name: 'verify', environment: 'web' }, deps(brief)).run(context)).catch(
+        () => undefined,
+      )
+      expect(reads).toEqual(['e2e/cases/58.md', OLD])
+    }
   })
 })

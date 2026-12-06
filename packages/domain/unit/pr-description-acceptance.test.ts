@@ -57,8 +57,8 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
           },
         ]),
       ).body
-    expect(flagged('a copy change')).toContain('#5 — no acceptance script: a copy change')
-    expect(flagged(null)).toContain('no acceptance script: no reason is recorded')
+    expect(flagged('a copy change')).toContain('#5 — no acceptance cases: a copy change')
+    expect(flagged(null)).toContain('no acceptance cases: no reason is recorded')
   })
 
   it('a url screenshot is a link', () => {
@@ -156,7 +156,7 @@ describe('a PR body links screenshots through the board (#1676)', () => {
         },
       ]),
     )
-    expect(body).toContain('no acceptance script: a refactor with no page')
+    expect(body).toContain('no acceptance cases: a refactor with no page')
   })
 
   it('links a verify/ screenshot when the host is reachable', () => {

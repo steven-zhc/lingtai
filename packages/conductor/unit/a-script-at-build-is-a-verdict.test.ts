@@ -510,7 +510,7 @@ describe('the ticket’s script at build', () => {
       const { deps } = port([read()], null)
       const { result, events } = await run({ ...deps, brief: true }, 0)
       expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
-      expect(buildEnded(events)[0]!.outcome.actions[0]!.evidence).toContain('no acceptance script:')
+      expect(buildEnded(events)[0]!.outcome.actions[0]!.evidence).toContain('no acceptance cases:')
       expect(acceptanceOf(events)).toMatchObject({ why: 'no-script', reason: null, useCases: [] })
     })
 

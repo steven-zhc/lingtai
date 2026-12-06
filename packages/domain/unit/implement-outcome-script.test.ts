@@ -5,6 +5,14 @@ import { scriptCheckOf, unquoteGitPath, withScriptCheck, type ImplementOutcome }
 const SCRIPT = 'e2e/cases/7.md'
 
 describe('scriptCheckOf', () => {
+  it('names whichever of several paths changed', () => {
+    expect(scriptCheckOf(['e2e/cases/7.md', 'e2e/tickets/7.md'], ['e2e/tickets/7.md'])).toEqual({
+      _tag: 'Touched',
+      path: 'e2e/tickets/7.md',
+    })
+    expect(scriptCheckOf(['e2e/cases/7.md', 'e2e/tickets/7.md'], ['src/a.ts'])).toEqual({ _tag: 'Untouched' })
+  })
+
   it('names the script when the list holds it, however it is spelled', () => {
     expect(scriptCheckOf(SCRIPT, ['src/a.ts', './e2e/cases/7.md\n'])).toEqual({ _tag: 'Touched', path: SCRIPT })
   })

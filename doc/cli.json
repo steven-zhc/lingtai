@@ -438,12 +438,12 @@
     {
       "name": "verify",
       "group": "everyday",
-      "task": "run an acceptance script in Chromium and write Allure results",
+      "task": "run acceptance cases in Chromium and write Allure results",
       "effect": "reads",
       "usage": [
-        "lingtai verify run <script> --base <url> [--seed <command>] [--out <dir>]",
-        "lingtai verify run <script> --env <name> [--project <p>] [--keep] [--out <d>]",
-        "  Runs each use case of an acceptance script (ADR 0132) in Chromium: `do:` and",
+        "lingtai verify run <cases> --base <url> [--seed <command>] [--out <dir>]",
+        "lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]",
+        "  Runs each use case of a cases file (ADR 0132) in Chromium: `do:` and",
         "  text `check:` steps, one model call each to pick an element or read a value;",
         "  code checks the value came from that element and does every comparison.",
         "  Writes <dir>/allure-results/ — one result per use case, a step per line, a",
@@ -453,7 +453,7 @@
         "  --base <url>      an application you started; `do: open /path` joins it",
         "  --env <name>      a recipe environment (verify.environments):",
         "                    sets up {tmp} and {port}, runs setup and start, waits for",
-        "                    ready, runs the script, and stops the process group on",
+        "                    ready, runs the cases, and stops the process group on",
         "                    every exit: red, a crash and Ctrl+C. A SIGKILL of this",
         "                    command cannot be covered. One of --base and --env; an",
         "                    environment brings its own seed, so not --seed",
@@ -465,15 +465,15 @@
         "  --out <dir>       where allure-results/ goes (default: a new directory under",
         "                    the system temp); refused if allure-results/ exists",
         "  Exits 0 when every use case passed, 1 when one failed or was broken, 2 when",
-        "  the run could not start (a script that does not parse, Chromium not",
+        "  the run could not start (a cases file that does not parse, Chromium not",
         "  installed, the base not reachable, an environment that failed: its step",
         "  and output tail are printed, the whole log is <dir>/environment.log)",
         "  and 130 when interrupted. Chromium is",
         "  never downloaded for you: pnpm exec playwright install chromium"
       ],
       "examples": [
-        "lingtai verify run e2e/tickets/1547.md --base http://localhost:3000",
-        "lingtai verify run e2e/tickets/1547.md --env web"
+        "lingtai verify run e2e/cases/1547.md --base http://localhost:3000",
+        "lingtai verify run e2e/cases/1547.md --env web"
       ],
       "flags": [
         "--base",
