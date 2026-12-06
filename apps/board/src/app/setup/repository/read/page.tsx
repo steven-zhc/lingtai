@@ -47,7 +47,9 @@ async function resolveTarget(
       : { target: { kind: 'github', owner: m[1]!, repo: m[2]! }, remote: null, branch: null }
   }
   if (params.path !== undefined) {
-    const found = await Effect.runPromise(readLocalTarget(params.path))
+    const found = await Effect.runPromise(
+      Effect.provideService(readLocalTarget(params.path), RetryPolicy, BOARD_RETRY_POLICY),
+    )
     return found.ok
       ? { target: { kind: 'local', path: found.path }, remote: found.path, branch: found.branch }
       : found.why

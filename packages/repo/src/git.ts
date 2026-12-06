@@ -260,7 +260,8 @@ export const SAFE_TO_REPEAT: {
   any: SAFE_ANY,
   forms: [
     // reset --hard|--mixed <rev>
-    (a) => a[0] === 'reset' && (a[1] === '--hard' || a[1] === '--mixed') && a.length === 3 && !(a[2] ?? '-').startsWith('-'),
+    (a) =>
+      a[0] === 'reset' && (a[1] === '--hard' || a[1] === '--mixed') && a.length === 3 && !(a[2] ?? '-').startsWith('-'),
     // clean -fd / -ffd, with only `-e <pattern>` after
     (a) =>
       a[0] === 'clean' &&
@@ -268,7 +269,12 @@ export const SAFE_TO_REPEAT: {
       (a.length - 2) % 2 === 0 &&
       a.slice(2).every((x, i) => (i % 2 === 0 ? x === '-e' : true)),
     // update-ref --no-deref HEAD <sha>
-    (a) => a[0] === 'update-ref' && a.length === 4 && a[1] === '--no-deref' && a[2] === 'HEAD' && /^[0-9a-f]{40,64}$/.test(a[3] ?? ''),
+    (a) =>
+      a[0] === 'update-ref' &&
+      a.length === 4 &&
+      a[1] === '--no-deref' &&
+      a[2] === 'HEAD' &&
+      /^[0-9a-f]{40,64}$/.test(a[3] ?? ''),
     // checkout -- .
     (a) => a.length === 3 && a[0] === 'checkout' && a[1] === '--' && a[2] === '.',
   ],
@@ -355,7 +361,11 @@ export const gitWith =
     const operation = `git ${args[0] ?? ''}`
     const once = Effect.gen(function* () {
       const token = yield* tokenFor(args, options.token)
-      const invocation = gitInvocation(args, { guarded: options.token !== undefined, token }, options.env ?? process.env)
+      const invocation = gitInvocation(
+        args,
+        { guarded: options.token !== undefined, token },
+        options.env ?? process.env,
+      )
       return yield* spawn(args, invocation, options)
     })
     return Effect.gen(function* () {
@@ -374,9 +384,7 @@ export const gitEffect = gitWith(spawnGit)
 export const boardGitWith =
   (spawn: SpawnGit) =>
   (args: string[], options: GitRunOptions = {}): Promise<string> =>
-    Effect.runPromise(
-      gitWith(spawn)(args, options).pipe(Effect.provideService(RetryPolicy, BOARD_RETRY_POLICY)),
-    )
+    Effect.runPromise(gitWith(spawn)(args, options).pipe(Effect.provideService(RetryPolicy, BOARD_RETRY_POLICY)))
 
 /**
  * The promise face. `apps/board/src/app/actions.ts` is a Next.js server action

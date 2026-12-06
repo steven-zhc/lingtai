@@ -53,7 +53,9 @@ async function trusted(form: SetupForm): Promise<SetupForm | { refused: string }
       login,
     }
   }
-  const found = await Effect.runPromise(readLocalTarget(form.target.path))
+  const found = await Effect.runPromise(
+    Effect.provideService(readLocalTarget(form.target.path), RetryPolicy, BOARD_RETRY_POLICY),
+  )
   if (!found.ok) return { refused: found.why }
   const name = found.path.split('/').filter(Boolean).at(-1) ?? ''
   return {
@@ -114,7 +116,9 @@ export async function checkPersonal(target: SetupTarget, name: string, base: str
     if (!SLUG.test(target.owner) || !SLUG.test(target.repo)) return { ok: false, say: 'not a repository', fix: null }
     return Effect.runPromise(checkPersonalEffect(target, name, base))
   }
-  const found = await Effect.runPromise(readLocalTarget(target.path))
+  const found = await Effect.runPromise(
+    Effect.provideService(readLocalTarget(target.path), RetryPolicy, BOARD_RETRY_POLICY),
+  )
   if (!found.ok) return { ok: false, say: found.why, fix: null }
   return Effect.runPromise(checkPersonalEffect({ kind: 'local', path: found.path }, name, base))
 }
