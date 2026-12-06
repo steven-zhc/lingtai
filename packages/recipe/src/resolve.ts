@@ -290,7 +290,11 @@ export function resolveSource(
   const unknown = unknownKeys(applied.recipe)
   if (unknown.length > 0) throw new RecipeInvalidError(ref, unknown, where)
 
-  const retired = [...retiredTier(applied.recipe), ...retiredLimits(applied.recipe)]
+  const retired = [
+    ...retiredTier(applied.recipe),
+    ...retiredLimits(applied.recipe),
+    ...retiredVerifyScripts(applied.recipe),
+  ]
   if (retired.length > 0) throw new RecipeInvalidError(ref, retired, where)
 
   const credentials = jenkinsCredentials(applied.recipe)
@@ -611,6 +615,14 @@ export function retiredTier(raw: unknown): string[] {
   return [
     'runtime.tier: delete `runtime.tier`: containment is the `sandbox` block, and failing closed is always required',
   ]
+}
+
+/** `verify.scripts` is `verify.cases` (0132 §1), refused by name before the parse. */
+export function retiredVerifyScripts(raw: unknown): string[] {
+  if (typeof raw !== 'object' || raw === null) return []
+  const verify = (raw as Record<string, unknown>)['verify']
+  if (typeof verify !== 'object' || verify === null || !('scripts' in verify)) return []
+  return ["verify.scripts: write `verify.cases`; the file is the ticket's cases (0132 §1)"]
 }
 
 /**

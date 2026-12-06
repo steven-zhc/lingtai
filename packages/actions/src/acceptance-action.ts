@@ -54,12 +54,12 @@ export interface AcceptancePortDeps {
   /** Writes the script and commits it alone, under this action's own subject. */
   keep(spec: { readonly path: string; readonly document: string }): Effect.Effect<KeptAnswer>
   whoWrote(path: string): Effect.Effect<WhoWrote>
-  /** The recipe's `verify.scripts`, with the placeholder unexpanded. */
-  scripts: string
+  /** The recipe's `verify.cases`, with the placeholder unexpanded. */
+  cases: string
   /** The text of the recipe's `verify.example`, from the worktree; null where there is none. */
   example: () => Effect.Effect<string | null>
   /**
-   * Whether the ticket is `brief` (0132 §8), and so may be answered *no script* (#1676). A getter: admit sets it
+   * Whether the ticket is `brief` (0132 §8), and so may be answered *no cases* (#1676). A getter: admit sets it
    * after the deps are built. Unknown (`null`) is `spec`.
    */
   readonly brief: boolean | null
@@ -71,7 +71,7 @@ export interface AcceptancePortDeps {
 export interface AcceptanceActionDeps {
   keep(spec: { readonly path: string; readonly document: string }): Promise<KeptAnswer>
   whoWrote(path: string): Promise<WhoWrote>
-  scripts: string
+  cases: string
   example(): Promise<string | null>
   readonly brief: boolean | null
   seeds: AcceptancePortDeps['seeds']
@@ -81,7 +81,7 @@ export interface AcceptanceActionDeps {
 export const acceptancePortDepsFrom = (deps: AcceptanceActionDeps): AcceptancePortDeps => ({
   keep: (spec) => liftPromise(() => deps.keep(spec)),
   whoWrote: (path) => liftPromise(() => deps.whoWrote(path)),
-  scripts: deps.scripts,
+  cases: deps.cases,
   example: () => liftPromise(() => deps.example()),
   get brief() {
     return deps.brief
@@ -105,7 +105,7 @@ function acceptanceText(
   brief: boolean,
 ): string {
   const seedLines = seeds.filter((s) => s.seed !== null).map((s) => `- \`${s.seed}\` (the \`${s.name}\` environment)`)
-  return `You are writing the acceptance script for a change nobody has written yet. A script is what a person
+  return `You are writing the acceptance cases for a change nobody has written yet. The cases are what a person
 reads to decide whether the change does what the ticket says, and what a model then follows in a browser once the
 change is built. You have the ticket and the worktree as it stands now, which is the base and not the change.
 
@@ -119,14 +119,14 @@ ${issue.body}
 
 ${
   example === null
-    ? '_The recipe names no example script, or the file is not there. Use `## ` for a use case, and under it `given:`, `do:`, `check:` and `look:` lines, one step each._'
+    ? '_The recipe names no example file, or the file is not there. Use `## ` for a use case, and under it `given:`, `do:`, `check:` and `look:` lines, one step each._'
     : `This is the example the project keeps. Follow its format exactly:\n\n\`\`\`\n${example}\n\`\`\``
 }
 
 ## What to write
 
 One use case for each thing the ticket's "Use cases" section describes, or, where it has none, for each thing its
-"Done when" says a person can see. The script is read at \`${path}\`.
+"Done when" says a person can see. The cases are read at \`${path}\`.
 
 ${
   seedLines.length === 0
@@ -140,36 +140,36 @@ none to read, and a value copied from the code the author is about to write woul
 itself.
 
 Read whatever you need to in this worktree. **Do not change it**: do not edit a file, do not run a command that
-writes one, do not commit, and do not start the application or a browser. The script is committed from your reply,
+writes one, do not commit, and do not start the application or a browser. The cases are committed from your reply,
 and what you leave behind is not read.
 
 ${QUESTION_NOTE}
 ${brief ? `\n${DECLINE_NOTE}\n` : ''}
-Reply with the script and nothing else: no preamble, no summary, no code fence around it.
+Reply with the cases and nothing else: no preamble, no summary, no code fence around it.
 `
 }
 
 const DECLINE_NOTE = [
-  'This ticket is `brief`, so it may get no script at all: where nothing in it can be checked by a person in a',
+  'This ticket is `brief`, so it may get no cases at all: where nothing in it can be checked by a person in a',
   'browser, reply with exactly this and nothing else, a fence whose body is the reason in a sentence or two. The',
   'reason is shown on the pull request.',
   '',
-  '```no-script',
-  'why no script is possible for this ticket',
+  '```no-cases',
+  'why no cases are possible for this ticket',
   '```',
 ].join('\n')
 
-/** A whole-answer `no-script` fence's body, or `null` where the answer is not one. */
+/** A whole-answer `no-cases` fence's body, or `null` where the answer is not one. */
 export function declinedReasonOfAnswer(document: string): string | null {
-  const m = /^```no-script[ \t]*\r?\n([\s\S]*?)\r?\n?```$/.exec(document.trim())
+  const m = /^```no-cases[ \t]*\r?\n([\s\S]*?)\r?\n?```$/.exec(document.trim())
   return m !== null && !m[1]!.includes('```') ? m[1]!.trim() : null
 }
 
 const QUESTION_NOTE = [
-  'If the ticket leaves something undecided that the script cannot be written without, ask it instead of writing',
-  'one; the common answer is a script. To ask, reply with exactly this and nothing else: at most five questions in',
+  'If the ticket leaves something undecided that the cases cannot be written without, ask it instead of writing',
+  'them; the common answer is the cases. To ask, reply with exactly this and nothing else: at most five questions in',
   'one fence, as a JSON array. Each question is one sentence (`text`) with two to four `answers`, each saying what',
-  'choosing it means for the script, and `recommended` names the `id` of the answer you would choose. Every `id`',
+  'choosing it means for the cases, and `recommended` names the `id` of the answer you would choose. Every `id`',
   'is short and unique:',
   '',
   '```question',
@@ -178,8 +178,8 @@ const QUESTION_NOTE = [
   '    "id": "q1",',
   '    "text": "the one thing somebody has to tell you, in a sentence",',
   '    "answers": [',
-  '      { "id": "a", "text": "the reading you recommend — what the script then checks" },',
-  '      { "id": "b", "text": "the other reading — what the script then checks" }',
+  '      { "id": "a", "text": "the reading you recommend — what the cases then check" },',
+  '      { "id": "b", "text": "the other reading — what the cases then check" }',
   '    ],',
   '    "recommended": "a"',
   '  }',
@@ -203,17 +203,17 @@ export function scriptTextOf(document: string): string {
   return fenced !== null && !fenced[1]!.includes('\n```') ? fenced[1]! : document.trim()
 }
 
-/** Why a `no-script` answer was refused: said of the ticket's own mode, and a `brief` one is told what is missing. */
+/** Why a `no-cases` answer was refused: said of the ticket's own mode, and a `brief` one is told what is missing. */
 const noDecline = (brief: boolean): string =>
   brief
-    ? 'a `no-script` answer needs a reason in its fence; give one, or write the script'
-    : 'a `no-script` answer is allowed only where the ticket is `brief`; this ticket is not, so a script is required'
+    ? 'a `no-cases` answer needs a reason in its fence; give one, or write the cases'
+    : 'a `no-cases` answer is allowed only where the ticket is `brief`; this ticket is not, so the cases are required'
 
 function refusalsText(refusals: readonly { line: number | null; text: string; reason: string }[]): string {
   return refusals
     .map(
       (r) =>
-        `- ${r.line === null ? 'the script' : `line ${r.line}`}: ${r.reason}${r.text === '' ? '' : ` (\`${r.text}\`)`}`,
+        `- ${r.line === null ? 'the cases' : `line ${r.line}`}: ${r.reason}${r.text === '' ? '' : ` (\`${r.text}\`)`}`,
     )
     .join('\n')
 }
@@ -243,11 +243,11 @@ export function makeAcceptanceAction(
     run: (context: ActionContext): Effect.Effect<ActionResult> =>
       Effect.gen(function* () {
         const issue = yield* agent.issue()
-        const expanded = thePathForThisTicket(deps.scripts, issue.ref)
+        const expanded = thePathForThisTicket(deps.cases, issue.ref)
         if ('escapes' in expanded) {
           return {
             verdict: 'did-not-finish',
-            evidence: `the script was not written: \`${deps.scripts}\` is not a path inside the worktree for #${issue.ref} — ${expanded.escapes}`,
+            evidence: `the cases were not written: \`${deps.cases}\` is not a path inside the worktree for #${issue.ref} — ${expanded.escapes}`,
             findings: [],
           }
         }
@@ -255,14 +255,14 @@ export function makeAcceptanceAction(
 
         const keptAsItIs = (): ActionResult => ({
           verdict: 'passed',
-          evidence: `a script was already written at \`${path}\`, by a person — kept as it is, and no agent ran`,
+          evidence: `cases were already written at \`${path}\`, by a person — kept as it is, and no agent ran`,
           findings: [],
         })
         const before = yield* deps.whoWrote(path)
         if (before._tag === 'unreadable') {
           return {
             verdict: 'did-not-finish',
-            evidence: `the history of \`${path}\` could not be read (${before.detail}), so whether a person wrote a script there is not known and nothing was written`,
+            evidence: `the history of \`${path}\` could not be read (${before.detail}), so whether a person wrote cases there is not known and nothing was written`,
             findings: [],
           }
         }
@@ -272,7 +272,7 @@ export function makeAcceptanceAction(
         const brief = deps.brief === true
         const text = (i: ReviewIssue) => acceptanceText(i, example, deps.seeds, path, brief)
         const draftId = rerunId(`${context.runId}:design:${spec.name}`, context)
-        context.log?.note('design', `${draftId} · writing the script for #${issue.ref}`)
+        context.log?.note('design', `${draftId} · writing the cases for #${issue.ref}`)
 
         const runOnce = (id: string, composed: ReturnType<typeof composePrompt>, label: string) =>
           Effect.gen(function* () {
@@ -326,7 +326,7 @@ export function makeAcceptanceAction(
         }
         const declinedResult = (reason: string, spent: ActionSpent): ActionResult => ({
           verdict: 'passed',
-          evidence: `no acceptance script: ${reason}`,
+          evidence: `no acceptance cases: ${reason}`,
           findings: [],
           declined: { reason },
           spent,
@@ -350,7 +350,7 @@ export function makeAcceptanceAction(
                     .split('\n')
                     .map((l) => `    ${l}`)
                     .join('\n')
-            }\n\nIt does not parse:\n\n${refusalsText(parsed.refusals)}\n\nReply with the whole script again, fixed, and nothing else.\n`,
+            }\n\nIt does not parse:\n\n${refusalsText(parsed.refusals)}\n\nReply with the whole cases file again, fixed, and nothing else.\n`,
           ])
           const two = yield* runOnce(
             rerunId(`${context.runId}:design:${spec.name}:again`, context),
@@ -370,7 +370,7 @@ export function makeAcceptanceAction(
             return {
               verdict: 'failed',
               evidence: boundedEvidence(
-                `the acceptance agent twice wrote a script that does not parse, so none was committed:\n${refusalsText(parsed.refusals)}`,
+                `the acceptance agent twice wrote cases that do not parse, so none was committed:\n${refusalsText(parsed.refusals)}`,
               ),
               findings: [],
               unreadable: true,
@@ -395,14 +395,14 @@ export function makeAcceptanceAction(
         if ('notKept' in kept) {
           return {
             verdict: 'did-not-finish',
-            evidence: `the script was not kept at \`${path}\`: ${kept.notKept}`,
+            evidence: `the cases were not kept at \`${path}\`: ${kept.notKept}`,
             findings: [],
             spent,
           }
         }
         return {
           verdict: 'passed',
-          evidence: `wrote the script for #${issue.ref} to \`${kept.at}\` (${parsed.useCases.length} use case${parsed.useCases.length === 1 ? '' : 's'}), committed to the branch`,
+          evidence: `wrote the cases for #${issue.ref} to \`${kept.at}\` (${parsed.useCases.length} use case${parsed.useCases.length === 1 ? '' : 's'}), committed to the branch`,
           findings: [],
           spent,
           ...(kept.head === undefined ? {} : { head: kept.head }),

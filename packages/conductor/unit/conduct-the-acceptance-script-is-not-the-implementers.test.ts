@@ -22,9 +22,8 @@ import {
   type FakeTree,
 } from '../test/one-attempt.ts'
 
-const SCRIPT = 'e2e/tickets/7.md'
-const WITH_BLOCK = (recipe: string) =>
-  recipe.replace('steps:', 'verify: { scripts: "e2e/tickets/{{issue}}.md" }\nsteps:')
+const SCRIPT = 'e2e/cases/7.md'
+const WITH_BLOCK = (recipe: string) => recipe.replace('steps:', 'verify: { scripts: "e2e/cases/{{issue}}.md" }\nsteps:')
 
 const firstImplement = async (recipe: string, changed: FakeTree['changed'], using: Runtime = runtime) => {
   const store = memoryStore()

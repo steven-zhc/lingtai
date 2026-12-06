@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest'
 
 import { scriptCheckOf, unquoteGitPath, withScriptCheck, type ImplementOutcome } from '../src/implement-outcome.ts'
 
-const SCRIPT = 'e2e/tickets/7.md'
+const SCRIPT = 'e2e/cases/7.md'
 
 describe('scriptCheckOf', () => {
   it('names the script when the list holds it, however it is spelled', () => {
-    expect(scriptCheckOf(SCRIPT, ['src/a.ts', './e2e/tickets/7.md\n'])).toEqual({ _tag: 'Touched', path: SCRIPT })
+    expect(scriptCheckOf(SCRIPT, ['src/a.ts', './e2e/cases/7.md\n'])).toEqual({ _tag: 'Touched', path: SCRIPT })
   })
   it('is untouched when the list does not hold it', () => {
-    expect(scriptCheckOf(SCRIPT, ['src/a.ts', 'e2e/tickets/70.md', ''])).toEqual({ _tag: 'Untouched' })
+    expect(scriptCheckOf(SCRIPT, ['src/a.ts', 'e2e/cases/70.md', ''])).toEqual({ _tag: 'Untouched' })
   })
 })
 

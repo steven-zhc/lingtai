@@ -1563,7 +1563,7 @@ const service = Command.make('service').pipe(
 const verifyRunCommand = Command.make(
   'run',
   {
-    script: Argument.String('script'),
+    cases: Argument.String('cases'),
     base: Flag.String('base').pipe(Flag.optional),
     env: Flag.String('env').pipe(Flag.optional),
     project: Flag.String('project').pipe(Flag.optional),
@@ -1576,7 +1576,7 @@ const verifyRunCommand = Command.make(
     daemonHandler(args, () =>
       Effect.gen(function* () {
         return yield* runners.verify({
-          script: args.script,
+          script: args.cases,
           base: args.base._tag === 'Some' ? args.base.value : null,
           env: args.env._tag === 'Some' ? args.env.value : null,
           project: args.project._tag === 'Some' ? args.project.value : null,
@@ -1586,7 +1586,7 @@ const verifyRunCommand = Command.make(
         })
       }),
     ),
-).pipe(Command.withDescription('run an acceptance script in Chromium and write Allure results'))
+).pipe(Command.withDescription('run acceptance cases in Chromium and write Allure results'))
 
 const verifyCommand = Command.make('verify', {}, () =>
   Effect.suspend(() => {

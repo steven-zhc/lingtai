@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { RECIPE_PATH, acceptanceOn, resolveRecipe, verifyOf } from '../src/index.ts'
+import { RECIPE_PATH, acceptanceOn, casesPathOfRecorded, resolveRecipe, verifyOf } from '../src/index.ts'
 
 const BASE = `
 version: 2
@@ -54,18 +54,18 @@ describe('the verify block', () => {
     expect(web?.timeout).toBe('120s')
   })
 
-  it('has no default inside the block: the accessor supplies scripts, example and environments', async () => {
+  it('has no default inside the block: the accessor supplies cases, example and environments', async () => {
     const r = await resolve(withVerify(environments()))
-    expect(r.recipe.verify?.scripts).toBeUndefined()
+    expect(r.recipe.verify?.cases).toBeUndefined()
     expect(r.recipe.verify?.example).toBeUndefined()
     const bare = await resolve(BASE)
     expect(bare.recipe.verify).toBeUndefined()
     expect(verifyOf(bare.recipe)).toEqual({
-      scripts: 'e2e/tickets/{{issue}}.md',
+      cases: 'e2e/cases/{{issue}}.md',
       example: 'e2e/example.md',
       environments: {},
     })
-    expect(verifyOf(r.recipe).scripts).toBe('e2e/tickets/{{issue}}.md')
+    expect(verifyOf(r.recipe).cases).toBe('e2e/cases/{{issue}}.md')
     expect(acceptanceOn(bare.recipe)).toBe(false)
     expect(acceptanceOn(r.recipe)).toBe(true)
   })
@@ -88,13 +88,13 @@ describe('the verify block', () => {
     expect(await refusal(withVerify(environments().replace('run: ai', 'run: sh')))).toContain('only `ai` until 0.18')
   })
 
-  it('refuses a scripts path with no {{issue}}', async () => {
-    expect(await refusal(withVerify('  scripts: e2e/one.md\n'))).toContain('has no {{issue}}')
+  it('refuses a cases path with no {{issue}}', async () => {
+    expect(await refusal(withVerify('  cases: e2e/one.md\n'))).toContain('has no {{issue}}')
   })
 
-  describe.each(['scripts', 'example', 'workdir', 'seed'])('the %s path', (field) => {
+  describe.each(['cases', 'example', 'workdir', 'seed'])('the %s path', (field) => {
     const block = (path: string): string => {
-      if (field === 'scripts' || field === 'example') return `  ${field}: ${JSON.stringify(path)}\n`
+      if (field === 'cases' || field === 'example') return `  ${field}: ${JSON.stringify(path)}\n`
       return environments().replace('      run: ai', `      run: ai\n      ${field}: ${JSON.stringify(path)}`)
     }
     const text = (path: string): string => withVerify(block(path.replace('X', '{{issue}}')))
@@ -134,5 +134,27 @@ describe('the verify block', () => {
     expect(
       await refusal(withVerify(environments().replace('      run: ai', '      run: ai\n      timeout: soon'))),
     ).toContain('positive duration')
+  })
+})
+
+describe('the retired verify.scripts', () => {
+  it('is refused at resolve, naming cases', async () => {
+    const said = await refusal(withVerify('  scripts: e2e/tickets/{{issue}}.md\n'))
+    expect(said).toContain('verify.scripts: write `verify.cases`')
+  })
+})
+
+describe('casesPathOfRecorded', () => {
+  it('reads cases, then scripts, off a recorded block, and leaves a block VerifyBlock accepts', () => {
+    expect(casesPathOfRecorded({ cases: 'a/{{issue}}.md' }).paths).toEqual(['a/{{issue}}.md'])
+    const old = casesPathOfRecorded({ scripts: 'b/{{issue}}.md', example: 'x.md' })
+    expect(old.paths).toEqual(['b/{{issue}}.md'])
+    expect(old.rest).toEqual({ example: 'x.md' })
+  })
+
+  it('guards both defaults when the block named neither key', () => {
+    const both = ['e2e/cases/{{issue}}.md', 'e2e/tickets/{{issue}}.md']
+    expect(casesPathOfRecorded({}).paths).toEqual(both)
+    expect(casesPathOfRecorded({ environments: {} }).paths).toEqual(both)
   })
 })

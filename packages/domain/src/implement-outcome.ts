@@ -290,16 +290,16 @@ export function unquoteGitPath(line: string): string {
 }
 
 /** `git diff --name-only --no-renames` names a renamed script as its own path, so equality is the whole rule. */
-export function scriptCheckOf(scriptPath: string, changed: readonly string[]): ScriptCheck {
-  const want = normalPath(scriptPath)
-  return changed.some((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))) === want)
-    ? { _tag: 'Touched', path: want }
-    : { _tag: 'Untouched' }
+export function scriptCheckOf(casesPaths: string | readonly string[], changed: readonly string[]): ScriptCheck {
+  const wanted = (typeof casesPaths === 'string' ? [casesPaths] : casesPaths).map(normalPath)
+  const touched = changed.map((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))))
+  const hit = wanted.find((want) => touched.includes(want))
+  return hit === undefined ? { _tag: 'Untouched' } : { _tag: 'Touched', path: hit }
 }
 
 /**
  * **An outcome whose commits change the acceptance script is `AgentFailed`**, whatever it declared (0108 §21):
- * the script is the exam the work is graded by. One already `AgentFailed` keeps its tag and takes this `why`,
+ * the cases are the exam the work is graded by. One already `AgentFailed` keeps its tag and takes this `why`,
  * the sentence the redo's agent has to act on.
  */
 export function withScriptCheck(outcome: ImplementOutcome, check: ScriptCheck): ImplementOutcome {
@@ -309,9 +309,9 @@ export function withScriptCheck(outcome: ImplementOutcome, check: ScriptCheck): 
     case 'Touched':
       return {
         _tag: 'AgentFailed',
-        why: `the commits change the acceptance script ${check.path}, which is not the implementer's to edit; revert it`,
+        why: `the commits change the acceptance cases ${check.path}, which is not the implementer's to edit; revert it`,
       }
     case 'Unreadable':
-      return { _tag: 'AgentFailed', why: 'could not list the changed files, so the acceptance script was not checked' }
+      return { _tag: 'AgentFailed', why: 'could not list the changed files, so the acceptance cases were not checked' }
   }
 }

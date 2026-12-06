@@ -39,10 +39,10 @@ export function evidenceOfRed(scriptPath: string, red: readonly RedUseCase[], tw
     return lines.join('\n')
   })
   return [
-    ...(twice ? ['The script was red on both runs; this is the second.'] : []),
+    ...(twice ? ['The cases were red on both runs; this is the second.'] : []),
     ...blocks,
     '',
-    `The script (${scriptPath}) is the ticket's and is not to be changed. A step you believe is wrong is answered ` +
+    `The cases (${scriptPath}) are the ticket's and are not to be changed. A step you believe is wrong is answered ` +
       'with `Disputed`, naming its line.',
   ].join('\n')
 }

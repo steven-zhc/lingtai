@@ -74,7 +74,7 @@ function build(
       }),
     whoWrote: () => Effect.sync(() => who[Math.min(asked++, who.length - 1)]!),
     brief,
-    scripts: 'e2e/tickets/{{issue}}.md',
+    cases: 'e2e/cases/{{issue}}.md',
     example: () => Effect.succeed('## an example\ndo: open /\n'),
     seeds: [{ name: 'web', seed: 'e2e/seed.ts' }],
   })
@@ -142,7 +142,7 @@ describe('the acceptance action', () => {
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
     expect(result.verdict).toBe('passed')
-    expect(kept).toEqual([{ path: 'e2e/tickets/58.md', document: GOOD.trim() }])
+    expect(kept).toEqual([{ path: 'e2e/cases/58.md', document: GOOD.trim() }])
     expect(result.head).toBe(HEAD)
     // Either of these would replace the design `implement` is briefed with (`designFrom`).
     expect(result.document).toBeUndefined()

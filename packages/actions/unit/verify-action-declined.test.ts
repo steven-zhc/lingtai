@@ -13,7 +13,7 @@ function build(read: VerifyScriptRead, brief: boolean | null, declinedReason?: (
     run: () => Effect.die('the script must not run'),
     brief,
     ...(declinedReason === undefined ? {} : { declinedReason }),
-    scripts: 'e2e/tickets/{{issue}}.md',
+    cases: 'e2e/cases/{{issue}}.md',
     issue: '58',
   }
   return makeVerifyAction({ name: 'verify', environment: 'web' }, deps)

@@ -115,7 +115,7 @@ import { stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog, readThroughSnapshot, type Snapshot } from '@lingtai/event-store'
 import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLanded } from '@lingtai/project'
 import { readBacklogEffect } from '@lingtai/projector'
-import { DEFAULT_SCRIPTS, VerifyBlock, thePathForThisTicket } from '@lingtai/recipe'
+import { VerifyBlock, casesPathOfRecorded, thePathForThisTicket } from '@lingtai/recipe'
 /**
  * One work item, claim through merge — **and since `#256` the sequence is not
  * here.**
@@ -2514,10 +2514,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       const gitOrDieEffect = (args: string[]) => Effect.orDie(gitHere(args))
       /**
        * **The `verify:` block the attempt began under** (0132 §7, #1647): the earliest `StepsResolved` on this
-       * attempt's own stream, so a recipe edited mid-attempt does not move the script. `null` is no block, and
+       * attempt's own stream, so a recipe edited mid-attempt does not move the cases. `null` is no block, and
        * `'unreadable'` is one that does not parse or a stream that cannot be read. Read once per pass.
        */
-      let attemptVerify: { scripts: string } | 'unreadable' | null | undefined
+      let attemptVerify: { cases: readonly string[] } | 'unreadable' | null | undefined
       const attemptVerifyOf = Effect.gen(function* () {
         if (attemptVerify !== undefined) return attemptVerify
         const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
@@ -2526,10 +2526,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         const recorded = (first?.data as { recipe?: Record<string, unknown> } | undefined)?.recipe
         const raw: unknown = recorded === undefined ? recipe.verify : recorded.verify
         if (raw === undefined) return (attemptVerify = null)
-        const parsed = VerifyBlock.safeParse(raw)
-        return (attemptVerify = parsed.success
-          ? { scripts: parsed.data.scripts ?? DEFAULT_SCRIPTS }
-          : ('unreadable' as const))
+        // The old key `scripts` is read here and nowhere else, out of an event already in the log (0132 §7).
+        const { paths, rest } = casesPathOfRecorded(raw)
+        const parsed = VerifyBlock.safeParse(rest)
+        return (attemptVerify = parsed.success ? { cases: paths } : ('unreadable' as const))
       })
       /**
        * **Did the commits since `since` change the ticket's acceptance script** (0108 §21, #1647)? No block, no
@@ -2541,11 +2541,12 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const verify = yield* attemptVerifyOf
           if (verify === null) return { _tag: 'Untouched' } as ScriptCheck
           if (verify === 'unreadable') return { _tag: 'Unreadable' } as ScriptCheck
-          const where = thePathForThisTicket(verify.scripts, ref)
-          if ('escapes' in where) return { _tag: 'Unreadable' } as ScriptCheck
+          const wheres = verify.cases.map((c) => thePathForThisTicket(c, ref))
+          const placed = wheres.flatMap((w) => ('path' in w ? [w.path] : []))
+          if (placed.length !== wheres.length) return { _tag: 'Unreadable' } as ScriptCheck
           const listed = yield* Effect.result(gitHere(changedFilesArgs(since)))
           if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as ScriptCheck
-          return scriptCheckOf(where.path, listed.success.split('\n'))
+          return scriptCheckOf(placed, listed.success.split('\n'))
         })
       const gitAskedEffect = (args: string[]) => Effect.result(gitHere(args))
       /**
@@ -4846,7 +4847,12 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     Effect.map((events) => declinedReasonIn(events)),
                     Effect.orElseSucceed(() => null),
                   ),
-                scripts: verifyOf(recipe).scripts,
+                cases: verifyOf(recipe).cases,
+                // The paths this attempt began under, not the live recipe's (0132 §7).
+                attemptCases: () =>
+                  Effect.map(attemptVerifyOf, (v) =>
+                    v === null || v === 'unreadable' ? [verifyOf(recipe).cases] : v.cases,
+                  ),
                 issue: String(options.issue),
                 flaky: verifyFlakyPortOf({
                   diffPaths: () => {
@@ -4933,14 +4939,14 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // one number (`#310`).
         file: { keep, issue },
         // The acceptance script at `design` (0132 §7, #1646): kept alone, under its own subject, by the recipe's own
-        // `verify.scripts`, from the example and the seeds the recipe names.
+        // `verify.cases`, from the example and the seeds the recipe names.
         acceptance: {
           keep: keepScript,
           whoWrote: whoWroteScript,
           get brief() {
             return ticketIsBrief
           },
-          scripts: verifyOf(recipe).scripts,
+          cases: verifyOf(recipe).cases,
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
           seeds: Object.entries(verifyOf(recipe).environments).map(([name, env]) => ({ name, seed: env.seed ?? null })),
         },

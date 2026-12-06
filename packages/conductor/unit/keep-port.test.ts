@@ -22,7 +22,7 @@ function fakeGit(answers: Record<string, Answer> = {}) {
 }
 
 const write = () => Effect.succeed(Result.succeed(undefined) as Result.Result<void, { detail: string }>)
-const PATH = 'e2e/tickets/58.md'
+const PATH = 'e2e/cases/58.md'
 
 describe('keeping the script', () => {
   it('adds, checks the index and commits with --only on that one path', async () => {

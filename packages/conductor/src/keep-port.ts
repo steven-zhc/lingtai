@@ -65,7 +65,7 @@ export function makeKeep(options: KeepPortOptions) {
 }
 
 /** The subject an `acceptance:`'s own commit carries: how a later run tells its script from a person's. */
-export const acceptanceSubject = (issue: string): string => `test(acceptance): the script for #${issue}`
+export const acceptanceSubject = (issue: string): string => `test(acceptance): the cases for #${issue}`
 
 /**
  * Whose script is at `path`: the last commit that touched it, by its subject — **and only while the path is in
