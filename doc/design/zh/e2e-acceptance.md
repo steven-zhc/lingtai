@@ -404,7 +404,7 @@ params:
 
 ### design 写提示词，build 交给 Haiku 执行
 
-不另外发明一种"编译后"的格式：**脚本里的 `given:` 那一行就是保存下来的提示词。**
+不另外发明一种"编译后"的格式：**用例文件里的 `given:` 那一行就是保存下来的提示词。**
 
 **design（验收 agent，一次）：**
 
@@ -418,7 +418,7 @@ params:
 - check: 页面上的可用余额 = 70
 ```
 
-找不到合适的 seed：`spec` 票停下来，看板写"缺测试数据：<描述>"；`brief` 票回 `no-script` 并写明原因。
+找不到合适的 seed：`spec` 票停下来，看板写"缺测试数据：<描述>"；`brief` 票回 `no-cases` 并写明原因。
 
 **build（Haiku，每次）：** 一个用例要几个 seed 就写几行 `given:`，按顺序执行。每一行，把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。
 
@@ -441,7 +441,7 @@ params:
 
 ```yaml
 verify:
-  scripts: e2e/tickets/{{issue}}.md   # 已有，可配置
+  cases: e2e/cases/{{issue}}.md       # 原来叫 scripts，可配置
   seeds: e2e/seeds                    # 新：seed 目录，可配置
   environments:
     web:
@@ -449,6 +449,8 @@ verify:
         DATABASE_URL: 'sqlite:{run:dir}/app.db'
       # ……setup / start / ready 不变
 ```
+
+**"脚本"改叫"用例文件"（cases）**（12-06）：这个文件写的是一个个用例，每个下面几行 `given:`/`do:`/`check:`/`look:`，是描述，不是程序；叫 script 会和 seed 用的 SQL 脚本、项目的 `package.json` 脚本混在一起。所以配置项 `verify.scripts` → `verify.cases`，默认位置 `e2e/tickets/{{issue}}.md` → `e2e/cases/{{issue}}.md`，验收 agent 的 `no-script` → `no-cases`。和票正文的 `## Use cases` 是同一件事的两种样子：票里是人写的描述，文件里是一步一步能跑的版本。旧名字不留兼容，代码、ADR 0132、`reference.md`、我们的 recipe 一起改。
 
 怎么造数据全由 `SEED.md` 说明：造出什么、参数、用哪个脚本或命令、复制到哪里、调哪个 API。**复制的目标**也由 `SEED.md` 写默认位置，`given:` 可以改，系统只管它落在 `{run:dir}` 里。
 - seed 的命令看得到环境的 `env`（`DATABASE_URL` 等），和 `start` 看到的一样；看不到 daemon 自己的变量。
@@ -490,7 +492,7 @@ environments:
     ready:                              # 都有回应才开始
       - http://127.0.0.1:{port:web}/
       - http://127.0.0.1:{port:api}/health
-    open: http://127.0.0.1:{port:web}/  # 浏览器从这里开始，脚本里的 /transfer 拼在它后面
+    open: http://127.0.0.1:{port:web}/  # 浏览器从这里开始，用例文件里的 /transfer 拼在它后面
 ```
 
 **替换发生在哪**：`env`、`setup`、`start`、`ready`、`open`（已有，只认 `{run:dir}` 和 `{port}`，`environment.ts:89-91`），**加上 `SEED.md` 的正文和 `given:` 那句话**——Lingtai 交给 Haiku 之前先换好。所以 `SEED.md` 里直接写 `curl -X POST http://127.0.0.1:{port:api}/api/login`、`cp -r sample-home {run:dir}/home`，和 recipe 里的写法一模一样，不用记另一套变量名。用 `env` 里的名字（`$API_URL`）也行，两种都通。
@@ -501,12 +503,12 @@ environments:
 
 ### seed 也是考题
 
-`implement` 不能改 seed 目录，和不能改脚本一样（#1647 现在只守着脚本）。seed 要改，在 design 改，或者由人改。
+`implement` 不能改 seed 目录，和不能改用例文件一样（#1647 现在只守着用例文件）。seed 要改，在 design 改，或者由人改。
 
 ### 让第一次上手就顺
 
 - **`lingtai verify init`**：AI 读 `package.json`、`docker-compose.yml`、`.env.example`、迁移目录和 README 的"本地运行"，起草 `verify.environments`，当场起一次看 `ready` 通不通，不通就改，通了交给用户确认；同时生成**一个示例 seed**（最小的 `SEED.md` 加项目第一张表的 SQL）。
-- **`lingtai verify seed "<一句话>"`**：不开票、不写脚本，单独试 seed。起一份临时环境，找 seed、造数据，把地址给用户（或者停在那个页面），用户看一眼对不对。写完 `SEED.md` 马上能试。
+- **`lingtai verify seed "<一句话>"`**：不开票、不写用例，单独试 seed。起一份临时环境，找 seed、造数据，把地址给用户（或者停在那个页面），用户看一眼对不对。写完 `SEED.md` 马上能试。
 
 用户在 0.17 的整条路：
 
@@ -529,7 +531,7 @@ environments:
 - **`lingtai verify seed new "<一句话>"`**：Lingtai 起一个 agent，拿这份 skill 当提示词，写好、试好，停下来给用户看 diff，用户确认才留下。
 - **`verify init` 把它放进项目的 `.claude/skills/write-seed/`**：用户在自己的 Claude Code 里说"帮我写一个余额 100 的账户 seed"，用的是同一套写法。
 
-和 0.18 的区别：0.17 是**用户叫 agent 写、用户确认**；0.18 是验收 agent 在 design 阶段缺 seed 时**自己写**，跟脚本一起进 PR。
+和 0.18 的区别：0.17 是**用户叫 agent 写、用户确认**；0.18 是验收 agent 在 design 阶段缺 seed 时**自己写**，跟用例文件一起进 PR。
 
 ### Lingtai 自己
 
@@ -539,7 +541,7 @@ environments:
 
 | 0.17 | 0.18 |
 |---|---|
-| `SEED.md` 格式、`verify.seeds` 可配置 | 验收 agent 在 design 缺 seed 时自己写，跟脚本一起进 PR |
+| `SEED.md` 格式、`verify.seeds` 可配置 | 验收 agent 在 design 缺 seed 时自己写，跟用例文件一起进 PR |
 | `write-seed` skill、`verify seed new`：用户叫 agent 写 seed，试到生效，用户确认 | |
 | 一个工具：在 seed 目录里跑 shell 命令，放在沙箱里；怎么造数据全由 `SEED.md` 说 | 快照（导出再恢复） |
 | design 写 `given:` 提示词，build 由 Haiku 执行，记录执行了什么 | 按记录重放，不调模型 |
@@ -570,7 +572,7 @@ recipe（`~/.lingtai/<project>/recipe.yml`，在任何工作树之外）：
 
 ```yaml
 verify:
-  scripts: e2e/tickets/{{issue}}.md
+  cases: e2e/cases/{{issue}}.md
   seeds: e2e/seeds
   environments:
     web:
@@ -592,7 +594,7 @@ steps:
       agent: claude-code
     - name: keep the note
       file: doc/design/{{issue}}.md
-    - name: script
+    - name: cases
       acceptance: claude-code
   build:
     - name: test
@@ -663,7 +665,7 @@ params:
 两个 agent 互不依赖：验收 agent 只看票正文，不看设计稿，所以不用等设计 agent。**一起开始，两个都完成了 design 才算完**，省下一个 agent 的时间。
 
 - **现在的代码是依次跑的**：一个 step 里的动作按顺序一个一个执行（`conduct.ts` 按 `recipe.steps` 的顺序走）。并行要改执行器，0.17 要开一张票。
-- **能并行的前提已经有了**：两个 agent 都只**回答**，不在工作树里写文件、不提交（验收 agent 的提示词写明 *do not edit a file … do not commit*，`acceptance-action.ts:142-144`）；提交由 Lingtai 在两个都答完以后按顺序做：先设计稿，再脚本。所以并行不会在同一个工作树里打架。
+- **能并行的前提已经有了**：两个 agent 都只**回答**，不在工作树里写文件、不提交（验收 agent 的提示词写明 *do not edit a file … do not commit*，`acceptance-action.ts:142-144`）；提交由 Lingtai 在两个都答完以后按顺序做：先设计稿，再用例文件。所以并行不会在同一个工作树里打架。
 - **一个失败了**：另一个照样跑完，结果保留；design 这一步算失败，按现在的规则走（重做 design 时两个都重跑）。
 - **花费和并发**：同时多一个 agent 在跑，`runtime.concurrency` 不变（它数的是 attempt，不是 agent）。
 
@@ -676,16 +678,16 @@ params:
 | 做什么 | 读代码，写这张票该怎么做 |
 | 产出 | `doc/design/42.md`（markdown），由下一个动作 `keep the note` 提交 |
 
-**3b. 验收 agent（"script"）**
+**3b. 验收 agent（"cases"）**
 
 | | |
 |---|---|
 | 输入 | **只有**票正文、`e2e/example.md`【已有】，加上 seed 目录里每个 `SEED.md` 的**开头**（name / description / params）【0.17 新】。**不看设计稿、不看实现** |
 | 做什么 | 每个 Use case 写成一个 `## UC`；给每个用例挑 seed、读那个 seed 的正文、写 `given:` 行【0.17 新】；不跑浏览器、不起应用 |
-| 输出格式 | 它的**回答**就是整份脚本（markdown）。Lingtai 解析它：解析不了退回一次，两次都不行就停下等人；能解析就写到 `e2e/tickets/42.md`，**单独一个提交**【已有】 |
-| 找不到 seed | `spec` 票：停下，看板写"缺测试数据：<描述>"；`brief` 票：回一个 `no-script` 代码块，写明原因【0.17 新，`no-script` 已有】 |
+| 输出格式 | 它的**回答**就是整份用例文件（markdown）。Lingtai 解析它：解析不了退回一次，两次都不行就停下等人；能解析就写到 `e2e/cases/42.md`，**单独一个提交**【已有】 |
+| 找不到 seed | `spec` 票：停下，看板写"缺测试数据：<描述>"；`brief` 票：回一个 `no-cases` 代码块，写明原因【0.17 新，`no-script` 已有，改名 `no-cases`】 |
 
-产出的 `e2e/tickets/42.md`：
+产出的 `e2e/cases/42.md`：
 
 ```markdown
 # 42: a user can transfer from the available balance
@@ -710,16 +712,16 @@ params:
 
 | | |
 |---|---|
-| 输入 | 票正文 + `doc/design/42.md`，工作树里看得到 `e2e/tickets/42.md` |
+| 输入 | 票正文 + `doc/design/42.md`，工作树里看得到 `e2e/cases/42.md` |
 | 做什么 | 写代码、写单元测试、提交 |
-| 限制 | diff 碰到 `e2e/tickets/42.md` 就拒绝（#1647）；碰到 `e2e/seeds/` 也拒绝【0.17 新】 |
+| 限制 | diff 碰到 `e2e/cases/42.md` 就拒绝（#1647）；碰到 `e2e/seeds/` 也拒绝【0.17 新】 |
 | 产出 | 分支上的提交 |
 
 ### 第 5 步：build
 
 先跑 install / fmt / lint / typecheck / 单元测试，**都绿了才跑验收**，红了省下验收的钱【已有】。然后 `verify: web`：
 
-**5a. 读脚本【已有】**：从工作树读 `e2e/tickets/42.md`，解析成用例列表。读不到或解析不了算环境故障。
+**5a. 读用例文件【已有】**：从工作树读 `e2e/cases/42.md`，解析成用例列表。读不到或解析不了算环境故障。
 
 **5b. 起环境【已有】**
 
@@ -808,10 +810,10 @@ build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（de
   │ admit：贴 spec
   ▼
 design ┬ 设计 agent ──────────→ doc/design/42.md          ┐ 并行，
-       └ 验收 agent ─ 读 SEED.md 开头 → e2e/tickets/42.md ┘ 都完成才往下
+       └ 验收 agent ─ 读 SEED.md 开头 → e2e/cases/42.md   ┘ 都完成才往下
                      （given: 写好 seed 名和提示词）
   ▼
-implement（改不了脚本和 seed）──→ 代码提交
+implement（改不了用例文件和 seed）──→ 代码提交
   ▼
 build ─ lint/typecheck/test 绿
       └ verify: 起环境 → 每个用例：Haiku 按 SEED.md 跑命令造数据（沙箱里） → 核对生效 → do/check/look
