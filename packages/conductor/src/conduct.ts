@@ -2536,7 +2536,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // An event that recorded its recipe and no path ran under the old default, not today's.
         const ranUnder = (first?.data as { casesPath?: string } | undefined)?.casesPath
         const fallback = recorded === undefined ? DEFAULT_CASES : (ranUnder ?? RETIRED_DEFAULT_SCRIPTS)
-        const { path, rest } = casesPathOfRecorded(raw, fallback)
+        const { path: named, rest } = casesPathOfRecorded(raw, fallback)
+        // The path the event itself recorded is where the file was, and outranks a block that names today's
+        // default explicitly: the file may still sit at the retired one.
+        const path = recorded === undefined ? named : (ranUnder ?? named)
         const parsed = VerifyBlock.safeParse(rest)
         return (attemptVerify = parsed.success ? { cases: path } : ('unreadable' as const))
       })
