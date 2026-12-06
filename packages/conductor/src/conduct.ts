@@ -115,7 +115,13 @@ import { stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog, readThroughSnapshot, type Snapshot } from '@lingtai/event-store'
 import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLanded } from '@lingtai/project'
 import { readBacklogEffect } from '@lingtai/projector'
-import { VerifyBlock, casesPathOfRecorded, thePathForThisTicket } from '@lingtai/recipe'
+import {
+  DEFAULT_CASES,
+  RETIRED_DEFAULT_SCRIPTS,
+  VerifyBlock,
+  casesPathOfRecorded,
+  thePathForThisTicket,
+} from '@lingtai/recipe'
 /**
  * One work item, claim through merge — **and since `#256` the sequence is not
  * here.**
@@ -2527,7 +2533,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         const raw: unknown = recorded === undefined ? recipe.verify : recorded.verify
         if (raw === undefined) return (attemptVerify = null)
         // The old key `scripts` is read here and nowhere else, out of an event already in the log (0132 §7).
-        const { path, rest } = casesPathOfRecorded(raw)
+        // An event that recorded its recipe and no path ran under the old default, not today's.
+        const ranUnder = (first?.data as { casesPath?: string } | undefined)?.casesPath
+        const fallback = recorded === undefined ? DEFAULT_CASES : (ranUnder ?? RETIRED_DEFAULT_SCRIPTS)
+        const { path, rest } = casesPathOfRecorded(raw, fallback)
         const parsed = VerifyBlock.safeParse(rest)
         return (attemptVerify = parsed.success ? { cases: path } : ('unreadable' as const))
       })

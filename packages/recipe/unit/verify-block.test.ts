@@ -4,7 +4,14 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { RECIPE_PATH, acceptanceOn, casesPathOfRecorded, resolveRecipe, verifyOf } from '../src/index.ts'
+import {
+  RECIPE_PATH,
+  RETIRED_DEFAULT_SCRIPTS,
+  acceptanceOn,
+  casesPathOfRecorded,
+  resolveRecipe,
+  verifyOf,
+} from '../src/index.ts'
 
 const BASE = `
 version: 2
@@ -155,5 +162,11 @@ describe('casesPathOfRecorded', () => {
   it('is the default cases path, and no other, when the block named neither key', () => {
     expect(casesPathOfRecorded({}).path).toBe('e2e/cases/{{issue}}.md')
     expect(casesPathOfRecorded({ environments: {} }).path).toBe('e2e/cases/{{issue}}.md')
+  })
+
+  it('a block that named neither key ran under the fallback it is given, so the retired default is not lost', () => {
+    expect(RETIRED_DEFAULT_SCRIPTS).toBe('e2e/tickets/{{issue}}.md')
+    expect(casesPathOfRecorded({ environments: {} }, RETIRED_DEFAULT_SCRIPTS).path).toBe('e2e/tickets/{{issue}}.md')
+    expect(casesPathOfRecorded({}, 'x/{{issue}}.md').path).toBe('x/{{issue}}.md')
   })
 })

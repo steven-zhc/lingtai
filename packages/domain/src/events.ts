@@ -1289,6 +1289,12 @@ export const StepsResolved = z.object({
    * ran.
    */
   recipe: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * Where the ticket's cases file was for this run, placeholder unexpanded, **written since `verify.cases`** and
+   * only where the recipe has a `verify:` block (0132 §7). Absent on an event written before: its recorded block
+   * never named a path it did not set, so the path it ran under was the old default, `e2e/tickets/{{issue}}.md`.
+   */
+  casesPath: z.string().optional(),
 })
 
 /**
