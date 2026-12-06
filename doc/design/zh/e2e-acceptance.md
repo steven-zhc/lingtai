@@ -462,37 +462,37 @@ verify:
 | 写法 | 是什么 | 谁给 |
 |---|---|---|
 | `{run:dir}` | 这次运行的目录：每次新建、跑完就删 | Lingtai 每次新建 |
-| `{port:<名字>}` | 一个端口 | 用户在 `ports:` 里声明名字和值；不写值就由 Lingtai 每次挑一个空闲的 |
+| `{port:<名字>}` | 一个端口 | 用户在 `ports:` 里声明名字和值；值是 `free` 就由 Lingtai 每次挑一个空闲的 |
 
-**没有"主端口"**，每个端口都有名字，名字由用户起。一个端口的应用也要声明 `ports: { web: }`，用 `{port:web}`。
+**没有"主端口"**，每个端口都有名字，名字由用户起。一个端口的应用也要声明 `ports: { app: free }`，用 `{port:app}`。
 
 **`ports:` 是名字到值的表**：
 
 ```yaml
 ports:
-  web:          # 不写值（或写 auto）：Lingtai 每次挑一个空闲端口，这是默认，也是推荐
+  app: free     # free：Lingtai 每次挑一个空闲端口，推荐这样写
   api: 8080     # 写了值：就用 8080
 ```
 
-- **默认挑空闲端口**：两个 attempt 同时验收也不撞，一次运行一套端口。
+- **`free` 挑空闲端口**：两个 attempt 同时验收也不撞，一次运行一套端口。
 - **写死的端口**：有的应用改不了端口（第三方组件、写死在配置里的回调地址），就写死。代价是同一台机器上**用到这个端口的验收一次只能跑一个**：Lingtai 按端口号加锁，另一个等它跑完，等待记在 run log 里；端口被别的程序占着，就是环境故障，报"端口 8080 被占用"。
-- 值只能是空、`auto` 或 1024–65535 的整数；别的写法 recipe 解析时拒绝。现在的 `{tmp}` 和裸 `{port}` 去掉，不留旧写法（Lingtai 自己的 recipe 改成 `{run:dir}/home` 和 `{port:board}`）。`{run:dir}` 不叫 `{tmp}`，是因为它容易和系统的 `TMPDIR` 搞混；也不叫 `workdir`，那是环境里已有的字段（仓库里的工作目录）。以后要加别的运行期的值，也是 `{run:<名字>}`。
+- **值必须写**，只能是 `free` 或 1024–65535 的整数；空着、`auto`、`random` 或别的写法，recipe 解析时都拒绝。叫 `free` 不叫 `random`：Lingtai 是向系统要一个空闲端口，不是随便挑个数。也不用 shell 的 `${APP_PORT:-free}`：那样多出"进程环境"这第三个来源，daemon 和终端的环境不一样，同一份 recipe 会得到不同的端口（12-06 定）。现在的 `{tmp}` 和裸 `{port}` 去掉，不留旧写法（Lingtai 自己的 recipe 改成 `{run:dir}/home` 和 `{port:board}`）。`{run:dir}` 不叫 `{tmp}`，是因为它容易和系统的 `TMPDIR` 搞混；也不叫 `workdir`，那是环境里已有的字段（仓库里的工作目录）。以后要加别的运行期的值，也是 `{run:<名字>}`。
 
 ```yaml
 environments:
   web:
     ports:                              # 声明有哪些端口；用了没声明的名字，recipe 解析时就拒绝
-      web:                              # 不写值：每次挑空闲端口
-      api:
+      app: free                         # 每次挑空闲端口
+      api: free
     env:
-      PORT: '{port:web}'
+      PORT: '{port:app}'
       API_PORT: '{port:api}'
       API_URL: 'http://127.0.0.1:{port:api}'
     start: pnpm dev:all                 # 一条命令起两个进程（项目自己的脚本或 concurrently）
     ready:                              # 都有回应才开始
-      - http://127.0.0.1:{port:web}/
+      - http://127.0.0.1:{port:app}/
       - http://127.0.0.1:{port:api}/health
-    open: http://127.0.0.1:{port:web}/  # 浏览器从这里开始，用例文件里的 /transfer 拼在它后面
+    open: http://127.0.0.1:{port:app}/  # 浏览器从这里开始，用例文件里的 /transfer 拼在它后面
 ```
 
 **替换发生在哪**：`env`、`setup`、`start`、`ready`、`open`（已有，只认 `{run:dir}` 和 `{port}`，`environment.ts:89-91`），**加上 `SEED.md` 的正文和 `given:` 那句话**——Lingtai 交给 Haiku 之前先换好。所以 `SEED.md` 里直接写 `curl -X POST http://127.0.0.1:{port:api}/api/login`、`cp -r sample-home {run:dir}/home`，和 recipe 里的写法一模一样，不用记另一套变量名。用 `env` 里的名字（`$API_URL`）也行，两种都通。
@@ -579,14 +579,14 @@ verify:
       runs-on: local
       run: ai
       ports:
-        web:
+        app: free
       env:
-        DATABASE_URL: 'postgres://localhost:5432/app_{port:web}'
-        PORT: '{port:web}'
-      setup: createdb app_{port:web} && pnpm prisma migrate deploy
+        DATABASE_URL: 'postgres://localhost:5432/app_{port:app}'
+        PORT: '{port:app}'
+      setup: createdb app_{port:app} && pnpm prisma migrate deploy
       start: pnpm start
-      ready: http://127.0.0.1:{port:web}/health
-      open: http://127.0.0.1:{port:web}/
+      ready: http://127.0.0.1:{port:app}/health
+      open: http://127.0.0.1:{port:app}/
       timeout: 120s
 steps:
   design:
@@ -622,7 +622,7 @@ params:
 ---
 
 运行 create.sh，参数是 JSON，例如 '{"balance":100}'；它建用户 seed-user（密码 seed-pass）和一个账户。
-建好以后登录：`curl -c {run:dir}/cookies.txt -X POST http://127.0.0.1:{port:web}/api/login -H 'content-type: application/json' -d '{"user":"seed-user","password":"seed-pass"}'`，浏览器就是已登录的。
+建好以后登录：`curl -c {run:dir}/cookies.txt -X POST http://127.0.0.1:{port:app}/api/login -H 'content-type: application/json' -d '{"user":"seed-user","password":"seed-pass"}'`，浏览器就是已登录的。
 冻结金额用 frozen，不要算进 balance。
 生效的样子：打开 / 时右上角显示 seed-user。
 ```
