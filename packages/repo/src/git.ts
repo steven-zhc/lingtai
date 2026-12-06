@@ -8,7 +8,11 @@
  */
 import { execFile } from 'node:child_process'
 
-import { Data, Effect } from 'effect'
+import { type PortFailure, type PortKind, type PortSeen } from '@lingtai/domain'
+import { BOARD_RETRY_POLICY, OnRetry, retryPort, RetryPolicy } from '@lingtai/env'
+import { Context, Data, Effect } from 'effect'
+
+import { holdsMirrorPermit } from './mirror-lock.ts'
 
 /**
  * A token, or something that will produce a current one.
@@ -107,6 +111,7 @@ export const tokenFor = (
       detail: err instanceof Error ? err.message : String(err),
       command: args,
       exitCode: null,
+      tokenFailed: true,
     })
   // Tested before `typeof … === 'function'`, so this never depends on whether an Effect is callable.
   return Effect.isEffect(source)
@@ -142,6 +147,23 @@ export class RepoFailed extends Data.TaggedError('RepoFailed')<{
   readonly stale?: boolean
   /** `refs/heads/<base>` is not in the mirror after its fetch: the branch the pass was told to cut from does not exist (#1358). */
   readonly baseAbsent?: boolean
+  /** Node killed the child itself (`err.killed`: our abort, or `maxBuffer`). It is never retried. */
+  readonly killed?: boolean
+  /** The signal that ended the child (`SIGKILL`, …), or null. A death by an outside signal has this and not `killed`. */
+  readonly signal?: string | null
+  /** A string `err.code` (`ENOENT`, `EAGAIN`). A numeric code stays in `exitCode`. */
+  readonly errno?: string
+  /** The caller's signal aborted with a `TimeoutError`. */
+  readonly timedOut?: boolean
+  /** The token source failed: the token port's own failure, never retried by git's loop. */
+  readonly tokenFailed?: boolean
+  /** The loop's last classification (0108 §24); set only on a failure a loop spent. */
+  readonly kind?: PortKind | null
+  readonly row?: string | null
+  readonly repair?: string | null
+  readonly retries?: number
+  /** The last try's error, on a spent failure. */
+  readonly cause?: unknown
 }> {
   /** So a face's rejection reads as `execFile`'s own error did. */
   override get message(): string {
@@ -150,8 +172,135 @@ export class RepoFailed extends Data.TaggedError('RepoFailed')<{
 }
 
 /**
- * The same command, as an `Effect`, and the one place `git` is spawned.
- *
+ * What Node's `execFile` error says, as a `RepoFailed`. Pure, so it is tested on synthetic errors.
+ * `killed` is Node's own kill (`err.killed`, or `ABORT_ERR`); an outside signal sets `signal` only.
+ */
+export function failureOf(
+  err: unknown,
+  args: readonly string[],
+  stdout?: string,
+  stderr?: string,
+  callerSignal?: AbortSignal,
+): RepoFailed {
+  const e = (err ?? {}) as { code?: unknown; killed?: unknown; signal?: unknown; message?: unknown }
+  const code = e.code
+  const reason: unknown = callerSignal?.reason
+  const timedOut = reason instanceof Error && reason.name === 'TimeoutError'
+  return new RepoFailed({
+    operation: `git ${args[0] ?? ''}`,
+    detail: typeof e.message === 'string' ? e.message : String(err),
+    command: args,
+    exitCode: typeof code === 'number' ? code : null,
+    ...(stdout === undefined ? {} : { stdout }),
+    ...(stderr === undefined ? {} : { stderr }),
+    ...(e.killed === true || code === 'ABORT_ERR' ? { killed: true } : {}),
+    signal: typeof e.signal === 'string' ? e.signal : null,
+    ...(typeof code === 'string' ? { errno: code } : {}),
+    ...(timedOut ? { timedOut: true } : {}),
+  })
+}
+
+/**
+ * What the git loop reads of a failure; null leaves the loop at once and unchanged.
+ * Null for: a failed token source (the token port's own failure, D2); a caller whose signal
+ * has aborted (every later try fails at once); a numeric exit with empty stderr (git's answer, as
+ * `diff --quiet` or `cat-file -e` give it). Otherwise the signals, and git's words only as `text`.
+ */
+export const gitSeenOf =
+  (callerSignal?: AbortSignal) =>
+  (e: RepoFailed): PortSeen | null => {
+    if (e.tokenFailed === true) return null
+    if (callerSignal?.aborted === true) return null
+    if (typeof e.exitCode === 'number' && e.stderr !== undefined && e.stderr.trim() === '') return null
+    return {
+      port: 'git',
+      ...(e.killed === true ? { killed: true } : {}),
+      ...(e.exitCode === undefined ? {} : { exitCode: e.exitCode }),
+      ...(e.errno === undefined ? {} : { errno: e.errno }),
+      ...(e.timedOut === true ? { timedOut: true } : {}),
+      text: e.stderr ?? e.detail,
+    }
+  }
+
+/** A loop's spent failure: the last try's fields, the four of D3, the last try as `cause`. */
+export const gitSpent = (last: RepoFailed, failure: PortFailure): RepoFailed =>
+  new RepoFailed({
+    ...last,
+    ...failure,
+    cause: last,
+    detail: failure.retries > 0 ? `${last.detail} (after ${failure.retries + 1} tries)` : last.detail,
+  })
+
+const SAFE_ANY: ReadonlySet<string> = new Set([
+  'rev-parse',
+  'diff',
+  'show',
+  'log',
+  'rev-list',
+  'ls-tree',
+  'cat-file',
+  'merge-base',
+  'merge-tree',
+  'status',
+  'for-each-ref',
+  'symbolic-ref',
+  'ls-remote',
+  '--version',
+  'fetch',
+])
+
+/**
+ * What the git port may run again after a failure: reads and fetch by subcommand, and the restore's
+ * writes only in the forms that name their target state. Anything unlisted is tried once.
+ */
+export const SAFE_TO_REPEAT: {
+  readonly any: ReadonlySet<string>
+  readonly forms: ReadonlyArray<(args: readonly string[]) => boolean>
+} = {
+  any: SAFE_ANY,
+  forms: [
+    // reset --hard|--mixed <rev>
+    (a) =>
+      a[0] === 'reset' && (a[1] === '--hard' || a[1] === '--mixed') && a.length === 3 && !(a[2] ?? '-').startsWith('-'),
+    // clean -fd / -ffd, with only `-e <pattern>` after
+    (a) =>
+      a[0] === 'clean' &&
+      /^-f+d$/.test(a[1] ?? '') &&
+      (a.length - 2) % 2 === 0 &&
+      a.slice(2).every((x, i) => (i % 2 === 0 ? x === '-e' : true)),
+    // update-ref --no-deref HEAD <sha>
+    (a) =>
+      a[0] === 'update-ref' &&
+      a.length === 4 &&
+      a[1] === '--no-deref' &&
+      a[2] === 'HEAD' &&
+      /^[0-9a-f]{40,64}$/.test(a[3] ?? ''),
+    // checkout -- .
+    (a) => a.length === 3 && a[0] === 'checkout' && a[1] === '--' && a[2] === '.',
+  ],
+}
+
+export const safeToRepeat = (args: readonly string[]): boolean =>
+  SAFE_TO_REPEAT.any.has(args[0] ?? '') || SAFE_TO_REPEAT.forms.some((f) => f(args))
+
+/** Set while inside another loop (a push's try and look): a git command there is tried once (D2). */
+export const InsideRetry = Context.Reference<boolean>('@lingtai/repo/InsideRetry', { defaultValue: () => false })
+
+/**
+ * Retry a git call a caller wraps itself, by kind, as the port does for its own spawn — for a call
+ * made under a mirror permit (`retryGit(mirrorWrite(…))`: each try takes its own permit, a wait holds
+ * none). What runs inside is marked `InsideRetry`, so the port does not loop again.
+ */
+export const retryGit = <A, R>(effect: Effect.Effect<A, RepoFailed, R>): Effect.Effect<A, RepoFailed, R> =>
+  retryPort(Effect.provideService(effect, InsideRetry, true), gitSeenOf(), gitSpent)
+
+export type SpawnGit = (
+  args: string[],
+  invocation: { args: string[]; env: NodeJS.ProcessEnv },
+  options: GitRunOptions,
+) => Effect.Effect<string, RepoFailed>
+
+/**
  * **This is `Effect.callback` and not `Effect.tryPromise`, on purpose.**
  * `tryPromise` aborts the signal on interrupt and returns without waiting, and
  * Node's `execFile` reports the abort at once without waiting for the child to
@@ -161,66 +310,87 @@ export class RepoFailed extends Data.TaggedError('RepoFailed')<{
  * ends. So the canceller returned below waits for the child's `close`: an
  * interrupt finishes only once git has exited and removed its own locks.
  */
-export const gitEffect = (args: string[], options: GitRunOptions = {}): Effect.Effect<string, RepoFailed> => {
-  const operation = `git ${args[0] ?? ''}`
-  const fail = (detail: string, rest: Partial<ConstructorParameters<typeof RepoFailed>[0]> = {}) =>
-    new RepoFailed({ operation, detail, command: args, exitCode: null, ...rest })
-  return Effect.gen(function* () {
-    const token = yield* tokenFor(args, options.token)
-    const invocation = gitInvocation(args, { guarded: options.token !== undefined, token }, options.env ?? process.env)
-    return yield* Effect.callback<string, RepoFailed>((resume, signal) => {
-      const signals = [signal, options.signal].filter((s): s is AbortSignal => s !== undefined)
-      let child: ReturnType<typeof execFile>
-      try {
-        child = execFile(
-          'git',
-          invocation.args,
-          {
-            cwd: options.cwd,
-            env: invocation.env,
-            maxBuffer: 32 * 1024 * 1024,
-            signal: AbortSignal.any(signals),
-          },
-          (err, stdout, stderr) => {
-            if (err === null) {
-              resume(Effect.succeed(options.trimOutput === false ? stdout : stdout.trim()))
-              return
-            }
-            const code = (err as { code?: unknown }).code
-            resume(
-              Effect.fail(
-                fail(err.message ?? String(err), {
-                  exitCode: typeof code === 'number' ? code : null,
-                  stdout,
-                  stderr,
-                }),
-              ),
-            )
-          },
-        )
-      } catch (err) {
-        // `execFile` throws synchronously for E2BIG and the like; that is a
-        // typed failure like any other, not a defect.
-        resume(Effect.fail(fail(err instanceof Error ? err.message : String(err))))
-        return Effect.void
+export const spawnGit: SpawnGit = (args, invocation, options) =>
+  Effect.callback<string, RepoFailed>((resume, signal) => {
+    const signals = [signal, options.signal].filter((s): s is AbortSignal => s !== undefined)
+    let child: ReturnType<typeof execFile>
+    try {
+      child = execFile(
+        'git',
+        invocation.args,
+        {
+          cwd: options.cwd,
+          env: invocation.env,
+          maxBuffer: 32 * 1024 * 1024,
+          signal: AbortSignal.any(signals),
+        },
+        (err, stdout, stderr) => {
+          if (err === null) {
+            resume(Effect.succeed(options.trimOutput === false ? stdout : stdout.trim()))
+            return
+          }
+          resume(Effect.fail(failureOf(err, args, stdout, stderr, options.signal)))
+        },
+      )
+    } catch (err) {
+      // `execFile` throws synchronously for E2BIG and the like; that is a
+      // typed failure like any other, not a defect.
+      resume(Effect.fail(failureOf(err, args)))
+      return Effect.void
+    }
+    // The canceller: runs on interrupt, after the signal has sent SIGTERM, and
+    // holds the fiber until the child is gone.
+    return Effect.callback<void>((done) => {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        done(Effect.void)
+        return
       }
-      // The canceller: runs on interrupt, after the signal has sent SIGTERM, and
-      // holds the fiber until the child is gone.
-      return Effect.callback<void>((done) => {
-        if (child.exitCode !== null || child.signalCode !== null) {
-          done(Effect.void)
-          return
-        }
-        child.once('close', () => done(Effect.void))
-      })
+      child.once('close', () => done(Effect.void))
     })
-  }).pipe(Effect.withSpan('repo.git', { attributes: { 'git.subcommand': args[0] ?? '' } }))
-}
+  })
+
+/**
+ * The git port over a spawn: the token is resolved once per try before the spawn, and a command on
+ * `SAFE_TO_REPEAT` is tried again by the kind of its failure (0108 §24) — unless it runs inside
+ * another loop (`InsideRetry`) or under an unreleased mirror permit (a wait never holds one, 0122 §6),
+ * when it is tried once. The port never deletes a lock file.
+ */
+export const gitWith =
+  (spawn: SpawnGit) =>
+  (args: string[], options: GitRunOptions = {}): Effect.Effect<string, RepoFailed> => {
+    const operation = `git ${args[0] ?? ''}`
+    const once = Effect.gen(function* () {
+      const token = yield* tokenFor(args, options.token)
+      const invocation = gitInvocation(
+        args,
+        { guarded: options.token !== undefined, token },
+        options.env ?? process.env,
+      )
+      return yield* spawn(args, invocation, options)
+    })
+    return Effect.gen(function* () {
+      if (!safeToRepeat(args) || (yield* InsideRetry) || (yield* holdsMirrorPermit)) return yield* once
+      const outer = yield* OnRetry
+      return yield* retryPort(once, gitSeenOf(options.signal), gitSpent).pipe(
+        Effect.provideService(OnRetry, (line) => outer({ ...line, path: operation })),
+      )
+    }).pipe(Effect.withSpan('repo.git', { attributes: { 'git.subcommand': args[0] ?? '' } }))
+  }
+
+/** The one place `git` is spawned. */
+export const gitEffect = gitWith(spawnGit)
+
+/** The board's git over a spawn: its shorter policy, three tries and 3 s of waiting. */
+export const boardGitWith =
+  (spawn: SpawnGit) =>
+  (args: string[], options: GitRunOptions = {}): Effect.Effect<string, RepoFailed> =>
+    gitWith(spawn)(args, options).pipe(Effect.provideService(RetryPolicy, BOARD_RETRY_POLICY))
 
 /**
  * The promise face. `apps/board/src/app/actions.ts` is a Next.js server action
- * and keeps it by 0101 §7: a face is only a `runPromise` over the Effect.
+ * and keeps it by 0101 §7: a face is only a `runPromise` over the Effect. Its caller is the
+ * board, so it runs under the board policy.
  */
 export function git(args: string[], options: GitRunOptions = {}): Promise<string> {
-  return Effect.runPromise(gitEffect(args, options))
+  return Effect.runPromise(boardGitWith(spawnGit)(args, options))
 }

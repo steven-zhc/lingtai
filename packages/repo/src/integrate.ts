@@ -70,14 +70,14 @@ import {
   parsePayload,
   reduceIntegration,
 } from '@lingtai/domain'
-import { stateDir } from '@lingtai/env'
+import { RetryPolicy, stateDir } from '@lingtai/env'
 import { ConcurrencyError, type EventStore, eventStore } from '@lingtai/event-store'
-import { type Duration, Effect, Result } from 'effect'
+import { Duration, Effect, Result } from 'effect'
 
-import { type GitRunOptions, RepoFailed, type TokenSource, gitEffect } from './git.ts'
+import { type GitRunOptions, RepoFailed, type TokenSource, gitEffect, retryGit } from './git.ts'
 import { landingSubject } from './landing-subject.ts'
 import { mirrorWrite } from './mirror-lock.ts'
-import { pushSettled, retryUnreachable } from './network.ts'
+import { pushSettled } from './network.ts'
 import { worktreePath } from './worktree.ts'
 
 export interface IntegrateOptions {
@@ -121,7 +121,7 @@ export interface IntegrateOptions {
   git?: (args: string[], options: GitRunOptions) => Effect.Effect<string, RepoFailed>
   /**
    * The waits between tries of a fetch or push that could not reach origin
-   * (#1029); one more try than there are waits. Defaults to `UNREACHABLE_WAITS`;
+   * (#1029); one more try than there are waits. They bound both the lane's fetch and the push. Defaults to `UNREACHABLE_WAITS`;
    * a unit test passes zeros.
    */
   unreachableWaits?: readonly Duration.Input[]
@@ -458,7 +458,7 @@ export function integrateEffect(options: IntegrateOptions): Effect.Effect<Integr
           }
         }
         // The retry wraps the permit: each try takes its own and the wait holds none.
-        yield* retryUnreachable(
+        const fetchLane = retryGit(
           mirrorWrite(
             mirror,
             at(
@@ -471,8 +471,14 @@ export function integrateEffect(options: IntegrateOptions): Effect.Effect<Integr
               mirror,
             ),
           ),
-          waits,
         )
+        yield* options.unreachableWaits === undefined
+          ? fetchLane
+          : Effect.provideService(
+              fetchLane,
+              RetryPolicy,
+              options.unreachableWaits.map((w) => Duration.fromInputUnsafe(w)),
+            )
 
         // The lane lands the commit the steps checked and nothing else: a branch on origin
         // that is anything other than `headSha` is refused, never merged and never retried.

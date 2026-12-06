@@ -3,6 +3,7 @@
 import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 
+import { BOARD_RETRY_POLICY, RetryPolicy } from '@lingtai/env'
 import { gitEffect } from '@lingtai/repo'
 import { readLocalRepository } from '@lingtai/setup'
 import { Effect } from 'effect'
@@ -28,6 +29,7 @@ export async function checkLocalPath(input: string): Promise<LocalView> {
         ),
       git: (cwd, args) =>
         gitEffect([...args], { cwd }).pipe(
+          Effect.provideService(RetryPolicy, BOARD_RETRY_POLICY),
           Effect.match({
             onSuccess: (out) => ({ ok: true, out }),
             onFailure: (err) => ({ ok: false, out: err.detail }),

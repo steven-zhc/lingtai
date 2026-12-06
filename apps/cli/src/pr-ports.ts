@@ -29,7 +29,6 @@ import { readSpendEffect } from '@lingtai/projector'
 import { invocationDecision, remoteOf } from '@lingtai/recipe'
 import {
   RepoFailed,
-  retryUnreachable,
   checkedOutAt,
   ensureMirrorEffect,
   gitEffect,
@@ -288,8 +287,8 @@ export function livePrPorts(
       Effect.gen(function* () {
         const token = yield* tokenOf(project)
         const run = gitEffect([...args], { cwd: mirrorPathFor(project), token })
-        // A fetch that could not reach origin is tried again, as the lane's is; a push is never retried blind.
-        return yield* answered(args[0] === 'fetch' ? retryUnreachable(run) : run)
+        // A fetch is retried by the git port itself; a push is never retried blind.
+        return yield* answered(run)
       }),
     github: githubOf,
     // The CI provider the recipe names, over this project's GitHub and mirror (#1339).

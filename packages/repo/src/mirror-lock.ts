@@ -71,3 +71,9 @@ export function mirrorWrite<A, E, R>(path: string, effect: Effect.Effect<A, E, R
     )
   })
 }
+
+/** Whether this fiber holds an unreleased grant of any mirror's permit: a loop must not sleep under it (0122 §6). */
+export const holdsMirrorPermit: Effect.Effect<boolean> = Effect.gen(function* () {
+  const held = yield* Held
+  return held.some((t) => !t.released)
+})
