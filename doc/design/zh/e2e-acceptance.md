@@ -4,7 +4,7 @@
 
 *12-04：epic #1639 已经落地（只剩 #1642），怎么用、一步一步怎么跑，见 [acceptance-guide.md](acceptance-guide.md)。*
 
-*12-05：测试前的环境和数据怎么给，定了三层和 `SEED.md`，见 §十二。§七、§八 里关于 `seed:` 单个入口程序的写法，由 §十二 取代。*
+*12-05：测试前的环境和数据怎么给，定了三层和 `SEED.md`，见 §十二；一张票从头到尾的完整例子见 §十三。§七、§八 里关于 `seed:` 单个入口程序的写法，由 §十二 取代。*
 
 ## 一、要做成什么
 
@@ -505,6 +505,260 @@ verify:
 1. ~~一个用例要两个 seed 时怎么写？~~ 12-06 定了：多行 `given:`，按顺序执行。
 2. ~~`verify seed` 找到多个候选时？~~ 12-06 定了：选最像的一个并说明理由，`--name` 可以指定。
 3. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
+
+## 十三、一张票从头到尾（完整例子）
+
+拿一个虚构的转账应用（Next.js + Postgres）走一遍，每一步写清楚**输入、做什么、产出什么文件、什么格式**。标 **【已有】** 的是现在代码里就这样；标 **【0.17 新】** 的是 §十二 定下、还没做的。
+
+### 第 0 步：项目准备（只做一次）
+
+| | |
+|---|---|
+| 输入 | 项目代码：`package.json`、`docker-compose.yml`、`.env.example`、`prisma/migrations/` |
+| 做什么 | `lingtai verify init` 读这些，起草环境，当场起一次，`ready` 通了交给用户确认【0.17 新】；用户用 `verify seed new "一个余额可指定的已登录账户"` 让 agent 写 seed，`verify seed --name account` 试到生效【0.17 新】 |
+| 产出 | recipe 里的 `verify:` 块；仓库里的 `e2e/seeds/account/`、`e2e/example.md`、`.claude/skills/write-seed/` |
+
+recipe（`~/.lingtai/<project>/recipe.yml`，在任何工作树之外）：
+
+```yaml
+verify:
+  scripts: e2e/tickets/{{issue}}.md
+  seeds: e2e/seeds
+  environments:
+    web:
+      runs-on: local
+      run: ai
+      env:
+        DATABASE_URL: 'postgres://localhost:5432/app_{port}'
+        PORT: '{port}'
+      setup: createdb app_{port} && pnpm prisma migrate deploy
+      start: pnpm start
+      ready: http://127.0.0.1:{port}/health
+      timeout: 120s
+steps:
+  design:
+    - name: shape it
+      agent: claude-code
+    - name: keep the note
+      file: doc/design/{{issue}}.md
+    - name: script
+      acceptance: claude-code
+  build:
+    - name: test
+      run: pnpm typecheck && pnpm test
+    - name: acceptance
+      verify: web
+```
+
+仓库里的 seed：
+
+```
+e2e/seeds/account/
+  SEED.md
+  create.sh        # 用 $DATABASE_URL 执行 accounts.sql，参数从 $1 的 JSON 里取
+  accounts.sql
+```
+
+```markdown
+---
+name: account
+description: 一个已登录用户和他的一个账户，可用余额可指定。用例里出现"账户""余额""登录"时用它。
+params:
+  balance: 数字，默认 0
+  frozen: 数字，默认 0
+---
+
+运行 create.sh，参数是 JSON，例如 '{"balance":100}'；它建用户 seed-user（密码 seed-pass）和一个账户。
+建好以后调 API 登录：POST /api/login，body {"user":"seed-user","password":"seed-pass"}，这样浏览器也是已登录的。
+冻结金额用 frozen，不要算进 balance。
+生效的样子：打开 / 时右上角显示 seed-user。
+```
+
+### 第 1 步：用户写票
+
+| | |
+|---|---|
+| 输入 | 用户的需求 |
+| 做什么 | 写一张 `feature` 票，四行表加 `## Use cases`，**不写** `given:`/`do:`/`check:` |
+| 产出 | GitHub issue #42 |
+
+```markdown
+| | |
+|---|---|
+| **Problem** | 用户没法在应用里给别人转账 |
+| **Want** | 转账页能转账，余额不够时拒绝 |
+| **Fix** | /transfer 页面加表单和 POST /api/transfer |
+| **Watch out** | 冻结金额不能用来转账 |
+
+## Use cases
+
+### 余额足够时可以转账
+一个可用余额 100 的用户打开转账页，向 bob 转 30，页面显示可用余额 70。
+
+### 余额不够时拒绝
+可用余额 100、另有 50 冻结的用户转 120，页面说余额不足，可用余额还是 100。
+```
+
+### 第 2 步：admit 贴标签【已有】
+
+| | |
+|---|---|
+| 输入 | 票的 kind 标签和正文 |
+| 做什么 | 按固定规则：人贴的标签优先；`bug` 或没有 `## Use cases` → `brief`；否则 `spec`（`labels.ts:104-121`） |
+| 产出 | 标签 `lingtai:spec`。`spec` 的意思是：验收红了、修复轮用完，就停下等人，不落地 |
+
+### 第 3 步：design，两个 agent 依次跑
+
+**3a. 设计 agent（"shape it"）【已有】**
+
+| | |
+|---|---|
+| 输入 | 票正文 + recipe 里的 prompt |
+| 做什么 | 读代码，写这张票该怎么做 |
+| 产出 | `doc/design/42.md`（markdown），由下一个动作 `keep the note` 提交 |
+
+**3b. 验收 agent（"script"）**
+
+| | |
+|---|---|
+| 输入 | **只有**票正文、`e2e/example.md`【已有】，加上 seed 目录里每个 `SEED.md` 的**开头**（name / description / params）【0.17 新】。**不看设计稿、不看实现** |
+| 做什么 | 每个 Use case 写成一个 `## UC`；给每个用例挑 seed、读那个 seed 的正文、写 `given:` 行【0.17 新】；不跑浏览器、不起应用 |
+| 输出格式 | 它的**回答**就是整份脚本（markdown）。Lingtai 解析它：解析不了退回一次，两次都不行就停下等人；能解析就写到 `e2e/tickets/42.md`，**单独一个提交**【已有】 |
+| 找不到 seed | `spec` 票：停下，看板写"缺测试数据：<描述>"；`brief` 票：回一个 `no-script` 代码块，写明原因【0.17 新，`no-script` 已有】 |
+
+产出的 `e2e/tickets/42.md`：
+
+```markdown
+# 42: a user can transfer from the available balance
+
+## UC1: a transfer within the available balance goes through
+- given: account —— 已登录用户，可用余额 100，没有冻结金额
+- do: open /transfer
+- do: fill the recipient field with bob and the amount field with 30, then press Transfer
+- check: the available balance = 70
+
+## UC2: a transfer above the available balance is refused
+- given: account —— 已登录用户，可用余额 100，另有 50 冻结
+- do: open /transfer
+- do: fill the recipient field with bob and the amount field with 120, then press Transfer
+- check: the error message contains "余额不足"
+- check: the available balance = 100
+```
+
+四种步骤【已有】：`given:` 准备数据；`do:` 在页面上操作；`check:` 读一个值，由**代码**比较（`=`、`contains`、`matches`、`count =`）；`look:` 截图让模型看一眼，只记录，不拦。
+
+### 第 4 步：implement【已有，seed 那条 0.17 新】
+
+| | |
+|---|---|
+| 输入 | 票正文 + `doc/design/42.md`，工作树里看得到 `e2e/tickets/42.md` |
+| 做什么 | 写代码、写单元测试、提交 |
+| 限制 | diff 碰到 `e2e/tickets/42.md` 就拒绝（#1647）；碰到 `e2e/seeds/` 也拒绝【0.17 新】 |
+| 产出 | 分支上的提交 |
+
+### 第 5 步：build
+
+先跑 install / fmt / lint / typecheck / 单元测试，**都绿了才跑验收**，红了省下验收的钱【已有】。然后 `verify: web`：
+
+**5a. 读脚本【已有】**：从工作树读 `e2e/tickets/42.md`，解析成用例列表。读不到或解析不了算环境故障。
+
+**5b. 起环境【已有】**
+
+| | |
+|---|---|
+| 输入 | recipe 的 `environments.web` |
+| 做什么 | 建 `{tmp}`、挑空闲 `{port}` 填进 `env`/`setup`/`start`/`ready`；跑 `setup`；在独立进程组里跑 `start`；等 `ready` 有回应 |
+| 看得到的变量 | 只有 `PATH HOME TMPDIR LANG USER LOGNAME` 和声明的 `env` |
+| 失败 | 环境故障：交给人，不买修复轮，日志在 `environment.log` |
+
+**5c. 每个用例：先造数据【0.17 新】**
+
+build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（design 阶段找好的）。对每一行：
+
+| | |
+|---|---|
+| 输入 | `e2e/seeds/account/SEED.md` 的正文 + `given:` 后面那句话 |
+| 谁做 | Haiku，只有三个工具：运行 seed 目录里的命令、把 seed 目录里的子目录复制进 `{tmp}`、向 `ready` 的 origin 发 HTTP 请求（cookie 和浏览器共用） |
+| 做什么（UC1） | `run create.sh '{"balance":100}'` → 退出码 0；`POST /api/login` → 200 |
+| 核对 | 按 `SEED.md` 的"生效的样子"：打开 /，右上角是 seed-user |
+| 产出 | `seeds.log`：每个工具调用一行（工具、参数、退出码或状态码） |
+| 失败 | seed 没生效 → 不算功能红，当环境故障交给人（`implement` 改不了 seed，修复轮修不了它） |
+
+**5d. 每个用例：跑步骤【已有】**
+
+| 步骤 | 输入 | 做什么 | 判定 |
+|---|---|---|---|
+| `do:` | 页面的无障碍快照 + 这一行 | Haiku 选元素、操作（Playwright） | 找不到元素 → 红 |
+| `check:` | 快照 + 这一行 | Haiku 回答**值和它读的元素**；代码核对值确实在那个元素的文字里，再比较 | 比较不成立 → 红 |
+| `look:` | 截图 + 这一行 | Haiku 回答 YES/NO 和理由 | 只记录，不拦 |
+
+每个用例在新的浏览器上下文里跑，每一步截图，整个用例一份 Playwright trace。
+
+**5e. 产出的文件【已有，seeds.log 0.17 新】**
+
+```
+~/.lingtai/runs/<project>/<runId>/verify/<n>/   # 留 30 天
+  environment.log            # setup / start 的输出
+  seeds.log                  # 【0.17 新】seed 执行了什么
+  allure-results/
+    <uuid>-result.json       # 一个用例一份
+    <uuid>-attachment.png    # 每步截图
+    <uuid>-attachment.zip    # trace
+```
+
+`<uuid>-result.json`（Allure 格式，节选；字段是 Allure 的，message 的措辞是示意）：
+
+```json
+{
+  "name": "UC2: a transfer above the available balance is refused",
+  "status": "failed",
+  "statusDetails": { "message": "check: the available balance = 100 — read \"80\" from 'text \"可用余额 80\"'" },
+  "steps": [
+    { "name": "given: account —— 已登录用户，可用余额 100，另有 50 冻结", "status": "passed" },
+    { "name": "do: open /transfer", "status": "passed" },
+    { "name": "check: the error message contains \"余额不足\"", "status": "passed" },
+    { "name": "check: the available balance = 100", "status": "failed" }
+  ]
+}
+```
+
+（这个例子里实现把冻结的 50 也算进了可用余额，转 120 时扣掉了 20——正是 Watch out 写的那个坑。）
+
+**5f. 判定【已有】**
+
+| 结果 | 走向 |
+|---|---|
+| 全部用例 passed | build 绿，进 review |
+| 有 failed（`check:` 不成立或 `do:` 找不到元素） | 和单元测试红一样，**买一轮修复**：修复 agent 拿到失败的那一步、读到的值、截图，回到同一个工作树改代码，再跑一遍 build |
+| 环境故障 / seed 没生效 | 交给人，不买修复轮 |
+| 修复轮用完还红 | `spec`：停下等人；`brief`：照样落地，PR 上写"验收没过" |
+
+### 第 6 步：review、落地、看结果【已有】
+
+| | |
+|---|---|
+| review 拿到 | diff + 验收结果 + `look:` 的回答 |
+| 任务页 | build 那一行显示每个用例的结果，点进去看截图和 trace |
+| PR | 描述里带验收结果；`brief` 红着落地时单独一节"验收没过" |
+| 花费 | 每次模型调用一条 `RunSpent`，`for: Acceptance`，在 `/report` 看 |
+
+### 一张图
+
+```
+票 #42（Use cases）
+  │ admit：贴 spec
+  ▼
+design ─ 设计 agent ──────────→ doc/design/42.md
+       └ 验收 agent ─ 读 SEED.md 开头 → e2e/tickets/42.md（given: 写好 seed 名和提示词）
+  ▼
+implement（改不了脚本和 seed）──→ 代码提交
+  ▼
+build ─ lint/typecheck/test 绿
+      └ verify: 起环境 → 每个用例：Haiku 按 SEED.md 造数据 → 核对生效 → do/check/look
+                 → allure-results + seeds.log + environment.log
+  ▼
+绿 → review → 落地          红 → 修复轮 → 再 build          环境/seed 坏 → 人
+```
 
 ## 来源
 
