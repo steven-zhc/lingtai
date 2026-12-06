@@ -422,7 +422,7 @@ params:
 
 **build（Haiku，每次）：** 一个用例要几个 seed 就写几行 `given:`，按顺序执行。每一行，把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。
 
-**系统不规定造数据的方式，只给一个工具：在 seed 目录里跑 shell 命令。** 跑 SQL、复制目录、调 API、跑应用自己的 CLI，全由 `SEED.md` 写明怎么做（`sqlite3 "$DB" < accounts.sql`、`cp -r sample-home "$TMP/home"`、`curl -X POST "$BASE/api/login" ...`）。系统不认识任何一种数据，新加一种方式不用改 Lingtai。
+**系统不规定造数据的方式，只给一个工具：在 seed 目录里跑 shell 命令。** 跑 SQL、复制目录、调 API、跑应用自己的 CLI，全由 `SEED.md` 写明怎么做（`sqlite3 "$DB" < accounts.sql`、`cp -r sample-home "$LINGTAI_RUN_DIR/home"`、`curl -X POST "$LINGTAI_RUN_URL/api/login" ...`）。系统不认识任何一种数据，新加一种方式不用改 Lingtai。
 
 **安全不靠限制工具的形状，靠沙箱**（ADR 0127 那一套）：
 
@@ -430,12 +430,12 @@ params:
 |---|---|
 | 工作目录 | seed 目录 |
 | 能写 | 这次运行的 `{tmp}`；seed 目录只读 |
-| 看得到的变量 | 环境的 `env`，加 `TMP`（`{tmp}`）、`PORT`（`{port}`）、`BASE`（`ready` 的 origin）；看不到 daemon 自己的变量和密钥 |
-| 网络 | 只能连这次运行的应用（`BASE`），连不到别的主机 |
+| 看得到的变量 | 环境的 `env`，加 Lingtai 给的三个：`LINGTAI_RUN_DIR`（就是 `{tmp}`）、`LINGTAI_RUN_PORT`（`{port}`）、`LINGTAI_RUN_URL`（`ready` 的 origin）；看不到 daemon 自己的变量和密钥。**带 `LINGTAI_` 前缀**，是为了不和系统的 `TMPDIR`、应用自己的 `PORT` 之类撞名 |
+| 网络 | 只能连这次运行的应用（`LINGTAI_RUN_URL`），连不到别的主机 |
 
 **它实际执行了什么都记进报告**（每条命令、退出码、输出的最后几行），造错了查得到；0.18 可以照这份记录直接重放，省掉模型调用。
 
-**登录状态交给浏览器**：seed 用 `curl` 登录拿到的 cookie 到不了浏览器。约定：seed 把 cookie 写到 `$TMP/cookies.txt`（curl 的 `-c` 格式），系统在跑 `do:` 之前装进浏览器。`SEED.md` 里写一句"登录后把 cookie 存到 `$TMP/cookies.txt`"就行。
+**登录状态交给浏览器**：seed 用 `curl` 登录拿到的 cookie 到不了浏览器。约定：seed 把 cookie 写到 `$LINGTAI_RUN_DIR/cookies.txt`（curl 的 `-c` 格式），系统在跑 `do:` 之前装进浏览器。`SEED.md` 里写一句"登录后把 cookie 存到 `$LINGTAI_RUN_DIR/cookies.txt`"就行。
 
 **环境里不加任何 seed 专用的项**，只加 seed 目录的位置：
 
@@ -573,7 +573,7 @@ params:
 ---
 
 运行 create.sh，参数是 JSON，例如 '{"balance":100}'；它建用户 seed-user（密码 seed-pass）和一个账户。
-建好以后登录：`curl -c "$TMP/cookies.txt" -X POST "$BASE/api/login" -H 'content-type: application/json' -d '{"user":"seed-user","password":"seed-pass"}'`，浏览器就是已登录的。
+建好以后登录：`curl -c "$LINGTAI_RUN_DIR/cookies.txt" -X POST "$LINGTAI_RUN_URL/api/login" -H 'content-type: application/json' -d '{"user":"seed-user","password":"seed-pass"}'`，浏览器就是已登录的。
 冻结金额用 frozen，不要算进 balance。
 生效的样子：打开 / 时右上角显示 seed-user。
 ```
@@ -691,9 +691,9 @@ build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（de
 |---|---|
 | 输入 | `e2e/seeds/account/SEED.md` 的正文 + `given:` 后面那句话 |
 | 谁做 | Haiku，只有一个工具：在 seed 目录里跑 shell 命令（沙箱：只写 `{tmp}`，只连这次的应用） |
-| 做什么（UC1） | `./create.sh '{"balance":100}'` → 退出码 0；`curl -c $TMP/cookies.txt -X POST $BASE/api/login ...` → 200 |
+| 做什么（UC1） | `./create.sh '{"balance":100}'` → 退出码 0；`curl -c $LINGTAI_RUN_DIR/cookies.txt -X POST $LINGTAI_RUN_URL/api/login ...` → 200 |
 | 核对 | 按 `SEED.md` 的"生效的样子"：打开 /，右上角是 seed-user |
-| 产出 | `seeds.log`：每条命令、退出码、输出的最后几行；`$TMP/cookies.txt` 装进浏览器 |
+| 产出 | `seeds.log`：每条命令、退出码、输出的最后几行；`$LINGTAI_RUN_DIR/cookies.txt` 装进浏览器 |
 | 失败 | seed 没生效 → 不算功能红，当环境故障交给人（`implement` 改不了 seed，修复轮修不了它） |
 
 **5d. 每个用例：跑步骤【已有】**
