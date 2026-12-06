@@ -58,6 +58,10 @@ export interface ScheduleOptions {
   hookBinary: string
   /** The process's one sandbox service (#1150); handed to every `runOnce`. */
   sandbox?: RunOnceOptions['sandbox']
+  /** The host's verify machine (#1648); handed to every `runOnce`, or a `verify:` action has no lane. */
+  verify?: RunOnceOptions['verify']
+  /** Where a pass offers the snapshots of what it read (0124); the daemon's one writer. */
+  snapshotWriter?: RunOnceOptions['snapshotWriter']
   /** False wires no hooks and skips the smoke test. See `RenderOptions.guard`. */
   guard?: boolean
   prompt: string
@@ -335,6 +339,8 @@ export function runQueue(options: ScheduleOptions): Effect.Effect<ScheduleResult
               issue,
               hookBinary: options.hookBinary,
               ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
+              ...(options.verify === undefined ? {} : { verify: options.verify }),
+              ...(options.snapshotWriter === undefined ? {} : { snapshotWriter: options.snapshotWriter }),
               ...(options.guard === undefined ? {} : { guard: options.guard }),
               prompt: options.prompt,
               ...(options.promptVersion === undefined ? {} : { promptVersion: options.promptVersion }),
@@ -398,6 +404,8 @@ export function runQueue(options: ScheduleOptions): Effect.Effect<ScheduleResult
         issue,
         hookBinary: options.hookBinary,
         ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
+        ...(options.verify === undefined ? {} : { verify: options.verify }),
+        ...(options.snapshotWriter === undefined ? {} : { snapshotWriter: options.snapshotWriter }),
         ...(options.guard === undefined ? {} : { guard: options.guard }),
         // Raw. `runOnce` has the ticket and does the substitution.
         prompt: options.prompt,
