@@ -379,7 +379,9 @@ e2e/seeds/                  # 可配置：verify.seeds，默认 e2e/seeds
   account/
     SEED.md
     create.sh               # 命令：收到 '<json>'
-    plans.sql               # SQL
+    accounts.sql            # create.sh 执行的 SQL
+    plans.sh                # 执行 plans.sql
+    plans.sql
     sample-home/            # 目录：原样复制过去
 ```
 
@@ -391,7 +393,7 @@ params:
   balance: 数字，默认 0
 ---
 
-先运行 create.sh 建用户和账户，参数照 params 填；要带套餐时再执行 plans.sql。
+先运行 create.sh 建用户和账户，参数照 params 填（它用 $DATABASE_URL 执行 accounts.sql）；要带套餐时再运行 plans.sh。
 余额是"可用余额"，冻结金额用 frozen 参数，不要算进 balance。
 生效的样子：页面右上角显示用户名 seed-user。
 ```
@@ -418,20 +420,21 @@ params:
 
 找不到合适的 seed：`spec` 票停下来，看板写"缺测试数据：<描述>"；`brief` 票回 `no-script` 并写明原因。
 
-**build（Haiku，每次）：** 一个用例要几个 seed 就写几行 `given:`，按顺序执行。每一行，把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。它**只有四个工具**：
+**build（Haiku，每次）：** 一个用例要几个 seed 就写几行 `given:`，按顺序执行。每一行，把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。它**只有三个工具**：
 
 | 工具 | 做什么 | 范围 |
 |---|---|---|
 | 运行命令 | 执行 seed 目录里的一个可执行文件，可以带一个 JSON 参数 | 只能是 seed 目录里的文件 |
-| 执行 SQL | 把 seed 目录里的一个 `.sql` 交给数据库客户端，从 stdin 读 | 客户端见下 |
 | 复制目录 | 把 seed 目录里的一个子目录复制到 `{tmp}` 下的某个位置，位置由 `SEED.md` 或 `given:` 定 | 目标只能在这次运行的 `{tmp}` 里 |
 | 调 API | 向被测应用发 HTTP 请求：方法、路径、JSON 体；返回状态和响应体，后一个请求可以用前一个的结果（比如新建的 id） | 只能发到 `ready` 的 origin；这次运行共用一个 cookie 罐 |
+
+**SQL 不单独算一个工具**：库是什么、用哪个客户端，每个应用都不一样，有的根本不是 SQL。所以 seed 目录里放一个脚本去跑它的 `.sql`（`sqlite3 "$DB" < accounts.sql`、`psql "$DATABASE_URL" -f accounts.sql`），`SEED.md` 正文写明怎么调，和其他 seed 一样走"运行命令"。
 
 没有自由 shell，碰不到 seed 目录和 `{tmp}` 以外的东西，也连不到别的主机。**它实际执行了什么都记进报告**（"执行了 `create.sh '{"balance":100}'`""`POST /api/accounts` → 201"），造错了查得到；0.18 可以照这份记录直接重放，省掉模型调用。
 
 **cookie 罐和浏览器共用**：调 API 登录以后，后面的 `do:` 在浏览器里就是已登录的。这样"一个已登录用户"这种 seed 不用在页面上点登录。
 
-**环境只多一项，seed 看得到环境：**
+**环境里不加任何 seed 专用的项**，只加 seed 目录的位置：
 
 ```yaml
 verify:
@@ -442,12 +445,10 @@ verify:
       env:
         DATABASE_URL: 'sqlite:{tmp}/app.db'
       # ……setup / start / ready 不变
-      sql: sqlite3 {tmp}/app.db       # 新：执行 SQL 的命令，从 stdin 读
 ```
 
-- **`sql` 放环境里，是因为库是环境的**：每次运行库都在新的 `{tmp}` 下，一个应用通常一个库，所有 seed 共用。一个 seed 要连别的库，在它的 `SEED.md` 开头写 `sql:` 覆盖。
-- **复制的目标不放环境里**：每个 seed、每个用例要的目录不一样（一个 CLI 用例要 `{tmp}/repo`，另一个要 `{tmp}/home/.config`），所以由 `SEED.md` 写默认位置，`given:` 可以改，系统只管它落在 `{tmp}` 里。
-- seed 的命令和 SQL 看得到环境的 `env`（`DATABASE_URL` 等）和 `{tmp}` `{port}`，和 `start` 看到的一样；看不到 daemon 自己的变量。
+怎么造数据全由 `SEED.md` 说明：造出什么、参数、用哪个脚本或命令、复制到哪里、调哪个 API。**复制的目标**也由 `SEED.md` 写默认位置，`given:` 可以改，系统只管它落在 `{tmp}` 里。
+- seed 的命令看得到环境的 `env`（`DATABASE_URL` 等）和 `{tmp}` `{port}`，和 `start` 看到的一样；看不到 daemon 自己的变量。
 
 `seed:`（单个入口程序）去掉，由 `verify.seeds` 取代。
 
@@ -473,7 +474,7 @@ verify:
 | 0.17 | 0.18 |
 |---|---|
 | `SEED.md` 格式、`verify.seeds` 可配置 | AI 自己写 seed（验收 agent 缺 seed 时新建一个目录） |
-| 四个工具：命令、SQL、目录、调 API | 快照（导出再恢复） |
+| 三个工具：运行命令（SQL 也走它）、复制目录、调 API | 快照（导出再恢复） |
 | design 写 `given:` 提示词，build 由 Haiku 执行，记录执行了什么 | 按记录重放，不调模型 |
 | `verify init`（起草环境 + 示例 seed）、`verify seed` | `runs-on: docker`，读项目的 `docker-compose.yml` |
 | `implement` 不能改 seed 目录 | CLI 步骤类型（跑命令、查输出和文件） |
@@ -483,7 +484,7 @@ verify:
 
 1. ~~一个用例要两个 seed 时怎么写？~~ 12-06 定了：多行 `given:`，按顺序执行。
 2. ~~`verify seed` 找到多个候选时？~~ 12-06 定了：选最像的一个并说明理由，`--name` 可以指定。
-3. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds`、`sql` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
+3. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
 
 ## 来源
 
