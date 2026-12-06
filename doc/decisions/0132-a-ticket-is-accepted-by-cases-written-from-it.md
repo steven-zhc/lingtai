@@ -1,0 +1,240 @@
+# 0132 — A ticket is accepted by cases written from it at `design`, run in a real browser at `build`, and judged by code
+
+**Status** proposed · 2026-12-06 · partly built (0.17.0). The discussion is
+[design/zh/e2e-acceptance.md](../design/zh/e2e-acceptance.md), §十二 and §十三
+for the environment, the seeds and one ticket end to end; the measurements are
+[experiment 018](../experiments/018-would-an-acceptance-agent-have-caught-it.md)
+and [experiment 022](../experiments/022-an-acceptance-script-run-by-claude-p.md).
+
+An attempt asks whether the code is broken (`build`) and whether it reads right
+(`review`). Nothing asks whether the result does what the ticket asked. This ADR
+adds that question: the ticket's **cases**, written from the ticket before the
+code exists, run against the running application before anything lands, and
+decided by code rather than by a model's opinion.
+
+## Context
+
+Eight tickets landed with every check green and did not do what they asked
+(018). For pages, the defects were found by a style table and a checklist judged
+on a screenshot, never by a unit test. 022 ran hand-written cases for #1547
+step by step through `claude -p` and Playwright: red on the base 3 of 3 runs,
+green on the landing 4 of 4, 29–58 s and about $0.02 a run, with one misread
+value in seven.
+
+A case needs the system to hold something before it starts: rows in a database,
+a directory of files, a signed-in user. Only the project knows how to make that
+state, and from a ticket's words alone an agent often cannot, so the project
+supplies it as **seeds** (§12).
+
+## Decision
+
+1. **The cases are a file in the project's repository, at the path the recipe
+   names.** `verify.cases` is that path, with `{{issue}}` in it, and defaults to
+   `e2e/cases/{{issue}}.md`; `verify.example`, the example the acceptance agent
+   is shown, defaults to `e2e/example.md`; `verify.seeds`, the seed directory,
+   defaults to `e2e/seeds` (§12). All three are relative with no `..`, and
+   `cases` must contain `{{issue}}`, refused at resolve otherwise, as `file:`'s
+   path is (0105 §10). This is the one home of the path (0104 §5): `design` writes
+   there, `implement` may not change it, `build` reads it. Markdown, one `## `
+   heading per use case, each line one step beginning with `given:`, `do:`,
+   `check:` or `look:`. Pages only, in Playwright's bundled Chromium; a phone app
+   has an interface and no implementation. The file is called the cases, never a
+   script: it describes, and a script is what a seed runs.
+
+2. **Each kind of step has one owner, and the model never decides a result.**
+
+   | Step | Who | Red when |
+   |---|---|---|
+   | `given: <seed> —— <sentence>` | a model with one tool, a shell in that seed's directory (§12), told the seed's `SEED.md` body and the sentence | the seed does not take (§12) |
+   | `do: open /path` | code: navigation, no model | the page does not load |
+   | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot; Playwright acts | no element matches |
+   | `check: <description> <op> <expected>` | the model returns a value and the element it read it from; code checks the value is in that element's `textContent`, whitespace aside (or is the page's address), then compares with `=`, `contains`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
+   | `check: style <property> of <description> = <value>` | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
+   | `look: <question>` | the model answers YES, NO or INVALID with a reason, from a screenshot | never, until §9 says otherwise |
+
+   A case may have several `given:` lines; they run in order, before its first
+   `do:`.
+
+3. **Three rules keep the implementer from passing its own exam.** The expected
+   values are in the cases, committed at `design`, and `implement` cannot change
+   them, nor anything under `verify.seeds` (§7). The model is never shown the
+   expected value. A value the model reads must be found in the element it names,
+   or it was not read. There is no agent mode for `do:` and `check:`: the model is
+   asked one step at a time and cannot take a detour.
+
+4. **Red and green.** A failed `given:` or `do:` ends its use case; a failed
+   `check:` does not, so every check reports. A `check:` that fails is read once
+   more on a fresh snapshot before it counts (022 measured one misread in seven).
+   A page is ready after each step when it has loaded and its snapshot has
+   stopped changing; a click that starts a client navigation waits for the
+   address to change. The cases are green when every use case is.
+
+5. **The subsystem is `@lingtai/verify`, and it does not know Lingtai.** The
+   model and the spend record are ports handed in. In Lingtai the model port is
+   the claude-code runtime's `Runtime.run` with an `outputSchema`, as triage uses
+   it, and every model call appends one `RunSpent`. `lingtai verify run <cases>`
+   runs a file by hand; the other commands are §13. None is part of `pnpm test`:
+   they start processes and a browser, so they are the integration half (0060 §1).
+
+6. **Where the cases run is declared in the recipe's `verify:` block.**
+   `verify.environments` names environments; each has `runs-on` (only `local` in
+   0.17), `run: ai`, `workdir`, `ports`, `env`, `setup`, `start`, `ready`, `open`,
+   `reset`, `clean` and `timeout`.
+   - **Two placeholders, written `{kind:name}` and the same everywhere:**
+     `{run:dir}`, a directory made for this run and removed after it, and
+     `{port:<name>}`, a port declared in `ports`. They are expanded in `env`,
+     `setup`, `start`, `ready`, `open`, `reset`, `clean`, a seed's `SEED.md` body
+     and a `given:` sentence. A name used and not declared is refused at resolve.
+     Any other `{…}` is shell text.
+   - **`ports` maps each name to a value, and the value is required:** `free`, a
+     port Lingtai asks the system for on every run, or an integer from 1024 to
+     65535. Anything else, an empty value included, is refused at resolve. There
+     is no primary port. A fixed port is locked by number on the host, so the
+     acceptance runs that use it go one at a time, the wait written to the run
+     log; a fixed port another program holds is an environment failure naming it.
+   - **`ready` is a URL or a list of them;** the run starts when every one
+     answers. **`open`** is where the browser starts, and a `do: open /path` is
+     relative to it.
+   - **`reset` and `clean` keep cases apart.** `reset` runs before every case but
+     the first and returns the data to what `setup` left, without restarting
+     `start`; with no `reset`, the whole environment is stopped, `{run:dir}`
+     removed, and `setup` and `start` run again between cases. `clean` runs once
+     after `start` is stopped, on a failure too, and removes what lies outside
+     `{run:dir}` (a database `setup` created); a `clean` that fails is written to
+     the log and changes no verdict. So every case starts from clean data.
+   - The conductor starts and stops an environment, never an agent, and an
+     environment holds only one-off values, never a real secret. The processes
+     see `PATH HOME TMPDIR LANG USER LOGNAME` and the declared `env`.
+   - **An environment failure** is `setup` or `reset` failing, `start` exiting,
+     a `ready` not answering, a fixed port held, or the cases not parsing. It goes
+     to a person and buys no fix round (0108 §18).
+
+7. **In the attempt.**
+   - **`design`:** the `acceptance: <runtime>` plugin (0105 §2) runs an agent
+     given the ticket's body, the example (§1) and the frontmatter of every
+     `SEED.md` under `verify.seeds`. It does not see the design, an
+     implementation or a browser. It answers with the cases, choosing a seed for
+     each `given:` and writing the sentence that says what that case needs; a
+     case that needs no prior state has no `given:`. Lingtai parses the answer
+     and commits it alone at `verify.cases` as
+     `test(acceptance): the cases for #<n>`. **It runs in parallel with the other
+     agents declared at `design`:** neither writes in the worktree or commits, so
+     Lingtai commits their answers afterwards in declaration order. If one fails,
+     `design` fails and is redone whole, every agent in it again (0108 §12).
+   - **No seed fits:** on a `spec` ticket `design` stops for a person, the board
+     saying which state is missing; a `brief` ticket may answer `no-cases` and
+     say why.
+   - **`implement`:** a change to the cases file, or to anything under
+     `verify.seeds`, is `AgentFailed` (0108 §21), in the first run and in every
+     fix round. The paths are the ones the attempt's own recipe named, so a recipe
+     edited mid-attempt does not move them.
+   - **`build`:** the `verify: <environment>` plugin runs the ticket's cases after
+     the `run:` checks. Red is `red`, answered by `fixRefusal` like any check; the
+     fixer is given the failing step, its screenshot's path and the model's
+     reason, or for a seed that did not take, the seed's log and the rule that
+     the seed cannot change. It is not run on the base (0108 §13): cases written
+     for a ticket are red there by design.
+   - **Cases that are wrong:** a fixer may declare `Disputed`, naming the step.
+     Until sending it back to the acceptance agent is built, that reaches a
+     person.
+
+8. **A ticket is `lingtai:spec` or `lingtai:brief`.** At `admit`, Lingtai adds one
+   of the two labels by a fixed rule: kind `bug`, or no `## Use cases` section, is
+   `brief`; anything else is `spec`. A person's label wins and is read again at
+   every `admit`; Lingtai adds a label and never removes one.
+   - **`spec`:** red after the fix rounds is a person's.
+   - **`brief`:** the acceptance agent may write no cases and say why. Red after
+     the fix rounds lands anyway, and the PR's body says *acceptance not passed*,
+     with the use cases and their screenshots.
+
+9. **`look:` is observed before it decides.** Each `look:` appends
+   `AcceptanceLooked` to the pass's stream — the cases, the use case, the step,
+   the verdict, the reason, the screenshot's path and `mode: observe`. After
+   twenty tickets with a `look:`, its NO answers are compared with what people
+   decided about those tickets, and this section is edited to make it a gate, or
+   not. Making it one changes `mode`, not the event.
+
+10. **A run's result is written in Allure's format, and Lingtai has none of its
+    own.** Each run writes `allure-results/` under
+    `~/.lingtai/runs/<project>/<runId>/verify/`: one result per use case, one step
+    per line of the cases, each step's screenshot attached, and `trace.zip`
+    attached to its use case. A failed `given:`, `do:` or `check:` is `failed`; a
+    case the environment kept from running is `broken`, Allure's word for *could
+    not be tested*, which is §6's environment failure. A `look:` is a step that
+    always passes, its verdict and reason attached. Beside it, `environment.log`
+    holds `setup`, `start`, `reset` and `clean`, and `seeds.log` every command a
+    seed ran, its exit code and the end of its output. Lingtai reads the same
+    files back — for red or green, for the fixer's brief, for the task page — so
+    there is one format, and any tool that reads Allure can show a run.
+
+    **Evidence is kept for thirty days.** The `verify/` directory is not deleted when the ticket
+    lands, because a person reads it when the PR is reviewed; reconcile removes a directory older
+    than thirty days. The task page's attempt tab links to it, and the board
+    serves only the files in that directory, by name.
+
+11. **Exporting cases to Playwright code is Playwright's generator's.** Once
+    the cases are green, the generator agent is given them as its plan and writes
+    a `.spec.ts` beside them. The healer is not used: its instructions let it
+    change expected values.
+
+12. **A seed is a directory that describes itself.** Each directory under
+    `verify.seeds` holds a `SEED.md` and the files it uses (a command, SQL, a
+    directory to copy). `SEED.md` opens with frontmatter — `name`, `description`
+    (what state it makes and when to use it) and `params` — and its body tells the
+    model that runs it how to make the state and, last, what the state looks like
+    once it has taken. Lingtai knows no kind of data: SQL, a copied directory, the
+    application's own API or CLI are all commands the body names.
+    - **Running one.** For each `given:` line, the build model (Haiku) is given the
+      seed's body and the line's sentence, placeholders expanded, and one tool: a
+      shell whose working directory is the seed's. It runs in the sandbox (0127):
+      it may write only `{run:dir}`, the seed directory is read-only, it sees the
+      environment's `env` and nothing of the conductor's, and it reaches only the
+      ports this run declared. Every command, its exit code and the end of its
+      output go to `seeds.log`.
+    - **Signing in.** A seed that signs in writes its cookies to
+      `{run:dir}/cookies.txt` in curl's `-c` format, and Lingtai loads them into
+      the browser before the case's first `do:`.
+    - **Taking.** The state is checked as the body's last line says: a command,
+      which the model runs in the shell, or what a page shows, which Lingtai checks
+      in the browser once the cookies are loaded. A seed that does not take is red
+      and buys a fix round, not an environment failure: the seed was tried on the
+      branch it came from, and on this branch only the code has changed.
+
+13. **Commands that make seeds easy to write.**
+    - `lingtai verify init` reads the project (`package.json`, compose files,
+      `.env.example`, migrations, the README's running instructions), drafts
+      `verify.environments`, starts it once until `ready` answers, and gives the
+      draft to a person to confirm; it writes one example seed and puts the
+      `write-seed` skill in the project's `.claude/skills/`.
+    - `lingtai verify seed "<sentence>" [--name <seed>]` starts a fresh
+      environment, runs the closest seed (or the one named), saying why it chose
+      it, and leaves the application open at that state.
+    - `lingtai verify seed new "<sentence>"` runs an agent with the `write-seed`
+      skill on a new branch `seed/<name>` in a worktree of its own: it writes the
+      seed, tries it with `verify seed` until it takes, commits, and prints the
+      diff. `lingtai verify seed merge <name>` merges that branch into
+      `branch.personal`, or `main` in a solo project, so attempts started after it
+      see the seed. Neither touches the person's checkout.
+    - The skill orders where a seed should get its state: the application's API,
+      then its CLI or its framework's seeding, then SQL, then a copied directory.
+
+## Consequences
+
+- A ticket with cases costs one more agent run at `design`, run beside the
+  design rather than after it, and at `build` about $0.02 and 30–60 s, plus one
+  small model run per `given:` line, plus the application's start: about 60 s for
+  the board in a fresh worktree, and that again between cases when an
+  environment has no `reset`.
+- A recipe that declares no `acceptance:` and no `verify:` behaves as before.
+- `{tmp}`, a bare `{port}`, an environment's `seed:` and `verify.scripts` are
+  refused, each naming its replacement; nothing reads the old forms.
+- Many small `claude -p` calls run on the person's subscription. Whether that is
+  ordinary use is to be confirmed with Anthropic before 0.17 ships.
+
+## Not built yet
+
+A cache of located elements; the export (§11); `runs-on: docker`, reading the
+project's compose file; `look:` as a gate; sending disputed cases back to the
+acceptance agent; refusing to claim a `spec` ticket that has no use cases (it
+needs 0.18's drafting page); the acceptance agent writing a missing seed itself;
+snapshot seeds; replaying `seeds.log` without a model; steps for a CLI; phones.

@@ -1,6 +1,6 @@
 # 按用例验收（epic #1639）使用手册：现在做成了什么，怎么一步步跑起来
 
-*2026-12-04 写给操作者。每条关于代码的说法都标了 `文件:行`，可以对照着验证。上游：[ADR 0132](../../decisions/0132-a-ticket-is-accepted-by-a-script-written-from-it.md)，讨论稿 [e2e-acceptance.md](e2e-acceptance.md)，插件文档 [`acceptance:`](../../plugins/acceptance.md)、[`verify:`](../../plugins/verify.md)。*
+*2026-12-04 写给操作者。每条关于代码的说法都标了 `文件:行`，可以对照着验证。上游：[ADR 0132](../../decisions/0132-a-ticket-is-accepted-by-cases-written-from-it.md)，讨论稿 [e2e-acceptance.md](e2e-acceptance.md)，插件文档 [`acceptance:`](../../plugins/acceptance.md)、[`verify:`](../../plugins/verify.md)。*
 
 ---
 
