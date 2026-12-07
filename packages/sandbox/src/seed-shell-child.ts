@@ -10,6 +10,7 @@
  */
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { constants as osConstants } from 'node:os'
 
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 
@@ -19,6 +20,14 @@ const die = (message: string): never => {
   process.stderr.write(`Error: ${message}\n`)
   return process.exit(1)
 }
+
+/**
+ * The status this process exits with for a command that ended with `code` or by `signal`. A command that was ended by a
+ * signal did not finish, so it exits as a shell reports it, 128 plus the signal's number, and never 0, which the loop
+ * reads as a command that ran to its end.
+ */
+export const exitStatusOf = (code: number | null, signal: NodeJS.Signals | null): number =>
+  signal ? 128 + (osConstants.signals[signal] ?? 1) : (code ?? 0)
 
 /** Reads the settings, wraps `script` in srt and runs it with this process's stdio. Never returns normally. */
 export const runSeedShell = (settingsPath: string, script: string): void => {
@@ -44,12 +53,8 @@ export const runSeedShell = (settingsPath: string, script: string): void => {
       child = spawn(wrapped, { shell: true, stdio: 'inherit' })
       child.on('exit', (code, signal) => {
         SandboxManager.cleanupAfterCommand()
-        if (signal === 'SIGINT' || signal === 'SIGTERM') process.exit(0)
-        if (signal) {
-          process.stderr.write(`Process killed by signal: ${signal}\n`)
-          process.exit(1)
-        }
-        process.exit(code ?? 0)
+        if (signal) process.stderr.write(`Process killed by signal: ${signal}\n`)
+        process.exit(exitStatusOf(code, signal))
       })
       child.on('error', (e) => die(`Failed to execute command: ${e.message}`))
     })

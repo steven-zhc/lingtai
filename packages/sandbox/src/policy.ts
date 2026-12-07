@@ -218,7 +218,8 @@ const SRT_HOME_WRITE_DIRS: readonly string[] = ['.npm/_logs', '.claude/debug']
  * - write: `{run:dir}` only. The configured `allowWrite` is not the effective one: srt adds `/tmp/claude`,
  *   `/private/tmp/claude` and HOME's convenience directories itself, and `denyWrite` overrides `allowWrite`, so the
  *   worktree, `HOME`, those two and those directories are all denied. A deny that covers `{run:dir}` (`HOME`, when the
- *   run is under it) is left out; the convenience directories are still denied by name then.
+ *   run is under it) is left out; the convenience directories are still denied by name then. A `{run:dir}` inside one of
+ *   srt's own directories throws, because no deny can leave it writable and close the rest of that directory.
  * - read: the host's deny list, with the worktree and `{run:dir}` let back in.
  */
 export const seedShellSettings = (host: HostFacts, input: SeedShellInputs) => {
@@ -230,12 +231,23 @@ export const seedShellSettings = (host: HostFacts, input: SeedShellInputs) => {
   const coversRunDir = (p: string): boolean => runDirs.some((d) => d === p || d.startsWith(`${p}/`))
   // srt adds `SRT_OWN_WRITE_DIRS` and, under HOME, `SRT_HOME_WRITE_DIRS` to the allowlist whatever was configured
   // (`getDefaultWritePaths`), so the effective write set is wider than `allowWrite`; `denyWrite` is what closes it.
-  // A deny that would cover `{run:dir}` itself is left out, since it would win over the allow.
+  // `denyWrite` wins over `allowWrite`, so a run directory inside one of those cannot be carved out of it: the deny
+  // would take `{run:dir}` too, and leaving it out would leave every sibling run's files under it writable. That
+  // run directory is refused. HOME itself is not in srt's allowlist, so a run under it only leaves HOME's deny out.
+  const shared = [...SRT_OWN_WRITE_DIRS, ...SRT_HOME_WRITE_DIRS.map((rel) => posix.join(host.home, rel))].find(
+    coversRunDir,
+  )
+  if (shared !== undefined) {
+    throw new Error(
+      `{run:dir} ${input.runDir} is inside ${shared}, which the sandbox runtime makes writable for every run: ` +
+        'another run\u2019s files there would be writable from the seed shell. Point TMPDIR at a directory that is not one of them',
+    )
+  }
   const denyWrite = unique([
     input.worktree,
-    ...[host.home, ...SRT_OWN_WRITE_DIRS, ...SRT_HOME_WRITE_DIRS.map((rel) => posix.join(host.home, rel))].filter(
-      (p) => !coversRunDir(p),
-    ),
+    ...(coversRunDir(host.home) ? [] : [host.home]),
+    ...SRT_OWN_WRITE_DIRS,
+    ...SRT_HOME_WRITE_DIRS.map((rel) => posix.join(host.home, rel)),
   ])
   return {
     network: {

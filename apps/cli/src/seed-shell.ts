@@ -50,11 +50,16 @@ export const makeSeedShell = (ctx: SeedShellContext): Effect.Effect<SeedShell, S
     const host = yield* readHost.pipe(Effect.mapError((e) => new SeedFailed({ message: e.reason })))
     const real = (p: string): Effect.Effect<string> =>
       Effect.tryPromise({ try: () => realpath(p), catch: (e) => e }).pipe(Effect.orElseSucceed(() => p))
-    const settings = seedShellSettings(host, {
+    const inputs = {
       worktree: yield* real(ctx.worktree),
       runDir: ctx.runDir,
       runDirReal: yield* real(ctx.runDir),
       ports: ctx.ports,
+    }
+    // A `{run:dir}` inside a directory srt makes writable for every run is refused, so the shell is not started wide.
+    const settings = yield* Effect.try({
+      try: () => seedShellSettings(host, inputs),
+      catch: (e) => new SeedFailed({ message: messageOf(e) }),
     })
     const settingsPath = join(ctx.logDir, 'seed-sandbox.json')
     yield* Effect.tryPromise({

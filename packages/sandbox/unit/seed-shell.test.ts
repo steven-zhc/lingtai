@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { type HostFacts, BUILT_IN_DOMAINS, instanceConfig, seedShellSettings } from '../src/index.ts'
+import { exitStatusOf } from '../src/seed-shell-child.ts'
 import { SEED_SHELL_ARG, SEED_SHELL_PREFIX, seedShellArgv, seedShellEnv, seedShellScript } from '../src/seed-shell.ts'
 
 const host = (platform: string): HostFacts => ({
@@ -90,6 +91,19 @@ describe('seedShellSettings', () => {
     }
   })
 
+  it('refuses a {run:dir} inside what srt makes writable for every run, so no sibling run’s file is left writable', () => {
+    // `denyWrite` wins over `allowWrite`: a deny of /tmp/claude would take {run:dir} too, and leaving it out leaves
+    // every other run's files under it writable. TMPDIR=/tmp/claude is how a run directory gets there.
+    for (const [runDir, runDirReal] of [
+      ['/tmp/claude/lingtai-env-abc', undefined],
+      ['/tmp/claude/lingtai-env-abc', '/private/tmp/claude/lingtai-env-abc'],
+      ['/private/tmp/claude', undefined],
+      ['/t/home/.npm/_logs/run', undefined],
+      ['/t/home/.claude/debug', undefined],
+    ] as const)
+      expect(() => seedShellSettings(host('darwin'), { ...inputs({}), runDir, runDirReal })).toThrow(/writable/)
+  })
+
   it('keeps the instance-only settings the shared instance has, and none of its host list', () => {
     for (const platform of ['darwin', 'linux']) {
       const instance = instanceConfig(host(platform))
@@ -132,5 +146,19 @@ describe('the srt invocation', () => {
     const env = seedShellEnv({ PATH: '/bin', HOME: '/h', FOO: 'bar' }, '/run')
     expect(Object.keys(env).sort()).toEqual(['CLAUDE_CODE_TMPDIR', 'FOO', 'HOME', 'PATH'])
     expect(env['CLAUDE_CODE_TMPDIR']).toBe('/run')
+  })
+})
+
+describe('the status the launcher exits with', () => {
+  it('is never 0 for a command that was ended by a signal', () => {
+    expect(exitStatusOf(null, 'SIGTERM')).toBe(143)
+    expect(exitStatusOf(null, 'SIGINT')).toBe(130)
+    expect(exitStatusOf(null, 'SIGKILL')).toBe(137)
+    expect(exitStatusOf(null, 'SIGHUP')).not.toBe(0)
+  })
+
+  it('is the command’s own status when it exited', () => {
+    expect(exitStatusOf(0, null)).toBe(0)
+    expect(exitStatusOf(3, null)).toBe(3)
   })
 })
