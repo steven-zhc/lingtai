@@ -41,9 +41,15 @@ export function setSink(next: Sink | null): void {
   for (const [name, props] of pending) track(name, props)
 }
 
-/** True once events are delivered rather than held. */
-export function sinkReady(): boolean {
-  return sink !== null
+/**
+ * The loader's guard: with no key, or a browser that asks not to be tracked,
+ * `load` is never called and nothing is held; otherwise events are held and
+ * `load`'s promise is returned. `load` is `null` when the build has no key.
+ */
+export function startAnalytics<T>(key: string, refused: boolean, load: (() => Promise<T>) | null): Promise<T> | null {
+  if (!key || refused || load === null) return null
+  hold()
+  return load()
 }
 
 /** True when the browser asks not to be tracked (DNT or Global Privacy Control). */

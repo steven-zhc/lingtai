@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { clickEvent, EVENTS, hold, REPO_URL, setSink, track, trackingRefused } from '@/lib/analytics'
+import { clickEvent, EVENTS, hold, REPO_URL, setSink, startAnalytics, track, trackingRefused } from '@/lib/analytics'
 
 import { onRequest, upstreamOf } from '../functions/ingest/[[path]]'
 
@@ -65,11 +65,36 @@ describe('events before PostHog has loaded', () => {
     setSink((name) => seen.push(name))
     expect(seen).toEqual([])
   })
-  it('are not held without hold() (no key)', () => {
+  it('are not held, and PostHog is never loaded, when the key is empty', () => {
     const seen: unknown[] = []
+    let loaded = 0
+    const load = () => {
+      loaded += 1
+      return Promise.resolve(null)
+    }
+    expect(startAnalytics('', false, load)).toBeNull()
+    expect(startAnalytics('', false, null)).toBeNull()
     track(EVENTS.installCommandCopied)
     setSink((name) => seen.push(name))
+    expect(loaded).toBe(0)
     expect(seen).toEqual([])
+  })
+  it('are not held, and PostHog is never loaded, when the browser refuses tracking', () => {
+    let loaded = 0
+    const load = () => {
+      loaded += 1
+      return Promise.resolve(null)
+    }
+    expect(startAnalytics('phc_x', true, load)).toBeNull()
+    expect(loaded).toBe(0)
+  })
+  it('hold and load when there is a key', async () => {
+    const seen: unknown[] = []
+    const loading = startAnalytics('phc_x', false, () => Promise.resolve('ph'))
+    track(EVENTS.installCommandCopied)
+    setSink((name) => seen.push(name))
+    expect(await loading).toBe('ph')
+    expect(seen).toEqual(['install_command_copied'])
   })
 })
 

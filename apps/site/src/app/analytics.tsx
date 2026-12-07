@@ -2,15 +2,15 @@
 
 import { useEffect } from 'react'
 
-import { clickEvent, hold, setSink, sinkReady, track, trackingRefused, EVENTS } from '@/lib/analytics'
+import { clickEvent, setSink, startAnalytics, track, trackingRefused, EVENTS } from '@/lib/analytics'
 import type { Lang } from '@/lib/lang'
 
 /**
  * Starts PostHog, once, from inside `RootHtml`.
  *
  * The key is inlined at build (`next.config.ts`'s `env`) as `''` when unset, so
- * the early return is a constant and the dynamic `import()` behind it is dropped:
- * a build without the key holds no PostHog code and makes no request.
+ * the loader is `null` and the dynamic `import()` is dropped: a build without
+ * the key holds no PostHog code and makes no request (`startAnalytics`).
  *
  * Nothing is stored in the browser (`cookieless_mode: 'always'`, with cookieless
  * server hash mode switched on in the PostHog project). The two clicks on
@@ -21,16 +21,13 @@ const KEY = process.env.LINGTAI_SITE_POSTHOG_KEY ?? ''
 
 export function Analytics({ lang }: { lang: Lang }) {
   useEffect(() => {
-    if (!KEY) return
-    // posthog-js's cookieless mode captures even when the browser asks not to be
-    // tracked, so the refusal is honoured here, before anything is loaded.
-    if (trackingRefused(navigator, window)) return
+    // The ternary is a constant when the key is `''`, so the `import()` is dropped
+    // from a build without it; `startAnalytics` holds the rest of the guard.
+    const loading = startAnalytics(KEY, trackingRefused(navigator, window), KEY ? () => import('posthog-js') : null)
+    if (loading === null) return
     let cancelled = false
-    // Listen and hold events now; the chunk may take a while and a click or a
-    // copy before it arrives is still counted, once PostHog starts.
-    hold()
-    let settle: () => void = () => {}
-    const loaded = new Promise<void>((resolve) => (settle = resolve))
+    // Never delays a click: a link that leaves the page before PostHog has
+    // started loses its event rather than waiting for the chunk.
     const onClick = (event: MouseEvent) => {
       const anchor = (event.target as Element | null)?.closest?.('a')
       if (!anchor) return
@@ -39,30 +36,10 @@ export function Analytics({ lang }: { lang: Lang }) {
         lang,
         location.pathname,
       )
-      if (hit === null) return
-      track(hit.name, hit.props)
-      // These two links unload the page. If PostHog has not started, the held
-      // events would die with the document, so a plain click waits (at most
-      // 1.5 s) for the chunk and then follows the link itself.
-      const plain =
-        event.button === 0 &&
-        !event.defaultPrevented &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.shiftKey &&
-        !event.altKey &&
-        (anchor.target === '' || anchor.target === '_self')
-      if (!sinkReady() && plain) {
-        event.preventDefault()
-        const go = () => location.assign(anchor.href)
-        void Promise.race([loaded, new Promise<void>((r) => setTimeout(r, 1500))]).then(() =>
-          // Let the capture that just ran leave the page before it does.
-          setTimeout(go, 50),
-        )
-      }
+      if (hit !== null) track(hit.name, hit.props)
     }
     document.addEventListener('click', onClick)
-    import('posthog-js')
+    loading
       .then(({ default: posthog }) => {
         if (cancelled) return
         posthog.init(KEY, {
@@ -77,12 +54,8 @@ export function Analytics({ lang }: { lang: Lang }) {
           loaded: (ph) => ph.register({ lang }),
         })
         setSink((name, props) => posthog.capture(name, props))
-        settle()
       })
-      .catch(() => {
-        setSink(null)
-        settle()
-      })
+      .catch(() => setSink(null))
     return () => {
       cancelled = true
       document.removeEventListener('click', onClick)
