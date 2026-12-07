@@ -148,27 +148,53 @@ export type EnvironmentPort = (run: {
   log: (line: string) => void
 }) => Effect.Effect<StartedEnvironment, EnvironmentFailed, Scope.Scope>
 
+/** What a recipe says about verification: where the checkout is, its environments, and its seeds. */
+export interface RecipeFacts {
+  project: string
+  /** `git rev-parse --show-toplevel`: the seeds are read from this checkout. */
+  root: string
+  environments: ReturnType<typeof verifyOf>['environments']
+  /** `verify.seeds`, relative to `root`. */
+  seeds: string
+  seedModel: string
+}
+
+/** The project and its recipe's verify block. A string is the refusal to print. */
+export const recipeOf = (project: string | null): Effect.Effect<RecipeFacts | string> =>
+  Effect.gen(function* () {
+    const chosen = yield* chooseProject(project ?? undefined, registeredProjects)
+    if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
+    const state = yield* readProjectEffect(chosen.project)
+    if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`
+    const resolved = yield* currentRecipeEffect(state)
+    const verify = verifyOf(resolved.recipe)
+    const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+    return {
+      project: chosen.project,
+      root,
+      environments: verify.environments,
+      seeds: verify.seeds,
+      seedModel: verify.seedModel,
+    }
+  }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`)))
+
 /**
  * The machine's recipe for `--env`: the project, its `verify.environments.<name>`, and where it runs. A string is
  * the refusal to print.
  */
 export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<EnvironmentPort | string> =>
   Effect.gen(function* () {
-    const chosen = yield* chooseProject(options.project ?? undefined, registeredProjects)
-    if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
-    const state = yield* readProjectEffect(chosen.project)
-    if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`
-    const resolved = yield* currentRecipeEffect(state)
-    const environments = verifyOf(resolved.recipe).environments
-    const spec = environments[options.env ?? '']
+    const facts = yield* recipeOf(options.project)
+    if (typeof facts === 'string') return facts
+    const spec = facts.environments[options.env ?? '']
     if (spec === undefined) {
-      const names = Object.keys(environments)
+      const names = Object.keys(facts.environments)
       return (
-        `${chosen.project}'s recipe has no environment named ${options.env} under verify.environments — ` +
+        `${facts.project}'s recipe has no environment named ${options.env} under verify.environments — ` +
         (names.length === 0 ? 'it names none' : `it names ${names.join(', ')}`)
       )
     }
-    const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+    const root = facts.root
     const cwd = resolve(root, spec.workdir)
     return (run: Parameters<EnvironmentPort>[0]): Effect.Effect<StartedEnvironment, EnvironmentFailed, Scope.Scope> =>
       startEnvironment(spec, {
@@ -179,7 +205,7 @@ export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<Env
         log: run.log,
         onExit: run.died,
       }).pipe(Effect.map((e) => ({ base: e.base, reset: e.reset })))
-  }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`)))
+  })
 
 /** What `enterEnvironment` hands back: where the application is, and how the next case gets a clean start. */
 export interface EnteredEnvironment {
@@ -261,6 +287,21 @@ const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b)
   if (s.length === 0) return 0
   return s.length % 2 === 1 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2
+}
+
+/** Model calls counted per model: how many, what they cost, and how many came back unpriced. */
+export type Spend = Map<string, { calls: number; usd: number; unpriced: number }>
+
+/** The model calls and what they cost, and how long they took: the last line a verify command prints. */
+export const spendLine = (byModel: Spend, latencies: number[]): string => {
+  const spend = [...byModel.entries()].map(
+    ([model, m]) =>
+      `${m.calls} ${model} call${m.calls === 1 ? '' : 's'} $${m.usd.toFixed(4)}${m.unpriced > 0 ? ` (${m.unpriced} unpriced)` : ''}`,
+  )
+  return (
+    `${spend.length === 0 ? '0 model calls' : spend.join(', ')}, ` +
+    `${(median(latencies) / 1000).toFixed(1)}s median, ${(latencies.reduce((a, b) => a + b, 0) / 1000).toFixed(1)}s total`
+  )
 }
 
 export function verifyRun(
@@ -417,14 +458,7 @@ export function verifyRun(
       for (const r of summary.results) {
         world.log(`${r.status.padEnd(7)} ${r.name}${r.message === null ? '' : ` — ${r.message}`}`)
       }
-      const spend = [...byModel.entries()].map(
-        ([model, m]) =>
-          `${m.calls} ${model} call${m.calls === 1 ? '' : 's'} $${m.usd.toFixed(4)}${m.unpriced > 0 ? ` (${m.unpriced} unpriced)` : ''}`,
-      )
-      world.log(
-        `${spend.length === 0 ? '0 model calls' : spend.join(', ')}, ` +
-          `${(median(latencies) / 1000).toFixed(1)}s median, ${(latencies.reduce((a, b) => a + b, 0) / 1000).toFixed(1)}s total`,
-      )
+      world.log(spendLine(byModel, latencies))
       const path = join(outDir, 'allure-results')
       if (summary.end === 'interrupted') world.log(`interrupted — results so far in ${path}`)
       if (summary.end === 'unreachable') world.err(`base not reachable: ${base}`)
