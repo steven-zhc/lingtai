@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto'
 
-import { DIFF_FLAGS, diffPathspec, utf8Bytes, type PromptRef, type PromptRefEntry, type PromptValue } from '@lingtai/domain'
+import {
+  DIFF_FLAGS,
+  diffPathspec,
+  utf8Bytes,
+  type PromptRef,
+  type PromptRefEntry,
+  type PromptValue,
+} from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
 
 import { valueOfStep } from './step-value.ts'
