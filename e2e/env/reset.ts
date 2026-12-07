@@ -1,7 +1,7 @@
 // `pnpm e2e:reset`: the run's SQLite home back to what `e2e:init` left, an empty log, without restarting the board.
 // The rows are deleted in place and the file stays: a board that has the log open keeps reading the same inode,
 // whereas an unlinked file would leave it reading the old one while the reset only appeared to work.
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -12,8 +12,17 @@ if (home === undefined || home === '') {
 }
 // `SQLITE_LOG` in packages/env: this script runs without the workspace's packages, as `e2e:init` does.
 const log = join(home, 'lingtai.db')
+// The seeds' project directories are the second layer of state, beside the log: each holds the `recipe.yml` a seed
+// wrote (`e2e/env/seed/index.ts`), and a later case reading a project's recipe would read the last case's.
+let projects = 0
+for (const entry of readdirSync(home, { withFileTypes: true })) {
+  if (!entry.isDirectory() || !existsSync(join(home, entry.name, 'recipe.yml'))) continue
+  rmSync(join(home, entry.name), { recursive: true, force: true })
+  projects += 1
+}
+console.log(`removed ${projects} seeded project director${projects === 1 ? 'y' : 'ies'} under ${home}`)
 if (!existsSync(log)) {
-  console.log(`${log} does not exist yet: nothing to reset`)
+  console.log(`${log} does not exist yet: no log to empty`)
   process.exit(0)
 }
 const db = new DatabaseSync(log)

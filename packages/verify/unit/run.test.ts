@@ -609,6 +609,25 @@ describe('between cases (#1696)', () => {
     expect(written).toEqual(['a'])
   })
 
+  it('a restart on the same base is reachable afresh too: the numbered port can come back unchanged', async () => {
+    const summary = await Effect.runPromise(
+      runScript(
+        useCases('## a\n- do: open /x\n## b\n- do: open /y'),
+        deps({
+          browser: {
+            useCase: (n, body) => {
+              const f = fakePage()
+              if (n === 'b') f.page.goto = () => Effect.fail(new PageError({ message: 'net::ERR_CONNECTION_REFUSED' }))
+              return body(f.page).pipe(Effect.map((value) => ({ value, trace: null, traceError: null })))
+            },
+          },
+          between: () => Effect.succeed({ base: 'http://one' }),
+        }),
+      ),
+    )
+    expect(summary.end).toBe('unreachable')
+  })
+
   it('a new base is reachable afresh: the application not answering is unreachable, not one broken step', async () => {
     const summary = await Effect.runPromise(
       runScript(

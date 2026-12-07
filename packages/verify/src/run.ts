@@ -587,7 +587,8 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
           }
           break
         }
-        if (next.success.base !== current.base) state.reached = false
+        // A restart can come back on the same numbered port, so the base proves nothing: reachability is asked afresh.
+        state.reached = false
         const { seed: _old, ...rest } = current
         current = {
           ...rest,
@@ -678,6 +679,6 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
 
 export const exitCodeOf = (summary: RunSummary): number => {
   if (summary.end === 'interrupted') return 130
-  if (summary.end === 'unreachable') return 2
+  if (summary.end === 'unreachable' || summary.end === 'environment') return 2
   return summary.results.every((r) => r.status === 'passed') ? 0 : 1
 }

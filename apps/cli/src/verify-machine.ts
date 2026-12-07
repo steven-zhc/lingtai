@@ -303,8 +303,15 @@ export const makeVerifyMachine =
             }
           },
         }
+        // The scope of the instance being opened or in use. It is owned the moment it exists: made and recorded
+        // uninterruptibly, and closed by the finalizer below, so an interruption or a defect while the start waits
+        // for readiness still stops the process, removes `{run:dir}` and runs `clean`.
+        let liveScope: Scope.Closeable | null = null
+        yield* Effect.addFinalizer(() => (liveScope === null ? Effect.void : Scope.close(liveScope, Exit.void)))
         const openInstance: Effect.Effect<Instance, EnvironmentFailed> = Effect.gen(function* () {
-          const scope = yield* Scope.make()
+          const scope = yield* Effect.uninterruptible(
+            Scope.make().pipe(Effect.tap((made) => Effect.sync(() => void (liveScope = made)))),
+          )
           const opened = yield* parts
             .startEnvironment(request.definition, startOptions)
             .pipe(Effect.provideService(Scope.Scope, scope), Effect.result)
@@ -316,7 +323,6 @@ export const makeVerifyMachine =
           return { environment: opened.success, scope } satisfies Instance
         })
         let instance: Instance | null = null
-        yield* Effect.addFinalizer(() => (instance === null ? Effect.void : Scope.close(instance.scope, Exit.void)))
         const started = yield* openInstance.pipe(Effect.result)
         if (started._tag === 'Success') instance = started.success
         if (unrecorded !== null)
@@ -443,8 +449,13 @@ export const makeVerifyMachine =
         // the run ends as an environment failure saying so and never as a case that passed on an incomplete audit.
         let seedLogLost: string | null = null
         const seedsPath = request.seeds
+        // A seed port counts its own calls from 1, so each environment instance's port names its calls under a stamp
+        // of its own: the call id is also a Claude session id, and two instances must not share one.
+        let instances = 0
         const seedOf = (environment: RunningEnvironment): Seed | undefined => {
           if (seedsPath === undefined) return undefined
+          const instanceStamp = instances === 0 ? stamp : `${stamp}-${instances}`
+          instances += 1
           const vars = {
             dir: environment.dir,
             ports: Object.fromEntries(Object.entries(environment.ports).map(([name, p]) => [name, p.port])),
@@ -503,7 +514,7 @@ export const makeVerifyMachine =
             model: watched,
             spent: spentOf,
             seedModel: request.seedModel ?? DEFAULT_SEED_MODEL,
-            runStamp: stamp,
+            runStamp: instanceStamp,
             signal: abort.signal,
             seeds: readSeeds(resolve(root, seedsPath)).pipe(
               Effect.provideService(SeedFiles, files),
