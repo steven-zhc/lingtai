@@ -84,6 +84,13 @@ describe('scriptCheckOf, the seeds directory (#1701)', () => {
   it.each(['e2e/seeds-old/x', 'e2e/seedsx', 'src/e2e/seeds/x', ''])('does not refuse %j', (line) => {
     expect(seed(line)).toEqual({ _tag: 'Untouched' })
   })
+  it.each(['.', './', ''])('treats a seeds root of %j as holding every path', (root) => {
+    expect(scriptCheckOf(SCRIPT, root, ['account/accounts.sql'])).toEqual({
+      _tag: 'SeedTouched',
+      path: 'account/accounts.sql',
+    })
+    expect(scriptCheckOf(SCRIPT, root, ['', '\n'])).toEqual({ _tag: 'Untouched' })
+  })
   it('lets the cases verdict win when both changed', () => {
     expect(seed('e2e/seeds/x', SCRIPT)).toEqual({ _tag: 'Touched', path: SCRIPT })
   })

@@ -300,7 +300,8 @@ export function scriptCheckOf(scriptPath: string, seedsDir: string, changed: rea
   const dir = normalPath(seedsDir)
   const paths = changed.map((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))))
   if (paths.some((p) => p === want)) return { _tag: 'Touched', path: want }
-  const seed = paths.find((p, i) => changed[i] !== '' && (p === dir || p.startsWith(dir + '/')))
+  // A seeds root of `.` normalises to '' and holds every path, so the root is judged apart from `dir + '/'`.
+  const seed = paths.find((p) => p !== '' && (dir === '' || p === dir || p.startsWith(dir + '/')))
   return seed === undefined ? { _tag: 'Untouched' } : { _tag: 'SeedTouched', path: seed }
 }
 
