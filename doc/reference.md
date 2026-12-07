@@ -416,7 +416,7 @@ declares no seed: seeds are the project's, in the directory `verify.seeds` names
   else of the first `ready`.
 - The process sees `PATH HOME TMPDIR LANG USER LOGNAME` and the declared `env` — never this process's own
   environment (`environment.ts:108-115`).
-- `setup` failing, a restart failing, `start` exiting, a `ready` not answering, a fixed port held, or a cases file
+- `setup` failing, a restart failing, `start` exiting, a `ready` not answering, or a cases file
   that does not parse is an *environment failure*: exit 2, the step and the last 40 lines of its output, never red.
   The whole log is `<out>/environment.log`.
 - A group member that outlives the stop is named; so is a port that cannot be bound again. `{run:dir}` is removed

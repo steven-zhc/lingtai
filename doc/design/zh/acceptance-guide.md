@@ -133,15 +133,14 @@ ls /tmp/verify-site/allure-results/*.zip
 npx playwright show-trace /tmp/verify-site/allure-results/<某个>.zip
 ```
 
-### 2.4 例 2：测看板，需要环境和 seed（`--env web`）
+### 2.4 例 2：用环境起一个干净的看板（`--env web`）
 
-看板要读数据库，所以不能直接对着你在用的看板跑：seed 会往数据库里写东西。`--env` 会做这些事：
+看板要读数据库，所以不能直接对着你在用的看板跑。`--env` 会做这些事：
 1. 建一个一次性的 `{run:dir}` 目录，在里面放一个 SQLite 文件；
 2. 给 `ports` 里每个名字找一个空闲端口（`{port:<名字>}`），起一个新看板；
 3. 每个用例开始前，如果环境有 `reset`，就跑它把数据还原；没有就整个环境重起；
-4. 用例里的 `given:` 由 seed 造数据（见 2.5）；
-5. 跑用例；
-6. 跑完把进程组关掉，`clean` 跑一次，临时目录删掉。
+4. 跑用例；
+5. 跑完把进程组关掉，`clean` 跑一次，临时目录删掉。
 
 **前提：运行中的 recipe 里要有环境的定义。** 只加 `verify:` 这一块，不在任何步骤里声明 `acceptance:` 或 `verify:`，流水线就不会有任何变化：
 
@@ -178,30 +177,28 @@ verify:
 - `pnpm e2e:init` 只会在 `{run:dir}` 里建一个新的 home，**它拒绝写 `~/.lingtai`**（`e2e/env/init.ts`）；`pnpm e2e:reset` 同样要求 `LINGTAI_HOME` 已设置，把那份 SQLite 里的行删光、文件留着，所以正在读它的看板不用重起（`e2e/env/reset.ts:1-12`）。
 - 旧的目录占位符（花括号里只写 `tmp`）和不带名字的 `port` 会被拒绝，错误里写着该换成什么（`packages/verify/src/placeholders.ts:40-55`）。
 
-然后跑仓库里现成的那份用例：#1547，"一个没合并就关掉的 PR"。
+**`verify run` 不跑 seed：** 它没有接上 seed 的执行器（`apps/cli/src/verify.ts:434-460` 没有传 seed 端口，`doc/cli.md` 的 `verify run` 一节也这样写）。所以带 `given:` 的用例文件，比如 `e2e/cases/1547.md`（每个用例都以 `given: pr-history …` 开头），用 `verify run` 跑会让每个用例都是 `broken`（`no seed declared`），浏览器步骤全部跳过（`packages/verify/src/run.ts:339`）。带 `given:` 的用例只在流水线的 `build` 里跑（第四节），那里 seed 才会执行。
+
+用 `verify run --env web` 手动跑的，是**不带 `given:`** 的用例文件，数据靠页面上点出来：
 
 ```bash
-pnpm -s lingtai verify run e2e/cases/1547.md --env web --out /tmp/verify-1547
-npx allure serve /tmp/verify-1547/allure-results
+pnpm -s lingtai verify run <没有 given 的用例文件> --env web --out /tmp/verify-web
+npx allure serve /tmp/verify-web/allure-results
 ```
 
-`e2e/cases/1547.md` 有两个用例，每个都以一条 `given: pr-history …` 开头：
-- 第一个造出一个已合并的 PR、一个关掉的 PR，然后打开 `/p/demo/pr`，检查最后一列的标题、卡片顺序和状态标签；
-- 第二个点开关掉的那张卡片，检查跳到的地址和页面上的说明。
-
-`given:` 在 `verify run` 里的具体行为以 `doc/cli.md` 的 `verify run` 一节为准；想单独试一个 seed，用下面的 `verify seed`。
+想看 `e2e/cases/1547.md` 要的那个状态，用 `verify seed`（2.5）：它起环境、跑 seed、把应用留在那个状态，你自己打开 `/p/demo/pr` 看。
 
 **不要在你平时跑看板的那个仓库里跑 `--env web`**：Next 16 不允许同一个目录同时跑两个 `next dev`，环境会起不来（`⨯ Another next dev server is already running`），算环境故障。要另开一个 worktree 再跑：
 
 ```bash
 git worktree add --detach /tmp/wt-verify origin/main && cd /tmp/wt-verify && CI=true pnpm install --frozen-lockfile
-pnpm -s lingtai verify run e2e/cases/1547.md --env web --project lingtai --out /tmp/verify-1547
+pnpm -s lingtai verify seed "a project demo, PR 1 merged and PR 2 closed without merging" --env web --project lingtai
 cd - && git worktree remove --force /tmp/wt-verify
 ```
 
 流水线里没有这个问题：每次尝试都在自己的 worktree 里跑。
 
-看板第一次启动大约 60 秒（`timeout: 180s` 的注释里有）。起不来、`setup` 失败、重起失败、`ready` 不应答、固定端口被占、用例文件解析不过，都算**环境故障**，退出码 2，会打印出是哪一步、输出的最后 40 行，完整日志在 `<out>/environment.log`。环境故障不算红。
+看板第一次启动大约 60 秒（`timeout: 180s` 的注释里有）。起不来、`setup` 失败、重起失败、`ready` 不应答、用例文件解析不过，都算**环境故障**，退出码 2，会打印出是哪一步、输出的最后 40 行，完整日志在 `<out>/environment.log`。环境故障不算红。（写了具体端口号而它被占着，不是故障：Lingtai 换一个空闲端口并在 `environment.log` 里写明，`packages/verify/src/environment.ts:350-357`。）
 
 > **如果你想先看效果**：experiment 022 跑过这份用例，在改之前的代码上 3 次都红，在落地后的代码上 4 次都绿，每次大约 $0.02、29–58 秒（`doc/experiments/022-an-acceptance-script-run-by-claude-p.md`）。
 

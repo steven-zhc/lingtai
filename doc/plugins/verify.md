@@ -35,16 +35,18 @@ environment failure: the seed was tried on the branch it came from, and on this 
 Its message points at `seeds.log`, which the fix round reads (`seed-loop.ts:69-71`).
 
 A red result runs the whole port once more, in a fresh environment, before it refuses; red twice refuses. Red then
-green is [0108](../decisions-archive/0108-a-refusal-buys-a-round.md) §17's: it passes **only when no red use case's
-cases are in this diff and each is already named flaky in the backlog**. A ticket's own cases are always in its diff,
-so a red the second run did not repeat is still red, and the first run's evidence is the fixer's brief.
+green is [0108](../decisions-archive/0108-a-refusal-buys-a-round.md) §17's: it passes **when the cases file is not in
+this attempt's diff**, with one minor finding per red use case; no earlier flaky record is asked for
+(`packages/conductor/src/flaky-port.ts:49-71`). Cases the acceptance agent committed at `design` are in the diff, so
+a red the second run did not repeat is still red and the first run's evidence is the fixer's brief; cases a person
+committed before the attempt are not, and a first-time flake there passes. A diff that cannot be read is red.
 
 The conductor's host supplies the machine (`RunOnceOptions.verify`, `apps/cli/src/verify-machine.ts`) and the
 action's reads (the cases, the ticket's `lingtai:brief` label, the diff and the backlog); a host that supplies none
 refuses a declared `verify:` by name.
 
 **It never throws and never says `did-not-finish`.** A failure that is not a judged red — the environment would not
-start, a restart failed, a fixed port was held, Chromium is missing, the cases could not be read, a model did not
+start, a restart failed, Chromium is missing, the cases could not be read, a model did not
 answer — is an *environment failure*: `EnvironmentFailed`, the pass waits for a person, and no round is bought. An
 abort ends the action without a verdict, and the pass redoes it.
 
