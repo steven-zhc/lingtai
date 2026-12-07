@@ -53,6 +53,8 @@ const environmentOf = (placeholders: boolean) =>
       workdir: z.string().default('.'),
       env: z.record(z.string(), z.string()).optional(),
       setup: z.string().optional(),
+      reset: z.string().optional(),
+      clean: z.string().optional(),
       start: z.string(),
       ports: z.record(z.string(), z.union([z.number().int(), z.string()])).optional(),
       ready: z.union([z.string(), z.array(z.string()).min(1)]),
@@ -121,6 +123,8 @@ const environmentOf = (placeholders: boolean) =>
       const texts: [string, string][] = []
       for (const [key, value] of Object.entries(environment.env ?? {})) texts.push([`env.${key}`, value])
       if (environment.setup !== undefined) texts.push(['setup', environment.setup])
+      if (environment.reset !== undefined) texts.push(['reset', environment.reset])
+      if (environment.clean !== undefined) texts.push(['clean', environment.clean])
       texts.push(['start', environment.start])
       const readies = typeof environment.ready === 'string' ? [environment.ready] : environment.ready
       readies.forEach((url, i) => texts.push([Array.isArray(environment.ready) ? `ready[${i}]` : 'ready', url]))

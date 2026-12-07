@@ -7,6 +7,7 @@
  *     board/          Next's standalone output; server.js is apps/board/server.js
  *       prompts/      the same ticket template again: the board's repoRoot() is board/ (#1481)
  *     prompts/        the ticket template read before a pass
+ *     apps/cli/assets/skills/write-seed/  the skill `verify seed new` briefs its agent with (#1705)
  *     packages/hook/  the native hook required before a pass
  *     vendor/         srt's apply-seccomp (Linux) and proxy-agent jar, pinned by hash (#1154)
  *
@@ -20,6 +21,7 @@ import { dirname, join, resolve } from 'node:path'
 
 import { build as esbuild } from 'esbuild'
 
+import { WRITE_SEED_SKILL } from '../../cli/src/write-seed-skill.ts'
 import { readVendor } from './vendor.ts'
 
 /** `apps/release/src` → the repository root. */
@@ -69,6 +71,9 @@ function buildAttemptAssets(root: string, out: string): void {
       `hook build failed: ${built.error?.message ?? `exited ${built.status}`}\n${built.stdout}\n${built.stderr}`,
     )
   }
+  // The skill, at the relative path `verify seed new` reads it from under `repoRoot()`, which is `dist/` once bundled.
+  mkdirSync(dirname(join(out, WRITE_SEED_SKILL)), { recursive: true })
+  cpSync(join(root, WRITE_SEED_SKILL), join(out, WRITE_SEED_SKILL))
   mkdirSync(join(out, 'prompts'), { recursive: true })
   cpSync(join(root, 'prompts', 'ticket.md'), join(out, 'prompts', 'ticket.md'))
   // The board's `repoRoot()` is its own standalone root, so its preview reads the template there (#1481).

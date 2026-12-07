@@ -78,6 +78,8 @@ function adapt(page: PwPage): Page {
         yield* settle(page)
       }),
     screenshot: () => pw(() => page.screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
+    // The case's own context: the next case's starts empty.
+    addCookies: (cookies) => pw(() => page.context().addCookies(cookies.map((c) => ({ ...c })))),
   }
 }
 

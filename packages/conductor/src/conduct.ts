@@ -114,9 +114,9 @@ import {
 import { stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog, readThroughSnapshot, type Snapshot } from '@lingtai/event-store'
 import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLanded } from '@lingtai/project'
-import { readBacklogEffect } from '@lingtai/projector'
 import {
   DEFAULT_CASES,
+  DEFAULT_SEEDS,
   RETIRED_DEFAULT_SCRIPTS,
   RecordedVerifyBlock,
   casesPathOfRecorded,
@@ -381,7 +381,7 @@ import {
   type SplitChildBrief,
 } from './ticket/commands.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
-import { readExampleIn, readScriptIn } from './verify-script.ts'
+import { readExampleIn, readScriptIn, seedFilesIn } from './verify-script.ts'
 
 /** How many times a person asked for `RedoStep` on `runId`'s waits: one summand of a rerun's dispatch suffix (#1218). */
 /** The releases of `runId` that each started a rerun of it: an account limit's lift and a redo a stop interrupted (#1398). */
@@ -2523,7 +2523,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * attempt's own stream, so a recipe edited mid-attempt does not move the cases. `null` is no block, and
        * `'unreadable'` is one that does not parse or a stream that cannot be read. Read once per pass.
        */
-      let attemptVerify: { cases: string } | 'unreadable' | null | undefined
+      let attemptVerify: { cases: string; seeds: string } | 'unreadable' | null | undefined
       const attemptVerifyOf = Effect.gen(function* () {
         if (attemptVerify !== undefined) return attemptVerify
         const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
@@ -2541,7 +2541,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // default explicitly: the file may still sit at the retired one.
         const path = recorded === undefined ? named : (ranUnder ?? named)
         const parsed = RecordedVerifyBlock.safeParse(rest)
-        return (attemptVerify = parsed.success ? { cases: path } : ('unreadable' as const))
+        return (attemptVerify = parsed.success
+          ? { cases: path, seeds: parsed.data.seeds ?? DEFAULT_SEEDS }
+          : ('unreadable' as const))
       })
       const casesPathAcceptanceRanUnder = (r: typeof recipe) =>
         Effect.gen(function* () {
@@ -2578,7 +2580,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           if ('escapes' in where) return { _tag: 'Unreadable' } as ScriptCheck
           const listed = yield* Effect.result(gitHere(changedFilesArgs(since)))
           if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as ScriptCheck
-          return scriptCheckOf(where.path, listed.success.split('\n'))
+          return scriptCheckOf(where.path, verify.seeds, listed.success.split('\n'))
         })
       const gitAskedEffect = (args: string[]) => Effect.result(gitHere(args))
       /**
@@ -4835,13 +4837,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // 0108 §17 (#1222): a refusing `run:` that goes red then green asks these reads. The base is worked out when
         // the check asks, not here: `worktree` is assigned after this object is built.
         flaky: flakyPortOf({
-          store,
-          stream: () => integrationStream(project, attemptBase()),
           diffPaths: () => {
             const baseSha = continuation?.diffBaseSha ?? worktree?.baseSha ?? null
             return baseSha === null ? Effect.succeed(null) : pathsBetween(`${baseSha}...HEAD`)
           },
-          backlog: () => readBacklogEffect({ project }),
           head: () =>
             Effect.map(gitAskedEffect(['rev-parse', 'HEAD']), (got) =>
               Result.isSuccess(got) ? got.success.trim() : undefined,
@@ -4893,7 +4892,6 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     const baseSha = continuation?.diffBaseSha ?? worktree?.baseSha ?? null
                     return baseSha === null ? Effect.succeed(null) : pathsBetween(`${baseSha}...HEAD`)
                   },
-                  backlog: () => readBacklogEffect({ project }),
                 }),
               },
             }),
@@ -4982,6 +4980,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           },
           cases: verifyOf(recipe).cases,
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
+          seeds: verifyOf(recipe).seeds,
+          seedFiles: seedFilesIn(cwd),
         },
         // The ninth, and the other end of the eighth: `implement`'s
         // `file-brief:` action reads the design back through this (0069 §4,

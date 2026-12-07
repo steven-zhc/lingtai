@@ -373,7 +373,41 @@ Run acceptance cases in Chromium and write Allure results.
 Reads only.
 
 ```text
-lingtai verify run <cases> --base <url> [--seed <command>] [--out <dir>]
+lingtai verify seed "<sentence>" [--name <seed>] [--env <name>] [--keep]
+  Starts a fresh recipe environment, runs the seed the sentence asks
+  for, checks it took, and leaves the application running at that
+  state until Ctrl+C. The seed is chosen by one small model call over
+  every SEED.md, which says why, or is the one --name names (no model
+  call); none fitting starts nothing and exits 2. Prints each command
+  with the tail of its output and its exit code (the whole output is
+  in seeds.log), whether the seed took, the address, and, when the
+  seed left cookies, how to open a browser carrying them. Not taken:
+  the application stays up so you can look, and the exit is 1 after
+  the stop. Ctrl+C stops the environment, runs its `clean` and removes
+  {run:dir} (not with --keep). It takes no project lock and appends no
+  event, so it may run beside a daemon; its model calls and their
+  spend are printed at the end. --env is required when the recipe has
+  more than one environment; --project and --keep are as for `verify
+  run --env`.
+lingtai verify seed new "<sentence>" [--env <name>] [--project <p>]
+  Has an agent write a seed with the write-seed skill, on a branch
+  seed/<name> in a worktree of Lingtai's own cut from the personal
+  branch (main in a solo project); the name is the seed directory the
+  agent makes. After each of the agent's turns Lingtai tries the seed
+  with `verify seed` and briefs the next turn with what it saw, until
+  it takes or runtime.limits.run is spent. The branch is pushed, the
+  diff and took / not taken are printed (1 for not taken), and the
+  agent's cost and the seed model's calls are totalled. An existing
+  branch of that name is refused. Opens no PR; touches no checkout.
+lingtai verify seed merge <name> [--project <p>]
+  Merges seed/<name> into the personal branch with a merge commit,
+  pushes, and removes the branch and the worktree. A conflict is given
+  to an agent; unresolved, the worktree is left with the commands to
+  finish by hand.
+lingtai verify seed drop <name> [--project <p>]
+  Removes the worktree and the branch seed/<name> of a seed not wanted.
+  (A sentence that is exactly new, merge or drop is the subcommand.)
+lingtai verify run <cases> --base <url> [--out <dir>]
 lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
   Runs each use case of a cases file (ADR 0132) in Chromium: `do:` and
   text `check:` steps, one model call each to pick an element or read a value;
@@ -388,13 +422,11 @@ lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
                     start, waits for ready, runs the cases, and stops the
                     process group on every exit: red, a crash and Ctrl+C. A
                     SIGKILL of this command cannot be covered. One of --base
-                    and --env; an environment brings its own seed, so not
-                    --seed
+                    and --env. A `given:` line is broken here (no seed
+                    declared); `lingtai verify seed` is what runs a seed
   --project <p>     which project --env reads the recipe of (default: the
                     only one registered)
   --keep            keep the environment's {run:dir} and print where it is
-  --seed <command>  run as `<command> <name> '<json>'` for each `given:`;
-                    without it a `given:` is broken
   --out <dir>       where allure-results/ goes (default: a new directory under
                     the system temp); refused if allure-results/ exists
   Exits 0 when every use case passed, 1 when one failed or was broken, 2 when
@@ -406,6 +438,10 @@ lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
 ```
 
 ```sh
+lingtai verify seed "a signed-in admin with two open orders"
+lingtai verify seed "an empty cart" --name empty-cart --env web
+lingtai verify seed new "a signed-in admin with two open orders"
+lingtai verify seed merge admin-with-orders
 lingtai verify run e2e/cases/1547.md --base http://localhost:3000
 lingtai verify run e2e/cases/1547.md --env web
 ```

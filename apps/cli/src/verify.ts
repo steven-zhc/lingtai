@@ -26,7 +26,7 @@ import {
 } from '@lingtai/verify'
 import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
 import { launchBrowser } from '@lingtai/verify/playwright'
-import { Cause, Effect, type Scope } from 'effect'
+import { Cause, Effect, Exit, Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { chooseProject, registeredProjects } from './pr.ts'
@@ -133,6 +133,8 @@ export const runtimeModel = (runtime: Runtime, where: Where, env: Record<string,
 /** What an environment gives a run: where the application is. */
 export interface StartedEnvironment {
   base: string
+  /** The environment's `reset` as a step, or null when it declares none. */
+  reset?: Effect.Effect<void, EnvironmentFailed> | null
 }
 
 /**
@@ -146,27 +148,53 @@ export type EnvironmentPort = (run: {
   log: (line: string) => void
 }) => Effect.Effect<StartedEnvironment, EnvironmentFailed, Scope.Scope>
 
+/** What a recipe says about verification: where the checkout is, its environments, and its seeds. */
+export interface RecipeFacts {
+  project: string
+  /** `git rev-parse --show-toplevel`: the seeds are read from this checkout. */
+  root: string
+  environments: ReturnType<typeof verifyOf>['environments']
+  /** `verify.seeds`, relative to `root`. */
+  seeds: string
+  seedModel: string
+}
+
+/** The project and its recipe's verify block. A string is the refusal to print. */
+export const recipeOf = (project: string | null, at?: string): Effect.Effect<RecipeFacts | string> =>
+  Effect.gen(function* () {
+    const chosen = yield* chooseProject(project ?? undefined, registeredProjects)
+    if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
+    const state = yield* readProjectEffect(chosen.project)
+    if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`
+    const resolved = yield* currentRecipeEffect(state)
+    const verify = verifyOf(resolved.recipe)
+    const root = at ?? execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+    return {
+      project: chosen.project,
+      root,
+      environments: verify.environments,
+      seeds: verify.seeds,
+      seedModel: verify.seedModel,
+    }
+  }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`)))
+
 /**
  * The machine's recipe for `--env`: the project, its `verify.environments.<name>`, and where it runs. A string is
  * the refusal to print.
  */
 export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<EnvironmentPort | string> =>
   Effect.gen(function* () {
-    const chosen = yield* chooseProject(options.project ?? undefined, registeredProjects)
-    if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
-    const state = yield* readProjectEffect(chosen.project)
-    if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`
-    const resolved = yield* currentRecipeEffect(state)
-    const environments = verifyOf(resolved.recipe).environments
-    const spec = environments[options.env ?? '']
+    const facts = yield* recipeOf(options.project)
+    if (typeof facts === 'string') return facts
+    const spec = facts.environments[options.env ?? '']
     if (spec === undefined) {
-      const names = Object.keys(environments)
+      const names = Object.keys(facts.environments)
       return (
-        `${chosen.project}'s recipe has no environment named ${options.env} under verify.environments — ` +
+        `${facts.project}'s recipe has no environment named ${options.env} under verify.environments — ` +
         (names.length === 0 ? 'it names none' : `it names ${names.join(', ')}`)
       )
     }
-    const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+    const root = facts.root
     const cwd = resolve(root, spec.workdir)
     return (run: Parameters<EnvironmentPort>[0]): Effect.Effect<StartedEnvironment, EnvironmentFailed, Scope.Scope> =>
       startEnvironment(spec, {
@@ -176,19 +204,30 @@ export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<Env
         signal: run.signal,
         log: run.log,
         onExit: run.died,
-      }).pipe(Effect.map((e) => ({ base: e.base })))
-  }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`)))
+      }).pipe(Effect.map((e) => ({ base: e.base, reset: e.reset })))
+  })
+
+/** What `enterEnvironment` hands back: where the application is, and how the next case gets a clean start. */
+export interface EnteredEnvironment {
+  base: string
+  /**
+   * Before every case but the first: `reset` when the environment declares one, else a restart — and a `reset` that
+   * fails is a restart too. Answers where the application is now; only a restart that fails is a failure.
+   */
+  between: (next: number) => Effect.Effect<{ base: string }, EnvironmentFailed>
+}
 
 /**
- * Starts the environment in the caller's scope — its release stops it, however the scope closes — and says why
- * it could not as an exit code (2, or 130 when Ctrl+C came first). The whole log goes to
- * `<out>/environment.log`, because `{run:dir}` is removed at stop: that finalizer is registered before the
- * environment's, so it runs after the stop and holds the stop's notes too.
+ * Starts the environment in a scope of its own, owned by the caller's: its release stops it, however the caller's
+ * scope closes — an interruption while the start waits for readiness included — and says why it could not as an
+ * exit code (2, or 130 when Ctrl+C came first). A restart between cases closes that scope and opens another. The
+ * whole log goes to `<out>/environment.log`, because `{run:dir}` is removed at stop: that finalizer is registered
+ * before the environment's, so it runs after the stop and holds the stop's notes too.
  */
 export const enterEnvironment = (
   port: EnvironmentPort,
   run: { signal: AbortSignal; died: (failure: EnvironmentFailed) => void; outDir: string; world: VerifyWorld },
-): Effect.Effect<StartedEnvironment | number, never, Scope.Scope> =>
+): Effect.Effect<EnteredEnvironment | number, never, Scope.Scope> =>
   Effect.gen(function* () {
     const envLog: string[] = []
     yield* Effect.addFinalizer(() =>
@@ -197,26 +236,72 @@ export const enterEnvironment = (
         catch: (e) => e,
       }).pipe(Effect.ignore),
     )
-    const started = yield* port({
-      signal: run.signal,
-      died: run.died,
-      log: (line) => {
-        envLog.push(line)
-        if (!line.startsWith('[')) run.world.err(line)
-      },
-    }).pipe(Effect.result)
-    if (started._tag === 'Success') return started.success
-    const f = started.failure
-    run.world.err(`environment failure: ${f.step} — ${f.message}`)
-    if (f.tail !== '') run.world.err(f.tail)
-    run.world.err(`the whole log: ${join(run.outDir, 'environment.log')}`)
-    return f.interrupted ? 130 : 2
+    // Owned the moment it exists: made and recorded uninterruptibly, closed by the finalizer below.
+    let live: Scope.Closeable | null = null
+    yield* Effect.addFinalizer(() => (live === null ? Effect.void : Scope.close(live, Exit.void)))
+    const open: Effect.Effect<StartedEnvironment, EnvironmentFailed> = Effect.gen(function* () {
+      const scope = yield* Effect.uninterruptible(
+        Scope.make().pipe(Effect.tap((made) => Effect.sync(() => void (live = made)))),
+      )
+      const opened = yield* port({
+        signal: run.signal,
+        died: run.died,
+        log: (line) => {
+          envLog.push(line)
+          if (!line.startsWith('[')) run.world.err(line)
+        },
+      }).pipe(Effect.provideService(Scope.Scope, scope), Effect.result)
+      if (opened._tag === 'Failure') {
+        // Closed here so that `clean` runs for a start that failed partway.
+        yield* Scope.close(scope, Exit.void)
+        return yield* Effect.fail(opened.failure)
+      }
+      return opened.success
+    })
+    const started = yield* open.pipe(Effect.result)
+    if (started._tag === 'Failure') {
+      const f = started.failure
+      run.world.err(`environment failure: ${f.step} — ${f.message}`)
+      if (f.tail !== '') run.world.err(f.tail)
+      run.world.err(`the whole log: ${join(run.outDir, 'environment.log')}`)
+      return f.interrupted ? 130 : 2
+    }
+    let current = started.success
+    const between = (_next: number): Effect.Effect<{ base: string }, EnvironmentFailed> =>
+      Effect.gen(function* () {
+        if (current.reset != null) {
+          const reset = yield* current.reset.pipe(Effect.result)
+          if (reset._tag === 'Success') return { base: current.base }
+          if (reset.failure.interrupted) return yield* Effect.fail(reset.failure)
+          envLog.push(`reset failed (${reset.failure.message}); restarting the environment`)
+        }
+        // Stopped first, so that the next instance can take the old one's numbered ports again.
+        if (live !== null) yield* Scope.close(live, Exit.void)
+        current = yield* open
+        return { base: current.base }
+      })
+    return { base: current.base, between }
   })
 
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b)
   if (s.length === 0) return 0
   return s.length % 2 === 1 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2
+}
+
+/** Model calls counted per model: how many, what they cost, and how many came back unpriced. */
+export type Spend = Map<string, { calls: number; usd: number; unpriced: number }>
+
+/** The model calls and what they cost, and how long they took: the last line a verify command prints. */
+export const spendLine = (byModel: Spend, latencies: number[]): string => {
+  const spend = [...byModel.entries()].map(
+    ([model, m]) =>
+      `${m.calls} ${model} call${m.calls === 1 ? '' : 's'} $${m.usd.toFixed(4)}${m.unpriced > 0 ? ` (${m.unpriced} unpriced)` : ''}`,
+  )
+  return (
+    `${spend.length === 0 ? '0 model calls' : spend.join(', ')}, ` +
+    `${(median(latencies) / 1000).toFixed(1)}s median, ${(latencies.reduce((a, b) => a + b, 0) / 1000).toFixed(1)}s total`
+  )
 }
 
 export function verifyRun(
@@ -304,10 +389,12 @@ export function verifyRun(
       }
 
       let base = options.base ?? ''
+      let between: ((next: number) => Effect.Effect<{ base: string }, EnvironmentFailed>) | undefined
       if (port !== null) {
         const started = yield* enterEnvironment(port, { signal: abort.signal, died: onDied, outDir, world })
         if (typeof started === 'number') return started
         base = started.base
+        between = (next) => started.between(next).pipe(Effect.tap((now) => Effect.sync(() => void (base = now.base))))
       }
 
       const runtime = yield* Effect.try({ try: () => createRuntime('claude-code', { tools: 'none' }), catch: (e) => e })
@@ -365,22 +452,20 @@ export function verifyRun(
         base,
         signal: abort.signal,
         runStamp: stamp,
+        ...(between === undefined ? {} : { between }),
       })
 
       for (const r of summary.results) {
         world.log(`${r.status.padEnd(7)} ${r.name}${r.message === null ? '' : ` — ${r.message}`}`)
       }
-      const spend = [...byModel.entries()].map(
-        ([model, m]) =>
-          `${m.calls} ${model} call${m.calls === 1 ? '' : 's'} $${m.usd.toFixed(4)}${m.unpriced > 0 ? ` (${m.unpriced} unpriced)` : ''}`,
-      )
-      world.log(
-        `${spend.length === 0 ? '0 model calls' : spend.join(', ')}, ` +
-          `${(median(latencies) / 1000).toFixed(1)}s median, ${(latencies.reduce((a, b) => a + b, 0) / 1000).toFixed(1)}s total`,
-      )
+      world.log(spendLine(byModel, latencies))
       const path = join(outDir, 'allure-results')
       if (summary.end === 'interrupted') world.log(`interrupted — results so far in ${path}`)
       if (summary.end === 'unreachable') world.err(`base not reachable: ${base}`)
+      if (summary.end === 'environment' && summary.failure !== undefined) {
+        world.err(`environment failure: ${summary.failure.step} — ${summary.failure.message}`)
+        if (summary.failure.tail !== '') world.err(summary.failure.tail)
+      }
       world.log(`results: ${path}`)
       world.log(`npx allure serve ${path}`)
       // The application ended under the run: whatever the use cases said was said about a dead or wrong server.

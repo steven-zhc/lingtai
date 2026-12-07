@@ -9,7 +9,6 @@
  * An abort or a drain is `Interrupted`, which the action turns into an interruption and never a verdict.
  */
 import { execFile } from 'node:child_process'
-import { appendFileSync } from 'node:fs'
 import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 
@@ -40,19 +39,23 @@ import {
   type Spent,
   type UseCaseOutcome,
   SeedFailed,
-  SeedFiles,
   fsStash,
-  makeSeedPort,
   prepareResultsDir,
-  readSeeds,
   runScript,
   toAllure,
 } from '@lingtai/verify'
-import { type EnvironmentFailed, type GroupHooks, durationMs, startEnvironment } from '@lingtai/verify/environment'
+import {
+  type EnvironmentFailed,
+  type GroupHooks,
+  type RunningEnvironment,
+  durationMs,
+  startEnvironment,
+} from '@lingtai/verify/environment'
 import { launchBrowser } from '@lingtai/verify/playwright'
-import { Cause, Effect } from 'effect'
+import { Cause, Effect, Exit, Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { seedPortOver } from './seed-port.ts'
 import { type SeedShellContext, diskSeedFiles, makeSeedShell, sandboxHere } from './seed-shell.ts'
 import { runtimeModel } from './verify.ts'
 
@@ -258,41 +261,67 @@ export const makeVerifyMachine =
         // An environment that cannot be recorded is not run: it stops, and the run is an environment failure.
         const groups = groupsDirOf(request.runDir)
         let unrecorded: string | null = null
-        const started = yield* parts
-          .startEnvironment(request.definition, {
-            cwd: resolve(root, request.definition.workdir),
-            root,
-            signal: abort.signal,
-            log: (line) => envLog.push(line),
-            onExit: (failure) => {
-              died = failure
+        // One instance of the environment has a scope of its own, so that a restart between cases can stop it (and
+        // run its `clean`) before the next is started. Every instance shares the hooks and the log.
+        interface Instance {
+          readonly environment: RunningEnvironment
+          readonly scope: Scope.Closeable
+        }
+        const startOptions = {
+          cwd: resolve(root, request.definition.workdir),
+          root,
+          signal: abort.signal,
+          log: (line: string) => envLog.push(line),
+          onExit: (failure: EnvironmentFailed) => {
+            died = failure
+            abort.abort()
+          },
+          onSpawning: (spawning: { step: string; tmp: string }) => recordPending(groups, spawning),
+          onSpawned: (step: string) => {
+            try {
+              forgetPending(groups, step)
+            } catch {
+              // A pending record left beside a recorded group is read by `reconcile` as the group's own.
+            }
+          },
+          onGroup: (group: Parameters<NonNullable<GroupHooks['onGroup']>>[0]) => {
+            try {
+              recordGroup(groups, group)
+            } catch (e) {
+              unrecorded ??= messageOf(e)
               abort.abort()
-            },
-            onSpawning: (spawning) => recordPending(groups, spawning),
-            onSpawned: (step) => {
-              try {
-                forgetPending(groups, step)
-              } catch {
-                // A pending record left beside a recorded group is read by `reconcile` as the group's own.
-              }
-            },
-            onGroup: (group) => {
-              try {
-                recordGroup(groups, group)
-              } catch (e) {
-                unrecorded ??= messageOf(e)
-                abort.abort()
-              }
-            },
-            onGroupGone: (pgid) => {
-              try {
-                forgetGroup(groups, pgid)
-              } catch {
-                // A record left behind names a group that is gone; `reconcile` says so and removes it.
-              }
-            },
-          })
-          .pipe(Effect.result)
+            }
+          },
+          onGroupGone: (pgid: number) => {
+            try {
+              forgetGroup(groups, pgid)
+            } catch {
+              // A record left behind names a group that is gone; `reconcile` says so and removes it.
+            }
+          },
+        }
+        // The scope of the instance being opened or in use. It is owned the moment it exists: made and recorded
+        // uninterruptibly, and closed by the finalizer below, so an interruption or a defect while the start waits
+        // for readiness still stops the process, removes `{run:dir}` and runs `clean`.
+        let liveScope: Scope.Closeable | null = null
+        yield* Effect.addFinalizer(() => (liveScope === null ? Effect.void : Scope.close(liveScope, Exit.void)))
+        const openInstance: Effect.Effect<Instance, EnvironmentFailed> = Effect.gen(function* () {
+          const scope = yield* Effect.uninterruptible(
+            Scope.make().pipe(Effect.tap((made) => Effect.sync(() => void (liveScope = made)))),
+          )
+          const opened = yield* parts
+            .startEnvironment(request.definition, startOptions)
+            .pipe(Effect.provideService(Scope.Scope, scope), Effect.result)
+          if (opened._tag === 'Failure') {
+            // Closed here so that `clean` runs for a start that failed partway.
+            yield* Scope.close(scope, Exit.void)
+            return yield* Effect.fail(opened.failure)
+          }
+          return { environment: opened.success, scope } satisfies Instance
+        })
+        let instance: Instance | null = null
+        const started = yield* openInstance.pipe(Effect.result)
+        if (started._tag === 'Success') instance = started.success
         if (unrecorded !== null)
           return environmentFailed(`the environment's process group could not be recorded: ${unrecorded}`)
         if (started._tag === 'Failure') {
@@ -300,7 +329,7 @@ export const makeVerifyMachine =
             ? ({ _tag: 'Interrupted' } satisfies VerifyRunAnswer)
             : environmentFailed(failureSaid(started.failure))
         }
-        const environment = started.success
+        let environment: RunningEnvironment = started.success.environment
 
         const runtime = createRuntime('claude-code', { tools: 'none' })
         const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -416,13 +445,14 @@ export const makeVerifyMachine =
         // `seeds.log` is the record of what a seed's commands did; a line that cannot be written leaves a hole in it, so
         // the run ends as an environment failure saying so and never as a case that passed on an incomplete audit.
         let seedLogLost: string | null = null
-        let seed: Seed | undefined
-        if (request.seeds !== undefined) {
-          const vars = {
-            dir: environment.dir,
-            ports: Object.fromEntries(Object.entries(environment.ports).map(([name, p]) => [name, p.port])),
-          }
-          const seedLog = join(dir, 'seeds.log')
+        const seedsPath = request.seeds
+        // A seed port counts its own calls from 1, so each environment instance's port names its calls under a stamp
+        // of its own: the call id is also a Claude session id, and two instances must not share one.
+        let instances = 0
+        const seedOf = (environment: RunningEnvironment): Seed | undefined => {
+          if (seedsPath === undefined) return undefined
+          const instanceStamp = instances === 0 ? stamp : `${stamp}-${instances}`
+          instances += 1
           const hooks = {
             signal: abort.signal,
             onSpawning: (spawning: { step: string; tmp: string }) => recordPending(groups, spawning),
@@ -449,53 +479,67 @@ export const makeVerifyMachine =
               }
             },
           } satisfies GroupHooks
-          const here = parts.sandboxHere ?? sandboxHere
-          let inner: SeedShell | null = null
-          const down = (message: string): SeedFailed => {
-            sandboxDown ??= message
-            abort.abort()
-            return new SeedFailed({ message: `the seed shell could not be started: ${message}` })
-          }
-          const shell: SeedShell = (command, options) =>
-            Effect.gen(function* () {
-              if (inner === null) {
-                yield* here.pipe(Effect.mapError((e) => down(e.message)))
-                inner = yield* (parts.seedShell ?? makeSeedShell)({
-                  worktree: root,
-                  runDir: environment.dir,
-                  ports: environment.ports,
-                  processEnv: environment.processEnv,
-                  logDir: dir,
-                  hooks,
-                }).pipe(Effect.mapError((e) => down(e.message)))
-              }
-              return yield* inner(command, options)
-            })
-          const files = parts.seedFiles ?? diskSeedFiles
-          seed = makeSeedPort({
+          return seedPortOver({
+            environment,
+            root,
+            seedsPath,
+            seedModel: request.seedModel ?? DEFAULT_SEED_MODEL,
+            timeout: { ms: durationMs(request.definition.timeout), label: request.definition.timeout },
+            logDir: dir,
             model: watched,
             spent: spentOf,
-            seedModel: request.seedModel ?? DEFAULT_SEED_MODEL,
-            runStamp: stamp,
+            runStamp: instanceStamp,
             signal: abort.signal,
-            seeds: readSeeds(resolve(root, request.seeds)).pipe(
-              Effect.provideService(SeedFiles, files),
-              Effect.mapError((e) => ({ message: e.message })),
-            ),
-            vars,
-            tcp: Object.values(environment.ports).some((p) => p.tcp),
-            timeout: { ms: durationMs(request.definition.timeout), label: request.definition.timeout },
-            shell,
-            log: (text) => {
-              try {
-                appendFileSync(seedLog, text)
-              } catch (e) {
-                seedLogLost ??= messageOf(e)
-                abort.abort()
-              }
+            hooks,
+            onShellDown: (message) => {
+              sandboxDown ??= message
+              abort.abort()
             },
+            onLogLost: (message) => {
+              seedLogLost ??= message
+              abort.abort()
+            },
+            ...(parts.seedShell === undefined ? {} : { seedShell: parts.seedShell }),
+            ...(parts.sandboxHere === undefined ? {} : { sandboxHere: parts.sandboxHere }),
+            ...(parts.seedFiles === undefined ? {} : { seedFiles: parts.seedFiles }),
           })
         }
+        let seed: Seed | undefined = seedOf(environment)
+
+        // Before every case but the first: `reset` when the environment has one, else a restart — and a `reset` that
+        // fails is a restart too. Only a restart that fails is the environment's failure.
+        const between = (_next: number) =>
+          Effect.gen(function* () {
+            const reset = instance?.environment.reset ?? null
+            if (reset !== null) {
+              const reset_ = yield* reset.pipe(Effect.result)
+              if (reset_._tag === 'Failure') {
+                if (reset_.failure.interrupted) return yield* Effect.fail(reset_.failure)
+                envLog.push(`reset failed (${reset_.failure.message}); restarting the environment`)
+              } else {
+                // The reset keeps this instance's directory: a cookie file left by the last case would sign the next in.
+                const cleared = yield* Effect.tryPromise({
+                  try: () => rm(join(environment.dir, 'cookies.txt'), { force: true }),
+                  catch: (e) => e,
+                }).pipe(Effect.result)
+                if (cleared._tag === 'Success') {
+                  return seed === undefined ? { base: environment.base } : { base: environment.base, seed }
+                }
+                envLog.push(
+                  `cookies.txt could not be removed (${messageOf(cleared.failure)}); restarting the environment`,
+                )
+              }
+            }
+            // Stopped first, so that the next instance can take the old one's numbered ports again.
+            const old = instance
+            instance = null
+            if (old !== null) yield* Scope.close(old.scope, Exit.void)
+            const fresh = yield* openInstance
+            instance = fresh
+            environment = fresh.environment
+            seed = seedOf(environment)
+            return seed === undefined ? { base: environment.base } : { base: environment.base, seed }
+          })
 
         const summary = yield* parts.runScript(request.useCases, {
           browser,
@@ -507,6 +551,7 @@ export const makeVerifyMachine =
           base: environment.base,
           signal: abort.signal,
           runStamp: stamp,
+          between,
         })
 
         const gone = died as EnvironmentFailed | null
@@ -525,6 +570,8 @@ export const makeVerifyMachine =
         const down = unavailable as string | null
         if (down !== null) return environmentFailed(`the model did not answer: ${down}`, reads)
         if (summary.end === 'interrupted') return interrupted(reads)
+        if (summary.end === 'environment' && summary.failure !== undefined)
+          return environmentFailed(failureSaid(summary.failure), reads)
         if (summary.end === 'unreachable')
           return environmentFailed(`the application was not reachable at ${environment.base}`, reads)
         return { _tag: 'Read', useCases: reads } satisfies VerifyRunAnswer

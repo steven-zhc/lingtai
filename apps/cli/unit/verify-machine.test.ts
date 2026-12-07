@@ -34,6 +34,7 @@ const page: Page = {
   textContent: () => Effect.succeed({ text: 'Saved', href: '' }),
   act: () => Effect.void,
   screenshot: () => Effect.succeed(new Uint8Array([1, 2, 3])),
+  addCookies: () => Effect.void,
 }
 
 const browser = (): Browser => ({
@@ -346,6 +347,8 @@ describe('the environment’s process groups are recorded where a restart reads 
           return runScript(cases, deps)
         }) as unknown as typeof runScript,
       }),
+      // One case: a second would restart this environment, which has no `reset`.
+      { useCases: useCases().slice(0, 1) },
     )
     expect(answer._tag).toBe('Read')
     expect(seen.started).toEqual([{ pgid: 424242, recorded: true }])
@@ -662,9 +665,200 @@ describe('a given: line is run by the loop (#1698)', () => {
     expect(seen.asked).toBe(0)
   })
 
+  it('a seed whose model is unavailable is an environment failure, though its step reads failed (#1699)', async () => {
+    const seen = seenOf()
+    const down: ModelAnswer = { answer: null, costUsd: null, failure: 'crash: the runtime is down' }
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, down, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.die('never'),
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer._tag).toBe('EnvironmentFailed')
+    expect((answer as { said: string }).said).toContain('the runtime is down')
+  })
+
+  it('a seed that meets a lock is a lock, not a red (#1699)', async () => {
+    const seen = seenOf()
+    let checks = 0
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.die('never'),
+      }),
+    )
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      locked: () => Effect.sync(() => (++checks > 2 ? 'the day’s ceiling is reached' : null)),
+    })
+    expect(answer._tag).toBe('Locked')
+  })
+
+  it('a seed that did not take is red, not an environment failure (#1699)', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, ...Array.from({ length: 25 }, () => command), act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.succeed(() => Effect.succeed({ exitCode: 1, timedOut: false })),
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer._tag).toBe('Read')
+    expect(stepsOf(answer)[0]).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('the seed did not take'),
+    })
+    expect(stepsOf(answer)[0]!.message).toMatch(/seeds\.log: .*seeds\.log$/)
+  })
+
   it('without verify.seeds in the request a given: is still broken, no seed declared', async () => {
     const seen = seenOf()
     const answer = await run(seen, parts(seen, [act, act]), { useCases: seedUseCases() })
     expect(stepsOf(answer)[0]).toMatchObject({ status: 'broken', message: 'no seed declared' })
+  })
+})
+
+describe('every use case starts from clean data (#1696)', () => {
+  /** An environment that counts its starts and stops, and offers a `reset` only when asked to. */
+  const counting = (reset: 'none' | 'ok' | 'fails', failStart: number | null = null) => {
+    const log: string[] = []
+    let starts = 0
+    const startEnvironment = ((_spec: unknown, _options: StartOptions) =>
+      Effect.gen(function* () {
+        starts += 1
+        const n = starts
+        if (n === failStart) {
+          log.push(`start ${n} failed`)
+          return yield* Effect.fail({
+            _tag: 'EnvironmentFailed',
+            step: 'start',
+            message: 'no',
+            tail: '',
+            interrupted: false,
+          })
+        }
+        yield* Effect.addFinalizer(() => Effect.sync(() => void log.push(`stop ${n}`)))
+        log.push(`start ${n}`)
+        return {
+          base: `http://127.0.0.1:${n}`,
+          dir: '',
+          ports: {},
+          processEnv: {},
+          cwd: root,
+          reset:
+            reset === 'none'
+              ? null
+              : reset === 'ok'
+                ? Effect.sync(() => void log.push(`reset ${n}`))
+                : Effect.fail({
+                    _tag: 'EnvironmentFailed',
+                    step: 'reset',
+                    message: 'reset exited 1',
+                    tail: '',
+                    interrupted: false,
+                  }),
+        }
+      })) as unknown as MachineParts['startEnvironment']
+    return { log, startEnvironment }
+  }
+  const visited = (): string[] => []
+
+  it('with a reset, one start: the reset runs once, between the two cases', async () => {
+    const seen = seenOf()
+    const env = counting('ok')
+    const answer = await run(seen, parts(seen, [act, read], { startEnvironment: env.startEnvironment }))
+    expect(answer._tag).toBe('Read')
+    expect(env.log).toEqual(['start 1', 'reset 1', 'stop 1'])
+    void visited
+  })
+
+  it('without a reset, the environment is stopped and started again, and the next case is handed the new base', async () => {
+    const seen = seenOf()
+    const env = counting('none')
+    const bases: string[] = []
+    const answer = await run(
+      seen,
+      parts(seen, [act, read], {
+        startEnvironment: env.startEnvironment,
+        runScript: ((cases: UseCase[], deps: Parameters<typeof runScript>[1]) =>
+          runScript(cases, {
+            ...deps,
+            browser: {
+              useCase: (n, body) =>
+                body({ ...page, goto: (url: string) => Effect.sync(() => void bases.push(url)) }).pipe(
+                  Effect.map((value) => ({ value, trace: new Uint8Array([9]), traceError: null })),
+                ),
+            },
+          })) as unknown as MachineParts['runScript'],
+      }),
+    )
+    expect(answer._tag).toBe('Read')
+    expect(env.log).toEqual(['start 1', 'stop 1', 'start 2', 'stop 2'])
+    expect(bases).toEqual(['http://127.0.0.1:1/', 'http://127.0.0.1:2/'])
+  })
+
+  it('a reset that fails falls back to a restart and says so in environment.log', async () => {
+    const seen = seenOf()
+    const env = counting('fails')
+    const answer = await run(seen, parts(seen, [act, read], { startEnvironment: env.startEnvironment }))
+    expect(answer._tag).toBe('Read')
+    expect(env.log).toEqual(['start 1', 'stop 1', 'start 2', 'stop 2'])
+    const dir = join(root, 'run', 'verify')
+    const logs = readdirSync(dir, { recursive: true }).filter((f) => String(f).endsWith('environment.log'))
+    const text = logs.map((f) => readFileSync(join(dir, String(f)), 'utf8')).join('')
+    expect(text).toContain('reset failed (reset exited 1); restarting the environment')
+  })
+
+  it('a reset removes the last case’s cookies.txt, and a restart is not needed for that (#1699)', async () => {
+    const seen = seenOf()
+    const dir = join(root, 'cookie-env')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'cookies.txt'), '127.0.0.1\tFALSE\t/\tFALSE\t0\tsid\tabc\n')
+    const startEnvironment = (() =>
+      Effect.succeed({
+        base: 'http://127.0.0.1:1',
+        dir,
+        ports: {},
+        processEnv: {},
+        cwd: root,
+        reset: Effect.void,
+      })) as unknown as MachineParts['startEnvironment']
+    const answer = await run(seen, parts(seen, [act, read], { startEnvironment }))
+    expect(answer._tag).toBe('Read')
+    expect(existsSync(join(dir, 'cookies.txt'))).toBe(false)
+  })
+
+  it('a restart that fails is an environment failure that keeps the finished case', async () => {
+    const seen = seenOf()
+    const env = counting('none', 2)
+    const answer = await run(seen, parts(seen, [act, read], { startEnvironment: env.startEnvironment }))
+    expect(answer._tag).toBe('EnvironmentFailed')
+    expect(answer._tag === 'EnvironmentFailed' && answer.completed?.map((c) => c.name)).toEqual(['Saving'])
+    expect(env.log).toEqual(['start 1', 'stop 1', 'start 2 failed'])
+  })
+
+  it('one case: no reset and no restart', async () => {
+    const seen = seenOf()
+    const env = counting('ok')
+    const one = useCases().slice(0, 1)
+    const answer = await run(seen, parts(seen, [act, read], { startEnvironment: env.startEnvironment }), {
+      useCases: one,
+    })
+    expect(answer._tag).toBe('Read')
+    expect(env.log).toEqual(['start 1', 'stop 1'])
   })
 })

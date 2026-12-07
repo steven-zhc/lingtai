@@ -44,6 +44,13 @@ export function evidenceOfRed(scriptPath: string, red: readonly RedUseCase[], tw
     '',
     `The cases (${scriptPath}) are the ticket's and are not to be changed. A step you believe is wrong is answered ` +
       'with `Disputed`, naming its line.',
+    ...(red.some((u) => u.steps.some((st) => st.name.trim().startsWith('given:') && st.status === 'failed'))
+      ? [
+          "The seed under `verify.seeds` is not the implementer's to change (it is refused, as the cases are). If the " +
+            'seed fails because the code changed what it relies on — the login route, a table, a migration — that is ' +
+            'the code to fix.',
+        ]
+      : []),
   ].join('\n')
 }
 

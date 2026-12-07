@@ -22,6 +22,7 @@
     "test:all": "vitest run",
     "lingtai": "node apps/cli/src/entry.ts",
     "e2e:init": "node e2e/env/init.ts",
+    "e2e:reset": "node e2e/env/reset.ts",
     "docs:cli": "node scripts/cli-doc.ts",
     "docs:zh": "node scripts/zh-status.ts",
     "images:upload": "node scripts/doc-images.ts upload",
