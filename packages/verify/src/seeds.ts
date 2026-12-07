@@ -20,7 +20,11 @@ export type Seed = {
   params: Record<string, string>
   body: string
   dir: string
+  /** The body's last line (#1699): how Lingtai checks that the seed took; `null` is the last command's exit. */
+  taken: Taken | null
 }
+
+export type Taken = { kind: 'if'; command: string } | { kind: 'when'; description: string }
 
 export type RefusedSeed = { dir: string; reason: string }
 
@@ -82,7 +86,20 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
       params[key] = String(value)
     }
   }
-  return { name, description, params, body: fenced[2] ?? '', dir }
+  const body = fenced[2] ?? ''
+  const last = body
+    .split(/\r?\n/)
+    .findLast((l) => l.trim() !== '')
+    ?.trim()
+  let taken: Taken | null = null
+  if (last !== undefined && last.startsWith('taken-')) {
+    const m = /^taken-(if|when):[ \t]*(\S.*)$/.exec(last)
+    if (m === null) {
+      return refuse(`the last line "${last}" is not taken-if: <command> or taken-when: <what a page shows>`)
+    }
+    taken = m[1] === 'if' ? { kind: 'if', command: m[2]! } : { kind: 'when', description: m[2]! }
+  }
+  return { name, description, params, body, dir, taken }
 }
 
 /**
