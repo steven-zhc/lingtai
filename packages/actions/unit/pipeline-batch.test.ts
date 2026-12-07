@@ -274,6 +274,51 @@ describe('the design step runs the answering agents together', () => {
     expect(Exit.isFailure(exit) && String(Cause.squash(exit.cause))).toContain('append refused')
   })
 
+  it('raises the refused receipt even when a shutdown arrives while the cut-off action is recording it', async () => {
+    const casesWaiting = Deferred.makeUnsafe<void>()
+    const spent = { turns: 1, usd: 0.5 } as never
+    let appendCalled!: () => void
+    const called = new Promise<void>((r) => (appendCalled = r))
+    let refuse!: () => void
+    const refusal = new Promise<void>((_, reject) => (refuse = () => reject(new Error('append refused'))))
+    const exit = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          runActionPipelineEffect({
+            step: 'design',
+            context,
+            emit: () => (appendCalled(), refusal),
+            actions: [
+              port('shape it', 'agent', () =>
+                Deferred.await(casesWaiting).pipe(
+                  Effect.andThen(Effect.yieldNow),
+                  Effect.andThen(Effect.yieldNow),
+                  Effect.andThen(Effect.yieldNow),
+                  Effect.as(FAILED),
+                ),
+              ),
+              port('cases', 'acceptance', (ctx) =>
+                Deferred.succeed(casesWaiting, undefined).pipe(
+                  Effect.andThen(ctx.inTurn!(Effect.succeed(1), spent)),
+                  Effect.as(PASSED),
+                ),
+              ),
+            ],
+          }),
+        )
+        yield* Effect.promise(() => called)
+        // The shutdown arrives while the failed step waits for the cut-off action's append.
+        const interrupting = yield* Effect.forkChild(Fiber.interrupt(fiber))
+        yield* Effect.yieldNow
+        refuse()
+        yield* Fiber.await(interrupting)
+        return yield* Fiber.await(fiber)
+      }).pipe(Effect.timeout('3 seconds')),
+    )
+    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
+    expect(Exit.isFailure(exit) && String(Cause.squash(exit.cause))).toContain('append refused')
+  })
+
   it('does not turn the pipeline’s own interruption into a verdict', async () => {
     const bothStarted = Deferred.makeUnsafe<void>()
     const started = new Set<string>()

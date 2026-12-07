@@ -1397,7 +1397,8 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           // Outside the catch above: `emit` is the pass's own append, and a
           // rejection from it is the pass's, not an action's.
           const event: ActionEvent = { type: 'RunSpent', data: { for: spentFor, ...result.spent } }
-          yield* Effect.promise(() => new Promise<void>((resolve) => resolve(emit(event))))
+          // Uninterruptible: a sibling stopped by a failure must not cut off the append of what this call billed.
+          yield* Effect.uninterruptible(Effect.promise(() => new Promise<void>((resolve) => resolve(emit(event)))))
         }
 
         const entry: ResultEntry = {
@@ -1670,8 +1671,12 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
             refused.length === 0 ? Effect.void : Effect.failCause(Cause.fromReasons(refused) as Cause.Cause<never>),
           ),
         )
-        const first = yield* Deferred.await(stop).pipe(Effect.onInterrupt(() => Effect.ignore(stopAll)))
-        yield* stopAll
+        const first = yield* Deferred.await(stop).pipe(
+          Effect.onInterrupt(() => Effect.ignore(Effect.uninterruptible(stopAll))),
+        )
+        // Uninterruptible: the refusals are read once every fiber has ended, and a shutdown arriving meanwhile must not
+        // exit before they are, or the append error vanishes behind the interruption.
+        yield* Effect.uninterruptible(stopAll)
 
         if (first._tag === 'died') return yield* Effect.failCause(first.cause)
         if (first._tag === 'done') {
