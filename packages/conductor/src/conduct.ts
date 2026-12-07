@@ -380,7 +380,7 @@ import {
   type SplitChildBrief,
 } from './ticket/commands.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
-import { readExampleIn, readScriptIn } from './verify-script.ts'
+import { readExampleIn, readScriptIn, seedFilesIn } from './verify-script.ts'
 
 /** How many times a person asked for `RedoStep` on `runId`'s waits: one summand of a rerun's dispatch suffix (#1218). */
 /** The releases of `runId` that each started a rerun of it: an account limit's lift and a redo a stop interrupted (#1398). */
@@ -4977,6 +4977,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           },
           cases: verifyOf(recipe).cases,
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
+          seeds: verifyOf(recipe).seeds,
+          seedFiles: seedFilesIn(cwd),
         },
         // The ninth, and the other end of the eighth: `implement`'s
         // `file-brief:` action reads the design back through this (0069 §4,

@@ -117,6 +117,7 @@ import { actionsFromRecipe } from '@lingtai/actions/promise-actions'
 import { type Finding, SEVERITIES, STEPS, type Severity, type Step } from '@lingtai/domain'
 import { BUILT_IN_FOR } from '@lingtai/domain'
 import { type ActionKind, type StepAction, JudgeWhen, StepMap, PLUGINS, servesStep, whyNoKindAt } from '@lingtai/recipe'
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { decideBacklog } from '../src/backlog.ts'
@@ -234,6 +235,8 @@ const EVERY_DEP: ActionDeps = {
     brief: null,
     cases: 'e2e/cases/{{issue}}.md',
     example: async () => null,
+    seeds: 'e2e/seeds',
+    seedFiles: { list: () => Effect.succeed(null), read: () => Effect.succeed(null) },
   },
   fileBrief: { read: async () => ({ document: 'the shape' }) },
   // The eleventh, and `implement`'s own: a `run:` there commits through this
