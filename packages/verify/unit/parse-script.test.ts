@@ -23,8 +23,8 @@ describe('parseScript', () => {
     expect(uc1!.steps[0]).toEqual({
       kind: 'given',
       line: 4,
-      name: 'prHistory',
-      args: { project: 'demo', merged: [1], closed: [2] },
+      seed: 'prHistory',
+      sentence: '{ "project": "demo", "merged": [1], "closed": [2] }',
     })
     expect(uc1!.steps[1]).toEqual({ kind: 'open', line: 5, path: '/p/demo/pr' })
     expect(uc1!.steps[3]).toMatchObject({
@@ -63,11 +63,37 @@ describe('parseScript', () => {
     expect(refusalsOf('## a\ndo: ok\n- look:')[0]).toMatchObject({ line: 3 })
   })
 
-  it('refuses bad JSON in given at its line, and defaults args to {}', () => {
-    expect(refusalsOf('## a\ngiven: seed {nope')[0]).toMatchObject({ line: 2 })
-    const r = parseScript('## a\ngiven: seed')
-    if (!r.ok) throw new Error('refused')
-    expect(r.useCases[0]!.steps[0]).toMatchObject({ args: {} })
+  describe('given:', () => {
+    const stepOf = (line: string) => {
+      const r = parseScript(`## a\n${line}`)
+      if (!r.ok) throw new Error(JSON.stringify(r.refusals))
+      return r.useCases[0]!.steps[0]
+    }
+    it.each([
+      ['given: account —— a user with 3 PRs', 'a user with 3 PRs'],
+      ['given: account — a user with 3 PRs', 'a user with 3 PRs'],
+      ['given: account -- a user with 3 PRs', 'a user with 3 PRs'],
+      ['given: account a user with 3 PRs', 'a user with 3 PRs'],
+      ['- given: account    ——   a user  ', 'a user'],
+      ['given: account', ''],
+      ['given: account ——', ''],
+      ['given: pr-history { "project": "demo" }', '{ "project": "demo" }'],
+    ])('reads %s as a seed and a sentence', (line, sentence) => {
+      expect(stepOf(line)).toMatchObject({
+        kind: 'given',
+        line: 2,
+        seed: line.includes('pr-history') ? 'pr-history' : 'account',
+        sentence,
+      })
+    })
+    it.each([['given: account——a user'], ['given: -x a user'], ['given: ——'], ['given: a/b a user']])(
+      'refuses %s at its line',
+      (line) => {
+        const [r] = refusalsOf(`## a\n${line}`)
+        expect(r).toMatchObject({ line: 2 })
+        expect(r!.reason).toContain('given: <seed> <sentence>')
+      },
+    )
   })
 
   it('refuses a check with no operator, listing the four', () => {

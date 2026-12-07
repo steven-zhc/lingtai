@@ -123,11 +123,11 @@ const okStash: Stash = () => Effect.succeed({ source: 'shot-attachment.png', pat
 const MERGED = answer({ found: true, value: 'Merged', ref: 'e1', reason: '' })
 
 describe('given:', () => {
-  const script = '## a\n- given: prHistory { "project": "demo" }\n- do: open /x'
-  it('calls the seed port with the name and the parsed args', async () => {
+  const script = '## a\n- given: prHistory —— a project demo with one merged PR\n- do: open /x'
+  it('calls the seed port with the seed and the sentence', async () => {
     const calls: unknown[] = []
     const r = await run(script, { seed: (n, a) => Effect.sync(() => void calls.push([n, a])) })
-    expect(calls).toEqual([['prHistory', { project: 'demo' }]])
+    expect(calls).toEqual([['prHistory', 'a project demo with one merged PR']])
     expect(r.summary.results[0]!.status).toBe('passed')
   })
   it('a failing seed is broken, names it, and ends the use case', async () => {

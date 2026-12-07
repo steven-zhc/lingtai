@@ -294,6 +294,7 @@ export function resolveSource(
     ...retiredTier(applied.recipe),
     ...retiredLimits(applied.recipe),
     ...retiredVerifyScripts(applied.recipe),
+    ...retiredEnvironmentSeed(applied.recipe),
   ]
   if (retired.length > 0) throw new RecipeInvalidError(ref, retired, where)
 
@@ -623,6 +624,21 @@ export function retiredVerifyScripts(raw: unknown): string[] {
   const verify = (raw as Record<string, unknown>)['verify']
   if (typeof verify !== 'object' || verify === null || !('scripts' in verify)) return []
   return ["verify.scripts: write `verify.cases`; the file is the ticket's cases (0132 §1)"]
+}
+
+/** `verify.environments.<name>.seed` is a directory under `verify.seeds` (0132 §12), refused by name before the parse. */
+export function retiredEnvironmentSeed(raw: unknown): string[] {
+  if (typeof raw !== 'object' || raw === null) return []
+  const verify = (raw as Record<string, unknown>)['verify']
+  if (typeof verify !== 'object' || verify === null) return []
+  const environments = (verify as Record<string, unknown>)['environments']
+  if (typeof environments !== 'object' || environments === null) return []
+  return Object.entries(environments)
+    .filter(([, e]) => typeof e === 'object' && e !== null && 'seed' in e)
+    .map(
+      ([name]) =>
+        `verify.environments.${name}.seed: a seed is a directory under verify.seeds with a SEED.md (0132 §12)`,
+    )
 }
 
 /**

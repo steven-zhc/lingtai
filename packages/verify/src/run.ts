@@ -114,7 +114,7 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
 export function stepName(step: Step): string {
   switch (step.kind) {
     case 'given':
-      return `given: ${step.name} ${JSON.stringify(step.args)}`
+      return `given: ${step.seed} ${step.sentence}`.trim()
     case 'open':
       return `do: open ${step.path}`
     case 'do':
@@ -312,7 +312,7 @@ function runSteps(
         switch (step.kind) {
           case 'given': {
             if (deps.seed === undefined) return broken('no seed declared')
-            return yield* deps.seed(step.name, step.args).pipe(
+            return yield* deps.seed(step.seed, step.sentence).pipe(
               Effect.map(() => ok),
               Effect.catch((e) => Effect.succeed(broken(e.message))),
             )

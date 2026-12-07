@@ -1,10 +1,10 @@
 /**
  * `lingtai verify run <script> --base <url>` (ADR 0132): the claude-code runtime as the model port, the
- * `--seed` command as the seed port, Ctrl+C, and what is printed. The runner is `@lingtai/verify`'s.
+ * Ctrl+C, and what is printed. The runner is `@lingtai/verify`'s.
  *
  * Imported lazily by the command, and `playwright` lazily inside the adapter.
  */
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
@@ -17,8 +17,6 @@ import { verifyOf } from '@lingtai/recipe/settings'
 import {
   type Model,
   type ModelAnswer,
-  type Seed,
-  SeedFailed,
   exitCodeOf,
   fsResultWriter,
   fsStash,
@@ -26,7 +24,7 @@ import {
   prepareResultsDir,
   runScript,
 } from '@lingtai/verify'
-import { type EnvironmentFailed, type StartOptions, startEnvironment, startedOf } from '@lingtai/verify/environment'
+import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
 import { launchBrowser } from '@lingtai/verify/playwright'
 import { Cause, Effect, type Scope } from 'effect'
 
@@ -43,7 +41,7 @@ export interface VerifyOptions {
   project: string | null
   /** Keep the environment's `{run:dir}` instead of removing it at stop. */
   keep: boolean
-  /** A shell command run as `<command> <name> '<json>'` for each `given:`. Only with `base`. */
+  /** `--seed` is gone (0132 §12); a value here is refused before anything starts. */
   seed: string | null
   /** The directory the results directory goes into; null is a new one under the system temp. */
   out: string | null
@@ -57,151 +55,6 @@ export interface VerifyWorld {
 const liveWorld: VerifyWorld = { log: (l) => console.log(l), err: (l) => console.error(l) }
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
-
-/**
- * Where a seed's process group is written down for a restart to read (#1648): the environment's own callbacks, the
- * same ones `startEnvironment` records `setup` and `start` with, and the `{tmp}` the group belongs to. A seed is a
- * detached group of its own, and a `SIGKILL` of this process runs no cleanup, so what is not recorded here is a
- * process that keeps modifying the environment's database while the next attempt starts beside it.
- */
-export type SeedRecord = Pick<StartOptions, 'onSpawning' | 'onSpawned' | 'onGroup' | 'onGroupGone'> & {
-  readonly tmp: string
-  /** When the leader started, as `ps` says; `startedOf` unless a test says otherwise. */
-  readonly startedOf?: (pid: number) => string | null
-}
-
-const groupAlive = (pgid: number): boolean => {
-  try {
-    process.kill(-pgid, 0)
-    return true
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
-/**
- * The `--seed` port: `sh -c '<command> "$@"' sh <name> <json>`. The JSON is an argument and never part of the
- * shell text, so a `'` in it is data. stdio is inherited, as 022 did.
- *
- * With `record`, each seed is announced before it is spawned, its group recorded the moment it exists, and the
- * record forgotten once nothing is left in the group — as `startEnvironment` does for `setup` and `start`. A seed
- * that cannot be recorded is not run, and one whose start time cannot be read is stopped.
- */
-export const commandSeed = (
-  command: string,
-  where: { cwd: string; env: Record<string, string> } | null = null,
-  record: SeedRecord | null = null,
-): Seed => {
-  let spawned = 0
-  return (name, args) =>
-    Effect.callback<void, SeedFailed>((resume) => {
-      // One step name per spawn, so that a record of one seed is never taken for another's.
-      const step = `seed-${(spawned += 1)}`
-      if (record !== null) {
-        try {
-          record.onSpawning?.({ step, tmp: record.tmp })
-        } catch (e) {
-          resume(
-            Effect.fail(
-              new SeedFailed({
-                message: `seed ${name} was not started: its process group could not be recorded first: ${messageOf(e)}`,
-              }),
-            ),
-          )
-          return Effect.void
-        }
-      }
-      const child = spawn('sh', ['-c', `${command} "$@"`, 'sh', name, JSON.stringify(args)], {
-        stdio: 'inherit',
-        // A group of its own, so that a worker the seed launched dies with it when the run is interrupted.
-        detached: true,
-        // `--base` inherits this process's environment, as it always did; an environment brings its own.
-        ...(where === null ? {} : { cwd: where.cwd, env: where.env }),
-      })
-      const pgid = child.pid
-      const kill = (): void => {
-        if (pgid === undefined) child.kill()
-        else
-          try {
-            process.kill(-pgid, 'SIGKILL')
-          } catch {
-            child.kill()
-          }
-      }
-      // Recorded before anything else is asked of the system, then completed with the start time: a record with none
-      // is read by a restart as "left, named, claim not released" while the leader is there.
-      let unrecorded: string | null = null
-      // A start time `ps` could not give is not yet a seed that cannot be recorded: a seed that has already exited
-      // has no process to ask about. It is decided when the leader's exit is seen: a group that is gone needs no
-      // record, and one that outlives its leader unrecorded is stopped. Until then the record, with no start time, is
-      // what a restart reads as "left, named, claim not released".
-      let startUnknown = false
-      if (record !== null && pgid !== undefined) {
-        const group = { step, command: `sh -c ${command}`, tmp: record.tmp }
-        try {
-          record.onGroup?.({ ...group, pgid, started: null })
-          record.onSpawned?.(step)
-          const started = (record.startedOf ?? startedOf)(pgid)
-          if (started === null) startUnknown = true
-          else record.onGroup?.({ ...group, pgid, started })
-        } catch (e) {
-          unrecorded = messageOf(e)
-        }
-      }
-      const forget = (): void => {
-        if (record === null || pgid === undefined || groupAlive(pgid)) return
-        try {
-          record.onGroupGone?.(pgid)
-        } catch {
-          // A record left behind names a group that is gone; `reconcile` says so and removes it.
-        }
-      }
-      if (unrecorded !== null) {
-        kill()
-        forget()
-        resume(
-          Effect.fail(
-            new SeedFailed({
-              message: `seed ${name} was stopped: its process group could not be recorded: ${unrecorded}`,
-            }),
-          ),
-        )
-        return Effect.void
-      }
-      child.once('error', (e) => {
-        forget()
-        resume(Effect.fail(new SeedFailed({ message: `seed ${name} did not start: ${e.message}` })))
-      })
-      child.once('close', (code) => {
-        if (startUnknown && groupAlive(pgid!)) {
-          kill()
-          forget()
-          resume(
-            Effect.fail(
-              new SeedFailed({
-                message: `seed ${name} was stopped: its process group could not be recorded: its start time could not be read`,
-              }),
-            ),
-          )
-          return
-        }
-        forget()
-        resume(
-          code === 0
-            ? Effect.void
-            : Effect.fail(new SeedFailed({ message: `seed ${name} exited ${code === null ? 'on a signal' : code}` })),
-        )
-      })
-      // Interrupted: the group is killed and, once nothing is left in it, forgotten. A group a `SIGKILL` has not yet
-      // finished is still there for a moment, so it is waited for rather than left recorded.
-      return Effect.gen(function* () {
-        kill()
-        if (pgid !== undefined)
-          for (let waited = 0; waited < 2_000 && groupAlive(pgid); waited += 25) yield* Effect.sleep(25)
-        forget()
-      })
-    })
-}
 
 type Where = { cwd: string; settingsPath: string }
 
@@ -277,10 +130,9 @@ export const runtimeModel = (runtime: Runtime, where: Where, env: Record<string,
   },
 })
 
-/** What an environment gives a run: where the application is, and how to seed it. */
+/** What an environment gives a run: where the application is. */
 export interface StartedEnvironment {
   base: string
-  seed: Seed | null
 }
 
 /**
@@ -293,8 +145,6 @@ export type EnvironmentPort = (run: {
   died: (failure: EnvironmentFailed) => void
   log: (line: string) => void
 }) => Effect.Effect<StartedEnvironment, EnvironmentFailed, Scope.Scope>
-
-const quoted = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`
 
 /**
  * The machine's recipe for `--env`: the project, its `verify.environments.<name>`, and where it runs. A string is
@@ -326,12 +176,7 @@ export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<Env
         signal: run.signal,
         log: run.log,
         onExit: run.died,
-      }).pipe(
-        Effect.map((e) => ({
-          base: e.base,
-          seed: e.seed === null ? null : commandSeed(quoted(e.seed), { cwd: e.cwd, env: e.processEnv }),
-        })),
-      )
+      }).pipe(Effect.map((e) => ({ base: e.base })))
   }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`)))
 
 /**
@@ -390,8 +235,8 @@ export function verifyRun(
         )
         return 2
       }
-      if (options.env !== null && options.seed !== null) {
-        world.err('--seed is for --base: an environment brings its own seed (verify.environments.<name>.seed)')
+      if (options.seed !== null) {
+        world.err('--seed is gone: a seed is a directory under verify.seeds with a SEED.md')
         return 2
       }
       if (options.env === null && (options.project !== null || options.keep)) {
@@ -459,12 +304,10 @@ export function verifyRun(
       }
 
       let base = options.base ?? ''
-      let seedPort: Seed | null = options.seed === null ? null : commandSeed(options.seed)
       if (port !== null) {
         const started = yield* enterEnvironment(port, { signal: abort.signal, died: onDied, outDir, world })
         if (typeof started === 'number') return started
         base = started.base
-        seedPort = started.seed
       }
 
       const runtime = yield* Effect.try({ try: () => createRuntime('claude-code', { tools: 'none' }), catch: (e) => e })
@@ -508,7 +351,6 @@ export function verifyRun(
           where: lookWhere,
           results: realResults,
         }),
-        ...(seedPort === null ? {} : { seed: seedPort }),
         spent: (r) =>
           Effect.sync(() => {
             const m = byModel.get(r.model) ?? { calls: 0, usd: 0, unpriced: 0 }

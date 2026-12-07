@@ -37,8 +37,8 @@ export interface Model {
   }): Effect.Effect<ModelAnswer>
 }
 
-/** `given: <name> <json>`. An absent port means no seed was declared. */
-export type Seed = (name: string, args: unknown) => Effect.Effect<void, SeedFailed>
+/** `given: <seed> <sentence>`. An absent port means no seed runner. */
+export type Seed = (seed: string, sentence: string) => Effect.Effect<void, SeedFailed>
 
 /** Every model call's receipt, including a failed and a retried one. */
 export type Spent = (receipt: {

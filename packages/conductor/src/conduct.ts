@@ -4971,7 +4971,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // one number (`#310`).
         file: { keep, issue },
         // The acceptance script at `design` (0132 §7, #1646): kept alone, under its own subject, by the recipe's own
-        // `verify.cases`, from the example and the seeds the recipe names.
+        // `verify.cases`, from the example the recipe names.
         acceptance: {
           keep: keepScript,
           whoWrote: whoWroteScript,
@@ -4980,7 +4980,6 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           },
           cases: verifyOf(recipe).cases,
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
-          seeds: Object.entries(verifyOf(recipe).environments).map(([name, env]) => ({ name, seed: env.seed ?? null })),
         },
         // The ninth, and the other end of the eighth: `implement`'s
         // `file-brief:` action reads the design back through this (0069 §4,

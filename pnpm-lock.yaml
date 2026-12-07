@@ -927,6 +927,9 @@ importers:
       playwright:
         specifier: 1.65.2
         version: 1.65.2
+      yaml:
+        specifier: ^2.8.1
+        version: 2.9.0
     devDependencies:
       '@types/node':
         specifier: ^26.4.0
