@@ -349,9 +349,8 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             second.useCases,
           )
         }
-        // Red, then green (0108 §17): the second run being green is the first of three conditions. The other two —
-        // no red use case's script is in this diff, and each is already named flaky — are asked of the port, and
-        // the answer decides. Without one, or when a read failed, it is red.
+        // Red, then green (0108 §17): the second run being green is the first of two conditions. The other —
+        // no red use case's script is in this diff — is asked of the port, and the answer decides. Without one, or when a read failed, it is red.
         const answer: VerifyFlakyAnswer =
           deps.flaky === undefined
             ? { passed: false, why: 'nothing could say whether it is flaky' }
