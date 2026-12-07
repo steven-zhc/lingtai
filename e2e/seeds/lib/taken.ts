@@ -2,28 +2,28 @@
 // what `make.ts` was asked for (the intents under `{home}/.seeds/`) and checks the log against each: the intent must
 // have finished, the project must have its recipe.yml, and every PR it named must stand in the state it named.
 // It fails when no command of this seed was run, so a seed nobody ran, or one that failed, is not taken.
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { Effect } from 'effect'
 
-import { type Intent, intentDir, lastAttempt, main } from './main.ts'
+import { type Intent, attemptsOf, main } from './main.ts'
 
-const intentsOf = (home: string, seed: string): Intent[] => {
-  const dir = intentDir(home)
-  if (!existsSync(dir)) return []
-  return readdirSync(dir)
-    .filter((f) => f.endsWith('.json'))
-    .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as Intent)
-    .filter((i) => i.seed === seed)
+/** Per project, its latest invocation: an earlier one's outcome says nothing of a later one's. */
+type Named = Intent & { project: string }
+const latestPerProject = (attempts: Intent[]): Named[] => {
+  const by = new Map<string, Named>()
+  for (const i of attempts) if (i.project !== null) by.set(i.project, i as Named)
+  return [...by.values()]
 }
 
 export async function taken(seed: string): Promise<never> {
   return main((home, store) =>
     Effect.gen(function* () {
       const { listPrs, readDraft, readProjectEffect } = yield* Effect.promise(() => import('@lingtai/project'))
-      const intents = intentsOf(home, seed)
+      const attempts = attemptsOf(home, seed)
+      const intents = latestPerProject(attempts)
       if (intents.length === 0) return yield* Effect.fail(new Error(`no ${seed} command was run under ${home}`))
-      const last = lastAttempt(home, seed)
+      const last = attempts[attempts.length - 1]
       if (last === undefined || !last.done) {
         return yield* Effect.fail(new Error(`the latest ${seed} command did not finish; run it again`))
       }
