@@ -6,9 +6,30 @@ import { Effect } from 'effect'
 
 import { RECIPE, homeOf } from './seeds.ts'
 
-/** Checks `LINGTAI_HOME`, then hands `body` the home and the store it names; exits 2 on a refusal, 1 on a failure. */
+/** What one `make.ts` run was asked for, kept under `{home}/.seeds/` so `taken-if:` can check this very run. */
+export interface Intent {
+  readonly seed: string
+  readonly project: string
+  readonly merged: number[]
+  readonly closed: number[]
+  done: boolean
+}
+
+export const intentDir = (home: string) => join(home, '.seeds')
+
+const writeIntent = (home: string, intent: Intent) => {
+  mkdirSync(intentDir(home), { recursive: true })
+  writeFileSync(join(intentDir(home), `${intent.seed}--${intent.project}.json`), JSON.stringify(intent))
+}
+
+/**
+ * Checks `LINGTAI_HOME`, then hands `body` the home and the store it names; exits 2 on a refusal, 1 on a failure.
+ * With an `intent`, it is written before `body` runs and marked done only after `body` succeeds, so a run that
+ * fails leaves an unfinished intent that `taken-if:` refuses.
+ */
 export async function main<T>(
   body: (home: string, store: import('@lingtai/event-store').EventStore) => Effect.Effect<T, Error>,
+  intent?: Omit<Intent, 'done'>,
 ): Promise<never> {
   const home = homeOf(process.env)
   if (typeof home !== 'string') {
@@ -16,11 +37,14 @@ export async function main<T>(
     process.exit(2)
   }
   const { eventStore } = await import('@lingtai/event-store')
+  const asked = intent === undefined ? undefined : { ...intent, done: false }
+  if (asked !== undefined) writeIntent(home, asked)
   const exit = await Effect.runPromise(Effect.result(body(home, eventStore)))
   if (exit._tag === 'Failure') {
     console.error(exit.failure.message)
     process.exit(1)
   }
+  if (asked !== undefined) writeIntent(home, { ...asked, done: true })
   process.exit(0)
 }
 

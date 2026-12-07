@@ -6,4 +6,9 @@ import { project } from '../lib/seeds.ts'
 
 const args = projectArgs(process.argv.slice(2))
 if ('refused' in args) usage(args.refused, 'node make.ts --project <name>')
-await main((home, store) => project(args, { store, recipe: recipeIn(home) }))
+await main((home, store) => project(args, { store, recipe: recipeIn(home) }), {
+  seed: 'project',
+  project: args.project,
+  merged: [],
+  closed: [],
+})

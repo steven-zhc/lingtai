@@ -6,4 +6,9 @@ import { prHistory } from '../lib/seeds.ts'
 
 const args = argsOf(process.argv.slice(2))
 if ('refused' in args) usage(args.refused, 'node make.ts --project <name> [--merged <n>]... [--closed <n>]...')
-await main((home, store) => prHistory(args, { store, recipe: recipeIn(home) }))
+await main((home, store) => prHistory(args, { store, recipe: recipeIn(home) }), {
+  seed: 'pr-history',
+  project: args.project,
+  merged: args.merged ?? [],
+  closed: args.closed ?? [],
+})

@@ -1,31 +1,49 @@
-// The independent read `taken-if:` prints into seeds.log: every project under LINGTAI_HOME that has a recipe.yml,
-// and each one's PRs with their state and its draft. Exits 1 when `needPrs` and no PR has ended.
-import { existsSync, readdirSync } from 'node:fs'
+// The independent read `taken-if:` prints into seeds.log. `taken-if:` cannot see the `given:` sentence, so it reads
+// what `make.ts` was asked for (the intents under `{home}/.seeds/`) and checks the log against each: the intent must
+// have finished, the project must have its recipe.yml, and every PR it named must stand in the state it named.
+// It fails when no command of this seed was run, so a seed nobody ran, or one that failed, is not taken.
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Effect } from 'effect'
 
-import { main } from './main.ts'
+import { type Intent, intentDir, main } from './main.ts'
 
-export async function taken(needPrs: boolean): Promise<never> {
+const intentsOf = (home: string, seed: string): Intent[] => {
+  const dir = intentDir(home)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as Intent)
+    .filter((i) => i.seed === seed)
+}
+
+export async function taken(seed: string): Promise<never> {
   return main((home, store) =>
     Effect.gen(function* () {
       const { listPrs, readDraft } = yield* Effect.promise(() => import('@lingtai/project'))
-      const projects = readdirSync(home, { withFileTypes: true })
-        .filter((d) => d.isDirectory() && existsSync(join(home, d.name, 'recipe.yml')))
-        .map((d) => d.name)
-      if (projects.length === 0) return yield* Effect.fail(new Error(`no project under ${home}`))
-      let ended = 0
-      for (const p of projects) {
-        const prs = yield* listPrs(p, store)
-        console.log(`project ${p}`)
-        for (const pr of prs) {
-          console.log(`  PR ${pr.n}: ${pr.status}`)
-          if (pr.status === 'merged' || pr.status === 'closed') ended++
+      const intents = intentsOf(home, seed)
+      if (intents.length === 0) return yield* Effect.fail(new Error(`no ${seed} command was run under ${home}`))
+      for (const i of intents) {
+        if (!i.done) return yield* Effect.fail(new Error(`${seed} for ${i.project} did not finish`))
+        if (!existsSync(join(home, i.project, 'recipe.yml'))) {
+          return yield* Effect.fail(new Error(`project ${i.project} has no recipe.yml under ${home}`))
         }
-        const draft = yield* readDraft(p, store)
+        const prs = yield* listPrs(i.project, store)
+        console.log(`project ${i.project}`)
+        for (const pr of prs) console.log(`  PR ${pr.n}: ${pr.status}`)
+        const wanted = [
+          ...i.merged.map((n) => [n, 'merged'] as const),
+          ...i.closed.map((n) => [n, 'closed'] as const),
+        ]
+        for (const [n, status] of wanted) {
+          const got = prs.find((pr) => pr.n === n)?.status
+          if (got !== status) {
+            return yield* Effect.fail(new Error(`${i.project} PR ${n} is ${got ?? 'absent'}, wanted ${status}`))
+          }
+        }
+        const draft = yield* readDraft(i.project, store)
         console.log(`  draft: ${draft.map((t) => `#${t.ticket}`).join(', ') || '(empty)'}`)
       }
-      if (needPrs && ended === 0) return yield* Effect.fail(new Error('no PR has ended'))
     }),
   )
 }

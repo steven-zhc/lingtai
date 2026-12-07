@@ -1,4 +1,4 @@
 #!/usr/bin/env node
-import { taken } from "../lib/taken.ts"
+import { taken } from '../lib/taken.ts'
 
-await taken(true)
+await taken('pr-history')
