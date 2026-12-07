@@ -1,0 +1,9 @@
+#!/usr/bin/env node
+// `node make.ts --project <name> [--merged <n>]... [--closed <n>]...`, run from this directory.
+import { argsOf } from '../lib/args.ts'
+import { main, recipeIn, usage } from '../lib/main.ts'
+import { prHistory } from '../lib/seeds.ts'
+
+const args = argsOf(process.argv.slice(2))
+if ('refused' in args) usage(args.refused, 'node make.ts --project <name> [--merged <n>]... [--closed <n>]...')
+await main((home, store) => prHistory(args, { store, recipe: recipeIn(home) }))

@@ -19,7 +19,7 @@ Each seed makes a history through the functions the conductor calls, never by ap
 idempotent: give each use case its own project.
 
 - `project` — a registered team project with no PRs.
-- `prHistory` — PRs that ended, numbered as the sentence says, each opened on the host first. A closed PR's
+- `pr-history` — PRs that ended, numbered as the sentence says, each opened on the host first. A closed PR's
   tickets are back in the draft.
 
 ## What a seed does not give

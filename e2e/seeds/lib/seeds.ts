@@ -38,7 +38,7 @@ const refused = (seed: string, call: string, project: string, n: number) =>
   Effect.fail(new Error(`seed ${seed}: ${call} was refused for ${project} PR ${n}`))
 
 /** A registered team project with no PRs yet. */
-const project = (args: { project: string }, env: SeedEnv): Effect.Effect<void, Error> =>
+export const project = (args: { project: string }, env: SeedEnv): Effect.Effect<void, Error> =>
   Effect.gen(function* () {
     const answer = yield* registerProject(
       args.project,
@@ -50,7 +50,7 @@ const project = (args: { project: string }, env: SeedEnv): Effect.Effect<void, E
   })
 
 /** PRs that ended: each `merged` or `closed`, in the order of their numbers. */
-const prHistory = (
+export const prHistory = (
   args: { project: string; merged?: number[]; closed?: number[] },
   env: SeedEnv,
 ): Effect.Effect<void, Error> =>
@@ -116,10 +116,6 @@ const prHistory = (
       return yield* Effect.fail(new Error(`seed prHistory: ${p}'s draft lost ${lost.join(', ')} that closed PRs handed back`))
     }
   })
-
-export const seeds: Record<string, Seed> = { project, prHistory } as Record<string, Seed>
-
-export const seedNames = (): string[] => Object.keys(seeds)
 
 /** The home the seed writes to: `LINGTAI_HOME` or a refusal. Unset resolves to the operator's own `~/.lingtai`. */
 export interface Refusal {
