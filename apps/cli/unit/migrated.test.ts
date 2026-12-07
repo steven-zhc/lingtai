@@ -3,6 +3,14 @@ import { describe, expect, it } from 'vitest'
 
 import { routeOf, versionFlagAsCommand } from '../src/migrated.ts'
 
+describe('the seed shell’s route (#1698)', () => {
+  it('re-executing the binary as a one-shot srt is its own route, with exactly a settings file and a script', () => {
+    expect(routeOf(['__seed-shell', '/s.json', 'ls'])).toBe('seed-shell')
+    expect(routeOf(['__seed-shell'])).toBe('unknown')
+    expect(routeOf(['__seed-shell', '/s.json', 'ls', 'extra'])).toBe('unknown')
+  })
+})
+
 describe('routeOf', () => {
   it.each([
     [['version']],

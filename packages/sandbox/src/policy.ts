@@ -190,6 +190,81 @@ export const instanceConfig = (host: HostFacts) => ({
   ...(host.platform === 'darwin' ? { enableWeakerNetworkIsolation: true } : {}),
 })
 
+/** What the shell of a `given:` line runs in (0132 §12): the run's own directory, the ports it declared, and nothing else. */
+export interface SeedShellInputs {
+  /** The ticket's checkout: readable, never writable. */
+  readonly worktree: string
+  /** `{run:dir}`: the one place the shell may write. */
+  readonly runDir: string
+  /** The real path of `runDir` where it differs (macOS: `/var/folders/…` is `/private/var/folders/…`). */
+  readonly runDirReal?: string | undefined
+  /** The run's declared ports, as `startEnvironment` took them. */
+  readonly ports: Readonly<Record<string, { readonly port: number; readonly tcp: boolean }>>
+}
+
+/** What srt adds to the write allowlist whatever is configured (`getDefaultWritePaths`, pinned at `SRT_VERSION`): shared between runs. */
+const SRT_OWN_WRITE_DIRS: readonly string[] = ['/tmp/claude', '/private/tmp/claude']
+/** The convenience directories srt makes writable under HOME (`HOME_CONVENIENCE_WRITE_DIRS`), relative to it. */
+const SRT_HOME_WRITE_DIRS: readonly string[] = ['.npm/_logs', '.claude/debug']
+
+/**
+ * The settings file of one seed shell, for the one-shot srt a seed's command runs under (`seed-shell-child.ts`): a fresh srt with its own
+ * proxy per command, because `allowLocalBinding` is read from the configuration srt was initialised with and one
+ * instance serves every pass of a process (`sandbox-manager.js`, `getAllowLocalBinding`). The shared instance also
+ * carries `BUILT_IN_DOMAINS`, which this shell must not reach.
+ *
+ * - network: exactly `127.0.0.1:<p>` and `localhost:<p>` for each declared port. With a `/tcp` port srt's
+ *   `allowLocalBinding` is on, which opens every local port to a direct connection (measured 2026-12-06).
+ * - write: `{run:dir}` only. The configured `allowWrite` is not the effective one: srt adds `/tmp/claude`,
+ *   `/private/tmp/claude` and HOME's convenience directories itself, and `denyWrite` overrides `allowWrite`, so the
+ *   worktree, `HOME`, those two and those directories are all denied. A deny that covers `{run:dir}` (`HOME`, when the
+ *   run is under it) is left out; the convenience directories are still denied by name then. A `{run:dir}` inside one of
+ *   srt's own directories throws, because no deny can leave it writable and close the rest of that directory.
+ * - read: the host's deny list, with the worktree and `{run:dir}` let back in.
+ */
+export const seedShellSettings = (host: HostFacts, input: SeedShellInputs) => {
+  const domains = Object.values(input.ports).flatMap((p) => [`127.0.0.1:${p.port}`, `localhost:${p.port}`])
+  const tcp = Object.values(input.ports).some((p) => p.tcp)
+  const runDirs = unique([input.runDir, ...(input.runDirReal ? [input.runDirReal] : [])])
+  const { allowedDomains: _shared, ...kept } = instanceConfig(host).network
+  void _shared
+  const coversRunDir = (p: string): boolean => runDirs.some((d) => d === p || d.startsWith(`${p}/`))
+  // srt adds `SRT_OWN_WRITE_DIRS` and, under HOME, `SRT_HOME_WRITE_DIRS` to the allowlist whatever was configured
+  // (`getDefaultWritePaths`), so the effective write set is wider than `allowWrite`; `denyWrite` is what closes it.
+  // `denyWrite` wins over `allowWrite`, so a run directory inside one of those cannot be carved out of it: the deny
+  // would take `{run:dir}` too, and leaving it out would leave every sibling run's files under it writable. That
+  // run directory is refused. HOME itself is not in srt's allowlist, so a run under it only leaves HOME's deny out.
+  const shared = [...SRT_OWN_WRITE_DIRS, ...SRT_HOME_WRITE_DIRS.map((rel) => posix.join(host.home, rel))].find(
+    coversRunDir,
+  )
+  if (shared !== undefined) {
+    throw new Error(
+      `{run:dir} ${input.runDir} is inside ${shared}, which the sandbox runtime makes writable for every run: ` +
+        'another run\u2019s files there would be writable from the seed shell. Set TMPDIR to a directory outside them',
+    )
+  }
+  const denyWrite = unique([
+    input.worktree,
+    ...(coversRunDir(host.home) ? [] : [host.home]),
+    ...SRT_OWN_WRITE_DIRS,
+    ...SRT_HOME_WRITE_DIRS.map((rel) => posix.join(host.home, rel)),
+  ])
+  return {
+    network: {
+      ...kept,
+      allowedDomains: unique(domains),
+      ...(tcp ? { allowLocalBinding: true } : {}),
+    },
+    filesystem: {
+      denyRead: denyRead(host),
+      allowRead: unique([input.worktree, ...runDirs]),
+      allowWrite: runDirs,
+      denyWrite,
+    },
+    ...(host.platform === 'darwin' ? { enableWeakerNetworkIsolation: true } : {}),
+  }
+}
+
 /** The variables added after the caller's filtered environment: caches in the project's cache, no telemetry. */
 export const policyVariables = (host: HostFacts, project: string): Record<string, string> => {
   const cache = cacheDir(host, project)

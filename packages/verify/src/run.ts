@@ -313,7 +313,7 @@ function runSteps(
           case 'given': {
             if (deps.seed === undefined) return broken('no seed declared')
             return yield* deps.seed(step.seed, step.sentence).pipe(
-              Effect.map(() => ok),
+              Effect.map((seeded): Done => (seeded.note === null ? ok : { status: 'passed', message: seeded.note })),
               Effect.catch((e) => Effect.succeed(broken(e.message))),
             )
           }

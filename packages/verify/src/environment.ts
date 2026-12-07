@@ -16,7 +16,7 @@ import { lookup } from 'node:dns/promises'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, isIPv6 } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 
 import { Data, Effect, type Scope } from 'effect'
 
@@ -91,7 +91,36 @@ export interface RunningEnvironment {
   cwd: string
 }
 
-const CARRY = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'USER', 'LOGNAME'] as const
+/**
+ * Where a run's directory is made. The sandbox runtime makes `/tmp/claude` and `/private/tmp/claude` writable for every
+ * run and the seed shell denies them, so a run directory inside either could not be left writable alone: a `TMPDIR`
+ * that is one of them (or under one) gets `/tmp` for the run directory and keeps its other use.
+ */
+export const runDirParent = (tmp: string): string =>
+  ['/tmp/claude', '/private/tmp/claude'].some((d) => tmp === d || tmp.startsWith(`${d}${sep}`)) ? '/tmp' : tmp
+
+/** The names carried from this process into every command of an environment, `setup`, `start` and a seed's shell alike. */
+export const CARRY = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'USER', 'LOGNAME'] as const
+
+/**
+ * The variables the environment's commands get: the carried names that are set, and the environment's own `env`
+ * expanded. Nothing else of `source` reaches them — no `LINGTAI_*` name and no runtime credential, whatever the
+ * conductor's process holds.
+ */
+export const variablesOf = (
+  declared: Readonly<Record<string, string>> | undefined,
+  vars: { dir: string; ports: Readonly<Record<string, number>> },
+  carry: readonly string[] = CARRY,
+  source: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string> => {
+  const env: Record<string, string> = {}
+  for (const name of carry) {
+    const value = source[name]
+    if (value) env[name] = value
+  }
+  for (const [key, value] of Object.entries(declared ?? {})) env[key] = expand(value, vars)
+  return env
+}
 
 /** The origin of an expanded `ready` URL. */
 export const baseOf = (ready: string): string | null => {
@@ -123,7 +152,8 @@ export class Tail {
   }
 }
 
-const durationMs = (text: string): number => {
+/** A duration like `120s`, `2m` or `500ms` in milliseconds; two minutes when it is none of those. */
+export const durationMs = (text: string): number => {
   const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)$/.exec(text.trim())
   if (m === null) return 120_000
   return Number(m[1]) * { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 }[m[2] as 'ms' | 's' | 'm' | 'h']
@@ -327,33 +357,41 @@ export const takePorts = (
     return { ports: taken, release }
   })
 
-/** Runs one command to its end in a group of its own; fails with the step and the tail of its output. */
-const runStep = (
+/** What a group of its own did: it ran and ended, or it was refused before or just after it began, with the sentence. */
+export type Ran = { kind: 'exited'; exitCode: number | null; timedOut: boolean } | { kind: 'refused'; message: string }
+
+/** What `runGrouped` calls on the host, the same as `StartOptions`' own. */
+export type GroupHooks = Pick<StartOptions, 'signal' | 'onSpawning' | 'onSpawned' | 'onGroup' | 'onGroupGone'>
+
+/**
+ * Runs `argv` to its end in a process group of its own, recorded with the hooks the moment it exists, `SIGKILL`ed
+ * whole at `timeoutMs` and on abort, and every chunk of its output handed to `onOutput`. It never fails: a non-zero
+ * exit is `exited`, and a group that could not be recorded or a spawn that failed is `refused` with a sentence in
+ * `step`'s own words. `setup` and a `given:` line's shell are both this.
+ */
+export const runGrouped = (
   step: string,
-  command: string,
+  argv: readonly [string, ...string[]],
   where: { cwd: string; env: Record<string, string> },
   timeoutMs: number,
-  options: StartOptions,
+  hooks: GroupHooks,
   tmp: string,
-): Effect.Effect<void, EnvironmentFailed> =>
-  Effect.callback<void, EnvironmentFailed>((resume) => {
-    const tail = new Tail()
+  onOutput: (chunk: string) => void,
+): Effect.Effect<Ran> =>
+  Effect.callback<Ran>((resume) => {
     try {
-      options.onSpawning?.({ step, tmp })
+      hooks.onSpawning?.({ step, tmp })
     } catch (e) {
       resume(
-        Effect.fail(
-          new EnvironmentFailed({
-            step,
-            message: `${step} was not started: its process group could not be recorded first: ${e instanceof Error ? e.message : String(e)}`,
-            tail: '',
-            interrupted: false,
-          }),
-        ),
+        Effect.succeed({
+          kind: 'refused',
+          message: `${step} was not started: its process group could not be recorded first: ${e instanceof Error ? e.message : String(e)}`,
+        }),
       )
       return Effect.void
     }
-    const child = spawn('sh', ['-c', command], {
+    const [file, ...args] = argv
+    const child = spawn(file, args, {
       cwd: where.cwd,
       env: where.env,
       detached: true,
@@ -363,35 +401,31 @@ const runStep = (
     // Recorded before anything else is asked of the system: `startedOf` runs `ps`, and a `SIGKILL` of this process
     // during it must leave a record for a restart to find. The record has no start time yet, which a restart reads as
     // "left, named, claim not released" while the leader is there; the second call completes it.
-    const group = { step, command: `sh -c ${command}`, tmp }
-    if (pgid !== undefined) options.onGroup?.({ ...group, pgid, started: null })
-    options.onSpawned?.(step)
+    const group = { step, command: argv.join(' '), tmp }
+    if (pgid !== undefined) hooks.onGroup?.({ ...group, pgid, started: null })
+    hooks.onSpawned?.(step)
     // A group whose start time cannot be read is one a restart could not safely stop, so it is stopped now and the
-    // step fails: nothing is left running that the record could not name.
+    // step is refused: nothing is left running that the record could not name.
     const started = pgid === undefined ? null : startedOf(pgid)
     const unrecordable = pgid !== undefined && started === null
-    if (pgid !== undefined && started !== null) options.onGroup?.({ ...group, pgid, started })
+    if (pgid !== undefined && started !== null) hooks.onGroup?.({ ...group, pgid, started })
     if (unrecordable) killGroup(pgid, 'SIGKILL')
     // The group is only forgotten once nothing is left in it: a setup that backgrounds a worker still owns it.
     const forget = (): void => {
-      if (pgid !== undefined && !alive(pgid)) options.onGroupGone?.(pgid)
+      if (pgid !== undefined && !alive(pgid)) hooks.onGroupGone?.(pgid)
     }
     let timedOut = false
-    const feed = (chunk: Buffer): void => {
-      const text = chunk.toString()
-      tail.push(text)
-      for (const line of text.split('\n')) if (line !== '') options.log?.(`[${step}] ${line}`)
-    }
+    const feed = (chunk: Buffer): void => onOutput(chunk.toString())
     child.stdout?.on('data', feed)
     child.stderr?.on('data', feed)
-    const fail = (message: string): void =>
+    if (unrecordable) {
       resume(
-        Effect.fail(
-          new EnvironmentFailed({ step, message, tail: tail.tail(), interrupted: options.signal?.aborted === true }),
-        ),
+        Effect.succeed({
+          kind: 'refused',
+          message: `${step} was stopped: its start time could not be read, so a restart could not tell its group`,
+        }),
       )
-    if (unrecordable)
-      fail(`${step} was stopped: its start time could not be read, so a restart could not tell its group`)
+    }
     const timer = setTimeout(() => {
       timedOut = true
       if (pgid !== undefined) killGroup(pgid, 'SIGKILL')
@@ -399,10 +433,10 @@ const runStep = (
     const onAbort = (): void => {
       if (pgid !== undefined) killGroup(pgid, 'SIGKILL')
     }
-    options.signal?.addEventListener('abort', onAbort, { once: true })
+    hooks.signal?.addEventListener('abort', onAbort, { once: true })
     child.once('error', (e) => {
       clearTimeout(timer)
-      fail(`${step} did not start: ${e.message}`)
+      resume(Effect.succeed({ kind: 'refused', message: `${step} did not start: ${e.message}` }))
     })
     // The step is over when the process exits, not when its stdio closes: a descendant that keeps stdout or
     // stderr open holds `close` back. The output gets a moment to drain after `exit`, then the step ends.
@@ -411,11 +445,9 @@ const runStep = (
       if (ended) return
       ended = true
       clearTimeout(timer)
-      options.signal?.removeEventListener('abort', onAbort)
+      hooks.signal?.removeEventListener('abort', onAbort)
       forget()
-      if (code === 0) resume(Effect.void)
-      else if (timedOut) fail(`${step} did not finish within ${timeoutMs / 1000}s`)
-      else fail(`${step} exited ${code === null ? 'on a signal' : code}`)
+      resume(Effect.succeed({ kind: 'exited', exitCode: code, timedOut }))
     }
     child.once('exit', (code) => {
       setTimeout(() => end(code), 100)
@@ -423,10 +455,36 @@ const runStep = (
     child.once('close', end)
     return Effect.sync(() => {
       clearTimeout(timer)
-      options.signal?.removeEventListener('abort', onAbort)
+      hooks.signal?.removeEventListener('abort', onAbort)
       if (pgid !== undefined) killGroup(pgid, 'SIGKILL')
       forget()
     })
+  })
+
+/** Runs one command to its end in a group of its own; fails with the step and the tail of its output. */
+const runStep = (
+  step: string,
+  command: string,
+  where: { cwd: string; env: Record<string, string> },
+  timeoutMs: number,
+  options: StartOptions,
+  tmp: string,
+): Effect.Effect<void, EnvironmentFailed> =>
+  Effect.gen(function* () {
+    const tail = new Tail()
+    const ran = yield* runGrouped(step, ['sh', '-c', command], where, timeoutMs, options, tmp, (text) => {
+      tail.push(text)
+      for (const line of text.split('\n')) if (line !== '') options.log?.(`[${step}] ${line}`)
+    })
+    const failed = (message: string): EnvironmentFailed =>
+      new EnvironmentFailed({ step, message, tail: tail.tail(), interrupted: options.signal?.aborted === true })
+    if (ran.kind === 'refused') {
+      // Nothing of a refused step's output is worth a tail, but a spawn that failed has said nothing at all.
+      return yield* Effect.fail(failed(ran.message))
+    }
+    if (ran.exitCode === 0) return
+    if (ran.timedOut) return yield* Effect.fail(failed(`${step} did not finish within ${timeoutMs / 1000}s`))
+    return yield* Effect.fail(failed(`${step} exited ${ran.exitCode === null ? 'on a signal' : ran.exitCode}`))
   })
 
 /**
@@ -449,7 +507,7 @@ export const startEnvironment = (
     )
     yield* Effect.addFinalizer(() => releasePorts)
     const tmp = yield* Effect.acquireRelease(
-      Effect.sync(() => mkdtempSync(join(tmpdir(), 'lingtai-env-'))),
+      Effect.sync(() => mkdtempSync(join(runDirParent(tmpdir()), 'lingtai-env-'))),
       (dir) =>
         Effect.sync(() => {
           if (options.keep === true) note(`kept ${dir}`)
@@ -460,12 +518,7 @@ export const startEnvironment = (
       dir: tmp,
       ports: Object.fromEntries(Object.entries(taken).map(([name, t]) => [name, t.port])),
     }
-    const env: Record<string, string> = {}
-    for (const name of options.carry ?? CARRY) {
-      const value = process.env[name]
-      if (value) env[name] = value
-    }
-    for (const [key, value] of Object.entries(spec.env ?? {})) env[key] = expand(value, vars)
+    const env = variablesOf(spec.env, vars, options.carry ?? CARRY)
     const where = { cwd: options.cwd, env }
 
     if (spec.setup !== undefined) yield* runStep('setup', expand(spec.setup, vars), where, timeoutMs, options, tmp)

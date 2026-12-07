@@ -21,6 +21,20 @@ export const DEFAULT_EXAMPLE = 'e2e/example.md'
 /** Where the seed directories live when the block does not say (0132 §1, §12). */
 export const DEFAULT_SEEDS = 'e2e/seeds'
 
+/** The model that runs a `given:` line unless the recipe's `verify.seedModel` names another (0132 §12). */
+export const DEFAULT_SEED_MODEL = 'claude-haiku-5-5'
+
+/**
+ * Whether `verify.seedModel` is *shaped* like a model the `claude-code` runtime is asked for: one of its aliases
+ * (`haiku`, `sonnet`, `opus`, `fable`) or a full id, `claude-<family>-<version>` with an optional date and `[1m]`.
+ * **This is syntax, not capability**: nothing in this tree lists the ids that exist, and a table here would refuse a
+ * model the day it ships, so a well-formed id that does not exist (`claude-haiku-555-55`) passes. It catches the typo
+ * that is not even shaped like one (`haiku-5-5`, `gpt-4o`) when the recipe resolves; whether the runtime has the model
+ * is asked of the runtime itself, by one small call before the environment is started (`verify-machine.ts`).
+ */
+export const KNOWN_SEED_MODEL =
+  /^(?:(?:haiku|sonnet|opus|fable)|claude-(?:haiku|sonnet|opus|fable)-\d+(?:-\d{1,2})?(?:-\d{8})?)(?:\[1m\])?$/
+
 /** A variable of Lingtai's own named inside a value: `$LINGTAI_X` or `${LINGTAI_X}`. */
 const namesOneOfOurs = (value: string): string | null => {
   const m = new RegExp(`\\$\\{?(${PREFIX}[A-Za-z0-9_]*)`).exec(value)
@@ -131,9 +145,17 @@ const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =
       cases: z.string().optional(),
       example: z.string().optional(),
       seeds: z.string().optional(),
+      seedModel: z.string().regex(/^\S+$/, 'seedModel: a model id has no whitespace and is not empty').optional(),
       environments: z.record(z.string(), environment).optional(),
     })
     .superRefine((block, ctx) => {
+      if (block.seedModel !== undefined && !KNOWN_SEED_MODEL.test(block.seedModel)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['seedModel'],
+          message: `seedModel: "${block.seedModel}" is not a model the claude-code runtime knows — a full id is claude-<haiku|sonnet|opus|fable>-<version> (claude-haiku-5-5), or an alias (haiku)`,
+        })
+      }
       if (block.cases !== undefined) {
         const why = whyThePathEscapes(block.cases)
         if (why !== null) {

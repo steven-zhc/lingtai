@@ -9,6 +9,7 @@
  * An abort or a drain is `Interrupted`, which the action turns into an interruption and never a verdict.
  */
 import { execFile } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
 import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 
@@ -29,21 +30,30 @@ import {
   recordGroup,
   recordPending,
 } from '@lingtai/conductor/environment-groups'
+import { DEFAULT_SEED_MODEL } from '@lingtai/recipe'
 import {
   type Model,
   type ModelAnswer,
   type ResultWriter,
+  type Seed,
+  type SeedShell,
+  type Spent,
   type UseCaseOutcome,
+  SeedFailed,
+  SeedFiles,
   fsStash,
+  makeSeedPort,
   prepareResultsDir,
+  readSeeds,
   runScript,
   toAllure,
 } from '@lingtai/verify'
-import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
+import { type EnvironmentFailed, type GroupHooks, durationMs, startEnvironment } from '@lingtai/verify/environment'
 import { launchBrowser } from '@lingtai/verify/playwright'
 import { Cause, Effect } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { type SeedShellContext, diskSeedFiles, makeSeedShell, sandboxHere } from './seed-shell.ts'
 import { runtimeModel } from './verify.ts'
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -128,6 +138,12 @@ export interface MachineParts {
     look: { runtime: Runtime; where: Where },
     results: string,
   ) => Model
+  /** The shell a `given:` line's commands run in; the real one is Lingtai run again as a one-shot srt, one process per command (#1698). */
+  readonly seedShell?: (context: SeedShellContext) => Effect.Effect<SeedShell, SeedFailed>
+  /** Whether this host can sandbox, asked before the first command: a host that cannot never runs the shell unsandboxed. */
+  readonly sandboxHere?: Effect.Effect<void, { message: string }>
+  /** Where the seeds are read from; the real one is the disk. */
+  readonly seedFiles?: typeof diskSeedFiles
 }
 
 type Where = { cwd: string; settingsPath: string }
@@ -136,6 +152,9 @@ const realParts: MachineParts = {
   launchBrowser,
   startEnvironment,
   runScript,
+  seedShell: makeSeedShell,
+  sandboxHere,
+  seedFiles: diskSeedFiles,
   model: (ask, look, results) => runtimeModel(ask.runtime, ask.where, runnableEnv({}), { ...look, results }),
 }
 
@@ -168,6 +187,60 @@ export const makeVerifyMachine =
         request.signal?.addEventListener('abort', onAbort, { once: true })
         yield* Effect.addFinalizer(() => Effect.sync(() => request.signal?.removeEventListener('abort', onAbort)))
         if (request.signal?.aborted) abort.abort()
+
+        // **A seed model is asked for before anything is started** (#1698): a recipe that names a model the runtime does
+        // not have, however well formed its id, ends the run here as an environment failure, and costs one tiny call
+        // and not an environment set up and a `given:` line begun. The call is billed as every other one is.
+        // Only a script with a `given:` line uses a seed, so only that script needs the model asked about.
+        if (request.seeds !== undefined && request.useCases.some((uc) => uc.steps.some((st) => st.kind === 'given'))) {
+          const seedModel = request.seedModel ?? DEFAULT_SEED_MODEL
+          const probeId = `verify-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-probe`
+          const probeWhere = yield* prepare(probeId)
+          yield* Effect.addFinalizer(() =>
+            Effect.tryPromise({
+              try: () => rm(chatDir(probeId), { recursive: true, force: true }),
+              catch: (e) => e,
+            }).pipe(Effect.ignore),
+          )
+          const probeRuntime = createRuntime('claude-code', { tools: 'none' })
+          // The probe spends money as every ask does, so a lock set since the start check (the day's ceiling, a pause)
+          // and an abort stop it before it is dispatched.
+          if (abort.signal.aborted) return interrupted()
+          const lockedBeforeProbe = request.locked === undefined ? null : yield* request.locked()
+          if (lockedBeforeProbe !== null)
+            return locked(`the run was stopped unfinished: the project is locked — ${lockedBeforeProbe}`)
+          const t0 = Date.now()
+          const probed = yield* parts
+            .model({ runtime: probeRuntime, where: probeWhere }, { runtime: probeRuntime, where: probeWhere }, results)
+            .ask({
+              prompt: 'Answer with ok set to true.',
+              schema: {
+                type: 'object',
+                properties: { ok: { type: 'boolean' } },
+                required: ['ok'],
+              },
+              model: seedModel,
+              signal: abort.signal,
+              callId: `verify:${probeId}`,
+            })
+          const at = request.useCases[0]
+          yield* Effect.uninterruptible(
+            request.spent(at === undefined ? { useCase: '', line: 0 } : { useCase: at.name, line: at.line }, {
+              runtime: 'claude-code',
+              turns: 0,
+              durationMs: Math.round(Date.now() - t0),
+              usage: Array.isArray(probed.usage) ? (probed.usage as ActionSpent['usage']) : [],
+              costUsd: probed.costUsd,
+            }),
+          )
+          // A cancelled probe answers `aborted: …`, which says nothing about the model.
+          if (abort.signal.aborted) return interrupted()
+          const why = unavailableOf(probed, undefined)
+          if (why !== null)
+            return environmentFailed(
+              `verify.seedModel "${seedModel}" is not available to the claude-code runtime: ${why}`,
+            )
+        }
 
         let died: EnvironmentFailed | null = null
         const browser = yield* parts.launchBrowser()
@@ -327,16 +400,108 @@ export const makeVerifyMachine =
             }),
         }
 
+        const spentOf = (r: Parameters<Spent>[0]): Effect.Effect<void> => {
+          if (unmade > 0) {
+            unmade -= 1
+            return Effect.void
+          }
+          return bill(r)
+        }
+
+        // A `given:` line is run by a model proposing commands (#1698). It is asked through `watched` and billed
+        // through the same `spentOf` the runner's own calls are, so the lock, the receipt and an unavailable model
+        // are exactly theirs; and the loop calls `spent` once after every `ask`, which is what `unmade` counts on.
+        // A host that cannot sandbox is checked before the first command and ends the run as an environment failure.
+        let sandboxDown: string | null = null
+        // `seeds.log` is the record of what a seed's commands did; a line that cannot be written leaves a hole in it, so
+        // the run ends as an environment failure saying so and never as a case that passed on an incomplete audit.
+        let seedLogLost: string | null = null
+        let seed: Seed | undefined
+        if (request.seeds !== undefined) {
+          const vars = {
+            dir: environment.dir,
+            ports: Object.fromEntries(Object.entries(environment.ports).map(([name, p]) => [name, p.port])),
+          }
+          const seedLog = join(dir, 'seeds.log')
+          const hooks = {
+            signal: abort.signal,
+            onSpawning: (spawning: { step: string; tmp: string }) => recordPending(groups, spawning),
+            onSpawned: (step: string) => {
+              try {
+                forgetPending(groups, step)
+              } catch {
+                // A pending record left beside a recorded group is read by `reconcile` as the group's own.
+              }
+            },
+            onGroup: (group: Parameters<NonNullable<GroupHooks['onGroup']>>[0]) => {
+              try {
+                recordGroup(groups, group)
+              } catch (e) {
+                unrecorded ??= messageOf(e)
+                abort.abort()
+              }
+            },
+            onGroupGone: (pgid: number) => {
+              try {
+                forgetGroup(groups, pgid)
+              } catch {
+                // A record left behind names a group that is gone; `reconcile` says so and removes it.
+              }
+            },
+          } satisfies GroupHooks
+          const here = parts.sandboxHere ?? sandboxHere
+          let inner: SeedShell | null = null
+          const down = (message: string): SeedFailed => {
+            sandboxDown ??= message
+            abort.abort()
+            return new SeedFailed({ message: `the seed shell could not be started: ${message}` })
+          }
+          const shell: SeedShell = (command, options) =>
+            Effect.gen(function* () {
+              if (inner === null) {
+                yield* here.pipe(Effect.mapError((e) => down(e.message)))
+                inner = yield* (parts.seedShell ?? makeSeedShell)({
+                  worktree: root,
+                  runDir: environment.dir,
+                  ports: environment.ports,
+                  processEnv: environment.processEnv,
+                  logDir: dir,
+                  hooks,
+                }).pipe(Effect.mapError((e) => down(e.message)))
+              }
+              return yield* inner(command, options)
+            })
+          const files = parts.seedFiles ?? diskSeedFiles
+          seed = makeSeedPort({
+            model: watched,
+            spent: spentOf,
+            seedModel: request.seedModel ?? DEFAULT_SEED_MODEL,
+            runStamp: stamp,
+            signal: abort.signal,
+            seeds: readSeeds(resolve(root, request.seeds)).pipe(
+              Effect.provideService(SeedFiles, files),
+              Effect.mapError((e) => ({ message: e.message })),
+            ),
+            vars,
+            tcp: Object.values(environment.ports).some((p) => p.tcp),
+            timeout: { ms: durationMs(request.definition.timeout), label: request.definition.timeout },
+            shell,
+            log: (text) => {
+              try {
+                appendFileSync(seedLog, text)
+              } catch (e) {
+                seedLogLost ??= messageOf(e)
+                abort.abort()
+              }
+            },
+          })
+        }
+
         const summary = yield* parts.runScript(request.useCases, {
           browser,
           model: watched,
-          spent: (r) => {
-            if (unmade > 0) {
-              unmade -= 1
-              return Effect.void
-            }
-            return bill(r)
-          },
+          spent: spentOf,
+          ...(seed === undefined ? {} : { seed }),
           stash: fsStash(realResults),
           write,
           base: environment.base,
@@ -349,6 +514,14 @@ export const makeVerifyMachine =
         if (request.signal?.aborted) return interrupted(reads)
         const held = lockedBy as string | null
         if (held !== null) return locked(`the run was stopped unfinished: the project is locked — ${held}`, reads)
+        const noSandbox = sandboxDown as string | null
+        if (noSandbox !== null) return environmentFailed(`a given: line could not be run: ${noSandbox}`, reads)
+        const lostLog = seedLogLost as string | null
+        if (lostLog !== null)
+          return environmentFailed(`seeds.log could not be written, so the seed audit is incomplete: ${lostLog}`, reads)
+        const lostGroup = unrecorded as string | null
+        if (lostGroup !== null)
+          return environmentFailed(`a seed's process group could not be recorded: ${lostGroup}`, reads)
         const down = unavailable as string | null
         if (down !== null) return environmentFailed(`the model did not answer: ${down}`, reads)
         if (summary.end === 'interrupted') return interrupted(reads)

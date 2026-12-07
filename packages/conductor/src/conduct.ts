@@ -4868,6 +4868,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     definition,
                     worktree: worktree.path,
                     runDir: verifyRunDirOf(home, project, runId),
+                    seeds: verifyOf(recipe).seeds,
+                    seedModel: verifyOf(recipe).seedModel,
                   })
                 },
                 get brief() {

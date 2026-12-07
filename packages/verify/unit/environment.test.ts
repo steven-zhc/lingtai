@@ -2,7 +2,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { type Probe, Tail, addressesOf, baseOf, takePorts, tailOf } from '../src/environment.ts'
+import { type Probe, Tail, addressesOf, baseOf, runDirParent, takePorts, tailOf } from '../src/environment.ts'
 
 /** A `bind` that hands out 50000, 50001, … and refuses the numbers in `held`; it records what is open. */
 const fakeBind = (held: number[]) => {
@@ -84,5 +84,14 @@ describe('addressesOf', () => {
   })
   it('is empty-handed rather than failing for a name that does not resolve', async () => {
     expect(await Effect.runPromise(addressesOf('nonexistent.invalid'))).toEqual([])
+  })
+})
+
+describe('runDirParent', () => {
+  it('moves a run directory out of what srt makes writable for every run, and leaves any other TMPDIR alone', () => {
+    expect(runDirParent('/tmp/claude')).toBe('/tmp')
+    expect(runDirParent('/private/tmp/claude/x')).toBe('/tmp')
+    expect(runDirParent('/tmp/claudeish')).toBe('/tmp/claudeish')
+    expect(runDirParent('/var/folders/ab/T')).toBe('/var/folders/ab/T')
   })
 })

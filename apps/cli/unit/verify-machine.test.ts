@@ -412,3 +412,259 @@ describe('readOf', () => {
     expect(read.steps[1]).not.toHaveProperty('look')
   })
 })
+
+describe('a given: line is run by the loop (#1698)', () => {
+  const SEED_SCRIPT = '## Seeded\n- given: prHistory —— one merged PR\n- do: click Save\n- do: click Save\n'
+  const seedUseCases = (): UseCase[] => {
+    const r = parseScript(SEED_SCRIPT)
+    if (!r.ok) throw new Error('bad script')
+    return r.useCases
+  }
+  const files: NonNullable<MachineParts['seedFiles']> = {
+    list: () => Effect.succeed(['/seeds/prHistory']),
+    read: () => Effect.succeed('---\nname: prHistory\ndescription: PRs\n---\nPOST /seed on port {port:web}.\n'),
+  }
+  const up =
+    (ports: Record<string, { port: number; tcp: boolean }>, dir: string) =>
+    (p: MachineParts): MachineParts => ({
+      ...p,
+      startEnvironment: (() =>
+        Effect.succeed({
+          base: 'http://127.0.0.1:1',
+          dir,
+          ports,
+          processEnv: { PATH: '/bin' },
+          cwd: root,
+        })) as unknown as MachineParts['startEnvironment'],
+    })
+  /** The first use case's steps of an answer that read. */
+  const stepsOf = (answer: VerifyRunAnswer): Array<{ status: string; message: string | null }> => {
+    if (answer._tag !== 'Read') throw new Error(`expected a read, got ${answer._tag}`)
+    return answer.useCases[0]!.steps.map((s) => ({ status: s.status, message: s.message }))
+  }
+  const command: ModelAnswer = { answer: { done: false, command: 'echo hi', note: 'n' }, costUsd: 0.01, failure: null }
+  /** The call made before anything is started, to ask whether the runtime has the seed model. */
+  const probe: ModelAnswer = { answer: { ok: true }, costUsd: 0.001, failure: null }
+  const done: ModelAnswer = { answer: { done: true, command: '', note: 'made' }, costUsd: 0.03, failure: null }
+
+  it('one given: and two do: lines make exactly three request.spent calls after the model probe: one after every ask', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.die('never'),
+      }),
+    )
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-5-5',
+    })
+    expect(answer._tag).toBe('Read')
+    expect(seen.asked).toBe(4)
+    expect(seen.spent).toHaveLength(4)
+    // Each receipt is its own call's: none billed twice, none dropped, and all against the running use case.
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.03, 0.01, 0.01])
+    expect(new Set(seen.spent.map((s) => s.at.useCase))).toEqual(new Set(['Seeded']))
+  })
+
+  it('runs each proposed command in the seed’s directory and bills the turns that proposed them', async () => {
+    const seen = seenOf()
+    const ran: string[] = []
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, command, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () =>
+          Effect.succeed((c, o) =>
+            Effect.sync(() => {
+              ran.push(`${c} @ ${o.cwd}`)
+              return { exitCode: 0, timedOut: false }
+            }),
+          ),
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer._tag).toBe('Read')
+    expect(ran).toEqual(['echo hi @ /seeds/prHistory'])
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.01, 0.03, 0.01, 0.01])
+    expect(stepsOf(answer)[0]!.status).toBe('passed')
+  })
+
+  it('writes seeds.log beside environment.log as it goes, with the whole output and the exit code', async () => {
+    const seen = seenOf()
+    const answers = [probe, command, done, act, act]
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, answers, {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () =>
+          Effect.succeed((_c, o) =>
+            Effect.sync(() => {
+              o.onOutput('first\n')
+              o.onOutput('second\n')
+              return { exitCode: 0, timedOut: false }
+            }),
+          ),
+      }),
+    )
+    await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    const log = readFileSync(join(root, 'run', 'verify', '0-1', 'seeds.log'), 'utf8')
+    expect(log).toContain('=== given: prHistory one merged PR')
+    expect(log).toContain('$ echo hi')
+    expect(log).toContain('first\nsecond\n')
+    expect(log).toContain('exit code 0')
+    expect(log).toContain('done: made')
+    expect(existsSync(join(root, 'run', 'verify', '0-1', 'environment.log'))).toBe(true)
+  })
+
+  it('a /tcp port is said in seeds.log and in the given: step’s result', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false }, db: { port: 47812, tcp: true } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.die('never'),
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    const sentence = 'every port on this machine was reachable: the environment declares a /tcp port'
+    expect(readFileSync(join(root, 'run', 'verify', '0-1', 'seeds.log'), 'utf8')).toContain(sentence)
+    expect(stepsOf(answer)[0]!.message).toBe(sentence)
+  })
+
+  it('a host that cannot sandbox ends the run as an environment failure, and the shell is never made', async () => {
+    const seen = seenOf()
+    let made = 0
+    const machine = up(
+      {},
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, command, command], {
+        seedFiles: files,
+        sandboxHere: Effect.fail({ message: 'bubblewrap is not installed' }),
+        seedShell: () => {
+          made += 1
+          return Effect.die('never')
+        },
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer).toMatchObject({ _tag: 'EnvironmentFailed' })
+    expect((answer as { said: string }).said).toContain('bubblewrap is not installed')
+    expect(made).toBe(0)
+  })
+
+  it('a seeds.log that cannot be written ends the run as an environment failure, not a case that passed', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, command, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: (ctx) => {
+          // A directory where the file is: every later append fails, as a full disk's would.
+          rmSync(join(ctx.logDir, 'seeds.log'))
+          mkdirSync(join(ctx.logDir, 'seeds.log'))
+          return Effect.succeed(() => Effect.succeed({ exitCode: 0, timedOut: false }))
+        },
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer).toMatchObject({ _tag: 'EnvironmentFailed' })
+    expect((answer as { said: string }).said).toContain('seeds.log could not be written')
+  })
+
+  it('a seed model the runtime does not have ends the run before anything is started, and the probe is billed', async () => {
+    const seen = seenOf()
+    const unknown: ModelAnswer = { answer: null, costUsd: null, failure: 'crash: model claude-haiku-555-55 not found' }
+    const machine = up(
+      {},
+      join(root, 'env'),
+    )(parts(seen, [unknown], { seedFiles: files, sandboxHere: Effect.void, seedShell: () => Effect.die('never') }))
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-555-55',
+    })
+    expect(answer).toMatchObject({ _tag: 'EnvironmentFailed' })
+    expect((answer as { said: string }).said).toContain('claude-haiku-555-55')
+    expect((answer as { said: string }).said).toContain('not found')
+    expect(seen.started).toEqual([])
+    expect(seen.asked).toBe(1)
+    expect(seen.spent).toHaveLength(1)
+  })
+
+  it('a script with no given: line never asks the seed model, whatever the model account says', async () => {
+    const seen = seenOf()
+    const machine = up({}, join(root, 'env'))(parts(seen, [act, act, read], { seedFiles: files }))
+    const answer = await run(seen, machine, { seeds: 'e2e/seeds', seedModel: 'claude-haiku-5-5' })
+    expect(answer._tag).toBe('Read')
+    // Every call made is the script's own: the first ask is a `do:`, so no probe was in front of it.
+    expect(seen.spent.length).toBe(seen.asked)
+  })
+
+  it('an operator’s cancel during the probe is an interruption, not an unavailable seed model', async () => {
+    const seen = seenOf()
+    const abort = new AbortController()
+    const machine = up(
+      {},
+      join(root, 'env'),
+    )(
+      parts(seen, [], {
+        seedFiles: files,
+        model: (): Model => ({
+          ask: () =>
+            Effect.sync(() => {
+              seen.asked += 1
+              abort.abort()
+              return { answer: null, costUsd: null, failure: 'aborted: the call was cancelled' } satisfies ModelAnswer
+            }),
+        }),
+      }),
+    )
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-5-5',
+      signal: abort.signal,
+    })
+    expect(answer._tag).toBe('Interrupted')
+    expect(seen.started).toEqual([])
+  })
+
+  it('a lock that appears after the start check stops the probe before it is dispatched', async () => {
+    const seen = seenOf()
+    let checks = 0
+    const machine = up({}, join(root, 'env'))(parts(seen, [probe], { seedFiles: files }))
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-5-5',
+      locked: () => Effect.sync(() => (++checks > 1 ? 'the day’s ceiling is reached' : null)),
+    })
+    expect(answer._tag).toBe('Locked')
+    expect(seen.asked).toBe(0)
+  })
+
+  it('without verify.seeds in the request a given: is still broken, no seed declared', async () => {
+    const seen = seenOf()
+    const answer = await run(seen, parts(seen, [act, act]), { useCases: seedUseCases() })
+    expect(stepsOf(answer)[0]).toMatchObject({ status: 'broken', message: 'no seed declared' })
+  })
+})

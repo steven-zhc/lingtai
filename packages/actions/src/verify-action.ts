@@ -105,6 +105,12 @@ export interface VerifyMachineRequest extends VerifyRunSpec {
   readonly locked?: () => Effect.Effect<string | null>
   /** `~/.lingtai/runs/<project>/<runId>/verify`: the machine claims one directory in it per run (design 1648 §6). */
   readonly runDir: string
+  /**
+   * The recipe's `verify.seeds`, a path in the worktree (`verifyOf(recipe).seeds`), and the model that runs a
+   * `given:` line (`verify.seedModel`, #1698). Absent: no seed port, and every `given:` is broken.
+   */
+  readonly seeds?: string
+  readonly seedModel?: string
 }
 
 /** Runs one script in one fresh environment, and says what it read back. Never fails: a fault is `EnvironmentFailed`. */
