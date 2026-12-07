@@ -8,8 +8,9 @@
  * `unmade` answer, and an `ask` without its `spent` makes a later real receipt be dropped.
  *
  * Three bounds per line, each named when it ends the line: 20 turns (a `done` answer is one), the environment's
- * `timeout` (checked before every model call; a model call is not aborted at the deadline, because an aborted call is
- * read as an unavailable model and stops the whole run), and $0.50.
+ * `timeout` (checked before every model call and again after it, since a call is not aborted at the deadline: an aborted
+ * call is read as an unavailable model and stops the whole run), and $0.50 (checked after every call, a `done` included).
+ * An answer that arrives past a bound is not acted on, whatever it says.
  */
 import { Effect } from 'effect'
 
@@ -198,6 +199,10 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
           )
         }
 
+        // The bounds bind a `done` as they bind a command: a line that overran its time or its money did not take.
+        if (usd >= SEED_MAX_USD) return yield* didNotTake(money(SEED_MAX_USD))
+        if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
+
         if (answer.done) {
           const last = turns[turns.length - 1]
           if (last !== undefined && (last.timedOut || last.exitCode !== 0)) {
@@ -210,8 +215,6 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         }
         if (answer.command.trim() === '')
           return yield* didNotTake('the model proposed an empty command and did not say done')
-        // The money is already spent when a call crosses the bound; it ends the line only if the model is not done.
-        if (usd >= SEED_MAX_USD) return yield* didNotTake(money(SEED_MAX_USD))
         if (deps.signal.aborted) return yield* refuse('interrupted')
 
         deps.log(`[turn ${turn}] $ ${answer.command}\n`)

@@ -12,6 +12,8 @@ const host = (platform: string): HostFacts => ({
   path: ['/t/usr/bin'],
 })
 
+const SRT_ADDED = ['/tmp/claude', '/private/tmp/claude']
+
 const inputs = (ports: Record<string, { port: number; tcp: boolean }>) => ({
   worktree: '/t/home/.lingtai/worktrees/p/w',
   runDir: '/t/var/T/lingtai-env-abc',
@@ -52,7 +54,13 @@ describe('seedShellSettings', () => {
   it('writes {run:dir} only: the worktree and HOME are denied over it', () => {
     const s = seedShellSettings(host('darwin'), inputs({}))
     expect(s.filesystem.allowWrite).toEqual(['/t/var/T/lingtai-env-abc'])
-    expect(s.filesystem.denyWrite).toEqual(['/t/home/.lingtai/worktrees/p/w', '/t/home'])
+    expect(s.filesystem.denyWrite).toEqual([
+      '/t/home/.lingtai/worktrees/p/w',
+      '/t/home',
+      ...SRT_ADDED,
+      '/t/home/.npm/_logs',
+      '/t/home/.claude/debug',
+    ])
     expect(s.filesystem.allowRead).toEqual(['/t/home/.lingtai/worktrees/p/w', '/t/var/T/lingtai-env-abc'])
     expect(s.filesystem.denyRead).toContain('/t/home/.lingtai')
   })
@@ -64,7 +72,22 @@ describe('seedShellSettings', () => {
       runDirReal: '/real/home/run/a',
     })
     expect(s.filesystem.allowWrite).toEqual(['/t/home/run/a', '/real/home/run/a'])
-    expect(s.filesystem.denyWrite).toEqual(['/t/home/.lingtai/worktrees/p/w'])
+    expect(s.filesystem.denyWrite).toEqual([
+      '/t/home/.lingtai/worktrees/p/w',
+      ...SRT_ADDED,
+      '/t/home/.npm/_logs',
+      '/t/home/.claude/debug',
+    ])
+  })
+
+  it('denies what srt adds to the allowlist itself, which the configured allowWrite does not show', () => {
+    // srt's getDefaultWritePaths puts these in the write allowlist whatever is configured; denyWrite is the only
+    // thing that closes them, so another run's files under /tmp/claude are not writable from this shell.
+    for (const runDir of ['/t/var/T/lingtai-env-abc', '/t/home/run/a']) {
+      const s = seedShellSettings(host('darwin'), { ...inputs({}), runDir })
+      for (const p of [...SRT_ADDED, '/t/home/.npm/_logs', '/t/home/.claude/debug'])
+        expect(s.filesystem.denyWrite).toContain(p)
+    }
   })
 
   it('keeps the instance-only settings the shared instance has, and none of its host list', () => {

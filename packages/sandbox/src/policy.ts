@@ -202,6 +202,11 @@ export interface SeedShellInputs {
   readonly ports: Readonly<Record<string, { readonly port: number; readonly tcp: boolean }>>
 }
 
+/** What srt adds to the write allowlist whatever is configured (`getDefaultWritePaths`, pinned at `SRT_VERSION`): shared between runs. */
+const SRT_OWN_WRITE_DIRS: readonly string[] = ['/tmp/claude', '/private/tmp/claude']
+/** The convenience directories srt makes writable under HOME (`HOME_CONVENIENCE_WRITE_DIRS`), relative to it. */
+const SRT_HOME_WRITE_DIRS: readonly string[] = ['.npm/_logs', '.claude/debug']
+
 /**
  * The settings file of one seed shell, for srt's own CLI (`srt -s <file> -c <command>`): a fresh srt with its own
  * proxy per command, because `allowLocalBinding` is read from the configuration srt was initialised with and one
@@ -210,17 +215,32 @@ export interface SeedShellInputs {
  *
  * - network: exactly `127.0.0.1:<p>` and `localhost:<p>` for each declared port. With a `/tcp` port srt's
  *   `allowLocalBinding` is on, which opens every local port to a direct connection (measured 2026-12-06).
- * - write: `{run:dir}` only, with the worktree and `HOME` denied over it (srt adds HOME's convenience directories by
- *   itself, and `denyWrite` overrides `allowWrite`). `HOME` is left out of `denyWrite` when `{run:dir}` is under it.
+ * - write: `{run:dir}` only. The configured `allowWrite` is not the effective one: srt adds `/tmp/claude`,
+ *   `/private/tmp/claude` and HOME's convenience directories itself, and `denyWrite` overrides `allowWrite`, so the
+ *   worktree, `HOME`, those two and those directories are all denied. A deny that covers `{run:dir}` (`HOME`, when the
+ *   run is under it) is left out; the convenience directories are still denied by name then.
  * - read: the host's deny list, with the worktree and `{run:dir}` let back in.
  */
 export const seedShellSettings = (host: HostFacts, input: SeedShellInputs) => {
   const domains = Object.values(input.ports).flatMap((p) => [`127.0.0.1:${p.port}`, `localhost:${p.port}`])
   const tcp = Object.values(input.ports).some((p) => p.tcp)
   const runDirs = unique([input.runDir, ...(input.runDirReal ? [input.runDirReal] : [])])
-  const underHome = runDirs.some((d) => d === host.home || d.startsWith(`${host.home}/`))
   const { allowedDomains: _shared, ...kept } = instanceConfig(host).network
   void _shared
+  const coversRunDir = (p: string): boolean => runDirs.some((d) => d === p || d.startsWith(`${p}/`))
+  // srt adds `SRT_OWN_WRITE_DIRS` and, under HOME, `SRT_HOME_WRITE_DIRS` to the allowlist whatever was configured
+  // (`getDefaultWritePaths`), so the effective write set is wider than `allowWrite`; `denyWrite` is what closes it.
+  // A deny that would cover `{run:dir}` itself is left out, since it would win over the allow.
+  const denyWrite = unique(
+    [
+      input.worktree,
+      ...[
+        host.home,
+        ...SRT_OWN_WRITE_DIRS,
+        ...SRT_HOME_WRITE_DIRS.map((rel) => posix.join(host.home, rel)),
+      ].filter((p) => !coversRunDir(p)),
+    ],
+  )
   return {
     network: {
       ...kept,
@@ -231,7 +251,7 @@ export const seedShellSettings = (host: HostFacts, input: SeedShellInputs) => {
       denyRead: denyRead(host),
       allowRead: unique([input.worktree, ...runDirs]),
       allowWrite: runDirs,
-      denyWrite: unique([input.worktree, ...(underHome ? [] : [host.home])]),
+      denyWrite,
     },
     ...(host.platform === 'darwin' ? { enableWeakerNetworkIsolation: true } : {}),
   }

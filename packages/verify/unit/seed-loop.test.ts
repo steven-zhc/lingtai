@@ -17,7 +17,7 @@ const seed: SeedEntry = {
   dir: '/repo/e2e/seeds/prHistory',
 }
 
-type Reply = { done?: boolean; command?: string; note?: string; cost?: number | null; none?: string }
+type Reply = { done?: boolean; command?: string; note?: string; cost?: number | null; none?: string; advance?: number }
 type Run = { exitCode?: number | null; timedOut?: boolean; output?: string; advance?: number }
 
 const harness = (
@@ -40,6 +40,7 @@ const harness = (
           asked.push({ prompt: q.prompt, callId: q.callId, model: q.model })
           const r = replies[Math.min(ask, replies.length - 1)]!
           ask += 1
+          clock += r.advance ?? 0
           if (r.none !== undefined) return { answer: null, costUsd: r.cost ?? null, failure: r.none }
           return {
             answer: { done: r.done ?? false, command: r.command ?? '', note: r.note ?? '' },
@@ -205,12 +206,28 @@ describe('the bounds', () => {
     expect(h.commands.map((c) => c.command)).toEqual(['one'])
   })
 
-  it('a done on the call that crossed $0.50 is accepted: that money is already spent', async () => {
+  it('a done on the call that crossed $0.50 is not a success: the line exceeded its dollars', async () => {
     const h = harness([
       { command: 'one', cost: 0.3 },
       { done: true, cost: 0.3 },
     ])
-    expect((await outcome(h))._tag).toBe('Success')
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe('the seed did not take: $0.50')
+    expect(h.spent).toHaveLength(2)
+  })
+
+  it('a done that arrives after the environment’s timeout is not a success, and starts nothing', async () => {
+    const h = harness([{ command: 'one' }, { done: true, advance: 121_000 }])
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe('the seed did not take: 2m')
+    expect(h.asked).toHaveLength(2)
+  })
+
+  it('a command proposed after the deadline is not started with a token timeout', async () => {
+    const h = harness([{ command: 'late', advance: 121_000 }])
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe('the seed did not take: 2m')
+    expect(h.commands).toHaveLength(0)
   })
 
   it('an unpriced call adds nothing, says so in the log, and the turn bound still holds', async () => {
