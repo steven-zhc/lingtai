@@ -67,6 +67,20 @@ describe('an implementer that commits the acceptance script, in the first run', 
     })
   })
 
+  it('is AgentFailed with the seed named when a commit edits a seed', async () => {
+    const r = await firstImplement(WITH_BLOCK(RECIPE), () => ['e2e/seeds/account/accounts.sql'])
+    expect(r.outcome).toMatchObject({ _tag: 'AgentFailed' })
+    expect(r.outcome?.why).toContain('the seed e2e/seeds/account/accounts.sql under verify.seeds')
+  })
+
+  it('refuses the seeds directory the attempt recorded, not the default', async () => {
+    const recipe = WITH_BLOCK(RECIPE).replace('verify: {', 'verify: { seeds: "fixtures/seeds",')
+    const r = await firstImplement(recipe, () => ['fixtures/seeds/a.sql'])
+    expect(r.outcome).toMatchObject({ _tag: 'AgentFailed' })
+    const ok = await firstImplement(recipe, () => ['e2e/seeds/a.sql', 'fixtures/seeds-old/a.sql'])
+    expect(ok.outcome).toEqual({ _tag: 'Implemented' })
+  })
+
   it('keeps its outcome when no commit touches the script', async () => {
     const r = await firstImplement(WITH_BLOCK(RECIPE), () => ['src/fix.ts'])
     expect(r.outcome).toEqual({ _tag: 'Implemented' })
@@ -133,6 +147,12 @@ describe('a fix round that commits the acceptance script', () => {
     const ends = await round(WITH_BLOCK(JUDGED), (from) => (from === 'b'.repeat(40) ? [SCRIPT] : undefined))
     expect(ends[0]!.actions[0]!.result).toMatchObject({ outcome: { _tag: 'AgentFailed' } })
     expect(JSON.stringify(ends[0]!.actions[0]!.result)).toContain(SCRIPT)
+  })
+
+  it('is AgentFailed, naming the seed, measured from the round start', async () => {
+    const ends = await round(WITH_BLOCK(JUDGED), (from) => (from === 'b'.repeat(40) ? ['e2e/seeds/a.sql'] : undefined))
+    expect(ends[0]!.actions[0]!.result).toMatchObject({ outcome: { _tag: 'AgentFailed' } })
+    expect(JSON.stringify(ends[0]!.actions[0]!.result)).toContain('e2e/seeds/a.sql')
   })
 
   it('is AgentFailed, failing closed, when the list cannot be read', async () => {

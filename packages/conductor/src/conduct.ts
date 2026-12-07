@@ -116,6 +116,7 @@ import { type EventStore, eventStore, log as theLog, readThroughSnapshot, type S
 import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLanded } from '@lingtai/project'
 import {
   DEFAULT_CASES,
+  DEFAULT_SEEDS,
   RETIRED_DEFAULT_SCRIPTS,
   RecordedVerifyBlock,
   casesPathOfRecorded,
@@ -2522,7 +2523,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * attempt's own stream, so a recipe edited mid-attempt does not move the cases. `null` is no block, and
        * `'unreadable'` is one that does not parse or a stream that cannot be read. Read once per pass.
        */
-      let attemptVerify: { cases: string } | 'unreadable' | null | undefined
+      let attemptVerify: { cases: string; seeds: string } | 'unreadable' | null | undefined
       const attemptVerifyOf = Effect.gen(function* () {
         if (attemptVerify !== undefined) return attemptVerify
         const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
@@ -2540,7 +2541,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // default explicitly: the file may still sit at the retired one.
         const path = recorded === undefined ? named : (ranUnder ?? named)
         const parsed = RecordedVerifyBlock.safeParse(rest)
-        return (attemptVerify = parsed.success ? { cases: path } : ('unreadable' as const))
+        return (attemptVerify = parsed.success
+          ? { cases: path, seeds: parsed.data.seeds ?? DEFAULT_SEEDS }
+          : ('unreadable' as const))
       })
       const casesPathAcceptanceRanUnder = (r: typeof recipe) =>
         Effect.gen(function* () {
@@ -2577,7 +2580,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           if ('escapes' in where) return { _tag: 'Unreadable' } as ScriptCheck
           const listed = yield* Effect.result(gitHere(changedFilesArgs(since)))
           if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as ScriptCheck
-          return scriptCheckOf(where.path, listed.success.split('\n'))
+          return scriptCheckOf(where.path, verify.seeds, listed.success.split('\n'))
         })
       const gitAskedEffect = (args: string[]) => Effect.result(gitHere(args))
       /**
