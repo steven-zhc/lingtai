@@ -671,6 +671,13 @@ export const realInitParts: InitParts = {
           (d) => io(() => rm(d, { recursive: true, force: true })).pipe(Effect.ignore),
         )
         yield* stageOf(dir, seed.name, seed.files)
+        // A controller of the seed try's own: `verifySeed` aborts its controller on its own failures (model gone,
+        // environment dead), and that is not a person's Ctrl+C. Init's abort reaches it; its abort never reaches init's.
+        const own = new AbortController()
+        const forward = (): void => own.abort()
+        if (abort.signal.aborted) own.abort()
+        else abort.signal.addEventListener('abort', forward, { once: true })
+        yield* Effect.addFinalizer(() => Effect.sync(() => abort.signal.removeEventListener('abort', forward)))
         const recipe: SeedParts['recipe'] = () =>
           Effect.succeed({
             project: facts.project,
@@ -690,7 +697,7 @@ export const realInitParts: InitParts = {
             root: facts.root,
           },
           { log: (l) => console.log(l), err: (l) => console.error(l) },
-          { ...realSeedParts, recipe, tally, abort },
+          { ...realSeedParts, recipe, tally, abort: own },
         )
       }),
     ),
