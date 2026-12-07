@@ -1,0 +1,734 @@
+/**
+ * `lingtai verify init [--name <env>] [--project <p>]` (#1706, ADR 0132 §13): a person's command, run from a
+ * checkout. An agent that can read the repository and nothing else drafts `verify.environments.<name>`; Lingtai starts
+ * the draft until `ready` answers (the step and output tail of a failure go back for a revised draft, three tries at
+ * most); one more turn drafts an example seed, tried with `verifySeed`; the draft and what happened are shown, and
+ * only a person's yes writes anything.
+ *
+ * **What is written, and in what order**, each step only if the one before it allowed it: a backup of the recipe the
+ * draft was shown against (`recipe.yml.<ISO>.bak`, created exclusively), the recipe itself through `changeRecipe`'s
+ * `{ text, expected }` form, and only after that the seed and the skill in the repository, each created exclusively.
+ * The recipe's guarantee is the board recipe editor's and no stronger: this command adds no lock and no
+ * compare-and-swap (Out of scope of #1706).
+ *
+ * It is not a pass: it takes no conductor lock, appends no event, and prints what it spent as `verify run` does.
+ */
+import { execFileSync } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir, userInfo } from 'node:os'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+
+import { createRuntime } from '@lingtai/agent'
+import { runnableEnv } from '@lingtai/agent-env'
+import { currentRecipeEffect, signedInHere } from '@lingtai/conductor/projects'
+import { repoRoot, stateDir } from '@lingtai/env'
+import { HOST_FOR_SAVING, changeRecipe, readProjectEffect, recipePath } from '@lingtai/project'
+import { VerifyBlock, type VerifyEnvironment, editedText } from '@lingtai/recipe'
+import { parseDuration } from '@lingtai/recipe/duration'
+import { ceilingOf, verifyOf } from '@lingtai/recipe/settings'
+import type { JsonSchema } from '@lingtai/verify'
+import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
+import { Cause, Effect } from 'effect'
+import { parse as parseYaml, stringify } from 'yaml'
+
+import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { chooseProject, registeredProjects } from './pr.ts'
+import { PromptRefused, askConfirm, interactivity } from './prompt.ts'
+import { type SeedParts, realSeedParts, verifySeed } from './verify-seed.ts'
+import { type Spend, spendLine } from './verify.ts'
+import { WRITE_SEED_SKILL } from './write-seed-skill.ts'
+
+export interface VerifyInitOptions {
+  project: string | null
+  /** The environment's name under `verify.environments`. */
+  name: string
+}
+
+export interface InitWorld {
+  log: (line: string) => void
+  err: (line: string) => void
+}
+
+const liveWorld: InitWorld = { log: (l) => console.log(l), err: (l) => console.error(l) }
+
+/** The most drafts tried: each is one agent turn and one start. */
+export const MAX_TRIES = 3
+
+/** The skill's place in the repository, relative to its root. */
+export const SKILL_AT = '.claude/skills/write-seed/SKILL.md'
+
+export interface InitFacts {
+  project: string
+  /** `git rev-parse --show-toplevel`. */
+  root: string
+  /** `~/.lingtai/<project>/recipe.yml`. */
+  recipePath: string
+  /** `verify.seeds`, relative to `root`. */
+  seeds: string
+  seedModel: string
+  /** What each agent turn may take: the recipe's `runtime.limits.run`. */
+  limits: { wallMs: number; usd?: number }
+}
+
+export interface AgentAsk {
+  runId: string
+  prompt: string
+  schema: JsonSchema
+  /** The one directory the agent may read, and nothing else. */
+  root: string
+  limits: InitFacts['limits']
+  /** Ctrl+C: the turn is stopped when it aborts. */
+  signal?: AbortSignal
+}
+
+export interface AgentAnswer {
+  answer: unknown
+  costUsd: number | null
+  failure: string | null
+}
+
+/** One file of the example seed, relative to the seed's own directory. */
+export interface SeedFile {
+  path: string
+  text: string
+}
+
+export type Changed = { ok: true } | { ok: false; reason: string; message: string }
+
+/** What `verifyInit` reaches for outside itself, so a test hands in fakes for every one. */
+export interface InitParts {
+  /** Why nobody can be asked, or null. Checked before any money is spent. */
+  readonly refusal: () => string | null
+  readonly facts: (project: string | null) => Effect.Effect<InitFacts | string>
+  /** The repository as the brief shows it: the file list and the text of what tells how it runs. */
+  readonly survey: (root: string) => Effect.Effect<string, unknown>
+  readonly skillText: Effect.Effect<string, unknown>
+  /** One agent turn that reads `root` and nothing else. */
+  readonly agent: (ask: AgentAsk) => Effect.Effect<AgentAnswer, unknown>
+  readonly startEnvironment: typeof startEnvironment
+  /** The exit `verify seed` gives for the example seed over the draft: 0 took, 1 did not, else it could not be tried. */
+  readonly trySeed: (
+    seed: { name: string; files: readonly SeedFile[] },
+    draft: VerifyEnvironment,
+    facts: InitFacts,
+    envName: string,
+    tally: (model: string, costUsd: number | null, ms: number) => void,
+    abort: AbortController,
+  ) => Effect.Effect<number, unknown>
+  /** The recipe text, or null when there is no file. */
+  readonly readRecipe: (path: string) => Effect.Effect<string | null, unknown>
+  /** A person's answer; a cancel is no. */
+  readonly confirm: (message: string) => Effect.Effect<boolean, unknown>
+  /** Creates the file exclusively: false when one is already there, which is left alone. */
+  readonly create: (path: string, text: string) => Effect.Effect<boolean, unknown>
+  readonly changeRecipe: (project: string, input: { text: string; expected: string }) => Effect.Effect<Changed, unknown>
+  readonly now: () => string
+  /** A signal of the caller's own, in place of Ctrl+C: a test aborts it. */
+  readonly abort?: AbortController
+}
+
+// --- the briefs ----------------------------------------------------------------------------------------------
+
+const STRING = { type: 'string' }
+
+export const DRAFT_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    workdir: { type: 'string', description: 'where the commands run, relative to the repository root; "." by default' },
+    env: { type: 'object', additionalProperties: STRING, description: 'variables the commands get' },
+    ports: {
+      type: 'object',
+      additionalProperties: { anyOf: [STRING, { type: 'integer' }] },
+      description: '"free" unless the project fixes one',
+    },
+    setup: { ...STRING, description: 'run once, before start' },
+    start: { ...STRING, description: 'starts the application in the foreground' },
+    ready: {
+      anyOf: [STRING, { type: 'array', items: STRING, minItems: 1 }],
+      description: 'URL(s) that answer when up',
+    },
+    open: { ...STRING, description: 'where the browser starts; the origin of ready when absent' },
+    timeout: { ...STRING, description: 'how long setup and ready may take, like 120s' },
+    reset: { ...STRING, description: 'returns the data to what setup left, only when the project has an obvious way' },
+    clean: { ...STRING, description: 'run when the environment stops, only when setup made something to remove' },
+  },
+  required: ['start', 'ready'],
+}
+
+export const SEED_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    name: { ...STRING, description: 'the seed directory’s name: lower case letters, digits and "-"' },
+    files: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { path: { ...STRING, description: 'relative to the seed directory' }, text: STRING },
+        required: ['path', 'text'],
+      },
+      description: 'every file of the seed, SEED.md included',
+    },
+  },
+  required: ['name', 'files'],
+}
+
+const failureOf = (attempt: { step: string; tail: string }): string =>
+  `The last draft failed at step "${attempt.step}":\n${attempt.tail}`
+
+export const draftPrompt = (name: string, survey: string, last: { step: string; tail: string } | null): string =>
+  [
+    `You draft one acceptance environment, named ${name}, for the repository you may read. Lingtai starts it for acceptance: a fresh run directory, a port for every name in ports, then setup, then start, then it waits until every ready URL answers.`,
+    'You may only read. Do not try to install, start or change anything: Lingtai starts your draft and tells you what happened.',
+    [
+      'The fields: workdir, env, ports, setup, start, ready, open, timeout, and reset / clean only when the project has an obvious way',
+      '(prisma migrate reset; dropping a database setup created). `reset` returns the data to what setup left without restarting start; `clean` runs when the environment stops.',
+      'Ports are `free` unless the project fixes one; name them and refer to them as {port:<name>} in env, start and ready. {run:dir} is a directory of this run alone: put databases and files there.',
+      "env holds one-off values only, never a secret and never a value copied from the conductor's own environment. A name that begins LINGTAI_ is allowed, with an isolated value of its own such as {run:dir}/home: if the project's own scripts need LINGTAI_HOME (or another LINGTAI_ name) to run, set it.",
+    ].join('\n'),
+    survey,
+    last === null ? '' : failureOf(last),
+    'Answer with the environment as the schema says.',
+  ]
+    .filter((part) => part !== '')
+    .join('\n\n')
+
+export const seedPrompt = (name: string, skill: string, draft: VerifyEnvironment, seedsDir: string): string =>
+  [
+    `Write the smallest example seed that works with this environment, named ${name}, for the repository you may read. The skill below says how a seed is written.`,
+    skill,
+    `The environment, as drafted:\n${stringify({ [name]: draft })}`,
+    [
+      `You cannot write files: answer with the seed's files as text — a name and each file's path inside the seed directory (it will be created at ${seedsDir}/<name>/), SEED.md among them.`,
+      'The seed is tried from a directory outside the repository, so it must reach the application through its environment, {port:<name>} and the application’s own API, never through a path relative to its own directory.',
+    ].join('\n'),
+  ].join('\n\n')
+
+// --- parsing what the agent answered -------------------------------------------------------------------------
+
+/** The agent's answer as the recipe would read it, or the recipe's own refusals. */
+export const parseDraft = (name: string, raw: unknown): { draft: VerifyEnvironment } | { refused: string[] } => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return { refused: ['the answer was not an object'] }
+  const parsed = VerifyBlock.safeParse({ environments: { [name]: { ...raw, 'runs-on': 'local', run: 'ai' } } })
+  if (!parsed.success) {
+    return { refused: parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`) }
+  }
+  return { draft: parsed.data.environments![name]! }
+}
+
+const SEED_NAME = /^[a-z0-9][a-z0-9-]*$/
+const MAX_SEED_FILES = 8
+
+/** The agent's seed, or why it is not one: a name, relative paths inside the seed's directory, and a `SEED.md`. */
+export const parseSeed = (raw: unknown): { name: string; files: SeedFile[] } | { refused: string } => {
+  const o = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null
+  if (o === null || typeof o['name'] !== 'string' || !Array.isArray(o['files'])) {
+    return { refused: 'the answer was not a name and files' }
+  }
+  if (!SEED_NAME.test(o['name'])) return { refused: `"${o['name']}" is not a seed name` }
+  const files: SeedFile[] = []
+  for (const f of o['files'] as unknown[]) {
+    const file = typeof f === 'object' && f !== null ? (f as Record<string, unknown>) : null
+    if (file === null || typeof file['path'] !== 'string' || typeof file['text'] !== 'string') {
+      return { refused: 'a file was not a path and text' }
+    }
+    const path = file['path']
+    if (
+      path === '' ||
+      isAbsolute(path) ||
+      path.includes('\\') ||
+      path.split('/').some((s) => s === '..' || s === '.' || s === '')
+    ) {
+      return { refused: `"${path}" is not a path inside the seed directory` }
+    }
+    // Staging overwrites and publication refuses an existing file: two entries for one file would test one body and
+    // publish the other. Compared lower-cased, as a case-insensitive filesystem would see them.
+    if (files.some((g) => g.path.toLowerCase() === path.toLowerCase())) {
+      return { refused: `"${path}" is listed twice` }
+    }
+    files.push({ path, text: file['text'] })
+  }
+  if (files.length > MAX_SEED_FILES) return { refused: `more than ${MAX_SEED_FILES} files` }
+  if (!files.some((f) => f.path === 'SEED.md')) return { refused: 'no SEED.md' }
+  return { name: o['name'], files }
+}
+
+/** The note a seed that did not take carries, written into its `SEED.md` at creation and never edited in later. */
+export const withNote = (files: readonly SeedFile[], why: string): SeedFile[] =>
+  files.map((f) => {
+    if (f.path !== 'SEED.md') return f
+    const note = `> Note: \`lingtai verify init\` tried this seed and ${why}. Check it before relying on it.`
+    const lines = f.text.split('\n')
+    // `taken-if:` / `taken-when:` count only as the last nonempty line, so the note goes above it, never after.
+    const at = lines.findLastIndex((l) => l.trim() !== '')
+    if (at >= 0 && lines[at]!.trim().startsWith('taken-')) {
+      const before = lines.slice(0, at).join('\n').replace(/\n*$/, '\n')
+      return { ...f, text: `${before}\n${note}\n\n${lines.slice(at).join('\n').replace(/\n*$/, '\n')}` }
+    }
+    return { ...f, text: `${f.text.replace(/\n*$/, '\n')}\n${note}\n` }
+  })
+
+/** Whether the recipe text already declares `verify.environments.<name>`; null when it cannot be read as YAML. */
+export const declares = (text: string, name: string): boolean | null => {
+  try {
+    const raw = parseYaml(text) as { verify?: { environments?: Record<string, unknown> } } | null
+    return raw?.verify?.environments?.[name] !== undefined
+  } catch {
+    return null
+  }
+}
+
+// --- the command ---------------------------------------------------------------------------------------------
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+const portsLine = (ports: Record<string, { port: number; tcp: boolean }>): string => {
+  const named = Object.entries(ports).map(([n, p]) => `${n}=${p.port}${p.tcp ? '/tcp' : ''}`)
+  return named.length === 0 ? 'ports: none' : `ports: ${named.join(' ')}`
+}
+
+interface Tried {
+  draft: VerifyEnvironment
+  lines: string[]
+}
+
+export function verifyInit(
+  options: VerifyInitOptions,
+  world: InitWorld = liveWorld,
+  parts: InitParts = realInitParts,
+): Effect.Effect<number, unknown> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      // Before any money is spent: nobody to ask means nothing to draft for.
+      const cannotAsk = parts.refusal()
+      if (cannotAsk !== null) {
+        world.err(cannotAsk)
+        return 2
+      }
+      const facts = yield* parts.facts(options.project)
+      if (typeof facts === 'string') {
+        world.err(facts)
+        return 2
+      }
+      const name = options.name
+
+      const byModel: Spend = new Map()
+      const latencies: number[] = []
+      const tally = (model: string, costUsd: number | null, ms: number): void => {
+        const m = byModel.get(model) ?? { calls: 0, usd: 0, unpriced: 0 }
+        m.calls += 1
+        latencies.push(ms)
+        if (costUsd === null) m.unpriced += 1
+        else m.usd += costUsd
+        byModel.set(model, m)
+      }
+      const spent = (code: number): number => {
+        world.log(spendLine(byModel, latencies))
+        return code
+      }
+      const ask = (request: AgentAsk): Effect.Effect<AgentAnswer, unknown> =>
+        Effect.gen(function* () {
+          const t0 = Date.now()
+          const answered = yield* parts.agent(request)
+          tally('agent', answered.costUsd, Date.now() - t0)
+          return answered
+        })
+
+      // Ctrl+C: `entry.ts` runs without Effect's own SIGINT interruption, so Node would end the process and leave a
+      // detached server and its run directory behind. A listener of our own aborts; the start's signal stops its group
+      // and the scope closes it. Installed before the first environment is started, as `verifySeed` does.
+      const abort = parts.abort ?? new AbortController()
+      if (parts.abort === undefined) {
+        const onSignal = (): void => abort.abort()
+        const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            for (const s of signals) process.on(s, onSignal)
+          }),
+          () =>
+            Effect.sync(() => {
+              for (const s of signals) process.off(s, onSignal)
+            }),
+        )
+      }
+      const interrupted = (): number => {
+        world.log('interrupted; nothing was written')
+        return spent(130)
+      }
+
+      const survey = yield* parts.survey(facts.root)
+      const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
+      // --- the draft, tried until it starts -------------------------------------------------------------------
+      let last: { step: string; tail: string } | null = null
+      let lastDraft: unknown = null
+      let tried: Tried | null = null
+      for (let attempt = 1; attempt <= MAX_TRIES && tried === null; attempt++) {
+        world.log(`draft ${attempt} of ${MAX_TRIES}`)
+        const answered: AgentAnswer = yield* ask({
+          runId: `init-${stamp}-draft${attempt}`,
+          prompt: draftPrompt(name, survey, last),
+          schema: DRAFT_SCHEMA,
+          root: facts.root,
+          limits: facts.limits,
+          signal: abort.signal,
+        })
+        if (abort.signal.aborted) return interrupted()
+        if (answered.answer === null) {
+          last = {
+            step: 'draft',
+            tail: `the agent gave no draft${answered.failure === null ? '' : `: ${answered.failure}`}`,
+          }
+          world.err(last.tail)
+          continue
+        }
+        lastDraft = answered.answer
+        const parsed = parseDraft(name, answered.answer)
+        if ('refused' in parsed) {
+          // A draft the recipe would refuse is a failed try that started nothing.
+          last = { step: 'recipe', tail: parsed.refused.join('\n') }
+          world.err(`the recipe would refuse this draft:\n${last.tail}`)
+          continue
+        }
+        lastDraft = parsed.draft
+        const { draft } = parsed
+        // Its own scope: whatever the try started is stopped before the next attempt and before anyone is asked.
+        const result = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const running = yield* parts.startEnvironment(draft, {
+              cwd: resolve(facts.root, draft.workdir),
+              root: facts.root,
+              signal: abort.signal,
+            })
+            const lines = [`started: ready answered at ${running.base}`, portsLine(running.ports)]
+            if (running.reset !== null) {
+              yield* running.reset
+              lines.push('reset: ran once')
+            }
+            return lines
+          }),
+        ).pipe(Effect.result)
+        if (abort.signal.aborted) return interrupted()
+        if (result._tag === 'Failure') {
+          const f = result.failure as EnvironmentFailed
+          last = { step: f.step, tail: `${f.message}${f.tail === '' ? '' : `\n${f.tail}`}` }
+          world.err(`try ${attempt}: ${f.step} failed — ${last.tail}`)
+          continue
+        }
+        tried = { draft, lines: result.success }
+      }
+
+      if (tried === null) {
+        world.err(`no draft reached ready in ${MAX_TRIES} tries; nothing was written`)
+        world.log('the last draft:')
+        world.log(
+          typeof lastDraft === 'object' && lastDraft !== null
+            ? stringify({ verify: { environments: { [name]: lastDraft } } })
+            : 'none',
+        )
+        if (last !== null) world.log(`its failure — ${last.step}:\n${last.tail}`)
+        return spent(1)
+      }
+
+      // --- the example seed, tried before anything is written ----------------------------------------------
+      const skill = yield* parts.skillText
+      const seedsAt = facts.seeds
+      const drafted = yield* ask({
+        runId: `init-${stamp}-seed`,
+        prompt: seedPrompt(name, skill, tried.draft, seedsAt),
+        schema: SEED_SCHEMA,
+        root: facts.root,
+        limits: facts.limits,
+        signal: abort.signal,
+      })
+      // Ctrl+C during the drafting: no environment is started and no seed is run for it.
+      if (abort.signal.aborted) return interrupted()
+      const seed =
+        drafted.answer === null
+          ? { refused: `no answer${drafted.failure === null ? '' : `: ${drafted.failure}`}` }
+          : parseSeed(drafted.answer)
+      let seedFiles: SeedFile[] | null = null
+      let seedName = ''
+      let seedLine: string
+      if ('refused' in seed) {
+        seedLine = `no example seed was drafted: ${seed.refused}`
+      } else {
+        seedName = seed.name
+        const code = yield* parts
+          .trySeed(seed, tried.draft, facts, name, tally, abort)
+          .pipe(Effect.catch(() => Effect.succeed(2)))
+        seedFiles =
+          code === 0 ? seed.files : withNote(seed.files, code === 1 ? 'it did not take' : 'it could not be tried')
+        seedLine =
+          code === 0
+            ? `seed ${seedName}: took`
+            : `seed ${seedName}: ${code === 1 ? 'did not take' : 'could not be tried'} — it will be written with a note saying so`
+      }
+
+      if (abort.signal.aborted) return interrupted()
+
+      // --- show, then ask -----------------------------------------------------------------------------------
+      // Read once, now: this is `expected`, and the text edited and the backup are both made from it.
+      const expected = yield* parts.readRecipe(facts.recipePath).pipe(Effect.orElseSucceed(() => null))
+      const shown = stringify({ verify: { environments: { [name]: tried.draft } } })
+      if (expected === null) {
+        world.err(`cannot read the recipe at ${facts.recipePath}; nothing was written. The draft:`)
+        world.log(shown)
+        return spent(2)
+      }
+      const exists = declares(expected, name)
+      if (exists === null) {
+        world.err(`the recipe at ${facts.recipePath} is not readable YAML; nothing was written. The draft:`)
+        world.log(shown)
+        return spent(2)
+      }
+      world.log(shown)
+      for (const line of tried.lines) world.log(line)
+      world.log(seedLine)
+      world.log(
+        `Writing verify.environments.${name} turns nothing on by itself. Acceptance starts when you add \`verify: ${name}\` as an action under \`build:\` in the recipe.`,
+      )
+
+      const yes = yield* parts.confirm(`Write verify.environments.${name} to ${facts.recipePath}?`)
+      if (!yes) {
+        world.log('nothing was written; the draft above is for copying')
+        return spent(0)
+      }
+      if (
+        exists &&
+        !(yield* parts.confirm(`${facts.recipePath} already declares verify.environments.${name}. Replace it?`))
+      ) {
+        world.log('nothing was written; the draft above is for copying')
+        return spent(0)
+      }
+
+      // --- write: the backup, the recipe, then the repository, stopping at the first refusal -----------------
+      const text = yield* Effect.try({
+        try: () =>
+          editedText(expected, [{ path: ['verify', 'environments', name], value: tried.draft }], facts.recipePath),
+        catch: (e) => e,
+      }).pipe(Effect.result)
+      if (text._tag === 'Failure') {
+        world.err(`the recipe refuses the edit: ${messageOf(text.failure)}; nothing was written`)
+        return spent(1)
+      }
+      const backup = `${facts.recipePath}.${parts.now()}.bak`
+      if (!(yield* parts.create(backup, expected))) {
+        world.err(`${backup} already exists and a backup is never replaced; nothing was written`)
+        return spent(1)
+      }
+      const changed = yield* parts.changeRecipe(facts.project, { text: text.success, expected })
+      if (!changed.ok) {
+        world.err(
+          changed.reason === 'stale'
+            ? `the recipe changed since the draft was shown, so nothing was written (the backup ${backup} stays): ${changed.message}`
+            : `the recipe was not written (the backup ${backup} stays): ${changed.reason} — ${changed.message}`,
+        )
+        world.log('the draft, for copying:')
+        world.log(shown)
+        return spent(1)
+      }
+      world.log(`wrote verify.environments.${name} to ${facts.recipePath}; the previous recipe is at ${backup}`)
+
+      const written: string[] = []
+      const left: string[] = []
+      const put = (path: string, body: string): Effect.Effect<void, unknown> =>
+        parts.create(path, body).pipe(Effect.map((made) => void (made ? written : left).push(path)))
+      if (seedFiles !== null) {
+        for (const f of seedFiles) yield* put(join(facts.root, seedsAt, seedName, f.path), f.text)
+      }
+      yield* put(join(facts.root, SKILL_AT), skill)
+      for (const path of written) world.log(`wrote ${path}`)
+      for (const path of left) world.log(`left alone, it exists: ${path}`)
+      world.log('these are in the working tree, uncommitted — commit them yourself')
+      return spent(0)
+    }),
+  )
+}
+
+// --- the real parts ------------------------------------------------------------------------------------------
+
+const io = <A>(f: () => Promise<A>): Effect.Effect<A, unknown> => Effect.tryPromise({ try: f, catch: (e) => e })
+
+const isCode = (e: unknown, code: string): boolean => (e as NodeJS.ErrnoException | null)?.code === code
+
+const readIfThere = (path: string): Effect.Effect<string | null, unknown> =>
+  io(() => readFile(path, 'utf8')).pipe(
+    Effect.catch((e) => (isCode(e, 'ENOENT') ? Effect.succeed(null) : Effect.fail(e))),
+  )
+
+const LISTED = 400
+const TEXT_CAP = 8_000
+
+/** The file list and the text of whatever tells how the project runs, as the brief puts it. */
+const surveyOf = (root: string): Effect.Effect<string, unknown> =>
+  Effect.gen(function* () {
+    const listed = yield* Effect.try({
+      try: () => execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }),
+      catch: (e) => e,
+    })
+    const files = listed.split('\n').filter((f) => f !== '')
+    const migrations = [...new Set(files.filter((f) => /(^|\/)migrations?\//.test(f)).map((f) => dirname(f)))]
+    const wanted = files.filter((f) =>
+      /^(package\.json|\.env\.example|README[^/]*|(docker-)?compose\.ya?ml|docker-compose\.ya?ml)$/i.test(f),
+    )
+    const texts: string[] = []
+    for (const f of wanted) {
+      const body = yield* readIfThere(join(root, f))
+      if (body !== null) texts.push(`--- ${f}\n${body.slice(0, TEXT_CAP)}`)
+    }
+    return [
+      `The repository's files (${files.length}${files.length > LISTED ? `, the first ${LISTED}` : ''}); you can Read any of them:`,
+      files.slice(0, LISTED).join('\n'),
+      migrations.length === 0 ? 'No migration directories.' : `Migration directories:\n${migrations.join('\n')}`,
+      ...texts,
+    ].join('\n\n')
+  })
+
+/** One agent turn that may read `root` and nothing else, in a chat directory of its own removed afterwards. */
+const readerTurn = (ask: AgentAsk): Effect.Effect<AgentAnswer, unknown> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      // `realpath` once: the flag, the allow rule and the prompt must all say the same string.
+      const real = yield* io(() => realpath(ask.root))
+      const runtime = yield* Effect.try({
+        try: () => createRuntime('claude-code', { tools: { read: real } }),
+        catch: (e) => e,
+      })
+      const id = `verify-${ask.runId}`
+      const where = yield* prepare(id)
+      yield* Effect.addFinalizer(() => io(() => rm(chatDir(id), { recursive: true, force: true })).pipe(Effect.ignore))
+      yield* io(() => writeFile(where.settingsPath, `${JSON.stringify(readerSettings(real), null, 2)}\n`))
+      return yield* runtime
+        .run({
+          runId: ask.runId,
+          cwd: where.cwd,
+          settingsPath: where.settingsPath,
+          prompt: ask.prompt,
+          env: runnableEnv({}),
+          outputSchema: ask.schema,
+          // No `turns`: a schema answer is a forced tool call, and a one-turn cap ends every call unanswered.
+          limits: ask.limits,
+          ...(ask.signal === undefined ? {} : { signal: ask.signal }),
+        })
+        .pipe(
+          Effect.map((o): AgentAnswer => ({
+            answer: o.structured ?? null,
+            costUsd: o.costUsd,
+            failure: o.failure === null || o.failure === undefined ? null : `${o.failure.kind}: ${o.failure.detail}`,
+          })),
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.failCause(cause as Cause.Cause<never>)
+              : Effect.succeed<AgentAnswer>({ answer: null, costUsd: null, failure: messageOf(Cause.squash(cause)) }),
+          ),
+        )
+    }),
+  )
+
+const stageOf = (dir: string, name: string, files: readonly SeedFile[]): Effect.Effect<void, unknown> =>
+  Effect.forEach(files, (f) =>
+    io(() => mkdir(dirname(join(dir, name, f.path)), { recursive: true })).pipe(
+      Effect.andThen(io(() => writeFile(join(dir, name, f.path), f.text))),
+    ),
+  ).pipe(Effect.asVoid)
+
+export const realInitParts: InitParts = {
+  refusal: () => {
+    const how = interactivity(false)
+    return how.stdinIsTTY && how.stdoutIsTTY
+      ? null
+      : 'verify init asks a person to confirm what it drafted, and this is not a terminal — run it where you can answer'
+  },
+  facts: (project) =>
+    Effect.gen(function* () {
+      const chosen = yield* chooseProject(project ?? undefined, registeredProjects)
+      if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
+      const state = yield* readProjectEffect(chosen.project)
+      if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`
+      const { recipe } = yield* currentRecipeEffect(state)
+      const verify = verifyOf(recipe)
+      const run = ceilingOf(recipe).run
+      return {
+        project: chosen.project,
+        root: execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
+        recipePath: recipePath(chosen.project, stateDir()),
+        seeds: verify.seeds,
+        seedModel: verify.seedModel,
+        limits: { wallMs: parseDuration(run.wall), ...(run.usd === undefined ? {} : { usd: run.usd }) },
+      } satisfies InitFacts
+    }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`))),
+  survey: surveyOf,
+  skillText: io(() => readFile(resolve(repoRoot(), WRITE_SEED_SKILL), 'utf8')),
+  agent: readerTurn,
+  startEnvironment,
+  trySeed: (seed, draft, facts, envName, tally, abort) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        // Outside the repository, removed with the scope: the seed is tried before anything is written there.
+        const dir = yield* Effect.acquireRelease(
+          io(() => mkdtemp(join(tmpdir(), 'lingtai-init-seed-'))),
+          (d) => io(() => rm(d, { recursive: true, force: true })).pipe(Effect.ignore),
+        )
+        yield* stageOf(dir, seed.name, seed.files)
+        // A controller of the seed try's own: `verifySeed` aborts its controller on its own failures (model gone,
+        // environment dead), and that is not a person's Ctrl+C. Init's abort reaches it; its abort never reaches init's.
+        const own = new AbortController()
+        const forward = (): void => own.abort()
+        if (abort.signal.aborted) own.abort()
+        else abort.signal.addEventListener('abort', forward, { once: true })
+        yield* Effect.addFinalizer(() => Effect.sync(() => abort.signal.removeEventListener('abort', forward)))
+        const recipe: SeedParts['recipe'] = () =>
+          Effect.succeed({
+            project: facts.project,
+            root: facts.root,
+            environments: { [envName]: draft } as never,
+            seeds: dir,
+            seedModel: facts.seedModel,
+          })
+        return yield* verifySeed(
+          {
+            sentence: 'the example seed',
+            name: seed.name,
+            env: envName,
+            project: facts.project,
+            keep: false,
+            hold: false,
+            root: facts.root,
+          },
+          { log: (l) => console.log(l), err: (l) => console.error(l) },
+          { ...realSeedParts, recipe, tally, abort: own },
+        )
+      }),
+    ),
+  readRecipe: readIfThere,
+  confirm: (message) =>
+    io(() => askConfirm(message, 'a person', interactivity(false), false)).pipe(
+      Effect.catch((e) => (e instanceof PromptRefused ? Effect.succeed(false) : Effect.fail(e))),
+    ),
+  create: (path, text) =>
+    io(() => mkdir(dirname(path), { recursive: true })).pipe(
+      Effect.andThen(io(() => writeFile(path, text, { flag: 'wx' }))),
+      Effect.as(true),
+      Effect.catch((e) => (isCode(e, 'EEXIST') ? Effect.succeed(false) : Effect.fail(e))),
+    ),
+  changeRecipe: (project, input) =>
+    Effect.gen(function* () {
+      const state = yield* readProjectEffect(project)
+      const result = yield* changeRecipe(
+        project,
+        {
+          text: input.text,
+          expected: input.expected,
+          base: state?.base ?? null,
+          signedIn: signedInHere,
+          hostFacts: HOST_FOR_SAVING.hostFacts,
+        },
+        { by: `human:${userInfo().username}` },
+      )
+      return result.ok
+        ? ({ ok: true } as const)
+        : ({ ok: false, reason: result.reason, message: result.message } as const)
+    }),
+  now: () => new Date().toISOString(),
+}

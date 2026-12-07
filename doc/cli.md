@@ -373,6 +373,15 @@ Run acceptance cases in Chromium and write Allure results.
 Reads only.
 
 ```text
+lingtai verify init [--name <env>] [--project <p>]
+  Has an agent that can read the repository and nothing else draft
+  verify.environments.<env> (default web), starts the draft until every
+  ready answers (a failure goes back for a revised draft, three tries at
+  most), tries one example seed on it, and shows the draft, the tries and
+  the ports. Only your yes writes: a backup recipe.yml.<time>.bak, the
+  recipe, then the seed and the write-seed skill into the repository,
+  uncommitted and never over an existing file. A recipe that changed
+  since the draft was shown is refused. It asks, so it needs a terminal.
 lingtai verify seed "<sentence>" [--name <seed>] [--env <name>] [--keep]
   Starts a fresh recipe environment, runs the seed the sentence asks
   for, checks it took, and leaves the application running at that
@@ -438,6 +447,7 @@ lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
 ```
 
 ```sh
+lingtai verify init
 lingtai verify seed "a signed-in admin with two open orders"
 lingtai verify seed "an empty cart" --name empty-cart --env web
 lingtai verify seed new "a signed-in admin with two open orders"
