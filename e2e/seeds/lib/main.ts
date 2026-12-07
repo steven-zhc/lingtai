@@ -1,6 +1,6 @@
 // What every seed command shares: LINGTAI_HOME is checked first, and only then is the store loaded, because
 // loading it opens the log under LINGTAI_HOME (unset, it falls back to the operator's own ~/.lingtai).
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Effect } from 'effect'
 
@@ -16,6 +16,28 @@ export interface Intent {
 }
 
 export const intentDir = (home: string) => join(home, '.seeds')
+
+const attemptFile = (home: string, seed: string) => join(intentDir(home), `${seed}.last`)
+
+/** Whether the latest `make.ts` of `seed` finished: `undefined` when none was ever started. */
+export const lastAttempt = (home: string, seed: string): { done: boolean } | undefined => {
+  const file = attemptFile(home, seed)
+  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { done: boolean }) : undefined
+}
+
+/**
+ * The first thing a `make.ts` does, before it reads its flags: records that this invocation started and has not
+ * finished, so one refused at its flags still leaves `taken-if:` an unfinished latest attempt to refuse on.
+ */
+export function begin(seed: string): void {
+  const home = homeOf(process.env)
+  if (typeof home !== 'string') {
+    console.error(home.refused)
+    process.exit(2)
+  }
+  mkdirSync(intentDir(home), { recursive: true })
+  writeFileSync(attemptFile(home, seed), JSON.stringify({ done: false }))
+}
 
 const writeIntent = (home: string, intent: Intent) => {
   mkdirSync(intentDir(home), { recursive: true })
@@ -44,7 +66,10 @@ export async function main<T>(
     console.error(exit.failure.message)
     process.exit(1)
   }
-  if (asked !== undefined) writeIntent(home, { ...asked, done: true })
+  if (asked !== undefined) {
+    writeIntent(home, { ...asked, done: true })
+    writeFileSync(attemptFile(home, asked.seed), JSON.stringify({ done: true }))
+  }
   process.exit(0)
 }
 

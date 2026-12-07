@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Effect } from 'effect'
 
-import { type Intent, intentDir, main } from './main.ts'
+import { type Intent, intentDir, lastAttempt, main } from './main.ts'
 
 const intentsOf = (home: string, seed: string): Intent[] => {
   const dir = intentDir(home)
@@ -23,6 +23,10 @@ export async function taken(seed: string): Promise<never> {
       const { listPrs, readDraft, readProjectEffect } = yield* Effect.promise(() => import('@lingtai/project'))
       const intents = intentsOf(home, seed)
       if (intents.length === 0) return yield* Effect.fail(new Error(`no ${seed} command was run under ${home}`))
+      const last = lastAttempt(home, seed)
+      if (last === undefined || !last.done) {
+        return yield* Effect.fail(new Error(`the latest ${seed} command did not finish; run it again`))
+      }
       for (const i of intents) {
         if (!i.done) return yield* Effect.fail(new Error(`${seed} for ${i.project} did not finish`))
         if (!existsSync(join(home, i.project, 'recipe.yml'))) {
