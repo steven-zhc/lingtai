@@ -21,14 +21,16 @@ export interface Intent {
 
 export const intentDir = (home: string) => join(home, '.seeds')
 
-/** The project an invocation names, read loosely so even one refused at its flags is attributed to it. */
-const projectNamed = (argv: readonly string[]): string | null => {
+/** The project an invocation names, read loosely so even one refused at its flags is attributed to it. The last `--project` wins, as in `parseArgs`. */
+export const projectNamed = (argv: readonly string[]): string | null => {
+  let named: string | null = null
   for (let k = 0; k < argv.length; k++) {
     const a = argv[k]!
-    if (a === '--project') return argv[k + 1] && !argv[k + 1]!.startsWith('--') ? argv[k + 1]! : null
-    if (a.startsWith('--project=') && a.length > 10) return a.slice(10)
+    if (a === '--') break
+    if (a === '--project') named = argv[k + 1] && !argv[k + 1]!.startsWith('--') ? argv[k + 1]! : null
+    else if (a.startsWith('--project=') && a.length > 10) named = a.slice(10)
   }
-  return null
+  return named
 }
 
 let mine: { file: string; started: string } | undefined

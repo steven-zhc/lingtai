@@ -23,10 +23,8 @@ export async function taken(seed: string): Promise<never> {
       const attempts = attemptsOf(home, seed)
       const intents = latestPerProject(attempts)
       if (attempts.length === 0) return yield* Effect.fail(new Error(`no ${seed} command was run under ${home}`))
-      const unnamed = attempts.find((i) => i.project === null && !i.done)
-      if (unnamed !== undefined) {
-        return yield* Effect.fail(new Error(`a ${seed} command that named no project did not finish; run it again`))
-      }
+      // An attempt that named no project is not attributed to one; a later finished command is what clears it,
+      // and the latest attempt must be finished.
       const last = attempts[attempts.length - 1]
       if (last === undefined || !last.done) {
         return yield* Effect.fail(new Error(`the latest ${seed} command did not finish; run it again`))

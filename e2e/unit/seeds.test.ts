@@ -6,6 +6,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { argsOf, projectArgs } from '../seeds/lib/args.ts'
+import { projectNamed } from '../seeds/lib/main.ts'
 import { homeOf, prHistory, project } from '../seeds/lib/seeds.ts'
 
 const recipes: string[] = []
@@ -90,5 +91,14 @@ describe('argsOf', () => {
     expect(argsOf(['--project', 'demo', '--merged', 'x'])).toEqual({ refused: expect.stringContaining('--merged') })
     expect(argsOf(['--project', 'demo', '--closed', '0'])).toHaveProperty('refused')
     expect(argsOf(['--merged', '1'])).toEqual({ refused: expect.stringContaining('--project') })
+  })
+})
+
+describe('projectNamed', () => {
+  it('attributes an invocation to the project parseArgs would use: the last one', () => {
+    expect(projectNamed(['--project', 'alpha', '--project', 'beta', '--unknown', '1'])).toBe('beta')
+    expect(projectNamed(['--project=alpha', '--project', 'beta'])).toBe('beta')
+    expect(projectNamed(['--project', 'alpha', '--project=beta'])).toBe('beta')
+    expect(projectNamed(['--merged', '1'])).toBeNull()
   })
 })
