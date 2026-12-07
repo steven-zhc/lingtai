@@ -46,4 +46,5 @@ export const seedShellArgv = (input: {
 ]
 
 /** Where the pinned srt's CLI is, from this package. */
-export const srtCliPath = (): string => createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime/dist/cli.js')
+export const srtCliPath = (): string =>
+  createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime/dist/cli.js')

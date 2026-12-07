@@ -91,7 +91,28 @@ export interface RunningEnvironment {
   cwd: string
 }
 
-const CARRY = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'USER', 'LOGNAME'] as const
+/** The names carried from this process into every command of an environment, `setup`, `start` and a seed's shell alike. */
+export const CARRY = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'USER', 'LOGNAME'] as const
+
+/**
+ * The variables the environment's commands get: the carried names that are set, and the environment's own `env`
+ * expanded. Nothing else of `source` reaches them — no `LINGTAI_*` name and no runtime credential, whatever the
+ * conductor's process holds.
+ */
+export const variablesOf = (
+  declared: Readonly<Record<string, string>> | undefined,
+  vars: { dir: string; ports: Readonly<Record<string, number>> },
+  carry: readonly string[] = CARRY,
+  source: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string> => {
+  const env: Record<string, string> = {}
+  for (const name of carry) {
+    const value = source[name]
+    if (value) env[name] = value
+  }
+  for (const [key, value] of Object.entries(declared ?? {})) env[key] = expand(value, vars)
+  return env
+}
 
 /** The origin of an expanded `ready` URL. */
 export const baseOf = (ready: string): string | null => {
@@ -123,7 +144,8 @@ export class Tail {
   }
 }
 
-const durationMs = (text: string): number => {
+/** A duration like `120s`, `2m` or `500ms` in milliseconds; two minutes when it is none of those. */
+export const durationMs = (text: string): number => {
   const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)$/.exec(text.trim())
   if (m === null) return 120_000
   return Number(m[1]) * { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 }[m[2] as 'ms' | 's' | 'm' | 'h']
@@ -328,9 +350,7 @@ export const takePorts = (
   })
 
 /** What a group of its own did: it ran and ended, or it was refused before or just after it began, with the sentence. */
-export type Ran =
-  | { kind: 'exited'; exitCode: number | null; timedOut: boolean }
-  | { kind: 'refused'; message: string }
+export type Ran = { kind: 'exited'; exitCode: number | null; timedOut: boolean } | { kind: 'refused'; message: string }
 
 /** What `runGrouped` calls on the host, the same as `StartOptions`' own. */
 export type GroupHooks = Pick<StartOptions, 'signal' | 'onSpawning' | 'onSpawned' | 'onGroup' | 'onGroupGone'>
@@ -490,12 +510,7 @@ export const startEnvironment = (
       dir: tmp,
       ports: Object.fromEntries(Object.entries(taken).map(([name, t]) => [name, t.port])),
     }
-    const env: Record<string, string> = {}
-    for (const name of options.carry ?? CARRY) {
-      const value = process.env[name]
-      if (value) env[name] = value
-    }
-    for (const [key, value] of Object.entries(spec.env ?? {})) env[key] = expand(value, vars)
+    const env = variablesOf(spec.env, vars, options.carry ?? CARRY)
     const where = { cwd: options.cwd, env }
 
     if (spec.setup !== undefined) yield* runStep('setup', expand(spec.setup, vars), where, timeoutMs, options, tmp)

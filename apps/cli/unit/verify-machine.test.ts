@@ -412,3 +412,162 @@ describe('readOf', () => {
     expect(read.steps[1]).not.toHaveProperty('look')
   })
 })
+
+describe('a given: line is run by the loop (#1698)', () => {
+  const SEED_SCRIPT = '## Seeded\n- given: prHistory —— one merged PR\n- do: click Save\n- do: click Save\n'
+  const seedUseCases = (): UseCase[] => {
+    const r = parseScript(SEED_SCRIPT)
+    if (!r.ok) throw new Error('bad script')
+    return r.useCases
+  }
+  const files: NonNullable<MachineParts['seedFiles']> = {
+    list: () => Effect.succeed(['/seeds/prHistory']),
+    read: () => Effect.succeed('---\nname: prHistory\ndescription: PRs\n---\nPOST /seed on port {port:web}.\n'),
+  }
+  const up =
+    (ports: Record<string, { port: number; tcp: boolean }>, dir: string) =>
+    (p: MachineParts): MachineParts => ({
+      ...p,
+      startEnvironment: (() =>
+        Effect.succeed({
+          base: 'http://127.0.0.1:1',
+          dir,
+          ports,
+          processEnv: { PATH: '/bin' },
+          cwd: root,
+        })) as unknown as MachineParts['startEnvironment'],
+    })
+  const command: ModelAnswer = { answer: { done: false, command: 'echo hi', note: 'n' }, costUsd: 0.01, failure: null }
+  const done: ModelAnswer = { answer: { done: true, command: '', note: 'made' }, costUsd: 0.03, failure: null }
+
+  it('one given: and two do: lines make exactly three request.spent calls: one after every ask', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.die('never'),
+      }),
+    )
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-5-5',
+    })
+    expect(answer._tag).toBe('Read')
+    expect(seen.asked).toBe(3)
+    expect(seen.spent).toHaveLength(3)
+    // Each receipt is its own call's: none billed twice, none dropped, and all against the running use case.
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.03, 0.01, 0.01])
+    expect(new Set(seen.spent.map((s) => s.at.useCase))).toEqual(new Set(['Seeded']))
+  })
+
+  it('runs each proposed command in the seed’s directory and bills the turns that proposed them', async () => {
+    const seen = seenOf()
+    const ran: string[] = []
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [command, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () =>
+          Effect.succeed((c, o) =>
+            Effect.sync(() => {
+              ran.push(`${c} @ ${o.cwd}`)
+              return { exitCode: 0, timedOut: false }
+            }),
+          ),
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer._tag).toBe('Read')
+    expect(ran).toEqual(['echo hi @ /seeds/prHistory'])
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.01, 0.03, 0.01, 0.01])
+    const uc = (answer as { useCases: Array<{ steps: Array<{ status: string }> }> }).useCases[0]!
+    expect(uc.steps[0]!.status).toBe('passed')
+  })
+
+  it('writes seeds.log beside environment.log as it goes, with the whole output and the exit code', async () => {
+    const seen = seenOf()
+    const answers = [command, done, act, act]
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, answers, {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () =>
+          Effect.succeed((_c, o) =>
+            Effect.sync(() => {
+              o.onOutput('first\n')
+              o.onOutput('second\n')
+              return { exitCode: 0, timedOut: false }
+            }),
+          ),
+      }),
+    )
+    await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    const log = readFileSync(join(root, 'run', 'verify', '0-1', 'seeds.log'), 'utf8')
+    expect(log).toContain('=== given: prHistory one merged PR')
+    expect(log).toContain('$ echo hi')
+    expect(log).toContain('first\nsecond\n')
+    expect(log).toContain('exit code 0')
+    expect(log).toContain('done: made')
+    expect(existsSync(join(root, 'run', 'verify', '0-1', 'environment.log'))).toBe(true)
+  })
+
+  it('a /tcp port is said in seeds.log and in the given: step’s result', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false }, db: { port: 47812, tcp: true } },
+      join(root, 'env'),
+    )(
+      parts(seen, [done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.die('never'),
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    const sentence = 'every port on this machine was reachable: the environment declares a /tcp port'
+    expect(readFileSync(join(root, 'run', 'verify', '0-1', 'seeds.log'), 'utf8')).toContain(sentence)
+    const step = (answer as { useCases: Array<{ steps: Array<{ message: string | null }> }> }).useCases[0]!.steps[0]!
+    expect(step.message).toBe(sentence)
+  })
+
+  it('a host that cannot sandbox ends the run as an environment failure, and the shell is never made', async () => {
+    const seen = seenOf()
+    let made = 0
+    const machine = up(
+      {},
+      join(root, 'env'),
+    )(
+      parts(seen, [command, command], {
+        seedFiles: files,
+        sandboxHere: Effect.fail({ message: 'bubblewrap is not installed' }),
+        seedShell: () => {
+          made += 1
+          return Effect.die('never')
+        },
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer).toMatchObject({ _tag: 'EnvironmentFailed' })
+    expect((answer as { said: string }).said).toContain('bubblewrap is not installed')
+    expect(made).toBe(0)
+  })
+
+  it('without verify.seeds in the request a given: is still broken, no seed declared', async () => {
+    const seen = seenOf()
+    const answer = await run(seen, parts(seen, [act, act]), { useCases: seedUseCases() })
+    const uc = (answer as { useCases: Array<{ steps: Array<{ status: string; message: string | null }> }> })
+      .useCases[0]!
+    expect(uc.steps[0]).toMatchObject({ status: 'broken', message: 'no seed declared' })
+  })
+})

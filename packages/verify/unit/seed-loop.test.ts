@@ -6,13 +6,7 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { type ModelAnswer } from '../src/ports.ts'
-import {
-  SEED_MAX_TURNS,
-  SEED_OUTPUT_TAIL,
-  type SeedLoopDeps,
-  TCP_SENTENCE,
-  makeSeedPort,
-} from '../src/seed-loop.ts'
+import { SEED_MAX_TURNS, SEED_OUTPUT_TAIL, type SeedLoopDeps, TCP_SENTENCE, makeSeedPort } from '../src/seed-loop.ts'
 import type { Seed as SeedEntry } from '../src/seeds.ts'
 
 const seed: SeedEntry = {
@@ -191,14 +185,20 @@ describe('the bounds', () => {
   })
 
   it('a command killed at the timeout is logged as that, and the line ends at the next check', async () => {
-    const h = harness([{ command: 'sleep 1000' }, { command: 'next' }], [{ timedOut: true, exitCode: null, advance: 120_000 }])
+    const h = harness(
+      [{ command: 'sleep 1000' }, { command: 'next' }],
+      [{ timedOut: true, exitCode: null, advance: 120_000 }],
+    )
     const r = await outcome(h)
     expect((r as { failure: Error }).failure.message).toBe('the seed did not take: 2m')
     expect(h.text()).toContain('killed at the timeout')
   })
 
   it('$0.50: the call that reaches it ends the line, and its command is not run', async () => {
-    const h = harness([{ command: 'one', cost: 0.3 }, { command: 'two', cost: 0.3 }])
+    const h = harness([
+      { command: 'one', cost: 0.3 },
+      { command: 'two', cost: 0.3 },
+    ])
     const r = await outcome(h)
     expect((r as { failure: Error }).failure.message).toBe('the seed did not take: $0.50')
     expect(h.asked).toHaveLength(2)
@@ -206,7 +206,10 @@ describe('the bounds', () => {
   })
 
   it('a done on the call that crossed $0.50 is accepted: that money is already spent', async () => {
-    const h = harness([{ command: 'one', cost: 0.3 }, { done: true, cost: 0.3 }])
+    const h = harness([
+      { command: 'one', cost: 0.3 },
+      { done: true, cost: 0.3 },
+    ])
     expect((await outcome(h))._tag).toBe('Success')
   })
 
@@ -234,7 +237,11 @@ describe('the bounds', () => {
 
 describe('the bill', () => {
   it('calls spent exactly once after every ask, with the seed model and the call’s cost', async () => {
-    const h = harness([{ command: 'a', cost: 0.02 }, { command: 'b', cost: null }, { done: true, cost: 0.03 }])
+    const h = harness([
+      { command: 'a', cost: 0.02 },
+      { command: 'b', cost: null },
+      { done: true, cost: 0.03 },
+    ])
     await outcome(h)
     expect(h.asked).toHaveLength(3)
     expect(h.spent).toEqual([
@@ -260,9 +267,16 @@ describe('the seeds', () => {
   })
 
   it('a seed readSeeds refused fails with the reason', async () => {
-    const h = harness([{ done: true }], [], {}, Effect.succeed({ seeds: [], refused: [{ dir: '/s/prHistory/', reason: 'SEED.md has no frontmatter' }] }))
+    const h = harness(
+      [{ done: true }],
+      [],
+      {},
+      Effect.succeed({ seeds: [], refused: [{ dir: '/s/prHistory/', reason: 'SEED.md has no frontmatter' }] }),
+    )
     const r = await outcome(h)
-    expect((r as { failure: Error }).failure.message).toBe('the seed "prHistory" was refused: SEED.md has no frontmatter')
+    expect((r as { failure: Error }).failure.message).toBe(
+      'the seed "prHistory" was refused: SEED.md has no frontmatter',
+    )
     expect(h.asked).toEqual([])
   })
 
@@ -278,10 +292,15 @@ describe('the seeds', () => {
 
   it('reads the seeds once', async () => {
     let reads = 0
-    const h = harness([{ done: true }], [], {}, Effect.sync(() => {
-      reads += 1
-      return { seeds: [seed], refused: [] }
-    }))
+    const h = harness(
+      [{ done: true }],
+      [],
+      {},
+      Effect.sync(() => {
+        reads += 1
+        return { seeds: [seed], refused: [] }
+      }),
+    )
     await outcome(h)
     await outcome(h)
     expect(reads).toBe(1)
@@ -291,10 +310,7 @@ describe('the seeds', () => {
 describe('seeds.log', () => {
   it('holds the seed, the sentence, each command, its whole output, its exit code and the final note, in order', async () => {
     const big = 'x'.repeat(SEED_OUTPUT_TAIL * 2)
-    const h = harness(
-      [{ command: 'build' }, { done: true, note: 'it exists' }],
-      [{ output: big, exitCode: 0 }],
-    )
+    const h = harness([{ command: 'build' }, { done: true, note: 'it exists' }], [{ output: big, exitCode: 0 }])
     await outcome(h, 'prHistory', 'one merged PR on {port:web}')
     const text = h.text()
     expect(text).toContain('=== given: prHistory one merged PR on 47811')

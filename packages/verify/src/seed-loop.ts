@@ -13,8 +13,8 @@
  */
 import { Effect } from 'effect'
 
-import { type JsonSchema, type Model, type Seed, type Spent, SeedFailed } from './ports.ts'
 import { expand } from './placeholders.ts'
+import { type JsonSchema, type Model, type Seed, type Spent, SeedFailed } from './ports.ts'
 import type { RefusedSeed, Seed as SeedEntry } from './seeds.ts'
 
 export const SEED_MAX_TURNS = 20
@@ -100,7 +100,9 @@ export const seedPrompt = (
     `The state this test needs: ${expand(sentence, vars)}`,
   ]
   turns.forEach((t, i) => {
-    const exit = t.timedOut ? 'killed at the timeout' : `exit code ${t.exitCode === null ? 'none (a signal)' : t.exitCode}`
+    const exit = t.timedOut
+      ? 'killed at the timeout'
+      : `exit code ${t.exitCode === null ? 'none (a signal)' : t.exitCode}`
     const shown = t.output.length > SEED_OUTPUT_TAIL
     const body = shown ? t.output.slice(-SEED_OUTPUT_TAIL) : t.output
     parts.push(
@@ -185,11 +187,15 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         if (deps.signal.aborted) return yield* refuse('interrupted')
 
         if (answered.answer === null) {
-          return yield* didNotTake(`the model did not answer${answered.failure === null ? '' : `: ${answered.failure}`}`)
+          return yield* didNotTake(
+            `the model did not answer${answered.failure === null ? '' : `: ${answered.failure}`}`,
+          )
         }
         const answer = asAnswer(answered.answer)
         if (answer === null) {
-          return yield* didNotTake(`the model's answer was outside the schema: ${JSON.stringify(answered.answer).slice(0, 200)}`)
+          return yield* didNotTake(
+            `the model's answer was outside the schema: ${JSON.stringify(answered.answer).slice(0, 200)}`,
+          )
         }
 
         if (answer.done) {
@@ -202,7 +208,8 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
           deps.log(`done: ${answer.note}\n`)
           return { note: deps.tcp ? TCP_SENTENCE : null }
         }
-        if (answer.command.trim() === '') return yield* didNotTake('the model proposed an empty command and did not say done')
+        if (answer.command.trim() === '')
+          return yield* didNotTake('the model proposed an empty command and did not say done')
         // The money is already spent when a call crosses the bound; it ends the line only if the model is not done.
         if (usd >= SEED_MAX_USD) return yield* didNotTake(money(SEED_MAX_USD))
         if (deps.signal.aborted) return yield* refuse('interrupted')
@@ -210,18 +217,20 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         deps.log(`[turn ${turn}] $ ${answer.command}\n`)
         let output = ''
         let cut = false
-        const ran = yield* deps.shell(answer.command, {
-          cwd: seed.dir,
-          timeoutMs: Math.max(1, deadline - now()),
-          onOutput: (chunk) => {
-            deps.log(chunk)
-            output += chunk
-            if (output.length > 4 * SEED_OUTPUT_TAIL) {
-              output = output.slice(-4 * SEED_OUTPUT_TAIL)
-              cut = true
-            }
-          },
-        }).pipe(Effect.catch((e) => Effect.fail(refuse(e.message))))
+        const ran = yield* deps
+          .shell(answer.command, {
+            cwd: seed.dir,
+            timeoutMs: Math.max(1, deadline - now()),
+            onOutput: (chunk) => {
+              deps.log(chunk)
+              output += chunk
+              if (output.length > 4 * SEED_OUTPUT_TAIL) {
+                output = output.slice(-4 * SEED_OUTPUT_TAIL)
+                cut = true
+              }
+            },
+          })
+          .pipe(Effect.catch((e) => Effect.fail(refuse(e.message))))
         deps.log(
           ran.timedOut
             ? `\n[turn ${turn}] killed at the timeout\n`

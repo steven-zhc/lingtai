@@ -20,7 +20,10 @@ const inputs = (ports: Record<string, { port: number; tcp: boolean }>) => ({
 
 describe('seedShellSettings', () => {
   it('allows exactly 127.0.0.1 and localhost on each declared port, and none of the built-in hosts', () => {
-    const s = seedShellSettings(host('darwin'), inputs({ web: { port: 47811, tcp: false }, api: { port: 47812, tcp: false } }))
+    const s = seedShellSettings(
+      host('darwin'),
+      inputs({ web: { port: 47811, tcp: false }, api: { port: 47812, tcp: false } }),
+    )
     expect(s.network.allowedDomains).toEqual([
       '127.0.0.1:47811',
       'localhost:47811',

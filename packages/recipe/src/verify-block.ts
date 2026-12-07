@@ -134,10 +134,7 @@ const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =
       cases: z.string().optional(),
       example: z.string().optional(),
       seeds: z.string().optional(),
-      seedModel: z
-        .string()
-        .regex(/^\S+$/, 'seedModel: a model id has no whitespace and is not empty')
-        .optional(),
+      seedModel: z.string().regex(/^\S+$/, 'seedModel: a model id has no whitespace and is not empty').optional(),
       environments: z.record(z.string(), environment).optional(),
     })
     .superRefine((block, ctx) => {
