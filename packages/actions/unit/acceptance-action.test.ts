@@ -76,7 +76,6 @@ function build(
     brief,
     cases: 'e2e/cases/{{issue}}.md',
     example: () => Effect.succeed('## an example\ndo: open /\n'),
-    seeds: [{ name: 'web', seed: 'e2e/seed.ts' }],
   })
   return { action, kept }
 }
@@ -159,7 +158,7 @@ describe('the acceptance action', () => {
     expect(runtime.seen).toHaveLength(1)
     expect(runtime.seen[0]!.prompt).toContain('the ticket body, in full')
     expect(runtime.seen[0]!.prompt).toContain('## an example')
-    expect(runtime.seen[0]!.prompt).toContain('e2e/seed.ts')
+    expect(runtime.seen[0]!.prompt).toContain('Use no `given:` lines')
   })
 
   it('takes one whole-answer code fence off before parsing', async () => {

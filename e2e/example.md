@@ -4,12 +4,13 @@ A script is a list of use cases. Each use case is a heading and its lines, run i
 started by the `web` environment (`doc/reference.md`, *where a script runs*).
 
     ## UC1: <what a person does and sees>
-    - given: <seed name> <json>
+    - given: <seed> —— <one sentence: the state this case needs>
     - do: open /p/demo/pr
     - check: <something read off the page> = "<value>"
     - look: <something only an eye can judge>
 
-- `given:` names a seed and its arguments; the seed runs before the page is opened.
+- `given:` names a seed, a directory under `verify.seeds`, and says in a sentence the state this case needs; the
+  seed runs before the page is opened.
 - `do:` acts on the page. `check:` reads a value off it. `look:` is judged by eye.
 
 ## Seeds
@@ -17,9 +18,9 @@ started by the `web` environment (`doc/reference.md`, *where a script runs*).
 Each seed makes a history through the functions the conductor calls, never by appending events. Seeds are not
 idempotent: give each use case its own project.
 
-- `project` — `{ "project": "<name>" }`: a registered team project with no PRs.
-- `prHistory` — `{ "project": "<name>", "merged": [1], "closed": [2] }`: PRs that ended, numbered as given,
-  each opened on the host first. A closed PR's tickets are back in the draft.
+- `project` — a registered team project with no PRs.
+- `prHistory` — PRs that ended, numbered as the sentence says, each opened on the host first. A closed PR's
+  tickets are back in the draft.
 
 ## What a seed does not give
 

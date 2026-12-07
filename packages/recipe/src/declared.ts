@@ -17,6 +17,7 @@ import {
   refuseOnMeaning,
   retiredLimits,
   retiredTier,
+  retiredEnvironmentSeed,
   retiredVerifyScripts,
   unknownKeys,
 } from './resolve.ts'
@@ -93,7 +94,12 @@ export function checkDeclared(text: string, where: string): void {
 
   const unknown = unknownKeys(applied)
   if (unknown.length > 0) throw new RecipeInvalidError(ref, unknown, where)
-  const retired = [...retiredTier(applied), ...retiredLimits(applied), ...retiredVerifyScripts(applied)]
+  const retired = [
+    ...retiredTier(applied),
+    ...retiredLimits(applied),
+    ...retiredVerifyScripts(applied),
+    ...retiredEnvironmentSeed(applied),
+  ]
   if (retired.length > 0) throw new RecipeInvalidError(ref, retired, where)
 
   const parsed = Recipe.safeParse({ ...applied, runtime: probe })

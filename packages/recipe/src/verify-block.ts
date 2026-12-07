@@ -7,7 +7,7 @@
  * either; `verifyOf` in `settings.ts` applies them. Only `workdir` and `timeout` default, inside an environment
  * somebody wrote.
  *
- * **The schema holds only what the text alone decides.** Whether `seed` is executable is a run-time question.
+ * **The schema holds only what the text alone decides.**
  */
 import { PREFIX } from '@lingtai/env'
 import { PORT_NAME, parsePortValue, placeholderRefusals } from '@lingtai/verify/placeholders'
@@ -18,6 +18,8 @@ import { THE_PLACEHOLDER, positiveDuration, whyThePathEscapes } from './path-rul
 /** Where the cases and the example live when the block does not say. */
 export const DEFAULT_CASES = 'e2e/cases/{{issue}}.md'
 export const DEFAULT_EXAMPLE = 'e2e/example.md'
+/** Where the seed directories live when the block does not say (0132 §1, §12). */
+export const DEFAULT_SEEDS = 'e2e/seeds'
 
 /** A variable of Lingtai's own named inside a value: `$LINGTAI_X` or `${LINGTAI_X}`. */
 const namesOneOfOurs = (value: string): string | null => {
@@ -41,7 +43,6 @@ const environmentOf = (placeholders: boolean) =>
       ports: z.record(z.string(), z.union([z.number().int(), z.string()])).optional(),
       ready: z.union([z.string(), z.array(z.string()).min(1)]),
       open: z.string().optional(),
-      seed: z.string().optional(),
       run: z.string(),
       timeout: z.string().default('120s'),
     })
@@ -62,7 +63,7 @@ const environmentOf = (placeholders: boolean) =>
           message: `run: ${environment.run} is not built — only \`ai\` until 0.18`,
         })
       }
-      for (const field of ['workdir', 'seed'] as const) {
+      for (const field of ['workdir'] as const) {
         const value = environment[field]
         if (value === undefined) continue
         const why = whyThePathEscapes(value)
@@ -129,6 +130,7 @@ const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =
     .strictObject({
       cases: z.string().optional(),
       example: z.string().optional(),
+      seeds: z.string().optional(),
       environments: z.record(z.string(), environment).optional(),
     })
     .superRefine((block, ctx) => {
@@ -154,6 +156,12 @@ const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =
           })
         }
       }
+      if (block.seeds !== undefined) {
+        const why = whyThePathEscapes(block.seeds)
+        if (why !== null) {
+          ctx.addIssue({ code: 'custom', path: ['seeds'], message: `seeds: "${block.seeds}" is refused — ${why}` })
+        }
+      }
     })
 
 export const VerifyBlock = blockOf(Environment)
@@ -172,13 +180,34 @@ export const RETIRED_DEFAULT_SCRIPTS = 'e2e/tickets/{{issue}}.md'
  * a recipe edited mid-attempt does not move it). **The one place the old key `scripts` is read**, and only out
  * of an event already in the log: `cases`, else `scripts`, else `fallback` — the default the event itself ran
  * under (`casesPath` on it, or `RETIRED_DEFAULT_SCRIPTS` where it has none), never today's. `rest` is the block
- * without `scripts`, for `VerifyBlock` (which is strict and would refuse it).
+ * without `scripts` and each environment's `seed`, for `VerifyBlock` (which is strict and would refuse it).
  */
 export function casesPathOfRecorded(raw: unknown, fallback: string = DEFAULT_CASES): { path: string; rest: unknown } {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { path: fallback, rest: raw }
   const { scripts, ...rest } = raw as Record<string, unknown>
   const cases = rest['cases']
-  if (typeof cases === 'string') return { path: cases, rest }
-  if (typeof scripts === 'string') return { path: scripts, rest }
-  return { path: fallback, rest }
+  const recorded = withoutRecordedSeed(rest)
+  if (typeof cases === 'string') return { path: cases, rest: recorded }
+  if (typeof scripts === 'string') return { path: scripts, rest: recorded }
+  return { path: fallback, rest: recorded }
+}
+
+/**
+ * The block as a recorded `StepsResolved` holds it, with `seed` removed from each environment: an attempt begun
+ * before `seed:` was retired recorded one, and the strict schema would refuse it and turn the attempt unreadable
+ * mid-flight (0132 §12). Like `casesPathOfRecorded`, the only place the old key is read.
+ */
+export function withoutRecordedSeed(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw
+  const block = raw as Record<string, unknown>
+  const environments = block['environments']
+  if (typeof environments !== 'object' || environments === null || Array.isArray(environments)) return raw
+  const stripped: Record<string, unknown> = {}
+  for (const [name, environment] of Object.entries(environments)) {
+    if (typeof environment === 'object' && environment !== null && !Array.isArray(environment)) {
+      const { seed: _seed, ...rest } = environment as Record<string, unknown>
+      stripped[name] = rest
+    } else stripped[name] = environment
+  }
+  return { ...block, environments: stripped }
 }

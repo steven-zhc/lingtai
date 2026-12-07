@@ -234,7 +234,6 @@ const EVERY_DEP: ActionDeps = {
     brief: null,
     cases: 'e2e/cases/{{issue}}.md',
     example: async () => null,
-    seeds: [],
   },
   fileBrief: { read: async () => ({ document: 'the shape' }) },
   // The eleventh, and `implement`'s own: a `run:` there commits through this

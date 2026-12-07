@@ -6,3 +6,5 @@ export type { LookOutcome, ResultWriter, StepOutcome, StepStatus, UseCaseOutcome
 export { runScript, exitCodeOf, compare, stepName, ACT_SCHEMA, EXTRACT_SCHEMA, JUDGE_SCHEMA } from './run.ts'
 export type { RunDeps, RunEnd, RunSummary } from './run.ts'
 export { toAllure, prepareResultsDir, fsResultWriter, fsStash } from './allure.ts'
+export { SEED_NAME, SeedFiles, SeedFilesError, parseSeedMd, readSeeds } from './seeds.ts'
+export type { RefusedSeed } from './seeds.ts'

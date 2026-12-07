@@ -74,6 +74,7 @@ describe('the verify block', () => {
     expect(verifyOf(bare.recipe)).toEqual({
       cases: 'e2e/cases/{{issue}}.md',
       example: 'e2e/example.md',
+      seeds: 'e2e/seeds',
       environments: {},
     })
     expect(verifyOf(r.recipe).cases).toBe('e2e/cases/{{issue}}.md')
@@ -103,9 +104,9 @@ describe('the verify block', () => {
     expect(await refusal(withVerify('  cases: e2e/one.md\n'))).toContain('has no {{issue}}')
   })
 
-  describe.each(['cases', 'example', 'workdir', 'seed'])('the %s path', (field) => {
+  describe.each(['cases', 'example', 'seeds', 'workdir'])('the %s path', (field) => {
     const block = (path: string): string => {
-      if (field === 'cases' || field === 'example') return `  ${field}: ${JSON.stringify(path)}\n`
+      if (field === 'cases' || field === 'example' || field === 'seeds') return `  ${field}: ${JSON.stringify(path)}\n`
       return environments().replace('      run: ai', `      run: ai\n      ${field}: ${JSON.stringify(path)}`)
     }
     const text = (path: string): string => withVerify(block(path.replace('X', '{{issue}}')))
@@ -182,6 +183,21 @@ describe('ports, ready, open and the placeholders (#1695)', () => {
   it('refuses {tmp} in a list ready, naming ready', async () => {
     expect(await refusal(withEnv('      ready:\n        - "http://x/{tmp}"'))).toContain('{tmp} is retired')
   })
+  it('verify.seeds resolves without a default in the block, and the accessor says e2e/seeds', async () => {
+    const r = await resolve(withVerify('  seeds: e2e/data\n'))
+    expect(r.recipe.verify?.seeds).toBe('e2e/data')
+    expect(verifyOf(r.recipe).seeds).toBe('e2e/data')
+    expect((await resolve(withVerify(environments()))).recipe.verify?.seeds).toBeUndefined()
+    expect(verifyOf((await resolve(withVerify(environments()))).recipe).seeds).toBe('e2e/seeds')
+  })
+  it('refuses seed: in an environment by name, pointing at verify.seeds and SEED.md', async () => {
+    const said = await refusal(
+      withVerify(environments().replace('      run: ai', '      run: ai\n      seed: e2e/env/seed/index.ts')),
+    )
+    expect(said).toContain('verify.environments.web.seed')
+    expect(said).toContain('verify.seeds')
+    expect(said).toContain('SEED.md')
+  })
   it('RecordedVerifyBlock reads what VerifyBlock refuses, so an attempt begun before stays readable', () => {
     const old = {
       environments: {
@@ -201,6 +217,17 @@ describe('the retired verify.scripts', () => {
 })
 
 describe('casesPathOfRecorded', () => {
+  it('strips an environment seed, so an attempt recorded with one stays readable', () => {
+    const recorded = {
+      environments: {
+        web: { 'runs-on': 'local', start: 's', ready: 'http://x/', run: 'ai', seed: 'e2e/env/seed/index.ts' },
+      },
+    }
+    expect(VerifyBlock.safeParse(recorded).success).toBe(false)
+    expect(RecordedVerifyBlock.safeParse(recorded).success).toBe(false)
+    expect(RecordedVerifyBlock.safeParse(casesPathOfRecorded(recorded).rest).success).toBe(true)
+  })
+
   it('reads cases, then scripts, off a recorded block, and leaves a block VerifyBlock accepts', () => {
     expect(casesPathOfRecorded({ cases: 'a/{{issue}}.md' }).path).toBe('a/{{issue}}.md')
     const old = casesPathOfRecorded({ scripts: 'b/{{issue}}.md', example: 'x.md' })

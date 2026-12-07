@@ -44,11 +44,10 @@ import { launchBrowser } from '@lingtai/verify/playwright'
 import { Cause, Effect } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
-import { commandSeed, runtimeModel } from './verify.ts'
+import { runtimeModel } from './verify.ts'
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const asError = (e: unknown): Error => new Error(messageOf(e))
-const quoted = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`
 
 /** The first of `<round>-1`, `<round>-2`, … that this call made: the exclusive `mkdir` is the claim (design 1648 §6). */
 const claimDir = (runDir: string, round: number): Effect.Effect<string, Error> =>
@@ -331,29 +330,6 @@ export const makeVerifyMachine =
         const summary = yield* parts.runScript(request.useCases, {
           browser,
           model: watched,
-          ...(environment.seed === null
-            ? {}
-            : {
-                // The seed is a detached group of its own, and a restart can find only what is written down.
-                seed: commandSeed(
-                  quoted(environment.seed),
-                  { cwd: environment.cwd, env: environment.processEnv },
-                  {
-                    tmp: environment.dir,
-                    ...(parts.startedOf === undefined ? {} : { startedOf: parts.startedOf }),
-                    onSpawning: (spawning) => recordPending(groups, spawning),
-                    onSpawned: (step) => {
-                      try {
-                        forgetPending(groups, step)
-                      } catch {
-                        // A pending record left beside a recorded group is read by `reconcile` as the group's own.
-                      }
-                    },
-                    onGroup: (group) => recordGroup(groups, group),
-                    onGroupGone: (pgid) => forgetGroup(groups, pgid),
-                  },
-                ),
-              }),
           spent: (r) => {
             if (unmade > 0) {
               unmade -= 1

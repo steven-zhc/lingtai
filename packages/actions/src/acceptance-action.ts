@@ -63,8 +63,6 @@ export interface AcceptancePortDeps {
    * after the deps are built. Unknown (`null`) is `spec`.
    */
   readonly brief: boolean | null
-  /** Each `verify.environments` entry's `seed` path. */
-  seeds: readonly { readonly name: string; readonly seed: string | null }[]
 }
 
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
@@ -74,7 +72,6 @@ export interface AcceptanceActionDeps {
   cases: string
   example(): Promise<string | null>
   readonly brief: boolean | null
-  seeds: AcceptancePortDeps['seeds']
 }
 
 /** Lifts promise deps; a rejection is a defect, as for every other kind. */
@@ -86,7 +83,6 @@ export const acceptancePortDepsFrom = (deps: AcceptanceActionDeps): AcceptancePo
   get brief() {
     return deps.brief
   },
-  seeds: deps.seeds,
 })
 
 export interface AcceptanceActionSpec {
@@ -97,14 +93,7 @@ export interface AcceptanceActionSpec {
 
 const BODY_SLOT = '\u0000body\u0000'
 
-function acceptanceText(
-  issue: ReviewIssue,
-  example: string | null,
-  seeds: AcceptancePortDeps['seeds'],
-  path: string,
-  brief: boolean,
-): string {
-  const seedLines = seeds.filter((s) => s.seed !== null).map((s) => `- \`${s.seed}\` (the \`${s.name}\` environment)`)
+function acceptanceText(issue: ReviewIssue, example: string | null, path: string, brief: boolean): string {
   return `You are writing the acceptance cases for a change nobody has written yet. The cases are what a person
 reads to decide whether the change does what the ticket says, and what a model then follows in a browser once the
 change is built. You have the ticket and the worktree as it stands now, which is the base and not the change.
@@ -128,11 +117,7 @@ ${
 One use case for each thing the ticket's "Use cases" section describes, or, where it has none, for each thing its
 "Done when" says a person can see. The cases are read at \`${path}\`.
 
-${
-  seedLines.length === 0
-    ? 'The recipe declares no seed. Use no `given:` lines.'
-    : `A \`given:\` line names a function the project's seed exports. Read these files for the names it has, and use only those:\n\n${seedLines.join('\n')}`
-}
+The recipe declares no seed. Use no \`given:\` lines.
 
 Read the application's routes from the repository for the \`do: open /path\` lines, and use only routes that exist.
 **Derive each expected value from the ticket**, never from an implementation: nothing has been written, so there is
@@ -270,7 +255,7 @@ export function makeAcceptanceAction(
 
         const example = yield* deps.example()
         const brief = deps.brief === true
-        const text = (i: ReviewIssue) => acceptanceText(i, example, deps.seeds, path, brief)
+        const text = (i: ReviewIssue) => acceptanceText(i, example, path, brief)
         const draftId = rerunId(`${context.runId}:design:${spec.name}`, context)
         context.log?.note('design', `${draftId} · writing the cases for #${issue.ref}`)
 

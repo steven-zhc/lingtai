@@ -43,7 +43,7 @@ const fakePort =
           }),
       )
       if (fail !== undefined) return yield* Effect.fail(fail)
-      return { base: 'http://127.0.0.1:4100', seed: null }
+      return { base: 'http://127.0.0.1:4100' }
     })
 
 describe('the flags', () => {
@@ -57,10 +57,13 @@ describe('the flags', () => {
     expect(await Effect.runPromise(verifyRun(options({ base: 'http://x' }), w))).toBe(2)
     expect(out.join('\n')).toContain('give one')
   })
-  it('refuses --seed with --env', async () => {
+  it('refuses --seed, naming verify.seeds and SEED.md, with or without --env', async () => {
     const { out, w } = world()
     expect(await Effect.runPromise(verifyRun(options({ seed: './seed' }), w, fakePort([])))).toBe(2)
-    expect(out.join('\n')).toContain('brings its own seed')
+    expect(await Effect.runPromise(verifyRun(options({ seed: './seed', base: 'http://x' }), w))).toBe(2)
+    expect(out.join('\n')).toContain('--seed is gone')
+    expect(out.join('\n')).toContain('verify.seeds')
+    expect(out.join('\n')).toContain('SEED.md')
   })
   it('refuses --keep and --project without --env', async () => {
     const { w } = world()
@@ -95,7 +98,7 @@ describe('an environment is stopped on every exit', () => {
         }),
       ),
     )
-    expect(got).toEqual({ base: 'http://127.0.0.1:4100', seed: null })
+    expect(got).toEqual({ base: 'http://127.0.0.1:4100' })
     expect(events).toEqual(['start', 'stop'])
   })
 

@@ -1,0 +1,116 @@
+/**
+ * The seeds of ADR 0132 §12: each directory under `verify.seeds` holds a `SEED.md` whose frontmatter says what
+ * the seed is (`name`, `description`, `params`) and whose body says how to make the state. This is the reader.
+ *
+ * `parseSeedMd` is pure. `readSeeds` lists the directory behind the `SeedFiles` port, so its tests need no
+ * filesystem (0060 §1). A refused seed is reported with its reason and left out of `seeds`; the list is never
+ * taken as empty because one read failed.
+ */
+import { Context, Data, Effect } from 'effect'
+import { parse } from 'yaml'
+
+import { SEED_NAME } from './seed-name.ts'
+
+export { SEED_NAME }
+
+export type Seed = {
+  name: string
+  description: string
+  /** A param's name to the free text that says what it is; for the agent to read, never validated. */
+  params: Record<string, string>
+  body: string
+  dir: string
+}
+
+export type RefusedSeed = { dir: string; reason: string }
+
+export type SeedMd = Seed | RefusedSeed
+
+/** Where a seed's directory is listed and read from: a failed call is a refusal of that seed or of the list. */
+export class SeedFilesError extends Data.TaggedError('SeedFilesError')<{ readonly message: string }> {}
+
+export class SeedFiles extends Context.Service<
+  SeedFiles,
+  {
+    /** The subdirectories of `dir` (full paths); `null` when `dir` does not exist. */
+    readonly list: (dir: string) => Effect.Effect<readonly string[] | null, SeedFilesError>
+    /** The text of `file`, or `null` when it is absent. */
+    readonly read: (file: string) => Effect.Effect<string | null, SeedFilesError>
+  }
+>()('@lingtai/verify/SeedFiles') {}
+
+const baseName = (dir: string): string => dir.replace(/\/+$/, '').split('/').pop() ?? ''
+
+const FRONTMATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n([\s\S]*))?$/
+
+/** One `SEED.md`, read: the seed, or why not. `dir` is the seed's directory. */
+export function parseSeedMd(dir: string, text: string): SeedMd {
+  const refuse = (reason: string): RefusedSeed => ({ dir, reason })
+  const fenced = FRONTMATTER.exec(text.replace(/^﻿/, ''))
+  if (!fenced) return refuse('SEED.md has no frontmatter: it opens with a --- line, and a second --- closes it')
+  let front: unknown
+  try {
+    front = parse(fenced[1]!)
+  } catch (e) {
+    return refuse(`the frontmatter is not valid YAML: ${(e as Error).message}`)
+  }
+  if (typeof front !== 'object' || front === null || Array.isArray(front)) {
+    return refuse('the frontmatter is not a map of name, description and params')
+  }
+  const map = front as Record<string, unknown>
+  const name = map['name']
+  if (typeof name !== 'string' || name.trim() === '') return refuse('the frontmatter has no name')
+  const description = map['description']
+  if (typeof description !== 'string' || description.trim() === '') {
+    return refuse('the frontmatter has no description')
+  }
+  const directory = baseName(dir)
+  if (name !== directory) return refuse(`name "${name}" is not the directory's name "${directory}"`)
+  if (!SEED_NAME.test(name)) {
+    return refuse(`name "${name}" is not a seed name: letters, digits, "_" and "-", starting with a letter or digit`)
+  }
+  const params: Record<string, string> = {}
+  const declared = map['params']
+  if (declared !== undefined && declared !== null) {
+    if (typeof declared !== 'object' || Array.isArray(declared)) {
+      return refuse('params is not a map from a param name to what it is')
+    }
+    for (const [key, value] of Object.entries(declared)) {
+      if (typeof value === 'object' && value !== null) {
+        return refuse(`params.${key} is a ${Array.isArray(value) ? 'list' : 'map'}: write it as one line of text`)
+      }
+      params[key] = String(value)
+    }
+  }
+  return { name, description, params, body: fenced[2] ?? '', dir }
+}
+
+/**
+ * Every seed under `root`, and every refused one. A missing `root` is no seeds; a directory with no `SEED.md` is
+ * a helper folder and is skipped without a word. A `list` of `root` that fails fails the read — an empty answer
+ * there would be the list taken as empty.
+ */
+export const readSeeds = (
+  root: string,
+): Effect.Effect<{ seeds: Seed[]; refused: RefusedSeed[] }, SeedFilesError, SeedFiles> =>
+  Effect.gen(function* () {
+    const files = yield* SeedFiles
+    const dirs = yield* files.list(root)
+    const seeds: Seed[] = []
+    const refused: RefusedSeed[] = []
+    for (const dir of [...(dirs ?? [])].sort()) {
+      const read = yield* files.read(`${dir.replace(/\/+$/, '')}/SEED.md`).pipe(
+        Effect.map((text) => ({ text })),
+        Effect.catch((e) => Effect.succeed({ failed: e.message })),
+      )
+      if ('failed' in read) {
+        refused.push({ dir, reason: `SEED.md could not be read: ${read.failed}` })
+        continue
+      }
+      if (read.text === null) continue
+      const parsed = parseSeedMd(dir, read.text)
+      if ('reason' in parsed) refused.push(parsed)
+      else seeds.push(parsed)
+    }
+    return { seeds, refused }
+  })

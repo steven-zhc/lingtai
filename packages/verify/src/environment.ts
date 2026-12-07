@@ -16,7 +16,7 @@ import { lookup } from 'node:dns/promises'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, isIPv6 } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 
 import { Data, Effect, type Scope } from 'effect'
 
@@ -42,7 +42,6 @@ export interface EnvironmentSpec {
   ready: string | readonly string[]
   /** Where the browser starts. When absent, the origin of the first `ready`. */
   open?: string | undefined
-  seed?: string | undefined
   /** A duration like `120s`, `2m` or `500ms`. */
   timeout: string
 }
@@ -50,7 +49,7 @@ export interface EnvironmentSpec {
 export interface StartOptions {
   /** Where the commands run: the checkout's top level, joined with the environment's `workdir`. */
   cwd: string
-  /** The checkout's top level, which `seed` is a path in. */
+  /** The checkout's top level. */
   root: string
   /** Keep `{run:dir}` instead of removing it at stop. */
   keep?: boolean
@@ -83,13 +82,11 @@ export interface StartOptions {
 export interface RunningEnvironment {
   /** `open` when given, else the origin of the first expanded `ready` URL. */
   base: string
-  /** The absolute path of the seed entry, or null. */
-  seed: string | null
   /** `{run:dir}`. */
   dir: string
   /** The port each name got, and whether it is not HTTP. */
   ports: Record<string, { port: number; tcp: boolean }>
-  /** The environment the commands ran with, for the seed. */
+  /** The environment the commands ran with. */
   processEnv: Record<string, string>
   cwd: string
 }
@@ -660,7 +657,6 @@ export const startEnvironment = (
     handedOver = true
     return {
       base,
-      seed: spec.seed === undefined ? null : resolve(options.root, spec.seed),
       dir: tmp,
       ports: taken,
       processEnv: env,
