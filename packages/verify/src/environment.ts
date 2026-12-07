@@ -35,6 +35,10 @@ export class EnvironmentFailed extends Data.TaggedError('EnvironmentFailed')<{
 export interface EnvironmentSpec {
   env?: Record<string, string> | undefined
   setup?: string | undefined
+  /** Run before every case but the first: returns the data to what `setup` left, without restarting `start`. */
+  reset?: string | undefined
+  /** Run once when the environment stops, after `start` is stopped and on a failure too; a failure of it is only logged. */
+  clean?: string | undefined
   /** Each name's port: `free`, a number, or either marked `/tcp` (`./placeholders.ts`). */
   ports?: Record<string, number | string> | undefined
   start: string
@@ -89,6 +93,8 @@ export interface RunningEnvironment {
   /** The environment the commands ran with. */
   processEnv: Record<string, string>
   cwd: string
+  /** The spec's `reset` as a step, or null when it declares none. It is recorded like `setup` is. */
+  reset: Effect.Effect<void, EnvironmentFailed> | null
 }
 
 /**
@@ -521,6 +527,19 @@ export const startEnvironment = (
     const env = variablesOf(spec.env, vars, options.carry ?? CARRY)
     const where = { cwd: options.cwd, env }
 
+    // Registered after `{run:dir}` and before `setup`, so that on close it runs after `start` is stopped, while
+    // `{run:dir}` still exists, and when `setup`, `start` or `ready` failed partway. It runs without the run's
+    // signal: an interruption has already aborted it, and `clean` is owed to what lies outside `{run:dir}`.
+    if (spec.clean !== undefined) {
+      const clean = spec.clean
+      yield* Effect.addFinalizer(() => {
+        const { signal: _signal, ...unsignalled } = options
+        return runStep('clean', expand(clean, vars), where, timeoutMs, unsignalled, tmp).pipe(
+          Effect.catch((e) => Effect.sync(() => note(`clean failed: ${e.message}`))),
+        )
+      })
+    }
+
     if (spec.setup !== undefined) yield* runStep('setup', expand(spec.setup, vars), where, timeoutMs, options, tmp)
 
     const readies = (typeof spec.ready === 'string' ? [spec.ready] : [...spec.ready]).map((url) => expand(url, vars))
@@ -545,6 +564,8 @@ export const startEnvironment = (
     const startTail = new Tail()
     let exit: { code: number | null; error?: string } | null = null
     let handedOver = false
+    // Set before `start` is stopped on purpose: a stop between two cases is not the application dying.
+    let stopping = false
     const exitFailure = (ended: { code: number | null; error?: string }, where: string): EnvironmentFailed =>
       new EnvironmentFailed({
         step: 'start',
@@ -600,19 +621,20 @@ export const startEnvironment = (
           startTail.push(`${e.message}\n`)
           if (exit !== null) return
           exit = { code: null, error: e.message }
-          if (handedOver) options.onExit?.(exitFailure(exit, 'while the run was using it'))
+          if (handedOver && !stopping) options.onExit?.(exitFailure(exit, 'while the run was using it'))
         })
         // `exit`, not `close`: a descendant holding stdout or stderr open delays `close` past the process's end.
         c.once('exit', (code) => {
           if (exit !== null) return
           exit = { code }
-          if (handedOver) options.onExit?.(exitFailure(exit, 'while the run was using it'))
+          if (handedOver && !stopping) options.onExit?.(exitFailure(exit, 'while the run was using it'))
         })
         return c
       }),
       (c) => {
         const pgid = c.pid
         if (pgid === undefined) return Effect.void
+        stopping = true
         return stopGroup(pgid, Object.values(vars.ports), note).pipe(
           Effect.ensuring(Effect.sync(() => options.onGroupGone?.(pgid))),
         )
@@ -714,5 +736,7 @@ export const startEnvironment = (
       ports: taken,
       processEnv: env,
       cwd: where.cwd,
+      reset:
+        spec.reset === undefined ? null : runStep('reset', expand(spec.reset, vars), where, timeoutMs, options, tmp),
     }
   })
