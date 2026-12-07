@@ -10,7 +10,7 @@
  *     apps/           the skill `verify seed new` briefs its agent with (#1705), where `repoRoot()` finds it
  *
  * So `dist/` minus `lingtai.cjs` and `package.json` is what an installer unpacks
- * into `versions/<v>/`, and the binary finds all three resource directories
+ * into `versions/<v>/`, and the binary finds all four resource directories
  * beside itself.
  *
  * **SEA copies the Node that runs this**, so a binary is built on the platform

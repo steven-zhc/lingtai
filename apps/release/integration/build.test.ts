@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { probeSeaBuild } from '../../cli/src/sea-build.ts'
 import { platformName } from '../../cli/src/version.ts'
+import { WRITE_SEED_SKILL } from '../../cli/src/write-seed-skill.ts'
 import { buildBinary } from '../src/binary.ts'
 import { buildRelease, layout, nativeFiles } from '../src/build.ts'
 
@@ -80,11 +81,20 @@ afterAll(() => {
 
 describe('pnpm build', () => {
   it('writes the CLI and everything a pass reads beside it', () => {
-    expect(readdirSync(first).sort()).toEqual(['board', 'lingtai.cjs', 'package.json', 'packages', 'prompts', 'vendor'])
+    expect(readdirSync(first).sort()).toEqual([
+      'apps',
+      'board',
+      'lingtai.cjs',
+      'package.json',
+      'packages',
+      'prompts',
+      'vendor',
+    ])
     expect(existsSync(join(first, 'board', 'apps', 'board', 'server.js'))).toBe(true)
     const hook = join(first, 'packages', 'hook', 'bin', 'lingtai-hook')
     expect(existsSync(hook)).toBe(true)
     expect(spawnSync(hook, [], { encoding: 'utf8' }).status).toBe(2)
+    expect(existsSync(join(first, WRITE_SEED_SKILL))).toBe(true)
     expect(existsSync(join(first, 'prompts', 'ticket.md'))).toBe(true)
     expect(readFileSync(join(first, 'board', 'prompts', 'ticket.md'))).toEqual(
       readFileSync(join(first, 'prompts', 'ticket.md')),
