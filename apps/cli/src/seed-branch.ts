@@ -1,0 +1,870 @@
+/**
+ * `lingtai verify seed new "<sentence>"`, `seed merge <name>` and `seed drop <name>` (#1705, ADR 0132 §13): an agent
+ * writes a seed on a branch `seed/<name>`, in a worktree of Lingtai's own cut from the project's mirror, and a person
+ * lands it or drops it. Neither touches the person's checkout.
+ *
+ * Like `verify seed` these are not passes: no conductor lock, no event, no `RunSpent`, no ceiling check. What is spent is
+ * printed at the end.
+ *
+ * **The agent does not run `verify seed`; `seed new` does, between the agent's rounds.** The agent runs inside srt and
+ * `verify seed` starts srt again for every seed command (ADR 0127 §1: srt is the only boundary and cannot nest), so an
+ * agent that called it would fail on the sandbox rather than on the seed. Each round is a new run, briefed with the
+ * last verdict, as `pr-resolve.ts` briefs its rounds.
+ *
+ * Everything outside the process is reached through `SeedBranchParts`, so the tests run on fakes for git, the runtime
+ * and `verifySeed`, as `SeedParts` does for `verifySeed`.
+ */
+import { Effect, Scope } from 'effect'
+
+import { type Spend, spendLine } from './verify.ts'
+
+/** What git said: `code` 0 is success. Only a failure to run git at all is an error. */
+export interface GitAnswer {
+  code: number
+  stdout: string
+  stderr: string
+}
+
+export interface GitWhere {
+  /** A directory; absent is the project's mirror. */
+  cwd?: string
+  /** Reaches the remote, so the project's token is given. */
+  remote?: boolean
+  /** Writes to the mirror's own metadata, so it holds the mirror's write lock. */
+  write?: boolean
+}
+
+export interface SeedFacts {
+  project: string
+  /** `verify.seeds`, relative to the checkout. */
+  seeds: string
+  /** The branch the seed is cut from and lands on: `branch.personal` in team mode, `branch.main` in solo. */
+  target: string
+  /** `runtime.limits.run`. */
+  limits: { wallMs: number; turns?: number; usd?: number }
+  runtime: string
+  /** Where a worktree of this project with this id lives. */
+  worktreeOf: (id: string) => string
+  /** The directory that holds them. */
+  worktreesDir: string
+}
+
+export interface AgentRequest {
+  runId: string
+  cwd: string
+  prompt: string
+  limits: { wallMs: number; turns?: number; usd?: number }
+  signal: AbortSignal
+}
+
+export interface AgentOutcome {
+  turns: number
+  durationMs: number
+  costUsd: number | null
+  failure: { kind: string; detail: string } | null
+}
+
+export interface TryRequest {
+  name: string
+  sentence: string
+  env: string | null
+  /** The seed worktree: the seeds and the environment's `workdir` come from here. */
+  root: string
+  abort: AbortController
+  /** What is left of the command's one bound: the try stops when either is spent. */
+  limits: { wallMs: number; usd?: number }
+  tally: (model: string, costUsd: number | null, ms: number) => void
+}
+
+export interface TryResult {
+  /** `verifySeed`'s own code: 0 took, 1 did not take, 2 could not be tried, 130 interrupted. */
+  code: number
+  /** What it printed, in order. */
+  lines: string[]
+  /** The path of `seeds.log`, when one was written. */
+  seedsLog: string | null
+  /** Set when the try was stopped because the bound it was given ran out, not because of Ctrl+C. */
+  exhausted?: 'time' | 'budget'
+}
+
+/** Everything a command reaches for outside itself, once the project is known. */
+export interface SeedSession {
+  facts: SeedFacts
+  /** The text of the `write-seed` skill. A file that cannot be read is an error, never an empty string. */
+  skill: Effect.Effect<string, Error>
+  /** Fetches the mirror. */
+  fetch: Effect.Effect<void, Error>
+  git: (args: string[], where?: GitWhere) => Effect.Effect<GitAnswer, Error>
+  /** The branch's checkout path where the remote is a local repository that has it checked out; null otherwise. */
+  checkedOut: (branch: string) => Effect.Effect<string | null, Error>
+  readText: (path: string) => Effect.Effect<string | null, Error>
+  list: (dir: string) => Effect.Effect<string[], Error>
+  remove: (path: string) => Effect.Effect<void, Error>
+  /** The seeds under `dir` that `readSeeds` accepts, and the ones it refuses. */
+  readSeeds: (dir: string) => Effect.Effect<{ names: string[]; refused: { name: string; reason: string }[] }, Error>
+  agent: (request: AgentRequest) => Effect.Effect<AgentOutcome, Error>
+  verify: (request: TryRequest) => Effect.Effect<TryResult, Error>
+  now: () => number
+  stamp: () => string
+  /** A signal of the caller's own, in place of Ctrl+C: a test aborts it. */
+  abort?: AbortController
+}
+
+export interface SeedBranchParts {
+  /** A string is the refusal to print. */
+  open: (project: string | null) => Effect.Effect<SeedSession | string, Error>
+}
+
+export interface SeedWorld {
+  log: (line: string) => void
+  err: (line: string) => void
+}
+
+const liveWorld: SeedWorld = { log: (l) => console.log(l), err: (l) => console.error(l) }
+
+export interface SeedNewOptions {
+  sentence: string
+  project: string | null
+  env: string | null
+}
+
+// --- naming --------------------------------------------------------------------------------------------------
+
+const branchOf = (name: string): string => `seed/${name}`
+// A seed's name is `[A-Za-z0-9][A-Za-z0-9_-]*` and never holds a dot, so the first dot ends the namespace: `seed.<name>`,
+// `seed-merge.<name>` and `seed-pending.<stamp>` cannot name one another's worktree whatever a seed is called.
+const worktreeId = (name: string): string => `seed.${name}`
+const mergeWorktreeId = (name: string): string => `seed-merge.${name}`
+const PENDING = 'seed-pending.'
+
+/** The paths `git status --porcelain -z -uall` names, each with its two-letter status. */
+export const changedPaths = (porcelainZ: string): { status: string; path: string }[] => {
+  const parts = porcelainZ.split('\0').filter((p) => p !== '')
+  const out: { status: string; path: string }[] = []
+  for (let i = 0; i < parts.length; i += 1) {
+    const entry = parts[i]!
+    const status = entry.slice(0, 2)
+    out.push({ status, path: entry.slice(3) })
+    // A rename or a copy is followed by the path it came from, which the round touched as well: a rename out of a seed's
+    // directory removes a file there.
+    if (status[0] === 'R' || status[0] === 'C') {
+      i += 1
+      out.push({ status, path: parts[i]! })
+    }
+  }
+  return out
+}
+
+/** The directories directly under `seeds` that a set of paths touches, and the paths that are not under any of them. */
+export const seedDirsOf = (seeds: string, paths: readonly string[]): { dirs: string[]; outside: string[] } => {
+  const prefix = `${seeds.replace(/\/+$/, '')}/`
+  const dirs = new Set<string>()
+  const outside: string[] = []
+  for (const path of paths) {
+    const rest = path.startsWith(prefix) ? path.slice(prefix.length) : null
+    const dir = rest === null ? null : rest.split('/')[0]!
+    if (dir === null || dir === '' || !rest!.includes('/')) outside.push(path)
+    else dirs.add(dir)
+  }
+  return { dirs: [...dirs], outside }
+}
+
+// --- the brief -----------------------------------------------------------------------------------------------
+
+export interface BriefInput {
+  skill: string
+  sentence: string
+  seeds: string
+  target: string
+  /** The name once chosen; null in the first round. */
+  name: string | null
+  /** What the last round left to say: a verdict, the tail of `seeds.log`, a refused path or name. */
+  notes: readonly string[]
+}
+
+/** The agent's brief: the skill, then the state wanted, then what Lingtai does around the agent's turn. */
+export const briefOf = (input: BriefInput): string =>
+  [
+    input.skill.trimEnd(),
+    '---',
+    `The state wanted: ${input.sentence}`,
+    input.name === null
+      ? `You are in a checkout of the project at ${input.target}. Write the seed under ${input.seeds}/<name>/ — choose the name, and write exactly one seed directory (or extend an existing one). Change nothing outside it.`
+      : `You are in a checkout of the project, on the branch seed/${input.name}. The seed is ${input.seeds}/${input.name}/. Change nothing outside it.`,
+    'Lingtai tries the seed after your turn. Do not run `lingtai` or the seed’s commands yourself. End your turn when the seed is written; the result is given to you if another round is needed.',
+    ...(input.notes.length === 0 ? [] : ['What happened since your last turn:', ...input.notes.map((n) => `- ${n}`)]),
+  ].join('\n\n')
+
+// --- git helpers ---------------------------------------------------------------------------------------------
+
+const failedWith = (what: string, a: GitAnswer): Error =>
+  new Error(`${what}: ${(a.stderr || a.stdout).trim() || `git exited ${a.code}`}`)
+
+/** A git that must succeed: a non-zero exit is an error saying `what` failed. */
+const must = (session: SeedSession, what: string, args: string[], where?: GitWhere): Effect.Effect<string, Error> =>
+  session
+    .git(args, where)
+    .pipe(Effect.flatMap((a) => (a.code === 0 ? Effect.succeed(a.stdout) : Effect.fail(failedWith(what, a)))))
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+
+/**
+ * The worktree removed: its directory and git's registration of it. Both steps tolerate their target already being gone,
+ * so `seed drop` and a rerun of `seed merge` can share them without taking turns.
+ */
+const removeWorktree = (session: SeedSession, path: string): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    yield* session.remove(path)
+    yield* must(session, 'git worktree prune', ['worktree', 'prune'], { write: true })
+  })
+
+/** A remote branch's sha: null when it is absent, an error when it could not be read (never taken as absent). */
+const remoteSha = (session: SeedSession, branch: string): Effect.Effect<string | null, Error> =>
+  Effect.gen(function* () {
+    const a = yield* session.git(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], { remote: true })
+    if (a.code !== 0) return yield* Effect.fail(failedWith(`could not read ${branch} on origin`, a))
+    const line = a.stdout.split('\n').find((l) => l.endsWith(`refs/heads/${branch}`))
+    return line === undefined ? null : line.split(/\s+/)[0]!
+  })
+
+/** Ctrl+C: a listener of our own aborts, removed with the scope. */
+const interruptible = (session: SeedSession): Effect.Effect<AbortController, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const abort = session.abort ?? new AbortController()
+    if (session.abort === undefined) {
+      const onSignal = (): void => abort.abort()
+      const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          for (const s of signals) process.on(s, onSignal)
+        }),
+        () =>
+          Effect.sync(() => {
+            for (const s of signals) process.off(s, onSignal)
+          }),
+      )
+    }
+    return abort
+  })
+
+/**
+ * What an earlier `seed merge` left at a merge worktree: nothing worth keeping (clean, no merge in progress and nothing on
+ * it that the target does not have), or somebody's unfinished resolution.
+ */
+const holdsWork = (session: SeedSession, path: string, ref: string): Effect.Effect<boolean, Error> =>
+  Effect.gen(function* () {
+    const dirty = yield* session.git(['status', '--porcelain', '-uall'], { cwd: path })
+    const midMerge = yield* session.git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: path })
+    const inTarget = yield* session.git(['merge-base', '--is-ancestor', 'HEAD', ref], { cwd: path })
+    return dirty.code !== 0 || dirty.stdout.trim() !== '' || midMerge.code === 0 || inTarget.code !== 0
+  })
+
+const tailLines = (text: string | null, n: number): string[] =>
+  text === null ? [] : text.replace(/\n+$/, '').split('\n').slice(-n)
+
+// --- seed new ------------------------------------------------------------------------------------------------
+
+export function seedNew(
+  options: SeedNewOptions,
+  world: SeedWorld = liveWorld,
+  parts: SeedBranchParts,
+): Effect.Effect<number, unknown> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const opened = yield* parts.open(options.project).pipe(Effect.result)
+      if (opened._tag === 'Failure') {
+        world.err(`cannot read the recipe: ${messageOf(opened.failure)}`)
+        return 2
+      }
+      if (typeof opened.success === 'string') {
+        world.err(opened.success)
+        return 2
+      }
+      const session = opened.success
+      const { facts } = session
+      const abort = yield* interruptible(session)
+
+      // Reads that can fail come before anything is made or run: a refusal costs nothing.
+      const skill = yield* session.skill.pipe(Effect.result)
+      if (skill._tag === 'Failure') {
+        world.err(`the write-seed skill could not be read: ${messageOf(skill.failure)}`)
+        return 2
+      }
+      const prepared = yield* Effect.gen(function* () {
+        yield* session.fetch
+        const cut = (yield* must(session, `cannot read ${facts.target}`, [
+          'rev-parse',
+          '--verify',
+          `refs/heads/${facts.target}^{commit}`,
+        ])).trim()
+        const id = `${PENDING}${session.stamp()}`
+        const path = facts.worktreeOf(id)
+        yield* must(session, 'git worktree add', ['worktree', 'add', '--force', '--detach', path, cut], {
+          write: true,
+        })
+        return { cut, path }
+      }).pipe(Effect.result)
+      if (prepared._tag === 'Failure') {
+        world.err(`the seed worktree could not be made: ${messageOf(prepared.failure)}`)
+        return 2
+      }
+      const { cut } = prepared.success
+      let path = prepared.success.path
+      world.log(`worktree: ${path}`)
+      world.log(`cut from ${facts.target} at ${cut.slice(0, 12)}`)
+
+      // What this command spent: the agent's turns and what the try spent, per model.
+      const byModel: Spend = new Map()
+      const latencies: number[] = []
+      const tally = (model: string, costUsd: number | null, ms: number): void => {
+        const m = byModel.get(model) ?? { calls: 0, usd: 0, unpriced: 0 }
+        m.calls += 1
+        latencies.push(ms)
+        if (costUsd === null) m.unpriced += 1
+        else m.usd += costUsd
+        byModel.set(model, m)
+      }
+      let spentUsd = 0
+      let spentTurns = 0
+      const startedAt = session.now()
+      const addUsd = (cost: number | null): void => {
+        spentUsd += cost ?? 0
+      }
+      // Every model call of this command, the agent's and the try's, goes through one tally and counts against one bound.
+      const tallyAll = (model: string, costUsd: number | null, ms: number): void => {
+        tally(model, costUsd, ms)
+        addUsd(costUsd)
+      }
+      const leftOf = (): { wallMs: number; turns?: number; usd?: number } => ({
+        wallMs: facts.limits.wallMs - (session.now() - startedAt),
+        ...(facts.limits.turns === undefined ? {} : { turns: facts.limits.turns - spentTurns }),
+        ...(facts.limits.usd === undefined ? {} : { usd: facts.limits.usd - spentUsd }),
+      })
+      const isSpent = (l: { wallMs: number; turns?: number; usd?: number }): boolean =>
+        l.wallMs <= 0 || (l.turns ?? 1) <= 0 || (l.usd ?? 1) <= 0
+      const spent = (code: number): number => {
+        world.log(spendLine(byModel, latencies))
+        return code
+      }
+
+      let name: string | null = null
+      let pushed: string | null = null
+      let lastLog: string | null = null
+      let notes: string[] = []
+      let took = false
+      let ending = 'the bound is spent'
+      let round = 0
+
+      const result = yield* Effect.gen(function* () {
+        while (true) {
+          round += 1
+          const left = leftOf()
+          if (isSpent(left)) {
+            ending = 'the bound is spent'
+            return 1
+          }
+          world.log(`round ${round}: the agent writes the seed`)
+          const ran = yield* session
+            .agent({
+              runId: `seed-new-${session.stamp()}-${round}`,
+              cwd: path,
+              prompt: briefOf({
+                skill: skill.success,
+                sentence: options.sentence,
+                seeds: facts.seeds,
+                target: facts.target,
+                name,
+                notes,
+              }),
+              limits: left,
+              signal: abort.signal,
+            })
+            .pipe(Effect.result)
+          if (ran._tag === 'Failure') {
+            world.err(`the agent could not be run: ${messageOf(ran.failure)}`)
+            return 2
+          }
+          const outcome = ran.success
+          spentTurns += outcome.turns
+          tallyAll(`agent (${facts.runtime})`, outcome.costUsd, outcome.durationMs)
+          if (abort.signal.aborted) {
+            world.log('interrupted')
+            return 130
+          }
+          notes = []
+          if (outcome.failure !== null) {
+            world.err(`the agent stopped: ${outcome.failure.kind} — ${outcome.failure.detail}`)
+            ending = `the agent stopped (${outcome.failure.kind})`
+          }
+
+          // A commit the agent made itself is not in `git status`: unwind it to changes against the last head this command
+          // knew, so every check below sees it. `--soft` keeps the index: a file the agent force-added past an ignore rule
+          // stays staged, where `status` names it and the commit takes it, rather than becoming an untracked file `git add`
+          // would skip while the try still read it off the worktree.
+          const known = pushed ?? cut
+          const head = (yield* must(session, 'git rev-parse', ['rev-parse', 'HEAD'], { cwd: path })).trim()
+          if (head !== known) {
+            yield* must(session, 'git reset', ['reset', '--soft', '-q', known], { cwd: path })
+            notes.push(
+              'you committed in the worktree: the commits were undone to plain changes; Lingtai commits for you',
+            )
+          }
+
+          // What the round changed, read off the worktree.
+          const status = yield* must(session, 'git status', ['status', '--porcelain', '-z', '-uall'], { cwd: path })
+          const changed = changedPaths(status)
+          const { dirs, outside } = seedDirsOf(
+            facts.seeds,
+            changed.map((c) => c.path),
+          )
+
+          if (name === null) {
+            // The branch cannot exist before the agent has chosen a name: it is read off the diff.
+            if (dirs.length !== 1) {
+              notes.push(
+                dirs.length === 0
+                  ? `nothing was written under ${facts.seeds}/ — write one seed directory there`
+                  : `more than one seed directory was changed (${dirs.join(', ')}) — write exactly one`,
+              )
+              if (outcome.failure !== null) return 1
+              continue
+            }
+            const chosen = dirs[0]!
+            const read = yield* session.readSeeds(`${path}/${facts.seeds}`)
+            const refusedOne = read.refused.find((r) => r.name === chosen)
+            if (refusedOne !== undefined || !read.names.includes(chosen)) {
+              notes.push(`the seed ${chosen} is refused: ${refusedOne?.reason ?? 'it is not a seed'}`)
+              if (outcome.failure !== null) return 1
+              continue
+            }
+            // An existing branch of that name is refused, naming it, before anything moves.
+            const existing = yield* remoteSha(session, branchOf(chosen))
+            if (existing !== null) {
+              world.err(`${branchOf(chosen)} already exists on origin at ${existing.slice(0, 12)} — nothing was pushed`)
+              world.err(`the work is kept at ${path}; \`lingtai verify seed drop ${chosen}\` removes the branch`)
+              return 2
+            }
+            const moved = facts.worktreeOf(worktreeId(chosen))
+            const taken = yield* session.list(facts.worktreesDir)
+            if (taken.includes(worktreeId(chosen))) {
+              world.err(`a worktree ${worktreeId(chosen)} already exists at ${moved} — another seed new has that name`)
+              world.err(`the work is kept at ${path}`)
+              return 2
+            }
+            yield* must(session, 'git worktree move', ['worktree', 'move', path, moved], { write: true })
+            path = moved
+            name = chosen
+            world.log(`seed: ${name} on ${branchOf(name)}`)
+            world.log(`worktree: ${path}`)
+          }
+
+          // Changes outside the seed's directory are not committed (rule 3, mechanically): put back as they stood.
+          const mine = `${facts.seeds.replace(/\/+$/, '')}/${name}/`
+          const stray = changed.filter((c) => !c.path.startsWith(mine))
+          for (const c of stray) {
+            if (c.status === '??') {
+              yield* session.remove(`${path}/${c.path}`)
+              continue
+            }
+            const restored = yield* session.git(
+              ['restore', `--source=${cut}`, '--staged', '--worktree', '--', c.path],
+              { cwd: path },
+            )
+            if (restored.code !== 0) {
+              yield* session.remove(`${path}/${c.path}`)
+              yield* session.git(['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', c.path], { cwd: path })
+            }
+          }
+          if (stray.length > 0 || outside.length > 0) {
+            notes.push(
+              `these paths are outside ${mine} and were put back as they stood: ${stray.map((c) => c.path).join(', ')}`,
+            )
+          }
+
+          // Commit, then push: a seed that exists only in the mirror is deleted by the next pass's fetch.
+          yield* must(session, 'git add', ['add', '-A', '--', mine], { cwd: path })
+          const staged = yield* session.git(['diff', '--cached', '--quiet'], { cwd: path })
+          if (staged.code === 0) {
+            if (round > 1 || pushed !== null) {
+              ending = 'the last round changed nothing under the seed, so there is nothing new to try'
+              return 1
+            }
+          } else {
+            yield* must(session, 'git commit', ['commit', '-q', '-m', `seed: ${name}`], { cwd: path })
+            const pushing = (yield* must(session, 'git rev-parse', ['rev-parse', 'HEAD'], { cwd: path })).trim()
+            const lease = `--force-with-lease=refs/heads/${branchOf(name)}:${pushed ?? ''}`
+            const push = yield* session.git(['push', 'origin', `HEAD:refs/heads/${branchOf(name)}`, lease], {
+              cwd: path,
+              remote: true,
+            })
+            if (push.code !== 0) {
+              world.err(`${branchOf(name)} could not be pushed: ${(push.stderr || push.stdout).trim()}`)
+              world.err(`the work is kept at ${path}; nothing more was spent`)
+              return 2
+            }
+            pushed = pushing
+          }
+
+          // A round that used the bound up is pushed (above) but not tried: the try is a spend of the same bound.
+          const afterAgent = leftOf()
+          if (isSpent(afterAgent)) {
+            ending = 'the bound is spent'
+            return 1
+          }
+          // Tried by this process, outside the agent's sandbox (the agent's own would nest srt), with what is left.
+          world.log(`round ${round}: trying ${name}`)
+          const tried = yield* session
+            .verify({
+              name,
+              sentence: options.sentence,
+              env: options.env,
+              root: path,
+              abort,
+              limits: { wallMs: afterAgent.wallMs, ...(afterAgent.usd === undefined ? {} : { usd: afterAgent.usd }) },
+              tally: tallyAll,
+            })
+            .pipe(Effect.result)
+          if (tried._tag === 'Failure') {
+            world.err(`the seed could not be tried: ${messageOf(tried.failure)}`)
+            return 2
+          }
+          for (const line of tried.success.lines) world.log(`  ${line}`)
+          lastLog = tried.success.seedsLog
+          // `verifySeed` tallies its model calls through `tallyAll`, so what they cost is already in the bound.
+          if (tried.success.exhausted !== undefined && tried.success.code > 1 && !abort.signal.aborted) {
+            ending = 'the bound is spent'
+            return 1
+          }
+          if (tried.success.code === 130 || abort.signal.aborted) {
+            world.log('interrupted')
+            return 130
+          }
+          if (tried.success.code === 0) {
+            took = true
+            return 0
+          }
+          if (tried.success.code !== 1) {
+            world.err('the seed could not be tried — it is not known whether it takes')
+            return 2
+          }
+          const verdict = tried.success.lines.find((l) => l.startsWith('did not take')) ?? 'did not take'
+          const log = lastLog === null ? null : yield* session.readText(lastLog).pipe(Effect.orElseSucceed(() => null))
+          notes.push(`the seed was tried and ${verdict}`)
+          if (log !== null) notes.push(`the end of seeds.log:\n${tailLines(log, 40).join('\n')}`)
+          if (outcome.failure !== null) return 1
+        }
+      })
+
+      // Assigned inside the loop above, which the compiler does not follow out of it.
+      const fin = {
+        name: name as string | null,
+        pushed: pushed as string | null,
+        lastLog: lastLog as string | null,
+        took: took as boolean,
+      }
+      if (result === 2 || result === 130) {
+        if (fin.name !== null && fin.pushed !== null) {
+          world.log(`${branchOf(fin.name)} was pushed; \`lingtai verify seed drop ${fin.name}\` removes it`)
+        }
+        world.log(`worktree: ${path}`)
+        return spent(result)
+      }
+      if (fin.name === null) {
+        world.err(`no seed was written: ${notes.join('; ') || ending}`)
+        world.log(`worktree: ${path}`)
+        return spent(1)
+      }
+      const seedName: string = fin.name
+      const diff = yield* session.git(['diff', cut, 'HEAD'], { cwd: path })
+      for (const line of diff.stdout.replace(/\n+$/, '').split('\n')) world.log(line)
+      if (fin.took) {
+        world.log(`took — ${branchOf(seedName)} is pushed`)
+        world.log(`lingtai verify seed merge ${seedName}   lands it on ${facts.target}`)
+        world.log(`lingtai verify seed drop ${seedName}    removes the branch and the worktree`)
+        return spent(0)
+      }
+      world.log(`not taken: ${ending}`)
+      if (fin.lastLog !== null) world.log(`seeds.log: ${fin.lastLog}`)
+      world.log(`lingtai verify seed merge ${seedName}   lands it as it stands`)
+      world.log(`lingtai verify seed drop ${seedName}    removes the branch and the worktree`)
+      return spent(1)
+    }),
+  )
+}
+
+// --- seed drop -----------------------------------------------------------------------------------------------
+
+export function seedDrop(
+  options: { name: string; project: string | null },
+  world: SeedWorld = liveWorld,
+  parts: SeedBranchParts,
+): Effect.Effect<number, unknown> {
+  return Effect.gen(function* () {
+    const opened = yield* parts.open(options.project).pipe(Effect.result)
+    if (opened._tag === 'Failure') {
+      world.err(`cannot read the recipe: ${messageOf(opened.failure)}`)
+      return 2
+    }
+    if (typeof opened.success === 'string') {
+      world.err(opened.success)
+      return 2
+    }
+    const session = opened.success
+    const { name } = options
+    const done = yield* Effect.gen(function* () {
+      yield* session.fetch
+      // The seed's own worktree, and the one a `seed merge` that did not finish leaves.
+      const worktrees = [worktreeId(name), mergeWorktreeId(name)].map((id) => ({
+        id,
+        path: session.facts.worktreeOf(id),
+      }))
+      const listed = yield* session.list(session.facts.worktreesDir)
+      for (const w of worktrees) {
+        if (listed.includes(w.id)) {
+          yield* removeWorktree(session, w.path)
+          world.log(`worktree: removed ${w.path}`)
+        } else world.log(`worktree: none at ${w.path}`)
+      }
+      const sha = yield* remoteSha(session, branchOf(name))
+      if (sha === null) {
+        world.log(`branch: ${branchOf(name)} is not on origin`)
+      } else {
+        yield* must(
+          session,
+          `${branchOf(name)} could not be deleted`,
+          [
+            'push',
+            'origin',
+            '--delete',
+            `--force-with-lease=refs/heads/${branchOf(name)}:${sha}`,
+            `refs/heads/${branchOf(name)}`,
+          ],
+          { remote: true },
+        )
+        world.log(`branch: deleted ${branchOf(name)} on origin`)
+      }
+      // The mirror's own copy goes with it, where a fetch has not already pruned it.
+      yield* session.git(['update-ref', '-d', `refs/heads/${branchOf(name)}`], { write: true })
+    }).pipe(Effect.result)
+    if (done._tag === 'Failure') {
+      world.err(`not dropped: ${messageOf(done.failure)}`)
+      return 2
+    }
+    return 0
+  })
+}
+
+// --- seed merge ----------------------------------------------------------------------------------------------
+
+export function seedMerge(
+  options: { name: string; project: string | null },
+  world: SeedWorld = liveWorld,
+  parts: SeedBranchParts,
+): Effect.Effect<number, unknown> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const opened = yield* parts.open(options.project).pipe(Effect.result)
+      if (opened._tag === 'Failure') {
+        world.err(`cannot read the recipe: ${messageOf(opened.failure)}`)
+        return 2
+      }
+      if (typeof opened.success === 'string') {
+        world.err(opened.success)
+        return 2
+      }
+      const session = opened.success
+      const { facts } = session
+      const { name } = options
+      const abort = yield* interruptible(session)
+      const branch = branchOf(name)
+      const ref = `refs/heads/${facts.target}`
+      const seedPath = facts.worktreeOf(worktreeId(name))
+      const mergePath = facts.worktreeOf(mergeWorktreeId(name))
+
+      // What the conflict agent spent, if one ran: printed at the end like every other command's.
+      const byModel: Spend = new Map()
+      const latencies: number[] = []
+      const spent = (code: number): number => {
+        if (byModel.size > 0) world.log(spendLine(byModel, latencies))
+        return code
+      }
+
+      // The two worktrees this command may remove, each taken exclusively before anything is decided about it: a command
+      // that holds one is refused here, and one that starts later is refused by ours.
+
+      // Where somebody else landed the seed, the merge worktree goes only where it holds nothing (`holdsWork`): a resolution
+      // a person is finishing there is not removed because the seed is in the target by now. A merge this command made and
+      // pushed itself (`own`) is removed whole. Whether the worktree was kept is what it answers.
+      const cleanup = (own: boolean) =>
+        Effect.gen(function* () {
+          const there = (yield* session.list(facts.worktreesDir)).includes(mergeWorktreeId(name))
+          const keepMerge = !own && there && (yield* holdsWork(session, mergePath, ref))
+          if (keepMerge) {
+            world.err(`an earlier merge of ${branch} left work at ${mergePath}, and it was not removed`)
+            world.err(`finish it there, or \`lingtai verify seed drop ${name}\` removes it`)
+          } else yield* removeWorktree(session, mergePath)
+          yield* removeWorktree(session, seedPath)
+          yield* session.git(['update-ref', '-d', `refs/heads/${branch}`], { write: true })
+          return keepMerge
+        })
+      const merged = yield* Effect.gen(function* () {
+        yield* session.fetch
+        const seedSha = yield* remoteSha(session, branch)
+        if (seedSha === null) {
+          world.err(`${branch} is not on origin — nothing to merge`)
+          return 2
+        }
+        // Where an earlier run landed the merge and stopped before the cleanup: straight to the cleanup.
+        const landed = yield* session.git(['merge-base', '--is-ancestor', seedSha, ref])
+        if (landed.code === 0) {
+          world.log(`${branch} is already in ${facts.target}`)
+          // The lease is on `seedSha`, the commit checked above: a commit pushed since is not in the target, so the
+          // deletion is refused rather than taken to have landed.
+          yield* must(
+            session,
+            `${branch} could not be deleted`,
+            [
+              'push',
+              'origin',
+              '--delete',
+              `--force-with-lease=refs/heads/${branch}:${seedSha}`,
+              `refs/heads/${branch}`,
+            ],
+            { remote: true },
+          )
+          const kept = yield* cleanup(false)
+          world.log(kept ? `removed ${branch} and the seed's worktree` : `removed ${branch} and its worktrees`)
+          return 0
+        }
+        if (landed.code !== 1) return yield* Effect.fail(failedWith('could not compare the branches', landed))
+
+        const where = yield* session.checkedOut(facts.target)
+        if (where !== null) {
+          world.err(`${facts.target} is checked out at ${where}, so a push to it would be refused — nothing was merged`)
+          return 2
+        }
+
+        const start = (yield* must(session, `cannot read ${facts.target}`, [
+          'rev-parse',
+          '--verify',
+          `${ref}^{commit}`,
+        ])).trim()
+
+        // A merge worktree left by an earlier run is replaced only where it holds nothing: clean, no merge in progress and
+        // nothing on it that the target does not have. Anything else is somebody's unfinished resolution.
+        const present = yield* session.list(facts.worktreesDir)
+        if (present.includes(mergeWorktreeId(name))) {
+          if (yield* holdsWork(session, mergePath, ref)) {
+            world.err(`an earlier merge of ${branch} left work at ${mergePath}, and it was not removed`)
+            world.err(`finish it there, or \`lingtai verify seed drop ${name}\` removes it with the branch`)
+            return 2
+          }
+          yield* removeWorktree(session, mergePath)
+        }
+        yield* must(session, 'git worktree add', ['worktree', 'add', '--force', '--detach', mergePath, start], {
+          write: true,
+        })
+        const merge = yield* session.git(['merge', '--no-ff', '-m', `merge ${branch}`, seedSha], { cwd: mergePath })
+        let resolvedByAgent = false
+        if (merge.code !== 0) {
+          const unmerged = yield* must(session, 'git diff', ['diff', '--name-only', '--diff-filter=U'], {
+            cwd: mergePath,
+          })
+          if (unmerged.trim() === '') {
+            world.err(`the merge failed: ${(merge.stderr || merge.stdout).trim()}`)
+            world.err(`the worktree is kept at ${mergePath}`)
+            return 2
+          }
+          // A conflict: one agent run, bounded as the recipe bounds a run, with the markers left in.
+          world.log(`a conflict in ${unmerged.trim().split('\n').join(', ')} — an agent resolves it`)
+          const ran = yield* session
+            .agent({
+              runId: `seed-merge-${session.stamp()}`,
+              cwd: mergePath,
+              prompt: [
+                `A merge of ${branch} into ${facts.target} stopped with conflicts in:`,
+                unmerged.trim(),
+                'Resolve every conflict so that both sides’ seeds keep working, `git add` the files, and finish the merge with `git commit --no-edit`. Do not push and do not change anything else.',
+              ].join('\n\n'),
+              limits: facts.limits,
+              signal: abort.signal,
+            })
+            .pipe(Effect.result)
+          if (ran._tag === 'Failure') {
+            world.err(`the agent could not be run: ${messageOf(ran.failure)}`)
+          } else {
+            const outcome = ran.success
+            byModel.set(`agent (${facts.runtime})`, {
+              calls: 1,
+              usd: outcome.costUsd ?? 0,
+              unpriced: outcome.costUsd === null ? 1 : 0,
+            })
+            latencies.push(outcome.durationMs)
+            world.log(`the conflict agent ran ${outcome.turns} turn${outcome.turns === 1 ? '' : 's'}`)
+            if (outcome.failure !== null) {
+              world.err(`the agent stopped: ${outcome.failure.kind} — ${outcome.failure.detail}`)
+            }
+          }
+          // Read off the graph, not off prose: HEAD's parents are exactly [start, seed] and no merge is in progress.
+          const parentsLine = yield* session.git(['rev-list', '--parents', '-n', '1', 'HEAD'], { cwd: mergePath })
+          const parents = parentsLine.stdout.trim().split(/\s+/).slice(1)
+          const inProgress = yield* session.git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: mergePath })
+          const resolved =
+            parentsLine.code === 0 &&
+            parents.length === 2 &&
+            parents[0] === start &&
+            parents[1] === seedSha &&
+            inProgress.code !== 0
+          if (!resolved) {
+            world.err('the conflict is not resolved. The merge is left unfinished; to finish it by hand:')
+            world.err(`  git -C ${mergePath} status`)
+            world.err(`  git -C ${mergePath} commit        (after resolving and adding the files)`)
+            world.err(`  git -C ${mergePath} push origin HEAD:${facts.target}`)
+            return abort.signal.aborted ? 130 : 1
+          }
+          resolvedByAgent = true
+        }
+
+        // A merge that stopped short of the push leaves nothing worth keeping unless an agent resolved a conflict in it:
+        // a clean one is made again, from the target as it is then, by running this again.
+        const stoppedShort = Effect.gen(function* () {
+          if (resolvedByAgent) world.err(`the resolved merge is kept at ${mergePath}`)
+          else yield* removeWorktree(session, mergePath)
+        })
+
+        // The target moved before the push: refused, naming it. The seed's branch is untouched, so running it again is safe.
+        const now = yield* remoteSha(session, facts.target)
+        if (now !== start) {
+          world.err(
+            `${facts.target} moved to ${now?.slice(0, 12) ?? 'nothing'} since the merge began (it was ${start.slice(0, 12)}) — nothing was pushed; run it again`,
+          )
+          yield* stoppedShort
+          return 2
+        }
+        const push = yield* session.git(['push', 'origin', `HEAD:${ref}`, `--force-with-lease=${ref}:${start}`], {
+          cwd: mergePath,
+          remote: true,
+        })
+        if (push.code !== 0) {
+          world.err(`${facts.target} could not be pushed: ${(push.stderr || push.stdout).trim()}`)
+          yield* stoppedShort
+          return 2
+        }
+        yield* must(
+          session,
+          `${branch} could not be deleted`,
+          ['push', 'origin', '--delete', `--force-with-lease=refs/heads/${branch}:${seedSha}`, `refs/heads/${branch}`],
+          { remote: true },
+        )
+        yield* cleanup(true)
+        world.log(`merged ${branch} into ${facts.target} and removed the branch and its worktrees`)
+        return 0
+      }).pipe(Effect.result)
+      if (merged._tag === 'Failure') {
+        world.err(`not merged: ${messageOf(merged.failure)}`)
+        return spent(2)
+      }
+      return spent(merged.success)
+    }),
+  )
+}

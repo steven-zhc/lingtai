@@ -160,7 +160,7 @@ export interface RecipeFacts {
 }
 
 /** The project and its recipe's verify block. A string is the refusal to print. */
-export const recipeOf = (project: string | null): Effect.Effect<RecipeFacts | string> =>
+export const recipeOf = (project: string | null, at?: string): Effect.Effect<RecipeFacts | string> =>
   Effect.gen(function* () {
     const chosen = yield* chooseProject(project ?? undefined, registeredProjects)
     if ('refused' in chosen) return chosen.refused.verdict.detail ?? 'no project'
@@ -168,7 +168,7 @@ export const recipeOf = (project: string | null): Effect.Effect<RecipeFacts | st
     if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`
     const resolved = yield* currentRecipeEffect(state)
     const verify = verifyOf(resolved.recipe)
-    const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+    const root = at ?? execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
     return {
       project: chosen.project,
       root,
