@@ -27,7 +27,12 @@ or a board with its stuck work removed, would contradict the pitch.
    `apps/site/next.config.ts` makes it a directory of files (`apps/site/out`,
    `trailingSlash: true`), so a page cannot grow a query without that line being
    deleted first. It is built with `pnpm --filter @lingtai/site build` from the
-   repository root, and not by `pnpm build`.
+   repository root, and not by `pnpm build`. **One path has code behind it:**
+   `/ingest/*` is a Cloudflare Pages Function (`apps/site/functions/ingest/`)
+   that forwards analytics bytes to PostHog and nothing else. It binds nothing
+   and reads no secret, so a page still cannot query the log; a Function that
+   reads a binding or a secret reopens this clause. Wrangler reads `functions/`
+   from its working directory, so both deploys run it from `apps/site`.
 2. **The front page's board is the real board, frozen at build time.**
    `apps/site/scripts/snapshot.ts` reads `task_view` once from
    `LINGTAI_DATABASE_URL`, hands the rows to `takeBoard`

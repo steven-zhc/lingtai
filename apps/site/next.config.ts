@@ -31,6 +31,10 @@ const config: NextConfig = {
   // No image optimiser exists in an export. The only images here are the mark,
   // which is drawn from CSS anyway.
   images: { unoptimized: true },
+  // The only value this file inlines, and `''` rather than `undefined` when it
+  // is unset, so the client's `if (!KEY) return` is a constant and the minifier
+  // drops the `import('posthog-js')` behind it: no key, no PostHog chunk.
+  env: { LINGTAI_SITE_POSTHOG_KEY: process.env.LINGTAI_SITE_POSTHOG_KEY ?? '' },
 }
 
 export default config

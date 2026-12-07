@@ -24,6 +24,7 @@ import {
 } from '@/lib/docs'
 import { localise, t, type Lang } from '@/lib/lang'
 
+import { ReadToEnd } from '../analytics'
 import { Bar, Foot, LangNotice } from '../chrome'
 import { Contents, Status } from './contents'
 import { DocTree } from './doctree'
@@ -102,6 +103,7 @@ export async function DocPage({ slug, lang }: { slug: string; lang: Lang }) {
                 <Status decided={decided} parts={parts} />
                 {/* `source` stays the English file even for a translation: relative paths resolve as if it sat there. */}
                 <Document slug={doc.slug} source={doc.source} body={shown.body} published={files} lang={lang} />
+                <ReadToEnd slug={slug} lang={lang} />
                 {slug !== 'tutorial' && (
                   <p className="source">
                     {t(lang).renderedBefore}

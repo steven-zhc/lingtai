@@ -3,12 +3,13 @@
 #
 #   scripts/deploy-site.sh
 #
-# **No environment is needed.** The site is a static export and nothing in it
-# talks to a server once deployed. The one input it can take is at *build*
-# time: the front page's board is read from the log by `snapshot.ts`
+# **No environment is required, but two inputs shape the build.** The site is a
+# static export; the front page's board is read from the log by `snapshot.ts`
 # (doc/decisions-archive/0035-the-site-is-a-projection.md §1). Without
 # LINGTAI_DATABASE_URL that step is skipped and the hero says it has no
-# snapshot; with it, the board is frozen into the files:
+# snapshot; with it, the board is frozen into the files. And without
+# LINGTAI_SITE_POSTHOG_KEY the build carries no analytics at all, which this
+# script says when it happens:
 #
 #   LINGTAI_DATABASE_URL=… LINGTAI_SITE_PUBLIC_PROJECTS=steven-zhc/lingtai \
 #     scripts/deploy-site.sh
@@ -27,6 +28,7 @@
 #
 # Environment, all optional:
 #   LINGTAI_DATABASE_URL          the log the board is read from (read by snapshot.ts)
+#   LINGTAI_SITE_POSTHOG_KEY      PostHog project token (phc_…) inlined at build; unset = no analytics
 #   LINGTAI_SITE_PUBLIC_PROJECTS  owner/repo[,…] whose ticket titles may be shown
 #   LINGTAI_SITE_PAGES_PROJECT    Cloudflare Pages project name (default: lingtai)
 #   CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID
@@ -37,7 +39,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 project=${LINGTAI_SITE_PAGES_PROJECT:-lingtai}
-out=apps/site/out
+out=out
 
 if [ -n "$(git status --porcelain)" ]; then
   echo "deploy-site: the working tree is not clean; the page would carry a commit that is not what it shows." >&2
@@ -45,7 +47,15 @@ if [ -n "$(git status --porcelain)" ]; then
   exit 1
 fi
 
+if [ -z "${LINGTAI_SITE_POSTHOG_KEY:-}" ]; then
+  echo "deploy-site: LINGTAI_SITE_POSTHOG_KEY is not set; this deploy carries no analytics." >&2
+fi
+
 pnpm --filter @lingtai/site build
+
+# wrangler reads `functions/` (the /ingest proxy) from the directory it runs in,
+# so it runs from apps/site and uploads `out`.
+cd "$root/apps/site"
 
 # pnpm runs no dependency's install script unless told to, and wrangler needs
 # two: esbuild's and workerd's, each of which fetches its platform binary.

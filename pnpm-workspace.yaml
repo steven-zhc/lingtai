@@ -11,6 +11,7 @@ packages:
 # The other three are the only ones this tree needs.
 allowBuilds:
   '@parcel/watcher': false
+  core-js: false
   esbuild: true
   msgpackr-extract: true
   workerd: true
