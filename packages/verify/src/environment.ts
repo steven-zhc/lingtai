@@ -399,7 +399,8 @@ export const runGrouped = (
     const [file, ...args] = argv
     const child = spawn(file, args, {
       cwd: where.cwd,
-      env: where.env,
+      // Next's types, which the board's program loads, make `NODE_ENV` required of a `ProcessEnv`.
+      env: where.env as NodeJS.ProcessEnv,
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -592,7 +593,7 @@ export const startEnvironment = (
       Effect.sync(() => {
         const c = spawn('sh', ['-c', expand(spec.start, vars)], {
           cwd: where.cwd,
-          env,
+          env: env as NodeJS.ProcessEnv,
           detached: true,
           stdio: ['ignore', 'pipe', 'pipe'],
         })
