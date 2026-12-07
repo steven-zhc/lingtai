@@ -767,7 +767,7 @@ describe('every use case starts from clean data (#1696)', () => {
     const env = counting('none', 2)
     const answer = await run(seen, parts(seen, [act, read], { startEnvironment: env.startEnvironment }))
     expect(answer._tag).toBe('EnvironmentFailed')
-    expect(answer._tag === 'EnvironmentFailed' && answer.completed.map((c) => c.name)).toEqual(['Saving'])
+    expect(answer._tag === 'EnvironmentFailed' && answer.completed?.map((c) => c.name)).toEqual(['Saving'])
     expect(env.log).toEqual(['start 1', 'stop 1', 'start 2 failed'])
   })
 

@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { EnvironmentFailed } from '../src/environment.ts'
 import {
   type Browser,
   type Model,
@@ -549,5 +550,81 @@ describe('look:', () => {
     expect(uc.steps[1]).toMatchObject({ status: 'broken', message: 'interrupted' })
     expect(uc.steps[1]!.look).toBeUndefined()
     expect(uc.status).toBe('broken')
+  })
+})
+
+describe('between cases (#1696)', () => {
+  const deps = (over: Partial<Parameters<typeof runScript>[1]>) => ({
+    browser: browserOf(() => fakePage().page),
+    model: modelOf([]).model,
+    spent: () => Effect.void,
+    stash: okStash,
+    write: () => Effect.void,
+    base: 'http://one',
+    signal: new AbortController().signal,
+    runStamp: 't',
+    ...over,
+  })
+  const SCRIPT = '## a\n- do: open /x\n## b\n- do: open /y\n## c\n- do: open /z'
+
+  it('is asked before every case but the first, and the next case gets the base it answers', async () => {
+    const asked: number[] = []
+    const gotos: string[] = []
+    const summary = await Effect.runPromise(
+      runScript(
+        useCases(SCRIPT),
+        deps({
+          browser: browserOf(() => {
+            const f = fakePage()
+            f.page.goto = (url: string) => Effect.sync(() => void gotos.push(url))
+            return f.page
+          }),
+          between: (next) =>
+            Effect.sync(() => {
+              asked.push(next)
+              return { base: `http://base${next}` }
+            }),
+        }),
+      ),
+    )
+    expect(summary.end).toBe('finished')
+    expect(asked).toEqual([1, 2])
+    expect(gotos).toEqual(['http://one/x', 'http://base1/y', 'http://base2/z'])
+  })
+
+  it('a failure ends the run as an environment failure and writes nothing for the cases after it', async () => {
+    const written: string[] = []
+    const failure = new EnvironmentFailed({ step: 'start', message: 'no', tail: '', interrupted: false })
+    const summary = await Effect.runPromise(
+      runScript(
+        useCases(SCRIPT),
+        deps({
+          write: (u) => Effect.sync(() => void written.push(u.name)),
+          between: () => Effect.fail(failure),
+        }),
+      ),
+    )
+    expect(summary.end).toBe('environment')
+    expect(summary.failure).toBe(failure)
+    expect(written).toEqual(['a'])
+  })
+
+  it('a new base is reachable afresh: the application not answering is unreachable, not one broken step', async () => {
+    const summary = await Effect.runPromise(
+      runScript(
+        useCases('## a\n- do: open /x\n## b\n- do: open /y'),
+        deps({
+          browser: {
+            useCase: (n, body) => {
+              const f = fakePage()
+              if (n === 'b') f.page.goto = () => Effect.fail(new PageError({ message: 'net::ERR_CONNECTION_REFUSED' }))
+              return body(f.page).pipe(Effect.map((value) => ({ value, trace: null, traceError: null })))
+            },
+          },
+          between: () => Effect.succeed({ base: 'http://two' }),
+        }),
+      ),
+    )
+    expect(summary.end).toBe('unreachable')
   })
 })

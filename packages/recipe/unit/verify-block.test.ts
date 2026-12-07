@@ -178,8 +178,20 @@ describe('ports, ready, open and the placeholders (#1695)', () => {
     ['a low port', '      ports:\n        api: 80', 'outside 1024'],
     ['an empty port', '      ports:\n        api: ""', 'ports.api'],
     ['a retired {tmp} in open', '      open: "http://x/{tmp}"', 'open: {tmp}'],
+    ['an undeclared port in reset', '      reset: "dropdb a_{port:api}"', 'reset: '],
+    ['an undeclared port in clean', '      clean: "dropdb a_{port:api}"', 'clean: '],
+    ['a retired {tmp} in clean', '      clean: "rm {tmp}/x"', 'clean: {tmp} is retired'],
   ])('refuses %s', async (_name, lines, said) => {
     expect(await refusal(withEnv(lines))).toContain(said)
+  })
+  it('reset and clean resolve as optional strings, with {run:dir} and a declared {port:<name>}', async () => {
+    const lines =
+      '      ports:\n        db: free\n      reset: "psql -p {port:db} -f {run:dir}/reset.sql"\n      clean: "dropdb -p {port:db} x"'
+    const r = await resolve(withEnv(lines))
+    const web = r.recipe.verify?.environments?.['web']
+    expect(web?.reset).toBe('psql -p {port:db} -f {run:dir}/reset.sql')
+    expect(web?.clean).toBe('dropdb -p {port:db} x')
+    expect((await resolve(withEnv(''))).recipe.verify?.environments?.['web']?.reset).toBeUndefined()
   })
   it('refuses {tmp} in a list ready, naming ready', async () => {
     expect(await refusal(withEnv('      ready:\n        - "http://x/{tmp}"'))).toContain('{tmp} is retired')
