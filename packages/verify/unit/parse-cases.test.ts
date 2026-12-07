@@ -2,17 +2,17 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
-import { parseScript } from '../src/index.ts'
+import { parseCases } from '../src/index.ts'
 
 const refusalsOf = (text: string) => {
-  const r = parseScript(text)
+  const r = parseCases(text)
   if (r.ok) throw new Error('expected a refusal')
   return r.refusals
 }
 
-describe('parseScript', () => {
+describe('parseCases', () => {
   it('parses 1547.md into two use cases', () => {
-    const r = parseScript(readFileSync(new URL('../test/1547.md', import.meta.url), 'utf8'))
+    const r = parseCases(readFileSync(new URL('../test/1547.md', import.meta.url), 'utf8'))
     if (!r.ok) throw new Error(JSON.stringify(r.refusals))
     expect(r.title).toBe('1547: a PR closed without merging is in the Merged column, marked closed')
     expect(r.useCases.map((u) => [u.name.slice(0, 3), u.steps.length])).toEqual([
@@ -38,14 +38,14 @@ describe('parseScript', () => {
   })
 
   it('ignores prose, accepts bare step lines, and keeps do: open the menu as an instruction', () => {
-    const r = parseScript(
+    const r = parseCases(
       ['# t', '## a', 'Do this first.', 'given that x', 'do: open the menu', 'do: open /x'].join('\n'),
     )
     if (!r.ok) throw new Error('refused')
     expect(r.useCases[0]!.steps.map((s) => s.kind)).toEqual(['do', 'open'])
   })
 
-  it('refuses a script with no heading, with line null', () => {
+  it('refuses cases with no heading, with line null', () => {
     expect(refusalsOf('')[0]).toMatchObject({ line: null })
   })
 
@@ -65,7 +65,7 @@ describe('parseScript', () => {
 
   describe('given:', () => {
     const stepOf = (line: string) => {
-      const r = parseScript(`## a\n${line}`)
+      const r = parseCases(`## a\n${line}`)
       if (!r.ok) throw new Error(JSON.stringify(r.refusals))
       return r.useCases[0]!.steps[0]
     }
@@ -103,7 +103,7 @@ describe('parseScript', () => {
   })
 
   it('takes a quoted value whole, even holding an operator', () => {
-    const r = parseScript('## a\ncheck: title contains "a = b"')
+    const r = parseCases('## a\ncheck: title contains "a = b"')
     if (!r.ok) throw new Error('refused')
     expect(r.useCases[0]!.steps[0]).toMatchObject({ op: 'contains', expected: 'a = b' })
   })
@@ -112,13 +112,13 @@ describe('parseScript', () => {
     expect(refusalsOf('## a\ncheck: t = "abc')[0]).toMatchObject({ line: 2 })
     expect(refusalsOf('## a\ncheck: t matches (')[0]).toMatchObject({ line: 2 })
     expect(refusalsOf('## a\ncheck: rows count = many')[0]).toMatchObject({ line: 2 })
-    const r = parseScript('## a\ncheck: rows count = 3')
+    const r = parseCases('## a\ncheck: rows count = 3')
     if (!r.ok) throw new Error('refused')
     expect(r.useCases[0]!.steps[0]).toMatchObject({ op: 'count =', description: 'rows' })
   })
 
   it('takes the rightmost operator', () => {
-    const r = parseScript('## a\ncheck: the cell that contains the total = 5')
+    const r = parseCases('## a\ncheck: the cell that contains the total = 5')
     if (!r.ok) throw new Error('refused')
     expect(r.useCases[0]!.steps[0]).toMatchObject({
       op: '=',
@@ -128,7 +128,7 @@ describe('parseScript', () => {
   })
 
   it('parses a style check and refuses another operator after style', () => {
-    const r = parseScript('## a\ncheck: style color of the pill = rgb(1, 2, 3)')
+    const r = parseCases('## a\ncheck: style color of the pill = rgb(1, 2, 3)')
     if (!r.ok) throw new Error('refused')
     expect(r.useCases[0]!.steps[0]).toEqual({
       kind: 'style',

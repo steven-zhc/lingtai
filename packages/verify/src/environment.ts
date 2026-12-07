@@ -1,5 +1,5 @@
 /**
- * An environment a script runs in (ADR 0132 §6, #1644, #1695): a fresh `{run:dir}` and a port for each name in
+ * An environment cases run in (ADR 0132 §6, #1644, #1695): a fresh `{run:dir}` and a port for each name in
  * `ports`, `setup`, `start`, a wait for every `ready`, and — when the scope closes, however it closes — a stop that kills the process group and
  * says what survived it.
  *

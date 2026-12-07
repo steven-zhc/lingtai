@@ -70,7 +70,7 @@ export {
 export {
   makeAcceptanceAction,
   acceptancePortDepsFrom,
-  scriptTextOf,
+  casesTextOf,
   type AcceptanceActionDeps,
   type AcceptancePortDeps,
   type ListedSeed,
@@ -130,7 +130,7 @@ export {
   type VerifyPortDeps,
   type VerifyRunAnswer,
   type VerifyRunSpec,
-  type VerifyScriptRead,
+  type VerifyCasesRead,
   type VerifyStepRead,
   type VerifyUseCaseRead,
 } from './verify-action.ts'

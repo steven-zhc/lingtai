@@ -39,11 +39,11 @@ export function flakyPortOf(reads: FlakyReads): FlakyPort {
 }
 
 /**
- * **A script's red then green** (0108 §17, #1648): the same two conditions `flakyPortOf` asks of a test, asked of the
- * use cases the first run had red. (1) is the action's own — the second run was green. (2) the script is not in this
+ * **the cases' red then green** (0108 §17, #1648): the same two conditions `flakyPortOf` asks of a test, asked of the
+ * use cases the first run had red. (1) is the action's own — the second run was green. (2) the cases are not in this
  * ticket's diff. A read that fails is red, never *not flaky*.
  *
- * A ticket's script is committed in its own diff, so (2) holds for none of its own, and a red the second run did not
+ * A ticket's cases are committed in its own diff, so (2) holds for none of its own, and a red the second run did not
  * repeat stays red: a use case this diff added is this diff's until shown otherwise.
  */
 export function verifyFlakyPortOf(
@@ -53,15 +53,15 @@ export function verifyFlakyPortOf(
     Effect.gen(function* () {
       const diffPaths = yield* orNull(reads.diffPaths())
       if (diffPaths === null) return { passed: false as const, why: 'the diff could not be read' }
-      if (diffPaths.some((p) => p === ask.scriptPath || p.endsWith(`/${ask.scriptPath}`))) {
-        return { passed: false as const, why: `${ask.scriptPath} is in this diff` }
+      if (diffPaths.some((p) => p === ask.casesPath || p.endsWith(`/${ask.casesPath}`))) {
+        return { passed: false as const, why: `${ask.casesPath} is in this diff` }
       }
       const command = `verify: ${ask.environment}`
       const findings = []
       for (const useCase of ask.red) {
-        const entry = `${ask.scriptPath} > ${useCase.name}`
+        const entry = `${ask.casesPath} > ${useCase.name}`
         findings.push({
-          file: ask.scriptPath,
+          file: ask.casesPath,
           line: useCase.line,
           claim: flakyClaim(entry, command),
           failureScenario: `red on the first run, green on the second (line ${useCase.line})`,

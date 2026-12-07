@@ -48,7 +48,7 @@ describe('toAllure', () => {
     expect(result.statusDetails).toEqual({ message: 'got "a", want = "b"' })
     expect(files.map((f) => f.name).sort()).toEqual(['id1-attachment.png', 'id2-result.json', 'id3-attachment.zip'])
   })
-  it('keeps one historyId per script and use case, so repeated runs line up', () => {
+  it('keeps one historyId per cases and use case, so repeated runs line up', () => {
     const a = toAllure(outcome, 'e2e/a.md', () => 'x').result.historyId
     expect(toAllure(outcome, 'e2e/a.md', () => 'y').result.historyId).toBe(a)
     expect(toAllure(outcome, 'e2e/b.md', () => 'y').result.historyId).not.toBe(a)
@@ -116,7 +116,7 @@ describe('the results directory', () => {
 })
 
 describe('toAllure, what the board draws (#1651)', () => {
-  it('writes each step’s script line and the element a failed check read from, and the use case’s line', () => {
+  it('writes each step’s line and the element a failed check read from, and the use case’s line', () => {
     const o: UseCaseOutcome = {
       ...outcome,
       steps: [{ ...outcome.steps[0]!, readFrom: 'heading "Open"' }, { ...outcome.steps[1]! }],

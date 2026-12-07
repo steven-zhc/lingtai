@@ -1,4 +1,4 @@
-/** #1648: an environment a script ran in that did not work reaches a person as `EnvironmentFailed`, with no round. */
+/** #1648: an environment cases ran in that did not work reaches a person as `EnvironmentFailed`, with no round. */
 import { describe, expect, it } from 'vitest'
 
 import { Action, StepOutcome } from '../src/action.ts'

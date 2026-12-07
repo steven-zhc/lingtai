@@ -332,7 +332,7 @@ interface CommonPassOptions {
   merge?: boolean
   hookBinary: string
   sandbox?: typeof processSandbox
-  /** The machine a `verify:` action runs a ticket's script on (#1648). */
+  /** The machine a `verify:` action runs a ticket's cases on (#1648). */
   verify?: VerifyMachine
   promptVersion: string
   log: (line: string) => void

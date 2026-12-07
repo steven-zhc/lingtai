@@ -26,3 +26,6 @@ e89a34c589c2eca6ee3cf51403b8e767517c71a6
 
 # #1024: GitHubError is GitHubFailed (scripted)
 70099f6acdebd90bc12c30b8b4d1979820d4275d
+
+# #1715: the acceptance file's identifiers, files and event fields renamed script -> cases (scripted)
+dd5c449d2ada62a587aec52ba41363584356cd93

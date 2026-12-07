@@ -1605,7 +1605,7 @@ const verifyRunCommand = Command.make(
     daemonHandler(args, () =>
       Effect.gen(function* () {
         return yield* runners.verify({
-          script: args.cases,
+          cases: args.cases,
           base: args.base._tag === 'Some' ? args.base.value : null,
           env: args.env._tag === 'Some' ? args.env.value : null,
           project: args.project._tag === 'Some' ? args.project.value : null,

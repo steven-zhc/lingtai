@@ -150,7 +150,7 @@ interface ActionResultFields {
   restoreFailure?: PortFailure
   /**
    * Set beside `verdict: 'failed'` where **the environment did not work** (#1648, 0108 §18): the `verify:`
-   * action's script would not run, or the pipeline's catch met a port failure that is `lasting`, or `unknown`
+   * action's cases would not run, or the pipeline's catch met a port failure that is `lasting`, or `unknown`
    * after its retry (#1689, 0108 §24). `said` is the sentence a person reads; `detail`, `retries` and `repair`
    * are the port failure's own words, retries and repair command. It judged nothing about the change, so it is
    * not a refusal that buys a round — the conductor reads it into `EnvironmentFailed` and a person is asked.
@@ -171,7 +171,7 @@ interface ActionResultFields {
   summary?: string
   /** Set when the reviewer read only the first `read` of `of` characters of an oversized diff, approved to (#892). */
   clipped?: { read: number; of: number }
-  /** Set by `verify` on a pass that was not green (#1658): a `brief` ticket red after its rounds, or with no script. */
+  /** Set by `verify` on a pass that was not green (#1658): a `brief` ticket red after its rounds, or with no cases. */
   acceptance?: AcceptanceNotPassed
   /**
    * **Where this action left the worktree**, and absent on every kind that only
@@ -298,7 +298,7 @@ interface ActionResultFields {
    */
   document?: string
   /**
-   * **The acceptance agent's reason for writing no script** (#1676) — a `brief` ticket's only. A field and not a
+   * **The acceptance agent's reason for writing no cases** (#1676) — a `brief` ticket's only. A field and not a
    * result tag, so every switch over a `design` result is unchanged.
    */
   declined?: { reason: string }
@@ -567,7 +567,7 @@ export interface ActionContext {
    */
   prompted?: (promptVersion: string, prompt: string | ComposedPrompt, runtimeVersion: string | null) => Promise<void>
   /**
-   * **One model call inside a `verify:` script run, appended the moment it is made** (#1648). The pipeline fills it
+   * **One model call inside a `verify:` cases run, appended the moment it is made** (#1648). The pipeline fills it
    * in beside `prompted`, from the same step, name and round, and the effect it returns has appended one
    * `RunSpent{for: Acceptance}` to the log when it completes — **not when the action ends**: a daemon killed
    * during a later call runs no finalizer, and a receipt held in memory until then is money spent and never
@@ -576,7 +576,7 @@ export interface ActionContext {
    */
   spentAt?: (at: { useCase: string; line: number }, spent: ActionSpent) => Effect.Effect<void>
   /**
-   * Appends one `AcceptanceLooked` for a `look:` the script run reached (#1649). The pipeline fills it in beside
+   * Appends one `AcceptanceLooked` for a `look:` the cases run reached (#1649). The pipeline fills it in beside
    * `spentAt`, from the same step, name and round. **Its refusal is the opposite of `spentAt`'s:** an observation
    * lost is not a red, so a refused append is returned as the sentence that says so (`null` when it landed) and
    * never raised as the pass's own. Absent where nothing records.
@@ -811,7 +811,7 @@ export interface Action {
 export type AcceptanceLookedAt = Omit<PayloadOf<'AcceptanceLooked'>, 'mode' | 'action' | 'round'>
 
 export type ActionEvent =
-  /** What a `look:` in an acceptance script saw (#1649). Appended by the `verify` action, an observation only. */
+  /** What a `look:` in an acceptance cases saw (#1649). Appended by the `verify` action, an observation only. */
   | { type: 'AcceptanceLooked'; data: PayloadOf<'AcceptanceLooked'> }
   /** What a dispatch billed, on every branch that ran a process (#494). Never
    *  a step event's field: spend is `RunSpent` and nothing else (0110 §2). */
@@ -906,7 +906,7 @@ export interface PipelineResult {
     about?: RefusedAbout
     /** The document it wrote, where it wrote one. `ActionResult.document`. */
     document?: string
-    /** Why no acceptance script was written. `ActionResult.declined`. */
+    /** Why no acceptance cases were written. `ActionResult.declined`. */
     declined?: { reason: string }
     /** Where it kept that document, where it kept it. `ActionResult.locator`. */
     locator?: string

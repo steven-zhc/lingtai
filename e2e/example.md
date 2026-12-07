@@ -1,7 +1,7 @@
-# Example script
+# Example cases
 
-A script is a list of use cases. Each use case is a heading and its lines, run in order against the board
-started by the `web` environment (`doc/reference.md`, *where a script runs*).
+Cases are a list of use cases. Each use case is a heading and its lines, run in order against the board
+started by the `web` environment (`doc/reference.md`, *where cases run*).
 
     ## UC1: <what a person does and sees>
     - given: <seed> —— <one sentence: the state this case needs>
@@ -25,6 +25,6 @@ idempotent: give each use case its own project.
 ## What a seed does not give
 
 - **No ticket pages.** A landed ticket's stream holds only its landing, and the draft lists it as `#<issue>`.
-  A script that needs a ticket's lifecycle needs a new seed.
+  Cases that need a ticket's lifecycle need a new seed.
 - **No daemon.** Projections stand still, so a page that reads `task_view` will not see a seed. The PR page
   folds streams directly. A use case that needs the daemon says so in its `given:`.

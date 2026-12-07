@@ -1,12 +1,12 @@
 /**
- * The ticket's acceptance script as the `verify:` action reads it (#1648): a file in the worktree. A file that is not
+ * The ticket's acceptance cases as the `verify:` action reads it (#1648): a file in the worktree. A file that is not
  * there is `Absent` — which `brief` tickets pass without — and any other failure is `Unreadable`, an environment
- * failure and never *no script*.
+ * failure and never *no cases*.
  */
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { SeedFilesError, type SeedFilesPort, type VerifyScriptRead } from '@lingtai/actions'
+import { SeedFilesError, type SeedFilesPort, type VerifyCasesRead } from '@lingtai/actions'
 import { Effect } from 'effect'
 
 /** The text of the recipe's `verify.example`, or null where it is not there or cannot be read (#1646). */
@@ -15,14 +15,14 @@ export const readExampleIn = (worktree: string, path: string): Effect.Effect<str
     Effect.catch(() => Effect.succeed(null)),
   )
 
-export const readScriptIn = (worktree: string, path: string): Effect.Effect<VerifyScriptRead> =>
+export const readCasesIn = (worktree: string, path: string): Effect.Effect<VerifyCasesRead> =>
   Effect.tryPromise({
     try: () => readFile(join(worktree, path), 'utf8'),
     catch: (e) => e as NodeJS.ErrnoException,
   }).pipe(
-    Effect.map((text): VerifyScriptRead => ({ _tag: 'Text', text })),
+    Effect.map((text): VerifyCasesRead => ({ _tag: 'Text', text })),
     Effect.catch((e) =>
-      Effect.succeed<VerifyScriptRead>(
+      Effect.succeed<VerifyCasesRead>(
         e.code === 'ENOENT' ? { _tag: 'Absent' } : { _tag: 'Unreadable', said: e.message },
       ),
     ),

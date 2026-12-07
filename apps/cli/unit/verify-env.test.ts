@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type EnvironmentPort, type VerifyOptions, enterEnvironment, verifyRun } from '../src/verify.ts'
 
 const options = (over: Partial<VerifyOptions> = {}): VerifyOptions => ({
-  script: '/nonexistent/script.md',
+  cases: '/nonexistent/cases.md',
   base: null,
   env: 'web',
   project: null,

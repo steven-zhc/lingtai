@@ -293,7 +293,7 @@ export function resolveSource(
   const retired = [
     ...retiredTier(applied.recipe),
     ...retiredLimits(applied.recipe),
-    ...retiredVerifyScripts(applied.recipe),
+    ...retiredVerifyCases(applied.recipe),
     ...retiredEnvironmentSeed(applied.recipe),
   ]
   if (retired.length > 0) throw new RecipeInvalidError(ref, retired, where)
@@ -619,7 +619,7 @@ export function retiredTier(raw: unknown): string[] {
 }
 
 /** `verify.scripts` is `verify.cases` (0132 §1), refused by name before the parse. */
-export function retiredVerifyScripts(raw: unknown): string[] {
+export function retiredVerifyCases(raw: unknown): string[] {
   if (typeof raw !== 'object' || raw === null) return []
   const verify = (raw as Record<string, unknown>)['verify']
   if (typeof verify !== 'object' || verify === null || !('scripts' in verify)) return []

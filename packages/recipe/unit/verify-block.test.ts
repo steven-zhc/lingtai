@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   RECIPE_PATH,
-  RETIRED_DEFAULT_SCRIPTS,
+  RETIRED_DEFAULT_CASES_PATH,
   RecordedVerifyBlock,
   VerifyBlock,
   acceptanceOn,
@@ -286,8 +286,8 @@ describe('casesPathOfRecorded', () => {
   })
 
   it('a block that named neither key ran under the fallback it is given, so the retired default is not lost', () => {
-    expect(RETIRED_DEFAULT_SCRIPTS).toBe('e2e/tickets/{{issue}}.md')
-    expect(casesPathOfRecorded({ environments: {} }, RETIRED_DEFAULT_SCRIPTS).path).toBe('e2e/tickets/{{issue}}.md')
+    expect(RETIRED_DEFAULT_CASES_PATH).toBe('e2e/tickets/{{issue}}.md')
+    expect(casesPathOfRecorded({ environments: {} }, RETIRED_DEFAULT_CASES_PATH).path).toBe('e2e/tickets/{{issue}}.md')
     expect(casesPathOfRecorded({}, 'x/{{issue}}.md').path).toBe('x/{{issue}}.md')
   })
 })

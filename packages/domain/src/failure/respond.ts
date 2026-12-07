@@ -922,7 +922,7 @@ export const BUILT_IN_FOR: Record<JudgeWhen, BuiltInJudge | null> = {
   'budget-exhausted': null,
   // Allowing a host or installing the sandbox is the operator's (#1157).
   'sandbox-refused': null,
-  // The environment a script runs in is the operator's to fix; no round is bought (0108 §18, #1648).
+  // The environment cases run in is the operator's to fix; no round is bought (0108 §18, #1648).
   environment: null,
   // Free and mechanical: the base moved on the branch's own files, so merge it in
   // and build and review again (#593). Bounded by `BOUNDS.baseBranchMerges`, not by a judge.

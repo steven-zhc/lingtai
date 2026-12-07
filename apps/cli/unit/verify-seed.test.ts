@@ -75,7 +75,7 @@ afterEach(async () => {
 const setup = (
   choice: unknown,
   over: Partial<SeedParts> = {},
-  ran: (deps: Parameters<SeedParts['runScript']>[1], abort: AbortController) => Effect.Effect<RunSummary> = () =>
+  ran: (deps: Parameters<SeedParts['runCases']>[1], abort: AbortController) => Effect.Effect<RunSummary> = () =>
     Effect.succeed(summary('passed', null)),
   facts_: ReturnType<typeof facts> = facts(),
 ) => {
@@ -96,10 +96,10 @@ const setup = (
       )) as unknown as SeedParts['startEnvironment'],
     launchBrowser: (() =>
       Effect.succeed({ useCase: () => Effect.die('unused') })) as unknown as SeedParts['launchBrowser'],
-    runScript: ((_useCases: unknown, deps: Parameters<SeedParts['runScript']>[1]) =>
+    runCases: ((_useCases: unknown, deps: Parameters<SeedParts['runCases']>[1]) =>
       Effect.sync(() => seen.events.push('run')).pipe(
         Effect.andThen(ran(deps, abort)),
-      )) as unknown as SeedParts['runScript'],
+      )) as unknown as SeedParts['runCases'],
     chooser: Effect.sync(() => (seen.chooserOpened++, model)),
     model: () => Effect.succeed(model),
     seedFiles,

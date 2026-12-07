@@ -706,7 +706,7 @@ export const SpentFor = z.discriminatedUnion('_tag', [
     grant: WaitId.optional(),
   }),
   /**
-   * One model call inside a `verify:`'s script run (0132, #1648): `step`, `name` and `round` find the action,
+   * One model call inside a `verify:`'s cases run (0132, #1648): `step`, `name` and `round` find the action,
    * and `useCase` and `line` find the call, since N calls would otherwise share an `Action`'s key. Billed
    * as an `Action` is: the work at round 0, an answer to a refusal after.
    */
@@ -1537,8 +1537,8 @@ export const StepEnded = z.object({
 })
 
 /**
- * The acceptance agent's reason for writing no script, from the **last** `design` `StepEnded` among a stream's
- * events and from it alone (#1676): a redone `design` that wrote a script answers `null` however an earlier one
+ * The acceptance agent's reason for writing no cases, from the **last** `design` `StepEnded` among a stream's
+ * events and from it alone (#1676): a redone `design` that wrote cases answers `null` however an earlier one
  * ended, and a last one that does not parse answers `null` rather than falling back to an earlier.
  */
 export function declinedReasonIn(events: readonly { readonly type: string; readonly data: unknown }[]): string | null {
@@ -2216,19 +2216,20 @@ export const AcceptanceModeDecided = z.object({
 })
 
 /**
- * What one `look:` in an acceptance script saw (0132 §9, #1649): an observation, never a gate. One per `look:` the
- * run reached, appended by the `verify` action after the script ran. `action`, `round` and `attempt` find the run,
- * and with `line` the one observation: the §17 rerun and every fix round run the script again on the same stream.
+ * What one `look:` in an acceptance cases saw (0132 §9, #1649): an observation, never a gate. One per `look:` the
+ * run reached, appended by the `verify` action after the cases ran. `action`, `round` and `attempt` find the run,
+ * and with `line` the one observation: the §17 rerun and every fix round run the cases again on the same stream.
  *
- * @summary An acceptance script's look step recorded what the model saw on the page.
+ * @summary A look step in acceptance cases recorded what the model saw on the page.
  */
 export const AcceptanceLooked = z.object({
-  /** The script as placed in the worktree, which will not last: the question is on the event (rule 2). */
-  script: z.string(),
+  /** The cases as placed in the worktree, which will not last: the question is on the event (rule 2).
+   * Absent on a row written before #1715, which called it `script`. */
+  cases: z.string().optional(),
   useCase: z.string(),
-  /** The line of the `look:` in the script. */
+  /** The line of the `look:` in the cases. */
   line: z.number().int().nonnegative(),
-  /** The script line as written, e.g. `look: the title is "Merged"`. Not a pass step, as `SpentFor`'s `step` is. */
+  /** The line as written, e.g. `look: the title is "Merged"`. Not a pass step, as `SpentFor`'s `step` is. */
   step: z.string(),
   verdict: z.enum(['YES', 'NO', 'INVALID']),
   reason: z.string(),
@@ -2238,7 +2239,7 @@ export const AcceptanceLooked = z.object({
   model: z.string().nullable(),
   /** Observation first (0132 §9): a later gate adds a member and does not change the event. */
   mode: z.enum(['observe']),
-  /** The `verify:` action that ran the script. */
+  /** The `verify:` action that ran the cases. */
   action: z.string(),
   round: z.number().int().nonnegative(),
   /** 1, or 2 for the red-then-green rerun. */

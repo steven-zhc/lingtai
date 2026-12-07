@@ -1,10 +1,11 @@
 /**
- * The runner (ADR 0132 §2–§4): a parsed script, one step at a time, in a browser. The model only picks
+ * The runner (ADR 0132 §2–§4): a parsed cases, one step at a time, in a browser. The model only picks
  * an element (`do:`) or reads a value (`check:`); code checks the value came from that element and does
  * every comparison. The model is never shown the expected value.
  */
 import { Clock, Effect } from 'effect'
 
+import type { CheckOp, Step, UseCase } from './cases.ts'
 import type { EnvironmentFailed } from './environment.ts'
 import {
   type Browser,
@@ -28,7 +29,6 @@ import {
   type UseCaseOutcome,
   statusOf,
 } from './result.ts'
-import type { CheckOp, Step, UseCase } from './script.ts'
 
 export const ACT_SYSTEM = `You operate a web page for an acceptance test, one step at a time.
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
@@ -119,7 +119,7 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
   }
 }
 
-/** The step as its script line reads, for Allure's step name. */
+/** The step as its line reads, for Allure's step name. */
 export function stepName(step: Step): string {
   switch (step.kind) {
     case 'given':
@@ -459,7 +459,7 @@ function runSteps(
             continue
           }
           if (!read.found) {
-            // `count = 0` is how a script says "this is not on the page".
+            // `count = 0` is how cases say "this is not on the page".
             if (step.op === 'count =' && Number(step.expected) === 0)
               return { status: 'passed', message: `nothing found: ${read.reason}` }
             last = fail(`not found: ${read.reason}`)
@@ -622,7 +622,7 @@ const whenAborted = (signal: AbortSignal): Effect.Effect<'aborted'> =>
     return Effect.sync(() => signal.removeEventListener('abort', f))
   })
 
-export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.Effect<RunSummary, WriteFailed> {
+export function runCases(useCases: readonly UseCase[], deps: RunDeps): Effect.Effect<RunSummary, WriteFailed> {
   return Effect.gen(function* () {
     const results: UseCaseOutcome[] = []
     const state = { reached: false, unreachable: false, calls: 0 }

@@ -1,5 +1,5 @@
 /**
- * The acceptance action (#1646): the agent answers with the script, the action parses it and commits it alone, and
+ * The acceptance action (#1646): the agent answers with the cases, the action parses them and commits them alone, and
  * the design the drafter wrote is never touched.
  */
 import type { RunOutcome, RunRequest, Runtime } from '@lingtai/agent'
@@ -7,7 +7,7 @@ import { SeedFilesError } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { makeAcceptanceAction, scriptTextOf, type SeedFilesPort, type WhoWrote } from '../src/acceptance-action.ts'
+import { makeAcceptanceAction, casesTextOf, type SeedFilesPort, type WhoWrote } from '../src/acceptance-action.ts'
 import { NEEDS_INPUT, runActionPipelineEffect, type ActionContext } from '../src/action.ts'
 import { makeDraftAction, parseDraft, type AgentPortDeps } from '../src/agent-action.ts'
 import type { KeptAnswer } from '../src/file-action.ts'
@@ -78,7 +78,7 @@ function build(
 ) {
   let asked = 0
   const kept: { path: string; document: string }[] = []
-  const action = makeAcceptanceAction({ name: 'the script' }, agentOver(runtime), {
+  const action = makeAcceptanceAction({ name: 'the cases' }, agentOver(runtime), {
     keep: (spec) =>
       Effect.sync((): KeptAnswer => {
         kept.push(spec)
@@ -159,7 +159,7 @@ describe('declining (#1676)', () => {
 })
 
 describe('the acceptance action', () => {
-  it("commits the parsed script at the ticket's path, answering a head and no document", async () => {
+  it("commits the parsed cases at the ticket's path, answering a head and no document", async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
@@ -179,7 +179,7 @@ describe('the acceptance action', () => {
     const { action, kept } = build(runtimeReplying(outcome('```md\n' + GOOD.trim() + '\n```')))
     expect((await Effect.runPromise(action.run(context))).verdict).toBe('passed')
     expect(kept[0]!.document).toBe(GOOD.trim())
-    expect(scriptTextOf('no fence')).toBe('no fence')
+    expect(casesTextOf('no fence')).toBe('no fence')
   })
 
   it('runs once more, quoting the refusals, in a session of its own, and bills both as one', async () => {
@@ -194,7 +194,7 @@ describe('the acceptance action', () => {
     expect(result.spent).toMatchObject({ turns: 12, durationMs: 2000, costUsd: 0.75 })
   })
 
-  it('an unparsable script twice is AnswerUnreadable material: failed, unreadable, nothing kept, one spend', async () => {
+  it('unparsable cases twice is AnswerUnreadable material: failed, unreadable, nothing kept, one spend', async () => {
     const runtime = runtimeReplying(outcome(BAD, 5, 0.5), outcome('', 3, null))
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
@@ -233,7 +233,7 @@ describe('the acceptance action', () => {
     expect(drafted.kind).toBe('question')
   })
 
-  it("a person's script is kept as it is: no agent, no write", async () => {
+  it("a person's cases are kept as they are: no agent, no write", async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     const { action, kept } = build(runtime, [{ _tag: 'a-person' }])
     const result = await Effect.runPromise(action.run(context))
@@ -243,7 +243,7 @@ describe('the acceptance action', () => {
     expect(kept).toEqual([])
   })
 
-  it('our own script from an earlier run is written again', async () => {
+  it('our own cases from an earlier run is written again', async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     const { action, kept } = build(runtime, [{ _tag: 'ours' }])
     expect((await Effect.runPromise(action.run(context))).verdict).toBe('passed')
@@ -260,7 +260,7 @@ describe('the acceptance action', () => {
     expect(kept).toEqual([])
   })
 
-  it('a person who committed a script while the agent worked is not overwritten', async () => {
+  it('a person who committed cases while the agent worked is not overwritten', async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     const { action, kept } = build(runtime, [{ _tag: 'nobody' }, { _tag: 'a-person' }])
     const result = await Effect.runPromise(action.run(context))

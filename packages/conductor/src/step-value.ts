@@ -18,7 +18,7 @@ export function valueOfStep(data: unknown, action: string, field: 'evidence' | '
   if (found === undefined) return undefined
   if (field === 'evidence') return typeof found.evidence === 'string' ? found.evidence : undefined
   const document =
-    // An `acceptance:` yields `design` but holds a script, never a document (#1646).
+    // An `acceptance:` yields `design` but holds cases, never a document (#1646).
     found.yields === 'design' && found.plugin !== 'acceptance' && found.result?._tag === 'Drafted'
       ? found.result.design?.document
       : undefined
