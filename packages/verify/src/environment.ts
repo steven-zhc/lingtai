@@ -12,8 +12,9 @@
  * `exit` listener also `SIGKILL`s the group. A `SIGKILL` of this process cannot be covered.
  */
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { lookup } from 'node:dns/promises'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { createServer, isIPv6 } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -222,12 +223,27 @@ export type Ownership = { owned: true } | { owned: false; stranger: number } | {
 const WILDCARD = new Set(['*', '0.0.0.0', '[::]'])
 
 /**
+ * The numeric addresses `lsof` may print for a URL's host: the host itself when it is one, else what the system
+ * resolves it to (`localhost`, `/etc/hosts`, DNS), IPv6 in the brackets `lsof` writes. Empty when it does not resolve.
+ */
+export const addressesOf = (host: string): Effect.Effect<string[]> =>
+  Effect.tryPromise({
+    try: async () => {
+      const bare = host.replace(/^\[|\]$/g, '')
+      const found = (await lookup(bare, { all: true })).map((a) => a.address)
+      return [...new Set([bare, ...found])].map((a) => (isIPv6(a) ? `[${a}]` : a))
+    },
+    catch: (e) => e,
+  }).pipe(Effect.catch(() => Effect.succeed([] as string[])))
+
+/**
  * Whether the listeners that answer `host`:`port` — those bound to that address or to every address, and no other
  * address on the machine — are all in group `pgid`, and at least one is. Anything it cannot establish (no `lsof`,
  * no `ps`, a listener gone between the two, nobody of the group listening yet) is `unknown`, never owned.
  */
-export const ownershipOf = (host: string, port: number, pgid: number): Ownership => {
-  const addresses = host === 'localhost' ? new Set(['127.0.0.1', '[::1]']) : new Set([host])
+export const ownershipOf = (host: string, port: number, pgid: number, resolved: readonly string[] = []): Ownership => {
+  const addresses = new Set<string>(host === 'localhost' ? ['127.0.0.1', '[::1]'] : [host])
+  for (const a of resolved) addresses.add(a)
   try {
     const out = execFileSync('lsof', ['-nP', '-F', 'pn', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' })
     const pids = new Set<number>()
@@ -605,10 +621,11 @@ export const startEnvironment = (
           const parsedUrl = new URL(url)
           const named = Number(parsedUrl.port)
           if (!Object.values(vars.ports).includes(named)) continue
+          const resolved = yield* addressesOf(parsedUrl.hostname)
           const who: Ownership =
             pgid === undefined
               ? { owned: false, unknown: 'start has no process group' }
-              : ownershipOf(parsedUrl.hostname, named, pgid)
+              : ownershipOf(parsedUrl.hostname, named, pgid, resolved)
           if (who.owned) continue
           return yield* Effect.fail(
             new EnvironmentFailed({

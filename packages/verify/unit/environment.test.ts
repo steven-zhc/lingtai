@@ -2,7 +2,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { type Probe, Tail, baseOf, takePorts, tailOf } from '../src/environment.ts'
+import { type Probe, Tail, addressesOf, baseOf, takePorts, tailOf } from '../src/environment.ts'
 
 /** A `bind` that hands out 50000, 50001, … and refuses the numbers in `held`; it records what is open. */
 const fakeBind = (held: number[]) => {
@@ -70,5 +70,19 @@ describe('Tail', () => {
     t.push('a\nb\n\nc\n')
     expect(t.tail(2)).toBe('b\nc')
     expect(tailOf('x\n\ny')).toBe('x\ny')
+  })
+})
+
+describe('addressesOf', () => {
+  it('gives a numeric host as itself, bracketing IPv6', async () => {
+    expect(await Effect.runPromise(addressesOf('127.0.0.1'))).toContain('127.0.0.1')
+    expect(await Effect.runPromise(addressesOf('[::1]'))).toContain('[::1]')
+  })
+  it('resolves a name to the numeric addresses lsof prints, not the name', async () => {
+    const found = await Effect.runPromise(addressesOf('localhost'))
+    expect(found).toContain('127.0.0.1')
+  })
+  it('is empty-handed rather than failing for a name that does not resolve', async () => {
+    expect(await Effect.runPromise(addressesOf('nonexistent.invalid'))).toEqual([])
   })
 })
