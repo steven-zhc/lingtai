@@ -11,6 +11,7 @@ import type { BlockedSkip } from '@lingtai/conductor/blockers'
 import { explainQueueEffect, whyRows, type Beacon, type WhyNothingRuns } from '@lingtai/conductor/why-nothing-runs'
 import { conductorLockHolder, lastBeat } from '@lingtai/daemon'
 import { readStatusEffect } from '@lingtai/daemon/control'
+import { BOARD_RETRY_POLICY, RetryPolicy } from '@lingtai/env'
 import { eventStore } from '@lingtai/event-store'
 import { readTasksEffect } from '@lingtai/projector'
 import { branchOf } from '@lingtai/recipe/settings'
@@ -66,6 +67,7 @@ export const readWhy: Explain = {
       { store: eventStore, project: filter.project, base: branchOf(filter.recipe), recipe: filter.recipe },
       mirrorBranchShaEffect({ project: filter.project, ref: `refs/heads/${branchOf(filter.recipe)}` }).pipe(
         Effect.map((head): BaseHead => ('at' in head ? head : { unreadable: 'the mirror has no such branch' })),
+        Effect.provideService(RetryPolicy, BOARD_RETRY_POLICY),
       ),
     ),
   why: ({ filter, look, offered, seen, runnable, blocked }) => {

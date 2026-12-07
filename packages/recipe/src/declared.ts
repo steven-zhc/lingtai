@@ -17,6 +17,8 @@ import {
   refuseOnMeaning,
   retiredLimits,
   retiredTier,
+  retiredEnvironmentSeed,
+  retiredVerifyCases,
   unknownKeys,
 } from './resolve.ts'
 import { SandboxBlock } from './sandbox-block.ts'
@@ -92,7 +94,12 @@ export function checkDeclared(text: string, where: string): void {
 
   const unknown = unknownKeys(applied)
   if (unknown.length > 0) throw new RecipeInvalidError(ref, unknown, where)
-  const retired = [...retiredTier(applied), ...retiredLimits(applied)]
+  const retired = [
+    ...retiredTier(applied),
+    ...retiredLimits(applied),
+    ...retiredVerifyCases(applied),
+    ...retiredEnvironmentSeed(applied),
+  ]
   if (retired.length > 0) throw new RecipeInvalidError(ref, retired, where)
 
   const parsed = Recipe.safeParse({ ...applied, runtime: probe })

@@ -36,6 +36,7 @@ import {
   landedPathsSection,
   parseDraft,
   parseFindings,
+  reviewPromptParts,
   verdictFor,
 } from '../src/agent-action.ts'
 import { REVIEW_THAT_DID_NOT_PARSE } from '../test/fixtures/review-269-attempt-3.ts'
@@ -117,6 +118,32 @@ const finding = (over: Record<string, unknown> = {}) => ({
 })
 
 describe('the review prompt', () => {
+  it("says the attempt's cases are not in the diff and not the reviewer's, only when the read left one out (#1712)", () => {
+    const spec = { name: 'review', prompt: '' }
+    const without = buildReviewPrompt(spec, ISSUE, 'D', DIFF_BYTES)
+    expect(without).not.toContain('acceptance cases')
+    const prompt = buildReviewPrompt(spec, ISSUE, 'D', DIFF_BYTES, [], '', undefined, 'e2e/cases/7.md')
+    expect(prompt).toContain('The acceptance cases for this ticket, `e2e/cases/7.md`, were written separately')
+    expect(prompt).toContain('not in the diff below and they are not yours to review')
+  })
+
+  it('records the exclusion on the diff ref, and only then (#1712)', () => {
+    const spec = { name: 'review', prompt: '' }
+    const from = 'a'.repeat(40)
+    const to = 'b'.repeat(40)
+    const refOf = (excluded?: string) =>
+      reviewPromptParts(
+        spec,
+        ISSUE,
+        { text: 'D', from, to, ...(excluded === undefined ? {} : { excluded }) },
+        DIFF_BYTES,
+      )
+        .map((p) => (typeof p === 'string' ? undefined : p.ref))
+        .find((r) => r?._tag === 'Diff')
+    expect(refOf()).toEqual({ _tag: 'Diff', from, to })
+    expect(refOf('e2e/cases/7.md')).toEqual({ _tag: 'Diff', from, to, exclude: 'e2e/cases/7.md' })
+  })
+
   it('asks for the class of a repeatable mistake, listed within this diff', () => {
     const prompt = buildReviewPrompt({ name: 'review', prompt: '' }, ISSUE, 'THE-DIFF', DIFF_BYTES)
     expect(prompt).toContain('Name the class where the same mistake could occur elsewhere')

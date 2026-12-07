@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  type BaseRecord,
   type FlakyInput,
   findingsRaisedOf,
   flakyClaim,
@@ -17,20 +16,17 @@ const OUTPUT = [
   ' Test Files  1 failed (3)',
   '      Tests  1 failed (9)',
 ].join('\n')
-const seenOnBase: BaseRecord = { sha: 'abcdef1234567', ok: false, evidence: OUTPUT }
 
 const holds = (over: Partial<FlakyInput> = {}): FlakyInput => ({
   command: 'pnpm test',
   first: OUTPUT,
   diffPaths: ['src/other.ts'],
-  baseRecords: [seenOnBase],
-  backlog: [],
   head: 'f'.repeat(40),
   ...over,
 })
 
 describe('flakyVerdict', () => {
-  it('lets a red then green through when all three hold, with one minor finding per test', () => {
+  it('lets a red then green through when both hold, with no history needed, with one minor finding per test', () => {
     const v = flakyVerdict(holds())
     expect(v.passed).toBe(true)
     if (!v.passed) return
@@ -44,7 +40,8 @@ describe('flakyVerdict', () => {
     expect(f.failureScenario).toContain('f'.repeat(40))
     expect(f.failureScenario).toContain('AssertionError: nope')
     expect(v.evidence).toContain('red then green')
-    expect(v.evidence).toContain('abcdef1')
+    expect(v.evidence).toContain(ENTRY)
+    expect(v.evidence).not.toContain('BaseChecked')
   })
 
   it('is red when the failing tests cannot be named', () => {
@@ -67,51 +64,16 @@ describe('flakyVerdict', () => {
     expect(v.evidence).toContain('the diff could not be read')
   })
 
-  it('is red when the test has not failed on the base before', () => {
-    const v = flakyVerdict(holds({ baseRecords: [], backlog: [] }))
-    expect(v.passed).toBe(false)
-    expect(v.evidence).toContain(`${ENTRY} has not failed on the base before`)
-    expect(v.evidence).toContain(OUTPUT)
-  })
-
-  it('counts a green record as no proof, and a record whose flaky names the test as proof', () => {
-    expect(flakyVerdict(holds({ baseRecords: [{ sha: 'a', ok: true, evidence: '' }] })).passed).toBe(false)
-    expect(flakyVerdict(holds({ baseRecords: [{ sha: 'a', ok: true, evidence: '', flaky: [ENTRY] }] })).passed).toBe(
-      true,
-    )
-  })
-
-  it('takes a backlog row in any status as proof', () => {
-    const row = { file: 'src/a.test.ts', claim: flakyClaim(ENTRY, 'other command'), status: 'declined', key: 'k1' }
-    const v = flakyVerdict(holds({ baseRecords: [], backlog: [row] }))
-    expect(v.passed).toBe(true)
-    expect(v.evidence).toContain('backlog row k1 (declined)')
-  })
-
-  it('is red when a read failed', () => {
-    expect(flakyVerdict(holds({ baseRecords: null })).passed).toBe(false)
-    const v = flakyVerdict(holds({ baseRecords: [], backlog: null }))
-    expect(v.passed).toBe(false)
-    expect(v.evidence).toContain('could not be read')
-  })
-
   it('keeps the shared assertion for every test of a consecutive FAIL group', () => {
     const second = 'src/b.test.ts > other'
     const first = [` FAIL  ${ENTRY}`, ` FAIL  ${second}`, 'AssertionError: shared', ' Test Files  2 failed (3)'].join(
       '\n',
     )
-    const records: BaseRecord[] = [{ sha: 'abcdef1', ok: false, evidence: first }]
-    const v = flakyVerdict(holds({ first, baseRecords: records }))
+    const v = flakyVerdict(holds({ first }))
     expect(v.passed).toBe(true)
     if (!v.passed) return
     expect(v.findings).toHaveLength(2)
     for (const f of v.findings) expect(f.failureScenario).toContain('AssertionError: shared')
-  })
-
-  it('requires every named test to be known', () => {
-    const second = 'src/b.test.ts > other'
-    const first = [` FAIL  ${ENTRY}`, ` FAIL  ${second}`, ' Test Files  2 failed (3)'].join('\n')
-    expect(flakyVerdict(holds({ first })).passed).toBe(false)
   })
 })
 

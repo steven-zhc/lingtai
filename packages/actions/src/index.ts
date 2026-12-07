@@ -70,9 +70,11 @@ export {
 export {
   makeAcceptanceAction,
   acceptancePortDepsFrom,
-  scriptTextOf,
+  casesTextOf,
   type AcceptanceActionDeps,
   type AcceptancePortDeps,
+  type ListedSeed,
+  type SeedFilesPort,
   type WhoWrote,
 } from './acceptance-action.ts'
 export {
@@ -128,7 +130,7 @@ export {
   type VerifyPortDeps,
   type VerifyRunAnswer,
   type VerifyRunSpec,
-  type VerifyScriptRead,
+  type VerifyCasesRead,
   type VerifyStepRead,
   type VerifyUseCaseRead,
 } from './verify-action.ts'
@@ -183,3 +185,4 @@ export {
   type SubscriberPort,
   type SubscriberPortOptions,
 } from './subscriber.ts'
+export { SeedFilesError } from '@lingtai/verify'

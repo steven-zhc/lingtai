@@ -432,11 +432,12 @@ describe('a fetch or push that cannot reach origin is retried in place (#1029)',
     expect(count(fake.calls, 'push')).toBe(1)
   })
 
-  it('does not retry a fetch that failed for another reason', async () => {
+  it('tries a fetch that failed for another reason once more, and no more', async () => {
     const fake = fakeGit({ failFetch: "fatal: couldn't find remote ref refs/heads/agent/438" })
     const { result } = await run(fake)
     if (result.ok) throw new Error('unreachable')
     expect(result.reason).toBe('unexpected')
-    expect(count(fake.calls, 'fetch')).toBe(1)
+    // No row reads it, so it is `unknown`: the port tries it once more (0108 §24), and no more.
+    expect(count(fake.calls, 'fetch')).toBe(2)
   })
 })

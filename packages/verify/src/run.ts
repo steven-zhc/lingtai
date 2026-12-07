@@ -1,10 +1,12 @@
 /**
- * The runner (ADR 0132 §2–§4): a parsed script, one step at a time, in a browser. The model only picks
+ * The runner (ADR 0132 §2–§4): a parsed cases, one step at a time, in a browser. The model only picks
  * an element (`do:`) or reads a value (`check:`); code checks the value came from that element and does
  * every comparison. The model is never shown the expected value.
  */
 import { Clock, Effect } from 'effect'
 
+import type { CheckOp, Step, UseCase } from './cases.ts'
+import type { EnvironmentFailed } from './environment.ts'
 import {
   type Browser,
   type JsonSchema,
@@ -27,7 +29,6 @@ import {
   type UseCaseOutcome,
   statusOf,
 } from './result.ts'
-import type { CheckOp, Step, UseCase } from './script.ts'
 
 export const ACT_SYSTEM = `You operate a web page for an acceptance test, one step at a time.
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
@@ -86,12 +87,20 @@ export interface RunDeps {
   signal: AbortSignal
   /** Makes model call ids unique across runs. */
   runStamp: string
+  /**
+   * Asked before every case but the first, once the loop knows the next one will run: the environment is put back
+   * to what a case starts from (`reset`, or a restart) and answers where the application is now. A failure ends
+   * the run as an environment failure, and the cases after it write no results.
+   */
+  between?: (next: number) => Effect.Effect<{ base: string; seed?: Seed }, EnvironmentFailed>
 }
 
-export type RunEnd = 'finished' | 'unreachable' | 'interrupted'
+export type RunEnd = 'finished' | 'unreachable' | 'interrupted' | 'environment'
 export interface RunSummary {
   end: RunEnd
   results: UseCaseOutcome[]
+  /** Why the run ended as `environment`. */
+  failure?: EnvironmentFailed
 }
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
@@ -110,11 +119,11 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
   }
 }
 
-/** The step as its script line reads, for Allure's step name. */
+/** The step as its line reads, for Allure's step name. */
 export function stepName(step: Step): string {
   switch (step.kind) {
     case 'given':
-      return `given: ${step.name} ${JSON.stringify(step.args)}`
+      return `given: ${step.seed} ${step.sentence}`.trim()
     case 'open':
       return `do: open ${step.path}`
     case 'do':
@@ -251,6 +260,36 @@ function runSteps(
       call(prompt, schema, `${line}:${tries}`, STEP_MODEL)
 
     /**
+     * One screenshot of its own, on disk before the call, and one YES/NO question about it: what `look:` and a
+     * seed's `taken-when:` both do. `failed` says why no answer could be asked for.
+     */
+    const shoot = (
+      tag: string,
+      question: string,
+    ): Effect.Effect<
+      | { failed: string; screenshot: Uint8Array | null; where?: { path: string | null; source: string | null } }
+      | { where: { path: string; source: string }; got: ModelAnswer }
+    > =>
+      Effect.gen(function* () {
+        const shot = yield* page.screenshot().pipe(Effect.result)
+        if (shot._tag === 'Failure') return { failed: `no screenshot: ${shot.failure.message}`, screenshot: null }
+        const stashed = yield* deps.stash(shot.success, 'png').pipe(Effect.result)
+        // Kept in memory and written with the use case, so the evidence still reaches the report.
+        if (stashed._tag === 'Failure') {
+          return { failed: `no screenshot: ${stashed.failure.message}`, screenshot: shot.success }
+        }
+        const where = { path: stashed.success.path, source: stashed.success.source }
+        const got = yield* call(
+          `${JUDGE_SYSTEM}\n\nQuestion: ${question}\n\nScreenshot: ${where.path}`,
+          JUDGE_SCHEMA,
+          tag,
+          LOOK_MODEL,
+          where.path,
+        )
+        return { where, got }
+      })
+
+    /**
      * `look:` (ADR 0132 §10): one screenshot of its own, on disk before the call, one question, an observation.
      * It always passes, whatever the verdict, and so an INVALID stands for every way it could not answer; the
      * one exception is being stopped, which is not a verdict.
@@ -276,21 +315,9 @@ function runSteps(
           },
         })
         const none = { path: null, source: null }
-        const shot = yield* page.screenshot().pipe(Effect.result)
-        if (shot._tag === 'Failure') return invalid(`no screenshot: ${shot.failure.message}`, null, none, null)
-        const stashed = yield* deps.stash(shot.success, 'png').pipe(Effect.result)
-        // Kept in memory and written with the use case, so the evidence still reaches the report.
-        if (stashed._tag === 'Failure') {
-          return invalid(`no screenshot: ${stashed.failure.message}`, shot.success, none, null)
-        }
-        const where = { path: stashed.success.path, source: stashed.success.source }
-        const got = yield* call(
-          `${JUDGE_SYSTEM}\n\nQuestion: ${step.question}\n\nScreenshot: ${where.path}`,
-          JUDGE_SCHEMA,
-          `${step.line}:look`,
-          LOOK_MODEL,
-          where.path,
-        )
+        const taken = yield* shoot(`${step.line}:look`, step.question)
+        if ('failed' in taken) return invalid(taken.failed, taken.screenshot, taken.where ?? none, null)
+        const { where, got } = taken
         if (deps.signal.aborted) return { done: broken('interrupted'), screenshot: null }
         const judged = asLook(got.answer)
         if (judged === null) {
@@ -312,10 +339,51 @@ function runSteps(
         switch (step.kind) {
           case 'given': {
             if (deps.seed === undefined) return broken('no seed declared')
-            return yield* deps.seed(step.name, step.args).pipe(
-              Effect.map(() => ok),
-              Effect.catch((e) => Effect.succeed(broken(e.message))),
-            )
+            // Only a seed that was tried and did not take is red; a seed that was not tried is broken (#1699).
+            const seeded = yield* deps.seed(step.seed, step.sentence).pipe(Effect.result)
+            if (seeded._tag === 'Failure') {
+              return seeded.failure._tag === 'SeedNotTaken'
+                ? fail(seeded.failure.message)
+                : broken(seeded.failure.message)
+            }
+            const { note, cookies, takenWhen } = seeded.success
+            // After every seed: a later seed's cookie with the same name, domain and path replaces the earlier.
+            const added = yield* page.addCookies(cookies).pipe(Effect.result)
+            if (added._tag === 'Failure')
+              return broken(`the seed's cookies could not be loaded: ${added.failure.message}`)
+            if (takenWhen !== null) {
+              // The check is the seed's own: its deadline and dollars bind it, and a failure points at seeds.log.
+              const where = takenWhen.logPath === null ? '' : `\nseeds.log: ${takenWhen.logPath}`
+              const notTaken = (why: string) => fail(`the seed did not take: ${why}${where}`)
+              if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
+              const open = uc.steps.slice(uc.steps.indexOf(step) + 1).find((x) => x.kind === 'open')
+              const url = deps.base.replace(/\/$/, '') + (open?.kind === 'open' ? open.path : '')
+              const went = yield* page.goto(url).pipe(Effect.result)
+              if (went._tag === 'Failure') return broken(`taken-when: ${went.failure.message}`)
+              state.reached = true
+              const asked = yield* shoot(`${step.line}:taken`, takenWhen.description)
+              if ('failed' in asked) return broken(`taken-when: ${asked.failed}`)
+              if (deps.signal.aborted) return broken('interrupted')
+              const judged = asLook(asked.got.answer)
+              // Only a NO is red. Anything else is a lost observation, which the action reads as the environment's:
+              // an outage is not told apart from "no answer" here, and it must not buy a fix round.
+              if (judged === null || judged.verdict === 'INVALID') {
+                const why =
+                  judged !== null
+                    ? `INVALID: ${judged.reason}`
+                    : asked.got.answer === null
+                      ? `the model did not answer${asked.got.failure === null ? '' : `: ${asked.got.failure}`}`
+                      : `answer outside the schema: ${JSON.stringify(asked.got.answer).slice(0, 200)}`
+                return broken(`taken-when "${takenWhen.description}" could not be checked: ${why}`)
+              }
+              const usd = takenWhen.usd + (asked.got.costUsd ?? 0)
+              if (usd >= takenWhen.maxUsd) return notTaken(`$${takenWhen.maxUsd.toFixed(2)}`)
+              if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
+              if (judged.verdict === 'NO') {
+                return notTaken(`taken-when "${takenWhen.description}" is not so: ${judged.reason}`)
+              }
+            }
+            return note === null ? ok : { status: 'passed', message: note }
           }
           case 'open': {
             const url = deps.base.replace(/\/$/, '') + step.path
@@ -391,7 +459,7 @@ function runSteps(
             continue
           }
           if (!read.found) {
-            // `count = 0` is how a script says "this is not on the page".
+            // `count = 0` is how cases say "this is not on the page".
             if (step.op === 'count =' && Number(step.expected) === 0)
               return { status: 'passed', message: `nothing found: ${read.reason}` }
             last = fail(`not found: ${read.reason}`)
@@ -514,8 +582,10 @@ function runSteps(
         start,
         stop,
       })
-      // A failed `do:` and any broken step end the use case; a failed `check:` does not.
-      if (final.status === 'broken' || (final.status === 'failed' && step.kind === 'do')) halted = true
+      // A failed `do:` or `given:` and any broken step end the use case; a failed `check:` does not.
+      if (final.status === 'broken' || (final.status === 'failed' && (step.kind === 'do' || step.kind === 'given'))) {
+        halted = true
+      }
     }
     return out
   })
@@ -552,11 +622,14 @@ const whenAborted = (signal: AbortSignal): Effect.Effect<'aborted'> =>
     return Effect.sync(() => signal.removeEventListener('abort', f))
   })
 
-export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.Effect<RunSummary, WriteFailed> {
+export function runCases(useCases: readonly UseCase[], deps: RunDeps): Effect.Effect<RunSummary, WriteFailed> {
   return Effect.gen(function* () {
     const results: UseCaseOutcome[] = []
     const state = { reached: false, unreachable: false, calls: 0 }
     let end: RunEnd = 'finished'
+    let failure: EnvironmentFailed | undefined
+    // What a case runs against: the run's own, until `between` hands out a new base and seed.
+    let current: RunDeps = deps
 
     for (let i = 0; i < useCases.length; i++) {
       const uc = useCases[i]!
@@ -564,13 +637,35 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
         end = 'interrupted'
         break
       }
+      if (i > 0 && deps.between !== undefined) {
+        const next = yield* deps.between(i).pipe(Effect.result)
+        if (next._tag === 'Failure') {
+          // An interruption ends the run as one; anything else is the environment's failure, and nothing more is written.
+          if (next.failure.interrupted || deps.signal.aborted) end = 'interrupted'
+          else {
+            end = 'environment'
+            failure = next.failure
+          }
+          break
+        }
+        // A restart can come back on the same numbered port, so the base proves nothing: reachability is asked afresh.
+        state.reached = false
+        const { seed: _old, ...rest } = current
+        current = {
+          ...rest,
+          base: next.success.base,
+          ...(next.success.seed === undefined ? {} : { seed: next.success.seed }),
+        }
+      }
       const start = yield* Clock.currentTimeMillis
       // The steps are kept here so that an interrupt, which abandons whatever is pending, still reports them.
       const done: StepOutcome[] = []
       // Only the steps are raced against the abort, inside the use case: the browser's own cleanup (saving
       // `trace.zip`) then runs to completion and the trace comes back with the interrupted result.
       const ran = yield* deps.browser
-        .useCase(uc.name, (page) => Effect.raceFirst(runSteps(uc, page, deps, state, done), whenAborted(deps.signal)))
+        .useCase(uc.name, (page) =>
+          Effect.raceFirst(runSteps(uc, page, current, state, done), whenAborted(deps.signal)),
+        )
         .pipe(Effect.result)
       const stop = yield* Clock.currentTimeMillis
       let outcome: UseCaseOutcome
@@ -628,7 +723,7 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
       if (state.unreachable) {
         end = 'unreachable'
         for (const rest of useCases.slice(i + 1)) {
-          const o = skippedUseCase(rest, `base not reachable: ${deps.base}`, stop)
+          const o = skippedUseCase(rest, `base not reachable: ${current.base}`, stop)
           yield* deps.write(o)
           results.push(o)
         }
@@ -639,12 +734,12 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
         break
       }
     }
-    return { end, results }
+    return failure === undefined ? { end, results } : { end, results, failure }
   })
 }
 
 export const exitCodeOf = (summary: RunSummary): number => {
   if (summary.end === 'interrupted') return 130
-  if (summary.end === 'unreachable') return 2
+  if (summary.end === 'unreachable' || summary.end === 'environment') return 2
   return summary.results.every((r) => r.status === 'passed') ? 0 : 1
 }

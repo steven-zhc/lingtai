@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto'
 
-import { DIFF_FLAGS, utf8Bytes, type PromptRef, type PromptRefEntry, type PromptValue } from '@lingtai/domain'
+import {
+  DIFF_FLAGS,
+  diffPathspec,
+  utf8Bytes,
+  type PromptRef,
+  type PromptRefEntry,
+  type PromptValue,
+} from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
 
 import { valueOfStep } from './step-value.ts'
@@ -61,7 +68,7 @@ function fetchDiff(ref: Extract<PromptRef, { _tag: 'Diff' }>, ports: PromptRefPo
     if (!from.ok) return { unresolved: `${ref.from} is not in the mirror` }
     if (!to.ok) return { unresolved: `${ref.to} is not in the mirror` }
     return ports
-      .git(['diff', ...DIFF_FLAGS, `${ref.from}...${ref.to}`], ports.mirrorPath)
+      .git(['diff', ...DIFF_FLAGS, `${ref.from}...${ref.to}`, ...diffPathspec(ref.exclude)], ports.mirrorPath)
       .then((got): Fetched => (got.ok ? { text: got.out } : { unresolved: `git diff failed: ${got.why}` }))
   })
 }

@@ -1,12 +1,14 @@
 /**
- * The acceptance script format of ADR 0132 §1–§2, parsed. Pure: no IO, no Effect, no thrown
+ * The acceptance cases format of ADR 0132 §1–§2, parsed. Pure: no IO, no Effect, no thrown
  * errors. A malformed line is a `Refusal` naming its line number; every one is collected.
  */
+
+import { SEED_NAME } from './seed-name.ts'
 
 export type CheckOp = '=' | 'contains' | 'matches' | 'count ='
 
 export type Step =
-  | { kind: 'given'; line: number; name: string; args: unknown }
+  | { kind: 'given'; line: number; seed: string; sentence: string }
   | { kind: 'open'; line: number; path: string }
   | { kind: 'do'; line: number; instruction: string }
   | { kind: 'check'; line: number; description: string; op: CheckOp; expected: string }
@@ -97,19 +99,22 @@ function parseCheck(line: number, rest: string): Parsed {
   }
 }
 
+/** What follows the seed's name, with one leading `——`, `—` or `--` dropped: punctuation, not part of the sentence. */
+function sentenceAfter(text: string): string {
+  const t = text.trim()
+  for (const separator of ['——', '—', '--']) {
+    if (t.startsWith(separator)) return t.slice(separator.length).trim()
+  }
+  return t
+}
+
 function parseStep(line: number, word: string, rest: string): Parsed {
   if (rest === '') return { reason: `${word}: has nothing after it` }
   switch (word) {
     case 'given': {
-      const m = /^(\w+)\s*([\s\S]*)$/.exec(rest)
-      if (!m) return { reason: 'given: needs a name: given: <name> [<json>]' }
-      const json = m[2]!
-      if (json === '') return { step: { kind: 'given', line, name: m[1]!, args: {} } }
-      try {
-        return { step: { kind: 'given', line, name: m[1]!, args: JSON.parse(json) as unknown } }
-      } catch (e) {
-        return { reason: `the given: arguments are not valid JSON: ${(e as Error).message}` }
-      }
+      const m = /^(\S+)(?:\s+([\s\S]*))?$/.exec(rest)
+      if (!m || !SEED_NAME.test(m[1]!)) return { reason: 'given: needs a seed name: given: <seed> <sentence>' }
+      return { step: { kind: 'given', line, seed: m[1]!, sentence: sentenceAfter(m[2] ?? '') } }
     }
     case 'do':
       if (/^open \/\S*$/.test(rest)) return { step: { kind: 'open', line, path: rest.slice(5) } }
@@ -121,7 +126,7 @@ function parseStep(line: number, word: string, rest: string): Parsed {
   }
 }
 
-export function parseScript(text: string): ParseResult {
+export function parseCases(text: string): ParseResult {
   const refusals: Refusal[] = []
   const useCases: UseCase[] = []
   const sawStepLine = new Set<UseCase>()
@@ -157,7 +162,7 @@ export function parseScript(text: string): ParseResult {
   })
 
   if (useCases.length === 0) {
-    refusals.push({ line: null, text: '', reason: 'the script has no use case: add a "## " heading' })
+    refusals.push({ line: null, text: '', reason: 'the cases have no use case: add a "## " heading' })
   }
   for (const uc of useCases) {
     if (!sawStepLine.has(uc)) {

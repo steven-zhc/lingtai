@@ -30,14 +30,16 @@ export type WaitId = z.infer<typeof WaitId>
 
 /**
  * **A `brief` ticket's acceptance that passed without being green** (0132 §8, #1658): red after the fix rounds, or
- * no script written. A field and not prose, so the PR's body and the board find it without reading evidence.
+ * no cases written. A field and not prose, so the PR's body and the board find it without reading evidence.
  * `reason` is `null` where nothing recorded one. A screenshot is an absolute path, not a URL.
  */
 export const AcceptanceNotPassed = z.object({
   /** The `verify.environments` name it ran in: a ticket may carry several `verify` actions, one flag each. */
   environment: z.string(),
-  why: z.enum(['red', 'no-script']),
-  scriptPath: z.string(),
+  /** `no-script` is the word a row written before #1715 carries for `no-cases`: read, never written. */
+  why: z.enum(['red', 'no-cases', 'no-script']),
+  /** Absent on a row written before #1715, which called it `scriptPath`. */
+  casesPath: z.string().optional(),
   reason: z.string().nullable(),
   useCases: z.array(
     z.object({
@@ -141,7 +143,7 @@ export const DiffTooLarge = z.object({
 export type DiffTooLarge = z.infer<typeof DiffTooLarge>
 
 /**
- * The environment a step ran in did not work: a `verify:`'s script would not start, a step could not be read, a
+ * The environment a step ran in did not work: a `verify:`'s cases would not start, a step could not be read, a
  * model did not answer (0132, #1648), or a port failed for good — `lasting`, or `unknown` after its retry (0108
  * §24, #1689). It judged nothing about the change, so it is not a refusal and buys no round: it goes to a person.
  * `said` is the sentence they read; `detail`, `retries` and `repair` are a port failure's own words, the retries
@@ -241,7 +243,7 @@ const DesignAction = ActionBase.extend({
       _tag: z.literal('Drafted'),
       design: Design,
       head: z.string().nullable().optional(),
-      // The acceptance agent's reason for writing no script, on a `brief` ticket (#1676).
+      // The acceptance agent's reason for writing no cases, on a `brief` ticket (#1676).
       declined: z.object({ reason: z.string().min(1) }).optional(),
     }),
     // `questions`: what was asked in triage's shape (#1253); `question` is its text. Absent on a row written before.
@@ -481,7 +483,7 @@ export function headOf(outcome: StepOutcome): string | null {
  * The design of the step's last `Drafted` — a `file:` after an agent wins, with its locator.
  *
  * **An `acceptance:` is skipped** (#1646): it yields `design` for `Asked` and `AnswerUnreadable`, but what it
- * drafts is a script it committed and not a design, so written after the agent it would otherwise answer `''`.
+ * drafts is cases it committed and not a design, so written after the agent it would otherwise answer `''`.
  */
 export function designOf(outcome: StepOutcome): Design | null {
   let design: Design | null = null
@@ -493,7 +495,7 @@ export function designOf(outcome: StepOutcome): Design | null {
 }
 
 /**
- * The reason the acceptance agent gave for writing no script, from one `design` step's outcome (#1676): the last
+ * The reason the acceptance agent gave for writing no cases, from one `design` step's outcome (#1676): the last
  * `acceptance` action whose result is `Drafted`. Every other outcome is `null`.
  */
 export function declinedReasonOf(outcome: StepOutcome): string | null {

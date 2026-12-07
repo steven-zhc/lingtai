@@ -1,6 +1,6 @@
 /**
- * **Commits that change the ticket's acceptance script make the outcome `AgentFailed`** (0108 §21, #1647), in the
- * first run and in a fix round. The path is the attempt's own recipe's `verify.scripts`, expanded for the ticket.
+ * **Commits that change the ticket's acceptance cases make the outcome `AgentFailed`** (0108 §21, #1647), in the
+ * first run and in a fix round. The path is the attempt's own recipe's `verify.cases`, expanded for the ticket.
  */
 import type { Runtime } from '@lingtai/agent'
 import { stepOutcomesOf } from '@lingtai/domain'
@@ -22,9 +22,8 @@ import {
   type FakeTree,
 } from '../test/one-attempt.ts'
 
-const SCRIPT = 'e2e/tickets/7.md'
-const WITH_BLOCK = (recipe: string) =>
-  recipe.replace('steps:', 'verify: { scripts: "e2e/tickets/{{issue}}.md" }\nsteps:')
+const CASES = 'e2e/cases/7.md'
+const WITH_BLOCK = (recipe: string) => recipe.replace('steps:', 'verify: { cases: "e2e/cases/{{issue}}.md" }\nsteps:')
 
 const firstImplement = async (recipe: string, changed: FakeTree['changed'], using: Runtime = runtime) => {
   const store = memoryStore()
@@ -48,15 +47,15 @@ const firstImplement = async (recipe: string, changed: FakeTree['changed'], usin
   }
 }
 
-describe('an implementer that commits the acceptance script, in the first run', () => {
+describe('an implementer that commits the acceptance cases, in the first run', () => {
   it('is AgentFailed, naming the file, when a commit touches it', async () => {
-    const r = await firstImplement(WITH_BLOCK(RECIPE), () => ['src/fix.ts', SCRIPT])
+    const r = await firstImplement(WITH_BLOCK(RECIPE), () => ['src/fix.ts', CASES])
     expect(r.outcome).toMatchObject({ _tag: 'AgentFailed' })
-    expect(r.outcome?.why).toContain(SCRIPT)
+    expect(r.outcome?.why).toContain(CASES)
   })
 
-  it('is AgentFailed when the script was only renamed (the list names it)', async () => {
-    const r = await firstImplement(WITH_BLOCK(RECIPE), () => [`./${SCRIPT}`])
+  it('is AgentFailed when the cases were only renamed (the list names them)', async () => {
+    const r = await firstImplement(WITH_BLOCK(RECIPE), () => [`./${CASES}`])
     expect(r.outcome).toMatchObject({ _tag: 'AgentFailed' })
   })
 
@@ -68,18 +67,32 @@ describe('an implementer that commits the acceptance script, in the first run', 
     })
   })
 
-  it('keeps its outcome when no commit touches the script', async () => {
+  it('is AgentFailed with the seed named when a commit edits a seed', async () => {
+    const r = await firstImplement(WITH_BLOCK(RECIPE), () => ['e2e/seeds/account/accounts.sql'])
+    expect(r.outcome).toMatchObject({ _tag: 'AgentFailed' })
+    expect(r.outcome?.why).toContain('the seed e2e/seeds/account/accounts.sql under verify.seeds')
+  })
+
+  it('refuses the seeds directory the attempt recorded, not the default', async () => {
+    const recipe = WITH_BLOCK(RECIPE).replace('verify: {', 'verify: { seeds: "fixtures/seeds",')
+    const r = await firstImplement(recipe, () => ['fixtures/seeds/a.sql'])
+    expect(r.outcome).toMatchObject({ _tag: 'AgentFailed' })
+    const ok = await firstImplement(recipe, () => ['e2e/seeds/a.sql', 'fixtures/seeds-old/a.sql'])
+    expect(ok.outcome).toEqual({ _tag: 'Implemented' })
+  })
+
+  it('keeps its outcome when no commit touches the cases', async () => {
     const r = await firstImplement(WITH_BLOCK(RECIPE), () => ['src/fix.ts'])
     expect(r.outcome).toEqual({ _tag: 'Implemented' })
   })
 
   it('keeps its outcome when the recipe has no verify block, whatever the list says', async () => {
-    const r = await firstImplement(RECIPE, () => [SCRIPT])
+    const r = await firstImplement(RECIPE, () => [CASES])
     expect(r.outcome).toEqual({ _tag: 'Implemented' })
   })
 })
 
-describe('an implementer that commits the acceptance script and then hits its turn limit', () => {
+describe('an implementer that commits the acceptance cases and then hits its turn limit', () => {
   it('is AgentFailed with the file named, not the generic abnormal ending', async () => {
     const outOfTurns = {
       ...runtime,
@@ -94,13 +107,13 @@ describe('an implementer that commits the acceptance script and then hits its tu
           sessionId: 'sess',
         }),
     } as unknown as Runtime
-    const r = await firstImplement(WITH_BLOCK(RECIPE), () => [SCRIPT], outOfTurns)
+    const r = await firstImplement(WITH_BLOCK(RECIPE), () => [CASES], outOfTurns)
     expect(r.outcome).toMatchObject({ _tag: 'AgentFailed' })
-    expect(r.outcome?.why).toContain(SCRIPT)
+    expect(r.outcome?.why).toContain(CASES)
   })
 })
 
-describe('a fix round that commits the acceptance script', () => {
+describe('a fix round that commits the acceptance cases', () => {
   const round = async (recipeIn: string, changed: FakeTree['changed']) => {
     const store = memoryStore()
     const tree: FakeTree = { at: 'a'.repeat(40), implementerCommits: true, changed }
@@ -131,9 +144,15 @@ describe('a fix round that commits the acceptance script', () => {
   }
 
   it('is AgentFailed, naming the file, measured from the round start', async () => {
-    const ends = await round(WITH_BLOCK(JUDGED), (from) => (from === 'b'.repeat(40) ? [SCRIPT] : undefined))
+    const ends = await round(WITH_BLOCK(JUDGED), (from) => (from === 'b'.repeat(40) ? [CASES] : undefined))
     expect(ends[0]!.actions[0]!.result).toMatchObject({ outcome: { _tag: 'AgentFailed' } })
-    expect(JSON.stringify(ends[0]!.actions[0]!.result)).toContain(SCRIPT)
+    expect(JSON.stringify(ends[0]!.actions[0]!.result)).toContain(CASES)
+  })
+
+  it('is AgentFailed, naming the seed, measured from the round start', async () => {
+    const ends = await round(WITH_BLOCK(JUDGED), (from) => (from === 'b'.repeat(40) ? ['e2e/seeds/a.sql'] : undefined))
+    expect(ends[0]!.actions[0]!.result).toMatchObject({ outcome: { _tag: 'AgentFailed' } })
+    expect(JSON.stringify(ends[0]!.actions[0]!.result)).toContain('e2e/seeds/a.sql')
   })
 
   it('is AgentFailed, failing closed, when the list cannot be read', async () => {
@@ -142,7 +161,7 @@ describe('a fix round that commits the acceptance script', () => {
   })
 
   it('is untouched with no verify block', async () => {
-    const ends = await round(JUDGED, (from) => (from === 'b'.repeat(40) ? [SCRIPT] : undefined))
-    expect(JSON.stringify(ends[0]?.actions[0]?.result ?? {})).not.toContain(SCRIPT)
+    const ends = await round(JUDGED, (from) => (from === 'b'.repeat(40) ? [CASES] : undefined))
+    expect(JSON.stringify(ends[0]?.actions[0]?.result ?? {})).not.toContain(CASES)
   })
 })

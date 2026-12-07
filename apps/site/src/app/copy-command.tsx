@@ -2,6 +2,8 @@
 
 import { useRef, useState } from 'react'
 
+import { EVENTS, track } from '@/lib/analytics'
+
 /**
  * The install line, with a button that copies it.
  *
@@ -39,6 +41,7 @@ export function CopyCommand({ command, copy: words }: { command: string; copy: C
       }
     }
     if (ok) {
+      track(EVENTS.installCommandCopied)
       setCopied(true)
       setTimeout(() => setCopied(false), 1800)
     }

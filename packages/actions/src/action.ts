@@ -49,7 +49,7 @@ import type {
 import { needsAPerson, portFailureOf } from '@lingtai/domain'
 import type { AcceptanceNotPassed, PortFailure, ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
 import { context as otelContext } from '@opentelemetry/api'
-import { Cause, Effect } from 'effect'
+import { Cause, Deferred, Effect, Fiber } from 'effect'
 
 import { inSpanEffect } from './spans.ts'
 
@@ -150,7 +150,7 @@ interface ActionResultFields {
   restoreFailure?: PortFailure
   /**
    * Set beside `verdict: 'failed'` where **the environment did not work** (#1648, 0108 §18): the `verify:`
-   * action's script would not run, or the pipeline's catch met a port failure that is `lasting`, or `unknown`
+   * action's cases would not run, or the pipeline's catch met a port failure that is `lasting`, or `unknown`
    * after its retry (#1689, 0108 §24). `said` is the sentence a person reads; `detail`, `retries` and `repair`
    * are the port failure's own words, retries and repair command. It judged nothing about the change, so it is
    * not a refusal that buys a round — the conductor reads it into `EnvironmentFailed` and a person is asked.
@@ -171,7 +171,7 @@ interface ActionResultFields {
   summary?: string
   /** Set when the reviewer read only the first `read` of `of` characters of an oversized diff, approved to (#892). */
   clipped?: { read: number; of: number }
-  /** Set by `verify` on a pass that was not green (#1658): a `brief` ticket red after its rounds, or with no script. */
+  /** Set by `verify` on a pass that was not green (#1658): a `brief` ticket red after its rounds, or with no cases. */
   acceptance?: AcceptanceNotPassed
   /**
    * **Where this action left the worktree**, and absent on every kind that only
@@ -298,7 +298,7 @@ interface ActionResultFields {
    */
   document?: string
   /**
-   * **The acceptance agent's reason for writing no script** (#1676) — a `brief` ticket's only. A field and not a
+   * **The acceptance agent's reason for writing no cases** (#1676) — a `brief` ticket's only. A field and not a
    * result tag, so every switch over a `design` result is unchanged.
    */
   declined?: { reason: string }
@@ -567,7 +567,7 @@ export interface ActionContext {
    */
   prompted?: (promptVersion: string, prompt: string | ComposedPrompt, runtimeVersion: string | null) => Promise<void>
   /**
-   * **One model call inside a `verify:` script run, appended the moment it is made** (#1648). The pipeline fills it
+   * **One model call inside a `verify:` cases run, appended the moment it is made** (#1648). The pipeline fills it
    * in beside `prompted`, from the same step, name and round, and the effect it returns has appended one
    * `RunSpent{for: Acceptance}` to the log when it completes — **not when the action ends**: a daemon killed
    * during a later call runs no finalizer, and a receipt held in memory until then is money spent and never
@@ -576,7 +576,7 @@ export interface ActionContext {
    */
   spentAt?: (at: { useCase: string; line: number }, spent: ActionSpent) => Effect.Effect<void>
   /**
-   * Appends one `AcceptanceLooked` for a `look:` the script run reached (#1649). The pipeline fills it in beside
+   * Appends one `AcceptanceLooked` for a `look:` the cases run reached (#1649). The pipeline fills it in beside
    * `spentAt`, from the same step, name and round. **Its refusal is the opposite of `spentAt`'s:** an observation
    * lost is not a red, so a refused append is returned as the sentence that says so (`null` when it landed) and
    * never raised as the pass's own. Absent where nothing records.
@@ -757,6 +757,14 @@ export interface ActionContext {
   again?: SentBack | null
   log?: RunTrace
   signal?: AbortSignal
+  /**
+   * **Waits for this action's turn to commit** (#1702). Set only on a member of the concurrent batch at `design`:
+   * it runs `eff` once every action declared before this one has passed, so the commits land in declaration order
+   * however the agents finish. Absent outside a batch, where an action's turn is always now.
+   * `spent` is what the action has already paid for: the wait can be cut short, and the action then returns nothing
+   * to bill, so the pipeline records it as the wait is interrupted.
+   */
+  inTurn?: <A>(eff: Effect.Effect<A>, spent?: ActionSpent) => Effect.Effect<A>
 }
 
 export interface Action {
@@ -803,7 +811,7 @@ export interface Action {
 export type AcceptanceLookedAt = Omit<PayloadOf<'AcceptanceLooked'>, 'mode' | 'action' | 'round'>
 
 export type ActionEvent =
-  /** What a `look:` in an acceptance script saw (#1649). Appended by the `verify` action, an observation only. */
+  /** What a `look:` in an acceptance cases saw (#1649). Appended by the `verify` action, an observation only. */
   | { type: 'AcceptanceLooked'; data: PayloadOf<'AcceptanceLooked'> }
   /** What a dispatch billed, on every branch that ran a process (#494). Never
    *  a step event's field: spend is `RunSpent` and nothing else (0110 §2). */
@@ -898,7 +906,7 @@ export interface PipelineResult {
     about?: RefusedAbout
     /** The document it wrote, where it wrote one. `ActionResult.document`. */
     document?: string
-    /** Why no acceptance script was written. `ActionResult.declined`. */
+    /** Why no acceptance cases were written. `ActionResult.declined`. */
     declined?: { reason: string }
     /** Where it kept that document, where it kept it. `ActionResult.locator`. */
     locator?: string
@@ -1085,382 +1093,388 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
     const waiversSpent = new Set<string>()
     const keptSpent = new Set<string>()
 
-    for (const [index, action] of actions.entries()) {
+    type ResultEntry = PipelineResult['results'][number]
+
+    /** The entry an action already has — kept on this head or waived by a person — or null when it must run. */
+    const answeredAlready = (action: ActionPort): ResultEntry | null => {
       const kept = options.kept?.find((k) => k.name === action.name && !keptSpent.has(k.name))
       if (kept !== undefined && !options.waived?.some((w) => w.name === action.name)) {
         keptSpent.add(kept.name)
         context.log?.note(`${step}:${action.name}`, 'kept — it already passed on this head, reading it clipped')
-        results.push({
+        return {
           action: action.name,
           verdict: 'passed',
           evidence: kept.evidence,
           findings: [...kept.findings],
           ...(kept.summary === undefined ? {} : { summary: kept.summary }),
           clipped: kept.clipped,
-        })
-        continue
+        }
       }
       const waiver = options.waived?.find((w) => w.name === action.name && !waiversSpent.has(w.name))
       if (waiver !== undefined) {
         waiversSpent.add(waiver.name)
         context.log?.note(`${step}:${action.name}`, 'waived — a person approved past it')
-        results.push({
-          action: action.name,
-          verdict: 'waived',
-          evidence: '',
-          findings: [],
-          waitId: waiver.waitId,
-        })
-        continue
+        return { action: action.name, verdict: 'waived', evidence: '', findings: [], waitId: waiver.waitId }
       }
+      return null
+    }
 
-      /**
-       * The start and the end on the run's log, for every kind (#153).
-       *
-       * A review is eighteen minutes and a build four and a half, and the file a
-       * person was following said nothing for either. The line's own time is
-       * *since when*; the round is which question this is. An `agent` action is
-       * handed the log tagged as this action, so what its agent does lands between
-       * these two lines; any other kind has no agent and writes nothing between.
-       */
-      const tag = `${step}:${action.name}`
-      const round = context.round ? ` · round ${context.round}` : ''
-
-      /**
-       * **One run of the action, and no retry** (`#234`) — for an `agent:` action.
-       * A `run:` at `build`, `proposed` or `merge` is the one exception: it reruns once
-       * when it exits non-zero, inside `makeProcessAction`, and never here (#1222).
-       *
-       * [0057](../../../doc/decisions-archive/0057-a-gate-that-did-not-finish.md) §4 put
-       * one here and it never once ran. The session id is a hash of
-       * `<runId>:review:<action>:<sha>` (`agent-action.ts:356`, `sessionIdFor` at
-       * `claude-code.ts:93`) and a second attempt moves none of the four, so the
-       * retry computed the id attempt 1 had already opened a session with and
-       * `claude` refused it in zero seconds: two retries on this machine's run
-       * logs, both `Session ID … is already in use`, neither reaching a reviewer.
-       * A retry could only help where attempt 1 died *before* opening a session,
-       * and 0057's own subject is an agent that started — which opened one.
-       *
-       * So this loop never retries. What a `did-not-finish` costs is 0057 §1–3: no
-       * round (§2), no stand-down (§3), and the pass reports it. Whether another
-       * agent is spent on it is decided above this loop, not by a constant in it: a
-       * crash a transient API error caused is run again automatically, in place and
-       * under a dispatch id of its own, within the attempt's `stepRedos`
-       * (0108 §12, #1201); any other is a person's, or
-       * [0058](../../../doc/decisions-archive/0058-lingtai-is-a-development-pipeline.md)
-       * §3c's judge.
-       */
-      const started = Date.now()
-      context.log?.note(tag, `started · ${action.kind} on ${context.onSha.slice(0, 7)}${round}`)
-
-      // Built once: the prompt the action records and the `RunSpent` it bills are
-      // the same call's, so they carry the same `for` (#923).
-      const spentFor: SpentFor = { _tag: 'Action', step, name: action.name, round: context.round ?? 0 }
-      const recordPrompt = options.recordPrompt
-      const handedBase: ActionContext =
-        recordPrompt === undefined
-          ? context
-          : {
-              ...context,
-              prompted: (promptVersion, prompt, runtimeVersion) =>
-                recordPrompt({ for: spentFor, promptVersion, runtimeVersion, prompt }),
-            }
-      // Each model call a `verify:` makes is appended as it is made (#1648), so a daemon killed in a later call has
-      // already recorded the ones that finished. `emit` is the pass's own append and a refusal from it re-raises the
-      // pass rather than being read as the action failing: it is kept here, the receipts after it are still tried,
-      // and it is raised once the action's run is over.
-      let appendRefused: { readonly error: unknown } | null = null
-      // Receipts not yet in the log, oldest first: a refused append leaves its receipt here, and every later append
-      // and the end of the action ask again before anything newer is written, so none is lost to a transient refusal.
-      const unwritten: Array<Parameters<typeof emit>[0]> = []
-      const writeUnwritten: Effect.Effect<boolean> = Effect.gen(function* () {
-        while (unwritten.length > 0) {
-          const next = unwritten[0]!
-          const wrote = yield* Effect.tryPromise({
-            try: () => new Promise<void>((resolve) => resolve(emit(next))),
-            catch: (e) => e,
-          }).pipe(Effect.result)
-          if (wrote._tag === 'Failure') {
-            appendRefused ??= { error: wrote.failure }
-            return false
-          }
-          unwritten.shift()
-        }
-        return true
-      })
-      const lostLooks: string[] = []
-      const handed: ActionContext = {
-        ...handedBase,
-        // An observation is not a receipt (#1649): the pass's `emit` does not keep its refusal as the pass's defect,
-        // so a refused append is returned as the sentence that says so, and the verdict stands. It is written on its
-        // own, apart from the receipts, so a refusal here neither holds a receipt back nor is raised as theirs.
-        looked: (look) =>
-          Effect.uninterruptible(
-            Effect.gen(function* () {
-              const wrote = yield* Effect.tryPromise({
-                try: () =>
-                  new Promise<void>((resolve) =>
-                    resolve(
-                      emit({
-                        type: 'AcceptanceLooked',
-                        data: { ...look, mode: 'observe', action: action.name, round: context.round ?? 0 },
-                      } as Parameters<typeof emit>[0]),
-                    ),
-                  ),
-                catch: (e) => e,
-              }).pipe(Effect.result)
-              if (wrote._tag === 'Success') return null
-              const said = `AcceptanceLooked not recorded: ${(wrote.failure as Error | undefined)?.message ?? String(wrote.failure)}`
-              lostLooks.push(said)
-              return said
-            }),
-          ),
-        spentAt: (at, spent) =>
-          Effect.uninterruptible(
-            Effect.gen(function* () {
-              unwritten.push({
-                type: 'RunSpent',
-                data: {
-                  for: {
-                    _tag: 'Acceptance',
-                    step,
-                    name: action.name,
-                    round: context.round ?? 0,
-                    useCase: at.useCase,
-                    line: at.line,
-                  },
-                  ...spent,
-                },
-              } as Parameters<typeof emit>[0])
-              // A refused append stops the spending: the run dies here, so no later call is paid for on top of a
-              // receipt that is not recorded, and the pipeline asks again for what is left once the run is over.
-              if (!(yield* writeUnwritten))
-                return yield* Effect.die((appendRefused as { error: unknown } | null)?.error)
-            }),
-          ),
-      }
-      // A rerun after an account limit names the action it re-runs (`recorded`): it is not spent on an action
-      // before that one, whose own dispatch id must not be the cut-off one's.
+    /**
+     * What the context says after this action has been handed it: a rerun after an account limit names the action it
+     * re-runs (`recorded`), and it is not spent on an action before that one, whose own dispatch id must not be the
+     * cut-off one's. Applied in declaration order, to the context the *next* action is handed.
+     */
+    const afterHanding = (ctx: ActionContext, action: ActionPort): ActionContext => {
       // The redo paragraph waits for the recorded action: an agent before it must not consume it (#1246).
-      const awaitsRecorded = context.recorded !== undefined && context.recorded.name !== action.name
-      if (context.recorded !== undefined && context.recorded.name === action.name) {
+      const awaitsRecorded = ctx.recorded !== undefined && ctx.recorded.name !== action.name
+      let next = ctx
+      if (ctx.recorded !== undefined && ctx.recorded.name === action.name) {
         // A step redone whole keeps `rerun` for the actions after the recorded one: each ran before, under the
         // original id, and a later redo's earlier action must not hand them that id again (#1246).
-        const { recorded: _recorded, ...rest } = context
-        if (context.rerun !== undefined && context.redo === undefined) {
+        const { recorded: _recorded, ...rest } = ctx
+        if (ctx.rerun !== undefined && ctx.redo === undefined) {
           const { rerun: _rerun, ...bare } = rest
-          context = bare
+          next = bare
         } else {
-          context = rest
+          next = rest
         }
       }
       // **A step redone whole keeps `rerun` on every action** (#1245): every agent in it ran before, so every
       // one needs the suffix its dispatch id is built from. Only the paragraph is handed once.
-      if (context.redo !== undefined && action.kind === 'agent' && !awaitsRecorded) {
-        const { redo: _redo, ...rest } = context
-        context = rest
+      if (next.redo !== undefined && action.kind === 'agent' && !awaitsRecorded) {
+        const { redo: _redo, ...rest } = next
+        next = rest
       }
+      return next
+    }
 
-      // Named by kind, never by `action.name` (#791): a recipe author writes the
-      // name and it can be the command itself.
-      const exit = yield* Effect.exit(
-        inSpanEffect(
-          captured,
-          `action ${action.kind}`,
-          { 'lingtai.index': index },
-          Effect.suspend(() => action.run(handed.log ? { ...handed, log: taggedTrace(handed.log, tag) } : handed)),
-          // 0120 §1's reading of the *domain* result, not the raw verdict: what
-          // `commitResultOf` / `worktreeResultOf` make of it. `asked` — a
-          // `NEEDS_INPUT` question, or a `needs-approval` from a `verdict` or
-          // `signoff` action — is not an error; a `commit` that passed with no
-          // head is `Completed{head:null}` and a `worktree` that passed with none
-          // is `NotDone`, and both read `did-not-finish`.
-          (r) =>
-            r.verdict === 'failed' ||
-            r.verdict === 'never-ran' ||
-            (r.verdict === 'did-not-finish' && r.because !== NEEDS_INPUT) ||
-            (r.verdict === 'passed' &&
-              (action.yields === 'commit' || action.yields === 'worktree') &&
-              r.head === undefined) ||
-            (r.verdict === 'needs-approval' && action.yields !== 'verdict' && action.yields !== 'signoff'),
-        ).pipe(
-          // The caller's own abort never reaches the check below: the pipeline fiber is cut here, and a refused
-          // observation would go with it (#1649). The refusal is raised from the finalizer, so the cause carries
-          // it beside the interruption and it is not the generic one.
-          Effect.onInterrupt(() => (lostLooks.length > 0 ? Effect.die(new Error(lostLooks.join('\n'))) : Effect.void)),
-        ),
-      )
-      // A receipt the pass refused to append: asked again, so that what the action paid for is recorded if the log
-      // will take it now; the refusal is the pass's, and not the action's, so it is raised and not judged.
-      if (unwritten.length > 0) yield* writeUnwritten
-      const refused = appendRefused as { readonly error: unknown } | null
-      if (refused !== null) return yield* Effect.die(refused.error)
-      let result: ActionResult
-      if (exit._tag === 'Success') {
-        result = exit.value
-      } else if (Cause.hasInterrupts(exit.cause)) {
-        // An interruption is not a defect and is never a verdict: the pipeline
-        // ends here, with no further action run and no `RunSpent` for this one.
-        // An interrupted run has no evidence to say a refused observation in, and that refusal must not vanish
-        // with it (#1649): it is raised as the pass's own, as a refused receipt is.
-        if (lostLooks.length > 0) return yield* Effect.die(new Error(lostLooks.join('\n')))
-        return yield* Effect.failCause(exit.cause)
-      } else {
-        // An action that throws did not finish: it gave no verdict, so it is a
-        // crash and never a refusal (#1585). A step that did not finish is redone
-        // within `stepRedos` (0108 §12), or reaches a person. The alternative is an
-        // exception escaping the pipeline and a run ending with no verdict at all.
-        // (Every port's error channel is `never`, so what is left is a defect.)
-        const thrown = Cause.squash(exit.cause)
-        const message = (thrown as Error).message
-        const evidence = `the ${action.name} action threw: ${message}`
-        // A port failure that will not mend is a person's, with the words and the repair (0108 §24, #1689): a
-        // `lasting` one, or an `unknown` one that failed again after its retry. A `transient` one stays a crash
-        // and is redone, and so does an error that carries no fields.
-        const failure = portFailureOf(thrown)
-        result =
-          failure !== null && needsAPerson(failure)
-            ? {
-                verdict: 'failed',
-                evidence,
-                findings: [],
-                environment: {
-                  said: `the ${action.name} action could not go on: ${failure.row ?? message}`,
-                  detail: message,
-                  retries: failure.retries,
-                  repair: failure.repair,
-                },
+    /**
+     * And the same pair onto the context the *next* action is handed, so a destination written after the drafter
+     * keeps what the drafter made. Read the way `designFrom` reads it: off the result the document came from, and
+     * never pairing a locator with somebody else's document (0069 §5).
+     */
+    const withDesign = (ctx: ActionContext, result: ActionResult): ActionContext =>
+      result.document === undefined
+        ? ctx
+        : {
+            ...ctx,
+            design: {
+              document: result.document,
+              ...(result.locator === undefined ? {} : { locator: result.locator }),
+            },
+          }
+
+    /** One action's run, from its `started` line to its entry; `ctx` is what it is handed. */
+    const runOne = (
+      action: ActionPort,
+      index: number,
+      ctx: ActionContext,
+    ): Effect.Effect<{ readonly result: ActionResult; readonly entry: ResultEntry }> =>
+      Effect.gen(function* () {
+        /**
+         * The start and the end on the run's log, for every kind (#153).
+         *
+         * A review is eighteen minutes and a build four and a half, and the file a
+         * person was following said nothing for either. The line's own time is
+         * *since when*; the round is which question this is. An `agent` action is
+         * handed the log tagged as this action, so what its agent does lands between
+         * these two lines; any other kind has no agent and writes nothing between.
+         */
+        const tag = `${step}:${action.name}`
+        const round = ctx.round ? ` · round ${ctx.round}` : ''
+
+        /**
+         * **One run of the action, and no retry** (`#234`) — for an `agent:` action.
+         * A `run:` at `build`, `proposed` or `merge` is the one exception: it reruns once
+         * when it exits non-zero, inside `makeProcessAction`, and never here (#1222).
+         *
+         * [0057](../../../doc/decisions-archive/0057-a-gate-that-did-not-finish.md) §4 put
+         * one here and it never once ran. The session id is a hash of
+         * `<runId>:review:<action>:<sha>` (`agent-action.ts:356`, `sessionIdFor` at
+         * `claude-code.ts:93`) and a second attempt moves none of the four, so the
+         * retry computed the id attempt 1 had already opened a session with and
+         * `claude` refused it in zero seconds: two retries on this machine's run
+         * logs, both `Session ID … is already in use`, neither reaching a reviewer.
+         * A retry could only help where attempt 1 died *before* opening a session,
+         * and 0057's own subject is an agent that started — which opened one.
+         *
+         * So this loop never retries. What a `did-not-finish` costs is 0057 §1–3: no
+         * round (§2), no stand-down (§3), and the pass reports it. Whether another
+         * agent is spent on it is decided above this loop, not by a constant in it: a
+         * crash a transient API error caused is run again automatically, in place and
+         * under a dispatch id of its own, within the attempt's `stepRedos`
+         * (0108 §12, #1201); any other is a person's, or
+         * [0058](../../../doc/decisions-archive/0058-lingtai-is-a-development-pipeline.md)
+         * §3c's judge.
+         */
+        const started = Date.now()
+        ctx.log?.note(tag, `started · ${action.kind} on ${ctx.onSha.slice(0, 7)}${round}`)
+
+        // Built once: the prompt the action records and the `RunSpent` it bills are
+        // the same call's, so they carry the same `for` (#923).
+        const spentFor: SpentFor = { _tag: 'Action', step, name: action.name, round: ctx.round ?? 0 }
+        const recordPrompt = options.recordPrompt
+        const handedBase: ActionContext =
+          recordPrompt === undefined
+            ? ctx
+            : {
+                ...ctx,
+                prompted: (promptVersion, prompt, runtimeVersion) =>
+                  recordPrompt({ for: spentFor, promptVersion, runtimeVersion, prompt }),
               }
-            : { verdict: 'did-not-finish', interrupted: 'crash', evidence, findings: [] }
-      }
-      context.log?.note(tag, `${result.verdict} · after ${elapsed(Date.now() - started)}${round}`)
+        // Each model call a `verify:` makes is appended as it is made (#1648), so a daemon killed in a later call has
+        // already recorded the ones that finished. `emit` is the pass's own append and a refusal from it re-raises the
+        // pass rather than being read as the action failing: it is kept here, the receipts after it are still tried,
+        // and it is raised once the action's run is over.
+        let appendRefused: { readonly error: unknown } | null = null
+        // Receipts not yet in the log, oldest first: a refused append leaves its receipt here, and every later append
+        // and the end of the action ask again before anything newer is written, so none is lost to a transient refusal.
+        const unwritten: Array<Parameters<typeof emit>[0]> = []
+        const writeUnwritten: Effect.Effect<boolean> = Effect.gen(function* () {
+          while (unwritten.length > 0) {
+            const next = unwritten[0]!
+            const wrote = yield* Effect.tryPromise({
+              try: () => new Promise<void>((resolve) => resolve(emit(next))),
+              catch: (e) => e,
+            }).pipe(Effect.result)
+            if (wrote._tag === 'Failure') {
+              appendRefused ??= { error: wrote.failure }
+              return false
+            }
+            unwritten.shift()
+          }
+          return true
+        })
+        const lostLooks: string[] = []
+        const handed: ActionContext = {
+          ...handedBase,
+          ...(handedBase.inTurn === undefined
+            ? {}
+            : {
+                inTurn: <A>(eff: Effect.Effect<A>, spent?: ActionSpent) =>
+                  handedBase.inTurn!(eff).pipe(
+                    Effect.onInterrupt(() =>
+                      spent === undefined
+                        ? Effect.void
+                        : Effect.promise(
+                            () =>
+                              new Promise<void>((resolve) =>
+                                resolve(emit({ type: 'RunSpent', data: { for: spentFor, ...spent } })),
+                              ),
+                          ),
+                    ),
+                  ),
+              }),
+          // An observation is not a receipt (#1649): the pass's `emit` does not keep its refusal as the pass's defect,
+          // so a refused append is returned as the sentence that says so, and the verdict stands. It is written on its
+          // own, apart from the receipts, so a refusal here neither holds a receipt back nor is raised as theirs.
+          looked: (look) =>
+            Effect.uninterruptible(
+              Effect.gen(function* () {
+                const wrote = yield* Effect.tryPromise({
+                  try: () =>
+                    new Promise<void>((resolve) =>
+                      resolve(
+                        emit({
+                          type: 'AcceptanceLooked',
+                          data: { ...look, mode: 'observe', action: action.name, round: ctx.round ?? 0 },
+                        } as Parameters<typeof emit>[0]),
+                      ),
+                    ),
+                  catch: (e) => e,
+                }).pipe(Effect.result)
+                if (wrote._tag === 'Success') return null
+                const said = `AcceptanceLooked not recorded: ${(wrote.failure as Error | undefined)?.message ?? String(wrote.failure)}`
+                lostLooks.push(said)
+                return said
+              }),
+            ),
+          spentAt: (at, spent) =>
+            Effect.uninterruptible(
+              Effect.gen(function* () {
+                unwritten.push({
+                  type: 'RunSpent',
+                  data: {
+                    for: {
+                      _tag: 'Acceptance',
+                      step,
+                      name: action.name,
+                      round: ctx.round ?? 0,
+                      useCase: at.useCase,
+                      line: at.line,
+                    },
+                    ...spent,
+                  },
+                } as Parameters<typeof emit>[0])
+                // A refused append stops the spending: the run dies here, so no later call is paid for on top of a
+                // receipt that is not recorded, and the pipeline asks again for what is left once the run is over.
+                if (!(yield* writeUnwritten))
+                  return yield* Effect.die((appendRefused as { error: unknown } | null)?.error)
+              }),
+            ),
+        }
 
-      // Before any verdict branch, so none of the five can skip it (#494): a
-      // dispatch that crashed, timed out or came back unreadable still billed,
-      // and for months that cost was readable only inside `evidence`.
-      if (result.spent !== undefined) {
-        // Outside the catch above: `emit` is the pass's own append, and a
-        // rejection from it is the pass's, not an action's.
-        const event: ActionEvent = { type: 'RunSpent', data: { for: spentFor, ...result.spent } }
-        yield* Effect.promise(() => new Promise<void>((resolve) => resolve(emit(event))))
-      }
+        // Named by kind, never by `action.name` (#791): a recipe author writes the
+        // name and it can be the command itself.
+        const exit = yield* Effect.exit(
+          inSpanEffect(
+            captured,
+            `action ${action.kind}`,
+            { 'lingtai.index': index },
+            Effect.suspend(() => action.run(handed.log ? { ...handed, log: taggedTrace(handed.log, tag) } : handed)),
+            // 0120 §1's reading of the *domain* result, not the raw verdict: what
+            // `commitResultOf` / `worktreeResultOf` make of it. `asked` — a
+            // `NEEDS_INPUT` question, or a `needs-approval` from a `verdict` or
+            // `signoff` action — is not an error; a `commit` that passed with no
+            // head is `Completed{head:null}` and a `worktree` that passed with none
+            // is `NotDone`, and both read `did-not-finish`.
+            (r) =>
+              r.verdict === 'failed' ||
+              r.verdict === 'never-ran' ||
+              (r.verdict === 'did-not-finish' && r.because !== NEEDS_INPUT) ||
+              (r.verdict === 'passed' &&
+                (action.yields === 'commit' || action.yields === 'worktree') &&
+                r.head === undefined) ||
+              (r.verdict === 'needs-approval' && action.yields !== 'verdict' && action.yields !== 'signoff'),
+          ).pipe(
+            // The caller's own abort never reaches the check below: the pipeline fiber is cut here, and a refused
+            // observation would go with it (#1649). The refusal is raised from the finalizer, so the cause carries
+            // it beside the interruption and it is not the generic one.
+            Effect.onInterrupt(() =>
+              lostLooks.length > 0 ? Effect.die(new Error(lostLooks.join('\n'))) : Effect.void,
+            ),
+          ),
+        )
+        // A receipt the pass refused to append: asked again, so that what the action paid for is recorded if the log
+        // will take it now; the refusal is the pass's, and not the action's, so it is raised and not judged.
+        if (unwritten.length > 0) yield* writeUnwritten
+        const refused = appendRefused as { readonly error: unknown } | null
+        if (refused !== null) return yield* Effect.die(refused.error)
+        let result: ActionResult
+        if (exit._tag === 'Success') {
+          result = exit.value
+        } else if (Cause.hasInterrupts(exit.cause)) {
+          // An interruption is not a defect and is never a verdict: the pipeline
+          // ends here, with no further action run and no `RunSpent` for this one.
+          // An interrupted run has no evidence to say a refused observation in, and that refusal must not vanish
+          // with it (#1649): it is raised as the pass's own, as a refused receipt is.
+          if (lostLooks.length > 0) return yield* Effect.die(new Error(lostLooks.join('\n')))
+          return yield* Effect.failCause(exit.cause)
+        } else {
+          // An action that throws did not finish: it gave no verdict, so it is a
+          // crash and never a refusal (#1585). A step that did not finish is redone
+          // within `stepRedos` (0108 §12), or reaches a person. The alternative is an
+          // exception escaping the pipeline and a run ending with no verdict at all.
+          // (Every port's error channel is `never`, so what is left is a defect.)
+          const thrown = Cause.squash(exit.cause)
+          const message = (thrown as Error).message
+          const evidence = `the ${action.name} action threw: ${message}`
+          // A port failure that will not mend is a person's, with the words and the repair (0108 §24, #1689): a
+          // `lasting` one, or an `unknown` one that failed again after its retry. A `transient` one stays a crash
+          // and is redone, and so does an error that carries no fields.
+          const failure = portFailureOf(thrown)
+          result =
+            failure !== null && needsAPerson(failure)
+              ? {
+                  verdict: 'failed',
+                  evidence,
+                  findings: [],
+                  environment: {
+                    said: `the ${action.name} action could not go on: ${failure.row ?? message}`,
+                    detail: message,
+                    retries: failure.retries,
+                    repair: failure.repair,
+                  },
+                }
+              : { verdict: 'did-not-finish', interrupted: 'crash', evidence, findings: [] }
+        }
+        ctx.log?.note(tag, `${result.verdict} · after ${elapsed(Date.now() - started)}${round}`)
 
-      results.push({
-        action: action.name,
-        verdict: result.verdict,
-        evidence: result.evidence,
-        findings: result.findings,
-        // Spread rather than assigned, so *the tree did not move* reaches the
-        // caller as an absent key and not as an explicit `undefined`: `endingOf`
-        // reads it with `!== undefined` and `LeftTheTreeAt` is optional for the
-        // same reason.
-        ...(result.head === undefined ? {} : { head: result.head }),
-        ...(result.questions === undefined ? {} : { questions: result.questions }),
-        // Spread for `head`'s reason: no summary is an absent key (#890).
-        ...(result.summary === undefined ? {} : { summary: result.summary }),
-        ...(result.clipped === undefined ? {} : { clipped: result.clipped }),
-        ...(result.acceptance === undefined ? {} : { acceptance: result.acceptance }),
-        ...(result.sandboxUnavailable === undefined ? {} : { sandboxUnavailable: result.sandboxUnavailable }),
-        ...(result.restoreFailed === undefined ? {} : { restoreFailed: result.restoreFailed }),
-        ...(result.restoreFailure === undefined ? {} : { restoreFailure: result.restoreFailure }),
-        ...(result.environment === undefined ? {} : { environment: result.environment }),
-        ...(result.projectLocked === undefined ? {} : { projectLocked: result.projectLocked }),
-        // Spread for `head`'s reason, read by `becauseFrom` in `run-attempt.ts` with the
-        // same `?? "action-refused"` fallback: an explicit `undefined` would be a
-        // kind claiming to have a word for its refusal and then not having one.
-        ...(result.because === undefined ? {} : { because: result.because }),
-        // Spread for `head`'s reason again, and the event below carries it the same
-        // way: *absent* is what says an action had no answer to read, and an
-        // explicit `undefined` would read the same to a program and differently to
-        // a person (`#279`).
-        ...(result.unreadable === undefined ? {} : { unreadable: result.unreadable }),
-        ...(result.declined === undefined ? {} : { declined: result.declined }),
-        ...(result.diffTooLarge === undefined ? {} : { diffTooLarge: result.diffTooLarge }),
-        // Spread for `head`'s reason a third time, and here *absent* is the whole
-        // value: a reviewer that did not classify its refusal and one that said
-        // `lines` must never reduce into the same row, because the only thing this
-        // field is for is being counted (`#293`).
-        ...(result.about === undefined ? {} : { about: result.about }),
-        // Spread for `head`'s reason once more, and here the absence is the one
-        // that matters: *nothing at this step drafted* and *the draft was empty*
-        // are different facts, and `designFrom` in `run-attempt.ts` distinguishes them by
-        // the key rather than by the string (`#265`).
-        ...(result.document === undefined ? {} : { document: result.document }),
-        // Spread for `head`'s reason a fifth time, and *beside* the document
-        // rather than instead of it (`#297`): 0066 §3's two things are two fields
-        // on one result, and `designFrom` reads the pair off one result so that a
-        // locator whose document did not survive is a locator nothing carries.
-        ...(result.locator === undefined ? {} : { locator: result.locator }),
-        // Spread for `head`'s reason a sixth time, since `#466`: an action that
-        // did not say how it was cut off carries no opinion on the point, and
-        // `adapters.ts`'s `actionOf` falls back to a crash rather than reading
-        // the absence as a second classification.
-        ...(result.interrupted === undefined ? {} : { interrupted: result.interrupted }),
-        // Spread for `head`'s reason a seventh time: *the agent ran and left no
-        // commit* and *nothing ran at all* are different facts and only the
-        // work action's own result can tell them apart (`#466`).
-        ...(result.declared === undefined ? {} : { declared: result.declared }),
-        // Spread for `head`'s reason an eighth time: the merge lane's own commit,
-        // carried the way `worktree:`'s `head` is (`#466`).
-        ...(result.merged === undefined ? {} : { merged: result.merged }),
-        // Spread for `head`'s reason a ninth time: the three fields a real
-        // conflict carries, where the lane refused with one (`#466`).
-        ...(result.conflict === undefined ? {} : { conflict: result.conflict }),
-        // And a tenth time, for a base that moved on the branch's own files (#593).
-        ...(result.baseMoved === undefined ? {} : { baseMoved: result.baseMoved }),
+        // Before any verdict branch, so none of the five can skip it (#494): a
+        // dispatch that crashed, timed out or came back unreadable still billed,
+        // and for months that cost was readable only inside `evidence`.
+        if (result.spent !== undefined) {
+          // Outside the catch above: `emit` is the pass's own append, and a
+          // rejection from it is the pass's, not an action's.
+          const event: ActionEvent = { type: 'RunSpent', data: { for: spentFor, ...result.spent } }
+          // Uninterruptible: a sibling stopped by a failure must not cut off the append of what this call billed.
+          yield* Effect.uninterruptible(Effect.promise(() => new Promise<void>((resolve) => resolve(emit(event)))))
+        }
+
+        const entry: ResultEntry = {
+          action: action.name,
+          verdict: result.verdict,
+          evidence: result.evidence,
+          findings: result.findings,
+          // Spread rather than assigned, so *the tree did not move* reaches the
+          // caller as an absent key and not as an explicit `undefined`: `endingOf`
+          // reads it with `!== undefined` and `LeftTheTreeAt` is optional for the
+          // same reason.
+          ...(result.head === undefined ? {} : { head: result.head }),
+          ...(result.questions === undefined ? {} : { questions: result.questions }),
+          // Spread for `head`'s reason: no summary is an absent key (#890).
+          ...(result.summary === undefined ? {} : { summary: result.summary }),
+          ...(result.clipped === undefined ? {} : { clipped: result.clipped }),
+          ...(result.acceptance === undefined ? {} : { acceptance: result.acceptance }),
+          ...(result.sandboxUnavailable === undefined ? {} : { sandboxUnavailable: result.sandboxUnavailable }),
+          ...(result.restoreFailed === undefined ? {} : { restoreFailed: result.restoreFailed }),
+          ...(result.restoreFailure === undefined ? {} : { restoreFailure: result.restoreFailure }),
+          ...(result.environment === undefined ? {} : { environment: result.environment }),
+          ...(result.projectLocked === undefined ? {} : { projectLocked: result.projectLocked }),
+          // Spread for `head`'s reason, read by `becauseFrom` in `run-attempt.ts` with the
+          // same `?? "action-refused"` fallback: an explicit `undefined` would be a
+          // kind claiming to have a word for its refusal and then not having one.
+          ...(result.because === undefined ? {} : { because: result.because }),
+          // Spread for `head`'s reason again, and the event below carries it the same
+          // way: *absent* is what says an action had no answer to read, and an
+          // explicit `undefined` would read the same to a program and differently to
+          // a person (`#279`).
+          ...(result.unreadable === undefined ? {} : { unreadable: result.unreadable }),
+          ...(result.declined === undefined ? {} : { declined: result.declined }),
+          ...(result.diffTooLarge === undefined ? {} : { diffTooLarge: result.diffTooLarge }),
+          // Spread for `head`'s reason a third time, and here *absent* is the whole
+          // value: a reviewer that did not classify its refusal and one that said
+          // `lines` must never reduce into the same row, because the only thing this
+          // field is for is being counted (`#293`).
+          ...(result.about === undefined ? {} : { about: result.about }),
+          // Spread for `head`'s reason once more, and here the absence is the one
+          // that matters: *nothing at this step drafted* and *the draft was empty*
+          // are different facts, and `designFrom` in `run-attempt.ts` distinguishes them by
+          // the key rather than by the string (`#265`).
+          ...(result.document === undefined ? {} : { document: result.document }),
+          // Spread for `head`'s reason a fifth time, and *beside* the document
+          // rather than instead of it (`#297`): 0066 §3's two things are two fields
+          // on one result, and `designFrom` reads the pair off one result so that a
+          // locator whose document did not survive is a locator nothing carries.
+          ...(result.locator === undefined ? {} : { locator: result.locator }),
+          // Spread for `head`'s reason a sixth time, since `#466`: an action that
+          // did not say how it was cut off carries no opinion on the point, and
+          // `adapters.ts`'s `actionOf` falls back to a crash rather than reading
+          // the absence as a second classification.
+          ...(result.interrupted === undefined ? {} : { interrupted: result.interrupted }),
+          // Spread for `head`'s reason a seventh time: *the agent ran and left no
+          // commit* and *nothing ran at all* are different facts and only the
+          // work action's own result can tell them apart (`#466`).
+          ...(result.declared === undefined ? {} : { declared: result.declared }),
+          // Spread for `head`'s reason an eighth time: the merge lane's own commit,
+          // carried the way `worktree:`'s `head` is (`#466`).
+          ...(result.merged === undefined ? {} : { merged: result.merged }),
+          // Spread for `head`'s reason a ninth time: the three fields a real
+          // conflict carries, where the lane refused with one (`#466`).
+          ...(result.conflict === undefined ? {} : { conflict: result.conflict }),
+          // And a tenth time, for a base that moved on the branch's own files (#593).
+          ...(result.baseMoved === undefined ? {} : { baseMoved: result.baseMoved }),
+        }
+        return { result, entry }
       })
 
-      // And the same pair onto the context the *next* action is handed, so a
-      // destination written after the drafter keeps what the drafter made. Read the
-      // way `designFrom` reads it: off the result the document came from, and never
-      // pairing a locator with somebody else's document (0069 §5).
-      if (result.document !== undefined) {
-        context = {
-          ...context,
-          design: {
-            document: result.document,
-            ...(result.locator === undefined ? {} : { locator: result.locator }),
-          },
-        }
-      }
-
-      if (result.verdict === 'passed') {
-        // **A passed review whose restore failed leaves the reviewer's tree, and the next action must not read
-        // it** (#587, #1599): a second reviewer would approve code the restore then removes. Put the tree back
-        // and go on when that works; stop only when it does not, or when nothing here can put it back. The verdict
-        // stays in `results` either way, and the conductor resets again before anything else runs.
-        if (result.restoreFailed === undefined || index === actions.length - 1) continue
-        const problem = options.putBack === undefined ? 'nothing here can reset the worktree' : yield* options.putBack()
-        if (problem === null) continue
-        // A restore that failed for a lasting reason is a person's, with the words and the repair (0108 §24, #1690).
-        // Only here, where the step stopped on it: a tree that was put back reads nothing, and a verdict is never replaced.
-        const why = result.restoreFailure
-        const environment =
-          why !== undefined && needsAPerson(why)
-            ? {
-                said: `the ${action.name} step could not put the worktree back: ${why.row ?? result.restoreFailed}`,
-                detail: `${result.restoreFailed}; ${problem}`,
-                retries: why.retries,
-                repair: why.repair,
-              }
-            : undefined
-        return {
-          ok: false,
-          failedAt: null,
-          heldAt: null,
-          neverRanAt: null,
-          didNotFinishAt: {
-            action: action.name,
-            detail: `${result.restoreFailed}; ${problem}`,
-            because: 'worktree-not-restored',
-            ...(environment === undefined ? {} : { environment }),
-          },
-          askedAt: null,
-          results,
-          skipped: actions.slice(index + 1).map((a) => a.name),
-        }
-      }
-
+    /** The pipeline's answer when an action's verdict is anything but a pass. */
+    const stoppedAt = (
+      action: ActionPort,
+      result: ActionResult,
+      ended: PipelineResult['results'],
+      skipped: string[],
+    ): PipelineResult => {
       if (result.verdict === 'never-ran') {
         // No verdict here, because there is no verdict: `outcomeOf` (`run-attempt.ts`)
         // reads this as a `NeverStarted` result, never a pass. The pipeline
@@ -1480,8 +1494,8 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           },
           didNotFinishAt: null,
           askedAt: null,
-          results,
-          skipped: actions.slice(index + 1).map((a) => a.name),
+          results: ended,
+          skipped: skipped,
         }
       }
 
@@ -1528,8 +1542,8 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
                 ...(result.questions === undefined ? {} : { questions: result.questions }),
               }
             : null,
-          results,
-          skipped: actions.slice(index + 1).map((a) => a.name),
+          results: ended,
+          skipped: skipped,
         }
       }
 
@@ -1545,8 +1559,8 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           neverRanAt: null,
           didNotFinishAt: null,
           askedAt: null,
-          results,
-          skipped: actions.slice(index + 1).map((a) => a.name),
+          results: ended,
+          skipped: skipped,
         }
       }
 
@@ -1557,9 +1571,204 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         neverRanAt: null,
         didNotFinishAt: null,
         askedAt: null,
-        results,
-        skipped: actions.slice(index + 1).map((a) => a.name),
+        results: ended,
+        skipped: skipped,
       }
+    }
+
+    /**
+     * **The actions at `design` that only answer run at the same time** (#1702). A run of consecutive `agent:`,
+     * `acceptance:` and `file:` actions with at least two that are not `file:`: the design agent and the acceptance
+     * agent do not see each other's work, so each ticket need not wait for two agent runs end to end. Only `design`
+     * batches, and any other kind of action ends the run.
+     */
+    const BATCHED: ReadonlySet<Action['kind']> = new Set(['agent', 'acceptance', 'file'])
+    const batchEnd = (from: number): number => {
+      if (step !== 'design') return from
+      let end = from
+      while (end < actions.length && BATCHED.has(actions[end]!.kind)) end++
+      return actions.slice(from, end).filter((a) => a.kind !== 'file').length >= 2 ? end : from
+    }
+
+    type BatchStop =
+      | { readonly _tag: 'done' }
+      | { readonly _tag: 'stopped'; readonly index: number }
+      | { readonly _tag: 'died'; readonly cause: Cause.Cause<never> }
+
+    /**
+     * Runs `actions[from..end)` together. Null when every member passed, with `results` and `context` carried on in
+     * declaration order; otherwise the pipeline's answer, the first non-passing result deciding it.
+     *
+     * - `file:` waits for every member declared before it, and is handed the design they made, folded in declaration
+     *   order and never in finishing order.
+     * - A member commits (`inTurn`) only once every member declared before it has passed, so the commits land in
+     *   declaration order. An action that did not pass never completes its wait, so none behind it commits.
+     * - The first member that does not pass, or dies, stops the rest. They are children of the pipeline's fiber and
+     *   are interrupted here, and waited for, so an interrupt that is ours stays inside this function: it is a
+     *   skipped action, and never a drain. The pipeline's own interruption is not caught, and takes them with it.
+     */
+    const runBatch = (from: number, end: number): Effect.Effect<PipelineResult | null> =>
+      Effect.gen(function* () {
+        const members = actions.slice(from, end)
+        // Prepared in declaration order, before anything starts: what the context loses as an action is handed it
+        // (the redo paragraph goes to the first agent only) depends on position.
+        const slots = members.map((action) => {
+          const answered = answeredAlready(action)
+          const handed = context
+          if (answered === null) context = afterHanding(context, action)
+          return { action, answered, handed }
+        })
+        const took: Array<{ readonly result: ActionResult; readonly entry: ResultEntry } | undefined> = slots.map(
+          () => undefined,
+        )
+        const passed = yield* Effect.forEach(slots, () => Deferred.make<void>())
+        const stop = yield* Deferred.make<BatchStop>()
+        const waitBefore = (i: number): Effect.Effect<void> =>
+          Effect.forEach(passed.slice(0, i), (d) => Deferred.await(d), { discard: true })
+
+        const member = (i: number): Effect.Effect<void> =>
+          Effect.gen(function* () {
+            const slot = slots[i]!
+            if (slot.answered !== null) {
+              yield* Deferred.succeed(passed[i]!, undefined)
+              return
+            }
+            let ctx = slot.handed
+            if (slot.action.kind === 'file') {
+              yield* waitBefore(i)
+              for (let j = 0; j < i; j++) {
+                const earlier = took[j]
+                if (earlier !== undefined) ctx = withDesign(ctx, earlier.result)
+              }
+            } else {
+              ctx = { ...ctx, inTurn: (eff) => Effect.flatMap(waitBefore(i), () => eff) }
+            }
+            const exit = yield* Effect.exit(runOne(slot.action, from + i, ctx))
+            if (exit._tag === 'Failure') {
+              // An interruption is ours (a sibling stopped) or the pipeline's; neither is a verdict.
+              if (!Cause.hasInterrupts(exit.cause)) yield* Deferred.succeed(stop, { _tag: 'died', cause: exit.cause })
+              return
+            }
+            took[i] = exit.value
+            if (exit.value.result.verdict === 'passed') yield* Deferred.succeed(passed[i]!, undefined)
+            else yield* Deferred.succeed(stop, { _tag: 'stopped', index: i })
+          })
+
+        const fibers = yield* Effect.forEach(slots, (_, i) => Effect.forkChild(member(i)))
+        const watcher = yield* Effect.forkChild(
+          Effect.andThen(waitBefore(slots.length), Deferred.succeed(stop, { _tag: 'done' })),
+        )
+        // A receipt the pass refused while a member was being cut off (what it had spent, recorded as the wait ended)
+        // rides in that fiber's own exit beside the interruption: it is read once every fiber has ended, and raised,
+        // so it is never lost to the interrupt that carried it.
+        const stopAll = Fiber.interruptAll([...fibers, watcher]).pipe(
+          Effect.andThen(Effect.forEach(fibers, (f) => Fiber.await(f))),
+          // Only the refusals: the interruption beside them is ours, and a cause that kept it would be read as a drain.
+          Effect.map((exits) =>
+            exits.flatMap((e) => (e._tag === 'Failure' ? e.cause.reasons.filter(Cause.isDieReason) : [])),
+          ),
+          Effect.flatMap((refused) =>
+            refused.length === 0 ? Effect.void : Effect.failCause(Cause.fromReasons(refused) as Cause.Cause<never>),
+          ),
+        )
+        const first = yield* Deferred.await(stop).pipe(
+          Effect.onInterrupt(() => Effect.ignore(Effect.uninterruptible(stopAll))),
+        )
+        // Uninterruptible: the refusals are read once every fiber has ended, and a shutdown arriving meanwhile must not
+        // exit before they are, or the append error vanishes behind the interruption.
+        yield* Effect.uninterruptible(stopAll)
+
+        if (first._tag === 'died') return yield* Effect.failCause(first.cause)
+        if (first._tag === 'done') {
+          results.push(...slots.map((s, i) => (s.answered ?? took[i]?.entry)!))
+          for (const t of took) if (t !== undefined) context = withDesign(context, t.result)
+          return null
+        }
+        // `results[i]` belongs to `actions[i]` (`outcomeOf` pairs them by position) and the last one decided, so what
+        // is returned is every member up to the one that stopped the step, in declaration order. A member declared
+        // before it that was cut off is an entry that did not finish, and never a gap that would hand the next
+        // one's result to its name; members declared after it are skipped, whatever they had finished.
+        const stopper = first.index
+        results.push(
+          ...slots.slice(0, stopper + 1).map(
+            (s, i) =>
+              s.answered ??
+              took[i]?.entry ?? {
+                action: s.action.name,
+                verdict: 'did-not-finish' as const,
+                evidence: `stopped before it finished: ${members[stopper]!.name} did not pass`,
+                findings: [],
+              },
+          ),
+        )
+        const skipped = [...members.slice(stopper + 1).map((a) => a.name), ...actions.slice(end).map((a) => a.name)]
+        return stoppedAt(members[first.index]!, took[first.index]!.result, results, skipped)
+      })
+
+    for (let index = 0; index < actions.length; index++) {
+      const action = actions[index]!
+      const end = batchEnd(index)
+      if (end > index) {
+        const answer = yield* runBatch(index, end)
+        if (answer !== null) return answer
+        index = end - 1
+        continue
+      }
+      const answered = answeredAlready(action)
+      if (answered !== null) {
+        results.push(answered)
+        continue
+      }
+      // What the action is handed is the context before it takes what it leaves for the ones after it.
+      const handed = context
+      context = afterHanding(context, action)
+      const { result, entry } = yield* runOne(action, index, handed)
+      results.push(entry)
+      context = withDesign(context, result)
+
+      if (result.verdict === 'passed') {
+        // **A passed review whose restore failed leaves the reviewer's tree, and the next action must not read
+        // it** (#587, #1599): a second reviewer would approve code the restore then removes. Put the tree back
+        // and go on when that works; stop only when it does not, or when nothing here can put it back. The verdict
+        // stays in `results` either way, and the conductor resets again before anything else runs.
+        if (result.restoreFailed === undefined || index === actions.length - 1) continue
+        const problem = options.putBack === undefined ? 'nothing here can reset the worktree' : yield* options.putBack()
+        if (problem === null) continue
+        // A restore that failed for a lasting reason is a person's, with the words and the repair (0108 §24, #1690).
+        // Only here, where the step stopped on it: a tree that was put back reads nothing, and a verdict is never replaced.
+        const why = result.restoreFailure
+        const environment =
+          why !== undefined && needsAPerson(why)
+            ? {
+                said: `the ${action.name} step could not put the worktree back: ${why.row ?? result.restoreFailed}`,
+                detail: `${result.restoreFailed}; ${problem}`,
+                retries: why.retries,
+                repair: why.repair,
+              }
+            : undefined
+        return {
+          ok: false,
+          failedAt: null,
+          heldAt: null,
+          neverRanAt: null,
+          didNotFinishAt: {
+            action: action.name,
+            detail: `${result.restoreFailed}; ${problem}`,
+            because: 'worktree-not-restored',
+            ...(environment === undefined ? {} : { environment }),
+          },
+          askedAt: null,
+          results,
+          skipped: actions.slice(index + 1).map((a) => a.name),
+        }
+      }
+
+      return stoppedAt(
+        action,
+        result,
+        results,
+        actions.slice(index + 1).map((a) => a.name),
+      )
     }
 
     return {

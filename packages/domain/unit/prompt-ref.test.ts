@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { composePrompt, expandPrompt, markerOf, sha256Hex, utf8Bytes, type PromptRef } from '../src/prompt-ref.ts'
+import {
+  composePrompt,
+  diffPathspec,
+  expandPrompt,
+  markerOf,
+  sha256Hex,
+  utf8Bytes,
+  PromptRef,
+} from '../src/prompt-ref.ts'
 
 const BODY: PromptRef = { _tag: 'TicketBody', stream: 'ticket-p-9', version: 2 }
 const DIFF_A: PromptRef = { _tag: 'Diff', from: '1'.repeat(40), to: '2'.repeat(40) }
@@ -104,5 +112,23 @@ describe('composePrompt and expandPrompt (#927)', () => {
         expect(got.unresolved[0]!.why).toBe('malformed refs')
       }
     })
+  })
+})
+
+describe('a diff that leaves one path out (#1712)', () => {
+  it('spells the pathspec as a literal exclude, and as nothing without a path', () => {
+    expect(diffPathspec()).toEqual([])
+    expect(diffPathspec('e2e/tickets/[1].md')).toEqual(['--', '.', ':(exclude,literal)e2e/tickets/[1].md'])
+  })
+
+  it('a Diff ref recorded without an exclusion still parses, and one with it keeps it', () => {
+    expect(PromptRef.parse(DIFF_A)).toEqual(DIFF_A)
+    const withIt = { ...DIFF_A, exclude: 'e2e/tickets/1.md' }
+    expect(PromptRef.parse(withIt)).toEqual(withIt)
+  })
+
+  it('the marker names the exclusion', () => {
+    expect(markerOf(DIFF_A, 5)).not.toContain('without')
+    expect(markerOf({ ...DIFF_A, exclude: 'e2e/tickets/1.md' }, 5)).toContain('without e2e/tickets/1.md')
   })
 })

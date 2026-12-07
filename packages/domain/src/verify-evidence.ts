@@ -21,14 +21,14 @@ export interface RedUseCase {
 const failedAt = (what: string): string => what.replace(/\s+/g, ' ').trim()
 
 /** One block per failed use case, the fixer's brief (`outputHalf` quotes it whole). */
-export function evidenceOfRed(scriptPath: string, red: readonly RedUseCase[], twice: boolean): string {
+export function evidenceOfRed(casesPath: string, red: readonly RedUseCase[], twice: boolean): string {
   const blocks = red.map((useCase) => {
     const failing = useCase.steps.filter((s) => s.status === 'failed' || s.status === 'broken')
     const lines = (failing.length === 0 ? [null] : failing).map((step) => {
       const head =
         step === null
-          ? `${scriptPath}:${useCase.line}  ${useCase.name}  — ${useCase.message ?? 'failed'}`
-          : `${scriptPath}:${step.line}  ${failedAt(step.name)}  — ${step.message ?? 'failed'}`
+          ? `${casesPath}:${useCase.line}  ${useCase.name}  — ${useCase.message ?? 'failed'}`
+          : `${casesPath}:${step.line}  ${failedAt(step.name)}  — ${step.message ?? 'failed'}`
       const shot = step?.screenshot ?? null
       return [
         head,
@@ -39,11 +39,18 @@ export function evidenceOfRed(scriptPath: string, red: readonly RedUseCase[], tw
     return lines.join('\n')
   })
   return [
-    ...(twice ? ['The script was red on both runs; this is the second.'] : []),
+    ...(twice ? ['The cases were red on both runs; this is the second.'] : []),
     ...blocks,
     '',
-    `The script (${scriptPath}) is the ticket's and is not to be changed. A step you believe is wrong is answered ` +
+    `The cases (${casesPath}) are the ticket's and are not to be changed. A step you believe is wrong is answered ` +
       'with `Disputed`, naming its line.',
+    ...(red.some((u) => u.steps.some((st) => st.name.trim().startsWith('given:') && st.status === 'failed'))
+      ? [
+          "The seed under `verify.seeds` is not the implementer's to change (it is refused, as the cases are). If the " +
+            'seed fails because the code changed what it relies on — the login route, a table, a migration — that is ' +
+            'the code to fix.',
+        ]
+      : []),
   ].join('\n')
 }
 
@@ -51,7 +58,7 @@ export function evidenceOfRed(scriptPath: string, red: readonly RedUseCase[], tw
 export interface RedLine {
   readonly useCase: string
   readonly useCaseLine: number
-  /** The failing step's script line and text; `step` is the use case's own name where no step failed. */
+  /** The failing step's line and text; `step` is the use case's own name where no step failed. */
   readonly stepLine: number
   readonly step: string
   readonly message: string

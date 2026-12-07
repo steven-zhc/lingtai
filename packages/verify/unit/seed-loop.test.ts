@@ -1,0 +1,484 @@
+/**
+ * #1698: a `given:` line through the loop, with a fake model and a fake shell: a command run, its output fed back,
+ * `done` ending it, each bound ending it with the bound named, and one `spent` after every `ask`.
+ */
+import { Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import { type ModelAnswer } from '../src/ports.ts'
+import { SEED_MAX_TURNS, SEED_OUTPUT_TAIL, type SeedLoopDeps, TCP_SENTENCE, makeSeedPort } from '../src/seed-loop.ts'
+import type { Seed as SeedEntry } from '../src/seeds.ts'
+
+const seed: SeedEntry = {
+  name: 'prHistory',
+  description: 'a project with merged PRs',
+  params: { count: 'how many PRs' },
+  body: 'Write {run:dir}/state.json, then POST to http://127.0.0.1:{port:web}/seed.',
+  dir: '/repo/e2e/seeds/prHistory',
+  taken: null,
+}
+
+type Reply = { done?: boolean; command?: string; note?: string; cost?: number | null; none?: string; advance?: number }
+type Run = { exitCode?: number | null; timedOut?: boolean; output?: string; advance?: number }
+
+const harness = (
+  replies: Reply[],
+  runs: Run[] = [],
+  over: Partial<SeedLoopDeps> = {},
+  seeds: SeedLoopDeps['seeds'] = Effect.succeed({ seeds: [seed], refused: [] }),
+) => {
+  const asked: { prompt: string; callId: string; model: string }[] = []
+  const spent: { costUsd: number | null; model: string }[] = []
+  const commands: { command: string; cwd: string; timeoutMs: number }[] = []
+  const log: string[] = []
+  let clock = 1_000
+  let ask = 0
+  let run = 0
+  const deps: SeedLoopDeps = {
+    model: {
+      ask: (q) =>
+        Effect.sync((): ModelAnswer => {
+          asked.push({ prompt: q.prompt, callId: q.callId, model: q.model })
+          const r = replies[Math.min(ask, replies.length - 1)]!
+          ask += 1
+          clock += r.advance ?? 0
+          if (r.none !== undefined) return { answer: null, costUsd: r.cost ?? null, failure: r.none }
+          return {
+            answer: { done: r.done ?? false, command: r.command ?? '', note: r.note ?? '' },
+            costUsd: r.cost === undefined ? 0.01 : r.cost,
+            failure: null,
+          }
+        }),
+    },
+    spent: (r) => Effect.sync(() => void spent.push({ costUsd: r.costUsd, model: r.model })),
+    seedModel: 'claude-haiku-5-5',
+    runStamp: 'stamp',
+    signal: new AbortController().signal,
+    seeds,
+    vars: { dir: '/run/dir', ports: { web: 47811 } },
+    tcp: false,
+    timeout: { ms: 120_000, label: '2m' },
+    shell: (command, o) =>
+      Effect.sync(() => {
+        commands.push({ command, cwd: o.cwd, timeoutMs: o.timeoutMs })
+        const r = runs[Math.min(run, runs.length - 1)] ?? {}
+        run += 1
+        clock += r.advance ?? 0
+        if (r.output !== undefined) o.onOutput(r.output)
+        return { exitCode: r.exitCode === undefined ? 0 : r.exitCode, timedOut: r.timedOut ?? false }
+      }),
+    log: (t) => void log.push(t),
+    now: () => clock,
+    ...over,
+  }
+  return { deps, port: makeSeedPort(deps), asked, spent, commands, log, text: () => log.join('') }
+}
+
+const outcome = (h: ReturnType<typeof harness>, name = 'prHistory', sentence = 'one merged PR') =>
+  Effect.runPromise(h.port(name, sentence).pipe(Effect.result))
+
+describe('a given: line through the loop', () => {
+  it('runs the command in the seed’s directory, feeds its output back, and ends on done', async () => {
+    const h = harness(
+      [
+        { command: 'ls', note: 'look' },
+        { command: 'curl -s http://127.0.0.1:47811/seed', note: 'post' },
+        { done: true, note: 'one merged PR exists' },
+      ],
+      [{ output: 'a.txt\n' }, { output: '{"ok":true}', exitCode: 0 }],
+    )
+    const r = await outcome(h)
+    expect(r._tag).toBe('Success')
+    expect(h.commands.map((c) => c.command)).toEqual(['ls', 'curl -s http://127.0.0.1:47811/seed'])
+    expect(h.commands.every((c) => c.cwd === '/repo/e2e/seeds/prHistory')).toBe(true)
+    expect(h.asked).toHaveLength(3)
+    // The second prompt has the first command, its exit code and its output; the third has both.
+    expect(h.asked[0]!.prompt).not.toContain('$ ls')
+    expect(h.asked[1]!.prompt).toContain('$ ls\nexit code 0\noutput:\na.txt')
+    expect(h.asked[2]!.prompt).toContain('$ curl -s http://127.0.0.1:47811/seed\nexit code 0')
+    expect(h.asked[2]!.prompt).toContain('{"ok":true}')
+  })
+
+  it('gives the model the SEED.md body and the sentence with the placeholders expanded, and the seed model', async () => {
+    const h = harness([{ done: true }], [], { seedModel: 'claude-sonnet-5-5' })
+    await outcome(h, 'prHistory', 'a PR at {run:dir}/x on {port:web}')
+    const p = h.asked[0]!.prompt
+    expect(p).toContain('Write /run/dir/state.json, then POST to http://127.0.0.1:47811/seed.')
+    expect(p).toContain('a PR at /run/dir/x on 47811')
+    expect(p).toContain('count: how many PRs')
+    expect(h.asked[0]!.model).toBe('claude-sonnet-5-5')
+  })
+
+  it('names each call by the run, the line and the turn', async () => {
+    const h = harness([{ command: 'true' }, { done: true }])
+    await outcome(h)
+    await outcome(h)
+    expect(h.asked.map((a) => a.callId)).toEqual([
+      'verify:stamp:seed:1:1',
+      'verify:stamp:seed:1:2',
+      // The fake's replies run on across lines, so the second line is answered `done` at its first turn.
+      'verify:stamp:seed:2:1',
+    ])
+  })
+
+  it('a non-zero exit before done is fed back, not a failure', async () => {
+    const h = harness(
+      [{ command: 'false' }, { command: 'true' }, { done: true }],
+      [{ exitCode: 3, output: 'boom' }, { exitCode: 0 }],
+    )
+    expect((await outcome(h))._tag).toBe('Success')
+    expect(h.asked[1]!.prompt).toContain('exit code 3\noutput:\nboom')
+  })
+
+  it('done after a final command that exited non-zero is the seed not taking', async () => {
+    const h = harness([{ command: 'false' }, { done: true }], [{ exitCode: 2 }])
+    const r = await outcome(h)
+    expect(r._tag).toBe('Failure')
+    expect((r as { failure: Error }).failure.message).toBe(
+      'the seed did not take: the model said done, but the last command exited 2',
+    )
+  })
+
+  it('an answer of null is the model’s failure, named', async () => {
+    const h = harness([{ none: 'timeout: the call took too long' }])
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe(
+      'the seed did not take: the model did not answer: timeout: the call took too long',
+    )
+    expect(h.commands).toEqual([])
+  })
+
+  it('an answer outside the schema ends the line', async () => {
+    const h = harness([])
+    h.deps.model.ask = () => Effect.succeed({ answer: { wrong: 1 }, costUsd: 0.01, failure: null })
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toContain('outside the schema')
+  })
+})
+
+describe('the bounds', () => {
+  it('20 turns: 20 model calls, 20 commands, and the line says so', async () => {
+    const h = harness([{ command: 'sleep 0', cost: 0.001 }])
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe(`the seed did not take: ${SEED_MAX_TURNS} turns`)
+    expect(h.asked).toHaveLength(20)
+    expect(h.commands).toHaveLength(20)
+  })
+
+  it('a done on turn 20 is a call that counts and is accepted', async () => {
+    const replies: Reply[] = Array.from({ length: 19 }, () => ({ command: 'true', cost: 0.001 }))
+    const h = harness([...replies, { done: true, cost: 0.001 }])
+    expect((await outcome(h))._tag).toBe('Success')
+    expect(h.asked).toHaveLength(20)
+  })
+
+  it('the environment’s timeout: checked before each model call, named as the environment writes it', async () => {
+    const h = harness([{ command: 'sleep 100' }, { command: 'never' }], [{ advance: 121_000 }])
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe('the seed did not take: 2m')
+    expect(h.asked).toHaveLength(1)
+    expect(h.commands).toHaveLength(1)
+  })
+
+  it('each command gets the time left on the line', async () => {
+    const h = harness([{ command: 'a' }, { command: 'b' }, { done: true }], [{ advance: 30_000 }, {}])
+    await outcome(h)
+    expect(h.commands.map((c) => c.timeoutMs)).toEqual([120_000, 90_000])
+  })
+
+  it('a command killed at the timeout is logged as that, and the line ends at the next check', async () => {
+    const h = harness(
+      [{ command: 'sleep 1000' }, { command: 'next' }],
+      [{ timedOut: true, exitCode: null, advance: 120_000 }],
+    )
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe('the seed did not take: 2m')
+    expect(h.text()).toContain('killed at the timeout')
+  })
+
+  it('$0.50: the call that reaches it ends the line, and its command is not run', async () => {
+    const h = harness([
+      { command: 'one', cost: 0.3 },
+      { command: 'two', cost: 0.3 },
+    ])
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe('the seed did not take: $0.50')
+    expect(h.asked).toHaveLength(2)
+    expect(h.commands.map((c) => c.command)).toEqual(['one'])
+  })
+
+  it('a done on the call that crossed $0.50 is not a success: the line exceeded its dollars', async () => {
+    const h = harness([
+      { command: 'one', cost: 0.3 },
+      { done: true, cost: 0.3 },
+    ])
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe('the seed did not take: $0.50')
+    expect(h.spent).toHaveLength(2)
+  })
+
+  it('a done that arrives after the environment’s timeout is not a success, and starts nothing', async () => {
+    const h = harness([{ command: 'one' }, { done: true, advance: 121_000 }])
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe('the seed did not take: 2m')
+    expect(h.asked).toHaveLength(2)
+  })
+
+  it('a command proposed after the deadline is not started with a token timeout', async () => {
+    const h = harness([{ command: 'late', advance: 121_000 }])
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe('the seed did not take: 2m')
+    expect(h.commands).toHaveLength(0)
+  })
+
+  it('an unpriced call adds nothing, says so in the log, and the turn bound still holds', async () => {
+    const h = harness([{ command: 'x', cost: null }])
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe('the seed did not take: 20 turns')
+    expect(h.text()).toContain('[turn 1] model call: unpriced')
+  })
+
+  it('an abort stops before the next command', async () => {
+    const abort = new AbortController()
+    const h = harness([{ command: 'one' }, { command: 'two' }], [{}], { signal: abort.signal })
+    h.deps.shell = (command, o) =>
+      Effect.sync(() => {
+        h.commands.push({ command, cwd: o.cwd, timeoutMs: o.timeoutMs })
+        abort.abort()
+        return { exitCode: 0, timedOut: false }
+      })
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('prHistory', 's').pipe(Effect.result))
+    expect((r as { failure: Error }).failure.message).toBe('interrupted')
+    expect(h.commands).toHaveLength(1)
+  })
+})
+
+describe('the bill', () => {
+  it('calls spent exactly once after every ask, with the seed model and the call’s cost', async () => {
+    const h = harness([
+      { command: 'a', cost: 0.02 },
+      { command: 'b', cost: null },
+      { done: true, cost: 0.03 },
+    ])
+    await outcome(h)
+    expect(h.asked).toHaveLength(3)
+    expect(h.spent).toEqual([
+      { costUsd: 0.02, model: 'claude-haiku-5-5' },
+      { costUsd: null, model: 'claude-haiku-5-5' },
+      { costUsd: 0.03, model: 'claude-haiku-5-5' },
+    ])
+  })
+
+  it('bills the call that failed, and the one whose answer was null', async () => {
+    const h = harness([{ none: 'crash: x', cost: 0.01 }])
+    await outcome(h)
+    expect(h.spent).toHaveLength(h.asked.length)
+  })
+})
+
+describe('the seeds', () => {
+  it('a name with no seed fails with that, and no model is asked', async () => {
+    const h = harness([{ done: true }])
+    const r = await outcome(h, 'nope')
+    expect((r as { failure: Error }).failure.message).toBe('no seed named "nope" under verify.seeds')
+    expect(h.asked).toEqual([])
+  })
+
+  it('a seed readSeeds refused fails with the reason', async () => {
+    const h = harness(
+      [{ done: true }],
+      [],
+      {},
+      Effect.succeed({ seeds: [], refused: [{ dir: '/s/prHistory/', reason: 'SEED.md has no frontmatter' }] }),
+    )
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe(
+      'the seed "prHistory" was refused: SEED.md has no frontmatter',
+    )
+    expect(h.asked).toEqual([])
+  })
+
+  it('a list that cannot be read fails every line, asking nothing', async () => {
+    const h = harness([{ done: true }], [], {}, Effect.fail({ message: 'EACCES' }))
+    const a = await outcome(h)
+    const b = await outcome(h)
+    for (const r of [a, b]) {
+      expect((r as { failure: Error }).failure.message).toBe('the seeds could not be read: EACCES')
+    }
+    expect(h.asked).toEqual([])
+  })
+
+  it('reads the seeds once', async () => {
+    let reads = 0
+    const h = harness(
+      [{ done: true }],
+      [],
+      {},
+      Effect.sync(() => {
+        reads += 1
+        return { seeds: [seed], refused: [] }
+      }),
+    )
+    await outcome(h)
+    await outcome(h)
+    expect(reads).toBe(1)
+  })
+})
+
+describe('seeds.log', () => {
+  it('holds the seed, the sentence, each command, its whole output, its exit code and the final note, in order', async () => {
+    const big = 'x'.repeat(SEED_OUTPUT_TAIL * 2)
+    const h = harness([{ command: 'build' }, { done: true, note: 'it exists' }], [{ output: big, exitCode: 0 }])
+    await outcome(h, 'prHistory', 'one merged PR on {port:web}')
+    const text = h.text()
+    expect(text).toContain('=== given: prHistory one merged PR on 47811')
+    expect(text.indexOf('$ build')).toBeLessThan(text.indexOf(big))
+    expect(text.indexOf(big)).toBeLessThan(text.indexOf('exit code 0'))
+    expect(text.indexOf('exit code 0')).toBeLessThan(text.indexOf('done: it exists'))
+    // The whole output, though the prompt carries only its tail.
+    expect(h.asked[1]!.prompt.length).toBeLessThan(big.length)
+    expect(h.asked[1]!.prompt).toContain('truncated')
+  })
+
+  it('is written as the output arrives: each chunk is its own entry', async () => {
+    const h = harness([{ command: 'x' }, { done: true }])
+    h.deps.shell = (_c, o) =>
+      Effect.sync(() => {
+        o.onOutput('one\n')
+        expect(h.log.at(-1)).toBe('one\n')
+        o.onOutput('two\n')
+        expect(h.log.at(-1)).toBe('two\n')
+        return { exitCode: 0, timedOut: false }
+      })
+    await Effect.runPromise(makeSeedPort(h.deps)('prHistory', 's'))
+  })
+})
+
+describe('a /tcp port', () => {
+  it('says so in seeds.log and in the result of a line that took', async () => {
+    const h = harness([{ done: true }], [], { tcp: true })
+    const r = await outcome(h)
+    expect(r).toMatchObject({ _tag: 'Success', success: { note: TCP_SENTENCE } })
+    expect(h.text()).toContain(TCP_SENTENCE)
+    expect(TCP_SENTENCE).toBe('every port on this machine was reachable: the environment declares a /tcp port')
+  })
+
+  it('appends it to a failed line’s message', async () => {
+    const h = harness([{ command: 'x', cost: 0.6 }], [], { tcp: true })
+    const r = await outcome(h)
+    expect((r as { failure: Error }).failure.message).toBe(`the seed did not take: $0.50\n${TCP_SENTENCE}`)
+  })
+
+  it('is absent without one', async () => {
+    const h = harness([{ done: true }])
+    expect(await outcome(h)).toMatchObject({ success: { note: null } })
+    expect(h.text()).not.toContain('/tcp')
+  })
+})
+
+describe('taken-if:, cookies and which failures are red (#1699)', () => {
+  const withTaken = (taken: SeedEntry['taken']) =>
+    Effect.succeed({ seeds: [{ ...seed, taken }], refused: [] }) as SeedLoopDeps['seeds']
+  const tag = (r: Awaited<ReturnType<typeof outcome>>) =>
+    r._tag === 'Failure' ? (r.failure as { _tag: string })._tag : r._tag
+
+  it('taken-if: runs its command expanded, in the seed’s directory, and exit 0 is taken even after a failed last command', async () => {
+    const h = harness(
+      [{ command: 'false' }, { done: true }],
+      [{ exitCode: 2 }, { exitCode: 0, output: 'ok' }],
+      {},
+      withTaken({ kind: 'if', command: 'test -f {run:dir}/state.json' }),
+    )
+    const r = await outcome(h)
+    expect(r._tag).toBe('Success')
+    expect(h.commands[1]).toMatchObject({ command: 'test -f /run/dir/state.json', cwd: '/repo/e2e/seeds/prHistory' })
+    expect(h.text()).toContain('[taken-if] $ test -f /run/dir/state.json')
+  })
+
+  it('taken-when: a failed last command does not stop the page check (that rule is for seeds with neither)', async () => {
+    const h = harness(
+      [{ command: 'probe' }, { done: true }],
+      [{ exitCode: 3 }],
+      {},
+      withTaken({ kind: 'when', description: 'the page shows Ann' }),
+    )
+    expect(await outcome(h)).toMatchObject({ _tag: 'Success', success: { takenWhen: { maxUsd: 0.5 } } })
+  })
+
+  it('taken-if: exiting non-zero is red, with the output and the path of seeds.log', async () => {
+    const h = harness(
+      [{ done: true }],
+      [{ exitCode: 1, output: 'no such row' }],
+      { logPath: '/results/seeds.log' },
+      withTaken({ kind: 'if', command: 'check' }),
+    )
+    const r = await outcome(h)
+    expect(tag(r)).toBe('SeedNotTaken')
+    const message = (r as { failure: Error }).failure.message
+    expect(message).toContain('exited 1')
+    expect(message).toContain('no such row')
+    expect(message).toMatch(/\nseeds\.log: \/results\/seeds\.log$/)
+  })
+
+  it('taken-if: killed at the timeout is red', async () => {
+    const h = harness(
+      [{ done: true }],
+      [{ exitCode: null, timedOut: true }],
+      {},
+      withTaken({ kind: 'if', command: 'sleep 9' }),
+    )
+    expect(tag(await outcome(h))).toBe('SeedNotTaken')
+  })
+
+  it('taken-if: killed by the interruption is broken (interrupted), not red', async () => {
+    const ctl = new AbortController()
+    const h = harness([{ done: true }], [], { signal: ctl.signal }, withTaken({ kind: 'if', command: 'x' }))
+    h.deps.shell = () =>
+      Effect.sync(() => {
+        ctl.abort()
+        return { exitCode: null, timedOut: false }
+      })
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('prHistory', 's').pipe(Effect.result))
+    expect(tag(r)).toBe('SeedFailed')
+    expect((r as { failure: Error }).failure.message).toBe('interrupted')
+  })
+
+  it('returns the cookies read from cookies.txt and the taken-when: text, expanded', async () => {
+    const jar = '127.0.0.1\tFALSE\t/\tFALSE\t0\tsid\tabc\n'
+    const h = harness(
+      [{ done: true }],
+      [],
+      { readRunFile: () => Effect.succeed(jar) },
+      withTaken({ kind: 'when', description: 'port {port:web} shows Ann' }),
+    )
+    const r = await outcome(h)
+    expect(r).toMatchObject({
+      _tag: 'Success',
+      success: {
+        cookies: [{ name: 'sid', value: 'abc', expires: -1 }],
+        takenWhen: { description: 'port 47811 shows Ann', maxUsd: 0.5 },
+      },
+    })
+  })
+
+  it('a missing cookies.txt is no cookies; one that does not parse is red; one that cannot be read is broken', async () => {
+    const missing = harness([{ done: true }], [], { readRunFile: () => Effect.succeed(null) })
+    expect(await outcome(missing)).toMatchObject({ _tag: 'Success', success: { cookies: [], takenWhen: null } })
+    const bad = harness([{ done: true }], [], { readRunFile: () => Effect.succeed('a\tb\n') })
+    expect(tag(await outcome(bad))).toBe('SeedNotTaken')
+    const denied = harness([{ done: true }], [], { readRunFile: () => Effect.fail({ message: 'EACCES' }) })
+    expect(tag(await outcome(denied))).toBe('SeedFailed')
+  })
+
+  it('bounds and the model not answering are red; unreadable seeds, refused seeds and an interruption are broken', async () => {
+    expect(tag(await outcome(harness([{ command: 'x' }], [{}])))).toBe('SeedNotTaken')
+    expect(tag(await outcome(harness([{ none: 'refused' }])))).toBe('SeedNotTaken')
+    expect(tag(await outcome(harness([{ done: true }], [], {}, Effect.fail({ message: 'EIO' }))))).toBe('SeedFailed')
+    expect(tag(await outcome(harness([{ done: true }], [], {}, Effect.succeed({ seeds: [], refused: [] }))))).toBe(
+      'SeedFailed',
+    )
+    const ctl = new AbortController()
+    ctl.abort()
+    expect(tag(await outcome(harness([{ done: true }], [], { signal: ctl.signal })))).toBe('SeedFailed')
+  })
+})

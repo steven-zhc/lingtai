@@ -53,6 +53,12 @@ switch (route) {
     // From the definitions alone (0121 §8): no project, no log, no network.
     process.exitCode = helpCommand(argv)
     break
+  case 'seed-shell':
+    // One command under srt in this process, which ends it: nothing of the CLI is loaded (#1698).
+    void import('@lingtai/sandbox/seed-shell-child')
+      .then(({ runSeedShell }) => runSeedShell(argv[1]!, argv[2]!))
+      .catch(reportEnding)
+    break
   case 'retired':
     process.exitCode = retiredCommand(argv)
     break

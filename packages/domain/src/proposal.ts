@@ -268,7 +268,7 @@ const SandboxRefused = z.object({
 type SandboxRefused = z.infer<typeof SandboxRefused>
 
 /**
- * **The environment a step ran in did not work** (0108 §18, §24, #1648, #1689): a `verify:`'s script would not
+ * **The environment a step ran in did not work** (0108 §18, §24, #1648, #1689): a `verify:`'s cases would not
  * start, a model did not answer, or a port failed for good. Nothing was judged about the change, so no round
  * is bought and no judge is asked: a person is. `said` is the sentence they read; `detail`, `retries` and
  * `repair` are a port failure's own words, retries and repair command, absent where it was not a port's.

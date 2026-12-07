@@ -1541,15 +1541,15 @@ export const backlogPlugin = definePlugin('backlog', {
  * written down a second time.
  */
 /**
- * **Runs the ticket's acceptance script in a named environment** (0132, #1648).
+ * **Runs the ticket's acceptance cases in a named environment** (0132, #1648).
  *
- * `verify: web` reads the script at `verify.scripts` for this ticket from the worktree, starts the
+ * `verify: web` reads the cases at `verify.cases` for this ticket from the worktree, starts the
  * environment `verify.environments.web` declares, and has a model do each use case's steps. Green passes; red
  * is a refusal at `build` and buys a fix round whose brief quotes the failing step; **an environment that did
  * not work is not a refusal** — it goes to a person and buys no round (`environment`, 0108 §18).
  *
  * **Not a `run:`, on purpose.** A refused `run:` is rerun on the base to see whether the base was red too
- * (`baseIsRed`), and a script is red on the base by design. And it runs **outside the sandbox**: srt never
+ * (`baseIsRed`), and cases are red on the base by design. And it runs **outside the sandbox**: srt never
  * sets `allowLocalBinding`, so a sandboxed process cannot bind or reach localhost — which is why
  * `sandbox.required: true` refuses it at resolve (the environment's `setup` and `start` are the project's own
  * code).
@@ -1567,11 +1567,11 @@ export const verifyPlugin = definePlugin('verify', {
 })
 
 /**
- * **Has an agent write the ticket's acceptance script from its body, and commits it alone** (0132 §7, #1646).
+ * **Has an agent write the ticket's acceptance cases from its body, and commits them alone** (0132 §7, #1646).
  *
  * `acceptance: claude-code` at `design` hands the ticket's body, the recipe's `verify.example` and the seed
- * paths to the runtime, parses its answer as a script, and commits it at `verify.scripts` before `implement`
- * starts. **A script a person already wrote is kept as it is** and no agent runs. It needs a `verify:` block:
+ * paths to the runtime, parses its answer as cases, and commits them at `verify.cases` before `implement`
+ * starts. **Cases a person already wrote are kept as they are** and no agent runs. It needs a `verify:` block:
  * without one there is no path to commit to.
  *
  * It yields a design for `Asked` and for an unreadable answer, but **never returns a `document`**: the
@@ -1580,7 +1580,7 @@ export const verifyPlugin = definePlugin('verify', {
 export const acceptancePlugin = definePlugin('acceptance', {
   replay: 'safe',
   fields: {
-    /** The runtime that writes the script — the same enum as `agent:`. */
+    /** The runtime that writes the cases — the same enum as `agent:`. */
     acceptance: RuntimeId,
   },
   at: { design: notBuiltYet },
@@ -1817,12 +1817,12 @@ const ONLY_ADMIT_CUTS =
 
 /** Why a `verify:` is not legal anywhere but `build` (#1648). */
 const ONLY_BUILD_RUNS_THE_SCRIPT =
-  "the ticket's acceptance script is run against the change as built, once the `run:` checks beside it have " +
-  'passed, and that is `build` — a refusal there buys a fix round, which no other step does for a script'
+  "the ticket's acceptance cases are run against the change as built, once the `run:` checks beside it have " +
+  'passed, and that is `build` — a refusal there buys a fix round, which no other step does for cases'
 
 /** Why an `acceptance:` is not legal anywhere but `design` (#1646). */
 const ONLY_DESIGN_WRITES_THE_SCRIPT =
-  "the ticket's acceptance script is written from its body before any code, so that what it checks is what " +
+  "the ticket's acceptance cases are written from its body before any code, so that what it checks is what " +
   'the ticket asked for rather than what was built, and that is `design` — after `implement` the author of the ' +
   'change would be writing its own test'
 
@@ -2216,7 +2216,7 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (step === 'build') {
     return (
       '`build` is the independent build of what was written (0058 §3), and what it asks of an action is ' +
-      "a command's exit code or a script's verdict — `run:` and `verify:` are the two plugins declared there, and none of the other three " +
+      "a command's exit code or the cases' verdict — `run:` and `verify:` are the two plugins declared there, and none of the other three " +
       'builds anything. An agent asked to would be paid to read, and a cold read of the diff is ' +
       "`review`; a glob over the diff's file list and a hold on it are questions about a change already " +
       'built, which is `proposed`'
@@ -2250,7 +2250,7 @@ function whyThatPair(step: Step, kind: ActionKind): string {
       'three plugins it carries are the one that can write one — `agent:`, which is the key `agentPlugin` ' +
       'declares there, and at this step it drafts rather than reviews — the one that keeps it, ' +
       '`file:`, which writes it to a path and returns that path as the locator, and the one that writes ' +
-      "the ticket's acceptance script, `acceptance:`, which commits it at `verify.scripts`. No code has been written when " +
+      "the ticket's acceptance cases, `acceptance:`, which commits it at `verify.cases`. No code has been written when " +
       'this step runs, so a command has no diff to check and belongs at `build`, a cold read of one is ' +
       '`review`, and a glob has no file list to match. A hold is the one that reads as though it would ' +
       'work: a question about a change is a question about a change that exists, and `proposed:` is ' +
@@ -3650,7 +3650,7 @@ export const Recipe = z
         if ('acceptance' in action && recipe.verify === undefined) {
           refuse(
             `steps.${step}'s "${action.name}" names \`acceptance: ${action.acceptance}\` — but the recipe has no ` +
-              '`verify:` block, so there is no `verify.scripts` path to commit the script to (0132 §7)',
+              '`verify:` block, so there is no `verify.cases` path to commit the cases to (0132 §7)',
           )
         }
         if ('verify' in action) {
@@ -3676,7 +3676,7 @@ export const Recipe = z
         if ('judge' in action && action.when === 'environment') {
           // The environment is the operator's to fix and no round is bought for it (0108 §18, #1648).
           refuse(
-            `steps.${step}'s "${action.name}" names a \`judge:\` for \`when: environment\` — but a script's ` +
+            `steps.${step}'s "${action.name}" names a \`judge:\` for \`when: environment\` — but the cases' ` +
               "environment is the operator's, so only a person is ever offered it and nothing judges it",
           )
         }

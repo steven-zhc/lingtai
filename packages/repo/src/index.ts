@@ -11,7 +11,16 @@
  * A decision about *whether* to merge belongs to `conductor`. Running the merge
  * belongs here.
  */
-export { RepoFailed, git, gitEffect, type GitRunOptions, type TokenSource } from './git.ts'
+export {
+  InsideRetry,
+  RepoFailed,
+  SAFE_TO_REPEAT,
+  git,
+  gitEffect,
+  retryGit,
+  type GitRunOptions,
+  type TokenSource,
+} from './git.ts'
 export { pushSettled, retryUnreachable, staleLeaseSettled } from './network.ts'
 export { mergeExclude } from './exclude.ts'
 export { mirrorWrite } from './mirror-lock.ts'

@@ -1,5 +1,5 @@
 /**
- * Allure results (ADR 0132 §10): a use case is a result, a script line is a step, a step's screenshot
+ * Allure results (ADR 0132 §10): a use case is a result, a line is a step, a step's screenshot
  * is attached to it, `trace.zip` to its use case. The files are written here, by hand; `allure-js-commons`
  * is a types-only dependency.
  */
@@ -24,7 +24,7 @@ export interface AllureFile {
 /** A use case as the Allure result and the attachment files that go beside it. Pure. */
 export function toAllure(
   outcome: UseCaseOutcome,
-  scriptPath: string,
+  casesPath: string,
   newId: () => string,
 ): { result: TestResult; files: AllureFile[] } {
   const files: AllureFile[] = []
@@ -54,7 +54,7 @@ export function toAllure(
             attach('reason', s.look.reason, 'text/plain', 'txt'),
           ]),
     ],
-    // Where the line is in the script, and what a failed check read from: the board draws both (#1651).
+    // Where the line is in the cases, and what a failed check read from: the board draws both (#1651).
     parameters: [
       { name: 'line', value: String(s.line) },
       ...(s.readFrom === undefined ? [] : [{ name: 'read from', value: s.readFrom }]),
@@ -64,16 +64,16 @@ export function toAllure(
   const result: TestResult = {
     uuid,
     historyId: createHash('sha256')
-      .update(scriptPath + outcome.name)
+      .update(casesPath + outcome.name)
       .digest('hex'),
     name: outcome.name,
-    fullName: `${scriptPath}: ${outcome.name}`,
+    fullName: `${casesPath}: ${outcome.name}`,
     status: outcome.status as TestResult['status'],
     stage: FINISHED,
     start: outcome.start,
     stop: outcome.stop,
     statusDetails: outcome.message === null ? {} : { message: outcome.message },
-    labels: [{ name: 'suite', value: scriptPath }],
+    labels: [{ name: 'suite', value: casesPath }],
     links: [],
     parameters: [{ name: 'line', value: String(outcome.line) }],
     steps,
@@ -117,10 +117,10 @@ export function fsStash(resultsDir: string): Stash {
 }
 
 /** Each use case is written when it ends, so an interrupt leaves what was finished. */
-export function fsResultWriter(resultsDir: string, scriptPath: string): ResultWriter {
+export function fsResultWriter(resultsDir: string, casesPath: string): ResultWriter {
   return (outcome) =>
     Effect.forEach(
-      toAllure(outcome, scriptPath, randomUUID).files,
+      toAllure(outcome, casesPath, randomUUID).files,
       (f) => Effect.tryPromise({ try: () => writeFile(join(resultsDir, f.name), f.content), catch: writeFailed }),
       { discard: true },
     )

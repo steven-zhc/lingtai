@@ -112,11 +112,8 @@ and the dollar ceiling lands before any N > 1.
    flight.** It is one figure in `~/.lingtai/config.yml`
    ([0117](0117-configuration-is-config-yml-and-the-environment.md), so it can
    also be exported as a `LINGTAI_` variable) and it stays installation-wide,
-   because one account pays. **While none is set, the installation runs one
-   attempt in all**, whatever each project's `concurrency` says: a look starts an
-   attempt only when nothing is in flight in any project, so two projects with a
-   free slot each do not run together. `lingtai doctor` says so: no N > 1 runs
-   unbounded.
+   because one account pays. The slots are each project's own, with or without a
+   figure; the ceiling is what bounds a day.
    - The day is the machine's local calendar day. Spend is the sum of today's
      `spend` rows; a row whose `costUsd` is null is priced from the rate card at
      the moment of reading, never in a reducer

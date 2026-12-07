@@ -1,12 +1,13 @@
 /**
- * The acceptance action (#1646): the agent answers with the script, the action parses it and commits it alone, and
+ * The acceptance action (#1646): the agent answers with the cases, the action parses them and commits them alone, and
  * the design the drafter wrote is never touched.
  */
 import type { RunOutcome, RunRequest, Runtime } from '@lingtai/agent'
+import { SeedFilesError } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { makeAcceptanceAction, scriptTextOf, type WhoWrote } from '../src/acceptance-action.ts'
+import { makeAcceptanceAction, casesTextOf, type SeedFilesPort, type WhoWrote } from '../src/acceptance-action.ts'
 import { NEEDS_INPUT, runActionPipelineEffect, type ActionContext } from '../src/action.ts'
 import { makeDraftAction, parseDraft, type AgentPortDeps } from '../src/agent-action.ts'
 import type { KeptAnswer } from '../src/file-action.ts'
@@ -57,16 +58,27 @@ function agentOver(runtime: Runtime): AgentPortDeps {
   }
 }
 
+const noSeeds: SeedFilesPort = { list: () => Effect.succeed(null), read: () => Effect.succeed(null) }
+
+/** A fake seeds directory: name → SEED.md text. */
+const seedsOf = (files: Record<string, string>): SeedFilesPort => ({
+  list: () => Effect.succeed(Object.keys(files).map((n) => `e2e/seeds/${n}`)),
+  read: (file) => Effect.succeed(files[file.split('/')[2]!] ?? null),
+})
+const SEED_ONE =
+  '---\nname: one-project\ndescription: a project with one ticket\nparams:\n  tickets: how many\n---\nbody text\n'
+
 /** `who` is what the history says on each ask, the last one repeating: before the agent runs, then after. */
 function build(
   runtime: Runtime,
   who: readonly WhoWrote[] = [{ _tag: 'nobody' }],
   keep?: () => KeptAnswer,
   brief: boolean | null = null,
+  seedFiles: SeedFilesPort = noSeeds,
 ) {
   let asked = 0
   const kept: { path: string; document: string }[] = []
-  const action = makeAcceptanceAction({ name: 'the script' }, agentOver(runtime), {
+  const action = makeAcceptanceAction({ name: 'the cases' }, agentOver(runtime), {
     keep: (spec) =>
       Effect.sync((): KeptAnswer => {
         kept.push(spec)
@@ -74,16 +86,26 @@ function build(
       }),
     whoWrote: () => Effect.sync(() => who[Math.min(asked++, who.length - 1)]!),
     brief,
-    scripts: 'e2e/tickets/{{issue}}.md',
+    seeds: 'e2e/seeds',
+    seedFiles,
+    cases: 'e2e/cases/{{issue}}.md',
     example: () => Effect.succeed('## an example\ndo: open /\n'),
-    seeds: [{ name: 'web', seed: 'e2e/seed.ts' }],
   })
   return { action, kept }
 }
 
-const DECLINE = '```no-script\nnothing here can be seen in a browser\n```'
+const DECLINE = '```no-cases\nnothing here can be seen in a browser\n```'
 
 describe('declining (#1676)', () => {
+  it('a retired `no-script` fence is not a decline: it does not parse, and is sent back once', async () => {
+    const runtime = runtimeReplying(outcome('```no-script\nnothing here can be seen in a browser\n```'), outcome(GOOD))
+    const { action, kept } = build(runtime, undefined, undefined, true)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.declined).toBeUndefined()
+    expect(runtime.seen).toHaveLength(2)
+    expect(kept).toHaveLength(1)
+  })
+
   it('a brief ticket may decline: passed, the reason recorded, nothing committed', async () => {
     const runtime = runtimeReplying(outcome(DECLINE))
     const { action, kept } = build(runtime, undefined, undefined, true)
@@ -94,7 +116,7 @@ describe('declining (#1676)', () => {
     expect(result.document).toBeUndefined()
     expect(kept).toEqual([])
     expect(runtime.seen).toHaveLength(1)
-    expect(runtime.seen[0]!.prompt).toContain('```no-script')
+    expect(runtime.seen[0]!.prompt).toContain('```no-cases')
   })
 
   it.each([false, null])('brief=%s: the same answer is refused twice, and nothing is kept', async (brief) => {
@@ -102,7 +124,7 @@ describe('declining (#1676)', () => {
     const { action, kept } = build(runtime, undefined, undefined, brief)
     const result = await Effect.runPromise(action.run(context))
     expect(runtime.seen).toHaveLength(2)
-    expect(runtime.seen[0]!.prompt).not.toContain('```no-script')
+    expect(runtime.seen[0]!.prompt).not.toContain('```no-cases')
     expect(result.verdict).toBe('failed')
     expect(result.unreadable).toBe(true)
     expect(result.declined).toBeUndefined()
@@ -110,7 +132,7 @@ describe('declining (#1676)', () => {
   })
 
   it('an empty reason is refused even on a brief ticket', async () => {
-    const runtime = runtimeReplying(outcome('```no-script\n\n```'), outcome(GOOD))
+    const runtime = runtimeReplying(outcome('```no-cases\n\n```'), outcome(GOOD))
     const { action, kept } = build(runtime, undefined, undefined, true)
     const result = await Effect.runPromise(action.run(context))
     expect(runtime.seen).toHaveLength(2)
@@ -119,7 +141,7 @@ describe('declining (#1676)', () => {
   })
 
   it('the retry says a brief ticket needs a reason, and never that it is spec', async () => {
-    const runtime = runtimeReplying(outcome('```no-script\n\n```'), outcome('```no-script\n\n```'))
+    const runtime = runtimeReplying(outcome('```no-cases\n\n```'), outcome('```no-cases\n\n```'))
     const { action } = build(runtime, undefined, undefined, true)
     const result = await Effect.runPromise(action.run(context))
     expect(runtime.seen[1]!.prompt).toContain('needs a reason')
@@ -137,12 +159,12 @@ describe('declining (#1676)', () => {
 })
 
 describe('the acceptance action', () => {
-  it("commits the parsed script at the ticket's path, answering a head and no document", async () => {
+  it("commits the parsed cases at the ticket's path, answering a head and no document", async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
     expect(result.verdict).toBe('passed')
-    expect(kept).toEqual([{ path: 'e2e/tickets/58.md', document: GOOD.trim() }])
+    expect(kept).toEqual([{ path: 'e2e/cases/58.md', document: GOOD.trim() }])
     expect(result.head).toBe(HEAD)
     // Either of these would replace the design `implement` is briefed with (`designFrom`).
     expect(result.document).toBeUndefined()
@@ -150,14 +172,14 @@ describe('the acceptance action', () => {
     expect(runtime.seen).toHaveLength(1)
     expect(runtime.seen[0]!.prompt).toContain('the ticket body, in full')
     expect(runtime.seen[0]!.prompt).toContain('## an example')
-    expect(runtime.seen[0]!.prompt).toContain('e2e/seed.ts')
+    expect(runtime.seen[0]!.prompt).toContain('Use no `given:` lines')
   })
 
   it('takes one whole-answer code fence off before parsing', async () => {
     const { action, kept } = build(runtimeReplying(outcome('```md\n' + GOOD.trim() + '\n```')))
     expect((await Effect.runPromise(action.run(context))).verdict).toBe('passed')
     expect(kept[0]!.document).toBe(GOOD.trim())
-    expect(scriptTextOf('no fence')).toBe('no fence')
+    expect(casesTextOf('no fence')).toBe('no fence')
   })
 
   it('runs once more, quoting the refusals, in a session of its own, and bills both as one', async () => {
@@ -172,7 +194,7 @@ describe('the acceptance action', () => {
     expect(result.spent).toMatchObject({ turns: 12, durationMs: 2000, costUsd: 0.75 })
   })
 
-  it('an unparsable script twice is AnswerUnreadable material: failed, unreadable, nothing kept, one spend', async () => {
+  it('unparsable cases twice is AnswerUnreadable material: failed, unreadable, nothing kept, one spend', async () => {
     const runtime = runtimeReplying(outcome(BAD, 5, 0.5), outcome('', 3, null))
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
@@ -211,17 +233,17 @@ describe('the acceptance action', () => {
     expect(drafted.kind).toBe('question')
   })
 
-  it("a person's script is kept as it is: no agent, no write", async () => {
+  it("a person's cases are kept as they are: no agent, no write", async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     const { action, kept } = build(runtime, [{ _tag: 'a-person' }])
     const result = await Effect.runPromise(action.run(context))
     expect(result.verdict).toBe('passed')
-    expect(result.evidence).toContain('a script was already written')
+    expect(result.evidence).toContain('cases were already written')
     expect(runtime.seen).toEqual([])
     expect(kept).toEqual([])
   })
 
-  it('our own script from an earlier run is written again', async () => {
+  it('our own cases from an earlier run is written again', async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     const { action, kept } = build(runtime, [{ _tag: 'ours' }])
     expect((await Effect.runPromise(action.run(context))).verdict).toBe('passed')
@@ -238,12 +260,12 @@ describe('the acceptance action', () => {
     expect(kept).toEqual([])
   })
 
-  it('a person who committed a script while the agent worked is not overwritten', async () => {
+  it('a person who committed cases while the agent worked is not overwritten', async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     const { action, kept } = build(runtime, [{ _tag: 'nobody' }, { _tag: 'a-person' }])
     const result = await Effect.runPromise(action.run(context))
     expect(result.verdict).toBe('passed')
-    expect(result.evidence).toContain('a script was already written')
+    expect(result.evidence).toContain('cases were already written')
     expect(kept).toEqual([])
   })
 
@@ -280,5 +302,109 @@ describe('the acceptance action', () => {
       const withDocument = result.results.filter((each) => each.document !== undefined)
       expect(withDocument.map((each) => each.document)).toEqual(['## The shape\n\nit goes in x.ts'])
     }
+  })
+})
+
+describe('seeds (#1700)', () => {
+  const GIVEN = [
+    '## it shows',
+    'given: one-project a project with one ticket',
+    'do: open /x',
+    'check: the heading = "Hi"',
+    '',
+  ].join('\n')
+  const NO_SUCH = GIVEN.replace('one-project', 'ghost')
+
+  it('the prompt lists a seed with its frontmatter and path, and leaves a refused one out', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action } = build(
+      runtime,
+      undefined,
+      undefined,
+      null,
+      seedsOf({ 'one-project': SEED_ONE, broken: 'no frontmatter' }),
+    )
+    await Effect.runPromise(action.run(context))
+    const prompt = runtime.seen[0]!.prompt
+    expect(prompt).toContain('`one-project` — a project with one ticket')
+    expect(prompt).toContain('`tickets` — how many')
+    expect(prompt).toContain('`e2e/seeds/one-project/SEED.md`')
+    expect(prompt).toContain('given: <seed> <sentence>')
+    expect(prompt).not.toContain('broken')
+    expect(prompt).not.toContain('body text')
+  })
+
+  it('no seeds is said in words', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    await Effect.runPromise(build(runtime).action.run(context))
+    expect(runtime.seen[0]!.prompt).toContain('The project has no seeds')
+  })
+
+  it('a seeds directory that cannot be listed does not finish, and no agent runs', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const files: SeedFilesPort = {
+      list: () => Effect.fail(new SeedFilesError({ message: 'EACCES' })),
+      read: () => Effect.succeed(null),
+    }
+    const result = await Effect.runPromise(build(runtime, undefined, undefined, null, files).action.run(context))
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.evidence).toContain('could not be read')
+    expect(runtime.seen).toEqual([])
+  })
+
+  it('a given naming no seed is sent back once with the list, and stopped the second time', async () => {
+    const runtime = runtimeReplying(outcome(NO_SUCH), outcome(NO_SUCH))
+    const { action, kept } = build(runtime, undefined, undefined, null, seedsOf({ 'one-project': SEED_ONE }))
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen).toHaveLength(2)
+    expect(runtime.seen[1]!.prompt).toContain('no seed is named "ghost"; the seeds are: one-project')
+    expect(result.verdict).toBe('failed')
+    expect(kept).toEqual([])
+  })
+
+  it('a given naming a listed seed is kept', async () => {
+    const runtime = runtimeReplying(outcome(GIVEN))
+    const { action, kept } = build(runtime, undefined, undefined, null, seedsOf({ 'one-project': SEED_ONE }))
+    expect((await Effect.runPromise(action.run(context))).verdict).toBe('passed')
+    expect(kept).toHaveLength(1)
+  })
+
+  const MISSING = '```missing-seed\na project with two merged pull requests\n```'
+
+  it('missing-seed on a spec ticket stops for a person, with no questions', async () => {
+    const { action, kept } = build(runtimeReplying(outcome(MISSING)))
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.because).toBe(NEEDS_INPUT)
+    expect(result.evidence).toBe(
+      'missing test data: a project with two merged pull requests. Add a seed (`lingtai verify seed new "…"`, then `lingtai verify seed merge <name>`) and run `lingtai requeue #58`.',
+    )
+    expect(result.questions).toBeUndefined()
+    expect(kept).toEqual([])
+  })
+
+  it('missing-seed on a brief ticket declines', async () => {
+    const result = await Effect.runPromise(
+      build(runtimeReplying(outcome(MISSING)), undefined, undefined, true).action.run(context),
+    )
+    expect(result.verdict).toBe('passed')
+    expect(result.declined).toEqual({ reason: 'a project with two merged pull requests' })
+  })
+
+  it('an empty missing-seed is sent back', async () => {
+    const runtime = runtimeReplying(outcome('```missing-seed\n\n```'), outcome(MISSING))
+    const result = await Effect.runPromise(build(runtime).action.run(context))
+    expect(runtime.seen).toHaveLength(2)
+    expect(runtime.seen[1]!.prompt).toContain('needs the state it is missing')
+    expect(result.because).toBe(NEEDS_INPUT)
+  })
+
+  it('cases with a missing-seed fence under them are sent back', async () => {
+    const runtime = runtimeReplying(outcome(`${GOOD}\n${MISSING}\n`), outcome(GOOD))
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen[1]!.prompt).toContain('the whole reply')
+    expect(result.verdict).toBe('passed')
+    expect(kept).toHaveLength(1)
   })
 })

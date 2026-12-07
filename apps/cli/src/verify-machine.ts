@@ -1,8 +1,8 @@
 /**
- * The machine a `verify:` action runs a ticket's script on (#1648, ADR 0132): one fresh environment from the
+ * The machine a `verify:` action runs a ticket's cases on (#1648, ADR 0132): one fresh environment from the
  * recipe, one browser, the claude-code runtime for the model calls, and the results as the action reads them.
  *
- * It is `lingtai verify run --env`'s own composition (`verify.ts`) with the printing taken out: `runScript` is
+ * It is `lingtai verify run --env`'s own composition (`verify.ts`) with the printing taken out: `runCases` is
  * `@lingtai/verify`'s, and the outcomes it hands each use case are what the action judges, so nothing here reads
  * `allure-results/` back — the same outcome is written there for a person and mapped here for the action. Never
  * fails: whatever stops a run from being read — the browser, the environment, a write — is `EnvironmentFailed`.
@@ -29,26 +29,38 @@ import {
   recordGroup,
   recordPending,
 } from '@lingtai/conductor/environment-groups'
+import { DEFAULT_SEED_MODEL } from '@lingtai/recipe'
 import {
   type Model,
   type ModelAnswer,
   type ResultWriter,
+  type Seed,
+  type SeedShell,
+  type Spent,
   type UseCaseOutcome,
+  SeedFailed,
   fsStash,
   prepareResultsDir,
-  runScript,
+  runCases,
   toAllure,
 } from '@lingtai/verify'
-import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
+import {
+  type EnvironmentFailed,
+  type GroupHooks,
+  type RunningEnvironment,
+  durationMs,
+  startEnvironment,
+} from '@lingtai/verify/environment'
 import { launchBrowser } from '@lingtai/verify/playwright'
-import { Cause, Effect } from 'effect'
+import { Cause, Effect, Exit, Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
-import { commandSeed, runtimeModel } from './verify.ts'
+import { seedPortOver } from './seed-port.ts'
+import { type SeedShellContext, diskSeedFiles, makeSeedShell, sandboxHere } from './seed-shell.ts'
+import { runtimeModel } from './verify.ts'
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const asError = (e: unknown): Error => new Error(messageOf(e))
-const quoted = (path: string): string => `'${path.replaceAll("'", `'\\''`)}'`
 
 /** The first of `<round>-1`, `<round>-2`, … that this call made: the exclusive `mkdir` is the claim (design 1648 §6). */
 const claimDir = (runDir: string, round: number): Effect.Effect<string, Error> =>
@@ -116,11 +128,11 @@ const interrupted = (completed: readonly VerifyUseCaseRead[] = []): VerifyRunAns
 
 const failureSaid = (f: EnvironmentFailed): string => `${f.step} — ${f.message}${f.tail === '' ? '' : `\n${f.tail}`}`
 
-/** What the machine reaches for outside itself, so that a test hands in a script run that needs no browser or model. */
+/** What the machine reaches for outside itself, so that a test hands in a cases run that needs no browser or model. */
 export interface MachineParts {
   readonly launchBrowser: typeof launchBrowser
   readonly startEnvironment: typeof startEnvironment
-  readonly runScript: typeof runScript
+  readonly runCases: typeof runCases
   /** When a seed's leader started, as `ps` says it; the real one unless a test has no `ps` to ask. */
   readonly startedOf?: (pid: number) => string | null
   /** The model port over the runtime that answers `do:` and `check:`, and the one that may read `results`. */
@@ -129,6 +141,12 @@ export interface MachineParts {
     look: { runtime: Runtime; where: Where },
     results: string,
   ) => Model
+  /** The shell a `given:` line's commands run in; the real one is Lingtai run again as a one-shot srt, one process per command (#1698). */
+  readonly seedShell?: (context: SeedShellContext) => Effect.Effect<SeedShell, SeedFailed>
+  /** Whether this host can sandbox, asked before the first command: a host that cannot never runs the shell unsandboxed. */
+  readonly sandboxHere?: Effect.Effect<void, { message: string }>
+  /** Where the seeds are read from; the real one is the disk. */
+  readonly seedFiles?: typeof diskSeedFiles
 }
 
 type Where = { cwd: string; settingsPath: string }
@@ -136,7 +154,10 @@ type Where = { cwd: string; settingsPath: string }
 const realParts: MachineParts = {
   launchBrowser,
   startEnvironment,
-  runScript,
+  runCases,
+  seedShell: makeSeedShell,
+  sandboxHere,
+  seedFiles: diskSeedFiles,
   model: (ask, look, results) => runtimeModel(ask.runtime, ask.where, runnableEnv({}), { ...look, results }),
 }
 
@@ -154,7 +175,7 @@ export const makeVerifyMachine =
         const dir = yield* claimDir(request.runDir, request.round)
         const results = yield* prepareResultsDir(dir)
         // Whose commit these results are (#1651): the board compares it with the commit its verdicts are about, because
-        // a verdict can exist without this directory (the script unreadable) and a head can move without a round.
+        // a verdict can exist without this directory (the cases unreadable) and a head can move without a round.
         yield* Effect.tryPromise({
           try: () =>
             new Promise<string>((done, fail) =>
@@ -169,6 +190,60 @@ export const makeVerifyMachine =
         request.signal?.addEventListener('abort', onAbort, { once: true })
         yield* Effect.addFinalizer(() => Effect.sync(() => request.signal?.removeEventListener('abort', onAbort)))
         if (request.signal?.aborted) abort.abort()
+
+        // **A seed model is asked for before anything is started** (#1698): a recipe that names a model the runtime does
+        // not have, however well formed its id, ends the run here as an environment failure, and costs one tiny call
+        // and not an environment set up and a `given:` line begun. The call is billed as every other one is.
+        // Only cases with a `given:` line uses a seed, so only that cases need the model asked about.
+        if (request.seeds !== undefined && request.useCases.some((uc) => uc.steps.some((st) => st.kind === 'given'))) {
+          const seedModel = request.seedModel ?? DEFAULT_SEED_MODEL
+          const probeId = `verify-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-probe`
+          const probeWhere = yield* prepare(probeId)
+          yield* Effect.addFinalizer(() =>
+            Effect.tryPromise({
+              try: () => rm(chatDir(probeId), { recursive: true, force: true }),
+              catch: (e) => e,
+            }).pipe(Effect.ignore),
+          )
+          const probeRuntime = createRuntime('claude-code', { tools: 'none' })
+          // The probe spends money as every ask does, so a lock set since the start check (the day's ceiling, a pause)
+          // and an abort stop it before it is dispatched.
+          if (abort.signal.aborted) return interrupted()
+          const lockedBeforeProbe = request.locked === undefined ? null : yield* request.locked()
+          if (lockedBeforeProbe !== null)
+            return locked(`the run was stopped unfinished: the project is locked — ${lockedBeforeProbe}`)
+          const t0 = Date.now()
+          const probed = yield* parts
+            .model({ runtime: probeRuntime, where: probeWhere }, { runtime: probeRuntime, where: probeWhere }, results)
+            .ask({
+              prompt: 'Answer with ok set to true.',
+              schema: {
+                type: 'object',
+                properties: { ok: { type: 'boolean' } },
+                required: ['ok'],
+              },
+              model: seedModel,
+              signal: abort.signal,
+              callId: `verify:${probeId}`,
+            })
+          const at = request.useCases[0]
+          yield* Effect.uninterruptible(
+            request.spent(at === undefined ? { useCase: '', line: 0 } : { useCase: at.name, line: at.line }, {
+              runtime: 'claude-code',
+              turns: 0,
+              durationMs: Math.round(Date.now() - t0),
+              usage: Array.isArray(probed.usage) ? (probed.usage as ActionSpent['usage']) : [],
+              costUsd: probed.costUsd,
+            }),
+          )
+          // A cancelled probe answers `aborted: …`, which says nothing about the model.
+          if (abort.signal.aborted) return interrupted()
+          const why = unavailableOf(probed, undefined)
+          if (why !== null)
+            return environmentFailed(
+              `verify.seedModel "${seedModel}" is not available to the claude-code runtime: ${why}`,
+            )
+        }
 
         let died: EnvironmentFailed | null = null
         const browser = yield* parts.launchBrowser()
@@ -186,41 +261,67 @@ export const makeVerifyMachine =
         // An environment that cannot be recorded is not run: it stops, and the run is an environment failure.
         const groups = groupsDirOf(request.runDir)
         let unrecorded: string | null = null
-        const started = yield* parts
-          .startEnvironment(request.definition, {
-            cwd: resolve(root, request.definition.workdir),
-            root,
-            signal: abort.signal,
-            log: (line) => envLog.push(line),
-            onExit: (failure) => {
-              died = failure
+        // One instance of the environment has a scope of its own, so that a restart between cases can stop it (and
+        // run its `clean`) before the next is started. Every instance shares the hooks and the log.
+        interface Instance {
+          readonly environment: RunningEnvironment
+          readonly scope: Scope.Closeable
+        }
+        const startOptions = {
+          cwd: resolve(root, request.definition.workdir),
+          root,
+          signal: abort.signal,
+          log: (line: string) => envLog.push(line),
+          onExit: (failure: EnvironmentFailed) => {
+            died = failure
+            abort.abort()
+          },
+          onSpawning: (spawning: { step: string; tmp: string }) => recordPending(groups, spawning),
+          onSpawned: (step: string) => {
+            try {
+              forgetPending(groups, step)
+            } catch {
+              // A pending record left beside a recorded group is read by `reconcile` as the group's own.
+            }
+          },
+          onGroup: (group: Parameters<NonNullable<GroupHooks['onGroup']>>[0]) => {
+            try {
+              recordGroup(groups, group)
+            } catch (e) {
+              unrecorded ??= messageOf(e)
               abort.abort()
-            },
-            onSpawning: (spawning) => recordPending(groups, spawning),
-            onSpawned: (step) => {
-              try {
-                forgetPending(groups, step)
-              } catch {
-                // A pending record left beside a recorded group is read by `reconcile` as the group's own.
-              }
-            },
-            onGroup: (group) => {
-              try {
-                recordGroup(groups, group)
-              } catch (e) {
-                unrecorded ??= messageOf(e)
-                abort.abort()
-              }
-            },
-            onGroupGone: (pgid) => {
-              try {
-                forgetGroup(groups, pgid)
-              } catch {
-                // A record left behind names a group that is gone; `reconcile` says so and removes it.
-              }
-            },
-          })
-          .pipe(Effect.result)
+            }
+          },
+          onGroupGone: (pgid: number) => {
+            try {
+              forgetGroup(groups, pgid)
+            } catch {
+              // A record left behind names a group that is gone; `reconcile` says so and removes it.
+            }
+          },
+        }
+        // The scope of the instance being opened or in use. It is owned the moment it exists: made and recorded
+        // uninterruptibly, and closed by the finalizer below, so an interruption or a defect while the start waits
+        // for readiness still stops the process, removes `{run:dir}` and runs `clean`.
+        let liveScope: Scope.Closeable | null = null
+        yield* Effect.addFinalizer(() => (liveScope === null ? Effect.void : Scope.close(liveScope, Exit.void)))
+        const openInstance: Effect.Effect<Instance, EnvironmentFailed> = Effect.gen(function* () {
+          const scope = yield* Effect.uninterruptible(
+            Scope.make().pipe(Effect.tap((made) => Effect.sync(() => void (liveScope = made)))),
+          )
+          const opened = yield* parts
+            .startEnvironment(request.definition, startOptions)
+            .pipe(Effect.provideService(Scope.Scope, scope), Effect.result)
+          if (opened._tag === 'Failure') {
+            // Closed here so that `clean` runs for a start that failed partway.
+            yield* Scope.close(scope, Exit.void)
+            return yield* Effect.fail(opened.failure)
+          }
+          return { environment: opened.success, scope } satisfies Instance
+        })
+        let instance: Instance | null = null
+        const started = yield* openInstance.pipe(Effect.result)
+        if (started._tag === 'Success') instance = started.success
         if (unrecorded !== null)
           return environmentFailed(`the environment's process group could not be recorded: ${unrecorded}`)
         if (started._tag === 'Failure') {
@@ -228,7 +329,7 @@ export const makeVerifyMachine =
             ? ({ _tag: 'Interrupted' } satisfies VerifyRunAnswer)
             : environmentFailed(failureSaid(started.failure))
         }
-        const environment = started.success
+        let environment: RunningEnvironment = started.success.environment
 
         const runtime = createRuntime('claude-code', { tools: 'none' })
         const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -273,7 +374,7 @@ export const makeVerifyMachine =
           )
         const write: ResultWriter = (outcome) =>
           Effect.gen(function* () {
-            const { result, files } = toAllure(outcome, request.scriptPath, () => crypto.randomUUID())
+            const { result, files } = toAllure(outcome, request.casesPath, () => crypto.randomUUID())
             for (const f of files)
               yield* Effect.tryPromise({ try: () => writeFile(join(results, f.name), f.content), catch: (e) => e })
             const screenshots = result.steps.map((s) => {
@@ -285,10 +386,10 @@ export const makeVerifyMachine =
 
         // A model that is not there is the environment's failure and not the page's: the first call that decides a
         // verdict and gets no answer from the runtime stops the run, so nothing more is spent at a wall and the
-        // script is not repeated for it.
+        // the cases are not repeated for it.
         let unavailable: string | null = null
         // **A lock stops the run the same way** (the day's ceiling, a usage limit, a pause): asked before every call,
-        // so a ceiling this run or another pass reaches is met at the next call and not at the end of the script.
+        // so a ceiling this run or another pass reaches is met at the next call and not at the end of the cases.
         let lockedBy: string | null = null
         // The receipts `spent` is to drop: an ask answered here unmade, and an answer this watcher already took the
         // receipt of, because the runner may be stopped between the answer and its own `spent` call.
@@ -328,44 +429,129 @@ export const makeVerifyMachine =
             }),
         }
 
-        const summary = yield* parts.runScript(request.useCases, {
+        const spentOf = (r: Parameters<Spent>[0]): Effect.Effect<void> => {
+          if (unmade > 0) {
+            unmade -= 1
+            return Effect.void
+          }
+          return bill(r)
+        }
+
+        // A `given:` line is run by a model proposing commands (#1698). It is asked through `watched` and billed
+        // through the same `spentOf` the runner's own calls are, so the lock, the receipt and an unavailable model
+        // are exactly theirs; and the loop calls `spent` once after every `ask`, which is what `unmade` counts on.
+        // A host that cannot sandbox is checked before the first command and ends the run as an environment failure.
+        let sandboxDown: string | null = null
+        // `seeds.log` is the record of what a seed's commands did; a line that cannot be written leaves a hole in it, so
+        // the run ends as an environment failure saying so and never as a case that passed on an incomplete audit.
+        let seedLogLost: string | null = null
+        const seedsPath = request.seeds
+        // A seed port counts its own calls from 1, so each environment instance's port names its calls under a stamp
+        // of its own: the call id is also a Claude session id, and two instances must not share one.
+        let instances = 0
+        const seedOf = (environment: RunningEnvironment): Seed | undefined => {
+          if (seedsPath === undefined) return undefined
+          const instanceStamp = instances === 0 ? stamp : `${stamp}-${instances}`
+          instances += 1
+          const hooks = {
+            signal: abort.signal,
+            onSpawning: (spawning: { step: string; tmp: string }) => recordPending(groups, spawning),
+            onSpawned: (step: string) => {
+              try {
+                forgetPending(groups, step)
+              } catch {
+                // A pending record left beside a recorded group is read by `reconcile` as the group's own.
+              }
+            },
+            onGroup: (group: Parameters<NonNullable<GroupHooks['onGroup']>>[0]) => {
+              try {
+                recordGroup(groups, group)
+              } catch (e) {
+                unrecorded ??= messageOf(e)
+                abort.abort()
+              }
+            },
+            onGroupGone: (pgid: number) => {
+              try {
+                forgetGroup(groups, pgid)
+              } catch {
+                // A record left behind names a group that is gone; `reconcile` says so and removes it.
+              }
+            },
+          } satisfies GroupHooks
+          return seedPortOver({
+            environment,
+            root,
+            seedsPath,
+            seedModel: request.seedModel ?? DEFAULT_SEED_MODEL,
+            timeout: { ms: durationMs(request.definition.timeout), label: request.definition.timeout },
+            logDir: dir,
+            model: watched,
+            spent: spentOf,
+            runStamp: instanceStamp,
+            signal: abort.signal,
+            hooks,
+            onShellDown: (message) => {
+              sandboxDown ??= message
+              abort.abort()
+            },
+            onLogLost: (message) => {
+              seedLogLost ??= message
+              abort.abort()
+            },
+            ...(parts.seedShell === undefined ? {} : { seedShell: parts.seedShell }),
+            ...(parts.sandboxHere === undefined ? {} : { sandboxHere: parts.sandboxHere }),
+            ...(parts.seedFiles === undefined ? {} : { seedFiles: parts.seedFiles }),
+          })
+        }
+        let seed: Seed | undefined = seedOf(environment)
+
+        // Before every case but the first: `reset` when the environment has one, else a restart — and a `reset` that
+        // fails is a restart too. Only a restart that fails is the environment's failure.
+        const between = (_next: number) =>
+          Effect.gen(function* () {
+            const reset = instance?.environment.reset ?? null
+            if (reset !== null) {
+              const reset_ = yield* reset.pipe(Effect.result)
+              if (reset_._tag === 'Failure') {
+                if (reset_.failure.interrupted) return yield* Effect.fail(reset_.failure)
+                envLog.push(`reset failed (${reset_.failure.message}); restarting the environment`)
+              } else {
+                // The reset keeps this instance's directory: a cookie file left by the last case would sign the next in.
+                const cleared = yield* Effect.tryPromise({
+                  try: () => rm(join(environment.dir, 'cookies.txt'), { force: true }),
+                  catch: (e) => e,
+                }).pipe(Effect.result)
+                if (cleared._tag === 'Success') {
+                  return seed === undefined ? { base: environment.base } : { base: environment.base, seed }
+                }
+                envLog.push(
+                  `cookies.txt could not be removed (${messageOf(cleared.failure)}); restarting the environment`,
+                )
+              }
+            }
+            // Stopped first, so that the next instance can take the old one's numbered ports again.
+            const old = instance
+            instance = null
+            if (old !== null) yield* Scope.close(old.scope, Exit.void)
+            const fresh = yield* openInstance
+            instance = fresh
+            environment = fresh.environment
+            seed = seedOf(environment)
+            return seed === undefined ? { base: environment.base } : { base: environment.base, seed }
+          })
+
+        const summary = yield* parts.runCases(request.useCases, {
           browser,
           model: watched,
-          ...(environment.seed === null
-            ? {}
-            : {
-                // The seed is a detached group of its own, and a restart can find only what is written down.
-                seed: commandSeed(
-                  quoted(environment.seed),
-                  { cwd: environment.cwd, env: environment.processEnv },
-                  {
-                    tmp: environment.tmp,
-                    ...(parts.startedOf === undefined ? {} : { startedOf: parts.startedOf }),
-                    onSpawning: (spawning) => recordPending(groups, spawning),
-                    onSpawned: (step) => {
-                      try {
-                        forgetPending(groups, step)
-                      } catch {
-                        // A pending record left beside a recorded group is read by `reconcile` as the group's own.
-                      }
-                    },
-                    onGroup: (group) => recordGroup(groups, group),
-                    onGroupGone: (pgid) => forgetGroup(groups, pgid),
-                  },
-                ),
-              }),
-          spent: (r) => {
-            if (unmade > 0) {
-              unmade -= 1
-              return Effect.void
-            }
-            return bill(r)
-          },
+          spent: spentOf,
+          ...(seed === undefined ? {} : { seed }),
           stash: fsStash(realResults),
           write,
           base: environment.base,
           signal: abort.signal,
           runStamp: stamp,
+          between,
         })
 
         const gone = died as EnvironmentFailed | null
@@ -373,9 +559,19 @@ export const makeVerifyMachine =
         if (request.signal?.aborted) return interrupted(reads)
         const held = lockedBy as string | null
         if (held !== null) return locked(`the run was stopped unfinished: the project is locked — ${held}`, reads)
+        const noSandbox = sandboxDown as string | null
+        if (noSandbox !== null) return environmentFailed(`a given: line could not be run: ${noSandbox}`, reads)
+        const lostLog = seedLogLost as string | null
+        if (lostLog !== null)
+          return environmentFailed(`seeds.log could not be written, so the seed audit is incomplete: ${lostLog}`, reads)
+        const lostGroup = unrecorded as string | null
+        if (lostGroup !== null)
+          return environmentFailed(`a seed's process group could not be recorded: ${lostGroup}`, reads)
         const down = unavailable as string | null
         if (down !== null) return environmentFailed(`the model did not answer: ${down}`, reads)
         if (summary.end === 'interrupted') return interrupted(reads)
+        if (summary.end === 'environment' && summary.failure !== undefined)
+          return environmentFailed(failureSaid(summary.failure), reads)
         if (summary.end === 'unreachable')
           return environmentFailed(`the application was not reachable at ${environment.base}`, reads)
         return { _tag: 'Read', useCases: reads } satisfies VerifyRunAnswer

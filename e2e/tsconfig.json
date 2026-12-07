@@ -1,1 +1,1 @@
-{ "extends": "../tsconfig.base.json", "include": ["env", "unit"] }
+{ "extends": "../tsconfig.base.json", "include": ["env", "seeds", "unit"] }

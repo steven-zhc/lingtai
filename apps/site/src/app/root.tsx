@@ -18,6 +18,7 @@ import './site.css'
 import './home.css'
 import { HTML_LANG, type Lang } from '@/lib/lang'
 
+import { Analytics } from './analytics'
 import { SITE_URL } from './chrome'
 
 /**
@@ -71,7 +72,10 @@ export const SITE_METADATA: Metadata = {
 export function RootHtml({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   return (
     <html lang={HTML_LANG[lang]} className={`${sans.variable} ${mono.variable}`}>
-      <body>{children}</body>
+      <body>
+        <Analytics lang={lang} />
+        {children}
+      </body>
     </html>
   )
 }

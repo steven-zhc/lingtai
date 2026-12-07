@@ -410,18 +410,21 @@ describe('lingtai status says the conductor\'s recorded refusal instead of "no r
       expect(report.ceilingRead).toBe('set')
       expect(line).toMatch(/at once\s+2$/)
     })
-    it('says one, with the reason, where none is', async () => {
+    it('says the recipe number where none is', async () => {
       const { line, report } = await read(() => undefined)
       expect(report.ceilingRead).toBe('unset')
-      expect(line).toMatch(/at once\s+1 — no daily ceiling is set, so one attempt runs in all$/)
-      expect((statusJson(report) as any).projects[0].atOnce).toEqual({ atOnce: 1, clamped: 'no-ceiling' })
+      expect(line).toMatch(/at once\s+2$/)
+      expect((statusJson(report) as any).projects[0].atOnce).toEqual({ atOnce: 2, unread: null })
     })
     it('says unknown, never 1 or 2, where the figure cannot be read', async () => {
       const { line, report } = await read(() => {
         throw new Error('limits.day_usd is not a number')
       })
       expect(line).toMatch(/at once\s+unknown — limits\.day_usd is not a number$/)
-      expect((statusJson(report) as any).projects[0].atOnce).toEqual({ unknown: 'limits.day_usd is not a number' })
+      expect((statusJson(report) as any).projects[0].atOnce).toEqual({
+        atOnce: 2,
+        unread: 'limits.day_usd is not a number',
+      })
     })
     it('says unknown where the control state cannot be read, though a ceiling is configured', async () => {
       const { report } = await said(project({}), {
@@ -443,7 +446,7 @@ describe('lingtai status says the conductor\'s recorded refusal instead of "no r
         .split('\n')
         .find((l) => l.includes('at once'))
       expect(line).toMatch(/at once\s+unknown — log down$/)
-      expect((statusJson(report) as any).projects[0].atOnce).toEqual({ unknown: 'log down' })
+      expect((statusJson(report) as any).projects[0].atOnce).toEqual({ atOnce: 2, unread: 'log down' })
     })
     it('has no row where the recipe did not resolve', async () => {
       const { report, text } = await said(project({}), { configuredCeiling: () => 100 })

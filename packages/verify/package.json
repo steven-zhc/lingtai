@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./environment": "./src/environment.ts",
+    "./placeholders": "./src/placeholders.ts",
     "./playwright": "./src/playwright.ts"
   },
   "scripts": {
@@ -19,6 +20,7 @@
   "dependencies": {
     "allure-js-commons": "3.15.0",
     "effect": "^4.1.2",
-    "playwright": "1.65.2"
+    "playwright": "1.65.2",
+    "yaml": "^2.8.1"
   }
 }

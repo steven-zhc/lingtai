@@ -244,12 +244,13 @@ export function unclearText(o: Extract<ImplementOutcome, { _tag: 'Unclear' }>): 
 }
 
 /**
- * What the changed-file list said about the ticket's acceptance script (0108 §21, #1647): it was not
+ * What the changed-file list said about the ticket's acceptance cases (0108 §21, #1647): it was not
  * among the files, it was, or the list could not be read — which fails closed, as touched.
  */
-export type ScriptCheck =
+export type CasesCheck =
   | { readonly _tag: 'Untouched' }
   | { readonly _tag: 'Touched'; readonly path: string }
+  | { readonly _tag: 'SeedTouched'; readonly path: string }
   | { readonly _tag: 'Unreadable' }
 
 const normalPath = (p: string): string =>
@@ -289,29 +290,44 @@ export function unquoteGitPath(line: string): string {
   return new TextDecoder('utf-8', { ignoreBOM: true }).decode(new Uint8Array(bytes))
 }
 
-/** `git diff --name-only --no-renames` names a renamed script as its own path, so equality is the whole rule. */
-export function scriptCheckOf(scriptPath: string, changed: readonly string[]): ScriptCheck {
-  const want = normalPath(scriptPath)
-  return changed.some((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))) === want)
-    ? { _tag: 'Touched', path: want }
-    : { _tag: 'Untouched' }
+/**
+ * `git diff --name-only --no-renames` names a renamed file as both of its paths, so a rename into or out of the
+ * seeds directory puts a path under it in the list. The cases file is judged by equality; a seed is judged by
+ * normalised segments, so `e2e/seeds-old/x` is not under `e2e/seeds` (#1701). The cases verdict wins.
+ */
+export function casesCheckOf(casesPath: string, seedsDir: string, changed: readonly string[]): CasesCheck {
+  const want = normalPath(casesPath)
+  const dir = normalPath(seedsDir)
+  const paths = changed.map((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))))
+  if (paths.some((p) => p === want)) return { _tag: 'Touched', path: want }
+  // A seeds root of `.` normalises to '' and holds every path, so the root is judged apart from `dir + '/'`.
+  const seed = paths.find((p) => p !== '' && (dir === '' || p === dir || p.startsWith(dir + '/')))
+  return seed === undefined ? { _tag: 'Untouched' } : { _tag: 'SeedTouched', path: seed }
 }
 
 /**
- * **An outcome whose commits change the acceptance script is `AgentFailed`**, whatever it declared (0108 §21):
- * the script is the exam the work is graded by. One already `AgentFailed` keeps its tag and takes this `why`,
+ * **An outcome whose commits change the acceptance cases is `AgentFailed`**, whatever it declared (0108 §21):
+ * the cases are the exam the work is graded by. One already `AgentFailed` keeps its tag and takes this `why`,
  * the sentence the redo's agent has to act on.
  */
-export function withScriptCheck(outcome: ImplementOutcome, check: ScriptCheck): ImplementOutcome {
+export function withCasesCheck(outcome: ImplementOutcome, check: CasesCheck): ImplementOutcome {
   switch (check._tag) {
     case 'Untouched':
       return outcome
     case 'Touched':
       return {
         _tag: 'AgentFailed',
-        why: `the commits change the acceptance script ${check.path}, which is not the implementer's to edit; revert it`,
+        why: `the commits change the acceptance cases ${check.path}, which is not the implementer's to edit; revert it`,
+      }
+    case 'SeedTouched':
+      return {
+        _tag: 'AgentFailed',
+        why: `the commits change the seed ${check.path} under verify.seeds, which is not the implementer's to edit; revert it. If the seed itself is wrong, declare Disputed naming the seed.`,
       }
     case 'Unreadable':
-      return { _tag: 'AgentFailed', why: 'could not list the changed files, so the acceptance script was not checked' }
+      return {
+        _tag: 'AgentFailed',
+        why: 'could not list the changed files, so the acceptance cases and seeds were not checked',
+      }
   }
 }

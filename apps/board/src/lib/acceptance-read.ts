@@ -12,7 +12,7 @@ import {
 import {
   type AcceptanceCase,
   type AcceptanceView,
-  inScriptOrder,
+  inCasesOrder,
   keyed,
   parseResult,
   sameFailure,
@@ -109,7 +109,7 @@ async function readExecution(io: VerifyIo, dir: string, route: string): Promise<
     else unreadable.push({ file, why: parsed.why })
   }
   return {
-    cases: keyed(inScriptOrder(cases)).map((c) => ({ ...c, sameAsBefore: false, earlier: null })),
+    cases: keyed(inCasesOrder(cases)).map((c) => ({ ...c, sameAsBefore: false, earlier: null })),
     unreadable,
     newest,
   }
@@ -149,7 +149,7 @@ function casesOfEvidence(text: string | null): AcceptanceCase[] {
       earlier: null,
     })
   }
-  return inScriptOrder([...byCase.values()])
+  return inCasesOrder([...byCase.values()])
 }
 
 /**
@@ -246,7 +246,7 @@ export async function readAcceptance(
     round: latest.name,
     executions: mine.length,
     cases,
-    earlierRed: inScriptOrder([...lost.values()]),
+    earlierRed: inCasesOrder([...lost.values()]),
     unreadable: [
       ...earlier.flatMap(({ name, ex }) => ex.unreadable.map((u) => ({ ...u, file: `${name}/${u.file}` }))),
       ...now.unreadable,

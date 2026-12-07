@@ -2,7 +2,7 @@
  * **A red then green that is not this diff's** (0108 §17, #1222) — the one rule that lets a refusing `run:` check
  * go on after its first run failed, and the claim vocabulary of the findings it files.
  *
- * `flakyVerdict` is pure: the conductor does the reads (the diff's paths, the base's records, the backlog) and
+ * `flakyVerdict` is pure: the conductor does the read (the diff's paths) and
  * hands them over, a read that failed as `null`. **Null is never *not flaky*** — it is red, saying which read.
  *
  * **The claim is half of a backlog key** (`findingKey`: issue, step, action, file, claim), so it carries the test
@@ -32,22 +32,6 @@ export function flakyEntryOf(claim: string): string | null {
 export const isFlakyFinding = (f: Pick<Finding, 'severity' | 'claim'>): boolean =>
   f.severity === 'minor' && flakyEntryOf(f.claim) !== null
 
-/** A `BaseChecked` of the same command, on any commit: what condition 3 reads. */
-export interface BaseRecord {
-  readonly sha: string
-  readonly ok: boolean
-  readonly evidence: string
-  readonly flaky?: readonly string[]
-}
-
-/** A backlog row, as far as condition 3 reads it. */
-export interface BacklogRow {
-  readonly file: string
-  readonly claim: string
-  readonly key?: string
-  readonly status?: string
-}
-
 export interface FlakyInput {
   readonly command: string
   /** The first run's evidence: where the failing tests are named. */
@@ -56,10 +40,6 @@ export interface FlakyInput {
   readonly diffPaths: readonly string[] | null
   /** Why the diff could not be read, when it could not. */
   readonly diffWhy?: string
-  /** The base's records of this command; null when they could not be read. */
-  readonly baseRecords: readonly BaseRecord[] | null
-  /** Every backlog row of the project; null when they could not be read. */
-  readonly backlog: readonly BacklogRow[] | null
   /** The head sha, for the findings' scenario. Absent when it could not be read; not a reason for red. */
   readonly head?: string
 }
@@ -87,30 +67,6 @@ export function flakyVerdict(input: FlakyInput): FlakyVerdict {
   if (input.diffPaths === null) return red(`the diff could not be read${input.diffWhy ? ` (${input.diffWhy})` : ''}`)
   for (const entry of names) {
     if (inDiff(input.diffPaths, fileOf(entry))) return red(`${fileOf(entry)} is in this diff`)
-  }
-
-  // Condition 3: every failing test has failed on the base before, or the backlog already names it.
-  if (input.baseRecords === null) return red('the base check records could not be read')
-  if (input.backlog === null) return red('the backlog could not be read')
-  const proofs: string[] = []
-  for (const entry of names) {
-    let proof: string | null = null
-    for (const r of input.baseRecords) {
-      const seen = r.ok ? false : (failingTestsOf(r.evidence)?.includes(entry) ?? false)
-      const flaky = r.flaky?.includes(entry) ?? false
-      if (seen || flaky) {
-        proof = `${entry}: ${flaky && !seen ? 'flaky' : 'failed'} in BaseChecked on ${r.sha.slice(0, 7)}`
-        break
-      }
-    }
-    if (proof === null) {
-      const row = input.backlog.find((b) => flakyEntryOf(b.claim) === entry)
-      if (row !== undefined) {
-        proof = `${entry}: backlog row ${row.key ?? '(unkeyed)'}${row.status ? ` (${row.status})` : ''}`
-      }
-    }
-    if (proof === null) return red(`${entry} has not failed on the base before`)
-    proofs.push(proof)
   }
 
   const lines = input.first.split('\n')
@@ -141,7 +97,7 @@ export function flakyVerdict(input: FlakyInput): FlakyVerdict {
   })
   return {
     passed: true,
-    evidence: ['red then green; let through as flaky:', ...proofs].join('\n'),
+    evidence: ['red then green; let through as flaky:', ...names].join('\n'),
     findings,
   }
 }

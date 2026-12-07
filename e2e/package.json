@@ -11,6 +11,7 @@
     "@lingtai/domain": "workspace:*",
     "@lingtai/event-store": "workspace:*",
     "@lingtai/project": "workspace:*",
+    "@lingtai/verify": "workspace:*",
     "effect": "^4.1.2"
   },
   "devDependencies": {

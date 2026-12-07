@@ -69,7 +69,7 @@ describe('gitEffect, a synchronous execFile throw', () => {
     vi.mocked(cp.execFile).mockImplementationOnce((() => {
       throw new Error('spawn E2BIG')
     }) as never)
-    const err = await Effect.runPromise(Effect.flip(gitEffect(['status'])))
+    const err = await Effect.runPromise(Effect.flip(gitEffect(['add', '-A'])))
     expect(err).toBeInstanceOf(RepoFailed)
     expect(err.detail).toBe('spawn E2BIG')
     expect(err.exitCode).toBeNull()

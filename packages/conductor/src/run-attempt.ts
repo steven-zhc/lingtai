@@ -3005,7 +3005,7 @@ function unansweredEnd(step: Step, run: AttemptRef, ending: StepReport): Attempt
     return { _tag: 'Requeued', cause: { _tag: 'NeverStarted', scope: 'conductor' } }
   }
   // A tree that could not be put back for a lasting reason is the environment's, not the agent's (#1690): a
-  // person is offered it with the repair, and no judge is (a script's environment is the operator's, recipe.ts).
+  // person is offered it with the repair, and no judge is (the cases' environment is the operator's, recipe.ts).
   if (ending.ending === 'did-not-finish' && ending.environment !== undefined) {
     return {
       _tag: 'WaitOnPerson',

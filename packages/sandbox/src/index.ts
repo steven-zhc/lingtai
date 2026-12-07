@@ -9,11 +9,12 @@ export {
   mirrorDir,
   instanceConfig,
   policyVariables,
+  seedShellSettings,
   policyFingerprint,
   fingerprintSource,
   WORKTREE_PLACEHOLDER,
 } from './policy.ts'
-export type { CallerAdditions, HostFacts, PolicyInputs, ProjectAdditions } from './policy.ts'
+export type { CallerAdditions, HostFacts, PolicyInputs, ProjectAdditions, SeedShellInputs } from './policy.ts'
 export { Host, SandboxFs, SandboxPolicyRefused, SandboxUnavailable, SandboxWrapFailed, Srt } from './port.ts'
 export type { SandboxFsPort, SrtDependencyCheck, SrtPort, SrtViolation } from './port.ts'
 export { protectedEntries, refuseProtected, staticPrefix, within } from './protect.ts'

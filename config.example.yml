@@ -98,9 +98,10 @@ limits:
   # run nothing could price is unknown and outside the figure, named as such on
   # every surface that shows today's spend; a process that died before recording
   # its spend is not counted either.
-  # `runtime.concurrency` above 1 needs this ceiling: without one it is ignored
-  # and the installation runs one pass in all. LINGTAI_LIMITS_DAY_USD overrides
-  # (and counts as setting it).
+  # `runtime.concurrency` holds whether or not a ceiling is set: with none,
+  # nothing stops the taking of new work but the slots themselves, so spend grows
+  # with them, and the ceiling is the way to bound a day. LINGTAI_LIMITS_DAY_USD
+  # overrides (and counts as setting it).
   # `lingtai init` asks this on every run, defaulting to what is set here, else
   # 100 (`--day-usd <dollars>`, or `--day-usd none` to take the line out); a
   # figure that is not positive is refused, and 0 is never written.

@@ -30,9 +30,11 @@ export const PromptRef = z.discriminatedUnion('_tag', [
   }),
   z.object({
     _tag: z.literal('Diff'),
-    /** Full shas. The text is `git diff <DIFF_FLAGS> from...to`. */
+    /** Full shas. The text is `git diff <DIFF_FLAGS> from...to`, then `diffPathspec(exclude)`. */
     from: z.string(),
     to: z.string(),
+    /** A path the diff leaves out (a literal exclude pathspec); absent on every ref recorded before #1712. */
+    exclude: z.string().optional(),
   }),
   z.object({
     _tag: z.literal('StepValue'),
@@ -83,6 +85,14 @@ export const DIFF_FLAGS: readonly string[] = [
   '--src-prefix=a/',
   '--dst-prefix=b/',
 ]
+
+/**
+ * The pathspec tail of a diff that leaves one path out (#1712): nothing for no path, else
+ * `-- . ':(exclude,literal)<path>'`, so a path with glob characters excludes only itself.
+ * The reviewer's read and the resolver's re-read both spell it here, so they cannot drift.
+ */
+export const diffPathspec = (exclude?: string): string[] =>
+  exclude === undefined ? [] : ['--', '.', `:(exclude,literal)${exclude}`]
 
 export const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length
 
@@ -151,7 +161,7 @@ export function sha256Hex(text: string): string {
 export function markerOf(ref: PromptRef, bytes: number): string {
   switch (ref._tag) {
     case 'Diff':
-      return `⟪lingtai:diff ${ref.from.slice(0, 7)}...${ref.to.slice(0, 7)} · ${bytes} bytes⟫`
+      return `⟪lingtai:diff ${ref.from.slice(0, 7)}...${ref.to.slice(0, 7)}${ref.exclude === undefined ? '' : ` without ${ref.exclude}`} · ${bytes} bytes⟫`
     case 'TicketBody':
       return `⟪lingtai:body ${ref.stream}@${ref.version} · ${bytes} bytes⟫`
     case 'StepValue':

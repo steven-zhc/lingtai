@@ -8,9 +8,9 @@
  * a note that never landed), and commits with `--only -- <path>` unless nothing is staged. A commit that was refused
  * is `notKept`, because the evidence says *committed to the branch* and that has to be true where it says it.
  *
- * **An `acceptance:` keep also refuses a path with uncommitted changes** (`guardDirty`, #1646): a script a person is
+ * **An `acceptance:` keep also refuses a path with uncommitted changes** (`guardDirty`, #1646): cases a person is
  * editing in this worktree is theirs, and writing over it would lose the edit while reporting a commit. That is a
- * read of `git status --ignored` just before the write, so a script under a gitignored directory counts as changes too. **It narrows the window and does not close it** — no process can
+ * read of `git status --ignored` just before the write, so cases under a gitignored directory counts as changes too. **It narrows the window and does not close it** — no process can
  * exclude another's save between a check and a write without a lock, and the worktree has none; the ownership rule
  * is the history's (`whoWrote`), and this is the second look at the one place the history cannot see.
  */
@@ -38,7 +38,7 @@ export function makeKeep(options: KeepPortOptions) {
     Effect.gen(function* () {
       if (options.guardDirty === true) {
         // `--untracked-files=all` is spelled out: `status.showUntrackedFiles=no` in the user's config would otherwise
-        // hide an existing ignored script, and `makeWhoWrote` calls an untracked path `nobody` too.
+        // hide an existing ignored cases, and `makeWhoWrote` calls an untracked path `nobody` too.
         const status = yield* git(['status', '--porcelain', '--ignored', '--untracked-files=all', '--', spec.path])
         if (Result.isFailure(status)) return { notKept: `git status refused it: ${status.failure.detail}` }
         if (status.success.trim() !== '') {
@@ -64,12 +64,15 @@ export function makeKeep(options: KeepPortOptions) {
     })
 }
 
-/** The subject an `acceptance:`'s own commit carries: how a later run tells its script from a person's. */
-export const acceptanceSubject = (issue: string): string => `test(acceptance): the script for #${issue}`
+/** The subject an `acceptance:`'s own commit carries: how a later run tells its cases from a person's. */
+export const acceptanceSubject = (issue: string): string => `test(acceptance): the cases for #${issue}`
+
+/** The subject before the rename, read only off commits already in a history (0132 §7): an attempt's own file. */
+const retiredAcceptanceSubject = (issue: string): string => `test(acceptance): the script for #${issue}`
 
 /**
- * Whose script is at `path`: the last commit that touched it, by its subject — **and only while the path is in
- * `HEAD`**. A history that ends in a deletion is evidence of a script that is gone, not of one that is there.
+ * Whose cases are at `path`: the last commit that touched it, by its subject — **and only while the path is in
+ * `HEAD`**. A history that ends in a deletion is evidence of cases that are gone, not of any that are there.
  */
 export function makeWhoWrote(git: GitHere, issue: string) {
   return (path: string): Effect.Effect<WhoWrote> =>
@@ -81,6 +84,8 @@ export function makeWhoWrote(git: GitHere, issue: string) {
       if (Result.isFailure(log)) return { _tag: 'unreadable', detail: log.failure.detail }
       const subject = log.success.trim()
       if (subject === '') return { _tag: 'nobody' }
-      return subject === acceptanceSubject(issue) ? { _tag: 'ours' } : { _tag: 'a-person' }
+      return subject === acceptanceSubject(issue) || subject === retiredAcceptanceSubject(issue)
+        ? { _tag: 'ours' }
+        : { _tag: 'a-person' }
     })
 }

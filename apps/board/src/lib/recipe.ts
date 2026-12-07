@@ -726,14 +726,14 @@ export function describeAction(
     case 'acceptance': {
       const a = action as Extract<StepAction, { acceptance: string }>
       return {
-        does: `${a.acceptance} writes the ticket's acceptance script from its body, and it is committed alone`,
-        bound: "one redo if the script does not parse; a person's script already at the path is kept",
+        does: `${a.acceptance} writes the ticket's acceptance cases from its body, and it is committed alone`,
+        bound: "one redo if the cases do not parse; a person's cases already at the path are kept",
       }
     }
     case 'verify': {
       const a = action as Extract<StepAction, { verify: string }>
       return {
-        does: `runs the ticket's acceptance script in the \`${a.verify}\` environment`,
+        does: `runs the ticket's acceptance cases in the \`${a.verify}\` environment`,
         bound: "the environment's own timeout; a broken environment goes to a person",
       }
     }

@@ -44,7 +44,7 @@ describe('lingtai verify run', () => {
       (await capture(['verify', 'run', 's.md', '--base', 'http://x', '--keep=false'], { verify: r.run })).code,
     ]
     expect(codes).toEqual([0, 0, 0, 0])
-    const base = { script: 's.md', base: null, env: null, project: null, seed: null, out: null }
+    const base = { cases: 's.md', base: null, env: null, project: null, seed: null, out: null }
     expect(r.seen).toEqual([
       { ...base, base: 'http://x', keep: false },
       { ...base, env: 'web', keep: false },

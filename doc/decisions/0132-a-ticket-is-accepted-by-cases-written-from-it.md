@@ -132,6 +132,13 @@ supplies it as **seeds** (§12).
      `verify.seeds`, is `AgentFailed` (0108 §21), in the first run and in every
      fix round. The paths are the ones the attempt's own recipe named, so a recipe
      edited mid-attempt does not move them.
+   - **`review`:** the cases file is left out of the reviewed diff, in the first
+     review, the re-review delta and the since-merge diff, and the prompt says it
+     exists and is not the reviewer's. The review does not read the cases: a
+     finding on a file `implement` may not change can only end in a dispute. The
+     path is the attempt's own, and where there is none (no block, an unreadable
+     one, a path that escapes) the diff is whole and the prompt says nothing. The
+     fixer is still given the whole diff.
    - **`build`:** the `verify: <environment>` plugin runs the ticket's cases after
      the `run:` checks. Red is `red`, answered by `fixRefusal` like any check; the
      fixer is given the failing step, its screenshot's path and the model's

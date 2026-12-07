@@ -58,7 +58,7 @@ export const fetchInto = (
       if (!/ENOENT/.test(asError(there.failure).message)) return yield* Effect.fail(asError(there.failure))
       yield* ports.fetch(project)
     } else if (there.success.code !== 0) yield* ports.fetch(project)
-    // The remote port retries a fetch that could not reach origin (`retryUnreachable`, in the live port), as the lane's does.
+    // The remote port retries the fetch itself: the git port loops on a fetch by kind.
     const args = ['fetch', '--no-tags', 'origin', ...pairs.map(([from, to]) => `+${from}:${to}`)] as const
     const answer = yield* ports.remote(project, args)
     if (answer.code !== 0) return yield* Effect.fail(new Error(gitSaid(args, answer)))

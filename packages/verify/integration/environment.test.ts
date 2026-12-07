@@ -1,5 +1,5 @@
 /**
- * A tiny HTTP server as an environment: ready, a script run against it, a stop that leaves the port free and
+ * A tiny HTTP server as an environment: ready, cases run against it, a stop that leaves the port free and
  * the process group gone — including a backgrounded grandchild. No model is needed: `do: open /`.
  *
  * Run only this file: `pnpm vitest run --project integration packages/verify/integration/environment.test.ts`.
@@ -20,9 +20,9 @@ import {
   exitCodeOf,
   fsResultWriter,
   fsStash,
-  parseScript,
+  parseCases,
   prepareResultsDir,
-  runScript,
+  runCases,
 } from '../src/index.ts'
 import { launchBrowser } from '../src/playwright.ts'
 
@@ -32,9 +32,10 @@ const chromiumInstalled = existsSync(pw.chromium.executablePath())
 const SERVER = `node -e "require('http').createServer((q,r)=>r.end('<h1>up</h1>')).listen(process.env.PORT,'127.0.0.1')"`
 
 const spec = (over: Partial<EnvironmentSpec> = {}): EnvironmentSpec => ({
-  env: { PORT: '{port}' },
+  ports: { web: 'free' },
+  env: { PORT: '{port:web}' },
   start: `sleep 300 & ${SERVER}`,
-  ready: 'http://127.0.0.1:{port}/',
+  ready: 'http://127.0.0.1:{port:web}/',
   timeout: '20s',
   ...over,
 })
@@ -65,8 +66,8 @@ describe('an environment', () => {
       ),
     )
     expect(seen.status).toBe(200)
-    expect(await portFree(seen.e.port)).toBe(true)
-    expect(existsSync(seen.e.tmp)).toBe(false)
+    expect(await portFree(seen.e.ports['web']!.port)).toBe(true)
+    expect(existsSync(seen.e.dir)).toBe(false)
     expect(lines.filter((l) => l.includes('still alive') || l.includes('still held'))).toEqual([])
   }, 60_000)
 
@@ -76,7 +77,7 @@ describe('an environment', () => {
       Effect.scoped(
         Effect.gen(function* () {
           const e = yield* startEnvironment(spec(), { cwd: process.cwd(), root: process.cwd() })
-          port = e.port
+          port = e.ports['web']!.port
           return yield* Effect.fail('red')
         }),
       ).pipe(Effect.result),
@@ -240,19 +241,19 @@ describe('an environment', () => {
   }, 60_000)
 
   it.skipIf(!chromiumInstalled)(
-    'runs a script against it',
+    'runs cases against it',
     async () => {
       const dir = await mkdtemp(join(tmpdir(), 'verify-env-'))
       try {
-        const parsed = parseScript('# s\n## UC1: opens\n- do: open /\n')
-        if (!parsed.ok) throw new Error('script did not parse')
+        const parsed = parseCases('# s\n## UC1: opens\n- do: open /\n')
+        if (!parsed.ok) throw new Error('cases did not parse')
         const code = await Effect.runPromise(
           Effect.scoped(
             Effect.gen(function* () {
               const e = yield* startEnvironment(spec(), { cwd: process.cwd(), root: process.cwd() })
               const results = yield* prepareResultsDir(dir)
               const browser = yield* launchBrowser()
-              const summary = yield* runScript(parsed.useCases, {
+              const summary = yield* runCases(parsed.useCases, {
                 browser,
                 model: noModel,
                 spent: () => Effect.void,

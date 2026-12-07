@@ -117,6 +117,7 @@ import { actionsFromRecipe } from '@lingtai/actions/promise-actions'
 import { type Finding, SEVERITIES, STEPS, type Severity, type Step } from '@lingtai/domain'
 import { BUILT_IN_FOR } from '@lingtai/domain'
 import { type ActionKind, type StepAction, JudgeWhen, StepMap, PLUGINS, servesStep, whyNoKindAt } from '@lingtai/recipe'
+import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { decideBacklog } from '../src/backlog.ts'
@@ -174,7 +175,7 @@ const ACTION: Record<ActionKind, StepAction> = {
   judge: { name: 'the lines or the approach', judge: 'same-worktree', when: 'findings' },
   backlog: { name: 'the minors', backlog: 'minor' },
   verify: { name: 'acceptance', verify: 'web' },
-  acceptance: { name: 'script', acceptance: 'claude-code' },
+  acceptance: { name: 'cases', acceptance: 'claude-code' },
 }
 
 /** One finding of a given severity, with a scenario, so only the severity varies. */
@@ -219,22 +220,23 @@ const EVERY_DEP: ActionDeps = {
   base: 'main',
   merge: { land: async () => ({ merged: '0'.repeat(40) }) },
   verify: {
-    readScript: async () => ({ _tag: 'Absent' }),
+    readCases: async () => ({ _tag: 'Absent' }),
     run: async () => ({ _tag: 'Read', useCases: [] }),
     brief: null,
-    scripts: 'e2e/tickets/{{issue}}.md',
+    cases: 'e2e/cases/{{issue}}.md',
     issue: '1',
   },
   queue: { take: async () => ({ taken: { ticketId: 'ticket-nowhere-1', kind: 'bug' } }) },
   work: { work: async () => ({ committed: '0'.repeat(40) }) },
   file: { keep: async () => ({ at: 'doc/design/x.md' }), issue: async () => ({ ref: '310' }) },
   acceptance: {
-    keep: async () => ({ at: 'e2e/tickets/1.md' }),
+    keep: async () => ({ at: 'e2e/cases/1.md' }),
     whoWrote: async () => ({ _tag: 'nobody' }),
     brief: null,
-    scripts: 'e2e/tickets/{{issue}}.md',
+    cases: 'e2e/cases/{{issue}}.md',
     example: async () => null,
-    seeds: [],
+    seeds: 'e2e/seeds',
+    seedFiles: { list: () => Effect.succeed(null), read: () => Effect.succeed(null) },
   },
   fileBrief: { read: async () => ({ document: 'the shape' }) },
   // The eleventh, and `implement`'s own: a `run:` there commits through this

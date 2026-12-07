@@ -123,7 +123,7 @@ export interface ActionDeps {
    */
   merge?: MergeActionDeps
   /**
-   * The machine a `verify:` action runs the ticket's script on, and the script's place (#1648).
+   * The machine a `verify:` action runs the ticket's cases on, and the cases' place (#1648).
    *
    * Optional for the reason the others are, and absent it refuses a `verify:` action by name rather than becoming
    * a step that passes having run nothing — which at `build` is a change nobody checked against its use cases.

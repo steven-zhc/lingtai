@@ -216,7 +216,7 @@ const SAMPLES = {
   AcceptanceModeDecided: [{ mode: 'brief', by: 'rule', found: [], reason: 'bug', write: 'added' }],
   AcceptanceLooked: [
     {
-      script: 'e2e/1649.md',
+      cases: 'e2e/1649.md',
       useCase: 'A closed PR sits in the last column',
       line: 12,
       step: 'look: the pill is muted',

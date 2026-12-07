@@ -72,7 +72,7 @@ import {
   type StepAction,
   type TicketSource,
 } from './recipe.ts'
-import { DEFAULT_EXAMPLE, DEFAULT_SCRIPTS } from './verify-block.ts'
+import { DEFAULT_EXAMPLE, DEFAULT_CASES, DEFAULT_SEEDS, DEFAULT_SEED_MODEL } from './verify-block.ts'
 
 export type { TicketSource } from './recipe.ts'
 
@@ -202,17 +202,21 @@ export function acceptanceOn(recipe: Recipe): boolean {
 }
 
 /**
- * Where acceptance scripts live and the environments they run in (#1644): the recipe's `verify:` block, with
+ * Where acceptance cases live and the environments they run in (#1644): the recipe's `verify:` block, with
  * the defaults 0132 §1 names applied here and never in the schema.
  */
 export function verifyOf(recipe: Recipe): {
-  scripts: string
+  cases: string
   example: string
+  seeds: string
+  seedModel: string
   environments: NonNullable<NonNullable<Recipe['verify']>['environments']>
 } {
   return {
-    scripts: recipe.verify?.scripts ?? DEFAULT_SCRIPTS,
+    cases: recipe.verify?.cases ?? DEFAULT_CASES,
     example: recipe.verify?.example ?? DEFAULT_EXAMPLE,
+    seeds: recipe.verify?.seeds ?? DEFAULT_SEEDS,
+    seedModel: recipe.verify?.seedModel ?? DEFAULT_SEED_MODEL,
     environments: recipe.verify?.environments ?? {},
   }
 }
@@ -581,24 +585,31 @@ const EVERYONE = { take: 'all' } as const
 /** Whether a daily ceiling is set: `unread` where the figure could not be read, and why. */
 export type CeilingRead = 'set' | 'unset' | { unread: string }
 
-/** How many attempts may run at once, and where that is a clamp, why. */
-export type AtOnce = { atOnce: number; clamped: null } | { atOnce: 1; clamped: 'no-ceiling' } | { unknown: string }
+/** A read of the configured daily ceiling, as `attemptsAtOnce` takes it: a throw is `unread`, never `unset`. */
+export function ceilingReadOf(read: () => number | undefined): CeilingRead {
+  try {
+    return read() === undefined ? 'unset' : 'set'
+  } catch (err) {
+    return { unread: err instanceof Error ? err.message : String(err) }
+  }
+}
 
-/** The reason a clamp to one is given, said once for the conductor, the card and `lingtai status`. */
-export const NO_CEILING_REASON = 'no daily ceiling is set, so one attempt runs in all'
+/** How many attempts may run at once, and `unread` — why the ceiling could not be read — for the pages to say. */
+export interface AtOnce {
+  atOnce: number
+  unread: string | null
+}
 
 /**
- * How many attempts may run at once: the recipe's number (`concurrencyOf`) while a daily ceiling is set,
- * and one in all without it. The one rule the conductor, the setup card and `lingtai status` share.
+ * How many attempts may run at once: the recipe's number (`concurrencyOf`), whatever the daily
+ * ceiling says — the ceiling stops the taking of new work and does not size the slots (0122).
+ * An unreadable ceiling is carried as `unread` for the pages and never changes the number.
  */
 export function attemptsAtOnce(recipe: Recipe, ceiling: CeilingRead): AtOnce {
-  if (typeof ceiling === 'object') return { unknown: ceiling.unread }
-  if (ceiling === 'unset') return { atOnce: 1, clamped: 'no-ceiling' }
-  return { atOnce: concurrencyOf(recipe), clamped: null }
+  return { atOnce: concurrencyOf(recipe), unread: typeof ceiling === 'object' ? ceiling.unread : null }
 }
 
 /** The line a person reads for `attemptsAtOnce`'s answer. */
 export function atOnceText(a: AtOnce): string {
-  if ('unknown' in a) return `unknown — ${a.unknown}`
-  return a.clamped === null ? String(a.atOnce) : `${a.atOnce} — ${NO_CEILING_REASON}`
+  return a.unread === null ? String(a.atOnce) : `unknown — ${a.unread}`
 }

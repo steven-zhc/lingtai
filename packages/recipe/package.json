@@ -18,6 +18,7 @@
     "@lingtai/domain": "workspace:*",
     "@lingtai/env": "workspace:*",
     "@lingtai/sandbox": "workspace:*",
+    "@lingtai/verify": "workspace:*",
     "effect": "^4.1.2",
     "picomatch": "^4.0.7",
     "yaml": "^2.8.1",

@@ -1,10 +1,10 @@
 /**
- * The machine a `verify:` action runs a script on (#1648), over a fake browser, a fake environment and a scripted
+ * The machine a `verify:` action runs cases on (#1648), over a fake browser, a fake environment and a scripted
  * model, with `@lingtai/verify`'s own runner: what the three refusals of fix round 2 are about is what happens to
  * the receipts, the model and the process groups when the run does not go the ordinary way.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -16,8 +16,8 @@ import {
   type ModelAnswer,
   type Page,
   type UseCase,
-  parseScript,
-  runScript,
+  parseCases,
+  runCases,
 } from '@lingtai/verify'
 import type { StartOptions } from '@lingtai/verify/environment'
 import { Effect, Fiber } from 'effect'
@@ -34,6 +34,7 @@ const page: Page = {
   textContent: () => Effect.succeed({ text: 'Saved', href: '' }),
   act: () => Effect.void,
   screenshot: () => Effect.succeed(new Uint8Array([1, 2, 3])),
+  addCookies: () => Effect.void,
 }
 
 const browser = (): Browser => ({
@@ -53,11 +54,11 @@ const read: ModelAnswer = {
 }
 const limit: ModelAnswer = { answer: null, costUsd: null, failure: 'never-started: You have hit your limit' }
 
-const SCRIPT = '## Saving\n- do: open /\n- do: click Save\n- check: the banner = "Saved"\n\n## Second\n- do: open /\n'
+const CASES = '## Saving\n- do: open /\n- do: click Save\n- check: the banner = "Saved"\n\n## Second\n- do: open /\n'
 
 const useCases = (): UseCase[] => {
-  const r = parseScript(SCRIPT)
-  if (!r.ok) throw new Error('bad script')
+  const r = parseCases(CASES)
+  if (!r.ok) throw new Error('bad cases')
   return r.useCases
 }
 
@@ -86,7 +87,7 @@ interface Seen {
 const request = (seen: Seen, over: Partial<VerifyMachineRequest> = {}): VerifyMachineRequest => ({
   environment: 'web',
   useCases: useCases(),
-  scriptPath: 'script.md',
+  casesPath: 'cases.md',
   attempt: 1,
   round: 0,
   spent: (at, spent) => Effect.sync(() => void seen.spent.push({ at, spent })),
@@ -122,7 +123,7 @@ const parts = (
             recorded: existsSync(join(root, 'run', 'verify', 'groups', `${g.pgid}.json`)),
           })
         }
-        return { base: 'http://127.0.0.1:1', seed: null, tmp: '', port: 1, processEnv: {}, cwd: root }
+        return { base: 'http://127.0.0.1:1', dir: '', ports: {}, processEnv: {}, cwd: root }
       }),
       () =>
         Effect.sync(() => {
@@ -132,7 +133,7 @@ const parts = (
           }
         }),
     )) as unknown as MachineParts['startEnvironment'],
-  runScript,
+  runCases,
   model: (): Model => ({
     ask: () =>
       Effect.sync(() => {
@@ -201,12 +202,12 @@ describe('every paid call reaches request.spent, whichever way the run ends', ()
     const answer = await run(
       seen,
       parts(seen, [act, read], {
-        runScript: ((cases: readonly UseCase[], deps: Parameters<typeof runScript>[1]) =>
+        runCases: ((cases: readonly UseCase[], deps: Parameters<typeof runCases>[1]) =>
           Effect.gen(function* () {
             yield* deps.spent({ costUsd: 0.5, ms: 3, model: 'haiku' })
             yield* deps.spent({ costUsd: 0.25, ms: 4, model: 'haiku' })
             return yield* Effect.die(new Error(`the page crashed the runner (${cases.length} use cases)`))
-          })) as unknown as typeof runScript,
+          })) as unknown as typeof runCases,
       }),
     )
     expect(answer._tag).toBe('EnvironmentFailed')
@@ -241,7 +242,7 @@ describe('a receipt is recorded when the call is answered, not when the run ends
 })
 
 describe('the day’s lock stops the spending', () => {
-  it('a ceiling reached mid-script is met at the next call: no more calls, no rerun, unfinished and not an environment failure', async () => {
+  it('a ceiling reached mid-run is met at the next call: no more calls, no rerun, unfinished and not an environment failure', async () => {
     const seen = seenOf()
     let calls = 0
     const answer = await run(seen, parts(seen, [act, read, read, read]), {
@@ -341,11 +342,13 @@ describe('the environment’s process groups are recorded where a restart reads 
     const answer = await run(
       seen,
       parts(seen, [act, read], {
-        runScript: ((cases: readonly UseCase[], deps: Parameters<typeof runScript>[1]) => {
+        runCases: ((cases: readonly UseCase[], deps: Parameters<typeof runCases>[1]) => {
           during = parseGroup(readFileSync(groupFile(424242), 'utf8'))
-          return runScript(cases, deps)
-        }) as unknown as typeof runScript,
+          return runCases(cases, deps)
+        }) as unknown as typeof runCases,
       }),
+      // One case: a second would restart this environment, which has no `reset`.
+      { useCases: useCases().slice(0, 1) },
     )
     expect(answer._tag).toBe('Read')
     expect(seen.started).toEqual([{ pgid: 424242, recorded: true }])
@@ -359,7 +362,7 @@ describe('the environment’s process groups are recorded where a restart reads 
     // While the run is in flight nothing has closed the scope, which is where a `SIGKILL` leaves the machine: what
     // is on disk is what the run wrote before, and it is all the next conductor has.
     const fiber = Effect.runFork(
-      makeVerifyMachine(parts(seen, [], { runScript: (() => Effect.never) as unknown as typeof runScript }))(
+      makeVerifyMachine(parts(seen, [], { runCases: (() => Effect.never) as unknown as typeof runCases }))(
         request(seen),
       ),
     )
@@ -380,86 +383,6 @@ describe('the environment’s process groups are recorded where a restart reads 
     expect((answer as { said: string }).said).toContain('could not be recorded')
     expect(seen.asked).toBe(0)
     expect(seen.stopped).toEqual([424242])
-  })
-})
-
-describe('a seed’s process group is recorded where a restart reads it', () => {
-  it('records the group the seed runs in, with nothing pending beside it, and forgets it when the run is stopped', async () => {
-    const seen = seenOf()
-    const seed = join(root, 'seed.sh')
-    await writeFile(seed, '#!/bin/sh\nsleep 30\n')
-    await chmod(seed, 0o755)
-    const groups = join(root, 'run', 'verify', 'groups')
-    const fiber = Effect.runFork(
-      makeVerifyMachine(
-        parts(seen, [], {
-          startedOf: () => 'Wed Dec 2 12:00:00 2026',
-          startEnvironment: (() =>
-            Effect.succeed({
-              base: 'http://127.0.0.1:1',
-              seed,
-              tmp: join(tmpdir(), 'lingtai-env-x'),
-              port: 1,
-              processEnv: { PATH: process.env['PATH'] ?? '' },
-              cwd: root,
-            })) as unknown as MachineParts['startEnvironment'],
-          runScript: ((_cases: readonly UseCase[], deps: Parameters<typeof runScript>[1]) =>
-            (deps.seed === undefined ? Effect.die('no seed') : deps.seed('given', {})).pipe(
-              Effect.andThen(Effect.never),
-            )) as unknown as typeof runScript,
-        }),
-      )(request(seen)),
-    )
-    await new Promise((r) => setTimeout(r, 500))
-    const files = readdirSync(groups)
-    expect(files.filter((f) => f.startsWith('pending-'))).toEqual([])
-    const recorded = files.map((f) => parseGroup(readFileSync(join(groups, f), 'utf8')))
-    expect(recorded).toHaveLength(1)
-    expect(recorded[0]).toMatchObject({ step: 'seed-1', owner: process.pid, tmp: join(tmpdir(), 'lingtai-env-x') })
-    expect(recorded[0]!.started).not.toBeNull()
-    const pgid = recorded[0]!.pgid
-    expect(() => process.kill(-pgid, 0)).not.toThrow()
-    await Effect.runPromise(Fiber.interrupt(fiber))
-    expect(readdirSync(groups)).toEqual([])
-    expect(() => process.kill(-pgid, 0)).toThrow()
-  })
-
-  it('a seed that cannot be recorded is not run', async () => {
-    const seen = seenOf()
-    const seed = join(root, 'seed.sh')
-    const marker = join(root, 'ran')
-    await writeFile(seed, `#!/bin/sh\ntouch ${marker}\n`)
-    await chmod(seed, 0o755)
-    mkdirSync(join(root, 'run', 'verify'), { recursive: true })
-    const answer = await run(
-      seen,
-      parts(seen, [], {
-        startEnvironment: ((_spec: unknown, options: StartOptions) =>
-          Effect.sync(() => {
-            // The groups directory becomes a file once the environment is up, so the seed's own record cannot be made.
-            rmSync(join(root, 'run', 'verify', 'groups'), { recursive: true, force: true })
-            writeFileSync(join(root, 'run', 'verify', 'groups'), '')
-            void options
-            return {
-              base: 'http://127.0.0.1:1',
-              seed,
-              tmp: join(tmpdir(), 'lingtai-env-x'),
-              port: 1,
-              processEnv: { PATH: process.env['PATH'] ?? '' },
-              cwd: root,
-            }
-          })) as unknown as MachineParts['startEnvironment'],
-        runScript: ((_cases: readonly UseCase[], deps: Parameters<typeof runScript>[1]) =>
-          Effect.gen(function* () {
-            const r = yield* (deps.seed === undefined ? Effect.die('no seed') : deps.seed('given', {})).pipe(
-              Effect.result,
-            )
-            return { end: 'finished', results: [], seeded: r._tag } as never
-          })) as unknown as typeof runScript,
-      }),
-    )
-    expect(answer._tag).toBe('Read')
-    expect(existsSync(marker)).toBe(false)
   })
 })
 
@@ -490,5 +413,452 @@ describe('readOf', () => {
       look: { verdict: 'NO', reason: 'it is red', model: 'm' },
     })
     expect(read.steps[1]).not.toHaveProperty('look')
+  })
+})
+
+describe('a given: line is run by the loop (#1698)', () => {
+  const SEED_SCRIPT = '## Seeded\n- given: prHistory —— one merged PR\n- do: click Save\n- do: click Save\n'
+  const seedUseCases = (): UseCase[] => {
+    const r = parseCases(SEED_SCRIPT)
+    if (!r.ok) throw new Error('bad cases')
+    return r.useCases
+  }
+  const files: NonNullable<MachineParts['seedFiles']> = {
+    list: () => Effect.succeed(['/seeds/prHistory']),
+    read: () => Effect.succeed('---\nname: prHistory\ndescription: PRs\n---\nPOST /seed on port {port:web}.\n'),
+  }
+  const up =
+    (ports: Record<string, { port: number; tcp: boolean }>, dir: string) =>
+    (p: MachineParts): MachineParts => ({
+      ...p,
+      startEnvironment: (() =>
+        Effect.succeed({
+          base: 'http://127.0.0.1:1',
+          dir,
+          ports,
+          processEnv: { PATH: '/bin' },
+          cwd: root,
+        })) as unknown as MachineParts['startEnvironment'],
+    })
+  /** The first use case's steps of an answer that read. */
+  const stepsOf = (answer: VerifyRunAnswer): Array<{ status: string; message: string | null }> => {
+    if (answer._tag !== 'Read') throw new Error(`expected a read, got ${answer._tag}`)
+    return answer.useCases[0]!.steps.map((s) => ({ status: s.status, message: s.message }))
+  }
+  const command: ModelAnswer = { answer: { done: false, command: 'echo hi', note: 'n' }, costUsd: 0.01, failure: null }
+  /** The call made before anything is started, to ask whether the runtime has the seed model. */
+  const probe: ModelAnswer = { answer: { ok: true }, costUsd: 0.001, failure: null }
+  const done: ModelAnswer = { answer: { done: true, command: '', note: 'made' }, costUsd: 0.03, failure: null }
+
+  it('one given: and two do: lines make exactly three request.spent calls after the model probe: one after every ask', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.die('never'),
+      }),
+    )
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-5-5',
+    })
+    expect(answer._tag).toBe('Read')
+    expect(seen.asked).toBe(4)
+    expect(seen.spent).toHaveLength(4)
+    // Each receipt is its own call's: none billed twice, none dropped, and all against the running use case.
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.03, 0.01, 0.01])
+    expect(new Set(seen.spent.map((s) => s.at.useCase))).toEqual(new Set(['Seeded']))
+  })
+
+  it('runs each proposed command in the seed’s directory and bills the turns that proposed them', async () => {
+    const seen = seenOf()
+    const ran: string[] = []
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, command, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () =>
+          Effect.succeed((c, o) =>
+            Effect.sync(() => {
+              ran.push(`${c} @ ${o.cwd}`)
+              return { exitCode: 0, timedOut: false }
+            }),
+          ),
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer._tag).toBe('Read')
+    expect(ran).toEqual(['echo hi @ /seeds/prHistory'])
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.01, 0.03, 0.01, 0.01])
+    expect(stepsOf(answer)[0]!.status).toBe('passed')
+  })
+
+  it('writes seeds.log beside environment.log as it goes, with the whole output and the exit code', async () => {
+    const seen = seenOf()
+    const answers = [probe, command, done, act, act]
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, answers, {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () =>
+          Effect.succeed((_c, o) =>
+            Effect.sync(() => {
+              o.onOutput('first\n')
+              o.onOutput('second\n')
+              return { exitCode: 0, timedOut: false }
+            }),
+          ),
+      }),
+    )
+    await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    const log = readFileSync(join(root, 'run', 'verify', '0-1', 'seeds.log'), 'utf8')
+    expect(log).toContain('=== given: prHistory one merged PR')
+    expect(log).toContain('$ echo hi')
+    expect(log).toContain('first\nsecond\n')
+    expect(log).toContain('exit code 0')
+    expect(log).toContain('done: made')
+    expect(existsSync(join(root, 'run', 'verify', '0-1', 'environment.log'))).toBe(true)
+  })
+
+  it('a /tcp port is said in seeds.log and in the given: step’s result', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false }, db: { port: 47812, tcp: true } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.die('never'),
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    const sentence = 'every port on this machine was reachable: the environment declares a /tcp port'
+    expect(readFileSync(join(root, 'run', 'verify', '0-1', 'seeds.log'), 'utf8')).toContain(sentence)
+    expect(stepsOf(answer)[0]!.message).toBe(sentence)
+  })
+
+  it('a host that cannot sandbox ends the run as an environment failure, and the shell is never made', async () => {
+    const seen = seenOf()
+    let made = 0
+    const machine = up(
+      {},
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, command, command], {
+        seedFiles: files,
+        sandboxHere: Effect.fail({ message: 'bubblewrap is not installed' }),
+        seedShell: () => {
+          made += 1
+          return Effect.die('never')
+        },
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer).toMatchObject({ _tag: 'EnvironmentFailed' })
+    expect((answer as { said: string }).said).toContain('bubblewrap is not installed')
+    expect(made).toBe(0)
+  })
+
+  it('a seeds.log that cannot be written ends the run as an environment failure, not a case that passed', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, command, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: (ctx) => {
+          // A directory where the file is: every later append fails, as a full disk's would.
+          rmSync(join(ctx.logDir, 'seeds.log'))
+          mkdirSync(join(ctx.logDir, 'seeds.log'))
+          return Effect.succeed(() => Effect.succeed({ exitCode: 0, timedOut: false }))
+        },
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer).toMatchObject({ _tag: 'EnvironmentFailed' })
+    expect((answer as { said: string }).said).toContain('seeds.log could not be written')
+  })
+
+  it('a seed model the runtime does not have ends the run before anything is started, and the probe is billed', async () => {
+    const seen = seenOf()
+    const unknown: ModelAnswer = { answer: null, costUsd: null, failure: 'crash: model claude-haiku-555-55 not found' }
+    const machine = up(
+      {},
+      join(root, 'env'),
+    )(parts(seen, [unknown], { seedFiles: files, sandboxHere: Effect.void, seedShell: () => Effect.die('never') }))
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-555-55',
+    })
+    expect(answer).toMatchObject({ _tag: 'EnvironmentFailed' })
+    expect((answer as { said: string }).said).toContain('claude-haiku-555-55')
+    expect((answer as { said: string }).said).toContain('not found')
+    expect(seen.started).toEqual([])
+    expect(seen.asked).toBe(1)
+    expect(seen.spent).toHaveLength(1)
+  })
+
+  it('cases with no given: line never asks the seed model, whatever the model account says', async () => {
+    const seen = seenOf()
+    const machine = up({}, join(root, 'env'))(parts(seen, [act, act, read], { seedFiles: files }))
+    const answer = await run(seen, machine, { seeds: 'e2e/seeds', seedModel: 'claude-haiku-5-5' })
+    expect(answer._tag).toBe('Read')
+    // Every call made is the cases' own: the first ask is a `do:`, so no probe was in front of it.
+    expect(seen.spent.length).toBe(seen.asked)
+  })
+
+  it('an operator’s cancel during the probe is an interruption, not an unavailable seed model', async () => {
+    const seen = seenOf()
+    const abort = new AbortController()
+    const machine = up(
+      {},
+      join(root, 'env'),
+    )(
+      parts(seen, [], {
+        seedFiles: files,
+        model: (): Model => ({
+          ask: () =>
+            Effect.sync(() => {
+              seen.asked += 1
+              abort.abort()
+              return { answer: null, costUsd: null, failure: 'aborted: the call was cancelled' } satisfies ModelAnswer
+            }),
+        }),
+      }),
+    )
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-5-5',
+      signal: abort.signal,
+    })
+    expect(answer._tag).toBe('Interrupted')
+    expect(seen.started).toEqual([])
+  })
+
+  it('a lock that appears after the start check stops the probe before it is dispatched', async () => {
+    const seen = seenOf()
+    let checks = 0
+    const machine = up({}, join(root, 'env'))(parts(seen, [probe], { seedFiles: files }))
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-5-5',
+      locked: () => Effect.sync(() => (++checks > 1 ? 'the day’s ceiling is reached' : null)),
+    })
+    expect(answer._tag).toBe('Locked')
+    expect(seen.asked).toBe(0)
+  })
+
+  it('a seed whose model is unavailable is an environment failure, though its step reads failed (#1699)', async () => {
+    const seen = seenOf()
+    const down: ModelAnswer = { answer: null, costUsd: null, failure: 'crash: the runtime is down' }
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, down, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.die('never'),
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer._tag).toBe('EnvironmentFailed')
+    expect((answer as { said: string }).said).toContain('the runtime is down')
+  })
+
+  it('a seed that meets a lock is a lock, not a red (#1699)', async () => {
+    const seen = seenOf()
+    let checks = 0
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.die('never'),
+      }),
+    )
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      locked: () => Effect.sync(() => (++checks > 2 ? 'the day’s ceiling is reached' : null)),
+    })
+    expect(answer._tag).toBe('Locked')
+  })
+
+  it('a seed that did not take is red, not an environment failure (#1699)', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [probe, ...Array.from({ length: 25 }, () => command), act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: () => Effect.succeed(() => Effect.succeed({ exitCode: 1, timedOut: false })),
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer._tag).toBe('Read')
+    expect(stepsOf(answer)[0]).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('the seed did not take'),
+    })
+    expect(stepsOf(answer)[0]!.message).toMatch(/seeds\.log: .*seeds\.log$/)
+  })
+
+  it('without verify.seeds in the request a given: is still broken, no seed declared', async () => {
+    const seen = seenOf()
+    const answer = await run(seen, parts(seen, [act, act]), { useCases: seedUseCases() })
+    expect(stepsOf(answer)[0]).toMatchObject({ status: 'broken', message: 'no seed declared' })
+  })
+})
+
+describe('every use case starts from clean data (#1696)', () => {
+  /** An environment that counts its starts and stops, and offers a `reset` only when asked to. */
+  const counting = (reset: 'none' | 'ok' | 'fails', failStart: number | null = null) => {
+    const log: string[] = []
+    let starts = 0
+    const startEnvironment = ((_spec: unknown, _options: StartOptions) =>
+      Effect.gen(function* () {
+        starts += 1
+        const n = starts
+        if (n === failStart) {
+          log.push(`start ${n} failed`)
+          return yield* Effect.fail({
+            _tag: 'EnvironmentFailed',
+            step: 'start',
+            message: 'no',
+            tail: '',
+            interrupted: false,
+          })
+        }
+        yield* Effect.addFinalizer(() => Effect.sync(() => void log.push(`stop ${n}`)))
+        log.push(`start ${n}`)
+        return {
+          base: `http://127.0.0.1:${n}`,
+          dir: '',
+          ports: {},
+          processEnv: {},
+          cwd: root,
+          reset:
+            reset === 'none'
+              ? null
+              : reset === 'ok'
+                ? Effect.sync(() => void log.push(`reset ${n}`))
+                : Effect.fail({
+                    _tag: 'EnvironmentFailed',
+                    step: 'reset',
+                    message: 'reset exited 1',
+                    tail: '',
+                    interrupted: false,
+                  }),
+        }
+      })) as unknown as MachineParts['startEnvironment']
+    return { log, startEnvironment }
+  }
+  const visited = (): string[] => []
+
+  it('with a reset, one start: the reset runs once, between the two cases', async () => {
+    const seen = seenOf()
+    const env = counting('ok')
+    const answer = await run(seen, parts(seen, [act, read], { startEnvironment: env.startEnvironment }))
+    expect(answer._tag).toBe('Read')
+    expect(env.log).toEqual(['start 1', 'reset 1', 'stop 1'])
+    void visited
+  })
+
+  it('without a reset, the environment is stopped and started again, and the next case is handed the new base', async () => {
+    const seen = seenOf()
+    const env = counting('none')
+    const bases: string[] = []
+    const answer = await run(
+      seen,
+      parts(seen, [act, read], {
+        startEnvironment: env.startEnvironment,
+        runCases: ((cases: UseCase[], deps: Parameters<typeof runCases>[1]) =>
+          runCases(cases, {
+            ...deps,
+            browser: {
+              useCase: (n, body) =>
+                body({ ...page, goto: (url: string) => Effect.sync(() => void bases.push(url)) }).pipe(
+                  Effect.map((value) => ({ value, trace: new Uint8Array([9]), traceError: null })),
+                ),
+            },
+          })) as unknown as MachineParts['runCases'],
+      }),
+    )
+    expect(answer._tag).toBe('Read')
+    expect(env.log).toEqual(['start 1', 'stop 1', 'start 2', 'stop 2'])
+    expect(bases).toEqual(['http://127.0.0.1:1/', 'http://127.0.0.1:2/'])
+  })
+
+  it('a reset that fails falls back to a restart and says so in environment.log', async () => {
+    const seen = seenOf()
+    const env = counting('fails')
+    const answer = await run(seen, parts(seen, [act, read], { startEnvironment: env.startEnvironment }))
+    expect(answer._tag).toBe('Read')
+    expect(env.log).toEqual(['start 1', 'stop 1', 'start 2', 'stop 2'])
+    const dir = join(root, 'run', 'verify')
+    const logs = readdirSync(dir, { recursive: true }).filter((f) => String(f).endsWith('environment.log'))
+    const text = logs.map((f) => readFileSync(join(dir, String(f)), 'utf8')).join('')
+    expect(text).toContain('reset failed (reset exited 1); restarting the environment')
+  })
+
+  it('a reset removes the last case’s cookies.txt, and a restart is not needed for that (#1699)', async () => {
+    const seen = seenOf()
+    const dir = join(root, 'cookie-env')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'cookies.txt'), '127.0.0.1\tFALSE\t/\tFALSE\t0\tsid\tabc\n')
+    const startEnvironment = (() =>
+      Effect.succeed({
+        base: 'http://127.0.0.1:1',
+        dir,
+        ports: {},
+        processEnv: {},
+        cwd: root,
+        reset: Effect.void,
+      })) as unknown as MachineParts['startEnvironment']
+    const answer = await run(seen, parts(seen, [act, read], { startEnvironment }))
+    expect(answer._tag).toBe('Read')
+    expect(existsSync(join(dir, 'cookies.txt'))).toBe(false)
+  })
+
+  it('a restart that fails is an environment failure that keeps the finished case', async () => {
+    const seen = seenOf()
+    const env = counting('none', 2)
+    const answer = await run(seen, parts(seen, [act, read], { startEnvironment: env.startEnvironment }))
+    expect(answer._tag).toBe('EnvironmentFailed')
+    expect(answer._tag === 'EnvironmentFailed' && answer.completed?.map((c) => c.name)).toEqual(['Saving'])
+    expect(env.log).toEqual(['start 1', 'stop 1', 'start 2 failed'])
+  })
+
+  it('one case: no reset and no restart', async () => {
+    const seen = seenOf()
+    const env = counting('ok')
+    const one = useCases().slice(0, 1)
+    const answer = await run(seen, parts(seen, [act, read], { startEnvironment: env.startEnvironment }), {
+      useCases: one,
+    })
+    expect(answer._tag).toBe('Read')
+    expect(env.log).toEqual(['start 1', 'stop 1'])
   })
 })

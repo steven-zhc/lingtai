@@ -62,6 +62,7 @@ import {
   waitWords,
   prName,
   DIFF_FLAGS,
+  diffPathspec,
   declinedReasonIn,
 } from '@lingtai/domain'
 import {
@@ -96,7 +97,7 @@ import {
   type ImplementOutcome,
   type ProjectState,
 } from '@lingtai/domain'
-import { scriptCheckOf, withScriptCheck, type ScriptCheck } from '@lingtai/domain'
+import { casesCheckOf, withCasesCheck, type CasesCheck } from '@lingtai/domain'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
   JUDGE_ANSWER_JSON_SCHEMA,
@@ -114,8 +115,14 @@ import {
 import { stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog, readThroughSnapshot, type Snapshot } from '@lingtai/event-store'
 import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLanded } from '@lingtai/project'
-import { readBacklogEffect } from '@lingtai/projector'
-import { DEFAULT_SCRIPTS, VerifyBlock, thePathForThisTicket } from '@lingtai/recipe'
+import {
+  DEFAULT_CASES,
+  DEFAULT_SEEDS,
+  RETIRED_DEFAULT_CASES_PATH,
+  RecordedVerifyBlock,
+  casesPathOfRecorded,
+  thePathForThisTicket,
+} from '@lingtai/recipe'
 /**
  * One work item, claim through merge — **and since `#256` the sequence is not
  * here.**
@@ -375,7 +382,7 @@ import {
   type SplitChildBrief,
 } from './ticket/commands.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
-import { readExampleIn, readScriptIn } from './verify-script.ts'
+import { readExampleIn, readCasesIn, seedFilesIn } from './verify-cases.ts'
 
 /** How many times a person asked for `RedoStep` on `runId`'s waits: one summand of a rerun's dispatch suffix (#1218). */
 /** The releases of `runId` that each started a rerun of it: an account limit's lift and a redo a stop interrupted (#1398). */
@@ -594,7 +601,7 @@ export interface RunOnceOptions {
   recipe?: () => Promise<ResolvedRecipe>
   runtime: Runtime
   /**
-   * **The machine a `verify:` action runs a ticket's script on** (#1648): a fresh environment, a browser and the
+   * **The machine a `verify:` action runs a ticket's cases on** (#1648): a fresh environment, a browser and the
    * claude-code runtime for the model calls. The host's, built at its edge like `sandbox:`, because a browser and a
    * process group are not the conductor's. Absent, a recipe that declares a `verify:` is refused by name when the
    * step is built (`no verify lane was supplied`), as it is for every other kind a host did not supply.
@@ -2514,10 +2521,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       const gitOrDieEffect = (args: string[]) => Effect.orDie(gitHere(args))
       /**
        * **The `verify:` block the attempt began under** (0132 §7, #1647): the earliest `StepsResolved` on this
-       * attempt's own stream, so a recipe edited mid-attempt does not move the script. `null` is no block, and
+       * attempt's own stream, so a recipe edited mid-attempt does not move the cases. `null` is no block, and
        * `'unreadable'` is one that does not parse or a stream that cannot be read. Read once per pass.
        */
-      let attemptVerify: { scripts: string } | 'unreadable' | null | undefined
+      let attemptVerify: { cases: string; seeds: string } | 'unreadable' | null | undefined
       const attemptVerifyOf = Effect.gen(function* () {
         if (attemptVerify !== undefined) return attemptVerify
         const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
@@ -2526,26 +2533,55 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         const recorded = (first?.data as { recipe?: Record<string, unknown> } | undefined)?.recipe
         const raw: unknown = recorded === undefined ? recipe.verify : recorded.verify
         if (raw === undefined) return (attemptVerify = null)
-        const parsed = VerifyBlock.safeParse(raw)
+        // The old key `scripts` is read here and nowhere else, out of an event already in the log (0132 §7).
+        // An event that recorded its recipe and no path ran under the old default, not today's.
+        const ranUnder = (first?.data as { casesPath?: string } | undefined)?.casesPath
+        const fallback = recorded === undefined ? DEFAULT_CASES : (ranUnder ?? RETIRED_DEFAULT_CASES_PATH)
+        const { path: named, rest } = casesPathOfRecorded(raw, fallback)
+        // The path the event itself recorded is where the file was, and outranks a block that names today's
+        // default explicitly: the file may still sit at the retired one.
+        const path = recorded === undefined ? named : (ranUnder ?? named)
+        const parsed = RecordedVerifyBlock.safeParse(rest)
         return (attemptVerify = parsed.success
-          ? { scripts: parsed.data.scripts ?? DEFAULT_SCRIPTS }
+          ? { cases: path, seeds: parsed.data.seeds ?? DEFAULT_SEEDS }
           : ('unreadable' as const))
       })
+      const casesPathAcceptanceRanUnder = (r: typeof recipe) =>
+        Effect.gen(function* () {
+          const today = verifyOf(r).cases
+          // A block that names today's default is no more an answer than one that names nothing: the file may
+          // still sit at the retired default. Only a path of the operator's own is one the attempt ran under.
+          if (r.verify === undefined || (r.verify.cases !== undefined && r.verify.cases !== DEFAULT_CASES)) return today
+          const at = (template: string) => {
+            const placed = thePathForThisTicket(template, String(options.issue))
+            return 'escapes' in placed ? null : placed.path
+          }
+          const has = (template: string) => {
+            const path = at(template)
+            return path === null
+              ? Effect.succeed(false)
+              : // `ls-tree` answers an absent path with nothing and a failure with a failure, so a git that
+                // could not be asked is a defect here and never *absent* (`cat-file -e` said both with one exit).
+                Effect.map(gitOrDieEffect(['ls-tree', '--name-only', 'HEAD', '--', path]), (out) => out.trim() !== '')
+          }
+          const [current, retired] = [yield* has(today), yield* has(RETIRED_DEFAULT_CASES_PATH)]
+          return retired && !current ? RETIRED_DEFAULT_CASES_PATH : today
+        })
       /**
-       * **Did the commits since `since` change the ticket's acceptance script** (0108 §21, #1647)? No block, no
+       * **Did the commits since `since` change the ticket's acceptance cases** (0108 §21, #1647)? No block, no
        * check and no git. The list is read with `changedFilesArgs` and **fails closed**: a list that cannot be
        * read is `Unreadable`, never untouched, so it does not go through `gitOrDieEffect`.
        */
-      const acceptanceScriptCheck = (ref: string, since: string) =>
+      const acceptanceCasesCheck = (ref: string, since: string) =>
         Effect.gen(function* () {
           const verify = yield* attemptVerifyOf
-          if (verify === null) return { _tag: 'Untouched' } as ScriptCheck
-          if (verify === 'unreadable') return { _tag: 'Unreadable' } as ScriptCheck
-          const where = thePathForThisTicket(verify.scripts, ref)
-          if ('escapes' in where) return { _tag: 'Unreadable' } as ScriptCheck
+          if (verify === null) return { _tag: 'Untouched' } as CasesCheck
+          if (verify === 'unreadable') return { _tag: 'Unreadable' } as CasesCheck
+          const where = thePathForThisTicket(verify.cases, ref)
+          if ('escapes' in where) return { _tag: 'Unreadable' } as CasesCheck
           const listed = yield* Effect.result(gitHere(changedFilesArgs(since)))
-          if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as ScriptCheck
-          return scriptCheckOf(where.path, listed.success.split('\n'))
+          if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as CasesCheck
+          return casesCheckOf(where.path, verify.seeds, listed.success.split('\n'))
         })
       const gitAskedEffect = (args: string[]) => Effect.result(gitHere(args))
       /**
@@ -2558,6 +2594,17 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       const gitAskedMirror = (args: string[]) => mirrorWrite(mirrorPathFor(project, home), gitAskedEffect(args))
 
       /**
+       * The path the reviewer's diff leaves out (#1712): the acceptance cases the attempt began under
+       * (`attemptVerifyOf`, never today's recipe). No block, an unreadable one, or a path that escapes
+       * leaves nothing out, so the review reads the whole diff, as it did before.
+       */
+      const reviewExclusion: Effect.Effect<string | undefined> = Effect.map(attemptVerifyOf, (verify) => {
+        if (verify === null || verify === 'unreadable') return undefined
+        const where = thePathForThisTicket(verify.cases, String(options.issue))
+        return 'escapes' in where ? undefined : where.path
+      })
+
+      /**
        * `git diff <DIFF_FLAGS> from...HEAD`, the one spelling the reviewer, the
        * fixer and the prompt resolver share (#927). Both ends are resolved to full
        * shas **first** and the diff is run between those two, so the text and a
@@ -2565,7 +2612,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * cannot be resolved the diff still runs as it always did and carries no shas,
        * so its prompt writes it out.
        */
-      const diffBetween = (from: string): Effect.Effect<DiffRead> => {
+      const diffBetween = (from: string, exclude?: string): Effect.Effect<DiffRead> => {
+        const tail = diffPathspec(exclude)
+        const left = exclude === undefined ? {} : { excluded: exclude }
         const shaOf = (rev: string): Effect.Effect<string | null> =>
           Effect.map(gitAskedEffect(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]), (got) =>
             Result.isFailure(got) ? null : got.success.trim() || null,
@@ -2573,11 +2622,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         return Effect.gen(function* () {
           const [a, b] = yield* Effect.all([shaOf(from), shaOf('HEAD')], { concurrency: 2 })
           if (a !== null && b !== null) {
-            const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${a}...${b}`])
-            return { text, from: a, to: b }
+            const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${a}...${b}`, ...tail])
+            return { text, from: a, to: b, ...left }
           }
-          const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${from}...HEAD`])
-          return { text, from: null, to: null }
+          const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${from}...HEAD`, ...tail])
+          return { text, from: null, to: null, ...left }
         })
       }
 
@@ -2587,7 +2636,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * loose objects and moves no ref, so it needs no mirror lock. Two dots, since a
        * tree has no merge base. Any failure is a defect the review reads as a full review.
        */
-      const diffSinceMerge = (reviewed: string, base: string): Effect.Effect<DiffRead> =>
+      const diffSinceMerge = (reviewed: string, base: string, exclude?: string): Effect.Effect<DiffRead> =>
         Effect.gen(function* () {
           const version = yield* Effect.orDie(gitHere(['--version']))
           const m = /git version (\d+)\.(\d+)/.exec(version)
@@ -2603,8 +2652,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const tree = out.split('\n')[0]?.trim() ?? ''
           if (!/^[0-9a-f]{40,64}$/.test(tree)) return yield* Effect.die(new Error('git merge-tree returned no tree'))
           const head = (yield* gitOrDieEffect(['rev-parse', '--verify', 'HEAD^{commit}'])).trim()
-          const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, tree, head])
-          return { text, from: reviewed, to: head }
+          const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, tree, head, ...diffPathspec(exclude)])
+          return { text, from: reviewed, to: head, ...(exclude === undefined ? {} : { excluded: exclude }) }
         })
 
       /**
@@ -4704,13 +4753,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           message: `docs(design): the shape for #${options.issue}`,
         })(spec)
       /** The `acceptance:` at `design`: its own subject, a dirty path refused, and who wrote a path last (#1646). */
-      const keepScript = makeKeep({
+      const keepCases = makeKeep({
         git: gitAskedEffect,
         write: writeInWorktree,
         message: acceptanceSubject(String(options.issue)),
         guardDirty: true,
       })
-      const whoWroteScript = makeWhoWrote(gitAskedEffect, String(options.issue))
+      const whoWroteCases = makeWhoWrote(gitAskedEffect, String(options.issue))
 
       /**
        * `keptRun` — the git a `run:` at `implement` needs, in its own module so
@@ -4802,13 +4851,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // 0108 §17 (#1222): a refusing `run:` that goes red then green asks these reads. The base is worked out when
         // the check asks, not here: `worktree` is assigned after this object is built.
         flaky: flakyPortOf({
-          store,
-          stream: () => integrationStream(project, attemptBase()),
           diffPaths: () => {
             const baseSha = continuation?.diffBaseSha ?? worktree?.baseSha ?? null
             return baseSha === null ? Effect.succeed(null) : pathsBetween(`${baseSha}...HEAD`)
           },
-          backlog: () => readBacklogEffect({ project }),
           head: () =>
             Effect.map(gitAskedEffect(['rev-parse', 'HEAD']), (got) =>
               Result.isSuccess(got) ? got.success.trim() : undefined,
@@ -4818,7 +4864,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           ? {}
           : {
               verify: {
-                readScript: (path) => readScriptIn(worktree?.path ?? '', path),
+                readCases: (path) => readCasesIn(worktree?.path ?? '', path),
                 run: (spec) => {
                   const definition = verifyOf(recipe).environments[spec.environment]
                   if (definition === undefined || worktree === null) {
@@ -4835,25 +4881,31 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     definition,
                     worktree: worktree.path,
                     runDir: verifyRunDirOf(home, project, runId),
+                    seeds: verifyOf(recipe).seeds,
+                    seedModel: verifyOf(recipe).seedModel,
                   })
                 },
                 get brief() {
                   return ticketIsBrief
                 },
-                // Read from this attempt's own stream, only where a `brief` ticket has no script (#1676).
+                // Read from this attempt's own stream, only where a `brief` ticket has no cases (#1676).
                 declinedReason: () =>
                   Effect.tryPromise(() => store.read(runId)).pipe(
                     Effect.map((events) => declinedReasonIn(events)),
                     Effect.orElseSucceed(() => null),
                   ),
-                scripts: verifyOf(recipe).scripts,
+                cases: verifyOf(recipe).cases,
+                // The path this attempt began under, not the live recipe's (0132 §7); null where it cannot be told.
+                attemptCases: () =>
+                  Effect.map(attemptVerifyOf, (v) =>
+                    v === 'unreadable' ? null : v === null ? verifyOf(recipe).cases : v.cases,
+                  ),
                 issue: String(options.issue),
                 flaky: verifyFlakyPortOf({
                   diffPaths: () => {
                     const baseSha = continuation?.diffBaseSha ?? worktree?.baseSha ?? null
                     return baseSha === null ? Effect.succeed(null) : pathsBetween(`${baseSha}...HEAD`)
                   },
-                  backlog: () => readBacklogEffect({ project }),
                 }),
               },
             }),
@@ -4861,10 +4913,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           runtime: options.runtime,
           issue,
           diff: (from?: string) =>
-            (from === undefined ? changeStart() : Effect.succeed(from)).pipe(
-              Effect.flatMap((start) => diffBetween(start)),
+            Effect.all([from === undefined ? changeStart() : Effect.succeed(from), reviewExclusion]).pipe(
+              Effect.flatMap(([start, exclude]) => diffBetween(start, exclude)),
             ),
-          diffSinceMerge: (reviewed: string, base: string) => diffSinceMerge(reviewed, base),
+          diffSinceMerge: (reviewed: string, base: string) =>
+            Effect.flatMap(reviewExclusion, (exclude) => diffSinceMerge(reviewed, base, exclude)),
           // `landedOnBaseRead`: a read that cannot be made is text, not a dead review.
           landed: landedOnBaseRead,
           restore: restoreReview,
@@ -4932,17 +4985,18 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // placeholder a `file:` path expands and the one a `prompt:` expands are
         // one number (`#310`).
         file: { keep, issue },
-        // The acceptance script at `design` (0132 §7, #1646): kept alone, under its own subject, by the recipe's own
-        // `verify.scripts`, from the example and the seeds the recipe names.
+        // The acceptance cases at `design` (0132 §7, #1646): kept alone, under its own subject, by the recipe's own
+        // `verify.cases`, from the example the recipe names.
         acceptance: {
-          keep: keepScript,
-          whoWrote: whoWroteScript,
+          keep: keepCases,
+          whoWrote: whoWroteCases,
           get brief() {
             return ticketIsBrief
           },
-          scripts: verifyOf(recipe).scripts,
+          cases: verifyOf(recipe).cases,
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
-          seeds: Object.entries(verifyOf(recipe).environments).map(([name, env]) => ({ name, seed: env.seed ?? null })),
+          seeds: verifyOf(recipe).seeds,
+          seedFiles: seedFilesIn(cwd),
         },
         // The ninth, and the other end of the eighth: `implement`'s
         // `file-brief:` action reads the design back through this (0069 §4,
@@ -5367,11 +5421,15 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     }),
                   },
                 ])
+                // **The path the attempt's acceptance ran under, captured now and not assumed** (0132 §7): this
+                // event is written after `design`, so an attempt whose acceptance was committed before the
+                // rename and resumed after it has its file at the retired default, not today's.
+                const casesPath = yield* casesPathAcceptanceRanUnder(resolved.recipe)
                 yield* appendNow(runId, [
                   {
                     type: 'StepsResolved',
                     actor: 'conductor',
-                    data: parsePayload('StepsResolved', stepsResolved(runId, resolved)),
+                    data: parsePayload('StepsResolved', stepsResolved(runId, resolved, casesPath)),
                   },
                 ])
 
@@ -5560,11 +5618,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     findingsOffered: 0,
                   })
             if (failedRun !== null) {
-              // A commit that changed the acceptance script is named in the `why` the redo reads (#1647),
+              // A commit that changed the acceptance cases is named in the `why` the redo reads (#1647),
               // though the run ended abnormally.
-              const checkedRun = withScriptCheck(
+              const checkedRun = withCasesCheck(
                 failedRun,
-                left === startedAt ? { _tag: 'Untouched' } : yield* acceptanceScriptCheck(brief.ticket.ref, startedAt),
+                left === startedAt ? { _tag: 'Untouched' } : yield* acceptanceCasesCheck(brief.ticket.ref, startedAt),
               )
               return {
                 stopped: `${outcome.failure.kind}: ${outcome.failure.detail}`,
@@ -5636,11 +5694,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               : decidedRaw._tag === 'AgentFailed' && read === null
                 ? withUnreadTail(decidedRaw, outcome.text ?? null)
                 : decidedRaw
-          // **An outcome whose commits change the acceptance script is `AgentFailed`** (0108 §21, #1647),
+          // **An outcome whose commits change the acceptance cases is `AgentFailed`** (0108 §21, #1647),
           // measured from the step's first start like the receipt above.
-          const decided = withScriptCheck(
+          const decided = withCasesCheck(
             decidedPre,
-            head === startedAt ? { _tag: 'Untouched' } : yield* acceptanceScriptCheck(brief.ticket.ref, startedAt),
+            head === startedAt ? { _tag: 'Untouched' } : yield* acceptanceCasesCheck(brief.ticket.ref, startedAt),
           )
           const moved = head !== startedAt
           // `keepUncommittedWork` still reads *no commits* where nothing moved (#1243).
@@ -5995,14 +6053,14 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             decidedFixRaw !== null && decidedFixRaw._tag === 'AgentFailed' && fixed.failure == null && readFix === null
               ? withUnreadTail(decidedFixRaw, fixed.text)
               : decidedFixRaw
-          // The round's commits change the acceptance script too (#1647), measured from the round's first start.
+          // The round's commits change the acceptance cases too (#1647), measured from the round's first start.
           // A `null` is a crash the walk reruns: there is no outcome to correct yet.
           const decidedFix =
             decidedFixPre === null
               ? null
-              : withScriptCheck(
+              : withCasesCheck(
                   decidedFixPre,
-                  !committed ? { _tag: 'Untouched' } : yield* acceptanceScriptCheck(brief.ticket.ref, roundStart),
+                  !committed ? { _tag: 'Untouched' } : yield* acceptanceCasesCheck(brief.ticket.ref, roundStart),
                 )
           if (
             !committed ||

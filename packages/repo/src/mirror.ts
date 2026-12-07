@@ -23,7 +23,7 @@ import { join } from 'node:path'
  * that case is `#89`'s second attempt and reading `main` silently instead is
  * what killed the repair.
  */
-import { stateDir } from '@lingtai/env'
+import { BOARD_RETRY_POLICY, RetryPolicy, stateDir } from '@lingtai/env'
 import { Effect } from 'effect'
 
 import { RepoFailed, gitEffect } from './git.ts'
@@ -42,7 +42,7 @@ export interface MirrorOptions {
 
 /** The commit a ref points at, or null when the mirror has no such ref. */
 export const refShaEffect = (options: MirrorOptions & { ref: string }): Effect.Effect<string | null> =>
-  gitEffect(['rev-parse', '--verify', `${options.ref}^{commit}`], {
+  gitEffect(['rev-parse', '--verify', '--quiet', `${options.ref}^{commit}`], {
     cwd: mirrorPathFor(options.project, options.home),
     signal: options.signal,
   }).pipe(Effect.orElseSucceed(() => null))
@@ -67,7 +67,7 @@ export const refShaStrictEffect = (
   )
 
 export function refSha(options: MirrorOptions & { ref: string }): Promise<string | null> {
-  return Effect.runPromise(refShaEffect(options))
+  return Effect.runPromise(Effect.provideService(refShaEffect(options), RetryPolicy, BOARD_RETRY_POLICY))
 }
 
 /** Read a branch without treating a missing ref as a failed mirror read. */
@@ -87,7 +87,7 @@ export const mirrorBranchShaEffect = Effect.fn('mirrorBranchShaEffect')(function
 export function mirrorBranchSha(
   options: MirrorOptions & { ref: string },
 ): Promise<{ at: string } | { missing: true } | { unreadable: string }> {
-  return Effect.runPromise(mirrorBranchShaEffect(options))
+  return Effect.runPromise(Effect.provideService(mirrorBranchShaEffect(options), RetryPolicy, BOARD_RETRY_POLICY))
 }
 
 /**

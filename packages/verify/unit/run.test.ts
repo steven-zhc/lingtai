@@ -1,8 +1,11 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { EnvironmentFailed } from '../src/environment.ts'
 import {
   type Browser,
+  type Cookie,
+  SeedNotTaken,
   type Model,
   type ModelAnswer,
   type Page,
@@ -15,8 +18,8 @@ import {
   type UseCase,
   type UseCaseOutcome,
   exitCodeOf,
-  parseScript,
-  runScript,
+  parseCases,
+  runCases,
 } from '../src/index.ts'
 
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
@@ -29,6 +32,7 @@ interface PageOpts {
 
 function fakePage(opts: PageOpts = {}) {
   const log: string[] = []
+  const cookies: (readonly Cookie[])[] = []
   const page: Page = {
     goto: (u) => {
       log.push(`goto ${u}`)
@@ -47,8 +51,9 @@ function fakePage(opts: PageOpts = {}) {
       return Effect.void
     },
     screenshot: () => Effect.succeed(new Uint8Array([1])),
+    addCookies: (c) => Effect.sync(() => void cookies.push(c)),
   }
-  return { page, log }
+  return { page, log, cookies }
 }
 
 const browserOf = (make: () => Page): Browser => ({
@@ -73,18 +78,18 @@ function modelOf(answers: ModelAnswer[], onAsk?: () => void) {
   return { model, prompts, asks }
 }
 
-const useCases = (script: string): UseCase[] => {
-  const r = parseScript(script)
-  if (!r.ok) throw new Error('bad script')
+const useCases = (cases: string): UseCase[] => {
+  const r = parseCases(cases)
+  if (!r.ok) throw new Error('bad cases')
   return r.useCases
 }
 
 function run(
-  script: string,
+  cases: string,
   o: {
     page?: PageOpts
     answers?: ModelAnswer[]
-    seed?: Parameters<typeof runScript>[1]['seed']
+    seed?: Parameters<typeof runCases>[1]['seed']
     pages?: Page[]
     stash?: Stash
     /** Aborts the run while the model call is in flight. */
@@ -108,13 +113,14 @@ function run(
     signal: ctl.signal,
     runStamp: 't',
   }
-  return Effect.runPromise(runScript(useCases(script), deps)).then((summary) => ({
+  return Effect.runPromise(runCases(useCases(cases), deps)).then((summary) => ({
     summary,
     written,
     receipts,
     prompts,
     asks,
     log: fake.log,
+    cookies: fake.cookies,
   }))
 }
 
@@ -123,15 +129,31 @@ const okStash: Stash = () => Effect.succeed({ source: 'shot-attachment.png', pat
 const MERGED = answer({ found: true, value: 'Merged', ref: 'e1', reason: '' })
 
 describe('given:', () => {
-  const script = '## a\n- given: prHistory { "project": "demo" }\n- do: open /x'
-  it('calls the seed port with the name and the parsed args', async () => {
+  const cases = '## a\n- given: prHistory —— a project demo with one merged PR\n- do: open /x'
+  it('calls the seed port with the seed and the sentence', async () => {
     const calls: unknown[] = []
-    const r = await run(script, { seed: (n, a) => Effect.sync(() => void calls.push([n, a])) })
-    expect(calls).toEqual([['prHistory', { project: 'demo' }]])
+    const r = await run(cases, {
+      seed: (n, a) =>
+        Effect.sync(() => {
+          calls.push([n, a])
+          return { note: null, cookies: [], takenWhen: null }
+        }),
+    })
+    expect(calls).toEqual([['prHistory', 'a project demo with one merged PR']])
     expect(r.summary.results[0]!.status).toBe('passed')
+    expect(r.summary.results[0]!.steps[0]!.message).toBeNull()
+  })
+  it('a seed that took with a note carries it in the given: step’s message', async () => {
+    const r = await run(cases, {
+      seed: () => Effect.succeed({ note: 'every port on this machine was reachable', cookies: [], takenWhen: null }),
+    })
+    expect(r.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'passed',
+      message: 'every port on this machine was reachable',
+    })
   })
   it('a failing seed is broken, names it, and ends the use case', async () => {
-    const r = await run(script, { seed: () => Effect.fail(new SeedFailed({ message: 'seed prHistory exited 1' })) })
+    const r = await run(cases, { seed: () => Effect.fail(new SeedFailed({ message: 'seed prHistory exited 1' })) })
     const uc = r.summary.results[0]!
     expect(uc.status).toBe('broken')
     expect(uc.steps[0]).toMatchObject({ status: 'broken', message: 'seed prHistory exited 1' })
@@ -139,9 +161,143 @@ describe('given:', () => {
     expect(r.log).toEqual([])
   })
   it('with no port is broken: no seed declared', async () => {
-    const r = await run(script, {})
+    const r = await run(cases, {})
     expect(r.summary.results[0]!.steps[0]).toMatchObject({ status: 'broken', message: 'no seed declared' })
     expect(exitCodeOf(r.summary)).toBe(1)
+  })
+})
+
+const SID: Cookie = {
+  name: 'sid',
+  value: 'abc',
+  domain: '127.0.0.1',
+  path: '/',
+  expires: -1,
+  httpOnly: true,
+  secure: false,
+}
+
+describe('given: cookies and taken-when: (#1699)', () => {
+  const cases = '## a\n- given: account —— a signed-in user\n- do: open /x'
+  const took = (over: { cookies?: Cookie[]; takenWhen?: string | null; usd?: number; now?: () => number } = {}) => ({
+    note: null,
+    cookies: over.cookies ?? [],
+    takenWhen:
+      over.takenWhen == null
+        ? null
+        : {
+            description: over.takenWhen,
+            deadline: 1000,
+            usd: over.usd ?? 0,
+            maxUsd: 0.5,
+            timeoutLabel: '10m',
+            now: over.now ?? (() => 0),
+            logPath: '/r/seeds.log',
+          },
+  })
+
+  it('loads the seed’s cookies into the case’s page, after every seed, before the next step', async () => {
+    const other = { ...SID, value: 'later' }
+    const r = await run('## a\n- given: account —— one\n- given: account —— two\n- do: open /x', {
+      seed: (() => {
+        let n = 0
+        return () => Effect.succeed(took({ cookies: [n++ === 0 ? SID : other] }))
+      })(),
+    })
+    expect(r.cookies).toEqual([[SID], [other]])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+
+  it('a seed that did not take is a failed step, red, and ends the case', async () => {
+    const r = await run(cases, {
+      seed: () => Effect.fail(new SeedNotTaken({ message: 'the seed did not take: 20 turns' })),
+    })
+    const uc = r.summary.results[0]!
+    expect(uc.status).toBe('failed')
+    expect(uc.steps[0]).toMatchObject({ status: 'failed', message: 'the seed did not take: 20 turns' })
+    expect(uc.steps[1]!.status).toBe('skipped')
+    expect(exitCodeOf(r.summary)).toBe(1)
+  })
+
+  it('a cookie load that fails is broken', async () => {
+    const r = await run(cases, {
+      seed: () => Effect.succeed(took({ cookies: [SID] })),
+      pages: [{ ...fakePage().page, addCookies: () => Effect.fail(new PageError({ message: 'bad cookie' })) }],
+    })
+    expect(r.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'broken',
+      message: expect.stringContaining('bad cookie'),
+    })
+  })
+
+  const taken = (verdict: unknown) =>
+    run(cases, {
+      seed: () => Effect.succeed(took({ takenWhen: 'the page shows Ann' })),
+      answers: [verdict as ModelAnswer],
+    })
+
+  it('taken-when: YES passes; the page was opened at the case’s open path and asked with the look: call', async () => {
+    const r = await taken(answer({ verdict: 'YES', reason: 'Ann is there' }))
+    expect(r.summary.results[0]!.steps[0]!.status).toBe('passed')
+    expect(r.log[0]).toBe('goto http://x/x')
+    expect(r.asks[0]).toMatchObject({ model: LOOK_MODEL, callId: expect.stringMatching(/:taken$/) })
+    expect(r.receipts).toHaveLength(1)
+  })
+
+  it('taken-when: a YES that takes the seed to its dollar bound is red; so is one after the deadline', async () => {
+    const yes = answer({ verdict: 'YES', reason: 'Ann' }) // costs $0.01
+    const over = await run(cases, {
+      seed: () => Effect.succeed(took({ takenWhen: 'x', usd: 0.49 })),
+      answers: [yes],
+    })
+    expect(over.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('$0.50'),
+    })
+    let t = 0
+    const late = await run(cases, {
+      seed: () => Effect.succeed(took({ takenWhen: 'x', now: () => (t += 600) })),
+      answers: [yes],
+    })
+    expect(late.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('10m'),
+    })
+    const under = await run(cases, {
+      seed: () => Effect.succeed(took({ takenWhen: 'x', usd: 0.48 })),
+      answers: [yes],
+    })
+    expect(under.summary.results[0]!.steps[0]!.status).toBe('passed')
+  })
+
+  it('taken-when: a NO names seeds.log', async () => {
+    const r = await taken(answer({ verdict: 'NO', reason: 'login form' }))
+    expect(r.summary.results[0]!.steps[0]!.message).toMatch(/\nseeds\.log: \/r\/seeds\.log$/)
+  })
+
+  it('taken-when: NO is red, with the reason', async () => {
+    const r = await taken(answer({ verdict: 'NO', reason: 'a login form' }))
+    expect(r.summary.results[0]!.status).toBe('failed')
+    expect(r.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('a login form'),
+    })
+  })
+
+  it('taken-when: INVALID, no answer and an answer outside the schema are broken, never red', async () => {
+    for (const v of [answer({ verdict: 'INVALID', reason: 'blank' }), none, answer({ nope: 1 })]) {
+      const r = await taken(v)
+      expect(r.summary.results[0]!.steps[0]!.status).toBe('broken')
+      expect(r.summary.results[0]!.status).toBe('broken')
+    }
+  })
+
+  it('taken-when: with no open step goes to the base', async () => {
+    const r = await run('## a\n- given: account —— a user\n- check: the title = "x"', {
+      seed: () => Effect.succeed(took({ takenWhen: 'x' })),
+      answers: [answer({ verdict: 'YES', reason: '' })],
+    })
+    expect(r.log[0]).toBe('goto http://x')
   })
 })
 
@@ -194,19 +350,19 @@ describe('check:', () => {
 
   it('ref "url" is checked against the address', async () => {
     const u = answer({ found: true, value: '/p/demo/card/2', ref: 'url', reason: '' })
-    const script = '## a\n- check: the address of the page now open matches /card/2$'
-    const ok = await run(script, { page: { url: 'http://x/p/demo/card/2' }, answers: [u] })
+    const cases = '## a\n- check: the address of the page now open matches /card/2$'
+    const ok = await run(cases, { page: { url: 'http://x/p/demo/card/2' }, answers: [u] })
     expect(ok.summary.results[0]!.status).toBe('passed')
-    const bad = await run(script, { page: { url: 'http://x/p/demo/pr' }, answers: [u, u] })
+    const bad = await run(cases, { page: { url: 'http://x/p/demo/pr' }, answers: [u, u] })
     expect(bad.summary.results[0]!.steps[0]!.message).toMatch(/^provenance:/)
   })
 
   describe('count = 0', () => {
     const nf = answer({ found: false, value: '', ref: null, reason: 'no such notice on the page' })
-    const scriptOf = (op: string) => `## a\n- do: open /x\n- check: the notices ${op}`
+    const casesOf = (op: string) => `## a\n- do: open /x\n- check: the notices ${op}`
 
     it('passes when nothing is found, and the step carries the reason', async () => {
-      const r = await run(scriptOf('count = "0"'), { page: { elements }, answers: [nf] })
+      const r = await run(casesOf('count = "0"'), { page: { elements }, answers: [nf] })
       const step = r.summary.results[0]!.steps[1]!
       expect(step.status).toBe('passed')
       expect(step.message).toContain('no such notice on the page')
@@ -215,7 +371,7 @@ describe('check:', () => {
     it.each(['count = "1"', '= "Merged"', 'contains "Merged"', 'matches "Merged"'])(
       '%s still fails on not found',
       async (op) => {
-        const r = await run(scriptOf(op), { page: { elements }, answers: [nf, nf] })
+        const r = await run(casesOf(op), { page: { elements }, answers: [nf, nf] })
         const step = r.summary.results[0]!.steps[1]!
         expect(step.status).toBe('failed')
         expect(step.message).toMatch(/^not found:/)
@@ -224,14 +380,14 @@ describe('check:', () => {
 
     it('a found, non-empty value still fails', async () => {
       const a = answer({ found: true, value: 'Merged', ref: 'e1', reason: '' })
-      const r = await run(scriptOf('count = "0"'), { page: { elements }, answers: [a, a] })
+      const r = await run(casesOf('count = "0"'), { page: { elements }, answers: [a, a] })
       expect(r.summary.results[0]!.steps[1]!.status).toBe('failed')
     })
   })
 
   it('a failed check does not end its use case', async () => {
-    const script = '## a\n- do: open /x\n- check: t = "Closed"\n- check: t = "Merged"'
-    const r = await run(script, { page: { elements }, answers: [MERGED, MERGED, MERGED] })
+    const cases = '## a\n- do: open /x\n- check: t = "Closed"\n- check: t = "Merged"'
+    const r = await run(cases, { page: { elements }, answers: [MERGED, MERGED, MERGED] })
     const uc = r.summary.results[0]!
     expect(uc.steps.map((s) => s.status)).toEqual(['passed', 'failed', 'passed'])
     expect(uc.status).toBe('failed')
@@ -314,7 +470,7 @@ describe('evidence', () => {
         body(fakePage().page).pipe(Effect.map((value) => ({ value, trace: null, traceError: 'tracing.stop: boom' }))),
     }
     const summary = await Effect.runPromise(
-      runScript(useCases('## a\n- do: open /x'), {
+      runCases(useCases('## a\n- do: open /x'), {
         browser,
         model: modelOf([]).model,
         spent: () => Effect.void,
@@ -334,7 +490,7 @@ describe('evidence', () => {
     f.page.goto = () => Effect.never
     const written: UseCaseOutcome[] = []
     const p = Effect.runPromise(
-      runScript(useCases('## a\n- do: open /x\n- do: open /y'), {
+      runCases(useCases('## a\n- do: open /x\n- do: open /y'), {
         browser: browserOf(() => f.page),
         model: modelOf([]).model,
         spent: () => Effect.void,
@@ -355,14 +511,14 @@ describe('evidence', () => {
 })
 
 describe('do:', () => {
-  const script = '## a\n- do: open /x\n- do: click the card\n- check: t = "Merged"\n## b\n- do: open /y'
+  const cases = '## a\n- do: open /x\n- do: click the card\n- check: t = "Merged"\n## b\n- do: open /y'
   it('acts on the ref the model named', async () => {
     const r = await run('## a\n- do: click the card', { answers: [answer({ ref: 'e2', action: 'click', reason: '' })] })
     expect(r.log).toEqual(['act click e2 '])
     expect(r.summary.results[0]!.status).toBe('passed')
   })
   it('a failed do skips the rest of its use case and the next use case still runs', async () => {
-    const r = await run(script, { answers: [answer({ ref: 'e99', action: 'click', reason: '' })] })
+    const r = await run(cases, { answers: [answer({ ref: 'e99', action: 'click', reason: '' })] })
     const [a, b] = r.summary.results
     expect(a!.steps.map((s) => s.status)).toEqual(['passed', 'failed', 'skipped'])
     expect(a!.steps[1]!.message).toBe('ref e99 is not in the snapshot')
@@ -429,7 +585,7 @@ describe('writing and stopping', () => {
           : body(fakePage().page).pipe(Effect.map((value) => ({ value, trace: null, traceError: null }))),
     }
     const summary = await Effect.runPromise(
-      runScript(useCases('## a\n- do: open /x\n## b\n- do: open /y'), {
+      runCases(useCases('## a\n- do: open /x\n## b\n- do: open /y'), {
         browser,
         model: modelOf([]).model,
         spent: () => Effect.void,
@@ -446,7 +602,7 @@ describe('writing and stopping', () => {
     const ctl = new AbortController()
     ctl.abort()
     const summary = await Effect.runPromise(
-      runScript(useCases('## a\n- do: open /x'), {
+      runCases(useCases('## a\n- do: open /x'), {
         browser: browserOf(() => fakePage().page),
         model: modelOf([]).model,
         spent: () => Effect.void,
@@ -463,7 +619,7 @@ describe('writing and stopping', () => {
 })
 
 describe('look:', () => {
-  const script = '## a\n- do: open /x\n- look: is the card like the others'
+  const cases = '## a\n- do: open /x\n- look: is the card like the others'
   const judged = (verdict: unknown, reason: unknown = 'because') => answer({ verdict, reason })
 
   it('a NO leaves the use case passed, with the verdict and reason recorded', async () => {
@@ -474,12 +630,12 @@ describe('look:', () => {
     expect(uc.steps[1]!.look).toMatchObject({ verdict: 'NO', reason: 'it is plain', model: LOOK_MODEL })
     expect(exitCodeOf(r.summary)).toBe(0)
   })
-  it('a NO as the only judged step still leaves a script of open and look passed', async () => {
-    const r = await run(script, { answers: [judged('NO')] })
+  it('a NO as the only judged step still leaves cases of open and look passed', async () => {
+    const r = await run(cases, { answers: [judged('NO')] })
     expect(r.summary.results.map((u) => u.status)).toEqual(['passed'])
   })
   it('asks the look model with read set to the stashed path, and takes one screenshot of its own', async () => {
-    const r = await run(script, { answers: [judged('YES')] })
+    const r = await run(cases, { answers: [judged('YES')] })
     expect(r.asks).toHaveLength(1)
     expect(r.asks[0]).toMatchObject({ read: '/res/shot-attachment.png', model: LOOK_MODEL })
     expect(r.asks[0]!.prompt).toContain('/res/shot-attachment.png')
@@ -493,12 +649,12 @@ describe('look:', () => {
   })
   it('records INVALID, passed, for each answer that is not a verdict', async () => {
     for (const a of [none, judged('MAYBE'), answer({ verdict: 'YES' }), answer('YES'), answer(null)]) {
-      const r = await run(script, { answers: [a] })
+      const r = await run(cases, { answers: [a] })
       const uc = r.summary.results[0]!
       expect(uc.status).toBe('passed')
       expect(uc.steps[1]!.look).toMatchObject({ verdict: 'INVALID', model: LOOK_MODEL })
     }
-    const r = await run(script, { answers: [none] })
+    const r = await run(cases, { answers: [none] })
     expect(r.summary.results[0]!.steps[1]!.look!.reason).toBe('the model did not answer: no structured output')
   })
   it('a screenshot that cannot be taken is INVALID, passed, and asks nothing', async () => {
@@ -509,14 +665,14 @@ describe('look:', () => {
       screenshot: () =>
         ++shots === 1 ? Effect.succeed(new Uint8Array([1])) : Effect.fail(new PageError({ message: 'gone' })),
     }
-    const r = await run(script, { pages: [page] })
+    const r = await run(cases, { pages: [page] })
     const uc = r.summary.results[0]!
     expect(r.asks).toHaveLength(0)
     expect(uc.status).toBe('passed')
     expect(uc.steps[1]!.look).toMatchObject({ verdict: 'INVALID', reason: 'no screenshot: gone', model: null })
   })
   it('a stash that fails is INVALID, passed, asks nothing, and keeps the picture for the report', async () => {
-    const r = await run(script, { stash: () => Effect.fail(new WriteFailed({ message: 'disk full' })) })
+    const r = await run(cases, { stash: () => Effect.fail(new WriteFailed({ message: 'disk full' })) })
     const step = r.summary.results[0]!.steps[1]!
     expect(r.asks).toHaveLength(0)
     expect(step.status).toBe('passed')
@@ -530,10 +686,105 @@ describe('look:', () => {
     expect(r.receipts.map((x) => (x as { model: string }).model)).toEqual([STEP_MODEL, LOOK_MODEL])
   })
   it('being stopped during the call is broken and interrupted, not a verdict', async () => {
-    const r = await run(script, { answers: [judged('YES')], abortOnAsk: true })
+    const r = await run(cases, { answers: [judged('YES')], abortOnAsk: true })
     const uc = r.summary.results[0]!
     expect(uc.steps[1]).toMatchObject({ status: 'broken', message: 'interrupted' })
     expect(uc.steps[1]!.look).toBeUndefined()
     expect(uc.status).toBe('broken')
+  })
+})
+
+describe('between cases (#1696)', () => {
+  const deps = (over: Partial<Parameters<typeof runCases>[1]>) => ({
+    browser: browserOf(() => fakePage().page),
+    model: modelOf([]).model,
+    spent: () => Effect.void,
+    stash: okStash,
+    write: () => Effect.void,
+    base: 'http://one',
+    signal: new AbortController().signal,
+    runStamp: 't',
+    ...over,
+  })
+  const CASES = '## a\n- do: open /x\n## b\n- do: open /y\n## c\n- do: open /z'
+
+  it('is asked before every case but the first, and the next case gets the base it answers', async () => {
+    const asked: number[] = []
+    const gotos: string[] = []
+    const summary = await Effect.runPromise(
+      runCases(
+        useCases(CASES),
+        deps({
+          browser: browserOf(() => {
+            const f = fakePage()
+            f.page.goto = (url: string) => Effect.sync(() => void gotos.push(url))
+            return f.page
+          }),
+          between: (next) =>
+            Effect.sync(() => {
+              asked.push(next)
+              return { base: `http://base${next}` }
+            }),
+        }),
+      ),
+    )
+    expect(summary.end).toBe('finished')
+    expect(asked).toEqual([1, 2])
+    expect(gotos).toEqual(['http://one/x', 'http://base1/y', 'http://base2/z'])
+  })
+
+  it('a failure ends the run as an environment failure and writes nothing for the cases after it', async () => {
+    const written: string[] = []
+    const failure = new EnvironmentFailed({ step: 'start', message: 'no', tail: '', interrupted: false })
+    const summary = await Effect.runPromise(
+      runCases(
+        useCases(CASES),
+        deps({
+          write: (u) => Effect.sync(() => void written.push(u.name)),
+          between: () => Effect.fail(failure),
+        }),
+      ),
+    )
+    expect(summary.end).toBe('environment')
+    expect(summary.failure).toBe(failure)
+    expect(written).toEqual(['a'])
+  })
+
+  it('a restart on the same base is reachable afresh too: the numbered port can come back unchanged', async () => {
+    const summary = await Effect.runPromise(
+      runCases(
+        useCases('## a\n- do: open /x\n## b\n- do: open /y'),
+        deps({
+          browser: {
+            useCase: (n, body) => {
+              const f = fakePage()
+              if (n === 'b') f.page.goto = () => Effect.fail(new PageError({ message: 'net::ERR_CONNECTION_REFUSED' }))
+              return body(f.page).pipe(Effect.map((value) => ({ value, trace: null, traceError: null })))
+            },
+          },
+          between: () => Effect.succeed({ base: 'http://one' }),
+        }),
+      ),
+    )
+    expect(summary.end).toBe('unreachable')
+  })
+
+  it('a new base is reachable afresh: the application not answering is unreachable, not one broken step', async () => {
+    const summary = await Effect.runPromise(
+      runCases(
+        useCases('## a\n- do: open /x\n## b\n- do: open /y'),
+        deps({
+          browser: {
+            useCase: (n, body) => {
+              const f = fakePage()
+              if (n === 'b') f.page.goto = () => Effect.fail(new PageError({ message: 'net::ERR_CONNECTION_REFUSED' }))
+              return body(f.page).pipe(Effect.map((value) => ({ value, trace: null, traceError: null })))
+            },
+          },
+          between: () => Effect.succeed({ base: 'http://two' }),
+        }),
+      ),
+    )
+    expect(summary.end).toBe('unreachable')
   })
 })
