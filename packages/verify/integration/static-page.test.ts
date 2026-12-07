@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url'
 import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { type Model, exitCodeOf, fsResultWriter, parseScript, prepareResultsDir, runScript } from '../src/index.ts'
+import { type Model, exitCodeOf, fsResultWriter, parseCases, prepareResultsDir, runCases } from '../src/index.ts'
 import { launchBrowser } from '../src/playwright.ts'
 
 const pw = await import('playwright')
@@ -64,7 +64,7 @@ describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
   })
 
   it('passes, with a step per line, a screenshot per step and a trace per use case', async () => {
-    const parsed = parseScript(SCRIPT)
+    const parsed = parseCases(SCRIPT)
     if (!parsed.ok) throw new Error('bad script')
     const out = await mkdtemp(join(tmpdir(), 'verify-out-'))
     try {
@@ -73,7 +73,7 @@ describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
           Effect.gen(function* () {
             const results = yield* prepareResultsDir(out)
             const browser = yield* launchBrowser()
-            return yield* runScript(parsed.useCases, {
+            return yield* runCases(parsed.useCases, {
               browser,
               model: regexModel,
               spent: () => Effect.void,
@@ -107,13 +107,13 @@ describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
   }, 120_000)
 
   it('a wrong expectation is red, and does not stop the second check', async () => {
-    const parsed = parseScript(SCRIPT.replace('= "Merged"', '= "Closed"'))
+    const parsed = parseCases(SCRIPT.replace('= "Merged"', '= "Closed"'))
     if (!parsed.ok) throw new Error('bad script')
     const summary = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const browser = yield* launchBrowser()
-          return yield* runScript(parsed.useCases, {
+          return yield* runCases(parsed.useCases, {
             browser,
             model: regexModel,
             spent: () => Effect.void,

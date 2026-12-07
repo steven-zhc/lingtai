@@ -126,7 +126,7 @@ function parseStep(line: number, word: string, rest: string): Parsed {
   }
 }
 
-export function parseScript(text: string): ParseResult {
+export function parseCases(text: string): ParseResult {
   const refusals: Refusal[] = []
   const useCases: UseCase[] = []
   const sawStepLine = new Set<UseCase>()

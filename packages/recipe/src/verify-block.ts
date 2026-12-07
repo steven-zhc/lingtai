@@ -199,13 +199,13 @@ export type VerifyBlock = z.infer<typeof VerifyBlock>
 export type VerifyEnvironment = z.infer<typeof Environment>
 
 /** Where scripts lived before the rename: the default an event written then, with no path of its own, ran under. */
-export const RETIRED_DEFAULT_SCRIPTS = 'e2e/tickets/{{issue}}.md'
+export const RETIRED_DEFAULT_CASES_PATH = 'e2e/tickets/{{issue}}.md'
 
 /**
  * Where an attempt's cases file was, read off the `verify` block its own `StepsResolved` recorded (0132 §7:
  * a recipe edited mid-attempt does not move it). **The one place the old key `scripts` is read**, and only out
  * of an event already in the log: `cases`, else `scripts`, else `fallback` — the default the event itself ran
- * under (`casesPath` on it, or `RETIRED_DEFAULT_SCRIPTS` where it has none), never today's. `rest` is the block
+ * under (`casesPath` on it, or `RETIRED_DEFAULT_CASES_PATH` where it has none), never today's. `rest` is the block
  * without `scripts` and each environment's `seed`, for `VerifyBlock` (which is strict and would refuse it).
  */
 export function casesPathOfRecorded(raw: unknown, fallback: string = DEFAULT_CASES): { path: string; rest: unknown } {

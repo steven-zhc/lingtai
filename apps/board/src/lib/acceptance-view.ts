@@ -24,7 +24,7 @@ export interface AcceptanceStep {
 export interface AcceptanceCase {
   /**
    * This use case's identity within one execution: its script line where one was written, else its name and which
-   * occurrence of that name it is. Never the name alone: a script may repeat a title (`parseScript` allows it).
+   * occurrence of that name it is. Never the name alone: a script may repeat a title (`parseCases` allows it).
    */
   key: string
   name: string
@@ -192,7 +192,7 @@ export function parseResult(
 }
 
 /** Use cases in script order: by `line` where it was written, else by `start`. */
-export const inScriptOrder = <T extends { line: number | null; start: number }>(cases: T[]): T[] =>
+export const inCasesOrder = <T extends { line: number | null; start: number }>(cases: T[]): T[] =>
   [...cases].sort((a, b) => (a.line !== null && b.line !== null ? a.line - b.line : a.start - b.start))
 
 /**

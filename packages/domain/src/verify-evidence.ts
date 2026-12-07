@@ -21,14 +21,14 @@ export interface RedUseCase {
 const failedAt = (what: string): string => what.replace(/\s+/g, ' ').trim()
 
 /** One block per failed use case, the fixer's brief (`outputHalf` quotes it whole). */
-export function evidenceOfRed(scriptPath: string, red: readonly RedUseCase[], twice: boolean): string {
+export function evidenceOfRed(casesPath: string, red: readonly RedUseCase[], twice: boolean): string {
   const blocks = red.map((useCase) => {
     const failing = useCase.steps.filter((s) => s.status === 'failed' || s.status === 'broken')
     const lines = (failing.length === 0 ? [null] : failing).map((step) => {
       const head =
         step === null
-          ? `${scriptPath}:${useCase.line}  ${useCase.name}  — ${useCase.message ?? 'failed'}`
-          : `${scriptPath}:${step.line}  ${failedAt(step.name)}  — ${step.message ?? 'failed'}`
+          ? `${casesPath}:${useCase.line}  ${useCase.name}  — ${useCase.message ?? 'failed'}`
+          : `${casesPath}:${step.line}  ${failedAt(step.name)}  — ${step.message ?? 'failed'}`
       const shot = step?.screenshot ?? null
       return [
         head,
@@ -42,7 +42,7 @@ export function evidenceOfRed(scriptPath: string, red: readonly RedUseCase[], tw
     ...(twice ? ['The cases were red on both runs; this is the second.'] : []),
     ...blocks,
     '',
-    `The cases (${scriptPath}) are the ticket's and are not to be changed. A step you believe is wrong is answered ` +
+    `The cases (${casesPath}) are the ticket's and are not to be changed. A step you believe is wrong is answered ` +
       'with `Disputed`, naming its line.',
     ...(red.some((u) => u.steps.some((st) => st.name.trim().startsWith('given:') && st.status === 'failed'))
       ? [

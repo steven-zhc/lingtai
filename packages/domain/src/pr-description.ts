@@ -72,7 +72,7 @@ const acceptanceSection: PrSection = (pr) => {
       .map((a) => {
         const env = all.length > 1 ? ` (${a.environment})` : ''
         const head =
-          a.why === 'no-script'
+          a.why === 'no-cases'
             ? `${label(t, pr)}${env} — no acceptance cases: ${a.reason ?? 'no reason is recorded'}`
             : `${label(t, pr)}${env} — acceptance not passed`
         const lines = a.useCases.map(

@@ -23,7 +23,7 @@ import { type AcceptanceNotPassed, evidenceOfRed } from '@lingtai/domain'
  *   red on the base by design — `baseIsRed` answers *not a run: action in the recipe* for a `verify:`.
  */
 import { thePathForThisTicket, type VerifyEnvironment } from '@lingtai/recipe'
-import { parseScript, type UseCase } from '@lingtai/verify'
+import { parseCases, type UseCase } from '@lingtai/verify'
 import { Cause, Effect } from 'effect'
 
 import { type ActionContext, type ActionPort, type ActionResult, type ActionSpent, liftPromise } from './action.ts'
@@ -64,7 +64,7 @@ export type VerifyRunAnswer =
   | { readonly _tag: 'EnvironmentFailed'; readonly said: string; readonly completed?: readonly VerifyUseCaseRead[] }
 
 /** The script at a path in the worktree. `unreadable` is any failure but a file that is not there. */
-export type VerifyScriptRead =
+export type VerifyCasesRead =
   | { readonly _tag: 'Text'; readonly text: string }
   | { readonly _tag: 'Absent' }
   | { readonly _tag: 'Unreadable'; readonly said: string }
@@ -73,7 +73,7 @@ export interface VerifyRunSpec {
   /** The recipe's `verify.environments` name. */
   readonly environment: string
   readonly useCases: readonly UseCase[]
-  readonly scriptPath: string
+  readonly casesPath: string
   /** 1, or 2 for the §17 rerun: the port starts a fresh environment and results directory for each. */
   readonly attempt: 1 | 2
   readonly round: number
@@ -119,7 +119,7 @@ export type VerifyMachine = (request: VerifyMachineRequest) => Effect.Effect<Ver
 /** What the action needs from the conductor: the worktree's file, and a machine to run the script on. */
 /** What a red then green asks (0108 §17): which use cases were red the first time, in which script. */
 export interface VerifyFlakyAsk {
-  readonly scriptPath: string
+  readonly casesPath: string
   readonly environment: string
   readonly red: readonly VerifyUseCaseRead[]
 }
@@ -129,7 +129,7 @@ export type VerifyFlakyAnswer =
   | { readonly passed: false; readonly why: string }
 
 export interface VerifyActionDeps {
-  readScript(path: string): Promise<VerifyScriptRead>
+  readCases(path: string): Promise<VerifyCasesRead>
   run(spec: VerifyRunSpec): Promise<VerifyRunAnswer>
   /**
    * Whether the ticket is labelled `brief` (0132 §8). `null` is *the labels were not read*, and an unknown value
@@ -155,7 +155,7 @@ export interface VerifyActionDeps {
 }
 
 export interface VerifyPortDeps {
-  readScript(path: string): Effect.Effect<VerifyScriptRead>
+  readCases(path: string): Effect.Effect<VerifyCasesRead>
   run(spec: VerifyRunSpec): Effect.Effect<VerifyRunAnswer>
   brief: boolean | null
   declinedReason?: () => Effect.Effect<string | null>
@@ -166,7 +166,7 @@ export interface VerifyPortDeps {
 }
 
 export const verifyPortDepsFrom = (deps: VerifyActionDeps): VerifyPortDeps => ({
-  readScript: (path) => liftPromise(() => deps.readScript(path)),
+  readCases: (path) => liftPromise(() => deps.readCases(path)),
   run: (spec) => liftPromise(() => deps.run(spec)),
   get brief() {
     return deps.brief
@@ -241,7 +241,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               }
             : failed
 
-        const read = yield* deps.readScript(path)
+        const read = yield* deps.readCases(path)
         if (read._tag === 'Unreadable')
           return environmentFailure(`the cases at ${path} could not be read: ${read.said}`)
         if (read._tag === 'Absent') {
@@ -259,11 +259,11 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             verdict: 'passed',
             evidence: `no acceptance cases: ${reason ?? 'no reason is recorded'} (${path})`,
             findings: [],
-            acceptance: notPassed(spec.environment, 'no-script', path, reason, []),
+            acceptance: notPassed(spec.environment, 'no-cases', path, reason, []),
           } satisfies ActionResult
         }
 
-        const parsed = parseScript(read.text)
+        const parsed = parseCases(read.text)
         if (!parsed.ok) {
           const quoted = parsed.refusals
             .map((r) => `${path}${r.line === null ? '' : `:${r.line}`}  ${r.text}  — ${r.reason}`)
@@ -286,7 +286,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           deps.run({
             environment: spec.environment,
             useCases: parsed.useCases,
-            scriptPath: path,
+            casesPath: path,
             attempt,
             round: context.round ?? 0,
             spent,
@@ -305,7 +305,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               for (const s of u.steps) {
                 if (s.look === undefined) continue
                 const said = yield* context.looked({
-                  script: path,
+                  cases: path,
                   useCase: u.name,
                   line: s.line,
                   step: s.name,
@@ -354,7 +354,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         const answer: VerifyFlakyAnswer =
           deps.flaky === undefined
             ? { passed: false, why: 'nothing could say whether it is flaky' }
-            : yield* deps.flaky({ scriptPath: path, environment: spec.environment, red: redFirst })
+            : yield* deps.flaky({ casesPath: path, environment: spec.environment, red: redFirst })
         if (!answer.passed) {
           return landed(
             {
@@ -395,14 +395,14 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
 function notPassed(
   environment: string,
   why: AcceptanceNotPassed['why'],
-  scriptPath: string,
+  casesPath: string,
   reason: string | null,
   useCases: readonly VerifyUseCaseRead[],
 ): AcceptanceNotPassed {
   return {
     environment,
     why,
-    scriptPath,
+    casesPath,
     reason,
     useCases: useCases.map((u) => ({
       name: u.name,

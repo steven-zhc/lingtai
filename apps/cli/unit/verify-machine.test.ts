@@ -16,8 +16,8 @@ import {
   type ModelAnswer,
   type Page,
   type UseCase,
-  parseScript,
-  runScript,
+  parseCases,
+  runCases,
 } from '@lingtai/verify'
 import type { StartOptions } from '@lingtai/verify/environment'
 import { Effect, Fiber } from 'effect'
@@ -57,7 +57,7 @@ const limit: ModelAnswer = { answer: null, costUsd: null, failure: 'never-starte
 const SCRIPT = '## Saving\n- do: open /\n- do: click Save\n- check: the banner = "Saved"\n\n## Second\n- do: open /\n'
 
 const useCases = (): UseCase[] => {
-  const r = parseScript(SCRIPT)
+  const r = parseCases(SCRIPT)
   if (!r.ok) throw new Error('bad script')
   return r.useCases
 }
@@ -87,7 +87,7 @@ interface Seen {
 const request = (seen: Seen, over: Partial<VerifyMachineRequest> = {}): VerifyMachineRequest => ({
   environment: 'web',
   useCases: useCases(),
-  scriptPath: 'script.md',
+  casesPath: 'script.md',
   attempt: 1,
   round: 0,
   spent: (at, spent) => Effect.sync(() => void seen.spent.push({ at, spent })),
@@ -133,7 +133,7 @@ const parts = (
           }
         }),
     )) as unknown as MachineParts['startEnvironment'],
-  runScript,
+  runCases,
   model: (): Model => ({
     ask: () =>
       Effect.sync(() => {
@@ -202,12 +202,12 @@ describe('every paid call reaches request.spent, whichever way the run ends', ()
     const answer = await run(
       seen,
       parts(seen, [act, read], {
-        runScript: ((cases: readonly UseCase[], deps: Parameters<typeof runScript>[1]) =>
+        runCases: ((cases: readonly UseCase[], deps: Parameters<typeof runCases>[1]) =>
           Effect.gen(function* () {
             yield* deps.spent({ costUsd: 0.5, ms: 3, model: 'haiku' })
             yield* deps.spent({ costUsd: 0.25, ms: 4, model: 'haiku' })
             return yield* Effect.die(new Error(`the page crashed the runner (${cases.length} use cases)`))
-          })) as unknown as typeof runScript,
+          })) as unknown as typeof runCases,
       }),
     )
     expect(answer._tag).toBe('EnvironmentFailed')
@@ -342,10 +342,10 @@ describe('the environment’s process groups are recorded where a restart reads 
     const answer = await run(
       seen,
       parts(seen, [act, read], {
-        runScript: ((cases: readonly UseCase[], deps: Parameters<typeof runScript>[1]) => {
+        runCases: ((cases: readonly UseCase[], deps: Parameters<typeof runCases>[1]) => {
           during = parseGroup(readFileSync(groupFile(424242), 'utf8'))
-          return runScript(cases, deps)
-        }) as unknown as typeof runScript,
+          return runCases(cases, deps)
+        }) as unknown as typeof runCases,
       }),
       // One case: a second would restart this environment, which has no `reset`.
       { useCases: useCases().slice(0, 1) },
@@ -362,7 +362,7 @@ describe('the environment’s process groups are recorded where a restart reads 
     // While the run is in flight nothing has closed the scope, which is where a `SIGKILL` leaves the machine: what
     // is on disk is what the run wrote before, and it is all the next conductor has.
     const fiber = Effect.runFork(
-      makeVerifyMachine(parts(seen, [], { runScript: (() => Effect.never) as unknown as typeof runScript }))(
+      makeVerifyMachine(parts(seen, [], { runCases: (() => Effect.never) as unknown as typeof runCases }))(
         request(seen),
       ),
     )
@@ -419,7 +419,7 @@ describe('readOf', () => {
 describe('a given: line is run by the loop (#1698)', () => {
   const SEED_SCRIPT = '## Seeded\n- given: prHistory —— one merged PR\n- do: click Save\n- do: click Save\n'
   const seedUseCases = (): UseCase[] => {
-    const r = parseScript(SEED_SCRIPT)
+    const r = parseCases(SEED_SCRIPT)
     if (!r.ok) throw new Error('bad script')
     return r.useCases
   }
@@ -794,8 +794,8 @@ describe('every use case starts from clean data (#1696)', () => {
       seen,
       parts(seen, [act, read], {
         startEnvironment: env.startEnvironment,
-        runScript: ((cases: UseCase[], deps: Parameters<typeof runScript>[1]) =>
-          runScript(cases, {
+        runCases: ((cases: UseCase[], deps: Parameters<typeof runCases>[1]) =>
+          runCases(cases, {
             ...deps,
             browser: {
               useCase: (n, body) =>
@@ -803,7 +803,7 @@ describe('every use case starts from clean data (#1696)', () => {
                   Effect.map((value) => ({ value, trace: new Uint8Array([9]), traceError: null })),
                 ),
             },
-          })) as unknown as MachineParts['runScript'],
+          })) as unknown as MachineParts['runCases'],
       }),
     )
     expect(answer._tag).toBe('Read')

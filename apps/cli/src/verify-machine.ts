@@ -2,7 +2,7 @@
  * The machine a `verify:` action runs a ticket's script on (#1648, ADR 0132): one fresh environment from the
  * recipe, one browser, the claude-code runtime for the model calls, and the results as the action reads them.
  *
- * It is `lingtai verify run --env`'s own composition (`verify.ts`) with the printing taken out: `runScript` is
+ * It is `lingtai verify run --env`'s own composition (`verify.ts`) with the printing taken out: `runCases` is
  * `@lingtai/verify`'s, and the outcomes it hands each use case are what the action judges, so nothing here reads
  * `allure-results/` back — the same outcome is written there for a person and mapped here for the action. Never
  * fails: whatever stops a run from being read — the browser, the environment, a write — is `EnvironmentFailed`.
@@ -41,7 +41,7 @@ import {
   SeedFailed,
   fsStash,
   prepareResultsDir,
-  runScript,
+  runCases,
   toAllure,
 } from '@lingtai/verify'
 import {
@@ -132,7 +132,7 @@ const failureSaid = (f: EnvironmentFailed): string => `${f.step} — ${f.message
 export interface MachineParts {
   readonly launchBrowser: typeof launchBrowser
   readonly startEnvironment: typeof startEnvironment
-  readonly runScript: typeof runScript
+  readonly runCases: typeof runCases
   /** When a seed's leader started, as `ps` says it; the real one unless a test has no `ps` to ask. */
   readonly startedOf?: (pid: number) => string | null
   /** The model port over the runtime that answers `do:` and `check:`, and the one that may read `results`. */
@@ -154,7 +154,7 @@ type Where = { cwd: string; settingsPath: string }
 const realParts: MachineParts = {
   launchBrowser,
   startEnvironment,
-  runScript,
+  runCases,
   seedShell: makeSeedShell,
   sandboxHere,
   seedFiles: diskSeedFiles,
@@ -374,7 +374,7 @@ export const makeVerifyMachine =
           )
         const write: ResultWriter = (outcome) =>
           Effect.gen(function* () {
-            const { result, files } = toAllure(outcome, request.scriptPath, () => crypto.randomUUID())
+            const { result, files } = toAllure(outcome, request.casesPath, () => crypto.randomUUID())
             for (const f of files)
               yield* Effect.tryPromise({ try: () => writeFile(join(results, f.name), f.content), catch: (e) => e })
             const screenshots = result.steps.map((s) => {
@@ -541,7 +541,7 @@ export const makeVerifyMachine =
             return seed === undefined ? { base: environment.base } : { base: environment.base, seed }
           })
 
-        const summary = yield* parts.runScript(request.useCases, {
+        const summary = yield* parts.runCases(request.useCases, {
           browser,
           model: watched,
           spent: spentOf,

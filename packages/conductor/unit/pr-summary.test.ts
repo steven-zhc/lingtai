@@ -272,7 +272,7 @@ describe('the summary, at submit', () => {
       {
         environment: 'web',
         why: 'red' as const,
-        scriptPath: 'e2e/cases/1.md',
+        casesPath: 'e2e/cases/1.md',
         reason: null,
         useCases: [{ name: 'A card opens', line: 3, status: 'failed' as const, screenshot: null }],
       },
@@ -478,7 +478,7 @@ describe('the top-up, after CI', () => {
       {
         environment: 'web',
         why: 'red',
-        scriptPath: 'e2e/cases/1.md',
+        casesPath: 'e2e/cases/1.md',
         reason: null,
         useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot: shot }],
       },
@@ -512,7 +512,7 @@ describe('the top-up, after CI', () => {
       {
         environment: 'web',
         why: 'red',
-        scriptPath: 'e2e/cases/1.md',
+        casesPath: 'e2e/cases/1.md',
         reason: 'the page did not render',
         useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot: null }],
       },

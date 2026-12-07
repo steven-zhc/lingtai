@@ -7,7 +7,7 @@ import { SeedFilesError } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { makeAcceptanceAction, scriptTextOf, type SeedFilesPort, type WhoWrote } from '../src/acceptance-action.ts'
+import { makeAcceptanceAction, casesTextOf, type SeedFilesPort, type WhoWrote } from '../src/acceptance-action.ts'
 import { NEEDS_INPUT, runActionPipelineEffect, type ActionContext } from '../src/action.ts'
 import { makeDraftAction, parseDraft, type AgentPortDeps } from '../src/agent-action.ts'
 import type { KeptAnswer } from '../src/file-action.ts'
@@ -179,7 +179,7 @@ describe('the acceptance action', () => {
     const { action, kept } = build(runtimeReplying(outcome('```md\n' + GOOD.trim() + '\n```')))
     expect((await Effect.runPromise(action.run(context))).verdict).toBe('passed')
     expect(kept[0]!.document).toBe(GOOD.trim())
-    expect(scriptTextOf('no fence')).toBe('no fence')
+    expect(casesTextOf('no fence')).toBe('no fence')
   })
 
   it('runs once more, quoting the refusals, in a session of its own, and bills both as one', async () => {

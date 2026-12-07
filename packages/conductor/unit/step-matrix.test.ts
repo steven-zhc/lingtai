@@ -220,7 +220,7 @@ const EVERY_DEP: ActionDeps = {
   base: 'main',
   merge: { land: async () => ({ merged: '0'.repeat(40) }) },
   verify: {
-    readScript: async () => ({ _tag: 'Absent' }),
+    readCases: async () => ({ _tag: 'Absent' }),
     run: async () => ({ _tag: 'Read', useCases: [] }),
     brief: null,
     cases: 'e2e/cases/{{issue}}.md',

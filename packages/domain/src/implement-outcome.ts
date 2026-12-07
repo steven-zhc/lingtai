@@ -247,7 +247,7 @@ export function unclearText(o: Extract<ImplementOutcome, { _tag: 'Unclear' }>): 
  * What the changed-file list said about the ticket's acceptance script (0108 §21, #1647): it was not
  * among the files, it was, or the list could not be read — which fails closed, as touched.
  */
-export type ScriptCheck =
+export type CasesCheck =
   | { readonly _tag: 'Untouched' }
   | { readonly _tag: 'Touched'; readonly path: string }
   | { readonly _tag: 'SeedTouched'; readonly path: string }
@@ -295,8 +295,8 @@ export function unquoteGitPath(line: string): string {
  * seeds directory puts a path under it in the list. The cases file is judged by equality; a seed is judged by
  * normalised segments, so `e2e/seeds-old/x` is not under `e2e/seeds` (#1701). The cases verdict wins.
  */
-export function scriptCheckOf(scriptPath: string, seedsDir: string, changed: readonly string[]): ScriptCheck {
-  const want = normalPath(scriptPath)
+export function casesCheckOf(casesPath: string, seedsDir: string, changed: readonly string[]): CasesCheck {
+  const want = normalPath(casesPath)
   const dir = normalPath(seedsDir)
   const paths = changed.map((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))))
   if (paths.some((p) => p === want)) return { _tag: 'Touched', path: want }
@@ -310,7 +310,7 @@ export function scriptCheckOf(scriptPath: string, seedsDir: string, changed: rea
  * the cases are the exam the work is graded by. One already `AgentFailed` keeps its tag and takes this `why`,
  * the sentence the redo's agent has to act on.
  */
-export function withScriptCheck(outcome: ImplementOutcome, check: ScriptCheck): ImplementOutcome {
+export function withCasesCheck(outcome: ImplementOutcome, check: CasesCheck): ImplementOutcome {
   switch (check._tag) {
     case 'Untouched':
       return outcome

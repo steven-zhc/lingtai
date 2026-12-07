@@ -36,8 +36,8 @@ export type WaitId = z.infer<typeof WaitId>
 export const AcceptanceNotPassed = z.object({
   /** The `verify.environments` name it ran in: a ticket may carry several `verify` actions, one flag each. */
   environment: z.string(),
-  why: z.enum(['red', 'no-script']),
-  scriptPath: z.string(),
+  why: z.enum(['red', 'no-cases']),
+  casesPath: z.string(),
   reason: z.string().nullable(),
   useCases: z.array(
     z.object({

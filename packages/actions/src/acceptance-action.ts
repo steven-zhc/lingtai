@@ -11,7 +11,7 @@ import { composePrompt, type PromptPart } from '@lingtai/domain'
  * - **It never returns a `document` or a `locator`.** `designFrom` takes the last result that carries one, so a
  *   document here would replace the design note `implement` is briefed with. Its commit is its `head`, which is
  *   where the step's head then is.
- * - **The agent answers text and the action writes the file.** The reply is the script; it is parsed (`parseScript`)
+ * - **The agent answers text and the action writes the file.** The reply is the script; it is parsed (`parseCases`)
  *   before anything is on disk, and only a script that parses is committed. One that does not is sent back once
  *   with the parser's refusals quoted, in a session of its own (`makeDraftAction`'s reason for a distinct id); still
  *   unparsable, it is `AnswerUnreadable`, which at `design` buys no round (`design` is not a `REFUSING_STEPS`).
@@ -26,7 +26,7 @@ import { composePrompt, type PromptPart } from '@lingtai/domain'
  *   understate it.
  */
 import { thePathForThisTicket } from '@lingtai/recipe'
-import { parseScript, readSeeds, SeedFiles, type ParseResult, type Refusal, type SeedFilesError } from '@lingtai/verify'
+import { parseCases, readSeeds, SeedFiles, type ParseResult, type Refusal, type SeedFilesError } from '@lingtai/verify'
 import { Effect } from 'effect'
 
 import {
@@ -223,11 +223,11 @@ const missingTestData = (description: string, ref: string | number): string =>
   `missing test data: ${description}. Add a seed (\`lingtai verify seed new "…"\`, then \`lingtai verify seed merge <name>\`) and run \`lingtai requeue #${ref}\`.`
 
 /**
- * \`parseScript\`, and every \`given:\` held to the seeds the project has (#1700). A \`missing-seed\` fence anywhere in
+ * \`parseCases\`, and every \`given:\` held to the seeds the project has (#1700). A \`missing-seed\` fence anywhere in
  * the answer is refused too: the parser skips lines it does not know, so the cases would be committed with it.
  */
 export function parseAgainst(script: string, names: readonly string[]): ParseResult {
-  const parsed = parseScript(script)
+  const parsed = parseCases(script)
   const refusals: Refusal[] = parsed.ok ? [] : [...parsed.refusals]
   script.split('\n').forEach((l, i) => {
     if (/^\s*```missing-seed/.test(l)) {
@@ -288,7 +288,7 @@ function partsOf(issue: ReviewIssue, text: (issue: ReviewIssue) => string): Prom
 }
 
 /** The answer as a script: a whole-answer code fence is taken off, as a model often fences. */
-export function scriptTextOf(document: string): string {
+export function casesTextOf(document: string): string {
   const fenced = /^```[A-Za-z]*[ \t]*\r?\n([\s\S]*?)\r?\n```$/.exec(document.trim())
   return fenced !== null && !fenced[1]!.includes('\n```') ? fenced[1]! : document.trim()
 }
@@ -458,7 +458,7 @@ export function makeAcceptanceAction(
         const first1 = declinedFrom(one.answer.document)
         if (first1 !== null && first1 !== 'refused') return declinedResult(first1, one.spent)
 
-        let script = scriptTextOf(one.answer.document ?? '')
+        let script = casesTextOf(one.answer.document ?? '')
         let parsed =
           miss1 === ''
             ? ({ ok: false, refusals: [noMissingState] } as const)
@@ -489,7 +489,7 @@ export function makeAcceptanceAction(
           if (miss2 !== null && miss2 !== '') return missingResult(miss2, spent)
           const second = declinedFrom(two.answer.document)
           if (second !== null && second !== 'refused') return declinedResult(second, spent)
-          script = scriptTextOf(two.answer.document ?? '')
+          script = casesTextOf(two.answer.document ?? '')
           parsed =
             miss2 === ''
               ? ({ ok: false, refusals: [noMissingState] } as const)

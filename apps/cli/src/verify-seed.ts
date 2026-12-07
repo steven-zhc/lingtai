@@ -6,7 +6,7 @@
  * It is not a pass: it takes no conductor lock, appends no event, and bills no attempt. Its model calls are tallied
  * per model and printed at the end, as `verify run` does.
  *
- * **The seed runs as a one-step use case through `runScript`**, because a seed's "took" has three forms and only the
+ * **The seed runs as a one-step use case through `runCases`**, because a seed's "took" has three forms and only the
  * runner does them all: `taken-if:` and the last command's exit are the port's, `taken-when:` is the runner's (it
  * opens a page and asks). The verdict here is the one acceptance would reach.
  */
@@ -31,7 +31,7 @@ import {
   parseCookies,
   prepareResultsDir,
   readSeeds,
-  runScript,
+  runCases,
 } from '@lingtai/verify'
 import {
   type EnvironmentFailed,
@@ -76,7 +76,7 @@ export interface SeedParts {
   readonly recipe: (project: string | null) => Effect.Effect<RecipeFacts | string>
   readonly startEnvironment: typeof startEnvironment
   readonly launchBrowser: typeof launchBrowser
-  readonly runScript: typeof runScript
+  readonly runCases: typeof runCases
   /** The model that chooses a seed: tool-free. Opened in the caller's scope, closed with it. */
   readonly chooser: Effect.Effect<Model, unknown, Scope.Scope>
   /** The model that runs the seed and looks at a page; its look may read `results` and nothing else. */
@@ -117,7 +117,7 @@ export const realSeedParts: SeedParts = {
   recipe: recipeOf,
   startEnvironment,
   launchBrowser,
-  runScript,
+  runCases,
   chooser: Effect.gen(function* () {
     const ask = yield* scopedAsk(`verify-${stampOf()}-choose`)
     return runtimeModel(ask.runtime, ask.where, runnableEnv({}))
@@ -502,7 +502,7 @@ export function verifySeed(
             Effect.gen(function* () {
               const browser = yield* parts.launchBrowser().pipe(Effect.result)
               if (browser._tag === 'Failure') return browser.failure
-              return yield* parts.runScript([useCase], {
+              return yield* parts.runCases([useCase], {
                 browser: browser.success,
                 model: watched,
                 spent: (r) =>

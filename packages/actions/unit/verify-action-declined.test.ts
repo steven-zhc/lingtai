@@ -3,13 +3,13 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { ActionContext } from '../src/action.ts'
-import { makeVerifyAction, type VerifyPortDeps, type VerifyScriptRead } from '../src/verify-action.ts'
+import { makeVerifyAction, type VerifyPortDeps, type VerifyCasesRead } from '../src/verify-action.ts'
 
 const context = { runId: 'pass-abc', cwd: '/tmp/wt', env: {}, fixRoundsLeft: 2 } as unknown as ActionContext
 
-function build(read: VerifyScriptRead, brief: boolean | null, declinedReason?: () => Effect.Effect<string | null>) {
+function build(read: VerifyCasesRead, brief: boolean | null, declinedReason?: () => Effect.Effect<string | null>) {
   const deps: VerifyPortDeps = {
-    readScript: () => Effect.succeed(read),
+    readCases: () => Effect.succeed(read),
     run: () => Effect.die('the script must not run'),
     brief,
     ...(declinedReason === undefined ? {} : { declinedReason }),
@@ -25,7 +25,7 @@ describe('verify with no script (#1676)', () => {
       build({ _tag: 'Absent' }, true, () => Effect.succeed('nothing to see')).run(context),
     )
     expect(result.verdict).toBe('passed')
-    expect(result.acceptance?.why).toBe('no-script')
+    expect(result.acceptance?.why).toBe('no-cases')
     expect(result.acceptance?.reason).toBe('nothing to see')
     expect(result.evidence).toContain('no acceptance cases: nothing to see')
   })
@@ -61,7 +61,7 @@ describe('verify with no script (#1676)', () => {
   it("never reads a path other than the attempt's own, and stops where it cannot be told", async () => {
     const reads: string[] = []
     const deps = (attemptCases: string | null): VerifyPortDeps => ({
-      readScript: (path) => {
+      readCases: (path) => {
         reads.push(path)
         return Effect.succeed({ _tag: 'Absent' })
       },

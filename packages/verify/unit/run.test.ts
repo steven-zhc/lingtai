@@ -18,8 +18,8 @@ import {
   type UseCase,
   type UseCaseOutcome,
   exitCodeOf,
-  parseScript,
-  runScript,
+  parseCases,
+  runCases,
 } from '../src/index.ts'
 
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
@@ -79,7 +79,7 @@ function modelOf(answers: ModelAnswer[], onAsk?: () => void) {
 }
 
 const useCases = (script: string): UseCase[] => {
-  const r = parseScript(script)
+  const r = parseCases(script)
   if (!r.ok) throw new Error('bad script')
   return r.useCases
 }
@@ -89,7 +89,7 @@ function run(
   o: {
     page?: PageOpts
     answers?: ModelAnswer[]
-    seed?: Parameters<typeof runScript>[1]['seed']
+    seed?: Parameters<typeof runCases>[1]['seed']
     pages?: Page[]
     stash?: Stash
     /** Aborts the run while the model call is in flight. */
@@ -113,7 +113,7 @@ function run(
     signal: ctl.signal,
     runStamp: 't',
   }
-  return Effect.runPromise(runScript(useCases(script), deps)).then((summary) => ({
+  return Effect.runPromise(runCases(useCases(script), deps)).then((summary) => ({
     summary,
     written,
     receipts,
@@ -359,10 +359,10 @@ describe('check:', () => {
 
   describe('count = 0', () => {
     const nf = answer({ found: false, value: '', ref: null, reason: 'no such notice on the page' })
-    const scriptOf = (op: string) => `## a\n- do: open /x\n- check: the notices ${op}`
+    const casesOf = (op: string) => `## a\n- do: open /x\n- check: the notices ${op}`
 
     it('passes when nothing is found, and the step carries the reason', async () => {
-      const r = await run(scriptOf('count = "0"'), { page: { elements }, answers: [nf] })
+      const r = await run(casesOf('count = "0"'), { page: { elements }, answers: [nf] })
       const step = r.summary.results[0]!.steps[1]!
       expect(step.status).toBe('passed')
       expect(step.message).toContain('no such notice on the page')
@@ -371,7 +371,7 @@ describe('check:', () => {
     it.each(['count = "1"', '= "Merged"', 'contains "Merged"', 'matches "Merged"'])(
       '%s still fails on not found',
       async (op) => {
-        const r = await run(scriptOf(op), { page: { elements }, answers: [nf, nf] })
+        const r = await run(casesOf(op), { page: { elements }, answers: [nf, nf] })
         const step = r.summary.results[0]!.steps[1]!
         expect(step.status).toBe('failed')
         expect(step.message).toMatch(/^not found:/)
@@ -380,7 +380,7 @@ describe('check:', () => {
 
     it('a found, non-empty value still fails', async () => {
       const a = answer({ found: true, value: 'Merged', ref: 'e1', reason: '' })
-      const r = await run(scriptOf('count = "0"'), { page: { elements }, answers: [a, a] })
+      const r = await run(casesOf('count = "0"'), { page: { elements }, answers: [a, a] })
       expect(r.summary.results[0]!.steps[1]!.status).toBe('failed')
     })
   })
@@ -470,7 +470,7 @@ describe('evidence', () => {
         body(fakePage().page).pipe(Effect.map((value) => ({ value, trace: null, traceError: 'tracing.stop: boom' }))),
     }
     const summary = await Effect.runPromise(
-      runScript(useCases('## a\n- do: open /x'), {
+      runCases(useCases('## a\n- do: open /x'), {
         browser,
         model: modelOf([]).model,
         spent: () => Effect.void,
@@ -490,7 +490,7 @@ describe('evidence', () => {
     f.page.goto = () => Effect.never
     const written: UseCaseOutcome[] = []
     const p = Effect.runPromise(
-      runScript(useCases('## a\n- do: open /x\n- do: open /y'), {
+      runCases(useCases('## a\n- do: open /x\n- do: open /y'), {
         browser: browserOf(() => f.page),
         model: modelOf([]).model,
         spent: () => Effect.void,
@@ -585,7 +585,7 @@ describe('writing and stopping', () => {
           : body(fakePage().page).pipe(Effect.map((value) => ({ value, trace: null, traceError: null }))),
     }
     const summary = await Effect.runPromise(
-      runScript(useCases('## a\n- do: open /x\n## b\n- do: open /y'), {
+      runCases(useCases('## a\n- do: open /x\n## b\n- do: open /y'), {
         browser,
         model: modelOf([]).model,
         spent: () => Effect.void,
@@ -602,7 +602,7 @@ describe('writing and stopping', () => {
     const ctl = new AbortController()
     ctl.abort()
     const summary = await Effect.runPromise(
-      runScript(useCases('## a\n- do: open /x'), {
+      runCases(useCases('## a\n- do: open /x'), {
         browser: browserOf(() => fakePage().page),
         model: modelOf([]).model,
         spent: () => Effect.void,
@@ -695,7 +695,7 @@ describe('look:', () => {
 })
 
 describe('between cases (#1696)', () => {
-  const deps = (over: Partial<Parameters<typeof runScript>[1]>) => ({
+  const deps = (over: Partial<Parameters<typeof runCases>[1]>) => ({
     browser: browserOf(() => fakePage().page),
     model: modelOf([]).model,
     spent: () => Effect.void,
@@ -712,7 +712,7 @@ describe('between cases (#1696)', () => {
     const asked: number[] = []
     const gotos: string[] = []
     const summary = await Effect.runPromise(
-      runScript(
+      runCases(
         useCases(SCRIPT),
         deps({
           browser: browserOf(() => {
@@ -737,7 +737,7 @@ describe('between cases (#1696)', () => {
     const written: string[] = []
     const failure = new EnvironmentFailed({ step: 'start', message: 'no', tail: '', interrupted: false })
     const summary = await Effect.runPromise(
-      runScript(
+      runCases(
         useCases(SCRIPT),
         deps({
           write: (u) => Effect.sync(() => void written.push(u.name)),
@@ -752,7 +752,7 @@ describe('between cases (#1696)', () => {
 
   it('a restart on the same base is reachable afresh too: the numbered port can come back unchanged', async () => {
     const summary = await Effect.runPromise(
-      runScript(
+      runCases(
         useCases('## a\n- do: open /x\n## b\n- do: open /y'),
         deps({
           browser: {
@@ -771,7 +771,7 @@ describe('between cases (#1696)', () => {
 
   it('a new base is reachable afresh: the application not answering is unreachable, not one broken step', async () => {
     const summary = await Effect.runPromise(
-      runScript(
+      runCases(
         useCases('## a\n- do: open /x\n## b\n- do: open /y'),
         deps({
           browser: {

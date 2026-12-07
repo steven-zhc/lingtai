@@ -20,9 +20,9 @@ import {
   exitCodeOf,
   fsResultWriter,
   fsStash,
-  parseScript,
+  parseCases,
   prepareResultsDir,
-  runScript,
+  runCases,
 } from '../src/index.ts'
 import { launchBrowser } from '../src/playwright.ts'
 
@@ -245,7 +245,7 @@ describe('an environment', () => {
     async () => {
       const dir = await mkdtemp(join(tmpdir(), 'verify-env-'))
       try {
-        const parsed = parseScript('# s\n## UC1: opens\n- do: open /\n')
+        const parsed = parseCases('# s\n## UC1: opens\n- do: open /\n')
         if (!parsed.ok) throw new Error('script did not parse')
         const code = await Effect.runPromise(
           Effect.scoped(
@@ -253,7 +253,7 @@ describe('an environment', () => {
               const e = yield* startEnvironment(spec(), { cwd: process.cwd(), root: process.cwd() })
               const results = yield* prepareResultsDir(dir)
               const browser = yield* launchBrowser()
-              const summary = yield* runScript(parsed.useCases, {
+              const summary = yield* runCases(parsed.useCases, {
                 browser,
                 model: noModel,
                 spent: () => Effect.void,

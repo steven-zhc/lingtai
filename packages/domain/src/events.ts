@@ -2224,7 +2224,7 @@ export const AcceptanceModeDecided = z.object({
  */
 export const AcceptanceLooked = z.object({
   /** The script as placed in the worktree, which will not last: the question is on the event (rule 2). */
-  script: z.string(),
+  cases: z.string(),
   useCase: z.string(),
   /** The line of the `look:` in the script. */
   line: z.number().int().nonnegative(),

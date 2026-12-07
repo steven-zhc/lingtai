@@ -5,6 +5,7 @@
  */
 import { Clock, Effect } from 'effect'
 
+import type { CheckOp, Step, UseCase } from './cases.ts'
 import type { EnvironmentFailed } from './environment.ts'
 import {
   type Browser,
@@ -28,7 +29,6 @@ import {
   type UseCaseOutcome,
   statusOf,
 } from './result.ts'
-import type { CheckOp, Step, UseCase } from './script.ts'
 
 export const ACT_SYSTEM = `You operate a web page for an acceptance test, one step at a time.
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
@@ -622,7 +622,7 @@ const whenAborted = (signal: AbortSignal): Effect.Effect<'aborted'> =>
     return Effect.sync(() => signal.removeEventListener('abort', f))
   })
 
-export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.Effect<RunSummary, WriteFailed> {
+export function runCases(useCases: readonly UseCase[], deps: RunDeps): Effect.Effect<RunSummary, WriteFailed> {
   return Effect.gen(function* () {
     const results: UseCaseOutcome[] = []
     const state = { reached: false, unreachable: false, calls: 0 }

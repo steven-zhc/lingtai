@@ -26,7 +26,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
             {
               environment: 'web',
               why: 'red',
-              scriptPath: 'e2e/cases/5.md',
+              casesPath: 'e2e/cases/5.md',
               reason: null,
               useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot: '/runs/x/shot.png' }],
             },
@@ -53,7 +53,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
             ticket: '5',
             title: 'Five',
             open: true,
-            acceptance: [{ environment: 'web', why: 'no-script', scriptPath: 'e2e/cases/5.md', reason, useCases: [] }],
+            acceptance: [{ environment: 'web', why: 'no-cases', casesPath: 'e2e/cases/5.md', reason, useCases: [] }],
           },
         ]),
       ).body
@@ -72,7 +72,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
             {
               environment: 'web',
               why: 'red',
-              scriptPath: 'x.md',
+              casesPath: 'x.md',
               reason: null,
               useCases: [{ name: 'A', line: 1, status: 'failed', screenshot: 'https://img.example/a.png' }],
             },
@@ -87,7 +87,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
     const flag = (environment: string, name: string) => ({
       environment,
       why: 'red' as const,
-      scriptPath: 'x.md',
+      casesPath: 'x.md',
       reason: null,
       useCases: [{ name, line: 1, status: 'failed' as const, screenshot: null }],
     })
@@ -127,7 +127,7 @@ describe('a PR body links screenshots through the board (#1676)', () => {
             {
               environment: 'web',
               why: 'red',
-              scriptPath: 'e2e/cases/5.md',
+              casesPath: 'e2e/cases/5.md',
               reason: null,
               useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot }],
             },
@@ -147,8 +147,8 @@ describe('a PR body links screenshots through the board (#1676)', () => {
           acceptance: [
             {
               environment: 'web',
-              why: 'no-script',
-              scriptPath: 'e2e/5.md',
+              why: 'no-cases',
+              casesPath: 'e2e/5.md',
               reason: 'a refactor with no page',
               useCases: [],
             },

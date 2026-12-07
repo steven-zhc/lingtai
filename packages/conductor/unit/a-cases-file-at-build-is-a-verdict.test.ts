@@ -95,7 +95,7 @@ const read = (...useCases: VerifyUseCaseRead[]): VerifyRunAnswer => ({ _tag: 'Re
 function port(answers: (VerifyRunAnswer | Error)[], script: string | null = SCRIPT) {
   const asked: number[] = []
   const deps: VerifyActionDeps = {
-    readScript: async () => (script === null ? { _tag: 'Absent' } : { _tag: 'Text', text: script }),
+    readCases: async () => (script === null ? { _tag: 'Absent' } : { _tag: 'Text', text: script }),
     run: async (spec) => {
       asked.push(spec.attempt)
       await Effect.runPromise(
@@ -176,7 +176,7 @@ describe('the ticket’s script at build', () => {
     const looked = events.filter((e) => e.type === 'AcceptanceLooked').map((e) => e.data)
     expect(looked).toMatchObject([
       {
-        script: 'e2e/cases/1648.md',
+        cases: 'e2e/cases/1648.md',
         useCase: 'A closed PR sits in the last column',
         line: 5,
         step: 'look: the pill says merged',
@@ -348,9 +348,9 @@ describe('the ticket’s script at build', () => {
       const flaky = vi.fn(async (ask: VerifyFlakyAsk): Promise<VerifyFlakyAnswer> => ({
         passed: true,
         findings: ask.red.map((u) => ({
-          file: ask.scriptPath,
+          file: ask.casesPath,
           line: u.line,
-          claim: `flaky: ${ask.scriptPath} > ${u.name} failed then passed on a rerun of \`verify: ${ask.environment}\``,
+          claim: `flaky: ${ask.casesPath} > ${u.name} failed then passed on a rerun of \`verify: ${ask.environment}\``,
           failureScenario: 'red then green',
           severity: 'minor' as const,
         })),
@@ -360,7 +360,7 @@ describe('the ticket’s script at build', () => {
     const { result } = await run(deps, 2)
     expect(apart.asked).toEqual([1, 2])
     expect(apart.flaky).toHaveBeenCalledOnce()
-    expect(apart.flaky.mock.calls[0]![0]).toMatchObject({ scriptPath: 'e2e/cases/1648.md', environment: 'web' })
+    expect(apart.flaky.mock.calls[0]![0]).toMatchObject({ casesPath: 'e2e/cases/1648.md', environment: 'web' })
     expect(result.steps.filter((s) => s.step === 'implement')).toHaveLength(1)
     expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
   })
@@ -472,7 +472,7 @@ describe('the ticket’s script at build', () => {
       expect(ended.evidence).toContain('the title says Open')
       expect(acceptanceOf(events)).toMatchObject({
         why: 'red',
-        scriptPath: 'e2e/cases/1648.md',
+        casesPath: 'e2e/cases/1648.md',
         reason: null,
         useCases: [
           {
@@ -511,7 +511,7 @@ describe('the ticket’s script at build', () => {
       const { result, events } = await run({ ...deps, brief: true }, 0)
       expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
       expect(buildEnded(events)[0]!.outcome.actions[0]!.evidence).toContain('no acceptance cases:')
-      expect(acceptanceOf(events)).toMatchObject({ why: 'no-script', reason: null, useCases: [] })
+      expect(acceptanceOf(events)).toMatchObject({ why: 'no-cases', reason: null, useCases: [] })
     })
 
     it('a green script carries no flag', async () => {

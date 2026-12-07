@@ -1,5 +1,5 @@
 /**
- * `lingtai verify run <script> --base <url>` (ADR 0132): the claude-code runtime as the model port, the
+ * `lingtai verify run <cases> --base <url>` (ADR 0132): the claude-code runtime as the model port, the
  * Ctrl+C, and what is printed. The runner is `@lingtai/verify`'s.
  *
  * Imported lazily by the command, and `playwright` lazily inside the adapter.
@@ -20,9 +20,9 @@ import {
   exitCodeOf,
   fsResultWriter,
   fsStash,
-  parseScript,
+  parseCases,
   prepareResultsDir,
-  runScript,
+  runCases,
 } from '@lingtai/verify'
 import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
 import { launchBrowser } from '@lingtai/verify/playwright'
@@ -32,7 +32,7 @@ import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { chooseProject, registeredProjects } from './pr.ts'
 
 export interface VerifyOptions {
-  script: string
+  cases: string
   /** The application somebody started by hand; exactly one of `base` and `env` is set. */
   base: string | null
   /** The name of a `verify.environments` entry of the machine's recipe: set up, run against, stopped. */
@@ -338,16 +338,16 @@ export function verifyRun(
         port = found
       }
 
-      const text = yield* Effect.tryPromise({ try: () => readFile(options.script, 'utf8'), catch: (e) => e }).pipe(
+      const text = yield* Effect.tryPromise({ try: () => readFile(options.cases, 'utf8'), catch: (e) => e }).pipe(
         Effect.result,
       )
       if (text._tag === 'Failure') {
-        world.err(`cannot read ${options.script}: ${messageOf(text.failure)}`)
+        world.err(`cannot read ${options.cases}: ${messageOf(text.failure)}`)
         return 2
       }
-      const parsed = parseScript(text.success)
+      const parsed = parseCases(text.success)
       if (!parsed.ok) {
-        for (const r of parsed.refusals) world.err(`${options.script}:${r.line ?? 0}: ${r.reason}`)
+        for (const r of parsed.refusals) world.err(`${options.cases}:${r.line ?? 0}: ${r.reason}`)
         return 2
       }
 
@@ -431,7 +431,7 @@ export function verifyRun(
 
       const byModel = new Map<string, { calls: number; usd: number; unpriced: number }>()
       const latencies: number[] = []
-      const summary = yield* runScript(parsed.useCases, {
+      const summary = yield* runCases(parsed.useCases, {
         browser: browser.success,
         model: runtimeModel(runtime, where, runnableEnv({}), {
           runtime: lookRuntime,
@@ -448,7 +448,7 @@ export function verifyRun(
             byModel.set(r.model, m)
           }),
         stash: fsStash(realResults),
-        write: fsResultWriter(results.success, options.script),
+        write: fsResultWriter(results.success, options.cases),
         base,
         signal: abort.signal,
         runStamp: stamp,
