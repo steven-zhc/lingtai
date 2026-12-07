@@ -711,7 +711,12 @@ describe('seed merge', () => {
     const landed = (args: string[]): GitAnswer | undefined => (args[0] === 'merge-base' ? ok() : remote(args))
     const work = rig({
       list: ['seed.admins', 'seed-merge.admins'],
-      git: (args) => (args[0] === 'status' ? ok('UU e2e/seeds/admins/SEED.md\n') : landed(args)),
+      git: (args, where) =>
+        args[0] === 'status'
+          ? ok(where?.cwd === '/wt/seed-merge.admins' ? 'UU e2e/seeds/admins/SEED.md\n' : '')
+          : args[0] === 'rev-parse' && args[1] === '-q'
+            ? no(1)
+            : landed(args),
     })
     const removed: string[] = []
     const remove = work.session.remove
@@ -757,6 +762,42 @@ describe('seed merge', () => {
     await Effect.runPromise(seedMerge({ name: 'admins', project: null }, resolved.world, parts(resolved)))
     expect(kept).not.toContain('/wt/seed-merge.admins')
     expect(resolved.err.join('\n')).toContain('the resolved merge is kept at /wt/seed-merge.admins')
+  })
+
+  it('merges nothing while the seed’s worktree holds a commit origin does not have, and removes nothing', async () => {
+    const answers = (published: boolean) => (args: string[], where: GitWhere | undefined) =>
+      args[0] === 'status'
+        ? ok('')
+        : args[0] === 'rev-parse' && args[1] === '-q'
+          ? no(1)
+          : args[0] === 'merge-base' && where?.cwd === '/wt/seed.admins'
+            ? published
+              ? ok()
+              : no(1)
+            : remote(args)
+    // A correction committed after the push that failed: HEAD is not contained in the branch origin has.
+    const kept = rig({ list: ['seed.admins'], git: answers(false) })
+    const removed: string[] = []
+    kept.session.remove = (path) => Effect.sync(() => void removed.push(path))
+    expect(await Effect.runPromise(seedMerge({ name: 'admins', project: null }, kept.world, parts(kept)))).toBe(2)
+    expect(kept.err.join('\n')).toContain('/wt/seed.admins holds work that is not on origin')
+    expect(kept.gits.some((g) => g.args[0] === 'merge' || g.args[0] === 'push')).toBe(false)
+    expect(removed).toEqual([])
+    // The same worktree with nothing more than origin has is merged and removed as before.
+    const same = rig({ list: ['seed.admins'], git: answers(true) })
+    expect(await Effect.runPromise(seedMerge({ name: 'admins', project: null }, same.world, parts(same)))).toBe(0)
+  })
+
+  it('does not push a conflict resolution whose corrections were left uncommitted, and keeps the worktree', async () => {
+    const r = conflicted('studio0 seed1', false)
+    const base = r.session.git
+    r.session.git = (args, where) =>
+      args[0] === 'status' ? Effect.succeed(ok(' M e2e/seeds/admins/SEED.md\n')) : base(args, where)
+    const kept: string[] = []
+    r.session.remove = (path) => Effect.sync(() => void kept.push(path))
+    expect(await Effect.runPromise(seedMerge({ name: 'admins', project: null }, r.world, parts(r)))).toBe(1)
+    expect(r.gits.some((g) => g.args[0] === 'push')).toBe(false)
+    expect(kept).toEqual([])
   })
 
   it('prints what the conflict agent spent, on the way out whichever way that is', async () => {

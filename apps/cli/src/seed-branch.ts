@@ -288,14 +288,14 @@ const interruptible = (session: SeedSession): Effect.Effect<AbortController, nev
   })
 
 /**
- * What an earlier `seed merge` left at a merge worktree: nothing worth keeping (clean, no merge in progress and nothing on
- * it that the target does not have), or somebody's unfinished resolution.
+ * What a worktree holds that nothing else has: uncommitted changes, a merge in progress, or a commit that `within` (the ref
+ * or sha that is to have everything on it) does not contain. A worktree that holds none of that is worth nothing to keep.
  */
-const holdsWork = (session: SeedSession, path: string, ref: string): Effect.Effect<boolean, Error> =>
+const holdsWork = (session: SeedSession, path: string, within: string): Effect.Effect<boolean, Error> =>
   Effect.gen(function* () {
     const dirty = yield* session.git(['status', '--porcelain', '-uall'], { cwd: path })
     const midMerge = yield* session.git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: path })
-    const inTarget = yield* session.git(['merge-base', '--is-ancestor', 'HEAD', ref], { cwd: path })
+    const inTarget = yield* session.git(['merge-base', '--is-ancestor', 'HEAD', within], { cwd: path })
     return dirty.code !== 0 || dirty.stdout.trim() !== '' || midMerge.code === 0 || inTarget.code !== 0
   })
 
@@ -813,20 +813,26 @@ export function seedMerge(
       // happen.
       let inTarget = false as boolean
 
-      // Where somebody else landed the seed, the merge worktree goes only where it holds nothing (`holdsWork`): a resolution
-      // a person is finishing there is not removed because the seed is in the target by now. A merge this command made and
-      // pushed itself (`own`) is removed whole. Whether the worktree was kept is what it answers.
-      const cleanup = (own: boolean) =>
+      // Neither worktree goes while it holds work that is not published (`holdsWork`): the seed's, while it has a commit or a
+      // change that the pushed branch (`seedSha`) does not; the merge worktree, while it has a change or a merge in progress,
+      // and — where somebody else landed the seed — a commit the target does not have. A merge this command made and pushed
+      // itself (`own`) has nothing to be behind, so only its working tree is read. What was kept is what it answers.
+      const cleanup = (own: boolean, seedSha: string) =>
         Effect.gen(function* () {
-          const there = (yield* session.list(facts.worktreesDir)).includes(mergeWorktreeId(name))
-          const keepMerge = !own && there && (yield* holdsWork(session, mergePath, ref))
+          const present = yield* session.list(facts.worktreesDir)
+          const keepMerge =
+            present.includes(mergeWorktreeId(name)) && (yield* holdsWork(session, mergePath, own ? 'HEAD' : ref))
           if (keepMerge) {
-            world.err(`an earlier merge of ${branch} left work at ${mergePath}, and it was not removed`)
+            world.err(`the merge of ${branch} left work at ${mergePath}, and it was not removed`)
             world.err(`finish it there, or \`lingtai verify seed drop ${name}\` removes it`)
           } else yield* removeWorktree(session, mergePath)
-          yield* removeWorktree(session, seedPath)
+          const keepSeed = present.includes(worktreeId(name)) && (yield* holdsWork(session, seedPath, seedSha))
+          if (keepSeed) {
+            world.err(`the seed's worktree ${seedPath} holds work that is not on origin, and it was not removed`)
+            world.err(`\`lingtai verify seed drop ${name}\` removes it`)
+          } else yield* removeWorktree(session, seedPath)
           yield* session.git(['update-ref', '-d', `refs/heads/${branch}`], { write: true })
-          return keepMerge
+          return { keepMerge, keepSeed }
         })
       const merged = yield* Effect.gen(function* () {
         yield* claimAll(session, [worktreeId(name), mergeWorktreeId(name)])
@@ -834,6 +840,16 @@ export function seedMerge(
         const seedSha = yield* remoteSha(session, branch)
         if (seedSha === null) {
           world.err(`${branch} is not on origin — nothing to merge`)
+          return 2
+        }
+        // The seed's worktree may hold what origin does not: a correction whose push failed. Merging what origin has would
+        // land the older commit and then remove the correction, so nothing is merged while the worktree holds it.
+        if (
+          (yield* session.list(facts.worktreesDir)).includes(worktreeId(name)) &&
+          (yield* holdsWork(session, seedPath, seedSha))
+        ) {
+          world.err(`the seed's worktree ${seedPath} holds work that is not on origin — nothing was merged`)
+          world.err(`push it from there, or \`lingtai verify seed drop ${name}\` removes it with the branch`)
           return 2
         }
         // Where an earlier run landed the merge and stopped before the cleanup: straight to the cleanup.
@@ -855,8 +871,12 @@ export function seedMerge(
             ],
             { remote: true },
           )
-          const kept = yield* cleanup(false)
-          world.log(kept ? `removed ${branch} and the seed's worktree` : `removed ${branch} and its worktrees`)
+          const kept = yield* cleanup(false, seedSha)
+          world.log(
+            kept.keepMerge || kept.keepSeed
+              ? `removed ${branch} and what held nothing`
+              : `removed ${branch} and its worktrees`,
+          )
           return 0
         }
         if (landed.code !== 1) return yield* Effect.fail(failedWith('could not compare the branches', landed))
@@ -938,7 +958,9 @@ export function seedMerge(
             parents[0] === start &&
             parents[1] === seedSha &&
             inProgress.code !== 0
-          if (!resolved) {
+          // Whatever the agent left uncommitted is not in what is pushed, and the cleanup would discard it with the worktree.
+          const left = resolved ? yield* session.git(['status', '--porcelain', '-uall'], { cwd: mergePath }) : null
+          if (!resolved || left === null || left.code !== 0 || left.stdout.trim() !== '') {
             world.err('the conflict is not resolved. The merge is left unfinished; to finish it by hand:')
             world.err(`  git -C ${mergePath} status`)
             world.err(`  git -C ${mergePath} commit        (after resolving and adding the files)`)
@@ -980,7 +1002,7 @@ export function seedMerge(
           ['push', 'origin', '--delete', `--force-with-lease=refs/heads/${branch}:${seedSha}`, `refs/heads/${branch}`],
           { remote: true },
         )
-        yield* cleanup(true)
+        yield* cleanup(true, seedSha)
         world.log(`merged ${branch} into ${facts.target} and removed the branch and its worktrees`)
         return 0
       }).pipe(Effect.result)

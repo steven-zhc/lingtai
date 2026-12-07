@@ -138,7 +138,13 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
     const git: SeedSession['git'] = (args, where = {}) =>
       Effect.gen(function* () {
         const token = where.remote === true ? yield* tokenOf : undefined
-        const run = gitEffect(args, { cwd: where.cwd ?? mirror, ...(token === undefined ? {} : { token }) })
+        // Untrimmed: `status --porcelain` starts with a space for an unstaged change, and a path may begin with one, so the
+        // text is what git wrote and its callers trim what they mean to.
+        const run = gitEffect(args, {
+          cwd: where.cwd ?? mirror,
+          trimOutput: false,
+          ...(token === undefined ? {} : { token }),
+        })
         const held = where.write === true ? mirrorWrite(mirror, run) : run
         return yield* held.pipe(
           Effect.map((stdout): GitAnswer => ({ code: 0, stdout, stderr: '' })),
