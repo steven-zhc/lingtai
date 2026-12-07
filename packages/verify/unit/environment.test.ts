@@ -20,16 +20,21 @@ const fakeBind = (held: number[]) => {
 describe('takePorts', () => {
   it('gives two free names two different ports and holds none of them afterwards', async () => {
     const { bind, open } = fakeBind([])
-    const taken = await Effect.runPromise(takePorts({ a: 'free', b: 'free/tcp' }, bind, () => {}))
+    const { ports: taken, release } = await Effect.runPromise(takePorts({ a: 'free', b: 'free/tcp' }, bind, () => {}))
     expect(taken['a']!.port).not.toBe(taken['b']!.port)
     expect(taken['b']!.tcp).toBe(true)
+    // still held until the caller releases: nothing else can take them while setup runs
+    expect(open.size).toBe(2)
+    await Effect.runPromise(release)
     expect(open.size).toBe(0)
   })
 
   it('replaces a held number with a free port and says so', async () => {
     const { bind } = fakeBind([8080])
     const lines: string[] = []
-    const taken = await Effect.runPromise(takePorts({ web: 8080, db: '5432/tcp' }, bind, (l) => lines.push(l)))
+    const { ports: taken } = await Effect.runPromise(
+      takePorts({ web: 8080, db: '5432/tcp' }, bind, (l) => lines.push(l)),
+    )
     expect(taken['web']!.port).not.toBe(8080)
     expect(taken['db']).toEqual({ port: 5432, tcp: true })
     expect(lines).toHaveLength(1)
@@ -38,7 +43,7 @@ describe('takePorts', () => {
 
   it('moves a second wanted number off one an earlier name already holds', async () => {
     const { bind } = fakeBind([])
-    const taken = await Effect.runPromise(takePorts({ a: 8080, b: 8080 }, bind, () => {}))
+    const { ports: taken } = await Effect.runPromise(takePorts({ a: 8080, b: 8080 }, bind, () => {}))
     expect(taken['a']!.port).toBe(8080)
     expect(taken['b']!.port).not.toBe(8080)
   })

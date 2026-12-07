@@ -34,7 +34,7 @@ export const parsePortValue = (value: number | string): PortWant | string => {
   return `"${String(value)}" is neither \`free\` nor a port number from 1024 to 65535 (\`/tcp\` may follow either)`
 }
 
-const ANY = /\{(tmp|port|run|port:[^{}]*|run:[^{}]*)\}/g
+const ANY = /\{(tmp|port|port:[^{}]*|run:[^{}]*)\}/g
 
 /** One sentence for each retired, unknown or undeclared placeholder in a text; empty when the text is fine. */
 export const placeholderRefusals = (text: string, declaredPorts: ReadonlySet<string>): string[] => {
@@ -44,7 +44,6 @@ export const placeholderRefusals = (text: string, declaredPorts: ReadonlySet<str
     const body = m[1]!
     if (body === 'tmp') said.push('{tmp} is retired: write {run:dir}')
     else if (body === 'port') said.push('a bare {port} is retired: declare the port in `ports` and write {port:<name>}')
-    else if (body === 'run') said.push('{run} names nothing: the only run placeholder is {run:dir}')
     else if (body.startsWith('run:')) {
       if (body !== 'run:dir') said.push(`${whole} is not a placeholder: the only run placeholder is {run:dir}`)
     } else {

@@ -145,7 +145,9 @@ const bindOn = (port: number): Effect.Effect<Probe, Error> =>
     server.listen(port, '127.0.0.1', () => {
       const address = server.address()
       const bound = typeof address === 'object' && address !== null ? address.port : 0
-      resume(Effect.succeed({ port: bound, close: () => new Promise<void>((done) => server.close(() => done())) }))
+      let closed: Promise<void> | null = null
+      const close = (): Promise<void> => (closed ??= new Promise<void>((done) => server.close(() => done())))
+      resume(Effect.succeed({ port: bound, close }))
     })
     return Effect.sync(() => {
       server.close()
@@ -214,6 +216,20 @@ const holderOf = (port: number): string => {
   }
 }
 
+/** The pid of a listener on `port` that is not in group `pgid`, or null: none, or `lsof` or `ps` cannot say. */
+const strangerOn = (port: number, pgid: number): number | null => {
+  try {
+    const out = execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()
+    for (const pid of out === '' ? [] : out.split('\n').map(Number)) {
+      const group = Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim())
+      if (Number.isInteger(group) && group !== pgid) return pid
+    }
+  } catch {
+    // cannot say
+  }
+  return null
+}
+
 /**
  * The stop: `SIGTERM` to the group, up to five seconds, `SIGKILL`; then name any member still alive and say
  * whether each port can be bound again, which it cannot when something left the group (`setsid`).
@@ -237,13 +253,14 @@ const stopGroup = (pgid: number, ports: readonly number[], note: (line: string) 
  * The ports an environment declares, taken together: every probe stays bound until each name has its number, so two
  * names never get the same one (the system hands out distinct ports to sockets that are open at once), and a number
  * wanted later finds an earlier `free` probe holding it. A number that cannot be bound is replaced by a free port
- * and `note` says so; nothing is locked. Fails with the sentence of the first `ports` value that is not one.
+ * and `note` says so; nothing is locked. The probes stay bound until the returned `release` runs — the caller runs it
+ * only as `start` is about to be spawned, so that nothing else takes a number while `setup` runs. Fails with the sentence of the first `ports` value that is not one.
  */
 export const takePorts = (
   declared: Readonly<Record<string, number | string>>,
   bind: (port: number) => Effect.Effect<Probe, Error>,
   note: (line: string) => void,
-): Effect.Effect<Record<string, { port: number; tcp: boolean }>, Error> =>
+): Effect.Effect<{ ports: Record<string, { port: number; tcp: boolean }>; release: Effect.Effect<void> }, Error> =>
   Effect.gen(function* () {
     const probes: Probe[] = []
     const taken: Record<string, { port: number; tcp: boolean }> = {}
@@ -266,8 +283,7 @@ export const takePorts = (
         taken[name] = { port: probe.port, tcp: parsed.tcp }
       }
     }).pipe(Effect.onError(() => release))
-    yield* release
-    return taken
+    return { ports: taken, release }
   })
 
 /** Runs one command to its end in a group of its own; fails with the step and the tail of its output. */
@@ -384,12 +400,13 @@ export const startEnvironment = (
     const note = (line: string): void => options.log?.(line)
     const timeoutMs = durationMs(spec.timeout)
 
-    const taken = yield* takePorts(spec.ports ?? {}, bindOn, note).pipe(
+    const { ports: taken, release: releasePorts } = yield* takePorts(spec.ports ?? {}, bindOn, note).pipe(
       Effect.mapError(
         (e) =>
           new EnvironmentFailed({ step: 'port', message: `no free port: ${e.message}`, tail: '', interrupted: false }),
       ),
     )
+    yield* Effect.addFinalizer(() => releasePorts)
     const tmp = yield* Effect.acquireRelease(
       Effect.sync(() => mkdtempSync(join(tmpdir(), 'lingtai-env-'))),
       (dir) =>
@@ -454,6 +471,8 @@ export const startEnvironment = (
           interrupted: false,
         }),
     })
+    // Held until here, through `setup`: a probe released earlier is a number another run can take while this one builds.
+    yield* releasePorts
     const child: ChildProcess = yield* Effect.acquireRelease(
       Effect.sync(() => {
         const c = spawn('sh', ['-c', expand(spec.start, vars)], {
@@ -523,16 +542,30 @@ export const startEnvironment = (
       }
       if (exit !== null)
         return yield* Effect.fail(exitFailure(exit as { code: number | null; error?: string }, 'before ready answered'))
-      for (const url of waiting) {
-        const answered = yield* Effect.tryPromise({
-          try: () => fetch(url, { signal: AbortSignal.timeout(2_000), redirect: 'manual' }),
-          catch: (e) => e,
-        }).pipe(
-          Effect.map(() => true),
-          Effect.catch(() => Effect.succeed(false)),
-        )
-        if (answered) waiting.delete(url)
-      }
+      // Every pending URL is asked at once, each for no longer than the time left, so the one deadline holds
+      // however many there are, and an abort is seen within the round.
+      const left = Math.max(1, Math.min(2_000, deadline - Date.now()))
+      const answers = yield* Effect.forEach(
+        [...waiting],
+        (url) =>
+          Effect.tryPromise({
+            try: () =>
+              fetch(url, {
+                signal:
+                  options.signal === undefined
+                    ? AbortSignal.timeout(left)
+                    : AbortSignal.any([AbortSignal.timeout(left), options.signal]),
+                redirect: 'manual',
+              }),
+            catch: (e) => e,
+          }).pipe(
+            Effect.map(() => true),
+            Effect.catch(() => Effect.succeed(false)),
+            Effect.map((answered) => [url, answered] as const),
+          ),
+        { concurrency: 'unbounded' },
+      )
+      for (const [url, answered] of answers) if (answered) waiting.delete(url)
       if (waiting.size === 0) {
         // An answer is only the application's if `start` is still running once it has had a moment to lose a
         // port race (EADDRINUSE): whoever answered may be another process, so exit during or just after the
@@ -540,6 +573,22 @@ export const startEnvironment = (
         yield* Effect.sleep(300)
         if (exit !== null)
           return yield* Effect.fail(exitFailure(exit as { code: number | null; error?: string }, 'as ready answered'))
+        // The answer is this start's only if whatever listens on a declared port a `ready` URL names is in its group:
+        // between the probes' release and `start`'s bind another run may have taken the number.
+        for (const url of readies) {
+          const named = Number(new URL(url).port)
+          const mine = Object.values(vars.ports).includes(named)
+          const stranger = mine && pgid !== undefined ? strangerOn(named, pgid) : null
+          if (stranger !== null)
+            return yield* Effect.fail(
+              new EnvironmentFailed({
+                step: 'ready',
+                message: `${url} was answered by another process (pid ${stranger}), not by start: port ${named} was taken by it`,
+                tail: startTail.tail(),
+                interrupted: false,
+              }),
+            )
+        }
         break
       }
       if (Date.now() >= deadline) {

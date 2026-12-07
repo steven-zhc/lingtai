@@ -32,6 +32,9 @@ describe('placeholderRefusals', () => {
   it('accepts the two placeholders and other braces', () => {
     expect(placeholderRefusals('{run:dir} {port:web} {x} ${HOME}', declared)).toEqual([])
   })
+  it('leaves a shell variable named run alone', () => {
+    expect(placeholderRefusals('run=server.js; node "${run}" {run}', declared)).toEqual([])
+  })
   it('refuses {tmp}, a bare {port}, {run:other} and an undeclared port', () => {
     const said = placeholderRefusals('{tmp} {port} {run:x} {port:api}', declared)
     expect(said).toHaveLength(4)
