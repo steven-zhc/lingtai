@@ -819,6 +819,8 @@ export interface FakeTree {
    * `from` — the paths, or `'fail'` for a list git cannot produce; `undefined` falls through to `src/fix.ts`.
    */
   changed?: (from: string) => string[] | 'fail' | undefined
+  /** Opt-in (#1712): every git call's full argv is pushed here. */
+  gitArgs?: string[][]
 }
 
 export function fakePorts(
@@ -854,6 +856,7 @@ export function fakePorts(
           const refuse = (detail: string, exitCode = 1) =>
             Effect.fail(new RepoFailed({ operation: `git ${args[0]}`, detail, command: args, exitCode }))
           const inTree = tree.inTree
+          tree.gitArgs?.push([...args])
           // The refspecs too, for a push and only for a push: *which refs* is
           // the whole of what the restart path needs from it, since the branch
           // the next attempt is told to fetch and the branch this arm keeps

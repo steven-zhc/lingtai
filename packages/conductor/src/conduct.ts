@@ -62,6 +62,7 @@ import {
   waitWords,
   prName,
   DIFF_FLAGS,
+  diffPathspec,
   declinedReasonIn,
 } from '@lingtai/domain'
 import {
@@ -2593,6 +2594,17 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       const gitAskedMirror = (args: string[]) => mirrorWrite(mirrorPathFor(project, home), gitAskedEffect(args))
 
       /**
+       * The path the reviewer's diff leaves out (#1712): the acceptance script the attempt began under
+       * (`attemptVerifyOf`, never today's recipe). No block, an unreadable one, or a path that escapes
+       * leaves nothing out, so the review reads the whole diff, as it did before.
+       */
+      const reviewExclusion: Effect.Effect<string | undefined> = Effect.map(attemptVerifyOf, (verify) => {
+        if (verify === null || verify === 'unreadable') return undefined
+        const where = thePathForThisTicket(verify.cases, String(options.issue))
+        return 'escapes' in where ? undefined : where.path
+      })
+
+      /**
        * `git diff <DIFF_FLAGS> from...HEAD`, the one spelling the reviewer, the
        * fixer and the prompt resolver share (#927). Both ends are resolved to full
        * shas **first** and the diff is run between those two, so the text and a
@@ -2600,7 +2612,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * cannot be resolved the diff still runs as it always did and carries no shas,
        * so its prompt writes it out.
        */
-      const diffBetween = (from: string): Effect.Effect<DiffRead> => {
+      const diffBetween = (from: string, exclude?: string): Effect.Effect<DiffRead> => {
+        const tail = diffPathspec(exclude)
+        const left = exclude === undefined ? {} : { excluded: exclude }
         const shaOf = (rev: string): Effect.Effect<string | null> =>
           Effect.map(gitAskedEffect(['rev-parse', '--verify', '--quiet', `${rev}^{commit}`]), (got) =>
             Result.isFailure(got) ? null : got.success.trim() || null,
@@ -2608,11 +2622,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         return Effect.gen(function* () {
           const [a, b] = yield* Effect.all([shaOf(from), shaOf('HEAD')], { concurrency: 2 })
           if (a !== null && b !== null) {
-            const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${a}...${b}`])
-            return { text, from: a, to: b }
+            const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${a}...${b}`, ...tail])
+            return { text, from: a, to: b, ...left }
           }
-          const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${from}...HEAD`])
-          return { text, from: null, to: null }
+          const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${from}...HEAD`, ...tail])
+          return { text, from: null, to: null, ...left }
         })
       }
 
@@ -2622,7 +2636,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * loose objects and moves no ref, so it needs no mirror lock. Two dots, since a
        * tree has no merge base. Any failure is a defect the review reads as a full review.
        */
-      const diffSinceMerge = (reviewed: string, base: string): Effect.Effect<DiffRead> =>
+      const diffSinceMerge = (reviewed: string, base: string, exclude?: string): Effect.Effect<DiffRead> =>
         Effect.gen(function* () {
           const version = yield* Effect.orDie(gitHere(['--version']))
           const m = /git version (\d+)\.(\d+)/.exec(version)
@@ -2638,8 +2652,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const tree = out.split('\n')[0]?.trim() ?? ''
           if (!/^[0-9a-f]{40,64}$/.test(tree)) return yield* Effect.die(new Error('git merge-tree returned no tree'))
           const head = (yield* gitOrDieEffect(['rev-parse', '--verify', 'HEAD^{commit}'])).trim()
-          const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, tree, head])
-          return { text, from: reviewed, to: head }
+          const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, tree, head, ...diffPathspec(exclude)])
+          return { text, from: reviewed, to: head, ...(exclude === undefined ? {} : { excluded: exclude }) }
         })
 
       /**
@@ -4899,10 +4913,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           runtime: options.runtime,
           issue,
           diff: (from?: string) =>
-            (from === undefined ? changeStart() : Effect.succeed(from)).pipe(
-              Effect.flatMap((start) => diffBetween(start)),
+            Effect.all([from === undefined ? changeStart() : Effect.succeed(from), reviewExclusion]).pipe(
+              Effect.flatMap(([start, exclude]) => diffBetween(start, exclude)),
             ),
-          diffSinceMerge: (reviewed: string, base: string) => diffSinceMerge(reviewed, base),
+          diffSinceMerge: (reviewed: string, base: string) =>
+            Effect.flatMap(reviewExclusion, (exclude) => diffSinceMerge(reviewed, base, exclude)),
           // `landedOnBaseRead`: a read that cannot be made is text, not a dead review.
           landed: landedOnBaseRead,
           restore: restoreReview,

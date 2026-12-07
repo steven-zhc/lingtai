@@ -115,4 +115,22 @@ describe('resolvePromptRefs (#927)', () => {
     })
     expect(thrown).toEqual([{ unresolved: 'spawn failed' }])
   })
+
+  it('re-reads a diff that left a path out with the same pathspec, and one that did not as before (#1712)', async () => {
+    const { entries, ports, calls } = await fixture()
+    const diffEntry = entries[1]!
+    const out = { ...diffEntry, ref: { _tag: 'Diff' as const, from: FROM, to: TO, exclude: 'e2e/tickets/[1].md' } }
+    await resolvePromptRefs([out], ports)
+    expect(calls.find((call) => call.args[0] === 'diff')!.args).toEqual([
+      'diff',
+      ...DIFF_FLAGS,
+      `${FROM}...${TO}`,
+      '--',
+      '.',
+      ':(exclude,literal)e2e/tickets/[1].md',
+    ])
+    calls.length = 0
+    await resolvePromptRefs([diffEntry], ports)
+    expect(calls.find((call) => call.args[0] === 'diff')!.args).toEqual(['diff', ...DIFF_FLAGS, `${FROM}...${TO}`])
+  })
 })
