@@ -285,6 +285,29 @@ export function verifySeed(
         byModel.set(model, m)
       }
 
+      // Ctrl+C: a listener of our own aborts, and the scope below stops the environment. Installed before the
+      // chooser is asked and before the environment starts: before that Ctrl+C takes Node's default and a detached
+      // group outlives it.
+      const abort = parts.abort ?? new AbortController()
+      if (parts.abort === undefined) {
+        const onSignal = (): void => abort.abort()
+        const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            for (const s of signals) process.on(s, onSignal)
+          }),
+          () =>
+            Effect.sync(() => {
+              for (const s of signals) process.off(s, onSignal)
+            }),
+        )
+      }
+      // The last lines of every exit after a model call was made: what was spent is printed whatever the outcome.
+      const spent = (code: number): number => {
+        world.log(spendLine(byModel, latencies))
+        return code
+      }
+
       // Chosen before anything is started: none fitting starts nothing.
       let seedName: string
       if (options.name !== null) {
@@ -313,31 +336,35 @@ export function verifySeed(
           prompt: chooserPrompt(options.sentence, seeds),
           schema: CHOOSER_SCHEMA,
           model: facts.seedModel,
-          signal: new AbortController().signal,
+          signal: abort.signal,
           callId: `verify:${stampOf()}:choose`,
         })
         tally(facts.seedModel, asked.costUsd, Date.now() - t0)
+        if (abort.signal.aborted) {
+          world.log('interrupted')
+          return spent(130)
+        }
         const down = unavailableOf(asked, undefined)
         if (down !== null) {
           world.err(`the model did not answer: ${down}`)
-          return 2
+          return spent(2)
         }
         const choice = asChoice(asked.answer)
         if (choice === null) {
           world.err(
             `the seed model's answer was not a choice${asked.failure === null ? '' : `: ${asked.failure}`}; nothing was started`,
           )
-          return 2
+          return spent(2)
         }
         if (!choice.fits) {
           world.err(`no seed fits: ${choice.reason}`)
           for (const line of seedList(seeds, refused)) world.err(line)
-          return 2
+          return spent(2)
         }
         if (!seeds.some((s) => s.name === choice.name)) {
           world.err(`the seed model chose "${choice.name}", which is not one of the seeds: ${choice.reason}`)
           for (const line of seedList(seeds, refused)) world.err(line)
-          return 2
+          return spent(2)
         }
         seedName = choice.name
         world.log(`seed: ${seedName} — ${choice.reason}`)
@@ -349,23 +376,10 @@ export function verifySeed(
           : yield* parts.workDir
       world.log(`logs: ${work}`)
       const results = yield* prepareResultsDir(work)
+      // `realpath` once: the reader authorizes the real directory, and a stash under the symlinked path (macOS's
+      // temp directory) is refused as outside it.
+      const realResults = yield* Effect.tryPromise({ try: () => realpath(results), catch: (e) => e })
 
-      // Ctrl+C: a listener of our own aborts, and the scope below stops the environment. Installed before the
-      // environment starts: before that Ctrl+C takes Node's default and a detached group outlives it.
-      const abort = parts.abort ?? new AbortController()
-      if (parts.abort === undefined) {
-        const onSignal = (): void => abort.abort()
-        const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
-        yield* Effect.acquireRelease(
-          Effect.sync(() => {
-            for (const s of signals) process.on(s, onSignal)
-          }),
-          () =>
-            Effect.sync(() => {
-              for (const s of signals) process.off(s, onSignal)
-            }),
-        )
-      }
       // Why the run stopped, when it was not Ctrl+C.
       let died: EnvironmentFailed | null = null
       let unavailable: string | null = null
@@ -489,7 +503,7 @@ export function verifySeed(
                     else tally(r.model, r.costUsd, r.ms)
                   }),
                 seed,
-                stash: fsStash(results),
+                stash: fsStash(realResults),
                 write: fsResultWriter(results, 'verify seed'),
                 base: environment.base,
                 signal: abort.signal,
@@ -558,7 +572,8 @@ export function verifySeed(
           )
           world.log(`seeds.log: ${join(work, 'seeds.log')}`)
           world.log(`open: ${environment.base}`)
-          if (took) {
+          // Whether or not the seed took: the cookies it wrote are the state being looked at.
+          {
             const jar = yield* Effect.tryPromise({
               try: () => readFile(join(environment.dir, 'cookies.txt'), 'utf8'),
               catch: (e) => e,

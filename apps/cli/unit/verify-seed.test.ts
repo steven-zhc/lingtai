@@ -2,7 +2,7 @@
  * `lingtai verify seed` (#1704) over a fake recipe, environment, browser, runner and model: what it chooses, what it
  * starts, when it holds, and that the environment is released before the exit code is handed back.
  */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -158,6 +158,28 @@ describe('which seed', () => {
     expect(t.seen.err.join('\n')).toContain('no seed fits: nothing makes refunds')
     expect(t.seen.err.join('\n')).toContain('empty-cart — a signed-in user with an empty cart')
     expect(t.seen.err.join('\n')).toContain('refused')
+    // The chooser call was paid for, so the spend is printed though nothing was started.
+    expect(t.seen.out.at(-1)).toMatch(/^1 seed-model call \$0\.0100/)
+  })
+
+  it('the chooser is given the command own signal, and an interrupt during it exits 130 with the spend', async () => {
+    const t = setup(null)
+    let given: AbortSignal | undefined
+    t.parts = {
+      ...t.parts,
+      chooser: Effect.succeed({
+        ask: (q) =>
+          Effect.sync(() => {
+            given = q.signal
+            t.abort.abort()
+            return answerOf(null)
+          }),
+      } satisfies Model),
+    }
+    expect(await Effect.runPromise(verifySeed(options(), t.world, t.parts))).toBe(130)
+    expect(given).toBe(t.abort.signal)
+    expect(t.seen.started).toBe(0)
+    expect(t.seen.out.at(-1)).toMatch(/model call/)
   })
 
   it('a name the model made up is a refusal, and starts nothing', async () => {
@@ -205,6 +227,44 @@ describe('what happens after the seed', () => {
     expect(code).toBe(1)
     expect(t.seen.events).toEqual(['started', 'run', 'held', 'stopped'])
     expect(t.seen.out.join('\n')).toContain('did not take: the cart is not empty')
+  })
+
+  it('a seed that wrote cookies and did not take still prints how to open a browser with them', async () => {
+    const t = setup({ fits: true, name: 'empty-cart', reason: 'r' }, {}, (_d, abort) =>
+      Effect.promise(async () => {
+        await mkdir(join(work, 'run-dir'), { recursive: true })
+        await writeFile(join(work, 'run-dir', 'cookies.txt'), '127.0.0.1\tFALSE\t/\tFALSE\t0\tsid\tabc\n')
+        setTimeout(() => abort.abort(), 10)
+        return summary('failed', 'taken-if failed')
+      }),
+    )
+    expect(await Effect.runPromise(verifySeed(options(), t.world, t.parts))).toBe(1)
+    expect(t.seen.out.join('\n')).toContain('playwright open --load-storage')
+  })
+
+  it('the stash writes under the real path of the results directory, not a symlinked one', async () => {
+    const link = `${work}-link`
+    await symlink(work, link)
+    let stashedAt = ''
+    const t = setup(
+      { fits: true, name: 'empty-cart', reason: 'r' },
+      { workDir: Effect.succeed(join(link, 'logs')) },
+      (deps, abort) =>
+        deps.stash(new Uint8Array([1]), 'png').pipe(
+          Effect.orDie,
+          Effect.map((r) => {
+            stashedAt = r.path
+            abort.abort()
+            return summary('passed', null)
+          }),
+        ),
+    )
+    try {
+      await Effect.runPromise(verifySeed(options(), t.world, t.parts))
+    } finally {
+      await rm(link, { force: true })
+    }
+    expect(stashedAt.startsWith(`${await realpath(work)}/logs/`)).toBe(true)
   })
 
   it('a model outage during the seed stops without holding, and exits 2', async () => {

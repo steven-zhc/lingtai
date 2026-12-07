@@ -404,7 +404,8 @@ lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
                     start, waits for ready, runs the cases, and stops the
                     process group on every exit: red, a crash and Ctrl+C. A
                     SIGKILL of this command cannot be covered. One of --base
-                    and --env; `given:` lines run seeds from verify.seeds
+                    and --env. A `given:` line is broken here (no seed
+                    declared); `lingtai verify seed` is what runs a seed
   --project <p>     which project --env reads the recipe of (default: the
                     only one registered)
   --keep            keep the environment's {run:dir} and print where it is
