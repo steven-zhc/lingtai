@@ -110,7 +110,7 @@ supplies it as **seeds** (§12).
      environment holds only one-off values, never a real secret. The processes
      see `PATH HOME TMPDIR LANG USER LOGNAME` and the declared `env`.
    - **An environment failure** is `setup` failing, a restart failing, `start` exiting,
-     a `ready` not answering, a fixed port held, or the cases not parsing. It goes
+     a `ready` not answering, or the cases not parsing. It goes
      to a person and buys no fix round (0108 §18).
 
 7. **In the attempt.**

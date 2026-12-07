@@ -649,6 +649,7 @@ export interface Runners {
   uninstall: (request: UninstallRequest) => Effect.Effect<number, unknown>
   verify: (options: VerifyOptions) => Effect.Effect<number, unknown>
   verifySeed: (options: VerifySeedOptions) => Effect.Effect<number, unknown>
+  verifyInit: (options: { project: string | null; name: string }) => Effect.Effect<number, unknown>
   seedNew: (options: SeedNewOptions) => Effect.Effect<number, unknown>
   seedMerge: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
   seedDrop: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
@@ -664,6 +665,11 @@ const liveRunners: Runners = {
     Effect.gen(function* () {
       const { verifySeed } = yield* lift(() => import('./verify-seed.ts'))
       return yield* verifySeed(options)
+    }),
+  verifyInit: (options) =>
+    Effect.gen(function* () {
+      const { verifyInit } = yield* lift(() => import('./verify-init.ts'))
+      return yield* verifyInit(options)
     }),
   seedNew: (options) =>
     Effect.gen(function* () {
@@ -1679,6 +1685,21 @@ const verifySeedCommand = Command.make(
   Command.withSubcommands([seedNewCommand, seedMergeCommand, seedDropCommand]),
 )
 
+const verifyInitCommand = Command.make(
+  'init',
+  {
+    name: Flag.String('name').pipe(Flag.withDefault('web')),
+    project: Flag.String('project').pipe(Flag.optional),
+    noColor,
+  },
+  (args) =>
+    daemonHandler(args, () =>
+      runners.verifyInit({ name: args.name, project: args.project._tag === 'Some' ? args.project.value : null }),
+    ),
+).pipe(
+  Command.withDescription('draft verify.environments from the project, start it until ready, and write it on your yes'),
+)
+
 const verifyCommand = Command.make('verify', {}, () =>
   Effect.suspend(() => {
     console.error(commandHelp('verify'))
@@ -1686,7 +1707,7 @@ const verifyCommand = Command.make('verify', {}, () =>
   }),
 ).pipe(
   Command.withDescription(definitionOf('verify').task),
-  Command.withSubcommands([verifyRunCommand, verifySeedCommand]),
+  Command.withSubcommands([verifyRunCommand, verifySeedCommand, verifyInitCommand]),
 )
 
 export const root = Command.make('lingtai').pipe(
