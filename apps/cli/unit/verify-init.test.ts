@@ -4,6 +4,7 @@
  * what is printed, what is asked, and what is written and in what order.
  */
 import { RECIPE_PATH, resolveRecipe, verifyOf } from '@lingtai/recipe'
+import { parseSeedMd } from '@lingtai/verify'
 import { EnvironmentFailed } from '@lingtai/verify/environment'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -15,6 +16,7 @@ import {
   MAX_TRIES,
   SKILL_AT,
   declares,
+  draftPrompt,
   parseDraft,
   parseSeed,
   verifyInit,
@@ -326,5 +328,65 @@ describe('what the agent answered', () => {
     expect(parseSeed({ name: 'a', files: [{ path: '/x', text: '' }] })).toHaveProperty('refused')
     expect(parseSeed({ name: 'a', files: [{ path: 'notes.md', text: '' }] })).toEqual({ refused: 'no SEED.md' })
     expect(withNote(SEED.files, 'it did not take')[0]!.text).toMatch(/> Note: .* did not take/)
+  })
+
+  it('a note keeps the seed’s own taken-if the last line, so the check still holds', () => {
+    const text = '---\nname: empty\ndescription: nothing\n---\nrun it\n\ntaken-if: curl -f http://x/\n'
+    const noted = withNote([{ path: 'SEED.md', text }], 'it did not take')[0]!.text
+    expect(noted).toContain('> Note:')
+    expect(parseSeedMd('/s/empty', noted)).toMatchObject({ taken: { kind: 'if', command: 'curl -f http://x/' } })
+    const when = withNote(
+      [{ path: 'SEED.md', text: text.replace('taken-if: curl -f http://x/', 'taken-when: a page') }],
+      'x',
+    )
+    expect(parseSeedMd('/s/empty', when[0]!.text)).toMatchObject({ taken: { kind: 'when' } })
+  })
+
+  it('two entries for one file are refused, aliases and case included', () => {
+    const f = (path: string) => ({ path, text: 'x' })
+    for (const alias of ['SEED.md', './SEED.md', 'seed.md']) {
+      expect(parseSeed({ name: 'a', files: [f('SEED.md'), f(alias)] })).toHaveProperty('refused')
+    }
+  })
+})
+
+describe('the drafting brief', () => {
+  it('allows LINGTAI_ names with isolated values and forbids only forwarding the conductor’s', () => {
+    const prompt = draftPrompt('web', 'SURVEY', null)
+    expect(prompt).not.toContain('no name that begins LINGTAI_')
+    expect(prompt).toContain('LINGTAI_HOME')
+  })
+})
+
+describe('Ctrl+C', () => {
+  it('during a try stops it, hands the start the signal, and writes nothing', async () => {
+    const h = harness()
+    const abort = new AbortController()
+    let signal: AbortSignal | undefined
+    const w = h.w
+    const parts = {
+      refusal: () => null,
+      facts: () => Effect.succeed(FACTS),
+      survey: () => Effect.succeed('S'),
+      skillText: Effect.succeed('K'),
+      agent: () => Effect.succeed(answer(DRAFT)),
+      startEnvironment: ((_spec: unknown, o: { signal?: AbortSignal }) =>
+        Effect.sync(() => {
+          signal = o.signal
+          abort.abort()
+          return Effect.fail(failed('ready', 'killed'))
+        }).pipe(Effect.flatten)) as unknown as InitParts['startEnvironment'],
+      abort,
+    } as unknown as InitParts
+    const code = await Effect.runPromise(
+      verifyInit(
+        { project: null, name: 'web' },
+        { log: (l) => void w.out.push(l), err: (l) => void w.err.push(l) },
+        parts,
+      ),
+    )
+    expect(code).toBe(130)
+    expect(signal).toBe(abort.signal)
+    expect(w.files.size).toBe(1)
   })
 })

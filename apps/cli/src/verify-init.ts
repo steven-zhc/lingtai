@@ -120,6 +120,8 @@ export interface InitParts {
   readonly create: (path: string, text: string) => Effect.Effect<boolean, unknown>
   readonly changeRecipe: (project: string, input: { text: string; expected: string }) => Effect.Effect<Changed, unknown>
   readonly now: () => string
+  /** A signal of the caller's own, in place of Ctrl+C: a test aborts it. */
+  readonly abort?: AbortController
 }
 
 // --- the briefs ----------------------------------------------------------------------------------------------
@@ -178,7 +180,7 @@ export const draftPrompt = (name: string, survey: string, last: { step: string; 
       'The fields: workdir, env, ports, setup, start, ready, open, timeout, and reset / clean only when the project has an obvious way',
       '(prisma migrate reset; dropping a database setup created). `reset` returns the data to what setup left without restarting start; `clean` runs when the environment stops.',
       'Ports are `free` unless the project fixes one; name them and refer to them as {port:<name>} in env, start and ready. {run:dir} is a directory of this run alone: put databases and files there.',
-      'env holds one-off values only: never a secret, and no name that begins LINGTAI_.',
+      "env holds one-off values only, never a secret and never a value copied from the conductor's own environment. A name that begins LINGTAI_ is allowed, with an isolated value of its own such as {run:dir}/home: if the project's own scripts need LINGTAI_HOME (or another LINGTAI_ name) to run, set it.",
     ].join('\n'),
     survey,
     last === null ? '' : failureOf(last),
@@ -228,8 +230,18 @@ export const parseSeed = (raw: unknown): { name: string; files: SeedFile[] } | {
       return { refused: 'a file was not a path and text' }
     }
     const path = file['path']
-    if (path === '' || isAbsolute(path) || path.includes('\\') || path.split('/').some((s) => s === '..' || s === '')) {
+    if (
+      path === '' ||
+      isAbsolute(path) ||
+      path.includes('\\') ||
+      path.split('/').some((s) => s === '..' || s === '.' || s === '')
+    ) {
       return { refused: `"${path}" is not a path inside the seed directory` }
+    }
+    // Staging overwrites and publication refuses an existing file: two entries for one file would test one body and
+    // publish the other. Compared lower-cased, as a case-insensitive filesystem would see them.
+    if (files.some((g) => g.path.toLowerCase() === path.toLowerCase())) {
+      return { refused: `"${path}" is listed twice` }
     }
     files.push({ path, text: file['text'] })
   }
@@ -240,14 +252,18 @@ export const parseSeed = (raw: unknown): { name: string; files: SeedFile[] } | {
 
 /** The note a seed that did not take carries, written into its `SEED.md` at creation and never edited in later. */
 export const withNote = (files: readonly SeedFile[], why: string): SeedFile[] =>
-  files.map((f) =>
-    f.path === 'SEED.md'
-      ? {
-          ...f,
-          text: `${f.text.replace(/\n*$/, '\n')}\n> Note: \`lingtai verify init\` tried this seed and ${why}. Check it before relying on it.\n`,
-        }
-      : f,
-  )
+  files.map((f) => {
+    if (f.path !== 'SEED.md') return f
+    const note = `> Note: \`lingtai verify init\` tried this seed and ${why}. Check it before relying on it.`
+    const lines = f.text.split('\n')
+    // `taken-if:` / `taken-when:` count only as the last nonempty line, so the note goes above it, never after.
+    const at = lines.findLastIndex((l) => l.trim() !== '')
+    if (at >= 0 && lines[at]!.trim().startsWith('taken-')) {
+      const before = lines.slice(0, at).join('\n').replace(/\n*$/, '\n')
+      return { ...f, text: `${before}\n${note}\n\n${lines.slice(at).join('\n').replace(/\n*$/, '\n')}` }
+    }
+    return { ...f, text: `${f.text.replace(/\n*$/, '\n')}\n${note}\n` }
+  })
 
 /** Whether the recipe text already declares `verify.environments.<name>`; null when it cannot be read as YAML. */
 export const declares = (text: string, name: string): boolean | null => {
@@ -278,220 +294,249 @@ export function verifyInit(
   world: InitWorld = liveWorld,
   parts: InitParts = realInitParts,
 ): Effect.Effect<number, unknown> {
-  return Effect.gen(function* () {
-    // Before any money is spent: nobody to ask means nothing to draft for.
-    const cannotAsk = parts.refusal()
-    if (cannotAsk !== null) {
-      world.err(cannotAsk)
-      return 2
-    }
-    const facts = yield* parts.facts(options.project)
-    if (typeof facts === 'string') {
-      world.err(facts)
-      return 2
-    }
-    const name = options.name
+  return Effect.scoped(
+    Effect.gen(function* () {
+      // Before any money is spent: nobody to ask means nothing to draft for.
+      const cannotAsk = parts.refusal()
+      if (cannotAsk !== null) {
+        world.err(cannotAsk)
+        return 2
+      }
+      const facts = yield* parts.facts(options.project)
+      if (typeof facts === 'string') {
+        world.err(facts)
+        return 2
+      }
+      const name = options.name
 
-    const byModel: Spend = new Map()
-    const latencies: number[] = []
-    const tally = (model: string, costUsd: number | null, ms: number): void => {
-      const m = byModel.get(model) ?? { calls: 0, usd: 0, unpriced: 0 }
-      m.calls += 1
-      latencies.push(ms)
-      if (costUsd === null) m.unpriced += 1
-      else m.usd += costUsd
-      byModel.set(model, m)
-    }
-    const spent = (code: number): number => {
-      world.log(spendLine(byModel, latencies))
-      return code
-    }
-    const ask = (request: AgentAsk): Effect.Effect<AgentAnswer, unknown> =>
-      Effect.gen(function* () {
-        const t0 = Date.now()
-        const answered = yield* parts.agent(request)
-        tally('agent', answered.costUsd, Date.now() - t0)
-        return answered
-      })
+      const byModel: Spend = new Map()
+      const latencies: number[] = []
+      const tally = (model: string, costUsd: number | null, ms: number): void => {
+        const m = byModel.get(model) ?? { calls: 0, usd: 0, unpriced: 0 }
+        m.calls += 1
+        latencies.push(ms)
+        if (costUsd === null) m.unpriced += 1
+        else m.usd += costUsd
+        byModel.set(model, m)
+      }
+      const spent = (code: number): number => {
+        world.log(spendLine(byModel, latencies))
+        return code
+      }
+      const ask = (request: AgentAsk): Effect.Effect<AgentAnswer, unknown> =>
+        Effect.gen(function* () {
+          const t0 = Date.now()
+          const answered = yield* parts.agent(request)
+          tally('agent', answered.costUsd, Date.now() - t0)
+          return answered
+        })
 
-    const survey = yield* parts.survey(facts.root)
-    const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+      // Ctrl+C: `entry.ts` runs without Effect's own SIGINT interruption, so Node would end the process and leave a
+      // detached server and its run directory behind. A listener of our own aborts; the start's signal stops its group
+      // and the scope closes it. Installed before the first environment is started, as `verifySeed` does.
+      const abort = parts.abort ?? new AbortController()
+      if (parts.abort === undefined) {
+        const onSignal = (): void => abort.abort()
+        const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            for (const s of signals) process.on(s, onSignal)
+          }),
+          () =>
+            Effect.sync(() => {
+              for (const s of signals) process.off(s, onSignal)
+            }),
+        )
+      }
+      const interrupted = (): number => {
+        world.log('interrupted; nothing was written')
+        return spent(130)
+      }
 
-    // --- the draft, tried until it starts -------------------------------------------------------------------
-    let last: { step: string; tail: string } | null = null
-    let lastDraft: unknown = null
-    let tried: Tried | null = null
-    for (let attempt = 1; attempt <= MAX_TRIES && tried === null; attempt++) {
-      world.log(`draft ${attempt} of ${MAX_TRIES}`)
-      const answered: AgentAnswer = yield* ask({
-        runId: `init-${stamp}-draft${attempt}`,
-        prompt: draftPrompt(name, survey, last),
-        schema: DRAFT_SCHEMA,
+      const survey = yield* parts.survey(facts.root)
+      const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
+      // --- the draft, tried until it starts -------------------------------------------------------------------
+      let last: { step: string; tail: string } | null = null
+      let lastDraft: unknown = null
+      let tried: Tried | null = null
+      for (let attempt = 1; attempt <= MAX_TRIES && tried === null; attempt++) {
+        world.log(`draft ${attempt} of ${MAX_TRIES}`)
+        const answered: AgentAnswer = yield* ask({
+          runId: `init-${stamp}-draft${attempt}`,
+          prompt: draftPrompt(name, survey, last),
+          schema: DRAFT_SCHEMA,
+          root: facts.root,
+          limits: facts.limits,
+        })
+        if (abort.signal.aborted) return interrupted()
+        if (answered.answer === null) {
+          last = {
+            step: 'draft',
+            tail: `the agent gave no draft${answered.failure === null ? '' : `: ${answered.failure}`}`,
+          }
+          world.err(last.tail)
+          continue
+        }
+        lastDraft = answered.answer
+        const parsed = parseDraft(name, answered.answer)
+        if ('refused' in parsed) {
+          // A draft the recipe would refuse is a failed try that started nothing.
+          last = { step: 'recipe', tail: parsed.refused.join('\n') }
+          world.err(`the recipe would refuse this draft:\n${last.tail}`)
+          continue
+        }
+        lastDraft = parsed.draft
+        const { draft } = parsed
+        // Its own scope: whatever the try started is stopped before the next attempt and before anyone is asked.
+        const result = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const running = yield* parts.startEnvironment(draft, {
+              cwd: resolve(facts.root, draft.workdir),
+              root: facts.root,
+              signal: abort.signal,
+            })
+            const lines = [`started: ready answered at ${running.base}`, portsLine(running.ports)]
+            if (running.reset !== null) {
+              yield* running.reset
+              lines.push('reset: ran once')
+            }
+            return lines
+          }),
+        ).pipe(Effect.result)
+        if (abort.signal.aborted) return interrupted()
+        if (result._tag === 'Failure') {
+          const f = result.failure as EnvironmentFailed
+          last = { step: f.step, tail: `${f.message}${f.tail === '' ? '' : `\n${f.tail}`}` }
+          world.err(`try ${attempt}: ${f.step} failed — ${last.tail}`)
+          continue
+        }
+        tried = { draft, lines: result.success }
+      }
+
+      if (tried === null) {
+        world.err(`no draft reached ready in ${MAX_TRIES} tries; nothing was written`)
+        world.log('the last draft:')
+        world.log(
+          typeof lastDraft === 'object' && lastDraft !== null
+            ? stringify({ verify: { environments: { [name]: lastDraft } } })
+            : 'none',
+        )
+        if (last !== null) world.log(`its failure — ${last.step}:\n${last.tail}`)
+        return spent(1)
+      }
+
+      // --- the example seed, tried before anything is written ----------------------------------------------
+      const skill = yield* parts.skillText
+      const seedsAt = facts.seeds
+      const drafted = yield* ask({
+        runId: `init-${stamp}-seed`,
+        prompt: seedPrompt(name, skill, tried.draft, seedsAt),
+        schema: SEED_SCHEMA,
         root: facts.root,
         limits: facts.limits,
       })
-      if (answered.answer === null) {
-        last = {
-          step: 'draft',
-          tail: `the agent gave no draft${answered.failure === null ? '' : `: ${answered.failure}`}`,
-        }
-        world.err(last.tail)
-        continue
+      const seed =
+        drafted.answer === null
+          ? { refused: `no answer${drafted.failure === null ? '' : `: ${drafted.failure}`}` }
+          : parseSeed(drafted.answer)
+      let seedFiles: SeedFile[] | null = null
+      let seedName = ''
+      let seedLine: string
+      if ('refused' in seed) {
+        seedLine = `no example seed was drafted: ${seed.refused}`
+      } else {
+        seedName = seed.name
+        const code = yield* parts
+          .trySeed(seed, tried.draft, facts, name, tally)
+          .pipe(Effect.catch(() => Effect.succeed(2)))
+        seedFiles =
+          code === 0 ? seed.files : withNote(seed.files, code === 1 ? 'it did not take' : 'it could not be tried')
+        seedLine =
+          code === 0
+            ? `seed ${seedName}: took`
+            : `seed ${seedName}: ${code === 1 ? 'did not take' : 'could not be tried'} — it will be written with a note saying so`
       }
-      lastDraft = answered.answer
-      const parsed = parseDraft(name, answered.answer)
-      if ('refused' in parsed) {
-        // A draft the recipe would refuse is a failed try that started nothing.
-        last = { step: 'recipe', tail: parsed.refused.join('\n') }
-        world.err(`the recipe would refuse this draft:\n${last.tail}`)
-        continue
-      }
-      lastDraft = parsed.draft
-      const { draft } = parsed
-      // Its own scope: whatever the try started is stopped before the next attempt and before anyone is asked.
-      const result = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const running = yield* parts.startEnvironment(draft, {
-            cwd: resolve(facts.root, draft.workdir),
-            root: facts.root,
-          })
-          const lines = [`started: ready answered at ${running.base}`, portsLine(running.ports)]
-          if (running.reset !== null) {
-            yield* running.reset
-            lines.push('reset: ran once')
-          }
-          return lines
-        }),
-      ).pipe(Effect.result)
-      if (result._tag === 'Failure') {
-        const f = result.failure as EnvironmentFailed
-        last = { step: f.step, tail: `${f.message}${f.tail === '' ? '' : `\n${f.tail}`}` }
-        world.err(`try ${attempt}: ${f.step} failed — ${last.tail}`)
-        continue
-      }
-      tried = { draft, lines: result.success }
-    }
 
-    if (tried === null) {
-      world.err(`no draft reached ready in ${MAX_TRIES} tries; nothing was written`)
-      world.log('the last draft:')
+      if (abort.signal.aborted) return interrupted()
+
+      // --- show, then ask -----------------------------------------------------------------------------------
+      // Read once, now: this is `expected`, and the text edited and the backup are both made from it.
+      const expected = yield* parts.readRecipe(facts.recipePath).pipe(Effect.orElseSucceed(() => null))
+      const shown = stringify({ verify: { environments: { [name]: tried.draft } } })
+      if (expected === null) {
+        world.err(`cannot read the recipe at ${facts.recipePath}; nothing was written. The draft:`)
+        world.log(shown)
+        return spent(2)
+      }
+      const exists = declares(expected, name)
+      if (exists === null) {
+        world.err(`the recipe at ${facts.recipePath} is not readable YAML; nothing was written. The draft:`)
+        world.log(shown)
+        return spent(2)
+      }
+      world.log(shown)
+      for (const line of tried.lines) world.log(line)
+      world.log(seedLine)
       world.log(
-        typeof lastDraft === 'object' && lastDraft !== null
-          ? stringify({ verify: { environments: { [name]: lastDraft } } })
-          : 'none',
+        `Writing verify.environments.${name} turns nothing on by itself. Acceptance starts when you add \`verify: ${name}\` as an action under \`build:\` in the recipe.`,
       )
-      if (last !== null) world.log(`its failure — ${last.step}:\n${last.tail}`)
-      return spent(1)
-    }
 
-    // --- the example seed, tried before anything is written ----------------------------------------------
-    const skill = yield* parts.skillText
-    const seedsAt = facts.seeds
-    const drafted = yield* ask({
-      runId: `init-${stamp}-seed`,
-      prompt: seedPrompt(name, skill, tried.draft, seedsAt),
-      schema: SEED_SCHEMA,
-      root: facts.root,
-      limits: facts.limits,
-    })
-    const seed =
-      drafted.answer === null
-        ? { refused: `no answer${drafted.failure === null ? '' : `: ${drafted.failure}`}` }
-        : parseSeed(drafted.answer)
-    let seedFiles: SeedFile[] | null = null
-    let seedName = ''
-    let seedLine: string
-    if ('refused' in seed) {
-      seedLine = `no example seed was drafted: ${seed.refused}`
-    } else {
-      seedName = seed.name
-      const code = yield* parts
-        .trySeed(seed, tried.draft, facts, name, tally)
-        .pipe(Effect.catch(() => Effect.succeed(2)))
-      seedFiles =
-        code === 0 ? seed.files : withNote(seed.files, code === 1 ? 'it did not take' : 'it could not be tried')
-      seedLine =
-        code === 0
-          ? `seed ${seedName}: took`
-          : `seed ${seedName}: ${code === 1 ? 'did not take' : 'could not be tried'} — it will be written with a note saying so`
-    }
+      const yes = yield* parts.confirm(`Write verify.environments.${name} to ${facts.recipePath}?`)
+      if (!yes) {
+        world.log('nothing was written; the draft above is for copying')
+        return spent(0)
+      }
+      if (
+        exists &&
+        !(yield* parts.confirm(`${facts.recipePath} already declares verify.environments.${name}. Replace it?`))
+      ) {
+        world.log('nothing was written; the draft above is for copying')
+        return spent(0)
+      }
 
-    // --- show, then ask -----------------------------------------------------------------------------------
-    // Read once, now: this is `expected`, and the text edited and the backup are both made from it.
-    const expected = yield* parts.readRecipe(facts.recipePath).pipe(Effect.orElseSucceed(() => null))
-    const shown = stringify({ verify: { environments: { [name]: tried.draft } } })
-    if (expected === null) {
-      world.err(`cannot read the recipe at ${facts.recipePath}; nothing was written. The draft:`)
-      world.log(shown)
-      return spent(2)
-    }
-    const exists = declares(expected, name)
-    if (exists === null) {
-      world.err(`the recipe at ${facts.recipePath} is not readable YAML; nothing was written. The draft:`)
-      world.log(shown)
-      return spent(2)
-    }
-    world.log(shown)
-    for (const line of tried.lines) world.log(line)
-    world.log(seedLine)
-    world.log(
-      `Writing verify.environments.${name} turns nothing on by itself. Acceptance starts when you add \`verify: ${name}\` as an action under \`build:\` in the recipe.`,
-    )
+      // --- write: the backup, the recipe, then the repository, stopping at the first refusal -----------------
+      const text = yield* Effect.try({
+        try: () =>
+          editedText(expected, [{ path: ['verify', 'environments', name], value: tried.draft }], facts.recipePath),
+        catch: (e) => e,
+      }).pipe(Effect.result)
+      if (text._tag === 'Failure') {
+        world.err(`the recipe refuses the edit: ${messageOf(text.failure)}; nothing was written`)
+        return spent(1)
+      }
+      const backup = `${facts.recipePath}.${parts.now()}.bak`
+      if (!(yield* parts.create(backup, expected))) {
+        world.err(`${backup} already exists and a backup is never replaced; nothing was written`)
+        return spent(1)
+      }
+      const changed = yield* parts.changeRecipe(facts.project, { text: text.success, expected })
+      if (!changed.ok) {
+        world.err(
+          changed.reason === 'stale'
+            ? `the recipe changed since the draft was shown, so nothing was written (the backup ${backup} stays): ${changed.message}`
+            : `the recipe was not written (the backup ${backup} stays): ${changed.reason} — ${changed.message}`,
+        )
+        world.log('the draft, for copying:')
+        world.log(shown)
+        return spent(1)
+      }
+      world.log(`wrote verify.environments.${name} to ${facts.recipePath}; the previous recipe is at ${backup}`)
 
-    const yes = yield* parts.confirm(`Write verify.environments.${name} to ${facts.recipePath}?`)
-    if (!yes) {
-      world.log('nothing was written; the draft above is for copying')
+      const written: string[] = []
+      const left: string[] = []
+      const put = (path: string, body: string): Effect.Effect<void, unknown> =>
+        parts.create(path, body).pipe(Effect.map((made) => void (made ? written : left).push(path)))
+      if (seedFiles !== null) {
+        for (const f of seedFiles) yield* put(join(facts.root, seedsAt, seedName, f.path), f.text)
+      }
+      yield* put(join(facts.root, SKILL_AT), skill)
+      for (const path of written) world.log(`wrote ${path}`)
+      for (const path of left) world.log(`left alone, it exists: ${path}`)
+      world.log('these are in the working tree, uncommitted — commit them yourself')
       return spent(0)
-    }
-    if (
-      exists &&
-      !(yield* parts.confirm(`${facts.recipePath} already declares verify.environments.${name}. Replace it?`))
-    ) {
-      world.log('nothing was written; the draft above is for copying')
-      return spent(0)
-    }
-
-    // --- write: the backup, the recipe, then the repository, stopping at the first refusal -----------------
-    const text = yield* Effect.try({
-      try: () =>
-        editedText(expected, [{ path: ['verify', 'environments', name], value: tried.draft }], facts.recipePath),
-      catch: (e) => e,
-    }).pipe(Effect.result)
-    if (text._tag === 'Failure') {
-      world.err(`the recipe refuses the edit: ${messageOf(text.failure)}; nothing was written`)
-      return spent(1)
-    }
-    const backup = `${facts.recipePath}.${parts.now()}.bak`
-    if (!(yield* parts.create(backup, expected))) {
-      world.err(`${backup} already exists and a backup is never replaced; nothing was written`)
-      return spent(1)
-    }
-    const changed = yield* parts.changeRecipe(facts.project, { text: text.success, expected })
-    if (!changed.ok) {
-      world.err(
-        changed.reason === 'stale'
-          ? `the recipe changed since the draft was shown, so nothing was written (the backup ${backup} stays): ${changed.message}`
-          : `the recipe was not written (the backup ${backup} stays): ${changed.reason} — ${changed.message}`,
-      )
-      world.log('the draft, for copying:')
-      world.log(shown)
-      return spent(1)
-    }
-    world.log(`wrote verify.environments.${name} to ${facts.recipePath}; the previous recipe is at ${backup}`)
-
-    const written: string[] = []
-    const left: string[] = []
-    const put = (path: string, body: string): Effect.Effect<void, unknown> =>
-      parts.create(path, body).pipe(Effect.map((made) => void (made ? written : left).push(path)))
-    if (seedFiles !== null) {
-      for (const f of seedFiles) yield* put(join(facts.root, seedsAt, seedName, f.path), f.text)
-    }
-    yield* put(join(facts.root, SKILL_AT), skill)
-    for (const path of written) world.log(`wrote ${path}`)
-    for (const path of left) world.log(`left alone, it exists: ${path}`)
-    world.log('these are in the working tree, uncommitted — commit them yourself')
-    return spent(0)
-  })
+    }),
+  )
 }
 
 // --- the real parts ------------------------------------------------------------------------------------------
