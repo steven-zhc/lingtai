@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+
 import { AcceptanceNotPassed } from '../src/action.ts'
 import { AcceptanceLooked } from '../src/events.ts'
 import { prDescription } from '../src/pr-description.ts'
@@ -27,12 +28,23 @@ describe('rows written before the acceptance file was called the cases (#1715)',
   })
 
   it('an AcceptanceNotPassed with `no-script` and `scriptPath` decodes', () => {
-    const row = { environment: 'web', why: 'no-script', scriptPath: 'e2e/tickets/1.md', reason: 'a copy change', useCases: [] }
+    const row = {
+      environment: 'web',
+      why: 'no-script',
+      scriptPath: 'e2e/tickets/1.md',
+      reason: 'a copy change',
+      useCases: [],
+    }
     expect(AcceptanceNotPassed.safeParse(row).success).toBe(true)
   })
 
   it('the PR body still says a retired `no-script` row had no acceptance cases, not that acceptance did not pass', () => {
-    const old = AcceptanceNotPassed.parse({ environment: 'web', why: 'no-script', reason: 'a copy change', useCases: [] })
+    const old = AcceptanceNotPassed.parse({
+      environment: 'web',
+      why: 'no-script',
+      reason: 'a copy change',
+      useCases: [],
+    })
     const { body } = prDescription({
       title: null,
       summary: 'A summary the agent wrote.',
