@@ -20,7 +20,7 @@ const intentsOf = (home: string, seed: string): Intent[] => {
 export async function taken(seed: string): Promise<never> {
   return main((home, store) =>
     Effect.gen(function* () {
-      const { listPrs, readDraft } = yield* Effect.promise(() => import('@lingtai/project'))
+      const { listPrs, readDraft, readProjectEffect } = yield* Effect.promise(() => import('@lingtai/project'))
       const intents = intentsOf(home, seed)
       if (intents.length === 0) return yield* Effect.fail(new Error(`no ${seed} command was run under ${home}`))
       for (const i of intents) {
@@ -28,6 +28,8 @@ export async function taken(seed: string): Promise<never> {
         if (!existsSync(join(home, i.project, 'recipe.yml'))) {
           return yield* Effect.fail(new Error(`project ${i.project} has no recipe.yml under ${home}`))
         }
+        const registered = yield* readProjectEffect(i.project, store)
+        if (registered === null) return yield* Effect.fail(new Error(`project ${i.project} is not registered in the log`))
         const prs = yield* listPrs(i.project, store)
         console.log(`project ${i.project}`)
         for (const pr of prs) console.log(`  PR ${pr.n}: ${pr.status}`)
