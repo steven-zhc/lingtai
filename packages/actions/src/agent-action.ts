@@ -149,6 +149,8 @@ export interface DiffRead {
   readonly text: string
   readonly from: string | null
   readonly to: string | null
+  /** The path the read left out (#1712): the attempt's acceptance script, which is not the reviewer's. */
+  readonly excluded?: string
 }
 
 const readOf = (got: string | DiffRead): DiffRead =>
@@ -490,7 +492,11 @@ export interface ReviewDelta {
   readonly since?: 'fix' | 'merge'
   /** For `since: 'merge'`: the paths both sides changed, which stay open for new findings. */
   readonly overlap?: readonly string[]
+  /** The path the delta's read left out (#1712). */
+  readonly excluded?: string
 }
+
+const excludeOf = (excluded: string | undefined) => (excluded === undefined ? {} : { exclude: excluded })
 
 function deltaParts(delta: ReviewDelta, limitBytes: number): PromptPart[] {
   const clip = delta.text.length > limitBytes
@@ -524,7 +530,7 @@ above. A new finding outside these lines is demoted to a minor note.
 \`\`\``
   const insert: PromptPart =
     delta.exact === true && !clip
-      ? { text: clipped, ref: { _tag: 'Diff', from: delta.fromSha, to: delta.toSha } }
+      ? { text: clipped, ref: { _tag: 'Diff', from: delta.fromSha, to: delta.toSha, ...excludeOf(delta.excluded) } }
       : clipped
   return [head, insert, tail]
 }
@@ -718,8 +724,19 @@ export function buildReviewPrompt(
   recheck: readonly ActionFinding[] = [],
   landed = '',
   delta?: ReviewDelta,
+  excluded?: string,
 ): string {
-  return composePrompt(reviewPromptParts(spec, issue, { text: diff }, limitBytes, recheck, landed, delta)).handed
+  return composePrompt(
+    reviewPromptParts(
+      spec,
+      issue,
+      { text: diff, ...(excluded === undefined ? {} : { excluded }) },
+      limitBytes,
+      recheck,
+      landed,
+      delta,
+    ),
+  ).handed
 }
 
 /**
@@ -732,7 +749,12 @@ export function buildReviewPrompt(
 export function reviewPromptParts(
   spec: AgentActionSpec,
   issue: ReviewIssue,
-  diff: { readonly text: string; readonly from?: string | null; readonly to?: string | null },
+  diff: {
+    readonly text: string
+    readonly from?: string | null
+    readonly to?: string | null
+    readonly excluded?: string
+  },
   limitBytes: number,
   recheck: readonly ActionFinding[] = [],
   landed = '',
@@ -746,7 +768,7 @@ export function reviewPromptParts(
       : { text: issue.body, ref: { _tag: 'TicketBody', stream: issue.bodyAt.stream, version: issue.bodyAt.version } }
   const diffPart: PromptPart =
     !clip && diff.from != null && diff.to != null
-      ? { text: clipped, ref: { _tag: 'Diff', from: diff.from, to: diff.to } }
+      ? { text: clipped, ref: { _tag: 'Diff', from: diff.from, to: diff.to, ...excludeOf(diff.excluded) } }
       : clipped
 
   return [
@@ -771,7 +793,13 @@ ${RUBRIC}
 
 ${spec.prompt ? `## Also for this project\n\n${spec.prompt}\n` : ''}
 ${recheck.length > 0 ? `${recheckBlock(recheck, delta !== undefined)}\n\n` : ''}## The diff
-
+${
+  diff.excluded === undefined
+    ? ''
+    : `
+The acceptance script for this ticket, \`${diff.excluded}\`, was written separately from the ticket. It is not in the diff below and it is not yours to review.
+`
+}
 \`\`\`diff
 `,
     diffPart,
@@ -1061,6 +1089,7 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
                 text: got.text,
                 since: 'merge',
                 overlap: merged.overlap,
+                ...(got.excluded === undefined ? {} : { excluded: got.excluded }),
               }
               deltaHunks = hunks
             }),
@@ -1090,6 +1119,7 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
                   toSha: got.to ?? context.onSha,
                   text,
                   exact,
+                  ...(got.excluded === undefined ? {} : { excluded: got.excluded }),
                 }
                 deltaHunks = hunks
               }
