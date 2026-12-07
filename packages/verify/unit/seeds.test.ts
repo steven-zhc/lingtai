@@ -24,7 +24,31 @@ describe('parseSeedMd', () => {
       params: { balance: 'a number, default 0', count: '3' },
       body: "Create the user, then sign in.\n\nLast: the page shows the user's name.\n",
       dir: 'e2e/seeds/account',
+      taken: null,
     })
+  })
+
+  const withBody = (body: string) => parseSeedMd('s/a', `---\nname: a\ndescription: d\n---\n${body}`)
+
+  it('the last non-blank line taken-if: is a command, taken-when: a description', () => {
+    expect(withBody('Do it.\ntaken-if: curl -f {run:dir}/x  \n\n')).toMatchObject({
+      taken: { kind: 'if', command: 'curl -f {run:dir}/x' },
+    })
+    expect(withBody('Do it.\ntaken-when: the page shows "Ann"\n')).toMatchObject({
+      taken: { kind: 'when', description: 'the page shows "Ann"' },
+    })
+    expect(withBody('Do it.\ntaken-if: x\n')).toMatchObject({ body: 'Do it.\ntaken-if: x\n' })
+  })
+
+  it('a taken- line that is neither form, or has nothing after the colon, refuses the seed', () => {
+    for (const line of ['taken-if:', 'taken-when:   ', 'taken-unless: x', 'taken-if x', 'taken-']) {
+      const r = withBody(`Do it.\n${line}\n`)
+      expect(r, line).toMatchObject({ dir: 's/a', reason: expect.stringContaining(line.trim()) })
+    }
+  })
+
+  it('a taken- line that is not the last line is prose', () => {
+    expect(withBody('taken-if: x\nand then more\n')).toMatchObject({ taken: null })
   })
 
   it('params absent is {}', () => {

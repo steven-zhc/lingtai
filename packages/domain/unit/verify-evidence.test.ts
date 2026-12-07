@@ -45,6 +45,34 @@ describe('the refusal text and its reader', () => {
     ])
   })
 
+  it('a failed given: carries the seed, the output, the log path, and the sentence about the seed (#1699)', () => {
+    const message = 'the seed did not take: taken-if: test -f x exited 1\nno such file\nseeds.log: /r/seeds.log'
+    const text = evidenceOfRed(
+      'x.uc',
+      [{ name: 'A signed-in page', line: 3, message: null, steps: [step(4, 'given: account —— a user', message)] }],
+      false,
+    )
+    expect(text).toContain('given: account')
+    expect(text).toContain('seeds.log: /r/seeds.log')
+    expect(text.match(/is not the implementer's to change/g)).toHaveLength(1)
+    expect(readEvidenceOfRed(text)).toEqual([
+      {
+        useCase: 'A signed-in page',
+        useCaseLine: 3,
+        stepLine: 4,
+        step: 'given: account —— a user',
+        message,
+        screenshot: null,
+      },
+    ])
+    const plain = evidenceOfRed(
+      'x.uc',
+      [{ name: 'a', line: 1, message: null, steps: [step(2, 'check: x', 'no')] }],
+      false,
+    )
+    expect(plain).not.toContain('implementer')
+  })
+
   it('reads a message that runs over several lines, and the lines after it', () => {
     const text = evidenceOfRed(
       'x.uc',

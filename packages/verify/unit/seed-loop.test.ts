@@ -15,6 +15,7 @@ const seed: SeedEntry = {
   params: { count: 'how many PRs' },
   body: 'Write {run:dir}/state.json, then POST to http://127.0.0.1:{port:web}/seed.',
   dir: '/repo/e2e/seeds/prHistory',
+  taken: null,
 }
 
 type Reply = { done?: boolean; command?: string; note?: string; cost?: number | null; none?: string; advance?: number }
@@ -372,5 +373,112 @@ describe('a /tcp port', () => {
     const h = harness([{ done: true }])
     expect(await outcome(h)).toMatchObject({ success: { note: null } })
     expect(h.text()).not.toContain('/tcp')
+  })
+})
+
+describe('taken-if:, cookies and which failures are red (#1699)', () => {
+  const withTaken = (taken: SeedEntry['taken']) =>
+    Effect.succeed({ seeds: [{ ...seed, taken }], refused: [] }) as SeedLoopDeps['seeds']
+  const tag = (r: Awaited<ReturnType<typeof outcome>>) =>
+    r._tag === 'Failure' ? (r.failure as { _tag: string })._tag : r._tag
+
+  it('taken-if: runs its command expanded, in the seed’s directory, and exit 0 is taken even after a failed last command', async () => {
+    const h = harness(
+      [{ command: 'false' }, { done: true }],
+      [{ exitCode: 2 }, { exitCode: 0, output: 'ok' }],
+      {},
+      withTaken({ kind: 'if', command: 'test -f {run:dir}/state.json' }),
+    )
+    const r = await outcome(h)
+    expect(r._tag).toBe('Success')
+    expect(h.commands[1]).toMatchObject({ command: 'test -f /run/dir/state.json', cwd: '/repo/e2e/seeds/prHistory' })
+    expect(h.text()).toContain('[taken-if] $ test -f /run/dir/state.json')
+  })
+
+  it('taken-when: a failed last command does not stop the page check (that rule is for seeds with neither)', async () => {
+    const h = harness(
+      [{ command: 'probe' }, { done: true }],
+      [{ exitCode: 3 }],
+      {},
+      withTaken({ kind: 'when', description: 'the page shows Ann' }),
+    )
+    expect(await outcome(h)).toMatchObject({ _tag: 'Success', success: { takenWhen: { maxUsd: 0.5 } } })
+  })
+
+  it('taken-if: exiting non-zero is red, with the output and the path of seeds.log', async () => {
+    const h = harness(
+      [{ done: true }],
+      [{ exitCode: 1, output: 'no such row' }],
+      { logPath: '/results/seeds.log' },
+      withTaken({ kind: 'if', command: 'check' }),
+    )
+    const r = await outcome(h)
+    expect(tag(r)).toBe('SeedNotTaken')
+    const message = (r as { failure: Error }).failure.message
+    expect(message).toContain('exited 1')
+    expect(message).toContain('no such row')
+    expect(message).toMatch(/\nseeds\.log: \/results\/seeds\.log$/)
+  })
+
+  it('taken-if: killed at the timeout is red', async () => {
+    const h = harness(
+      [{ done: true }],
+      [{ exitCode: null, timedOut: true }],
+      {},
+      withTaken({ kind: 'if', command: 'sleep 9' }),
+    )
+    expect(tag(await outcome(h))).toBe('SeedNotTaken')
+  })
+
+  it('taken-if: killed by the interruption is broken (interrupted), not red', async () => {
+    const ctl = new AbortController()
+    const h = harness([{ done: true }], [], { signal: ctl.signal }, withTaken({ kind: 'if', command: 'x' }))
+    h.deps.shell = () =>
+      Effect.sync(() => {
+        ctl.abort()
+        return { exitCode: null, timedOut: false }
+      })
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('prHistory', 's').pipe(Effect.result))
+    expect(tag(r)).toBe('SeedFailed')
+    expect((r as { failure: Error }).failure.message).toBe('interrupted')
+  })
+
+  it('returns the cookies read from cookies.txt and the taken-when: text, expanded', async () => {
+    const jar = '127.0.0.1\tFALSE\t/\tFALSE\t0\tsid\tabc\n'
+    const h = harness(
+      [{ done: true }],
+      [],
+      { readRunFile: () => Effect.succeed(jar) },
+      withTaken({ kind: 'when', description: 'port {port:web} shows Ann' }),
+    )
+    const r = await outcome(h)
+    expect(r).toMatchObject({
+      _tag: 'Success',
+      success: {
+        cookies: [{ name: 'sid', value: 'abc', expires: -1 }],
+        takenWhen: { description: 'port 47811 shows Ann', maxUsd: 0.5 },
+      },
+    })
+  })
+
+  it('a missing cookies.txt is no cookies; one that does not parse is red; one that cannot be read is broken', async () => {
+    const missing = harness([{ done: true }], [], { readRunFile: () => Effect.succeed(null) })
+    expect(await outcome(missing)).toMatchObject({ _tag: 'Success', success: { cookies: [], takenWhen: null } })
+    const bad = harness([{ done: true }], [], { readRunFile: () => Effect.succeed('a\tb\n') })
+    expect(tag(await outcome(bad))).toBe('SeedNotTaken')
+    const denied = harness([{ done: true }], [], { readRunFile: () => Effect.fail({ message: 'EACCES' }) })
+    expect(tag(await outcome(denied))).toBe('SeedFailed')
+  })
+
+  it('bounds and the model not answering are red; unreadable seeds, refused seeds and an interruption are broken', async () => {
+    expect(tag(await outcome(harness([{ command: 'x' }], [{}])))).toBe('SeedNotTaken')
+    expect(tag(await outcome(harness([{ none: 'refused' }])))).toBe('SeedNotTaken')
+    expect(tag(await outcome(harness([{ done: true }], [], {}, Effect.fail({ message: 'EIO' }))))).toBe('SeedFailed')
+    expect(tag(await outcome(harness([{ done: true }], [], {}, Effect.succeed({ seeds: [], refused: [] }))))).toBe(
+      'SeedFailed',
+    )
+    const ctl = new AbortController()
+    ctl.abort()
+    expect(tag(await outcome(harness([{ done: true }], [], { signal: ctl.signal })))).toBe('SeedFailed')
   })
 })

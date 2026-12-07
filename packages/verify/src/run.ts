@@ -260,6 +260,36 @@ function runSteps(
       call(prompt, schema, `${line}:${tries}`, STEP_MODEL)
 
     /**
+     * One screenshot of its own, on disk before the call, and one YES/NO question about it: what `look:` and a
+     * seed's `taken-when:` both do. `failed` says why no answer could be asked for.
+     */
+    const shoot = (
+      tag: string,
+      question: string,
+    ): Effect.Effect<
+      | { failed: string; screenshot: Uint8Array | null; where?: { path: string | null; source: string | null } }
+      | { where: { path: string; source: string }; got: ModelAnswer }
+    > =>
+      Effect.gen(function* () {
+        const shot = yield* page.screenshot().pipe(Effect.result)
+        if (shot._tag === 'Failure') return { failed: `no screenshot: ${shot.failure.message}`, screenshot: null }
+        const stashed = yield* deps.stash(shot.success, 'png').pipe(Effect.result)
+        // Kept in memory and written with the use case, so the evidence still reaches the report.
+        if (stashed._tag === 'Failure') {
+          return { failed: `no screenshot: ${stashed.failure.message}`, screenshot: shot.success }
+        }
+        const where = { path: stashed.success.path, source: stashed.success.source }
+        const got = yield* call(
+          `${JUDGE_SYSTEM}\n\nQuestion: ${question}\n\nScreenshot: ${where.path}`,
+          JUDGE_SCHEMA,
+          tag,
+          LOOK_MODEL,
+          where.path,
+        )
+        return { where, got }
+      })
+
+    /**
      * `look:` (ADR 0132 §10): one screenshot of its own, on disk before the call, one question, an observation.
      * It always passes, whatever the verdict, and so an INVALID stands for every way it could not answer; the
      * one exception is being stopped, which is not a verdict.
@@ -285,21 +315,9 @@ function runSteps(
           },
         })
         const none = { path: null, source: null }
-        const shot = yield* page.screenshot().pipe(Effect.result)
-        if (shot._tag === 'Failure') return invalid(`no screenshot: ${shot.failure.message}`, null, none, null)
-        const stashed = yield* deps.stash(shot.success, 'png').pipe(Effect.result)
-        // Kept in memory and written with the use case, so the evidence still reaches the report.
-        if (stashed._tag === 'Failure') {
-          return invalid(`no screenshot: ${stashed.failure.message}`, shot.success, none, null)
-        }
-        const where = { path: stashed.success.path, source: stashed.success.source }
-        const got = yield* call(
-          `${JUDGE_SYSTEM}\n\nQuestion: ${step.question}\n\nScreenshot: ${where.path}`,
-          JUDGE_SCHEMA,
-          `${step.line}:look`,
-          LOOK_MODEL,
-          where.path,
-        )
+        const taken = yield* shoot(`${step.line}:look`, step.question)
+        if ('failed' in taken) return invalid(taken.failed, taken.screenshot, taken.where ?? none, null)
+        const { where, got } = taken
         if (deps.signal.aborted) return { done: broken('interrupted'), screenshot: null }
         const judged = asLook(got.answer)
         if (judged === null) {
@@ -321,10 +339,51 @@ function runSteps(
         switch (step.kind) {
           case 'given': {
             if (deps.seed === undefined) return broken('no seed declared')
-            return yield* deps.seed(step.seed, step.sentence).pipe(
-              Effect.map((seeded): Done => (seeded.note === null ? ok : { status: 'passed', message: seeded.note })),
-              Effect.catch((e) => Effect.succeed(broken(e.message))),
-            )
+            // Only a seed that was tried and did not take is red; a seed that was not tried is broken (#1699).
+            const seeded = yield* deps.seed(step.seed, step.sentence).pipe(Effect.result)
+            if (seeded._tag === 'Failure') {
+              return seeded.failure._tag === 'SeedNotTaken'
+                ? fail(seeded.failure.message)
+                : broken(seeded.failure.message)
+            }
+            const { note, cookies, takenWhen } = seeded.success
+            // After every seed: a later seed's cookie with the same name, domain and path replaces the earlier.
+            const added = yield* page.addCookies(cookies).pipe(Effect.result)
+            if (added._tag === 'Failure')
+              return broken(`the seed's cookies could not be loaded: ${added.failure.message}`)
+            if (takenWhen !== null) {
+              // The check is the seed's own: its deadline and dollars bind it, and a failure points at seeds.log.
+              const where = takenWhen.logPath === null ? '' : `\nseeds.log: ${takenWhen.logPath}`
+              const notTaken = (why: string) => fail(`the seed did not take: ${why}${where}`)
+              if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
+              const open = uc.steps.slice(uc.steps.indexOf(step) + 1).find((x) => x.kind === 'open')
+              const url = deps.base.replace(/\/$/, '') + (open?.kind === 'open' ? open.path : '')
+              const went = yield* page.goto(url).pipe(Effect.result)
+              if (went._tag === 'Failure') return broken(`taken-when: ${went.failure.message}`)
+              state.reached = true
+              const asked = yield* shoot(`${step.line}:taken`, takenWhen.description)
+              if ('failed' in asked) return broken(`taken-when: ${asked.failed}`)
+              if (deps.signal.aborted) return broken('interrupted')
+              const judged = asLook(asked.got.answer)
+              // Only a NO is red. Anything else is a lost observation, which the action reads as the environment's:
+              // an outage is not told apart from "no answer" here, and it must not buy a fix round.
+              if (judged === null || judged.verdict === 'INVALID') {
+                const why =
+                  judged !== null
+                    ? `INVALID: ${judged.reason}`
+                    : asked.got.answer === null
+                      ? `the model did not answer${asked.got.failure === null ? '' : `: ${asked.got.failure}`}`
+                      : `answer outside the schema: ${JSON.stringify(asked.got.answer).slice(0, 200)}`
+                return broken(`taken-when "${takenWhen.description}" could not be checked: ${why}`)
+              }
+              const usd = takenWhen.usd + (asked.got.costUsd ?? 0)
+              if (usd >= takenWhen.maxUsd) return notTaken(`$${takenWhen.maxUsd.toFixed(2)}`)
+              if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
+              if (judged.verdict === 'NO') {
+                return notTaken(`taken-when "${takenWhen.description}" is not so: ${judged.reason}`)
+              }
+            }
+            return note === null ? ok : { status: 'passed', message: note }
           }
           case 'open': {
             const url = deps.base.replace(/\/$/, '') + step.path
@@ -523,8 +582,10 @@ function runSteps(
         start,
         stop,
       })
-      // A failed `do:` and any broken step end the use case; a failed `check:` does not.
-      if (final.status === 'broken' || (final.status === 'failed' && step.kind === 'do')) halted = true
+      // A failed `do:` or `given:` and any broken step end the use case; a failed `check:` does not.
+      if (final.status === 'broken' || (final.status === 'failed' && (step.kind === 'do' || step.kind === 'given'))) {
+        halted = true
+      }
     }
     return out
   })

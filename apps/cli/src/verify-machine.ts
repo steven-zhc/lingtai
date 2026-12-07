@@ -10,7 +10,7 @@
  */
 import { execFile } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
-import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 
 import type {
@@ -524,6 +524,16 @@ export const makeVerifyMachine =
             tcp: Object.values(environment.ports).some((p) => p.tcp),
             timeout: { ms: durationMs(request.definition.timeout), label: request.definition.timeout },
             shell,
+            logPath: seedLog,
+            readRunFile: (name) =>
+              Effect.tryPromise({
+                try: () => readFile(join(environment.dir, name), 'utf8'),
+                catch: (e) => e as NodeJS.ErrnoException,
+              }).pipe(
+                Effect.catch((e) =>
+                  e.code === 'ENOENT' ? Effect.succeed(null) : Effect.fail({ message: messageOf(e) }),
+                ),
+              ),
             log: (text) => {
               try {
                 appendFileSync(seedLog, text)
@@ -546,7 +556,19 @@ export const makeVerifyMachine =
               if (reset_._tag === 'Failure') {
                 if (reset_.failure.interrupted) return yield* Effect.fail(reset_.failure)
                 envLog.push(`reset failed (${reset_.failure.message}); restarting the environment`)
-              } else return seed === undefined ? { base: environment.base } : { base: environment.base, seed }
+              } else {
+                // The reset keeps this instance's directory: a cookie file left by the last case would sign the next in.
+                const cleared = yield* Effect.tryPromise({
+                  try: () => rm(join(environment.dir, 'cookies.txt'), { force: true }),
+                  catch: (e) => e,
+                }).pipe(Effect.result)
+                if (cleared._tag === 'Success') {
+                  return seed === undefined ? { base: environment.base } : { base: environment.base, seed }
+                }
+                envLog.push(
+                  `cookies.txt could not be removed (${messageOf(cleared.failure)}); restarting the environment`,
+                )
+              }
             }
             // Stopped first, so that the next instance can take the old one's numbered ports again.
             const old = instance

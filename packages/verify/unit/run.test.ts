@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { EnvironmentFailed } from '../src/environment.ts'
 import {
   type Browser,
+  type Cookie,
+  SeedNotTaken,
   type Model,
   type ModelAnswer,
   type Page,
@@ -30,6 +32,7 @@ interface PageOpts {
 
 function fakePage(opts: PageOpts = {}) {
   const log: string[] = []
+  const cookies: (readonly Cookie[])[] = []
   const page: Page = {
     goto: (u) => {
       log.push(`goto ${u}`)
@@ -48,8 +51,9 @@ function fakePage(opts: PageOpts = {}) {
       return Effect.void
     },
     screenshot: () => Effect.succeed(new Uint8Array([1])),
+    addCookies: (c) => Effect.sync(() => void cookies.push(c)),
   }
-  return { page, log }
+  return { page, log, cookies }
 }
 
 const browserOf = (make: () => Page): Browser => ({
@@ -116,6 +120,7 @@ function run(
     prompts,
     asks,
     log: fake.log,
+    cookies: fake.cookies,
   }))
 }
 
@@ -131,7 +136,7 @@ describe('given:', () => {
       seed: (n, a) =>
         Effect.sync(() => {
           calls.push([n, a])
-          return { note: null }
+          return { note: null, cookies: [], takenWhen: null }
         }),
     })
     expect(calls).toEqual([['prHistory', 'a project demo with one merged PR']])
@@ -139,7 +144,9 @@ describe('given:', () => {
     expect(r.summary.results[0]!.steps[0]!.message).toBeNull()
   })
   it('a seed that took with a note carries it in the given: step’s message', async () => {
-    const r = await run(script, { seed: () => Effect.succeed({ note: 'every port on this machine was reachable' }) })
+    const r = await run(script, {
+      seed: () => Effect.succeed({ note: 'every port on this machine was reachable', cookies: [], takenWhen: null }),
+    })
     expect(r.summary.results[0]!.steps[0]).toMatchObject({
       status: 'passed',
       message: 'every port on this machine was reachable',
@@ -157,6 +164,140 @@ describe('given:', () => {
     const r = await run(script, {})
     expect(r.summary.results[0]!.steps[0]).toMatchObject({ status: 'broken', message: 'no seed declared' })
     expect(exitCodeOf(r.summary)).toBe(1)
+  })
+})
+
+const SID: Cookie = {
+  name: 'sid',
+  value: 'abc',
+  domain: '127.0.0.1',
+  path: '/',
+  expires: -1,
+  httpOnly: true,
+  secure: false,
+}
+
+describe('given: cookies and taken-when: (#1699)', () => {
+  const script = '## a\n- given: account —— a signed-in user\n- do: open /x'
+  const took = (over: { cookies?: Cookie[]; takenWhen?: string | null; usd?: number; now?: () => number } = {}) => ({
+    note: null,
+    cookies: over.cookies ?? [],
+    takenWhen:
+      over.takenWhen == null
+        ? null
+        : {
+            description: over.takenWhen,
+            deadline: 1000,
+            usd: over.usd ?? 0,
+            maxUsd: 0.5,
+            timeoutLabel: '10m',
+            now: over.now ?? (() => 0),
+            logPath: '/r/seeds.log',
+          },
+  })
+
+  it('loads the seed’s cookies into the case’s page, after every seed, before the next step', async () => {
+    const other = { ...SID, value: 'later' }
+    const r = await run('## a\n- given: account —— one\n- given: account —— two\n- do: open /x', {
+      seed: (() => {
+        let n = 0
+        return () => Effect.succeed(took({ cookies: [n++ === 0 ? SID : other] }))
+      })(),
+    })
+    expect(r.cookies).toEqual([[SID], [other]])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+
+  it('a seed that did not take is a failed step, red, and ends the case', async () => {
+    const r = await run(script, {
+      seed: () => Effect.fail(new SeedNotTaken({ message: 'the seed did not take: 20 turns' })),
+    })
+    const uc = r.summary.results[0]!
+    expect(uc.status).toBe('failed')
+    expect(uc.steps[0]).toMatchObject({ status: 'failed', message: 'the seed did not take: 20 turns' })
+    expect(uc.steps[1]!.status).toBe('skipped')
+    expect(exitCodeOf(r.summary)).toBe(1)
+  })
+
+  it('a cookie load that fails is broken', async () => {
+    const r = await run(script, {
+      seed: () => Effect.succeed(took({ cookies: [SID] })),
+      pages: [{ ...fakePage().page, addCookies: () => Effect.fail(new PageError({ message: 'bad cookie' })) }],
+    })
+    expect(r.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'broken',
+      message: expect.stringContaining('bad cookie'),
+    })
+  })
+
+  const taken = (verdict: unknown) =>
+    run(script, {
+      seed: () => Effect.succeed(took({ takenWhen: 'the page shows Ann' })),
+      answers: [verdict as ModelAnswer],
+    })
+
+  it('taken-when: YES passes; the page was opened at the case’s open path and asked with the look: call', async () => {
+    const r = await taken(answer({ verdict: 'YES', reason: 'Ann is there' }))
+    expect(r.summary.results[0]!.steps[0]!.status).toBe('passed')
+    expect(r.log[0]).toBe('goto http://x/x')
+    expect(r.asks[0]).toMatchObject({ model: LOOK_MODEL, callId: expect.stringMatching(/:taken$/) })
+    expect(r.receipts).toHaveLength(1)
+  })
+
+  it('taken-when: a YES that takes the seed to its dollar bound is red; so is one after the deadline', async () => {
+    const yes = answer({ verdict: 'YES', reason: 'Ann' }) // costs $0.01
+    const over = await run(script, {
+      seed: () => Effect.succeed(took({ takenWhen: 'x', usd: 0.49 })),
+      answers: [yes],
+    })
+    expect(over.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('$0.50'),
+    })
+    let t = 0
+    const late = await run(script, {
+      seed: () => Effect.succeed(took({ takenWhen: 'x', now: () => (t += 600) })),
+      answers: [yes],
+    })
+    expect(late.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('10m'),
+    })
+    const under = await run(script, {
+      seed: () => Effect.succeed(took({ takenWhen: 'x', usd: 0.48 })),
+      answers: [yes],
+    })
+    expect(under.summary.results[0]!.steps[0]!.status).toBe('passed')
+  })
+
+  it('taken-when: a NO names seeds.log', async () => {
+    const r = await taken(answer({ verdict: 'NO', reason: 'login form' }))
+    expect(r.summary.results[0]!.steps[0]!.message).toMatch(/\nseeds\.log: \/r\/seeds\.log$/)
+  })
+
+  it('taken-when: NO is red, with the reason', async () => {
+    const r = await taken(answer({ verdict: 'NO', reason: 'a login form' }))
+    expect(r.summary.results[0]!.status).toBe('failed')
+    expect(r.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('a login form'),
+    })
+  })
+
+  it('taken-when: INVALID, no answer and an answer outside the schema are broken, never red', async () => {
+    for (const v of [answer({ verdict: 'INVALID', reason: 'blank' }), none, answer({ nope: 1 })]) {
+      const r = await taken(v)
+      expect(r.summary.results[0]!.steps[0]!.status).toBe('broken')
+      expect(r.summary.results[0]!.status).toBe('broken')
+    }
+  })
+
+  it('taken-when: with no open step goes to the base', async () => {
+    const r = await run('## a\n- given: account —— a user\n- check: the title = "x"', {
+      seed: () => Effect.succeed(took({ takenWhen: 'x' })),
+      answers: [answer({ verdict: 'YES', reason: '' })],
+    })
+    expect(r.log[0]).toBe('goto http://x')
   })
 })
 

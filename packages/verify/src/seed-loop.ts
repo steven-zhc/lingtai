@@ -14,8 +14,9 @@
  */
 import { Effect } from 'effect'
 
+import { parseCookies } from './cookies.ts'
 import { expand } from './placeholders.ts'
-import { type JsonSchema, type Model, type Seed, type Spent, SeedFailed } from './ports.ts'
+import { type Cookie, type JsonSchema, type Model, type Seed, type Spent, SeedFailed, SeedNotTaken } from './ports.ts'
 import type { RefusedSeed, Seed as SeedEntry } from './seeds.ts'
 
 export const SEED_MAX_TURNS = 20
@@ -67,6 +68,10 @@ export interface SeedLoopDeps {
   shell: SeedShell
   /** Appends to `seeds.log` as things happen. */
   log: (text: string) => void
+  /** Where `seeds.log` is, for a not-taken message to point at (the fix round reads it). */
+  logPath?: string
+  /** `{run:dir}/<name>` as text, `null` when absent; a file that exists and cannot be read fails. The loop has no filesystem. */
+  readRunFile?: (name: string) => Effect.Effect<string | null, { message: string }>
   now?: () => number
 }
 
@@ -138,11 +143,19 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
   return (name, sentence) =>
     Effect.gen(function* () {
       const n = (lines += 1)
-      const refuse = (message: string): SeedFailed => {
+      const say = (message: string): string => {
         deps.log(`${message}\n`)
-        return new SeedFailed({ message: deps.tcp ? `${message}\n${TCP_SENTENCE}` : message })
+        return deps.tcp ? `${message}\n${TCP_SENTENCE}` : message
       }
-      const didNotTake = (why: string) => refuse(`the seed did not take: ${why}`)
+      // Broken: a person's, or the environment's (the seed was not tried, or the run was stopped).
+      const refuse = (message: string): SeedFailed => new SeedFailed({ message: say(message) })
+      // Red: the seed was tried on this branch and its state is not there (#1699).
+      const didNotTake = (why: string) =>
+        new SeedNotTaken({
+          message: say(
+            `the seed did not take: ${why}${deps.logPath === undefined ? '' : `\nseeds.log: ${deps.logPath}`}`,
+          ),
+        })
 
       const read = yield* load
       deps.log(`\n=== given: ${name} ${expand(sentence, deps.vars)}\n`)
@@ -205,13 +218,67 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
 
         if (answer.done) {
           const last = turns[turns.length - 1]
-          if (last !== undefined && (last.timedOut || last.exitCode !== 0)) {
+          if (seed.taken?.kind === 'if') {
+            const command = expand(seed.taken.command, deps.vars)
+            if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
+            deps.log(`[taken-if] $ ${command}\n`)
+            let output = ''
+            const ran = yield* deps
+              .shell(command, {
+                cwd: seed.dir,
+                timeoutMs: Math.max(1, deadline - now()),
+                onOutput: (chunk) => {
+                  deps.log(chunk)
+                  output = (output + chunk).slice(-4 * SEED_OUTPUT_TAIL)
+                },
+              })
+              .pipe(Effect.catch((e) => Effect.fail(refuse(e.message))))
+            if (deps.signal.aborted) return yield* refuse('interrupted')
+            deps.log(
+              ran.timedOut
+                ? '\n[taken-if] killed at the timeout\n'
+                : `\n[taken-if] exit code ${ran.exitCode === null ? 'none (a signal)' : ran.exitCode}\n`,
+            )
+            if (ran.timedOut || ran.exitCode !== 0) {
+              const tail = output.slice(-SEED_OUTPUT_TAIL).trim()
+              return yield* didNotTake(
+                `taken-if: ${command} ${ran.timedOut ? 'was killed at the timeout' : `exited ${ran.exitCode === null ? 'on a signal' : ran.exitCode}`}${tail === '' ? '' : `\n${tail}`}`,
+              )
+            }
+          } else if (seed.taken === null && last !== undefined && (last.timedOut || last.exitCode !== 0)) {
             return yield* didNotTake(
               `the model said done, but the last command ${last.timedOut ? 'was killed at the timeout' : `exited ${last.exitCode === null ? 'on a signal' : last.exitCode}`}`,
             )
           }
           deps.log(`done: ${answer.note}\n`)
-          return { note: deps.tcp ? TCP_SENTENCE : null }
+          let cookies: readonly Cookie[] = []
+          if (deps.readRunFile !== undefined) {
+            const file = yield* deps
+              .readRunFile('cookies.txt')
+              .pipe(Effect.catch((e) => Effect.fail(refuse(`cookies.txt could not be read: ${e.message}`))))
+            if (file !== null) {
+              const parsed = parseCookies(file)
+              if ('error' in parsed) return yield* didNotTake(parsed.error)
+              cookies = parsed.cookies
+              deps.log(`cookies.txt: ${cookies.length} cookie${cookies.length === 1 ? '' : 's'}\n`)
+            }
+          }
+          return {
+            note: deps.tcp ? TCP_SENTENCE : null,
+            cookies,
+            takenWhen:
+              seed.taken?.kind === 'when'
+                ? {
+                    description: expand(seed.taken.description, deps.vars),
+                    deadline,
+                    usd,
+                    maxUsd: SEED_MAX_USD,
+                    timeoutLabel: deps.timeout.label,
+                    now,
+                    logPath: deps.logPath ?? null,
+                  }
+                : null,
+          }
         }
         if (answer.command.trim() === '')
           return yield* didNotTake('the model proposed an empty command and did not say done')

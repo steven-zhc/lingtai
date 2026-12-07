@@ -14,6 +14,8 @@ export type JsonSchema = Record<string, unknown>
 
 export class PageError extends Data.TaggedError('PageError')<{ readonly message: string }> {}
 export class SeedFailed extends Data.TaggedError('SeedFailed')<{ readonly message: string }> {}
+/** A seed that was tried and did not make its state (#1699): red, where `SeedFailed` is the environment's or a person's. */
+export class SeedNotTaken extends Data.TaggedError('SeedNotTaken')<{ readonly message: string }> {}
 export class WriteFailed extends Data.TaggedError('WriteFailed')<{ readonly message: string }> {}
 
 /** What one model call gave back. `answer` is null when nothing usable came; `failure` says why. */
@@ -41,7 +43,46 @@ export interface Model {
  * `given: <seed> <sentence>`. An absent port means no seed runner. `note` is a sentence the case's result carries
  * when the line took (the `/tcp` one, #1698), or null.
  */
-export type Seed = (seed: string, sentence: string) => Effect.Effect<{ note: string | null }, SeedFailed>
+export type Seed = (
+  seed: string,
+  sentence: string,
+) => Effect.Effect<
+  {
+    note: string | null
+    /** What the seed left in `{run:dir}/cookies.txt`, for the case's browser; empty when there is no file. */
+    cookies: readonly Cookie[]
+    /** The seed's `taken-when:` text, for the runner to check in the browser; null when there is none. */
+    takenWhen: TakenWhen | null
+  },
+  SeedFailed | SeedNotTaken
+>
+
+/** A `taken-when:` check and the seed's limits it is held to: the deadline and the spend are the seed's, not the check's own. */
+export interface TakenWhen {
+  description: string
+  /** When the seed's time runs out, in `now()`'s clock. */
+  deadline: number
+  /** What the seed's own model calls have cost so far. */
+  usd: number
+  /** The most the seed may cost, the check's call included. */
+  maxUsd: number
+  /** What to say when the time was the bound hit. */
+  timeoutLabel: string
+  now: () => number
+  /** Where `seeds.log` is, for a failure's message to point at. */
+  logPath: string | null
+}
+
+/** One cookie, as Playwright takes it: `expires` is -1 for a session cookie. */
+export interface Cookie {
+  name: string
+  value: string
+  domain: string
+  path: string
+  expires: number
+  httpOnly: boolean
+  secure: boolean
+}
 
 /** Every model call's receipt, including a failed and a retried one. */
 export type Spent = (receipt: {
@@ -66,6 +107,8 @@ export interface Page {
   textContent(ref: string): Effect.Effect<{ text: string; href: string }, PageError>
   act(ref: string, action: PageAction, value: string): Effect.Effect<void, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
+  /** Adds cookies to this page's context; one with the same name, domain and path replaces the earlier. */
+  addCookies(cookies: readonly Cookie[]): Effect.Effect<void, PageError>
 }
 
 /** One browser context per use case, with its trace saved when the body is over. */
