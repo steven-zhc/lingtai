@@ -216,18 +216,43 @@ const holderOf = (port: number): string => {
   }
 }
 
-/** The pid of a listener on `port` that is not in group `pgid`, or null: none, or `lsof` or `ps` cannot say. */
-const strangerOn = (port: number, pgid: number): number | null => {
+/** Who listens where a URL's host and `port` point, as `lsof` and `ps` say it. */
+export type Ownership = { owned: true } | { owned: false; stranger: number } | { owned: false; unknown: string }
+
+const WILDCARD = new Set(['*', '0.0.0.0', '[::]'])
+
+/**
+ * Whether the listeners that answer `host`:`port` — those bound to that address or to every address, and no other
+ * address on the machine — are all in group `pgid`, and at least one is. Anything it cannot establish (no `lsof`,
+ * no `ps`, a listener gone between the two, nobody of the group listening yet) is `unknown`, never owned.
+ */
+export const ownershipOf = (host: string, port: number, pgid: number): Ownership => {
+  const addresses = host === 'localhost' ? new Set(['127.0.0.1', '[::1]']) : new Set([host])
   try {
-    const out = execFileSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()
-    for (const pid of out === '' ? [] : out.split('\n').map(Number)) {
-      const group = Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim())
-      if (Number.isInteger(group) && group !== pgid) return pid
+    const out = execFileSync('lsof', ['-nP', '-F', 'pn', `-iTCP:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' })
+    const pids = new Set<number>()
+    let pid = 0
+    for (const line of out.split('\n')) {
+      if (line.startsWith('p')) pid = Number(line.slice(1))
+      else if (line.startsWith('n') && Number.isInteger(pid) && pid > 0) {
+        const name = line.slice(1)
+        const at = name.lastIndexOf(':')
+        if (at < 0 || name.slice(at + 1) !== String(port)) continue
+        const address = name.slice(0, at)
+        if (WILDCARD.has(address) || addresses.has(address)) pids.add(pid)
+      }
     }
-  } catch {
-    // cannot say
+    let mine = false
+    for (const p of pids) {
+      const group = Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(p)], { encoding: 'utf8' }).trim())
+      if (!Number.isInteger(group)) return { owned: false, unknown: `no process group for pid ${p}` }
+      if (group !== pgid) return { owned: false, stranger: p }
+      mine = true
+    }
+    return mine ? { owned: true } : { owned: false, unknown: `no listener of start's group on ${host}:${port}` }
+  } catch (e) {
+    return { owned: false, unknown: e instanceof Error ? e.message : String(e) }
   }
-  return null
 }
 
 /**
@@ -573,21 +598,29 @@ export const startEnvironment = (
         yield* Effect.sleep(300)
         if (exit !== null)
           return yield* Effect.fail(exitFailure(exit as { code: number | null; error?: string }, 'as ready answered'))
-        // The answer is this start's only if whatever listens on a declared port a `ready` URL names is in its group:
-        // between the probes' release and `start`'s bind another run may have taken the number.
+        // The answer is this start's only if every listener that answers a declared port a `ready` URL names is in
+        // its group, and one is: between the probes' release and `start`'s bind another run may have taken the number.
+        // What cannot be established fails the start rather than passing it.
         for (const url of readies) {
-          const named = Number(new URL(url).port)
-          const mine = Object.values(vars.ports).includes(named)
-          const stranger = mine && pgid !== undefined ? strangerOn(named, pgid) : null
-          if (stranger !== null)
-            return yield* Effect.fail(
-              new EnvironmentFailed({
-                step: 'ready',
-                message: `${url} was answered by another process (pid ${stranger}), not by start: port ${named} was taken by it`,
-                tail: startTail.tail(),
-                interrupted: false,
-              }),
-            )
+          const parsedUrl = new URL(url)
+          const named = Number(parsedUrl.port)
+          if (!Object.values(vars.ports).includes(named)) continue
+          const who: Ownership =
+            pgid === undefined
+              ? { owned: false, unknown: 'start has no process group' }
+              : ownershipOf(parsedUrl.hostname, named, pgid)
+          if (who.owned) continue
+          return yield* Effect.fail(
+            new EnvironmentFailed({
+              step: 'ready',
+              message:
+                'stranger' in who
+                  ? `${url} was answered by another process (pid ${who.stranger}), not by start: port ${named} was taken by it`
+                  : `${url} answered, but who answered could not be established (${who.unknown})`,
+              tail: startTail.tail(),
+              interrupted: false,
+            }),
+          )
         }
         break
       }
