@@ -2,6 +2,10 @@
 
 *2026-11-29 起草，11-30 改成"自己的测试子系统"；12-01 加上原型 022 的结果、Playwright Test Agents 的调研，以及样式检查和 `look:` 观察模式两项决定。§一 列出的是已经定的；还没开票。定稿后翻成英文。上游：[why-big-tickets-stop.md](why-big-tickets-stop.md) §3.3–§3.4，[0.18 起草票](../../milestone/0.18.0/0.18-zh.md)，[acceptance.md](../acceptance.md)，[0.17 讨论稿](../../milestone/0.17.0/0.17-zh.md)。*
 
+*12-04：epic #1639 已经落地（只剩 #1642），怎么用、一步一步怎么跑，见 [acceptance-guide.md](acceptance-guide.md)。*
+
+*12-05：测试前的环境和数据怎么给，定了三层和 `SEED.md`，见 §十二；一张票从头到尾的完整例子见 §十三。§七、§八 里关于 `seed:` 单个入口程序的写法，由 §十二 取代。*
+
 ## 一、要做成什么
 
 票里写用例；design 阶段把用例写成一份**人和 AI 都读得懂的验收脚本**（介于用例和代码之间的"伪代码"）；实现做完、lint / typecheck / 单元测试都过了以后，由 AI 读这份脚本，在 Playwright 驱动的真浏览器里一步步跑，判定这张票做没做完。绿了才进 review。
@@ -264,7 +268,7 @@ verify:
 
 ## 八、流水线里怎么走
 
-1. **design**：验收 agent 只拿到票正文、`e2e/example.md` 和 `e2e/env/seed/` 的函数清单，**不看实现**，写出 `e2e/tickets/<票号>.md`，单独提交一次。它不用跑浏览器：页面可能还不存在，脚本里也没有选择器。
+1. **design**：和设计 agent **并行**（§十三 第 3 步）。验收 agent 只拿到票正文、`e2e/example.md` 和 `e2e/env/seed/` 的函数清单，**不看实现**，写出 `e2e/tickets/<票号>.md`，单独提交一次。它不用跑浏览器：页面可能还不存在，脚本里也没有选择器。
 2. **implement**：实现 agent 看得到脚本，但**不能改它**。implement 的 diff 碰到这个文件就拒绝。
 3. **build**：lint、typecheck、单元测试都绿了，才起环境跑验收。
    - 绿 → 进 review。
@@ -339,7 +343,7 @@ AutoQA-Agent 和我们最像：Markdown 用例、走 Claude Code 登录、能导
 ## 十一、还要定的
 
 1. **改已有页面的 `spec` 票，要不要在 base 上先跑一次验收？** AI 比选择器宽容，"点停止按钮"在旧页面上可能点到另一个相似的按钮，然后通过，这样的验收什么也没测。代价是一次 AI 跑。倾向：改已有页面的 `spec` 票在 design 结束时对 base 跑一次，和 implement 同时进行；新页面和 `brief` 票省掉；把"base 上居然绿了"的次数记下来。0.18 有了导出以后，这一步几乎不花钱。
-2. **准备数据的函数谁来写？** 0.17 人写几个常用的；验收 agent 缺函数时，能不能自己加在 `e2e/env/seed/` 下？加的话它就改到了脚本以外的代码。倾向：可以加，review 单独看。
+2. ~~**准备数据的函数谁来写？**~~ 12-05 定了，见 §十二：0.17 用户写 `SEED.md`，AI 写 seed 放 0.18。原文：**准备数据的函数谁来写？** 0.17 人写几个常用的；验收 agent 缺函数时，能不能自己加在 `e2e/env/seed/` 下？加的话它就改到了脚本以外的代码。倾向：可以加，review 单独看。
 3. ~~**每步启动 `claude -p` 太慢怎么办？**~~ 022 量过：每步 3.5 秒左右，不慢，0.17 不需要常驻会话。
 4. **缓存放哪？** 0.17 放在 `~/.lingtai/<project>/` 下，不进仓库，实现 agent 改不到。0.18 导出以后，导出的代码进仓库。
 5. **看板冷启动慢不慢？** 022 量过：全新的树 61 秒，有缓存后 4–19 秒。attempt 每次都是全新的树，所以每次 60 秒左右。还要量"先 build 一次再 start"要多久，再决定换不换（§七）。
@@ -349,6 +353,497 @@ AutoQA-Agent 和我们最像：Markdown 用例、走 Claude Code 登录、能导
 9. **子系统叫什么？** 暂名 `verify`。
 10. **读源码排在哪一步？** 原型先做了，没读。快照不用搬了（Playwright 自带），导出交给 generator；还值得读的只剩 Stagehand 的 `act` / `extract` 提示词（`prompt.ts` / `inference.ts`），022 自己写的提示词已经能用。倾向：第 2 步写提示词时再读，不单独排一天。
 11. **样式检查支持哪些写法？** 0.17 原定支持"某个属性 = 值"（值可以是 `var(--x)`）和"有没有溢出"两种（§四）。前一种在 #1642 上两次都没做成，judge 和 triage 都判为方向错。而且写脚本的 agent 和实现页面的 agent 会选不同的写法和结构，所以比 CSS 属性值本身就不可靠。#1642 已 hold（2026-12-02）。调研见 [research/style-checks-in-acceptance.md](../../research/style-checks-in-acceptance.md)。倾向：断言只描述渲染结果（几何、颜色对色板），整体像不像交给 `look:`。等写过几个页面的脚本再定。
+
+## 十二、测试前的环境和数据（12-05 讨论定的）
+
+0.17 的验收要让用户**用起来顺手**：给一个应用配好环境、写几个 seed、写一张带用例的票，就能在任务页上看到结果。缺了这一节，"用户提供 seed"就说不清怎么提供，功能用不起来。
+
+### 三层
+
+| 层 | 是什么 | 改得多不多 | 谁定 |
+|---|---|---|---|
+| **环境** | 被测应用和一个人使用它要搭的一切：Web 是应用加数据库，后台是服务加数据库，CLI 是一条命令，手机是模拟器跑 App | 项目定了基本不动 | **AI 读代码和配置起草，用户确认**；之后 AI 不改它 |
+| **数据和状态** | 每个用例开始前系统里有什么：数据库里的行、一个目录和里面的文件、应用自己的对象 | 每张票都可能要新的 | **0.17 用户提供 seed，由 agent 帮着写（`write-seed`）；流水线里 AI 自己写放 0.18** |
+| **外部依赖** | 时间、GitHub、第三方 API | 偶尔改 | 逻辑上单独一层，**实现落在环境里**：项目自己的 mock 服务或测试服务，在 `env` 里指过去，或在 `start` 里一起起来。系统不另外提供替身 |
+
+**环境不交给 AI 维护，是因为环境就是门禁。** 写代码的 agent 能改环境，就能把环境改成让自己通过的样子（#180 把 recipe 移出仓库是同一个道理）。环境起不来算环境故障，交给人，不买修复轮（ADR 0132 §6）。**每次一份干净的环境**定成原则，不让用户配：新的 `{run:dir}`、新端口、新库，跑完删掉。
+
+**数据最难**：只靠需求描述，AI 不一定知道怎么造出"一个处于某种状态的 PR"，要读很多代码；Lingtai 是领域封装得好才读得出来，很多项目做不到。所以 0.17 由用户提供 seed，系统负责让它好写、好试、好找。
+
+### seed 是一个目录，像 skill 一样自己说明自己
+
+借 Anthropic skill 的结构：每个 seed 一个目录，开头写**它造出什么、什么时候用、参数**，正文写**给 agent 的说明**，旁边放它要用的文件。系统不规定数据有几种类型，由 seed 自己说明；解析交给 agent。
+
+```
+e2e/seeds/                  # 可配置：verify.seeds，默认 e2e/seeds
+  account/
+    SEED.md
+    create.sh               # 命令：收到 '<json>'
+    accounts.sql            # create.sh 执行的 SQL
+    plans.sh                # 执行 plans.sql
+    plans.sql
+    sample-home/            # 目录：原样复制过去
+```
+
+```markdown
+---
+name: account
+description: 一个已登录用户和他的一个账户，余额可指定。用例里出现"账户""余额"时用它。
+params:
+  balance: 数字，默认 0
+---
+
+先运行 create.sh 建用户和账户，参数照 params 填（它用 $DATABASE_URL 执行 accounts.sql）；要带套餐时再运行 plans.sh。
+余额是"可用余额"，冻结金额用 frozen 参数，不要算进 balance。
+生效的样子：页面右上角显示用户名 seed-user。
+```
+
+最后一行**怎么确认生效**是推荐写的，两种写法都行（12-06 定）：写成**命令**（`curl -b {run:dir}/cookies.txt http://127.0.0.1:{port:app}/api/me` 返回 seed-user、查库有这一行），Haiku 在 shell 里查；写成**页面上看到什么**（"打开 / 右上角是 seed-user"），系统装好 cookie 后在浏览器里查一次，结果拦流程。命令的写法便宜、稳定，也不受这张票改页面的影响，`write-seed` 推荐它。没生效**算红、买修复轮**（见 §十三 5f）：seed 在主分支上试过，分支上变的只有代码。
+
+内存里的对象不单独算一种：进程一重启就没了，要么应用启动时从库或文件读进来（归 SQL 或目录），要么用应用自己的代码造（归命令，`bin/rails runner`、`loaddata`、`prisma db seed` 都是这一种）。
+
+### design 写提示词，build 交给 Haiku 执行
+
+不另外发明一种"编译后"的格式：**用例文件里的 `given:` 那一行就是保存下来的提示词。**
+
+**design（验收 agent，一次）：**
+
+1. 按票的 Use cases 写用例（已有）。
+2. 扫 seed 目录里每个 `SEED.md` 的开头，给每个用例挑 seed，读正文，写出 `given:`：seed 名字，加上把参数和注意事项说清楚的一句话。
+
+```markdown
+## UC1: 余额足够时可以转账
+- given: account —— 一个已登录用户，可用余额 100，没有冻结金额
+- do: 打开 /transfer，向 bob 转 30
+- check: 页面上的可用余额 = 70
+```
+
+找不到合适的 seed：`spec` 票停下来，看板写"缺测试数据：<描述>"；`brief` 票回 `no-cases` 并写明原因。
+
+**build（Haiku，每次）：** 一个用例要几个 seed 就写几行 `given:`，按顺序执行。每一行，把那个 seed 的 `SEED.md` 正文和 `given:` 后面的话交给 Haiku。
+
+**系统不规定造数据的方式，只给一个工具：在 seed 目录里跑 shell 命令。** 跑 SQL、复制目录、调 API、跑应用自己的 CLI，全由 `SEED.md` 写明怎么做（`sqlite3 "$DB" < accounts.sql`、`cp -r sample-home {run:dir}/home`、`curl -X POST http://127.0.0.1:{port:api}/api/login ...`）。系统不认识任何一种数据，新加一种方式不用改 Lingtai。
+
+**安全不靠限制工具的形状，靠沙箱**（ADR 0127 那一套）：
+
+| | |
+|---|---|
+| 工作目录 | seed 目录 |
+| 能写 | 这次运行的 `{run:dir}`；seed 目录只读 |
+| 看得到的变量 | 环境的 `env`（`DATABASE_URL`、`API_URL` 这些用户自己声明的名字）；看不到 daemon 自己的变量和密钥。Lingtai 不另外发明变量名 |
+| 网络 | HTTP 只能连这次运行声明的端口（`ports:`），连不到别的主机；声明了 `/tcp` 端口时本机端口全开（见下面"占位符"一节） |
+
+**它实际执行了什么都记进报告**（每条命令、退出码、输出的最后几行），造错了查得到；0.18 可以照这份记录直接重放，省掉模型调用。
+
+**登录状态交给浏览器**：seed 用 `curl` 登录拿到的 cookie 到不了浏览器。约定：seed 把 cookie 写到 `{run:dir}/cookies.txt`（curl 的 `-c` 格式），系统在跑 `do:` 之前装进浏览器。`SEED.md` 里写一句"登录后把 cookie 存到 `{run:dir}/cookies.txt`"就行。
+
+**环境里不加任何 seed 专用的项**，只加 seed 目录的位置：
+
+```yaml
+verify:
+  cases: e2e/cases/{{issue}}.md       # 原来叫 scripts，可配置
+  seeds: e2e/seeds                    # 新：seed 目录，可配置
+  environments:
+    web:
+      env:
+        DATABASE_URL: 'sqlite:{run:dir}/app.db'
+      # ……setup / start / ready 不变
+```
+
+**"脚本"改叫"用例文件"（cases）**（12-06）：这个文件写的是一个个用例，每个下面几行 `given:`/`do:`/`check:`/`look:`，是描述，不是程序；叫 script 会和 seed 用的 SQL 脚本、项目的 `package.json` 脚本混在一起。所以配置项 `verify.scripts` → `verify.cases`，默认位置 `e2e/tickets/{{issue}}.md` → `e2e/cases/{{issue}}.md`，验收 agent 的 `no-script` → `no-cases`。和票正文的 `## Use cases` 是同一件事的两种样子：票里是人写的描述，文件里是一步一步能跑的版本。旧名字不留兼容，代码、ADR 0132、`reference.md`、我们的 recipe 一起改。
+
+怎么造数据全由 `SEED.md` 说明：造出什么、参数、用哪个脚本或命令、复制到哪里、调哪个 API。**复制的目标**也由 `SEED.md` 写默认位置，`given:` 可以改，系统只管它落在 `{run:dir}` 里。
+- seed 的命令看得到环境的 `env`（`DATABASE_URL` 等），和 `start` 看到的一样；看不到 daemon 自己的变量。
+
+### 占位符：一种写法，到处一样
+
+环境里会变的值只有两种，都用 `{类别:名字}` 写，**写在哪里都是同一个名字、同一个值**：
+
+| 写法 | 是什么 | 谁给 |
+|---|---|---|
+| `{run:dir}` | 这次运行的目录：每次新建、跑完就删 | Lingtai 每次新建 |
+| `{port:<名字>}` | 一个端口 | 用户在 `ports:` 里声明名字和值；值是 `free` 就由 Lingtai 每次挑一个空闲的 |
+
+**没有"主端口"**，每个端口都有名字，名字由用户起。一个端口的应用也要声明 `ports: { app: free }`，用 `{port:app}`。
+
+**`ports:` 是名字到值的表**：
+
+```yaml
+ports:
+  app: free     # free：Lingtai 每次挑一个空闲端口，推荐这样写
+  api: 8080     # 写了值：就用 8080
+```
+
+- **`free` 挑空闲端口**：两个 attempt 同时验收也不撞，一次运行一套端口。
+- **写了数字的端口**：是"想要这个端口"，不是保证。端口被占着（另一个验收或别的程序），Lingtai 就换一个空闲端口，`environment.log` 里写明换成了几号；不加锁，也就没有等待和死锁。所有占位符拿到的都是这次实际用的端口，所以应用只要读 `{port:<名字>}` 就不受影响；真把端口写死在代码里、不读占位符的应用，被换端口时会起不来，算环境故障（12-06 定）。
+- **值必须写**，只能是 `free` 或 1024–65535 的整数；空着、`auto`、`random` 或别的写法，recipe 解析时都拒绝。叫 `free` 不叫 `random`：Lingtai 是向系统要一个空闲端口，不是随便挑个数。也不用 shell 的 `${APP_PORT:-free}`：那样多出"进程环境"这第三个来源，daemon 和终端的环境不一样，同一份 recipe 会得到不同的端口（12-06 定）。现在的 `{tmp}` 和裸 `{port}` 去掉，不留旧写法（Lingtai 自己的 recipe 改成 `{run:dir}/home` 和 `{port:board}`）。`{run:dir}` 不叫 `{tmp}`，是因为它容易和系统的 `TMPDIR` 搞混；也不叫 `workdir`，那是环境里已有的字段（仓库里的工作目录）。以后要加别的运行期的值，也是 `{run:<名字>}`。
+
+```yaml
+environments:
+  web:
+    ports:                              # 声明有哪些端口；用了没声明的名字，recipe 解析时就拒绝
+      app: free                         # 每次挑空闲端口
+      api: free
+    env:
+      PORT: '{port:app}'
+      API_PORT: '{port:api}'
+      API_URL: 'http://127.0.0.1:{port:api}'
+    start: pnpm dev:all                 # 一条命令起两个进程（项目自己的脚本或 concurrently）
+    ready:                              # 都有回应才开始
+      - http://127.0.0.1:{port:app}/
+      - http://127.0.0.1:{port:api}/health
+    open: http://127.0.0.1:{port:app}/  # 浏览器从这里开始，用例文件里的 /transfer 拼在它后面
+```
+
+**替换发生在哪**：`env`、`setup`、`start`、`ready`、`open`、`reset`、`clean`（前五个已有，只认 `{run:dir}` 和 `{port}`，`environment.ts:89-91`），**加上 `SEED.md` 的正文和 `given:` 那句话**——Lingtai 交给 Haiku 之前先换好。所以 `SEED.md` 里直接写 `curl -X POST http://127.0.0.1:{port:api}/api/login`、`cp -r sample-home {run:dir}/home`，和 recipe 里的写法一模一样，不用记另一套变量名。用 `env` 里的名字（`$API_URL`）也行，两种都通。
+
+沙箱放行 `ports:` 里每个端口这次的值，别的照旧连不到。**HTTP 端口按端口号放行**（沙箱代理的白名单写 `127.0.0.1:<端口>`、`localhost:<端口>`）。数据库这类不走 HTTP 的端口，客户端不认代理，只能直连，而沙箱只能"本机端口全开"（`allowLocalBinding`），没法只开一个：所以这种端口在 `ports:` 里**标成 `/tcp`**，例如 `db: 5432/tcp`、`cache: free/tcp`；环境里有 `/tcp` 端口时，seed 的 shell 打开 `allowLocalBinding`，`seeds.log` 和报告里写明"这次本机所有端口都可达"。没有 `/tcp` 端口的项目保持只放行声明的端口（12-06 定）。
+
+`seed:`（单个入口程序）去掉，由 `verify.seeds` 取代。
+
+### 用例之间隔开：`reset` 和 `clean`（12-06 定）
+
+一次验收起一份环境，几个用例依次跑。上一个用例留下的数据（转走的 30、已经建好的 seed-user）不能串到下一个，所以环境加两个可选的命令：
+
+| | 什么时候跑 | 做什么 | 没写 |
+|---|---|---|---|
+| `reset` | 每个用例开始前（第一个除外） | 把数据恢复到 `setup` 刚做完的样子，应用进程不重启：清库重建、删掉 `{run:dir}` 里应用写的文件 | 每个用例之间**整个环境重起**（停进程、删 `{run:dir}`、重新 `setup` 和 `start`）：慢，但一样干净 |
+| `clean` | 最后一个用例跑完、停掉 `start` 之后；验收中途失败也跑 | 清掉 `{run:dir}` 以外的东西：`dropdb app_{port:app}`、外部服务里建的测试账号 | 只删 `{run:dir}`（这一步一直做） |
+
+```yaml
+environments:
+  web:
+    setup: createdb app_{port:app} && pnpm prisma migrate deploy
+    start: pnpm start
+    reset: pnpm prisma migrate reset --force --skip-seed
+    clean: dropdb app_{port:app}
+```
+
+`reset` 失败算环境故障；`clean` 失败只记进 `environment.log`，不改判定。两个都是环境的项，归用户定，AI 不改；`verify init` 起草时会试着写上。所以"每个用例从干净的数据开始"由系统保证，`reset` 只是让它更快。
+
+### seed 也是考题
+
+`implement` 不能改 seed 目录，和不能改用例文件一样（#1647 现在只守着用例文件）。seed 要改，在 design 改，或者由人改。
+
+### 让第一次上手就顺
+
+- **`lingtai verify init`**：AI 读 `package.json`、`docker-compose.yml`、`.env.example`、迁移目录和 README 的"本地运行"，起草 `verify.environments`，当场起一次看 `ready` 通不通，不通就改，通了交给用户确认；同时生成**一个示例 seed**（最小的 `SEED.md` 加项目第一张表的 SQL）。
+- **`lingtai verify seed "<一句话>"`**：不开票、不写用例，单独试 seed。起一份临时环境，找 seed、造数据，把地址给用户（或者停在那个页面），用户看一眼对不对。写完 `SEED.md` 马上能试。
+
+用户在 0.17 的整条路：
+
+> `verify init` → 确认环境、改示例 seed → `verify seed "一个余额 100 的账户"` 看一眼 → 写一张带 Use cases 的票 → 在任务页上看截图和结果
+
+### 让 agent 帮着写 seed（0.17）
+
+0.17 不让验收 agent 在流水线里自己写 seed（那是 0.18），但**用户写 seed 时有 agent 帮**：说一句要什么，agent 读代码写出 `SEED.md` 和脚本，自己试到生效，交给用户看。
+
+写法放在**一个 skill** 里，叫 `write-seed`，内容是：
+
+1. `SEED.md` 的格式：开头 `name` / `description` / `params`，正文写给执行 seed 的 agent，最后一行写"生效的样子"。
+2. **找造数据的入口，按这个顺序**：应用自己的 API → 应用自己的 CLI 或框架的 seed 机制（`rails runner`、`loaddata`、`prisma db seed`）→ SQL 脚本 → 复制目录。越靠前越不容易造出应用自己写不出来的状态。
+3. 脚本只用环境的 `env`、`{run:dir}`、`{port:<名字>}`；不碰 seed 目录以外的文件，**不改应用代码**。
+4. 写完用 `lingtai verify seed --name <名字> "<一句话>"` 试，按"生效的样子"核对；不生效就改，直到生效。
+5. 先看 `e2e/seeds/` 里有没有能加参数复用的，有就改那一个，不新建。
+
+同一份 skill 用在两处：
+
+- **`lingtai verify seed new "<一句话>"`**：Lingtai 起一个 agent，拿这份 skill 当提示词，在一个新 worktree 的新分支（`seed/<名字>`）上写好、试好、提交，打印 diff 给用户看。用户满意就跑 **`lingtai verify seed merge <名字>`**，合回个人分支（team 项目是 `branch.personal`，solo 是 `main`），之后开始的 attempt 都从那里切出，就看得到这个 seed；不满意就丢掉分支。不动用户当前的工作区（12-06 定）。
+- **`verify init` 把它放进项目的 `.claude/skills/write-seed/`**：用户在自己的 Claude Code 里说"帮我写一个余额 100 的账户 seed"，用的是同一套写法。
+
+和 0.18 的区别：0.17 是**用户叫 agent 写、用户确认**；0.18 是验收 agent 在 design 阶段缺 seed 时**自己写**，跟用例文件一起进 PR。
+
+### Lingtai 自己
+
+`e2e/env/seed/seeds.ts` 里的 `project` 和 `prHistory` 改写成 `e2e/seeds/project/` 和 `e2e/seeds/pr-history/` 两个 `SEED.md` 目录，用命令入口（还是调 conductor 自己的 record 函数），作为第一个例子。
+
+### 0.17 / 0.18
+
+| 0.17 | 0.18 |
+|---|---|
+| `SEED.md` 格式、`verify.seeds` 可配置 | 验收 agent 在 design 缺 seed 时自己写，跟用例文件一起进 PR |
+| `write-seed` skill、`verify seed new`：用户叫 agent 写 seed，试到生效，在新分支上提交，`verify seed merge` 合回个人分支 | |
+| 一个工具：在 seed 目录里跑 shell 命令，放在沙箱里；怎么造数据全由 `SEED.md` 说 | 快照（导出再恢复） |
+| design 写 `given:` 提示词，build 由 Haiku 执行，记录执行了什么 | 按记录重放，不调模型 |
+| `verify init`（起草环境 + 示例 seed）、`verify seed` | `runs-on: docker`，读项目的 `docker-compose.yml` |
+| `implement` 不能改 seed 目录 | CLI 步骤类型（跑命令、查输出和文件） |
+| Lingtai 的两个 seed 改成新格式 | |
+
+### 还没定的
+
+1. ~~一个用例要两个 seed 时怎么写？~~ 12-06 定了：多行 `given:`，按顺序执行。
+2. ~~`verify seed` 找到多个候选时？~~ 12-06 定了：选最像的一个并说明理由，`--name` 可以指定。
+3. ~~沙箱能不能只放一个端口？~~ 12-06 在本机量过（`@anthropic-ai/sandbox-runtime` 0.0.83，macOS）：白名单写 `127.0.0.1:47811`，经沙箱代理的 HTTP 请求 47811 回 200、47812 回 403；直连本机端口一律不通；`allowLocalBinding: true` 时直连本机**所有**端口都通，没法只开一个。另外沙箱默认设 `no_proxy=localhost,127.0.0.1`，curl 会绕开代理直连然后被拦，Lingtai 执行 seed 时要把 `no_proxy`/`NO_PROXY` 清空。Linux 的沙箱是 bubblewrap，行为没量。所以定成上面"网络"那一行的规则。
+4. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
+
+## 十三、一张票从头到尾（完整例子）
+
+拿一个虚构的转账应用（Next.js + Postgres）走一遍，每一步写清楚**输入、做什么、产出什么文件、什么格式**。标 **【已有】** 的是现在代码里就这样；标 **【0.17 新】** 的是 §十二 定下、还没做的。
+
+### 第 0 步：项目准备（只做一次）
+
+| | |
+|---|---|
+| 输入 | 项目代码：`package.json`、`docker-compose.yml`、`.env.example`、`prisma/migrations/` |
+| 做什么 | `lingtai verify init` 读这些，起草环境，当场起一次，`ready` 通了交给用户确认【0.17 新】；用户用 `verify seed new "一个余额可指定的已登录账户"` 让 agent 写 seed，`verify seed --name account` 试到生效【0.17 新】 |
+| 产出 | recipe 里的 `verify:` 块；仓库里的 `e2e/seeds/account/`、`e2e/example.md`、`.claude/skills/write-seed/` |
+
+recipe（`~/.lingtai/<project>/recipe.yml`，在任何工作树之外）：
+
+```yaml
+verify:
+  cases: e2e/cases/{{issue}}.md
+  seeds: e2e/seeds
+  environments:
+    web:
+      runs-on: local
+      run: ai
+      ports:
+        app: free
+      env:
+        DATABASE_URL: 'postgres://localhost:5432/app_{port:app}'
+        PORT: '{port:app}'
+      setup: createdb app_{port:app} && pnpm prisma migrate deploy
+      start: pnpm start
+      reset: pnpm prisma migrate reset --force --skip-seed
+      clean: dropdb app_{port:app}
+      ready: http://127.0.0.1:{port:app}/health
+      open: http://127.0.0.1:{port:app}/
+      timeout: 120s
+steps:
+  design:
+    - name: shape it
+      agent: claude-code
+    - name: keep the note
+      file: doc/design/{{issue}}.md
+    - name: cases
+      acceptance: claude-code
+  build:
+    - name: test
+      run: pnpm typecheck && pnpm test
+    - name: acceptance
+      verify: web
+```
+
+仓库里的 seed：
+
+```
+e2e/seeds/account/
+  SEED.md
+  create.sh        # 用 $DATABASE_URL 执行 accounts.sql，参数从 $1 的 JSON 里取
+  accounts.sql
+```
+
+```markdown
+---
+name: account
+description: 一个已登录用户和他的一个账户，可用余额可指定。用例里出现"账户""余额""登录"时用它。
+params:
+  balance: 数字，默认 0
+  frozen: 数字，默认 0
+---
+
+运行 create.sh，参数是 JSON，例如 '{"balance":100}'；它建用户 seed-user（密码 seed-pass）和一个账户。
+建好以后登录：`curl -c {run:dir}/cookies.txt -X POST http://127.0.0.1:{port:app}/api/login -H 'content-type: application/json' -d '{"user":"seed-user","password":"seed-pass"}'`，浏览器就是已登录的。
+冻结金额用 frozen，不要算进 balance。
+生效的样子：打开 / 时右上角显示 seed-user。
+```
+
+### 第 1 步：用户写票
+
+| | |
+|---|---|
+| 输入 | 用户的需求 |
+| 做什么 | 写一张 `feature` 票，四行表加 `## Use cases`，**不写** `given:`/`do:`/`check:` |
+| 产出 | GitHub issue #42 |
+
+```markdown
+| | |
+|---|---|
+| **Problem** | 用户没法在应用里给别人转账 |
+| **Want** | 转账页能转账，余额不够时拒绝 |
+| **Fix** | /transfer 页面加表单和 POST /api/transfer |
+| **Watch out** | 冻结金额不能用来转账 |
+
+## Use cases
+
+### 余额足够时可以转账
+一个可用余额 100 的用户打开转账页，向 bob 转 30，页面显示可用余额 70。
+
+### 余额不够时拒绝
+可用余额 100、另有 50 冻结的用户转 120，页面说余额不足，可用余额还是 100。
+```
+
+### 第 2 步：admit 贴标签【已有】
+
+| | |
+|---|---|
+| 输入 | 票的 kind 标签和正文 |
+| 做什么 | 按固定规则：人贴的标签优先；`bug` 或没有 `## Use cases` → `brief`；否则 `spec`（`labels.ts:104-121`） |
+| 产出 | 标签 `lingtai:spec`。`spec` 的意思是：验收红了、修复轮用完，就停下等人，不落地 |
+
+### 第 3 步：design，两个 agent 并行跑【0.17 新：现在是依次跑】
+
+两个 agent 互不依赖：验收 agent 只看票正文，不看设计稿，所以不用等设计 agent。**一起开始，两个都完成了 design 才算完**，省下一个 agent 的时间。
+
+- **现在的代码是依次跑的**：一个 step 里的动作按顺序一个一个执行（`conduct.ts` 按 `recipe.steps` 的顺序走）。并行要改执行器，0.17 要开一张票。
+- **能并行的前提已经有了**：两个 agent 都只**回答**，不在工作树里写文件、不提交（验收 agent 的提示词写明 *do not edit a file … do not commit*，`acceptance-action.ts:142-144`）；提交由 Lingtai 在两个都答完以后按顺序做：先设计稿，再用例文件。所以并行不会在同一个工作树里打架。
+- **一个失败了**：另一个照样跑完，但 design 这一步算失败；重做 design 时**两个都重跑**，成功那个的回答不留（按现在的规则，0108 §12；12-06 定）。
+- **花费和并发**：同时多一个 agent 在跑，`runtime.concurrency` 不变（它数的是 attempt，不是 agent）。
+
+
+**3a. 设计 agent（"shape it"）【已有】**
+
+| | |
+|---|---|
+| 输入 | 票正文 + recipe 里的 prompt |
+| 做什么 | 读代码，写这张票该怎么做 |
+| 产出 | `doc/design/42.md`（markdown），由下一个动作 `keep the note` 提交 |
+
+**3b. 验收 agent（"cases"）**
+
+| | |
+|---|---|
+| 输入 | **只有**票正文、`e2e/example.md`【已有】，加上 seed 目录里每个 `SEED.md` 的**开头**（name / description / params）【0.17 新】。**不看设计稿、不看实现** |
+| 做什么 | 每个 Use case 写成一个 `## UC`；给每个用例挑 seed、读那个 seed 的正文、写 `given:` 行【0.17 新】；不跑浏览器、不起应用 |
+| 输出格式 | 它的**回答**就是整份用例文件（markdown）。Lingtai 解析它：解析不了退回一次，两次都不行就停下等人；能解析就写到 `e2e/cases/42.md`，**单独一个提交**【已有】 |
+| 找不到 seed | `spec` 票：停下，看板写"缺测试数据：<描述>"；`brief` 票：回一个 `no-cases` 代码块，写明原因【0.17 新，`no-script` 已有，改名 `no-cases`】 |
+
+产出的 `e2e/cases/42.md`：
+
+```markdown
+# 42: a user can transfer from the available balance
+
+## UC1: a transfer within the available balance goes through
+- given: account —— 已登录用户，可用余额 100，没有冻结金额
+- do: open /transfer
+- do: fill the recipient field with bob and the amount field with 30, then press Transfer
+- check: the available balance = 70
+
+## UC2: a transfer above the available balance is refused
+- given: account —— 已登录用户，可用余额 100，另有 50 冻结
+- do: open /transfer
+- do: fill the recipient field with bob and the amount field with 120, then press Transfer
+- check: the error message contains "余额不足"
+- check: the available balance = 100
+```
+
+四种步骤【已有】：`given:` 准备数据；`do:` 在页面上操作；`check:` 读一个值，由**代码**比较（`=`、`contains`、`matches`、`count =`）；`look:` 截图让模型看一眼，只记录，不拦。
+
+### 第 4 步：implement【已有，seed 那条 0.17 新】
+
+| | |
+|---|---|
+| 输入 | 票正文 + `doc/design/42.md`，工作树里看得到 `e2e/cases/42.md` |
+| 做什么 | 写代码、写单元测试、提交 |
+| 限制 | diff 碰到 `e2e/cases/42.md` 就拒绝（#1647）；碰到 `e2e/seeds/` 也拒绝【0.17 新】 |
+| 产出 | 分支上的提交 |
+
+### 第 5 步：build
+
+先跑 install / fmt / lint / typecheck / 单元测试，**都绿了才跑验收**，红了省下验收的钱【已有】。然后 `verify: web`：
+
+**5a. 读用例文件【已有】**：从工作树读 `e2e/cases/42.md`，解析成用例列表。读不到或解析不了算环境故障。
+
+**5b. 起环境【已有】**
+
+| | |
+|---|---|
+| 输入 | recipe 的 `environments.web` |
+| 做什么 | 建 `{run:dir}`、给 `ports:` 里每个名字挑空闲端口，填进 `env`/`setup`/`start`/`ready`；跑 `setup`；在独立进程组里跑 `start`；等 `ready` 有回应。每个用例之间跑 `reset`（没写 `reset` 就整个重起），最后跑 `clean` |
+| 看得到的变量 | 只有 `PATH HOME TMPDIR LANG USER LOGNAME` 和声明的 `env` |
+| 失败 | 环境故障：交给人，不买修复轮，日志在 `environment.log` |
+
+**5c. 每个用例：先造数据【0.17 新】**
+
+build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（design 阶段找好的）。对每一行：
+
+| | |
+|---|---|
+| 输入 | `e2e/seeds/account/SEED.md` 的正文 + `given:` 后面那句话 |
+| 谁做 | Haiku，只有一个工具：在 seed 目录里跑 shell 命令（沙箱：只写 `{run:dir}`，只连这次的应用） |
+| 做什么（UC1） | `./create.sh '{"balance":100}'` → 退出码 0；`curl -c /var/…/lingtai-env-a1B2c3/cookies.txt -X POST http://127.0.0.1:53124/api/login ...`（`{…}` 已换好） → 200 |
+| 核对 | 按 `SEED.md` 的"生效的样子"。这个例子写的是页面（"打开 / 右上角是 seed-user"），所以 cookie 装进浏览器后由系统在浏览器里查，结果拦流程；写成命令的（`curl -b {run:dir}/cookies.txt …/api/me` 返回 seed-user）由 Haiku 在 shell 里查 |
+| 产出 | `seeds.log`：每条命令、退出码、输出的最后几行；`{run:dir}/cookies.txt` 装进浏览器 |
+| 失败 | seed 没生效 → 算红，买修复轮（见 5f） |
+
+**5d. 每个用例：跑步骤【已有】**
+
+| 步骤 | 输入 | 做什么 | 判定 |
+|---|---|---|---|
+| `do:` | 页面的无障碍快照 + 这一行 | Haiku 选元素、操作（Playwright） | 找不到元素 → 红 |
+| `check:` | 快照 + 这一行 | Haiku 回答**值和它读的元素**；代码核对值确实在那个元素的文字里，再比较 | 比较不成立 → 红 |
+| `look:` | 截图 + 这一行 | Haiku 回答 YES/NO 和理由 | 只记录，不拦 |
+
+每个用例在新的浏览器上下文里跑，每一步截图，整个用例一份 Playwright trace。
+
+**5e. 产出的文件【已有，seeds.log 0.17 新】**
+
+```
+~/.lingtai/runs/<project>/<runId>/verify/<n>/   # 留 30 天
+  environment.log            # setup / start 的输出
+  seeds.log                  # 【0.17 新】seed 执行了什么
+  allure-results/
+    <uuid>-result.json       # 一个用例一份
+    <uuid>-attachment.png    # 每步截图
+    <uuid>-attachment.zip    # trace
+```
+
+`<uuid>-result.json`（Allure 格式，节选；字段是 Allure 的，message 的措辞是示意）：
+
+```json
+{
+  "name": "UC2: a transfer above the available balance is refused",
+  "status": "failed",
+  "statusDetails": { "message": "check: the available balance = 100 — read \"80\" from 'text \"可用余额 80\"'" },
+  "steps": [
+    { "name": "given: account —— 已登录用户，可用余额 100，另有 50 冻结", "status": "passed" },
+    { "name": "do: open /transfer", "status": "passed" },
+    { "name": "check: the error message contains \"余额不足\"", "status": "passed" },
+    { "name": "check: the available balance = 100", "status": "failed" }
+  ]
+}
+```
+
+（这个例子里实现把冻结的 50 也算进了可用余额，转 120 时扣掉了 20——正是 Watch out 写的那个坑。）
+
+**5f. 判定【已有】**
+
+| 结果 | 走向 |
+|---|---|
+| 全部用例 passed | build 绿，进 review |
+| 有 failed（`check:` 不成立或 `do:` 找不到元素） | 和单元测试红一样，**买一轮修复**：修复 agent 拿到失败的那一步、读到的值、截图，回到同一个工作树改代码，再跑一遍 build |
+| seed 没生效 | **算红，买一轮修复**（12-06 定）：seed 在主分支上试过，分支上变的只有代码，多半是代码把登录、迁移这类东西改坏了。修复 agent 拿到 `seeds.log`，提示里写明 seed 改不了、要改的是代码；真是 seed 自己坏了，修复轮用完就停下等人 |
+| 环境故障（`setup`/`start`/`ready`/`reset` 失败） | 交给人，不买修复轮 |
+| 修复轮用完还红 | `spec`：停下等人；`brief`：照样落地，PR 上写"验收没过" |
+
+### 第 6 步：review、落地、看结果【已有】
+
+| | |
+|---|---|
+| review 拿到 | diff + 验收结果 + `look:` 的回答 |
+| 任务页 | build 那一行显示每个用例的结果，点进去看截图和 trace |
+| PR | 描述里带验收结果；`brief` 红着落地时单独一节"验收没过" |
+| 花费 | 每次模型调用一条 `RunSpent`，`for: Acceptance`，在 `/report` 看 |
+
+### 一张图
+
+```
+票 #42（Use cases）
+  │ admit：贴 spec
+  ▼
+design ┬ 设计 agent ──────────→ doc/design/42.md          ┐ 并行，
+       └ 验收 agent ─ 读 SEED.md 开头 → e2e/cases/42.md   ┘ 都完成才往下
+                     （given: 写好 seed 名和提示词）
+  ▼
+implement（改不了用例文件和 seed）──→ 代码提交
+  ▼
+build ─ lint/typecheck/test 绿
+      └ verify: 起环境 → 每个用例：Haiku 按 SEED.md 跑命令造数据（沙箱里） → 核对生效 → do/check/look
+                 → allure-results + seeds.log + environment.log
+  ▼
+绿 → review → 落地          红 → 修复轮 → 再 build          环境坏 → 人
+```
 
 ## 来源
 
