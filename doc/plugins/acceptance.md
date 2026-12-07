@@ -32,8 +32,7 @@ one of the project's seeds by name and says in a sentence what state this case n
   body and committed only if it changed. Any other subject is a person's, and the action passes with *cases were
   already written*, running no agent (`acceptance-action.ts:346-359`). A person's cases are not parsed here; `verify`
   at `build` reports on them. A history that cannot be read does not finish: it is never taken for "absent".
-- **Spend** is one `RunSpent` for the step, summing both runs when the cases were redone.
-- **`design` redone** runs the action again and commits only if the file changed.
+- **Spend** is one `RunSpent` for the step, summing both runs. **`design` redone** commits only if the file changed.
 - **It runs beside the other agents at `design`.** Neither it nor a drafter writes in the worktree or commits, so
   they run in parallel and Lingtai commits their answers afterwards in the order they are declared
   (`acceptance-action.ts:512-515`, 0132 §7). If one fails, `design` fails and is redone whole, every agent in it
@@ -43,24 +42,6 @@ one of the project's seeds by name and says in a sentence what state this case n
 before the write. A person saving the file in this worktree in the instant between that check and the
 write is not excluded: no process can exclude another's write without a lock the worktree does not have,
 and nothing but the attempt itself works in it.
-
-## When no seed fits
-
-An agent that is asked for a case whose state no seed makes does not invent a seed's name and does not leave the
-case out. It answers with one fence instead of cases (`acceptance-action.ts:204-220`):
-
-````
-```missing-seed
-the state a case needs and no seed makes
-```
-````
-
-- On a `spec` ticket the step does not finish: `design` stops for a person, and the board says *missing test data*
-  with the state. The remedy is a seed — `lingtai verify seed new "<the state>"`, then `lingtai verify seed merge
-  <name>` — and then `lingtai requeue #<n>`, since the answer is redone in a worktree that has the seed
-  (`acceptance-action.ts:221-224`).
-- On a `brief` ticket it is the same as declining, below, with the missing state as the reason.
-- An empty fence is refused, like cases that do not parse.
 
 ## Where it may be declared
 
@@ -93,6 +74,22 @@ build:
 
 > the recipe is refused when it resolves, before a worktree, before an agent, before any money, by a
 > sentence saying the cases are written from the ticket's body before any code, which is `design`.
+
+### When no seed fits
+
+An agent asked for a case whose state no seed makes neither invents a seed's name nor leaves the case out. It
+answers with one fence instead of cases (`acceptance-action.ts:204-220`):
+
+````
+```missing-seed
+the state a case needs and no seed makes
+```
+````
+
+- On a `spec` ticket `design` stops for a person and the board says *missing test data* with the state. The
+  remedy is a seed (`lingtai verify seed new "<the state>"`, then `lingtai verify seed merge <name>`) and
+  `lingtai requeue #<n>`, since the answer is redone in a worktree that has it (`acceptance-action.ts:221-224`).
+- On a `brief` ticket it is a decline, below, with the missing state as the reason. An empty fence is refused.
 
 ### Declining, on a `brief` ticket
 
