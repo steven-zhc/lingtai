@@ -39,11 +39,11 @@ export function flakyPortOf(reads: FlakyReads): FlakyPort {
 }
 
 /**
- * **A script's red then green** (0108 §17, #1648): the same two conditions `flakyPortOf` asks of a test, asked of the
- * use cases the first run had red. (1) is the action's own — the second run was green. (2) the script is not in this
+ * **the cases' red then green** (0108 §17, #1648): the same two conditions `flakyPortOf` asks of a test, asked of the
+ * use cases the first run had red. (1) is the action's own — the second run was green. (2) the cases are not in this
  * ticket's diff. A read that fails is red, never *not flaky*.
  *
- * A ticket's script is committed in its own diff, so (2) holds for none of its own, and a red the second run did not
+ * A ticket's cases are committed in its own diff, so (2) holds for none of its own, and a red the second run did not
  * repeat stays red: a use case this diff added is this diff's until shown otherwise.
  */
 export function verifyFlakyPortOf(

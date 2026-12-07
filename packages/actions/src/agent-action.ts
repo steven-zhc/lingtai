@@ -149,7 +149,7 @@ export interface DiffRead {
   readonly text: string
   readonly from: string | null
   readonly to: string | null
-  /** The path the read left out (#1712): the attempt's acceptance script, which is not the reviewer's. */
+  /** The path the read left out (#1712): the attempt's acceptance cases, which are not the reviewer's. */
   readonly excluded?: string
 }
 
@@ -797,7 +797,7 @@ ${
   diff.excluded === undefined
     ? ''
     : `
-The acceptance script for this ticket, \`${diff.excluded}\`, was written separately from the ticket. It is not in the diff below and it is not yours to review.
+The acceptance cases for this ticket, \`${diff.excluded}\`, were written separately from the ticket. They are not in the diff below and they are not yours to review.
 `
 }
 \`\`\`diff

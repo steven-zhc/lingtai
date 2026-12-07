@@ -1,5 +1,5 @@
 /**
- * The runner (ADR 0132 §2–§4): a parsed script, one step at a time, in a browser. The model only picks
+ * The runner (ADR 0132 §2–§4): a parsed cases, one step at a time, in a browser. The model only picks
  * an element (`do:`) or reads a value (`check:`); code checks the value came from that element and does
  * every comparison. The model is never shown the expected value.
  */
@@ -119,7 +119,7 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
   }
 }
 
-/** The step as its script line reads, for Allure's step name. */
+/** The step as its line reads, for Allure's step name. */
 export function stepName(step: Step): string {
   switch (step.kind) {
     case 'given':
@@ -459,7 +459,7 @@ function runSteps(
             continue
           }
           if (!read.found) {
-            // `count = 0` is how a script says "this is not on the page".
+            // `count = 0` is how cases say "this is not on the page".
             if (step.op === 'count =' && Number(step.expected) === 0)
               return { status: 'passed', message: `nothing found: ${read.reason}` }
             last = fail(`not found: ${read.reason}`)

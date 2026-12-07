@@ -244,7 +244,7 @@ export function unclearText(o: Extract<ImplementOutcome, { _tag: 'Unclear' }>): 
 }
 
 /**
- * What the changed-file list said about the ticket's acceptance script (0108 §21, #1647): it was not
+ * What the changed-file list said about the ticket's acceptance cases (0108 §21, #1647): it was not
  * among the files, it was, or the list could not be read — which fails closed, as touched.
  */
 export type CasesCheck =
@@ -306,7 +306,7 @@ export function casesCheckOf(casesPath: string, seedsDir: string, changed: reado
 }
 
 /**
- * **An outcome whose commits change the acceptance script is `AgentFailed`**, whatever it declared (0108 §21):
+ * **An outcome whose commits change the acceptance cases is `AgentFailed`**, whatever it declared (0108 §21):
  * the cases are the exam the work is graded by. One already `AgentFailed` keeps its tag and takes this `why`,
  * the sentence the redo's agent has to act on.
  */

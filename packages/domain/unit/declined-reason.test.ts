@@ -13,7 +13,7 @@ const design = (acceptance: Record<string, unknown>) => ({
     },
   },
 })
-const base = { name: 'the script', onSha: 'a'.repeat(40), evidence: 'e' }
+const base = { name: 'the cases', onSha: 'a'.repeat(40), evidence: 'e' }
 const declined = (reason: string) =>
   design({ ...base, result: { _tag: 'Drafted', design: { document: '' }, declined: { reason } } })
 const wrote = design({ ...base, result: { _tag: 'Drafted', design: { document: '' }, head: 'a'.repeat(40) } })
@@ -30,7 +30,7 @@ describe('declinedReasonIn (#1676)', () => {
     ).toBeNull()
     expect(declinedReasonIn([])).toBeNull()
   })
-  it('a later design that wrote a script answers null', () => {
+  it('a later design that wrote cases answers null', () => {
     expect(declinedReasonIn([declined('no page'), wrote])).toBeNull()
   })
   it('a last design that does not parse answers null, never an earlier one', () => {

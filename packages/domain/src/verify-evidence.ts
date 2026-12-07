@@ -58,7 +58,7 @@ export function evidenceOfRed(casesPath: string, red: readonly RedUseCase[], twi
 export interface RedLine {
   readonly useCase: string
   readonly useCaseLine: number
-  /** The failing step's script line and text; `step` is the use case's own name where no step failed. */
+  /** The failing step's line and text; `step` is the use case's own name where no step failed. */
   readonly stepLine: number
   readonly step: string
   readonly message: string

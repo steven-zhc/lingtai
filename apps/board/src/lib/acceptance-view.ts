@@ -11,7 +11,7 @@ export interface AcceptanceStep {
   name: string
   status: string
   message: string | null
-  /** The script line, from the `line` parameter; null for a result written before #1651. */
+  /** The line, from the `line` parameter; null for a result written before #1651. */
   line: number | null
   /** The snapshot line of the element a failed `check:` read its value from; null where none was recorded. */
   readFrom: string | null
@@ -23,8 +23,8 @@ export interface AcceptanceStep {
 
 export interface AcceptanceCase {
   /**
-   * This use case's identity within one execution: its script line where one was written, else its name and which
-   * occurrence of that name it is. Never the name alone: a script may repeat a title (`parseCases` allows it).
+   * This use case's identity within one execution: its line where one was written, else its name and which
+   * occurrence of that name it is. Never the name alone: cases may repeat a title (`parseCases` allows it).
    */
   key: string
   name: string
@@ -191,13 +191,13 @@ export function parseResult(
   }
 }
 
-/** Use cases in script order: by `line` where it was written, else by `start`. */
+/** Use cases in cases order: by `line` where it was written, else by `start`. */
 export const inCasesOrder = <T extends { line: number | null; start: number }>(cases: T[]): T[] =>
   [...cases].sort((a, b) => (a.line !== null && b.line !== null ? a.line - b.line : a.start - b.start))
 
 /**
  * Whether `now` failed where `before` did: the same use case, the same step and the same message. The two runs of one
- * script (0132 §17) failing alike is said once, as *the same both times*.
+ * cases (0132 §17) failing alike is said once, as *the same both times*.
  */
 export function sameFailure(now: AcceptanceCase, before: AcceptanceCase | undefined): boolean {
   if (before === undefined || now.failed === null || before.failed === null) return false
@@ -206,7 +206,7 @@ export function sameFailure(now: AcceptanceCase, before: AcceptanceCase | undefi
   )
 }
 
-/** Gives each use case of one execution its `key`, in script order: a repeated title is told apart by its line or its turn. */
+/** Gives each use case of one execution its `key`, in cases order: a repeated title is told apart by its line or its turn. */
 export function keyed<T extends { name: string; line: number | null }>(cases: readonly T[]): (T & { key: string })[] {
   const seen = new Map<string, number>()
   return cases.map((c) => {

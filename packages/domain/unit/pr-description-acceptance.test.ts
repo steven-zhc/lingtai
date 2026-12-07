@@ -45,7 +45,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
     expect(body.indexOf('Acceptance not passed')).toBeLessThan(body.indexOf('Closes #5'))
   })
 
-  it('no script is listed with its reason, or says none was given', () => {
+  it('no cases are listed with their reason, or say none was given', () => {
     const flagged = (reason: string | null) =>
       prDescription(
         pr([
@@ -137,7 +137,7 @@ describe('a PR body links screenshots through the board (#1676)', () => {
       board,
     }).body
 
-  it('shows the reason a script was declined', () => {
+  it('shows the reason cases were declined', () => {
     const { body } = prDescription(
       pr([
         {

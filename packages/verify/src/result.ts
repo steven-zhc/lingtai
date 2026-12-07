@@ -14,7 +14,7 @@ export interface LookOutcome {
 
 export interface StepOutcome {
   line: number
-  /** The line as the script has it, e.g. `check: the title = "Merged"`. */
+  /** The line as the cases have it, e.g. `check: the title = "Merged"`. */
   name: string
   status: StepStatus
   /** The failure in one line. */

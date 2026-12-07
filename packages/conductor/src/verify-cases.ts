@@ -1,7 +1,7 @@
 /**
- * The ticket's acceptance script as the `verify:` action reads it (#1648): a file in the worktree. A file that is not
+ * The ticket's acceptance cases as the `verify:` action reads it (#1648): a file in the worktree. A file that is not
  * there is `Absent` — which `brief` tickets pass without — and any other failure is `Unreadable`, an environment
- * failure and never *no script*.
+ * failure and never *no cases*.
  */
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'

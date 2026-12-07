@@ -45,7 +45,7 @@ describe('parseCases', () => {
     expect(r.useCases[0]!.steps.map((s) => s.kind)).toEqual(['do', 'open'])
   })
 
-  it('refuses a script with no heading, with line null', () => {
+  it('refuses cases with no heading, with line null', () => {
     expect(refusalsOf('')[0]).toMatchObject({ line: null })
   })
 

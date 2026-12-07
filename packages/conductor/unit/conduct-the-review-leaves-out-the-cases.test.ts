@@ -1,5 +1,5 @@
 /**
- * **The reviewed diff leaves out the attempt's own acceptance script** (#1712, 0132 §7): the argv the review's
+ * **The reviewed diff leaves out the attempt's own acceptance cases** (#1712, 0132 §7): the argv the review's
  * `diff` port sends ends in a literal exclude for `verify.cases`, and is the same as before where the attempt has
  * no block. The fixer's brief is read with the whole diff.
  */
@@ -30,7 +30,7 @@ const diffsOf = async (recipe: string) => {
   return gitArgs.filter((a) => a[0] === 'diff' && DIFF_FLAGS.every((f) => a.includes(f)))
 }
 
-describe("the review reads a diff without the attempt's acceptance script", () => {
+describe("the review reads a diff without the attempt's acceptance cases", () => {
   it("ends the diff argv with a literal exclude of the attempt's own path", async () => {
     const diffs = await diffsOf(WITH_BLOCK(REVIEWED))
     expect(diffs.length).toBeGreaterThan(0)

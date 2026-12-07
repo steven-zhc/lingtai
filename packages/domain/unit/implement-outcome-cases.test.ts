@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest'
 
 import { casesCheckOf, unquoteGitPath, withCasesCheck, type ImplementOutcome } from '../src/implement-outcome.ts'
 
-const SCRIPT = 'e2e/cases/7.md'
+const CASES = 'e2e/cases/7.md'
 const SEEDS = 'e2e/seeds'
 
 describe('casesCheckOf', () => {
-  it('names the script when the list holds it, however it is spelled', () => {
-    expect(casesCheckOf(SCRIPT, SEEDS, ['src/a.ts', './e2e/cases/7.md\n'])).toEqual({ _tag: 'Touched', path: SCRIPT })
+  it('names the cases when the list holds it, however it is spelled', () => {
+    expect(casesCheckOf(CASES, SEEDS, ['src/a.ts', './e2e/cases/7.md\n'])).toEqual({ _tag: 'Touched', path: CASES })
   })
   it('is untouched when the list does not hold it', () => {
-    expect(casesCheckOf(SCRIPT, SEEDS, ['src/a.ts', 'e2e/cases/70.md', ''])).toEqual({ _tag: 'Untouched' })
+    expect(casesCheckOf(CASES, SEEDS, ['src/a.ts', 'e2e/cases/70.md', ''])).toEqual({ _tag: 'Untouched' })
   })
 })
 
@@ -26,9 +26,9 @@ describe('withCasesCheck', () => {
   })
   it('makes every outcome AgentFailed, naming the file, when touched', () => {
     for (const o of all) {
-      const r = withCasesCheck(o, { _tag: 'Touched', path: SCRIPT })
+      const r = withCasesCheck(o, { _tag: 'Touched', path: CASES })
       expect(r).toMatchObject({ _tag: 'AgentFailed' })
-      expect((r as { why: string }).why).toContain(SCRIPT)
+      expect((r as { why: string }).why).toContain(CASES)
     }
   })
   it('fails closed when the list was unreadable', () => {
@@ -41,7 +41,7 @@ describe('withCasesCheck', () => {
 })
 
 describe('git-quoted file names', () => {
-  it('matches a script whose name Git printed quoted and octal-escaped', () => {
+  it('matches cases whose name Git printed quoted and octal-escaped', () => {
     const quoted = '"\\351\\252\\214\\346\\224\\266/7.md"'
     expect(casesCheckOf('验收/7.md', SEEDS, ['src/a.ts', quoted])).toEqual({ _tag: 'Touched', path: '验收/7.md' })
     expect(unquoteGitPath('"a\\"b\\\\c\\n"')).toBe('a"b\\c\n')
@@ -61,7 +61,7 @@ describe('git-quoted file names', () => {
 })
 
 describe('casesCheckOf, the seeds directory (#1701)', () => {
-  const seed = (...lines: string[]) => casesCheckOf(SCRIPT, SEEDS, lines)
+  const seed = (...lines: string[]) => casesCheckOf(CASES, SEEDS, lines)
   it.each(['e2e/seeds/x', 'e2e/seeds/a/b', './e2e/seeds/a/b\n', 'e2e/seeds'])('refuses %j', (line) => {
     expect(seed('src/a.ts', line)).toMatchObject({ _tag: 'SeedTouched' })
   })
@@ -76,7 +76,7 @@ describe('casesCheckOf, the seeds directory (#1701)', () => {
     expect(seed('e2e/seeds/a.sql', 'docs/a.sql')).toMatchObject({ _tag: 'SeedTouched' })
   })
   it('reads a quoted non-ASCII seed path', () => {
-    expect(casesCheckOf(SCRIPT, '种子', ['"\\347\\247\\215\\345\\255\\220/a.sql"'])).toEqual({
+    expect(casesCheckOf(CASES, '种子', ['"\\347\\247\\215\\345\\255\\220/a.sql"'])).toEqual({
       _tag: 'SeedTouched',
       path: '种子/a.sql',
     })
@@ -85,14 +85,14 @@ describe('casesCheckOf, the seeds directory (#1701)', () => {
     expect(seed(line)).toEqual({ _tag: 'Untouched' })
   })
   it.each(['.', './', ''])('treats a seeds root of %j as holding every path', (root) => {
-    expect(casesCheckOf(SCRIPT, root, ['account/accounts.sql'])).toEqual({
+    expect(casesCheckOf(CASES, root, ['account/accounts.sql'])).toEqual({
       _tag: 'SeedTouched',
       path: 'account/accounts.sql',
     })
-    expect(casesCheckOf(SCRIPT, root, ['', '\n'])).toEqual({ _tag: 'Untouched' })
+    expect(casesCheckOf(CASES, root, ['', '\n'])).toEqual({ _tag: 'Untouched' })
   })
   it('lets the cases verdict win when both changed', () => {
-    expect(seed('e2e/seeds/x', SCRIPT)).toEqual({ _tag: 'Touched', path: SCRIPT })
+    expect(seed('e2e/seeds/x', CASES)).toEqual({ _tag: 'Touched', path: CASES })
   })
   it('says the ticket sentence for a seed', () => {
     expect(withCasesCheck({ _tag: 'Implemented' }, { _tag: 'SeedTouched', path: 'e2e/seeds/x' })).toEqual({

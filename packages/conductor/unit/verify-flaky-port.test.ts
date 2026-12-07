@@ -18,14 +18,14 @@ const answer = (diff: readonly string[] | null) =>
     })(ask),
   )
 
-describe('a script’s red then green (0108 §17, #1648)', () => {
-  it('is red when the script is in this diff', async () => {
+describe('the cases’ red then green (0108 §17, #1648)', () => {
+  it('is red when the cases are in this diff', async () => {
     expect(await answer([ask.casesPath])).toMatchObject({ passed: false })
   })
   it('is red when the diff could not be read', async () => {
     expect(await answer(null)).toMatchObject({ passed: false })
   })
-  it('passes, filing one finding per red use case, when the script is outside the diff', async () => {
+  it('passes, filing one finding per red use case, when the cases are outside the diff', async () => {
     const got = await answer(['src/a.ts'])
     expect(got).toMatchObject({ passed: true })
     expect(got.passed && got.findings).toHaveLength(1)

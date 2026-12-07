@@ -1,25 +1,25 @@
 import { type AcceptanceNotPassed, evidenceOfRed } from '@lingtai/domain'
 /**
- * The `verify:` action: **the ticket's acceptance script, run in a named environment, as a verdict at `build`**
+ * The `verify:` action: **the ticket's acceptance cases, run in a named environment, as a verdict at `build`**
  * (0132, #1648).
  *
- * It reads the script the ticket's own agent wrote (`thePathForThisTicket(verify.scripts, issue)`, in the
+ * It reads the cases the ticket's own agent wrote (`thePathForThisTicket(verify.scripts, issue)`, in the
  * worktree), parses it, and asks a port to run it in the environment the recipe declares. What comes back is the
  * use cases, read off the results the run left; this file turns them into a verdict.
  *
  * - **Green passes.** Red is `failed`, which at `build` is `BuildRed` and buys a fix round. The evidence is the
- *   fixer's brief (`outputHalf` quotes it whole), so each failed use case names its script line, the step as written,
+ *   fixer's brief (`outputHalf` quotes it whole), so each failed use case names its line, the step as written,
  *   the model's reason and the screenshot's path.
  * - **A red runs once more, in a fresh environment** (0108 §17). Red twice refuses. Red then green passes **only when
- *   §17's conditions hold**: no use case that was red is in this diff's script, and each is already named as flaky in
- *   the backlog (`flaky` below). Then it passes with one minor finding per such use case. A script is the ticket's own
+ *   §17's conditions hold**: no use case that was red is in this diff's cases, and each is already named as flaky in
+ *   the backlog (`flaky` below). Then it passes with one minor finding per such use case. Cases are the ticket's own
  *   and sits in its diff, so a red the second run did not repeat is, until a person says otherwise, still red — the
  *   first run's evidence is the fixer's brief, and a use case never seen failing before is this diff's.
  * - **It never throws and never says `did-not-finish`.** At `build` an action that throws is `failed` and a
  *   `did-not-finish` stops the pass with nothing to route, so every failure that is not a judged red is an
  *   *environment failure*: `failed` with `environment` set, which the conductor reads as a person's, with no round.
  *   An abort is the exception: it ends with `Effect.interrupt`, which the pipeline passes through as never a verdict.
- * - **It is not a `run:`.** A refused `run:` is rerun on the base to see whether the base is red too, and a script is
+ * - **It is not a `run:`.** A refused `run:` is rerun on the base to see whether the base is red too, and cases are
  *   red on the base by design — `baseIsRed` answers *not a run: action in the recipe* for a `verify:`.
  */
 import { thePathForThisTicket, type VerifyEnvironment } from '@lingtai/recipe'
@@ -28,7 +28,7 @@ import { Cause, Effect } from 'effect'
 
 import { type ActionContext, type ActionPort, type ActionResult, type ActionSpent, liftPromise } from './action.ts'
 
-/** One step as the results left it: the line the script has it on, as written, and how it ended. */
+/** One step as the results left it: the line it is on in the cases, as written, and how it ended. */
 export interface VerifyStepRead {
   readonly line: number
   readonly name: string
@@ -51,7 +51,7 @@ export interface VerifyUseCaseRead {
 
 /** What one run of the port answered. */
 export type VerifyRunAnswer =
-  /** The script ran and its use cases were read back. */
+  /** The cases ran and their use cases were read back. */
   | { readonly _tag: 'Read'; readonly useCases: readonly VerifyUseCaseRead[] }
   /** The run was cut off by an abort or a drain: not a verdict. */
   | { readonly _tag: 'Interrupted'; readonly completed?: readonly VerifyUseCaseRead[] }
@@ -63,7 +63,7 @@ export type VerifyRunAnswer =
   /** The environment did not work — it would not start, a step could not be written, a model did not answer. */
   | { readonly _tag: 'EnvironmentFailed'; readonly said: string; readonly completed?: readonly VerifyUseCaseRead[] }
 
-/** The script at a path in the worktree. `unreadable` is any failure but a file that is not there. */
+/** The cases at a path in the worktree. `unreadable` is any failure but a file that is not there. */
 export type VerifyCasesRead =
   | { readonly _tag: 'Text'; readonly text: string }
   | { readonly _tag: 'Absent' }
@@ -87,9 +87,9 @@ export interface VerifyRunSpec {
 }
 
 /**
- * What the machine that runs a script is asked (#1648): the action's own `VerifyRunSpec` and where it happens. The
+ * What the machine that runs cases is asked (#1648): the action's own `VerifyRunSpec` and where it happens. The
  * machine is the host's — a browser, a runtime and a process group are not the actions package's — and the conductor
- * hands it the recipe's environment and the worktree the script is read from.
+ * hands it the recipe's environment and the worktree the cases are read from.
  */
 export interface VerifyMachineRequest extends VerifyRunSpec {
   /** The recipe's definition of `environment`. */
@@ -99,7 +99,7 @@ export interface VerifyMachineRequest extends VerifyRunSpec {
   /**
    * The sentence that says the project is locked now — the day's spend ceiling, a usage limit, a person's pause —
    * or null (`lockedEffect`). **Asked before each model call and before each run**, so that a ceiling reached
-   * mid-script, by this run or another pass, stops the spending instead of being found at the end. Absent where
+   * mid-run, by this run or another pass, stops the spending instead of being found at the end. Absent where
    * nothing can lock.
    */
   readonly locked?: () => Effect.Effect<string | null>
@@ -113,11 +113,11 @@ export interface VerifyMachineRequest extends VerifyRunSpec {
   readonly seedModel?: string
 }
 
-/** Runs one script in one fresh environment, and says what it read back. Never fails: a fault is `EnvironmentFailed`. */
+/** Runs one cases in one fresh environment, and says what it read back. Never fails: a fault is `EnvironmentFailed`. */
 export type VerifyMachine = (request: VerifyMachineRequest) => Effect.Effect<VerifyRunAnswer>
 
-/** What the action needs from the conductor: the worktree's file, and a machine to run the script on. */
-/** What a red then green asks (0108 §17): which use cases were red the first time, in which script. */
+/** What the action needs from the conductor: the worktree's file, and a machine to run the cases on. */
+/** What a red then green asks (0108 §17): which use cases were red the first time, in which cases. */
 export interface VerifyFlakyAsk {
   readonly casesPath: string
   readonly environment: string
@@ -133,11 +133,11 @@ export interface VerifyActionDeps {
   run(spec: VerifyRunSpec): Promise<VerifyRunAnswer>
   /**
    * Whether the ticket is labelled `brief` (0132 §8). `null` is *the labels were not read*, and an unknown value
-   * is never a pass: with no script, only a known `brief` passes.
+   * is never a pass: with no cases, only a known `brief` passes.
    */
   brief: boolean | null
   /**
-   * The reason the acceptance agent gave at `design` for writing no script (#1676), read only where there is none
+   * The reason the acceptance agent gave at `design` for writing no cases (#1676), read only where there is none
    * and the ticket is `brief`. Absent, or `null`: no reason is recorded.
    */
   declinedReason?: () => Promise<string | null>
@@ -245,7 +245,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         if (read._tag === 'Unreadable')
           return environmentFailure(`the cases at ${path} could not be read: ${read.said}`)
         if (read._tag === 'Absent') {
-          // An unknown value is never a pass: only a ticket known to be `brief` passes without a script (0132 §8).
+          // An unknown value is never a pass: only a ticket known to be `brief` passes without cases (0132 §8).
           if (deps.brief !== true) {
             return {
               verdict: 'failed',
@@ -253,7 +253,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               findings: [],
             } satisfies ActionResult
           }
-          // A script at the path means one exists, so this is read only here, from the last `design` step (#1676).
+          // Cases at the path means one exists, so this is read only here, from the last `design` step (#1676).
           const reason = deps.declinedReason === undefined ? null : yield* deps.declinedReason()
           return {
             verdict: 'passed',
@@ -350,7 +350,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           )
         }
         // Red, then green (0108 §17): the second run being green is the first of two conditions. The other —
-        // no red use case's script is in this diff — is asked of the port, and the answer decides. Without one, or when a read failed, it is red.
+        // no red use case's cases are in this diff — is asked of the port, and the answer decides. Without one, or when a read failed, it is red.
         const answer: VerifyFlakyAnswer =
           deps.flaky === undefined
             ? { passed: false, why: 'nothing could say whether it is flaky' }

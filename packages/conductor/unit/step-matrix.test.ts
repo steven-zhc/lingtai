@@ -175,7 +175,7 @@ const ACTION: Record<ActionKind, StepAction> = {
   judge: { name: 'the lines or the approach', judge: 'same-worktree', when: 'findings' },
   backlog: { name: 'the minors', backlog: 'minor' },
   verify: { name: 'acceptance', verify: 'web' },
-  acceptance: { name: 'script', acceptance: 'claude-code' },
+  acceptance: { name: 'cases', acceptance: 'claude-code' },
 }
 
 /** One finding of a given severity, with a scenario, so only the severity varies. */

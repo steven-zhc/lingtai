@@ -1,5 +1,5 @@
 /**
- * The machine a `verify:` action runs a script on (#1648), over a fake browser, a fake environment and a scripted
+ * The machine a `verify:` action runs cases on (#1648), over a fake browser, a fake environment and a scripted
  * model, with `@lingtai/verify`'s own runner: what the three refusals of fix round 2 are about is what happens to
  * the receipts, the model and the process groups when the run does not go the ordinary way.
  */
@@ -54,11 +54,11 @@ const read: ModelAnswer = {
 }
 const limit: ModelAnswer = { answer: null, costUsd: null, failure: 'never-started: You have hit your limit' }
 
-const SCRIPT = '## Saving\n- do: open /\n- do: click Save\n- check: the banner = "Saved"\n\n## Second\n- do: open /\n'
+const CASES = '## Saving\n- do: open /\n- do: click Save\n- check: the banner = "Saved"\n\n## Second\n- do: open /\n'
 
 const useCases = (): UseCase[] => {
-  const r = parseCases(SCRIPT)
-  if (!r.ok) throw new Error('bad script')
+  const r = parseCases(CASES)
+  if (!r.ok) throw new Error('bad cases')
   return r.useCases
 }
 
@@ -87,7 +87,7 @@ interface Seen {
 const request = (seen: Seen, over: Partial<VerifyMachineRequest> = {}): VerifyMachineRequest => ({
   environment: 'web',
   useCases: useCases(),
-  casesPath: 'script.md',
+  casesPath: 'cases.md',
   attempt: 1,
   round: 0,
   spent: (at, spent) => Effect.sync(() => void seen.spent.push({ at, spent })),
@@ -242,7 +242,7 @@ describe('a receipt is recorded when the call is answered, not when the run ends
 })
 
 describe('the day’s lock stops the spending', () => {
-  it('a ceiling reached mid-script is met at the next call: no more calls, no rerun, unfinished and not an environment failure', async () => {
+  it('a ceiling reached mid-run is met at the next call: no more calls, no rerun, unfinished and not an environment failure', async () => {
     const seen = seenOf()
     let calls = 0
     const answer = await run(seen, parts(seen, [act, read, read, read]), {
@@ -420,7 +420,7 @@ describe('a given: line is run by the loop (#1698)', () => {
   const SEED_SCRIPT = '## Seeded\n- given: prHistory —— one merged PR\n- do: click Save\n- do: click Save\n'
   const seedUseCases = (): UseCase[] => {
     const r = parseCases(SEED_SCRIPT)
-    if (!r.ok) throw new Error('bad script')
+    if (!r.ok) throw new Error('bad cases')
     return r.useCases
   }
   const files: NonNullable<MachineParts['seedFiles']> = {
@@ -613,12 +613,12 @@ describe('a given: line is run by the loop (#1698)', () => {
     expect(seen.spent).toHaveLength(1)
   })
 
-  it('a script with no given: line never asks the seed model, whatever the model account says', async () => {
+  it('cases with no given: line never asks the seed model, whatever the model account says', async () => {
     const seen = seenOf()
     const machine = up({}, join(root, 'env'))(parts(seen, [act, act, read], { seedFiles: files }))
     const answer = await run(seen, machine, { seeds: 'e2e/seeds', seedModel: 'claude-haiku-5-5' })
     expect(answer._tag).toBe('Read')
-    // Every call made is the script's own: the first ask is a `do:`, so no probe was in front of it.
+    // Every call made is the cases' own: the first ask is a `do:`, so no probe was in front of it.
     expect(seen.spent.length).toBe(seen.asked)
   })
 

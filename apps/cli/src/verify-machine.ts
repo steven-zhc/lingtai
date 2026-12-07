@@ -1,5 +1,5 @@
 /**
- * The machine a `verify:` action runs a ticket's script on (#1648, ADR 0132): one fresh environment from the
+ * The machine a `verify:` action runs a ticket's cases on (#1648, ADR 0132): one fresh environment from the
  * recipe, one browser, the claude-code runtime for the model calls, and the results as the action reads them.
  *
  * It is `lingtai verify run --env`'s own composition (`verify.ts`) with the printing taken out: `runCases` is
@@ -128,7 +128,7 @@ const interrupted = (completed: readonly VerifyUseCaseRead[] = []): VerifyRunAns
 
 const failureSaid = (f: EnvironmentFailed): string => `${f.step} — ${f.message}${f.tail === '' ? '' : `\n${f.tail}`}`
 
-/** What the machine reaches for outside itself, so that a test hands in a script run that needs no browser or model. */
+/** What the machine reaches for outside itself, so that a test hands in a cases run that needs no browser or model. */
 export interface MachineParts {
   readonly launchBrowser: typeof launchBrowser
   readonly startEnvironment: typeof startEnvironment
@@ -175,7 +175,7 @@ export const makeVerifyMachine =
         const dir = yield* claimDir(request.runDir, request.round)
         const results = yield* prepareResultsDir(dir)
         // Whose commit these results are (#1651): the board compares it with the commit its verdicts are about, because
-        // a verdict can exist without this directory (the script unreadable) and a head can move without a round.
+        // a verdict can exist without this directory (the cases unreadable) and a head can move without a round.
         yield* Effect.tryPromise({
           try: () =>
             new Promise<string>((done, fail) =>
@@ -194,7 +194,7 @@ export const makeVerifyMachine =
         // **A seed model is asked for before anything is started** (#1698): a recipe that names a model the runtime does
         // not have, however well formed its id, ends the run here as an environment failure, and costs one tiny call
         // and not an environment set up and a `given:` line begun. The call is billed as every other one is.
-        // Only a script with a `given:` line uses a seed, so only that script needs the model asked about.
+        // Only cases with a `given:` line uses a seed, so only that cases need the model asked about.
         if (request.seeds !== undefined && request.useCases.some((uc) => uc.steps.some((st) => st.kind === 'given'))) {
           const seedModel = request.seedModel ?? DEFAULT_SEED_MODEL
           const probeId = `verify-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-probe`
@@ -386,10 +386,10 @@ export const makeVerifyMachine =
 
         // A model that is not there is the environment's failure and not the page's: the first call that decides a
         // verdict and gets no answer from the runtime stops the run, so nothing more is spent at a wall and the
-        // script is not repeated for it.
+        // the cases are not repeated for it.
         let unavailable: string | null = null
         // **A lock stops the run the same way** (the day's ceiling, a usage limit, a pause): asked before every call,
-        // so a ceiling this run or another pass reaches is met at the next call and not at the end of the script.
+        // so a ceiling this run or another pass reaches is met at the next call and not at the end of the cases.
         let lockedBy: string | null = null
         // The receipts `spent` is to drop: an ask answered here unmade, and an answer this watcher already took the
         // receipt of, because the runner may be stopped between the answer and its own `spent` call.

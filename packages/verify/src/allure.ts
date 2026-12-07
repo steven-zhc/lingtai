@@ -1,5 +1,5 @@
 /**
- * Allure results (ADR 0132 §10): a use case is a result, a script line is a step, a step's screenshot
+ * Allure results (ADR 0132 §10): a use case is a result, a line is a step, a step's screenshot
  * is attached to it, `trace.zip` to its use case. The files are written here, by hand; `allure-js-commons`
  * is a types-only dependency.
  */
@@ -54,7 +54,7 @@ export function toAllure(
             attach('reason', s.look.reason, 'text/plain', 'txt'),
           ]),
     ],
-    // Where the line is in the script, and what a failed check read from: the board draws both (#1651).
+    // Where the line is in the cases, and what a failed check read from: the board draws both (#1651).
     parameters: [
       { name: 'line', value: String(s.line) },
       ...(s.readFrom === undefined ? [] : [{ name: 'read from', value: s.readFrom }]),

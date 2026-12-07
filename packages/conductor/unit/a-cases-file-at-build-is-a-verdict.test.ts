@@ -10,7 +10,7 @@ import { actionsFromRecipe } from '@lingtai/actions/promise-actions'
 import { STEPS, type Step } from '@lingtai/domain'
 import { StepMap } from '@lingtai/recipe'
 /**
- * **The ticket's script at `build`** (#1648): `verify:` over a fake port, through the real pipeline, router and
+ * **The ticket's cases at `build`** (#1648): `verify:` over a fake port, through the real pipeline, router and
  * fix-round loop. The real port (a started environment, Chromium, `claude`) is the integration half's.
  *
  * - green passes;
@@ -35,7 +35,7 @@ import { REQUEUE_THIS_ITEM } from '../src/step-outcome.ts'
 const context: ActionContext = { runId: 'pass-1', onSha: 'abc1234def', cwd: '/nowhere', env: {} }
 const PASSED = { verdict: 'passed' as const, evidence: 'green', findings: [] }
 
-const SCRIPT = [
+const CASES = [
   '# The page',
   '',
   '## UC1: A closed PR sits in the last column',
@@ -92,10 +92,10 @@ const withLooks = (): VerifyUseCaseRead => ({
 const read = (...useCases: VerifyUseCaseRead[]): VerifyRunAnswer => ({ _tag: 'Read', useCases })
 
 /** A port that answers each run in turn, and records what it was asked. */
-function port(answers: (VerifyRunAnswer | Error)[], script: string | null = SCRIPT) {
+function port(answers: (VerifyRunAnswer | Error)[], cases: string | null = CASES) {
   const asked: number[] = []
   const deps: VerifyActionDeps = {
-    readCases: async () => (script === null ? { _tag: 'Absent' } : { _tag: 'Text', text: script }),
+    readCases: async () => (cases === null ? { _tag: 'Absent' } : { _tag: 'Text', text: cases }),
     run: async (spec) => {
       asked.push(spec.attempt)
       await Effect.runPromise(
@@ -157,7 +157,7 @@ const buildEnded = (events: { type: string; data: unknown }[]): Ended[] =>
 
 const captured: { type: string; data: unknown }[] = []
 
-describe('the ticket’s script at build', () => {
+describe('the ticket’s cases at build', () => {
   beforeEach(() => {
     captured.length = 0
   })
@@ -436,7 +436,7 @@ describe('the ticket’s script at build', () => {
     expect(buildEnded(events)).toHaveLength(1)
   })
 
-  it('an absent script is red, unless the ticket is known to be a brief', async () => {
+  it('absent cases are red, unless the ticket is known to be a brief', async () => {
     const red = await run(port([read()], null).deps, 0)
     expect(red.result.end._tag).toBe('WaitOnPerson')
     const brief = port([read()], null)
@@ -506,7 +506,7 @@ describe('the ticket’s script at build', () => {
       })
     })
 
-    it('brief: no script passes and says so as a field', async () => {
+    it('brief: no cases passes and says so as a field', async () => {
       const { deps } = port([read()], null)
       const { result, events } = await run({ ...deps, brief: true }, 0)
       expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
@@ -514,7 +514,7 @@ describe('the ticket’s script at build', () => {
       expect(acceptanceOf(events)).toMatchObject({ why: 'no-cases', reason: null, useCases: [] })
     })
 
-    it('a green script carries no flag', async () => {
+    it('green cases carries no flag', async () => {
       const { deps } = port([read(useCase('passed'))])
       const { events } = await run({ ...deps, brief: true }, 0)
       expect(acceptanceOf(events)).toBeUndefined()

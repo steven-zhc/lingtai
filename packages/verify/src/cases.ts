@@ -1,5 +1,5 @@
 /**
- * The acceptance script format of ADR 0132 §1–§2, parsed. Pure: no IO, no Effect, no thrown
+ * The acceptance cases format of ADR 0132 §1–§2, parsed. Pure: no IO, no Effect, no thrown
  * errors. A malformed line is a `Refusal` naming its line number; every one is collected.
  */
 
@@ -162,7 +162,7 @@ export function parseCases(text: string): ParseResult {
   })
 
   if (useCases.length === 0) {
-    refusals.push({ line: null, text: '', reason: 'the script has no use case: add a "## " heading' })
+    refusals.push({ line: null, text: '', reason: 'the cases have no use case: add a "## " heading' })
   }
   for (const uc of useCases) {
     if (!sawStepLine.has(uc)) {
