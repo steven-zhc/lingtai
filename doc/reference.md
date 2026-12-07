@@ -324,25 +324,67 @@ Checked when the recipe resolves, in `packages/recipe/src/sandbox.ts` and
   `sandbox: { enabled: true, required: true }`, and `tier: guarded` or
   `tier: open` is deleted. Lingtai does not rewrite the file.
 
-### where a script runs — `verify`, the recipe's
+### where acceptance cases run — `verify`, the recipe's
 
 Checked when the recipe resolves, in `packages/recipe/src/verify-block.ts`
-([ADR 0132](decisions/0132-a-ticket-is-accepted-by-cases-written-from-it.md) §1 and §6). **Optional, and
+([ADR 0132](decisions/0132-a-ticket-is-accepted-by-cases-written-from-it.md) §1, §6 and §12). **Optional, and
 nothing in it is defaulted by the schema**, so a recipe without the block keeps the `configHash` it had;
-`verifyOf` in `settings.ts` supplies the defaults.
+`verifyOf` in `settings.ts` supplies the defaults. The block is strict: a key it does not list is refused.
 
 | key | meaning | default |
 |---|---|---|
-| `scripts` | where a ticket's script lives; a relative path, no `..`, and it must contain `{{issue}}` | `e2e/tickets/{{issue}}.md` |
-| `example` | the example script, a relative path | `e2e/example.md` |
-| `environments.<name>` | where a script runs | none |
+| `cases` | where a ticket's cases live; a relative path, no `..`, and it must contain `{{issue}}` (`verify-block.ts:163-174`) | `e2e/cases/{{issue}}.md` (`:19`) |
+| `example` | the example cases file the acceptance agent is shown; a relative path (`:175-184`) | `e2e/example.md` (`:20`) |
+| `seeds` | the directory whose subdirectories are seeds, each holding a `SEED.md`; a relative path, no `..` (`:185-190`) | `e2e/seeds` (`:22`) |
+| `seedModel` | the model that runs a `given:` line, an alias (`haiku`) or a full id (`claude-haiku-5-5`); shaped, not looked up, so a well-formed id that does not exist passes here and fails when the run starts (`:24-36`, `:156-162`) | `claude-haiku-5-5` (`:25`) |
+| `environments.<name>` | where the cases run | none |
 
-An environment holds `runs-on` (only `local` until 0.18), `run` (only `ai` until 0.18), `workdir` (relative to
-the checkout's top level, default `.`), `env` (one-off values), `setup`, `start`, `ready` (an http URL), `seed`
-(a path in the repository, run as `<path> <name> '<json>'`, so it must be executable) and `timeout` (default
-`120s`, for `setup` and for `ready`).
+An environment holds:
 
-This repository's own, in the conducting recipe:
+| key | meaning | default |
+|---|---|---|
+| `runs-on` | only `local` until 0.18 (`verify-block.ts:66-74`) | required |
+| `run` | only `ai` until 0.18 (`:75-81`) | required |
+| `workdir` | relative to the checkout's top level, no `..` (`:82-89`) | `.` |
+| `ports` | a map from a name to `free`, or to a port number from 1024 to 65535; `/tcp` after either marks a port that is not HTTP (`db: 5432/tcp`). A name starts with a letter and holds letters, digits, `_` and `-`. An empty or other value is refused (`packages/verify/src/placeholders.ts:17-35`) | none |
+| `env` | one-off values for the processes; a value that reads a `LINGTAI_*` variable is refused (`:93-104`) | none |
+| `setup` | run once, before `start` | none |
+| `start` | the application; it runs in a process group of its own until the environment stops | required |
+| `ready` | an http URL, or a list of them; the run goes on once every one answers | required |
+| `open` | where the browser starts; a `do: open /path` is relative to it | the origin of the first `ready` |
+| `reset` | run before every case but the first; returns the data to what `setup` left without restarting `start` | none |
+| `clean` | run when the environment stops, after `start` is stopped and on a failure too; removes what lies outside `{run:dir}` | none |
+| `timeout` | a positive duration for `setup` and `ready`, and a `given:` line's whole time (`:90-92`) | `120s` |
+
+**Two placeholders, `{run:dir}` and `{port:<name>}`**, are expanded in `env` values, `setup`, `start`, `ready`,
+`open`, `reset`, `clean`, a seed's `SEED.md` body and a `given:` sentence (`placeholders.ts:58-62`,
+`verify-block.ts:123-140`). `{run:dir}` is a directory made for the run and removed after it, unless `--keep`;
+`{port:<name>}` is the port that name got. **Any other `{…}` is shell text and is left alone.** The retired
+spellings are refused at resolve, each naming its replacement (`placeholders.ts:40-55`):
+
+- the placeholder the run directory used to be written as, a word `tmp` in braces: *write `{run:dir}`*;
+- a `port` in braces with no name after it: *declare the port in `ports` and write `{port:<name>}`*;
+- `{port:<name>}` for a name `ports` does not declare, and any `{run:…}` but `{run:dir}`.
+
+A recorded `StepsResolved` that an earlier recipe wrote with those spellings is still read: only today's recipe is held to
+the grammar (`verify-block.ts:44-49`).
+
+**What `ports` gives.** A `free` port is asked of the system for every run; a number is the port wanted, not a
+promise: when something holds it Lingtai takes a free one and the environment log says so. Nothing is locked, and
+every placeholder carries the port the run actually got. The ports are held together until `start` is about to be
+spawned, so two names never get one number and nothing takes a number while `setup` runs
+(`packages/verify/src/environment.ts:329-335`).
+
+**`reset` and `clean`.** With a `reset`, the application stays up between cases and `reset` returns its data to
+what `setup` left; without one, the environment is stopped and `setup` and `start` run again, on new ports, before
+each case after the first (`environment.ts:36-41`). A `reset` that fails falls back to that restart and the log says
+so. **`clean` belongs to an environment instance, not to the run**: it runs when that instance stops, so without a
+`reset` it runs once per case, each time with the ports and `{run:dir}` of the instance it cleans. It runs even
+when `setup`, `start` or `ready` failed partway, and without the run's abort signal, so a Ctrl+C still cleans. A
+`clean` that fails is only written to the log and changes no verdict (`environment.ts:531-541`).
+
+**An example**, built from this repository's own commands. The port's name is the project's to choose, and the
+database is a SQLite file under `{run:dir}`, so there is nothing for `clean` to remove:
 
 ```yaml
 verify:
@@ -350,30 +392,102 @@ verify:
     web:
       runs-on: local
       run: ai
+      ports:
+        board: free
       env:
-        LINGTAI_HOME: '{tmp}/home'
-        LINGTAI_BOARD_PORT: '{port}'
+        LINGTAI_HOME: '{run:dir}/home'
+        LINGTAI_BOARD_PORT: '{port:board}'
         LINGTAI_BOARD_HOST: 127.0.0.1
         NEXT_TELEMETRY_DISABLED: '1'
       setup: pnpm e2e:init
+      reset: pnpm e2e:reset
       start: pnpm --filter @lingtai/board dev
-      ready: http://127.0.0.1:{port}/
-      seed: e2e/env/seed/index.ts
+      ready: http://127.0.0.1:{port:board}/
       timeout: 180s # the board's first start on a tree with no `.next` took 61 s
 ```
 
-- `lingtai verify run <script> --env <name>` gives the run a fresh `{tmp}` directory and a free `{port}`,
-  expanded in `env` values, `setup`, `start` and `ready` (any other `{…}` is shell text), runs `setup`, starts
-  `start` in a process group of its own, waits for `ready` to answer, runs, and stops the group: `SIGTERM`,
-  five seconds, `SIGKILL`. The base is the origin of `ready`.
+`LINGTAI_HOME` here is a one-off value for the application, not a name Lingtai reads for itself: a *key* that
+starts with `LINGTAI_` is fine, a *value* that reads one (`$LINGTAI_X`, `${LINGTAI_X}`) is refused. The environment
+declares no seed: seeds are the project's, in the directory `verify.seeds` names.
+
+- **A run** (`lingtai verify run <cases> --env <name>`) gives each environment a fresh `{run:dir}` and its ports,
+  runs `setup`, starts `start` in a process group of its own, waits for every `ready` to answer, runs the cases, and
+  stops the group: `SIGTERM`, five seconds, `SIGKILL` (`environment.ts:310-313`). The base is the origin of `open`,
+  else of the first `ready`.
 - The process sees `PATH HOME TMPDIR LANG USER LOGNAME` and the declared `env` — never this process's own
-  environment. **An `env` value that reads a `LINGTAI_*` variable (`$LINGTAI_X`, `${LINGTAI_X}`) is refused**;
-  a key that starts with `LINGTAI_` is fine, it is a one-off value for the application.
-- `setup` failing, `start` exiting, or `ready` not answering is an *environment failure*: exit 2, the step and
-  the last 40 lines of its output, never red. The whole log is `<out>/environment.log`.
-- A group member that outlives the stop is named; so is a `{port}` that cannot be bound again. `{tmp}` is
-  removed unless `--keep`.
+  environment (`environment.ts:108-115`).
+- `setup` failing, a restart failing, `start` exiting, a `ready` not answering, or a cases file
+  that does not parse is an *environment failure*: exit 2, the step and the last 40 lines of its output, never red.
+  The whole log is `<out>/environment.log`.
+- A group member that outlives the stop is named; so is a port that cannot be bound again. `{run:dir}` is removed
+  unless `--keep`.
 - Stopped on a red, a failure, a defect and Ctrl+C. **A `SIGKILL` of the CLI itself cannot be covered.**
+
+#### the cases file
+
+Markdown at the path `verify.cases` names for the ticket, one `## ` heading per use case, each line a step that
+begins `given:`, `do:`, `check:` or `look:` (`packages/verify/src/cases.ts:24`). The acceptance agent writes it at
+`design`; `implement` may not change it, nor anything under `verify.seeds`.
+
+- `given: <seed> <sentence>` names a directory under `verify.seeds` and says in a sentence what state this case
+  needs. One leading `——`, `—` or `--` before the sentence is punctuation, not part of it (`cases.ts:102-109`). A
+  case may have several, and they run in order before its first `do:`. The sentence is not JSON and not
+  validated: the model that runs the seed reads it.
+- `do: open /path` is navigation, `do: <instruction>` is one action, `check: <description> <op> <expected>` compares
+  a value read from the page (`=`, `contains`, `matches`, `count =`), and `look: <question>` is observed and decides
+  nothing yet (0132 §2, §9).
+
+#### a seed
+
+A directory under `verify.seeds` whose name is the seed's: letters, digits, `_` and `-`, starting with a letter
+or digit (`packages/verify/src/seed-name.ts:2`). It holds a `SEED.md` and the files that file uses. A directory with
+no `SEED.md` is a helper folder and is skipped; a seed whose `SEED.md` is refused is reported and left out
+(`packages/verify/src/seeds.ts:107-132`).
+
+- **The frontmatter** has `name` (the directory's name), `description` (what state it makes and when to use it)
+  and `params` (a map from a param's name to one line of text saying what it is, for the model to read and never
+  validated) (`seeds.ts:51-89`).
+- **The body** tells the model that runs the seed how to make the state. Lingtai knows no kind of data: SQL, a
+  copied directory, the application's own API or CLI are all commands the body names. Its **last line** says how
+  Lingtai checks the seed took (`seeds.ts:90-101`):
+  - `taken-if: <command>`, run in the seed's shell: exit 0 is taken;
+  - `taken-when: <what a page shows>`, checked in the browser once the cookies are loaded, the model answering YES
+    or NO (`packages/verify/src/run.ts:349-383`);
+  - neither: taken when the model says done and its last command exited 0.
+
+  Any other last line that begins `taken-` is refused.
+- **Signing in.** A seed that signs in writes its cookies to `{run:dir}/cookies.txt` in curl's `-c` format, and
+  Lingtai loads them into the browser before the case's first `do:` (`packages/verify/src/cookies.ts`).
+
+#### how a `given:` line runs
+
+The model named by `verify.seedModel` has no tools. It is given the seed's body and the line's sentence with the
+placeholders expanded, and proposes one shell command at a time; Lingtai runs each in a shell and gives the
+result back (`packages/verify/src/seed-loop.ts:1-14`, `:91-120`). Three bounds end a line, each named when it does:
+**20 turns**, the environment's **`timeout`**, and **$0.50** (`seed-loop.ts:22-23`). An answer that arrives past a
+bound is not acted on.
+
+**The shell is Lingtai's process, not the model's**, so it holds no credential: each command is Lingtai run again
+as a one-shot sandbox, in the seed's directory (`apps/cli/src/seed-shell.ts:1-10`, `:48-86`).
+
+- It writes only `{run:dir}`; the seed's directory is read-only.
+- It sees the environment's `env` and the carried names, and nothing of the conductor's (`seed-shell.ts:69`).
+- It reaches no host but this machine. HTTP reaches only the ports this run declared, through the sandbox's proxy.
+- **A `/tcp` port cannot be opened alone**, since a database client does not use the proxy: when the environment
+  declares one, the shell may reach every port on this machine, and `seeds.log` and the report say so
+  (`seed-loop.ts:27-28`).
+- A host that cannot sandbox is an environment failure with the sandbox's own sentence; the shell is never run
+  without one (`seed-shell.ts:88-95`).
+
+Every command, its exit code and its whole output go to `seeds.log` beside `environment.log`. **A seed that does
+not take is red and buys a fix round**, not an environment failure: the seed was tried on the branch it came
+from, and on this branch only the code has changed.
+
+#### the commands that make seeds
+
+[`lingtai verify seed`, `seed new`, `seed merge`, `seed drop` and `verify init`](cli.md#lingtai-verify) are
+described, with every flag, on the CLI page; the code is `apps/cli/src/verify-seed.ts`, `seed-branch.ts` and
+`verify-init.ts`.
 
 ### what a run is given — `runtime.budget`, the recipe's
 
@@ -1258,8 +1372,8 @@ written as a stand-in.
 | `queue:` | — it picks which ticket is taken, and whether this machine may take it. **`claim` reads it** (`#269`): four fields, `kinds` `exclude` `backoff` `assignee`, all four of which are `source:`'s own (`source.assignee` since #1356) — and **all four are required**, because a block naming only its kinds would replace the other three in silence (`submodules`' rule on `worktree:`). One entry per step — a second `queue:` is refused by name, because the pipeline stops at the first action that did *not* pass and so two would read as *both must agree* rather than *first wins*. `backoff` rides on the block without being read here: it is the **queue turn**'s field, and that turn runs before an attempt exists to have steps | a GitHub client, the labels its `kinds` names, and for `assignee` this machine's login |
 | `judge:` | — it says which step is next when something refuses. **`proposed` reads it** (`#274`): one entry per `when:`, and the router takes the one whose direction matches | the set of steps the workflow offers it, and for nine of the fifteen directions an agent — `red` and `verify-failed` are answered by the `same-worktree` built-in and `base-moved` by `merge-the-base` (#593), which spend nothing, `already-done` is a rule's move (`check-done`, #1251: `review` checks the implementer's evidence at the base) and never asks a judge, `sandbox-refused` is never judged at all (#1157): allowing a host or installing the sandbox is the operator's, so a `judge:` at it is refused when the recipe resolves, and `environment` (#1648) is the same for the environment a `verify:` ran its script in. **The other nine cost a run each time they arrive**, and only where you declare a runtime for them — `#471`'s seven included, since `#472` wires `nextOf` to propose all of them: declare nothing and they reach a person, free, as they always did; declare one and it is asked every time the direction arrives. See §`judge:` below |
 | `backlog:` | — it says what a severity costs: at or below the bar a finding is filed and buys no round. No step reads it yet | nothing, and that is the reading to budget from — filing spends no agent |
-| `verify:` | — it runs the ticket's acceptance script in a named environment at `build`: green passes, red buys a fix round, and an environment that did not work goes to a person with no round bought | one environment name, a key of `verify.environments`; the script is the ticket's and is not the fixer's to change | what the model calls inside the script cost, billed one `RunSpent` per call, and a red is run once more in a fresh environment before it refuses |
-| `acceptance:` | — it has an agent write the ticket's acceptance script from its body, parses it, and commits it alone at `verify.scripts`, at `design` (0132 §7, `#1646`). It never returns a design: the drafter's is what `implement` is briefed with. A script a person already wrote is kept and no agent runs | a `verify:` block in the recipe, and the runtime it names |
+| `verify:` | — it runs the ticket's acceptance cases in a named environment at `build`: green passes, red buys a fix round, and an environment that did not work goes to a person with no round bought | one environment name, a key of `verify.environments`; the cases are the ticket's and are not the fixer's to change | what the model calls inside the cases (and each `given:` line's seed run) cost, billed one `RunSpent` per call, and a red is run once more in a fresh environment before it refuses |
+| `acceptance:` | — it has an agent write the ticket's acceptance cases from its body, the example and the frontmatter of each seed, parses them, and commits them alone at `verify.cases`, at `design`, beside the other agents declared there (0132 §7, `#1646`). It never returns a design: the drafter's is what `implement` is briefed with. Cases a person already wrote are kept and no agent runs | a `verify:` block in the recipe, and the runtime it names |
 
 **`agent:` is the one key that changed meaning rather than arriving** (`#245`,
 [0063](decisions-archive/0063-every-setting-is-the-recipes.md) §2). It carried the
