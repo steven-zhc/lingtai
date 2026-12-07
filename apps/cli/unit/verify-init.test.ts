@@ -389,4 +389,45 @@ describe('Ctrl+C', () => {
     expect(signal).toBe(abort.signal)
     expect(w.files.size).toBe(1)
   })
+
+  it('during the seed drafting runs no seed, hands the turn the signal, and writes nothing', async () => {
+    const abort = new AbortController()
+    const h = harness()
+    const asked: AgentAsk[] = []
+    let tried = 0
+    const parts = {
+      refusal: () => null,
+      facts: () => Effect.succeed(FACTS),
+      survey: () => Effect.succeed('S'),
+      skillText: Effect.succeed('K'),
+      agent: (ask: AgentAsk) =>
+        Effect.sync(() => {
+          asked.push(ask)
+          if (ask.runId.endsWith('-seed')) abort.abort()
+          return answer(ask.runId.endsWith('-seed') ? SEED : DRAFT)
+        }),
+      startEnvironment: ((_spec: unknown) =>
+        Effect.succeed({
+          base: 'http://127.0.0.1:4000',
+          dir: '/run',
+          ports: {},
+          processEnv: {},
+          cwd: '/repo',
+          reset: null,
+        })) as unknown as InitParts['startEnvironment'],
+      trySeed: () => Effect.sync(() => void tried++).pipe(Effect.as(0)),
+      abort,
+    } as unknown as InitParts
+    const code = await Effect.runPromise(
+      verifyInit(
+        { project: null, name: 'web' },
+        { log: (l) => void h.w.out.push(l), err: (l) => void h.w.err.push(l) },
+        parts,
+      ),
+    )
+    expect(code).toBe(130)
+    expect(tried).toBe(0)
+    expect(asked.every((a) => a.signal === abort.signal)).toBe(true)
+    expect(h.w.files.size).toBe(1)
+  })
 })

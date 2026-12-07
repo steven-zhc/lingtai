@@ -77,6 +77,8 @@ export interface AgentAsk {
   /** The one directory the agent may read, and nothing else. */
   root: string
   limits: InitFacts['limits']
+  /** Ctrl+C: the turn is stopped when it aborts. */
+  signal?: AbortSignal
 }
 
 export interface AgentAnswer {
@@ -111,6 +113,7 @@ export interface InitParts {
     facts: InitFacts,
     envName: string,
     tally: (model: string, costUsd: number | null, ms: number) => void,
+    abort: AbortController,
   ) => Effect.Effect<number, unknown>
   /** The recipe text, or null when there is no file. */
   readonly readRecipe: (path: string) => Effect.Effect<string | null, unknown>
@@ -368,6 +371,7 @@ export function verifyInit(
           schema: DRAFT_SCHEMA,
           root: facts.root,
           limits: facts.limits,
+          signal: abort.signal,
         })
         if (abort.signal.aborted) return interrupted()
         if (answered.answer === null) {
@@ -435,7 +439,10 @@ export function verifyInit(
         schema: SEED_SCHEMA,
         root: facts.root,
         limits: facts.limits,
+        signal: abort.signal,
       })
+      // Ctrl+C during the drafting: no environment is started and no seed is run for it.
+      if (abort.signal.aborted) return interrupted()
       const seed =
         drafted.answer === null
           ? { refused: `no answer${drafted.failure === null ? '' : `: ${drafted.failure}`}` }
@@ -448,7 +455,7 @@ export function verifyInit(
       } else {
         seedName = seed.name
         const code = yield* parts
-          .trySeed(seed, tried.draft, facts, name, tally)
+          .trySeed(seed, tried.draft, facts, name, tally, abort)
           .pipe(Effect.catch(() => Effect.succeed(2)))
         seedFiles =
           code === 0 ? seed.files : withNote(seed.files, code === 1 ? 'it did not take' : 'it could not be tried')
@@ -602,6 +609,7 @@ const readerTurn = (ask: AgentAsk): Effect.Effect<AgentAnswer, unknown> =>
           outputSchema: ask.schema,
           // No `turns`: a schema answer is a forced tool call, and a one-turn cap ends every call unanswered.
           limits: ask.limits,
+          ...(ask.signal === undefined ? {} : { signal: ask.signal }),
         })
         .pipe(
           Effect.map((o): AgentAnswer => ({
@@ -654,7 +662,7 @@ export const realInitParts: InitParts = {
   skillText: io(() => readFile(resolve(repoRoot(), WRITE_SEED_SKILL), 'utf8')),
   agent: readerTurn,
   startEnvironment,
-  trySeed: (seed, draft, facts, envName, tally) =>
+  trySeed: (seed, draft, facts, envName, tally, abort) =>
     Effect.scoped(
       Effect.gen(function* () {
         // Outside the repository, removed with the scope: the seed is tried before anything is written there.
@@ -682,7 +690,7 @@ export const realInitParts: InitParts = {
             root: facts.root,
           },
           { log: (l) => console.log(l), err: (l) => console.error(l) },
-          { ...realSeedParts, recipe, tally },
+          { ...realSeedParts, recipe, tally, abort },
         )
       }),
     ),
