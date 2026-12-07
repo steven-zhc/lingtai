@@ -190,6 +190,46 @@ and a process-tree kill that removed Antigravity's orphan — and two that cut
 against Lingtai: it decides model support from what the agent advertises, and in
 session mode it runs a process of its own beside the conductor.
 
+### E13 — which model served a Copilot run (#1568, 2026-12-04)
+
+Read-only, on Foundry, Copilot CLI 1.0.116, against the Copilot home Lingtai's
+round-4 runs wrote to (`/Users/steven/.copilot`). No token and no config file
+was read or quoted.
+
+- **`session-store.db` names the model, per request, keyed by the ACP session
+  id.** The SQLite table `assistant_usage_events` has one row per model request:
+  `session_id`, `model`, `copilot_usage_model`, `input_tokens`, `output_tokens`,
+  `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`,
+  `request_multiplier`, `total_nano_aiu`, and timings.
+
+      sqlite3 -readonly ~/.copilot/session-store.db \
+        "select model, count(*) from assistant_usage_events
+         where session_id = '<acp session id>' group by model"
+
+  That lookup answered in 0.008 s, on 145 rows.
+- **One model per session.** Each of the 39 sessions with usage rows used
+  exactly one model: `mai-code-2-flash` for 123 rows and `gpt-6-luna` for 22,
+  both chosen by `auto`. `copilot_usage_model` was empty on every row.
+- **Lingtai's runs are in it.** Four of those sessions have a `cwd` under
+  `~/.lingtai/worktrees/comic-…`, so Lingtai's sandboxed Copilot runs on Foundry
+  wrote to this home and not to one of their own.
+- **`session-state/<session id>/` holds no model**: only `workspace.yaml`,
+  checkpoints and lock files.
+
+**Decision: not built.** The table is Copilot's internal database, and its
+schema is not documented. Under #1568's rule, a format that is not documented
+counts as *no*. The answer holds for the version measured. Lingtai keeps what it
+does now: a Copilot run's tokens are recorded as Copilot reports them, and a run
+with no model is shown as **auto** (ADR 0110 §7), without saying which model
+Copilot picked.
+
+**A second fact, recorded and not changed.** A model named in the recipe is sent
+to Copilot and still not recorded. `selectModel` sends `session/set_model` and
+resolves `undefined` for the `set_model` profile
+(`packages/agent/src/acp.ts:416-419`). The run takes that `undefined` as its
+`model` (`:666`), and `usageOf` (`:344`) writes the entry without one. Copilot's
+profile is `modelBy: 'set_model'` (`packages/agent/src/acp-session.ts:104`).
+
 ### E7 — DeepSeek Harness
 
 Not run: no key yet. Only E6 above.
@@ -222,9 +262,9 @@ Versions: GitHub Copilot CLI 1.0.116, codex-cli 0.163.0, Claude Code 2.1.332.
   `RunFinished` title read *22 turns, $0.00*. That became #1604 and #1605 (an
   unpriced run shows its tokens and the model, or *auto*) and ADR 0110 §7.
 - **Which model Copilot used is still unknown.** Over ACP it offers no model
-  list and chooses per request (E9); Lingtai knows the model only when the
-  recipe sets one through `session/set_model`. Whether `~/.copilot` records the
-  model per session is #1568, not yet run. Copilot bills premium requests, not
+  list and chooses per request (E9); `~/.copilot/session-store.db`
+  does record it per request (E13), but in an undocumented internal format, so
+  Lingtai does not read it. Copilot bills premium requests, not
   tokens, so even a known model gives only an estimate.
 - **Setup around it.** Copilot is offered as the implement agent only, never
   review or judge, and setup said why. A missing Copilot token was a doctor

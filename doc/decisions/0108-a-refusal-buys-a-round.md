@@ -1,6 +1,6 @@
 # 0108 — Failure and recovery: a rule answers first, a judge or triage names the cause and the system acts on it, and a person is the floor
 
-**Status** accepted · 2026-10-01 · amended 2026-11-13 · amended 2026-11-18: a red base is the project's, lifted by a commit and fixed by one ticket Lingtai opens · rewritten 2026-11-17: nine named actions with one bound each, committed work kept on the branch, a step redone whole from its head, implement's five outcomes, a judge or triage answers a cause and the system acts on it, and a person only for a spent bound, an unclear requirement or a broken environment · amended 2026-11-30: Lingtai's own IO is retried by its port, by the kind of failure, within a bound (§24)
+**Status** accepted · 2026-10-01 · amended 2026-11-13 · amended 2026-12-06: a flaky red need not have failed on the base before (§17) · amended 2026-11-18: a red base is the project's, lifted by a commit and fixed by one ticket Lingtai opens · rewritten 2026-11-17: nine named actions with one bound each, committed work kept on the branch, a step redone whole from its head, implement's five outcomes, a judge or triage answers a cause and the system acts on it, and a person only for a spent bound, an unclear requirement or a broken environment · amended 2026-11-30: Lingtai's own IO is retried by its port, by the kind of failure, within a bound (§24)
 
 A failure is answered in three layers. A **rule** answers what is mechanical or
 transient, costs nothing and runs no agent. What a rule cannot answer is a
@@ -310,7 +310,7 @@ fixes the actions, their bounds and the endings that router works inside.
 13. **A refusal the base shares buys nothing.** Before a `build` refusal buys a
     `fixRefusal`, the refused command is run on the attempt's base commit. A red
     acceptance script is not: it was written for this ticket, so it is red on the
-    base by design ([0132](0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §7). If it
+    base by design ([0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) §7). If it
     fails there too, the refusal is not about the diff: nothing is bought, and
     the attempt stops without a wait: its branch is published at its head, and
     the item goes back to the queue keeping its place and that head. A fix
@@ -429,14 +429,14 @@ fixes the actions, their bounds and the endings that router works inside.
     `build`, a declared check (`check-refused`), or the base check (§13) — the
     same command runs once more on the same commit, at once. Red twice is red,
     and goes where red goes. Red then green is flaky, and it lets the attempt
-    go on only when all three hold: (1) the second run is green; (2) no failing
-    test's file is in this ticket's diff; (3) that test has failed on the base
-    before — the base check's record or the backlog already names it as
-    flaky. Then the attempt continues, and the flaky test is recorded as a
-    backlog finding (§9) for a person to decide; Lingtai opens no ticket for
-    it. If any of the three fails, or the failing test cannot be named from
-    the command's output, it is red: a test this diff added or touched, or one
-    never seen failing on the base, is this diff's until shown otherwise. On
+    go on when both hold: (1) the second run is green; (2) no failing test's
+    file is in this ticket's diff. Whether that test has failed before does
+    not matter: the first time a flake shows itself it is let through like
+    every later time. Then the attempt continues, and the flaky test is
+    recorded as a backlog finding (§9) for a person to decide; Lingtai opens
+    no ticket for it. If either fails, or the failing test cannot be named
+    from the command's output, it is red: a test this diff added or touched
+    is this diff's until shown otherwise. On
     the base check, red then green is green. The rerun runs no agent; it costs
     the check's time once. A check that did not run to an exit code — killed,
     timed out — did not finish, and is `redoStep` (§12).
@@ -445,7 +445,7 @@ fixes the actions, their bounds and the endings that router works inside.
 
     | Reason | What it means | Answered by |
     | --- | --- | --- |
-    | `red`, `verify-failed` | A check refused, twice (§17); or a ticket's acceptance script was red at `build` ([0132](0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §7) | The built-in judge: `fixRefusal` |
+    | `red`, `verify-failed` | A check refused, twice (§17); or a ticket's acceptance script was red at `build` ([0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) §7) | The built-in judge: `fixRefusal` |
     | `environment` | The environment a `verify:` declared did not start, or a seed failed (0132 §6) | `askPerson(environment)`: no round is bought, since no diff can fix it |
     | `findings` | The reviewer refused with findings | A declared judge (§6); triage where none is declared |
     | `fixer-disagrees` | A fixer declared `Disputed` (§5) | A declared judge; triage where none is |
@@ -529,7 +529,7 @@ fixes the actions, their bounds and the endings that router works inside.
       corrections are the only ones: `Implemented` with an unmoved head is
       `AgentFailed`, `AlreadyDone` with a moved head is `Implemented`, and any
       outcome whose commits change the ticket's acceptance script
-      (at `verify.scripts`, [0132](0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §7)
+      (at `verify.scripts`, [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) §7)
       is `AgentFailed` — in the first run and in every fix round.
     - **`AlreadyDone` is checked, not taken on trust.** It skips `build` and
       `merge`, having nothing to land, but not `review`: the reviewer is given
