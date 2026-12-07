@@ -2,7 +2,7 @@
 import { generateKeyPairSync } from 'node:crypto'
 
 import { BOARD_RETRY_POLICY, OnRetry, type RetryLine } from '@lingtai/env'
-import { Duration, Effect, Fiber } from 'effect'
+import { Clock, Duration, Effect, Fiber } from 'effect'
 import { TestClock } from 'effect/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -38,41 +38,145 @@ const minted = (n = 0) => json({ token: `ghs_${n}`, expires_at: new Date(Date.no
 const reset = () => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }))
 
 type Init = { method?: string; headers?: Record<string, string> }
-type Answer = (n: number, url: string, init: Init) => Response | Promise<Response>
+/** An answer that never settles, and is not waited for: the effect is then parked on the clock alone. */
+const hang = Symbol('hang')
+type Answer = (n: number, url: string, init: Init) => Response | Promise<Response> | typeof hang
 const requests: { method: string; url: string; authorization: string | undefined }[] = []
 let mints = 0
+
+/**
+ * What the effect under test is doing, as far as the clock driver needs to know: answers the stub has in flight,
+ * answers that settled and have not yet been followed by a reaction (a `fetch`, a sleep, the end), the sleeps pending
+ * with their deadlines. The driver moves the clock only when nothing is in flight and nothing is owed.
+ */
+const watch = {
+  inflight: 0,
+  owed: 0,
+  armed: false,
+  ended: false,
+  sleeps: [] as { at: number }[],
+  notify: undefined as (() => void) | undefined,
+  idle: () => watch.ended || (watch.armed && watch.inflight === 0 && watch.owed === 0),
+  check: () => {
+    if (!watch.idle()) return
+    const notify = watch.notify
+    watch.notify = undefined
+    notify?.()
+  },
+  react: () => {
+    watch.owed = Math.max(0, watch.owed - 1)
+    watch.check()
+  },
+  reset: () => {
+    Object.assign(watch, { inflight: 0, owed: 0, armed: false, ended: false, sleeps: [], notify: undefined })
+  },
+}
+const tracked = (answer: Response | Promise<Response> | typeof hang): Promise<Response> => {
+  // In flight first, then the reaction: the other order is a moment with nothing in flight and nothing owed.
+  if (answer !== hang) watch.inflight++
+  watch.react()
+  if (answer === hang) return new Promise<Response>(() => {})
+  const settled = () => {
+    watch.inflight--
+    watch.owed++
+    watch.check()
+  }
+  return Promise.resolve(answer).then(
+    (response) => (settled(), response),
+    (error: unknown) => {
+      settled()
+      throw error
+    },
+  )
+}
 /** Stubs `fetch`: the token request is counted apart, every other one is answered by `answer(n)`, `n` from 1. */
 const stub = (answer: Answer, mint: () => Response | Promise<Response> = () => minted(++mints)) => {
   requests.length = 0
   mints = 0
-  vi.stubGlobal('fetch', async (url: string, init: Init) => {
-    if (String(url).includes('/access_tokens')) return mint()
+  vi.stubGlobal('fetch', (url: string, init: Init) => {
+    if (String(url).includes('/access_tokens')) return tracked(mint())
     requests.push({ method: init.method ?? 'GET', url: String(url), authorization: init.headers?.['authorization'] })
-    return answer(requests.length, String(url), init)
+    return tracked(answer(requests.length, String(url), init))
   })
 }
 
-/** Runs `eff` on a `TestClock` moved a second at a time (the stub's promises resolve between steps); the seconds it took. */
+const MOST_ADVANCES = 50
+/**
+ * Runs `eff` on a `TestClock`, moved only to the earliest pending deadline and only once the stub has nothing in flight
+ * and every settled answer has been followed by a reaction; the seconds it took are the clock's own.
+ */
 const clocked = async <A>(eff: Effect.Effect<A, GitHubFailed | NotInstalledError>, lines: RetryLine[] = []) => {
+  watch.reset()
   let seconds = 0
   const result = await Effect.runPromise(
     Effect.gen(function* () {
-      let done = false
-      const fiber = yield* Effect.forkChild(
-        Effect.ensuring(
-          Effect.result(eff),
-          Effect.sync(() => {
-            done = true
+      const testClock = yield* TestClock.testClockWith(Effect.succeed)
+      let kicked: () => void = () => {}
+      const kickedP = new Promise<void>((r) => (kicked = r))
+      // Every sleep the effect makes is recorded with its deadline, and forgotten when it ends, interrupted or not.
+      const recording: Clock.Clock = {
+        ...testClock,
+        sleep: (duration) =>
+          Effect.suspend(() => {
+            const entry = {
+              at: testClock.currentTimeMillisUnsafe() + Duration.toMillis(Duration.fromInputUnsafe(duration)),
+            }
+            watch.sleeps.push(entry)
+            watch.react()
+            kicked()
+            return Effect.ensuring(
+              testClock.sleep(duration),
+              Effect.sync(() => void watch.sleeps.splice(watch.sleeps.indexOf(entry), 1)),
+            )
           }),
+      }
+      // The effect starts inside a clock wake, so the clock tracks its run up to the first suspension.
+      const fiber = yield* Effect.forkChild(
+        Effect.provideService(
+          Effect.andThen(
+            Effect.sleep(Duration.millis(1)),
+            Effect.ensuring(
+              Effect.result(eff),
+              Effect.sync(() => {
+                watch.ended = true
+                watch.check()
+              }),
+            ),
+          ),
+          Clock.Clock,
+          recording,
         ),
       )
-      for (let i = 0; i < 200 && !done; i++) {
-        yield* Effect.promise(() => new Promise((r) => setTimeout(r, 0)))
-        if (done) break
-        yield* TestClock.adjust(Duration.seconds(1))
-        seconds++
+      yield* Effect.promise(() => kickedP)
+      yield* TestClock.adjust(Duration.millis(1))
+      const start = testClock.currentTimeMillisUnsafe()
+      watch.armed = true
+      for (let advances = 0; ; advances++) {
+        yield* Effect.promise(
+          () =>
+            new Promise<void>((r) => {
+              watch.notify = r
+              watch.check()
+            }),
+        )
+        if (watch.ended) break
+        const next = watch.sleeps.reduce<number | undefined>(
+          (m, s) => (m === undefined || s.at < m ? s.at : m),
+          undefined,
+        )
+        if (next === undefined) {
+          yield* Fiber.interrupt(fiber)
+          return yield* Effect.die(new Error('the effect is parked on nothing the clock can end'))
+        }
+        if (advances >= MOST_ADVANCES) {
+          yield* Fiber.interrupt(fiber)
+          return yield* Effect.die(new Error(`the effect still waits after ${MOST_ADVANCES} advances of the clock`))
+        }
+        yield* TestClock.adjust(Duration.millis(next - testClock.currentTimeMillisUnsafe()))
       }
-      return yield* Fiber.join(fiber)
+      const answer = yield* Fiber.join(fiber)
+      seconds = (testClock.currentTimeMillisUnsafe() - start) / 1000
+      return answer
     }).pipe(
       Effect.provideService(OnRetry, (line) => Effect.sync(() => void lines.push(line))),
       Effect.provide(TestClock.layer()),
@@ -251,7 +355,7 @@ describe('a read retried by kind', () => {
 
     // Three 502s spend the waits (2 + 10 + 30 s) and the fourth try hangs: the 60 s bound is the whole loop's, so it
     // ends at 60 s and not at 42 s + 60 s. A bound reset on each try would end this at 102 s.
-    stub((n) => (n <= 3 ? json({ message: 'bad gateway' }, 502) : new Promise<Response>(() => {})))
+    stub((n) => (n <= 3 ? json({ message: 'bad gateway' }, 502) : hang))
     const { error, seconds } = await flipped(Effect.flatMap(client(), (g) => g.job(9)))
     expect(error.detail).toBe('timed out')
     expect(requests).toHaveLength(4)
