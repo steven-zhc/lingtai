@@ -336,7 +336,7 @@ describe('seed new', () => {
     })
     expect(await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))).toBe(0)
     expect(order.slice(0, 2)).toEqual(['clean', 'try'])
-    expect(r.gits.find((g) => g.args[0] === 'clean')!.args).toEqual(['clean', '-f', '-d', '-X', '-q'])
+    expect(r.gits.find((g) => g.args[0] === 'clean')!.args).toEqual(['clean', '-f', '-f', '-d', '-X', '-q'])
     expect(r.agents[1]!.prompt).toContain('ignored by git')
     expect(r.agents[1]!.prompt).toContain('e2e/seeds/admins/fixture.sqlite')
   })

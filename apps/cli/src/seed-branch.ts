@@ -565,7 +565,23 @@ export function seedNew(
             .split('\0')
             .filter((p) => p !== '')
           if (ignored.length > 0) {
-            yield* must(session, 'git clean', ['clean', '-f', '-d', '-X', '-q'], { cwd: path })
+            // Twice `-f`: a nested git repository is left alone by one. What still stands after it is refused, not assumed gone.
+            yield* must(session, 'git clean', ['clean', '-f', '-f', '-d', '-X', '-q'], { cwd: path })
+            const left = (yield* must(
+              session,
+              'git status',
+              ['status', '--porcelain', '--ignored', '--untracked-files=all', '-z'],
+              { cwd: path },
+            ))
+              .split('\0')
+              .filter((l) => l.startsWith('!! '))
+            if (left.length > 0) {
+              return yield* Effect.fail(
+                new Error(
+                  `these ignored files could not be removed, so the seed would be tried on what is not committed: ${left.map((l) => l.slice(3)).join(', ')}`,
+                ),
+              )
+            }
             notes.push(
               `these files are ignored by git, so they are not part of the seed, and were removed before it was tried — only what is committed is tried: ${ignored.slice(0, 20).join(', ')}${ignored.length > 20 ? `, and ${ignored.length - 20} more` : ''}`,
             )

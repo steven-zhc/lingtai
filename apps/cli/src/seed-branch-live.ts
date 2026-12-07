@@ -3,7 +3,7 @@
  * runtime in srt, and `verifySeed` run in this process after each of the agent's rounds. The commands themselves are
  * `seed-branch.ts`, which a test runs on fakes.
  */
-import { link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
@@ -59,51 +59,51 @@ const isAlive = (pid: number): boolean => {
   }
 }
 
+const exclusive = (file: string, text: string): Effect.Effect<boolean, Error> =>
+  io(() => writeFile(file, text, { flag: 'wx' })).pipe(
+    Effect.as(true),
+    Effect.catch((e) => ((e as NodeJS.ErrnoException).code === 'EEXIST' ? Effect.succeed(false) : Effect.fail(e))),
+  )
+
+const readOrNull = (file: string): Effect.Effect<string | null, Error> =>
+  io(() => readFile(file, 'utf8')).pipe(Effect.catch((e) => (isGone(e) ? Effect.succeed(null) : Effect.fail(e))))
+
+/** Whether the text of a claim names a process that is gone, or is a claim nobody finished writing for too long. */
+const isAbandoned = (file: string, text: string): Effect.Effect<boolean, Error> =>
+  Effect.gen(function* () {
+    const pid = Number.parseInt(text, 10)
+    if (Number.isInteger(pid) && pid > 0) return !isAlive(pid)
+    const info = yield* io(() => stat(file)).pipe(
+      Effect.catch((e) => (isGone(e) ? Effect.succeed(null) : Effect.fail(e))),
+    )
+    return info !== null && Date.now() - info.mtimeMs >= CLAIM_UNREADABLE_MS
+  })
+
 /**
- * A claim on one file: created exclusively, holding this process's pid. A file whose process is gone is taken over by
- * moving it aside, which only one of two racing commands can do; the file moved was checked to be the one that was judged
- * dead, and one that was not (a live claim made in between) is put back. A file that does not say a pid is a claim being
- * written, and holds until it is old.
+ * A claim on one file: created exclusively, holding this process's pid. A file whose process is gone is replaced only by
+ * the one command that holds the `.reclaim` file beside it, exclusively, and only after it reads the file again under that
+ * hold and finds it still the abandoned one: nobody else can have replaced it in between, because replacing is what the
+ * hold is for, and nobody moves a live claim away to look at it. A `.reclaim` file left by a command that died inside the
+ * hold is not taken over: the claim then fails, and the file is the one to remove by hand.
  */
 const takeClaim = (file: string): Effect.Effect<boolean, Error> =>
   Effect.gen(function* () {
     yield* io(() => mkdir(dirname(file), { recursive: true }))
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const made = yield* io(() => writeFile(file, `${process.pid}\n`, { flag: 'wx' })).pipe(
-        Effect.as(true),
-        Effect.catch((e) => ((e as NodeJS.ErrnoException).code === 'EEXIST' ? Effect.succeed(false) : Effect.fail(e))),
-      )
-      if (made) return true
-      const text = yield* io(() => readFile(file, 'utf8')).pipe(
-        Effect.catch((e) => (isGone(e) ? Effect.succeed(null) : Effect.fail(e))),
-      )
-      if (text === null) continue
-      const pid = Number.parseInt(text, 10)
-      if (Number.isInteger(pid) && pid > 0 && isAlive(pid)) return false
-      if (!Number.isInteger(pid)) {
-        const info = yield* io(() => stat(file)).pipe(
-          Effect.catch((e) => (isGone(e) ? Effect.succeed(null) : Effect.fail(e))),
-        )
-        if (info === null) continue
-        if (Date.now() - info.mtimeMs < CLAIM_UNREADABLE_MS) return false
+    const mine = `${process.pid}\n`
+    if (yield* exclusive(file, mine)) return true
+    const seen = yield* readOrNull(file)
+    if (seen === null) return yield* exclusive(file, mine)
+    if (!(yield* isAbandoned(file, seen))) return false
+    const hold = `${file}.reclaim`
+    if (!(yield* exclusive(hold, mine))) return false
+    return yield* Effect.gen(function* () {
+      const again = yield* readOrNull(file)
+      if (again !== null) {
+        if (again !== seen) return false
+        yield* io(() => rm(file, { force: true }))
       }
-      const aside = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}`
-      const moved = yield* io(() => rename(file, aside)).pipe(
-        Effect.as(true),
-        Effect.catch((e) => (isGone(e) ? Effect.succeed(false) : Effect.fail(e))),
-      )
-      if (!moved) continue
-      const was = yield* io(() => readFile(aside, 'utf8')).pipe(Effect.orElseSucceed(() => ''))
-      if (was === text) {
-        yield* io(() => rm(aside, { force: true }))
-        continue
-      }
-      // A live claim was made between the read and the move: put it back, unless a newer one is there already.
-      yield* io(() => link(aside, file)).pipe(Effect.ignore)
-      yield* io(() => rm(aside, { force: true }))
-      return false
-    }
-    return false
+      return yield* exclusive(file, mine)
+    }).pipe(Effect.ensuring(io(() => rm(hold, { force: true })).pipe(Effect.ignore)))
   })
 
 /** Lingtai's mirror of the project is where every seed worktree is cut from: never the person's checkout. */
@@ -200,7 +200,16 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
         Effect.gen(function* () {
           const file = join(lockDir(), 'seed', name, `${id}.lock`)
           const taken = yield* takeClaim(file)
-          if (taken) yield* Effect.addFinalizer(() => io(() => rm(file, { force: true })).pipe(Effect.ignore))
+          // Removed only while it still says this process: a claim is never another command's to lose.
+          if (taken)
+            yield* Effect.addFinalizer(() =>
+              readOrNull(file).pipe(
+                Effect.flatMap((text) =>
+                  text === `${process.pid}\n` ? io(() => rm(file, { force: true })) : Effect.void,
+                ),
+                Effect.ignore,
+              ),
+            )
           return taken
         }),
       readSeeds: (dir) =>
