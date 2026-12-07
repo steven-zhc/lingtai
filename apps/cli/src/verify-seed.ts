@@ -58,6 +58,10 @@ export interface VerifySeedOptions {
   project: string | null
   /** Keep the environment's `{run:dir}` instead of removing it at stop. */
   keep: boolean
+  /** Wait for Ctrl+C after the verdict (the person's command). `false` returns right after it: 0 took, 1 did not. */
+  hold?: boolean
+  /** The checkout the seeds and the environment's `workdir` come from, in place of the recipe's `git rev-parse`. */
+  root?: string
 }
 
 export interface SeedWorld {
@@ -84,6 +88,8 @@ export interface SeedParts {
   readonly abort?: AbortController
   /** The directory this command's logs and results go in. */
   readonly workDir?: Effect.Effect<string, unknown>
+  /** Told of every model call as it is tallied, so a caller that runs this beside an agent can sum the spend. */
+  readonly tally?: (model: string, costUsd: number | null, ms: number) => void
 }
 
 /** A tool-free runtime in a chat directory of its own, removed with the scope. */
@@ -261,9 +267,10 @@ export function verifySeed(
         return 2
       }
       const spec = facts.environments[chosenEnv.name]!
+      const root = options.root ?? facts.root
 
       // The seeds are read from the checkout. A list that cannot be read is never taken as empty.
-      const read = yield* readSeeds(resolve(facts.root, facts.seeds)).pipe(
+      const read = yield* readSeeds(resolve(root, facts.seeds)).pipe(
         Effect.provideService(SeedFiles, parts.seedFiles ?? diskSeedFiles),
         Effect.result,
       )
@@ -280,6 +287,7 @@ export function verifySeed(
         const m = byModel.get(model) ?? { calls: 0, usd: 0, unpriced: 0 }
         m.calls += 1
         latencies.push(ms)
+        parts.tally?.(model, costUsd, ms)
         if (costUsd === null) m.unpriced += 1
         else m.usd += costUsd
         byModel.set(model, m)
@@ -403,8 +411,8 @@ export function verifySeed(
           )
           const opened = yield* parts
             .startEnvironment(spec, {
-              cwd: resolve(facts.root, spec.workdir),
-              root: facts.root,
+              cwd: resolve(root, spec.workdir),
+              root,
               keep: options.keep,
               signal: abort.signal,
               log: (line) => {
@@ -455,7 +463,7 @@ export function verifySeed(
           const stamp = stampOf()
           const seed = seedPortOver({
             environment,
-            root: facts.root,
+            root,
             seedsPath: facts.seeds,
             seedModel: facts.seedModel,
             timeout: { ms: durationMs(spec.timeout), label: spec.timeout },
@@ -587,6 +595,7 @@ export function verifySeed(
               )
             }
           }
+          if (options.hold === false) return took ? 0 : 1
           world.log(
             took
               ? 'the application is running at this state — Ctrl+C stops it'

@@ -229,6 +229,24 @@ describe('what happens after the seed', () => {
     expect(t.seen.out.join('\n')).toContain('did not take: the cart is not empty')
   })
 
+  it('hold: false returns right after the verdict, without waiting for an interrupt', async () => {
+    const t = setup({ fits: true, name: 'two-orders', reason: 'r' }, {}, () =>
+      Effect.succeed(summary('failed', 'no row')),
+    )
+    // Nothing aborts: a hold would never return.
+    const code = await Effect.runPromise(verifySeed(options({ hold: false, name: 'two-orders' }), t.world, t.parts))
+    expect(code).toBe(1)
+    expect(t.seen.events).toEqual(['started', 'run', 'stopped'])
+    expect(t.seen.out.join('\n')).not.toContain('Ctrl+C stops it')
+    const took = setup(
+      { fits: true, name: 'two-orders', reason: 'r' },
+      { workDir: Effect.succeed(join(work, 'again')) },
+    )
+    expect(
+      await Effect.runPromise(verifySeed(options({ hold: false, name: 'two-orders' }), took.world, took.parts)),
+    ).toBe(0)
+  })
+
   it('a seed that wrote cookies and did not take still prints how to open a browser with them', async () => {
     const t = setup({ fits: true, name: 'empty-cart', reason: 'r' }, {}, (_d, abort) =>
       Effect.promise(async () => {

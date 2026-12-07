@@ -7,6 +7,7 @@
  *     board/          unchanged — pure JavaScript, the same on every platform; holds its own prompts/ticket.md
  *     packages/hook/  the compiled hook for this platform
  *     prompts/        the ticket template
+ *     apps/           the skill `verify seed new` briefs its agent with (#1705), where `repoRoot()` finds it
  *
  * So `dist/` minus `lingtai.cjs` and `package.json` is what an installer unpacks
  * into `versions/<v>/`, and the binary finds all three resource directories
