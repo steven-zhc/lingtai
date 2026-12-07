@@ -78,6 +78,16 @@ export function classifyWorktree(f: WorktreeFacts): Verdict {
 
 const UNKNOWN_LOG = 'unknown: no ticket names this run'
 
+/**
+ * `lingtai verify seed` makes worktrees that belong to no run — `seed.<name>`, `seed-merge.<name>` and
+ * `seed-pending.<stamp>` (`seed-branch.ts`) — and keeps work in them that is on no branch: a correction whose push failed,
+ * a resolved merge the target moved away from. The log names none of them, so they would read as orphans, and a live seed
+ * command's claim is a file this command does not read. They are kept, and only `seed merge`, `seed drop` and the next
+ * `seed new` remove them, each under its own claim.
+ */
+export const SEED_WORKTREE = 'a seed worktree: lingtai verify seed drop removes it'
+export const isSeedWorktree = (name: string): boolean => /^seed(-merge|-pending)?\./.test(name)
+
 export interface LogFacts {
   readonly run: Read<RunFacts>
 }
@@ -256,6 +266,7 @@ const judgeWorktree = (
   registeredSet: Read<ReadonlySet<string>>,
 ) =>
   Effect.gen(function* () {
+    if (isSeedWorktree(name)) return { verdict: 'keep', reason: SEED_WORKTREE } as Verdict
     const path = join(o.home, 'worktrees', project, name)
     const registered: Read<boolean> = registeredSet.ok
       ? { ok: true, value: registeredSet.value.has(path) }
@@ -417,7 +428,7 @@ export const cleanEffect = (options: CleanOptions) =>
   })
 
 /** The reasons worth a line even though they are kept: what a person may want to act on. */
-const LISTED_KEEPS: ReadonlySet<string> = new Set(['uncommitted changes', UNKNOWN_LOG])
+const LISTED_KEEPS: ReadonlySet<string> = new Set(['uncommitted changes', UNKNOWN_LOG, SEED_WORKTREE])
 
 const removeItem = (port: CleanPort, home: string, item: CleanItem, registeredSet: Read<ReadonlySet<string>>) =>
   Effect.gen(function* () {

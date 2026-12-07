@@ -45,7 +45,7 @@ GitHub Copilot 可以在 `implement` 和 `discuss.agent` 指定;Antigravity 只�
 - 把 `error_max_turns` 读作*这张票有问题*,而不是*这个数字太小*。
 - 每条自动路径都有自己的界限,重启也不会重置它。尽早查看账本,并使用 `lingtai:hold`。
 
-当天的上限是 `~/.lingtai/config.yml` 里的 `limits.day_usd`,不在配方里,它涵盖整个安装。在无人值守运行之前设置它,在把 `runtime.concurrency` 调到 1 以上之前也要设置,没有它,这个值会被忽略。当天记录的花费达到上限时,指挥器会完成所有进行中的 pass,并且在本地午夜之前不再接手新工作。`lingtai resume` 不会解除它;[`lingtai ceiling`](cli.md#lingtai-ceiling) 会为当天调高它。
+当天的上限是 `~/.lingtai/config.yml` 里的 `limits.day_usd`,不在配方里,它涵盖整个安装。在无人值守运行之前设置它;没有上限时,除了名额本身,没有什么能阻止接手新工作,所以花费会随 `runtime.concurrency` 增长。当天记录的花费达到上限时,指挥器会完成所有进行中的 pass,并且在本地午夜之前不再接手新工作。`lingtai resume` 不会解除它;[`lingtai ceiling`](cli.md#lingtai-ceiling) 会为当天调高它。
 
 上限计入的是运行所报告的花费,加上对没有报告的运行(例如每一次 Codex 运行)按费率表做的估算。任何方式都无法定价的运行是未知的,不在这个数字之内。
 

@@ -9,8 +9,7 @@
  * An abort or a drain is `Interrupted`, which the action turns into an interruption and never a verdict.
  */
 import { execFile } from 'node:child_process'
-import { appendFileSync } from 'node:fs'
-import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 
 import type {
@@ -40,11 +39,8 @@ import {
   type Spent,
   type UseCaseOutcome,
   SeedFailed,
-  SeedFiles,
   fsStash,
-  makeSeedPort,
   prepareResultsDir,
-  readSeeds,
   runScript,
   toAllure,
 } from '@lingtai/verify'
@@ -59,6 +55,7 @@ import { launchBrowser } from '@lingtai/verify/playwright'
 import { Cause, Effect, Exit, Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { seedPortOver } from './seed-port.ts'
 import { type SeedShellContext, diskSeedFiles, makeSeedShell, sandboxHere } from './seed-shell.ts'
 import { runtimeModel } from './verify.ts'
 
@@ -456,11 +453,6 @@ export const makeVerifyMachine =
           if (seedsPath === undefined) return undefined
           const instanceStamp = instances === 0 ? stamp : `${stamp}-${instances}`
           instances += 1
-          const vars = {
-            dir: environment.dir,
-            ports: Object.fromEntries(Object.entries(environment.ports).map(([name, p]) => [name, p.port])),
-          }
-          const seedLog = join(dir, 'seeds.log')
           const hooks = {
             signal: abort.signal,
             onSpawning: (spawning: { step: string; tmp: string }) => recordPending(groups, spawning),
@@ -487,61 +479,29 @@ export const makeVerifyMachine =
               }
             },
           } satisfies GroupHooks
-          const here = parts.sandboxHere ?? sandboxHere
-          let inner: SeedShell | null = null
-          const down = (message: string): SeedFailed => {
-            sandboxDown ??= message
-            abort.abort()
-            return new SeedFailed({ message: `the seed shell could not be started: ${message}` })
-          }
-          const shell: SeedShell = (command, options) =>
-            Effect.gen(function* () {
-              if (inner === null) {
-                yield* here.pipe(Effect.mapError((e) => down(e.message)))
-                inner = yield* (parts.seedShell ?? makeSeedShell)({
-                  worktree: root,
-                  runDir: environment.dir,
-                  ports: environment.ports,
-                  processEnv: environment.processEnv,
-                  logDir: dir,
-                  hooks,
-                }).pipe(Effect.mapError((e) => down(e.message)))
-              }
-              return yield* inner(command, options)
-            })
-          const files = parts.seedFiles ?? diskSeedFiles
-          return makeSeedPort({
+          return seedPortOver({
+            environment,
+            root,
+            seedsPath,
+            seedModel: request.seedModel ?? DEFAULT_SEED_MODEL,
+            timeout: { ms: durationMs(request.definition.timeout), label: request.definition.timeout },
+            logDir: dir,
             model: watched,
             spent: spentOf,
-            seedModel: request.seedModel ?? DEFAULT_SEED_MODEL,
             runStamp: instanceStamp,
             signal: abort.signal,
-            seeds: readSeeds(resolve(root, seedsPath)).pipe(
-              Effect.provideService(SeedFiles, files),
-              Effect.mapError((e) => ({ message: e.message })),
-            ),
-            vars,
-            tcp: Object.values(environment.ports).some((p) => p.tcp),
-            timeout: { ms: durationMs(request.definition.timeout), label: request.definition.timeout },
-            shell,
-            logPath: seedLog,
-            readRunFile: (name) =>
-              Effect.tryPromise({
-                try: () => readFile(join(environment.dir, name), 'utf8'),
-                catch: (e) => e as NodeJS.ErrnoException,
-              }).pipe(
-                Effect.catch((e) =>
-                  e.code === 'ENOENT' ? Effect.succeed(null) : Effect.fail({ message: messageOf(e) }),
-                ),
-              ),
-            log: (text) => {
-              try {
-                appendFileSync(seedLog, text)
-              } catch (e) {
-                seedLogLost ??= messageOf(e)
-                abort.abort()
-              }
+            hooks,
+            onShellDown: (message) => {
+              sandboxDown ??= message
+              abort.abort()
             },
+            onLogLost: (message) => {
+              seedLogLost ??= message
+              abort.abort()
+            },
+            ...(parts.seedShell === undefined ? {} : { seedShell: parts.seedShell }),
+            ...(parts.sandboxHere === undefined ? {} : { sandboxHere: parts.sandboxHere }),
+            ...(parts.seedFiles === undefined ? {} : { seedFiles: parts.seedFiles }),
           })
         }
         let seed: Seed | undefined = seedOf(environment)

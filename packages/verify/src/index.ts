@@ -7,7 +7,8 @@ export { runScript, exitCodeOf, compare, stepName, ACT_SCHEMA, EXTRACT_SCHEMA, J
 export type { RunDeps, RunEnd, RunSummary } from './run.ts'
 export { toAllure, prepareResultsDir, fsResultWriter, fsStash } from './allure.ts'
 export { SEED_NAME, SeedFiles, SeedFilesError, parseSeedMd, readSeeds } from './seeds.ts'
-export type { RefusedSeed } from './seeds.ts'
+export type { RefusedSeed, Seed as SeedEntry } from './seeds.ts'
+export { parseCookies } from './cookies.ts'
 export {
   makeSeedPort,
   seedPrompt,

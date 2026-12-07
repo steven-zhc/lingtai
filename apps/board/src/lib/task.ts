@@ -2366,10 +2366,9 @@ const prNamesFor = (project: string | null, events: readonly Envelope[]): Promis
   project !== null && prStreamsWaitedBehind(events).length > 0 ? prNamesOf(project) : Promise.resolve(undefined)
 
 /**
- * `inFlightOf` for a queued ticket only; an unreadable ceiling or recipe is
- * unknown, not one slot. The recipe is read (locally, through `currentRecipe`)
- * only under a daily ceiling, where the slots are its `concurrency`; without
- * one the slots are 1 whatever it says.
+ * `inFlightOf` for a queued ticket only; an unreadable recipe is unknown, not
+ * one slot. The ceiling is not read here. The recipe is read locally, through `currentRecipe`;
+ * the slots are its `concurrency`, whether or not a daily ceiling is set.
  */
 async function inFlightFor(
   state: string,
@@ -2386,15 +2385,12 @@ async function inFlightFor(
 
 async function inFlightOnce(lane: Awaited<ReturnType<typeof readTasks>>, project: string): Promise<InFlight | null> {
   try {
-    const ceilingSet = machineDayCeiling() !== undefined
     let concurrency: number | undefined
-    if (ceilingSet) {
-      const loaded = await traced('report.project', () => readProject(project)).catch(() => null)
-      // `currentRecipe` is the local read: `projectFilter` would build a GitHub
-      // client first, and the log's half must not wait for (or fail with) GitHub.
-      if (loaded) concurrency = concurrencyOf((await currentRecipe(loaded)).recipe)
-    }
-    return inFlightOf(lane, project, concurrency, ceilingSet)
+    const loaded = await traced('report.project', () => readProject(project)).catch(() => null)
+    // `currentRecipe` is the local read: `projectFilter` would build a GitHub
+    // client first, and the log's half must not wait for (or fail with) GitHub.
+    if (loaded) concurrency = concurrencyOf((await currentRecipe(loaded)).recipe)
+    return inFlightOf(lane, project, concurrency)
   } catch {
     return null
   }

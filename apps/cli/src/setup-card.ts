@@ -15,7 +15,7 @@ import {
   remoteOf,
   ticketSourceOf,
 } from '@lingtai/recipe'
-import { atOnceText, attemptsAtOnce, type AtOnce, type CeilingRead } from '@lingtai/recipe/settings'
+import { atOnceText, attemptsAtOnce, ceilingReadOf, type AtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import {
   DISCUSS_REMEDIES,
   NONE_USABLE_SENTENCE,
@@ -56,14 +56,7 @@ export interface CardRecipe {
   atOnceFor: (ceiling: CeilingRead) => AtOnce
 }
 
-/** A read of the configured daily ceiling, as `attemptsAtOnce` takes it: a throw is `unread`, never `unset`. */
-export function ceilingReadOf(read: () => number | undefined): CeilingRead {
-  try {
-    return read() === undefined ? 'unset' : 'set'
-  } catch (err) {
-    return { unread: err instanceof Error ? err.message : String(err) }
-  }
-}
+export { ceilingReadOf }
 
 /** The rule `assigneeSkip` applies (`discover.ts`): team mode is always `mine`, solo is the recipe's `take`. */
 export function issueTakeOf(recipe: Recipe): IssueTakes {

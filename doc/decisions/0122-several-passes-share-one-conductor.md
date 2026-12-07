@@ -1,6 +1,6 @@
 # 0122 — Several attempts, one conductor: slots per project, who runs together, one landing at a time, what a drain waits for
 
-**Status** accepted · 2026-10-25 · amended 2026-11-13: says why nothing runs · amended 2026-11-18: a red base is a sha comparison in the queue, checked by the next attempt claimed, never by the look
+**Status** accepted · 2026-10-25 · amended 2026-11-13: says why nothing runs · amended 2026-11-18: a red base is a sha comparison in the queue, checked by the next attempt claimed, never by the look · amended 2026-12-06: concurrency no longer waits for a daily ceiling
 
 One conductor may run several attempts at once. How many is `runtime.concurrency`
 in a project's recipe, default 2. Tickets that cannot safely run together are
@@ -112,11 +112,8 @@ and the dollar ceiling lands before any N > 1.
    flight.** It is one figure in `~/.lingtai/config.yml`
    ([0117](0117-configuration-is-config-yml-and-the-environment.md), so it can
    also be exported as a `LINGTAI_` variable) and it stays installation-wide,
-   because one account pays. **While none is set, the installation runs one
-   attempt in all**, whatever each project's `concurrency` says: a look starts an
-   attempt only when nothing is in flight in any project, so two projects with a
-   free slot each do not run together. `lingtai doctor` says so: no N > 1 runs
-   unbounded.
+   because one account pays. The slots are each project's own, with or without a
+   figure; the ceiling is what bounds a day.
    - The day is the machine's local calendar day. Spend is the sum of today's
      `spend` rows; a row whose `costUsd` is null is priced from the rate card at
      the moment of reading, never in a reducer
@@ -221,8 +218,10 @@ and the dollar ceiling lands before any N > 1.
 
 - Both the beacon and the work loop hold a set of runs where they held one.
   `lingtai status`, `doctor` and the board's bar read the set.
-- Until a ceiling is configured nothing changes for anyone: one attempt in the
-  whole installation, as today.
+- `runtime.concurrency` holds whether or not a daily ceiling is configured
+  (amended 2026-12-06). With no ceiling nothing stops the taking of new work but
+  the slots themselves, so spend grows with them; the ceiling remains the way to
+  bound a day.
 - Two tickets that touch the same file both run, and the second to land pays a
   re-review on the new base, or a `conflict` round. That cost is chosen over
   holding a slot idle on a guess read from a ticket's text, or paying an agent to
