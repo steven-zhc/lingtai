@@ -335,6 +335,9 @@ importers:
       '@lingtai/project':
         specifier: workspace:*
         version: link:../packages/project
+      '@lingtai/verify':
+        specifier: workspace:*
+        version: link:../packages/verify
       effect:
         specifier: ^4.1.2
         version: 4.1.2
