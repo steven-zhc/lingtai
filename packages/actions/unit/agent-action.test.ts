@@ -124,7 +124,7 @@ describe('the review prompt', () => {
     expect(without).not.toContain('acceptance cases')
     const prompt = buildReviewPrompt(spec, ISSUE, 'D', DIFF_BYTES, [], '', undefined, 'e2e/cases/7.md')
     expect(prompt).toContain('The acceptance cases for this ticket, `e2e/cases/7.md`, were written separately')
-    expect(prompt).toContain('not in the diff below and it is not yours to review')
+    expect(prompt).toContain('not in the diff below and they are not yours to review')
   })
 
   it('records the exclusion on the diff ref, and only then (#1712)', () => {
