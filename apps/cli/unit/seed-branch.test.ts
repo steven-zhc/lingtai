@@ -47,6 +47,8 @@ interface Rig {
   agents: AgentRequest[]
   tries: TryRequest[]
   files: Map<string, string>
+  /** The ids claimed, in order. */
+  claims: string[]
   out: string[]
   err: string[]
   world: { log: (l: string) => void; err: (l: string) => void }
@@ -62,6 +64,9 @@ const rig = (options: {
   skill?: Effect.Effect<string, Error>
   agentCost?: number
   list?: string[]
+  /** Ids another command holds: a claim on one is refused. */
+  held?: string[]
+  seedsDir?: string
 }): Rig => {
   const out: string[] = []
   const err: string[] = []
@@ -70,6 +75,7 @@ const rig = (options: {
     agents: [],
     tries: [],
     files: new Map(Object.entries(options.files ?? {})),
+    claims: [],
     out,
     err,
     world: { log: (l) => void out.push(l), err: (l) => void err.push(l) },
@@ -77,7 +83,7 @@ const rig = (options: {
   }
   let n = 0
   r.session = {
-    facts,
+    facts: options.seedsDir === undefined ? facts : { ...facts, seeds: options.seedsDir },
     skill: options.skill ?? Effect.succeed(SKILL),
     fetch: Effect.void,
     git: (args, where) =>
@@ -100,6 +106,12 @@ const rig = (options: {
     readText: (path) => Effect.succeed(r.files.get(path) ?? null),
     list: () => Effect.succeed(options.list ?? []),
     remove: (path) => Effect.sync(() => void r.files.delete(path)),
+    claim: (id) =>
+      Effect.sync(() => {
+        if (options.held?.includes(id) === true) return false
+        r.claims.push(id)
+        return true
+      }),
     readSeeds: () => Effect.succeed(options.seeds ?? { names: ['admins'], refused: [] }),
     agent: (request) =>
       Effect.sync(() => {
@@ -187,6 +199,17 @@ describe('reading the agent’s diff', () => {
   })
 })
 
+describe('the seeds directory as the recipe writes it', () => {
+  it('is the directory git reports, whichever way it is spelled', () => {
+    for (const seeds of ['./e2e/seeds', 'e2e//seeds/', '././e2e/seeds/', 'e2e/./seeds']) {
+      expect(seedDirsOf(seeds, ['e2e/seeds/admins/SEED.md', 'app.ts'])).toEqual({
+        dirs: ['admins'],
+        outside: ['app.ts'],
+      })
+    }
+  })
+})
+
 describe('seed new', () => {
   const wrote = status('?? e2e/seeds/admins/SEED.md')
 
@@ -257,6 +280,65 @@ describe('seed new', () => {
     expect(r.err.join('\n')).toContain('seed/admins already exists on origin')
     expect(r.gits.some((g) => g.args[0] === 'push')).toBe(false)
     expect(r.tries).toHaveLength(0)
+    // The pending worktree is left, and is said to be the next `seed new`'s to remove: nothing addresses it by name.
+    expect(r.out.join('\n')).toContain('removed by the next `lingtai verify seed new`')
+  })
+
+  it('removes the pending worktrees of commands that are gone, and leaves one that is held', async () => {
+    const r = rig({
+      list: ['seed-pending.old', 'seed-pending.live', 'seed.other'],
+      held: ['seed-pending.live'],
+      git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
+    })
+    const removed: string[] = []
+    r.session.remove = (path) => Effect.sync(() => void removed.push(path))
+    expect(await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))).toBe(0)
+    expect(removed).toEqual(['/wt/seed-pending.old'])
+    expect(r.out).toContain('worktree: removed /wt/seed-pending.old, left by a seed new that is gone')
+    // Its own worktree is held from before it exists, and the seed's from before it moves.
+    expect(r.claims).toContain('seed.admins')
+    expect(r.claims.some((c) => c.startsWith('seed-pending.s'))).toBe(true)
+  })
+
+  it('refuses a name another seed command holds, and moves nothing', async () => {
+    const r = rig({
+      held: ['seed.admins'],
+      git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
+    })
+    expect(await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))).toBe(2)
+    expect(r.gits.some((g) => g.args[0] === 'worktree' && g.args[1] === 'move')).toBe(false)
+    expect(r.gits.some((g) => g.args[0] === 'push')).toBe(false)
+  })
+
+  it('takes a seeds directory written with a leading ./ as the directory git reports', async () => {
+    const r = rig({ seedsDir: './e2e/seeds/', git: (args) => (args[0] === 'status' ? ok(wrote) : undefined) })
+    expect(await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))).toBe(0)
+    expect(r.gits.find((g) => g.args[0] === 'add')!.args).toEqual(['add', '-A', '--', 'e2e/seeds/admins/'])
+    expect(r.agents[0]!.prompt).toContain('e2e/seeds/<name>/')
+    expect(r.tries).toHaveLength(1)
+  })
+
+  it('tries only what is committed: files git ignores are removed before the try, and the next brief says so', async () => {
+    const order: string[] = []
+    const r = rig({
+      git: (args) => {
+        if (args[0] === 'status') return ok(wrote)
+        if (args[0] === 'ls-files') return ok('e2e/seeds/admins/fixture.sqlite\0')
+        if (args[0] === 'clean') order.push('clean')
+        return undefined
+      },
+      verify: (_q, call) => {
+        order.push('try')
+        return call === 1
+          ? { code: 1, lines: ['did not take: no fixture'], seedsLog: null }
+          : { code: 0, lines: ['took'], seedsLog: null }
+      },
+    })
+    expect(await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))).toBe(0)
+    expect(order.slice(0, 2)).toEqual(['clean', 'try'])
+    expect(r.gits.find((g) => g.args[0] === 'clean')!.args).toEqual(['clean', '-f', '-d', '-X', '-q'])
+    expect(r.agents[1]!.prompt).toContain('ignored by git')
+    expect(r.agents[1]!.prompt).toContain('e2e/seeds/admins/fixture.sqlite')
   })
 
   it('stops not-taken when a round changes nothing new, keeping what was pushed, exit 1', async () => {
@@ -420,6 +502,22 @@ describe('seed drop', () => {
     expect(r.out).toContain('worktree: removed /wt/seed-merge.admins')
   })
 
+  it('removes nothing from a worktree another seed command holds', async () => {
+    for (const held of ['seed.admins', 'seed-merge.admins']) {
+      const r = rig({
+        list: ['seed.admins', 'seed-merge.admins'],
+        held: [held],
+        git: (args) => (args[0] === 'ls-remote' ? ok('abc\trefs/heads/seed/admins\n') : undefined),
+      })
+      const removed: string[] = []
+      r.session.remove = (path) => Effect.sync(() => void removed.push(path))
+      expect(await Effect.runPromise(seedDrop({ name: 'admins', project: null }, r.world, parts(r)))).toBe(2)
+      expect(removed).toEqual([])
+      expect(r.gits.some((g) => g.args[0] === 'push' || g.args[0] === 'worktree')).toBe(false)
+      expect(r.err.join('\n')).toContain('is in use by another seed command')
+    }
+  })
+
   it('never takes a remote it could not read for an absent branch', async () => {
     const r = rig({ git: (args) => (args[0] === 'ls-remote' ? no(128, 'could not read') : undefined) })
     const code = await Effect.runPromise(seedDrop({ name: 'admins', project: null }, r.world, parts(r)))
@@ -539,9 +637,49 @@ describe('seed merge', () => {
       git: (args) => (args[0] === 'push' ? no(1, 'stale info') : args[0] === 'merge-base' ? ok() : remote(args)),
     })
     const code = await Effect.runPromise(seedMerge({ name: 'admins', project: null }, moved.world, parts(moved)))
-    expect(code).toBe(2)
+    // In the target already, so it is not "not merged": the branch is what is left, and is said to be.
+    expect(code).toBe(1)
+    expect(moved.err.join('\n')).toContain('seed/admins is in studio, but the cleanup did not finish')
+    expect(moved.err.join('\n')).not.toContain('not merged')
     expect(moved.gits.some((g) => g.args[0] === 'update-ref' || g.args[0] === 'prune')).toBe(false)
     expect(moved.gits.some((g) => g.args[0] === 'worktree' && g.args[1] === 'prune')).toBe(false)
+  })
+
+  it('says the seed is merged when the branch cannot be deleted after the push, and not that it was not merged', async () => {
+    const r = rig({
+      git: (args) => (args[0] === 'push' && args.includes('--delete') ? no(1, 'remote rejected') : remote(args)),
+    })
+    const code = await Effect.runPromise(seedMerge({ name: 'admins', project: null }, r.world, parts(r)))
+    expect(code).toBe(1)
+    expect(r.gits.filter((g) => g.args[0] === 'push')).toHaveLength(2)
+    expect(r.err.join('\n')).toContain('seed/admins is in studio, but the cleanup did not finish')
+    expect(r.err.join('\n')).toContain('remote rejected')
+    expect(r.err.join('\n')).not.toContain('not merged')
+
+    // A cleanup that fails after the branch is gone is the same.
+    const cleanup = rig({
+      git: (args) => (args[0] === 'worktree' && args[1] === 'prune' ? no(1, 'locked') : remote(args)),
+    })
+    expect(await Effect.runPromise(seedMerge({ name: 'admins', project: null }, cleanup.world, parts(cleanup)))).toBe(1)
+    expect(cleanup.err.join('\n')).toContain('is in studio, but the cleanup did not finish')
+  })
+
+  it('works on a worktree only after taking it, and does nothing where another seed command holds one', async () => {
+    const ok1 = rig({ git: (args) => remote(args) })
+    await Effect.runPromise(seedMerge({ name: 'admins', project: null }, ok1.world, parts(ok1)))
+    expect(ok1.claims).toEqual(['seed.admins', 'seed-merge.admins'])
+
+    // A `seed new` still writing in the seed's worktree, or a `seed merge` resolving in the merge's: not removed, and no
+    // push, merge or replacement happens either.
+    for (const held of ['seed.admins', 'seed-merge.admins']) {
+      const r = rig({ list: ['seed.admins', 'seed-merge.admins'], held: [held], git: (args) => remote(args) })
+      const removed: string[] = []
+      r.session.remove = (path) => Effect.sync(() => void removed.push(path))
+      expect(await Effect.runPromise(seedMerge({ name: 'admins', project: null }, r.world, parts(r)))).toBe(2)
+      expect(removed).toEqual([])
+      expect(r.gits.some((g) => ['push', 'merge', 'worktree', 'update-ref'].includes(g.args[0]!))).toBe(false)
+      expect(r.err.join('\n')).toContain('is in use by another seed command')
+    }
   })
 
   it('does not remove a merge worktree that holds unfinished work', async () => {

@@ -3,15 +3,15 @@
  * runtime in srt, and `verifySeed` run in this process after each of the agent's rounds. The commands themselves are
  * `seed-branch.ts`, which a test runs on fakes.
  */
-import { readFile, readdir, rm } from 'node:fs/promises'
+import { link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
 import { createRuntime, writeUnhookedSettingsEffect } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
 import { decidePassSandbox, runtimesOf } from '@lingtai/conductor'
 import { currentRecipeEffect } from '@lingtai/conductor/projects'
-import { githubClientAuth, repoRoot, stateDir } from '@lingtai/env'
+import { githubClientAuth, lockDir, repoRoot, stateDir } from '@lingtai/env'
 import { createGitHubClient } from '@lingtai/github'
 import { readProjectEffect } from '@lingtai/project'
 import { remoteOf } from '@lingtai/recipe'
@@ -46,6 +46,65 @@ const asError = (err: unknown): Error => (err instanceof Error ? err : new Error
 const io = <A>(f: () => Promise<A>): Effect.Effect<A, Error> => Effect.tryPromise({ try: f, catch: asError })
 
 const isGone = (e: Error): boolean => (e as NodeJS.ErrnoException).code === 'ENOENT'
+
+const CLAIM_UNREADABLE_MS = 60_000
+
+/** Whether a process is running: a signal of 0 only asks. `EPERM` is a process of somebody else's, and so alive. */
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/**
+ * A claim on one file: created exclusively, holding this process's pid. A file whose process is gone is taken over by
+ * moving it aside, which only one of two racing commands can do; the file moved was checked to be the one that was judged
+ * dead, and one that was not (a live claim made in between) is put back. A file that does not say a pid is a claim being
+ * written, and holds until it is old.
+ */
+const takeClaim = (file: string): Effect.Effect<boolean, Error> =>
+  Effect.gen(function* () {
+    yield* io(() => mkdir(dirname(file), { recursive: true }))
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const made = yield* io(() => writeFile(file, `${process.pid}\n`, { flag: 'wx' })).pipe(
+        Effect.as(true),
+        Effect.catch((e) => ((e as NodeJS.ErrnoException).code === 'EEXIST' ? Effect.succeed(false) : Effect.fail(e))),
+      )
+      if (made) return true
+      const text = yield* io(() => readFile(file, 'utf8')).pipe(
+        Effect.catch((e) => (isGone(e) ? Effect.succeed(null) : Effect.fail(e))),
+      )
+      if (text === null) continue
+      const pid = Number.parseInt(text, 10)
+      if (Number.isInteger(pid) && pid > 0 && isAlive(pid)) return false
+      if (!Number.isInteger(pid)) {
+        const info = yield* io(() => stat(file)).pipe(
+          Effect.catch((e) => (isGone(e) ? Effect.succeed(null) : Effect.fail(e))),
+        )
+        if (info === null) continue
+        if (Date.now() - info.mtimeMs < CLAIM_UNREADABLE_MS) return false
+      }
+      const aside = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}`
+      const moved = yield* io(() => rename(file, aside)).pipe(
+        Effect.as(true),
+        Effect.catch((e) => (isGone(e) ? Effect.succeed(false) : Effect.fail(e))),
+      )
+      if (!moved) continue
+      const was = yield* io(() => readFile(aside, 'utf8')).pipe(Effect.orElseSucceed(() => ''))
+      if (was === text) {
+        yield* io(() => rm(aside, { force: true }))
+        continue
+      }
+      // A live claim was made between the read and the move: put it back, unless a newer one is there already.
+      yield* io(() => link(aside, file)).pipe(Effect.ignore)
+      yield* io(() => rm(aside, { force: true }))
+      return false
+    }
+    return false
+  })
 
 /** Lingtai's mirror of the project is where every seed worktree is cut from: never the person's checkout. */
 const openSession = (project: string | null): Effect.Effect<SeedSession | string, Error> =>
@@ -137,6 +196,13 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
       list: (dir) =>
         io(() => readdir(dir)).pipe(Effect.catch((e) => (isGone(e) ? Effect.succeed([] as string[]) : Effect.fail(e)))),
       remove: (path) => io(() => rm(path, { recursive: true, force: true })),
+      claim: (id) =>
+        Effect.gen(function* () {
+          const file = join(lockDir(), 'seed', name, `${id}.lock`)
+          const taken = yield* takeClaim(file)
+          if (taken) yield* Effect.addFinalizer(() => io(() => rm(file, { force: true })).pipe(Effect.ignore))
+          return taken
+        }),
       readSeeds: (dir) =>
         readSeeds(dir).pipe(
           Effect.provideService(SeedFiles, diskSeedFiles),

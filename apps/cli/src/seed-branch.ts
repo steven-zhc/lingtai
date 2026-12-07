@@ -14,6 +14,8 @@
  * Everything outside the process is reached through `SeedBranchParts`, so the tests run on fakes for git, the runtime
  * and `verifySeed`, as `SeedParts` does for `verifySeed`.
  */
+import { posix } from 'node:path'
+
 import { Effect, Scope } from 'effect'
 
 import { type Spend, spendLine } from './verify.ts'
@@ -100,6 +102,12 @@ export interface SeedSession {
   readText: (path: string) => Effect.Effect<string | null, Error>
   list: (dir: string) => Effect.Effect<string[], Error>
   remove: (path: string) => Effect.Effect<void, Error>
+  /**
+   * Takes a worktree's id for this command alone, until the scope ends: true when it is ours, false where another live
+   * command holds it. A holder that died does not hold it. Every command that removes or moves a worktree takes it first,
+   * so two of them never work on the same one, and a worktree nobody holds is one nobody is using.
+   */
+  claim: (id: string) => Effect.Effect<boolean, Error, Scope.Scope>
   /** The seeds under `dir` that `readSeeds` accepts, and the ones it refuses. */
   readSeeds: (dir: string) => Effect.Effect<{ names: string[]; refused: { name: string; reason: string }[] }, Error>
   agent: (request: AgentRequest) => Effect.Effect<AgentOutcome, Error>
@@ -155,9 +163,24 @@ export const changedPaths = (porcelainZ: string): { status: string; path: string
   return out
 }
 
+/**
+ * `verify.seeds` as git writes a path: `./e2e/seeds`, `e2e//seeds/` and `e2e/seeds` are one directory, and git reports
+ * `e2e/seeds/...` for all of them.
+ */
+export const normalizeSeeds = (seeds: string): string => {
+  const normal = posix.normalize(seeds.replace(/\\/g, '/')).replace(/\/+$/, '')
+  return normal === '.' ? '' : normal
+}
+
+/** The prefix every path under the seeds directory starts with: empty where the seeds are the checkout's root. */
+const seedsPrefix = (seeds: string): string => {
+  const normal = normalizeSeeds(seeds)
+  return normal === '' ? '' : `${normal}/`
+}
+
 /** The directories directly under `seeds` that a set of paths touches, and the paths that are not under any of them. */
 export const seedDirsOf = (seeds: string, paths: readonly string[]): { dirs: string[]; outside: string[] } => {
-  const prefix = `${seeds.replace(/\/+$/, '')}/`
+  const prefix = seedsPrefix(seeds)
   const dirs = new Set<string>()
   const outside: string[] = []
   for (const path of paths) {
@@ -218,6 +241,23 @@ const removeWorktree = (session: SeedSession, path: string): Effect.Effect<void,
     yield* must(session, 'git worktree prune', ['worktree', 'prune'], { write: true })
   })
 
+/**
+ * Takes every worktree in `ids` for this command, or fails naming the one another live command holds, before anything is
+ * done to any of them. They are taken in the order given and released with the scope.
+ */
+const claimAll = (session: SeedSession, ids: readonly string[]): Effect.Effect<void, Error, Scope.Scope> =>
+  Effect.gen(function* () {
+    for (const id of ids) {
+      if (!(yield* session.claim(id))) {
+        return yield* Effect.fail(
+          new Error(
+            `the worktree ${session.facts.worktreeOf(id)} is in use by another seed command — nothing was changed`,
+          ),
+        )
+      }
+    }
+  })
+
 /** A remote branch's sha: null when it is absent, an error when it could not be read (never taken as absent). */
 const remoteSha = (session: SeedSession, branch: string): Effect.Effect<string | null, Error> =>
   Effect.gen(function* () {
@@ -259,6 +299,32 @@ const holdsWork = (session: SeedSession, path: string, ref: string): Effect.Effe
     return dirty.code !== 0 || dirty.stdout.trim() !== '' || midMerge.code === 0 || inTarget.code !== 0
   })
 
+/**
+ * The pending worktrees (`seed-pending.<stamp>`) of `seed new` commands that are gone: one that was interrupted, or that
+ * stopped before its seed had a name, leaves one that no `seed drop <name>` can address. A pending worktree whose command
+ * still runs is held, and is not touched. A failure here is said and does not stop the command that is starting.
+ */
+const reclaimPending = (session: SeedSession, world: SeedWorld): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    const listed = yield* session.list(session.facts.worktreesDir)
+    for (const id of listed.filter((l) => l.startsWith(PENDING))) {
+      const path = session.facts.worktreeOf(id)
+      const reclaimed = yield* Effect.scoped(
+        Effect.gen(function* () {
+          if (!(yield* session.claim(id))) return false
+          yield* removeWorktree(session, path)
+          return true
+        }),
+      ).pipe(Effect.result)
+      if (reclaimed._tag === 'Failure')
+        world.err(`an abandoned worktree ${path} could not be removed: ${messageOf(reclaimed.failure)}`)
+      else if (reclaimed.success) world.log(`worktree: removed ${path}, left by a seed new that is gone`)
+    }
+  })
+
+/** What is said of a pending worktree a command leaves behind: the next `seed new` removes it. */
+const PENDING_KEPT = 'it is removed by the next `lingtai verify seed new`'
+
 const tailLines = (text: string | null, n: number): string[] =>
   text === null ? [] : text.replace(/\n+$/, '').split('\n').slice(-n)
 
@@ -297,7 +363,11 @@ export function seedNew(
           '--verify',
           `refs/heads/${facts.target}^{commit}`,
         ])).trim()
+        yield* reclaimPending(session, world)
         const id = `${PENDING}${session.stamp()}`
+        // Held before the worktree exists and until this command ends, so a later `seed new` sweeping abandoned pending
+        // worktrees finds this one taken, and one whose command is gone not.
+        if (!(yield* session.claim(id))) return yield* Effect.fail(new Error(`${id} is held by another command`))
         const path = facts.worktreeOf(id)
         yield* must(session, 'git worktree add', ['worktree', 'add', '--force', '--detach', path, cut], {
           write: true,
@@ -371,7 +441,7 @@ export function seedNew(
               prompt: briefOf({
                 skill: skill.success,
                 sentence: options.sentence,
-                seeds: facts.seeds,
+                seeds: normalizeSeeds(facts.seeds) || '.',
                 target: facts.target,
                 name,
                 notes,
@@ -423,7 +493,7 @@ export function seedNew(
             if (dirs.length !== 1) {
               notes.push(
                 dirs.length === 0
-                  ? `nothing was written under ${facts.seeds}/ — write one seed directory there`
+                  ? `nothing was written under ${normalizeSeeds(facts.seeds) || '.'}/ — write one seed directory there`
                   : `more than one seed directory was changed (${dirs.join(', ')}) — write exactly one`,
               )
               if (outcome.failure !== null) return 1
@@ -441,14 +511,18 @@ export function seedNew(
             const existing = yield* remoteSha(session, branchOf(chosen))
             if (existing !== null) {
               world.err(`${branchOf(chosen)} already exists on origin at ${existing.slice(0, 12)} — nothing was pushed`)
-              world.err(`the work is kept at ${path}; \`lingtai verify seed drop ${chosen}\` removes the branch`)
+              world.err(`the work is left at ${path}`)
               return 2
             }
             const moved = facts.worktreeOf(worktreeId(chosen))
+            // Taken before anything is decided about the name: a `seed merge` or `seed drop` of it, or a second `seed new`
+            // that chose it, holds it for as long as it works there, and is refused by ours.
             const taken = yield* session.list(facts.worktreesDir)
-            if (taken.includes(worktreeId(chosen))) {
-              world.err(`a worktree ${worktreeId(chosen)} already exists at ${moved} — another seed new has that name`)
-              world.err(`the work is kept at ${path}`)
+            if (taken.includes(worktreeId(chosen)) || !(yield* session.claim(worktreeId(chosen)))) {
+              world.err(
+                `a worktree ${worktreeId(chosen)} already exists at ${moved} — another seed command has that name`,
+              )
+              world.err(`the work is left at ${path}`)
               return 2
             }
             yield* must(session, 'git worktree move', ['worktree', 'move', path, moved], { write: true })
@@ -459,7 +533,7 @@ export function seedNew(
           }
 
           // Changes outside the seed's directory are not committed (rule 3, mechanically): put back as they stood.
-          const mine = `${facts.seeds.replace(/\/+$/, '')}/${name}/`
+          const mine = `${seedsPrefix(facts.seeds)}${name}/`
           const stray = changed.filter((c) => !c.path.startsWith(mine))
           for (const c of stray) {
             if (c.status === '??') {
@@ -478,6 +552,22 @@ export function seedNew(
           if (stray.length > 0 || outside.length > 0) {
             notes.push(
               `these paths are outside ${mine} and were put back as they stood: ${stray.map((c) => c.path).join(', ')}`,
+            )
+          }
+          // What the try reads is what is pushed. A file git ignores is in the worktree but never in the commit (`add -A`
+          // skips it), so a seed that reads one passes here and fails in every checkout of the branch: removed, and said.
+          const ignored = (yield* must(
+            session,
+            'git ls-files',
+            ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'],
+            { cwd: path },
+          ))
+            .split('\0')
+            .filter((p) => p !== '')
+          if (ignored.length > 0) {
+            yield* must(session, 'git clean', ['clean', '-f', '-d', '-X', '-q'], { cwd: path })
+            notes.push(
+              `these files are ignored by git, so they are not part of the seed, and were removed before it was tried — only what is committed is tried: ${ignored.slice(0, 20).join(', ')}${ignored.length > 20 ? `, and ${ignored.length - 20} more` : ''}`,
             )
           }
 
@@ -567,11 +657,13 @@ export function seedNew(
           world.log(`${branchOf(fin.name)} was pushed; \`lingtai verify seed drop ${fin.name}\` removes it`)
         }
         world.log(`worktree: ${path}`)
+        if (fin.name === null) world.log(`the worktree has no seed yet: ${PENDING_KEPT}`)
         return spent(result)
       }
       if (fin.name === null) {
         world.err(`no seed was written: ${notes.join('; ') || ending}`)
         world.log(`worktree: ${path}`)
+        world.log(`the worktree has no seed yet: ${PENDING_KEPT}`)
         return spent(1)
       }
       const seedName: string = fin.name
@@ -599,59 +691,67 @@ export function seedDrop(
   world: SeedWorld = liveWorld,
   parts: SeedBranchParts,
 ): Effect.Effect<number, unknown> {
-  return Effect.gen(function* () {
-    const opened = yield* parts.open(options.project).pipe(Effect.result)
-    if (opened._tag === 'Failure') {
-      world.err(`cannot read the recipe: ${messageOf(opened.failure)}`)
-      return 2
-    }
-    if (typeof opened.success === 'string') {
-      world.err(opened.success)
-      return 2
-    }
-    const session = opened.success
-    const { name } = options
-    const done = yield* Effect.gen(function* () {
-      yield* session.fetch
-      // The seed's own worktree, and the one a `seed merge` that did not finish leaves.
-      const worktrees = [worktreeId(name), mergeWorktreeId(name)].map((id) => ({
-        id,
-        path: session.facts.worktreeOf(id),
-      }))
-      const listed = yield* session.list(session.facts.worktreesDir)
-      for (const w of worktrees) {
-        if (listed.includes(w.id)) {
-          yield* removeWorktree(session, w.path)
-          world.log(`worktree: removed ${w.path}`)
-        } else world.log(`worktree: none at ${w.path}`)
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const opened = yield* parts.open(options.project).pipe(Effect.result)
+      if (opened._tag === 'Failure') {
+        world.err(`cannot read the recipe: ${messageOf(opened.failure)}`)
+        return 2
       }
-      const sha = yield* remoteSha(session, branchOf(name))
-      if (sha === null) {
-        world.log(`branch: ${branchOf(name)} is not on origin`)
-      } else {
-        yield* must(
+      if (typeof opened.success === 'string') {
+        world.err(opened.success)
+        return 2
+      }
+      const session = opened.success
+      const { name } = options
+      const done = yield* Effect.gen(function* () {
+        yield* session.fetch
+        // The seed's own worktree, and the one a `seed merge` that did not finish leaves.
+        const worktrees = [worktreeId(name), mergeWorktreeId(name)].map((id) => ({
+          id,
+          path: session.facts.worktreeOf(id),
+        }))
+        // Both taken before either is removed: a worktree a `seed new` is still writing in, or a `seed merge` is resolving in,
+        // is not dropped from under it.
+        yield* claimAll(
           session,
-          `${branchOf(name)} could not be deleted`,
-          [
-            'push',
-            'origin',
-            '--delete',
-            `--force-with-lease=refs/heads/${branchOf(name)}:${sha}`,
-            `refs/heads/${branchOf(name)}`,
-          ],
-          { remote: true },
+          worktrees.map((w) => w.id),
         )
-        world.log(`branch: deleted ${branchOf(name)} on origin`)
+        const listed = yield* session.list(session.facts.worktreesDir)
+        for (const w of worktrees) {
+          if (listed.includes(w.id)) {
+            yield* removeWorktree(session, w.path)
+            world.log(`worktree: removed ${w.path}`)
+          } else world.log(`worktree: none at ${w.path}`)
+        }
+        const sha = yield* remoteSha(session, branchOf(name))
+        if (sha === null) {
+          world.log(`branch: ${branchOf(name)} is not on origin`)
+        } else {
+          yield* must(
+            session,
+            `${branchOf(name)} could not be deleted`,
+            [
+              'push',
+              'origin',
+              '--delete',
+              `--force-with-lease=refs/heads/${branchOf(name)}:${sha}`,
+              `refs/heads/${branchOf(name)}`,
+            ],
+            { remote: true },
+          )
+          world.log(`branch: deleted ${branchOf(name)} on origin`)
+        }
+        // The mirror's own copy goes with it, where a fetch has not already pruned it.
+        yield* session.git(['update-ref', '-d', `refs/heads/${branchOf(name)}`], { write: true })
+      }).pipe(Effect.result)
+      if (done._tag === 'Failure') {
+        world.err(`not dropped: ${messageOf(done.failure)}`)
+        return 2
       }
-      // The mirror's own copy goes with it, where a fetch has not already pruned it.
-      yield* session.git(['update-ref', '-d', `refs/heads/${branchOf(name)}`], { write: true })
-    }).pipe(Effect.result)
-    if (done._tag === 'Failure') {
-      world.err(`not dropped: ${messageOf(done.failure)}`)
-      return 2
-    }
-    return 0
-  })
+      return 0
+    }),
+  )
 }
 
 // --- seed merge ----------------------------------------------------------------------------------------------
@@ -689,8 +789,13 @@ export function seedMerge(
         return code
       }
 
-      // The two worktrees this command may remove, each taken exclusively before anything is decided about it: a command
-      // that holds one is refused here, and one that starts later is refused by ours.
+      // The two worktrees this command may remove, each taken exclusively before anything is decided about it (`claimAll`,
+      // first in `merged`): a command that holds one — a `seed new` still writing in the seed's, a `seed merge` or `seed
+      // drop` working on either — refuses this one, and one that starts later is refused by ours.
+
+      // Set once the target has the seed, so that what fails after it is said to be a cleanup and not a merge that did not
+      // happen.
+      let inTarget = false as boolean
 
       // Where somebody else landed the seed, the merge worktree goes only where it holds nothing (`holdsWork`): a resolution
       // a person is finishing there is not removed because the seed is in the target by now. A merge this command made and
@@ -708,6 +813,7 @@ export function seedMerge(
           return keepMerge
         })
       const merged = yield* Effect.gen(function* () {
+        yield* claimAll(session, [worktreeId(name), mergeWorktreeId(name)])
         yield* session.fetch
         const seedSha = yield* remoteSha(session, branch)
         if (seedSha === null) {
@@ -717,6 +823,7 @@ export function seedMerge(
         // Where an earlier run landed the merge and stopped before the cleanup: straight to the cleanup.
         const landed = yield* session.git(['merge-base', '--is-ancestor', seedSha, ref])
         if (landed.code === 0) {
+          inTarget = true
           world.log(`${branch} is already in ${facts.target}`)
           // The lease is on `seedSha`, the commit checked above: a commit pushed since is not in the target, so the
           // deletion is refused rather than taken to have landed.
@@ -850,6 +957,7 @@ export function seedMerge(
           yield* stoppedShort
           return 2
         }
+        inTarget = true
         yield* must(
           session,
           `${branch} could not be deleted`,
@@ -861,6 +969,13 @@ export function seedMerge(
         return 0
       }).pipe(Effect.result)
       if (merged._tag === 'Failure') {
+        // Past the push the seed is in the target: what failed is the branch's deletion or the cleanup, and the operator is
+        // told so, with what finishes it, rather than that nothing was merged.
+        if (inTarget) {
+          world.err(`${branch} is in ${facts.target}, but the cleanup did not finish: ${messageOf(merged.failure)}`)
+          world.err(`\`lingtai verify seed drop ${name}\` removes what is left`)
+          return spent(1)
+        }
         world.err(`not merged: ${messageOf(merged.failure)}`)
         return spent(2)
       }
