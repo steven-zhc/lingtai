@@ -16,7 +16,7 @@ import { lookup } from 'node:dns/promises'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, isIPv6 } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 
 import { Data, Effect, type Scope } from 'effect'
 
@@ -90,6 +90,14 @@ export interface RunningEnvironment {
   processEnv: Record<string, string>
   cwd: string
 }
+
+/**
+ * Where a run's directory is made. The sandbox runtime makes `/tmp/claude` and `/private/tmp/claude` writable for every
+ * run and the seed shell denies them, so a run directory inside either could not be left writable alone: a `TMPDIR`
+ * that is one of them (or under one) gets `/tmp` for the run directory and keeps its other use.
+ */
+export const runDirParent = (tmp: string): string =>
+  ['/tmp/claude', '/private/tmp/claude'].some((d) => tmp === d || tmp.startsWith(`${d}${sep}`)) ? '/tmp' : tmp
 
 /** The names carried from this process into every command of an environment, `setup`, `start` and a seed's shell alike. */
 export const CARRY = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'USER', 'LOGNAME'] as const
@@ -499,7 +507,7 @@ export const startEnvironment = (
     )
     yield* Effect.addFinalizer(() => releasePorts)
     const tmp = yield* Effect.acquireRelease(
-      Effect.sync(() => mkdtempSync(join(tmpdir(), 'lingtai-env-'))),
+      Effect.sync(() => mkdtempSync(join(runDirParent(tmpdir()), 'lingtai-env-'))),
       (dir) =>
         Effect.sync(() => {
           if (options.keep === true) note(`kept ${dir}`)

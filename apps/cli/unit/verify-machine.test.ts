@@ -610,6 +610,58 @@ describe('a given: line is run by the loop (#1698)', () => {
     expect(seen.spent).toHaveLength(1)
   })
 
+  it('a script with no given: line never asks the seed model, whatever the model account says', async () => {
+    const seen = seenOf()
+    const machine = up({}, join(root, 'env'))(parts(seen, [act, act, read], { seedFiles: files }))
+    const answer = await run(seen, machine, { seeds: 'e2e/seeds', seedModel: 'claude-haiku-5-5' })
+    expect(answer._tag).toBe('Read')
+    // Every call made is the script's own: the first ask is a `do:`, so no probe was in front of it.
+    expect(seen.spent.length).toBe(seen.asked)
+  })
+
+  it('an operator’s cancel during the probe is an interruption, not an unavailable seed model', async () => {
+    const seen = seenOf()
+    const abort = new AbortController()
+    const machine = up(
+      {},
+      join(root, 'env'),
+    )(
+      parts(seen, [], {
+        seedFiles: files,
+        model: (): Model => ({
+          ask: () =>
+            Effect.sync(() => {
+              seen.asked += 1
+              abort.abort()
+              return { answer: null, costUsd: null, failure: 'aborted: the call was cancelled' } satisfies ModelAnswer
+            }),
+        }),
+      }),
+    )
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-5-5',
+      signal: abort.signal,
+    })
+    expect(answer._tag).toBe('Interrupted')
+    expect(seen.started).toEqual([])
+  })
+
+  it('a lock that appears after the start check stops the probe before it is dispatched', async () => {
+    const seen = seenOf()
+    let checks = 0
+    const machine = up({}, join(root, 'env'))(parts(seen, [probe], { seedFiles: files }))
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-5-5',
+      locked: () => Effect.sync(() => (++checks > 1 ? 'the day’s ceiling is reached' : null)),
+    })
+    expect(answer._tag).toBe('Locked')
+    expect(seen.asked).toBe(0)
+  })
+
   it('without verify.seeds in the request a given: is still broken, no seed declared', async () => {
     const seen = seenOf()
     const answer = await run(seen, parts(seen, [act, act]), { useCases: seedUseCases() })

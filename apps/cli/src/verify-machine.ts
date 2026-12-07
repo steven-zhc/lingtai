@@ -191,7 +191,8 @@ export const makeVerifyMachine =
         // **A seed model is asked for before anything is started** (#1698): a recipe that names a model the runtime does
         // not have, however well formed its id, ends the run here as an environment failure, and costs one tiny call
         // and not an environment set up and a `given:` line begun. The call is billed as every other one is.
-        if (request.seeds !== undefined) {
+        // Only a script with a `given:` line uses a seed, so only that script needs the model asked about.
+        if (request.seeds !== undefined && request.useCases.some((uc) => uc.steps.some((st) => st.kind === 'given'))) {
           const seedModel = request.seedModel ?? DEFAULT_SEED_MODEL
           const probeId = `verify-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-probe`
           const probeWhere = yield* prepare(probeId)
@@ -202,6 +203,12 @@ export const makeVerifyMachine =
             }).pipe(Effect.ignore),
           )
           const probeRuntime = createRuntime('claude-code', { tools: 'none' })
+          // The probe spends money as every ask does, so a lock set since the start check (the day's ceiling, a pause)
+          // and an abort stop it before it is dispatched.
+          if (abort.signal.aborted) return interrupted()
+          const lockedBeforeProbe = request.locked === undefined ? null : yield* request.locked()
+          if (lockedBeforeProbe !== null)
+            return locked(`the run was stopped unfinished: the project is locked — ${lockedBeforeProbe}`)
           const t0 = Date.now()
           const probed = yield* parts
             .model({ runtime: probeRuntime, where: probeWhere }, { runtime: probeRuntime, where: probeWhere }, results)
@@ -226,6 +233,8 @@ export const makeVerifyMachine =
               costUsd: probed.costUsd,
             }),
           )
+          // A cancelled probe answers `aborted: …`, which says nothing about the model.
+          if (abort.signal.aborted) return interrupted()
           const why = unavailableOf(probed, undefined)
           if (why !== null)
             return environmentFailed(
