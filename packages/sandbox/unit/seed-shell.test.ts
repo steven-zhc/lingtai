@@ -1,0 +1,107 @@
+/** #1698: what the shell of a `given:` line is allowed, as data. No srt, no process: the measurement is a real run's. */
+import { describe, expect, it } from 'vitest'
+
+import { type HostFacts, BUILT_IN_DOMAINS, instanceConfig, seedShellSettings } from '../src/index.ts'
+import { SEED_SHELL_PREFIX, seedShellArgv, seedShellEnv, seedShellScript, srtCliPath } from '../src/seed-shell.ts'
+
+const host = (platform: string): HostFacts => ({
+  platform,
+  home: '/t/home',
+  tmpdir: '/t/var/T',
+  stateDir: '/t/home/.lingtai',
+  path: ['/t/usr/bin'],
+})
+
+const inputs = (ports: Record<string, { port: number; tcp: boolean }>) => ({
+  worktree: '/t/home/.lingtai/worktrees/p/w',
+  runDir: '/t/var/T/lingtai-env-abc',
+  ports,
+})
+
+describe('seedShellSettings', () => {
+  it('allows exactly 127.0.0.1 and localhost on each declared port, and none of the built-in hosts', () => {
+    const s = seedShellSettings(host('darwin'), inputs({ web: { port: 47811, tcp: false }, api: { port: 47812, tcp: false } }))
+    expect(s.network.allowedDomains).toEqual([
+      '127.0.0.1:47811',
+      'localhost:47811',
+      '127.0.0.1:47812',
+      'localhost:47812',
+    ])
+    for (const d of BUILT_IN_DOMAINS) expect(s.network.allowedDomains).not.toContain(d)
+  })
+
+  it('does not set allowLocalBinding unless some port is /tcp, and sets it for the whole shell when one is', () => {
+    const http = seedShellSettings(host('darwin'), inputs({ web: { port: 47811, tcp: false } }))
+    expect('allowLocalBinding' in http.network).toBe(false)
+    const tcp = seedShellSettings(
+      host('darwin'),
+      inputs({ web: { port: 47811, tcp: false }, db: { port: 47813, tcp: true } }),
+    )
+    expect(tcp.network.allowLocalBinding).toBe(true)
+    // The /tcp port's own entry is still the only one listed: the proxy list does not grow.
+    expect(tcp.network.allowedDomains).toHaveLength(4)
+  })
+
+  it('with no ports declared, allows no host at all', () => {
+    expect(seedShellSettings(host('linux'), inputs({})).network.allowedDomains).toEqual([])
+  })
+
+  it('writes {run:dir} only: the worktree and HOME are denied over it', () => {
+    const s = seedShellSettings(host('darwin'), inputs({}))
+    expect(s.filesystem.allowWrite).toEqual(['/t/var/T/lingtai-env-abc'])
+    expect(s.filesystem.denyWrite).toEqual(['/t/home/.lingtai/worktrees/p/w', '/t/home'])
+    expect(s.filesystem.allowRead).toEqual(['/t/home/.lingtai/worktrees/p/w', '/t/var/T/lingtai-env-abc'])
+    expect(s.filesystem.denyRead).toContain('/t/home/.lingtai')
+  })
+
+  it('leaves HOME out of denyWrite when {run:dir} is under it, and writes both spellings of {run:dir}', () => {
+    const s = seedShellSettings(host('linux'), {
+      ...inputs({}),
+      runDir: '/t/home/run/a',
+      runDirReal: '/real/home/run/a',
+    })
+    expect(s.filesystem.allowWrite).toEqual(['/t/home/run/a', '/real/home/run/a'])
+    expect(s.filesystem.denyWrite).toEqual(['/t/home/.lingtai/worktrees/p/w'])
+  })
+
+  it('keeps the instance-only settings the shared instance has, and none of its host list', () => {
+    for (const platform of ['darwin', 'linux']) {
+      const instance = instanceConfig(host(platform))
+      const s = seedShellSettings(host(platform), inputs({}))
+      expect(s.network.deniedDomains).toEqual(instance.network.deniedDomains)
+      expect('allowUnixSockets' in s.network).toBe('allowUnixSockets' in instance.network)
+      expect('allowAllUnixSockets' in s.network).toBe('allowAllUnixSockets' in instance.network)
+      expect('enableWeakerNetworkIsolation' in s).toBe(platform === 'darwin')
+    }
+  })
+})
+
+describe('the srt invocation', () => {
+  it('begins every command with the no_proxy clearing, and then is the model’s command untouched', () => {
+    const script = seedShellScript('curl -s http://127.0.0.1:47811/\necho done')
+    expect(script).toBe(`${SEED_SHELL_PREFIX}\ncurl -s http://127.0.0.1:47811/\necho done`)
+    expect(script.startsWith('export no_proxy= NO_PROXY=;')).toBe(true)
+    expect(script).toContain('unset CLAUDE_CODE_TMPDIR')
+  })
+
+  it('is node, srt’s cli, the settings file and -c', () => {
+    expect(seedShellArgv({ node: '/n', cli: '/cli.js', settingsPath: '/s.json', command: 'ls' })).toEqual([
+      '/n',
+      '/cli.js',
+      '-s',
+      '/s.json',
+      '-c',
+      seedShellScript('ls'),
+    ])
+  })
+
+  it('hands srt the environment’s variables and CLAUDE_CODE_TMPDIR, and nothing else', () => {
+    const env = seedShellEnv({ PATH: '/bin', HOME: '/h', FOO: 'bar' }, '/run')
+    expect(Object.keys(env).sort()).toEqual(['CLAUDE_CODE_TMPDIR', 'FOO', 'HOME', 'PATH'])
+    expect(env['CLAUDE_CODE_TMPDIR']).toBe('/run')
+  })
+
+  it('finds the pinned srt cli', () => {
+    expect(srtCliPath()).toMatch(/sandbox-runtime\/dist\/cli\.js$/)
+  })
+})
