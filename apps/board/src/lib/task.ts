@@ -2366,8 +2366,8 @@ const prNamesFor = (project: string | null, events: readonly Envelope[]): Promis
   project !== null && prStreamsWaitedBehind(events).length > 0 ? prNamesOf(project) : Promise.resolve(undefined)
 
 /**
- * `inFlightOf` for a queued ticket only; an unreadable ceiling or recipe is
- * unknown, not one slot. The recipe is read locally, through `currentRecipe`;
+ * `inFlightOf` for a queued ticket only; an unreadable recipe is unknown, not
+ * one slot. The ceiling is not read here. The recipe is read locally, through `currentRecipe`;
  * the slots are its `concurrency`, whether or not a daily ceiling is set.
  */
 async function inFlightFor(
