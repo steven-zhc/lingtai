@@ -1657,7 +1657,20 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         const watcher = yield* Effect.forkChild(
           Effect.andThen(waitBefore(slots.length), Deferred.succeed(stop, { _tag: 'done' })),
         )
-        const first = yield* Effect.ensuring(Deferred.await(stop), Fiber.interruptAll([...fibers, watcher]))
+        // A receipt the pass refused while a member was being cut off (what it had spent, recorded as the wait ended)
+        // rides in that fiber's own exit beside the interruption: it is read once every fiber has ended, and raised,
+        // so it is never lost to the interrupt that carried it.
+        const stopAll = Fiber.interruptAll([...fibers, watcher]).pipe(
+          Effect.andThen(Effect.forEach(fibers, (f) => Fiber.await(f))),
+          Effect.map((exits) =>
+            exits.flatMap((e) => (e._tag === 'Failure' && Cause.hasDies(e.cause) ? [e.cause] : [])),
+          ),
+          Effect.flatMap((refused) =>
+            refused.length === 0 ? Effect.void : Effect.failCause(refused.reduce((a, b) => Cause.combine(a, b))),
+          ),
+        )
+        const first = yield* Deferred.await(stop).pipe(Effect.onInterrupt(() => Effect.ignore(stopAll)))
+        yield* stopAll
 
         if (first._tag === 'died') return yield* Effect.failCause(first.cause)
         if (first._tag === 'done') {

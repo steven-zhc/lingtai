@@ -241,6 +241,39 @@ describe('the design step runs the answering agents together', () => {
     ])
   })
 
+  it('raises a receipt the log refused while a cut-off acceptance action was recording what it spent', async () => {
+    const casesWaiting = Deferred.makeUnsafe<void>()
+    const spent = { turns: 1, usd: 0.5 } as never
+    const exit = await Effect.runPromise(
+      Effect.exit(
+        runActionPipelineEffect({
+          step: 'design',
+          context,
+          emit: () => Promise.reject(new Error('append refused')),
+          actions: [
+            port('shape it', 'agent', () =>
+              Deferred.await(casesWaiting).pipe(
+                Effect.andThen(Effect.yieldNow),
+                Effect.andThen(Effect.yieldNow),
+                Effect.andThen(Effect.yieldNow),
+                Effect.as(FAILED),
+              ),
+            ),
+            port('cases', 'acceptance', (ctx) =>
+              Deferred.succeed(casesWaiting, undefined).pipe(
+                Effect.andThen(ctx.inTurn!(Effect.succeed(1), spent)),
+                Effect.as(PASSED),
+              ),
+            ),
+          ],
+        }).pipe(Effect.timeout('3 seconds')),
+      ),
+    )
+    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
+    expect(Exit.isFailure(exit) && Cause.hasInterrupts(exit.cause)).toBe(false)
+    expect(Exit.isFailure(exit) && String(Cause.squash(exit.cause))).toContain('append refused')
+  })
+
   it('does not turn the pipeline’s own interruption into a verdict', async () => {
     const bothStarted = Deferred.makeUnsafe<void>()
     const started = new Set<string>()
