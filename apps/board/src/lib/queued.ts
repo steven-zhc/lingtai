@@ -486,19 +486,16 @@ export interface InFlight {
 /**
  * What is in flight, and the slots, as the conductor counts them.
  *
- * **`runtime.concurrency` is ignored without a daily ceiling** (`conduct.ts`):
- * then one slot, filled by any project's attempt. With one, `concurrency` slots
- * and this project's attempts only. `held` stays the one definition of "in
- * flight". Null when a ceiling is set and the recipe was not read — unknown is not 1;
- * without one the slots are 1 whatever the recipe says.
+ * `concurrency` slots, filled by this project's attempts only (0122 §1), ceiling or not.
+ * `held` stays the one definition of "in flight". Null when the recipe was not read —
+ * unknown is not 1.
  */
 export function inFlightOf(
   rows: readonly { project: string; issue: string; state: string; lastAttemptAt?: Date | null }[],
   project: string,
   concurrency: number | undefined,
-  ceilingSet: boolean,
 ): InFlight | null {
-  if (ceilingSet && concurrency === undefined) return null
+  if (concurrency === undefined) return null
   const running = heldBy(rows as Parameters<typeof heldBy>[0]).map((id) => {
     const at = id.lastIndexOf('#')
     const project = id.slice(0, at)
@@ -506,9 +503,7 @@ export function inFlightOf(
     const row = rows.find((r) => r.project === project && r.issue === issue)
     return { project, issue, since: row?.lastAttemptAt ?? null }
   })
-  return ceilingSet
-    ? { running: running.filter((r) => r.project === project), slots: concurrency! }
-    : { running, slots: 1 }
+  return { running: running.filter((r) => r.project === project), slots: concurrency }
 }
 
 /** The panel's chip: the place without *in line*, or what holds it. */

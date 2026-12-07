@@ -216,7 +216,7 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
 
   it('reads the same at once in the list and on the card, drawn from the same facts', () => {
     for (const [ceiling, text] of [
-      ['unset', '1 — no daily ceiling is set, so one attempt runs in all'],
+      ['unset', '2'],
       [{ unread: 'config.yml is not valid' }, 'unknown — config.yml is not valid'],
     ] as const) {
       const facts = draftFacts(ceiling, 'solo', 'db')
@@ -356,16 +356,13 @@ describe('the at once row (#1555)', () => {
     stripColour(renderSetupCard({ ...FACTS, ...(atOnce === undefined ? {} : { atOnce }) }))
       .split('\n')
       .filter((l) => l.includes('at once'))
-  it('says the number under limits, and the reason where one is all', () => {
-    expect(row({ atOnce: 2, clamped: null })).toHaveLength(1)
-    expect(row({ atOnce: 2, clamped: null })[0]).toMatch(/at once +2$/)
-    expect(row({ atOnce: 1, clamped: 'no-ceiling' })[0]).toMatch(
-      /at once +1 — no daily ceiling is set, so one attempt runs in all$/,
-    )
-    expect(row({ unknown: 'unparsable' })[0]).toMatch(/at once +unknown — unparsable$/)
+  it('says the number under limits, and unknown where the ceiling was unread', () => {
+    expect(row({ atOnce: 2, unread: null })).toHaveLength(1)
+    expect(row({ atOnce: 2, unread: null })[0]).toMatch(/at once +2$/)
+    expect(row({ atOnce: 2, unread: 'unparsable' })[0]).toMatch(/at once +unknown — unparsable$/)
   })
   it('sits in the limits group', () => {
-    const out = stripColour(renderSetupCard({ ...FACTS, atOnce: { atOnce: 2, clamped: null } }))
+    const out = stripColour(renderSetupCard({ ...FACTS, atOnce: { atOnce: 2, unread: null } }))
     expect(out.indexOf('limits')).toBeLessThan(out.indexOf('at once'))
   })
   it('is absent where the fact is', () => {

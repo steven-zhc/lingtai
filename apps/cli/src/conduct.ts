@@ -58,8 +58,9 @@ import { createGitHubClient, githubRetryLog, type CreateClientOptions, type GitH
 import { loadProjectsEffect, recordTurn } from '@lingtai/project'
 import type { Recipe, ResolvedRecipe } from '@lingtai/recipe'
 import {
-  NO_CEILING_REASON,
   attemptsAtOnce,
+  ceilingReadOf,
+  type CeilingRead,
   branchOf,
   concurrencyOf,
   kindsOf,
@@ -173,13 +174,13 @@ export function liveConductWorld(): ConductWorld {
 /**
  * What a look needs to keep several passes of a project in flight (0122): the
  * installation's in-flight set, and where a started pass is handed so a drain
- * waits for it. `ceilingSet` is whether a daily ceiling is configured — while
- * none is, the installation runs one pass in all and a look awaits its pass.
+ * waits for it. `ceiling` is the daily ceiling's read: it bounds a day through
+ * its own lock and never sizes the slots, which are each project's own.
  */
 export interface TurnSlots {
   set: Slots
   started: (pass: Promise<boolean | void>) => void
-  ceilingSet: boolean
+  ceiling: CeilingRead
   /**
    * Whether any project of this pass asks for more than one slot — worked out before
    * the walk, so whether a look awaits its pass never depends on the order the
@@ -418,32 +419,17 @@ export function conductWork(
       // One that declined at claim is logged and passed over, same as any other
       // `notClaimed`, and the walk continues to the next row.
       //
-      // **Detached** (0122 §1) only where a ceiling is configured and this project
-      // asks for more than one slot, or another project already has a pass in
-      // flight: every other look awaits its pass, which is today's behaviour.
+      // **Detached** (0122 §1) where this project asks for more than one slot, or
+      // another project does, or a pass is already in flight: every other look awaits
+      // its pass. The daily ceiling has no part in it.
       const slots = options.slots
-      // No ceiling, one pass in all: a limit above one holds only while a ceiling is set.
-      const rule = slots ? attemptsAtOnce(resolved.recipe, slots.ceilingSet ? 'set' : 'unset') : undefined
-      const limit = rule && 'atOnce' in rule ? rule.atOnce : concurrencyOf(resolved.recipe)
-      const wanted = concurrencyOf(resolved.recipe)
-      if (
-        rule &&
-        'atOnce' in rule &&
-        rule.clamped !== null &&
-        resolved.recipe.runtime.concurrency !== undefined &&
-        wanted > 1
-      ) {
-        say(`${name}: runtime.concurrency ${wanted} is ignored — ${NO_CEILING_REASON}`)
-      }
-      // Passes already in flight, in any project, keep the look detached even when the
-      // limit has since fallen to one or the ceiling has been removed: awaiting would
-      // ignore them, and the slot count is what keeps a lowered
-      // limit honest until they have drained.
-      const detached =
-        slots !== undefined && ((slots.ceilingSet && (limit > 1 || slots.anyMany === true)) || slots.set.size > 0)
-      // No ceiling means one pass in all: any pass in flight, in any project, fills the installation.
-      const isFull = (): boolean =>
-        detached && (slots.ceilingSet ? slots.set.of(name).length >= limit : slots.set.size >= 1)
+      const limit = slots ? attemptsAtOnce(resolved.recipe, slots.ceiling).atOnce : concurrencyOf(resolved.recipe)
+      // Passes already in flight keep the look detached even when the limit has
+      // since fallen to one: awaiting would ignore them, and the slot count is what
+      // keeps a lowered limit honest until they have drained.
+      const detached = slots !== undefined && (limit > 1 || slots.anyMany === true || slots.set.size > 0)
+      // Slots are per project: only this project's passes fill its slots.
+      const isFull = (): boolean => detached && slots.set.of(name).length >= limit
 
       /** Whether the work loop should look again: a pass that declined before doing any work freed nothing. */
       const report = (result: RunOnceResult): boolean => {
@@ -789,10 +775,9 @@ export function conductorTurn(options: ConductOptions = {}): Effect.Effect<TurnO
     )
 
     // Whether a look awaits its pass must not depend on which project is visited
-    // first, so with a ceiling and several projects each recipe is asked once up front.
-    const ceilingSet = machineDayCeiling() !== undefined
-    const anyMany =
-      options.slots && ceilingSet && projects.length > 1 ? yield* anyWantsMany(projects, log, options.locked) : false
+    // first, so with several projects each recipe is asked once up front.
+    const ceiling = ceilingReadOf(() => machineDayCeiling())
+    const anyMany = options.slots && projects.length > 1 ? yield* anyWantsMany(projects, log, options.locked) : false
 
     return yield* conductProjects({
       projects,
@@ -813,7 +798,7 @@ export function conductorTurn(options: ConductOptions = {}): Effect.Effect<TurnO
           ...(options.merge === undefined ? {} : { merge: options.merge }),
           ...(options.paused ? { paused: options.paused } : {}),
           ...(options.locked ? { locked: options.locked } : {}),
-          ...(options.slots ? { slots: { ...options.slots, ceilingSet, anyMany } } : {}),
+          ...(options.slots ? { slots: { ...options.slots, ceiling, anyMany } } : {}),
           log,
           ...(options.tell ? { tell: options.tell } : {}),
           ...(options.many ? { many: true } : {}),

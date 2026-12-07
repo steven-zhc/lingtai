@@ -58,6 +58,7 @@ import {
   boundsBesides,
   ceilingOf,
   concurrencyOf,
+  type CeilingRead,
   dispatchingSteps,
   excludeOf,
   kindsOf,
@@ -628,27 +629,24 @@ describe('ciOf and pr.ci (#1338)', () => {
   })
 })
 
-describe('attemptsAtOnce (#1555)', () => {
+describe('attemptsAtOnce (#1709)', () => {
   const asking = (n: number): Recipe => Recipe.parse({ ...WRITTEN, runtime: { concurrency: n } })
-  it('is one, with the reason, where no ceiling is set, whatever the recipe says', () => {
+  const reads: CeilingRead[] = ['unset', 'set', { unread: 'bad figure' }]
+  it("is the recipe's own number whatever the ceiling read says", () => {
     for (const r of [RECIPE, asking(1), asking(4)]) {
-      expect(attemptsAtOnce(r, 'unset')).toEqual({ atOnce: 1, clamped: 'no-ceiling' })
+      for (const read of reads) expect(attemptsAtOnce(r, read).atOnce).toBe(concurrencyOf(r))
     }
-    expect(atOnceText(attemptsAtOnce(asking(4), 'unset'))).toBe(
-      '1 — no daily ceiling is set, so one attempt runs in all',
-    )
   })
-  it('is 2 where a ceiling is set and the recipe says nothing', () => {
-    expect(attemptsAtOnce(RECIPE, 'set')).toEqual({ atOnce: 2, clamped: null })
-    expect(atOnceText(attemptsAtOnce(RECIPE, 'set'))).toBe('2')
+  it('says the plain number where the ceiling is unset or set, and unknown where it was unread', () => {
+    expect(atOnceText(attemptsAtOnce(asking(4), 'unset'))).toBe('4')
+    expect(atOnceText(attemptsAtOnce(asking(4), 'set'))).toBe('4')
+    expect(atOnceText(attemptsAtOnce(RECIPE, { unread: 'bad figure' }))).toBe('unknown — bad figure')
   })
-  it("is the recipe's own number where a ceiling is set", () => {
-    expect(attemptsAtOnce(asking(1), 'set')).toEqual({ atOnce: 1, clamped: null })
-    expect(attemptsAtOnce(asking(3), 'set')).toEqual({ atOnce: 3, clamped: null })
-  })
-  it('is unknown, never 1 or 2, where the ceiling could not be read', () => {
-    const a = attemptsAtOnce(RECIPE, { unread: 'bad figure' })
-    expect(a).toEqual({ unknown: 'bad figure' })
-    expect(atOnceText(a)).toBe('unknown — bad figure')
+  it('produces no clamp', () => {
+    for (const read of reads) {
+      const a = attemptsAtOnce(asking(4), read)
+      expect(a).not.toHaveProperty('clamped')
+      expect(JSON.stringify(a)).not.toContain('no-ceiling')
+    }
   })
 })
