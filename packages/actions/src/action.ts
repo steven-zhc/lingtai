@@ -1662,11 +1662,12 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         // so it is never lost to the interrupt that carried it.
         const stopAll = Fiber.interruptAll([...fibers, watcher]).pipe(
           Effect.andThen(Effect.forEach(fibers, (f) => Fiber.await(f))),
+          // Only the refusals: the interruption beside them is ours, and a cause that kept it would be read as a drain.
           Effect.map((exits) =>
-            exits.flatMap((e) => (e._tag === 'Failure' && Cause.hasDies(e.cause) ? [e.cause] : [])),
+            exits.flatMap((e) => (e._tag === 'Failure' ? e.cause.reasons.filter(Cause.isDieReason) : [])),
           ),
           Effect.flatMap((refused) =>
-            refused.length === 0 ? Effect.void : Effect.failCause(refused.reduce((a, b) => Cause.combine(a, b))),
+            refused.length === 0 ? Effect.void : Effect.failCause(Cause.fromReasons(refused) as Cause.Cause<never>),
           ),
         )
         const first = yield* Deferred.await(stop).pipe(Effect.onInterrupt(() => Effect.ignore(stopAll)))
