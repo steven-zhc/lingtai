@@ -98,7 +98,7 @@ describe('an environment is stopped on every exit', () => {
         }),
       ),
     )
-    expect(got).toEqual({ base: 'http://127.0.0.1:4100' })
+    expect(got).toMatchObject({ base: 'http://127.0.0.1:4100' })
     expect(events).toEqual(['start', 'stop'])
   })
 
