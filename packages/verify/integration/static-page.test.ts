@@ -1,5 +1,5 @@
 /**
- * A two-step cases against a static HTML file, in a real Chromium, with a fake model that picks the ref with
+ * Two-step cases against a static HTML file, in a real Chromium, with a fake model that picks the ref with
  * a regex over the snapshot. CI has no Claude credentials and this must not spend money. What it adds to the
  * unit half is that the adapter's `ariaSnapshot({ mode: 'ai' })` / `getByRef` calls match the installed Playwright.
  *
