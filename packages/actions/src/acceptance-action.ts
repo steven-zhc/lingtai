@@ -509,19 +509,30 @@ export function makeAcceptanceAction(
           }
         }
 
-        // The agent took minutes: a person may have committed a script meanwhile.
-        const after = yield* deps.whoWrote(path)
-        if (after._tag === 'unreadable') {
-          return {
-            verdict: 'did-not-finish',
-            evidence: `the history of \`${path}\` could not be read (${after.detail}), so nothing was written`,
-            findings: [],
-            spent,
-          }
-        }
-        if (after._tag === 'a-person') return { ...keptAsItIs(), spent }
-
-        const kept = yield* deps.keep({ path, document: script })
+        // At `design` the cases are committed after the actions declared before them (#1702): the wait covers the
+        // history re-read as well as the keep, so a person's commit made during the wait is seen.
+        const inTurn = context.inTurn ?? (<A>(eff: Effect.Effect<A>) => eff)
+        const turn = yield* inTurn(
+          Effect.gen(function* () {
+            // The agent took minutes: a person may have committed a script meanwhile.
+            const after = yield* deps.whoWrote(path)
+            if (after._tag === 'unreadable') {
+              return {
+                _tag: 'stop',
+                result: {
+                  verdict: 'did-not-finish',
+                  evidence: `the history of \`${path}\` could not be read (${after.detail}), so nothing was written`,
+                  findings: [],
+                  spent,
+                } satisfies ActionResult,
+              } as const
+            }
+            if (after._tag === 'a-person') return { _tag: 'stop', result: { ...keptAsItIs(), spent } } as const
+            return { _tag: 'kept', kept: yield* deps.keep({ path, document: script }) } as const
+          }),
+        )
+        if (turn._tag === 'stop') return turn.result
+        const kept = turn.kept
         if ('notKept' in kept) {
           return {
             verdict: 'did-not-finish',
