@@ -4,7 +4,7 @@
 
 ## 问题
 
-[ADR 0132](../decisions/0132-a-ticket-is-accepted-by-a-script-written-from-it.md) §2 定了一种检查：`check: style <property> of <description> = <value>`。由模型找到元素，代码读 `getComputedStyle`，值可以写成 `var(--x)`，在同一页面上解析。#1642 按这个做，两个 attempt 都没做成。第二个 attempt 的 judge 和 triage 都判为**方向错**（seq 81155、81177），三个 blocker 都来自同一个做法：
+[ADR 0132](../decisions/0132-a-ticket-is-accepted-by-cases-written-from-it.md) §2 定了一种检查：`check: style <property> of <description> = <value>`。由模型找到元素，代码读 `getComputedStyle`，值可以写成 `var(--x)`，在同一页面上解析。#1642 按这个做，两个 attempt 都没做成。第二个 attempt 的 judge 和 triage 都判为**方向错**（seq 81155、81177），三个 blocker 都来自同一个做法：
 
 - 期望值先写到一个探针元素上，再读探针的 computed style，拿来和目标比；
 - 探针和目标的布局上下文不同，`%`/`em` 宽度、flex 收缩、`!important` 规则、border 默认值，算出来都不一样；

@@ -4,7 +4,7 @@
 
 ## 背景
 
-[ADR 0132](../0132-a-ticket-is-accepted-by-a-script-written-from-it.md) 定的是**验收**：`design` 写脚本，`build` 由 conductor 在沙箱外起环境、开浏览器、跑脚本，结果算数。
+[ADR 0132](../0132-a-ticket-is-accepted-by-cases-written-from-it.md) 定的是**验收**：`design` 写脚本，`build` 由 conductor 在沙箱外起环境、开浏览器、跑脚本，结果算数。
 
 这里定的是另一件事：**实现的 agent 在写代码的过程中，看到跑起来的页面。** 人写前端时会一边改一边打开页面看；`implement` 的 agent 现在只能读代码、跑单元测试。#1680 就是一例：agent 要调试一个会开浏览器的测试，Chromium 在沙箱里起不来，它只好停下来问人。
 
