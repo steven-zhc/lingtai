@@ -437,6 +437,11 @@ describe('a given: line is run by the loop (#1698)', () => {
           cwd: root,
         })) as unknown as MachineParts['startEnvironment'],
     })
+  /** The first use case's steps of an answer that read. */
+  const stepsOf = (answer: VerifyRunAnswer): Array<{ status: string; message: string | null }> => {
+    if (answer._tag !== 'Read') throw new Error(`expected a read, got ${answer._tag}`)
+    return answer.useCases[0]!.steps.map((s) => ({ status: s.status, message: s.message }))
+  }
   const command: ModelAnswer = { answer: { done: false, command: 'echo hi', note: 'n' }, costUsd: 0.01, failure: null }
   const done: ModelAnswer = { answer: { done: true, command: '', note: 'made' }, costUsd: 0.03, failure: null }
 
@@ -488,8 +493,7 @@ describe('a given: line is run by the loop (#1698)', () => {
     expect(answer._tag).toBe('Read')
     expect(ran).toEqual(['echo hi @ /seeds/prHistory'])
     expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.01, 0.03, 0.01, 0.01])
-    const uc = (answer as { useCases: Array<{ steps: Array<{ status: string }> }> }).useCases[0]!
-    expect(uc.steps[0]!.status).toBe('passed')
+    expect(stepsOf(answer)[0]!.status).toBe('passed')
   })
 
   it('writes seeds.log beside environment.log as it goes, with the whole output and the exit code', async () => {
@@ -537,8 +541,7 @@ describe('a given: line is run by the loop (#1698)', () => {
     const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
     const sentence = 'every port on this machine was reachable: the environment declares a /tcp port'
     expect(readFileSync(join(root, 'run', 'verify', '0-1', 'seeds.log'), 'utf8')).toContain(sentence)
-    const step = (answer as { useCases: Array<{ steps: Array<{ message: string | null }> }> }).useCases[0]!.steps[0]!
-    expect(step.message).toBe(sentence)
+    expect(stepsOf(answer)[0]!.message).toBe(sentence)
   })
 
   it('a host that cannot sandbox ends the run as an environment failure, and the shell is never made', async () => {
@@ -566,8 +569,6 @@ describe('a given: line is run by the loop (#1698)', () => {
   it('without verify.seeds in the request a given: is still broken, no seed declared', async () => {
     const seen = seenOf()
     const answer = await run(seen, parts(seen, [act, act]), { useCases: seedUseCases() })
-    const uc = (answer as { useCases: Array<{ steps: Array<{ status: string; message: string | null }> }> })
-      .useCases[0]!
-    expect(uc.steps[0]).toMatchObject({ status: 'broken', message: 'no seed declared' })
+    expect(stepsOf(answer)[0]).toMatchObject({ status: 'broken', message: 'no seed declared' })
   })
 })

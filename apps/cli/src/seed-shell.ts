@@ -86,29 +86,23 @@ export const sandboxHere: Effect.Effect<void, { message: string }> = Effect.tryP
 
 /** The seeds' directory, read from disk: `null` where it is absent, an error for any other failure. */
 export const diskSeedFiles = {
-  list: (dir: string) =>
+  list: (dir: string): Effect.Effect<readonly string[] | null, SeedFilesError> =>
     Effect.tryPromise({
-      try: async (): Promise<string[] | null> => {
-        try {
-          const entries = await readdir(dir, { withFileTypes: true })
-          return entries.filter((e) => e.isDirectory()).map((e) => join(dir, e.name))
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
-          throw e
-        }
-      },
-      catch: (e) => new SeedFilesError({ message: messageOf(e) }),
-    }),
-  read: (file: string) =>
-    Effect.tryPromise({
-      try: async (): Promise<string | null> => {
-        try {
-          return await readFile(file, 'utf8')
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
-          throw e
-        }
-      },
-      catch: (e) => new SeedFilesError({ message: messageOf(e) }),
-    }),
+      try: () => readdir(dir, { withFileTypes: true }),
+      catch: (e) => e as NodeJS.ErrnoException,
+    }).pipe(
+      Effect.map((entries): readonly string[] | null =>
+        entries.filter((e) => e.isDirectory()).map((e) => join(dir, e.name)),
+      ),
+      Effect.catch((e) =>
+        e.code === 'ENOENT' ? Effect.succeed(null) : Effect.fail(new SeedFilesError({ message: messageOf(e) })),
+      ),
+    ),
+  read: (file: string): Effect.Effect<string | null, SeedFilesError> =>
+    Effect.tryPromise({ try: () => readFile(file, 'utf8'), catch: (e) => e as NodeJS.ErrnoException }).pipe(
+      Effect.map((text): string | null => text),
+      Effect.catch((e) =>
+        e.code === 'ENOENT' ? Effect.succeed(null) : Effect.fail(new SeedFilesError({ message: messageOf(e) })),
+      ),
+    ),
 }
