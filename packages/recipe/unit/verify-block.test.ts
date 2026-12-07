@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest'
 import {
   RECIPE_PATH,
   RETIRED_DEFAULT_SCRIPTS,
+  RecordedVerifyBlock,
+  VerifyBlock,
   acceptanceOn,
   casesPathOfRecorded,
   resolveRecipe,
@@ -37,7 +39,9 @@ const ENV = `
     web:
       runs-on: local
       start: node serve.js
-      ready: http://127.0.0.1:{port}/
+      ports:
+        web: free
+      ready: http://127.0.0.1:{port:web}/
       run: ai
 `
 
@@ -131,16 +135,61 @@ describe('the verify block', () => {
   it('allows an env key that starts with LINGTAI_ — a one-off value for the application', async () => {
     const r = await resolve(
       withVerify(
-        environments().replace('      run: ai', '      run: ai\n      env:\n        LINGTAI_HOME: "{tmp}/home"'),
+        environments().replace('      run: ai', '      run: ai\n      env:\n        LINGTAI_HOME: "{run:dir}/home"'),
       ),
     )
-    expect(r.recipe.verify?.environments?.web?.env).toEqual({ LINGTAI_HOME: '{tmp}/home' })
+    expect(r.recipe.verify?.environments?.web?.env).toEqual({ LINGTAI_HOME: '{run:dir}/home' })
   })
 
   it('refuses a timeout that is not a duration', async () => {
     expect(
       await refusal(withVerify(environments().replace('      run: ai', '      run: ai\n      timeout: soon'))),
     ).toContain('positive duration')
+  })
+})
+
+describe('ports, ready, open and the placeholders (#1695)', () => {
+  const withEnv = (lines: string): string =>
+    withVerify(
+      `  environments:\n    web:\n      runs-on: local\n      start: node serve.js\n      run: ai\n` +
+        (lines.includes('ready') ? '' : '      ready: http://127.0.0.1:1/\n') +
+        `${lines}\n`,
+    )
+  it('resolves ports, a list ready and open', async () => {
+    const text = withVerify(
+      `  environments:\n    web:\n      runs-on: local\n      start: node serve.js\n      ports:\n        web: free\n        api: 8080/tcp\n` +
+        `      ready:\n        - http://127.0.0.1:{port:web}/\n        - http://127.0.0.1:{port:api}/\n` +
+        `      open: http://127.0.0.1:{port:web}/app\n      run: ai\n`,
+    )
+    const r = await resolve(text)
+    const web = r.recipe.verify?.environments?.web
+    expect(web?.ports).toEqual({ web: 'free', api: '8080/tcp' })
+    expect(web?.ready).toHaveLength(2)
+    expect(web?.open).toBe('http://127.0.0.1:{port:web}/app')
+  })
+  it.each([
+    ['{tmp}', '      env:\n        A: "{tmp}/x"', '{tmp} is retired'],
+    ['a bare {port}', '      env:\n        A: "{port}"', 'bare {port}'],
+    ['{run:other}', '      env:\n        A: "{run:other}"', 'only run placeholder'],
+    ['an undeclared port', '      env:\n        A: "{port:api}"', 'does not declare'],
+    ['an auto port', '      ports:\n        api: auto', 'ports.api'],
+    ['a low port', '      ports:\n        api: 80', 'outside 1024'],
+    ['an empty port', '      ports:\n        api: ""', 'ports.api'],
+    ['a retired {tmp} in open', '      open: "http://x/{tmp}"', 'open: {tmp}'],
+  ])('refuses %s', async (_name, lines, said) => {
+    expect(await refusal(withEnv(lines))).toContain(said)
+  })
+  it('refuses {tmp} in a list ready, naming ready', async () => {
+    expect(await refusal(withEnv('      ready:\n        - "http://x/{tmp}"'))).toContain('{tmp} is retired')
+  })
+  it('RecordedVerifyBlock reads what VerifyBlock refuses, so an attempt begun before stays readable', () => {
+    const old = {
+      environments: {
+        web: { 'runs-on': 'local', start: 's', ready: 'http://x:{port}/', run: 'ai', env: { A: '{tmp}/h' } },
+      },
+    }
+    expect(VerifyBlock.safeParse(old).success).toBe(false)
+    expect(RecordedVerifyBlock.safeParse(old).success).toBe(true)
   })
 })
 

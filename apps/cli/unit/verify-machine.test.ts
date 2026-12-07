@@ -122,7 +122,7 @@ const parts = (
             recorded: existsSync(join(root, 'run', 'verify', 'groups', `${g.pgid}.json`)),
           })
         }
-        return { base: 'http://127.0.0.1:1', seed: null, tmp: '', port: 1, processEnv: {}, cwd: root }
+        return { base: 'http://127.0.0.1:1', seed: null, dir: '', ports: {}, processEnv: {}, cwd: root }
       }),
       () =>
         Effect.sync(() => {
@@ -398,8 +398,8 @@ describe('a seed’s process group is recorded where a restart reads it', () => 
             Effect.succeed({
               base: 'http://127.0.0.1:1',
               seed,
-              tmp: join(tmpdir(), 'lingtai-env-x'),
-              port: 1,
+              dir: join(tmpdir(), 'lingtai-env-x'),
+              ports: {},
               processEnv: { PATH: process.env['PATH'] ?? '' },
               cwd: root,
             })) as unknown as MachineParts['startEnvironment'],
@@ -443,8 +443,8 @@ describe('a seed’s process group is recorded where a restart reads it', () => 
             return {
               base: 'http://127.0.0.1:1',
               seed,
-              tmp: join(tmpdir(), 'lingtai-env-x'),
-              port: 1,
+              dir: join(tmpdir(), 'lingtai-env-x'),
+              ports: {},
               processEnv: { PATH: process.env['PATH'] ?? '' },
               cwd: root,
             }

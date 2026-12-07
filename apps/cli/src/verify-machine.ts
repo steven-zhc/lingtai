@@ -339,7 +339,7 @@ export const makeVerifyMachine =
                   quoted(environment.seed),
                   { cwd: environment.cwd, env: environment.processEnv },
                   {
-                    tmp: environment.tmp,
+                    tmp: environment.dir,
                     ...(parts.startedOf === undefined ? {} : { startedOf: parts.startedOf }),
                     onSpawning: (spawning) => recordPending(groups, spawning),
                     onSpawned: (step) => {

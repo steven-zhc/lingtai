@@ -10,6 +10,7 @@
  * **The schema holds only what the text alone decides.** Whether `seed` is executable is a run-time question.
  */
 import { PREFIX } from '@lingtai/env'
+import { PORT_NAME, parsePortValue, placeholderRefusals } from '@lingtai/verify/placeholders'
 import { z } from 'zod'
 
 import { THE_PLACEHOLDER, positiveDuration, whyThePathEscapes } from './path-rules.ts'
@@ -24,86 +25,141 @@ const namesOneOfOurs = (value: string): string | null => {
   return m === null ? null : m[1]!
 }
 
-const Environment = z
-  .strictObject({
-    'runs-on': z.string(),
-    workdir: z.string().default('.'),
-    env: z.record(z.string(), z.string()).optional(),
-    setup: z.string().optional(),
-    start: z.string(),
-    ready: z.string(),
-    seed: z.string().optional(),
-    run: z.string(),
-    timeout: z.string().default('120s'),
-  })
-  .superRefine((environment, ctx) => {
-    if (environment['runs-on'] !== 'local') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['runs-on'],
-        message:
-          `runs-on: ${environment['runs-on']} is not built — only \`local\` until 0.18 ` +
-          '(`runs-on: docker` is 0132\'s "Not built yet")',
-      })
-    }
-    if (environment.run !== 'ai') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['run'],
-        message: `run: ${environment.run} is not built — only \`ai\` until 0.18`,
-      })
-    }
-    for (const field of ['workdir', 'seed'] as const) {
-      const value = environment[field]
-      if (value === undefined) continue
-      const why = whyThePathEscapes(value)
-      if (why !== null) {
-        ctx.addIssue({ code: 'custom', path: [field], message: `${field}: "${value}" is refused — ${why}` })
-      }
-    }
-    if (!positiveDuration(environment.timeout)) {
-      ctx.addIssue({ code: 'custom', path: ['timeout'], message: 'must be a positive duration, like 120s' })
-    }
-    for (const [key, value] of Object.entries(environment.env ?? {})) {
-      const named = namesOneOfOurs(value)
-      if (named === null) continue
-      ctx.addIssue({
-        code: 'custom',
-        path: ['env', key],
-        message:
-          `env.${key} passes ${named} through from the conductor — every name Lingtai reads for itself begins ` +
-          `"${PREFIX}" (#63) and an environment holds one-off values only (0132 §6). Write the value out, ` +
-          `or use {tmp} and {port}. A key that starts with ${PREFIX} is fine; a value that reads one is not.`,
-      })
-    }
-  })
-
-export const VerifyBlock = z
-  .strictObject({
-    cases: z.string().optional(),
-    example: z.string().optional(),
-    environments: z.record(z.string(), Environment).optional(),
-  })
-  .superRefine((block, ctx) => {
-    if (block.cases !== undefined) {
-      const why = whyThePathEscapes(block.cases)
-      if (why !== null) {
-        ctx.addIssue({ code: 'custom', path: ['cases'], message: `cases: "${block.cases}" is refused — ${why}` })
-      } else if (!block.cases.includes(THE_PLACEHOLDER)) {
+/**
+ * An environment's schema. `placeholders` is whether `{tmp}`, a bare `{port}` and an undeclared `{port:<name>}` are
+ * refused: they are, in today's recipe at resolve, and are not in a block read back off a recorded
+ * `StepsResolved`, which an earlier recipe wrote and which must stay readable (#1695).
+ */
+const environmentOf = (placeholders: boolean) =>
+  z
+    .strictObject({
+      'runs-on': z.string(),
+      workdir: z.string().default('.'),
+      env: z.record(z.string(), z.string()).optional(),
+      setup: z.string().optional(),
+      start: z.string(),
+      ports: z.record(z.string(), z.union([z.number().int(), z.string()])).optional(),
+      ready: z.union([z.string(), z.array(z.string()).min(1)]),
+      open: z.string().optional(),
+      seed: z.string().optional(),
+      run: z.string(),
+      timeout: z.string().default('120s'),
+    })
+    .superRefine((environment, ctx) => {
+      if (environment['runs-on'] !== 'local') {
         ctx.addIssue({
           code: 'custom',
-          path: ['cases'],
-          message: `cases: "${block.cases}" has no ${THE_PLACEHOLDER}, so every ticket would share one cases file`,
+          path: ['runs-on'],
+          message:
+            `runs-on: ${environment['runs-on']} is not built — only \`local\` until 0.18 ` +
+            '(`runs-on: docker` is 0132\'s "Not built yet")',
         })
       }
-    }
-    if (block.example !== undefined) {
-      const why = whyThePathEscapes(block.example)
-      if (why !== null) {
-        ctx.addIssue({ code: 'custom', path: ['example'], message: `example: "${block.example}" is refused — ${why}` })
+      if (environment.run !== 'ai') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['run'],
+          message: `run: ${environment.run} is not built — only \`ai\` until 0.18`,
+        })
       }
-    }
-  })
+      for (const field of ['workdir', 'seed'] as const) {
+        const value = environment[field]
+        if (value === undefined) continue
+        const why = whyThePathEscapes(value)
+        if (why !== null) {
+          ctx.addIssue({ code: 'custom', path: [field], message: `${field}: "${value}" is refused — ${why}` })
+        }
+      }
+      if (!positiveDuration(environment.timeout)) {
+        ctx.addIssue({ code: 'custom', path: ['timeout'], message: 'must be a positive duration, like 120s' })
+      }
+      for (const [key, value] of Object.entries(environment.env ?? {})) {
+        const named = namesOneOfOurs(value)
+        if (named === null) continue
+        ctx.addIssue({
+          code: 'custom',
+          path: ['env', key],
+          message:
+            `env.${key} passes ${named} through from the conductor — every name Lingtai reads for itself begins ` +
+            `"${PREFIX}" (#63) and an environment holds one-off values only (0132 §6). Write the value out, ` +
+            `or use {run:dir} and {port:<name>}. A key that starts with ${PREFIX} is fine; a value that reads one is not.`,
+        })
+      }
+      if (!placeholders) return
+      const declared = new Set<string>()
+      for (const [name, value] of Object.entries(environment.ports ?? {})) {
+        if (!PORT_NAME.test(name)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['ports', name],
+            message: `ports.${name}: a port name starts with a letter and holds letters, digits, "_" and "-"`,
+          })
+          continue
+        }
+        const parsed = parsePortValue(value)
+        if (typeof parsed === 'string') {
+          ctx.addIssue({ code: 'custom', path: ['ports', name], message: `ports.${name}: ${parsed}` })
+          continue
+        }
+        declared.add(name)
+      }
+      const texts: [string, string][] = []
+      for (const [key, value] of Object.entries(environment.env ?? {})) texts.push([`env.${key}`, value])
+      if (environment.setup !== undefined) texts.push(['setup', environment.setup])
+      texts.push(['start', environment.start])
+      const readies = typeof environment.ready === 'string' ? [environment.ready] : environment.ready
+      readies.forEach((url, i) => texts.push([Array.isArray(environment.ready) ? `ready[${i}]` : 'ready', url]))
+      if (environment.open !== undefined) texts.push(['open', environment.open])
+      for (const [field, text] of texts) {
+        for (const said of placeholderRefusals(text, declared)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: field.startsWith('env.') ? ['env', field.slice(4)] : [field.replace(/\[\d+\]$/, '')],
+            message: `${field}: ${said}`,
+          })
+        }
+      }
+    })
+
+const Environment = environmentOf(true)
+const RecordedEnvironment = environmentOf(false)
+
+const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =>
+  z
+    .strictObject({
+      cases: z.string().optional(),
+      example: z.string().optional(),
+      environments: z.record(z.string(), environment).optional(),
+    })
+    .superRefine((block, ctx) => {
+      if (block.cases !== undefined) {
+        const why = whyThePathEscapes(block.cases)
+        if (why !== null) {
+          ctx.addIssue({ code: 'custom', path: ['cases'], message: `cases: "${block.cases}" is refused — ${why}` })
+        } else if (!block.cases.includes(THE_PLACEHOLDER)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['cases'],
+            message: `cases: "${block.cases}" has no ${THE_PLACEHOLDER}, so every ticket would share one cases file`,
+          })
+        }
+      }
+      if (block.example !== undefined) {
+        const why = whyThePathEscapes(block.example)
+        if (why !== null) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['example'],
+            message: `example: "${block.example}" is refused — ${why}`,
+          })
+        }
+      }
+    })
+
+export const VerifyBlock = blockOf(Environment)
+
+/** The block as an earlier recipe recorded it: structure only, so `{tmp}` and a bare `{port}` still read (#1695). */
+export const RecordedVerifyBlock = blockOf(RecordedEnvironment)
 
 export type VerifyBlock = z.infer<typeof VerifyBlock>
 export type VerifyEnvironment = z.infer<typeof Environment>

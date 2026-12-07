@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./environment": "./src/environment.ts",
+    "./placeholders": "./src/placeholders.ts",
     "./playwright": "./src/playwright.ts"
   },
   "scripts": {
