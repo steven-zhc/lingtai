@@ -530,6 +530,7 @@ export function makeAcceptanceAction(
             if (after._tag === 'a-person') return { _tag: 'stop', result: { ...keptAsItIs(), spent } } as const
             return { _tag: 'kept', kept: yield* deps.keep({ path, document: script }) } as const
           }),
+          spent,
         )
         if (turn._tag === 'stop') return turn.result
         const kept = turn.kept

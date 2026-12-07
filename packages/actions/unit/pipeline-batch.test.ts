@@ -177,8 +177,68 @@ describe('the design step runs the answering agents together', () => {
     expect(result.ok).toBe(false)
     expect(result.askedAt?.action).toBe('cases')
     expect(result.didNotFinishAt).toBeNull()
-    expect(result.skipped).toEqual(['shape it'])
+    // `results[i]` belongs to `actions[i]`: the one cut off is an entry that did not finish, and the question is cases'.
+    expect(result.skipped).toEqual([])
+    expect(result.results.map((r) => [r.action, r.verdict])).toEqual([
+      ['shape it', 'did-not-finish'],
+      ['cases', 'did-not-finish'],
+    ])
     expect(interrupted).toBe(true)
+  })
+
+  it('keeps results in step with actions when a later one stops the step first', async () => {
+    const casesAsked = Deferred.makeUnsafe<void>()
+    const actions = [
+      port('shape it', 'agent', () => Deferred.await(casesAsked).pipe(Effect.andThen(Effect.never))),
+      port('keep the note', 'file', () => Effect.succeed(PASSED)),
+      port('cases', 'acceptance', () =>
+        Deferred.succeed(casesAsked, undefined).pipe(
+          Effect.as({
+            verdict: 'did-not-finish',
+            because: NEEDS_INPUT,
+            evidence: 'which?',
+            findings: [],
+          } satisfies ActionResult),
+        ),
+      ),
+    ]
+    const result = await go(run('design', actions))
+    expect(result.askedAt?.action).toBe('cases')
+    expect(result.results.map((r) => r.action)).toEqual(['shape it', 'keep the note', 'cases'])
+  })
+
+  it('records what a cut-off acceptance action had already paid for', async () => {
+    const events: unknown[] = []
+    const casesWaiting = Deferred.makeUnsafe<void>()
+    const spent = { turns: 1, usd: 0.5 } as never
+    const result = await Effect.runPromise(
+      runActionPipelineEffect({
+        step: 'design',
+        context,
+        emit: (e) => void events.push(e),
+        actions: [
+          port('shape it', 'agent', () =>
+            // Fails only after cases has started waiting for its turn.
+            Deferred.await(casesWaiting).pipe(
+              Effect.andThen(Effect.yieldNow),
+              Effect.andThen(Effect.yieldNow),
+              Effect.andThen(Effect.yieldNow),
+              Effect.as(FAILED),
+            ),
+          ),
+          port('cases', 'acceptance', (ctx) =>
+            Deferred.succeed(casesWaiting, undefined).pipe(
+              Effect.andThen(ctx.inTurn!(Effect.succeed(1), spent)),
+              Effect.as(PASSED),
+            ),
+          ),
+        ],
+      }).pipe(Effect.timeout('3 seconds')),
+    )
+    expect(result.failedAt).toBe('shape it')
+    expect(events).toEqual([
+      { type: 'RunSpent', data: expect.objectContaining({ for: expect.objectContaining({ name: 'cases' }) }) },
+    ])
   })
 
   it('does not turn the pipeline’s own interruption into a verdict', async () => {

@@ -761,8 +761,10 @@ export interface ActionContext {
    * **Waits for this action's turn to commit** (#1702). Set only on a member of the concurrent batch at `design`:
    * it runs `eff` once every action declared before this one has passed, so the commits land in declaration order
    * however the agents finish. Absent outside a batch, where an action's turn is always now.
+   * `spent` is what the action has already paid for: the wait can be cut short, and the action then returns nothing
+   * to bill, so the pipeline records it as the wait is interrupted.
    */
-  inTurn?: <A>(eff: Effect.Effect<A>) => Effect.Effect<A>
+  inTurn?: <A>(eff: Effect.Effect<A>, spent?: ActionSpent) => Effect.Effect<A>
 }
 
 export interface Action {
@@ -1246,6 +1248,23 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         const lostLooks: string[] = []
         const handed: ActionContext = {
           ...handedBase,
+          ...(handedBase.inTurn === undefined
+            ? {}
+            : {
+                inTurn: <A>(eff: Effect.Effect<A>, spent?: ActionSpent) =>
+                  handedBase.inTurn!(eff).pipe(
+                    Effect.onInterrupt(() =>
+                      spent === undefined
+                        ? Effect.void
+                        : Effect.promise(
+                            () =>
+                              new Promise<void>((resolve) =>
+                                resolve(emit({ type: 'RunSpent', data: { for: spentFor, ...spent } })),
+                              ),
+                          ),
+                    ),
+                  ),
+              }),
           // An observation is not a receipt (#1649): the pass's `emit` does not keep its refusal as the pass's defect,
           // so a refused append is returned as the sentence that says so, and the verdict stands. It is written on its
           // own, apart from the receipts, so a refusal here neither holds a receipt back nor is raised as theirs.
@@ -1641,19 +1660,29 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         const first = yield* Effect.ensuring(Deferred.await(stop), Fiber.interruptAll([...fibers, watcher]))
 
         if (first._tag === 'died') return yield* Effect.failCause(first.cause)
-        const entries = slots.flatMap((s, i) => {
-          const entry = s.answered ?? took[i]?.entry
-          return entry === undefined ? [] : [entry]
-        })
-        results.push(...entries)
         if (first._tag === 'done') {
+          results.push(...slots.map((s, i) => (s.answered ?? took[i]?.entry)!))
           for (const t of took) if (t !== undefined) context = withDesign(context, t.result)
           return null
         }
-        const skipped = [
-          ...slots.flatMap((s, i) => (s.answered === null && took[i] === undefined ? [s.action.name] : [])),
-          ...actions.slice(end).map((a) => a.name),
-        ]
+        // `results[i]` belongs to `actions[i]` (`outcomeOf` pairs them by position) and the last one decided, so what
+        // is returned is every member up to the one that stopped the step, in declaration order. A member declared
+        // before it that was cut off is an entry that did not finish, and never a gap that would hand the next
+        // one's result to its name; members declared after it are skipped, whatever they had finished.
+        const stopper = first.index
+        results.push(
+          ...slots.slice(0, stopper + 1).map(
+            (s, i) =>
+              s.answered ??
+              took[i]?.entry ?? {
+                action: s.action.name,
+                verdict: 'did-not-finish' as const,
+                evidence: `stopped before it finished: ${members[stopper]!.name} did not pass`,
+                findings: [],
+              },
+          ),
+        )
+        const skipped = [...members.slice(stopper + 1).map((a) => a.name), ...actions.slice(end).map((a) => a.name)]
         return stoppedAt(members[first.index]!, took[first.index]!.result, results, skipped)
       })
 
