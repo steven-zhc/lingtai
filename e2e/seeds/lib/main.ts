@@ -21,6 +21,16 @@ export interface Intent {
 
 export const intentDir = (home: string) => join(home, '.seeds')
 
+/** The project an invocation names, read loosely so even one refused at its flags is attributed to it. */
+const projectNamed = (argv: readonly string[]): string | null => {
+  for (let k = 0; k < argv.length; k++) {
+    const a = argv[k]!
+    if (a === '--project') return argv[k + 1] && !argv[k + 1]!.startsWith('--') ? argv[k + 1]! : null
+    if (a.startsWith('--project=') && a.length > 10) return a.slice(10)
+  }
+  return null
+}
+
 let mine: { file: string; started: string } | undefined
 
 const write = (home: string, intent: Intent) => {
@@ -43,7 +53,7 @@ export const attemptsOf = (home: string, seed: string): Intent[] => {
  * The first thing a `make.ts` does, before it reads its flags: records that this invocation started and has not
  * finished, in a file of its own, so one refused at its flags still leaves `taken-if:` an unfinished attempt.
  */
-export function begin(seed: string): void {
+export function begin(seed: string, argv: readonly string[] = []): void {
   const home = homeOf(process.env)
   if (typeof home !== 'string') {
     console.error(home.refused)
@@ -52,7 +62,7 @@ export function begin(seed: string): void {
   const started = String(Date.now()).padStart(15, '0')
   const id = `${started}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`
   mine = { file: join(intentDir(home), `${seed}--${id}.json`), started }
-  write(home, { seed, project: null, merged: [], closed: [], started, done: false })
+  write(home, { seed, project: projectNamed(argv), merged: [], closed: [], started, done: false })
 }
 
 /**

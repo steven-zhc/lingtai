@@ -22,7 +22,11 @@ export async function taken(seed: string): Promise<never> {
       const { listPrs, readDraft, readProjectEffect } = yield* Effect.promise(() => import('@lingtai/project'))
       const attempts = attemptsOf(home, seed)
       const intents = latestPerProject(attempts)
-      if (intents.length === 0) return yield* Effect.fail(new Error(`no ${seed} command was run under ${home}`))
+      if (attempts.length === 0) return yield* Effect.fail(new Error(`no ${seed} command was run under ${home}`))
+      const unnamed = attempts.find((i) => i.project === null && !i.done)
+      if (unnamed !== undefined) {
+        return yield* Effect.fail(new Error(`a ${seed} command that named no project did not finish; run it again`))
+      }
       const last = attempts[attempts.length - 1]
       if (last === undefined || !last.done) {
         return yield* Effect.fail(new Error(`the latest ${seed} command did not finish; run it again`))
