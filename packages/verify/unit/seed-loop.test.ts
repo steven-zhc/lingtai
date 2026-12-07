@@ -395,6 +395,16 @@ describe('taken-if:, cookies and which failures are red (#1699)', () => {
     expect(h.text()).toContain('[taken-if] $ test -f /run/dir/state.json')
   })
 
+  it('taken-when: a failed last command does not stop the page check (that rule is for seeds with neither)', async () => {
+    const h = harness(
+      [{ command: 'probe' }, { done: true }],
+      [{ exitCode: 3 }],
+      {},
+      withTaken({ kind: 'when', description: 'the page shows Ann' }),
+    )
+    expect(await outcome(h)).toMatchObject({ _tag: 'Success', success: { takenWhen: { maxUsd: 0.5 } } })
+  })
+
   it('taken-if: exiting non-zero is red, with the output and the path of seeds.log', async () => {
     const h = harness(
       [{ done: true }],
@@ -444,7 +454,10 @@ describe('taken-if:, cookies and which failures are red (#1699)', () => {
     const r = await outcome(h)
     expect(r).toMatchObject({
       _tag: 'Success',
-      success: { cookies: [{ name: 'sid', value: 'abc', expires: -1 }], takenWhen: 'port 47811 shows Ann' },
+      success: {
+        cookies: [{ name: 'sid', value: 'abc', expires: -1 }],
+        takenWhen: { description: 'port 47811 shows Ann', maxUsd: 0.5 },
+      },
     })
   })
 

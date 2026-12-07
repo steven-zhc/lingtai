@@ -352,12 +352,16 @@ function runSteps(
             if (added._tag === 'Failure')
               return broken(`the seed's cookies could not be loaded: ${added.failure.message}`)
             if (takenWhen !== null) {
+              // The check is the seed's own: its deadline and dollars bind it, and a failure points at seeds.log.
+              const where = takenWhen.logPath === null ? '' : `\nseeds.log: ${takenWhen.logPath}`
+              const notTaken = (why: string) => fail(`the seed did not take: ${why}${where}`)
+              if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
               const open = uc.steps.slice(uc.steps.indexOf(step) + 1).find((x) => x.kind === 'open')
               const url = deps.base.replace(/\/$/, '') + (open?.kind === 'open' ? open.path : '')
               const went = yield* page.goto(url).pipe(Effect.result)
               if (went._tag === 'Failure') return broken(`taken-when: ${went.failure.message}`)
               state.reached = true
-              const asked = yield* shoot(`${step.line}:taken`, takenWhen)
+              const asked = yield* shoot(`${step.line}:taken`, takenWhen.description)
               if ('failed' in asked) return broken(`taken-when: ${asked.failed}`)
               if (deps.signal.aborted) return broken('interrupted')
               const judged = asLook(asked.got.answer)
@@ -370,10 +374,13 @@ function runSteps(
                     : asked.got.answer === null
                       ? `the model did not answer${asked.got.failure === null ? '' : `: ${asked.got.failure}`}`
                       : `answer outside the schema: ${JSON.stringify(asked.got.answer).slice(0, 200)}`
-                return broken(`taken-when "${takenWhen}" could not be checked: ${why}`)
+                return broken(`taken-when "${takenWhen.description}" could not be checked: ${why}`)
               }
+              const usd = takenWhen.usd + (asked.got.costUsd ?? 0)
+              if (usd >= takenWhen.maxUsd) return notTaken(`$${takenWhen.maxUsd.toFixed(2)}`)
+              if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
               if (judged.verdict === 'NO') {
-                return fail(`the seed did not take: taken-when "${takenWhen}" is not so: ${judged.reason}`)
+                return notTaken(`taken-when "${takenWhen.description}" is not so: ${judged.reason}`)
               }
             }
             return note === null ? ok : { status: 'passed', message: note }

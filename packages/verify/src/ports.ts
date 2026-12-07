@@ -52,10 +52,26 @@ export type Seed = (
     /** What the seed left in `{run:dir}/cookies.txt`, for the case's browser; empty when there is no file. */
     cookies: readonly Cookie[]
     /** The seed's `taken-when:` text, for the runner to check in the browser; null when there is none. */
-    takenWhen: string | null
+    takenWhen: TakenWhen | null
   },
   SeedFailed | SeedNotTaken
 >
+
+/** A `taken-when:` check and the seed's limits it is held to: the deadline and the spend are the seed's, not the check's own. */
+export interface TakenWhen {
+  description: string
+  /** When the seed's time runs out, in `now()`'s clock. */
+  deadline: number
+  /** What the seed's own model calls have cost so far. */
+  usd: number
+  /** The most the seed may cost, the check's call included. */
+  maxUsd: number
+  /** What to say when the time was the bound hit. */
+  timeoutLabel: string
+  now: () => number
+  /** Where `seeds.log` is, for a failure's message to point at. */
+  logPath: string | null
+}
 
 /** One cookie, as Playwright takes it: `expires` is -1 for a session cookie. */
 export interface Cookie {

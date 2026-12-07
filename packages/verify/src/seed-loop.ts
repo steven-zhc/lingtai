@@ -245,7 +245,7 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
                 `taken-if: ${command} ${ran.timedOut ? 'was killed at the timeout' : `exited ${ran.exitCode === null ? 'on a signal' : ran.exitCode}`}${tail === '' ? '' : `\n${tail}`}`,
               )
             }
-          } else if (last !== undefined && (last.timedOut || last.exitCode !== 0)) {
+          } else if (seed.taken === null && last !== undefined && (last.timedOut || last.exitCode !== 0)) {
             return yield* didNotTake(
               `the model said done, but the last command ${last.timedOut ? 'was killed at the timeout' : `exited ${last.exitCode === null ? 'on a signal' : last.exitCode}`}`,
             )
@@ -266,7 +266,18 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
           return {
             note: deps.tcp ? TCP_SENTENCE : null,
             cookies,
-            takenWhen: seed.taken?.kind === 'when' ? expand(seed.taken.description, deps.vars) : null,
+            takenWhen:
+              seed.taken?.kind === 'when'
+                ? {
+                    description: expand(seed.taken.description, deps.vars),
+                    deadline,
+                    usd,
+                    maxUsd: SEED_MAX_USD,
+                    timeoutLabel: deps.timeout.label,
+                    now,
+                    logPath: deps.logPath ?? null,
+                  }
+                : null,
           }
         }
         if (answer.command.trim() === '')

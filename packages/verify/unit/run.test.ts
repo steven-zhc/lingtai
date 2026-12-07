@@ -179,10 +179,21 @@ const SID: Cookie = {
 
 describe('given: cookies and taken-when: (#1699)', () => {
   const script = '## a\n- given: account —— a signed-in user\n- do: open /x'
-  const took = (over: { cookies?: Cookie[]; takenWhen?: string | null } = {}) => ({
+  const took = (over: { cookies?: Cookie[]; takenWhen?: string | null; usd?: number; now?: () => number } = {}) => ({
     note: null,
     cookies: over.cookies ?? [],
-    takenWhen: over.takenWhen ?? null,
+    takenWhen:
+      over.takenWhen == null
+        ? null
+        : {
+            description: over.takenWhen,
+            deadline: 1000,
+            usd: over.usd ?? 0,
+            maxUsd: 0.5,
+            timeoutLabel: '10m',
+            now: over.now ?? (() => 0),
+            logPath: '/r/seeds.log',
+          },
   })
 
   it('loads the seed’s cookies into the case’s page, after every seed, before the next step', async () => {
@@ -231,6 +242,37 @@ describe('given: cookies and taken-when: (#1699)', () => {
     expect(r.log[0]).toBe('goto http://x/x')
     expect(r.asks[0]).toMatchObject({ model: LOOK_MODEL, callId: expect.stringMatching(/:taken$/) })
     expect(r.receipts).toHaveLength(1)
+  })
+
+  it('taken-when: a YES that takes the seed to its dollar bound is red; so is one after the deadline', async () => {
+    const yes = answer({ verdict: 'YES', reason: 'Ann' }) // costs $0.01
+    const over = await run(script, {
+      seed: () => Effect.succeed(took({ takenWhen: 'x', usd: 0.49 })),
+      answers: [yes],
+    })
+    expect(over.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('$0.50'),
+    })
+    let t = 0
+    const late = await run(script, {
+      seed: () => Effect.succeed(took({ takenWhen: 'x', now: () => (t += 600) })),
+      answers: [yes],
+    })
+    expect(late.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('10m'),
+    })
+    const under = await run(script, {
+      seed: () => Effect.succeed(took({ takenWhen: 'x', usd: 0.48 })),
+      answers: [yes],
+    })
+    expect(under.summary.results[0]!.steps[0]!.status).toBe('passed')
+  })
+
+  it('taken-when: a NO names seeds.log', async () => {
+    const r = await taken(answer({ verdict: 'NO', reason: 'login form' }))
+    expect(r.summary.results[0]!.steps[0]!.message).toMatch(/\nseeds\.log: \/r\/seeds\.log$/)
   })
 
   it('taken-when: NO is red, with the reason', async () => {
