@@ -359,6 +359,9 @@ export const makeVerifyMachine =
         // are exactly theirs; and the loop calls `spent` once after every `ask`, which is what `unmade` counts on.
         // A host that cannot sandbox is checked before the first command and ends the run as an environment failure.
         let sandboxDown: string | null = null
+        // `seeds.log` is the record of what a seed's commands did; a line that cannot be written leaves a hole in it, so
+        // the run ends as an environment failure saying so and never as a case that passed on an incomplete audit.
+        let seedLogLost: string | null = null
         let seed: Seed | undefined
         if (request.seeds !== undefined) {
           const vars = {
@@ -432,8 +435,9 @@ export const makeVerifyMachine =
             log: (text) => {
               try {
                 appendFileSync(seedLog, text)
-              } catch {
-                // A log that cannot be written is not a reason to stop the seed: the run's result says what happened.
+              } catch (e) {
+                seedLogLost ??= messageOf(e)
+                abort.abort()
               }
             },
           })
@@ -458,6 +462,11 @@ export const makeVerifyMachine =
         if (held !== null) return locked(`the run was stopped unfinished: the project is locked — ${held}`, reads)
         const noSandbox = sandboxDown as string | null
         if (noSandbox !== null) return environmentFailed(`a given: line could not be run: ${noSandbox}`, reads)
+        const lostLog = seedLogLost as string | null
+        if (lostLog !== null) return environmentFailed(`seeds.log could not be written, so the seed audit is incomplete: ${lostLog}`, reads)
+        const lostGroup = unrecorded as string | null
+        if (lostGroup !== null)
+          return environmentFailed(`a seed's process group could not be recorded: ${lostGroup}`, reads)
         const down = unavailable as string | null
         if (down !== null) return environmentFailed(`the model did not answer: ${down}`, reads)
         if (summary.end === 'interrupted') return interrupted(reads)

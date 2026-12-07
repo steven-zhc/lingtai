@@ -566,6 +566,28 @@ describe('a given: line is run by the loop (#1698)', () => {
     expect(made).toBe(0)
   })
 
+  it('a seeds.log that cannot be written ends the run as an environment failure, not a case that passed', async () => {
+    const seen = seenOf()
+    const machine = up(
+      { web: { port: 47811, tcp: false } },
+      join(root, 'env'),
+    )(
+      parts(seen, [command, done, act, act], {
+        seedFiles: files,
+        sandboxHere: Effect.void,
+        seedShell: (ctx) => {
+          // A directory where the file is: every later append fails, as a full disk's would.
+          rmSync(join(ctx.logDir, 'seeds.log'))
+          mkdirSync(join(ctx.logDir, 'seeds.log'))
+          return Effect.succeed(() => Effect.succeed({ exitCode: 0, timedOut: false }))
+        },
+      }),
+    )
+    const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
+    expect(answer).toMatchObject({ _tag: 'EnvironmentFailed' })
+    expect((answer as { said: string }).said).toContain('seeds.log could not be written')
+  })
+
   it('without verify.seeds in the request a given: is still broken, no seed declared', async () => {
     const seen = seenOf()
     const answer = await run(seen, parts(seen, [act, act]), { useCases: seedUseCases() })
