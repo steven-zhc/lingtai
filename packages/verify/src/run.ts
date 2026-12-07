@@ -5,6 +5,7 @@
  */
 import { Clock, Effect } from 'effect'
 
+import type { EnvironmentFailed } from './environment.ts'
 import {
   type Browser,
   type JsonSchema,
@@ -86,12 +87,20 @@ export interface RunDeps {
   signal: AbortSignal
   /** Makes model call ids unique across runs. */
   runStamp: string
+  /**
+   * Asked before every case but the first, once the loop knows the next one will run: the environment is put back
+   * to what a case starts from (`reset`, or a restart) and answers where the application is now. A failure ends
+   * the run as an environment failure, and the cases after it write no results.
+   */
+  between?: (next: number) => Effect.Effect<{ base: string; seed?: Seed }, EnvironmentFailed>
 }
 
-export type RunEnd = 'finished' | 'unreachable' | 'interrupted'
+export type RunEnd = 'finished' | 'unreachable' | 'interrupted' | 'environment'
 export interface RunSummary {
   end: RunEnd
   results: UseCaseOutcome[]
+  /** Why the run ended as `environment`. */
+  failure?: EnvironmentFailed
 }
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
@@ -557,6 +566,9 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
     const results: UseCaseOutcome[] = []
     const state = { reached: false, unreachable: false, calls: 0 }
     let end: RunEnd = 'finished'
+    let failure: EnvironmentFailed | undefined
+    // What a case runs against: the run's own, until `between` hands out a new base and seed.
+    let current: RunDeps = deps
 
     for (let i = 0; i < useCases.length; i++) {
       const uc = useCases[i]!
@@ -564,13 +576,35 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
         end = 'interrupted'
         break
       }
+      if (i > 0 && deps.between !== undefined) {
+        const next = yield* deps.between(i).pipe(Effect.result)
+        if (next._tag === 'Failure') {
+          // An interruption ends the run as one; anything else is the environment's failure, and nothing more is written.
+          if (next.failure.interrupted || deps.signal.aborted) end = 'interrupted'
+          else {
+            end = 'environment'
+            failure = next.failure
+          }
+          break
+        }
+        // A restart can come back on the same numbered port, so the base proves nothing: reachability is asked afresh.
+        state.reached = false
+        const { seed: _old, ...rest } = current
+        current = {
+          ...rest,
+          base: next.success.base,
+          ...(next.success.seed === undefined ? {} : { seed: next.success.seed }),
+        }
+      }
       const start = yield* Clock.currentTimeMillis
       // The steps are kept here so that an interrupt, which abandons whatever is pending, still reports them.
       const done: StepOutcome[] = []
       // Only the steps are raced against the abort, inside the use case: the browser's own cleanup (saving
       // `trace.zip`) then runs to completion and the trace comes back with the interrupted result.
       const ran = yield* deps.browser
-        .useCase(uc.name, (page) => Effect.raceFirst(runSteps(uc, page, deps, state, done), whenAborted(deps.signal)))
+        .useCase(uc.name, (page) =>
+          Effect.raceFirst(runSteps(uc, page, current, state, done), whenAborted(deps.signal)),
+        )
         .pipe(Effect.result)
       const stop = yield* Clock.currentTimeMillis
       let outcome: UseCaseOutcome
@@ -628,7 +662,7 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
       if (state.unreachable) {
         end = 'unreachable'
         for (const rest of useCases.slice(i + 1)) {
-          const o = skippedUseCase(rest, `base not reachable: ${deps.base}`, stop)
+          const o = skippedUseCase(rest, `base not reachable: ${current.base}`, stop)
           yield* deps.write(o)
           results.push(o)
         }
@@ -639,12 +673,12 @@ export function runScript(useCases: readonly UseCase[], deps: RunDeps): Effect.E
         break
       }
     }
-    return { end, results }
+    return failure === undefined ? { end, results } : { end, results, failure }
   })
 }
 
 export const exitCodeOf = (summary: RunSummary): number => {
   if (summary.end === 'interrupted') return 130
-  if (summary.end === 'unreachable') return 2
+  if (summary.end === 'unreachable' || summary.end === 'environment') return 2
   return summary.results.every((r) => r.status === 'passed') ? 0 : 1
 }
