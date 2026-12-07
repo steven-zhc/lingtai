@@ -18,6 +18,7 @@ import { applyNoColor, heading, printJson, printJsonError, stripColour, symbol }
 import { parseRestartArgs, type RestartArgs } from './restart.ts'
 import { createSteps } from './steps.ts'
 import { refusal, renderVerdict, VERBS, verdictJson, type Answered } from './verdict.ts'
+import type { VerifySeedOptions } from './verify-seed.ts'
 import type { VerifyOptions } from './verify.ts'
 import { versionFacts, versionLine } from './version.ts'
 import { addOptions, flagsOf, initOptions, valuelessFlag } from './wizard-options.ts'
@@ -646,6 +647,7 @@ export interface Runners {
   rollback: (request: RollbackRequest) => Effect.Effect<number, unknown>
   uninstall: (request: UninstallRequest) => Effect.Effect<number, unknown>
   verify: (options: VerifyOptions) => Effect.Effect<number, unknown>
+  verifySeed: (options: VerifySeedOptions) => Effect.Effect<number, unknown>
 }
 
 const liveRunners: Runners = {
@@ -653,6 +655,11 @@ const liveRunners: Runners = {
     Effect.gen(function* () {
       const { verifyRun } = yield* lift(() => import('./verify.ts'))
       return yield* verifyRun(options)
+    }),
+  verifySeed: (options) =>
+    Effect.gen(function* () {
+      const { verifySeed } = yield* lift(() => import('./verify-seed.ts'))
+      return yield* verifySeed(options)
     }),
   run: (request) =>
     Effect.gen(function* () {
@@ -1588,12 +1595,39 @@ const verifyRunCommand = Command.make(
     ),
 ).pipe(Command.withDescription('run acceptance cases in Chromium and write Allure results'))
 
+const verifySeedCommand = Command.make(
+  'seed',
+  {
+    sentence: Argument.String('sentence'),
+    name: Flag.String('name').pipe(Flag.optional),
+    env: Flag.String('env').pipe(Flag.optional),
+    project: Flag.String('project').pipe(Flag.optional),
+    keep: Flag.Boolean('keep').pipe(Flag.withDefault(false)),
+    noColor,
+  },
+  (args) =>
+    daemonHandler(args, () =>
+      Effect.gen(function* () {
+        return yield* runners.verifySeed({
+          sentence: args.sentence,
+          name: args.name._tag === 'Some' ? args.name.value : null,
+          env: args.env._tag === 'Some' ? args.env.value : null,
+          project: args.project._tag === 'Some' ? args.project.value : null,
+          keep: args.keep,
+        })
+      }),
+    ),
+).pipe(Command.withDescription('start a fresh environment at the state a seed makes, and leave it open'))
+
 const verifyCommand = Command.make('verify', {}, () =>
   Effect.suspend(() => {
     console.error(commandHelp('verify'))
     return exitWith(2)
   }),
-).pipe(Command.withDescription(definitionOf('verify').task), Command.withSubcommands([verifyRunCommand]))
+).pipe(
+  Command.withDescription(definitionOf('verify').task),
+  Command.withSubcommands([verifyRunCommand, verifySeedCommand]),
+)
 
 export const root = Command.make('lingtai').pipe(
   Command.withSubcommands([

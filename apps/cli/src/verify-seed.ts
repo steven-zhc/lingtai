@@ -1,0 +1,598 @@
+/**
+ * `lingtai verify seed "<sentence>" [--name <seed>] [--env <name>]` (#1704, ADR 0132 §13): a person's command, run from
+ * a checkout. It chooses the seed a sentence asks for (or takes the one named), starts a fresh environment, runs the
+ * seed the way acceptance does, says whether it took, and leaves the application running at that state until Ctrl+C.
+ *
+ * It is not a pass: it takes no conductor lock, appends no event, and bills no attempt. Its model calls are tallied
+ * per model and printed at the end, as `verify run` does.
+ *
+ * **The seed runs as a one-step use case through `runScript`**, because a seed's "took" has three forms and only the
+ * runner does them all: `taken-if:` and the last command's exit are the port's, `taken-when:` is the runner's (it
+ * opens a page and asks). The verdict here is the one acceptance would reach.
+ */
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+import { createRuntime } from '@lingtai/agent'
+import { runnableEnv } from '@lingtai/agent-env'
+import {
+  type JsonSchema,
+  type Model,
+  type ModelAnswer,
+  type RefusedSeed,
+  type SeedEntry,
+  type SeedShell,
+  type UseCase,
+  SeedFailed,
+  SeedFiles,
+  fsResultWriter,
+  fsStash,
+  parseCookies,
+  prepareResultsDir,
+  readSeeds,
+  runScript,
+} from '@lingtai/verify'
+import {
+  type EnvironmentFailed,
+  type RunningEnvironment,
+  durationMs,
+  startEnvironment,
+} from '@lingtai/verify/environment'
+import { launchBrowser } from '@lingtai/verify/playwright'
+import { Effect, Exit, Scope } from 'effect'
+
+import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { seedPortOver } from './seed-port.ts'
+import { type SeedShellContext, diskSeedFiles } from './seed-shell.ts'
+import { unavailableOf } from './verify-machine.ts'
+import { type RecipeFacts, type Spend, recipeOf, runtimeModel, spendLine } from './verify.ts'
+
+export interface VerifySeedOptions {
+  /** What state is wanted, in a sentence: the seed's own model is given it, and so is the chooser. */
+  sentence: string
+  /** The seed to run; null asks the seed model to choose. */
+  name: string | null
+  /** The recipe's environment; null is the only one it has. */
+  env: string | null
+  project: string | null
+  /** Keep the environment's `{run:dir}` instead of removing it at stop. */
+  keep: boolean
+}
+
+export interface SeedWorld {
+  log: (line: string) => void
+  err: (line: string) => void
+}
+
+const liveWorld: SeedWorld = { log: (l) => console.log(l), err: (l) => console.error(l) }
+
+/** What `verifySeed` reaches for outside itself, so a test hands in fakes for the recipe, the model and the environment. */
+export interface SeedParts {
+  readonly recipe: (project: string | null) => Effect.Effect<RecipeFacts | string>
+  readonly startEnvironment: typeof startEnvironment
+  readonly launchBrowser: typeof launchBrowser
+  readonly runScript: typeof runScript
+  /** The model that chooses a seed: tool-free. Opened in the caller's scope, closed with it. */
+  readonly chooser: Effect.Effect<Model, unknown, Scope.Scope>
+  /** The model that runs the seed and looks at a page; its look may read `results` and nothing else. */
+  readonly model: (results: string) => Effect.Effect<Model, unknown, Scope.Scope>
+  readonly seedShell?: (context: SeedShellContext) => Effect.Effect<SeedShell, SeedFailed>
+  readonly sandboxHere?: Effect.Effect<void, { message: string }>
+  readonly seedFiles?: typeof diskSeedFiles
+  /** A signal of the caller's own, in place of Ctrl+C: a test aborts it. */
+  readonly abort?: AbortController
+  /** The directory this command's logs and results go in. */
+  readonly workDir?: Effect.Effect<string, unknown>
+}
+
+/** A tool-free runtime in a chat directory of its own, removed with the scope. */
+const scopedAsk = (
+  id: string,
+): Effect.Effect<
+  { runtime: ReturnType<typeof createRuntime>; where: { cwd: string; settingsPath: string } },
+  unknown,
+  Scope.Scope
+> =>
+  Effect.gen(function* () {
+    const runtime = yield* Effect.try({ try: () => createRuntime('claude-code', { tools: 'none' }), catch: (e) => e })
+    const where = yield* prepare(id)
+    yield* Effect.addFinalizer(() =>
+      Effect.tryPromise({ try: () => rm(chatDir(id), { recursive: true, force: true }), catch: (e) => e }).pipe(
+        Effect.ignore,
+      ),
+    )
+    return { runtime, where }
+  })
+
+const stampOf = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+
+export const realSeedParts: SeedParts = {
+  recipe: recipeOf,
+  startEnvironment,
+  launchBrowser,
+  runScript,
+  chooser: Effect.gen(function* () {
+    const ask = yield* scopedAsk(`verify-${stampOf()}-choose`)
+    return runtimeModel(ask.runtime, ask.where, runnableEnv({}))
+  }),
+  model: (results) =>
+    Effect.gen(function* () {
+      const stamp = stampOf()
+      const ask = yield* scopedAsk(`verify-${stamp}`)
+      // `realpath` once: on macOS the temp directory is a symlink, and the flag, the allow rule and the prompt must
+      // all say the same string.
+      const real = yield* Effect.tryPromise({ try: () => realpath(results), catch: (e) => e })
+      const lookRuntime = yield* Effect.try({
+        try: () => createRuntime('claude-code', { tools: { read: real } }),
+        catch: (e) => e,
+      })
+      const lookId = `verify-${stamp}-look`
+      const lookWhere = yield* prepare(lookId)
+      yield* Effect.addFinalizer(() =>
+        Effect.tryPromise({ try: () => rm(chatDir(lookId), { recursive: true, force: true }), catch: (e) => e }).pipe(
+          Effect.ignore,
+        ),
+      )
+      yield* Effect.tryPromise({
+        try: () => writeFile(lookWhere.settingsPath, `${JSON.stringify(readerSettings(real), null, 2)}\n`),
+        catch: (e) => e,
+      })
+      return runtimeModel(ask.runtime, ask.where, runnableEnv({}), {
+        runtime: lookRuntime,
+        where: lookWhere,
+        results: real,
+      })
+    }),
+}
+
+// --- choosing ------------------------------------------------------------------------------------------------
+
+/** Which environment: the one named, or the only one the recipe has. A string is the refusal to print. */
+export const chooseEnvironment = (
+  names: readonly string[],
+  project: string,
+  wanted: string | null,
+): { name: string } | string => {
+  const listed = names.length === 0 ? 'it names none' : `it names ${names.join(', ')}`
+  if (wanted !== null) {
+    return names.includes(wanted)
+      ? { name: wanted }
+      : `${project}'s recipe has no environment named ${wanted} under verify.environments — ${listed}`
+  }
+  if (names.length === 1) return { name: names[0]! }
+  return names.length === 0
+    ? `${project}'s recipe has no environment under verify.environments — say which with --env once it has one`
+    : `${project}'s recipe has more than one environment under verify.environments — say which with --env; ${listed}`
+}
+
+const seedList = (seeds: readonly SeedEntry[], refused: readonly RefusedSeed[]): string[] => [
+  ...(seeds.length === 0 ? ['no seeds'] : seeds.map((s) => `  ${s.name} — ${s.description}`)),
+  ...refused.map((r) => `  refused ${r.dir}: ${r.reason}`),
+]
+
+export const CHOOSER_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    fits: { type: 'boolean', description: 'true when one of the seeds makes the state the sentence asks for' },
+    name: { type: 'string', description: 'the chosen seed’s name, exactly as listed; empty when none fits' },
+    reason: { type: 'string', description: 'one line: why this seed, or why none fits' },
+  },
+  required: ['fits', 'name', 'reason'],
+}
+
+/** The one question put to the seed model before anything is started: each seed's frontmatter, and the sentence. */
+export const chooserPrompt = (sentence: string, seeds: readonly SeedEntry[]): string => {
+  const listed = seeds.map((s) => {
+    const params = Object.entries(s.params).map(([name, what]) => `    - ${name}: ${what}`)
+    return [`- ${s.name}: ${s.description}`, ...(params.length === 0 ? [] : ['  params:', ...params])].join('\n')
+  })
+  return [
+    'You choose which seed makes the state a person wants. A seed is a set of instructions that brings an application to one state.',
+    `The seeds:\n${listed.join('\n')}`,
+    `The state wanted: ${sentence}`,
+    'Answer with the name of the one seed that makes this state, exactly as listed, and one line saying why. If none of them makes it, answer fits false, an empty name, and one line saying why none fits.',
+  ].join('\n\n')
+}
+
+const asChoice = (raw: unknown): { fits: boolean; name: string; reason: string } | null => {
+  if (typeof raw !== 'object' || raw === null) return null
+  const o = raw as Record<string, unknown>
+  if (typeof o['fits'] !== 'boolean' || typeof o['name'] !== 'string' || typeof o['reason'] !== 'string') return null
+  return { fits: o['fits'], name: o['name'], reason: o['reason'] }
+}
+
+// --- printing ------------------------------------------------------------------------------------------------
+
+/** The last `n` lines of a command's output. */
+export const tailOf = (output: string, n = 10): string[] => {
+  const lines = output.replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n')
+  return output === '' ? [] : lines.slice(-n)
+}
+
+/** The shell, seen: the command before it runs, then the tail of its output and its exit. `seeds.log` has all of it. */
+const watchedShell =
+  (world: SeedWorld) =>
+  (inner: SeedShell): SeedShell =>
+  (command, options) =>
+    Effect.gen(function* () {
+      world.log(`$ ${command}`)
+      let out = ''
+      const done = yield* inner(command, {
+        ...options,
+        onOutput: (chunk) => {
+          out = (out + chunk).slice(-8_000)
+          options.onOutput(chunk)
+        },
+      })
+      for (const line of tailOf(out)) world.log(`  ${line}`)
+      world.log(
+        done.timedOut
+          ? '  killed at the timeout'
+          : `  exit ${done.exitCode === null ? 'none (a signal)' : done.exitCode}`,
+      )
+      return done
+    })
+
+/** A cookie jar as a Playwright storage state, which `playwright open --load-storage` takes. */
+export const storageStateOf = (text: string): string | null => {
+  const parsed = parseCookies(text)
+  if ('error' in parsed) return null
+  return `${JSON.stringify({ cookies: parsed.cookies.map((c) => ({ ...c, sameSite: 'Lax' })), origins: [] }, null, 2)}\n`
+}
+
+// --- the command ---------------------------------------------------------------------------------------------
+
+export function verifySeed(
+  options: VerifySeedOptions,
+  world: SeedWorld = liveWorld,
+  parts: SeedParts = realSeedParts,
+): Effect.Effect<number, unknown> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const facts = yield* parts.recipe(options.project)
+      if (typeof facts === 'string') {
+        world.err(facts)
+        return 2
+      }
+      const chosenEnv = chooseEnvironment(Object.keys(facts.environments), facts.project, options.env)
+      if (typeof chosenEnv === 'string') {
+        world.err(chosenEnv)
+        return 2
+      }
+      const spec = facts.environments[chosenEnv.name]!
+
+      // The seeds are read from the checkout. A list that cannot be read is never taken as empty.
+      const read = yield* readSeeds(resolve(facts.root, facts.seeds)).pipe(
+        Effect.provideService(SeedFiles, parts.seedFiles ?? diskSeedFiles),
+        Effect.result,
+      )
+      if (read._tag === 'Failure') {
+        world.err(`the seeds under ${facts.seeds} could not be read: ${read.failure.message}`)
+        return 2
+      }
+      const { seeds, refused } = read.success
+
+      // What this command spent, per model; the chooser, every seed turn and a `taken-when:` look all count.
+      const byModel: Spend = new Map()
+      const latencies: number[] = []
+      const tally = (model: string, costUsd: number | null, ms: number): void => {
+        const m = byModel.get(model) ?? { calls: 0, usd: 0, unpriced: 0 }
+        m.calls += 1
+        latencies.push(ms)
+        if (costUsd === null) m.unpriced += 1
+        else m.usd += costUsd
+        byModel.set(model, m)
+      }
+
+      // Chosen before anything is started: none fitting starts nothing.
+      let seedName: string
+      if (options.name !== null) {
+        const found = seeds.find((s) => s.name === options.name)
+        if (found === undefined) {
+          const why = refused.find((r) => r.dir.replace(/\/+$/, '').split('/').pop() === options.name)
+          world.err(
+            why === undefined
+              ? `no seed named ${options.name} under ${facts.seeds}`
+              : `the seed ${options.name} is refused: ${why.reason}`,
+          )
+          for (const line of seedList(seeds, refused)) world.err(line)
+          return 2
+        }
+        seedName = found.name
+        world.log(`seed: ${seedName} (named)`)
+      } else {
+        if (seeds.length === 0) {
+          world.err(`no seed to choose from under ${facts.seeds}`)
+          for (const line of seedList(seeds, refused)) world.err(line)
+          return 2
+        }
+        const chooser = yield* parts.chooser
+        const t0 = Date.now()
+        const asked = yield* chooser.ask({
+          prompt: chooserPrompt(options.sentence, seeds),
+          schema: CHOOSER_SCHEMA,
+          model: facts.seedModel,
+          signal: new AbortController().signal,
+          callId: `verify:${stampOf()}:choose`,
+        })
+        tally(facts.seedModel, asked.costUsd, Date.now() - t0)
+        const down = unavailableOf(asked, undefined)
+        if (down !== null) {
+          world.err(`the model did not answer: ${down}`)
+          return 2
+        }
+        const choice = asChoice(asked.answer)
+        if (choice === null) {
+          world.err(
+            `the seed model's answer was not a choice${asked.failure === null ? '' : `: ${asked.failure}`}; nothing was started`,
+          )
+          return 2
+        }
+        if (!choice.fits) {
+          world.err(`no seed fits: ${choice.reason}`)
+          for (const line of seedList(seeds, refused)) world.err(line)
+          return 2
+        }
+        if (!seeds.some((s) => s.name === choice.name)) {
+          world.err(`the seed model chose "${choice.name}", which is not one of the seeds: ${choice.reason}`)
+          for (const line of seedList(seeds, refused)) world.err(line)
+          return 2
+        }
+        seedName = choice.name
+        world.log(`seed: ${seedName} — ${choice.reason}`)
+      }
+
+      const work =
+        parts.workDir === undefined
+          ? yield* Effect.tryPromise({ try: () => mkdtemp(join(tmpdir(), 'lingtai-verify-seed-')), catch: (e) => e })
+          : yield* parts.workDir
+      world.log(`logs: ${work}`)
+      const results = yield* prepareResultsDir(work)
+
+      // Ctrl+C: a listener of our own aborts, and the scope below stops the environment. Installed before the
+      // environment starts: before that Ctrl+C takes Node's default and a detached group outlives it.
+      const abort = parts.abort ?? new AbortController()
+      if (parts.abort === undefined) {
+        const onSignal = (): void => abort.abort()
+        const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            for (const s of signals) process.on(s, onSignal)
+          }),
+          () =>
+            Effect.sync(() => {
+              for (const s of signals) process.off(s, onSignal)
+            }),
+        )
+      }
+      // Why the run stopped, when it was not Ctrl+C.
+      let died: EnvironmentFailed | null = null
+      let unavailable: string | null = null
+      let sandboxDown: string | null = null
+      let logLost: string | null = null
+
+      const stopped = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const envLog: string[] = []
+          yield* Effect.addFinalizer(() =>
+            Effect.tryPromise({
+              try: () => writeFile(join(work, 'environment.log'), `${envLog.join('\n')}\n`),
+              catch: (e) => e,
+            }).pipe(Effect.ignore),
+          )
+          // Owned the moment it exists, so an interruption while the start waits for readiness still stops it.
+          let live: Scope.Closeable | null = null
+          yield* Effect.addFinalizer(() => (live === null ? Effect.void : Scope.close(live, Exit.void)))
+          const scope = yield* Effect.uninterruptible(
+            Scope.make().pipe(Effect.tap((made) => Effect.sync(() => void (live = made)))),
+          )
+          const opened = yield* parts
+            .startEnvironment(spec, {
+              cwd: resolve(facts.root, spec.workdir),
+              root: facts.root,
+              keep: options.keep,
+              signal: abort.signal,
+              log: (line) => {
+                envLog.push(line)
+                if (!line.startsWith('[')) world.err(line)
+              },
+              onExit: (failure) => {
+                died = failure
+                abort.abort()
+              },
+            })
+            .pipe(Effect.provideService(Scope.Scope, scope), Effect.result)
+          if (opened._tag === 'Failure') {
+            // Closed here so that `clean` runs for a start that failed partway.
+            yield* Scope.close(scope, Exit.void)
+            const f = opened.failure
+            world.err(`environment failure: ${f.step} — ${f.message}`)
+            if (f.tail !== '') world.err(f.tail)
+            world.err(`the whole log: ${join(work, 'environment.log')}`)
+            return f.interrupted ? 130 : 2
+          }
+          const environment: RunningEnvironment = opened.success
+
+          const model = yield* parts.model(results)
+          // The seed's turns and the page look are asked through here: the first call that gets no answer from the
+          // runtime stops the run, so nothing more is spent at a wall and the seed is not called "not taken" for it.
+          let unmade = 0
+          const watched: Model = {
+            ask: (q) =>
+              Effect.gen(function* () {
+                if (unavailable !== null) {
+                  unmade += 1
+                  return { answer: null, costUsd: null, failure: unavailable } satisfies ModelAnswer
+                }
+                const t0 = Date.now()
+                const answer = yield* model.ask(q)
+                // Taken first: an abort interrupts the runner ahead of its own `spent`.
+                tally(q.model, answer.costUsd, Date.now() - t0)
+                unmade += 1
+                if (abort.signal.aborted) return answer
+                const why = unavailableOf(answer, q.read)
+                if (why === null) return answer
+                unavailable = why
+                abort.abort()
+                return answer
+              }),
+          }
+          const stamp = stampOf()
+          const seed = seedPortOver({
+            environment,
+            root: facts.root,
+            seedsPath: facts.seeds,
+            seedModel: facts.seedModel,
+            timeout: { ms: durationMs(spec.timeout), label: spec.timeout },
+            logDir: work,
+            model: watched,
+            spent: (r) =>
+              Effect.sync(() => {
+                if (unmade > 0) unmade -= 1
+                else tally(r.model, r.costUsd, r.ms)
+              }),
+            runStamp: stamp,
+            signal: abort.signal,
+            // No group hooks: there is no daemon to reconcile after a SIGKILL, which `--help` says.
+            hooks: { signal: abort.signal },
+            onShellDown: (message) => {
+              sandboxDown ??= message
+              abort.abort()
+            },
+            onLogLost: (message) => {
+              logLost ??= message
+              abort.abort()
+            },
+            wrapShell: watchedShell(world),
+            ...(parts.seedShell === undefined ? {} : { seedShell: parts.seedShell }),
+            ...(parts.sandboxHere === undefined ? {} : { sandboxHere: parts.sandboxHere }),
+            ...(parts.seedFiles === undefined ? {} : { seedFiles: parts.seedFiles }),
+          })
+
+          const useCase: UseCase = {
+            name: seedName,
+            line: 0,
+            steps: [{ kind: 'given', line: 1, seed: seedName, sentence: options.sentence }],
+          }
+          // Chromium is closed before the wait, not held open for the whole hold.
+          const summary = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const browser = yield* parts.launchBrowser().pipe(Effect.result)
+              if (browser._tag === 'Failure') return browser.failure
+              return yield* parts.runScript([useCase], {
+                browser: browser.success,
+                model: watched,
+                spent: (r) =>
+                  Effect.sync(() => {
+                    if (unmade > 0) unmade -= 1
+                    else tally(r.model, r.costUsd, r.ms)
+                  }),
+                seed,
+                stash: fsStash(results),
+                write: fsResultWriter(results, 'verify seed'),
+                base: environment.base,
+                signal: abort.signal,
+                runStamp: stamp,
+              })
+            }),
+          )
+
+          const reason = (): number | null => {
+            const gone = died as EnvironmentFailed | null
+            if (gone !== null) {
+              world.err(`environment failure: ${gone.step} — ${gone.message}`)
+              if (gone.tail !== '') world.err(gone.tail)
+              return 2
+            }
+            const noSandbox = sandboxDown as string | null
+            if (noSandbox !== null) {
+              world.err(`the seed could not be run: ${noSandbox}`)
+              return 2
+            }
+            const lost = logLost as string | null
+            if (lost !== null) {
+              world.err(`seeds.log could not be written, so the record of the seed is incomplete: ${lost}`)
+              return 2
+            }
+            const down = unavailable as string | null
+            if (down !== null) {
+              world.err(`the model did not answer: ${down}`)
+              return 2
+            }
+            return null
+          }
+
+          if (!('end' in summary)) {
+            world.err(summary.message)
+            return 2
+          }
+          const refusal = reason()
+          if (refusal !== null) return refusal
+          // Ctrl+C before the seed finished: stop, nothing to hold.
+          if (abort.signal.aborted || summary.end === 'interrupted') {
+            world.log('interrupted')
+            return 130
+          }
+          if (summary.end === 'unreachable') {
+            world.err(`the application was not reachable at ${environment.base}`)
+            return 2
+          }
+          if (summary.end === 'environment') {
+            const f = summary.failure
+            world.err(`environment failure: ${f === undefined ? 'unknown' : `${f.step} — ${f.message}`}`)
+            if (f !== undefined && f.tail !== '') world.err(f.tail)
+            return 2
+          }
+          const outcome = summary.results[0]
+          if (outcome === undefined || (outcome.status !== 'passed' && outcome.status !== 'failed')) {
+            // A seed that was not tried: an unknown or refused seed, the sandbox, a check that could not be made.
+            world.err(`the seed was not run: ${outcome?.message ?? 'no result'}`)
+            return 2
+          }
+          const took = outcome.status === 'passed'
+          world.log(
+            took
+              ? `took${outcome.message === null ? '' : `: ${outcome.message}`}`
+              : `did not take: ${outcome.message ?? 'no reason given'}`,
+          )
+          world.log(`seeds.log: ${join(work, 'seeds.log')}`)
+          world.log(`open: ${environment.base}`)
+          if (took) {
+            const jar = yield* Effect.tryPromise({
+              try: () => readFile(join(environment.dir, 'cookies.txt'), 'utf8'),
+              catch: (e) => e,
+            }).pipe(Effect.orElseSucceed(() => null))
+            const state = jar === null ? null : storageStateOf(jar)
+            if (state !== null) {
+              const path = join(work, 'storage-state.json')
+              yield* Effect.tryPromise({ try: () => writeFile(path, state), catch: (e) => e })
+              world.log(
+                `to open a browser with the seed's cookies: npx playwright open --load-storage ${path} ${environment.base}`,
+              )
+            }
+          }
+          world.log(
+            took
+              ? 'the application is running at this state — Ctrl+C stops it'
+              : 'the application is left running so you can look — Ctrl+C stops it',
+          )
+          // The hold. The environment's own end, a model that stops answering, or Ctrl+C ends it.
+          yield* Effect.promise(
+            () =>
+              new Promise<void>((done) => {
+                if (abort.signal.aborted) done()
+                else abort.signal.addEventListener('abort', () => done(), { once: true })
+              }),
+          )
+          const after = reason()
+          if (after !== null) return after
+          return took ? 0 : 1
+        }),
+      )
+      world.log('stopped')
+      world.log(spendLine(byModel, latencies))
+      return stopped
+    }),
+  )
+}
