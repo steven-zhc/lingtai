@@ -26,7 +26,7 @@ import { composePrompt, type PromptPart } from '@lingtai/domain'
  *   understate it.
  */
 import { thePathForThisTicket } from '@lingtai/recipe'
-import { parseScript } from '@lingtai/verify'
+import { parseScript, readSeeds, SeedFiles, type ParseResult, type Refusal, type SeedFilesError } from '@lingtai/verify'
 import { Effect } from 'effect'
 
 import {
@@ -38,10 +38,20 @@ import {
   type ActionPort,
   type ActionResult,
   type ActionSpent,
+  NEEDS_INPUT,
 } from './action.ts'
 import { draftAnswer, spentOf, type AgentPortDeps, type ReviewIssue } from './agent-action.ts'
 import { boundedEvidence } from './command.ts'
 import type { KeptAnswer } from './file-action.ts'
+
+/** One seed as the reader returns it (#1697): its frontmatter and the directory its `SEED.md` is in. */
+export type ListedSeed = Effect.Success<ReturnType<typeof readSeeds>>['seeds'][number]
+
+/** Where the seeds are listed and read from; `@lingtai/verify`'s `SeedFiles` service, handed in as a value. */
+export interface SeedFilesPort {
+  readonly list: (dir: string) => Effect.Effect<readonly string[] | null, SeedFilesError>
+  readonly read: (file: string) => Effect.Effect<string | null, SeedFilesError>
+}
 
 /** Whose script is at a path, by the history rather than by the file. */
 export type WhoWrote =
@@ -63,6 +73,10 @@ export interface AcceptancePortDeps {
    * after the deps are built. Unknown (`null`) is `spec`.
    */
   readonly brief: boolean | null
+  /** The recipe's `verify.seeds`: the directory whose subdirectories each hold a `SEED.md` (#1700). */
+  seeds: string
+  /** Reads `seeds` from the worktree; paths come back in the form `seeds` was given. */
+  seedFiles: SeedFilesPort
 }
 
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
@@ -72,6 +86,8 @@ export interface AcceptanceActionDeps {
   cases: string
   example(): Promise<string | null>
   readonly brief: boolean | null
+  seeds: string
+  seedFiles: SeedFilesPort
 }
 
 /** Lifts promise deps; a rejection is a defect, as for every other kind. */
@@ -83,6 +99,8 @@ export const acceptancePortDepsFrom = (deps: AcceptanceActionDeps): AcceptancePo
   get brief() {
     return deps.brief
   },
+  seeds: deps.seeds,
+  seedFiles: deps.seedFiles,
 })
 
 export interface AcceptanceActionSpec {
@@ -93,7 +111,40 @@ export interface AcceptanceActionSpec {
 
 const BODY_SLOT = '\u0000body\u0000'
 
-function acceptanceText(issue: ReviewIssue, example: string | null, path: string, brief: boolean): string {
+function seedsSection(seeds: readonly ListedSeed[]): string {
+  if (seeds.length === 0) {
+    return `The project has no seeds. Use no \`given:\` lines. A case that needs state that does not exist yet (a project, a user, a
+record) cannot be written: that is a \`missing-seed\`.`
+  }
+  const list = seeds
+    .map((s) => {
+      const params = Object.entries(s.params)
+      return [
+        `- \`${s.name}\` — ${s.description.trim()}`,
+        ...(params.length === 0 ? [] : [`  params: ${params.map(([k, v]) => `\`${k}\` — ${v}`).join('; ')}`]),
+        `  more: \`${s.dir.replace(/\/+$/, '')}/SEED.md\``,
+      ].join('\n')
+    })
+    .join('\n')
+  return `A case that needs state to exist before it starts begins with a \`given:\` line that chooses one of these seeds
+and says, in a sentence, what the case needs from it:
+
+\`given: <seed> <sentence>\`
+
+${list}
+
+You may read a seed's \`SEED.md\` to write the sentence; you do not have to. Name only a seed in this list: any other
+name is refused. A case that needs no prior state has no \`given:\`. Where no seed here makes the state a case needs,
+that is a \`missing-seed\`.`
+}
+
+function acceptanceText(
+  issue: ReviewIssue,
+  example: string | null,
+  seeds: readonly ListedSeed[],
+  path: string,
+  brief: boolean,
+): string {
   return `You are writing the acceptance cases for a change nobody has written yet. The cases are what a person
 reads to decide whether the change does what the ticket says, and what a model then follows in a browser once the
 change is built. You have the ticket and the worktree as it stands now, which is the base and not the change.
@@ -117,7 +168,7 @@ ${
 One use case for each thing the ticket's "Use cases" section describes, or, where it has none, for each thing its
 "Done when" says a person can see. The cases are read at \`${path}\`.
 
-The recipe declares no seed. Use no \`given:\` lines.
+${seedsSection(seeds)}
 
 Read the application's routes from the repository for the \`do: open /path\` lines, and use only routes that exist.
 **Derive each expected value from the ticket**, never from an implementation: nothing has been written, so there is
@@ -129,6 +180,8 @@ writes one, do not commit, and do not start the application or a browser. The ca
 and what you leave behind is not read.
 
 ${QUESTION_NOTE}
+
+${MISSING_SEED_NOTE}
 ${brief ? `\n${DECLINE_NOTE}\n` : ''}
 Reply with the cases and nothing else: no preamble, no summary, no code fence around it.
 `
@@ -148,6 +201,58 @@ const DECLINE_NOTE = [
 export function declinedReasonOfAnswer(document: string): string | null {
   const m = /^```no-cases[ \t]*\r?\n([\s\S]*?)\r?\n?```$/.exec(document.trim())
   return m !== null && !m[1]!.includes('```') ? m[1]!.trim() : null
+}
+
+const MISSING_SEED_NOTE = [
+  'If a case needs state that no seed above makes, do not invent a seed name and do not leave the case out: reply with',
+  'exactly this and nothing else, a fence whose body says which state is missing, in a sentence.',
+  '',
+  '```missing-seed',
+  'the state a case needs and no seed makes',
+  '```',
+].join('\n')
+
+/** A whole-answer `missing-seed` fence's body, or `null` where the answer is not one. */
+export function missingSeedOfAnswer(document: string): string | null {
+  const m = /^```missing-seed[ \t]*\r?\n([\s\S]*?)\r?\n?```$/.exec(document.trim())
+  return m !== null && !m[1]!.includes('```') ? m[1]!.trim() : null
+}
+
+/** What a `spec` ticket's stop says: add the seed and requeue, since answering is redone in a worktree without it. */
+const missingTestData = (description: string, ref: string | number): string =>
+  `missing test data: ${description}. Add a seed (\`lingtai verify seed new "…"\`, then \`lingtai verify seed merge <name>\`) and run \`lingtai requeue #${ref}\`.`
+
+/**
+ * \`parseScript\`, and every \`given:\` held to the seeds the project has (#1700). A \`missing-seed\` fence anywhere in
+ * the answer is refused too: the parser skips lines it does not know, so the cases would be committed with it.
+ */
+export function parseAgainst(script: string, names: readonly string[]): ParseResult {
+  const parsed = parseScript(script)
+  const refusals: Refusal[] = parsed.ok ? [] : [...parsed.refusals]
+  script.split('\n').forEach((l, i) => {
+    if (/^\s*```missing-seed/.test(l)) {
+      refusals.push({
+        line: i + 1,
+        text: '',
+        reason: 'a `missing-seed` answer is the whole reply: write the cases or the fence, not both',
+      })
+    }
+  })
+  if (parsed.ok) {
+    const known = new Set(names)
+    for (const uc of parsed.useCases) {
+      for (const step of uc.steps) {
+        if (step.kind === 'given' && !known.has(step.seed)) {
+          refusals.push({
+            line: step.line,
+            text: `given: ${step.seed} ${step.sentence}`,
+            reason: `no seed is named "${step.seed}"; ${names.length === 0 ? 'there are no seeds' : `the seeds are: ${names.join(', ')}`}`,
+          })
+        }
+      }
+    }
+  }
+  return refusals.length === 0 && parsed.ok ? parsed : { ok: false, refusals }
 }
 
 const QUESTION_NOTE = [
@@ -253,9 +358,24 @@ export function makeAcceptanceAction(
         }
         if (before._tag === 'a-person') return keptAsItIs()
 
+        // The seeds are read once, before an agent is paid for: a list that cannot be read is not "no seeds".
+        const read = yield* readSeeds(deps.seeds).pipe(
+          Effect.provideService(SeedFiles, deps.seedFiles),
+          Effect.map((r) => ({ ok: true as const, seeds: r.seeds })),
+          Effect.catch((e) => Effect.succeed({ ok: false as const, said: e.message })),
+        )
+        if (!read.ok) {
+          return {
+            verdict: 'did-not-finish',
+            evidence: `the seeds under \`${deps.seeds}\` could not be read (${read.said}), so no agent ran`,
+            findings: [],
+          }
+        }
+        const seeds = read.seeds
+        const names = seeds.map((s) => s.name)
         const example = yield* deps.example()
         const brief = deps.brief === true
-        const text = (i: ReviewIssue) => acceptanceText(i, example, path, brief)
+        const text = (i: ReviewIssue) => acceptanceText(i, example, seeds, path, brief)
         const draftId = rerunId(`${context.runId}:design:${spec.name}`, context)
         context.log?.note('design', `${draftId} · writing the cases for #${issue.ref}`)
 
@@ -316,14 +436,35 @@ export function makeAcceptanceAction(
           declined: { reason },
           spent,
         })
+        // No seed fits: a `brief` ticket declines, a `spec` one stops for a person (#1700).
+        const missingFrom = (document: string | undefined) => missingSeedOfAnswer(document ?? '')
+        const missingResult = (description: string, spent: ActionSpent): ActionResult =>
+          brief
+            ? declinedResult(description, spent)
+            : {
+                verdict: 'did-not-finish',
+                because: NEEDS_INPUT,
+                evidence: boundedEvidence(missingTestData(description, issue.ref)),
+                findings: [],
+                spent,
+              }
+        const noMissingState: Refusal = {
+          line: null,
+          text: '',
+          reason: 'a `missing-seed` answer needs the state it is missing in its fence',
+        }
+        const miss1 = missingFrom(one.answer.document)
+        if (miss1 !== null && miss1 !== '') return missingResult(miss1, one.spent)
         const first1 = declinedFrom(one.answer.document)
         if (first1 !== null && first1 !== 'refused') return declinedResult(first1, one.spent)
 
         let script = scriptTextOf(one.answer.document ?? '')
         let parsed =
-          first1 === 'refused'
-            ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
-            : parseScript(script)
+          miss1 === ''
+            ? ({ ok: false, refusals: [noMissingState] } as const)
+            : first1 === 'refused'
+              ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
+              : parseAgainst(script, names)
         let spent = one.spent
         if (!parsed.ok) {
           const again = composePrompt([
@@ -344,13 +485,17 @@ export function makeAcceptanceAction(
           )
           spent = sumSpent(one.spent, two.spent)
           if (two.answer.verdict !== 'passed') return { ...two.answer, spent }
+          const miss2 = missingFrom(two.answer.document)
+          if (miss2 !== null && miss2 !== '') return missingResult(miss2, spent)
           const second = declinedFrom(two.answer.document)
           if (second !== null && second !== 'refused') return declinedResult(second, spent)
           script = scriptTextOf(two.answer.document ?? '')
           parsed =
-            second === 'refused'
-              ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
-              : parseScript(script)
+            miss2 === ''
+              ? ({ ok: false, refusals: [noMissingState] } as const)
+              : second === 'refused'
+                ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
+                : parseAgainst(script, names)
           if (!parsed.ok) {
             return {
               verdict: 'failed',

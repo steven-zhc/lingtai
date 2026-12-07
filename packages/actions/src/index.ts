@@ -73,6 +73,8 @@ export {
   scriptTextOf,
   type AcceptanceActionDeps,
   type AcceptancePortDeps,
+  type ListedSeed,
+  type SeedFilesPort,
   type WhoWrote,
 } from './acceptance-action.ts'
 export {
@@ -183,3 +185,4 @@ export {
   type SubscriberPort,
   type SubscriberPortOptions,
 } from './subscriber.ts'
+export { SeedFilesError } from '@lingtai/verify'
