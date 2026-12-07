@@ -37,8 +37,11 @@ export interface Model {
   }): Effect.Effect<ModelAnswer>
 }
 
-/** `given: <seed> <sentence>`. An absent port means no seed runner. */
-export type Seed = (seed: string, sentence: string) => Effect.Effect<void, SeedFailed>
+/**
+ * `given: <seed> <sentence>`. An absent port means no seed runner. `note` is a sentence the case's result carries
+ * when the line took (the `/tcp` one, #1698), or null.
+ */
+export type Seed = (seed: string, sentence: string) => Effect.Effect<{ note: string | null }, SeedFailed>
 
 /** Every model call's receipt, including a failed and a retried one. */
 export type Spent = (receipt: {

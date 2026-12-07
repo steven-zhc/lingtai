@@ -126,9 +126,23 @@ describe('given:', () => {
   const script = '## a\n- given: prHistory —— a project demo with one merged PR\n- do: open /x'
   it('calls the seed port with the seed and the sentence', async () => {
     const calls: unknown[] = []
-    const r = await run(script, { seed: (n, a) => Effect.sync(() => void calls.push([n, a])) })
+    const r = await run(script, {
+      seed: (n, a) =>
+        Effect.sync(() => {
+          calls.push([n, a])
+          return { note: null }
+        }),
+    })
     expect(calls).toEqual([['prHistory', 'a project demo with one merged PR']])
     expect(r.summary.results[0]!.status).toBe('passed')
+    expect(r.summary.results[0]!.steps[0]!.message).toBeNull()
+  })
+  it('a seed that took with a note carries it in the given: step’s message', async () => {
+    const r = await run(script, { seed: () => Effect.succeed({ note: 'every port on this machine was reachable' }) })
+    expect(r.summary.results[0]!.steps[0]).toMatchObject({
+      status: 'passed',
+      message: 'every port on this machine was reachable',
+    })
   })
   it('a failing seed is broken, names it, and ends the use case', async () => {
     const r = await run(script, { seed: () => Effect.fail(new SeedFailed({ message: 'seed prHistory exited 1' })) })
