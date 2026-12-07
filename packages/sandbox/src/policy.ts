@@ -240,7 +240,7 @@ export const seedShellSettings = (host: HostFacts, input: SeedShellInputs) => {
   if (shared !== undefined) {
     throw new Error(
       `{run:dir} ${input.runDir} is inside ${shared}, which the sandbox runtime makes writable for every run: ` +
-        'another run\u2019s files there would be writable from the seed shell. Point TMPDIR at a directory that is not one of them',
+        'another run\u2019s files there would be writable from the seed shell. Set TMPDIR to a directory outside them',
     )
   }
   const denyWrite = unique([
