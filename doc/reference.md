@@ -362,11 +362,11 @@ An environment holds:
 `{port:<name>}` is the port that name got. **Any other `{…}` is shell text and is left alone.** The retired
 spellings are refused at resolve, each naming its replacement (`placeholders.ts:40-55`):
 
-- `{tmp}`: *write `{run:dir}`*;
-- a bare `{port}`: *declare the port in `ports` and write `{port:<name>}`*;
+- the placeholder the run directory used to be written as, a word `tmp` in braces: *write `{run:dir}`*;
+- a `port` in braces with no name after it: *declare the port in `ports` and write `{port:<name>}`*;
 - `{port:<name>}` for a name `ports` does not declare, and any `{run:…}` but `{run:dir}`.
 
-A recorded `StepsResolved` that an earlier recipe wrote with `{tmp}` is still read: only today's recipe is held to
+A recorded `StepsResolved` that an earlier recipe wrote with those spellings is still read: only today's recipe is held to
 the grammar (`verify-block.ts:44-49`).
 
 **What `ports` gives.** A `free` port is asked of the system for every run; a number is the port wanted, not a
@@ -1372,7 +1372,7 @@ written as a stand-in.
 | `queue:` | — it picks which ticket is taken, and whether this machine may take it. **`claim` reads it** (`#269`): four fields, `kinds` `exclude` `backoff` `assignee`, all four of which are `source:`'s own (`source.assignee` since #1356) — and **all four are required**, because a block naming only its kinds would replace the other three in silence (`submodules`' rule on `worktree:`). One entry per step — a second `queue:` is refused by name, because the pipeline stops at the first action that did *not* pass and so two would read as *both must agree* rather than *first wins*. `backoff` rides on the block without being read here: it is the **queue turn**'s field, and that turn runs before an attempt exists to have steps | a GitHub client, the labels its `kinds` names, and for `assignee` this machine's login |
 | `judge:` | — it says which step is next when something refuses. **`proposed` reads it** (`#274`): one entry per `when:`, and the router takes the one whose direction matches | the set of steps the workflow offers it, and for nine of the fifteen directions an agent — `red` and `verify-failed` are answered by the `same-worktree` built-in and `base-moved` by `merge-the-base` (#593), which spend nothing, `already-done` is a rule's move (`check-done`, #1251: `review` checks the implementer's evidence at the base) and never asks a judge, `sandbox-refused` is never judged at all (#1157): allowing a host or installing the sandbox is the operator's, so a `judge:` at it is refused when the recipe resolves, and `environment` (#1648) is the same for the environment a `verify:` ran its script in. **The other nine cost a run each time they arrive**, and only where you declare a runtime for them — `#471`'s seven included, since `#472` wires `nextOf` to propose all of them: declare nothing and they reach a person, free, as they always did; declare one and it is asked every time the direction arrives. See §`judge:` below |
 | `backlog:` | — it says what a severity costs: at or below the bar a finding is filed and buys no round. No step reads it yet | nothing, and that is the reading to budget from — filing spends no agent |
-| `verify:` | — it runs the ticket's acceptance script in a named environment at `build`: green passes, red buys a fix round, and an environment that did not work goes to a person with no round bought | one environment name, a key of `verify.environments`; the script is the ticket's and is not the fixer's to change | what the model calls inside the script cost, billed one `RunSpent` per call, and a red is run once more in a fresh environment before it refuses |
+| `verify:` | — it runs the ticket's acceptance cases in a named environment at `build`: green passes, red buys a fix round, and an environment that did not work goes to a person with no round bought | one environment name, a key of `verify.environments`; the cases are the ticket's and are not the fixer's to change | what the model calls inside the cases (and each `given:` line's seed run) cost, billed one `RunSpent` per call, and a red is run once more in a fresh environment before it refuses |
 | `acceptance:` | — it has an agent write the ticket's acceptance cases from its body, the example and the frontmatter of each seed, parses them, and commits them alone at `verify.cases`, at `design`, beside the other agents declared there (0132 §7, `#1646`). It never returns a design: the drafter's is what `implement` is briefed with. Cases a person already wrote are kept and no agent runs | a `verify:` block in the recipe, and the runtime it names |
 
 **`agent:` is the one key that changed meaning rather than arriving** (`#245`,
