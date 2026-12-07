@@ -75,6 +75,7 @@ describe('the verify block', () => {
       cases: 'e2e/cases/{{issue}}.md',
       example: 'e2e/example.md',
       seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-5-5',
       environments: {},
     })
     expect(verifyOf(r.recipe).cases).toBe('e2e/cases/{{issue}}.md')
@@ -189,6 +190,20 @@ describe('ports, ready, open and the placeholders (#1695)', () => {
     expect(verifyOf(r.recipe).seeds).toBe('e2e/data')
     expect((await resolve(withVerify(environments()))).recipe.verify?.seeds).toBeUndefined()
     expect(verifyOf((await resolve(withVerify(environments()))).recipe).seeds).toBe('e2e/seeds')
+  })
+  it('verify.seedModel resolves, and the accessor says claude-haiku-5-5 when the block does not', async () => {
+    const r = await resolve(withVerify('  seedModel: claude-sonnet-5-5\n'))
+    expect(r.recipe.verify?.seedModel).toBe('claude-sonnet-5-5')
+    expect(verifyOf(r.recipe).seedModel).toBe('claude-sonnet-5-5')
+    const bare = await resolve(withVerify(environments()))
+    expect(bare.recipe.verify?.seedModel).toBeUndefined()
+    expect(verifyOf(bare.recipe).seedModel).toBe('claude-haiku-5-5')
+  })
+  it('refuses a seedModel that is empty or has whitespace in it', () => {
+    for (const bad of ['', 'claude haiku', ' x']) {
+      expect(VerifyBlock.safeParse({ seedModel: bad }).success).toBe(false)
+    }
+    expect(RecordedVerifyBlock.safeParse({ seedModel: 'claude-haiku-5-5' }).success).toBe(true)
   })
   it('refuses seed: in an environment by name, pointing at verify.seeds and SEED.md', async () => {
     const said = await refusal(

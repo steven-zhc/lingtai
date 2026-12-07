@@ -21,6 +21,9 @@ export const DEFAULT_EXAMPLE = 'e2e/example.md'
 /** Where the seed directories live when the block does not say (0132 §1, §12). */
 export const DEFAULT_SEEDS = 'e2e/seeds'
 
+/** The model that runs a `given:` line unless the recipe's `verify.seedModel` names another (0132 §12). */
+export const DEFAULT_SEED_MODEL = 'claude-haiku-5-5'
+
 /** A variable of Lingtai's own named inside a value: `$LINGTAI_X` or `${LINGTAI_X}`. */
 const namesOneOfOurs = (value: string): string | null => {
   const m = new RegExp(`\\$\\{?(${PREFIX}[A-Za-z0-9_]*)`).exec(value)
@@ -131,6 +134,10 @@ const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =
       cases: z.string().optional(),
       example: z.string().optional(),
       seeds: z.string().optional(),
+      seedModel: z
+        .string()
+        .regex(/^\S+$/, 'seedModel: a model id has no whitespace and is not empty')
+        .optional(),
       environments: z.record(z.string(), environment).optional(),
     })
     .superRefine((block, ctx) => {
