@@ -114,7 +114,6 @@ import {
 import { stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog, readThroughSnapshot, type Snapshot } from '@lingtai/event-store'
 import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLanded } from '@lingtai/project'
-import { readBacklogEffect } from '@lingtai/projector'
 import {
   DEFAULT_CASES,
   RETIRED_DEFAULT_SCRIPTS,
@@ -4835,13 +4834,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // 0108 §17 (#1222): a refusing `run:` that goes red then green asks these reads. The base is worked out when
         // the check asks, not here: `worktree` is assigned after this object is built.
         flaky: flakyPortOf({
-          store,
-          stream: () => integrationStream(project, attemptBase()),
           diffPaths: () => {
             const baseSha = continuation?.diffBaseSha ?? worktree?.baseSha ?? null
             return baseSha === null ? Effect.succeed(null) : pathsBetween(`${baseSha}...HEAD`)
           },
-          backlog: () => readBacklogEffect({ project }),
           head: () =>
             Effect.map(gitAskedEffect(['rev-parse', 'HEAD']), (got) =>
               Result.isSuccess(got) ? got.success.trim() : undefined,
@@ -4893,7 +4889,6 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     const baseSha = continuation?.diffBaseSha ?? worktree?.baseSha ?? null
                     return baseSha === null ? Effect.succeed(null) : pathsBetween(`${baseSha}...HEAD`)
                   },
-                  backlog: () => readBacklogEffect({ project }),
                 }),
               },
             }),
