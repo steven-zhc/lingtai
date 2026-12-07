@@ -228,13 +228,16 @@ const WILDCARD = new Set(['*', '0.0.0.0', '[::]'])
  */
 export const addressesOf = (host: string): Effect.Effect<string[]> =>
   Effect.tryPromise({
-    try: async () => {
-      const bare = host.replace(/^\[|\]$/g, '')
-      const found = (await lookup(bare, { all: true })).map((a) => a.address)
-      return [...new Set([bare, ...found])].map((a) => (isIPv6(a) ? `[${a}]` : a))
-    },
+    try: () => lookup(host.replace(/^\[|\]$/g, ''), { all: true }),
     catch: (e) => e,
-  }).pipe(Effect.catch(() => Effect.succeed([] as string[])))
+  }).pipe(
+    Effect.map((found) =>
+      [...new Set([host.replace(/^\[|\]$/g, ''), ...found.map((a) => a.address)])].map((a) =>
+        isIPv6(a) ? `[${a}]` : a,
+      ),
+    ),
+    Effect.catch(() => Effect.succeed([] as string[])),
+  )
 
 /**
  * Whether the listeners that answer `host`:`port` — those bound to that address or to every address, and no other
