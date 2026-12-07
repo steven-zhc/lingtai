@@ -138,7 +138,7 @@ export interface MachineParts {
     look: { runtime: Runtime; where: Where },
     results: string,
   ) => Model
-  /** The shell a `given:` line's commands run in; the real one is srt's own CLI, one process per command (#1698). */
+  /** The shell a `given:` line's commands run in; the real one is Lingtai run again as a one-shot srt, one process per command (#1698). */
   readonly seedShell?: (context: SeedShellContext) => Effect.Effect<SeedShell, SeedFailed>
   /** Whether this host can sandbox, asked before the first command: a host that cannot never runs the shell unsandboxed. */
   readonly sandboxHere?: Effect.Effect<void, { message: string }>
@@ -463,7 +463,8 @@ export const makeVerifyMachine =
         const noSandbox = sandboxDown as string | null
         if (noSandbox !== null) return environmentFailed(`a given: line could not be run: ${noSandbox}`, reads)
         const lostLog = seedLogLost as string | null
-        if (lostLog !== null) return environmentFailed(`seeds.log could not be written, so the seed audit is incomplete: ${lostLog}`, reads)
+        if (lostLog !== null)
+          return environmentFailed(`seeds.log could not be written, so the seed audit is incomplete: ${lostLog}`, reads)
         const lostGroup = unrecorded as string | null
         if (lostGroup !== null)
           return environmentFailed(`a seed's process group could not be recorded: ${lostGroup}`, reads)

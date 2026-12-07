@@ -6,9 +6,11 @@
  * `commands.ts` is never shown to `@effect/cli` — it would add `--version`, `--help` and `--wizard`
  * to answers that are ours — so it is `unknown` and `entry.ts` says so itself.
  */
+import { SEED_SHELL_ARG } from '@lingtai/sandbox/seed-shell'
+
 import { isCommand } from './commands.ts'
 
-export type Route = 'effect' | 'help' | 'retired' | 'unknown'
+export type Route = 'effect' | 'help' | 'retired' | 'seed-shell' | 'unknown'
 
 /**
  * Verbs that were renamed (#1269). They are not commands — never in `commands.ts`, so never in the help,
@@ -35,6 +37,8 @@ export function versionFlagAsCommand(argv: readonly string[]): string[] {
 
 export function routeOf(argv: readonly string[]): Route {
   const first = argv[0] ?? ''
+  // Not a command anyone types: what a `given:` line's shell runs as, re-executing this binary (`seed-shell.ts`).
+  if (first === SEED_SHELL_ARG && argv.length === 3) return 'seed-shell'
   // Before `--help`: a retired verb has no help to give, only the name that replaced it.
   if (retiredVerb(first) !== undefined) return 'retired'
   const helped = argv.some((a) => a === '--help' || a === '-h')

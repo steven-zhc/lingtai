@@ -8,6 +8,7 @@
     "./policy": "./src/policy.ts",
     "./host": "./src/host.ts",
     "./seed-shell": "./src/seed-shell.ts",
+    "./seed-shell-child": "./src/seed-shell-child.ts",
     "./live": "./src/live.ts"
   },
   "scripts": {

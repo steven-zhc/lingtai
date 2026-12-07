@@ -2,7 +2,7 @@
  * What the verify machine hands the seed loop (#1698, ADR 0132 §12): the shell a `given:` line's commands run in, and
  * the files its seeds are read from.
  *
- * **The shell is srt's own CLI, one process per command**, under settings Lingtai writes beside `seeds.log`
+ * **The shell is Lingtai run again as a one-shot srt (`lingtai __seed-shell`), one process per command**, under settings Lingtai writes beside `seeds.log`
  * (`seed-sandbox.json`), and not `Sandbox.wrap`: srt reads `allowLocalBinding` from the configuration it was
  * initialised with, one instance serves every pass of a process, and that instance's allowlist carries the built-in
  * hosts, which this shell must not reach (`@lingtai/sandbox`'s `seedShellSettings`). Nothing here loads
@@ -11,10 +11,11 @@
  */
 import { readFile, readdir, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isSea } from 'node:sea'
 
 import { seedShellSettings } from '@lingtai/sandbox'
 import { readHost } from '@lingtai/sandbox/host'
-import { seedShellArgv, seedShellEnv, srtCliPath } from '@lingtai/sandbox/seed-shell'
+import { seedShellArgv, seedShellEnv } from '@lingtai/sandbox/seed-shell'
 import { type SeedShell, SeedFailed, SeedFilesError } from '@lingtai/verify'
 import { type GroupHooks, runGrouped } from '@lingtai/verify/environment'
 import { Effect } from 'effect'
@@ -32,6 +33,14 @@ export interface SeedShellContext {
   /** The environment's own group records, so a seed's group is reconciled as `setup`'s is. */
   readonly hooks: GroupHooks
 }
+
+/**
+ * How this process is started again as the one-shot srt (`seed-shell-child.ts`): a release's standalone executable is
+ * Lingtai itself and takes the arguments directly, and from a checkout it is `node` and the entry file. A release has
+ * no `@anthropic-ai/sandbox-runtime/dist/cli.js` to hand to `node`, and its executable is not `node`.
+ */
+export const selfArgv = (): [string, ...string[]] =>
+  isSea() ? [process.execPath] : [process.execPath, process.argv[1] ?? 'lingtai']
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -52,15 +61,11 @@ export const makeSeedShell = (ctx: SeedShellContext): Effect.Effect<SeedShell, S
       try: () => writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`),
       catch: (e) => new SeedFailed({ message: `the seed sandbox's settings could not be written: ${messageOf(e)}` }),
     })
-    const cli = yield* Effect.try({
-      try: srtCliPath,
-      catch: (e) => new SeedFailed({ message: `the sandbox runtime could not be found: ${messageOf(e)}` }),
-    })
     const env = seedShellEnv(ctx.processEnv, ctx.runDir)
     return (command, options) =>
       runGrouped(
         'seed',
-        seedShellArgv({ node: process.execPath, cli, settingsPath, command }),
+        seedShellArgv({ self: selfArgv(), settingsPath, command }),
         { cwd: options.cwd, env },
         options.timeoutMs,
         ctx.hooks,

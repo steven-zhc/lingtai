@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { type HostFacts, BUILT_IN_DOMAINS, instanceConfig, seedShellSettings } from '../src/index.ts'
-import { SEED_SHELL_PREFIX, seedShellArgv, seedShellEnv, seedShellScript, srtCliPath } from '../src/seed-shell.ts'
+import { SEED_SHELL_ARG, SEED_SHELL_PREFIX, seedShellArgv, seedShellEnv, seedShellScript } from '../src/seed-shell.ts'
 
 const host = (platform: string): HostFacts => ({
   platform,
@@ -110,14 +110,21 @@ describe('the srt invocation', () => {
     expect(script).toContain('unset CLAUDE_CODE_TMPDIR')
   })
 
-  it('is node, srt’s cli, the settings file and -c', () => {
-    expect(seedShellArgv({ node: '/n', cli: '/cli.js', settingsPath: '/s.json', command: 'ls' })).toEqual([
+  it('starts this program again, as itself: no file of the srt package, which a release does not ship', () => {
+    const script = seedShellScript('ls')
+    expect(seedShellArgv({ self: ['/n', '/entry.ts'], settingsPath: '/s.json', command: 'ls' })).toEqual([
       '/n',
-      '/cli.js',
-      '-s',
+      '/entry.ts',
+      SEED_SHELL_ARG,
       '/s.json',
-      '-c',
-      seedShellScript('ls'),
+      script,
+    ])
+    // A release's executable is Lingtai itself, so it is the whole of `self`.
+    expect(seedShellArgv({ self: ['/bin/lingtai'], settingsPath: '/s.json', command: 'ls' })).toEqual([
+      '/bin/lingtai',
+      SEED_SHELL_ARG,
+      '/s.json',
+      script,
     ])
   })
 
@@ -125,9 +132,5 @@ describe('the srt invocation', () => {
     const env = seedShellEnv({ PATH: '/bin', HOME: '/h', FOO: 'bar' }, '/run')
     expect(Object.keys(env).sort()).toEqual(['CLAUDE_CODE_TMPDIR', 'FOO', 'HOME', 'PATH'])
     expect(env['CLAUDE_CODE_TMPDIR']).toBe('/run')
-  })
-
-  it('finds the pinned srt cli', () => {
-    expect(srtCliPath()).toMatch(/sandbox-runtime\/dist\/cli\.js$/)
   })
 })

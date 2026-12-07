@@ -208,7 +208,7 @@ const SRT_OWN_WRITE_DIRS: readonly string[] = ['/tmp/claude', '/private/tmp/clau
 const SRT_HOME_WRITE_DIRS: readonly string[] = ['.npm/_logs', '.claude/debug']
 
 /**
- * The settings file of one seed shell, for srt's own CLI (`srt -s <file> -c <command>`): a fresh srt with its own
+ * The settings file of one seed shell, for the one-shot srt a seed's command runs under (`seed-shell-child.ts`): a fresh srt with its own
  * proxy per command, because `allowLocalBinding` is read from the configuration srt was initialised with and one
  * instance serves every pass of a process (`sandbox-manager.js`, `getAllowLocalBinding`). The shared instance also
  * carries `BUILT_IN_DOMAINS`, which this shell must not reach.
@@ -231,16 +231,12 @@ export const seedShellSettings = (host: HostFacts, input: SeedShellInputs) => {
   // srt adds `SRT_OWN_WRITE_DIRS` and, under HOME, `SRT_HOME_WRITE_DIRS` to the allowlist whatever was configured
   // (`getDefaultWritePaths`), so the effective write set is wider than `allowWrite`; `denyWrite` is what closes it.
   // A deny that would cover `{run:dir}` itself is left out, since it would win over the allow.
-  const denyWrite = unique(
-    [
-      input.worktree,
-      ...[
-        host.home,
-        ...SRT_OWN_WRITE_DIRS,
-        ...SRT_HOME_WRITE_DIRS.map((rel) => posix.join(host.home, rel)),
-      ].filter((p) => !coversRunDir(p)),
-    ],
-  )
+  const denyWrite = unique([
+    input.worktree,
+    ...[host.home, ...SRT_OWN_WRITE_DIRS, ...SRT_HOME_WRITE_DIRS.map((rel) => posix.join(host.home, rel))].filter(
+      (p) => !coversRunDir(p),
+    ),
+  ])
   return {
     network: {
       ...kept,
