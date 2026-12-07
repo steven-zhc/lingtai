@@ -221,7 +221,7 @@ describe('loadTask stages (#1361)', () => {
     const all = await spans()
     expect(task?.startEstimate).toEqual({ typical: null, ceilingReached: null })
     expect(named(all, 'task.start-estimate')[0]!.status).toEqual({ code: SpanStatusCode.ERROR })
-    expect(named(all, 'task.in-flight')[0]!.status).toEqual({ code: SpanStatusCode.ERROR })
+    expect(named(all, 'task.in-flight')[0]!.status).not.toEqual({ code: SpanStatusCode.ERROR })
     expect(dump(all)).not.toMatch(/not a number/)
   })
 

@@ -243,8 +243,9 @@ triage:
   limits: { turns: 100, wall: 15m, usd: 10.0 }
 
 runtime:
-  # Passes of this project in flight at once (0122 §1). Needs limits.day_usd
-  # in ~/.lingtai/config.yml, or the installation runs one pass in all.
+  # Passes of this project in flight at once (0122 §1), with or without a daily
+  # ceiling. limits.day_usd in ~/.lingtai/config.yml bounds a day's spend; with
+  # none set, spend grows with this number.
   concurrency: 2
   # How much an agent is told about the attempts before it. `evidence` is sized
   # to hold one build failure's whole capture (#171).

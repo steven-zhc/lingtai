@@ -315,7 +315,7 @@ describe('conductWork: a detached pass', () => {
         outcome,
         log: () => {},
         store,
-        slots: { set: createSlots(), started: (p) => handed.push(p), ceilingSet: true, anyMany: true },
+        slots: { set: createSlots(), started: (p) => handed.push(p), ceiling: 'set', anyMany: true },
       },
       world,
     )
@@ -333,35 +333,42 @@ describe('conductWork: a detached pass', () => {
   })
 })
 
-describe('conductWork: the "is ignored" line, with no daily ceiling', () => {
-  const lines = async (yaml: string) => {
+describe('conductWork: runtime.concurrency holds without a daily ceiling', () => {
+  const run = async (yaml: string, ceiling: 'set' | 'unset' | { unread: string }, rows: (typeof ROW)[]) => {
     const { resolved, tickets } = await worldFor(yaml)
+    const store = createMemoryEventStore()
+    for (const r of rows) await approvedTicket(store, Number(r.issue), r.runId)
     const told: string[] = []
+    const handed: Promise<boolean | void>[] = []
     const work = conductWork(
       {
         hookBinary: '/dev/null',
         prompt: 'go',
-        control: controlWith([]),
+        control: controlWith(rows),
         outcome: { projects: 0, ran: 0, refused: [] },
         log: () => {},
         tell: (line: string) => told.push(line),
-        store: createMemoryEventStore(),
-        slots: { set: createSlots(), started: () => {}, ceilingSet: false, anyMany: false },
+        store,
+        slots: { set: createSlots(), started: (p) => handed.push(p), ceiling, anyMany: false },
       },
       worldRunning(resolved, tickets, () => Effect.succeed(HELD)),
     )
     await Effect.runPromise(work(PROJECT, HERE))
-    return told
+    await Promise.all(handed)
+    return { told, handed }
   }
+  const asking = (n: number) =>
+    RECIPE_YAML.replace('  agent: claude-code\nsteps:', `  agent: claude-code\n  concurrency: ${n}\nsteps:`)
 
-  it('is not said for a recipe that writes no concurrency', async () => {
-    expect((await lines(RECIPE_YAML)).filter((l) => l.includes('is ignored'))).toEqual([])
+  it('says nothing is ignored, whatever the recipe asks', async () => {
+    for (const yaml of [RECIPE_YAML, asking(3)]) {
+      expect((await run(yaml, 'unset', [])).told.filter((l) => l.includes('is ignored'))).toEqual([])
+    }
   })
 
-  it('is said for a recipe that writes concurrency: 3', async () => {
-    const yaml = RECIPE_YAML.replace('  agent: claude-code\nsteps:', '  agent: claude-code\n  concurrency: 3\nsteps:')
-    expect(yaml).toContain('concurrency: 3')
-    expect((await lines(yaml)).filter((l) => l.includes('is ignored'))).toHaveLength(1)
+  it('detaches a look with no ceiling, and with one that could not be read', async () => {
+    expect((await run(asking(2), 'unset', [ROW])).handed).toHaveLength(1)
+    expect((await run(asking(2), { unread: 'x' }, [ROW])).handed).toHaveLength(1)
   })
 })
 
@@ -419,7 +426,7 @@ describe('conductWork: the turn’s span is the parent of the pass’s', () => {
         outcome: { projects: 0, ran: 0, refused: [] },
         log: () => {},
         store,
-        slots: { set: createSlots(), started: (p) => handed.push(p), ceilingSet: true, anyMany: true },
+        slots: { set: createSlots(), started: (p) => handed.push(p), ceiling: 'set', anyMany: true },
       },
       worldRunning(resolved, tickets, run),
     )
