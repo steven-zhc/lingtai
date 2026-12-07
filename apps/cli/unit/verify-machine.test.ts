@@ -443,15 +443,17 @@ describe('a given: line is run by the loop (#1698)', () => {
     return answer.useCases[0]!.steps.map((s) => ({ status: s.status, message: s.message }))
   }
   const command: ModelAnswer = { answer: { done: false, command: 'echo hi', note: 'n' }, costUsd: 0.01, failure: null }
+  /** The call made before anything is started, to ask whether the runtime has the seed model. */
+  const probe: ModelAnswer = { answer: { ok: true }, costUsd: 0.001, failure: null }
   const done: ModelAnswer = { answer: { done: true, command: '', note: 'made' }, costUsd: 0.03, failure: null }
 
-  it('one given: and two do: lines make exactly three request.spent calls: one after every ask', async () => {
+  it('one given: and two do: lines make exactly three request.spent calls after the model probe: one after every ask', async () => {
     const seen = seenOf()
     const machine = up(
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [done, act, act], {
+      parts(seen, [probe, done, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: () => Effect.die('never'),
@@ -463,10 +465,10 @@ describe('a given: line is run by the loop (#1698)', () => {
       seedModel: 'claude-haiku-5-5',
     })
     expect(answer._tag).toBe('Read')
-    expect(seen.asked).toBe(3)
-    expect(seen.spent).toHaveLength(3)
+    expect(seen.asked).toBe(4)
+    expect(seen.spent).toHaveLength(4)
     // Each receipt is its own call's: none billed twice, none dropped, and all against the running use case.
-    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.03, 0.01, 0.01])
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.03, 0.01, 0.01])
     expect(new Set(seen.spent.map((s) => s.at.useCase))).toEqual(new Set(['Seeded']))
   })
 
@@ -477,7 +479,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [command, done, act, act], {
+      parts(seen, [probe, command, done, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: () =>
@@ -492,13 +494,13 @@ describe('a given: line is run by the loop (#1698)', () => {
     const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
     expect(answer._tag).toBe('Read')
     expect(ran).toEqual(['echo hi @ /seeds/prHistory'])
-    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.01, 0.03, 0.01, 0.01])
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.01, 0.03, 0.01, 0.01])
     expect(stepsOf(answer)[0]!.status).toBe('passed')
   })
 
   it('writes seeds.log beside environment.log as it goes, with the whole output and the exit code', async () => {
     const seen = seenOf()
-    const answers = [command, done, act, act]
+    const answers = [probe, command, done, act, act]
     const machine = up(
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
@@ -532,7 +534,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false }, db: { port: 47812, tcp: true } },
       join(root, 'env'),
     )(
-      parts(seen, [done, act, act], {
+      parts(seen, [probe, done, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: () => Effect.die('never'),
@@ -551,7 +553,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       {},
       join(root, 'env'),
     )(
-      parts(seen, [command, command], {
+      parts(seen, [probe, command, command], {
         seedFiles: files,
         sandboxHere: Effect.fail({ message: 'bubblewrap is not installed' }),
         seedShell: () => {
@@ -572,7 +574,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [command, done, act, act], {
+      parts(seen, [probe, command, done, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: (ctx) => {
@@ -586,6 +588,26 @@ describe('a given: line is run by the loop (#1698)', () => {
     const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
     expect(answer).toMatchObject({ _tag: 'EnvironmentFailed' })
     expect((answer as { said: string }).said).toContain('seeds.log could not be written')
+  })
+
+  it('a seed model the runtime does not have ends the run before anything is started, and the probe is billed', async () => {
+    const seen = seenOf()
+    const unknown: ModelAnswer = { answer: null, costUsd: null, failure: 'crash: model claude-haiku-555-55 not found' }
+    const machine = up(
+      {},
+      join(root, 'env'),
+    )(parts(seen, [unknown], { seedFiles: files, sandboxHere: Effect.void, seedShell: () => Effect.die('never') }))
+    const answer = await run(seen, machine, {
+      useCases: seedUseCases(),
+      seeds: 'e2e/seeds',
+      seedModel: 'claude-haiku-555-55',
+    })
+    expect(answer).toMatchObject({ _tag: 'EnvironmentFailed' })
+    expect((answer as { said: string }).said).toContain('claude-haiku-555-55')
+    expect((answer as { said: string }).said).toContain('not found')
+    expect(seen.started).toEqual([])
+    expect(seen.asked).toBe(1)
+    expect(seen.spent).toHaveLength(1)
   })
 
   it('without verify.seeds in the request a given: is still broken, no seed declared', async () => {

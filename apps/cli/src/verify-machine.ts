@@ -188,6 +188,51 @@ export const makeVerifyMachine =
         yield* Effect.addFinalizer(() => Effect.sync(() => request.signal?.removeEventListener('abort', onAbort)))
         if (request.signal?.aborted) abort.abort()
 
+        // **A seed model is asked for before anything is started** (#1698): a recipe that names a model the runtime does
+        // not have, however well formed its id, ends the run here as an environment failure, and costs one tiny call
+        // and not an environment set up and a `given:` line begun. The call is billed as every other one is.
+        if (request.seeds !== undefined) {
+          const seedModel = request.seedModel ?? DEFAULT_SEED_MODEL
+          const probeId = `verify-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-probe`
+          const probeWhere = yield* prepare(probeId)
+          yield* Effect.addFinalizer(() =>
+            Effect.tryPromise({
+              try: () => rm(chatDir(probeId), { recursive: true, force: true }),
+              catch: (e) => e,
+            }).pipe(Effect.ignore),
+          )
+          const probeRuntime = createRuntime('claude-code', { tools: 'none' })
+          const t0 = Date.now()
+          const probed = yield* parts
+            .model({ runtime: probeRuntime, where: probeWhere }, { runtime: probeRuntime, where: probeWhere }, results)
+            .ask({
+              prompt: 'Answer with ok set to true.',
+              schema: {
+                type: 'object',
+                properties: { ok: { type: 'boolean' } },
+                required: ['ok'],
+              },
+              model: seedModel,
+              signal: abort.signal,
+              callId: `verify:${probeId}`,
+            })
+          const at = request.useCases[0]
+          yield* Effect.uninterruptible(
+            request.spent(at === undefined ? { useCase: '', line: 0 } : { useCase: at.name, line: at.line }, {
+              runtime: 'claude-code',
+              turns: 0,
+              durationMs: Math.round(Date.now() - t0),
+              usage: Array.isArray(probed.usage) ? (probed.usage as ActionSpent['usage']) : [],
+              costUsd: probed.costUsd,
+            }),
+          )
+          const why = unavailableOf(probed, undefined)
+          if (why !== null)
+            return environmentFailed(
+              `verify.seedModel "${seedModel}" is not available to the claude-code runtime: ${why}`,
+            )
+        }
+
         let died: EnvironmentFailed | null = null
         const browser = yield* parts.launchBrowser()
         const root = request.worktree

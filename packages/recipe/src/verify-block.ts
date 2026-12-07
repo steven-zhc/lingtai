@@ -25,11 +25,12 @@ export const DEFAULT_SEEDS = 'e2e/seeds'
 export const DEFAULT_SEED_MODEL = 'claude-haiku-5-5'
 
 /**
- * Whether the `claude-code` runtime, which runs a `given:` line, can be asked for this model: one of its aliases
+ * Whether `verify.seedModel` is *shaped* like a model the `claude-code` runtime is asked for: one of its aliases
  * (`haiku`, `sonnet`, `opus`, `fable`) or a full id, `claude-<family>-<version>` with an optional date and `[1m]`.
- * The families are the runtime's own; the version numbers are not listed, because nothing in this tree lists the ids
- * that exist and a table here would refuse a model the day it ships. A mistyped identifier (`claude-hiaku-5-5`,
- * `haiku-5-5`, `gpt-4o`) is refused when the recipe resolves, not on the first model call of a started environment.
+ * **This is syntax, not capability**: nothing in this tree lists the ids that exist, and a table here would refuse a
+ * model the day it ships, so a well-formed id that does not exist (`claude-haiku-555-55`) passes. It catches the typo
+ * that is not even shaped like one (`haiku-5-5`, `gpt-4o`) when the recipe resolves; whether the runtime has the model
+ * is asked of the runtime itself, by one small call before the environment is started (`verify-machine.ts`).
  */
 export const KNOWN_SEED_MODEL =
   /^(?:(?:haiku|sonnet|opus|fable)|claude-(?:haiku|sonnet|opus|fable)-\d+(?:-\d{1,2})?(?:-\d{8})?)(?:\[1m\])?$/
