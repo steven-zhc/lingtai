@@ -1,5 +1,5 @@
 /**
- * A two-step script against a static HTML file, in a real Chromium, with a fake model that picks the ref with
+ * A two-step cases against a static HTML file, in a real Chromium, with a fake model that picks the ref with
  * a regex over the snapshot. CI has no Claude credentials and this must not spend money. What it adds to the
  * unit half is that the adapter's `ariaSnapshot({ mode: 'ai' })` / `getByRef` calls match the installed Playwright.
  *
@@ -20,7 +20,7 @@ import { launchBrowser } from '../src/playwright.ts'
 const pw = await import('playwright')
 const chromiumInstalled = existsSync(pw.chromium.executablePath())
 
-const SCRIPT = `# a static page
+const CASES = `# a static page
 ## UC1: the page, then the next one
 - do: open /index.html
 - check: the heading = "Merged"
@@ -64,8 +64,8 @@ describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
   })
 
   it('passes, with a step per line, a screenshot per step and a trace per use case', async () => {
-    const parsed = parseCases(SCRIPT)
-    if (!parsed.ok) throw new Error('bad script')
+    const parsed = parseCases(CASES)
+    if (!parsed.ok) throw new Error('bad cases')
     const out = await mkdtemp(join(tmpdir(), 'verify-out-'))
     try {
       const summary = await Effect.runPromise(
@@ -107,8 +107,8 @@ describe.skipIf(!chromiumInstalled)('verify run against a static page', () => {
   }, 120_000)
 
   it('a wrong expectation is red, and does not stop the second check', async () => {
-    const parsed = parseCases(SCRIPT.replace('= "Merged"', '= "Closed"'))
-    if (!parsed.ok) throw new Error('bad script')
+    const parsed = parseCases(CASES.replace('= "Merged"', '= "Closed"'))
+    if (!parsed.ok) throw new Error('bad cases')
     const summary = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {

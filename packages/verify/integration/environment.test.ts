@@ -1,5 +1,5 @@
 /**
- * A tiny HTTP server as an environment: ready, a script run against it, a stop that leaves the port free and
+ * A tiny HTTP server as an environment: ready, cases run against it, a stop that leaves the port free and
  * the process group gone — including a backgrounded grandchild. No model is needed: `do: open /`.
  *
  * Run only this file: `pnpm vitest run --project integration packages/verify/integration/environment.test.ts`.
@@ -241,12 +241,12 @@ describe('an environment', () => {
   }, 60_000)
 
   it.skipIf(!chromiumInstalled)(
-    'runs a script against it',
+    'runs cases against it',
     async () => {
       const dir = await mkdtemp(join(tmpdir(), 'verify-env-'))
       try {
         const parsed = parseCases('# s\n## UC1: opens\n- do: open /\n')
-        if (!parsed.ok) throw new Error('script did not parse')
+        if (!parsed.ok) throw new Error('cases did not parse')
         const code = await Effect.runPromise(
           Effect.scoped(
             Effect.gen(function* () {
