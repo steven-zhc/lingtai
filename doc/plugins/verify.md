@@ -43,9 +43,7 @@ committed before the attempt are not, and a first-time flake there passes. A dif
 
 The conductor's host supplies the machine (`RunOnceOptions.verify`, `apps/cli/src/verify-machine.ts`) and the
 action's reads (the cases, the ticket's `lingtai:brief` label, the diff and the backlog); a host that supplies none
-refuses a declared `verify:` by name.
-
-**It never throws and never says `did-not-finish`.** A failure that is not a judged red — the environment would not
+refuses a declared `verify:` by name. **It never throws and never says `did-not-finish`.** A failure that is not a judged red — the environment would not
 start, a restart failed, Chromium is missing, the cases could not be read, a model did not
 answer — is an *environment failure*: `EnvironmentFailed`, the pass waits for a person, and no round is bought. An
 abort ends the action without a verdict, and the pass redoes it.
