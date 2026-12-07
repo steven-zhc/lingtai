@@ -205,6 +205,24 @@ describe('ports, ready, open and the placeholders (#1695)', () => {
     }
     expect(RecordedVerifyBlock.safeParse({ seedModel: 'claude-haiku-5-5' }).success).toBe(true)
   })
+  it('refuses a seedModel the claude-code runtime does not know, at resolve, naming it', async () => {
+    for (const bad of ['claude-hiaku-5-5', 'haiku-5-5', 'gpt-4o', 'claude-haiku', 'claude-haiku-5-5x']) {
+      expect(VerifyBlock.safeParse({ seedModel: bad }).success, bad).toBe(false)
+    }
+    const said = await refusal(withVerify('  seedModel: claude-hiaku-5-5\n'))
+    expect(said).toContain('verify.seedModel')
+    expect(said).toContain('claude-hiaku-5-5')
+    for (const good of [
+      'claude-haiku-5-5',
+      'claude-sonnet-5-5',
+      'claude-opus-5',
+      'claude-haiku-4-5-20251001',
+      'haiku',
+      'sonnet[1m]',
+    ]) {
+      expect(VerifyBlock.safeParse({ seedModel: good }).success, good).toBe(true)
+    }
+  })
   it('refuses seed: in an environment by name, pointing at verify.seeds and SEED.md', async () => {
     const said = await refusal(
       withVerify(environments().replace('      run: ai', '      run: ai\n      seed: e2e/env/seed/index.ts')),

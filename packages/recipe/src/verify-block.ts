@@ -24,6 +24,16 @@ export const DEFAULT_SEEDS = 'e2e/seeds'
 /** The model that runs a `given:` line unless the recipe's `verify.seedModel` names another (0132 §12). */
 export const DEFAULT_SEED_MODEL = 'claude-haiku-5-5'
 
+/**
+ * Whether the `claude-code` runtime, which runs a `given:` line, can be asked for this model: one of its aliases
+ * (`haiku`, `sonnet`, `opus`, `fable`) or a full id, `claude-<family>-<version>` with an optional date and `[1m]`.
+ * The families are the runtime's own; the version numbers are not listed, because nothing in this tree lists the ids
+ * that exist and a table here would refuse a model the day it ships. A mistyped identifier (`claude-hiaku-5-5`,
+ * `haiku-5-5`, `gpt-4o`) is refused when the recipe resolves, not on the first model call of a started environment.
+ */
+export const KNOWN_SEED_MODEL =
+  /^(?:(?:haiku|sonnet|opus|fable)|claude-(?:haiku|sonnet|opus|fable)-\d+(?:-\d{1,2})?(?:-\d{8})?)(?:\[1m\])?$/
+
 /** A variable of Lingtai's own named inside a value: `$LINGTAI_X` or `${LINGTAI_X}`. */
 const namesOneOfOurs = (value: string): string | null => {
   const m = new RegExp(`\\$\\{?(${PREFIX}[A-Za-z0-9_]*)`).exec(value)
@@ -138,6 +148,13 @@ const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =
       environments: z.record(z.string(), environment).optional(),
     })
     .superRefine((block, ctx) => {
+      if (block.seedModel !== undefined && !KNOWN_SEED_MODEL.test(block.seedModel)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['seedModel'],
+          message: `seedModel: "${block.seedModel}" is not a model the claude-code runtime knows — a full id is claude-<haiku|sonnet|opus|fable>-<version> (claude-haiku-5-5), or an alias (haiku)`,
+        })
+      }
       if (block.cases !== undefined) {
         const why = whyThePathEscapes(block.cases)
         if (why !== null) {
