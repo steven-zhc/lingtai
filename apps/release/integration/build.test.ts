@@ -253,10 +253,21 @@ describe(`install.sh over the binary${seaIncapable ? ` (skipped: ${seaSkipReason
       expect(existsSync(join(user, '.lingtai', 'versions', version, 'prompts', 'ticket.md'))).toBe(true)
       expect(existsSync(join(user, '.lingtai', 'versions', version, 'board', 'prompts', 'ticket.md'))).toBe(true)
       // From the installed directory, with no node_modules above it, loading Playwright works (#1719).
-      const doctor = spawnSync(shim, ['doctor'], { env, cwd: work, encoding: 'utf8' })
-      const chromiumRow = `${doctor.stdout}${doctor.stderr}`.split('\n').find((l) => l.includes('chromium for verify'))
-      expect(chromiumRow, `${doctor.stdout}${doctor.stderr}`).toBeDefined()
-      expect(chromiumRow).not.toContain('Playwright is not in this build')
+      // `verify run` loads Playwright and then checks for Chromium, and says so on stderr either way. Chromium is
+      // pointed at an empty directory, so a loaded Playwright is what ends in the Chromium refusal, and a missing
+      // one ends in the Playwright refusal. `doctor` cannot say: a fresh HOME skips its chromium row.
+      const cases = join(work, 'cases.md')
+      writeFileSync(cases, '# a page\n## UC1: the page\n- do: open /\n- check: the heading = "x"\n')
+      const empty = join(work, 'no-browsers')
+      mkdirSync(empty, { recursive: true })
+      const verify = spawnSync(shim, ['verify', 'run', cases, '--base', 'http://127.0.0.1:9'], {
+        env: { ...env, PLAYWRIGHT_BROWSERS_PATH: empty },
+        cwd: work,
+        encoding: 'utf8',
+      })
+      const said = `${verify.stdout}${verify.stderr}`
+      expect(said).not.toContain('needs Playwright')
+      expect(said, said).toContain('Chromium is not installed')
       install(newer)
       expect(says()).toContain(`lingtai ${newer} `)
 

@@ -10,7 +10,7 @@
  *     apps/cli/assets/skills/write-seed/  the skill `verify seed new` briefs its agent with (#1705)
  *     packages/hook/  the native hook required before a pass
  *     node_modules/playwright-core/  what `lingtai verify` loads, at the version packages/verify pins (#1719)
-     vendor/         srt's apply-seccomp (Linux) and proxy-agent jar, pinned by hash (#1154)
+ *     vendor/         srt's apply-seccomp (Linux) and proxy-agent jar, pinned by hash (#1154)
  *
  * 0010 still governs development — the source runs unbuilt, and nothing here
  * changes how a checkout runs. This is for shipping, as `packages/hook`'s Bun
