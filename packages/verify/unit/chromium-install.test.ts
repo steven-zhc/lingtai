@@ -1,11 +1,15 @@
+import { createRequire } from 'node:module'
+
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
   type ChromiumInstaller,
   ChromiumMissing,
+  type CoreBundle,
   browsersPath,
   ensureChromium,
+  launchFailure,
   makeLoadPlaywright,
 } from '../src/playwright.ts'
 
@@ -71,5 +75,34 @@ describe('the browsers path', () => {
       }),
     )
     expect(seen).toBe('/h/browsers')
+  })
+})
+
+describe("Playwright's installer, as the adapter reads it", () => {
+  it('has the registry namespace shape the adapter calls (pinned to playwright-core 1.65.2)', () => {
+    const c = createRequire(import.meta.url)('playwright-core/lib/coreBundle') as CoreBundle
+    expect(typeof c.registry.registry.resolveBrowsers).toBe('function')
+    expect(typeof c.registry.registry.install).toBe('function')
+    expect(typeof c.registry.registry.findExecutable).toBe('function')
+    expect(typeof c.registry.browserDirectoryToMarkerFilePath).toBe('function')
+    const found = c.registry.registry.resolveBrowsers(['chromium'], {})
+    expect(found.length).toBeGreaterThan(0)
+    expect(found.every((e) => typeof e.directory === 'string')).toBe(true)
+  })
+})
+
+describe('a launch that fails', () => {
+  it('keeps the whole dependency error and names install-deps', () => {
+    const e = launchFailure(
+      new Error(
+        'browserType.launch: \nHost system is missing dependencies to run browsers.\nFull list of missing libraries:\n    libnss3.so\n',
+      ),
+    )
+    expect(e).toBeInstanceOf(ChromiumMissing)
+    expect(e.message).toContain('libnss3.so')
+    expect(e.message).toContain('sudo npx playwright install-deps chromium')
+  })
+  it('names verify install otherwise', () => {
+    expect(launchFailure(new Error('boom')).message).toContain('lingtai verify install')
   })
 })

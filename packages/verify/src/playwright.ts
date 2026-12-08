@@ -140,14 +140,18 @@ export type ChromiumInstaller = {
   readonly where: Effect.Effect<ChromiumWhere>
 }
 
-type CoreBundle = {
+// `coreBundle.registry` is the registry module's namespace (coreBundle.js `registry: () => registry_exports`): the
+// `Registry` instance is `.registry.registry`, beside `registryDirectory` and `browserDirectoryToMarkerFilePath`.
+export type CoreBundle = {
   registry: {
-    resolveBrowsers(names: string[], options: object): { directory?: string }[]
-    install(executables: unknown, options: { gc: boolean }): Promise<void>
-    findExecutable(name: string): { revision?: string } | undefined
+    registry: {
+      resolveBrowsers(names: string[], options: object): { directory?: string }[]
+      install(executables: unknown, options: { gc: boolean }): Promise<void>
+      findExecutable(name: string): { revision?: string } | undefined
+    }
+    registryDirectory: string
+    browserDirectoryToMarkerFilePath(dir: string): string
   }
-  registryDirectory: string
-  browserDirectoryToMarkerFilePath(dir: string): string
 }
 
 /**
@@ -162,13 +166,18 @@ export const realInstaller: ChromiumInstaller = (() => {
     catch: (e) => new Error(`Playwright's installer is missing: ${e instanceof Error ? e.message : String(e)}`),
   })
   const dirs = (c: CoreBundle) =>
-    c.registry.resolveBrowsers(['chromium'], {}).flatMap((e) => (e.directory === undefined ? [] : [e.directory]))
+    c.registry.registry
+      .resolveBrowsers(['chromium'], {})
+      .flatMap((e) => (e.directory === undefined ? [] : [e.directory]))
   return {
     installed: Effect.gen(function* () {
       const c = yield* core
       const found = yield* Effect.try({ try: () => dirs(c), catch: (e) => e })
       return yield* Effect.forEach(found, (d) =>
-        Effect.tryPromise({ try: () => access(c.browserDirectoryToMarkerFilePath(d)), catch: () => false }).pipe(
+        Effect.tryPromise({
+          try: () => access(c.registry.browserDirectoryToMarkerFilePath(d)),
+          catch: () => false,
+        }).pipe(
           Effect.map(() => true),
           Effect.orElseSucceed(() => false),
         ),
@@ -179,7 +188,7 @@ export const realInstaller: ChromiumInstaller = (() => {
       // A failed download sets `process.exitCode = 1` in this process; put it back.
       const before = process.exitCode
       yield* Effect.tryPromise({
-        try: () => c.registry.install(c.registry.resolveBrowsers(['chromium'], {}), { gc: false }),
+        try: () => c.registry.registry.install(c.registry.registry.resolveBrowsers(['chromium'], {}), { gc: false }),
         catch: (e) => (e instanceof Error ? e : new Error(String(e))),
       }).pipe(Effect.ensuring(Effect.sync(() => void (process.exitCode = before))))
     }),
@@ -188,9 +197,9 @@ export const realInstaller: ChromiumInstaller = (() => {
       revision: (() => {
         try {
           return (
-            (createRequire(import.meta.url)('playwright-core/lib/coreBundle') as CoreBundle).registry.findExecutable(
-              'chromium',
-            )?.revision ?? 'unknown'
+            (
+              createRequire(import.meta.url)('playwright-core/lib/coreBundle') as CoreBundle
+            ).registry.registry.findExecutable('chromium')?.revision ?? 'unknown'
           )
         } catch {
           return 'unknown'
@@ -206,7 +215,7 @@ export const chromiumInstalled = (_pwModule?: Pw): Effect.Effect<boolean> => rea
 
 export const chromiumRefusal = `Chromium is not installed. Run: ${INSTALL}`
 
-const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] ?? ''
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e)).trim()
 
 // In-process single flight, keyed by installer: a second caller waits for the first, then re-reads `installed`.
 const flights = new WeakMap<ChromiumInstaller, Semaphore.Semaphore>()
@@ -230,7 +239,7 @@ export const ensureChromium = (
       )
       yield* installer.install.pipe(
         Effect.mapError(
-          (e) => new ChromiumMissing(`Chromium could not be downloaded: ${firstLine(e)}. Run: ${INSTALL}`),
+          (e) => new ChromiumMissing(`Chromium could not be downloaded: ${messageOf(e)}. Run: ${INSTALL}`),
         ),
       )
       if (!(yield* installer.installed))
@@ -243,11 +252,12 @@ export const ensureChromium = (
   )
 }
 
-const launchFailure = (e: unknown): ChromiumMissing => {
-  const m = firstLine(e)
-  const libs = /error while loading shared libraries/.test(e instanceof Error ? e.message : String(e))
+export const launchFailure = (e: unknown): ChromiumMissing => {
+  // The whole message: Playwright's dependency error names the missing libraries and packages on later lines.
+  const m = messageOf(e)
+  const libs = /error while loading shared libraries|missing dependencies/i.test(m)
   return new ChromiumMissing(
-    `Chromium did not start: ${m}.${libs ? ' A system library is missing; run: sudo npx playwright install-deps chromium' : ` ${INSTALL}`}`,
+    `Chromium did not start: ${m}\n${libs ? 'A system library is missing; run: sudo npx playwright install-deps chromium' : INSTALL}`,
   )
 }
 
