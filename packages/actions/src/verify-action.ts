@@ -83,6 +83,8 @@ export interface VerifyRunSpec {
    * ends is lost to a daemon that is killed in a later call.
    */
   readonly spent: (at: { useCase: string; line: number }, spent: ActionSpent) => Effect.Effect<void>
+  /** One line for the action's run log, said as it happens (a Chromium download, #1720). Absent where nothing logs. */
+  readonly note?: (line: string) => void
   readonly signal?: AbortSignal
 }
 
@@ -290,6 +292,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             attempt,
             round: context.round ?? 0,
             spent,
+            ...(context.log === undefined ? {} : { note: (line: string) => context.log?.note('verify', line) }),
             ...(context.signal === undefined ? {} : { signal: context.signal }),
           })
 

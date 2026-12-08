@@ -44,6 +44,8 @@ jobs:
   integration:
     name: integration (${{ matrix.store }})
     runs-on: ubuntu-24.04
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -77,6 +79,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # `packages/verify/integration/static-page.test.ts` drives a real Chromium. `--with-deps` brings the
       # system libraries it needs on the Ubuntu runner; without them the browser does not launch.
+      # One directory for the install and the tests: PLAYWRIGHT_BROWSERS_PATH is set on the job (#1720).
       - run: pnpm exec playwright install --with-deps chromium
       # The sandbox acceptance file (`packages/sandbox/integration/acceptance.test.ts`) runs the real srt, which
       # failed 13 tests with `ripgrep (rg) not found` before this step (#1334). The packages are the ones

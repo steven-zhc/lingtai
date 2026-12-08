@@ -10,17 +10,30 @@
  * A dynamic `import()` and not a static one, since a static import is evaluated
  * before a line of this file runs; esbuild keeps it lazy in the CJS bundle.
  */
+import { createRequire } from 'node:module'
+import { isSea } from 'node:sea'
+
 import { Effect } from 'effect'
 
 import { finishEffect } from './ending.ts'
 import { helpCommand, retiredCommand, unknownCommand } from './help.ts'
 import { routeOf, versionFlagAsCommand } from './migrated.ts'
+import { isPlaywrightDownloadChild } from './playwright-child.ts'
 
 const argv = versionFlagAsCommand(process.argv.slice(2))
 
-const route = routeOf(argv)
+// Playwright's download child is this same binary inside a SEA: run its script and nothing else (#1720).
+const downloadChild = isPlaywrightDownloadChild(isSea(), process.send !== undefined, argv)
+if (downloadChild) {
+  const script = argv[0] as string
+  createRequire(script)(script)
+}
+
+const route = downloadChild ? 'child' : routeOf(argv)
 
 switch (route) {
+  case 'child':
+    break
   case 'effect': {
     void import('./cli.ts')
       .then(({ cli, closeStores }) =>

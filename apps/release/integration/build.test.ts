@@ -261,13 +261,17 @@ describe(`install.sh over the binary${seaIncapable ? ` (skipped: ${seaSkipReason
       const empty = join(work, 'no-browsers')
       mkdirSync(empty, { recursive: true })
       const verify = spawnSync(shim, ['verify', 'run', cases, '--base', 'http://127.0.0.1:9'], {
-        env: { ...env, PLAYWRIGHT_BROWSERS_PATH: empty },
+        env: { ...env, PLAYWRIGHT_BROWSERS_PATH: empty, PLAYWRIGHT_DOWNLOAD_HOST: 'http://127.0.0.1:9' },
         cwd: work,
         encoding: 'utf8',
       })
       const said = `${verify.stdout}${verify.stderr}`
       expect(said).not.toContain('needs Playwright')
-      expect(said, said).toContain('Chromium is not installed')
+      // Chromium is missing, so verify tries the download (refused at once by the dead host) and names the command.
+      // Playwright's download child is the binary itself in a SEA: had it started Lingtai's CLI, the output would be
+      // the unknown-command refusal instead (#1720).
+      expect(said, said).toContain('lingtai verify install')
+      expect(said, said).not.toContain('unknown command')
       install(newer)
       expect(says()).toContain(`lingtai ${newer} `)
 

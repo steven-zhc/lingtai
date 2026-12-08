@@ -8,7 +8,8 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { Effect } from 'effect'
+import { stateDir } from '@lingtai/env'
+import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
 import { type Browser, type Page, PageError } from './ports.ts'
@@ -85,44 +86,194 @@ function adapt(page: PwPage): Page {
 }
 
 /**
+ * Where Chromium lives: a `PLAYWRIGHT_BROWSERS_PATH` the person already exported wins, else `<LINGTAI_HOME>/browsers`.
+ * One directory for a checkout and an installed binary alike.
+ */
+export const browsersPath = (env: NodeJS.ProcessEnv): { path: string; exported: boolean } => {
+  const set = env['PLAYWRIGHT_BROWSERS_PATH']
+  return set !== undefined && set !== ''
+    ? { path: set, exported: true }
+    : { path: join(stateDir(env), 'browsers'), exported: false }
+}
+
+/**
  * Playwright itself, or the refusal for a tree without it. Resolved from the running file, not a bare `import()`:
  * inside a SEA only built-ins resolve, and the bundle's banner makes `import.meta.url` the binary's own path, so
  * the lookup finds `node_modules/playwright-core` beside it (and the checkout's, from source).
+ *
+ * `PLAYWRIGHT_BROWSERS_PATH` is set *before* the first `require`: Playwright fixes its registry directory when the
+ * module is evaluated, so a later assignment would change nothing for the rest of the process. It stays set, so a
+ * child Lingtai starts reads the same directory.
  */
-export const loadPlaywright: Effect.Effect<Pw, PlaywrightMissing> = Effect.try({
-  try: () => createRequire(import.meta.url)('playwright-core') as Pw,
-  catch: () =>
-    new PlaywrightMissing(
-      '`lingtai verify` needs Playwright: this installation is missing node_modules/playwright-core; reinstall with lingtai upgrade',
-    ),
-})
+export const makeLoadPlaywright = (
+  env: NodeJS.ProcessEnv,
+  req: (id: string) => unknown,
+): Effect.Effect<Pw, PlaywrightMissing> =>
+  Effect.try({
+    try: () => {
+      const where = browsersPath(env)
+      exportedByPerson = where.exported
+      env['PLAYWRIGHT_BROWSERS_PATH'] = where.path
+      return req('playwright-core') as Pw
+    },
+    catch: () =>
+      new PlaywrightMissing(
+        '`lingtai verify` needs Playwright: this installation is missing node_modules/playwright-core; reinstall with lingtai upgrade',
+      ),
+  })
 
-const INSTALL = 'pnpm exec playwright install chromium'
+export const loadPlaywright: Effect.Effect<Pw, PlaywrightMissing> = Effect.suspend(() =>
+  makeLoadPlaywright(process.env, createRequire(import.meta.url)),
+)
 
-/** Whether Chromium is installed, without launching it. Nothing downloads it unasked. */
-export const chromiumInstalled = (pwModule: Pw): Effect.Effect<boolean> =>
-  Effect.tryPromise({ try: () => access(pwModule.chromium.executablePath()), catch: () => false }).pipe(
-    Effect.map(() => true),
-    Effect.orElseSucceed(() => false),
-  )
+let exportedByPerson = false
+const INSTALL = 'lingtai verify install'
+
+/** What the installer reports about where Chromium goes. */
+export type ChromiumWhere = { path: string; revision: string; exported: boolean }
+
+/** The seam a fake replaces in unit tests: no unit test downloads. */
+export type ChromiumInstaller = {
+  /** Every resolved executable's `INSTALLATION_COMPLETE` marker exists. */
+  readonly installed: Effect.Effect<boolean>
+  readonly install: Effect.Effect<void, Error>
+  readonly where: Effect.Effect<ChromiumWhere>
+}
+
+// `coreBundle.registry` is the registry module's namespace (coreBundle.js `registry: () => registry_exports`): the
+// `Registry` instance is `.registry.registry`, beside `registryDirectory` and `browserDirectoryToMarkerFilePath`.
+export type CoreBundle = {
+  registry: {
+    registry: {
+      resolveBrowsers(names: string[], options: object): { directory?: string }[]
+      install(executables: unknown, options: { gc: boolean }): Promise<void>
+      findExecutable(name: string): { revision?: string } | undefined
+    }
+    registryDirectory: string
+    browserDirectoryToMarkerFilePath(dir: string): string
+  }
+}
+
+/**
+ * Playwright's own installer, through its exported `lib/coreBundle`, pinned to `playwright-core`'s version: a bump
+ * has to check this still exists. `registry.install` takes `<registryDirectory>/__dirlock` before it touches
+ * anything (coreBundle.js, "Retry 20 times during 10 minutes"), so across processes that lock is the whole story;
+ * Lingtai adds no lock file of its own. `gc: false` leaves old revisions alone.
+ */
+export const realInstaller: ChromiumInstaller = (() => {
+  const core = Effect.try({
+    try: () => createRequire(import.meta.url)('playwright-core/lib/coreBundle') as CoreBundle,
+    catch: (e) => new Error(`Playwright's installer is missing: ${e instanceof Error ? e.message : String(e)}`),
+  })
+  const dirs = (c: CoreBundle) =>
+    c.registry.registry
+      .resolveBrowsers(['chromium'], {})
+      .flatMap((e) => (e.directory === undefined ? [] : [e.directory]))
+  return {
+    installed: Effect.gen(function* () {
+      const c = yield* core
+      const found = yield* Effect.try({ try: () => dirs(c), catch: (e) => e })
+      return yield* Effect.forEach(found, (d) =>
+        Effect.tryPromise({
+          try: () => access(c.registry.browserDirectoryToMarkerFilePath(d)),
+          catch: () => false,
+        }).pipe(
+          Effect.map(() => true),
+          Effect.orElseSucceed(() => false),
+        ),
+      ).pipe(Effect.map((all) => all.length > 0 && all.every(Boolean)))
+    }).pipe(Effect.orElseSucceed(() => false)),
+    install: Effect.gen(function* () {
+      const c = yield* core
+      // A failed download sets `process.exitCode = 1` in this process; put it back.
+      const before = process.exitCode
+      yield* Effect.tryPromise({
+        try: () => c.registry.registry.install(c.registry.registry.resolveBrowsers(['chromium'], {}), { gc: false }),
+        catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+      }).pipe(Effect.ensuring(Effect.sync(() => void (process.exitCode = before))))
+    }),
+    where: Effect.sync(() => ({
+      path: process.env['PLAYWRIGHT_BROWSERS_PATH'] ?? '',
+      revision: (() => {
+        try {
+          return (
+            (
+              createRequire(import.meta.url)('playwright-core/lib/coreBundle') as CoreBundle
+            ).registry.registry.findExecutable('chromium')?.revision ?? 'unknown'
+          )
+        } catch {
+          return 'unknown'
+        }
+      })(),
+      exported: exportedByPerson,
+    })),
+  }
+})()
+
+/** Whether Chromium is installed, without launching it. Doctor never downloads. */
+export const chromiumInstalled = (_pwModule?: Pw): Effect.Effect<boolean> => realInstaller.installed
 
 export const chromiumRefusal = `Chromium is not installed. Run: ${INSTALL}`
 
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e)).trim()
+
+// In-process single flight, keyed by installer: a second caller waits for the first, then re-reads `installed`.
+const flights = new WeakMap<ChromiumInstaller, Semaphore.Semaphore>()
+
+/** Install Chromium unless it is there; concurrent callers in one process install once. */
+export const ensureChromium = (
+  installer: ChromiumInstaller,
+  say: (line: string) => void = () => {},
+): Effect.Effect<boolean, ChromiumMissing> => {
+  let flight = flights.get(installer)
+  if (flight === undefined) {
+    flight = Semaphore.makeUnsafe(1)
+    flights.set(installer, flight)
+  }
+  return flight.withPermits(1)(
+    Effect.gen(function* () {
+      if (yield* installer.installed) return false
+      const where = yield* installer.where
+      say(
+        `Chromium is not installed; downloading it to ${where.path}${where.exported ? ' (from PLAYWRIGHT_BROWSERS_PATH)' : ''} (about 150 MB)…`,
+      )
+      yield* installer.install.pipe(
+        Effect.mapError(
+          (e) => new ChromiumMissing(`Chromium could not be downloaded: ${messageOf(e)}. Run: ${INSTALL}`),
+        ),
+      )
+      if (!(yield* installer.installed))
+        return yield* Effect.fail(
+          new ChromiumMissing(`Chromium is still incomplete after the download. Run: ${INSTALL}`),
+        )
+      say(`Chromium ${where.revision} is installed in ${where.path}.`)
+      return true
+    }),
+  )
+}
+
+export const launchFailure = (e: unknown): ChromiumMissing => {
+  // The whole message: Playwright's dependency error names the missing libraries and packages on later lines.
+  const m = messageOf(e)
+  const libs = /error while loading shared libraries|missing dependencies/i.test(m)
+  return new ChromiumMissing(
+    `Chromium did not start: ${m}\n${libs ? 'A system library is missing; run: sudo npx playwright install-deps chromium' : INSTALL}`,
+  )
+}
+
 /** A scoped browser: one Chromium for the run, one context (and trace) per use case. */
-export function launchBrowser(): Effect.Effect<
-  Browser,
-  PlaywrightMissing | ChromiumMissing,
-  import('effect').Scope.Scope
-> {
+export function launchBrowser(
+  installer: ChromiumInstaller = realInstaller,
+  say: (line: string) => void = (line) => void process.stderr.write(`${line}\n`),
+): Effect.Effect<Browser, PlaywrightMissing | ChromiumMissing, import('effect').Scope.Scope> {
   return Effect.gen(function* () {
     const mod = yield* loadPlaywright
-    if (!(yield* chromiumInstalled(mod))) return yield* Effect.fail(new ChromiumMissing(chromiumRefusal))
+    yield* ensureChromium(installer, say)
     // `handleSIGINT: false`: Playwright's default kills the browser on Ctrl+C before a trace can be saved.
     let current: PwBrowser | null = null
     const launch = Effect.tryPromise({
       try: () => mod.chromium.launch({ handleSIGINT: false }),
-      catch: (e) =>
-        new ChromiumMissing(`Chromium did not start: ${e instanceof Error ? e.message : String(e)}. ${INSTALL}`),
+      catch: launchFailure,
     })
     // Every Chromium this run starts, a replacement after a crash included, is closed with the scope.
     const launched: PwBrowser[] = []
