@@ -1,18 +1,19 @@
 /**
- * The Playwright adapter. `playwright` is a lazy `import()` inside an Effect, so nothing here loads it
- * until a run starts, and the release bundle leaves it external (`apps/release/src/build.ts`).
+ * The Playwright adapter. `playwright-core` is loaded lazily inside an Effect, so nothing here loads it
+ * until a run starts, and the release bundle leaves it external and ships it beside the CLI (`apps/release/src/build.ts`).
  * Readiness and the `_rsc` wait are copied from 022's runner.
  */
 import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { Effect } from 'effect'
-import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright'
+import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
 import { type Browser, type Page, PageError } from './ports.ts'
 
-type Pw = typeof import('playwright')
+type Pw = typeof import('playwright-core')
 
 export class PlaywrightMissing extends Error {}
 export class ChromiumMissing extends Error {}
@@ -83,12 +84,16 @@ function adapt(page: PwPage): Page {
   }
 }
 
-/** Playwright itself, or the refusal a build without it gives. */
-export const loadPlaywright: Effect.Effect<Pw, PlaywrightMissing> = Effect.tryPromise({
-  try: () => import('playwright'),
+/**
+ * Playwright itself, or the refusal for a tree without it. Resolved from the running file, not a bare `import()`:
+ * inside a SEA only built-ins resolve, and the bundle's banner makes `import.meta.url` the binary's own path, so
+ * the lookup finds `node_modules/playwright-core` beside it (and the checkout's, from source).
+ */
+export const loadPlaywright: Effect.Effect<Pw, PlaywrightMissing> = Effect.try({
+  try: () => createRequire(import.meta.url)('playwright-core') as Pw,
   catch: () =>
     new PlaywrightMissing(
-      '`lingtai verify` needs Playwright, which this build does not carry. Run it from a checkout: pnpm exec lingtai verify run …',
+      '`lingtai verify` needs Playwright: this installation is missing node_modules/playwright-core; reinstall with lingtai upgrade',
     ),
 })
 

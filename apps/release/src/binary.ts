@@ -7,6 +7,7 @@
  *     board/          unchanged — pure JavaScript, the same on every platform; holds its own prompts/ticket.md
  *     packages/hook/  the compiled hook for this platform
  *     prompts/        the ticket template
+ *     node_modules/   playwright-core, which `lingtai verify` loads from beside the binary (#1719)
  *     apps/           the skill `verify seed new` briefs its agent with (#1705), where `repoRoot()` finds it
  *
  * So `dist/` minus `lingtai.cjs` and `package.json` is what an installer unpacks

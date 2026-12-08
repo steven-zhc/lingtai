@@ -85,6 +85,7 @@ describe('pnpm build', () => {
       'apps',
       'board',
       'lingtai.cjs',
+      'node_modules',
       'package.json',
       'packages',
       'prompts',
@@ -210,7 +211,9 @@ describe(`install.sh over the binary${seaIncapable ? ` (skipped: ${seaSkipReason
         tar(
           join(dir, `lingtai-${platform}.tar.gz`),
           lingtaiDir,
-          ...(existsSync(join(lingtaiDir, 'packages')) ? ['lingtai', 'packages', 'prompts'] : ['lingtai']),
+          ...(existsSync(join(lingtaiDir, 'packages'))
+            ? ['lingtai', 'node_modules', 'packages', 'prompts']
+            : ['lingtai']),
         )
         tar(join(dir, 'board.tar.gz'), first, 'board')
         const sum = (name: string) =>
@@ -249,6 +252,11 @@ describe(`install.sh over the binary${seaIncapable ? ` (skipped: ${seaSkipReason
       )
       expect(existsSync(join(user, '.lingtai', 'versions', version, 'prompts', 'ticket.md'))).toBe(true)
       expect(existsSync(join(user, '.lingtai', 'versions', version, 'board', 'prompts', 'ticket.md'))).toBe(true)
+      // From the installed directory, with no node_modules above it, loading Playwright works (#1719).
+      const doctor = spawnSync(shim, ['doctor'], { env, cwd: work, encoding: 'utf8' })
+      const chromiumRow = `${doctor.stdout}${doctor.stderr}`.split('\n').find((l) => l.includes('chromium for verify'))
+      expect(chromiumRow, `${doctor.stdout}${doctor.stderr}`).toBeDefined()
+      expect(chromiumRow).not.toContain('Playwright is not in this build')
       install(newer)
       expect(says()).toContain(`lingtai ${newer} `)
 
