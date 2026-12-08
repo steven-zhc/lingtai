@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type Model, exitCodeOf, fsResultWriter, parseCases, prepareResultsDir, runCases } from '../src/index.ts'
 import { launchBrowser } from '../src/playwright.ts'
 
-const pw = await import('playwright')
+const pw = await import('playwright-core')
 const chromiumInstalled = existsSync(pw.chromium.executablePath())
 
 const CASES = `# a static page

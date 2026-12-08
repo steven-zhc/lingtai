@@ -26,7 +26,7 @@ import {
 } from '../src/index.ts'
 import { launchBrowser } from '../src/playwright.ts'
 
-const pw = await import('playwright')
+const pw = await import('playwright-core')
 const chromiumInstalled = existsSync(pw.chromium.executablePath())
 
 const SERVER = `node -e "require('http').createServer((q,r)=>r.end('<h1>up</h1>')).listen(process.env.PORT,'127.0.0.1')"`
