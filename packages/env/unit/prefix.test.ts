@@ -51,6 +51,8 @@ const NOT_OURS: Record<string, string> = {
     "Next's, set by `lingtai board` around the import of server.js so Next installs no signal handler (#726)",
   NEXT_RUNTIME: "Next's, read by the board's `register()` to run only in the node runtime (#775)",
   VITEST: 'set by the test runner, not by Lingtai',
+  PLAYWRIGHT_BROWSERS_PATH:
+    "Playwright's, which fixes its browser directory from it; Lingtai defaults it to <LINGTAI_HOME>/browsers and honours one a person exported (#1720)",
   CODEX_HOME: "the Codex CLI's, read to share its login directory with a triage checkout",
 }
 

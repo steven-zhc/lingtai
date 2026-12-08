@@ -24,10 +24,10 @@ import {
   prepareResultsDir,
   runCases,
 } from '../src/index.ts'
-import { launchBrowser } from '../src/playwright.ts'
+import { launchBrowser, loadPlaywright, chromiumInstalled as isInstalled } from '../src/playwright.ts'
 
-const pw = await import('playwright-core')
-const chromiumInstalled = existsSync(pw.chromium.executablePath())
+// Through the one door, so PLAYWRIGHT_BROWSERS_PATH is set before Playwright's registry is fixed (#1720).
+const chromiumInstalled = await Effect.runPromise(loadPlaywright.pipe(Effect.flatMap(isInstalled)))
 
 const SERVER = `node -e "require('http').createServer((q,r)=>r.end('<h1>up</h1>')).listen(process.env.PORT,'127.0.0.1')"`
 

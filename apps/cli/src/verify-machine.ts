@@ -246,9 +246,10 @@ export const makeVerifyMachine =
         }
 
         let died: EnvironmentFailed | null = null
-        const browser = yield* parts.launchBrowser()
-        const root = request.worktree
         const envLog: string[] = []
+        // A download of Chromium happens here, inside the action's timeout; its two lines go to environment.log.
+        const browser = yield* parts.launchBrowser(undefined, (line) => void envLog.push(line))
+        const root = request.worktree
         yield* Effect.addFinalizer(() =>
           Effect.tryPromise({
             try: () => writeFile(join(dir, 'environment.log'), `${envLog.join('\n')}\n`),

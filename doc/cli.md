@@ -373,6 +373,13 @@ Run acceptance cases in Chromium and write Allure results.
 Reads only.
 
 ```text
+lingtai verify install
+  Downloads Chromium into <LINGTAI_HOME>/browsers (about 150 MB) with
+  Playwright's own installer, unless it is already there, and prints where
+  it is and its revision. verify run, verify seed and the daemon download
+  it themselves the first time they need it; this does it ahead of time.
+  A PLAYWRIGHT_BROWSERS_PATH you exported is used instead, and said so.
+  Exits 0 when installed, 2 when the download fails.
 lingtai verify init [--name <env>] [--project <p>]
   Has an agent that can read the repository and nothing else draft
   verify.environments.<env> (default web), starts the draft until every
