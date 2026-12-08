@@ -121,10 +121,11 @@ supplies it as **seeds** (§12).
      each `given:` and writing the sentence that says what that case needs; a
      case that needs no prior state has no `given:`. Lingtai parses the answer
      and commits it alone at `verify.cases` as
-     `test(acceptance): the cases for #<n>`. **It runs in parallel with the other
-     agents declared at `design`:** neither writes in the worktree or commits, so
-     Lingtai commits their answers afterwards in declaration order. If one fails,
-     `design` fails and is redone whole, every agent in it again (0108 §12).
+     `test(acceptance): the cases for #<n>`. **It runs after the agents declared
+     before it at `design`, one action at a time in declaration order:** two
+     actions appending to one attempt's stream at once lost the race on every
+     attempt (#1719, #1722), so the actions never overlap. If one fails, `design`
+     fails and is redone whole, every agent in it again (0108 §12).
    - **No seed fits:** on a `spec` ticket `design` stops for a person, the board
      saying which state is missing; a `brief` ticket may answer `no-cases` and
      say why.

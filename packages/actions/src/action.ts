@@ -49,7 +49,7 @@ import type {
 import { needsAPerson, portFailureOf } from '@lingtai/domain'
 import type { AcceptanceNotPassed, PortFailure, ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
 import { context as otelContext } from '@opentelemetry/api'
-import { Cause, Deferred, Effect, Fiber } from 'effect'
+import { Cause, Effect } from 'effect'
 
 import { inSpanEffect } from './spans.ts'
 
@@ -757,14 +757,6 @@ export interface ActionContext {
   again?: SentBack | null
   log?: RunTrace
   signal?: AbortSignal
-  /**
-   * **Waits for this action's turn to commit** (#1702). Set only on a member of the concurrent batch at `design`:
-   * it runs `eff` once every action declared before this one has passed, so the commits land in declaration order
-   * however the agents finish. Absent outside a batch, where an action's turn is always now.
-   * `spent` is what the action has already paid for: the wait can be cut short, and the action then returns nothing
-   * to bill, so the pipeline records it as the wait is interrupted.
-   */
-  inTurn?: <A>(eff: Effect.Effect<A>, spent?: ActionSpent) => Effect.Effect<A>
 }
 
 export interface Action {
@@ -1248,23 +1240,6 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         const lostLooks: string[] = []
         const handed: ActionContext = {
           ...handedBase,
-          ...(handedBase.inTurn === undefined
-            ? {}
-            : {
-                inTurn: <A>(eff: Effect.Effect<A>, spent?: ActionSpent) =>
-                  handedBase.inTurn!(eff).pipe(
-                    Effect.onInterrupt(() =>
-                      spent === undefined
-                        ? Effect.void
-                        : Effect.promise(
-                            () =>
-                              new Promise<void>((resolve) =>
-                                resolve(emit({ type: 'RunSpent', data: { for: spentFor, ...spent } })),
-                              ),
-                          ),
-                    ),
-                  ),
-              }),
           // An observation is not a receipt (#1649): the pass's `emit` does not keep its refusal as the pass's defect,
           // so a refused append is returned as the sentence that says so, and the verdict stands. It is written on its
           // own, apart from the receipts, so a refusal here neither holds a receipt back nor is raised as theirs.
@@ -1576,144 +1551,8 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
       }
     }
 
-    /**
-     * **The actions at `design` that only answer run at the same time** (#1702). A run of consecutive `agent:`,
-     * `acceptance:` and `file:` actions with at least two that are not `file:`: the design agent and the acceptance
-     * agent do not see each other's work, so each ticket need not wait for two agent runs end to end. Only `design`
-     * batches, and any other kind of action ends the run.
-     */
-    const BATCHED: ReadonlySet<Action['kind']> = new Set(['agent', 'acceptance', 'file'])
-    const batchEnd = (from: number): number => {
-      if (step !== 'design') return from
-      let end = from
-      while (end < actions.length && BATCHED.has(actions[end]!.kind)) end++
-      return actions.slice(from, end).filter((a) => a.kind !== 'file').length >= 2 ? end : from
-    }
-
-    type BatchStop =
-      | { readonly _tag: 'done' }
-      | { readonly _tag: 'stopped'; readonly index: number }
-      | { readonly _tag: 'died'; readonly cause: Cause.Cause<never> }
-
-    /**
-     * Runs `actions[from..end)` together. Null when every member passed, with `results` and `context` carried on in
-     * declaration order; otherwise the pipeline's answer, the first non-passing result deciding it.
-     *
-     * - `file:` waits for every member declared before it, and is handed the design they made, folded in declaration
-     *   order and never in finishing order.
-     * - A member commits (`inTurn`) only once every member declared before it has passed, so the commits land in
-     *   declaration order. An action that did not pass never completes its wait, so none behind it commits.
-     * - The first member that does not pass, or dies, stops the rest. They are children of the pipeline's fiber and
-     *   are interrupted here, and waited for, so an interrupt that is ours stays inside this function: it is a
-     *   skipped action, and never a drain. The pipeline's own interruption is not caught, and takes them with it.
-     */
-    const runBatch = (from: number, end: number): Effect.Effect<PipelineResult | null> =>
-      Effect.gen(function* () {
-        const members = actions.slice(from, end)
-        // Prepared in declaration order, before anything starts: what the context loses as an action is handed it
-        // (the redo paragraph goes to the first agent only) depends on position.
-        const slots = members.map((action) => {
-          const answered = answeredAlready(action)
-          const handed = context
-          if (answered === null) context = afterHanding(context, action)
-          return { action, answered, handed }
-        })
-        const took: Array<{ readonly result: ActionResult; readonly entry: ResultEntry } | undefined> = slots.map(
-          () => undefined,
-        )
-        const passed = yield* Effect.forEach(slots, () => Deferred.make<void>())
-        const stop = yield* Deferred.make<BatchStop>()
-        const waitBefore = (i: number): Effect.Effect<void> =>
-          Effect.forEach(passed.slice(0, i), (d) => Deferred.await(d), { discard: true })
-
-        const member = (i: number): Effect.Effect<void> =>
-          Effect.gen(function* () {
-            const slot = slots[i]!
-            if (slot.answered !== null) {
-              yield* Deferred.succeed(passed[i]!, undefined)
-              return
-            }
-            let ctx = slot.handed
-            if (slot.action.kind === 'file') {
-              yield* waitBefore(i)
-              for (let j = 0; j < i; j++) {
-                const earlier = took[j]
-                if (earlier !== undefined) ctx = withDesign(ctx, earlier.result)
-              }
-            } else {
-              ctx = { ...ctx, inTurn: (eff) => Effect.flatMap(waitBefore(i), () => eff) }
-            }
-            const exit = yield* Effect.exit(runOne(slot.action, from + i, ctx))
-            if (exit._tag === 'Failure') {
-              // An interruption is ours (a sibling stopped) or the pipeline's; neither is a verdict.
-              if (!Cause.hasInterrupts(exit.cause)) yield* Deferred.succeed(stop, { _tag: 'died', cause: exit.cause })
-              return
-            }
-            took[i] = exit.value
-            if (exit.value.result.verdict === 'passed') yield* Deferred.succeed(passed[i]!, undefined)
-            else yield* Deferred.succeed(stop, { _tag: 'stopped', index: i })
-          })
-
-        const fibers = yield* Effect.forEach(slots, (_, i) => Effect.forkChild(member(i)))
-        const watcher = yield* Effect.forkChild(
-          Effect.andThen(waitBefore(slots.length), Deferred.succeed(stop, { _tag: 'done' })),
-        )
-        // A receipt the pass refused while a member was being cut off (what it had spent, recorded as the wait ended)
-        // rides in that fiber's own exit beside the interruption: it is read once every fiber has ended, and raised,
-        // so it is never lost to the interrupt that carried it.
-        const stopAll = Fiber.interruptAll([...fibers, watcher]).pipe(
-          Effect.andThen(Effect.forEach(fibers, (f) => Fiber.await(f))),
-          // Only the refusals: the interruption beside them is ours, and a cause that kept it would be read as a drain.
-          Effect.map((exits) =>
-            exits.flatMap((e) => (e._tag === 'Failure' ? e.cause.reasons.filter(Cause.isDieReason) : [])),
-          ),
-          Effect.flatMap((refused) =>
-            refused.length === 0 ? Effect.void : Effect.failCause(Cause.fromReasons(refused) as Cause.Cause<never>),
-          ),
-        )
-        const first = yield* Deferred.await(stop).pipe(
-          Effect.onInterrupt(() => Effect.ignore(Effect.uninterruptible(stopAll))),
-        )
-        // Uninterruptible: the refusals are read once every fiber has ended, and a shutdown arriving meanwhile must not
-        // exit before they are, or the append error vanishes behind the interruption.
-        yield* Effect.uninterruptible(stopAll)
-
-        if (first._tag === 'died') return yield* Effect.failCause(first.cause)
-        if (first._tag === 'done') {
-          results.push(...slots.map((s, i) => (s.answered ?? took[i]?.entry)!))
-          for (const t of took) if (t !== undefined) context = withDesign(context, t.result)
-          return null
-        }
-        // `results[i]` belongs to `actions[i]` (`outcomeOf` pairs them by position) and the last one decided, so what
-        // is returned is every member up to the one that stopped the step, in declaration order. A member declared
-        // before it that was cut off is an entry that did not finish, and never a gap that would hand the next
-        // one's result to its name; members declared after it are skipped, whatever they had finished.
-        const stopper = first.index
-        results.push(
-          ...slots.slice(0, stopper + 1).map(
-            (s, i) =>
-              s.answered ??
-              took[i]?.entry ?? {
-                action: s.action.name,
-                verdict: 'did-not-finish' as const,
-                evidence: `stopped before it finished: ${members[stopper]!.name} did not pass`,
-                findings: [],
-              },
-          ),
-        )
-        const skipped = [...members.slice(stopper + 1).map((a) => a.name), ...actions.slice(end).map((a) => a.name)]
-        return stoppedAt(members[first.index]!, took[first.index]!.result, results, skipped)
-      })
-
     for (let index = 0; index < actions.length; index++) {
       const action = actions[index]!
-      const end = batchEnd(index)
-      if (end > index) {
-        const answer = yield* runBatch(index, end)
-        if (answer !== null) return answer
-        index = end - 1
-        continue
-      }
       const answered = answeredAlready(action)
       if (answered !== null) {
         results.push(answered)
