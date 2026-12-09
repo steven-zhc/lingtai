@@ -43,6 +43,8 @@ export interface CiProviderShape {
    * were accepted names them; a timeout means *unknown*, not *not started*: GitHub may have accepted the request.
    */
   rerun?(checks: readonly CiCheck[]): Effect.Effect<void, Error>
+  /** A page where a person sees the runs of `head`'s branch, when the provider has one (#1730). */
+  runsUrl?(head: CiHead): string
 }
 
 export class CiProvider extends Context.Service<CiProvider, CiProviderShape>()('@lingtai/conductor/CiProvider') {}

@@ -30,7 +30,7 @@ export const PromptRef = z.discriminatedUnion('_tag', [
   }),
   z.object({
     _tag: z.literal('Diff'),
-    /** Full shas. The text is `git diff <DIFF_FLAGS> from...to`, then `diffPathspec(exclude)`. */
+    /** Full shas. The text is `git diff <DIFF_FLAGS> from...to`, then `diffPathspec(exclude)`, then passed through `reviewDiffOf` (#1727). */
     from: z.string(),
     to: z.string(),
     /** A path the diff leaves out (a literal exclude pathspec); absent on every ref recorded before #1712. */
@@ -84,6 +84,7 @@ export const DIFF_FLAGS: readonly string[] = [
   '--no-textconv',
   '--src-prefix=a/',
   '--dst-prefix=b/',
+  '--find-renames',
 ]
 
 /**

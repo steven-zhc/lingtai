@@ -18,6 +18,7 @@ import { posix } from 'node:path'
 
 import { Effect, Scope } from 'effect'
 
+import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 import { type Spend, spendLine } from './verify.ts'
 
 /** What git said: `code` 0 is success. Only a failure to run git at all is an error. */
@@ -126,9 +127,11 @@ export interface SeedBranchParts {
 export interface SeedWorld {
   log: (line: string) => void
   err: (line: string) => void
+  /** How lines are set apart (#1726); absent is plain text. */
+  print?: VerifyPrint
 }
 
-const liveWorld: SeedWorld = { log: (l) => console.log(l), err: (l) => console.error(l) }
+const liveWorld: SeedWorld = { log: (l) => console.log(l), err: (l) => console.error(l), print: livePrint() }
 
 export interface SeedNewOptions {
   sentence: string
@@ -684,14 +687,15 @@ export function seedNew(
       }
       const seedName: string = fin.name
       const diff = yield* session.git(['diff', cut, 'HEAD'], { cwd: path })
-      for (const line of diff.stdout.replace(/\n+$/, '').split('\n')) world.log(line)
+      const po = printOf(world).out
+      for (const line of diff.stdout.replace(/\n+$/, '').split('\n')) world.log(po.gutter(line))
       if (fin.took) {
-        world.log(`took — ${branchOf(seedName)} is pushed`)
+        world.log(`${po.pass('took')} — ${branchOf(seedName)} is pushed`)
         world.log(`lingtai verify seed merge ${seedName}   lands it on ${facts.target}`)
         world.log(`lingtai verify seed drop ${seedName}    removes the branch and the worktree`)
         return spent(0)
       }
-      world.log(`not taken: ${ending}`)
+      world.log(`${po.fail('not taken')}: ${ending}`)
       if (fin.lastLog !== null) world.log(`seeds.log: ${fin.lastLog}`)
       world.log(`lingtai verify seed merge ${seedName}   lands it as it stands`)
       world.log(`lingtai verify seed drop ${seedName}    removes the branch and the worktree`)
@@ -762,7 +766,7 @@ export function seedDrop(
         yield* session.git(['update-ref', '-d', `refs/heads/${branchOf(name)}`], { write: true })
       }).pipe(Effect.result)
       if (done._tag === 'Failure') {
-        world.err(`not dropped: ${messageOf(done.failure)}`)
+        world.err(`${printOf(world).err.fail('not dropped')}: ${messageOf(done.failure)}`)
         return 2
       }
       return 0
@@ -1014,7 +1018,7 @@ export function seedMerge(
           world.err(`\`lingtai verify seed drop ${name}\` removes what is left`)
           return spent(1)
         }
-        world.err(`not merged: ${messageOf(merged.failure)}`)
+        world.err(`${printOf(world).err.fail('not merged')}: ${messageOf(merged.failure)}`)
         return spent(2)
       }
       return spent(merged.success)

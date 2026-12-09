@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import {
   DIFF_FLAGS,
   diffPathspec,
+  reviewDiffOf,
   utf8Bytes,
   type PromptRef,
   type PromptRefEntry,
@@ -69,7 +70,9 @@ function fetchDiff(ref: Extract<PromptRef, { _tag: 'Diff' }>, ports: PromptRefPo
     if (!to.ok) return { unresolved: `${ref.to} is not in the mirror` }
     return ports
       .git(['diff', ...DIFF_FLAGS, `${ref.from}...${ref.to}`, ...diffPathspec(ref.exclude)], ports.mirrorPath)
-      .then((got): Fetched => (got.ok ? { text: got.out } : { unresolved: `git diff failed: ${got.why}` }))
+      .then((got): Fetched =>
+        got.ok ? { text: reviewDiffOf(got.out) } : { unresolved: `git diff failed: ${got.why}` },
+      )
   })
 }
 

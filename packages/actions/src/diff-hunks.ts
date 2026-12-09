@@ -1,3 +1,5 @@
+import { RENAMES_HEAD } from '@lingtai/domain'
+
 import type { ActionFinding } from './action.ts'
 
 /**
@@ -78,7 +80,9 @@ export function hunksOf(diff: string): DiffHunks | null {
       continue
     }
     inHunk = false
-    if (row.startsWith('diff --git ')) {
+    if (RENAMES_HEAD.test(row)) {
+      sawHeader = true
+    } else if (row.startsWith('diff --git ')) {
       sawHeader = true
       oldPath = undefined
       current = undefined

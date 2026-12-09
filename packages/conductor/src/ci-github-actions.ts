@@ -92,6 +92,8 @@ export function githubActionsProvider(deps: GithubActionsDeps): CiProviderShape 
         return 'none' as const
       }),
     start: () => Effect.void,
+    runsUrl: (head) =>
+      `https://github.com/${github.owner}/${github.repo}/actions?query=${encodeURIComponent(`branch:${head.branch}`)}`,
     observe: (sha) =>
       Effect.gen(function* () {
         const runs = yield* github.checkRunsAt(sha)

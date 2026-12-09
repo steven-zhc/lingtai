@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 
-import { DIFF_FLAGS, composePrompt, expandPrompt } from '@lingtai/domain'
+import { DIFF_FLAGS, composePrompt, expandPrompt, reviewDiffOf } from '@lingtai/domain'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { describe, expect, it } from 'vitest'
 
@@ -132,5 +132,27 @@ describe('resolvePromptRefs (#927)', () => {
     calls.length = 0
     await resolvePromptRefs([diffEntry], ports)
     expect(calls.find((call) => call.args[0] === 'diff')!.args).toEqual(['diff', ...DIFF_FLAGS, `${FROM}...${TO}`])
+  })
+})
+
+describe('the diff ref and the reviewer share one text (#1727)', () => {
+  it('resolves to the shaped text, whose size and hash the record holds', async () => {
+    const long = 'x'.repeat(5000)
+    const raw =
+      'diff --git a/m b/n\nsimilarity index 100%\nrename from m\nrename to n\n' +
+      `diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-${long}A${long}\n+${long}B${long}\n`
+    const shaped = reviewDiffOf(raw)
+    expect(shaped.length).toBeLessThan(raw.length)
+    const { ports } = await fixture()
+    const entry = {
+      ref: { _tag: 'Diff' as const, from: FROM, to: TO },
+      bytes: Buffer.byteLength(shaped),
+      sha256: sha(shaped),
+    }
+    const got = await resolvePromptRefs([entry], {
+      ...ports,
+      git: async (args) => ({ ok: true, out: args[0] === 'diff' ? raw : '' }),
+    })
+    expect(got).toEqual([{ text: shaped }])
   })
 })
