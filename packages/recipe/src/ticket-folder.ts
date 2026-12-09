@@ -52,4 +52,3 @@ export function designPathOf(recipe: unknown): string {
 export function casesPathOf(recipe: unknown): string {
   return `${ticketFolderOf(recipe)}/${CASES_FILE}`
 }
-

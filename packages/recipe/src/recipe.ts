@@ -617,7 +617,9 @@ export const ticketPlugin = definePlugin('ticket', {
       }
       // A placeholder this field does not take is refused rather than written, for `file:`'s reason (`#310`):
       // `tickets/{{title}}` escapes nothing and a pass would commit a folder literally named `{{title}}`.
-      const unknown = [...written.matchAll(/\{\{[^{}]*\}\}/g)].map((match) => match[0]).find((each) => each !== THE_PLACEHOLDER)
+      const unknown = [...written.matchAll(/\{\{[^{}]*\}\}/g)]
+        .map((match) => match[0])
+        .find((each) => each !== THE_PLACEHOLDER)
       if (unknown !== undefined) {
         ctx.addIssue({
           code: 'custom',

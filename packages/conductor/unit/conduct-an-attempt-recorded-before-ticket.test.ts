@@ -89,18 +89,14 @@ describe('an attempt recorded before ticket:', () => {
 
   it("reads the folder from the attempt's own recorded ticket:, not from today's recipe", async () => {
     const changed = () => ['work/7/cases.md']
-    const recorded = await attempt(
-      WITH_BLOCK(REVIEWED),
-      { at: 'a'.repeat(40), implementerCommits: true, changed },
-      [{ name: 'keep the note', ticket: 'work/{{issue}}/' }],
-    )
+    const recorded = await attempt(WITH_BLOCK(REVIEWED), { at: 'a'.repeat(40), implementerCommits: true, changed }, [
+      { name: 'keep the note', ticket: 'work/{{issue}}/' },
+    ])
     expect(recorded.outcome).toMatchObject({ _tag: 'AgentFailed' })
     expect(recorded.outcome?.why).toContain('work/7/cases.md')
-    const defaulted = await attempt(
-      WITH_BLOCK(REVIEWED),
-      { at: 'a'.repeat(40), implementerCommits: true, changed },
-      [{ name: 'keep the note', ticket: null }],
-    )
+    const defaulted = await attempt(WITH_BLOCK(REVIEWED), { at: 'a'.repeat(40), implementerCommits: true, changed }, [
+      { name: 'keep the note', ticket: null },
+    ])
     expect(defaulted.outcome).toEqual({ _tag: 'Implemented' })
   })
 })

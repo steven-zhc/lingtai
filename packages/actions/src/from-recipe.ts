@@ -507,9 +507,7 @@ export function actionPortsFromRecipe(
         throw new ActionUnavailableError(action.name, kind, 'no keep was supplied to actionsFromRecipe')
       }
       // The design note is `<folder>/design.md`; the folder is `ticket:`'s own field, or the default (#1722).
-      return [
-        makeFileAction({ name: action.name, path: `${folderWritten(action.ticket)}/${DESIGN_FILE}` }, deps.file),
-      ]
+      return [makeFileAction({ name: action.name, path: `${folderWritten(action.ticket)}/${DESIGN_FILE}` }, deps.file)]
     }
 
     if ('file-brief' in action) {

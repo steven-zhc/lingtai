@@ -1103,9 +1103,9 @@ describe('the one `design` keeps with', () => {
     expect(asked.success).toBe(false)
     expect(asked.error!.issues[0]!.message).toContain('"ticket" declares no "commit" field')
 
-    expect(
-      StepMap.safeParse({ design: [DRAFTER, { name: 'keep it', ticket: 'tickets/{{issue}}' }] }).success,
-    ).toBe(true)
+    expect(StepMap.safeParse({ design: [DRAFTER, { name: 'keep it', ticket: 'tickets/{{issue}}' }] }).success).toBe(
+      true,
+    )
   })
 
   /**
