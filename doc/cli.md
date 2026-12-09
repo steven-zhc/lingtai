@@ -446,11 +446,12 @@ lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
   --out <dir>       where allure-results/ goes (default: a new directory under
                     the system temp); refused if allure-results/ exists
   Exits 0 when every use case passed, 1 when one failed or was broken, 2 when
-  the run could not start (a cases file that does not parse, Chromium not
-  installed, the base not reachable, an environment that failed: its step
-  and output tail are printed, the whole log is <dir>/environment.log)
-  and 130 when interrupted. Chromium is
-  never downloaded for you: pnpm exec playwright install chromium
+  the run could not start (a cases file that does not parse, Chromium
+  could not be installed, the base not reachable, an environment that failed:
+  its step and output tail are printed, the whole log is
+  <dir>/environment.log)
+  and 130 when interrupted. Chromium is downloaded on first use into
+  ~/.lingtai/browsers; `lingtai verify install` does it now
 ```
 
 ```sh

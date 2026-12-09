@@ -172,6 +172,7 @@ import {
 import { gitEffect } from '@lingtai/repo'
 import { installFor } from '@lingtai/sandbox'
 import { discussionFirstUsablePorts, firstUsableDiscussAgent, remedyFor, type FirstUsablePorts } from '@lingtai/setup'
+import type { ChromiumInstaller } from '@lingtai/verify/playwright'
 import { Cause, Effect, Redacted } from 'effect'
 import pg from 'pg'
 import { parse as parseYaml } from 'yaml'
@@ -1463,31 +1464,50 @@ export function daemonLiveness(
 }
 
 /**
- * Whether `lingtai verify` can run here: Playwright in this build, and Chromium installed. **Never `fail`**:
+ * Whether `lingtai verify` can run here: Playwright in this build, and where Chromium is. **Never `fail`**:
  * `lingtai restart` refuses on a failed doctor, and a machine that never runs `verify` must not have its
- * restarts blocked by a browser it does not use. Nothing downloads Chromium.
+ * restarts blocked by a browser it does not use. Doctor does not download Chromium; `lingtai verify` does on
+ * first use, and `lingtai verify install` does it ahead (#1720).
+ *
+ * The loader runs before the installer is asked anything: it is what points `PLAYWRIGHT_BROWSERS_PATH` at
+ * `<LINGTAI_HOME>/browsers`, and the installer's `where` only reads that variable back.
  */
-export function chromiumCheck(): Effect.Effect<CheckResult> {
-  const name = 'runtime: chromium for verify'
+export function chromiumRow(
+  installer: ChromiumInstaller,
+  load: Effect.Effect<unknown, unknown>,
+): Effect.Effect<CheckResult> {
   return Effect.gen(function* () {
-    const verify = yield* Effect.tryPromise({ try: () => import('@lingtai/verify/playwright'), catch: (e) => e })
-    const pw = yield* verify.loadPlaywright
-    const there = yield* verify.chromiumInstalled(pw)
-    return there
-      ? ({ name, status: 'ok', detail: 'Chromium is installed for `lingtai verify`' } satisfies CheckResult)
-      : ({
-          name,
-          status: 'info',
-          detail: 'Chromium is not installed, so `lingtai verify` will refuse — pnpm exec playwright install chromium',
-        } satisfies CheckResult)
-  }).pipe(
-    Effect.catch(() =>
-      Effect.succeed<CheckResult>({
-        name,
+    yield* load
+    const there = yield* installer.installed
+    if (!there)
+      return {
+        name: CHROMIUM_ROW,
         status: 'info',
-        detail: 'Playwright is not in this build, so `lingtai verify` will refuse',
-      }),
-    ),
+        detail:
+          'Chromium is not installed yet; Lingtai downloads it (about 150 MB) the first time verify needs it, or now with `lingtai verify install`',
+        fix: 'lingtai verify install',
+      } satisfies CheckResult
+    const where = yield* installer.where
+    return {
+      name: CHROMIUM_ROW,
+      status: 'ok',
+      detail: `Chromium ${where.revision} in ${where.path}${where.exported ? ' (PLAYWRIGHT_BROWSERS_PATH)' : ''}`,
+    } satisfies CheckResult
+  }).pipe(Effect.catch(() => Effect.succeed(noPlaywrightRow)))
+}
+
+const CHROMIUM_ROW = 'runtime: chromium for verify'
+const noPlaywrightRow: CheckResult = {
+  name: CHROMIUM_ROW,
+  status: 'info',
+  detail: 'this installation has no playwright-core; lingtai upgrade',
+  fix: 'lingtai upgrade',
+}
+
+export function chromiumCheck(): Effect.Effect<CheckResult> {
+  return Effect.tryPromise({ try: () => import('@lingtai/verify/playwright'), catch: (e) => e }).pipe(
+    Effect.flatMap((verify) => chromiumRow(verify.realInstaller, verify.loadPlaywright)),
+    Effect.catch(() => Effect.succeed(noPlaywrightRow)),
   )
 }
 
