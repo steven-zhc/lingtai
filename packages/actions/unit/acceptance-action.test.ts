@@ -88,7 +88,7 @@ function build(
     brief,
     seeds: 'e2e/seeds',
     seedFiles,
-    cases: 'e2e/cases/{{issue}}.md',
+    cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
     example: () => Effect.succeed('## an example\ndo: open /\n'),
   })
   return { action, kept }
@@ -164,7 +164,7 @@ describe('the acceptance action', () => {
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
     expect(result.verdict).toBe('passed')
-    expect(kept).toEqual([{ path: 'e2e/cases/58.md', document: GOOD.trim() }])
+    expect(kept).toEqual([{ path: 'tickets/58/cases.md', document: GOOD.trim() }])
     expect(result.head).toBe(HEAD)
     // Either of these would replace the design `implement` is briefed with (`designFrom`).
     expect(result.document).toBeUndefined()

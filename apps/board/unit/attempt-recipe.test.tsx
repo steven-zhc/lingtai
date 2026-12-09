@@ -532,7 +532,7 @@ describe('describeAction, over the closed set', () => {
   const ACTION: Record<string, StepAction> = {
     run: { name: 'build', run: 'pnpm test', timeout: '15m', env: [] },
     agent: { name: 'review', agent: 'claude-code', prompt: 'read the diff' },
-    file: { name: 'keep it', file: 'doc/design/x.md' },
+    ticket: { name: 'keep it', ticket: 'tickets/{{issue}}' },
     'file-brief': { name: 'read it back', 'file-brief': true },
     watch: { name: 'tamper', watch: ['**/x'], then: 'fail' },
     human: { name: 'approve', human: 'merge?' },

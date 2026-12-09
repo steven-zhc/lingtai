@@ -47,7 +47,7 @@ describe('the design step runs the answering agents together', () => {
             return { ...PASSED, document: 'NOTE' }
           }),
         ),
-        port('keep the note', 'file', () => Effect.succeed(PASSED)),
+        port('keep the note', 'ticket', () => Effect.succeed(PASSED)),
         port('cases', 'acceptance', () =>
           Effect.gen(function* () {
             yield* Deferred.succeed(casesStarted, undefined)
@@ -73,7 +73,7 @@ describe('the design step runs the answering agents together', () => {
             return { ...PASSED, document: 'NOTE', locator: 'doc/note.md' }
           }),
         ),
-        port('keep the note', 'file', (ctx) =>
+        port('keep the note', 'ticket', (ctx) =>
           Effect.sync(() => {
             seen = ctx.design?.document
             commits.push('note')
@@ -130,7 +130,7 @@ describe('the design step runs the answering agents together', () => {
             return FAILED
           }),
         ),
-        port('keep the note', 'file', () => Effect.sync(() => (reached.push('note'), PASSED))),
+        port('keep the note', 'ticket', () => Effect.sync(() => (reached.push('note'), PASSED))),
         port('cases', 'acceptance', (ctx) =>
           Effect.gen(function* () {
             started.add('cases')
@@ -190,7 +190,7 @@ describe('the design step runs the answering agents together', () => {
     const casesAsked = Deferred.makeUnsafe<void>()
     const actions = [
       port('shape it', 'agent', () => Deferred.await(casesAsked).pipe(Effect.andThen(Effect.never))),
-      port('keep the note', 'file', () => Effect.succeed(PASSED)),
+      port('keep the note', 'ticket', () => Effect.succeed(PASSED)),
       port('cases', 'acceptance', () =>
         Deferred.succeed(casesAsked, undefined).pipe(
           Effect.as({
@@ -372,7 +372,7 @@ describe('the design step runs the answering agents together', () => {
     const result = await go(
       run('design', [
         port('shape it', 'agent', () => Effect.sync(() => (events.push('a'), { ...PASSED, document: 'N' }))),
-        port('keep the note', 'file', (ctx) => Effect.sync(() => (events.push(ctx.design?.document ?? '-'), PASSED))),
+        port('keep the note', 'ticket', (ctx) => Effect.sync(() => (events.push(ctx.design?.document ?? '-'), PASSED))),
       ]),
     )
     expect(result.ok).toBe(true)
