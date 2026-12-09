@@ -19,7 +19,7 @@ blob: 6f8101fefdfa3e6ddc505bd3d3e81e72ea92e0cb
 
 一次被拒绝的 pass 带着原因到达 `proposed`,`judgeDeclaredAt`(`packages/conductor/src/judge.ts`)取出 `when:` 与之匹配的那一条;运行时由 `askTheAgent`(`conduct.ts`)派出。**judge 回答的是*这几个里的哪一个*,绝不是*可以花多少*:** `stepsOnOffer` 数出 `rounds` 和 `restarts`,把这个集合交给它;集合之外的回答会让这次 pass 留给一个人,而只有一个元素的集合永远不会被询问。`claude-code`(或 `codex`)每次到达花费一次派出。
 
-**十二个方向,其中十个没有内置答案。** 什么都不声明时,`BUILT_IN_FOR` 把 `red` 和 `verify-failed` 交给 `same-worktree`,所以写在那里的 `judge:` 只是改了卡片的措辞;`conflict` 和 `needs-input` 交给一个人。**`findings` 是目前唯一值得用智能体的**:*改那几行*和*改做法*是不同的工作。其余七个——`setup-refused`、`check-refused`、`answer-unreadable`、`nothing-produced`、`fixer-disagrees`、`merge-refused` 和 `budget-exhausted`(`#471`)——在 `BUILT_IN_FOR` 里同样是 `null`,所以为其中一个声明的 judge,花费智能体的方式和 `findings` 一样:`#472` 把 `nextOf` 接上,使它提出全部这七个,所以一次拒绝到达这些 `when:` 值之一的方式,与 `findings` 到达的方式完全相同,而指名其中一个的 `judge:` 条目每次都会被询问。什么都不声明,下一个就是人,免费,和 `#471` 之前一样。每一个是什么、由什么来路由,见 [`tickets/471/design.md`](../design/471.md)。
+**十二个方向,其中十个没有内置答案。** 什么都不声明时,`BUILT_IN_FOR` 把 `red` 和 `verify-failed` 交给 `same-worktree`,所以写在那里的 `judge:` 只是改了卡片的措辞;`conflict` 和 `needs-input` 交给一个人。**`findings` 是目前唯一值得用智能体的**:*改那几行*和*改做法*是不同的工作。其余七个——`setup-refused`、`check-refused`、`answer-unreadable`、`nothing-produced`、`fixer-disagrees`、`merge-refused` 和 `budget-exhausted`(`#471`)——在 `BUILT_IN_FOR` 里同样是 `null`,所以为其中一个声明的 judge,花费智能体的方式和 `findings` 一样:`#472` 把 `nextOf` 接上,使它提出全部这七个,所以一次拒绝到达这些 `when:` 值之一的方式,与 `findings` 到达的方式完全相同,而指名其中一个的 `judge:` 条目每次都会被询问。什么都不声明,下一个就是人,免费,和 `#471` 之前一样。每一个是什么、由什么来路由,见 [`tickets/471/design.md`](../../tickets/471/design.md)。
 
 ## 可以声明在哪里
 
