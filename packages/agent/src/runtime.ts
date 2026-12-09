@@ -125,6 +125,13 @@ export interface RunRequest {
    * this its whole run would be prose and silence (#153).
    */
   traceTools?: boolean
+  /**
+   * The run has **no tools at all**: no built-in tool and no MCP server, whatever the user's or the project's
+   * configuration enables (#1724). For a model-only call — a summary written from text in the prompt — on a runtime
+   * that otherwise runs under `bypassPermissions`: a deny list names only the tools somebody thought of, and every
+   * other one stays in the model's hands. Claude Code honours it; the other adapters are not asked for it.
+   */
+  noTools?: boolean
   /** Filtered — only what the recipe allows, plus the hook's wiring. */
   env: Record<string, string>
   limits: { turns?: number; wallMs: number; usd?: number }

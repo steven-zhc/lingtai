@@ -2709,11 +2709,13 @@ describe("a landing's TICKET.md (#1724)", () => {
         return store.append(streamId, expected, events) as Promise<Envelope[]>
       },
     }
+    const calls: Array<{ noTools?: boolean }> = []
     const asked: Runtime = {
       ...runtime,
       run: (request) =>
         request.runId.includes(':ticket-file:')
-          ? Effect.succeed({
+          ? (calls.push(request),
+            Effect.succeed({
               exitCode: 0,
               turns: 1,
               durationMs: 10,
@@ -2722,7 +2724,7 @@ describe("a landing's TICKET.md (#1724)", () => {
               text: null,
               sessionId: 'sess-ticket-file',
               ...answer(request),
-            } as never)
+            } as never))
           : runtime.run(request),
     }
     const ports = fakePorts(did, refusing, true)
@@ -2759,7 +2761,7 @@ describe("a landing's TICKET.md (#1724)", () => {
       },
       ports,
     )
-    return { result, did, handed: () => handed, git, store, settingsAsked }
+    return { result, did, handed: () => handed, git, store, settingsAsked, calls }
   }
   const frontOf = (content: string) => parse(content.split('---\n')[1] ?? '') as Record<string, unknown>
 
@@ -2798,6 +2800,12 @@ describe("a landing's TICKET.md (#1724)", () => {
     const { settingsAsked } = await landing(() => ({ structured: { summary: 'It lands.', domain: [] } }))
     const asked = settingsAsked.find((o) => o.label === 'ticket-file')
     expect(asked?.denyTools).toEqual(expect.arrayContaining(['Bash', 'Edit', 'Write', 'NotebookEdit', 'Task']))
+  })
+
+  it('runs the call with no tool and no MCP server at all, which a deny list of names cannot give', async () => {
+    const { calls } = await landing(() => ({ structured: { summary: 'It lands.', domain: [] } }))
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.noTools).toBe(true)
   })
 
   it('lands with the mechanical fields only, and a line saying why, when the call fails', async () => {

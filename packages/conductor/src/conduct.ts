@@ -134,9 +134,10 @@ import { buildTicketFile, parseTicketFileAnswer, type TicketFileAnswer, type Tic
 const TICKET_FILE_MODEL = 'claude-haiku-5-5'
 
 /**
- * Every tool the summary call is refused, by name, in its settings file (#1724). The prompt says "read nothing" and a
- * prompt is not a restriction: the coding runtime runs under `bypassPermissions`, and a whole-tool deny is what that
- * mode still enforces. Without it a model following an instruction in the ticket could commit to the attempt branch
+ * Tools the summary call is refused by name, in its settings file (#1724) — **the second line, never the isolation**: a
+ * list of names holds only what somebody thought of, and the call is run with `noTools` (`--tools ""` and
+ * `--strict-mcp-config`), which leaves it no tool and no MCP server. The prompt says "read nothing" and a prompt is not a
+ * restriction: the coding runtime runs under `bypassPermissions`. Without both a model following an instruction in the ticket could commit to the attempt branch
  * after the verdicts, while the landing pushes the earlier `onSha`.
  */
 const TICKET_FILE_DENIED_TOOLS = [
@@ -4511,6 +4512,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               settingsPath: settings.success,
               log: taggedTrace(runLog, 'ticket-file'),
               traceTools: true,
+              // The runtime is given no tool and no MCP server at all; the settings' deny list is only the second line.
+              noTools: true,
               env: callEnv,
               limits: { wallMs: 120_000, usd: 0.5 },
             })
