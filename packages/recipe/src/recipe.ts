@@ -604,7 +604,8 @@ export const ticketPlugin = definePlugin('ticket', {
      */
     ticket: z.union([z.null(), z.strictObject({}), z.string()]).superRefine((written, ctx) => {
       if (typeof written !== 'string') return
-      const why = whyThePathEscapes(written)
+      // A trailing `/` names the same folder (`tickets/{{issue}}/`), and `ticketFolderOf` strips it.
+      const why = whyThePathEscapes(written.replace(/\/+$/, ''))
       if (why !== null) {
         ctx.addIssue({
           code: 'custom',
@@ -2389,6 +2390,8 @@ function actionsAt(step: Step) {
       const implementRuns: number[] = []
       /** Whether `implement:` accepted an `agent:` — the refusal below asks only this. */
       let implementHasAgent = false
+      /** The index of the `ticket:` entry accepted at this step, for the refusal of a second one. */
+      let ticketAt: number | null = null
       /** The first index of each accepted entry's `name` — the refusal below. */
       const namesAt = new Map<string, number>()
       written.forEach((action, i) => {
@@ -2486,6 +2489,29 @@ function actionsAt(step: Step) {
             ),
           })
           return
+        }
+
+        /**
+         * **One `ticket:` at a step** (#1722): it names the ticket's one folder, so a second would name another,
+         * and the design note and the cases could land in two. Refused here, beside the first-position rule.
+         */
+        if (kind === 'ticket') {
+          if (ticketAt !== null) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [i],
+              message: kindRefusedAt(
+                step,
+                kind,
+                nameOf(action),
+                `the "${step}" step already has a \`ticket:\` at entry ${ticketAt}, and a ticket has one folder — ` +
+                  'it holds the design note and the cases, so a second would name another. Write one',
+                REFUSED_WHEN_IT_RESOLVED,
+              ),
+            })
+            return
+          }
+          ticketAt = i
         }
 
         /**

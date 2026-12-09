@@ -71,14 +71,14 @@ describe('the `design:` block 015 publishes', () => {
    * **The drafter first and the keep second, because that order is the
    * contract.** `file:` keeps what an earlier entry at the same step made, so one
    * written first would pass having written no file and returned no locator —
-   * refused by `filePlugin`, and the reason the document's block cannot be
+   * refused by `ticketPlugin`, and the reason the document's block cannot be
    * reordered by somebody tidying it.
    */
   it('drafts before it keeps, and names the runtime the conductor runs', () => {
     const [drafter, keep] = resolved().steps.design
     expect(drafter).toMatchObject({ agent: 'claude-code' })
-    expect('file' in drafter!).toBe(false)
-    expect(keep).toMatchObject({ file: expect.stringContaining('doc/design/') })
+    expect('ticket' in drafter!).toBe(false)
+    expect(keep).toMatchObject({ ticket: expect.stringContaining('tickets/') })
   })
 
   /**

@@ -6,11 +6,10 @@ import { describe, expect, it } from 'vitest'
 
 import {
   RECIPE_PATH,
-  RETIRED_DEFAULT_CASES_PATH,
   RecordedVerifyBlock,
   VerifyBlock,
   acceptanceOn,
-  casesPathOfRecorded,
+  withoutRetiredKeys,
   resolveRecipe,
   verifyOf,
 } from '../src/index.ts'
@@ -65,20 +64,17 @@ describe('the verify block', () => {
     expect(web?.timeout).toBe('120s')
   })
 
-  it('has no default inside the block: the accessor supplies cases, example and environments', async () => {
+  it('has no default inside the block: the accessor supplies example and environments', async () => {
     const r = await resolve(withVerify(environments()))
-    expect(r.recipe.verify?.cases).toBeUndefined()
     expect(r.recipe.verify?.example).toBeUndefined()
     const bare = await resolve(BASE)
     expect(bare.recipe.verify).toBeUndefined()
     expect(verifyOf(bare.recipe)).toEqual({
-      cases: 'e2e/cases/{{issue}}.md',
       example: 'e2e/example.md',
       seeds: 'e2e/seeds',
       seedModel: 'claude-haiku-5-5',
       environments: {},
     })
-    expect(verifyOf(r.recipe).cases).toBe('e2e/cases/{{issue}}.md')
     expect(acceptanceOn(bare.recipe)).toBe(false)
     expect(acceptanceOn(r.recipe)).toBe(true)
   })
@@ -101,13 +97,15 @@ describe('the verify block', () => {
     expect(await refusal(withVerify(environments().replace('run: ai', 'run: sh')))).toContain('only `ai` until 0.18')
   })
 
-  it('refuses a cases path with no {{issue}}', async () => {
-    expect(await refusal(withVerify('  cases: e2e/one.md\n'))).toContain('has no {{issue}}')
+  it('refuses verify.cases by name, pointing at ticket:', async () => {
+    const said = await refusal(withVerify('  cases: e2e/cases/{{issue}}.md\n'))
+    expect(said).toContain('verify.cases')
+    expect(said).toContain('`ticket:`')
   })
 
-  describe.each(['cases', 'example', 'seeds', 'workdir'])('the %s path', (field) => {
+  describe.each(['example', 'seeds', 'workdir'])('the %s path', (field) => {
     const block = (path: string): string => {
-      if (field === 'cases' || field === 'example' || field === 'seeds') return `  ${field}: ${JSON.stringify(path)}\n`
+      if (field === 'example' || field === 'seeds') return `  ${field}: ${JSON.stringify(path)}\n`
       return environments().replace('      run: ai', `      run: ai\n      ${field}: ${JSON.stringify(path)}`)
     }
     const text = (path: string): string => withVerify(block(path.replace('X', '{{issue}}')))
@@ -255,13 +253,14 @@ describe('ports, ready, open and the placeholders (#1695)', () => {
 })
 
 describe('the retired verify.scripts', () => {
-  it('is refused at resolve, naming cases', async () => {
+  it('is refused at resolve, naming the ticket folder', async () => {
     const said = await refusal(withVerify('  scripts: e2e/tickets/{{issue}}.md\n'))
-    expect(said).toContain('verify.scripts: write `verify.cases`')
+    expect(said).toContain('verify.scripts')
+    expect(said).toContain('`ticket:`')
   })
 })
 
-describe('casesPathOfRecorded', () => {
+describe('withoutRetiredKeys', () => {
   it('strips an environment seed, so an attempt recorded with one stays readable', () => {
     const recorded = {
       environments: {
@@ -270,24 +269,13 @@ describe('casesPathOfRecorded', () => {
     }
     expect(VerifyBlock.safeParse(recorded).success).toBe(false)
     expect(RecordedVerifyBlock.safeParse(recorded).success).toBe(false)
-    expect(RecordedVerifyBlock.safeParse(casesPathOfRecorded(recorded).rest).success).toBe(true)
+    expect(RecordedVerifyBlock.safeParse(withoutRetiredKeys(recorded)).success).toBe(true)
   })
 
-  it('reads cases, then scripts, off a recorded block, and leaves a block VerifyBlock accepts', () => {
-    expect(casesPathOfRecorded({ cases: 'a/{{issue}}.md' }).path).toBe('a/{{issue}}.md')
-    const old = casesPathOfRecorded({ scripts: 'b/{{issue}}.md', example: 'x.md' })
-    expect(old.path).toBe('b/{{issue}}.md')
-    expect(old.rest).toEqual({ example: 'x.md' })
-  })
-
-  it('is the default cases path, and no other, when the block named neither key', () => {
-    expect(casesPathOfRecorded({}).path).toBe('e2e/cases/{{issue}}.md')
-    expect(casesPathOfRecorded({ environments: {} }).path).toBe('e2e/cases/{{issue}}.md')
-  })
-
-  it('a block that named neither key ran under the fallback it is given, so the retired default is not lost', () => {
-    expect(RETIRED_DEFAULT_CASES_PATH).toBe('e2e/tickets/{{issue}}.md')
-    expect(casesPathOfRecorded({ environments: {} }, RETIRED_DEFAULT_CASES_PATH).path).toBe('e2e/tickets/{{issue}}.md')
-    expect(casesPathOfRecorded({}, 'x/{{issue}}.md').path).toBe('x/{{issue}}.md')
+  it('drops `cases` and `scripts` without reading them, so a block that named one stays readable', () => {
+    const recorded = { cases: 'a/{{issue}}.md', scripts: 42, example: 'x.md' }
+    expect(RecordedVerifyBlock.safeParse(recorded).success).toBe(false)
+    expect(withoutRetiredKeys(recorded)).toEqual({ example: 'x.md' })
+    expect(RecordedVerifyBlock.safeParse(withoutRetiredKeys(recorded)).success).toBe(true)
   })
 })
