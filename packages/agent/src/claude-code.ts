@@ -298,6 +298,10 @@ function argsFor(
     ...(request.outputSchema ? ['--json-schema', JSON.stringify(request.outputSchema)] : []),
     // The one place a run's reach widens (#1643): a single directory it may read, named by the caller.
     ...(readDir === undefined ? [] : ['--add-dir', readDir]),
+    // A run that is only a model call (#1724): `--tools ""` takes every built-in tool out of the model's list, and
+    // `--strict-mcp-config` with no `--mcp-config` leaves it no MCP server; the setting sources are the ones a
+    // tool-free run reads (#1628), so no user-level hook or server configuration reaches it.
+    ...(request.noTools === true ? ['--tools', '', '--strict-mcp-config', '--setting-sources', 'project,local'] : []),
     ...extraArgs,
   ]
 }

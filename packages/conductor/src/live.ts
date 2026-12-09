@@ -69,8 +69,8 @@ export function livePorts(): RunPorts {
       wire: writeHookWiringEffect,
       smokeTest: (bin, where) => smokeTestFailClosedEffect(bin, where),
       serve: serveHookServer,
-      unhookedSettings: ({ runId, label, home, sandboxed }) =>
-        writeUnhookedSettingsEffect(runId, label, home, sandboxed === true),
+      unhookedSettings: ({ runId, label, home, sandboxed, denyTools }) =>
+        writeUnhookedSettingsEffect(runId, label, home, sandboxed === true, denyTools),
       runLog: openRunLogEffect,
       // The one row that is wrapped here rather than in the package it comes
       // from. `@lingtai/agent-env` decides what an agent may see; it acquires

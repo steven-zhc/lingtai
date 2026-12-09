@@ -441,3 +441,57 @@ describe('a fetch or push that cannot reach origin is retried in place (#1029)',
     expect(count(fake.calls, 'fetch')).toBe(2)
   })
 })
+
+describe('the merge commit carries one file the judged head does not (#1724)', () => {
+  const FILE = { path: 'tickets/1724/TICKET.md', content: '---\nticket: 1724\n---\n' }
+  const BLOB = 'b'.repeat(40)
+
+  /** The fake, with `hash-object` answering a blob sha and recording the input it was given. */
+  function withBlob() {
+    const fake = fakeGit()
+    const inputs: Array<string | undefined> = []
+    const git = (args: string[], o: { cwd?: string; input?: string }) => {
+      if (args[0] === 'hash-object') {
+        fake.calls.push({ args: [...args], cwd: o.cwd ?? '' })
+        inputs.push(o.input)
+        return Effect.succeed(BLOB)
+      }
+      return fake.git(args, o)
+    }
+    return { git, calls: fake.calls, inputs }
+  }
+  const indexChanging = new Set(['add', 'rm', 'update-index', 'hash-object', 'commit', 'apply', 'checkout'])
+
+  it('holds the merge, puts exactly one path in its index, and commits with the landing subject', async () => {
+    const fake = withBlob()
+    const result = await integrate({ ...options(fake.git), ticketFile: FILE })
+    expect(result.ok).toBe(true)
+    const names = fake.calls.map((c) => c.args)
+    const merge = names.findIndex((a) => a[0] === 'merge' && a.includes('--no-commit'))
+    expect(names[merge]).toEqual(['merge', '--no-ff', '--no-commit', expect.stringContaining('')])
+    expect(names[merge + 1]).toEqual(['hash-object', '-w', '--stdin'])
+    expect(fake.inputs).toEqual([FILE.content])
+    expect(names[merge + 2]).toEqual(['update-index', '--add', '--cacheinfo', `100644,${BLOB},${FILE.path}`])
+    expect(names[merge + 3]).toEqual(['commit', '-m', `Merge branch '${BRANCH}' into HEAD`])
+    // Nothing else changes an index between the merge and the push, and the push is still `HEAD:<base>`.
+    const between = names.slice(
+      merge + 1,
+      names.findIndex((a) => a[0] === 'push'),
+    )
+    expect(between.filter((a) => indexChanging.has(a[0] ?? '')).map((a) => a[0])).toEqual([
+      'hash-object',
+      'update-index',
+      'commit',
+    ])
+    expect(names.find((a) => a[0] === 'push')).toContain(`HEAD:refs/heads/${BASE}`)
+  })
+
+  it('merges as it always did without a file', async () => {
+    const fake = withBlob()
+    await integrate(options(fake.git))
+    const names = fake.calls.map((c) => c.args[0])
+    expect(names).not.toContain('hash-object')
+    expect(names).not.toContain('update-index')
+    expect(fake.calls.find((c) => c.args[0] === 'merge' && c.args[1] === '--no-ff')?.args).toContain('-m')
+  })
+})

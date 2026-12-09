@@ -335,7 +335,11 @@ export const purposeSeriesOf = (purpose: string): number =>
   Math.max(
     0,
     PURPOSE_SERIES.findIndex(
-      (s) => s.key === (purpose === 'Triage' || purpose === 'Discussion' || purpose === 'Pr' ? 'Other' : purpose),
+      (s) =>
+        s.key ===
+        (purpose === 'Triage' || purpose === 'Discussion' || purpose === 'Pr' || purpose === 'TicketFile'
+          ? 'Other'
+          : purpose),
     ),
   )
 

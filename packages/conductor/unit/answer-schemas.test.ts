@@ -10,6 +10,7 @@ import { unwrapTriageEnvelope } from '@lingtai/domain/wait'
 import { describe, expect, it } from 'vitest'
 
 import { causeIn, chosenIn } from '../src/judge-agent.ts'
+import { parseTicketFileAnswer } from '../src/ticket-file.ts'
 import { parseTriage } from '../src/triage.ts'
 
 const finding = {
@@ -59,6 +60,16 @@ const cases = {
         why: 'the seam',
       })
       expect(chosenIn(null, ['claim'], { next: 'claim', why: 'only one' })).toEqual({ next: 'claim', why: 'only one' })
+    },
+  },
+  ticketFile: {
+    schemas: () => [ANSWER_SCHEMAS.ticketFile()],
+    check: () => {
+      expect(parseTicketFileAnswer(null, { summary: 'one', domain: ['Ticket'] })).toEqual({
+        written: true,
+        summary: 'one',
+        domain: ['Ticket'],
+      })
     },
   },
 } satisfies Record<keyof typeof ANSWER_SCHEMAS, { schemas: () => unknown[]; check: () => void }>

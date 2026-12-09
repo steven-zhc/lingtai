@@ -17,6 +17,8 @@ export const DEFAULT_TICKET_FOLDER = 'tickets/{{issue}}'
 export const DESIGN_FILE = 'design.md'
 /** The acceptance cases' name inside the folder. */
 export const CASES_FILE = 'cases.md'
+/** The ticket's record, written into the merge commit by Lingtai (#1724). */
+export const TICKET_FILE = 'TICKET.md'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -51,4 +53,9 @@ export function designPathOf(recipe: unknown): string {
 /** Where the acceptance cases are written, as written (`{{issue}}` unexpanded). */
 export function casesPathOf(recipe: unknown): string {
   return `${ticketFolderOf(recipe)}/${CASES_FILE}`
+}
+
+/** Where the ticket's own record lands, as written (`{{issue}}` unexpanded). */
+export function ticketFilePathOf(recipe: unknown): string {
+  return `${ticketFolderOf(recipe)}/${TICKET_FILE}`
 }
