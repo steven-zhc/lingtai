@@ -4374,7 +4374,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           }
 
           const start = yield* changeStart()
-          const listed = yield* gitAskedEffect(['diff', '--name-only', '-z', '--no-renames', `${start}..${onSha}`])
+          const listed = yield* gitAskedEffect(['diff', '-z', '--name-only', '--no-renames', `${start}..${onSha}`])
           if (Result.isFailure(listed)) return unreadable('the changed files', listed.failure.detail)
           const files = listed.success.split('\0').filter((f) => f !== '' && f !== filePath)
 
