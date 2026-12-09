@@ -112,7 +112,7 @@ function port(answers: (VerifyRunAnswer | Error)[], cases: string | null = CASES
       return answer
     },
     brief: false,
-    cases: 'e2e/cases/{{issue}}.md',
+    attemptCases: async () => 'tickets/{{issue}}/cases.md',
     issue: '1648',
   }
   return { deps, asked }
@@ -176,7 +176,7 @@ describe('the ticket’s cases at build', () => {
     const looked = events.filter((e) => e.type === 'AcceptanceLooked').map((e) => e.data)
     expect(looked).toMatchObject([
       {
-        cases: 'e2e/cases/1648.md',
+        cases: 'tickets/1648/cases.md',
         useCase: 'A closed PR sits in the last column',
         line: 5,
         step: 'look: the pill says merged',
@@ -280,7 +280,7 @@ describe('the ticket’s cases at build', () => {
     expect(result.steps.filter((s) => s.step === 'implement').length).toBeGreaterThan(1)
     const first = buildEnded(events)[0]!.outcome.actions[0]!
     expect(first.result._tag).toBe('Completed')
-    expect(first.evidence).toContain('e2e/cases/1648.md:6')
+    expect(first.evidence).toContain('tickets/1648/cases.md:6')
     expect(first.evidence).toContain('check: the title = "Merged"')
     expect(first.evidence).toContain('the title says Open')
     expect(first.evidence).toContain('screenshot: /runs/pass-1/verify/0-1/allure-results/shot.png')
@@ -339,7 +339,7 @@ describe('the ticket’s cases at build', () => {
     expect(asked).toEqual([1, 2])
     const evidence = buildEnded(events)[0]!.outcome.actions[0]!.evidence
     expect(evidence).toContain('red then green; not let through')
-    expect(evidence).toContain('e2e/cases/1648.md:6')
+    expect(evidence).toContain('tickets/1648/cases.md:6')
   })
 
   it('red then green passes with the first red filed, once §17’s conditions are met', async () => {
@@ -360,7 +360,7 @@ describe('the ticket’s cases at build', () => {
     const { result } = await run(deps, 2)
     expect(apart.asked).toEqual([1, 2])
     expect(apart.flaky).toHaveBeenCalledOnce()
-    expect(apart.flaky.mock.calls[0]![0]).toMatchObject({ casesPath: 'e2e/cases/1648.md', environment: 'web' })
+    expect(apart.flaky.mock.calls[0]![0]).toMatchObject({ casesPath: 'tickets/1648/cases.md', environment: 'web' })
     expect(result.steps.filter((s) => s.step === 'implement')).toHaveLength(1)
     expect(result.steps.find((s) => s.step === 'build')?.ending.ending).toBe('passed')
   })
@@ -472,7 +472,7 @@ describe('the ticket’s cases at build', () => {
       expect(ended.evidence).toContain('the title says Open')
       expect(acceptanceOf(events)).toMatchObject({
         why: 'red',
-        casesPath: 'e2e/cases/1648.md',
+        casesPath: 'tickets/1648/cases.md',
         reason: null,
         useCases: [
           {

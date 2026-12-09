@@ -142,12 +142,12 @@ import { NOT_BUILT_YET } from '../src/run-attempt.ts'
 const ACTION: Record<ActionKind, StepAction> = {
   run: { name: 'build', run: 'pnpm verify', timeout: '15m', env: [] },
   agent: { name: 'review', agent: 'claude-code', prompt: 'read the diff' },
-  // **The one action the probe cannot write alone** (`#300`). A `file:` keeps what
+  // **The one action the probe cannot write alone** (`#300`). A `ticket:` keeps what
   // an earlier entry made, so `actionsAt` refuses one at entry 0 — which is a rule
   // about the *list* and not about the pair this matrix asks about, exactly as the
   // lane's two are. `accepted` below carries a drafter ahead of it wherever the
   // step keeps, so what comes back is the cell's own answer.
-  file: { name: 'keep the design', file: 'doc/design/x.md' },
+  ticket: { name: 'keep the design', ticket: 'tickets/{{issue}}' },
   // **And the one the probe cannot write last** (`#301`). A `file-brief:` briefs
   // the entries after it, so `actionsAt` refuses one written last — the mirror of
   // the rule above, and about the *list* rather than about this pair. `accepted`
@@ -223,17 +223,17 @@ const EVERY_DEP: ActionDeps = {
     readCases: async () => ({ _tag: 'Absent' }),
     run: async () => ({ _tag: 'Read', useCases: [] }),
     brief: null,
-    cases: 'e2e/cases/{{issue}}.md',
+    attemptCases: async () => 'tickets/{{issue}}/cases.md',
     issue: '1',
   },
   queue: { take: async () => ({ taken: { ticketId: 'ticket-nowhere-1', kind: 'bug' } }) },
   work: { work: async () => ({ committed: '0'.repeat(40) }) },
-  file: { keep: async () => ({ at: 'doc/design/x.md' }), issue: async () => ({ ref: '310' }) },
+  file: { keep: async () => ({ at: 'tickets/1/design.md' }), issue: async () => ({ ref: '310' }) },
   acceptance: {
-    keep: async () => ({ at: 'e2e/cases/1.md' }),
+    keep: async () => ({ at: 'tickets/1/cases.md' }),
     whoWrote: async () => ({ _tag: 'nobody' }),
     brief: null,
-    cases: 'e2e/cases/{{issue}}.md',
+    cases: async () => 'tickets/{{issue}}/cases.md',
     example: async () => null,
     seeds: 'e2e/seeds',
     seedFiles: { list: () => Effect.succeed(null), read: () => Effect.succeed(null) },
@@ -333,10 +333,10 @@ function runsAt(step: Step, kind: ActionKind): boolean {
  */
 function accepted(step: Step, kind: ActionKind): string | null {
   const lands = whyNoKindAt(step, 'merge') === null
-  const keeps = whyNoKindAt(step, 'file') === null
+  const keeps = whyNoKindAt(step, 'ticket') === null
   const briefs = whyNoKindAt(step, 'file-brief') === null
   const probe =
-    keeps && kind === 'file'
+    keeps && kind === 'ticket'
       ? [ACTION.agent, ACTION[kind]]
       : briefs && kind === 'file-brief'
         ? [ACTION[kind], ACTION.agent]
@@ -405,7 +405,7 @@ const ANSWERED_BY_THE_KIND: readonly ActionKind[] = [
   'merge',
   'worktree',
   'queue',
-  'file',
+  'ticket',
   'file-brief',
   'close',
   'labels',
@@ -617,7 +617,7 @@ describe('every step × kind cell runs or refuses', () => {
       // this sentence gained: the step carries two plugins now, one that makes the
       // document and one that keeps it, so a refusal naming only the drafter would
       // send its reader looking for a `destination:` field that does not exist.
-      expect(why).toContain('the one that keeps it, `file:`')
+      expect(why).toContain('the one that keeps it, `ticket:`')
       // Not the sentences about a step this operator never wrote.
       expect(why).not.toContain('no plugin implements `design`')
       expect(why).not.toContain('at `prepared`')
@@ -774,7 +774,7 @@ describe('every step × kind cell runs or refuses', () => {
     }
     // The five whose output is one step's own work take `end`'s sentence at
     // `end`, which is the one step that answers before the kind is looked at.
-    for (const kind of ['worktree', 'merge', 'queue', 'judge', 'file'] as const) {
+    for (const kind of ['worktree', 'merge', 'queue', 'judge', 'ticket'] as const) {
       expect(reasonAt('end', kind), kind).toBe(reasonAt('end', 'run'))
     }
     // And the three effects are the kinds `end` accepts, so they are refused at
@@ -997,7 +997,7 @@ describe('every step × kind cell runs or refuses', () => {
     // checks** (`#300`): one makes the document and one keeps it, which is the pair
     // 0066 §5 asks for and the reason a destination is a plugin rather than a field
     // on the drafter.
-    expect(serving.get('design')).toEqual(['agent', 'file', 'acceptance'])
+    expect(serving.get('design')).toEqual(['agent', 'ticket', 'acceptance'])
     // **And `implement` is the third, on the same terms read backwards** (`#301`):
     // one reads the design back off the locator and one is briefed with it, which
     // is the same destination as `design`'s pair at the other end. Two keys and not
