@@ -22,6 +22,15 @@ const files = (workflows: Record<string, string>) =>
 const detect = (workflows: Record<string, string>) =>
   Effect.runPromise(files(workflows).detect({ sha: 'abc', branch: 'b' }))
 
+describe('runsUrl', () => {
+  it('links the branch runs, encoding a branch with a slash', () => {
+    const provider = githubActionsProvider({ github: { owner: 'o', repo: 'r' } as GitHub, git: () => Effect.die('x') })
+    expect(provider.runsUrl?.({ sha: 'abc', branch: 'steven-zhc/studio-pr-5b7bffb' })).toBe(
+      'https://github.com/o/r/actions?query=branch%3Asteven-zhc%2Fstudio-pr-5b7bffb',
+    )
+  })
+})
+
 describe('detect', () => {
   it('on: push only is none', async () => {
     expect(await detect({ 'ci.yml': 'on: push\njobs: {}\n' })).toBe('none')

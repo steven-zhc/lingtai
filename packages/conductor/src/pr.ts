@@ -274,6 +274,22 @@ const permitOf = (project: string): Semaphore.Semaphore => {
 }
 
 /** Where a PR is pushed to: `github` where the recipe names no remote of its own, `none` for any other (0130 §5). */
+/**
+ * The `ci-timeout` sentence (#1730). A required check that never reported is named as such, and never called slow;
+ * with nothing missing it is the sentence it always was.
+ */
+export const ciTimeoutDetail = (
+  sha7: string,
+  verdict: { readonly missing: readonly string[]; readonly pending: readonly string[] },
+  runsUrl: string | null,
+): string => {
+  if (verdict.missing.length === 0) return `the checks on ${sha7} did not finish within the recipe's timeout`
+  const running =
+    verdict.pending.length === 0 ? '' : `; still running past the recipe's timeout: ${verdict.pending.join(', ')}`
+  const link = runsUrl === null ? '' : ` — see the runs: ${runsUrl}`
+  return `required checks never reported on ${sha7}: ${verdict.missing.join(', ')}${running}${link}`
+}
+
 export const prHostOf = (recipe: Recipe): 'github' | 'none' => (remoteOf(recipe) === null ? 'github' : 'none')
 
 const PUSHING_PRS = (state: PrState) => ({
@@ -940,7 +956,7 @@ const ciStep: PrStep = {
             return {
               kind: 'wait',
               reason: 'ci-timeout',
-              detail: `the checks on ${target.slice(0, 7)} did not finish within the recipe's timeout`,
+              detail: ciTimeoutDetail(target.slice(0, 7), verdict, ci.runsUrl?.(head) ?? null),
               headSha: target,
             } as StepAnswer
         }
