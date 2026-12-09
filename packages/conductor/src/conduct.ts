@@ -62,6 +62,7 @@ import {
   waitWords,
   prName,
   DIFF_FLAGS,
+  reviewDiffOf,
   diffPathspec,
   declinedReasonIn,
 } from '@lingtai/domain'
@@ -2642,10 +2643,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         return Effect.gen(function* () {
           const [a, b] = yield* Effect.all([shaOf(from), shaOf('HEAD')], { concurrency: 2 })
           if (a !== null && b !== null) {
-            const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${a}...${b}`, ...tail])
+            const text = reviewDiffOf(yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${a}...${b}`, ...tail]))
             return { text, from: a, to: b, ...left }
           }
-          const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${from}...HEAD`, ...tail])
+          const text = reviewDiffOf(yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, `${from}...HEAD`, ...tail]))
           return { text, from: null, to: null, ...left }
         })
       }
@@ -2672,7 +2673,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const tree = out.split('\n')[0]?.trim() ?? ''
           if (!/^[0-9a-f]{40,64}$/.test(tree)) return yield* Effect.die(new Error('git merge-tree returned no tree'))
           const head = (yield* gitOrDieEffect(['rev-parse', '--verify', 'HEAD^{commit}'])).trim()
-          const text = yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, tree, head, ...diffPathspec(exclude)])
+          const text = reviewDiffOf(
+            yield* gitOrDieEffect(['diff', ...DIFF_FLAGS, tree, head, ...diffPathspec(exclude)]),
+          )
           return { text, from: reviewed, to: head, ...(exclude === undefined ? {} : { excluded: exclude }) }
         })
 
