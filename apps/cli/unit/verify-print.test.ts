@@ -67,4 +67,19 @@ describe('verify-print', () => {
     expect(out.endsWith(`  ${own}`)).toBe(true)
     expect(out).not.toContain(`${ESC}[2m${own}`)
   })
+
+  it('writes no escape and no layout to a pipe, even with FORCE_COLOR set', () => {
+    process.env['FORCE_COLOR'] = '1'
+    const l = linesFor({ isTTY: false })
+    expect(l.layout).toBe(false)
+    expect(l.fail('environment failure')).toBe('environment failure')
+    expect(l.gutter('a\nb')).toBe('a\nb')
+    expect(l.closing('open: http://x', true)).toBe('open: http://x')
+  })
+
+  it('colours a terminal stderr whatever stdout is', () => {
+    process.env['FORCE_COLOR'] = '1'
+    const err = linesFor({ isTTY: true })
+    expect(err.fail('environment failure')).toBe(`${ESC}[1;31menvironment failure${ESC}[0m`)
+  })
 })

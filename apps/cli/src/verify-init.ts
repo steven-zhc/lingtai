@@ -709,7 +709,7 @@ export const realInitParts: InitParts = {
     ),
   readRecipe: readIfThere,
   confirm: (message) =>
-    io(() => askConfirm(message, 'a person', interactivity(false), false)).pipe(
+    io(() => askConfirm(printOf(liveWorld).out.signal(message), 'a person', interactivity(false), false)).pipe(
       Effect.catch((e) => (e instanceof PromptRefused ? Effect.succeed(false) : Effect.fail(e))),
     ),
   create: (path, text) =>

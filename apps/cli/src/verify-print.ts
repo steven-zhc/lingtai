@@ -9,18 +9,17 @@
  * see exactly the words they always did. Only the live worlds set it.
  *
  * Each stream decides for itself, from its own `isTTY`:
- * - **layout** (the gutter, the blank line) when the stream is a terminal, or
- *   colour is forced on it — so `NO_COLOR` keeps the layout;
- * - **colour** only when `coloured()` agrees for that stream *and* for stdout,
- *   because `paint` asks `coloured()` about stdout alone and this file does not
- *   write an escape code of its own.
+ * - **layout** (the gutter, the blank line) only when the stream is a terminal
+ *   — so `NO_COLOR` keeps the layout, and `FORCE_COLOR` does not put one on a pipe;
+ * - **colour** only on such a terminal, and only when `coloured()` agrees for
+ *   that same stream (`paintOn`), never because of stdout's capability.
  *
  * Off a terminal nothing changes: not an escape, not an indent.
  */
 import { stripVTControlCharacters } from 'node:util'
 
 import * as clack from '@clack/prompts'
-import { coloured, paint, plain } from '@lingtai/env/colour'
+import { paintOn, plain } from '@lingtai/env/colour'
 
 type Ink = (text: string) => string
 
@@ -70,12 +69,14 @@ export const plainPrint: VerifyPrint = { out: plainLines, err: plainLines }
 type Stream = { isTTY?: boolean }
 
 export function linesFor(stream: Stream): Lines {
-  const layout = (): boolean => stream.isTTY === true || coloured(stream)
-  const colour = (): boolean => coloured(stream) && coloured()
+  // A stream that is not a terminal gets neither layout nor escapes, whatever FORCE_COLOR says: a pipe reads
+  // the same words it always did. `NO_COLOR` on a terminal keeps the layout and drops the colour.
+  const layout = (): boolean => stream.isTTY === true
+  const paint = paintOn(stream)
   const tone =
     (ink: Ink): Ink =>
     (text) =>
-      colour() ? ink(text) : text
+      layout() ? ink(text) : text
   const muted = tone(paint.muted)
   const gutter: Lines['gutter'] = (text, options) => {
     if (!layout()) return text

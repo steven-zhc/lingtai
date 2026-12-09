@@ -766,7 +766,7 @@ export function seedDrop(
         yield* session.git(['update-ref', '-d', `refs/heads/${branchOf(name)}`], { write: true })
       }).pipe(Effect.result)
       if (done._tag === 'Failure') {
-        world.err(`not dropped: ${messageOf(done.failure)}`)
+        world.err(`${printOf(world).err.fail('not dropped')}: ${messageOf(done.failure)}`)
         return 2
       }
       return 0
@@ -1018,7 +1018,7 @@ export function seedMerge(
           world.err(`\`lingtai verify seed drop ${name}\` removes what is left`)
           return spent(1)
         }
-        world.err(`not merged: ${messageOf(merged.failure)}`)
+        world.err(`${printOf(world).err.fail('not merged')}: ${messageOf(merged.failure)}`)
         return spent(2)
       }
       return spent(merged.success)

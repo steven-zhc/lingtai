@@ -589,6 +589,12 @@ export function verifySeed(
               ? `${po.pass('took')}${outcome.message === null ? '' : `: ${outcome.message}`}`
               : `${po.fail('did not take')}: ${outcome.message ?? 'no reason given'}`,
           )
+          // What waits on the person is said before the closing block on a terminal, so the address, the log and what
+          // follows the stop (`stopped`, the spend) are contiguous; off one the order is today's.
+          const holdLine = `${
+            took ? 'the application is running at this state — ' : 'the application is left running so you can look — '
+          }${po.signal('Ctrl+C stops it')}`
+          if (po.layout && options.hold !== false) world.log(holdLine)
           world.log(po.closing(`seeds.log: ${join(work, 'seeds.log')}`, true))
           world.log(po.closing(`open: ${environment.base}`))
           // Whether or not the seed took: the cookies it wrote are the state being looked at.
@@ -609,13 +615,7 @@ export function verifySeed(
             }
           }
           if (options.hold === false) return took ? 0 : 1
-          world.log(
-            `${
-              took
-                ? 'the application is running at this state — '
-                : 'the application is left running so you can look — '
-            }${po.signal('Ctrl+C stops it')}`,
-          )
+          if (!po.layout) world.log(holdLine)
           // The hold. The environment's own end, a model that stops answering, or Ctrl+C ends it.
           yield* Effect.promise(
             () =>
@@ -630,7 +630,7 @@ export function verifySeed(
         }),
       )
       world.log('stopped')
-      world.log(spendLine(byModel, latencies))
+      world.log(printOf(world).out.closing(spendLine(byModel, latencies)))
       return stopped
     }),
   )

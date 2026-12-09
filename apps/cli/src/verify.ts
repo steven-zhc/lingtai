@@ -472,23 +472,34 @@ export function verifyRun(
         const cell = `${tone(r.status)}${' '.repeat(Math.max(0, 7 - r.status.length))}`
         world.log(`${cell} ${r.name}${r.message === null ? '' : ` — ${r.message}`}`)
       }
-      world.log(po.closing(spendLine(byModel, latencies), true))
       const path = join(outDir, 'allure-results')
-      if (summary.end === 'interrupted') world.log(`interrupted — results so far in ${path}`)
-      if (summary.end === 'unreachable') world.err(`base not reachable: ${base}`)
-      if (summary.end === 'environment' && summary.failure !== undefined) {
-        world.err(`${pe.fail('environment failure')}: ${summary.failure.step} — ${summary.failure.message}`)
-        if (summary.failure.tail !== '') world.err(pe.gutter(summary.failure.tail))
-      }
-      world.log(po.closing(`results: ${path}`))
-      world.log(`npx allure serve ${path}`)
       // The application ended under the run: whatever the use cases said was said about a dead or wrong server.
       const gone = died as EnvironmentFailed | null
-      if (gone !== null) {
+      const said = (): void => {
+        if (summary.end === 'interrupted') world.log(`interrupted — results so far in ${path}`)
+        if (summary.end === 'unreachable') world.err(`base not reachable: ${base}`)
+        if (summary.end === 'environment' && summary.failure !== undefined) {
+          world.err(`${pe.fail('environment failure')}: ${summary.failure.step} — ${summary.failure.message}`)
+          if (summary.failure.tail !== '') world.err(pe.gutter(summary.failure.tail))
+        }
+      }
+      const goneSaid = (): void => {
+        if (gone === null) return
         world.err(`${pe.fail('environment failure')}: ${gone.step} — ${gone.message}`)
         if (gone.tail !== '') world.err(pe.gutter(gone.tail))
-        return 2
       }
+      // On a terminal the spend, the results path and the allure command are one closing block, so whatever else
+      // the run has to say comes before it; off one the order is today's.
+      if (po.layout) {
+        said()
+        goneSaid()
+      }
+      world.log(po.closing(spendLine(byModel, latencies), true))
+      if (!po.layout) said()
+      world.log(po.closing(`results: ${path}`))
+      world.log(`npx allure serve ${path}`)
+      if (!po.layout) goneSaid()
+      if (gone !== null) return 2
       return exitCodeOf(summary)
     }),
   )
