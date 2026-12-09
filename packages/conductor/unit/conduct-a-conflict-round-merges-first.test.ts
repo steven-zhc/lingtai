@@ -204,7 +204,7 @@ describe('a conflict round is briefed on what each side did (#1121)', () => {
     expect(fixPrompts[0]).toContain('- not-a-sha subject')
     expect(fixPrompts[0]).toContain('What this branch did to it,')
     expect(did).toContain(
-      `git diff --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ ${e} ${BASE} -- src/fix.ts`,
+      `git diff --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --find-renames ${e} ${BASE} -- src/fix.ts`,
     )
     expect(did).toContain(
       `git -c log.follow=false log --first-parent --no-color --no-show-signature --no-notes --format=%H %s -z ${e}..${BASE} -- src/fix.ts`,
