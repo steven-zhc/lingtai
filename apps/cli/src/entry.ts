@@ -18,16 +18,14 @@ import { Effect } from 'effect'
 import { finishEffect } from './ending.ts'
 import { helpCommand, retiredCommand, unknownCommand } from './help.ts'
 import { routeOf, versionFlagAsCommand } from './migrated.ts'
-import { isPlaywrightDownloadChild } from './playwright-child.ts'
+import { playwrightDownloadChildScript } from './playwright-child.ts'
 
 const argv = versionFlagAsCommand(process.argv.slice(2))
 
 // Playwright's download child is this same binary inside a SEA: run its script and nothing else (#1720).
-const downloadChild = isPlaywrightDownloadChild(isSea(), process.send !== undefined, argv)
-if (downloadChild) {
-  const script = argv[0] as string
-  createRequire(script)(script)
-}
+const downloadScript = playwrightDownloadChildScript(isSea(), process.send !== undefined, argv)
+const downloadChild = downloadScript !== null
+if (downloadChild) createRequire(downloadScript)(downloadScript)
 
 const route = downloadChild ? 'child' : routeOf(argv)
 
