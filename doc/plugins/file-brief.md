@@ -114,6 +114,6 @@ else is read by that destination's own plugin*.
 
 ## Related
 
-- [file.md](file.md) — the other end: keeps the document, answers with the path.
+- [ticket.md](ticket.md) — the other end: keeps the document, answers with the path.
 - [`plugins/index.md`](index.md) — every plugin, and which step each serves.
 - [writing-a-plugin.md](../writing-a-plugin.md) — authoring one, not declaring one.

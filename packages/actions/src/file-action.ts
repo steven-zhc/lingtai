@@ -152,7 +152,7 @@ export interface FileActionDeps {
    * class `#310` exists to close, arrived at from the other side.
    *
    * **The conductor hands this and `AgentActionDeps.issue` the same closure**
-   * (`conduct.ts`): `{{issue}}` in a `prompt:` and `{{issue}}` in a `file:` are
+   * (`conduct.ts`): `{{issue}}` in a `prompt:` and `{{issue}}` in a `ticket:` are
    * one number, and two expressions that agree today are two things that can
    * drift.
    */
@@ -162,7 +162,7 @@ export interface FileActionDeps {
 export interface FileActionSpec {
   name: string
   /**
-   * Where the document goes, relative to the worktree — `filePlugin`'s `file:`
+   * Where the document goes, relative to the worktree — `filePlugin`'s `ticket:`
    * field, **as written**, with `{{issue}}` still in it. `run` expands it.
    */
   path: string
@@ -193,7 +193,7 @@ export function sizeOf(document: string): string {
 function notThisTicketsPath(written: string, ref: string, why: string): string {
   return (
     `the design was not kept: \`${written}\` is \`${ref}\`'s path, and that is not a path inside the ` +
-    `worktree — ${why}. A \`file:\` expands \`{{issue}}\` into the ticket's ref when the attempt runs, and ` +
+    `worktree — ${why}. A \`ticket:\` expands \`{{issue}}\` into the ticket's ref when the attempt runs, and ` +
     'asks the same question of the answer that the recipe was asked of the string (0066 §6)'
   )
 }
@@ -207,7 +207,7 @@ export interface FilePortDeps {
 export function makeFileAction(spec: FileActionSpec, deps: FilePortDeps): ActionPort {
   return {
     name: spec.name,
-    kind: 'file',
+    kind: 'ticket',
     yields: 'design',
 
     run(context: ActionContext): Effect.Effect<ActionResult> {
@@ -240,7 +240,7 @@ export function makeFileAction(spec: FileActionSpec, deps: FilePortDeps): Action
           return {
             verdict: 'did-not-finish',
             evidence:
-              `nothing handed "${spec.name}" a design to keep — a \`file:\` keeps what an earlier action ` +
+              `nothing handed "${spec.name}" a design to keep — a \`ticket:\` keeps what an earlier action ` +
               'at the step made, and no pipeline filled `ActionContext.design` in',
             findings: [],
           }

@@ -64,8 +64,11 @@ export interface AcceptancePortDeps {
   /** Writes the cases and commits them alone, under this action's own subject. */
   keep(spec: { readonly path: string; readonly document: string }): Effect.Effect<KeptAnswer>
   whoWrote(path: string): Effect.Effect<WhoWrote>
-  /** The recipe's `verify.cases`, with the placeholder unexpanded. */
-  cases: string
+  /**
+   * The cases path of the ticket folder the attempt's own recorded recipe names, placeholder unexpanded (#1722).
+   * `null`: the attempt's record cannot be read, so which folder is its own is not known and nothing is written.
+   */
+  cases: () => Effect.Effect<string | null>
   /** The text of the recipe's `verify.example`, from the worktree; null where there is none. */
   example: () => Effect.Effect<string | null>
   /**
@@ -83,7 +86,7 @@ export interface AcceptancePortDeps {
 export interface AcceptanceActionDeps {
   keep(spec: { readonly path: string; readonly document: string }): Promise<KeptAnswer>
   whoWrote(path: string): Promise<WhoWrote>
-  cases: string
+  cases: () => Promise<string | null>
   example(): Promise<string | null>
   readonly brief: boolean | null
   seeds: string
@@ -94,7 +97,7 @@ export interface AcceptanceActionDeps {
 export const acceptancePortDepsFrom = (deps: AcceptanceActionDeps): AcceptancePortDeps => ({
   keep: (spec) => liftPromise(() => deps.keep(spec)),
   whoWrote: (path) => liftPromise(() => deps.whoWrote(path)),
-  cases: deps.cases,
+  cases: () => liftPromise(() => deps.cases()),
   example: () => liftPromise(() => deps.example()),
   get brief() {
     return deps.brief
@@ -333,11 +336,20 @@ export function makeAcceptanceAction(
     run: (context: ActionContext): Effect.Effect<ActionResult> =>
       Effect.gen(function* () {
         const issue = yield* agent.issue()
-        const expanded = thePathForThisTicket(deps.cases, issue.ref)
+        const casesAt = yield* deps.cases()
+        if (casesAt === null) {
+          return {
+            verdict: 'did-not-finish',
+            evidence:
+              "the cases were not written: the attempt's own record of its ticket folder could not be read, so which folder is its own is not known",
+            findings: [],
+          }
+        }
+        const expanded = thePathForThisTicket(casesAt, issue.ref)
         if ('escapes' in expanded) {
           return {
             verdict: 'did-not-finish',
-            evidence: `the cases were not written: \`${deps.cases}\` is not a path inside the worktree for #${issue.ref} — ${expanded.escapes}`,
+            evidence: `the cases were not written: \`${casesAt}\` is not a path inside the worktree for #${issue.ref} — ${expanded.escapes}`,
             findings: [],
           }
         }

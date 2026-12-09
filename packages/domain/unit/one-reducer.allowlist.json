@@ -370,6 +370,14 @@
   {
     "file": "packages/conductor/src/conduct.ts",
     "function": "runOnce",
+    "type": "AcceptanceModeDecided",
+    "count": 2,
+    "class": "select",
+    "reason": "The earliest of it and StepsResolved on the attempt's own stream, for the cases path and seeds it began under (0132 §7); nothing reduced."
+  },
+  {
+    "file": "packages/conductor/src/conduct.ts",
+    "function": "runOnce",
     "type": "StepsResolved",
     "count": 1,
     "class": "select",

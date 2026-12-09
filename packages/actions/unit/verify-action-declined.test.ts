@@ -13,7 +13,7 @@ function build(read: VerifyCasesRead, brief: boolean | null, declinedReason?: ()
     run: () => Effect.die('the cases must not run'),
     brief,
     ...(declinedReason === undefined ? {} : { declinedReason }),
-    cases: 'e2e/cases/{{issue}}.md',
+    attemptCases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
     issue: '58',
   }
   return makeVerifyAction({ name: 'verify', environment: 'web' }, deps)
@@ -67,15 +67,14 @@ describe('verify with no cases (#1676)', () => {
       },
       run: () => Effect.die('the cases must not run'),
       brief: null,
-      cases: 'e2e/cases/{{issue}}.md',
       attemptCases: () => Effect.succeed(attemptCases),
       issue: '58',
     })
     const absent = await Effect.runPromise(
-      makeVerifyAction({ name: 'verify', environment: 'web' }, deps('e2e/cases/{{issue}}.md')).run(context),
+      makeVerifyAction({ name: 'verify', environment: 'web' }, deps('tickets/{{issue}}/cases.md')).run(context),
     )
     expect(absent.verdict).toBe('failed')
-    expect(reads).toEqual(['e2e/cases/58.md'])
+    expect(reads).toEqual(['tickets/58/cases.md'])
     reads.length = 0
     const unknown = await Effect.runPromise(
       makeVerifyAction({ name: 'verify', environment: 'web' }, deps(null)).run(context),

@@ -862,8 +862,8 @@ export const COMMANDS = [
       'lingtai verify seed "an empty cart" --name empty-cart --env web',
       'lingtai verify seed new "a signed-in admin with two open orders"',
       'lingtai verify seed merge admin-with-orders',
-      'lingtai verify run e2e/cases/1547.md --base http://localhost:3000',
-      'lingtai verify run e2e/cases/1547.md --env web',
+      'lingtai verify run tickets/1547/cases.md --base http://localhost:3000',
+      'lingtai verify run tickets/1547/cases.md --env web',
     ],
   }),
 ] as const

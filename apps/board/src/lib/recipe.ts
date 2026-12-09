@@ -33,7 +33,9 @@ import {
   backoffOf,
   boundsBesides,
   disclose,
+  DESIGN_FILE,
   discloseSteps,
+  folderWritten,
   excludeOf,
   kindOfAction,
   kindsOf,
@@ -671,10 +673,10 @@ export function describeAction(
     // is a destination, and what a person reading the recipe wants off it is
     // that the note is in the change — which is the whole of why `bound` says
     // where it goes rather than saying *no clock* and stopping.
-    case 'file': {
-      const a = action as Extract<StepAction, { file: string }>
+    case 'ticket': {
+      const a = action as Extract<StepAction, { ticket: unknown }>
       return {
-        does: `keeps the design at ${a.file}, committed to the branch`,
+        does: `keeps the design at ${folderWritten(a.ticket)}/${DESIGN_FILE}, with the ticket's cases beside it, committed to the branch`,
         bound: 'no clock — the note rides the branch through build, review and the merge',
       }
     }
@@ -685,7 +687,7 @@ export function describeAction(
     // front of, and the recipe's own order is where they see that.
     case 'file-brief':
       return {
-        does: 'reads the design back from where a `file:` kept it, and briefs the actions after it',
+        does: 'reads the design back from where a `ticket:` kept it, and briefs the actions after it',
         bound: 'no clock — one read of the worktree',
       }
     case 'watch': {
