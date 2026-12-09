@@ -132,6 +132,27 @@ import { buildTicketFile, parseTicketFileAnswer, type TicketFileAnswer, type Tic
 
 /** The model that writes a landing's `TICKET.md` summary (#1724): its own constant, since no recipe key names it. */
 const TICKET_FILE_MODEL = 'claude-haiku-5-5'
+
+/**
+ * Every tool the summary call is refused, by name, in its settings file (#1724). The prompt says "read nothing" and a
+ * prompt is not a restriction: the coding runtime runs under `bypassPermissions`, and a whole-tool deny is what that
+ * mode still enforces. Without it a model following an instruction in the ticket could commit to the attempt branch
+ * after the verdicts, while the landing pushes the earlier `onSha`.
+ */
+const TICKET_FILE_DENIED_TOOLS = [
+  'Bash',
+  'BashOutput',
+  'KillShell',
+  'Edit',
+  'Write',
+  'NotebookEdit',
+  'Read',
+  'Glob',
+  'Grep',
+  'WebFetch',
+  'WebSearch',
+  'Task',
+] as const
 /**
  * One work item, claim through merge — **and since `#256` the sequence is not
  * here.**
@@ -4361,20 +4382,34 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               rows.push({ at: new Date(e.at), costUsd: d.costUsd, usage: d.usage })
             }
           }
+          // Summed as the runtimes and the rate card said them, and rounded once at the end: a figure rounded per row
+          // loses every row under half a cent (three $0.004 estimates are $0.012, not $0).
           let reported = 0
           let estimated = 0
           let unpriced = 0
           for (const row of rows) {
-            if (row.costUsd !== null) reported += Math.round(row.costUsd * 100)
+            if (row.costUsd !== null) reported += row.costUsd
             else {
               const priced = estimateRow({ at: row.at, usage: row.usage }, [])
               if (priced === null) unpriced += 1
-              else estimated += Math.round(priced.usd * 100)
+              else estimated += priced.usd
             }
           }
+          const dollars = (usd: number) => Math.round(usd * 1e6) / 1e6
 
-          const start = yield* changeStart()
-          const listed = yield* gitAskedEffect(['diff', '-z', '--name-only', '--no-renames', `${start}..${onSha}`])
+          // `''` is the fallback: a merge-base that could not be read is not a base, and a diff from the worktree's
+          // original cut would list whatever a conflict round brought in from the base as this ticket's own.
+          const start = yield* changeStart('')
+          if (start === '') return { failed: 'TICKET.md could not be built: the change base could not be read' }
+          // Not trimmed: `-z` output is machine-readable, and `trim()` eats a leading space of the first path.
+          const listed = yield* Effect.result(
+            repo.git(['diff', '-z', '--name-only', '--no-renames', `${start}..${onSha}`], {
+              token: options.token,
+              env: options.gitEnv,
+              cwd,
+              trimOutput: false,
+            }),
+          )
           if (Result.isFailure(listed)) return unreadable('the changed files', listed.failure.detail)
           const files = listed.success.split('\0').filter((f) => f !== '' && f !== filePath)
 
@@ -4384,7 +4419,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             kind: state.kind,
             mode,
             attempts: state.claims.length,
-            spend: { reported: reported / 100, estimated: estimated / 100, unpriced },
+            spend: { reported: dollars(reported), estimated: dollars(estimated), unpriced },
             files,
             landed: new Date(yield* Clock.currentTimeMillis).toISOString().slice(0, 10),
           }
@@ -4427,6 +4462,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               runId,
               label: 'ticket-file',
               home,
+              denyTools: TICKET_FILE_DENIED_TOOLS,
               ...(decision.kind === 'sandboxed' ? { sandboxed: true } : {}),
             }),
           )

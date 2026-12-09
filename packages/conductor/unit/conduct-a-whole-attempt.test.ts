@@ -2733,6 +2733,12 @@ describe("a landing's TICKET.md (#1724)", () => {
         handed = o as never
         return { ok: true, mergeCommit: 'c'.repeat(40) } as never
       })
+    const settingsAsked: Array<{ label: string; denyTools?: readonly string[] }> = []
+    const innerSettings = ports.agent.unhookedSettings
+    ports.agent.unhookedSettings = (o) => {
+      settingsAsked.push(o)
+      return innerSettings(o)
+    }
     const git: string[][] = []
     const inner = ports.repo.git
     ports.repo.git = (args, o) => {
@@ -2753,7 +2759,7 @@ describe("a landing's TICKET.md (#1724)", () => {
       },
       ports,
     )
-    return { result, did, handed: () => handed, git, store }
+    return { result, did, handed: () => handed, git, store, settingsAsked }
   }
   const frontOf = (content: string) => parse(content.split('---\n')[1] ?? '') as Record<string, unknown>
 
@@ -2786,6 +2792,12 @@ describe("a landing's TICKET.md (#1724)", () => {
     expect(front['landed']).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     // What lands is what the steps judged: nothing here adds or commits to the attempt's worktree.
     expect(git.filter((a) => ['add', 'commit', 'update-index', 'hash-object'].includes(a[0] ?? ''))).toEqual([])
+  })
+
+  it('asks for settings that deny every tool, since a prompt that says "read nothing" restricts nothing', async () => {
+    const { settingsAsked } = await landing(() => ({ structured: { summary: 'It lands.', domain: [] } }))
+    const asked = settingsAsked.find((o) => o.label === 'ticket-file')
+    expect(asked?.denyTools).toEqual(expect.arrayContaining(['Bash', 'Edit', 'Write', 'NotebookEdit', 'Task']))
   })
 
   it('lands with the mechanical fields only, and a line saying why, when the call fails', async () => {

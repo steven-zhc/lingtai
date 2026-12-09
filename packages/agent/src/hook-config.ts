@@ -312,15 +312,26 @@ export const writeUnhookedSettingsEffect = Effect.fn('agent.unhookedSettings')(f
   label: string,
   home: string = stateDir(),
   sandboxed = false,
+  denyTools: readonly string[] = [],
 ) {
   const path = join(dirname(settingsPathFor(runId, home)), `${runId}.${label}.settings.json`)
   const fail = (err: unknown) => new AgentHostFailed({ operation: 'unhooked-settings', detail: (err as Error).message })
   yield* Effect.tryPromise({ try: () => mkdir(dirname(path), { recursive: true }), catch: fail })
   yield* Effect.tryPromise({
     try: () =>
-      writeFile(path, `${JSON.stringify(sandboxed ? { sandbox: { enabled: false } } : {}, null, 2)}\n`, {
-        mode: 0o600,
-      }),
+      writeFile(
+        path,
+        // A whole-tool `permissions.deny` is enforced even under `bypassPermissions` (the tool leaves the model's list).
+        `${JSON.stringify(
+          {
+            ...(sandboxed ? { sandbox: { enabled: false } } : {}),
+            ...(denyTools.length > 0 ? { permissions: { deny: [...denyTools] } } : {}),
+          },
+          null,
+          2,
+        )}\n`,
+        { mode: 0o600 },
+      ),
     catch: fail,
   })
   return path
