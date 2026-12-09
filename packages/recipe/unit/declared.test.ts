@@ -47,7 +47,7 @@ describe('checkDeclared', () => {
     expect(() => checkDeclared(`${MINIMAL}verify:\n  scripts: e2e/tickets/{{issue}}.md\n`, '/r.yml')).toThrow(
       /verify\.scripts.*`ticket:`/,
     )
-    expect(() => checkDeclared(`${MINIMAL}verify:\n  cases: e2e/cases/{{issue}}.md\n`, '/r.yml')).toThrow(
+    expect(() => checkDeclared(`${MINIMAL}verify:\n  cases: old/cases/{{issue}}.md\n`, '/r.yml')).toThrow(
       /verify\.cases.*`ticket:`/,
     )
   })

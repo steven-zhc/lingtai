@@ -98,7 +98,7 @@ describe('the verify block', () => {
   })
 
   it('refuses verify.cases by name, pointing at ticket:', async () => {
-    const said = await refusal(withVerify('  cases: e2e/cases/{{issue}}.md\n'))
+    const said = await refusal(withVerify('  cases: old/cases/{{issue}}.md\n'))
     expect(said).toContain('verify.cases')
     expect(said).toContain('`ticket:`')
   })

@@ -26,10 +26,10 @@ const recordedBefore = (design: unknown[] = [{ name: 'keep the note', file: 'doc
         ...e,
         data: {
           ...data,
-          casesPath: 'e2e/cases/{{issue}}.md',
+          casesPath: 'old/cases/{{issue}}.md',
           recipe: {
             ...data.recipe,
-            verify: { cases: 'e2e/cases/{{issue}}.md', scripts: 'e2e/tickets/{{issue}}.md' },
+            verify: { cases: 'old/cases/{{issue}}.md', scripts: 'e2e/tickets/{{issue}}.md' },
             steps: { ...data.recipe.steps, design },
           },
         },
@@ -73,7 +73,7 @@ describe('an attempt recorded before ticket:', () => {
     const old = await attempt(WITH_BLOCK(REVIEWED), {
       at: 'a'.repeat(40),
       implementerCommits: true,
-      changed: () => ['e2e/cases/7.md', 'e2e/tickets/7.md'],
+      changed: () => ['old/cases/7.md', 'e2e/tickets/7.md'],
     })
     expect(old.outcome).toEqual({ _tag: 'Implemented' })
   })

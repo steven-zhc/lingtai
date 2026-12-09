@@ -90,7 +90,7 @@ describe('a recipe naming the folder', () => {
   })
 
   it('refuses `verify.cases` by name, pointing at `ticket:`', async () => {
-    const said = await refusal(`${BASE}verify:\n  cases: e2e/cases/{{issue}}.md\n`)
+    const said = await refusal(`${BASE}verify:\n  cases: old/cases/{{issue}}.md\n`)
     expect(said).toContain('verify.cases')
     expect(said).toContain('`ticket:`')
   })
