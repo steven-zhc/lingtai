@@ -157,6 +157,8 @@ export function withNoSpendFallback(
 /** `Action` at round 0 is the work; at round 1 or above it is answering a refusal (0039 §3). */
 function purposeOf(row: SpendRow): Purpose {
   if (row.purpose === 'Pr') return 'PR'
+  // The `TICKET.md` summary call (#1724) is work done for the ticket: no column of its own.
+  if (row.purpose === 'TicketFile') return 'Work'
   if (row.purpose !== 'Action' && row.purpose !== 'Acceptance') return row.purpose
   return row.round !== null && row.round > 0 ? 'Answering' : 'Work'
 }

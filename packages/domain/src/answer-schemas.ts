@@ -9,7 +9,19 @@
 import { REVIEW_ANSWER_JSON_SCHEMA } from './events.ts'
 import { JUDGE_ANSWER_JSON_SCHEMA, judgeRouteJsonSchemaFor, TRIAGE_ANSWER_JSON_SCHEMA } from './wait.ts'
 
+/** What the `TICKET.md` call answers (#1724): one or two sentences, and the domain objects the change touched. */
+export const TICKET_FILE_ANSWER_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string' },
+    domain: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['summary', 'domain'],
+  additionalProperties: false,
+} as const
+
 export const ANSWER_SCHEMAS = {
+  ticketFile: () => TICKET_FILE_ANSWER_JSON_SCHEMA,
   review: () => REVIEW_ANSWER_JSON_SCHEMA,
   triage: () => TRIAGE_ANSWER_JSON_SCHEMA,
   findingsJudge: () => JUDGE_ANSWER_JSON_SCHEMA,

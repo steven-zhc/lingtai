@@ -125,6 +125,13 @@ export interface IntegrateOptions {
    * a unit test passes zeros.
    */
   unreachableWaits?: readonly Duration.Input[]
+  /**
+   * **A file the merge commit carries and the judged head does not** (#1724): the ticket's own record, built by the
+   * caller before the lane. It is written into the merge's index and nowhere else — never to the attempt branch, so
+   * what the steps judged is still what lands — and `path` is the one path the merge commit may add. The merge's
+   * message is unchanged. Absent, the lane merges as it always did.
+   */
+  ticketFile?: { readonly path: string; readonly content: string }
 }
 
 export type IntegrateResult =
@@ -565,8 +572,21 @@ export function integrateEffect(options: IntegrateOptions): Effect.Effect<Integr
         // reads `Merge branch '<branch>' into HEAD` and never a lane id.
         // `--no-ff` is why `git log --first-parent <base>` reads one line per
         // landing, whether or not the base moved.
+        const ticketFile = options.ticketFile
         const mergedIn = yield* Effect.result(
-          at(['merge', '--no-ff', '-m', landingSubject(options.branch), laneBranch], cwd),
+          ticketFile === undefined
+            ? at(['merge', '--no-ff', '-m', landingSubject(options.branch), laneBranch], cwd)
+            : Effect.gen(function* () {
+                // The merge is made, held, given the one file through the index, and committed with the usual subject.
+                yield* at(['merge', '--no-ff', '--no-commit', laneBranch], cwd)
+                const blob = (yield* gitPort(['hash-object', '-w', '--stdin'], {
+                  ...run,
+                  cwd,
+                  input: ticketFile.content,
+                })).trim()
+                yield* at(['update-index', '--add', '--cacheinfo', `100644,${blob},${ticketFile.path}`], cwd)
+                return yield* at(['commit', '-m', landingSubject(options.branch)], cwd)
+              }),
         )
         if (Result.isFailure(mergedIn)) {
           // `-z`: git's own quoting of a path with a non-ASCII, backslash,

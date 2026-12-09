@@ -722,6 +722,11 @@ export const SpentFor = z.discriminatedUnion('_tag', [
   z.object({ _tag: z.literal('Triage'), waitId: WaitId }),
   z.object({ _tag: z.literal('Discussion') }),
   /**
+   * The small model call that writes a landing's `TICKET.md` summary (#1724). Its own tag: it runs at `merge`, where
+   * an `Action`'s key is not unique, since a conflict round and each landing try make another call. Billed as work.
+   */
+  z.object({ _tag: z.literal('TicketFile') }),
+  /**
    * An agent run on a PR's own stream (0130 §6, 0131 §2): the conflict agent (`resolve`) and the reviewer of its
    * resolution (`review`), one per round (#1313) — and the `pr:` agent's summary (#1318), at submit or at a pr-fix's
    * landing. **One member, so every reader of the tag already knows it.**

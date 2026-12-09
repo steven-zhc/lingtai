@@ -98,6 +98,8 @@ import {
   type ProjectState,
 } from '@lingtai/domain'
 import { casesCheckOf, withCasesCheck, type CasesCheck } from '@lingtai/domain'
+import { ANSWER_SCHEMAS } from '@lingtai/domain'
+import { estimateRow } from '@lingtai/domain/rate-card'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
   JUDGE_ANSWER_JSON_SCHEMA,
@@ -118,10 +120,18 @@ import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLande
 import {
   DEFAULT_SEEDS,
   RecordedVerifyBlock,
+  CASES_FILE,
+  DESIGN_FILE,
   casesPathOf,
   thePathForThisTicket,
+  ticketFilePathOf,
   withoutRetiredKeys,
 } from '@lingtai/recipe'
+
+import { buildTicketFile, parseTicketFileAnswer, type TicketFileAnswer, type TicketFacts } from './ticket-file.ts'
+
+/** The model that writes a landing's `TICKET.md` summary (#1724): its own constant, since no recipe key names it. */
+const TICKET_FILE_MODEL = 'claude-haiku-5-5'
 /**
  * One work item, claim through merge — **and since `#256` the sequence is not
  * here.**
@@ -269,7 +279,7 @@ import {
 } from '@lingtai/repo'
 import { ticketOfLandingSubject } from '@lingtai/repo/landing-subject'
 import { standInExcludes, type SandboxApi } from '@lingtai/sandbox'
-import { Cause, type Duration, Effect, Exit, Result } from 'effect'
+import { Cause, Clock, type Duration, Effect, Exit, Result } from 'effect'
 
 import { reachAccountLimit, readAccount } from './account.ts'
 import { appendOnce } from './append-once.ts'
@@ -4138,7 +4148,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * reached only where every step before it passed, so a lane told otherwise
        * would be a lane told something the pass cannot be in a position to say.
        */
-      const landNow = (on: { readonly strategy: MergeStrategy; readonly onSha: string }): Effect.Effect<LandAnswer> =>
+      const landNow = (
+        on: { readonly strategy: MergeStrategy; readonly onSha: string },
+        ticketFile: { readonly path: string; readonly content: string },
+      ): Effect.Effect<LandAnswer> =>
         Effect.gen(function* () {
           // Retried while origin cannot be reached (#1029), inside the lane's uninterruptible
           // region: a drain waits at most the tries' own bound, about 3 × git's timeout plus the
@@ -4232,6 +4245,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             store,
             unreachableWaits: options.unreachableWaits,
             ...(expectBase === undefined ? {} : { expectBase }),
+            ticketFile,
           })
           if (result.ok) {
             mergeCommit = result.mergeCommit
@@ -4276,23 +4290,228 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * merge run to their end and the answer is what the pass records.
        */
       const land = (on: { readonly strategy: MergeStrategy; readonly onSha: string }): Effect.Effect<LandAnswer> =>
-        (options.lane ?? landingLane).through(
-          integrationStream(project, attemptBase()),
-          { runId, issue: options.issue },
-          {
-            onWait: (behind) =>
-              appendNow(runId, [
-                {
-                  type: 'MergeLaneWaited',
-                  actor: 'conductor',
-                  data: parsePayload('MergeLaneWaited', {
-                    behind: 'pr' in behind ? { pr: behind.pr } : { runId: behind.runId, issue: String(behind.issue) },
-                  }),
-                },
-              ]).pipe(Effect.asVoid),
-          },
-          landNow(on),
-        )
+        Effect.gen(function* () {
+          // Built before the lane, never inside it: the call is a model's and may take two minutes, and the lane is
+          // uninterruptible and holds every other landing on the base behind it (#1724).
+          const file = yield* ticketFileFor(on.onSha)
+          if ('failed' in file) return { notMerged: { reason: 'unexpected', detail: file.failed } } as LandAnswer
+          return yield* (options.lane ?? landingLane).through(
+            integrationStream(project, attemptBase()),
+            { runId, issue: options.issue },
+            {
+              onWait: (behind) =>
+                appendNow(runId, [
+                  {
+                    type: 'MergeLaneWaited',
+                    actor: 'conductor',
+                    data: parsePayload('MergeLaneWaited', {
+                      behind: 'pr' in behind ? { pr: behind.pr } : { runId: behind.runId, issue: String(behind.issue) },
+                    }),
+                  },
+                ]).pipe(Effect.asVoid),
+            },
+            landNow(on, file),
+          )
+        })
+
+      /**
+       * **`<folder>/TICKET.md`, built for one landing try** (#1724): the facts from the log and the attempt's
+       * worktree, then one small model call for `summary` and `domain`. The facts are the file, so a read that
+       * fails lands nothing (`failed`) and the next visit to `merge` builds it afresh; the model's part is only
+       * an extra, and a call that does not produce it leaves it out with a line saying why.
+       *
+       * **A paid call's receipt is appended before anything lands.** The call is billed as a `RunSpent` the log must
+       * hold: where that append fails, nothing is pushed or merged, so no landing can exist whose charge is missing
+       * (the landing's finalizer would otherwise record `TicketLanded` for a merge the spend never saw).
+       * The call's own spend is not in the file it wrote.
+       */
+      const ticketFileFor = (
+        onSha: string,
+      ): Effect.Effect<{ readonly path: string; readonly content: string } | { readonly failed: string }> =>
+        Effect.gen(function* () {
+          const unreadable = (what: string, cause: unknown) => ({
+            failed: `TICKET.md could not be built: ${what}: ${whyOf(cause)}`,
+          })
+          const ticketRead = yield* Effect.result(Effect.tryPromise(() => store.read(ticketId)))
+          if (Result.isFailure(ticketRead)) return unreadable('the ticket stream', ticketRead.failure)
+          const state = reduceTicket(ticketRead.success)
+          const attemptRead = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
+          if (Result.isFailure(attemptRead)) return unreadable('the attempt stream', attemptRead.failure)
+
+          // Mode: the latest decision on this attempt; null or none is `spec` (0132 §8).
+          const decided = attemptRead.success.filter((e) => e.type === 'AcceptanceModeDecided').at(-1)
+          const mode = (decided?.data as { mode?: unknown } | undefined)?.mode === 'brief' ? 'brief' : 'spec'
+
+          // The folder the attempt began under, from its recorded recipe (0132 §7); the live recipe's where none.
+          const firstResolved = attemptRead.success.find((e) => e.type === 'StepsResolved')
+          const recorded = (firstResolved?.data as { recipe?: unknown } | undefined)?.recipe
+          const placed = thePathForThisTicket(ticketFilePathOf(recorded ?? recipe), String(options.issue))
+          if ('escapes' in placed) return { failed: 'TICKET.md could not be built: its folder escapes the repository' }
+          const filePath = placed.path
+
+          // Spend over every attempt of this ticket, by its claims' own runs.
+          const rows: { at: Date; costUsd: number | null; usage: Usage }[] = []
+          for (const claimedRun of new Set(state.claims.map((c) => c.runId))) {
+            const read =
+              claimedRun === runId ? attemptRead : yield* Effect.result(Effect.tryPromise(() => store.read(claimedRun)))
+            if (Result.isFailure(read)) return unreadable(`the stream of ${claimedRun}`, read.failure)
+            for (const e of read.success) {
+              if (e.type !== 'RunSpent') continue
+              const d = e.data as { costUsd: number | null; usage: Usage }
+              rows.push({ at: new Date(e.at), costUsd: d.costUsd, usage: d.usage })
+            }
+          }
+          let reported = 0
+          let estimated = 0
+          let unpriced = 0
+          for (const row of rows) {
+            if (row.costUsd !== null) reported += Math.round(row.costUsd * 100)
+            else {
+              const priced = estimateRow({ at: row.at, usage: row.usage }, [])
+              if (priced === null) unpriced += 1
+              else estimated += Math.round(priced.usd * 100)
+            }
+          }
+
+          const start = yield* changeStart()
+          const listed = yield* gitAskedEffect(['diff', '--name-only', '-z', '--no-renames', `${start}..${onSha}`])
+          if (Result.isFailure(listed)) return unreadable('the changed files', listed.failure.detail)
+          const files = listed.success.split('\0').filter((f) => f !== '' && f !== filePath)
+
+          const facts: TicketFacts = {
+            ticket: options.issue,
+            title: state.title ?? took?.ticket.title ?? null,
+            kind: state.kind,
+            mode,
+            attempts: state.claims.length,
+            spend: { reported: reported / 100, estimated: estimated / 100, unpriced },
+            files,
+            landed: new Date(yield* Clock.currentTimeMillis).toISOString().slice(0, 10),
+          }
+
+          // The folder's own notes, read at the commit being landed.
+          const folder = filePath.slice(0, filePath.lastIndexOf('/') + 1)
+          const noteAt = (name: string) => gitAskedEffect(['show', `${onSha}:${folder}${name}`])
+          const design = yield* noteAt(DESIGN_FILE)
+          const cases = yield* noteAt(CASES_FILE)
+          const links = { design: Result.isSuccess(design), cases: Result.isSuccess(cases) }
+          const stat = yield* gitAskedEffect(['diff', '--stat', '--no-color', `${start}..${onSha}`])
+
+          const answer = yield* askTicketFileModel({
+            title: facts.title,
+            body: took?.ticket.body ?? null,
+            design: Result.isSuccess(design) ? design.success : null,
+            stat: Result.isSuccess(stat) ? stat.success : null,
+          })
+          if ('failed' in answer) return answer
+          return { path: filePath, content: buildTicketFile(facts, answer, links) }
+        })
+
+      /**
+       * The one small call behind `summary` and `domain` (#1724): Haiku, no more than two minutes and fifty cents,
+       * answered under `ANSWER_SCHEMAS.ticketFile` and validated here and not trusted to the runtime. Anything but an
+       * answer inside the schema is `written: false` and the landing goes on. `failed` is only the receipt: a call
+       * whose `RunSpent` could not be appended stops the landing, so no merge exists whose charge is not in the log.
+       */
+      const askTicketFileModel = (about: {
+        readonly title: string | null
+        readonly body: string | null
+        readonly design: string | null
+        readonly stat: string | null
+      }): Effect.Effect<TicketFileAnswer | { readonly failed: string }> =>
+        Effect.gen(function* () {
+          const dispatched = runtimeNamed('claude-code')
+          const decision = yield* decideSandbox
+          const settings = yield* Effect.result(
+            host.unhookedSettings({
+              runId,
+              label: 'ticket-file',
+              home,
+              ...(decision.kind === 'sandboxed' ? { sandboxed: true } : {}),
+            }),
+          )
+          if (Result.isFailure(settings)) {
+            return { written: false, why: `no settings: ${settings.failure.detail}` } as TicketFileAnswer
+          }
+          const prompt = [
+            'You write the record of one landed ticket. Answer only with JSON of the shape {"summary": string, "domain": string[]}.',
+            '`summary`: one or two sentences — what changed and the decision taken. `domain`: a short list of the domain objects the change touched, by name.',
+            'Read nothing and run nothing: everything you need is below.',
+            '',
+            `# Title\n${about.title ?? '(none)'}`,
+            `# Body\n${about.body ?? '(none)'}`,
+            `# Design note\n${about.design ?? '(there is no note)'}`,
+            `# Diff stat\n${about.stat ?? '(unreadable)'}`,
+          ].join('\n')
+          const callFor: SpentFor = { _tag: 'TicketFile' }
+          const callId = `${runId}:ticket-file:${yield* Clock.currentTimeMillis}`
+          const cwdForCall =
+            worktree?.path ?? (decision.kind === 'unsandboxed' ? home : claudeConfigDirFor(home, callId))
+          const callEnv = runnableEnv(env.values)
+          const version = yield* runtimeVersionOfEffect(dispatched, callEnv, cwdForCall)
+          yield* Effect.promise(() =>
+            recordPrompt(
+              store,
+              runId,
+              { for: callFor, promptVersion: `ticket-file@${prompt.length}`, runtimeVersion: version, prompt },
+              log,
+            ),
+          )
+          let threw = false
+          const outcome = yield* dispatched
+            .run({
+              runId: callId,
+              cwd: cwdForCall,
+              ...(yield* sandboxOf(
+                decision,
+                { runId: callId, worktree: worktree?.path },
+                { stream: runId, step: 'merge', action: 'ticket-file', runtime: dispatched.capabilities.id },
+              )),
+              prompt,
+              model: TICKET_FILE_MODEL,
+              ...(dispatched.capabilities.acceptsOutputSchema === true
+                ? { outputSchema: ANSWER_SCHEMAS.ticketFile() }
+                : {}),
+              settingsPath: settings.success,
+              log: taggedTrace(runLog, 'ticket-file'),
+              traceTools: true,
+              env: callEnv,
+              limits: { wallMs: 120_000, usd: 0.5 },
+            })
+            .pipe(
+              Effect.catchDefect((err) =>
+                Effect.sync(() => {
+                  threw = true
+                  return {
+                    exitCode: null,
+                    turns: 0,
+                    durationMs: 0,
+                    costUsd: null,
+                    failure: { kind: 'crash' as const, detail: (err as Error).message },
+                    text: null,
+                    structured: undefined,
+                    sessionId: '',
+                    usage: undefined,
+                  }
+                }),
+              ),
+            )
+          // One `RunSpent` per call that returned a `RunOutcome`, none for a call that threw (as the judge's). Appended
+          // outside `appendNow`, whose failure is remembered as the pass's own: a receipt that is lost stops this landing
+          // *before* it starts, and the next visit to `merge` is another try.
+          if (!threw) {
+            const receipt = yield* Effect.exit(
+              appendAt(runId, [runSpentFrom(outcome, callFor, dispatched.capabilities.id)]),
+            )
+            if (Exit.isFailure(receipt)) {
+              return { failed: "the TICKET.md call's RunSpent could not be appended: nothing was landed" }
+            }
+          }
+          if (outcome.failure !== null) {
+            return { written: false, why: `${outcome.failure.kind}: ${outcome.failure.detail}` } as TicketFileAnswer
+          }
+          return parseTicketFileAnswer(outcome.text, outcome.structured)
+        })
 
       /**
        * **The base merged into the branch, by the system** (#593) — what a

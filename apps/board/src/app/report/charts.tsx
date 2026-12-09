@@ -219,7 +219,12 @@ export function SpendPanel({ days }: { days: SpendDay[] }) {
             const known = PURPOSE_SERIES.some(
               (s) =>
                 s.key ===
-                (p.purpose === 'Triage' || p.purpose === 'Discussion' || p.purpose === 'Pr' ? 'Other' : p.purpose),
+                (p.purpose === 'Triage' ||
+                p.purpose === 'Discussion' ||
+                p.purpose === 'Pr' ||
+                p.purpose === 'TicketFile'
+                  ? 'Other'
+                  : p.purpose),
             )
             const i = purposeSeriesOf(p.purpose)
             const key = known ? `series:${i}` : `purpose:${p.purpose}`
