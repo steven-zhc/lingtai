@@ -30,6 +30,7 @@ import { Cause, Effect, Exit, Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { chooseProject, registeredProjects } from './pr.ts'
+import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 
 export interface VerifyOptions {
   cases: string
@@ -50,9 +51,11 @@ export interface VerifyOptions {
 export interface VerifyWorld {
   log: (line: string) => void
   err: (line: string) => void
+  /** How lines are set apart (#1726); absent is plain text. */
+  print?: VerifyPrint
 }
 
-const liveWorld: VerifyWorld = { log: (l) => console.log(l), err: (l) => console.error(l) }
+const liveWorld: VerifyWorld = { log: (l) => console.log(l), err: (l) => console.error(l), print: livePrint() }
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -261,9 +264,10 @@ export const enterEnvironment = (
     const started = yield* open.pipe(Effect.result)
     if (started._tag === 'Failure') {
       const f = started.failure
-      run.world.err(`environment failure: ${f.step} — ${f.message}`)
-      if (f.tail !== '') run.world.err(f.tail)
-      run.world.err(`the whole log: ${join(run.outDir, 'environment.log')}`)
+      const p = printOf(run.world).err
+      run.world.err(`${p.fail('environment failure')}: ${f.step} — ${f.message}`)
+      if (f.tail !== '') run.world.err(p.gutter(f.tail))
+      run.world.err(p.closing(`the whole log: ${join(run.outDir, 'environment.log')}`, true))
       return f.interrupted ? 130 : 2
     }
     let current = started.success
@@ -455,26 +459,47 @@ export function verifyRun(
         ...(between === undefined ? {} : { between }),
       })
 
+      const po = printOf(world).out
+      const pe = printOf(world).err
       for (const r of summary.results) {
-        world.log(`${r.status.padEnd(7)} ${r.name}${r.message === null ? '' : ` — ${r.message}`}`)
+        // Padded before it is coloured, so the escapes do not eat the column.
+        const tone =
+          r.status === 'passed'
+            ? po.pass
+            : r.status === 'failed' || r.status === 'broken'
+              ? po.fail
+              : (text: string) => text
+        const cell = `${tone(r.status)}${' '.repeat(Math.max(0, 7 - r.status.length))}`
+        world.log(`${cell} ${r.name}${r.message === null ? '' : ` — ${r.message}`}`)
       }
-      world.log(spendLine(byModel, latencies))
       const path = join(outDir, 'allure-results')
-      if (summary.end === 'interrupted') world.log(`interrupted — results so far in ${path}`)
-      if (summary.end === 'unreachable') world.err(`base not reachable: ${base}`)
-      if (summary.end === 'environment' && summary.failure !== undefined) {
-        world.err(`environment failure: ${summary.failure.step} — ${summary.failure.message}`)
-        if (summary.failure.tail !== '') world.err(summary.failure.tail)
-      }
-      world.log(`results: ${path}`)
-      world.log(`npx allure serve ${path}`)
       // The application ended under the run: whatever the use cases said was said about a dead or wrong server.
       const gone = died as EnvironmentFailed | null
-      if (gone !== null) {
-        world.err(`environment failure: ${gone.step} — ${gone.message}`)
-        if (gone.tail !== '') world.err(gone.tail)
-        return 2
+      const said = (): void => {
+        if (summary.end === 'interrupted') world.log(`interrupted — results so far in ${path}`)
+        if (summary.end === 'unreachable') world.err(`base not reachable: ${base}`)
+        if (summary.end === 'environment' && summary.failure !== undefined) {
+          world.err(`${pe.fail('environment failure')}: ${summary.failure.step} — ${summary.failure.message}`)
+          if (summary.failure.tail !== '') world.err(pe.gutter(summary.failure.tail))
+        }
       }
+      const goneSaid = (): void => {
+        if (gone === null) return
+        world.err(`${pe.fail('environment failure')}: ${gone.step} — ${gone.message}`)
+        if (gone.tail !== '') world.err(pe.gutter(gone.tail))
+      }
+      // On a terminal the spend, the results path and the allure command are one closing block, so whatever else
+      // the run has to say comes before it; off one the order is today's.
+      if (po.layout) {
+        said()
+        goneSaid()
+      }
+      world.log(po.closing(spendLine(byModel, latencies), true))
+      if (!po.layout) said()
+      world.log(po.closing(`results: ${path}`))
+      world.log(`npx allure serve ${path}`)
+      if (!po.layout) goneSaid()
+      if (gone !== null) return 2
       return exitCodeOf(summary)
     }),
   )

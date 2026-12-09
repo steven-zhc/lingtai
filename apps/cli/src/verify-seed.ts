@@ -46,6 +46,7 @@ import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { seedPortOver } from './seed-port.ts'
 import { type SeedShellContext, diskSeedFiles } from './seed-shell.ts'
 import { unavailableOf } from './verify-machine.ts'
+import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 import { type RecipeFacts, type Spend, recipeOf, runtimeModel, spendLine } from './verify.ts'
 
 export interface VerifySeedOptions {
@@ -67,9 +68,11 @@ export interface VerifySeedOptions {
 export interface SeedWorld {
   log: (line: string) => void
   err: (line: string) => void
+  /** How lines are set apart (#1726); absent is plain text. */
+  print?: VerifyPrint
 }
 
-const liveWorld: SeedWorld = { log: (l) => console.log(l), err: (l) => console.error(l) }
+export const liveWorld: SeedWorld = { log: (l) => console.log(l), err: (l) => console.error(l), print: livePrint() }
 
 /** What `verifySeed` reaches for outside itself, so a test hands in fakes for the recipe, the model and the environment. */
 export interface SeedParts {
@@ -222,7 +225,9 @@ const watchedShell =
   (inner: SeedShell): SeedShell =>
   (command, options) =>
     Effect.gen(function* () {
-      world.log(`$ ${command}`)
+      const p = printOf(world).out
+      world.log(p.gutter(`$ ${command}`, { undimmed: true }))
+      const indent = (line: string): string => (p.layout ? p.gutter(line) : `  ${line}`)
       let out = ''
       const done = yield* inner(command, {
         ...options,
@@ -231,11 +236,13 @@ const watchedShell =
           options.onOutput(chunk)
         },
       })
-      for (const line of tailOf(out)) world.log(`  ${line}`)
+      for (const line of tailOf(out)) world.log(indent(line))
       world.log(
-        done.timedOut
-          ? '  killed at the timeout'
-          : `  exit ${done.exitCode === null ? 'none (a signal)' : done.exitCode}`,
+        indent(
+          done.timedOut
+            ? 'killed at the timeout'
+            : `exit ${done.exitCode === null ? 'none (a signal)' : done.exitCode}`,
+        ),
       )
       return done
     })
@@ -331,7 +338,7 @@ export function verifySeed(
           return 2
         }
         seedName = found.name
-        world.log(`seed: ${seedName} (named)`)
+        world.log(`seed: ${printOf(world).out.accent(seedName)} (named)`)
       } else {
         if (seeds.length === 0) {
           world.err(`no seed to choose from under ${facts.seeds}`)
@@ -375,14 +382,14 @@ export function verifySeed(
           return spent(2)
         }
         seedName = choice.name
-        world.log(`seed: ${seedName} — ${choice.reason}`)
+        world.log(`seed: ${printOf(world).out.accent(seedName)} — ${choice.reason}`)
       }
 
       const work =
         parts.workDir === undefined
           ? yield* Effect.tryPromise({ try: () => mkdtemp(join(tmpdir(), 'lingtai-verify-seed-')), catch: (e) => e })
           : yield* parts.workDir
-      world.log(`logs: ${work}`)
+      world.log(printOf(world).out.closing(`logs: ${work}`))
       const results = yield* prepareResultsDir(work)
       // `realpath` once: the reader authorizes the real directory, and a stash under the symlinked path (macOS's
       // temp directory) is refused as outside it.
@@ -429,9 +436,10 @@ export function verifySeed(
             // Closed here so that `clean` runs for a start that failed partway.
             yield* Scope.close(scope, Exit.void)
             const f = opened.failure
-            world.err(`environment failure: ${f.step} — ${f.message}`)
-            if (f.tail !== '') world.err(f.tail)
-            world.err(`the whole log: ${join(work, 'environment.log')}`)
+            const pe = printOf(world).err
+            world.err(`${pe.fail('environment failure')}: ${f.step} — ${f.message}`)
+            if (f.tail !== '') world.err(pe.gutter(f.tail))
+            world.err(pe.closing(`the whole log: ${join(work, 'environment.log')}`, true))
             return f.interrupted ? 130 : 2
           }
           const environment: RunningEnvironment = opened.success
@@ -523,8 +531,9 @@ export function verifySeed(
           const reason = (): number | null => {
             const gone = died as EnvironmentFailed | null
             if (gone !== null) {
-              world.err(`environment failure: ${gone.step} — ${gone.message}`)
-              if (gone.tail !== '') world.err(gone.tail)
+              const pe = printOf(world).err
+              world.err(`${pe.fail('environment failure')}: ${gone.step} — ${gone.message}`)
+              if (gone.tail !== '') world.err(pe.gutter(gone.tail))
               return 2
             }
             const noSandbox = sandboxDown as string | null
@@ -562,8 +571,9 @@ export function verifySeed(
           }
           if (summary.end === 'environment') {
             const f = summary.failure
-            world.err(`environment failure: ${f === undefined ? 'unknown' : `${f.step} — ${f.message}`}`)
-            if (f !== undefined && f.tail !== '') world.err(f.tail)
+            const pe = printOf(world).err
+            world.err(`${pe.fail('environment failure')}: ${f === undefined ? 'unknown' : `${f.step} — ${f.message}`}`)
+            if (f !== undefined && f.tail !== '') world.err(pe.gutter(f.tail))
             return 2
           }
           const outcome = summary.results[0]
@@ -573,13 +583,20 @@ export function verifySeed(
             return 2
           }
           const took = outcome.status === 'passed'
+          const po = printOf(world).out
           world.log(
             took
-              ? `took${outcome.message === null ? '' : `: ${outcome.message}`}`
-              : `did not take: ${outcome.message ?? 'no reason given'}`,
+              ? `${po.pass('took')}${outcome.message === null ? '' : `: ${outcome.message}`}`
+              : `${po.fail('did not take')}: ${outcome.message ?? 'no reason given'}`,
           )
-          world.log(`seeds.log: ${join(work, 'seeds.log')}`)
-          world.log(`open: ${environment.base}`)
+          // What waits on the person is said before the closing block on a terminal, so the address, the log and what
+          // follows the stop (`stopped`, the spend) are contiguous; off one the order is today's.
+          const holdLine = `${
+            took ? 'the application is running at this state — ' : 'the application is left running so you can look — '
+          }${po.signal('Ctrl+C stops it')}`
+          if (po.layout && options.hold !== false) world.log(holdLine)
+          world.log(po.closing(`seeds.log: ${join(work, 'seeds.log')}`, true))
+          world.log(po.closing(`open: ${environment.base}`))
           // Whether or not the seed took: the cookies it wrote are the state being looked at.
           {
             const jar = yield* Effect.tryPromise({
@@ -591,16 +608,14 @@ export function verifySeed(
               const path = join(work, 'storage-state.json')
               yield* Effect.tryPromise({ try: () => writeFile(path, state), catch: (e) => e })
               world.log(
-                `to open a browser with the seed's cookies: npx playwright open --load-storage ${path} ${environment.base}`,
+                po.closing(
+                  `to open a browser with the seed's cookies: npx playwright open --load-storage ${path} ${environment.base}`,
+                ),
               )
             }
           }
           if (options.hold === false) return took ? 0 : 1
-          world.log(
-            took
-              ? 'the application is running at this state — Ctrl+C stops it'
-              : 'the application is left running so you can look — Ctrl+C stops it',
-          )
+          if (!po.layout) world.log(holdLine)
           // The hold. The environment's own end, a model that stops answering, or Ctrl+C ends it.
           yield* Effect.promise(
             () =>
@@ -615,7 +630,7 @@ export function verifySeed(
         }),
       )
       world.log('stopped')
-      world.log(spendLine(byModel, latencies))
+      world.log(printOf(world).out.closing(spendLine(byModel, latencies)))
       return stopped
     }),
   )

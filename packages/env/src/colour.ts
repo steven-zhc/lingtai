@@ -66,9 +66,22 @@ export function coloured(stream: { isTTY?: boolean } = process.stdout): boolean 
 }
 
 /** SGR: opened with the codes given, closed with a full reset. */
-function ink(...codes: readonly number[]): (text: string) => string {
+function inkOn(stream: { isTTY?: boolean } | undefined, codes: readonly number[]): (text: string) => string {
   const open = `${ESC}[${codes.join(';')}m`
-  return (text: string) => (coloured() ? `${open}${text}${ESC}[0m` : text)
+  return (text: string) => ((stream === undefined ? coloured() : coloured(stream)) ? `${open}${text}${ESC}[0m` : text)
+}
+
+const CODES = {
+  pass: [32],
+  fail: [1, 31],
+  signal: [33],
+  held: [35],
+  accent: [36],
+  muted: [2],
+} as const
+
+function ink(...codes: readonly number[]): (text: string) => string {
+  return inkOn(undefined, codes)
 }
 
 /** The identity, for a fact the palette gives no meaning to. Most facts. */
@@ -92,22 +105,37 @@ export const plain = (text: string): string => text
  */
 export const paint = {
   /** A verdict passed — the board's `--pass`, and its Landed lane. */
-  pass: ink(32),
+  pass: ink(...CODES.pass),
   /** A verdict failed — the board's `--fail`. The loudest thing here. */
-  fail: ink(1, 31),
+  fail: ink(...CODES.fail),
   /**
    * A human is the thing being waited on — the board's `--signal`, and its
    * Waiting lane. **Nothing else may use this**, on either surface: the moment
    * amber means two things it means neither.
    */
-  signal: ink(33),
+  signal: ink(...CODES.signal),
   /** Held by a person, or by a run that produced nothing — `--held`. */
-  held: ink(35),
+  held: ink(...CODES.held),
   /** Structure: a running thing, a heading, a name — `--accent`. */
-  accent: ink(36),
+  accent: ink(...CODES.accent),
   /** Ids, ticks and clocks — `--muted`. Dim does more work here than colour. */
-  muted: ink(2),
+  muted: ink(...CODES.muted),
 } as const
+
+/**
+ * The same assignments as `paint`, asking `coloured()` about the given stream
+ * rather than stdout — for a line written to stderr, whose own capability decides.
+ */
+export const paintOn = (stream: {
+  isTTY?: boolean
+}): { readonly [K in keyof typeof CODES]: (text: string) => string } => ({
+  pass: inkOn(stream, CODES.pass),
+  fail: inkOn(stream, CODES.fail),
+  signal: inkOn(stream, CODES.signal),
+  held: inkOn(stream, CODES.held),
+  accent: inkOn(stream, CODES.accent),
+  muted: inkOn(stream, CODES.muted),
+})
 
 const BADGES = {
   /** A failure: white on a red ground, `ink`'s `41;97`. */
