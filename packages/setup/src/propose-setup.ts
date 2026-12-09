@@ -160,7 +160,7 @@ export function noReviewerRuntimeRefusal(writer: readonly string[]): string {
 /**
  * The writer and reviewer `askAgents` offers as defaults: the first offered
  * runtime in the enum's order, and a different one where there is one
- * (doc/design/398.md §1). `offered` is `offeredRuntimes`' answer.
+ * (tickets/398/design.md §1). `offered` is `offeredRuntimes`' answer.
  * `askAgents` calls this, so the rule is not written twice.
  */
 export function defaultAgents(offered: readonly string[]): { writer: string | null; reviewer: string | null } {

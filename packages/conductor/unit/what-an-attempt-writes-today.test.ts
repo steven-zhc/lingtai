@@ -1109,7 +1109,7 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
    * three). The fake `integrate` appends a real `IntegrationRefused` row —
    * carrying those three fields for a `dirty-base` reason, which the real
    * lane (`packages/repo/src/integrate.ts`) only does for `conflict` — so
-   * this is the unit-level stand-in `doc/design/472.md`'s own *What nothing
+   * this is the unit-level stand-in `tickets/472/design.md`'s own *What nothing
    * here can verify* section asks for: whether the patch actually reads them
    * back onto the hold.
    */

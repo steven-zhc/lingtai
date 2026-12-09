@@ -1624,7 +1624,7 @@ thirteen — and `red` and `verify-failed` are answered by `same-worktree`, and
 it spends nothing: nothing that dispatches an agent can answer without
 awaiting. `#471`'s seven are among the ten with no built-in, declared nothing
 reaches a person just as `conflict`, `needs-input` and `findings` already do
-— see `doc/design/471.md` for what each is and what routes it.
+— see `tickets/471/design.md` for what each is and what routes it.
 
 **The legal names are `same-worktree`, `merge-the-base` and the runtimes — `claude-code`,
 `codex`** (`#277`). The rule has never changed, and it is the list that moves

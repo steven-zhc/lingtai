@@ -1,5 +1,5 @@
 /**
- * The project list (ADR 0125 §9, `doc/design/1523.md` §4, `doc/design/1529.md` §2–§5, #1531): the 26 questions
+ * The project list (ADR 0125 §9, `tickets/1523/design.md` §4, `tickets/1529/design.md` §2–§5, #1531): the 26 questions
  * `lingtai add` and `init` ask about one project, as descriptors on #1527's runner. Each says what is in force, what
  * the system's default is, when it applies, what it writes and what it records for the entries after it. A terminal or
  * a board supplies an asker per id (#1529); CLI commands share the preview walk in `project-preview.ts`.

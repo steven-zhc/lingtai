@@ -349,20 +349,20 @@ describe('the two halves of one destination, end to end', () => {
       actions: [
         drafter(DOCUMENT),
         createFileAction({ name: 'the note in the repository', path: 'doc/design/notes.md' }, worktree),
-        createFileAction({ name: 'and one beside the ticket', path: 'doc/design/301.md' }, worktree),
+        createFileAction({ name: 'and one beside the ticket', path: 'tickets/301/design.md' }, worktree),
       ],
       context: context(NO_DESIGN),
       emit: () => {},
     })
 
     const last = kept.results.at(-1)!
-    worktree.files.set('doc/design/301.md', ON_THE_BRANCH)
+    worktree.files.set('tickets/301/design.md', ON_THE_BRANCH)
 
     const read = await createFileBriefAction({ name: 'read the design back' }, worktree).run(
       context({ document: last.document!, locator: last.locator! }),
     )
 
-    expect(read.locator).toBe('doc/design/301.md')
+    expect(read.locator).toBe('tickets/301/design.md')
     expect(read.document).toBe(ON_THE_BRANCH)
   })
 })

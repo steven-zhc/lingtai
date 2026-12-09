@@ -2,7 +2,7 @@
  * **The git a `run:` at `implement` needs** — `kept-run-action.ts`'s `clean`
  * and `keep` — lifted out of `conduct.ts` for `file-port.ts`'s reason (`#303`):
  * a closure inside a two-thousand-line function is a place no test can reach,
- * and the two things `doc/design/390.md` warns about by name are both here.
+ * and the two things `tickets/390/design.md` warns about by name are both here.
  *
  * - **`clean` resets to the agent's own `HEAD`, never to the base.** The base
  *   is what the worktree was cut at; resetting there would throw away the
