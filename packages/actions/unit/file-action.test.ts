@@ -238,7 +238,7 @@ describe("the step's own list hands a document forward", () => {
       actions: [
         drafting({ verdict: 'passed', document: DOCUMENT }),
         watching('the note', { document: DOCUMENT, locator: 'doc/design/notes.md' }),
-        watching('and one beside the ticket', { document: DOCUMENT, locator: 'doc/design/300.md' }),
+        watching('and one beside the ticket', { document: DOCUMENT, locator: 'tickets/300/design.md' }),
       ],
       context: context(NO_DESIGN),
       emit: () => {},

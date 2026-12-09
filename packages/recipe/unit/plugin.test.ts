@@ -1159,8 +1159,8 @@ describe('the one `design` keeps with', () => {
    * *`{{issue}}` should become `{{ref}}`*, and Jira's is `PROJ-123`.
    */
   it('expands `{{issue}}` into the path, and judges what it expanded to', () => {
-    expect(thePathForThisTicket('doc/design/{{issue}}.md', '310')).toEqual({
-      path: 'doc/design/310.md',
+    expect(thePathForThisTicket('tickets/{{issue}}/design.md', '310')).toEqual({
+      path: 'tickets/310/design.md',
     })
     // A path with no placeholder is the same string it was written as, which is
     // what makes this land inert on a machine whose recipe names a fixed path.
@@ -1202,7 +1202,7 @@ describe('the one `design` keeps with', () => {
 
     // And the one it takes passes the escape check unchanged, so nothing there
     // was loosened to make room for it: `doc`, `design`, `{{issue}}.md`.
-    expect(whyThePathEscapes('doc/design/{{issue}}.md')).toBeNull()
+    expect(whyThePathEscapes('tickets/{{issue}}/design.md')).toBeNull()
     expect(
       StepMap.safeParse({
         design: [DRAFTER, { name: 'keep it', ticket: 'tickets/{{issue}}' }],

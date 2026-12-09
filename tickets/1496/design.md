@@ -1,6 +1,6 @@
 # #1496: the shape of the change
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 Three of the four places only need new words. The foot line is the one that needs a real change: `footLine` returns one joined string today, and that string has to be split so the draft part can be a link.
 

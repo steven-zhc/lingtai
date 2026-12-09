@@ -2,7 +2,7 @@
 
 ## Where it goes
 
-- **A new file, `doc/decisions/0122-several-passes-share-one-conductor.md`.** This is a new topic. 0102 owns the one conductor and 0109 owns the claim, and neither is about several passes inside that one conductor. Skip 0119: `doc/design/615.md:5` already decided to leave that gap ("nothing in the history or the docs mentions a 0119"). Copy the header and footer from 0121: `**Status** accepted · 2026-10-25`, and end with `_New topic; replaces no archived ADR. The design discussion is #341 and #636._`
+- **A new file, `doc/decisions/0122-several-passes-share-one-conductor.md`.** This is a new topic. 0102 owns the one conductor and 0109 owns the claim, and neither is about several passes inside that one conductor. Skip 0119: `tickets/615/design.md:5` already decided to leave that gap ("nothing in the history or the docs mentions a 0119"). Copy the header and footer from 0121: `**Status** accepted · 2026-10-25`, and end with `_New topic; replaces no archived ADR. The design discussion is #341 and #636._`
 - **A row in `doc/README.md`** (after 0121, line 105), status `accepted; not yet built`. `apps/site/unit/docs.test.ts:147` reads statuses out of that table, so run `pnpm test` after editing it. Pad the columns to the table's width. 5abacc4c shows the house markdown style: `_italic_` and aligned tables.
 - **Three edits to accepted ADRs.** Without them those ADRs contradict 0122. Under this repo's rule ("a decision that changes is an edit to its topic's ADR", CLAUDE.md, README *Decisions*) these are edits, not superseding files. Each one cites 0122:
   - **0102 §2:** the beacon names every run in flight, not one `currentRunId`. Today it is a single column (`packages/daemon/src/store.ts:67`, `sqlite.ts:144`).

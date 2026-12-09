@@ -4,7 +4,7 @@
 
 The ticket says the refused hosts and the unavailable flag arrive "on the `StepOutcome`, put there from the run outcome and action result the S8 plumbing fills." The S8 plumbing does not fill them. #1164's design chose the opposite, and the code follows it:
 
-- `doc/design/1164.md` says: *"Do not put a field on `RunOutcome` or on the action result."*
+- `tickets/1164/design.md` says: *"Do not put a field on `RunOutcome` or on the action result."*
 - The read happens only in `recordingWrap`'s finalizer, and the only thing it does with the read is append `SandboxConnectionsRefused` (`packages/conductor/src/sandbox-record.ts`, the `Effect.addFinalizer` in `recordingWrap`).
 - `StepOutcome` is still `{ step, round, actions }` (`packages/domain/src/action.ts:246-250`).
 

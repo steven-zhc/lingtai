@@ -1,6 +1,6 @@
 ## #1422: how to build it
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 The ticket's line numbers have drifted. More importantly, `readPrPage` does not call `readProjectPrs` the way the ticket assumes. Both points change where the edit goes.
 

@@ -27,7 +27,7 @@
   - `'app'` or `'gh'`: read the list.
   - A throw: the read-failed screen, with its sentence.
 - **Every list failure becomes `{ error: sentence }`, and the page never throws.** That includes `loadAllProjects` failing and `githubApp()` throwing on half a key. Show the sentence and the `owner/repo` box.
-- **Wrap the read in `Effect.timeout('20 seconds')`.** `doc/design/969.md` records that `githubJson` has no timeout, and a hung GitHub would otherwise hold up the Local tab too. Running it with `Effect.runPromise` at the page is fine, since `apps/board` is not in the ratchet (`effect-ratchet.baseline.json`).
+- **Wrap the read in `Effect.timeout('20 seconds')`.** `tickets/969/design.md` records that `githubJson` has no timeout, and a hung GitHub would otherwise hold up the Local tab too. Running it with `Effect.runPromise` at the page is fine, since `apps/board` is not in the ratchet (`effect-ratchet.baseline.json`).
 
 Reduce `RepositoryList` to rows on the server:
 

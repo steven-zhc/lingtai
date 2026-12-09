@@ -29,7 +29,7 @@ You do not need to change `chipsOf` for the chips. `running` is only computed wh
 The pid comes from interpolating the holder: `` `${holder} is freezing it` `` (`prs.ts:214-219`). Replace `PrBoardInput.servedWords: string` (`pr-board.ts:238-239`) with `daemon: 'running' | 'none' | 'unknown'`.
 
 - Map it in `prs.ts:157-161`: `null` → `none`, `'unknown'` → `unknown`, any other string → `running`.
-- Delete `servedWords`. Its only caller is `prs.ts:178`, and the CLI has its own copy (`apps/cli/src/pr.ts:281-289`, per `doc/design/1319.md:59`), which is out of scope.
+- Delete `servedWords`. Its only caller is `prs.ts:178`, and the CLI has its own copy (`apps/cli/src/pr.ts:281-289`, per `tickets/1319/design.md:59`), which is out of scope.
 - The holder's string then never reaches the view, so neither the pid nor the word *freezing* can appear on the PRs board.
 
 What each state draws on the queued card:
@@ -106,5 +106,5 @@ The other buttons keep today's disabled look.
 **Docs:**
 
 - **ADR 0131 §2** already says *Submit … moves it to In progress*. The change agrees with it, so the ADR needs no edit.
-- **`doc/design/1319.md:59`** says the opposite (*"The Draft card, not In progress"*). It is that ticket's design note, so add a line there pointing to #1409 rather than rewriting its table.
+- **`tickets/1319/design.md:59`** says the opposite (*"The Draft card, not In progress"*). It is that ticket's design note, so add a line there pointing to #1409 rather than rewriting its table.
 - **Remaining `doc/` hits:** run `git grep -n "freezing it\|Submit PR" doc/` for any others. The milestone mock is the source this ticket draws from.

@@ -47,7 +47,7 @@ Add a `describe('solo is chapter 11 …')` beside the safety one. It asserts `pr
 
 §14's word rule and §17's "ends with one way on: the next chapter" are unchanged. The last chapter having no Next is already how safety was treated.
 
-Also change `docs.ts:173` to `'Eleven chapters, read in order. Start at 1.'`. No test pins that string; `grep -rni "ten chapters"` finds only these two plus `doc/design/1377.md:58`, which is history and stays as it is.
+Also change `docs.ts:173` to `'Eleven chapters, read in order. Start at 1.'`. No test pins that string; `grep -rni "ten chapters"` finds only these two plus `tickets/1377/design.md:58`, which is history and stays as it is.
 
 ## Checks
 

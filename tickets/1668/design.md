@@ -20,7 +20,7 @@ The change goes in eight new files under `doc/zh/plugins/`, one per English page
 - Nothing new is tested, so `pnpm typecheck` and `HOME=/nonexistent pnpm test` should give the same result as they do without the change.
 
 **Links: none of the eight pages has an image, and only one link has an anchor.** A grep for `![…](…)` and `](…#…)` across the eight English files found one link with an anchor and no image:
-- The one link is `doc/plugins/agent.md:53`, `](../reference.md#prompt-placeholder--6)`. Copy it byte for byte.
+- The one link is `doc/plugins/agent.md:53`, `](../../doc/reference.md#prompt-placeholder--6)`. Copy it byte for byte.
 - `reference.md` is not on the bilingual list (`docs.ts:107-110`), so the anchor points at the English page and stays valid.
 - `index.md`'s links `../writing-a-plugin.md`, `../reference.md` and `_template.md` are copied as written too. A translation is resolved "as if it sat at its English path" (`doc/zh/README.md`).
 - Don't translate the file name in `_template.md`'s link. It is a page that stays English-only, and it is out of scope.

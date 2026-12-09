@@ -2,7 +2,7 @@
 
 ## The blocker has cleared
 
-Both screenshots are in this tree. `doc/img/shot-board.png` and `shot-board-full.png` were added in `64383714` ("docs(img): screenshots of the board…"), which is HEAD. Work the ticket as written. The previous attempt's `doc/design/959.md` is not in this worktree, so this note is the design.
+Both screenshots are in this tree. `doc/img/shot-board.png` and `shot-board-full.png` were added in `64383714` ("docs(img): screenshots of the board…"), which is HEAD. Work the ticket as written. The previous attempt's `tickets/959/design.md` is not in this worktree, so this note is the design.
 
 ## Four files change, not two
 
@@ -10,9 +10,9 @@ The ticket names `README.md`, `README.zh-CN.md` and `doc/tutorial.md`. Deleting 
 
 - **`SECURITY.md:8`**: `see [What an agent can reach](README.md#what-an-agent-can-reach)`. Point it at `https://lingtai.hczhang.com/docs/safety/` (`safety` is in `PUBLIC_SLUGS`, `apps/site/src/lib/docs.ts:70-81`).
 - **`doc/safety.md:21`**: the table cell says "Lingtai gives it no filesystem sandbox (`README.md`, *Not contained*)." Drop the parenthetical. The same page's own *What Lingtai does at every tier* (`doc/safety.md:39`) is now the source.
-- **`doc/safety.md:66-67`**: "The `settings.json` that closes a path for Claude Code is in the [README](../README.md#what-an-agent-can-reach)." The same JSON block, word for word, is in `doc/operating.md:893-903` ("Put exactly this in `~/.claude/settings.json` (row c4b)"). Point it at `operating.md#what-your-own-runtime-configuration-can-narrow`. On the site, `resolveHref` sends a non-public slug to GitHub (`docs.ts:67-68`: "a link from the tutorial to `operating.md`, say — resolves to the file on GitHub instead"), so no 404 results.
+- **`doc/safety.md:66-67`**: "The `settings.json` that closes a path for Claude Code is in the [README](../../doc/README.md#what-an-agent-can-reach)." The same JSON block, word for word, is in `doc/operating.md:893-903` ("Put exactly this in `~/.claude/settings.json` (row c4b)"). Point it at `operating.md#what-your-own-runtime-configuration-can-narrow`. On the site, `resolveHref` sends a non-public slug to GitHub (`docs.ts:67-68`: "a link from the tutorial to `operating.md`, say — resolves to the file on GitHub instead"), so no 404 results.
 
-Nothing else outside `doc/decisions*` and `doc/design/` links into the removed sections. `git grep 'what-an-agent-can-reach\|Not contained'` finds only these. Old design notes (`doc/design/660.md`, `665.md`, `711.md`) cite README lines that will move. Leave them: they record what was true when they were written.
+Nothing else outside `doc/decisions*` and `doc/design/` links into the removed sections. `git grep 'what-an-agent-can-reach\|Not contained'` finds only these. Old design notes (`tickets/660/design.md`, `665.md`, `711.md`) cite README lines that will move. Leave them: they record what was true when they were written.
 
 Everything the deleted section says already lives somewhere else, so no other content has to move:
 

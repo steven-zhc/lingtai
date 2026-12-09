@@ -67,6 +67,6 @@ What settles it is `seeds.log` from the person's run: each `[turn n] $ node make
 
 ## Files outside the seeds
 
-- **`e2e/cases/1547.md`:** both `given:` lines become sentences, in the form `script.ts:102-105` parses (`<seed> —— <sentence>`). Example: `- given: pr-history —— project "demo", PR 1 merged and PR 2 closed without merging`. Do the same for `demo2`. The projects stay separate, because seeds are not idempotent (`example.md`, *"give each use case its own project"*).
+- **`tickets/1547/cases.md`:** both `given:` lines become sentences, in the form `script.ts:102-105` parses (`<seed> —— <sentence>`). Example: `- given: pr-history —— project "demo", PR 1 merged and PR 2 closed without merging`. Do the same for `demo2`. The projects stay separate, because seeds are not idempotent (`example.md`, *"give each use case its own project"*).
 - **`e2e/example.md`:** the template line (`:7`) already uses the new form. Only the `## Seeds` list changes: `` `project` `` and `` `pr-history` ``, each described in the sentence form.
 - **`git rm -r e2e/env/seed/`.** Nothing outside `e2e/` imports it.

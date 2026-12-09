@@ -56,7 +56,7 @@ Two places quote the same sentence:
 - `doc/decisions/0131-a-pr-goes-from-draft-to-merged.md:233`: *"Opened from the PR's page the label is put on for the person"*.
 - The comment at `pr-page.ts:63`, which cites it as `0130 §5`.
 
-Change both to *the label and the assignee the queue takes for*. This is an edit to the topic's ADR, which is what CLAUDE.md prescribes (*"A decision that changes is an edit to its topic's ADR"*). It is not a superseding file. `doc/design/1504.md:50` records what #1504 decided, so leave it as it is.
+Change both to *the label and the assignee the queue takes for*. This is an edit to the topic's ADR, which is what CLAUDE.md prescribes (*"A decision that changes is an edit to its topic's ADR"*). It is not a superseding file. `tickets/1504/design.md:50` records what #1504 decided, so leave it as it is.
 
 ## 5. What checks it
 

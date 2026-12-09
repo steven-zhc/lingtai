@@ -1,6 +1,6 @@
 # Design: #994. The paused-project banner and the bar's Pause button
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 The ticket gives the shape and these notes do not repeat it. They record six places where today's tree differs from the ticket, and the decisions that follow from each. Line numbers are from this worktree. The ticket's numbers for `page.tsx` have drifted by about 8 lines.
 

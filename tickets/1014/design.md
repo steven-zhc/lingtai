@@ -1,6 +1,6 @@
 ## Design note: #1014: one bad recipe stays inside its project
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 The ticket already sets out most of the shape. This note covers two things it leaves open: **how `toCard` tells the two unknowns apart**, and **how `Problems` tells a recipe problem from a GitHub one**. Neither can be seen from the data as it is today.
 

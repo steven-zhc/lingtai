@@ -32,7 +32,7 @@ The comment must also say:
 
 ## Two stale references
 
-`recipe.ts:1072` reads *"**Not `source.local` (#351).** That field says where this project's code is pushed"*. That field was dropped (see the ticket's *Related*). Change it to name `repo.remote`. Leave `doc/design/381.md:46` alone: it is the closed design note for #381.
+`recipe.ts:1072` reads *"**Not `source.local` (#351).** That field says where this project's code is pushed"*. That field was dropped (see the ticket's *Related*). Change it to name `repo.remote`. Leave `tickets/381/design.md:46` alone: it is the closed design note for #381.
 
 ## Leave out
 

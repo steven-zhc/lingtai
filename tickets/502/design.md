@@ -1,6 +1,6 @@
 # #502 design: the switch
 
-**`doc/design/464.md` is this ticket's design.** It was written when #464 was the whole of phase 2. #464 then narrowed to the stored renames, which landed as its commit 1 (`3958bb09`). So read `464.md` from *Commits, in order* step 2 onward. Its seven choices, its *Where each event is written*, the `WIP_COMMIT_PREFIX` trap, its *What can be checked before the merge* and its reset-step placement all stand. Do not re-decide them. This note covers only what changed since it was written and the gaps it left.
+**`tickets/464/design.md` is this ticket's design.** It was written when #464 was the whole of phase 2. #464 then narrowed to the stored renames, which landed as its commit 1 (`3958bb09`). So read `464.md` from *Commits, in order* step 2 onward. Its seven choices, its *Where each event is written*, the `WIP_COMMIT_PREFIX` trap, its *What can be checked before the merge* and its reset-step placement all stand. Do not re-decide them. This note covers only what changed since it was written and the gaps it left.
 
 I re-checked the writer sites `464.md` cites against this worktree, and they are still at those lines:
 
@@ -21,7 +21,7 @@ I re-checked the writer sites `464.md` cites against this worktree, and they are
   - Write that dependency in the guard's comment.
   - Pin it with a unit test against a fake `typeCounts` holding `{StepRequested, StepStarted}`, so the claim stays checkable once `StepRequested` is gone from the code.
 
-**`triageRuns` is already gone.** `043680f5`, cited at `doc/design/490.md:22`, deleted it. That Done-when box is satisfied by a grep, and there is nothing to delete.
+**`triageRuns` is already gone.** `043680f5`, cited at `tickets/490/design.md:22`, deleted it. That Done-when box is satisfied by a grep, and there is nothing to delete.
 
 **The pinning commit is half there.**
 

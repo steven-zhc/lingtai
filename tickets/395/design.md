@@ -105,7 +105,7 @@ A recipe resolves only with `version`, `repo.base`, `source.kinds` (`.min(1)`, `
 The consequences:
 
 - `setRecipe` takes a **list** of changes and writes them in one `replace`.
-- For an **existing** file, a caller may still write each answer the moment it has it. This is #392's decision 1 (`doc/design/392.md`, *"The caller writes, the moment it gets `{ answer }`"*).
+- For an **existing** file, a caller may still write each answer the moment it has it. This is #392's decision 1 (`tickets/392/design.md`, *"The caller writes, the moment it gets `{ answer }`"*).
 - For an **absent** file, the caller collects the first run's answers and calls `setRecipe` once.
 
 Do not make the writer seed `repo`, `source` or `env` to work around this. Those are answers, and a guessed `kinds` is exactly the *"choice nobody wrote down"* that `local.ts:15-16` refuses.

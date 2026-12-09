@@ -35,7 +35,7 @@ Use `git mv` so that history follows them.
 - `packages/daemon/src/lock.ts:9` (`conductorPass`)
 - `packages/domain/src/events.ts:2022` (`PassOutcome.refused`)
 
-Do **not** run it over `doc/design/NNN.md` or `doc/design/one-reduce-per-stream.zh.html`. Those are notes written about past tickets and are left as they were written, like the ADR file names. `doc/design/848.md:43` citing `present-run.test.ts` stays.
+Do **not** run it over `doc/design/NNN.md` or `doc/design/one-reduce-per-stream.zh.html`. Those are notes written about past tickets and are left as they were written, like the ADR file names. `tickets/848/design.md:43` citing `present-run.test.ts` stays.
 
 Two things the word-boundary `sed` leaves alone by construction:
 - `status --json`'s `run:` key. `StatusRun` is the only word that matches.

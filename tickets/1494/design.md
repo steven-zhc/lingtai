@@ -1,6 +1,6 @@
 # #1494: design note
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 The ticket gives the cells, the wording and the edges. This note covers the five things it leaves open: where the strip's data comes from, the in-flight rule inside `totalsOf`, where the pure helpers live, what replaces the `cost` meter's shape, and which tests stand in for the visual check.
 

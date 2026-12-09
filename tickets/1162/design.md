@@ -1,6 +1,6 @@
 # #1162: the shape
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 The ticket's own design holds, apart from one point: **the read it names cannot be filtered to a project as it stands.** The rest of this note covers what follows from that, plus the decisions the ticket leaves to the implementer.
 

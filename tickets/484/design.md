@@ -2,7 +2,7 @@
 
 ## The decision: one per-event export in the read model, and none of the four slice functions
 
-The ticket says the four files read through `stepOutcomesOf`, `routesOf`, `waitsOf` and `releaseCauseOf`. **They cannot, if #482's pins are to pass unedited, and the pins win.** That is #480's ruling (`doc/design/480.md`: *"byte-identity wins over the literal 'from `routesOf`/`releaseCauseOf`/`waitsOf`'. The read model gets one more export that answers per event."*). #481 and #487 made the same call, and that is why `findingsRaisedOf` and `attemptFactOf` exist.
+The ticket says the four files read through `stepOutcomesOf`, `routesOf`, `waitsOf` and `releaseCauseOf`. **They cannot, if #482's pins are to pass unedited, and the pins win.** That is #480's ruling (`tickets/480/design.md`: *"byte-identity wins over the literal 'from `routesOf`/`releaseCauseOf`/`waitsOf`'. The read model gets one more export that answers per event."*). #481 and #487 made the same call, and that is why `findingsRaisedOf` and `attemptFactOf` exist.
 
 Each of the four readers renders or folds **one event at a time**, using that event's own `at` and payload text:
 
@@ -75,7 +75,7 @@ Test it in `packages/domain/unit/read-model.test.ts` with the existing builders:
 - `foldRun`'s `VERDICT` table (`:932-951`) and its approval cases (`:1076-1088`) become a single fact switch:
   - Keep `StepStarted` → `running` as the only direct match.
   - Read `evidence: fact.evidence ?? fact.detail ?? null` and `findings: fact.findings ?? []` exactly as `:1104-1105` do today.
-- **`StandingView` and `BlockDiagnosis` stay as they are.** Changing that prop means editing `standing.tsx`, which the ticket gives to #483. That overrides `doc/design/483.md`'s *"#484 rewrites `BoardCard`/`StandingView`"*. `whoWaits`'s `life.runId === null` (`:691`) reads domain's reducer, which #483 left alone too, so leave it.
+- **`StandingView` and `BlockDiagnosis` stay as they are.** Changing that prop means editing `standing.tsx`, which the ticket gives to #483. That overrides `tickets/483/design.md`'s *"#484 rewrites `BoardCard`/`StandingView`"*. `whoWaits`'s `life.runId === null` (`:691`) reads domain's reducer, which #483 left alone too, so leave it.
 - The comments at `:213`, `:221`, `:395`, `:500`, `:529`, `:625` and `:959` are rewritten, not dropped.
 
 **`history.ts`.**

@@ -2,7 +2,7 @@
 
 ## What does not exist yet
 
-**Nothing reads `ticket_report` today.** #687 left out a reader on purpose (`doc/design/687.md`, *Not in this change*). The fold's `State` is private (`packages/projector/src/ticket-report.ts:86`). `ProjectionStore` has `tasks`, `backlog` and `spend`, and no fourth read (`packages/projector/src/store.ts:317-332`). The function #688 built takes `ReportTicketRow` (`packages/conductor/src/report.ts:16-33`), and its comment says *"the next ticket's reader maps SQL onto it"*. This ticket is that next ticket, so the reader is part of it. If the page sibling lands first with its own reader, use that one and skip this section.
+**Nothing reads `ticket_report` today.** #687 left out a reader on purpose (`tickets/687/design.md`, *Not in this change*). The fold's `State` is private (`packages/projector/src/ticket-report.ts:86`). `ProjectionStore` has `tasks`, `backlog` and `spend`, and no fourth read (`packages/projector/src/store.ts:317-332`). The function #688 built takes `ReportTicketRow` (`packages/conductor/src/report.ts:16-33`), and its comment says *"the next ticket's reader maps SQL onto it"*. This ticket is that next ticket, so the reader is part of it. If the page sibling lands first with its own reader, use that one and skip this section.
 
 ### The reader, in `packages/projector`
 
@@ -52,7 +52,7 @@
 - **`--kind <k>`:**
   - Exactly one kind, which becomes `kinds: [k]`. It is not checked against the recipe's `source.kinds`: the report reads the log as it is, and an old kind is still on it.
   - No `--kind` means `kinds: null`. Unclassified tickets then show in the per-kind table as their own row.
-  - There is no spelling that selects *unclassified* alone. #688 decided never to map null to a string (`doc/design/688.md`, *Per kind*), and a recipe could have a kind called `unclassified`. Render the null row as `(unclassified)` in text and as `null` in JSON.
+  - There is no spelling that selects *unclassified* alone. #688 decided never to map null to a string (`tickets/688/design.md`, *Per kind*), and a recipe could have a kind called `unclassified`. Render the null row as `(unclassified)` in text and as `null` in JSON.
 - **`--project <p>`:** given, it becomes `project: p` and is also passed to `readTicketReport`. Absent, it is `null` (every project). Do **not** pass `project` to `readSpend`: `report()` filters spend by project itself (`report.ts:403-405`). Reading every project's rows when no project is given is also what keeps a `spend` row with a null ticket in the total.
 - **`readSpend({ since: window.from })`** keeps the read bounded. `report()` filters again by the exclusive end (`report.ts:202-205`).
 - **`now`** is a port that defaults to `new Date()`, so the tests pin the window.
@@ -60,7 +60,7 @@
 
 **`--json`'s shape** is `{ version: 1, command: 'report', query: { window, from, to, project, kind }, lag, ...Report }`:
 - `Report` already serialises cleanly. Dates become ISO strings, and money stays as `{ reportedCents, estimatedCents, unknown }`. Never fold it into one number (0110 §5).
-- An empty window is the same document with zeros, nulls and `[]`, exit 0. `report()` already guarantees there is no `NaN` (`doc/design/688.md`, *An empty window does not divide*). Assert that `JSON.stringify` of it contains no `null` where a count is expected, and that it parses.
+- An empty window is the same document with zeros, nulls and `[]`, exit 0. `report()` already guarantees there is no `NaN` (`tickets/688/design.md`, *An empty window does not divide*). Assert that `JSON.stringify` of it contains no `null` where a count is expected, and that it parses.
 
 **The text form** follows 0121 §1–4: a heading line, then sections, never wrapped by the command.
 - **Order:**

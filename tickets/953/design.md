@@ -1,6 +1,6 @@
 ## Design note for #953: the-bar.md describes the bar that was built
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 This is a prose-only change. All of the code already exists: #947 (`79e08ad2`), #949 (`f806de25`), #950 (`0f33714d`) and #952 (`6f4f27d0`). Read the shape off these files, not off the ticket's summary:
 

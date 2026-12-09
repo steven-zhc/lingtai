@@ -67,4 +67,4 @@ Nothing here needs `pnpm test:integration`. The unit-level claim that stands in 
 
 ### Not an ADR change
 
-Snapshot semantics, anchor recheck and offers are untouched, so 0124 stands. The spans are started by the board, not by a package, as `doc/design/1144.md` requires. They carry only a boolean, which is within what `timing.ts:139` allows. The helper returns `readState`'s promise and adds no `Effect.run*`. Write it so that it adds no `async` function either, and leave `effect-ratchet.baseline.json` untouched.
+Snapshot semantics, anchor recheck and offers are untouched, so 0124 stands. The spans are started by the board, not by a package, as `tickets/1144/design.md` requires. They carry only a boolean, which is within what `timing.ts:139` allows. The helper returns `readState`'s promise and adds no `Effect.run*`. Write it so that it adds no `async` function either, and leave `effect-ratchet.baseline.json` untouched.

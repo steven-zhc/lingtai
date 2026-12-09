@@ -7,7 +7,7 @@
 
 ## Inputs
 
-**`ticket_report` has no reader and no exported row type.** #687's note said *"Do not add a `readTicketReport` store method"* (`doc/design/687.md`, *Not in this change*). The fold's `State` is private (`packages/projector/src/ticket-report.ts:86`). So `report.ts` declares the row it consumes, and the next ticket's reader maps SQL onto it:
+**`ticket_report` has no reader and no exported row type.** #687's note said *"Do not add a `readTicketReport` store method"* (`tickets/687/design.md`, *Not in this change*). The fold's `State` is private (`packages/projector/src/ticket-report.ts:86`). So `report.ts` declares the row it consumes, and the next ticket's reader maps SQL onto it:
 
 ```ts
 interface ReportTicketRow {
@@ -95,7 +95,7 @@ report({ tickets, spend, window, project, kinds, sortBy, now })
 **The survival curve (Kaplan–Meier, 0123 §3):**
 
 - Each ticket's reviews are sorted by `BigInt(seq)` across passes. Compare as BigInt: the seqs are strings (`ReportReview.seq`, `ticket-report.ts:60`), and string order breaks at the first seq with more digits.
-- **A review passed when `blocking === 0 && cleared`.** This is the decision #687 deferred (`doc/design/687.md`: *"lets the next ticket decide the passed rule"*). Under §2's literal wording (*"a review with none of those passed"*), an `Interrupted` or `AnswerUnreadable` review counts as passed (`cleared` returns false for both, `packages/domain/src/action.ts:243-246`). A review that did not finish has not got the ticket past review. Make this edit to 0123 §2's *reviews* row in the same change. 0123 is still *proposed*, and a topic ADR is edited in place (CLAUDE.md). The ticket's *Docs* edge allows it.
+- **A review passed when `blocking === 0 && cleared`.** This is the decision #687 deferred (`tickets/687/design.md`: *"lets the next ticket decide the passed rule"*). Under §2's literal wording (*"a review with none of those passed"*), an `Interrupted` or `AnswerUnreadable` review counts as passed (`cleared` returns false for both, `packages/domain/src/action.ts:243-246`). A review that did not finish has not got the ticket past review. Make this edit to 0123 §2's *reviews* row in the same change. 0123 is still *proposed*, and a topic ADR is edited in place (CLAUDE.md). The ticket's *Docs* edge allows it.
 - A ticket's first passing review is its event, and anything after it is ignored. A ticket with m reviews and none passed is censored after review m.
 - Return `{ k, atRisk, passed, censored, survival }` for k = 1 up to the largest k reached. `survival` is the running product of `(1 − passed/atRisk)`. The page labels each step with `atRisk` (§7).
 

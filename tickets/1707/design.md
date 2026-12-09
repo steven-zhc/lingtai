@@ -22,7 +22,7 @@ Say in the PR body that the diff includes main's 29 documentation commits throug
 | Ticket says | What is there | What to do |
 |---|---|---|
 | `doc/the-pass.html` via `scripts/the-pass.py` | `scripts/the-pass.py` does not exist. `doc/the-pass.html` is a one-line redirect to `the-attempt.html` (`03fda042e`, `e409ca810`). | Edit `scripts/the-attempt.py`, then run `python3 scripts/the-attempt.py` and commit both `doc/the-attempt.html` and `doc/the-attempt.zh.html`. The `design` row's label is at `:323` (EN) and `:505` (ZH): *"a document, or none — either is an answer"*. Add that the acceptance agent writes the cases beside it at the same step (0132's "the design agent and the acceptance agent run side by side", `9fa420356`). It is a drawing for someone about to adopt Lingtai, so one clause in each language and no history. The ticket's grep on `the-pass.html` passes as it stands; also run it on `doc/the-attempt*.html`. |
-| `doc/cli.md:408-409`, `e2e/tickets/…` | Already says `e2e/cases/1547.md` (`:455-456`) and already covers `verify seed`, `seed new`/`merge`/`drop` and `verify init` (`:380-454`). It is **generated**: `scripts/cli-doc.ts:1-4` (*"`apps/cli/unit/cli-doc.test.ts` fails when what is committed differs"*). | Probably nothing to do. If a word is wrong, fix it in the command definitions under `apps/cli/src/` and run `pnpm docs:cli`. Never edit `cli.md` by hand. |
+| `doc/cli.md:408-409`, `e2e/tickets/…` | Already says `tickets/1547/cases.md` (`:455-456`) and already covers `verify seed`, `seed new`/`merge`/`drop` and `verify init` (`:380-454`). It is **generated**: `scripts/cli-doc.ts:1-4` (*"`apps/cli/unit/cli-doc.test.ts` fails when what is committed differs"*). | Probably nothing to do. If a word is wrong, fix it in the command definitions under `apps/cli/src/` and run `pnpm docs:cli`. Never edit `cli.md` by hand. |
 | `doc/design/zh/acceptance-guide.md` | Exists only after Step 0. | Rewrite it in Chinese. It has an appendix script that one command extracts (`82a4ce5ce`). Keep that command working against the new appendix. |
 | `doc/reference.md:327-375`, `:1262` | As the ticket describes. | See below. |
 | `doc/plugins/acceptance.md`, `doc/plugins/verify.md` | As the ticket describes, plus the index rows `doc/plugins/index.md:38-39` (*"acceptance script"*). | Fix the two index rows too. They are the same claim. |
@@ -31,7 +31,7 @@ Say in the PR body that the diff includes main's 29 documentation commits throug
 
 `doc/plugins/acceptance.md:72` shows a `no-script` fence. The code reads `no-cases` (`packages/actions/src/acceptance-action.ts:195`, `:202`), and its refusals say *"a `no-cases` answer needs a reason…"* (`:299-300`).
 
-Expect more like this. One known example: `clean` runs **once per environment instance, not once per run** (`doc/design/1696.md:63-67`, *"`clean` belongs to the instance's scope"*), whatever 0132's "once" reads as.
+Expect more like this. One known example: `clean` runs **once per environment instance, not once per run** (`tickets/1696/design.md:63-67`, *"`clean` belongs to the instance's scope"*), whatever 0132's "once" reads as.
 
 For each claim, read the module and cite it:
 

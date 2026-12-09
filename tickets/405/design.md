@@ -1,6 +1,6 @@
 # Design: #405, attempt 2. The pause has to outlive a restart
 
-Start from `agent/405-attempt-1` (`9fb5b514`, `05132757`) and keep almost all of it. `pauseConductorOnce`, the shared `detail`/`reason`, the `queued` fold, the board comment and both test files are the right shape. The judge's comment on #405 says the second major finding argued that a per-repository mismatch should not pause every project. The ticket's *Watch out* already settled that: the pause is installation-wide, on purpose. Do not reopen it. What is left is the restart finding, plus one Done-when item the attempt missed. Add both to the branch's `doc/design/405.md` as a new section. Do not write a second note.
+Start from `agent/405-attempt-1` (`9fb5b514`, `05132757`) and keep almost all of it. `pauseConductorOnce`, the shared `detail`/`reason`, the `queued` fold, the board comment and both test files are the right shape. The judge's comment on #405 says the second major finding argued that a per-repository mismatch should not pause every project. The ticket's *Watch out* already settled that: the pause is installation-wide, on purpose. Do not reopen it. What is left is the restart finding, plus one Done-when item the attempt missed. Add both to the branch's `tickets/405/design.md` as a new section. Do not write a second note.
 
 ## 1. Why the pause attempt 1 wrote does not hold across a restart
 

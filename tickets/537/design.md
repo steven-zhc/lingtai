@@ -1,6 +1,6 @@
 ## Design note — #537
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 Add a pure after-move fold in `apps/board/src/lib/task.ts` and pass its result through `TaskDetail` to `Standing`. Read the ticket’s own events in order: pair a `WaitResolved.waitId` with its `WaitStarted`, and use `WaitResolved.resolution`, `.by` and `.note` for the person’s move; use `TicketClosed.reason` and `.by` for the terminal close. Keep these facts separate from the current lifecycle. Today `standingOf` reduces the stream to that lifecycle, and its default `whoWaits` branch supplies “waiting for a conductor to take it” even for `closed` (`apps/board/src/lib/task.ts:725-760`, `apps/board/src/lib/task.ts:697-715`). The event contract says “which move a person made is a value rather than re-derived from which other event followed” (`packages/domain/src/events.ts:300-313`); the `TicketClosed` fold records the close reason (`packages/domain/src/ticket.ts:403-405`). The fold should show the latest completed move relevant to the present state, without carrying an old resolution forward as an available move after a later wait starts.
 

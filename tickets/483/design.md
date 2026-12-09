@@ -2,7 +2,7 @@
 
 ## What the four files actually read today
 
-**None of the four files names the type `Hold`.** Run `grep -nwE 'Hold' apps/board/src/app/{actions.ts,decide.tsx,rail.tsx,standing.tsx}` and it finds nothing. What they read is `Hold`'s *projection*: the `needs`/`diagnosis` columns `legacyColumns` writes, which reach them as props on `BoardCard` (`lib/board.ts:184,193`) and `StandingView` (`lib/task.ts:410,412`). They also read one lifecycle field that only a `Question` hold sets. Those views are `lib/`, which is #484's. So this ticket changes what the four files *decide* and *name*, and leaves the props they are handed alone. The same split appears in `doc/design/487.md`'s first section: *"the ticket's Problem row is wrong about that word"*.
+**None of the four files names the type `Hold`.** Run `grep -nwE 'Hold' apps/board/src/app/{actions.ts,decide.tsx,rail.tsx,standing.tsx}` and it finds nothing. What they read is `Hold`'s *projection*: the `needs`/`diagnosis` columns `legacyColumns` writes, which reach them as props on `BoardCard` (`lib/board.ts:184,193`) and `StandingView` (`lib/task.ts:410,412`). They also read one lifecycle field that only a `Question` hold sets. Those views are `lib/`, which is #484's. So this ticket changes what the four files *decide* and *name*, and leaves the props they are handed alone. The same split appears in `tickets/487/design.md`'s first section: *"the ticket's Problem row is wrong about that word"*.
 
 Every old name in the four files, from the 0120 appendix's *Today* column (`doc/decisions/0120-a-reason-is-a-type.md:631-650`):
 
@@ -44,7 +44,7 @@ The card's buttons are not chosen in these four files. `page.tsx:378-405` draws 
 - `waiting-card.test.tsx:158-187`: `ProposedEscalated{BuildRed}` pins `['Approve', 'Back to the queue', 'Close']`, but `allowedResolutions` omits `Approve` for `BuildRed` (`wait.ts:240-244`).
 - `waiting-card.test.tsx:419-448`: `AnswerUnreadable` pins `Approve`, but its row is `EditBodyAndRequeue, Requeue, Close` (`wait.ts:255-259`).
 
-Those are #487's disagreement cells (`doc/design/487.md`, Decision 2), and refusing them is #443's change. So in `standing.tsx`, do not replace `standing.awaitingSha !== null` with an `allowedResolutions` test. The pins pass unedited because nothing the card renders from changes.
+Those are #487's disagreement cells (`tickets/487/design.md`, Decision 2), and refusing them is #443's change. So in `standing.tsx`, do not replace `standing.awaitingSha !== null` with an `allowedResolutions` test. The pins pass unedited because nothing the card renders from changes.
 
 **`decide.tsx`'s prop types stay as they are.** `Recommended` (`decide.tsx:33`) is `BlockRecommendation.action`'s vocabulary (`events.ts:228`). Moving it to `Resolution['_tag']` would force both call sites in `page.tsx:386,394`, which is not one of the four files. The conversion would also have no home here:
 

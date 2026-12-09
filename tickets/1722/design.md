@@ -77,7 +77,7 @@ Keep the first-position refusal from `recipe.ts:2478`: a `ticket:` written first
   - `a-cases-file-at-build-is-a-verdict.test.ts:115`.
 
   Tests that only pass a `casesPath` string through (`pr-summary`, `flaky-port`, `implement-outcome-cases`) are not about the default and can stay as they are.
-- **CLI help examples** at `apps/cli/src/commands.ts:865-866` name `e2e/cases/1547.md` as an argument. The `Done when` grep doesn't catch them; change them to `tickets/1547/cases.md` anyway.
+- **CLI help examples** at `apps/cli/src/commands.ts:865-866` name `tickets/1547/cases.md` as an argument. The `Done when` grep doesn't catch them; change them to `tickets/1547/cases.md` anyway.
 
 ### ADR 0132
 

@@ -48,7 +48,7 @@ Today the box and the dots sit at `y=120` (`branch-sketch.tsx:31-53`). When `ske
 
 - The PR rail takes `y=120`, so the box, the dots and the ring keep their coordinates and only one thing moves.
 - The personal rail moves below it: line and label around `y≈200`, `viewBox` height around 230.
-- The PR rail curves off the personal rail. That matches the PR page's *"the PR branch as its own rail between the two"* (`doc/design/1323.md:77`).
+- The PR rail curves off the personal rail. That matches the PR page's *"the PR branch as its own rail between the two"* (`tickets/1323/design.md:77`).
 - The PR rail's label is drawn at `x=8` like the others, with no truncation.
 - Extend the `aria-label` to name the PR branch.
 

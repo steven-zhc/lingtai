@@ -63,7 +63,7 @@ What follows is the question as first written.
 
 Triage runs with `tools: 'none'` (`packages/recipe/src/recipe.ts:3061-3064`,
 `apps/cli/src/triage.ts:1344`). Copilot's ACP agent has no tool-free mode: it
-throws `ToolsCannotBeDenied` (doc/design/1298.md §4, experiment 019 E2). That
+throws `ToolsCannotBeDenied` (tickets/1298/design.md §4, experiment 019 E2). That
 is why `DiscussAgent` is `claude-code | codex` (`recipe.ts:2928`).
 
 Allowing it means deciding that the agent which reads a failure and advises may

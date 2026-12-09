@@ -15,7 +15,7 @@ The command that has a project is `lingtai add <owner>/<repo>`. `addCommand` is 
 - `add()` is in `@lingtai/conductor`, which has no question seam.
 - `add()` resolves the recipe at `onboard.ts:285` with `resolveLocalRecipe(repo, { signedIn: signedInHere })`. On a file with no `runtime.agent` and two runtimes signed in, that is exactly the refusal at `packages/recipe/src/local.ts:180-186`: *"… names no runtime.agent — which one should run?"* The answer has to be written before that line runs.
 
-**An absent recipe is not created here.** `doc/design/395.md`, *"a new file is written once"*: a new file needs `repo.base`, `source.kinds` and `env` to resolve, and those are #394's and #396's answers. #395 decided not to guess them. So:
+**An absent recipe is not created here.** `tickets/395/design.md`, *"a new file is written once"*: a new file needs `repo.base`, `source.kinds` and `env` to resolve, and those are #394's and #396's answers. #395 decided not to guess them. So:
 - **The file exists:** ask, then write with `setRecipe`.
 - **The file is absent and no agent flag was given:** ask nothing. `add()` refuses as it does today, with `RecipeMissingError` (`local.ts:303-309`).
 - **The file is absent and an agent flag was given:** refuse by name: *"--agent needs a recipe to write into; there is none at \<path\>. Nothing was written."* A flag that is silently ignored is the one outcome #391 rules out.
@@ -73,7 +73,7 @@ There are two `setRecipe` calls (`write.ts:172`), one after each pair of answers
 - **Other entries are not edited.** `agentPlugin` is the only plugin served at `review` (`recipe.ts:409-415`), and only the first agent entry is edited. Log that any second reviewer was left as written.
 - **`none` over an entry with comments in it** removes the entry with its comments. The recipe is machine-managed, and an edit does not refuse to drop a comment (0104 §14).
 
-**On a file that `extends:` a preset and writes no `steps:`, the first `steps.*` write pins the preset's steps into the file for good.** `write.ts:102-125` says this, and `doc/design/395.md` says *"A caller showing this question to a person is the place to say so."* Detect it with `readRecipeKey(['extends'])` non-null and `readRecipeKey(['steps'])` null. Log one line before the writer question, naming the preset.
+**On a file that `extends:` a preset and writes no `steps:`, the first `steps.*` write pins the preset's steps into the file for good.** `write.ts:102-125` says this, and `tickets/395/design.md` says *"A caller showing this question to a person is the place to say so."* Detect it with `readRecipeKey(['extends'])` non-null and `readRecipeKey(['steps'])` null. Log one line before the writer question, naming the preset.
 
 **A non-TTY `lingtai add` on an existing project now needs the flags.** #392 decision 3 refuses with no terminal *"even when a `current` exists"*. That is a behaviour change for anything that runs `lingtai add` unattended. The board's *Recheck* calls `add()` directly (`onboard.ts:25-33`), not `addCommand`, so it is not affected. Name the change in the commit body.
 

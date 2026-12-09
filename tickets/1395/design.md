@@ -64,7 +64,7 @@ This changes two things, and both are wanted:
   - `ReconcileOptions.draft` (`reconcile.ts:305`) and the import at `:99`;
   - `draft: draftPorts(eventStore)` at `apps/cli/src/daemon.ts:543`.
 - **`draftPorts`** (`apps/cli/src/pr-ports.ts:64-77`) goes. Move its `recipe` closure into `livePrPorts` (`:89`), which still needs `recipe`.
-- **`EVERY_LANDED_ROW_DAYS`** (`packages/projector/src/task-view.ts:1034`): after the three removals (`prs.ts:19`, `actions.ts:78`, `pr-ports.ts:32`) nothing uses it, so delete it. The mentions in `doc/design/1319.md`, `1321.md`, `1328.md` and `1394.md` are historical design notes. Leave them.
+- **`EVERY_LANDED_ROW_DAYS`** (`packages/projector/src/task-view.ts:1034`): after the three removals (`prs.ts:19`, `actions.ts:78`, `pr-ports.ts:32`) nothing uses it, so delete it. The mentions in `tickets/1319/design.md`, `1321.md`, `1328.md` and `1394.md` are historical design notes. Leave them.
 - **Comments count for the Done-when `git grep`**, which runs over `packages apps`. Reword:
   - `packages/conductor/src/ticket/commands.ts:935`, which names `readDraftOn`;
   - `change.ts:70`, which names `readPrDraft`;

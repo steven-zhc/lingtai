@@ -46,7 +46,7 @@ All three are in `apps/site/unit/page.test.tsx`:
   - its `alt` still translates the old slogan (`agent 干活，Lingtai 记账`)
   - its kicker omits Copilot
   
-  The ticket rules out all Chinese copy, and nothing renders `zh.og` (`doc/design/1663.md:48`: *"Nothing renders `zh.og` yet."*). It belongs in the backlog, not in this diff.
+  The ticket rules out all Chinese copy, and nothing renders `zh.og` (`tickets/1663/design.md:48`: *"Nothing renders `zh.og` yet."*). It belongs in the backlog, not in this diff.
 - **The meta description** at `root.tsx:53-54`: unchanged, as the ticket says. The assertion on it at `page.test.tsx:266-268` should stay green as it is.
 
 ## Checks

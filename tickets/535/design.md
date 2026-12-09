@@ -1,6 +1,6 @@
 # Design note — #535
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 Parse ticket context at the Waiting page’s display boundary. `Standing` already receives the issue body, and `ticketOpening` currently takes its first eight lines (`apps/board/src/app/standing.tsx:208`; `apps/board/src/app/task/[id]/page.tsx:804`). Replace that preview with a pure parser for **only the opening two-column Markdown table**: require the documented header and separator, the ordered Problem, Want and Fix rows, and an optional Watch out row. Reject duplicate, missing, extra or overlong cells rather than assigning meaning to arbitrary rows. Keep the existing triage reading separate from the ticket’s Want; the page currently labels that value “Triage’s reading” (`apps/board/src/app/standing.tsx:542`), and 0118 §2 says it is “never” presented “as the ticket’s words” (`doc/decisions/0118-a-hold-explains-itself.md:303`).
 

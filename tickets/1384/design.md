@@ -1,10 +1,10 @@
 # Design note: #1384, chapter 7 `doc/when-it-fails.md`
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 ## Where it goes
 
-- **`doc/when-it-fails.md`**: rewrite it in place. Keep the `# When something fails` heading and keep a prose first paragraph, because the site takes the page's title and lede from those (`doc/design/1295.md:5`, citing `docs.test.ts:170,175`).
+- **`doc/when-it-fails.md`**: rewrite it in place. Keep the `# When something fails` heading and keep a prose first paragraph, because the site takes the page's title and lede from those (`tickets/1295/design.md:5`, citing `docs.test.ts:170,175`).
 - **`doc/guide.md`**: delete `## Read a failure in this order`, which runs from the heading at `:199` up to `## Set the limits`. Also delete its TL;DR bullet at `doc/guide.md:10`, `- [Read a failure in this order](#read-a-failure-in-this-order): …`. That bullet is the only link to the removed anchor anywhere in `doc/`. A grep for `read-a-failure` finds nothing else outside the archive, and no `when-it-fails.md#` anchor link exists, so no other file changes.
 - No code changes. The page's slug, `PUBLIC_SLUGS` (`apps/site/src/lib/docs.ts:74`) and its `BOOK` row `{ n: 7, … file: 'when-it-fails.md' }` (`docs.ts:135`) all stay the same.
 
@@ -41,7 +41,7 @@ Nothing moves into `cli.md`, `plugins/` or `requirements.md`. Every fact in the 
 
 ## Ending
 
-The page currently ends without a *Next* section. Add `## Next` with one line linking `[The recipe](recipe.md)`, following the pattern in `doc/concepts.md:55-57`. Keep the site's chapter navigation (`BOOK`) out of this; it is separate from the page's own link (`doc/design/1381.md:76`).
+The page currently ends without a *Next* section. Add `## Next` with one line linking `[The recipe](recipe.md)`, following the pattern in `doc/concepts.md:55-57`. Keep the site's chapter navigation (`BOOK`) out of this; it is separate from the page's own link (`tickets/1381/design.md:76`).
 
 ## Checking it
 

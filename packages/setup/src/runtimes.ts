@@ -4,7 +4,7 @@ import type { AuthState } from '@lingtai/agent'
  *
  * Its own file, imported by both `init.ts` and `agents.ts`: `add` must not
  * import `init.ts`, and through it `board.ts` — a question `add` has no
- * business asking about (`doc/design/398.md`).
+ * business asking about (`tickets/398/design.md`).
  */
 import { runnableEnv } from '@lingtai/agent-env'
 import { askEveryRuntimeEffect } from '@lingtai/agent/auth'

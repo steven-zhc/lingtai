@@ -5,9 +5,9 @@
 ## Applying it
 
 - `agent/1146` is two commits on `3cc4f4bb`, and `3cc4f4bb` is an ancestor of `HEAD`:
-  - `55edb3e6` (`docs(design): the shape for #1146`, which adds `doc/design/1146.md`)
+  - `55edb3e6` (`docs(design): the shape for #1146`, which adds `tickets/1146/design.md`)
   - `a62deafd` (the package)
-- Cherry-pick `a62deafd`. Take `55edb3e6` only if this pass has not already written its own `doc/design/1146.md`. If both exist, keep the one already on the new base.
+- Cherry-pick `a62deafd`. Take `55edb3e6` only if this pass has not already written its own `tickets/1146/design.md`. If both exist, keep the one already on the new base.
 - Since `3cc4f4bb`, `main` has changed none of the files `a62deafd` edits outside `packages/sandbox`. `git diff --stat 3cc4f4bb HEAD` is empty for:
   - `packages/domain/`
   - `pnpm-lock.yaml`

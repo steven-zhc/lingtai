@@ -99,7 +99,7 @@ Delete these, since nothing else calls them (grep shows only `doctor.ts:3841-384
 - `declaresDiscuss` (`:3539-3546`);
 - the `invalidCodexText` follow-up (`:3845-3848`). Codex discussions run the CLI on its login since #1614, so `codex_text` is no longer a discussion route.
 
-`doc/design/1476.md:27` still quotes the old title. It is history; leave it to #1617. The *appears nowhere* test scans `apps/` and `packages/` sources.
+`tickets/1476/design.md:27` still quotes the old title. It is history; leave it to #1617. The *appears nowhere* test scans `apps/` and `packages/` sources.
 
 **Declared agent:** the row stays as now (`dispatchedAuthRow`), and `fail` stays `fail`.
 

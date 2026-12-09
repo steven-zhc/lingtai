@@ -109,7 +109,7 @@ The source column's rule (`← recipe.yml` when the recipe has entries for that 
 - own entries listed before built-ins;
 - a `title` holding the full path.
 
-The `doc/design/1162.md`, `1196.md`, `1237.md` and `aggregate-audit.md` files mention these names. They are history; leave them unedited.
+The `tickets/1162/design.md`, `1196.md`, `1237.md` and `aggregate-audit.md` files mention these names. They are history; leave them unedited.
 
 ## What only a person can check
 

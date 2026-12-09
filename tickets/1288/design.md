@@ -81,7 +81,7 @@ In the drill-down (`:836-847`), a `you` row currently shows nothing after `wrong
 ## Edges this note decides
 
 - **A read that fails, two runs at once, retry, pause, restart halfway**: none apply. `problemsOf` is pure, it runs on every save of the one projection writer (CLAUDE.md, 0100 §13), and the board only reads.
-- **Before the rebuild**: stored problems carry #1287's grouping and no `yourMove`. Every NEEDED YOU row reads *→ you decided* (`'unknown'`), and most person-approved problems are still under AUTO-FIXED. Both are corrected by `lingtai projection rebuild ticket_report`, which needs the daemon drained (it takes the conductor lock, per `ce2c8737`'s note in `doc/design/1287.md`). The implementing agent cannot run it. Say in the commit body that the operator must run it after the merge and restart.
+- **Before the rebuild**: stored problems carry #1287's grouping and no `yourMove`. Every NEEDED YOU row reads *→ you decided* (`'unknown'`), and most person-approved problems are still under AUTO-FIXED. Both are corrected by `lingtai projection rebuild ticket_report`, which needs the daemon drained (it takes the conductor lock, per `ce2c8737`'s note in `tickets/1287/design.md`). The implementing agent cannot run it. Say in the commit body that the operator must run it after the merge and restart.
 - **What settles the regrouping on the real log**: for each problem, the `WaitResolved` with that `waitId`: its `by` and `resolution._tag`. That is the event to read when checking that the 34 *AI review found problems* are `Approve` by a person (#1250, #1258, #1274).
 
 ## Tests

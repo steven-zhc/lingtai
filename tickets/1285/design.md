@@ -1,6 +1,6 @@
 # Design: the *handled for you* panel on `/report` (#1285)
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 ## The shape in one paragraph
 
@@ -70,7 +70,7 @@ This is **not** `PROBLEM_KINDS`'s order (`packages/domain/src/problems.ts:24-36`
   - **LINGTAI AUTO-FIXED** has one row per kind with `system > 0`: `wrong → did` and the row's hover.
   - **NEEDED YOU** has one row per kind with `you > 0`:
     - `asked` and `setup` use their own copy, with a hollow dot and the `.y2` class.
-    - **Any other kind answered by a person** (for example an escalated review that a person approved: `problemsOf` makes that `you`, see `doc/design/1284.md` *"answeredBy: system exactly when the deciding resolution has by === 'triage'"*) shows that kind's `wrong` text only, with no arrow and no *auto-* verb, because nothing was auto-done. Its `hover` is reused.
+    - **Any other kind answered by a person** (for example an escalated review that a person approved: `problemsOf` makes that `you`, see `tickets/1284/design.md` *"answeredBy: system exactly when the deciding resolution has by === 'triage'"*) shows that kind's `wrong` text only, with no arrow and no *auto-* verb, because nothing was auto-done. Its `hover` is reused.
   - **A row appears only when its count is non-zero.** A group with no rows still shows its header with `0`, which covers the *nothing needed you* edge.
   - **`other` has no copy.** Show it last in its group, labelled `other`, muted, with no hover sentence. This follows the ticket's edge: a new kind *"appears as a row only once it has copy; until then it is in other."*
 - **Cost line**, inside the table's column (`.hfr-cost`, `margin-top:20px`, no rule above it). It follows the mock's sentence, with the money split per 0123 §3:

@@ -1,4 +1,4 @@
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 The move itself is what the ticket says: in `src/app/pr/[project]/page.tsx:82` and `src/app/pr/[project]/[n]/page.tsx:103`, cut `<FooterFetched />` and paste it as the first line after `</main>`. It stays inside `<Follow>`. Nothing else in either file changes. The one decision the ticket leaves open is where the test goes and what form it takes.
 

@@ -7,7 +7,7 @@ The ticket already gives the shape: four line-level fixes to a document that is 
 
       git checkout agent/404 -- doc/design/the-waiting-lane.md
 
-- **Leave `doc/design/404.md` behind.** The branch also adds it, but it is the previous pass's design note and not part of the deliverable.
+- **Leave `tickets/404/design.md` behind.** The branch also adds it, but it is the previous pass's design note and not part of the deliverable.
 - **Do not rebase onto or merge `agent/404`.** Its base (`15040829`) is behind `main`, and only this file is wanted.
 
 ## The four edits, checked against `d035572a`

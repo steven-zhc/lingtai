@@ -31,7 +31,7 @@ The ticket says the local branch *"keeps today's first write of its seeds (`repo
 - `source.tickets` needs no seed either. `askTickets(local = true)` writes `db`, and the existing test at `first-project.test.ts:349` keeps holding that.
 - On a file that already exists, the first write is only `repo.base` and `repo.remote`, as today.
 
-What follows from this: if the run is stopped inside `askRecipe`, the file keeps kinds nobody answered. That is the accepted *"a Ctrl+C keeps what was answered"* policy (doc/design/399.md:82). The refusal's `kept` clause has to say the recipe was written, which is why `ADD_KEPT` rather than `world.kept` is the clause after the seed write.
+What follows from this: if the run is stopped inside `askRecipe`, the file keeps kinds nobody answered. That is the accepted *"a Ctrl+C keeps what was answered"* policy (tickets/399/design.md:82). The refusal's `kept` clause has to say the recipe was written, which is why `ADD_KEPT` rather than `world.kept` is the clause after the seed write.
 
 ## The local branch (`runLocalBranch`, `first-project.ts:292-462`)
 

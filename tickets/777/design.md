@@ -5,14 +5,14 @@
 | Piece | File |
 |---|---|
 | The section | new `apps/release/src/decisions-changed.ts`. It has the same shape as `apps/release/src/tickets-changed.ts`: the pure functions first, then `if (import.meta.main)` at the bottom (`tickets-changed.ts:70`). |
-| Tests | new `apps/release/unit/decisions-changed.test.ts`. #776 already wired this directory: `apps/release/tsconfig.json` includes `unit`, and the root `vitest.config.ts` globs it (`doc/design/776.md`, *Where it goes*). |
+| Tests | new `apps/release/unit/decisions-changed.test.ts`. #776 already wired this directory: `apps/release/tsconfig.json` includes `unit`, and the root `vitest.config.ts` globs it (`tickets/776/design.md`, *Where it goes*). |
 | Workflow | `.github/workflows/release.yml`, publish job only. Add a new step directly after `Tickets landed` (`release.yml:189-201`), and edit the `release notes` line (`release.yml:202-203`). |
 
 No new dependency, no lockfile change, and no permission change. The step only reads local `git`, and `fetch-depth: 0` (`release.yml:113`) already gives it the history.
 
 ### Decisions the ticket leaves open
 
-**1. Git runs in the shell, and the script reads files.** The ticket's Fix says "the CLI reads `git log`". Build it the way #776 did instead (`doc/design/776.md` §3, and the `Tickets landed` step's comment at `release.yml:190-193`: *"`git log` runs here so a failure fails the step under -e before the script runs"*). The script spawns nothing.
+**1. Git runs in the shell, and the script reads files.** The ticket's Fix says "the CLI reads `git log`". Build it the way #776 did instead (`tickets/776/design.md` §3, and the `Tickets landed` step's comment at `release.yml:190-193`: *"`git log` runs here so a failure fails the step under -e before the script runs"*). The script spawns nothing.
 
 ```
 if [ -n "$PREV" ]; then
@@ -55,7 +55,7 @@ cat decisions-changed.md
 - **Sub-bullet order.** `git log` prints newest first, and the ticket wants oldest first. `decisionCommits` stays in log order, as the ticket says. `renderDecisions` reverses each ADR's sentences. Only the per-ADR order matters, because the ADRs themselves are sorted by number.
 - **Nothing in range** (`prev` set, no commits): return `''`. Then `decisions-changed.md` is empty and `cat` adds nothing.
 - **No previous release:** return `'## Decisions\n\nNo earlier release to compare against.\n'`. This matches `tickets-changed.ts:54`.
-- **Trailing newline.** End non-empty output with `'\n'`, so the next file's `##` starts on its own line (`doc/design/776.md` §6).
+- **Trailing newline.** End non-empty output with `'\n'`, so the next file's `##` starts on its own line (`tickets/776/design.md` §6).
 
 **5. Notes order:** `cat tickets-changed.md decisions-changed.md cli-changed.md events-changed.md > release-notes.md`.
 - Decisions go after the tickets, as the ticket asks, and before the two generated manifests.

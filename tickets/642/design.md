@@ -73,5 +73,5 @@ To let the background promises run, use the `tick` from `one-landing-at-a-time.t
 ## Out of scope
 
 - The integration half, which takes 803 s and which nobody runs as part of a ticket. This test is the unit-level stand-in for "N passes land", and there is no integration counterpart to add.
-- Serialising writes to the mirror (0122 §6). It is named as unbuilt in `doc/design/638.md`'s *Edges*, and the fake ports never touch a mirror.
+- Serialising writes to the mirror (0122 §6). It is named as unbuilt in `tickets/638/design.md`'s *Edges*, and the fake ports never touch a mirror.
 - `apps/cli`'s choice between awaited and detached mode.

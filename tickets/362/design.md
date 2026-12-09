@@ -71,7 +71,7 @@ The entry is what the reader sees in the printed recipe. Step 4's `lingtai appro
 
 ### Capture the real output; do not rebuild it from the source
 
-The ticket says **quote what the command prints**. It costs nothing to run, because nothing in `init` dispatches an agent (#391, and `doc/design/400.md` §*Nothing here spends money*). Run it against a scratch home and a scratch repository:
+The ticket says **quote what the command prints**. It costs nothing to run, because nothing in `init` dispatches an agent (#391, and `tickets/400/design.md` §*Nothing here spends money*). Run it against a scratch home and a scratch repository:
 
 - Set `LINGTAI_HOME` to a fresh `mktemp -d` (`packages/env/src/index.ts:97-105`).
 - Make a throwaway `git init` with one commit and an `origin`. A bare repository made beside it is enough.
@@ -84,7 +84,7 @@ Without a TTY, the source above and `apps/cli/unit/init.test.ts` are the evidenc
 - The test *"prints the recipe path, the file exactly as written, then doctor"* pins the order of the end of the run.
 - `expect(logged.at(-1)).toContain('no board was started')` pins its last line.
 
-Shorten the printed recipe to its `steps.proposed` block, and say that it is shortened. `emitRecipe` writes every schema default, including all ten steps (`doc/design/400.md`), and the full file would use up the word budget.
+Shorten the printed recipe to its `steps.proposed` block, and say that it is shortened. `emitRecipe` writes every schema default, including all ten steps (`tickets/400/design.md`), and the full file would use up the word budget.
 
 ## *Before you start* names three things, and the third is the trap
 

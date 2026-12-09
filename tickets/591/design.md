@@ -84,12 +84,12 @@ Remove all of the following:
 The ticket's file list is stale. Five of the thirteen files name nothing today: `decide.tsx`, `apps/cli/src/conduct.ts`, `approve.ts`, `work-loop.ts`, `control.ts`. Work from the grep, not the list. The rest, each a narrowing:
 
 - **`ticket.ts:356-374`.** The fold arm becomes `Approve || GrantFixRound`, with `onSha: d.resolution.onSha` and `grantRef` for `GrantFixRound`.
-- **`task-view.ts:598`.** The condition becomes `Approve` alone. That restores its pre-#558 condition, and #558's design gives the reason (`doc/design/558.md:42`). Leave the `GrantFixRound` gap it names alone; it isn't this ticket's. No rebuild is needed: no `WaitResolved{ContinueConflict}` exists to re-fold.
+- **`task-view.ts:598`.** The condition becomes `Approve` alone. That restores its pre-#558 condition, and #558's design gives the reason (`tickets/558/design.md:42`). Leave the `GrantFixRound` gap it names alone; it isn't this ticket's. No rebuild is needed: no `WaitResolved{ContinueConflict}` exists to re-fold.
 - **`resolve-wait.ts`:**
   - Delete the `ContinueConflict` branch (`:252-253`), `checkContinueConflict` (`:472-530`) and `CONTINUE_CONFLICT_REFUSED` (`:440`).
   - Delete the `base` and `conflicts` options (`:145-155`).
   - Narrow `:213-216` and `:370` to their remaining tags.
-  - The ticket's "`not-built` refusal" no longer exists: #558 replaced it with `checkContinueConflict` (`doc/design/558.md:11`). The only `not-built` left is `split-not-built` (`:280`), and **it stays**.
+  - The ticket's "`not-built` refusal" no longer exists: #558 replaced it with `checkContinueConflict` (`tickets/558/design.md:11`). The only `not-built` left is `split-not-built` (`:280`), and **it stays**.
 - **`conductor/src/triage.ts:136-138`.** Drop the tag and its condition from `ANSWER_SHAPE`. The sentence about hunks past `MERGE_HUNKS_ONE_BY_ONE` stays where it is about `ConflictingHunks`.
 - **`standing.tsx`.** `RESOLUTION_COPY` (`:61-65`) loses its entry; `typecheck` forces this. `drawable` (`:566`) filters only `Split`.
 - **Comments that name it.** `events.ts:707-710` (`Action.grant`) says only `GrantFixRound`. `wait.ts:302-303` and `:386` lose the name.
@@ -110,7 +110,7 @@ All of this is unit-level. `pnpm test` and `pnpm typecheck` check it, and nothin
 
 ## 5. Documents
 
-ADR [0118](../decisions/0118-a-hold-explains-itself.md) is in `doc/decisions/`, where *a decision that changes is an edit to its topic's ADR, not a new file*. Edit it in place to say that a conflict is answered by `GrantFixRound` with the conflict brief. The places to change:
+ADR [0118](../../doc/decisions/0118-a-hold-explains-itself.md) is in `doc/decisions/`, where *a decision that changes is an edit to its topic's ADR, not a new file*. Edit it in place to say that a conflict is answered by `GrantFixRound` with the conflict brief. The places to change:
 
 - `TriageAdvice` at `:192`
 - `Resolution` at `:232`
@@ -120,4 +120,4 @@ ADR [0118](../decisions/0118-a-hold-explains-itself.md) is in `doc/decisions/`, 
 - `:324`
 - `:536-552`
 
-Don't add a superseding file, and don't touch `doc/decisions-archive/`. The `ContinueConflict` sentence in `doc/glossary.md:13` goes too. `doc/design/557.md` and `558.md` are records of their passes, so leave them alone.
+Don't add a superseding file, and don't touch `doc/decisions-archive/`. The `ContinueConflict` sentence in `doc/glossary.md:13` goes too. `tickets/557/design.md` and `558.md` are records of their passes, so leave them alone.

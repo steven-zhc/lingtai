@@ -2,7 +2,7 @@
 
 ## Shape
 
-Make one hand commit, or one per app. Keep `doc/cli.json` and `doc/cli.md` in the same commit as the `apps/cli` strings that produce them. Nothing is renamed, so there is no scripted commit and no `.git-blame-ignore-revs` line. The work is the same as in #852 (`doc/design/852.md`): read each *pass*, decide which of three things it means, and use that note's grep, filtered to drop comments (`… | grep -vE '^[^:]+:[0-9]+:\s*(\*|//|/\*)'`). With that filter and the verdicts removed, `apps/cli/src`, `apps/board/src` and `apps/release/src` give 163 lines. Some of those are keys or the verb, and you keep them.
+Make one hand commit, or one per app. Keep `doc/cli.json` and `doc/cli.md` in the same commit as the `apps/cli` strings that produce them. Nothing is renamed, so there is no scripted commit and no `.git-blame-ignore-revs` line. The work is the same as in #852 (`tickets/852/design.md`): read each *pass*, decide which of three things it means, and use that note's grep, filtered to drop comments (`… | grep -vE '^[^:]+:[0-9]+:\s*(\*|//|/\*)'`). With that filter and the verdicts removed, `apps/cli/src`, `apps/board/src` and `apps/release/src` give 163 lines. Some of those are keys or the verb, and you keep them.
 
 Comments are out of scope. `service.ts:565`'s *"the mechanism that waits for a pass"* stays.
 

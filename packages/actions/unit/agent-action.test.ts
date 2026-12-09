@@ -122,8 +122,8 @@ describe('the review prompt', () => {
     const spec = { name: 'review', prompt: '' }
     const without = buildReviewPrompt(spec, ISSUE, 'D', DIFF_BYTES)
     expect(without).not.toContain('acceptance cases')
-    const prompt = buildReviewPrompt(spec, ISSUE, 'D', DIFF_BYTES, [], '', undefined, 'e2e/cases/7.md')
-    expect(prompt).toContain('The acceptance cases for this ticket, `e2e/cases/7.md`, were written separately')
+    const prompt = buildReviewPrompt(spec, ISSUE, 'D', DIFF_BYTES, [], '', undefined, 'tickets/7/cases.md')
+    expect(prompt).toContain('The acceptance cases for this ticket, `tickets/7/cases.md`, were written separately')
     expect(prompt).toContain('not in the diff below and they are not yours to review')
   })
 
@@ -141,7 +141,7 @@ describe('the review prompt', () => {
         .map((p) => (typeof p === 'string' ? undefined : p.ref))
         .find((r) => r?._tag === 'Diff')
     expect(refOf()).toEqual({ _tag: 'Diff', from, to })
-    expect(refOf('e2e/cases/7.md')).toEqual({ _tag: 'Diff', from, to, exclude: 'e2e/cases/7.md' })
+    expect(refOf('tickets/7/cases.md')).toEqual({ _tag: 'Diff', from, to, exclude: 'tickets/7/cases.md' })
   })
 
   it('asks for the class of a repeatable mistake, listed within this diff', () => {

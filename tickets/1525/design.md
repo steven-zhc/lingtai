@@ -8,7 +8,7 @@ I've read enough to write it. The main things the ticket leaves open or gets sli
 
 # #1525: the shape
 
-I read this at `a24335d8a`. #1527, #1528, #1529, #1530 and #1531 are merged here, so the runner (`packages/setup/src/setup-list.ts:162`), the list (`packages/setup/src/project-list.ts:518`), the askers (`apps/cli/src/project-askers.ts:113`) and the trial port (`project-askers.ts:364`) all exist. Nothing calls `projectList(` yet; the only caller of `runSetupList(` in `apps/cli/src` is the machine list (`init.ts:474`, `machine-askers.ts:273`, `:291`). `doc/design/1525.md` §1, §4 and §6 still hold. This note covers what changed under them and what they leave open.
+I read this at `a24335d8a`. #1527, #1528, #1529, #1530 and #1531 are merged here, so the runner (`packages/setup/src/setup-list.ts:162`), the list (`packages/setup/src/project-list.ts:518`), the askers (`apps/cli/src/project-askers.ts:113`) and the trial port (`project-askers.ts:364`) all exist. Nothing calls `projectList(` yet; the only caller of `runSetupList(` in `apps/cli/src` is the machine list (`init.ts:474`, `machine-askers.ts:273`, `:291`). `tickets/1525/design.md` §1, §4 and §6 still hold. This note covers what changed under them and what they leave open.
 
 ## 1. One function, three parts, in `add-github.ts`
 
@@ -103,7 +103,7 @@ The token reads `flags` after the walk (`:633`). Today it already sees every fla
   - That still meets *"before anything is made"*: on GitHub, `make-branch` applies only in team mode (`project-list.ts:733-736`), so a run that switches to solo has no `make`.
   - Add no new read. Test it by asserting that a team → solo rerun over a store with an open PR refuses with `modeSwitchMessage`'s words (`change.ts:78`) and records no `createRef`.
 - **Ctrl+C and `github.auth`.** ADR 0125 as amended at `doc/decisions/0125-setup-is-one-module-two-inputs.md:137-139` decides this: *"a Ctrl+C in the project list keeps the machine answers already written (`github.auth` included) and writes no recipe, makes no branch and registers nothing."*
-  - The gap in `doc/design/1525.md` §5, and the earlier answer that limited the interrupt test because of it, both predate that amendment.
+  - The gap in `tickets/1525/design.md` §5, and the earlier answer that limited the interrupt test because of it, both predate that amendment.
   - So the interrupt test asserts the `Done when` in full, including the surviving `github.auth`.
   - No backlog entry is owed. The commit body should say it is the ADR's rule, not a gap.
 

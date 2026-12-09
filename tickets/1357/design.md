@@ -24,7 +24,7 @@ The rest of the files listed in the ticket only lose cases or comments.
 ## What stays
 
 - **The slug comment at `conduct.ts:1101-1106`** goes with the block. `#352`'s `--local <dir>` reasoning existed only for that sentence. Check whether `options.client.owner` is still read nearby after the deletion; if nothing reads it, there is nothing to tidy.
-- **Comments in old design notes** (`doc/design/352.md`, `357.md`, `723.md`, `1085.md`, `1091.md`, `1307.md`, `aggregate-audit.md`) are records of past tickets. Leave them alone. The `Done when` grep covers only `packages/*/src apps/*/src`.
+- **Comments in old design notes** (`tickets/352/design.md`, `357.md`, `723.md`, `1085.md`, `1091.md`, `1307.md`, `aggregate-audit.md`) are records of past tickets. Leave them alone. The `Done when` grep covers only `packages/*/src apps/*/src`.
 - **`packages/recipe/unit/settings.test.ts:225`** names `baseDivergence` in a comment listing who reads `branchOf`. Remove that name and leave the test itself.
 
 ## Wording at `projects.ts:109-111` and `project/src/local.ts:55-58`

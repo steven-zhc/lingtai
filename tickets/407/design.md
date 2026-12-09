@@ -34,7 +34,7 @@ This worktree is detached at `main` (`0108f9d3`). `agent/407` (`e0f16502`) forke
 
 - **Do not `git reset --hard agent/407`.** The gates diff against `baseSha`, which is `main` (`worktree.ts:137`, and *"every gate works on the diff against `baseSha`"*, `worktree.ts:160-161`). A HEAD without `main`'s 14 commits would look like a diff that reverts them.
 - **Do not start fresh from HEAD either.** The push is `HEAD:refs/heads/<branch>` (`worktree.ts:159`), leased against `remoteHead`, which is `e0f16502` (`worktree.ts:138`). Anything that is not a descendant of `e0f16502` overwrites the five reviewed commits.
-- **Run `git merge --no-edit agent/407` from HEAD.** `git merge-tree --write-tree HEAD agent/407` reports no conflicts. The one exception: if the design step has committed this note as `doc/design/407.md` before you merge, the merge stops on an add/add conflict for that one file. Keep this pass's copy (`git checkout --ours doc/design/407.md`). Every other file merges cleanly.
+- **Run `git merge --no-edit agent/407` from HEAD.** `git merge-tree --write-tree HEAD agent/407` reports no conflicts. The one exception: if the design step has committed this note as `tickets/407/design.md` before you merge, the merge stops on an add/add conflict for that one file. Keep this pass's copy (`git checkout --ours tickets/407/design.md`). Every other file merges cleanly.
 
 All line numbers below are **after that merge**. Most match the addendum's, and the ones that moved are marked.
 

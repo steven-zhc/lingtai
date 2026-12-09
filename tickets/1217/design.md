@@ -2,7 +2,7 @@
 
 ## 1. The non-ticket checks run inside the command, through a hook, so the refusal order stays as it is
 
-#1203 handled release's kill with a hook: `beforeAppend` runs between the transition and the append, against the same read (doc/design/1203.md §4). Use the same pattern here. The checks the ticket keeps outside cannot all run before the command is called, for two reasons:
+#1203 handled release's kill with a hook: `beforeAppend` runs between the transition and the append, against the same read (tickets/1203/design.md §4). Use the same pattern here. The checks the ticket keeps outside cannot all run before the command is called, for two reasons:
 
 - They need what the read returns. `savedHead` and `checkApprove` need `block.runId` and `block.reason` (`resolve-wait.ts:325`, `:357`). The triage answers need `triageFactsFromState(item, waitId)` (`:375`).
 - The tests pin the order. `resolve-wait.test.ts:116` expects `split(sound)` with no kinds to answer `no-kinds`, and `:123` expects `split-not-written` only once kinds are given. Today the code checks `not-blocked` → `not-offered` → `no-kinds` → `invalid-split` → `split-not-written` (`resolve-wait.ts:263-318`). If every state check ran in one transition before anything else, `split(sound)` would answer `split-not-written`, and that test would go red.

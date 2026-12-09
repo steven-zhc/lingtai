@@ -55,7 +55,7 @@ Each step happens only if the one before it allows it.
      - Call `verifySeed({ name, hold: false, root, … }, { ...realSeedParts, recipe: () => Effect.succeed({ …facts, environments: { [name]: draft }, seeds: <absolute stage dir> }) })`.
      - `resolve` passes an absolute `seeds` through unchanged.
      - `hold: false` returns *"0 took, 1 did not"* (`verify-seed.ts:60-61`).
-   - **Consequence for the brief:** the seed runs from the staging directory, so it must not reach the project through a path relative to its own directory. It reaches the project through `env`, `{port:<name>}` and the application's API, the first rung of the skill's order (`doc/design/1705.md:67`). Say this in the brief. A seed that breaks the rule does not take; it is then written with the note, which the ticket allows.
+   - **Consequence for the brief:** the seed runs from the staging directory, so it must not reach the project through a path relative to its own directory. It reaches the project through `env`, `{port:<name>}` and the application's API, the first rung of the skill's order (`tickets/1705/design.md:67`). Say this in the brief. A seed that breaks the rule does not take; it is then written with the note, which the ticket allows.
    - `verifySeed` starts its own fresh environment (`verify-seed.ts:75`). That is a second start, and it is accepted.
 7. **Show, then ask.**
    - Read the recipe text once **at this moment**. That read is `expected`.

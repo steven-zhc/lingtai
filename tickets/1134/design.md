@@ -2,7 +2,7 @@
 
 ## Start from attempt-1, path by path
 
-`agent/1118-attempt-1` (`58f09953`) already did this pass for these packages. The #1133 note (`doc/design/1133.md`) took that commit's conductor and daemon half. The other half is this ticket's.
+`agent/1118-attempt-1` (`58f09953`) already did this pass for these packages. The #1133 note (`tickets/1133/design.md`) took that commit's conductor and daemon half. The other half is this ticket's.
 
 The files are safe to take as they are. `git diff --stat 24a568e5 HEAD` is empty for every file attempt-1 changed under:
 

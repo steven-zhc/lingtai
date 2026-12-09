@@ -80,7 +80,7 @@ Leave the `hasGitHubApp()` early returns and their messages where they are.
 
 The commands themselves call `loadProject` (the log) and `hasGitHubApp()` (the config). Under `HOME=/nonexistent` both end the command before it reaches a ticket. The board actions are a `"use server"` module that calls `revalidatePath`. So the claim *a `db` project's ticket goes to `dbTickets`* is tested where the ticket call is made. The site wiring is held by `pnpm typecheck` and by the Done-when grep.
 
-Fixtures: SQLite via `createSqliteTicketSql(openSqliteLog(':memory:'))`, a `memoryStore()` log and `fakeGitHub` from `test/one-pass.ts`, the same set `unit/ticket-store.test.ts:11-26` uses. Wrap the fake so its eight ticket verbs record into an array of their own, the way `doc/design/382.md` did. Use a recipe whose source is `db` and whose `end` carries a `close: true` action. `DB_YAML` in `apps/cli/unit/ticket.test.ts` is the model.
+Fixtures: SQLite via `createSqliteTicketSql(openSqliteLog(':memory:'))`, a `memoryStore()` log and `fakeGitHub` from `test/one-pass.ts`, the same set `unit/ticket-store.test.ts:11-26` uses. Wrap the fake so its eight ticket verbs record into an array of their own, the way `tickets/382/design.md` did. Use a recipe whose source is `db` and whose `end` carries a `close: true` action. `DB_YAML` in `apps/cli/unit/ticket.test.ts` is the model.
 
 - **`projectClient`**, in `packages/conductor/unit/`:
   - For `github`, `client` is the fake itself (`toBe`).

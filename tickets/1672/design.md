@@ -17,7 +17,7 @@ The change touches three files and their tests. No other file changes.
    - At `conduct.ts:3947`, call `chosenIn(outcome.text, on.offering, outcome.structured)`.
 3. **`packages/conductor/src/judge-agent.ts`: `chosenIn` (`judge-agent.ts:306-332`).** `isDestination` (`judge-agent.ts:279-281`) stays, but only to classify a refusal (see below).
 
-The prompt does not change for any runtime. The ACP and `codex_text` paths depend on it, and #1671 made the same call ("Leave it, for every runtime", `doc/design/1671.md`). The `judge@${length}` prompt version therefore does not move either.
+The prompt does not change for any runtime. The ACP and `codex_text` paths depend on it, and #1671 made the same call ("Leave it, for every runtime", `tickets/1671/design.md`). The `judge@${length}` prompt version therefore does not move either.
 
 ## The decision: an off-offer `next` is refused by `chosenIn` and still named on the card
 

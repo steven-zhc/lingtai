@@ -1,13 +1,13 @@
 # #1527 — `runSetupList` generic over a context: the shape
 
-Everything here is a unit-level claim. `pnpm typecheck` and `HOME=/nonexistent pnpm test` check it, and no part of this shape depends on `pnpm test:integration`. Nothing here contradicts an accepted ADR. It implements 0125 §9 and `doc/design/1523.md` §1.
+Everything here is a unit-level claim. `pnpm typecheck` and `HOME=/nonexistent pnpm test` check it, and no part of this shape depends on `pnpm test:integration`. Nothing here contradicts an accepted ADR. It implements 0125 §9 and `tickets/1523/design.md` §1.
 
 ## 0. Commits
 
 Make two commits, and keep them apart.
 
-**The first commit holds nothing but `doc/design/1525.md`.**
-- Get the file with `git show 140e86df8:doc/design/1525.md > doc/design/1525.md`. The source commit adds only that one file (130 lines).
+**The first commit holds nothing but `tickets/1525/design.md`.**
+- Get the file with `git show 140e86df8:tickets/1525/design.md > tickets/1525/design.md`. The source commit adds only that one file (130 lines).
 - Do not write *closes* next to any `#n` in the commit message.
 
 **The second commit holds the runner, the machine list on it, and the new test.**

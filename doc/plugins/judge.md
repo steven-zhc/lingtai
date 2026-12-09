@@ -33,7 +33,7 @@ approach* are different work. The other seven — `setup-refused`,
 `findings` does: `#472` wires `nextOf` to propose all seven, so a refusal
 reaches one of those `when:` values exactly as `findings` arrives, and a
 `judge:` entry naming one is asked every time. Declare nothing and a person is
-next, free, as before `#471`. See [`doc/design/471.md`](../design/471.md) for
+next, free, as before `#471`. See [`tickets/471/design.md`](../../tickets/471/design.md) for
 what each is and what routes it.
 
 ## Where it may be declared

@@ -1,6 +1,6 @@
 # #465: fixing the four findings on top of `749f65d2`
 
-The design is still `doc/design/465.md` on `749f65d2`, and it is not changed here. That includes its first decision: **the process holding the conductor lock runs the continuation, never the command**. Write that paragraph into the commit body again, because 0120's *Not decided here* puts it there. The answers below are the decisions the four findings leave open. Each one is the smallest change that closes its finding.
+The design is still `tickets/465/design.md` on `749f65d2`, and it is not changed here. That includes its first decision: **the process holding the conductor lock runs the continuation, never the command**. Write that paragraph into the commit body again, because 0120's *Not decided here* puts it there. The answers below are the decisions the four findings leave open. Each one is the smallest change that closes its finding.
 
 ## Starting point
 
@@ -62,7 +62,7 @@ This keeps `resolveWait` the only writer of `WaitResolved`, which `resolve-wait.
 
 **Where the wait id comes from:** the board's own fold, not `task_view`. `standingOf` (`apps/board/src/lib/task.ts:680-715`) already folds `life = item.lifecycle` from the item's events, so `life.waitId` is there for free. Add `waitId: blocked ? life.waitId : null` to `StandingView`.
 
-That means no new projection column, no migration and no rebuild. `doc/design/465.md:48`'s `wait_id` column on `task_view` is dropped in favour of this. Say so in the commit body, because that document is the one the reviewer compared against.
+That means no new projection column, no migration and no rebuild. `tickets/465/design.md:48`'s `wait_id` column on `task_view` is dropped in favour of this. Say so in the commit body, because that document is the one the reviewer compared against.
 
 **Threading:**
 - `approveCard`, `requeueCard`, `answerCard` and `closeCard` take `waitId: string` from the card that rendered them, alongside `onSha` where they have one.

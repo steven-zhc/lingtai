@@ -25,7 +25,7 @@ In the GitHub branch (`filter.ts:333-337`), set `links = tickets === ghClient ? 
 
 Type it as `links: Pick<GitHubClient, 'listBlockedBy' | 'owner' | 'repo'> | null`. Make it a required key, for the reason `TicketListing.dependencies` is required (`discover.ts:49-54`).
 
-Do not put `listBlockedBy` on `TicketSource`/`Tickets`. `doc/design/601.md:14` says *"#599 kept the link verbs off `Tickets` on purpose … and a `db` project has no sub-issues."*
+Do not put `listBlockedBy` on `TicketSource`/`Tickets`. `tickets/601/design.md:14` says *"#599 kept the link verbs off `Tickets` on purpose … and a `db` project has no sub-issues."*
 
 `projectFilter` already takes `ticketsFor` as an argument (`ask-project-ownerless.test.ts:49` passes one). Test both cases through it:
 - a `ticketsFor` that returns the client it was handed gives `links === client`;

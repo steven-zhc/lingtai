@@ -44,7 +44,7 @@ The prompt names both choices, for example *"where this project's tickets come f
 
 - `choices: ['github', 'db']`.
 - `current: ticketSourceOf(resolved)`.
-- Write `{ path: ['source', 'tickets'], value }` **only when the answer differs from `ticketSourceOf`.** Pressing Enter on `github` must not pin `tickets: github` into a file that never wrote it. `askLimits` already follows that rule (*"pressing enter on an inherited default must not pin it into the file"*, `landing.ts:220-224`), and #381 has an extra reason: a key that is written changes `configHash` (`doc/design/381.md`, *"default in the accessor, not in the schema"*).
+- Write `{ path: ['source', 'tickets'], value }` **only when the answer differs from `ticketSourceOf`.** Pressing Enter on `github` must not pin `tickets: github` into a file that never wrote it. `askLimits` already follows that rule (*"pressing enter on an inherited default must not pin it into the file"*, `landing.ts:220-224`), and #381 has an extra reason: a key that is written changes `configHash` (`tickets/381/design.md`, *"default in the accessor, not in the schema"*).
 
 ### Kinds: write them where `kindsOf` reads them
 

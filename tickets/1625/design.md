@@ -37,7 +37,7 @@ The word budget is the real constraint. Today's file is 657 words (`wc -w`) and 
 
 - **The `--agent codex --reviewer claude-code` flag example and the `--reviewer none` sentence.** These are option reference material. The #1061 rule at `docs.test.ts:273` sends that kind of fact out of chapter 1.
 - **The `team-flow.svg` diagram and its "Open the diagram at full size" link.** Its alt text names `lingtai-base`. The evidence shows the personal branch is `<login>/<project>` (`steven-zhc/foundry`), so the diagram no longer matches what the reader sees. Do not redraw it: new images are out of scope.
-- **The `git clone -b lingtai-base … garden-preview` block and `img/tutorial-site.png`.** That step previews a local branch that the fork flow no longer has. Any replacement command would be one the ticket does not give. Leave the PNG file in `doc/img/`. `docs.test.ts:375-385` and `document-images.test.tsx:9` use the name as a string only, and no unit test lists `doc/img/` (`doc/design/1466.md:7`). Removing only the reference turns nothing red.
+- **The `git clone -b lingtai-base … garden-preview` block and `img/tutorial-site.png`.** That step previews a local branch that the fork flow no longer has. Any replacement command would be one the ticket does not give. Leave the PNG file in `doc/img/`. `docs.test.ts:375-385` and `document-images.test.tsx:9` use the name as a string only, and no unit test lists `doc/img/` (`tickets/1466/design.md:7`). Removing only the reference turns nothing red.
 - **The `board.host` sentence.** It is not on the first-run path.
 
 ### Images
@@ -70,7 +70,7 @@ These become stale but are not touched here:
 
 - `doc/team.md:5` (*"Chapter 1 left one change on `lingtai-base` and its ticket open"*)
 - `doc/requirements.md:17` (*"the tutorial's Part 1 uses"* a local repository)
-- `doc/design/666.md:6`, which links `#step-2--open-one-ticket`
+- `tickets/666/design.md:6`, which links `#step-2--open-one-ticket`
 
 Chapter 2 and the book order belong to #1626, and design notes are records. Name these three in the commit body so #1626 picks them up. Do not edit them in this change.
 

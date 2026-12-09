@@ -1,6 +1,6 @@
 # Design: #434, the end of `init`, and a board only when one is asked for
 
-`doc/design/400.md` §*`init`: what moves* gives the shape. This note covers the three things it leaves open: how the unit tests reach a local `init` before #435 lands, what the lazy board does when it is refused, and what the end of each path prints.
+`tickets/400/design.md` §*`init`: what moves* gives the shape. This note covers the three things it leaves open: how the unit tests reach a local `init` before #435 lands, what the lazy board does when it is refused, and what the end of each path prints.
 
 ## The unit tests do not wait for #435
 

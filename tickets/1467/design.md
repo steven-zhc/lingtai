@@ -10,6 +10,6 @@ The ticket's wording holds. #1448 is in this worktree (`859712c5f`, merged from 
 - The waiting passage, from *"If review raises findings, the card stops in **Waiting on you**:"* through legend item 4 (*"**Landed** is empty until review passes or you approve."*), is at `:81-88`, not 71-78. Replace all of it, including the blank line after the image.
 - *"When the card is **Landed**:"* is at `:90`, not 80.
 
-**Deleting the image:** run `git rm doc/img/tutorial-board-waiting.png`. A search of `doc`, `apps`, `packages` and `scripts` finds only two other mentions: `doc/tutorial.md:83`, which this edit removes, and the two lines in `doc/design/1426.md:21,27`. Leave `1426.md` alone, as the ticket says; it records an old design and is not a live reference.
+**Deleting the image:** run `git rm doc/img/tutorial-board-waiting.png`. A search of `doc`, `apps`, `packages` and `scripts` finds only two other mentions: `doc/tutorial.md:83`, which this edit removes, and the two lines in `tickets/1426/design.md:21,27`. Leave `1426.md` alone, as the ticket says; it records an old design and is not a live reference.
 
 **Checks:** nothing here touches code, so `pnpm typecheck` and the effect ratchet cannot move. In `pnpm test`, the check that matters is the tutorial block at `apps/site/unit/docs.test.ts:238`, which caps the chapter's word count and pins its headings. The edit makes the chapter shorter and leaves all five `##` headings alone. Nothing about this change depends on the integration tests.

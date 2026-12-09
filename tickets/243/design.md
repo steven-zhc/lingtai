@@ -2,7 +2,7 @@
 
 ## Where to start
 
-The work is already committed at `ea728d7` on local branch `agent/243`, one commit on `f3735bf`. It's already in this repository, so you don't need to fetch it. This worktree's `HEAD` is `1f66993`. The only thing that commit adds on top of `f3735bf` is `scripts/deploy-site.sh`, and `ea728d7` doesn't touch that file. So `git cherry-pick ea728d7` onto `HEAD` applies cleanly, and everything below is small fixes on top of it. Leave `6b0807c` (`doc/design/243.md`) behind: it's the previous attempt's design note, and this document replaces it.
+The work is already committed at `ea728d7` on local branch `agent/243`, one commit on `f3735bf`. It's already in this repository, so you don't need to fetch it. This worktree's `HEAD` is `1f66993`. The only thing that commit adds on top of `f3735bf` is `scripts/deploy-site.sh`, and `ea728d7` doesn't touch that file. So `git cherry-pick ea728d7` onto `HEAD` applies cleanly, and everything below is small fixes on top of it. Leave `6b0807c` (`tickets/243/design.md`) behind: it's the previous attempt's design note, and this document replaces it.
 
 Don't redesign anything the ticket lists under *Confirmed correct*. All four review findings still hold on `ea728d7`, and I checked each one against the tree.
 

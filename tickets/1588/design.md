@@ -2,9 +2,9 @@
 
 ## The ADR text this ticket quotes is not in the repository
 
-The ticket says ADR 0131 §10 "decides this already" and quotes *"the draft is **Next PR**, a submitted PR … is **the PR being submitted**, and both are at `/p/<project>/pr/next`."* That sentence is in no ADR. `git grep "being submitted" -- doc/decisions/` finds nothing on this worktree, on `origin/main` or on `origin/steven-zhc/studio`. On PR naming, §10 says only this, under *A PR has two ids* (`doc/decisions/0131-a-pr-goes-from-draft-to-merged.md:318-326`): *"The code host's number (GitHub's `#88`) exists once it is opened, and is recorded beside it. Cards show the code host's number once there is one."* The text lives only in design notes (`doc/design/1586.md`, `doc/design/1550.md`).
+The ticket says ADR 0131 §10 "decides this already" and quotes *"the draft is **Next PR**, a submitted PR … is **the PR being submitted**, and both are at `/p/<project>/pr/next`."* That sentence is in no ADR. `git grep "being submitted" -- doc/decisions/` finds nothing on this worktree, on `origin/main` or on `origin/steven-zhc/studio`. On PR naming, §10 says only this, under *A PR has two ids* (`doc/decisions/0131-a-pr-goes-from-draft-to-merged.md:318-326`): *"The code host's number (GitHub's `#88`) exists once it is opened, and is recorded beside it. Cards show the code host's number once there is one."* The text lives only in design notes (`tickets/1586/design.md`, `tickets/1550/design.md`).
 
-The rule extends that bullet and contradicts nothing in it. So this change edits 0131 §10 in place and does not add a superseding file. CLAUDE.md: *"A decision that changes is an edit to its topic's ADR"*. `doc/design/1586.md:64` made the same call for the *Merged* bullet. Add one sub-bullet under *A PR has two ids* covering:
+The rule extends that bullet and contradicts nothing in it. So this change edits 0131 §10 in place and does not add a superseding file. CLAUDE.md: *"A decision that changes is an edit to its topic's ADR"*. `tickets/1586/design.md:64` made the same call for the *Merged* bullet. Add one sub-bullet under *A PR has two ids* covering:
 - the four names;
 - the `/pr/<host>` and `/pr/next` addresses;
 - the old address: the host number wins, a match by `n` redirects, there is no redirect on a project with no code host;

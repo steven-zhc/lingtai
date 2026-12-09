@@ -29,3 +29,6 @@ e89a34c589c2eca6ee3cf51403b8e767517c71a6
 
 # #1715: the acceptance file's identifiers, files and event fields renamed script -> cases (scripted)
 dd5c449d2ada62a587aec52ba41363584356cd93
+
+# #1723: design notes and cases moved to tickets/<n>/design.md and cases.md (scripted)
+7d1ff877cb32ecfbe555911a3bce2c60882a1510

@@ -3,7 +3,7 @@
 ## What has already landed, so it isn't redone
 
 - **The 8m cap is gone.** `13255a17` (#581) deleted `TRIAGE_WALL_MAX` and its comment, so `rg TRIAGE_WALL_MAX -g '*.ts'` finds nothing. The ticket's `recipe.ts:2947,2977` and its "replace the literal or delete it" are already done. Don't reintroduce a bound.
-- **0118 §3 is not this ticket's.** It still says *"under the recipe's `triage:` wall, which must be shorter than the daemon's subscriber timeout"* (`doc/decisions/0118-a-hold-explains-itself.md:396`). `doc/design/581.md:21` gives that sentence to #579, so leave the ADR alone.
+- **0118 §3 is not this ticket's.** It still says *"under the recipe's `triage:` wall, which must be shorter than the daemon's subscriber timeout"* (`doc/decisions/0118-a-hold-explains-itself.md:396`). `tickets/581/design.md:21` gives that sentence to #579, so leave the ADR alone.
 - **#567 is merged.** `git merge-base --is-ancestor agent/567 HEAD` succeeds, so `prepareCheckout` and the Codex `tools: full` path are already in this tree. There is no branch to rebase onto.
 - **Out of scope, but fix it if you're in the file:** two doc comments in `packages/recipe/src/recipe.ts` still say nothing calls triage. One is the `Triage` comment (*"nothing calls it yet, and #388 is the rest of that wiring"*). The other is `triageCallFor`'s (*"Nothing calls a triage agent yet (#388)"*). `waitTriage` calls both.
 

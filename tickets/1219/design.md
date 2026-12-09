@@ -1,6 +1,6 @@
 # Design note for #1219: the *Rerun this step on the saved work* card
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 The ticket's shape holds. Two things in the code are not what the ticket assumes. Both change what you build, so they come first.
 

@@ -4,7 +4,7 @@
 
 Everything except the two parsers goes in `apps/cli/src/recipe-flow.ts`'s `askRecipe` (`recipe-flow.ts:138`). Both callers reach that one function: `first-project.ts:449` for the local branch of `init` and `add`, and `add-github.ts:291` for the GitHub branch of `add`. So putting the question there covers every entry point at once, and neither caller changes.
 
-**Ask "use every default?" first, before the existing-file seed write at `recipe-flow.ts:145-148`.** Doing it first means the refusal's `kept` is `at.keptBeforeWrite`. A refusal with no terminal is then true on both paths: the seeds have not been written yet. Shape, as `doc/design/400.md` §*The shape* step 1 gives it:
+**Ask "use every default?" first, before the existing-file seed write at `recipe-flow.ts:145-148`.** Doing it first means the refusal's `kept` is `at.keptBeforeWrite`. A refusal with no terminal is then true on both paths: the seeds have not been written yet. Shape, as `tickets/400/design.md` §*The shape* step 1 gives it:
 
 - `name: 'every default'`, `flag: '--defaults'`, `choices: ['yes', 'no']`, `fallback: 'yes'`, `kept: at.keptBeforeWrite`.
 - `given: at.flags['defaults'] !== undefined ? 'yes' : null`. The flag is a presence, never a value (see *Parsers* below).
@@ -35,7 +35,7 @@ Put it in `question.ts`, beside `liveAsk`, as an exported `acceptingDefaults(wor
 
 The wrapper covers what `askRecipe` asks and nothing before it. In the local branch, the directory question and **the base question** (`first-project.ts:403-417`) run before `askRecipe` and still need `--local` and `--base` when there is no terminal. The base question has a `detected` default, but `question()` refuses a `null` from `ask` whatever the default is.
 
-This is narrower than `doc/design/400.md` §*`init`: what moves*, which describes `init --store sqlite --local <dir> --defaults` completing with no terminal. That run still needs `--base <branch>`. The ticket's *Want* only places the question at the start of the recipe section. Do not widen it here. Say in the PR that extending `--defaults` to the base question is its own ticket.
+This is narrower than `tickets/400/design.md` §*`init`: what moves*, which describes `init --store sqlite --local <dir> --defaults` completing with no terminal. That run still needs `--base <branch>`. The ticket's *Want* only places the question at the start of the recipe section. Do not widen it here. Say in the PR that extending `--defaults` to the base question is its own ticket.
 
 ## Tests the new question shifts
 

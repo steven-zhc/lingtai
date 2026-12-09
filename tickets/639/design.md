@@ -5,7 +5,7 @@
 The lock wraps the whole of `land` — renamed `landNow` in `packages/conductor/src/conduct.ts`, with `land` the locked wrapper around it — so it covers the push of the agent's branch and the `repo.integrate(...)` call.
 
 - **The push is inside it.** That push is the `--force-with-lease` to `agent/<issue>`. It cannot collide with another pass, but it is a network call, so a stalled push holds every landing on the same project and base. Look there first when a landing is waiting.
-- **Leave `merge-action.ts` and `integrate.ts` unchanged.** [0122](../decisions/0122-several-passes-share-one-conductor.md) §3 already decided this: *"The serialising point is the `land` function `conduct.ts` builds and hands to `createMergeAction` … It is not a file lock and `packages/repo/src/integrate.ts` does not change. Its statement that the lane holds no lock stays true of git."*
+- **Leave `merge-action.ts` and `integrate.ts` unchanged.** [0122](../../doc/decisions/0122-several-passes-share-one-conductor.md) §3 already decided this: *"The serialising point is the `land` function `conduct.ts` builds and hands to `createMergeAction` … It is not a file lock and `packages/repo/src/integrate.ts` does not change. Its statement that the lane holds no lock stays true of git."*
   - That statement is `integrate.ts:27`: *"The lane holds no lock, because git is what makes a merge safe (#194)."* It stays true and needs no edit. The lock is an ordering inside the conductor, not a safety mechanism.
   - This design is §3 as written, so it needs no superseding ADR.
 
@@ -36,7 +36,7 @@ Put it in a small new module, `packages/conductor/src/merge-lane.ts`:
 
 - `runOnce` has three production callers: `packages/conductor/src/schedule.ts:223`, `apps/cli/src/conduct.ts:278`/`342` and `apps/cli/src/run.ts:523`.
 - If each call made its own lane, every caller would have to thread one shared instance through. A caller that forgot would serialise nothing, and no test would notice.
-- One conductor per machine is guaranteed by the lock in [0102](../decisions/0102-one-conductor-holds-the-lock.md). So *one lane per process* is exactly *one lane per conductor*.
+- One conductor per machine is guaranteed by the lock in [0102](../../doc/decisions/0102-one-conductor-holds-the-lock.md). So *one lane per process* is exactly *one lane per conductor*.
 - Tests pass their own `createMergeLane()`, so that two test files never share a lane.
 
 ## Release on every outcome

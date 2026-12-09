@@ -57,7 +57,7 @@ The only code change is in `apps/site/src/lib/docs.ts`:
 
 1. **Nothing changes until you choose to.** A recipe that names no `mode` is solo (`packages/recipe/src/recipe.ts:3143-3148`, `mode: z.enum(['solo','team']).optional()`). Check that solo is what the code defaults to when `mode` is absent before writing it as a promise. A *new* project defaults to team (`README.md:116`); say both.
 2. **The App permissions**, as in §2 above. Every installation needs this step, solo projects included.
-3. **The label rename**, in #1327's order: relabel the held issues, then make `exclude` list both labels, then drop the old one. Each step comes with the reason a ticket would be unheld if the order were reversed. Take the procedure from `doc/design/1327.md` and #1327, not from memory.
+3. **The label rename**, in #1327's order: relabel the held issues, then make `exclude` list both labels, then drop the old one. Each step comes with the reason a ticket would be unheld if the order were reversed. Take the procedure from `tickets/1327/design.md` and #1327, not from memory.
 4. **The recipe's old spellings.** Taken from `resolve.ts:331-395`:
    - `repo.base`, `steps.admit[0].worktree.base` and `take: both` (→ `all`) are named by `lingtai doctor`;
    - `lingtai doctor --fix` (`apps/cli/src/doctor.ts:34`, `commands.ts:661-663`) rewrites them as a new recipe change;

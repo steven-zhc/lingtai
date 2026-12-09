@@ -1,6 +1,6 @@
 # #1502: the shape
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](design.md).
 
 ## The search is wider than the guard. Judge what it finds against the code
 
@@ -8,7 +8,7 @@
 
     /task/|[?&]project=|(^|[^a-z@.-])/(pr|recipe)/
 
-Then drop every `packages/recipe/` hit. This is a doc search, not a test. Do not extend `no-old-url.test.ts` to `doc/`, because that would put #1501's cost (*"any later comment that writes `/task/` fails the suite"*, `doc/design/1501.md:101`) on every design note.
+Then drop every `packages/recipe/` hit. This is a doc search, not a test. Do not extend `no-old-url.test.ts` to `doc/`, because that would put #1501's cost (*"any later comment that writes `/task/` fails the suite"*, `tickets/1501/design.md:101`) on every design note.
 
 What a hit maps to comes from `apps/board/src/lib/paths.ts`, not from the ticket's summary of it. Four of the mappings are easy to get wrong:
 
@@ -20,7 +20,7 @@ What a hit maps to comes from `apps/board/src/lib/paths.ts`, not from the ticket
 Some hits are **not** old board URLs and stay as they are:
 
 - **`/report?project=`.** `/report` still reads it (`apps/board/src/lib/report.ts:130`, `project: first(params.project) || null`). `doc/operating.md:2032` is the `/report` filter list (section *Handled for you*, `:2004-2007`), so it stays. This is the same trap as the ticket's `recipe.yml`, but for `?project=`.
-- **`/setup/repository/added?project=`.** `doc/design/1501.md:86`: *"It is a setup page, not an old board URL."*
+- **`/setup/repository/added?project=`.** `tickets/1501/design.md:86`: *"It is a setup page, not an old board URL."*
 - **Route-folder paths such as `app/task/[id]/page.tsx`.** These are source files from before #1498 moved them (`1498.md:8-11`), not addresses. They stay wherever they are cited as a line of code.
 
 ## Which documents are rewritten, and which are history

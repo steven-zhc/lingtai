@@ -29,7 +29,7 @@ For a release there is a gap. The published `events.json` asset is regenerated w
 node packages/domain/scripts/events.ts --ref "$GITHUB_REF_NAME"
 ```
 
-Call the script directly, not through `pnpm events:generate`; the trap is spelled out at `release.yml:142-143` and `doc/design/632.md:24`.
+Call the script directly, not through `pnpm events:generate`; the trap is spelled out at `release.yml:142-143` and `tickets/632/design.md:24`.
 
 - The checkout is clean, so the dirty check (`events.ts:518`) passes.
 - `--ref` is the tag, so the ref-is-HEAD check (`events.ts:509`) passes.
@@ -64,7 +64,7 @@ After this step the manifest inlined into the binary is byte-for-byte the asset 
   - Run `runCli(['node', 'lingtai', 'events', '--json'])` in process, capturing stdout the way `five-commands-cli.test.ts:6-17` does. Take the parsed output, remove `version` and `command`, and `toEqual(JSON.parse(readFileSync('doc/events.json')))`. That is the Done-when pin.
   - Run it again with a name, and with an unknown name to get the error document and exit 1.
   - Check that `eventsBySection` puts sections in `STEPS` order with `outside` last, that a multi-step event appears under each of its steps, and that a retired event appears in no section.
-  - These tests read the real manifest only for the pin. Every assertion about rendering uses a small hand-built `EventsDoc`, for the reason `doc/design/632.md:9` gives: assertions on the real file go red every time an event is added.
+  - These tests read the real manifest only for the pin. Every assertion about rendering uses a small hand-built `EventsDoc`, for the reason `tickets/632/design.md:9` gives: assertions on the real file go red every time an event is added.
 - **Offline, no project**: the in-process `runCli` run with `HOME=/nonexistent pnpm test` is the claim. The handler touches no store and no network, so make sure `events.ts` imports nothing from `@lingtai/event-store` or `@lingtai/env` apart from `@lingtai/env/colour`, which `output.ts` already uses.
 - **From the bundle**: add one assertion to `apps/release/integration/build.test.ts`, that the bundled `lingtai.cjs events --json` parses and its `events` has the committed length. That file is integration (803 s, run after the merge, per CLAUDE.md), so it does not stand in for the unit pin above. It is the after-merge witness to the ticket's "the release bundle must still build and run".
 

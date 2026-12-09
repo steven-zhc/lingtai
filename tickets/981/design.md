@@ -1,6 +1,6 @@
 # #981: where the ticket's shape needs deciding
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 The file to change is `apps/board/src/app/recipe/[project]/recipe-form.tsx`. The ticket's `edit/form.tsx` moved in #980. `yaml-editor.tsx` goes beside it.
 

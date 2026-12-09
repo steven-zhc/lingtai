@@ -9,7 +9,7 @@ The change is confined to `unpricedRow`'s `detail` in `apps/cli/src/doctor.ts:29
 
 `ceiling.wall` is always set (ticket, Edges), so there is no third case. The trailing segment becomes `Used at ${keys.join(', ')}.`, with sentences separated by spaces instead of `·`.
 
-**The antigravity branch.** The ticket gives this sentence's meaning but not its words. Keep the three facts that `doctor.ts:2980` states today and that `doc/design/1302.md:85` set out:
+**The antigravity branch.** The ticket gives this sentence's meaning but not its words. Keep the three facts that `doctor.ts:2980` states today and that `tickets/1302/design.md:85` set out:
 - it names its model;
 - a fetched rate row lets the daily dollar limit count its spend;
 - the per-run dollar limit never stops it.
@@ -23,6 +23,6 @@ The ACP bound is cited there as `packages/agent/src/acp.ts:53–54`. Something l
 - copilot with `turns: unbounded`;
 - antigravity.
 
-The Done when fixes the copilot strings exactly. For antigravity, test exactly whatever sentence you write. Nothing else in the repo pins the old text. `doc/design/1302.md` and `doc/milestone/0.16.0/0.16.md:104` are historical and are left alone.
+The Done when fixes the copilot strings exactly. For antigravity, test exactly whatever sentence you write. Nothing else in the repo pins the old text. `tickets/1302/design.md` and `doc/milestone/0.16.0/0.16.md:104` are historical and are left alone.
 
 **Checks.** This is a string-only change, and `pnpm typecheck` plus `HOME=/nonexistent pnpm test` cover it. No integration test reaches it.

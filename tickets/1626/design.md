@@ -34,11 +34,11 @@ No unit test reads `_redirects`. Running `grep -rn _redirects apps/site/unit app
 
 - `doc/team.md:131`: becomes the new team.md's `Next: [A project without GitHub](local.md)`.
 - `doc/tutorial-more.md:25`: *"([Connect GitHub](connect-github.md) adds one)"* should point to `tutorial.md`. Leave the rest of that page alone.
-- The three knock-ons #1625 left for this ticket (commit `14ea33708` body; `doc/design/1625.md`, *Knock-on files*):
+- The three knock-ons #1625 left for this ticket (commit `14ea33708` body; `tickets/1625/design.md`, *Knock-on files*):
   - `doc/team.md:5`: disappears with the rewrite.
   - `doc/requirements.md:17`: *"which is what the tutorial's Part 1 uses (`--local`)"* should name chapter 3 and link `local.md`.
-  - `doc/design/666.md:6`: a design note is a record. Leave it.
-- `doc/tutorial.md:19-20`: *"With no GitHub account, you cannot follow this chapter."* #1625 left this sentence unlinked only because `local.md` did not exist yet (`doc/design/1625.md`, *Before you start* row). Add the link and nothing else. This counts as a link fix, not a chapter-1 change. Chapter 1's prose must stay **under** 800 (`docs.test.ts:272`, strict `<`).
+  - `tickets/666/design.md:6`: a design note is a record. Leave it.
+- `doc/tutorial.md:19-20`: *"With no GitHub account, you cannot follow this chapter."* #1625 left this sentence unlinked only because `local.md` did not exist yet (`tickets/1625/design.md`, *Before you start* row). Add the link and nothing else. This counts as a link fix, not a chapter-1 change. Chapter 1's prose must stay **under** 800 (`docs.test.ts:272`, strict `<`).
 - `git grep -n connect-github doc apps/site/src` will still find `doc/design/{1343,1382,1396,1425,1567,1619,1625}.md`. Those are records that name the file in backticks; none is a link. Leave them and say so in the PR.
 
 ## team.md: the second day, on the fork
@@ -48,7 +48,7 @@ Chapter 1 now sets the terms; team.md must not contradict them:
 - **Tickets are GitHub issues**, not `lingtai ticket new`. Use the form of the issue command at `tutorial.md:70-73`, including `--assignee @me`. Today's `team.md:29-31` uses `lingtai ticket new`, which belongs in `local.md`.
 - **The branch is not `lingtai-base`.**
   - A team project's default personal branch is `<login>/<machine>` (`packages/setup/src/personal-branch.ts:2-3`). `lingtai-base` is the default only *"for a local project"* (`apps/cli/src/commands.ts:73-74`).
-  - Say *your branch* and quote `lingtai pr`, as #1625 did (`doc/design/1625.md`: *"Do not write `lingtai-base` anywhere"*).
+  - Say *your branch* and quote `lingtai pr`, as #1625 did (`tickets/1625/design.md`: *"Do not write `lingtai-base` anywhere"*).
   - Reuse chapter 1's `Next PR:` and `pr submit` blocks (`tutorial.md:107-118`) and invent no other output. Today's `PR 1: in-review — lingtai-base-pr-38c5b7e` and `PR 1: merged by git at …` blocks were measured on a local project, so they move to `local.md`.
 - **The diagram.** `docs.test.ts:146-153` requires team.md to embed `img/team-flow.svg` with its *Open the diagram at full size* link. Keep that test as it is. The SVG names `lingtai-base` five times (`grep -c lingtai-base doc/img/team-flow.svg` gives 5), so on the fork it is wrong. Change those text labels and the `<title>`/`<desc>` to `&lt;you&gt;/&lt;machine&gt;` (and `…-pr-&lt;sha7&gt;`), and make the alt text in team.md say *your branch*. That edits words in an existing drawing; it is not a new figure.
 - **Sections the ticket names, with their sources:**
@@ -89,7 +89,7 @@ End with `## Next` → `[How an attempt goes](concepts.md)`.
 ## Tests: change the rows, do not loosen them
 
 - **`docs.test.ts:129-144`**: becomes `describe('local is chapter 3, a project without GitHub')`. Keep the same assertions: 600 ≤ prose ≤ 800, the last `##` is `Next`, contains `(concepts.md)`, does not contain `export LINGTAI_HOME` or `--base`.
-- **`docs.test.ts:146-153`**: keep it, and add `toBeGreaterThanOrEqual(600)` so team.md has the floor the ticket asks for. Today it has none (`doc/design/1425.md:27`).
+- **`docs.test.ts:146-153`**: keep it, and add `toBeGreaterThanOrEqual(600)` so team.md has the floor the ticket asks for. Today it has none (`tickets/1425/design.md:27`).
 - **`docs.test.ts:667`** and **`:685`**: `connect-github.md` becomes `local.md`.
 - **`page.test.tsx:105-110`, `:142-143`**: `'connect-github'` becomes `'local'`, and add a `#1626` note to the comment at `:105`.
 - **`books-section.test.tsx` does not read the book.** It tests the spend "books" fixture (`books-section.test.tsx:9`, `BOOKS_FILE_FIXTURE`). It has no row to change; leave it untouched and say so in the PR.

@@ -1305,7 +1305,7 @@ the last event, a facts row (this step, this attempt with its turns, cost so far
 fix rounds as *n of N rounds · restarts left*, and *limits* only when none is
 set), any findings or evidence, and the live run log, open while the run is
 live. A finished step shows how long it took on the rail. Design:
-`doc/design/1290.md`.
+`tickets/1290/design.md`.
 
 ### The board's lifecycle
 

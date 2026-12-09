@@ -14,7 +14,7 @@ None of the four files reads a `Hold` or folds a retired event. Below is every p
 | `control.ts:10` | `ApprovalGranted`, in a comment | removed (`WaitResolved{Approve}`) |
 | `daemon.ts:85` | `WorkItemBlocked`, in a comment | see the first row |
 
-So `waitsOf`, `routesOf`, `stepOutcomesOf` and `releaseCauseOf` have nothing to fold here. `converge.ts:324-326` decides drift with `reduceWorkItem(events)` and `labelState(item.lifecycle.status)`. That reducer is domain's, and it is not one of the four files. **Do not invent a use for the read-model functions.** #481 made the same call for `routesOf` (`doc/design/481.md`, "Do not invent a use for `routesOf`"). Leave `reduceWorkItem`, `labelState`, and its `'blocked'` case alone (`converge.ts:214-224`): that case is `WorkItemStatus`, not an event type and not `Hold`.
+So `waitsOf`, `routesOf`, `stepOutcomesOf` and `releaseCauseOf` have nothing to fold here. `converge.ts:324-326` decides drift with `reduceWorkItem(events)` and `labelState(item.lifecycle.status)`. That reducer is domain's, and it is not one of the four files. **Do not invent a use for the read-model functions.** #481 made the same call for `routesOf` (`tickets/481/design.md`, "Do not invent a use for `routesOf`"). Leave `reduceWorkItem`, `labelState`, and its `'blocked'` case alone (`converge.ts:214-224`): that case is `WorkItemStatus`, not an event type and not `Hold`.
 
 ## The decision: the read model owns the names of the wait events
 

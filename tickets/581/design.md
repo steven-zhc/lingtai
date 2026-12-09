@@ -16,7 +16,7 @@ There are three tests built around the bound: *refuses at the ten-minute bound* 
 - One test sends `limits: { wall: 0m }`, expects a rejection matching `/triage\.limits\.wall/`, and also matches `/positive duration/`. That second match shows it is the remaining refine doing the refusing, not some other error.
 
 **Leave these alone**
-- `doc/design/411.md` and `doc/design/428.md` still name `TRIAGE_WALL_MAX`. They are design notes for tickets that are already closed, they record why the bound existed, and the ticket's grep only covers `packages apps`.
+- `tickets/411/design.md` and `tickets/428/design.md` still name `TRIAGE_WALL_MAX`. They are design notes for tickets that are already closed, they record why the bound existed, and the ticket's grep only covers `packages apps`.
 - The `Triage` doc comment (`recipe.ts:2962-2970`) says *"started by the daemon's own subscriber … nothing calls it yet"*. That is stale too, but it has nothing to do with the cap.
 - 0118 §3 belongs to #579.
 - Enforcing the wall on reads belongs to #577.

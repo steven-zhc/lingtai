@@ -66,7 +66,7 @@ Two messages are not in the ticket's list but are seen by an agent, so they move
 
 On the acceptance side, `declinedReasonOfAnswer` only recognizes the `no-cases` fence. A `no-script` fence then falls through to the existing parse failure (`acceptance-action.ts:344-359`), so nothing new is written for it. Give it one unit test: an answer that is only a `no-script` fence is a parse failure, not a decline.
 
-Moving `e2e/tickets/1547.md` to `e2e/cases/1547.md` is a `git mv` and nothing else. Its contents already use `given:`/`do:`/`check:` and do not name the folder.
+Moving `e2e/tickets/1547.md` to `tickets/1547/cases.md` is a `git mv` and nothing else. Its contents already use `given:`/`do:`/`check:` and do not name the folder.
 
 ## ADR
 

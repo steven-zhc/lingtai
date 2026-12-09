@@ -2,7 +2,7 @@
 
 ## Where it goes
 
-The only file that changes is `doc/decisions/0118-a-hold-explains-itself.md`, and nearly all the change is §12 (`:640–677`). Edit it in place. This ADR is one of the topic ADRs from 0100 on, so the decision changes in its own file. `doc/design/608.md:103` already handed this edit to #605 by name. No code changes, and nothing in `doc/decisions-archive/`.
+The only file that changes is `doc/decisions/0118-a-hold-explains-itself.md`, and nearly all the change is §12 (`:640–677`). Edit it in place. This ADR is one of the topic ADRs from 0100 on, so the decision changes in its own file. `tickets/608/design.md:103` already handed this edit to #605 by name. No code changes, and nothing in `doc/decisions-archive/`.
 
 Two small touches outside §12:
 
@@ -28,7 +28,7 @@ The code already cites **"0118 §12 rule 7"**:
 - `apps/board/src/lib/split-instance.ts:25`: *"Whether a writer for this wait is running in this process — what *writing* means (0118 §12 rule 7)"*
 - `apps/board/unit/split-instance.test.ts:53`
 
-§12 has no numbered rules today. `doc/design/603.md` also uses rules 3, 4, 6 and 7 with fixed meanings (`:36`, `:61`, `:48`, `:76`). Write §12 as a numbered list in this order, so that every existing citation points at the right rule:
+§12 has no numbered rules today. `tickets/603/design.md` also uses rules 3, 4, 6 and 7 with fixed meanings (`:36`, `:61`, `:48`, `:76`). Write §12 as a numbered list in this order, so that every existing citation points at the right rule:
 
 1. **The plan is advice until a person approves it on the page.**
    - Triage may recommend `Split` at the first wait, with at most 8 children (`packages/domain/src/triage.ts:38`).
@@ -38,7 +38,7 @@ The code already cites **"0118 §12 rule 7"**:
    - `SplitStarted.plan` is the frozen plan. A retry sends no plan, and the writer reads the frozen one from the log (`apps/board/src/app/actions.ts:826–835`; `split-ticket.ts:175`).
    - After a failure the only split action is **Retry what is missing**. A different split means taking one of the wait's other resolutions.
 3. **A child is known by its marker and nothing else.** Keep the current bullet, and add one sentence: a child found by its marker keeps GitHub's title and body (`split-ticket.ts:11–16`).
-4. **Every run reconciles against GitHub, never against the log.** `TicketSplit` records what GitHub returned on read-back, not the plan (`split-ticket.ts:20–21`, `:365–385`). The progress events (rule 5) are for the page. A retry never trusts them to skip a write (`doc/design/608.md:52`).
+4. **Every run reconciles against GitHub, never against the log.** `TicketSplit` records what GitHub returned on read-back, not the plan (`split-ticket.ts:20–21`, `:365–385`). The progress events (rule 5) are for the page. A retry never trusts them to skip a write (`tickets/608/design.md:52`).
 5. **Progress is recorded as it goes.**
    - `SplitStarted{waitId, plan, instance}`, then one `SplitChildWritten` per child and one `SplitLinkWritten` per child-to-child link, each read back. The run ends with `TicketSplit` or `SplitFailed{step, detail}` (`packages/domain/src/events.ts:365–398`).
    - Every one of these events carries `waitId`, because a parent can wait again (`events.ts:367–371`).

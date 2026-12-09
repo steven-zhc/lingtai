@@ -61,6 +61,6 @@ Since it reads old data, this test is part of the hand commit.
 
 1. **Scripted:** identifiers, files, payload keys, `'no-script'`→`'no-cases'` at the writer (`verify-action.ts:262`), and the regenerated `events.json`. `pnpm typecheck` and `HOME=/nonexistent pnpm test` must be green on this commit by itself, and its full sha goes into `.git-blame-ignore-revs` with a `# #1715: … (scripted)` line like `#1024`'s. That line can only be written after the commit exists, so it goes in the hand commit.
 2. **Hand:** prose, prompts, messages, the reader compatibility from §2 and its test, and the blame-ignore line.
-3. **`git mv e2e/tickets/*.md e2e/cases/`**, contents byte-identical, including #1703's `given:` file. `e2e/cases/1547.md` is already there, so there's no collision.
+3. **`git mv e2e/tickets/*.md e2e/cases/`**, contents byte-identical, including #1703's `given:` file. `tickets/1547/cases.md` is already there, so there's no collision.
 
 The ADR on this branch is `doc/decisions/0132-a-ticket-is-accepted-by-a-script-written-from-it.md`, which the ticket excludes. Nothing here contradicts `main`'s 0132 §1, so no superseding file is needed.

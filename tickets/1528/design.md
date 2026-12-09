@@ -1,6 +1,6 @@
 # #1528: shape
 
-`doc/design/1525.md` is not in this worktree (`ls doc/design/1525.md` finds nothing; #1527 brings it). Work from the ticket and from ADR 0125 §1, *"Every setup question, default and check is in it once"* (`doc/decisions/0125-setup-is-one-module-two-inputs.md:31-32`).
+`tickets/1525/design.md` is not in this worktree (`ls tickets/1525/design.md` finds nothing; #1527 brings it). Work from the ticket and from ADR 0125 §1, *"Every setup question, default and check is in it once"* (`doc/decisions/0125-setup-is-one-module-two-inputs.md:31-32`).
 
 ## The decision the ticket does not show: two names already exist in `@lingtai/setup`
 

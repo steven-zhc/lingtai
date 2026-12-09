@@ -76,4 +76,4 @@ No integration test is needed or wanted. The claim that stands in for the live t
 
 ### Not an ADR change
 
-No accepted ADR is contradicted. The new spans are started by the board, as `doc/design/1144.md:3` requires (*"shared packages start no spans of their own"*). They carry no attribute, which stays within what `timing.ts:136` allows: *"numbers, booleans and a project's name, never a URL, a title or a body (0101 §6)"*. `ApiContext`, `boardTracer` and `tracedEffect` add no `async` function and no `Effect.run*`, so `effect-ratchet.baseline.json` must not move.
+No accepted ADR is contradicted. The new spans are started by the board, as `tickets/1144/design.md:3` requires (*"shared packages start no spans of their own"*). They carry no attribute, which stays within what `timing.ts:136` allows: *"numbers, booleans and a project's name, never a URL, a title or a body (0101 §6)"*. `ApiContext`, `boardTracer` and `tracedEffect` add no `async` function and no `Effect.run*`, so `effect-ratchet.baseline.json` must not move.

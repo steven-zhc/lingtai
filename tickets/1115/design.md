@@ -55,7 +55,7 @@
 **`apps/cli/src/service.ts:105-112`**
 - `keepAsked` takes the caller's services as a parameter and runs `Effect.runForkWith(services)` and `Effect.runPromiseWith(services)`.
 - The one call is `:1488`, inside an `Effect.gen`. It binds `const services = yield* Effect.context<never>()` and passes it.
-- This is the root fiber it is today, with the same lifetime and interruption. `doc/design/1096.md:21` leaves making it a child to CLI-08b, and this note does not take that over.
+- This is the root fiber it is today, with the same lifetime and interruption. `tickets/1096/design.md:21` leaves making it a child to CLI-08b, and this note does not take that over.
 - Reword `:100-103` to say it now carries the caller's services and that CLI-08b still owns the scope.
 
 **`apps/cli/src/tracing.ts`**
@@ -78,7 +78,7 @@
 
 ## Edges this adds to the ticket's
 
-- **`keepAsked` with the caller's services rather than none.** `keepAskedLoop`'s Effects need no services (`doc/design/1096.md:19`), so behaviour is the same. Spans from the loop now parent under the command's tracer, which is the point of carrying services (#791). No span is added.
+- **`keepAsked` with the caller's services rather than none.** `keepAskedLoop`'s Effects need no services (`tickets/1096/design.md:19`), so behaviour is the same. Spans from the loop now parent under the command's tracer, which is the point of carrying services (#791). No span is added.
 - **`startTracing` interrupted mid-import.** `started` is already true, so nothing is installed and nothing retries. Today a dropped promise behaves the same way.
 - **What settles it in the log:** nothing is appended differently. `ConductorStarted` and the pass events are untouched, and every claim here is checked by the unit half.
 

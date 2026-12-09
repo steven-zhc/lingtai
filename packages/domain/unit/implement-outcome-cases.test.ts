@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest'
 
 import { casesCheckOf, unquoteGitPath, withCasesCheck, type ImplementOutcome } from '../src/implement-outcome.ts'
 
-const CASES = 'e2e/cases/7.md'
+const CASES = 'tickets/7/cases.md'
 const SEEDS = 'e2e/seeds'
 
 describe('casesCheckOf', () => {
   it('names the cases when the list holds it, however it is spelled', () => {
-    expect(casesCheckOf(CASES, SEEDS, ['src/a.ts', './e2e/cases/7.md\n'])).toEqual({ _tag: 'Touched', path: CASES })
+    expect(casesCheckOf(CASES, SEEDS, ['src/a.ts', './tickets/7/cases.md\n'])).toEqual({ _tag: 'Touched', path: CASES })
   })
   it('is untouched when the list does not hold it', () => {
-    expect(casesCheckOf(CASES, SEEDS, ['src/a.ts', 'e2e/cases/70.md', ''])).toEqual({ _tag: 'Untouched' })
+    expect(casesCheckOf(CASES, SEEDS, ['src/a.ts', 'tickets/70/cases.md', ''])).toEqual({ _tag: 'Untouched' })
   })
 })
 

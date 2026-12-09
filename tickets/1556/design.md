@@ -74,4 +74,4 @@ Export the tail builder and call it from:
 ### 7. Left out, and named in the PR
 
 - **`add --github-auth`:** it writes `github.auth` before any question is asked (`add.ts:226–234`). A later Ctrl+C in `add` then says `Nothing was written and nothing was registered` (`add.ts:64`), which is false in that one case. The ticket decided `add` → *nothing was written*. Leave it and list it as a backlog finding.
-- **Old wording in design notes:** `doc/design/762.md` and `doc/design/434.md` quote *continues from here*. They are design records, not the public docs the ticket means. List them in the PR and do not edit them. No other page in the repository quotes the line.
+- **Old wording in design notes:** `tickets/762/design.md` and `tickets/434/design.md` quote *continues from here*. They are design records, not the public docs the ticket means. List them in the PR and do not edit them. No other page in the repository quotes the line.

@@ -1,6 +1,6 @@
 # Design: #482: pin the board's waiting card, history and progress strip
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 ## Two files, both in `apps/board/unit/`
 
@@ -9,7 +9,7 @@
 
 ## Where #461's rows come from: mirror them, don't import them
 
-#461's rows are `it`s inside `packages/conductor/unit/what-a-pass-writes-today.test.ts` (rows at `:162`–`:1786`). None of them is exported, and they run `once()` with about 1000 lines of setup. `doc/design/466.md:116` gives the reason they can't be reused. #480's design said to mirror them in domain (`doc/design/480.md:88`), but `packages/projector/unit/task-view-rebuild.test.ts` numbers its own Hold-tag rows 1–26 and never mirrored #461's. **Nothing reusable exists, so build them here.** For each row, copy the two type sequences the conductor test asserts, `typesOf(theItem)` and `typesOf(theRun)`. Row 1 is at `:182–:200`: `WorkItemClaimed, IssueUpdated, WorkItemLanded, IssueUpdated` on the item, and `StepRequested … RunFinished, RunProducedDiff, RunProposedCompletion …` on the run. Rebuild each sequence as one work item plus one run stream:
+#461's rows are `it`s inside `packages/conductor/unit/what-a-pass-writes-today.test.ts` (rows at `:162`–`:1786`). None of them is exported, and they run `once()` with about 1000 lines of setup. `tickets/466/design.md:116` gives the reason they can't be reused. #480's design said to mirror them in domain (`tickets/480/design.md:88`), but `packages/projector/unit/task-view-rebuild.test.ts` numbers its own Hold-tag rows 1–26 and never mirrored #461's. **Nothing reusable exists, so build them here.** For each row, copy the two type sequences the conductor test asserts, `typesOf(theItem)` and `typesOf(theRun)`. Row 1 is at `:182–:200`: `WorkItemClaimed, IssueUpdated, WorkItemLanded, IssueUpdated` on the item, and `StepRequested … RunFinished, RunProducedDiff, RunProposedCompletion …` on the run. Rebuild each sequence as one work item plus one run stream:
 
 - Use the builders in `@lingtai/domain/test/events` (`aRun(...)`'s step methods, `aWait`, `aRoute`, `aRelease`, `aClaim`, `aLanding`, `anIntegrationRefusal`, `aFixRound`, `aFixApplied`, `aFixDeclined`) wherever one exists.
 - For any type that has no builder, use `makeStream` from `@lingtai/domain/test/support`. It validates every payload, so a payload that is wrong fails right away.

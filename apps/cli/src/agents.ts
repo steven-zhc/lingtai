@@ -141,7 +141,7 @@ type Validate = (answer: string) => Effect.Effect<string | null, unknown>
 
 /**
  * Which agent writes the change. `offered` is `offeredRuntimes`' answer — what is signed in and can be proposed — and
- * is what the words list; the select shows it in the enum's own order (#313, doc/design/398.md:43), with the recipe's
+ * is what the words list; the select shows it in the enum's own order (#313, tickets/398/design.md:43), with the recipe's
  * own writer beside it where that is not signed in.
  */
 export function askWriter(
@@ -324,7 +324,7 @@ export const askAgents = Effect.fn('agents.askAgents')(function* (
   const writerModel = modelAnswer.answer
 
   // A different model, with no table of models anywhere in Lingtai, means a
-  // different runtime (doc/design/398.md §1): with two signed in, the other
+  // different runtime (tickets/398/design.md §1): with two signed in, the other
   // one; with one, there is nothing different *known* to be available.
   const otherSignedIn = signedInIds.filter((id) => id !== writer)
   const defaultReviewer = otherSignedIn[0] ?? writer // = defaultAgents(...).reviewer for the default writer

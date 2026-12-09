@@ -53,7 +53,7 @@ The two surviving readers already diverge, and you should let them:
 
 - **Old waits on the log**: untouched. `because.raw` and the `UnreadableReply` schema (`route.ts:51`) are unchanged — no new field, no upcast — so Change 1/2 are read-time only and old `WaitStarted`s draw as they always did. Keeping the schema fixed is *why* the fence lives in the GitHub `question` and not in `because.raw`.
 - **A stale page**: refreshes to the new draw; nothing persisted depends on the old wording. (`question` is only ever GitHub + `log()`.)
-- **Docs**: `doc/design/1257.md:28` quotes *"…was not readable as one cause"* and the refused sentence. You are **not** changing those sentences (`conduct.ts:4008-4009`, `judge-agent.ts` wording are untouched), so the quote stays valid and `pnpm lint` stays green — no doc edit. If you do reword `askTheAgent`'s sentence, update that line.
+- **Docs**: `tickets/1257/design.md:28` quotes *"…was not readable as one cause"* and the refused sentence. You are **not** changing those sentences (`conduct.ts:4008-4009`, `judge-agent.ts` wording are untouched), so the quote stays valid and `pnpm lint` stays green — no doc edit. If you do reword `askTheAgent`'s sentence, update that line.
 
 ## The test, and the one claim a pass cannot settle
 

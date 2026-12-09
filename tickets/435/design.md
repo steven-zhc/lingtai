@@ -1,6 +1,6 @@
 # Design: #435, `init` and `add` driven from `unit/`
 
-`doc/design/400.md` §*`add`: move it where a test can reach it* and §*The unit tests, and the seam they need* still describe the shape. This note covers only what has changed since that was written, and the places where following it literally goes wrong.
+`tickets/400/design.md` §*`add`: move it where a test can reach it* and §*The unit tests, and the seam they need* still describe the shape. This note covers only what has changed since that was written, and the places where following it literally goes wrong.
 
 ## The store's test side stops answering `init`, and the #434 tests feel it
 

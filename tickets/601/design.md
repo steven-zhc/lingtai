@@ -11,7 +11,7 @@ Put it in a new `packages/conductor/src/split-ticket.ts` and export it as `./spl
 The board is not wired to it here. That is #604 ("Create all locks the page", `Split.dc.html:382`). This ticket ships the function and its unit test.
 
 **The client is a narrow port, not `GitHubClient`:**
-`Pick<GitHubClient, 'getIssue' | 'createIssue' | 'updateBody' | 'addSubIssue' | 'listSubIssues' | 'addBlockedBy' | 'listBlockedBy' | 'listIssuesSince'>`. Don't route it through `Tickets`/`IssueChannel`. #599 kept the link verbs off `Tickets` on purpose (`doc/design/599.md`, *Do not add them to `Tickets`*), and a `db` project has no sub-issues.
+`Pick<GitHubClient, 'getIssue' | 'createIssue' | 'updateBody' | 'addSubIssue' | 'listSubIssues' | 'addBlockedBy' | 'listBlockedBy' | 'listIssuesSince'>`. Don't route it through `Tickets`/`IssueChannel`. #599 kept the link verbs off `Tickets` on purpose (`tickets/599/design.md`, *Do not add them to `Tickets`*), and a `db` project has no sub-issues.
 
 ## Refuse before writing
 

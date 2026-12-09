@@ -12,7 +12,7 @@ Change `apps/cli/src/agents.ts:182` to:
 
 - `RuntimeId` is already imported there (`agents.ts:25`, `import { RuntimeId } from '@lingtai/domain'`). No new dependency is needed.
 - `signedInIds` is typed `string[]` (`agents.ts:146`), so `.includes(id)` type-checks without a cast.
-- Don't add a comment explaining the order. `propose.ts:321-326` already makes the #313 argument ("The enum's own order, not a ternary"). One line citing #313 and `doc/design/398.md:43` is enough.
+- Don't add a comment explaining the order. `propose.ts:321-326` already makes the #313 argument ("The enum's own order, not a ternary"). One line citing #313 and `tickets/398/design.md:43` is enough.
 - Leave `defaultReviewer` (`agents.ts:212-213`) alone. It uses `signedInIds`' order, so with `runtimes` passed as `[codex, claude-code]` the reviewer is the first signed-in runtime other than the writer, which is still `codex`. The Done-when test for the reversed order should check both writer and reviewer. With only two runtimes there is just one other runtime, so the reviewer's order can't be wrong. Making the reviewer follow the enum is not this ticket's job.
 
 ### 2. The empty-answer sentence

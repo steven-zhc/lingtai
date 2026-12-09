@@ -65,7 +65,7 @@ Do not change the `codex_text` block itself; Discussion still needs it.
   - do not read the absence of a `codex_text` block in the config file as proof either: the same API configuration can be supplied through environment variables (`config.yml` and exported variables are the two sources).
 
   An agent cannot read production `events`, so leave those boxes for the operator.
-- **ADR 0118 §3** still says triage runs *"with no tools"* (`doc/decisions/0118-a-hold-explains-itself.md:356`). `doc/design/567.md` already flagged this and left it to a separate ticket. Leave it. This change adds no new contradiction; the contradiction came with #567.
+- **ADR 0118 §3** still says triage runs *"with no tools"* (`doc/decisions/0118-a-hold-explains-itself.md:356`). `tickets/567/design.md` already flagged this and left it to a separate ticket. Leave it. This change adds no new contradiction; the contradiction came with #567.
 
 ## Checks
 

@@ -31,7 +31,7 @@ Any call not in the plan throws ``unplanned git call: ${dir}::${gitArgs.join(' '
 #773 holds the heading, `Machine` and `Store` blocks in `held` (`init.ts:328`: *"The heading, `Machine` and `Store` are printed only by a run that does not end on the card"*). These lines are dropped from the output:
 
 - The local branch drops `held` (`init.ts:661`, `held.length = 0`). So does every GitHub branch, through `machineCard` (`init.ts:541`).
-- `doc/design/773.md:127` still says *"A GitHub or already-registered run still contains `Machine` and `Store`"*. Since the GitHub paths moved onto `machineCard`, only a run that already has projects keeps those blocks.
+- `tickets/773/design.md:127` still says *"A GitHub or already-registered run still contains `Machine` and `Store`"*. Since the GitHub paths moved onto `machineCard`, only a run that already has projects keeps those blocks.
 
 So these sentences never reach `seen.lines` on the paths these tests take:
 

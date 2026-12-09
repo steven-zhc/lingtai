@@ -100,7 +100,7 @@ Two deps must move into `AskBeforeGithubAddDeps` before a unit test can reach `a
 - **`runtimes`** (today `askRuntimes()` is called directly, `:270`).
 - **`history`** (today `liveHistory` opens the event store, `source.ts:216`).
 
-`doc/design/400.md` already asks for `runtimes` to be threaded through. With no App configured, `defaultBranchOf` returns null without a request: `githubApp()` throws inside its `try` (`add-github.ts:49-57`). So the "no `--base`, no default branch" test needs no new seam, only the refusal placed before `deps.runtimes()`.
+`tickets/400/design.md` already asks for `runtimes` to be threaded through. With no App configured, `defaultBranchOf` returns null without a request: `githubApp()` throws inside its `try` (`add-github.ts:49-57`). So the "no `--base`, no default branch" test needs no new seam, only the refusal placed before `deps.runtimes()`.
 
 ## Tests
 

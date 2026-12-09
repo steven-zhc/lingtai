@@ -64,7 +64,7 @@ For the draft's candidates, use exactly what the CLI uses: `readTasksEffect({ pr
 | `merged` | Merged |
 | `closed` | **Not drawn.** Its tickets are back in the draft through `readPrDraft` (#1317). |
 
-> Superseded by #1409 ([1409.md](1409.md)): a `requested` PR is a `queued` card in In progress, and the board no longer draws the holder's words.
+> Superseded by #1409 ([1409.md](../1409/design.md)): a `requested` PR is a `queued` card in In progress, and the board no longer draws the holder's words.
 
 ## Decision 3: the chips are the conductor's list, not the ticket's
 

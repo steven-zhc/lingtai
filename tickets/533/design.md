@@ -1,6 +1,6 @@
 # Design note — #533
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 Add a development-only route under `apps/board/src/app/dev/waiting/`, with a gallery index and stable URLs for each scenario. Render the exported `Card` and `TaskBody` inside the board’s normal layout so the comparison uses the production components, stylesheet and local fonts. The existing component boundaries are intentional: the card comment says it carries “the rail and one cause line” (`apps/board/src/app/page.tsx:41`), while `TaskBody` is “apart from the route so a test can render the whole arrangement without a database” (`apps/board/src/app/task/[id]/page.tsx:741`). The preview route should call neither `loadBoard` nor `loadTask`.
 

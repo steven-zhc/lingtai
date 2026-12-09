@@ -75,7 +75,7 @@ The change-building that follows (`:392` onward) runs once, on the final `instal
 `question()` puts `current ?? detected ?? fallback` in the brackets (`question.ts:130`). After `edit`, give `askInstall` and `askBuild` a `previous` argument:
 
 - **`askInstall`:** the command just tried becomes `current`, and the detection `why` is dropped.
-- **`askBuild`:** the list just tried replaces `defaultList`, and `why` is `[]`. This is the same rule #773 set for when detection explains a default: only when the default came from detection (`doc/design/773.md:108`), since detection is not what is on offer the second time.
+- **`askBuild`:** the list just tried replaces `defaultList`, and `why` is `[]`. This is the same rule #773 set for when detection explains a default: only when the default came from detection (`tickets/773/design.md:108`), since detection is not what is on offer the second time.
 
 Answering `yes` re-tries the same list. That is a real choice, for example after fixing the base. `no` goes into the typed loop as today (`:358-372`).
 
@@ -140,4 +140,4 @@ Match prompts on stable phrases: `keep this list?`, `Try them once now`, `keep t
 
 ## Docs
 
-Add one paragraph to `doc/design/436.md`, after the interrupt section (`:72-78`), on the three ways out of a failed trial. No ADR changes.
+Add one paragraph to `tickets/436/design.md`, after the interrupt section (`:72-78`), on the three ways out of a failed trial. No ADR changes.

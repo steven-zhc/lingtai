@@ -42,7 +42,7 @@ cause: asInterrupt(agentDidNotFinishKind(detail)) ?? 'crash'
 ## The other places that say `crash`
 
 - **Row 14d.** At `packages/conductor/unit/what-a-pass-writes-today.test.ts:1374`, add an assertion that `stepOutcomesOf(await allEvents(store))` gives `review` the result `Interrupted{cause: 'out-of-turns'}`, next to the existing `not.toThrow()`. This is the one test whose events come from the real `agent-action.ts` sentence rather than a fixture. It is what shows the regexp matches what is actually written.
-- **`doc/design/473.md:56`.** Rewrite the bullet: the cause is read from the `StepDidNotFinish.detail` prefix, with `crash` only when that prefix is missing. That file is a design note, not an ADR, so editing it in place is correct. No ADR in `doc/decisions/` pins `crash`, so nothing needs superseding.
+- **`tickets/473/design.md:56`.** Rewrite the bullet: the cause is read from the `StepDidNotFinish.detail` prefix, with `crash` only when that prefix is missing. That file is a design note, not an ADR, so editing it in place is correct. No ADR in `doc/decisions/` pins `crash`, so nothing needs superseding.
 - **`pass-next.test.ts`.** Its `Interrupted` cases (`:137-184`) test `nextOf` directly and never go through the fold. Leave them alone.
 
 ## Verification

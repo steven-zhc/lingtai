@@ -92,7 +92,7 @@ In that case:
 
 Otherwise keep today's rule: `savedIsDefault` is false only when `RERUN_OFFERS_100` is present. The constants stay as they are, which keeps their refusal uses (`add-github.ts:653`, `:662`, `:675`) unchanged.
 
-Update `apps/cli/unit/stopped-at-question.test.ts` once for the new sentence. Do not edit `doc/design/1556.md` or `doc/experiments/016/round-{c,d}.md`, which quote the old sentence; name them in the PR.
+Update `apps/cli/unit/stopped-at-question.test.ts` once for the new sentence. Do not edit `tickets/1556/design.md` or `doc/experiments/016/round-{c,d}.md`, which quote the old sentence; name them in the PR.
 
 ## The local path's bare lines
 

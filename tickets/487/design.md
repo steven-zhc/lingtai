@@ -2,7 +2,7 @@
 
 ## What the four files actually do today
 
-**None of them calls `allowedMoves`.** `grep -rn allowedMoves packages apps --include='*.ts'` finds it in `packages/domain/src/moves.ts:21` and in comments in `action.ts` and `wait.ts`, and nowhere else in `src`. So the ticket's Problem row is wrong about that word. The handlers decide by reading the lifecycle `reduceWorkItem`/`reduceRun` give them: `approve.ts:200` (`run.lifecycle.status !== 'awaiting-approval'`), `approve.ts:215` (`item.lifecycle.status !== 'blocked' || …runId…`), `ask.ts:57`, `ask.ts:128-142` and `approve.ts:524,538`. Those reducers are domain's and are not in these four files. Leave them alone, as #486 did (`doc/design/486.md`, "Leave `reduceWorkItem`, `labelState`…").
+**None of them calls `allowedMoves`.** `grep -rn allowedMoves packages apps --include='*.ts'` finds it in `packages/domain/src/moves.ts:21` and in comments in `action.ts` and `wait.ts`, and nowhere else in `src`. So the ticket's Problem row is wrong about that word. The handlers decide by reading the lifecycle `reduceWorkItem`/`reduceRun` give them: `approve.ts:200` (`run.lifecycle.status !== 'awaiting-approval'`), `approve.ts:215` (`item.lifecycle.status !== 'blocked' || …runId…`), `ask.ts:57`, `ask.ts:128-142` and `approve.ts:524,538`. Those reducers are domain's and are not in these four files. Leave them alone, as #486 did (`tickets/486/design.md`, "Leave `reduceWorkItem`, `labelState`…").
 
 The real work is in the Done-when: no `Hold` and no old event type in these four files. Below is each site, set against 0120's appendix (`doc/decisions/0120-a-reason-is-a-type.md:628-655`):
 
@@ -46,7 +46,7 @@ So:
 - **`answer()`**: once `status === 'blocked'` is established (keep the first refusal and its message, `ask.ts:129-131`), the wait is `waitsOf(events).at(-1)`. Replace `life.runId !== null` (`:132`) with `!allowedResolutions(wait.reason).includes('AnswerQuestion')`. Only `OwnQuestion` offers it (`wait.ts:226-227`), and only a `Question` hold has a null `runId` (`work-item.ts:342`), so the two agree. The message's run id comes from `wait.reason.run.runId`, and the question check (`:138`) compares against `wait.reason.question` once narrowed to `OwnQuestion`. Keep the detail strings byte-identical.
 - **`requeueHolding`**: `withdrawn = wait.reason._tag === 'OwnQuestion'` replaces `item.lifecycle.runId === null` (`approve.ts:538`). Do not add an `allowedResolutions(...).includes('Requeue')` refusal: every row offers `Requeue`, so it would be unreachable code.
 - **`approveHolding`**: no gate change. Only the writes move (Decision 1).
-- **`recommendedResolution`** has nothing to choose here. No handler prefills a default, so do not invent a use for it (`doc/design/481.md`'s rule).
+- **`recommendedResolution`** has nothing to choose here. No handler prefills a default, so do not invent a use for it (`tickets/481/design.md`'s rule).
 
 **`waitsOf` over the item stream alone is enough for both uses.** `reasonFromHold`'s `Question → OwnQuestion` arm reads no other event (`read-model.ts:984-985`), and every other hold maps to some non-`OwnQuestion` tag whatever its lookups find. Do not add a run-stream read to `answer`/`requeue`.
 

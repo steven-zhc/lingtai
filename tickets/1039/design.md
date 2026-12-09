@@ -2,7 +2,7 @@
 
 ## Two in-place edits, and neither one is a superseding ADR
 
-`doc/decisions/0111-the-board-is-a-local-app.md` is in `doc/decisions/`, not `doc/decisions-archive/`. CLAUDE.md says that directory holds "one ADR per topic … each stating the current decision", and that "a decision that changes is an edit to its topic's ADR, not a new file beside it". So §15 (line 118) is edited in place, with no date, ticket number or "since". The same goes for `doc/design/the-bar.md`. Don't touch `doc/design/1037.md` or `1038.md`.
+`doc/decisions/0111-the-board-is-a-local-app.md` is in `doc/decisions/`, not `doc/decisions-archive/`. CLAUDE.md says that directory holds "one ADR per topic … each stating the current decision", and that "a decision that changes is an edit to its topic's ADR, not a new file beside it". So §15 (line 118) is edited in place, with no date, ticket number or "since". The same goes for `doc/design/the-bar.md`. Don't touch `tickets/1037/design.md` or `1038.md`.
 
 ## 0111 §15: one clause in the existing sentence
 

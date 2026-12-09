@@ -58,4 +58,4 @@ This can't be checked inside a pass, and `pnpm test` stands in for it. A person 
 - **The log:** after the throw, no `TicketClaimed`-type claim event is appended, and no control event either.
 - **The beacon:** the `stopped_projections` column lists `task_view`.
 
-`doc/design/839.md` names `STOPS_THE_DAEMON`. It is the record of a past ticket, so leave it unchanged.
+`tickets/839/design.md` names `STOPS_THE_DAEMON`. It is the record of a past ticket, so leave it unchanged.

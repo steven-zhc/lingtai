@@ -1,6 +1,6 @@
 ## Design note: #723, plain titles and fixes for the project and runtime checks
 
-This is the same work as #722 (`doc/design/722.md`), applied to a different set of checks. Follow #722's conventions: `name` stays as it is, line 1 of `detail` stands on its own, and lists, paths and `#nnn` go on line 2 or later. Use its title checks too (`PLAIN` in `apps/cli/unit/doctor-titles.test.ts:24`, `plain` in `doctor-titles-store-log.test.ts:22`). The ticket's line numbers are out of date. Search for the name templates instead. Where each check is today:
+This is the same work as #722 (`tickets/722/design.md`), applied to a different set of checks. Follow #722's conventions: `name` stays as it is, line 1 of `detail` stands on its own, and lists, paths and `#nnn` go on line 2 or later. Use its title checks too (`PLAIN` in `apps/cli/unit/doctor-titles.test.ts:24`, `plain` in `doctor-titles-store-log.test.ts:22`). The ticket's line numbers are out of date. Search for the name templates instead. Where each check is today:
 
 | Check | Where | How a test reaches it |
 |---|---|---|

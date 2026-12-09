@@ -59,4 +59,4 @@ Add one case each for "v1 only" and "v2 only", so both ways an old row fails are
 Three comments say this work is still to do. Make them say it is done:
 - `events.ts:264-267`: *"refusing it by name … is #451 and is not done yet"*;
 - `events.ts:2273-2274`;
-- the commit-body note in `doc/design/445.md`.
+- the commit-body note in `tickets/445/design.md`.

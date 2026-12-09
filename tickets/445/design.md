@@ -4,12 +4,12 @@
 
 This worktree is detached at `d543eb05`, which is `main`. Attempt 2's two commits sit on `agent/445` on top of `8a669849`. The only commit `main` has that `agent/445` lacks is `d543eb05`, and it touches nothing but `doc/decisions/0118-a-hold-explains-itself.md`. So `git cherry-pick bc224ce8 fe425824` onto this HEAD applies cleanly. Do that first.
 
-`bc224ce8` carries `doc/design/445.md`, which was written before the rescope. **Where that file and this note disagree, this note wins:**
+`bc224ce8` carries `tickets/445/design.md`, which was written before the rescope. **Where that file and this note disagree, this note wins:**
 - **§4 is replaced** by §2 below. It classifies by *who sent it*, and that is #452's job now.
 - **§6 is dropped.** The guard, `rowsOfType`, the `decodeRow` change, the daemon seam and the doctor row all belong to #451.
 - **§5's reader list stays**, and two of its readers are still unfixed (§4 below).
 
-Rewrite `doc/design/445.md` to match, or delete those two sections. Do not leave them standing for the next reader.
+Rewrite `tickets/445/design.md` to match, or delete those two sections. Do not leave them standing for the next reader.
 
 ### 1. Today's classification already has a written map
 

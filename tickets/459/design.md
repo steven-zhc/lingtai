@@ -17,7 +17,7 @@
 
 ## Zod for the unions, plain TS for `Spent`
 
-`PassNext` and `RequeueCause` are **zod**. `PassNext` itself is never stored (0120 §5: *"`next` is not stored"*), but #460's `RouteOffer.available[].next` is `Extract<PassNext, …>`, and `RouteOffer` goes on `PassRouted`. `RequeueCause.Restart` also goes on `WorkItemReleased.cause`. That follows #458's rule for what goes on the log (doc/design/458.md, *Zod or plain TypeScript*).
+`PassNext` and `RequeueCause` are **zod**. `PassNext` itself is never stored (0120 §5: *"`next` is not stored"*), but #460's `RouteOffer.available[].next` is `Extract<PassNext, …>`, and `RouteOffer` goes on `PassRouted`. `RequeueCause.Restart` also goes on `WorkItemReleased.cause`. That follows #458's rule for what goes on the log (tickets/458/design.md, *Zod or plain TypeScript*).
 
 `Spent` is plain `type Spent = { rounds: number; restarts: number }`. It is folded from events and never parsed.
 

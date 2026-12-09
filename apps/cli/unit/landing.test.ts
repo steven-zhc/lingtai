@@ -118,7 +118,7 @@ runtime: {agent: claude-code}
 /**
  * `extends: pnpm-workspace` and no `steps:` key — `steps.proposed` resolves
  * entirely from the preset (`presets.ts`'s `build` action). The onboarding
- * shape `doc/design/395.md` and `write.test.ts`'s widening tests describe.
+ * shape `tickets/395/design.md` and `write.test.ts`'s widening tests describe.
  */
 const PRESET_NO_STEPS = `version: 2
 extends: pnpm-workspace

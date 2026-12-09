@@ -1,6 +1,6 @@
 ## Design note for #525
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 Add one **Visual comparison** section after “The order” in `doc/design/task-detail-page.md`. Make its primary table one row per page part: ticket, where it is, triage, resolutions, record. Each row should give the current evidence, the requirement in 0118 §2, and either an intentional difference or a specific change owned by #526 or #527. Record a shared layout gap once, then name the fixtures and widths where it appears. This keeps the report about the page hierarchy rather than turning four scenarios into four copies of the same finding.
 

@@ -53,7 +53,7 @@ After `engines` says `>=26`, these become false:
 - **Comments.** `packages/env/src/lock.ts:170` and `packages/event-store/src/sqlite.ts:80` both say *"unflagged from 22.13, which is why `engines` says so"*. The `node:sqlite` fact is still true. The *"which is why `engines` says so"* part is not. Change each comment to say the floor is 0101's, and that `node:sqlite` is below that floor.
 - **Runtime messages.** `lock.ts:176`, `event-store/src/sqlite.ts:86` and `projector/src/sqlite.ts:62` each say *"Node 22.13 or later has it"*. That is a remedy that sends a person to the exact version this ticket stops supporting. Change each to name 26. Leave the guard logic as it is.
 - **Tests of those messages.** `packages/event-store/integration/sqlite.test.ts:301,303,357` assert the old text and must change with it. They are integration tests and nothing runs them inside the pass. Before committing, run `git grep -n '22\.13'` over `packages/` and `apps/`. The only hits left should be `file-lock.test.ts:223`, which is about 22.16 behaviour and stays.
-- **Docs.** `doc/design/installing.md:16,239` says *"Node 22.13+"*; change both to Node 26. Leave `doc/design/365.md`: it is the design record of that ticket.
+- **Docs.** `doc/design/installing.md:16,239` says *"Node 22.13+"*; change both to Node 26. Leave `tickets/365/design.md`: it is the design record of that ticket.
 
 Do not touch the SQL that fails on 22.13. That is the ticket's own *Watch out*, and nothing above requires it.
 

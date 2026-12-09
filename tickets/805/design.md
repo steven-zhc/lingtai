@@ -12,8 +12,8 @@ Keep `LINGTAI_LIMITS_DAY_USD overrides.` and the commented `# day_usd: 50` exact
 
 ## Hits to leave alone
 
-- `doc/design/637.md:35,57,60` and `doc/design/645.md:43` still carry the old wording. They are the design notes for those tickets, and 645.md quotes the old text so it can say what to rewrite. They are history, the same way an archived ADR is, and rewriting them would make them say something they never said.
-- `apps/cli/src/doctor.ts:1767,1781`, `doc/design/721.md:95` and `apps/cli/unit/doctor-titles.test.ts:131` say *"reported no cost"* about the doctor's **unknown** warning. That is a separate claim, and the ticket rules out behaviour changes. A test also pins the title.
+- `tickets/637/design.md:35,57,60` and `tickets/645/design.md:43` still carry the old wording. They are the design notes for those tickets, and 645.md quotes the old text so it can say what to rewrite. They are history, the same way an archived ADR is, and rewriting them would make them say something they never said.
+- `apps/cli/src/doctor.ts:1767,1781`, `tickets/721/design.md:95` and `apps/cli/unit/doctor-titles.test.ts:131` say *"reported no cost"* about the doctor's **unknown** warning. That is a separate claim, and the ticket rules out behaviour changes. A test also pins the title.
 - No other hit is about the ceiling.
 
 ## Checks

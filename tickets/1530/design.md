@@ -1,6 +1,6 @@
 # #1530 design note: the runner's three extensions, the view, the moved helpers and the pieces
 
-Line numbers are for this worktree at `eef55c166`. `doc/design/1529.md` (`b1901c1f4`) §1, §3, §4 and §6 is the spec. This note covers only what it and the ticket leave open, plus three places where today's code has a second copy the ticket does not name.
+Line numbers are for this worktree at `eef55c166`. `tickets/1529/design.md` (`b1901c1f4`) §1, §3, §4 and §6 is the spec. This note covers only what it and the ticket leave open, plus three places where today's code has a second copy the ticket does not name.
 
 ## 1. The runner (`packages/setup/src/setup-list.ts`)
 
@@ -130,7 +130,7 @@ runTrialLoop(world, {
 
 ## 5. Order of work, and what proves it
 
-1. Commit `doc/design/1529.md` alone, unchanged.
+1. Commit `tickets/1529/design.md` alone, unchanged.
 2. Export the pieces, rewrite each `ask*` to call them, and move the helpers.
 3. Then run the eight pinned files: `agents`, `landing`, `setup-build`, `source`, `team`, `recipe-flow`, `init` and `init-golden` under `apps/cli/unit/`. Add `recipe-summary.test.ts`, whose `Summary` import is the one most likely to break. Run them before the runner or view work, so a red names the split and not the runner.
    - `apps/cli/integration/init.test.ts` is a different file. It runs after the merge, not in this pass.

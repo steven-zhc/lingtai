@@ -44,7 +44,7 @@ Rewrite `implement-only-agent.test.ts` (and rename it to match):
 The ticket's *Want* names triage. The code does not allow it, and the ticket's own *Fix* (*"Nothing changes in … `triage.ts`"*) and *Edges* (*"does not widen"* `DiscussAgent`) close the only way to build it:
 
 - `Triage.agent` is `DiscussAgent.default('claude-code')` (`recipe.ts:3033`), and `DiscussAgent` is `z.enum(['claude-code', 'codex'])` (`:2928`). `triage: { agent: copilot }` is refused when the recipe resolves.
-- Triage runs with `tools: 'none'` unless `agent: codex` (`recipe.ts:3061–3064`; `apps/cli/src/triage.ts:1344`). Copilot throws `ToolsCannotBeDenied` for `tools: 'none'`, because its ACP agent has no tool-free mode (doc/design/1298.md §4, experiment 019 E2). That is why `DiscussAgent` excludes it, and `apps/cli/unit/discuss-agent.test.ts` holds the enum to that.
+- Triage runs with `tools: 'none'` unless `agent: codex` (`recipe.ts:3061–3064`; `apps/cli/src/triage.ts:1344`). Copilot throws `ToolsCannotBeDenied` for `tools: 'none'`, because its ACP agent has no tool-free mode (tickets/1298/design.md §4, experiment 019 E2). That is why `DiscussAgent` excludes it, and `apps/cli/unit/discuss-agent.test.ts` holds the enum to that.
 
 So triage on copilot is not built here. Nothing about the schema blocks it: `triage.ts:1456` already leaves the schema out when `acceptsOutputSchema` is false, and the brief asks in prose. If someone later wants it, it is a separate ticket, and that ticket has to decide whether triage may run an agent that can use tools. Say this in the commit body, without a closing verb (*"triage on an ACP agent is not done by this; see `DiscussAgent`"*), so the ticket's *Want* is not read as met.
 

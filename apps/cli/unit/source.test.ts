@@ -87,7 +87,7 @@ runtime: {agent: claude-code, limits: {run: {turns: 10, wall: 2m}, attempt: {ref
 `
 
 // `env.plantAt` is required (`z.string()`, no schema default) and absent
-// here, so `resolveSource` throws — the state `doc/design/396.md` names:
+// here, so `resolveSource` throws — the state `tickets/396/design.md` names:
 // `source.kinds` written by a first `--kinds` answer, with nothing writing
 // `env.plantAt` yet. `source.kinds: [bug]` is still what the file says.
 const UNRESOLVABLE_KINDS_FIXTURE = `version: 2

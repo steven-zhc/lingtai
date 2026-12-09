@@ -31,7 +31,7 @@ The runtime (#567) and the recipe/doctor/board half (#568) are on `main`. The on
 
 `doc/README.md:77` is the rule for `decisions/`: *"One ADR per topic, each stating what is decided now. A decision that changes is an edit to its topic's ADR."* #565 changed 0106 §6 the same way. Three other places say to supersede instead, and none of them governs this ADR:
 
-- `doc/design/567.md`'s last paragraph (*"needs a superseding file"*) was written against the archive convention. Ignore it.
+- `tickets/567/design.md`'s last paragraph (*"needs a superseding file"*) was written against the archive convention. Ignore it.
 - So was `README.md:60`, which is the archive row's description.
 - So is the pass template's "append-only" line: that rule is the archive's.
 

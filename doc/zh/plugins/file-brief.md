@@ -77,7 +77,7 @@ design:
   - name: the note in the repository
     file: doc/design/notes.md
   - name: and one beside the ticket
-    file: doc/design/301.md
+    file: tickets/301/design.md
 implement:
   - name: read the design back
     file-brief: true

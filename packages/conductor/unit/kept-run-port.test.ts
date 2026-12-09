@@ -1,7 +1,7 @@
 /**
  * `keptRunPort` (#390), against a git that records what it was asked and
  * answers from a script. No git binary, so this is `unit/` by 0060 §1, and it
- * is what pins the two traps `doc/design/390.md` names: `clean` resets to the
+ * is what pins the two traps `tickets/390/design.md` names: `clean` resets to the
  * agent's own `HEAD`, never the base, and the planted env file is spared by
  * both the clean and the add. It cannot see `#470`'s own trap — a fake git
  * answers whatever the test says, never git's real exit code on a `:(exclude)`

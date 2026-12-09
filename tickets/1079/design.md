@@ -4,7 +4,7 @@ The ticket settles the shape. This note adds four decisions it leaves open. Each
 
 ## 1. Lifting: #1078's rule, plus one loop that catches everything
 
-Use `doc/design/1078.md` §2 as written. **Wrap a promise call that sits inside a `try` today in `Effect.tryPromise({ try, catch: asFailure })`** (`port-face.ts:18`). Then answer it with `Effect.catchIf` using the same predicate. These are the catches in these files:
+Use `tickets/1078/design.md` §2 as written. **Wrap a promise call that sits inside a `try` today in `Effect.tryPromise({ try, catch: asFailure })`** (`port-face.ts:18`). Then answer it with `Effect.catchIf` using the same predicate. These are the catches in these files:
 
 - `note`'s `ConcurrencyError` retry (`split-ticket.ts:198-209`).
 - `findMarked` under `read GitHub` (`:240-247`).

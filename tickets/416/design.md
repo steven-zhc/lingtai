@@ -1,6 +1,6 @@
 ## Design note
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 Make the existing `subject` in `Standing` the ticket section, and place it before the state readout. Pass it the body and the current wait’s `want` from `TaskBody`; do not add another title. This changes the current order: `Standing` draws the state before `subject` (`apps/board/src/app/standing.tsx:286`, `:305`). The accepted decision is explicit: “The page is in this order: the ticket, where it is, triage, the resolutions, the record” (`doc/decisions/0118-a-hold-explains-itself.md:278-282`). Adjust the standing layout and its order assertions accordingly.
 

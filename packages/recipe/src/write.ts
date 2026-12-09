@@ -93,7 +93,7 @@ export function editedText(existing: string | null, changes: readonly RecipeChan
  *
  * `existing` is null for a file being created, same as everywhere else in
  * this module — `extends:` plus a `steps.*` answer in one `setRecipe` call
- * (the shape doc/design/395.md's onboarding flow describes) widens exactly
+ * (the shape tickets/395/design.md's onboarding flow describes) widens exactly
  * like an edit to a file that already has the preset's steps inherited.
  *
  * Only the steps that actually moved are carried into the written value —

@@ -32,7 +32,7 @@ Nothing in `apps/board` or `packages/` uses the term. Its only definition is the
 
 ### The running panel and `/report` walk-through
 
-- **Source.** The designs that landed are `doc/design/1290.md` (running panel), `1289.md` and `1294.md` (report layout). Read them for the section names, then check each name against the component before writing it. Tile titles are at `report/panels.tsx:136-185`, the handled panel at `:563-824`. A design note can differ from what merged.
+- **Source.** The designs that landed are `tickets/1290/design.md` (running panel), `1289.md` and `1294.md` (report layout). Read them for the section names, then check each name against the component before writing it. Tile titles are at `report/panels.tsx:136-185`, the handled panel at `:563-824`. A design note can differ from what merged.
 - **`/report` edit.** The panel list in `operating.md:1980-1985` (*"the figure tiles, refusal fixes by bucket, the review survival curve…"*) is the stale sentence. Edit it in place to today's order: one heading-like phrase and one line per section. The filters list under it (`:1987` onward) stays unless a filter changed.
 - **Running panel.** It belongs where `operating.md` describes the task page's attempt row and run log (around `### The board's lifecycle`, `:1295`). Add a short paragraph there; don't add a new top-level section.
 

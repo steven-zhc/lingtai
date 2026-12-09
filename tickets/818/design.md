@@ -41,7 +41,7 @@ These sections are being rewritten anyway. Correct these claims rather than carr
 
 - **`:196-198` says "six of the ten, because no plugin implements `claim`, `admit`, `design` or `implement`."** This is false today. `packages/recipe/src/recipe.ts` serves all four: `:1270` `claim`, `:899` `admit`, `:671` `design`, `:720` `implement`. The published recipe hangs actions on `design:` and `implement:` (`doc/examples/lingtai-recipe.yml:60-89`). Either drop the count or state it from the `at` maps. A rule that needs no count is better.
 - **`:399-400` says "This repository runs `150`."** The snapshot says `turns: 350` (`lingtai-recipe.yml:255`). The other limits in the snapshot are `wall: 75m`, `rounds: 4` and `restarts: 2` (`:256-258`), and its comment at `:251-253` says what they mean together. The snapshot is on the Evidence list, so you may quote these numbers if you cite the line and the date.
-- **Every other number in `:389-472`**, the defaults included, is either cited to `reference.md` or the snapshot, or it goes. #817 set this rule (`doc/design/817.md`, *"Make the point as a sentence that links to reference.md and states no number"*). Apply it the same way here.
+- **Every other number in `:389-472`**, the defaults included, is either cited to `reference.md` or the snapshot, or it goes. #817 set this rule (`tickets/817/design.md`, *"Make the point as a sentence that links to reference.md and states no number"*). Apply it the same way here.
 
 ## Choose a model for each role: the facts, checked against the snapshot
 
@@ -63,7 +63,7 @@ The snapshot's line ranges are correct. Use them as the ticket gives them, with 
 
 ## Do not break
 
-- No page links to a heading in the guide: `grep -rn "guide.md#" doc apps README.md packages` finds only `doc/design/817.md:20`, which mentions the command. So the headings may be renamed.
+- No page links to a heading in the guide: `grep -rn "guide.md#" doc apps README.md packages` finds only `tickets/817/design.md:20`, which mentions the command. So the headings may be renamed.
 - `apps/site/src/lib/docs.ts:128` lists the page by filename only. It needs no edit.
 - Do not cite any path under `~/.lingtai`. The snapshot's own header mentions the live copy (`:2`). Do not repeat that path on the page.
 

@@ -72,7 +72,7 @@ While the backfill holds the permit, `state.cursor` (`projection.ts:206`) is exa
     - `task_view_ticket.ticket` (`task-view.ts:236-238`);
     - `task_view_run.run`, keyed `run_id`, which needs `runBefore` (`task-view.ts:225-229`).
 
-  The ticket's *Out of scope* list leaves out the run codec *"unless #1348 found a projection storing them"*. #1348 found one: `task_view_run` (`doc/design/1348.md`, *"the only projection that does"*). So it is in.
+  The ticket's *Out of scope* list leaves out the run codec *"unless #1348 found a projection storing them"*. #1348 found one: `task_view_run` (`tickets/1348/design.md`, *"the only projection that does"*). So it is in.
   - The backlog projection and the contract projection do not implement `backfill`.
 - **A failed stream read.** `log.read` dies, and that is a defect (`store.ts:210`). Inside the backfill it would roll the transaction back and end the fiber silently. Wrap each row's `ticketBefore` in `Effect.exit`. On a failure, `log.note` names the stream and the error, and the row is skipped. The scan goes on.
   - Never route a backfill failure into `state.failure`. Only `follow`'s handler sets that (`projection.ts:268-271`), and the daemon reads it as *the projection stopped*.

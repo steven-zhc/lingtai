@@ -1,6 +1,6 @@
 ## Design: #611, an optional step where a check refuses once and one fix round lands it
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 All the changes go in `doc/tutorial.md` and `apps/site/unit/docs.test.ts`. Code is not touched.
 

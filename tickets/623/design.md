@@ -56,7 +56,7 @@ Delete `parseBoardArgs` and `BoardArgs`. Their tests become `runCli` tests that 
 
 ## `--json` for `board status`, and the edit to 0121 §5
 
-0121 §5 gives `--json` to *"every command whose definition says it only reads"*, plus #621's verdict commands. `board` is one definition marked `changes`, so as written the ADR gives `board status` nothing. **Edit 0121 §5**, the topic's own ADR, which is how #621 handled its exception (`doc/design/621.md`, first section). Do not add a new file. The new sentence: *a read-only verb of a `changes` command, `board status` today, takes `--json`.* Leave `commands.ts`'s `effect` for `board` as `changes`: `help.ts:34` is about the whole command.
+0121 §5 gives `--json` to *"every command whose definition says it only reads"*, plus #621's verdict commands. `board` is one definition marked `changes`, so as written the ADR gives `board status` nothing. **Edit 0121 §5**, the topic's own ADR, which is how #621 handled its exception (`tickets/621/design.md`, first section). Do not add a new file. The new sentence: *a read-only verb of a `changes` command, `board status` today, takes `--json`.* Leave `commands.ts`'s `effect` for `board` as `changes`: `help.ts:34` is about the whole command.
 
 The document, with `command` set to `"board status"` so a future `board start --json` can never be mistaken for it:
 

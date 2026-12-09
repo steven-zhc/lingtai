@@ -8,7 +8,7 @@
 - `StepPassed`
 - `FindingAccepted`, `FindingProposed`, `FindingDeclined`
 
-0120's appendix retires exactly one of them. Its row reads `StepPassed, StepFailed, … → StepEnded` (`doc/decisions/0120-a-reason-is-a-type.md:634`). `RunStarted` and the three `Finding*` types appear nowhere in the appendix, and its closing line is "Unchanged: … and the rest of `EVENTS`." So those four `case`s stay exactly as they are, the same way #480 kept `RunStarted` and its kin in `task-view.ts`'s switch (`doc/design/480.md`, "`task-view.ts` keeps its `switch`…").
+0120's appendix retires exactly one of them. Its row reads `StepPassed, StepFailed, … → StepEnded` (`doc/decisions/0120-a-reason-is-a-type.md:634`). `RunStarted` and the three `Finding*` types appear nowhere in the appendix, and its closing line is "Unchanged: … and the rest of `EVENTS`." So those four `case`s stay exactly as they are, the same way #480 kept `RunStarted` and its kin in `task-view.ts`'s switch (`tickets/480/design.md`, "`task-view.ts` keeps its `switch`…").
 
 The ticket's "`routesOf` for rounds" has nothing to apply to here. `backlog.ts` reads no `FixRequested`, `FixApplied`, `PassRestarted` or `PassRouted`, and it writes no round. The line was carried over from #480's ticket. Do not invent a use for `routesOf`.
 
@@ -21,7 +21,7 @@ The ticket says findings come from `stepOutcomesOf`, and it also says the rows m
 - **`seq` and `at` are gone.** `RunStepOutcome` carries `runId`, `step`, `round` and `actions` (`read-model.ts:80`). `raised_seq` and `raised_at` are the `StepPassed`'s own `event.seq` and `event.at` (`backlog.ts:178-179`).
 - **It is a slice function** (`read-model.ts:6-14`). `apply` gets whatever batch the runner hands it, and a run's `StepsResolved` can sit in an earlier batch than its `StepPassed`.
 
-**So byte-identity wins over the literal "`stepOutcomesOf`"**, as it did in #480 ("the ticket's Watch out and Done when both demand byte-identical rows… So byte-identity wins", `doc/design/480.md`). No ADR is contradicted. 0120 *Two phases* asks only that "at the switch only the read model and the builders change" (`0120…md:588`), and a per-event export in `read-model.ts` is what makes that true for this file.
+**So byte-identity wins over the literal "`stepOutcomesOf`"**, as it did in #480 ("the ticket's Watch out and Done when both demand byte-identical rows… So byte-identity wins", `tickets/480/design.md`). No ADR is contradicted. 0120 *Two phases* asks only that "at the switch only the read model and the builders change" (`0120…md:588`), and a per-event export in `read-model.ts` is what makes that true for this file.
 
 ### `findingsRaisedOf(event: Envelope)`, in `packages/domain/src/read-model.ts`
 
@@ -70,7 +70,7 @@ What the stream must cover, each case on its own work item and commented:
 - **One `StepPassed` with no `StepsResolved` before it.** Every builder writes one, so the only way to make this is `makeStream` with the wire shape. The pin records today's row, and it is the case that would catch someone "fixing" this onto `stepOutcomesOf`. That is the one hand-written old-type event the ticket allows: name it as a pinned exception, the way #480 documented `aLegacyHold` (`fe8a923`'s message).
 - **Folded in two batches split mid-stream gives the same rows as one batch.** The split must fall between a `RunStarted` and its run's `StepPassed`. `task_view`'s pin does not do this. Here it is cheap, and it is the property a slice-based fold would lose.
 
-`RunStarted` and `Finding*` may use `makeStream` directly, as #480 allowed for unchanged types (`doc/design/480.md`, *Builders*). The verdicts go through `aRun(runId).aStepEnded(...)`. `contract.ts:153-170`'s `stepPassed` is the template: an `agent` action yielding `verdict`, with `assessment: { verdict: 'accepted' | 'refused', findings }`.
+`RunStarted` and `Finding*` may use `makeStream` directly, as #480 allowed for unchanged types (`tickets/480/design.md`, *Builders*). The verdicts go through `aRun(runId).aStepEnded(...)`. `contract.ts:153-170`'s `stepPassed` is the template: an `agent` action yielding `verdict`, with `assessment: { verdict: 'accepted' | 'refused', findings }`.
 
 ## Moving the existing tests
 

@@ -1,6 +1,6 @@
 # Design note: #1231, the landing line and who decided on `/landed`
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 The ticket already gives the outline. This note covers three things it leaves open: where the line is computed, how `onSha` gets to the board, and how stored `/landed` rows that predate this change are read.
 

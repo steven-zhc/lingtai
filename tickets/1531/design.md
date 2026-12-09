@@ -1,6 +1,6 @@
 # #1531 design note: `project-list.ts`
 
-Line numbers are for this worktree at `d8a329503`, which is #1530 merged. `doc/design/1529.md` §2, §4, §5 and §7 is the design. This note covers only what that document and the ticket leave open against the code as #1530 left it.
+Line numbers are for this worktree at `d8a329503`, which is #1530 merged. `tickets/1529/design.md` §2, §4, §5 and §7 is the design. This note covers only what that document and the ticket leave open against the code as #1530 left it.
 
 ## 0. What #1530 already gives you, so do not rebuild it
 

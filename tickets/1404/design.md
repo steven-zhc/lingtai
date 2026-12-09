@@ -40,7 +40,7 @@ The order:
 - strip a paragraph that follows the opening lines, for new recordings;
 - insert the new paragraph after the opening lines (or at the start, as above).
 
-Design note 1246 (`doc/design/1246.md:71`) explains why a stale one must be stripped: *"or the agent is told two different began at / committed to pairs"*.
+Design note 1246 (`tickets/1246/design.md:71`) explains why a stale one must be stripped: *"or the agent is told two different began at / committed to pairs"*.
 
 **4. The design brief moves with it.** `makeDraftAction` (`packages/actions/src/agent-action.ts:1722-1728`) shares `recordedOr` and `withRedoParagraph`. If its fresh path kept appending the paragraph while its replay path put it at the top, one step would word its redo two ways. So its fresh path also puts the paragraph first. It gets no ending lines, because it doesn't end with an outcome block. `agent-action.test.ts:2753`, which asserts `endsWith(redoParagraph(REDO))`, is updated to assert `startsWith`.
 

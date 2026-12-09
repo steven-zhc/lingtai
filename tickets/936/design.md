@@ -1,6 +1,6 @@
 # Design note for #936: two tests for the queued panel
 
-> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](1502.md).
+> **History.** Board addresses in this note (`/task/<id>`, `/pr/…`, `/recipe/…`, `?project=`) are the ones that existed when it was written; they no longer resolve. The current forms are in [1502.md](../1502/design.md).
 
 The two tests go in different files. The ordered render goes in `queued.detail.test.tsx`, as the ticket asks. The approved-page test cannot go there and still check anything, for the reason under §2. Both are tests only; neither needs a change to the component.
 

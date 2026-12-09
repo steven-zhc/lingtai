@@ -21,12 +21,12 @@ Order inside `askRecipe`:
 After it returns, the caller **registers**, then prints the recipe, then runs doctor:
 
 - **Register after the recipe is final, not before.** `runLocalBranch` currently calls `world.register` with the `configHash` resolved right after its single write (`first-project.ts:432-453`). If landing/limits then edit the file, the recorded hash is stale. Move `register` below `askRecipe` and take the hash from a `resolveLocalRecipe` call made after the last write.
-- **For a local project, the land question can move `repo.base`**, because `askLanding` sets `repo.base` to the branch it is given (doc/design/399.md). So register with the base the resolved file ends with. If that differs from the base question's answer, `rev-parse --verify <base>^{commit}` again for `fromSha`, and refuse by name if it is not a branch.
+- **For a local project, the land question can move `repo.base`**, because `askLanding` sets `repo.base` to the branch it is given (tickets/399/design.md). So register with the base the resolved file ends with. If that differs from the base question's answer, `rev-parse --verify <base>^{commit}` again for `fromSha`, and refuse by name if it is not a branch.
 - **The agent pre-check in the local branch must move.** `first-project.ts:387-395` calls `resolveAgent` before any question, and that throws `AgentUnresolvedError` on an absent file once two runtimes are signed in. Before this change no question answered it; now `askAgents` does. Drop the pre-check, or run it after `askRecipe`.
 
 ## A new file is created once, with `said`; an existing one is edited per answer
 
-- **An existing file:** each section's `RecipeChange[]` is written as soon as it is answered. That is today's behaviour in `add-github.ts`, and it keeps *"a Ctrl+C keeps what was answered"* (doc/design/399.md:82).
+- **An existing file:** each section's `RecipeChange[]` is written as soon as it is answered. That is today's behaviour in `add-github.ts`, and it keeps *"a Ctrl+C keeps what was answered"* (tickets/399/design.md:82).
 - **An absent file:** steps 2–4 return changes that are collected, together with the caller's seeds, and written in one `setRecipe` call.
   - Local seeds: `repo.base`, `repo.remote`, `env.plantAt` (`first-project.ts:424-430`).
   - GitHub seeds: `repo.base` from `--base`, else `defaultBranchOf` (`add-github.ts:42`). If both are null, refuse by name: *pass --base*.

@@ -53,7 +53,7 @@ That paragraph says *Continue fixing current work* is offered *"when there is a 
 `doc/operating.md:1441` mentions *"an integration that conflicted"* under `requeue`. That is still true, so leave it. Nothing in `doc/guide.md`, `doc/tutorial.md` or `doc/github.md` describes conflict resolution.
 
 Do not touch these:
-- `doc/design/558.md` and `doc/design/579.md`. They are per-ticket design notes for code that has since changed, not guides.
+- `tickets/558/design.md` and `tickets/579/design.md`. They are per-ticket design notes for code that has since changed, not guides.
 - `doc/reference.md:164`'s upcaster row. It names `ContinueConflict` on purpose, as history the upcaster has to read.
 
 The ticket's *nowhere in 0118* is scoped to 0118.

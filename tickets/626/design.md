@@ -8,7 +8,7 @@ By the time this ticket runs, every command is already `@effect/cli`'s. `MIGRATE
 2. **The fall-through.** `routeOf` returns `'lingtai'` for anything that is not a command and not help (`migrated.ts:54`). `entry.ts:46-47` answers that by importing `lingtai.ts`. Today the only thing that reaches it is an unknown word, plus `--version` (`unit/migrated.test.ts`: `[['--version'], 'lingtai']`), and `lingtai.ts:21-33` answers it with `unknown command "…"` and the root help, exit 2.
 3. **`parseFlags` in `apps/cli/src/add.ts:48`.** It has no caller left. `rg 'parseFlags\('` finds only the definition. Delete it. Then fix the three comments that still cite it: `restart.ts:140`, `first-project.ts:160` and `setup-build.ts:275`.
 
-**`parseRestartArgs` (`restart.ts:147`) is not a second parser, so leave it.** `runCli` calls it at `cli.ts:1254` before `@effect/cli` parses. It does that only to keep restart's refusal sentences, which #622's design froze (`doc/design/622.md`, *"Parsing traps"*). The arguments still go through `@effect/cli` afterwards. Write the new test so that it does not trip on this function.
+**`parseRestartArgs` (`restart.ts:147`) is not a second parser, so leave it.** `runCli` calls it at `cli.ts:1254` before `@effect/cli` parses. It does that only to keep restart's refusal sentences, which #622's design froze (`tickets/622/design.md`, *"Parsing traps"*). The arguments still go through `@effect/cli` afterwards. Write the new test so that it does not trip on this function.
 
 ## `lingtai.ts` stays as a file, but holds nothing
 

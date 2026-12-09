@@ -18,7 +18,7 @@ There are two halves, and they belong in two files. `claimTicket` (`packages/con
    - Return `{ notClaimed: JSON.stringify(refusal) }`, as every other refusal does (`:2213`).
    - Do not open the run log and do not set `took` or `onStream`. No run existed.
 
-**"Release it without running" means refuse, not claim-then-release.** The check sits before the append, so nothing is held and there is nothing to give back. A `TicketClaimed` followed by a `TicketReleased` would put a run with no work on the board and in `attempts`. `split-open` is that refusal. It is also not supposed to happen: the split holds the parent with a blocked-by on every child (`doc/design/600.md:29`), so `runnableNow` passes over it as `blocked-by` before claim (`discover.ts:131-150`). Reaching `split-open` means somebody removed a GitHub link.
+**"Release it without running" means refuse, not claim-then-release.** The check sits before the append, so nothing is held and there is nothing to give back. A `TicketClaimed` followed by a `TicketReleased` would put a run with no work on the board and in `attempts`. `split-open` is that refusal. It is also not supposed to happen: the split holds the parent with a blocked-by on every child (`tickets/600/design.md:29`), so `runnableNow` passes over it as `blocked-by` before claim (`discover.ts:131-150`). Reaching `split-open` means somebody removed a GitHub link.
 
 **A child read that throws closes nothing.** `claimTicket` answers `{ reason: 'split-unreadable', detail }`, and `take` returns it as `notClaimed` like any refusal. It must not throw: `take` reads a throw as `mayHold` and sets `onStream`, and the cleanup would then release a stream this run never claimed — silently undoing a hold a person placed meanwhile. Nothing was appended, so the worst outcome is a pass that took nothing. The other path, a partial read treated as *all closed*, is the silent failure this ticket must not have.
 
@@ -29,7 +29,7 @@ There are two halves, and they belong in two files. `claimTicket` (`packages/con
 - Assign it from a `TicketSplit` event; the last one wins.
 - Do **not** add `TicketSplit` to `LIFECYCLE_EVENTS` (`ticket.ts:214-221`, *"`closed` has to absorb exactly these and nothing else"*).
 
-`doc/design/600.md:37` deferred this work to this ticket by name: *"Folding the split into `TicketState` belongs to the close-rule ticket."* Read the numbers from that field only. Never read them from the body or from GitHub's sub-issue list (`doc/decisions/0118/Split.dc.html:313`).
+`tickets/600/design.md:37` deferred this work to this ticket by name: *"Folding the split into `TicketState` belongs to the close-rule ticket."* Read the numbers from that field only. Never read them from the body or from GitHub's sub-issue list (`doc/decisions/0118/Split.dc.html:313`).
 
 ## "Not planned" needs a field that does not exist yet
 

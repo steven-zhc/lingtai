@@ -44,7 +44,7 @@ Both call sites, `:1308` (timeout) and `:1426` (close), pass `recorded` instead 
 - `doc/decisions/0110-…md:284-286`: delete the bullet, as the ticket says.
 - **Also `doc/decisions/zh/0110-…md:105`**, the Chinese twin carrying the same *not built yet* bullet. The ticket does not name it, and a stale translation is the one that gets left behind.
 - `doc/rate-card.md:129-131`: say the configured model is read from `$CODEX_HOME/config.toml` (else `$HOME/.codex`) of the run's own environment, marked `modelFrom: "config"`, and that a run with tokens and no model reads `no model recorded`.
-- `doc/design/692.md:13-15` describes the helper as it was when written. It is a design record, so leave it.
+- `tickets/692/design.md:13-15` describes the helper as it was when written. It is a design record, so leave it.
 
 None of this contradicts 0110. §3 already states the decision, so this is building it, not superseding it.
 
