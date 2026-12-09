@@ -20,6 +20,11 @@ const recordedBefore = (design: unknown[] = [{ name: 'keep the note', file: 'doc
   const read = store.read.bind(store)
   store.read = async (streamId, fromVersion) =>
     (await read(streamId, fromVersion)).map((e) => {
+      // An attempt begun before this change: `admit` recorded no `verify` on its `AcceptanceModeDecided`.
+      if (e.type === 'AcceptanceModeDecided') {
+        const { verify: _unrecorded, ...rest } = e.data as { verify?: unknown }
+        return { ...e, data: rest } as typeof e
+      }
       if (e.type !== 'StepsResolved') return e
       const data = e.data as { recipe: { steps: Record<string, unknown> } }
       return {
@@ -98,5 +103,73 @@ describe('an attempt recorded before ticket:', () => {
       { name: 'keep the note', ticket: null },
     ])
     expect(defaulted.outcome).toEqual({ _tag: 'Implemented' })
+  })
+
+  it("reads the folder `admit` recorded, ahead of the StepsResolved `implement` writes and of today's recipe", async () => {
+    // `design` runs after `AcceptanceModeDecided` and before any `StepsResolved`, so what `admit` recorded is what a
+    // `design` resumed after a recipe edit must read: here a folder that neither the recipe's `StepsResolved` nor
+    // today's recipe (both the default) names.
+    const store = memoryStore()
+    const read = store.read.bind(store)
+    store.read = async (streamId, fromVersion) =>
+      (await read(streamId, fromVersion)).map((e) =>
+        e.type === 'AcceptanceModeDecided'
+          ? ({
+              ...e,
+              data: {
+                ...(e.data as object),
+                verify: {
+                  cases: 'work/{{issue}}/cases.md',
+                  seeds: (e.data as { verify: { seeds: string } }).verify.seeds,
+                },
+              },
+            } as typeof e)
+          : e,
+      )
+    await once(
+      {
+        project,
+        client: fakeGitHub([], WITH_BLOCK(REVIEWED)),
+        runtime,
+        issue: 7,
+        hookBinary: '/tmp/fake/lingtai-hook',
+        prompt: 'fix {{issue}}',
+        merge: false,
+        home: '/tmp/fake-home',
+        store,
+      },
+      fakePorts([], store, false, {
+        at: 'a'.repeat(40),
+        implementerCommits: true,
+        changed: () => ['work/7/cases.md'],
+      }),
+    )
+    const [, run] = [...streams(store)].find(([id]) => id.startsWith('pass-'))!
+    const result = stepOutcomesOf(run as never).find((o) => o.step === 'implement')!.actions[0]!.result as {
+      outcome?: { _tag: string; why?: string }
+    }
+    expect(result.outcome).toMatchObject({ _tag: 'AgentFailed' })
+    expect(result.outcome?.why).toContain('work/7/cases.md')
+  })
+
+  it("writes the attempt's cases path on AcceptanceModeDecided, before design", async () => {
+    const store = memoryStore()
+    await once(
+      {
+        project,
+        client: fakeGitHub([], WITH_BLOCK(REVIEWED)),
+        runtime,
+        issue: 7,
+        hookBinary: '/tmp/fake/lingtai-hook',
+        prompt: 'fix {{issue}}',
+        merge: false,
+        home: '/tmp/fake-home',
+        store,
+      },
+      fakePorts([], store, false, { at: 'a'.repeat(40), implementerCommits: true }),
+    )
+    const [, run] = [...streams(store)].find(([id]) => id.startsWith('pass-'))!
+    const decided = (run as { type: string; data: unknown }[]).find((e) => e.type === 'AcceptanceModeDecided')
+    expect(decided?.data).toMatchObject({ verify: { cases: 'tickets/{{issue}}/cases.md' } })
   })
 })

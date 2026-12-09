@@ -2532,7 +2532,16 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         if (attemptVerify !== undefined) return attemptVerify
         const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
         if (Result.isFailure(read)) return 'unreadable' as const
-        const first = read.success.find((e) => e.type === 'StepsResolved')
+        // The attempt's own record, whichever was written first: `admit`'s, before `design` used the path, or
+        // `implement`'s, which is the only one an attempt begun before #1722 has.
+        const first = read.success.find(
+          (e) =>
+            e.type === 'StepsResolved' ||
+            (e.type === 'AcceptanceModeDecided' && (e.data as { verify?: unknown }).verify !== undefined),
+        )
+        if (first?.type === 'AcceptanceModeDecided') {
+          return (attemptVerify = (first.data as { verify: { cases: string; seeds: string } }).verify)
+        }
         const recorded = (first?.data as { recipe?: Record<string, unknown> } | undefined)?.recipe
         const raw: unknown = recorded === undefined ? recipe.verify : recorded.verify
         if (raw === undefined) return (attemptVerify = null)
@@ -6171,11 +6180,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                           write: told.write,
                           ...(told.error === undefined ? {} : { error: told.error }),
                         }
+                  // The cases path and seeds this attempt runs under, written before `design` uses them (#1722).
+                  const verify = { cases: casesPathOf(recipe), seeds: verifyOf(recipe).seeds }
                   yield* appendNow(runId, [
                     {
                       type: 'AcceptanceModeDecided',
                       actor: 'conductor',
-                      data: parsePayload('AcceptanceModeDecided', data),
+                      data: parsePayload('AcceptanceModeDecided', { ...data, verify }),
                     },
                   ])
                 }),
