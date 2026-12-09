@@ -54,7 +54,13 @@ export type CiVerdict =
   | { readonly kind: 'red'; readonly failing: readonly CiFailing[] }
   | { readonly kind: 'running' }
   | { readonly kind: 'none-started' }
-  | { readonly kind: 'timed-out' }
+  | {
+      readonly kind: 'timed-out'
+      /** Required names that never appeared on the head, in the recipe's order. */
+      readonly missing: readonly string[]
+      /** Counted checks still queued or running, deduplicated by name. */
+      readonly pending: readonly string[]
+    }
 
 /** No check started within this long of the push: the PR waits on a person. */
 export const NONE_STARTED_MS = 30 * 60_000
@@ -83,11 +89,13 @@ export function ciVerdict(input: {
     return now.getTime() - pushedAt.getTime() >= NONE_STARTED_MS ? { kind: 'none-started' } : { kind: 'running' }
   }
 
-  const pending = counted.some((c) => PENDING.has(c.state)) || missing.length > 0
-  if (pending) {
+  const stillRunning = counted.filter((c) => PENDING.has(c.state))
+  if (stillRunning.length > 0 || missing.length > 0) {
     const starts = counted.flatMap((c) => (c.startedAt === undefined ? [] : [c.startedAt.getTime()]))
     const anchor = starts.length === 0 ? pushedAt.getTime() : Math.min(...starts)
-    return now.getTime() - anchor > timeoutMs ? { kind: 'timed-out' } : { kind: 'running' }
+    return now.getTime() - anchor > timeoutMs
+      ? { kind: 'timed-out', missing, pending: [...new Set(stillRunning.map((c) => c.name))] }
+      : { kind: 'running' }
   }
 
   const failing = counted.filter((c) => !PASSING.has(c.state))

@@ -52,4 +52,14 @@ describe('ciVerdict', () => {
       'timed-out',
     )
   })
+  it('timed-out names the missing required checks apart from the pending ones', () => {
+    expect(verdict([check('a', 'success')], at(90), ['a', 'x', 'y'], 60 * 60_000)).toEqual({
+      kind: 'timed-out',
+      missing: ['x', 'y'],
+      pending: [],
+    })
+    expect(
+      verdict([check('a', 'running', at(0)), check('a', 'running', at(0))], at(90), ['a', 'x'], 60 * 60_000),
+    ).toEqual({ kind: 'timed-out', missing: ['x'], pending: ['a'] })
+  })
 })

@@ -29,7 +29,7 @@ vi.mock('@lingtai/domain', async (original) => {
 })
 
 import type { CiProviderShape } from '../src/ci.ts'
-import { IN_PROGRESS_STEPS, type PrPorts, servePr } from '../src/pr.ts'
+import { ciTimeoutDetail, IN_PROGRESS_STEPS, type PrPorts, servePr } from '../src/pr.ts'
 
 /** `sync` and `build` are `pr-sync.test.ts`'s: the steps this file is about are the ones from `push` on. */
 const STEPS = IN_PROGRESS_STEPS.filter((s) => ['push', 'open', 'ci', 'ready'].includes(s.name))
@@ -983,5 +983,23 @@ describe('a red that survives the re-run opens a pr-fix, once per head (0131 §6
     expect(s.wait?.detail).toContain('#41')
     expect(s.wait?.detail).toContain('bbbbbbb')
     expect(s.wait?.detail).toContain('number was not recorded')
+  })
+})
+
+describe('ciTimeoutDetail', () => {
+  it('with nothing missing reads as it always did', () => {
+    expect(ciTimeoutDetail('5cfe961', { missing: [], pending: ['a'] }, 'https://x')).toBe(
+      "the checks on 5cfe961 did not finish within the recipe's timeout",
+    )
+  })
+  it('names the checks that never reported', () => {
+    expect(
+      ciTimeoutDetail('5cfe961', { missing: ['integration (sqlite)', 'integration (postgres)'], pending: [] }, null),
+    ).toBe('required checks never reported on 5cfe961: integration (sqlite), integration (postgres)')
+  })
+  it('puts missing first, then the pending ones, then the link', () => {
+    expect(ciTimeoutDetail('5cfe961', { missing: ['x'], pending: ['check'] }, 'https://u')).toBe(
+      "required checks never reported on 5cfe961: x; still running past the recipe's timeout: check — see the runs: https://u",
+    )
   })
 })
