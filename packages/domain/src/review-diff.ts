@@ -56,15 +56,24 @@ function shapeBody(body: string[]): string[] {
   while (i < out.length) {
     const line = out[i]!
     if (line.startsWith('-')) {
+      const minus: number[] = []
+      const plus: number[] = []
       let j = i
-      while (j < out.length && out[j]!.startsWith('-')) j++
+      // a `\ No newline` marker belongs to the line before it and does not end a run
+      while (j < out.length && (out[j]!.startsWith('-') || out[j]!.startsWith('\\'))) {
+        if (out[j]!.startsWith('-')) minus.push(j)
+        j++
+      }
       let k = j
-      while (k < out.length && out[k]!.startsWith('+')) k++
-      const pairs = Math.min(j - i, k - j)
+      while (k < out.length && (out[k]!.startsWith('+') || out[k]!.startsWith('\\'))) {
+        if (out[k]!.startsWith('+')) plus.push(k)
+        k++
+      }
+      const pairs = Math.min(minus.length, plus.length)
       for (let n = 0; n < pairs; n++) {
-        const [a, b] = trimPair(out[i + n]!.slice(1), out[j + n]!.slice(1))
-        out[i + n] = `-${a}`
-        out[j + n] = `+${b}`
+        const [a, b] = trimPair(out[minus[n]!]!.slice(1), out[plus[n]!]!.slice(1))
+        out[minus[n]!] = `-${a}`
+        out[plus[n]!] = `+${b}`
       }
       i = k
     } else if (line.startsWith('+') || line.startsWith('\\')) {
@@ -113,7 +122,7 @@ function shapeBlock(block: readonly string[]): string[] {
       body.push(r)
       i++
     }
-    out.push(...shapeBody(body))
+    for (const r of shapeBody(body)) out.push(r)
   }
   return out
 }
@@ -134,7 +143,7 @@ export function reviewDiffOf(raw: string): string {
     const block = lines.slice(s, starts[n + 1] ?? lines.length)
     const renamed = unchangedRename(block)
     if (renamed !== null) renames.push(renamed)
-    else kept.push(...shapeBlock(block))
+    else for (const r of shapeBlock(block)) kept.push(r)
   })
   const head: string[] = []
   if (renames.length > 0) {

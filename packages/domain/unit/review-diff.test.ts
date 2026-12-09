@@ -59,4 +59,19 @@ describe('reviewDiffOf (#1727)', () => {
     expect(raw.length).toBeGreaterThan(400_000)
     expect(reviewDiffOf(raw).length).toBeLessThan(400_000)
   })
+
+  it('trims a long pair split by a no-newline marker', () => {
+    const side = 'w'.repeat(220000)
+    const raw = `diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-${side}1${side}\n\\ No newline at end of file\n+${side}2${side}\n\\ No newline at end of file\n`
+    const out = reviewDiffOf(raw)
+    expect(out.length).toBeLessThan(2000)
+    expect(out).toContain('\\ No newline at end of file')
+    expect(hunksOf(out)!.lines).toEqual(hunksOf(raw)!.lines)
+  })
+
+  it('shapes a 130,000-line added file without exceeding the argument limit', () => {
+    const body = Array.from({ length: 130000 }, (_, i) => `+l${i}`).join('\n')
+    const raw = `diff --git a/f b/f\n--- /dev/null\n+++ b/f\n@@ -0,0 +1,130000 @@\n${body}\n`
+    expect(reviewDiffOf(raw)).toBe(raw)
+  })
 })
