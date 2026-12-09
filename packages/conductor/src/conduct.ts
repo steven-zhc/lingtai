@@ -116,12 +116,11 @@ import { stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog, readThroughSnapshot, type Snapshot } from '@lingtai/event-store'
 import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLanded } from '@lingtai/project'
 import {
-  DEFAULT_CASES,
   DEFAULT_SEEDS,
-  RETIRED_DEFAULT_CASES_PATH,
   RecordedVerifyBlock,
-  casesPathOfRecorded,
+  casesPathOf,
   thePathForThisTicket,
+  withoutRetiredKeys,
 } from '@lingtai/recipe'
 /**
  * One work item, claim through merge — **and since `#256` the sequence is not
@@ -2520,9 +2519,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       /** …as an Effect: a failure here is a defect, not a verdict. */
       const gitOrDieEffect = (args: string[]) => Effect.orDie(gitHere(args))
       /**
-       * **The `verify:` block the attempt began under** (0132 §7, #1647): the earliest `StepsResolved` on this
-       * attempt's own stream, so a recipe edited mid-attempt does not move the cases. `null` is no block, and
-       * `'unreadable'` is one that does not parse or a stream that cannot be read. Read once per pass.
+       * **The `verify:` block, and the ticket folder, the attempt began under** (0132 §7, #1647, #1722): the earliest
+       * `StepsResolved` on this attempt's own stream, so a recipe edited mid-attempt does not move the cases.
+       * `cases` is `<folder>/cases.md`, the folder read from that recorded recipe's `ticket:` at `design` (the default
+       * where it names none, or where the recording predates the key) and from nothing else: no recorded path is
+       * read, and nothing is asked of git. Before the first `StepsResolved` there is none, and the live recipe is
+       * the attempt's. `null` is no `verify:` block, and `'unreadable'` is one that does not parse or a stream that
+       * cannot be read. Read once per pass.
        */
       let attemptVerify: { cases: string; seeds: string } | 'unreadable' | null | undefined
       const attemptVerifyOf = Effect.gen(function* () {
@@ -2533,40 +2536,16 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         const recorded = (first?.data as { recipe?: Record<string, unknown> } | undefined)?.recipe
         const raw: unknown = recorded === undefined ? recipe.verify : recorded.verify
         if (raw === undefined) return (attemptVerify = null)
-        // The old key `scripts` is read here and nowhere else, out of an event already in the log (0132 §7).
-        // An event that recorded its recipe and no path ran under the old default, not today's.
-        const ranUnder = (first?.data as { casesPath?: string } | undefined)?.casesPath
-        const fallback = recorded === undefined ? DEFAULT_CASES : (ranUnder ?? RETIRED_DEFAULT_CASES_PATH)
-        const { path: named, rest } = casesPathOfRecorded(raw, fallback)
-        // The path the event itself recorded is where the file was, and outranks a block that names today's
-        // default explicitly: the file may still sit at the retired one.
-        const path = recorded === undefined ? named : (ranUnder ?? named)
-        const parsed = RecordedVerifyBlock.safeParse(rest)
+        // `cases` and `scripts` on a recorded block are dropped unread, and so is a retired `seed` (0132 §7, §12).
+        const parsed = RecordedVerifyBlock.safeParse(withoutRetiredKeys(raw))
         return (attemptVerify = parsed.success
-          ? { cases: path, seeds: parsed.data.seeds ?? DEFAULT_SEEDS }
+          ? { cases: casesPathOf(recorded ?? recipe), seeds: parsed.data.seeds ?? DEFAULT_SEEDS }
           : ('unreadable' as const))
       })
-      const casesPathAcceptanceRanUnder = (r: typeof recipe) =>
-        Effect.gen(function* () {
-          const today = verifyOf(r).cases
-          // A block that names today's default is no more an answer than one that names nothing: the file may
-          // still sit at the retired default. Only a path of the operator's own is one the attempt ran under.
-          if (r.verify === undefined || (r.verify.cases !== undefined && r.verify.cases !== DEFAULT_CASES)) return today
-          const at = (template: string) => {
-            const placed = thePathForThisTicket(template, String(options.issue))
-            return 'escapes' in placed ? null : placed.path
-          }
-          const has = (template: string) => {
-            const path = at(template)
-            return path === null
-              ? Effect.succeed(false)
-              : // `ls-tree` answers an absent path with nothing and a failure with a failure, so a git that
-                // could not be asked is a defect here and never *absent* (`cat-file -e` said both with one exit).
-                Effect.map(gitOrDieEffect(['ls-tree', '--name-only', 'HEAD', '--', path]), (out) => out.trim() !== '')
-          }
-          const [current, retired] = [yield* has(today), yield* has(RETIRED_DEFAULT_CASES_PATH)]
-          return retired && !current ? RETIRED_DEFAULT_CASES_PATH : today
-        })
+      /** The attempt's cases path, template unexpanded; `null` where the attempt's record cannot be read. */
+      const attemptCases = Effect.map(attemptVerifyOf, (v) =>
+        v === 'unreadable' ? null : v === null ? casesPathOf(recipe) : v.cases,
+      )
       /**
        * **Did the commits since `since` change the ticket's acceptance cases** (0108 §21, #1647)? No block, no
        * check and no git. The list is read with `changedFilesArgs` and **fails closed**: a list that cannot be
@@ -4704,7 +4683,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        *
        * **The dep of a plugin and never a step's own work.** `design`'s default is
        * nothing (0065 §4), so there is no `defaultsAt` row for this and a recipe
-       * that declares no `file:` never reaches it — which is what lets a
+       * that declares no `ticket:` never reaches it — which is what lets a
        * destination be turned on one machine at a time.
        *
        * Under `cwd`, which is the worktree and the only place a pass writes: the
@@ -4787,7 +4766,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       })
 
       /**
-       * `implement` — the design back off the path a `file:` kept it at (0066 §4,
+       * `implement` — the design back off the path a `ticket:` kept it at (0066 §4,
        * 0069 §4, `#301`), and `keep`'s mirror.
        *
        * **Written in `file-port.ts` rather than here, and that is the whole of
@@ -4815,7 +4794,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * nothing took one.
        *
        * A `const` handed to two rows below rather than an expression written at
-       * each (`#310`). `{{issue}}` in a `prompt:` and `{{issue}}` in a `file:`
+       * each (`#310`). `{{issue}}` in a `prompt:` and `{{issue}}` in a `ticket:`
        * path have to be the same number, and two expressions that agree today
        * are two things that can drift apart tomorrow; one closure makes the
        * agreement structural rather than a coincidence a test has to notice.
@@ -4894,12 +4873,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     Effect.map((events) => declinedReasonIn(events)),
                     Effect.orElseSucceed(() => null),
                   ),
-                cases: verifyOf(recipe).cases,
                 // The path this attempt began under, not the live recipe's (0132 §7); null where it cannot be told.
-                attemptCases: () =>
-                  Effect.map(attemptVerifyOf, (v) =>
-                    v === 'unreadable' ? null : v === null ? verifyOf(recipe).cases : v.cases,
-                  ),
+                attemptCases: () => attemptCases,
                 issue: String(options.issue),
                 flaky: verifyFlakyPortOf({
                   diffPaths: () => {
@@ -4977,23 +4952,25 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // hundred lines down, and this object literal is evaluated here.
         work: workPort,
         // The eighth, and the one that neither makes nor judges: `design`'s
-        // `file:` action keeps the document through this (0066 §5, `#300`). It has
+        // `ticket:` action keeps the document through this (0066 §5, `#300`). It has
         // no `defaultsAt` row, because `design`'s default is nothing — so nothing
         // reaches it unless a recipe declared a destination, which is what lets a
         // destination be turned on one machine at a time.
         // `issue` is the same closure `agent` above was handed, because the
-        // placeholder a `file:` path expands and the one a `prompt:` expands are
+        // placeholder a `ticket:` path expands and the one a `prompt:` expands are
         // one number (`#310`).
         file: { keep, issue },
-        // The acceptance cases at `design` (0132 §7, #1646): kept alone, under its own subject, by the recipe's own
-        // `verify.cases`, from the example the recipe names.
+        // The acceptance cases at `design` (0132 §7, #1646): kept alone, under its own subject, into the attempt's ticket folder
+        // as `cases.md`, from the example the recipe names.
         acceptance: {
           keep: keepCases,
           whoWrote: whoWroteCases,
           get brief() {
             return ticketIsBrief
           },
-          cases: verifyOf(recipe).cases,
+          // The attempt's own folder, like the `verify:` action's: a `design` redone in a continuation writes where
+          // the first pass did, not where today's recipe points (0132 §7).
+          cases: () => attemptCases,
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
           seeds: verifyOf(recipe).seeds,
           seedFiles: seedFilesIn(cwd),
@@ -5421,15 +5398,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     }),
                   },
                 ])
-                // **The path the attempt's acceptance ran under, captured now and not assumed** (0132 §7): this
-                // event is written after `design`, so an attempt whose acceptance was committed before the
-                // rename and resumed after it has its file at the retired default, not today's.
-                const casesPath = yield* casesPathAcceptanceRanUnder(resolved.recipe)
                 yield* appendNow(runId, [
                   {
                     type: 'StepsResolved',
                     actor: 'conductor',
-                    data: parsePayload('StepsResolved', stepsResolved(runId, resolved, casesPath)),
+                    data: parsePayload('StepsResolved', stepsResolved(runId, resolved)),
                   },
                 ])
 

@@ -10,6 +10,8 @@ import type { Runtime } from '@lingtai/agent'
 import type { RuntimeId, Step } from '@lingtai/domain'
 import {
   type ActionKind,
+  DESIGN_FILE,
+  folderWritten,
   type SandboxDecision,
   type StepAction,
   kindOfAction,
@@ -140,10 +142,10 @@ export interface ActionDeps {
    */
   queue?: QueueActionDeps
   /**
-   * The keep a `file:` action runs — the write into the worktree, and the commit
+   * The keep a `ticket:` action runs — the write into the worktree, and the commit
    * where the recipe asked for one (0066 §5, `#300`).
    *
-   * Optional for the reason the others are, and absent it refuses a `file:`
+   * Optional for the reason the others are, and absent it refuses a `ticket:`
    * action by name rather than becoming a step that passes having kept nothing —
    * which at `design` is a locator on the card pointing at a file that was never
    * written.
@@ -500,11 +502,14 @@ export function actionPortsFromRecipe(
       ]
     }
 
-    if ('file' in action) {
+    if ('ticket' in action) {
       if (!deps.file) {
         throw new ActionUnavailableError(action.name, kind, 'no keep was supplied to actionsFromRecipe')
       }
-      return [makeFileAction({ name: action.name, path: action.file }, deps.file)]
+      // The design note is `<folder>/design.md`; the folder is `ticket:`'s own field, or the default (#1722).
+      return [
+        makeFileAction({ name: action.name, path: `${folderWritten(action.ticket)}/${DESIGN_FILE}` }, deps.file),
+      ]
     }
 
     if ('file-brief' in action) {

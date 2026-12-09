@@ -591,61 +591,56 @@ export function thePathForThisTicket(written: string, ref: string): ThePathForTh
  * refuses what a person wrote, at resolve and before any money (0066 §6), and
  * `thePathForThisTicket` refuses what the ticket made of it, when it runs.
  */
-export const filePlugin = definePlugin('file', {
+export const ticketPlugin = definePlugin('ticket', {
   replay: 'safe',
   fields: {
     /**
-     * Where the document goes, relative to the worktree. `whyThePathEscapes` is
-     * the rule, and `{{issue}}` is the one placeholder — expanded when the action
-     * runs, by `thePathForThisTicket`, which asks the same rule about the answer.
+     * The ticket's folder, relative to the worktree: `<folder>/design.md` is where the design note is kept and
+     * `<folder>/cases.md` is where acceptance writes the cases (#1722, ADR 0132 §1). **Optional**: no value at
+     * all (`ticket:`) or `{}` is the default folder, `tickets/{{issue}}`. A string is held to the rules `file:`
+     * was: `whyThePathEscapes`, and `{{issue}}` as the one placeholder — and it must carry that, because a folder
+     * with no `{{issue}}` is one folder for every ticket, whose cases file every ticket would share
+     * (the rule `verify.cases` had, and which now guards the folder).
      */
-    file: z.string().superRefine((written, ctx) => {
+    ticket: z.union([z.null(), z.strictObject({}), z.string()]).superRefine((written, ctx) => {
+      if (typeof written !== 'string') return
       const why = whyThePathEscapes(written)
       if (why !== null) {
         ctx.addIssue({
           code: 'custom',
           message:
-            `"${written}" is not a path inside the worktree — ${why}. A \`file:\` writes into the tree ` +
-            'this attempt owns and nowhere else, so the path is relative to it, with no `..` in it',
+            `"${written}" is not a path inside the worktree — ${why}. A \`ticket:\` writes into the tree ` +
+            'this attempt owns and nowhere else, so the folder is relative to it, with no `..` in it',
         })
         return
       }
-      // **A placeholder this field does not take is refused rather than
-      // written** (`#310`). `doc/design/{{title}}.md` escapes nothing, so the
-      // clause above says yes to it and a pass would commit a file literally
-      // named `{{title}}.md` to `main` and put that path on the log as a
-      // locator — this key's own failure, reached by a typo instead of by a
-      // fixed path. Here and not in `whyThePathEscapes`, which is also asked
-      // about a *locator* at `implement`, where the string has already been
-      // expanded and the only question left is whether it escapes.
-      //
-      // The reason is `whyNotThatPlaceholder`'s and not a fixed sentence: the
-      // half of a refusal that earns it is *why not the one I wrote*, and a
-      // sentence about `{{title}}` printed at `{{ref}}` names a field the
-      // recipe does not mention.
-      const unknown = [...written.matchAll(/\{\{[^{}]*\}\}/g)]
-        .map((match) => match[0])
-        .find((each) => each !== THE_PLACEHOLDER)
+      // A placeholder this field does not take is refused rather than written, for `file:`'s reason (`#310`):
+      // `tickets/{{title}}` escapes nothing and a pass would commit a folder literally named `{{title}}`.
+      const unknown = [...written.matchAll(/\{\{[^{}]*\}\}/g)].map((match) => match[0]).find((each) => each !== THE_PLACEHOLDER)
       if (unknown !== undefined) {
         ctx.addIssue({
           code: 'custom',
           message:
-            `"${written}" names \`${unknown}\`, which a \`file:\` path does not take — \`${THE_PLACEHOLDER}\` ` +
+            `"${written}" names \`${unknown}\`, which a \`ticket:\` folder does not take — \`${THE_PLACEHOLDER}\` ` +
             "is the one placeholder, and it becomes the ticket's number when the attempt runs. " +
             whyNotThatPlaceholder(unknown),
+        })
+        return
+      }
+      if (!written.includes(THE_PLACEHOLDER)) {
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            `"${written}" has no ${THE_PLACEHOLDER}, so every ticket would share one folder — and one cases file. ` +
+            'Write `ticket: tickets/{{issue}}`, or leave the value out for that default',
         })
       }
     }),
   },
   /**
-   * **`design`, and it is the only step that makes something large today**
-   * (0066 §3).
-   *
-   * What crosses the boundary is `TheDesign` — the document and the locator
-   * beside it (0069 §2) — and this is the plugin that puts the second of those
-   * two on it. A second step that bought a document would declare this key
-   * beside its own drafter and nothing here would change, which is the test 0066
-   * §9 sets for whether §4 held.
+   * **`design`, and it is the only step that makes something large today** (0066 §3). What crosses the boundary is
+   * `TheDesign` — the document and the locator beside it (0069 §2) — and this is the plugin that puts the second
+   * of those two on it, as `file:` did.
    */
   at: { design: notBuiltYet },
 })
@@ -1543,7 +1538,7 @@ export const backlogPlugin = definePlugin('backlog', {
 /**
  * **Runs the ticket's acceptance cases in a named environment** (0132, #1648).
  *
- * `verify: web` reads the cases at `verify.cases` for this ticket from the worktree, starts the
+ * `verify: web` reads the cases at `<ticket folder>/cases.md` for this ticket from the worktree, starts the
  * environment `verify.environments.web` declares, and has a model do each use case's steps. Green passes; red
  * is a refusal at `build` and buys a fix round whose brief quotes the failing step; **an environment that did
  * not work is not a refusal** — it goes to a person and buys no round (`environment`, 0108 §18).
@@ -1570,7 +1565,7 @@ export const verifyPlugin = definePlugin('verify', {
  * **Has an agent write the ticket's acceptance cases from its body, and commits them alone** (0132 §7, #1646).
  *
  * `acceptance: claude-code` at `design` hands the ticket's body, the recipe's `verify.example` and the seed
- * paths to the runtime, parses its answer as cases, and commits them at `verify.cases` before `implement`
+ * paths to the runtime, parses its answer as cases, and commits them at `<ticket folder>/cases.md` before `implement`
  * starts. **Cases a person already wrote are kept as they are** and no agent runs. It needs a `verify:` block:
  * without one there is no path to commit to.
  *
@@ -1589,7 +1584,7 @@ export const acceptancePlugin = definePlugin('acceptance', {
 export const PLUGINS = [
   runPlugin,
   agentPlugin,
-  filePlugin,
+  ticketPlugin,
   fileBriefPlugin,
   watchPlugin,
   humanPlugin,
@@ -1625,7 +1620,7 @@ export const PLUGINS = [
 export const StepAction = z.union([
   runPlugin.schema,
   agentPlugin.schema,
-  filePlugin.schema,
+  ticketPlugin.schema,
   fileBriefPlugin.schema,
   watchPlugin.schema,
   humanPlugin.schema,
@@ -1874,14 +1869,14 @@ const ONLY_CLAIM_TAKES =
  * log already and has nowhere to be kept.
  */
 const ONLY_DESIGN_KEEPS =
-  '`file:` keeps what a step *made*, and `design` is the one step that makes something large ' +
+  '`ticket:` keeps what a step *made*, and `design` is the one step that makes something large ' +
   '(0066 §3): the document goes to a path in the worktree and the path comes back as the locator, ' +
   'which is the fact `evidence` carries instead of the whole document. Every other step answers ' +
   'with a verdict — a sentence the log already holds — so there is nothing at one for a destination ' +
   'to keep. Written at `design` it is read — `createFileAction` in ' +
   '`packages/actions/src/file-action.ts` writes the file and commits it to the branch, which is the ' +
   'only way it outlives the worktree — and it is written **after** the action that drafts, because it keeps what an earlier ' +
-  'entry in the same list produced and a `file:` written first has nothing to keep. What it returns ' +
+  'entry in the same list produced and a `ticket:` written first has nothing to keep. What it returns ' +
   'is a string only this plugin reads (0066 §4): nothing in `packages/conductor` parses a locator, ' +
   'which is what lets a second destination join without the core learning about it'
 
@@ -1904,7 +1899,7 @@ const ONLY_DESIGN_KEEPS =
  * design to be about or has already been briefed with one.
  */
 const ONLY_IMPLEMENT_READS_IT_BACK =
-  '`file-brief:` reads the design back from wherever a `file:` kept it, and `implement` is the step ' +
+  '`file-brief:` reads the design back from wherever a `ticket:` kept it, and `implement` is the step ' +
   'a design is *for* (0058 §3): `design` writes the document and `implement` is the one step that ' +
   'works from it, so the read belongs beside the agent that is briefed with it and nowhere else — at ' +
   '`design` there is no locator yet, and at every later step the change has already been written. ' +
@@ -2195,7 +2190,7 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (kind === 'queue') return ONLY_CLAIM_TAKES
   if (kind === 'verify') return ONLY_BUILD_RUNS_THE_SCRIPT
   if (kind === 'acceptance') return ONLY_DESIGN_WRITES_THE_SCRIPT
-  if (kind === 'file') return ONLY_DESIGN_KEEPS
+  if (kind === 'ticket') return ONLY_DESIGN_KEEPS
   if (kind === 'file-brief') return ONLY_IMPLEMENT_READS_IT_BACK
   // Before the step branches and not after them, for `judge:`'s reason (`#270`):
   // what is wrong with a hold at `merge` is not what `merge` asks of an action but
@@ -2249,8 +2244,8 @@ function whyThatPair(step: Step, kind: ActionKind): string {
       '`design` produces a document before any code, or nothing, which is an answer (0058 §3), so the ' +
       'three plugins it carries are the one that can write one — `agent:`, which is the key `agentPlugin` ' +
       'declares there, and at this step it drafts rather than reviews — the one that keeps it, ' +
-      '`file:`, which writes it to a path and returns that path as the locator, and the one that writes ' +
-      "the ticket's acceptance cases, `acceptance:`, which commits it at `verify.cases`. No code has been written when " +
+      '`ticket:`, which writes it to a path and returns that path as the locator, and the one that writes ' +
+      "the ticket's acceptance cases, `acceptance:`, which commits it at `<ticket folder>/cases.md`. No code has been written when " +
       'this step runs, so a command has no diff to check and belongs at `build`, a cold read of one is ' +
       '`review`, and a glob has no file list to match. A hold is the one that reads as though it would ' +
       'work: a question about a change is a question about a change that exists, and `proposed:` is ' +
@@ -2475,7 +2470,7 @@ function actionsAt(step: Step) {
          * is that plugin's to know (0031 §1) and a list of them here would be a
          * list to keep true.
          */
-        if (kind === 'file' && i === 0) {
+        if (kind === 'ticket' && i === 0) {
           ctx.addIssue({
             code: 'custom',
             path: [i],
@@ -2483,7 +2478,7 @@ function actionsAt(step: Step) {
               step,
               kind,
               nameOf(action),
-              'it is the first action there, and a `file:` keeps what an earlier ' +
+              'it is the first action there, and a `ticket:` keeps what an earlier ' +
                 'action made rather than making anything itself — so written first it has nothing to ' +
                 'keep, and would pass having written no file and returned no locator. Write it after ' +
                 'the action that drafts the document',
@@ -3650,7 +3645,7 @@ export const Recipe = z
         if ('acceptance' in action && recipe.verify === undefined) {
           refuse(
             `steps.${step}'s "${action.name}" names \`acceptance: ${action.acceptance}\` — but the recipe has no ` +
-              '`verify:` block, so there is no `verify.cases` path to commit the cases to (0132 §7)',
+              '`verify:` block, so acceptance is off and there are no cases to commit (0132 §7)',
           )
         }
         if ('verify' in action) {

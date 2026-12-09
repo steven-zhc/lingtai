@@ -429,7 +429,7 @@ export type ActionResult =
  * a table somebody keeps current.
  *
  * **A plugin declared *to* read one is the other case, and it owns it** (0069
- * §4). `file-brief:` at `implement` reads what a `file:` kept, so a locator it
+ * §4). `file-brief:` at `implement` reads what a `ticket:` kept, so a locator it
  * does not understand is an entry in the recipe that would otherwise buy
  * nothing and say so nowhere — `createFileBriefAction` reports it as a
  * `did-not-finish` naming the destination it expected. That is still not this
@@ -469,7 +469,7 @@ export interface TheDesign {
    * **Where the document was kept, in the words of whatever kept it** — absent
    * where nothing kept it, which is every pass today.
    *
-   * A repository path from a `file:` plugin, a page URL from a `confluence:`
+   * A repository path from a `ticket:` plugin, a page URL from a `confluence:`
    * one, whatever the destination after that can read back. Not a union, not a
    * tagged shape, not a path type (0066 §4): the moment anything above the
    * plugin understands three kinds of locator, the fourth destination is a
@@ -739,7 +739,7 @@ export interface ActionContext {
    * `designOn` answers off the last `design` *visit*, which is the right answer
    * at `implement` and is nothing at `design` itself — where the step is still
    * producing one. So the pipeline replaces it as each entry returns a document,
-   * and that is what a destination plugin reads: a `file:` written after the
+   * and that is what a destination plugin reads: a `ticket:` written after the
    * drafter keeps what the drafter made. The value is the one `designFrom` will
    * end the step with, because both read the last entry that carried a document.
    *
@@ -781,7 +781,7 @@ export interface Action {
     | 'worktree'
     | 'queue'
     | 'merge'
-    | 'file'
+    | 'ticket'
     | 'file-brief'
     | 'verify'
     | 'acceptance'
@@ -1077,7 +1077,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
      * *made*. `runStep` fills `design` in from the last `design` **visit**
      * (`designOn`); within one visit the step is producing it, and an action that
      * could not see what the entry before it wrote would make the whole of 0066 §5
-     * unbuildable: `file:` would have no document to write.
+     * unbuildable: `ticket:` would have no document to write.
      *
      * **The same rule `designFrom` reads the results by** — the last entry that
      * carried a document wins, and the locator comes off that same entry (0069 §5)
@@ -1578,16 +1578,16 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
 
     /**
      * **The actions at `design` that only answer run at the same time** (#1702). A run of consecutive `agent:`,
-     * `acceptance:` and `file:` actions with at least two that are not `file:`: the design agent and the acceptance
+     * `acceptance:` and `ticket:` actions with at least two that are not `ticket:`: the design agent and the acceptance
      * agent do not see each other's work, so each ticket need not wait for two agent runs end to end. Only `design`
      * batches, and any other kind of action ends the run.
      */
-    const BATCHED: ReadonlySet<Action['kind']> = new Set(['agent', 'acceptance', 'file'])
+    const BATCHED: ReadonlySet<Action['kind']> = new Set(['agent', 'acceptance', 'ticket'])
     const batchEnd = (from: number): number => {
       if (step !== 'design') return from
       let end = from
       while (end < actions.length && BATCHED.has(actions[end]!.kind)) end++
-      return actions.slice(from, end).filter((a) => a.kind !== 'file').length >= 2 ? end : from
+      return actions.slice(from, end).filter((a) => a.kind !== 'ticket').length >= 2 ? end : from
     }
 
     type BatchStop =
@@ -1599,7 +1599,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
      * Runs `actions[from..end)` together. Null when every member passed, with `results` and `context` carried on in
      * declaration order; otherwise the pipeline's answer, the first non-passing result deciding it.
      *
-     * - `file:` waits for every member declared before it, and is handed the design they made, folded in declaration
+     * - `ticket:` waits for every member declared before it, and is handed the design they made, folded in declaration
      *   order and never in finishing order.
      * - A member commits (`inTurn`) only once every member declared before it has passed, so the commits land in
      *   declaration order. An action that did not pass never completes its wait, so none behind it commits.
@@ -1634,7 +1634,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
               return
             }
             let ctx = slot.handed
-            if (slot.action.kind === 'file') {
+            if (slot.action.kind === 'ticket') {
               yield* waitBefore(i)
               for (let j = 0; j < i; j++) {
                 const earlier = took[j]

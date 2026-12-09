@@ -294,6 +294,7 @@ export function resolveSource(
     ...retiredTier(applied.recipe),
     ...retiredLimits(applied.recipe),
     ...retiredVerifyCases(applied.recipe),
+    ...retiredFileAction(applied.recipe),
     ...retiredEnvironmentSeed(applied.recipe),
   ]
   if (retired.length > 0) throw new RecipeInvalidError(ref, retired, where)
@@ -618,12 +619,44 @@ export function retiredTier(raw: unknown): string[] {
   ]
 }
 
-/** `verify.scripts` is `verify.cases` (0132 §1), refused by name before the parse. */
+/**
+ * `verify.cases` and its old name `verify.scripts` are gone (#1722, 0132 §1): the cases are `<ticket folder>/cases.md`,
+ * and the folder is the `ticket:` action's at `design`. Refused by name before the parse, pointing at it.
+ */
 export function retiredVerifyCases(raw: unknown): string[] {
   if (typeof raw !== 'object' || raw === null) return []
   const verify = (raw as Record<string, unknown>)['verify']
-  if (typeof verify !== 'object' || verify === null || !('scripts' in verify)) return []
-  return ["verify.scripts: write `verify.cases`; the file is the ticket's cases (0132 §1)"]
+  if (typeof verify !== 'object' || verify === null) return []
+  return ['cases', 'scripts']
+    .filter((key) => key in verify)
+    .map(
+      (key) =>
+        `verify.${key}: the cases are \`cases.md\` in the ticket's folder, which a \`ticket:\` action at \`design\` names ` +
+        `(\`ticket: tickets/{{issue}}\`, and that is the default where none is written) — remove \`verify.${key}\` (0132 §1)`,
+    )
+}
+
+/**
+ * `file:` at `design` is `ticket:` (#1722): the design note is kept at `<folder>/design.md` and the folder also holds the
+ * cases. Refused by name before the parse, at whichever step it is written, saying what to write and the default.
+ */
+export function retiredFileAction(raw: unknown): string[] {
+  if (typeof raw !== 'object' || raw === null) return []
+  const steps = (raw as Record<string, unknown>)['steps']
+  if (typeof steps !== 'object' || steps === null) return []
+  const found: string[] = []
+  for (const [step, actions] of Object.entries(steps)) {
+    if (!Array.isArray(actions)) continue
+    actions.forEach((action, i) => {
+      if (typeof action !== 'object' || action === null || !('file' in action)) return
+      found.push(
+        `steps.${step}[${i}].file: \`file:\` is retired — write \`ticket: tickets/{{issue}}\` (or \`ticket:\` with no value, ` +
+          'which is that default) after the action that drafts: the design note is kept at `<folder>/design.md` and the ' +
+          "ticket's acceptance cases at `<folder>/cases.md`, in the one folder (0132 §1)",
+      )
+    })
+  }
+  return found
 }
 
 /** `verify.environments.<name>.seed` is a directory under `verify.seeds` (0132 §12), refused by name before the parse. */
