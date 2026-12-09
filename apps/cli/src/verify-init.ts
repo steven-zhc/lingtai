@@ -34,7 +34,8 @@ import { parse as parseYaml, stringify } from 'yaml'
 import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { chooseProject, registeredProjects } from './pr.ts'
 import { PromptRefused, askConfirm, interactivity } from './prompt.ts'
-import { type SeedParts, realSeedParts, verifySeed } from './verify-seed.ts'
+import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
+import { type SeedParts, liveWorld as seedLiveWorld, realSeedParts, verifySeed } from './verify-seed.ts'
 import { type Spend, spendLine } from './verify.ts'
 import { WRITE_SEED_SKILL } from './write-seed-skill.ts'
 
@@ -47,9 +48,11 @@ export interface VerifyInitOptions {
 export interface InitWorld {
   log: (line: string) => void
   err: (line: string) => void
+  /** How lines are set apart (#1726); absent is plain text. */
+  print?: VerifyPrint
 }
 
-const liveWorld: InitWorld = { log: (l) => console.log(l), err: (l) => console.error(l) }
+const liveWorld: InitWorld = { log: (l) => console.log(l), err: (l) => console.error(l), print: livePrint() }
 
 /** The most drafts tried: each is one agent turn and one start. */
 export const MAX_TRIES = 3
@@ -412,7 +415,10 @@ export function verifyInit(
         if (result._tag === 'Failure') {
           const f = result.failure as EnvironmentFailed
           last = { step: f.step, tail: `${f.message}${f.tail === '' ? '' : `\n${f.tail}`}` }
-          world.err(`try ${attempt}: ${f.step} failed — ${last.tail}`)
+          const pe = printOf(world).err
+          world.err(
+            `try ${attempt}: ${f.step} ${pe.fail('failed')} — ${f.message}${f.tail === '' ? '' : `\n${pe.gutter(f.tail)}`}`,
+          )
           continue
         }
         tried = { draft, lines: result.success }
@@ -696,7 +702,7 @@ export const realInitParts: InitParts = {
             hold: false,
             root: facts.root,
           },
-          { log: (l) => console.log(l), err: (l) => console.error(l) },
+          seedLiveWorld,
           { ...realSeedParts, recipe, tally, abort: own },
         )
       }),
