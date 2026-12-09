@@ -722,6 +722,11 @@ export const SpentFor = z.discriminatedUnion('_tag', [
   z.object({ _tag: z.literal('Triage'), waitId: WaitId }),
   z.object({ _tag: z.literal('Discussion') }),
   /**
+   * The small model call that writes a landing's `TICKET.md` summary (#1724). Its own tag: it runs at `merge`, where
+   * an `Action`'s key is not unique, since a conflict round and each landing try make another call. Billed as work.
+   */
+  z.object({ _tag: z.literal('TicketFile') }),
+  /**
    * An agent run on a PR's own stream (0130 §6, 0131 §2): the conflict agent (`resolve`) and the reviewer of its
    * resolution (`review`), one per round (#1313) — and the `pr:` agent's summary (#1318), at submit or at a pr-fix's
    * landing. **One member, so every reader of the tag already knows it.**
@@ -1290,9 +1295,10 @@ export const StepsResolved = z.object({
    */
   recipe: z.record(z.string(), z.unknown()).optional(),
   /**
-   * Where the ticket's cases file was for this run, placeholder unexpanded, **written since `verify.cases`** and
-   * only where the recipe has a `verify:` block (0132 §7). Absent on an event written before: its recorded block
-   * never named a path it did not set, so the path it ran under was the old default, `e2e/tickets/{{issue}}.md`.
+   * **Retired, and written no more** (#1722): the path a run's cases were at before the ticket folder, written
+   * by the events of the `verify.cases` days. Nothing reads it, and its absence says nothing about where cases
+   * were: a run's cases are `<folder>/cases.md`, the folder named by `ticket:` at `design` in the recipe the
+   * attempt recorded (`AcceptanceModeDecided`, then `StepsResolved`), `tickets/{{issue}}` where it names none.
    */
   casesPath: z.string().optional(),
 })
@@ -2213,6 +2219,14 @@ export const AcceptanceModeDecided = z.object({
   write: z.enum(['added', 'failed', 'unrecorded']).nullable(),
   /** What went wrong: the read that failed, the write GitHub refused, or the append that did not land. */
   error: z.string().optional(),
+  /**
+   * **The attempt's own acceptance configuration, recorded before `design` uses it** (#1722): the cases file,
+   * `<ticket folder>/cases.md` with `{{issue}}` unexpanded, and the seeds directory, from the recipe this pass
+   * resolved. `StepsResolved` is appended when `implement` starts, after `design` has written the cases, so an
+   * attempt that stopped in between has no other record. Absent on an event written before, and where the recipe
+   * had no `verify:` block.
+   */
+  verify: z.object({ cases: z.string(), seeds: z.string() }).optional(),
 })
 
 /**

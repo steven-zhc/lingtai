@@ -41,10 +41,10 @@ epic 的子票除 #1642（`check: style`）以外都已落地，包括这次改�
 | `check: style`：比较元素的计算样式 | ❌ #1642 还 hold 着。**现在用例里写了会被跳过**（见 `doc/cli.md` 的 `verify run`） | — |
 | recipe 里的 `verify:` 配置块和本地环境 | ✅ #1644 | `packages/recipe/src/verify-block.ts`；只支持 `runs-on: local`、`run: ai` |
 | 端口和占位符：`ports`、`{run:dir}`、`{port:<name>}` | ✅ #1695；旧写法（花括号里只写 `tmp`，或者只写 `port` 不带名字）已经不认，会报错并说该写什么 | `packages/verify/src/placeholders.ts`、`environment.ts:329-335` |
-| 用例之间的 `reset` 和每个环境实例的 `clean` | ✅ #1696（`doc/design/1696.md`） | `packages/verify/src/environment.ts:36-41`、`:531-541` |
+| 用例之间的 `reset` 和每个环境实例的 `clean` | ✅ #1696（`tickets/1696/design.md`） | `packages/verify/src/environment.ts:36-41`、`:531-541` |
 | seed：`verify.seeds` 下每个目录一个 `SEED.md` | ✅ #1697；Lingtai 自己有两个：`project`、`pr-history` | `packages/verify/src/seeds.ts`、`e2e/seeds/` |
 | seed 执行器（模型 + 沙箱里的 shell）和"有没有造成" | ✅ #1698、#1699 | `packages/verify/src/seed-loop.ts`、`apps/cli/src/seed-shell.ts` |
-| Lingtai 自己的 `e2e/` | ✅ #1645 | `e2e/example.md`、`e2e/cases/1547.md`、`e2e/env/`（`init.ts`、`reset.ts`）、`e2e/seeds/` |
+| Lingtai 自己的 `e2e/` | ✅ #1645 | `e2e/example.md`、`tickets/1547/cases.md`、`e2e/env/`（`init.ts`、`reset.ts`）、`e2e/seeds/` |
 | `design` 阶段的 `acceptance:`，与别的 agent 并行 | ✅ #1646、#1702；brief 票可以不写用例，回一句理由（#1676）；没有合适的 seed 回 `missing-seed`（#1700） | `packages/actions/src/acceptance-action.ts` |
 | `implement` 不准改用例，也不准改 seed | ✅ #1647；seed 目录同样受保护（0132 §7） | — |
 | `build` 阶段的 `verify:` | ✅ #1648 | `packages/actions/src/verify-action.ts` |
@@ -177,7 +177,7 @@ verify:
 - `pnpm e2e:init` 只会在 `{run:dir}` 里建一个新的 home，**它拒绝写 `~/.lingtai`**（`e2e/env/init.ts`）；`pnpm e2e:reset` 同样要求 `LINGTAI_HOME` 已设置，把那份 SQLite 里的行删光、文件留着，所以正在读它的看板不用重起（`e2e/env/reset.ts:1-12`）。
 - 旧的目录占位符（花括号里只写 `tmp`）和不带名字的 `port` 会被拒绝，错误里写着该换成什么（`packages/verify/src/placeholders.ts:40-55`）。
 
-**`verify run` 不跑 seed：** 它没有接上 seed 的执行器（`apps/cli/src/verify.ts:434-460` 没有传 seed 端口，`doc/cli.md` 的 `verify run` 一节也这样写）。所以带 `given:` 的用例文件，比如 `e2e/cases/1547.md`（每个用例都以 `given: pr-history …` 开头），用 `verify run` 跑会让每个用例都是 `broken`（`no seed declared`），浏览器步骤全部跳过（`packages/verify/src/run.ts:339`）。带 `given:` 的用例只在流水线的 `build` 里跑（第四节），那里 seed 才会执行。
+**`verify run` 不跑 seed：** 它没有接上 seed 的执行器（`apps/cli/src/verify.ts:434-460` 没有传 seed 端口，`doc/cli.md` 的 `verify run` 一节也这样写）。所以带 `given:` 的用例文件，比如 `tickets/1547/cases.md`（每个用例都以 `given: pr-history …` 开头），用 `verify run` 跑会让每个用例都是 `broken`（`no seed declared`），浏览器步骤全部跳过（`packages/verify/src/run.ts:339`）。带 `given:` 的用例只在流水线的 `build` 里跑（第四节），那里 seed 才会执行。
 
 用 `verify run --env web` 手动跑的，是**不带 `given:`** 的用例文件，数据靠页面上点出来：
 
@@ -186,7 +186,7 @@ pnpm -s lingtai verify run <没有 given 的用例文件> --env web --out /tmp/v
 npx allure serve /tmp/verify-web/allure-results
 ```
 
-想看 `e2e/cases/1547.md` 要的那个状态，用 `verify seed`（2.5）：它起环境、跑 seed、把应用留在那个状态，你自己打开 `/p/demo/pr` 看。
+想看 `tickets/1547/cases.md` 要的那个状态，用 `verify seed`（2.5）：它起环境、跑 seed、把应用留在那个状态，你自己打开 `/p/demo/pr` 看。
 
 **不要在你平时跑看板的那个仓库里跑 `--env web`**：Next 16 不允许同一个目录同时跑两个 `next dev`，环境会起不来（`⨯ Another next dev server is already running`），算环境故障。要另开一个 worktree 再跑：
 
@@ -294,7 +294,7 @@ without merging.
 …
 ````
 
-agent 在 `design` 阶段根据这两段，写出来的就是 `e2e/cases/1547.md` 那样的用例：第一条是 `given: pr-history —— project "demo", PR 1 merged and PR 2 closed without merging`。破折号可有可无，`——`、`—`、`--` 开头的一个会被当作标点去掉（`packages/verify/src/cases.ts:102-109`）。
+agent 在 `design` 阶段根据这两段，写出来的就是 `tickets/1547/cases.md` 那样的用例：第一条是 `given: pr-history —— project "demo", PR 1 merged and PR 2 closed without merging`。破折号可有可无，`——`、`—`、`--` 开头的一个会被当作标点去掉（`packages/verify/src/cases.ts:102-109`）。
 
 ### 例 B：后台改动但看板上能看到结果 → spec，前提是有对应的 seed
 

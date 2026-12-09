@@ -120,6 +120,8 @@ export interface AgentHostPort {
     home?: string
     /** The run is sandboxed: the file turns Claude Code's own sandbox off (#1150). */
     sandboxed?: boolean
+    /** Tools the file denies by name; a whole-tool deny holds under `bypassPermissions` (#1724). */
+    denyTools?: readonly string[]
   }): Effect.Effect<string, AgentHostFailed>
   /**
    * The run's log file, open for writing

@@ -9,6 +9,7 @@
  *     prompts/        the ticket template read before a pass
  *     apps/cli/assets/skills/write-seed/  the skill `verify seed new` briefs its agent with (#1705)
  *     packages/hook/  the native hook required before a pass
+ *     node_modules/playwright-core/  what `lingtai verify` loads, at the version packages/verify pins (#1719)
  *     vendor/         srt's apply-seccomp (Linux) and proxy-agent jar, pinned by hash (#1154)
  *
  * 0010 still governs development — the source runs unbuilt, and nothing here
@@ -22,6 +23,7 @@ import { dirname, join, resolve } from 'node:path'
 import { build as esbuild } from 'esbuild'
 
 import { WRITE_SEED_SKILL } from '../../cli/src/write-seed-skill.ts'
+import { copyPlaywrightCore, readPlaywrightCore } from './playwright-core.ts'
 import { readVendor } from './vendor.ts'
 
 /** `apps/release/src` → the repository root. */
@@ -36,10 +38,12 @@ export interface BuildOptions {
 export async function buildRelease({ out, root = ROOT }: BuildOptions): Promise<{ notes: string[] }> {
   // Checked before `out` is emptied, so a refusal leaves no half-built dist/.
   const vendor = readVendor(root, process.platform, process.arch)
+  const playwrightCore = readPlaywrightCore(root)
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
   buildBoard(root, out)
   await bundleCli(root, out)
+  copyPlaywrightCore(playwrightCore, out)
   buildAttemptAssets(root, out)
   writePackage(root, out)
   for (const file of vendor.files) {
@@ -185,9 +189,8 @@ async function bundleCli(root: string, out: string): Promise<void> {
     entryPoints: [join(root, 'apps', 'cli', 'src', 'entry.ts')],
     outfile: join(out, 'lingtai.cjs'),
     bundle: true,
-    // `lingtai verify` imports Playwright lazily; esbuild would still bundle a string-literal `import()`,
-    // and Playwright cannot be bundled (it finds its browser and driver by path). A build without it
-    // says so and refuses (exit 2).
+    // Playwright cannot be bundled (it finds its browser and driver by path). The release ships
+    // `playwright-core` in `node_modules/` beside the CLI, and `packages/verify` loads it with a `createRequire`.
     external: ['playwright', 'playwright-core'],
     platform: 'node',
     format: 'cjs',

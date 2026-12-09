@@ -898,6 +898,9 @@ export function fakePorts(
             }
             if (args[0] === 'merge-base') return Effect.succeed('e'.repeat(40))
           }
+          // A merge-base the fake can read: the landing's TICKET.md refuses to list files from a base it could not
+          // read (#1724), so an unanswered one would refuse every landing these tests make.
+          if (args[0] === 'merge-base' && args[1] !== '--is-ancestor') return Effect.succeed('e'.repeat(40))
           // `rev-parse HEAD` decides the sha every verdict is bound to; `numstat`
           // is what the diff summary is counted from. See `FakeTree` for why this
           // is a variable rather than the constant it was.

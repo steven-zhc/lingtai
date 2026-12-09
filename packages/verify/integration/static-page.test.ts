@@ -5,7 +5,6 @@
  *
  * Run only this file: `pnpm exec vitest run --project integration packages/verify/integration/`.
  */
-import { existsSync } from 'node:fs'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,10 +14,10 @@ import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { type Model, exitCodeOf, fsResultWriter, parseCases, prepareResultsDir, runCases } from '../src/index.ts'
-import { launchBrowser } from '../src/playwright.ts'
+import { launchBrowser, loadPlaywright, chromiumInstalled as isInstalled } from '../src/playwright.ts'
 
-const pw = await import('playwright')
-const chromiumInstalled = existsSync(pw.chromium.executablePath())
+// Through the one door, so PLAYWRIGHT_BROWSERS_PATH is set before Playwright's registry is fixed (#1720).
+const chromiumInstalled = await Effect.runPromise(loadPlaywright.pipe(Effect.flatMap(isInstalled)))
 
 const CASES = `# a static page
 ## UC1: the page, then the next one

@@ -3,7 +3,7 @@ import { type AcceptanceNotPassed, evidenceOfRed } from '@lingtai/domain'
  * The `verify:` action: **the ticket's acceptance cases, run in a named environment, as a verdict at `build`**
  * (0132, #1648).
  *
- * It reads the cases the ticket's own agent wrote (`thePathForThisTicket(verify.scripts, issue)`, in the
+ * It reads the cases the ticket's own agent wrote (`thePathForThisTicket(<ticket folder>/cases.md, issue)`, in the
  * worktree), parses it, and asks a port to run it in the environment the recipe declares. What comes back is the
  * use cases, read off the results the run left; this file turns them into a verdict.
  *
@@ -83,6 +83,8 @@ export interface VerifyRunSpec {
    * ends is lost to a daemon that is killed in a later call.
    */
   readonly spent: (at: { useCase: string; line: number }, spent: ActionSpent) => Effect.Effect<void>
+  /** One line for the action's run log, said as it happens (a Chromium download, #1720). Absent where nothing logs. */
+  readonly note?: (line: string) => void
   readonly signal?: AbortSignal
 }
 
@@ -141,13 +143,12 @@ export interface VerifyActionDeps {
    * and the ticket is `brief`. Absent, or `null`: no reason is recorded.
    */
   declinedReason?: () => Promise<string | null>
-  /** The recipe's `verify.cases`, with the placeholder unexpanded (`verifyOf(recipe).cases`). */
-  cases: string
   /**
-   * The path the attempt's own recorded `verify` block names, placeholder unexpanded (0132 §7: a recipe edited
-   * mid-attempt does not move it). Absent: `cases`. `null`: it cannot be told, and nothing is verified.
+   * The cases path of the ticket folder the attempt's own recorded recipe names, placeholder unexpanded (0132 §7:
+   * a recipe edited mid-attempt does not move it; #1722: `<folder>/cases.md`). `null`: it cannot be told, and
+   * nothing is verified.
    */
-  attemptCases?: () => Promise<string | null>
+  attemptCases: () => Promise<string | null>
   /** The ticket's reference, for the placeholder. */
   issue: string
   /** Answers a red then green. Absent: nothing can say it is not this diff's, so it is red (0108 §17). */
@@ -159,8 +160,7 @@ export interface VerifyPortDeps {
   run(spec: VerifyRunSpec): Effect.Effect<VerifyRunAnswer>
   brief: boolean | null
   declinedReason?: () => Effect.Effect<string | null>
-  cases: string
-  attemptCases?: () => Effect.Effect<string | null>
+  attemptCases: () => Effect.Effect<string | null>
   issue: string
   flaky?: (ask: VerifyFlakyAsk) => Effect.Effect<VerifyFlakyAnswer>
 }
@@ -172,8 +172,7 @@ export const verifyPortDepsFrom = (deps: VerifyActionDeps): VerifyPortDeps => ({
     return deps.brief
   },
   ...(deps.declinedReason === undefined ? {} : { declinedReason: () => liftPromise(() => deps.declinedReason!()) }),
-  cases: deps.cases,
-  ...(deps.attemptCases === undefined ? {} : { attemptCases: () => liftPromise(() => deps.attemptCases!()) }),
+  attemptCases: () => liftPromise(() => deps.attemptCases()),
   issue: deps.issue,
   ...(deps.flaky === undefined ? {} : { flaky: (ask: VerifyFlakyAsk) => liftPromise(() => deps.flaky!(ask)) }),
 })
@@ -216,15 +215,15 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
       const withLost = (r: ActionResult): ActionResult =>
         lostLooks.length === 0 ? r : { ...r, evidence: [r.evidence, ...lostLooks].join('\n') }
       const body = Effect.gen(function* () {
-        const named = deps.attemptCases === undefined ? deps.cases : yield* deps.attemptCases()
+        const named = yield* deps.attemptCases()
         if (named === null) {
           return environmentFailure(
-            "the attempt's own record of `verify.cases` could not be read, so which cases file belongs to it is not known",
+            "the attempt's own record of its ticket folder could not be read, so which cases file belongs to it is not known",
           )
         }
         const placed = thePathForThisTicket(named, deps.issue)
         if ('escapes' in placed) {
-          return environmentFailure(`verify.cases does not name a path inside the worktree: ${placed.escapes}`)
+          return environmentFailure(`the ticket folder does not name a path inside the worktree: ${placed.escapes}`)
         }
         const path = placed.path
 
@@ -290,6 +289,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             attempt,
             round: context.round ?? 0,
             spent,
+            ...(context.log === undefined ? {} : { note: (line: string) => context.log?.note('verify', line) }),
             ...(context.signal === undefined ? {} : { signal: context.signal }),
           })
 

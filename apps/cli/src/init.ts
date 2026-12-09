@@ -95,7 +95,7 @@ import { existsSync, readdirSync } from 'node:fs'
  * `loadAllProjects()`) and appends `ProjectConfigured` (`world.registerLocal()`
  * → `addLocal`), so `@lingtai/conductor/onboard` and `@lingtai/conductor/projects`
  * are imported statically at the top of this file, same as `first-project.ts`'s
- * own live seam — not lazily, the way `doc/design/394.md` asked for. That is
+ * own live seam — not lazily, the way `tickets/394/design.md` asked for. That is
  * safe only because `@lingtai/event-store`'s own client is itself built lazily
  * inside its barrel (#179): importing the module does not yet need a database.
  * **If that ever stops being true** — an eager read added to `onboard.ts` or

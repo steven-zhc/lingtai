@@ -79,7 +79,7 @@ steps:
         If the shape contradicts an accepted ADR, name it and say the answer is a
         superseding file rather than an edit. The decisions are append-only.
     - name: keep the note
-      file: doc/design/{{issue}}.md
+      ticket: tickets/{{issue}}
 
   # The implementing agent, on the cheaper model; the review agent below is Codex,
   # so the review is a second opinion. `prompt: ""` adds nothing to the brief.

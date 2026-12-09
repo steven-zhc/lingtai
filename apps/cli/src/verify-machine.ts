@@ -246,15 +246,21 @@ export const makeVerifyMachine =
         }
 
         let died: EnvironmentFailed | null = null
-        const browser = yield* parts.launchBrowser()
-        const root = request.worktree
         const envLog: string[] = []
+        // Registered before the launch: a download that fails, or a launch that does, still leaves what was said.
         yield* Effect.addFinalizer(() =>
           Effect.tryPromise({
             try: () => writeFile(join(dir, 'environment.log'), `${envLog.join('\n')}\n`),
             catch: (e) => e,
           }).pipe(Effect.ignore),
         )
+        // A download of Chromium happens here, inside the action's timeout; its lines go to the action's run log as
+        // they are said, and to environment.log.
+        const browser = yield* parts.launchBrowser(undefined, (line) => {
+          envLog.push(line)
+          request.note?.(line)
+        })
+        const root = request.worktree
 
         // The environment's process groups are written down where a restart reads them, before anything else can
         // happen to this process: `SIGKILL` runs no finalizer, and the claim names the worker and never a group.

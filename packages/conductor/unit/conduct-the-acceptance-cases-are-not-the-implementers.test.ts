@@ -1,6 +1,6 @@
 /**
  * **Commits that change the ticket's acceptance cases make the outcome `AgentFailed`** (0108 §21, #1647), in the
- * first run and in a fix round. The path is the attempt's own recipe's `verify.cases`, expanded for the ticket.
+ * first run and in a fix round. The path is `<folder>/cases.md` of the attempt's own recipe's `ticket:`, expanded for the ticket.
  */
 import type { Runtime } from '@lingtai/agent'
 import { stepOutcomesOf } from '@lingtai/domain'
@@ -22,8 +22,8 @@ import {
   type FakeTree,
 } from '../test/one-attempt.ts'
 
-const CASES = 'e2e/cases/7.md'
-const WITH_BLOCK = (recipe: string) => recipe.replace('steps:', 'verify: { cases: "e2e/cases/{{issue}}.md" }\nsteps:')
+const CASES = 'tickets/7/cases.md'
+const WITH_BLOCK = (recipe: string) => recipe.replace('steps:', 'verify: {}\nsteps:')
 
 const firstImplement = async (recipe: string, changed: FakeTree['changed'], using: Runtime = runtime) => {
   const store = memoryStore()

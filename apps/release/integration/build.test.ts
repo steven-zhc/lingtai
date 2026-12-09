@@ -85,6 +85,7 @@ describe('pnpm build', () => {
       'apps',
       'board',
       'lingtai.cjs',
+      'node_modules',
       'package.json',
       'packages',
       'prompts',
@@ -210,7 +211,9 @@ describe(`install.sh over the binary${seaIncapable ? ` (skipped: ${seaSkipReason
         tar(
           join(dir, `lingtai-${platform}.tar.gz`),
           lingtaiDir,
-          ...(existsSync(join(lingtaiDir, 'packages')) ? ['lingtai', 'packages', 'prompts'] : ['lingtai']),
+          ...(existsSync(join(lingtaiDir, 'packages'))
+            ? ['lingtai', 'node_modules', 'packages', 'prompts']
+            : ['lingtai']),
         )
         tar(join(dir, 'board.tar.gz'), first, 'board')
         const sum = (name: string) =>
@@ -249,6 +252,26 @@ describe(`install.sh over the binary${seaIncapable ? ` (skipped: ${seaSkipReason
       )
       expect(existsSync(join(user, '.lingtai', 'versions', version, 'prompts', 'ticket.md'))).toBe(true)
       expect(existsSync(join(user, '.lingtai', 'versions', version, 'board', 'prompts', 'ticket.md'))).toBe(true)
+      // From the installed directory, with no node_modules above it, loading Playwright works (#1719).
+      // `verify run` loads Playwright and then checks for Chromium, and says so on stderr either way. Chromium is
+      // pointed at an empty directory, so a loaded Playwright is what ends in the Chromium refusal, and a missing
+      // one ends in the Playwright refusal. `doctor` cannot say: a fresh HOME skips its chromium row.
+      const cases = join(work, 'cases.md')
+      writeFileSync(cases, '# a page\n## UC1: the page\n- do: open /\n- check: the heading = "x"\n')
+      const empty = join(work, 'no-browsers')
+      mkdirSync(empty, { recursive: true })
+      const verify = spawnSync(shim, ['verify', 'run', cases, '--base', 'http://127.0.0.1:9'], {
+        env: { ...env, PLAYWRIGHT_BROWSERS_PATH: empty, PLAYWRIGHT_DOWNLOAD_HOST: 'http://127.0.0.1:9' },
+        cwd: work,
+        encoding: 'utf8',
+      })
+      const said = `${verify.stdout}${verify.stderr}`
+      expect(said).not.toContain('needs Playwright')
+      // Chromium is missing, so verify tries the download (refused at once by the dead host) and names the command.
+      // Playwright's download child is the binary itself in a SEA: had it started Lingtai's CLI, the output would be
+      // the unknown-command refusal instead (#1720).
+      expect(said, said).toContain('lingtai verify install')
+      expect(said, said).not.toContain('unknown command')
       install(newer)
       expect(says()).toContain(`lingtai ${newer} `)
 

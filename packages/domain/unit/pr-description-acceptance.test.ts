@@ -26,7 +26,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
             {
               environment: 'web',
               why: 'red',
-              casesPath: 'e2e/cases/5.md',
+              casesPath: 'tickets/5/cases.md',
               reason: null,
               useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot: '/runs/x/shot.png' }],
             },
@@ -53,7 +53,9 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
             ticket: '5',
             title: 'Five',
             open: true,
-            acceptance: [{ environment: 'web', why: 'no-cases', casesPath: 'e2e/cases/5.md', reason, useCases: [] }],
+            acceptance: [
+              { environment: 'web', why: 'no-cases', casesPath: 'tickets/5/cases.md', reason, useCases: [] },
+            ],
           },
         ]),
       ).body
@@ -127,7 +129,7 @@ describe('a PR body links screenshots through the board (#1676)', () => {
             {
               environment: 'web',
               why: 'red',
-              casesPath: 'e2e/cases/5.md',
+              casesPath: 'tickets/5/cases.md',
               reason: null,
               useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot }],
             },

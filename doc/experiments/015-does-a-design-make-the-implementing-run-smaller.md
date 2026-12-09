@@ -59,10 +59,10 @@ says nothing.
         If the shape contradicts an accepted ADR, name it and say the answer is a
         superseding file rather than an edit. The decisions are append-only.
     - name: keep the note
-      file: doc/design/this-change.md
+      ticket: tickets/{{issue}}
 ```
 
-Two entries, and the order is the contract: `file:` keeps what an earlier entry
+Two entries, and the order is the contract: `ticket:` (`file:` when this was written) keeps what an earlier entry
 at the same step made, so one written first is refused when the recipe resolves
 (`plugin.test.ts`'s *refuses a `file:` written first, because it would keep
 nothing*).
@@ -341,7 +341,7 @@ file will not guess at.
 - [0069](../decisions-archive/0069-both-the-document-and-the-locator-cross-the-step-boundary.md)
   §2 — both the document and the locator cross to `implement`, which is why §1's
   block needs nothing at that step.
-- [plugins/file.md](../plugins/file.md) — the key, its one field, and why the note
+- [plugins/ticket.md](../plugins/ticket.md) — the key, its one field, and why the note
   is committed.
 - [012](012-where-the-turns-go.md) — the turns this is measured against: ~$0.10 a
   turn, half of everything in the fix loop, `review` feeding all of it. §2's rate

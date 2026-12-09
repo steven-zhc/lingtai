@@ -39,6 +39,7 @@ import { seedRecipe } from '@lingtai/project/test/seed-recipe'
 import { landingChanges, type RecipeFiles, resolveSource } from '@lingtai/recipe'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
 
 import { ceilingOf, routedVisit } from '../src/proposed-route.ts'
 import {
@@ -1539,7 +1540,8 @@ describe('the conductor runs a whole pass, with no world to run in', () => {
     const flaky: Runtime = {
       ...runtime,
       run: (request) => {
-        if (['review', 'fix', 'design'].some((k) => request.runId.includes(`:${k}:`))) return runtime.run(request)
+        if (['review', 'fix', 'design', 'ticket-file'].some((k) => request.runId.includes(`:${k}:`)))
+          return runtime.run(request)
         ids.push(request.runId)
         prompts.push(request.prompt)
         if (crashes-- > 0) {
@@ -2689,5 +2691,150 @@ runtime:
     // The round after the overruled dispute started at H2 and left it there: not `Implemented`.
     expect(implementEnds[1]!.actions[0]!.result).toMatchObject({ outcome: { _tag: 'AgentFailed' } })
     expect(run.filter((e) => e.type === 'StepRedone').length).toBeGreaterThan(0)
+  })
+})
+
+describe("a landing's TICKET.md (#1724)", () => {
+  /** A pass that lands, its model call answered by `answer`, and what `integrate` was handed. */
+  const landing = async (
+    answer: (request: { runId: string }) => Record<string, unknown>,
+    refuse?: (events: readonly ToAppend[]) => boolean,
+  ) => {
+    const store = memoryStore()
+    const did: string[] = []
+    const refusing: typeof store = {
+      ...store,
+      append: async (streamId: string, expected: number, events: readonly ToAppend[]) => {
+        if (refuse?.(events)) throw new Error('terminating connection due to administrator command')
+        return store.append(streamId, expected, events) as Promise<Envelope[]>
+      },
+    }
+    const calls: Array<{ noTools?: boolean }> = []
+    const asked: Runtime = {
+      ...runtime,
+      run: (request) =>
+        request.runId.includes(':ticket-file:')
+          ? (calls.push(request),
+            Effect.succeed({
+              exitCode: 0,
+              turns: 1,
+              durationMs: 10,
+              costUsd: 0.01,
+              failure: null,
+              text: null,
+              sessionId: 'sess-ticket-file',
+              ...answer(request),
+            } as never))
+          : runtime.run(request),
+    }
+    const ports = fakePorts(did, refusing, true)
+    let handed: { headSha: string; ticketFile?: { path: string; content: string } } | undefined
+    ports.repo.integrate = (o) =>
+      Effect.sync(() => {
+        did.push('integrate')
+        handed = o as never
+        return { ok: true, mergeCommit: 'c'.repeat(40) } as never
+      })
+    const settingsAsked: Array<{ label: string; denyTools?: readonly string[] }> = []
+    const innerSettings = ports.agent.unhookedSettings
+    ports.agent.unhookedSettings = (o) => {
+      settingsAsked.push(o)
+      return innerSettings(o)
+    }
+    const git: string[][] = []
+    const inner = ports.repo.git
+    ports.repo.git = (args, o) => {
+      git.push(args)
+      return inner(args, o)
+    }
+    const result = await once(
+      {
+        project,
+        client: fakeGitHub([]),
+        runtime: asked,
+        issue: 7,
+        hookBinary: '/tmp/fake/lingtai-hook',
+        prompt: 'fix {{issue}}',
+        merge: true,
+        home: '/tmp/fake-home',
+        store: refusing,
+      },
+      ports,
+    )
+    return { result, did, handed: () => handed, git, store, settingsAsked, calls }
+  }
+  const frontOf = (content: string) => parse(content.split('---\n')[1] ?? '') as Record<string, unknown>
+
+  it('is handed to the lane with every mechanical field, and nothing is committed to the attempt branch', async () => {
+    const { result, handed, git } = await landing(() => ({ structured: { summary: 'It lands.', domain: ['Ticket'] } }))
+    expect(result.ok).toBe(true)
+    const file = handed()!.ticketFile!
+    expect(file.path).toBe('tickets/7/TICKET.md')
+    const front = frontOf(file.content)
+    expect(Object.keys(front)).toEqual(
+      expect.arrayContaining([
+        'ticket',
+        'title',
+        'kind',
+        'mode',
+        'attempts',
+        'spend',
+        'files',
+        'landed',
+        'domain',
+        'summary',
+      ]),
+    )
+    expect(front).toMatchObject({ ticket: 7, mode: 'spec', attempts: 1, domain: ['Ticket'], summary: 'It lands.' })
+    expect(front['spend']).toEqual({
+      reported: expect.any(Number),
+      estimated: expect.any(Number),
+      unpriced: expect.any(Number),
+    })
+    expect(front['landed']).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    // What lands is what the steps judged: nothing here adds or commits to the attempt's worktree.
+    expect(git.filter((a) => ['add', 'commit', 'update-index', 'hash-object'].includes(a[0] ?? ''))).toEqual([])
+  })
+
+  it('asks for settings that deny every tool, since a prompt that says "read nothing" restricts nothing', async () => {
+    const { settingsAsked } = await landing(() => ({ structured: { summary: 'It lands.', domain: [] } }))
+    const asked = settingsAsked.find((o) => o.label === 'ticket-file')
+    expect(asked?.denyTools).toEqual(expect.arrayContaining(['Bash', 'Edit', 'Write', 'NotebookEdit', 'Task']))
+  })
+
+  it('runs the call with no tool and no MCP server at all, which a deny list of names cannot give', async () => {
+    const { calls } = await landing(() => ({ structured: { summary: 'It lands.', domain: [] } }))
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.noTools).toBe(true)
+  })
+
+  it('lands with the mechanical fields only, and a line saying why, when the call fails', async () => {
+    const { result, handed } = await landing(() => ({
+      exitCode: null,
+      failure: { kind: 'timeout', detail: 'killed after 120s' },
+    }))
+    expect(result.ok).toBe(true)
+    const file = handed()!.ticketFile!
+    const front = frontOf(file.content)
+    expect(front).toMatchObject({ ticket: 7, mode: 'spec' })
+    expect(front).not.toHaveProperty('summary')
+    expect(front).not.toHaveProperty('domain')
+    expect(file.content).toContain('timeout')
+  })
+
+  it('lands with the mechanical fields only when the answer is outside the schema', async () => {
+    const { result, handed } = await landing(() => ({ structured: { summary: 3 } }))
+    expect(result.ok).toBe(true)
+    expect(frontOf(handed()!.ticketFile!.content)).not.toHaveProperty('summary')
+  })
+
+  it('lands nothing when the call was paid for and its receipt could not be appended', async () => {
+    const { result, did } = await landing(
+      () => ({ structured: { summary: 'It lands.', domain: [] } }),
+      (events) =>
+        events.some((e) => e.type === 'RunSpent' && (e.data as { for: { _tag: string } }).for._tag === 'TicketFile'),
+    )
+    expect(did).not.toContain('integrate')
+    expect(result.ok).not.toBe(true)
   })
 })

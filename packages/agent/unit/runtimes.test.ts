@@ -205,6 +205,33 @@ describe("the claude-code row's setting sources (#1628)", () => {
   })
 })
 
+describe('the claude-code row asked for no tools at all (#1724)', () => {
+  const request = {
+    runId: 'pass-1',
+    cwd: '/tmp/tree',
+    settingsPath: '/state/runs/run-1/settings.json',
+    env: {},
+    limits: { wallMs: 120_000 },
+  }
+  const argsOf = (noTools?: boolean) =>
+    RUNTIMES['claude-code']().invocation!({ ...request, ...(noTools === undefined ? {} : { noTools }) }).args
+
+  it('removes every built-in tool and every MCP server, whatever the permission mode', () => {
+    const args = argsOf(true)
+    expect(args[args.indexOf('--tools') + 1]).toBe('')
+    expect(args).toContain('--strict-mcp-config')
+    expect(args).not.toContain('--mcp-config')
+    expect(args[args.indexOf('--setting-sources') + 1]).toBe('project,local')
+  })
+
+  it('leaves an ordinary run alone', () => {
+    for (const args of [argsOf(), argsOf(false)]) {
+      expect(args).not.toContain('--tools')
+      expect(args).not.toContain('--strict-mcp-config')
+    }
+  })
+})
+
 describe('the claude-code row reading one directory (#1643)', () => {
   const request = {
     runId: 'pass-1',

@@ -228,7 +228,7 @@ branch:
   it('widens a narrow steps.* write on a file created from scratch in the same call that names the preset', async () => {
     // No file at all: the #396–#399 onboarding flow collects every first-run
     // answer — `extends`, `repo.base`, `source.kinds`, `env.plantAt` and the
-    // build command typed — into one `setRecipe` call, per doc/design/395.md.
+    // build command typed — into one `setRecipe` call, per tickets/395/design.md.
     // `existing` is null, which used to skip widening outright and silently
     // drop the preset's install and gate from the very first file written
     // (#395's write.ts:164 finding).

@@ -1,9 +1,10 @@
 /**
  * The recipe's `verify:` block (#1644, ADR 0132 §1 and §6): where a project keeps its acceptance cases and the
- * environments they run in.
+ * environments they run in. **The cases are not here**: they are `<ticket folder>/cases.md`, and the folder is the
+ * `ticket:` action's at `design` (#1722, `ticket-folder.ts`).
  *
  * **Optional on `Recipe` and never defaulted**, for the reason `sandbox:` is (`sandbox-block.ts`): a default would
- * put the block into every project's `configHash`. `cases`, `example` and `environments` carry no default
+ * put the block into every project's `configHash`. `example` and `environments` carry no default
  * either; `verifyOf` in `settings.ts` applies them. Only `workdir` and `timeout` default, inside an environment
  * somebody wrote.
  *
@@ -13,10 +14,9 @@ import { PREFIX } from '@lingtai/env'
 import { PORT_NAME, parsePortValue, placeholderRefusals } from '@lingtai/verify/placeholders'
 import { z } from 'zod'
 
-import { THE_PLACEHOLDER, positiveDuration, whyThePathEscapes } from './path-rules.ts'
+import { positiveDuration, whyThePathEscapes } from './path-rules.ts'
 
-/** Where the cases and the example live when the block does not say. */
-export const DEFAULT_CASES = 'e2e/cases/{{issue}}.md'
+/** Where the example lives when the block does not say. The cases live in the ticket folder (`ticket-folder.ts`). */
 export const DEFAULT_EXAMPLE = 'e2e/example.md'
 /** Where the seed directories live when the block does not say (0132 §1, §12). */
 export const DEFAULT_SEEDS = 'e2e/seeds'
@@ -146,7 +146,6 @@ const RecordedEnvironment = environmentOf(false)
 const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =>
   z
     .strictObject({
-      cases: z.string().optional(),
       example: z.string().optional(),
       seeds: z.string().optional(),
       seedModel: z.string().regex(/^\S+$/, 'seedModel: a model id has no whitespace and is not empty').optional(),
@@ -159,18 +158,6 @@ const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =
           path: ['seedModel'],
           message: `seedModel: "${block.seedModel}" is not a model the claude-code runtime knows — a full id is claude-<haiku|sonnet|opus|fable>-<version> (claude-haiku-5-5), or an alias (haiku)`,
         })
-      }
-      if (block.cases !== undefined) {
-        const why = whyThePathEscapes(block.cases)
-        if (why !== null) {
-          ctx.addIssue({ code: 'custom', path: ['cases'], message: `cases: "${block.cases}" is refused — ${why}` })
-        } else if (!block.cases.includes(THE_PLACEHOLDER)) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['cases'],
-            message: `cases: "${block.cases}" has no ${THE_PLACEHOLDER}, so every ticket would share one cases file`,
-          })
-        }
       }
       if (block.example !== undefined) {
         const why = whyThePathEscapes(block.example)
@@ -198,36 +185,19 @@ export const RecordedVerifyBlock = blockOf(RecordedEnvironment)
 export type VerifyBlock = z.infer<typeof VerifyBlock>
 export type VerifyEnvironment = z.infer<typeof Environment>
 
-/** Where scripts lived before the rename: the default an event written then, with no path of its own, ran under. */
-export const RETIRED_DEFAULT_CASES_PATH = 'e2e/tickets/{{issue}}.md'
-
 /**
- * Where an attempt's cases file was, read off the `verify` block its own `StepsResolved` recorded (0132 §7:
- * a recipe edited mid-attempt does not move it). **The one place the old key `scripts` is read**, and only out
- * of an event already in the log: `cases`, else `scripts`, else `fallback` — the default the event itself ran
- * under (`casesPath` on it, or `RETIRED_DEFAULT_CASES_PATH` where it has none), never today's. `rest` is the block
- * without `scripts` and each environment's `seed`, for `VerifyBlock` (which is strict and would refuse it).
+ * The block as a recorded `StepsResolved` holds it, with what the schema no longer has removed, so the strict
+ * schema does not refuse it and turn the attempt unreadable mid-flight:
+ *
+ * - `cases` and `scripts`, **dropped without looking at their values** (#1722): the cases are the ticket folder's
+ *   now, read from the recorded recipe's `ticket:` and never from a path an older block named;
+ * - `seed` on each environment, for an attempt begun before `seed:` was retired (0132 §12).
  */
-export function casesPathOfRecorded(raw: unknown, fallback: string = DEFAULT_CASES): { path: string; rest: unknown } {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { path: fallback, rest: raw }
-  const { scripts, ...rest } = raw as Record<string, unknown>
-  const cases = rest['cases']
-  const recorded = withoutRecordedSeed(rest)
-  if (typeof cases === 'string') return { path: cases, rest: recorded }
-  if (typeof scripts === 'string') return { path: scripts, rest: recorded }
-  return { path: fallback, rest: recorded }
-}
-
-/**
- * The block as a recorded `StepsResolved` holds it, with `seed` removed from each environment: an attempt begun
- * before `seed:` was retired recorded one, and the strict schema would refuse it and turn the attempt unreadable
- * mid-flight (0132 §12). Like `casesPathOfRecorded`, the only place the old key is read.
- */
-export function withoutRecordedSeed(raw: unknown): unknown {
+export function withoutRetiredKeys(raw: unknown): unknown {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw
-  const block = raw as Record<string, unknown>
+  const { cases: _cases, scripts: _scripts, ...block } = raw as Record<string, unknown>
   const environments = block['environments']
-  if (typeof environments !== 'object' || environments === null || Array.isArray(environments)) return raw
+  if (typeof environments !== 'object' || environments === null || Array.isArray(environments)) return block
   const stripped: Record<string, unknown> = {}
   for (const [name, environment] of Object.entries(environments)) {
     if (typeof environment === 'object' && environment !== null && !Array.isArray(environment)) {

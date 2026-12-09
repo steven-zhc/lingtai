@@ -72,7 +72,7 @@ import {
   type StepAction,
   type TicketSource,
 } from './recipe.ts'
-import { DEFAULT_EXAMPLE, DEFAULT_CASES, DEFAULT_SEEDS, DEFAULT_SEED_MODEL } from './verify-block.ts'
+import { DEFAULT_EXAMPLE, DEFAULT_SEEDS, DEFAULT_SEED_MODEL } from './verify-block.ts'
 
 export type { TicketSource } from './recipe.ts'
 
@@ -202,18 +202,16 @@ export function acceptanceOn(recipe: Recipe): boolean {
 }
 
 /**
- * Where acceptance cases live and the environments they run in (#1644): the recipe's `verify:` block, with
+ * The acceptance example, seeds and the environments they run in (#1644): the recipe's `verify:` block, with
  * the defaults 0132 §1 names applied here and never in the schema.
  */
 export function verifyOf(recipe: Recipe): {
-  cases: string
   example: string
   seeds: string
   seedModel: string
   environments: NonNullable<NonNullable<Recipe['verify']>['environments']>
 } {
   return {
-    cases: recipe.verify?.cases ?? DEFAULT_CASES,
     example: recipe.verify?.example ?? DEFAULT_EXAMPLE,
     seeds: recipe.verify?.seeds ?? DEFAULT_SEEDS,
     seedModel: recipe.verify?.seedModel ?? DEFAULT_SEED_MODEL,

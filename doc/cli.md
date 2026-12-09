@@ -373,6 +373,13 @@ Run acceptance cases in Chromium and write Allure results.
 Reads only.
 
 ```text
+lingtai verify install
+  Downloads Chromium into <LINGTAI_HOME>/browsers (about 150 MB) with
+  Playwright's own installer, unless it is already there, and prints where
+  it is and its revision. verify run, verify seed and the daemon download
+  it themselves the first time they need it; this does it ahead of time.
+  A PLAYWRIGHT_BROWSERS_PATH you exported is used instead, and said so.
+  Exits 0 when installed, 2 when the download fails.
 lingtai verify init [--name <env>] [--project <p>]
   Has an agent that can read the repository and nothing else draft
   verify.environments.<env> (default web), starts the draft until every
@@ -439,11 +446,12 @@ lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
   --out <dir>       where allure-results/ goes (default: a new directory under
                     the system temp); refused if allure-results/ exists
   Exits 0 when every use case passed, 1 when one failed or was broken, 2 when
-  the run could not start (a cases file that does not parse, Chromium not
-  installed, the base not reachable, an environment that failed: its step
-  and output tail are printed, the whole log is <dir>/environment.log)
-  and 130 when interrupted. Chromium is
-  never downloaded for you: pnpm exec playwright install chromium
+  the run could not start (a cases file that does not parse, Chromium
+  could not be installed, the base not reachable, an environment that failed:
+  its step and output tail are printed, the whole log is
+  <dir>/environment.log)
+  and 130 when interrupted. Chromium is downloaded on first use into
+  ~/.lingtai/browsers; `lingtai verify install` does it now
 ```
 
 ```sh
@@ -452,8 +460,8 @@ lingtai verify seed "a signed-in admin with two open orders"
 lingtai verify seed "an empty cart" --name empty-cart --env web
 lingtai verify seed new "a signed-in admin with two open orders"
 lingtai verify seed merge admin-with-orders
-lingtai verify run e2e/cases/1547.md --base http://localhost:3000
-lingtai verify run e2e/cases/1547.md --env web
+lingtai verify run tickets/1547/cases.md --base http://localhost:3000
+lingtai verify run tickets/1547/cases.md --env web
 ```
 
 ## Waiting on you

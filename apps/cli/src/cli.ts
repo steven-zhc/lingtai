@@ -650,6 +650,7 @@ export interface Runners {
   verify: (options: VerifyOptions) => Effect.Effect<number, unknown>
   verifySeed: (options: VerifySeedOptions) => Effect.Effect<number, unknown>
   verifyInit: (options: { project: string | null; name: string }) => Effect.Effect<number, unknown>
+  verifyInstall: () => Effect.Effect<number, unknown>
   seedNew: (options: SeedNewOptions) => Effect.Effect<number, unknown>
   seedMerge: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
   seedDrop: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
@@ -665,6 +666,11 @@ const liveRunners: Runners = {
     Effect.gen(function* () {
       const { verifySeed } = yield* lift(() => import('./verify-seed.ts'))
       return yield* verifySeed(options)
+    }),
+  verifyInstall: () =>
+    Effect.gen(function* () {
+      const { verifyInstall } = yield* lift(() => import('./verify-install.ts'))
+      return yield* verifyInstall()
     }),
   verifyInit: (options) =>
     Effect.gen(function* () {
@@ -1685,6 +1691,10 @@ const verifySeedCommand = Command.make(
   Command.withSubcommands([seedNewCommand, seedMergeCommand, seedDropCommand]),
 )
 
+const verifyInstallCommand = Command.make('install', { noColor }, (args) =>
+  daemonHandler(args, () => runners.verifyInstall()),
+).pipe(Command.withDescription('download Chromium into ~/.lingtai/browsers, or say it is already there'))
+
 const verifyInitCommand = Command.make(
   'init',
   {
@@ -1707,7 +1717,7 @@ const verifyCommand = Command.make('verify', {}, () =>
   }),
 ).pipe(
   Command.withDescription(definitionOf('verify').task),
-  Command.withSubcommands([verifyRunCommand, verifySeedCommand, verifyInitCommand]),
+  Command.withSubcommands([verifyRunCommand, verifySeedCommand, verifyInitCommand, verifyInstallCommand]),
 )
 
 export const root = Command.make('lingtai').pipe(

@@ -429,7 +429,7 @@ export type ActionResult =
  * a table somebody keeps current.
  *
  * **A plugin declared *to* read one is the other case, and it owns it** (0069
- * §4). `file-brief:` at `implement` reads what a `file:` kept, so a locator it
+ * §4). `file-brief:` at `implement` reads what a `ticket:` kept, so a locator it
  * does not understand is an entry in the recipe that would otherwise buy
  * nothing and say so nowhere — `createFileBriefAction` reports it as a
  * `did-not-finish` naming the destination it expected. That is still not this
@@ -469,7 +469,7 @@ export interface TheDesign {
    * **Where the document was kept, in the words of whatever kept it** — absent
    * where nothing kept it, which is every pass today.
    *
-   * A repository path from a `file:` plugin, a page URL from a `confluence:`
+   * A repository path from a `ticket:` plugin, a page URL from a `confluence:`
    * one, whatever the destination after that can read back. Not a union, not a
    * tagged shape, not a path type (0066 §4): the moment anything above the
    * plugin understands three kinds of locator, the fourth destination is a
@@ -739,7 +739,7 @@ export interface ActionContext {
    * `designOn` answers off the last `design` *visit*, which is the right answer
    * at `implement` and is nothing at `design` itself — where the step is still
    * producing one. So the pipeline replaces it as each entry returns a document,
-   * and that is what a destination plugin reads: a `file:` written after the
+   * and that is what a destination plugin reads: a `ticket:` written after the
    * drafter keeps what the drafter made. The value is the one `designFrom` will
    * end the step with, because both read the last entry that carried a document.
    *
@@ -773,7 +773,7 @@ export interface Action {
     | 'worktree'
     | 'queue'
     | 'merge'
-    | 'file'
+    | 'ticket'
     | 'file-brief'
     | 'verify'
     | 'acceptance'
@@ -1069,7 +1069,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
      * *made*. `runStep` fills `design` in from the last `design` **visit**
      * (`designOn`); within one visit the step is producing it, and an action that
      * could not see what the entry before it wrote would make the whole of 0066 §5
-     * unbuildable: `file:` would have no document to write.
+     * unbuildable: `ticket:` would have no document to write.
      *
      * **The same rule `designFrom` reads the results by** — the last entry that
      * carried a document wins, and the locator comes off that same entry (0069 §5)

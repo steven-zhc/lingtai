@@ -19,6 +19,7 @@ import {
   retiredTier,
   retiredEnvironmentSeed,
   retiredVerifyCases,
+  retiredFileAction,
   unknownKeys,
 } from './resolve.ts'
 import { SandboxBlock } from './sandbox-block.ts'
@@ -98,6 +99,7 @@ export function checkDeclared(text: string, where: string): void {
     ...retiredTier(applied),
     ...retiredLimits(applied),
     ...retiredVerifyCases(applied),
+    ...retiredFileAction(applied),
     ...retiredEnvironmentSeed(applied),
   ]
   if (retired.length > 0) throw new RecipeInvalidError(ref, retired, where)

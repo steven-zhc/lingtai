@@ -698,7 +698,7 @@ params:
 |---|---|
 | 输入 | 票正文 + recipe 里的 prompt |
 | 做什么 | 读代码，写这张票该怎么做 |
-| 产出 | `doc/design/42.md`（markdown），由下一个动作 `keep the note` 提交 |
+| 产出 | `tickets/42/design.md`（markdown），由下一个动作 `keep the note` 提交 |
 
 **3b. 验收 agent（"cases"）**
 
@@ -706,10 +706,10 @@ params:
 |---|---|
 | 输入 | **只有**票正文、`e2e/example.md`【已有】，加上 seed 目录里每个 `SEED.md` 的**开头**（name / description / params）【0.17 新】。**不看设计稿、不看实现** |
 | 做什么 | 每个 Use case 写成一个 `## UC`；给每个用例挑 seed、读那个 seed 的正文、写 `given:` 行【0.17 新】；不跑浏览器、不起应用 |
-| 输出格式 | 它的**回答**就是整份用例文件（markdown）。Lingtai 解析它：解析不了退回一次，两次都不行就停下等人；能解析就写到 `e2e/cases/42.md`，**单独一个提交**【已有】 |
+| 输出格式 | 它的**回答**就是整份用例文件（markdown）。Lingtai 解析它：解析不了退回一次，两次都不行就停下等人；能解析就写到 `tickets/42/cases.md`，**单独一个提交**【已有】 |
 | 找不到 seed | `spec` 票：停下，看板写"缺测试数据：<描述>"；`brief` 票：回一个 `no-cases` 代码块，写明原因【0.17 新，`no-script` 已有，改名 `no-cases`】 |
 
-产出的 `e2e/cases/42.md`：
+产出的 `tickets/42/cases.md`：
 
 ```markdown
 # 42: a user can transfer from the available balance
@@ -734,16 +734,16 @@ params:
 
 | | |
 |---|---|
-| 输入 | 票正文 + `doc/design/42.md`，工作树里看得到 `e2e/cases/42.md` |
+| 输入 | 票正文 + `tickets/42/design.md`，工作树里看得到 `tickets/42/cases.md` |
 | 做什么 | 写代码、写单元测试、提交 |
-| 限制 | diff 碰到 `e2e/cases/42.md` 就拒绝（#1647）；碰到 `e2e/seeds/` 也拒绝【0.17 新】 |
+| 限制 | diff 碰到 `tickets/42/cases.md` 就拒绝（#1647）；碰到 `e2e/seeds/` 也拒绝【0.17 新】 |
 | 产出 | 分支上的提交 |
 
 ### 第 5 步：build
 
 先跑 install / fmt / lint / typecheck / 单元测试，**都绿了才跑验收**，红了省下验收的钱【已有】。然后 `verify: web`：
 
-**5a. 读用例文件【已有】**：从工作树读 `e2e/cases/42.md`，解析成用例列表。读不到或解析不了算环境故障。
+**5a. 读用例文件【已有】**：从工作树读 `tickets/42/cases.md`，解析成用例列表。读不到或解析不了算环境故障。
 
 **5b. 起环境【已有】**
 
@@ -832,8 +832,8 @@ build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（de
 票 #42（Use cases）
   │ admit：贴 spec
   ▼
-design ┬ 设计 agent ──────────→ doc/design/42.md          ┐ 并行，
-       └ 验收 agent ─ 读 SEED.md 开头 → e2e/cases/42.md   ┘ 都完成才往下
+design ┬ 设计 agent ──────────→ tickets/42/design.md          ┐ 并行，
+       └ 验收 agent ─ 读 SEED.md 开头 → tickets/42/cases.md   ┘ 都完成才往下
                      （given: 写好 seed 名和提示词）
   ▼
 implement（改不了用例文件和 seed）──→ 代码提交

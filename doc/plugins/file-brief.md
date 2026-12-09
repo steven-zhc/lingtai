@@ -81,7 +81,7 @@ design:
   - name: the note in the repository
     file: doc/design/notes.md
   - name: and one beside the ticket
-    file: doc/design/301.md
+    file: tickets/301/design.md
 implement:
   - name: read the design back
     file-brief: true
@@ -114,6 +114,6 @@ else is read by that destination's own plugin*.
 
 ## Related
 
-- [file.md](file.md) — the other end: keeps the document, answers with the path.
+- [ticket.md](ticket.md) — the other end: keeps the document, answers with the path.
 - [`plugins/index.md`](index.md) — every plugin, and which step each serves.
 - [writing-a-plugin.md](../writing-a-plugin.md) — authoring one, not declaring one.

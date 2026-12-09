@@ -370,10 +370,42 @@
   {
     "file": "packages/conductor/src/conduct.ts",
     "function": "runOnce",
+    "type": "AcceptanceModeDecided",
+    "count": 2,
+    "class": "select",
+    "reason": "The earliest of it and StepsResolved on the attempt's own stream, for the cases path and seeds it began under (0132 §7); nothing reduced."
+  },
+  {
+    "file": "packages/conductor/src/conduct.ts",
+    "function": "runOnce",
     "type": "StepsResolved",
     "count": 1,
     "class": "select",
     "reason": "The earliest StepsResolved on the attempt's own stream, for the recipe it began under (0132 §7); one event type, nothing reduced."
+  },
+  {
+    "file": "packages/conductor/src/conduct.ts",
+    "function": "ticketFileFor",
+    "type": "AcceptanceModeDecided",
+    "count": 1,
+    "class": "select",
+    "reason": "The latest decision on the attempt's own stream, for the `mode` written into TICKET.md (#1724); one event type, nothing reduced."
+  },
+  {
+    "file": "packages/conductor/src/conduct.ts",
+    "function": "ticketFileFor",
+    "type": "RunSpent",
+    "count": 1,
+    "class": "select",
+    "reason": "Every RunSpent on the ticket's attempts, summed into TICKET.md's spend as the board's bill does (#1724); nothing kept after the landing."
+  },
+  {
+    "file": "packages/conductor/src/conduct.ts",
+    "function": "ticketFileFor",
+    "type": "StepsResolved",
+    "count": 1,
+    "class": "select",
+    "reason": "The earliest StepsResolved on the attempt's own stream, for the ticket folder it began under (0132 §7, #1724); one event type, nothing reduced."
   },
   {
     "file": "packages/conductor/src/create-app.ts",

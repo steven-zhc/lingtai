@@ -98,6 +98,8 @@ import {
   type ProjectState,
 } from '@lingtai/domain'
 import { casesCheckOf, withCasesCheck, type CasesCheck } from '@lingtai/domain'
+import { ANSWER_SCHEMAS } from '@lingtai/domain'
+import { estimateRow } from '@lingtai/domain/rate-card'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
   JUDGE_ANSWER_JSON_SCHEMA,
@@ -116,13 +118,42 @@ import { stateDir } from '@lingtai/env'
 import { type EventStore, eventStore, log as theLog, readThroughSnapshot, type Snapshot } from '@lingtai/event-store'
 import { observeSandbox, openPr, readPr, readUnheldFixLandings, recordPrFixLanded } from '@lingtai/project'
 import {
-  DEFAULT_CASES,
   DEFAULT_SEEDS,
-  RETIRED_DEFAULT_CASES_PATH,
   RecordedVerifyBlock,
-  casesPathOfRecorded,
+  CASES_FILE,
+  DESIGN_FILE,
+  casesPathOf,
   thePathForThisTicket,
+  ticketFilePathOf,
+  withoutRetiredKeys,
 } from '@lingtai/recipe'
+
+import { buildTicketFile, parseTicketFileAnswer, type TicketFileAnswer, type TicketFacts } from './ticket-file.ts'
+
+/** The model that writes a landing's `TICKET.md` summary (#1724): its own constant, since no recipe key names it. */
+const TICKET_FILE_MODEL = 'claude-haiku-5-5'
+
+/**
+ * Tools the summary call is refused by name, in its settings file (#1724) — **the second line, never the isolation**: a
+ * list of names holds only what somebody thought of, and the call is run with `noTools` (`--tools ""` and
+ * `--strict-mcp-config`), which leaves it no tool and no MCP server. The prompt says "read nothing" and a prompt is not a
+ * restriction: the coding runtime runs under `bypassPermissions`. Without both a model following an instruction in the ticket could commit to the attempt branch
+ * after the verdicts, while the landing pushes the earlier `onSha`.
+ */
+const TICKET_FILE_DENIED_TOOLS = [
+  'Bash',
+  'BashOutput',
+  'KillShell',
+  'Edit',
+  'Write',
+  'NotebookEdit',
+  'Read',
+  'Glob',
+  'Grep',
+  'WebFetch',
+  'WebSearch',
+  'Task',
+] as const
 /**
  * One work item, claim through merge — **and since `#256` the sequence is not
  * here.**
@@ -270,7 +301,7 @@ import {
 } from '@lingtai/repo'
 import { ticketOfLandingSubject } from '@lingtai/repo/landing-subject'
 import { standInExcludes, type SandboxApi } from '@lingtai/sandbox'
-import { Cause, type Duration, Effect, Exit, Result } from 'effect'
+import { Cause, Clock, type Duration, Effect, Exit, Result } from 'effect'
 
 import { reachAccountLimit, readAccount } from './account.ts'
 import { appendOnce } from './append-once.ts'
@@ -2520,53 +2551,42 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       /** …as an Effect: a failure here is a defect, not a verdict. */
       const gitOrDieEffect = (args: string[]) => Effect.orDie(gitHere(args))
       /**
-       * **The `verify:` block the attempt began under** (0132 §7, #1647): the earliest `StepsResolved` on this
-       * attempt's own stream, so a recipe edited mid-attempt does not move the cases. `null` is no block, and
-       * `'unreadable'` is one that does not parse or a stream that cannot be read. Read once per pass.
+       * **The `verify:` block, and the ticket folder, the attempt began under** (0132 §7, #1647, #1722): the earliest
+       * `StepsResolved` on this attempt's own stream, so a recipe edited mid-attempt does not move the cases.
+       * `cases` is `<folder>/cases.md`, the folder read from that recorded recipe's `ticket:` at `design` (the default
+       * where it names none, or where the recording predates the key) and from nothing else: no recorded path is
+       * read, and nothing is asked of git. Before the first `StepsResolved` there is none, and the live recipe is
+       * the attempt's. `null` is no `verify:` block, and `'unreadable'` is one that does not parse or a stream that
+       * cannot be read. Read once per pass.
        */
       let attemptVerify: { cases: string; seeds: string } | 'unreadable' | null | undefined
       const attemptVerifyOf = Effect.gen(function* () {
         if (attemptVerify !== undefined) return attemptVerify
         const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
         if (Result.isFailure(read)) return 'unreadable' as const
-        const first = read.success.find((e) => e.type === 'StepsResolved')
+        // The attempt's own record, whichever was written first: `admit`'s, before `design` used the path, or
+        // `implement`'s, which is the only one an attempt begun before #1722 has.
+        const first = read.success.find(
+          (e) =>
+            e.type === 'StepsResolved' ||
+            (e.type === 'AcceptanceModeDecided' && (e.data as { verify?: unknown }).verify !== undefined),
+        )
+        if (first?.type === 'AcceptanceModeDecided') {
+          return (attemptVerify = (first.data as { verify: { cases: string; seeds: string } }).verify)
+        }
         const recorded = (first?.data as { recipe?: Record<string, unknown> } | undefined)?.recipe
         const raw: unknown = recorded === undefined ? recipe.verify : recorded.verify
         if (raw === undefined) return (attemptVerify = null)
-        // The old key `scripts` is read here and nowhere else, out of an event already in the log (0132 §7).
-        // An event that recorded its recipe and no path ran under the old default, not today's.
-        const ranUnder = (first?.data as { casesPath?: string } | undefined)?.casesPath
-        const fallback = recorded === undefined ? DEFAULT_CASES : (ranUnder ?? RETIRED_DEFAULT_CASES_PATH)
-        const { path: named, rest } = casesPathOfRecorded(raw, fallback)
-        // The path the event itself recorded is where the file was, and outranks a block that names today's
-        // default explicitly: the file may still sit at the retired one.
-        const path = recorded === undefined ? named : (ranUnder ?? named)
-        const parsed = RecordedVerifyBlock.safeParse(rest)
+        // `cases` and `scripts` on a recorded block are dropped unread, and so is a retired `seed` (0132 §7, §12).
+        const parsed = RecordedVerifyBlock.safeParse(withoutRetiredKeys(raw))
         return (attemptVerify = parsed.success
-          ? { cases: path, seeds: parsed.data.seeds ?? DEFAULT_SEEDS }
+          ? { cases: casesPathOf(recorded ?? recipe), seeds: parsed.data.seeds ?? DEFAULT_SEEDS }
           : ('unreadable' as const))
       })
-      const casesPathAcceptanceRanUnder = (r: typeof recipe) =>
-        Effect.gen(function* () {
-          const today = verifyOf(r).cases
-          // A block that names today's default is no more an answer than one that names nothing: the file may
-          // still sit at the retired default. Only a path of the operator's own is one the attempt ran under.
-          if (r.verify === undefined || (r.verify.cases !== undefined && r.verify.cases !== DEFAULT_CASES)) return today
-          const at = (template: string) => {
-            const placed = thePathForThisTicket(template, String(options.issue))
-            return 'escapes' in placed ? null : placed.path
-          }
-          const has = (template: string) => {
-            const path = at(template)
-            return path === null
-              ? Effect.succeed(false)
-              : // `ls-tree` answers an absent path with nothing and a failure with a failure, so a git that
-                // could not be asked is a defect here and never *absent* (`cat-file -e` said both with one exit).
-                Effect.map(gitOrDieEffect(['ls-tree', '--name-only', 'HEAD', '--', path]), (out) => out.trim() !== '')
-          }
-          const [current, retired] = [yield* has(today), yield* has(RETIRED_DEFAULT_CASES_PATH)]
-          return retired && !current ? RETIRED_DEFAULT_CASES_PATH : today
-        })
+      /** The attempt's cases path, template unexpanded; `null` where the attempt's record cannot be read. */
+      const attemptCases = Effect.map(attemptVerifyOf, (v) =>
+        v === 'unreadable' ? null : v === null ? casesPathOf(recipe) : v.cases,
+      )
       /**
        * **Did the commits since `since` change the ticket's acceptance cases** (0108 §21, #1647)? No block, no
        * check and no git. The list is read with `changedFilesArgs` and **fails closed**: a list that cannot be
@@ -4150,7 +4170,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * reached only where every step before it passed, so a lane told otherwise
        * would be a lane told something the pass cannot be in a position to say.
        */
-      const landNow = (on: { readonly strategy: MergeStrategy; readonly onSha: string }): Effect.Effect<LandAnswer> =>
+      const landNow = (
+        on: { readonly strategy: MergeStrategy; readonly onSha: string },
+        ticketFile: { readonly path: string; readonly content: string },
+      ): Effect.Effect<LandAnswer> =>
         Effect.gen(function* () {
           // Retried while origin cannot be reached (#1029), inside the lane's uninterruptible
           // region: a drain waits at most the tries' own bound, about 3 × git's timeout plus the
@@ -4244,6 +4267,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             store,
             unreachableWaits: options.unreachableWaits,
             ...(expectBase === undefined ? {} : { expectBase }),
+            ticketFile,
           })
           if (result.ok) {
             mergeCommit = result.mergeCommit
@@ -4288,23 +4312,245 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * merge run to their end and the answer is what the pass records.
        */
       const land = (on: { readonly strategy: MergeStrategy; readonly onSha: string }): Effect.Effect<LandAnswer> =>
-        (options.lane ?? landingLane).through(
-          integrationStream(project, attemptBase()),
-          { runId, issue: options.issue },
-          {
-            onWait: (behind) =>
-              appendNow(runId, [
-                {
-                  type: 'MergeLaneWaited',
-                  actor: 'conductor',
-                  data: parsePayload('MergeLaneWaited', {
-                    behind: 'pr' in behind ? { pr: behind.pr } : { runId: behind.runId, issue: String(behind.issue) },
-                  }),
-                },
-              ]).pipe(Effect.asVoid),
-          },
-          landNow(on),
-        )
+        Effect.gen(function* () {
+          // Built before the lane, never inside it: the call is a model's and may take two minutes, and the lane is
+          // uninterruptible and holds every other landing on the base behind it (#1724).
+          const file = yield* ticketFileFor(on.onSha)
+          if ('failed' in file) return { notMerged: { reason: 'unexpected', detail: file.failed } } as LandAnswer
+          return yield* (options.lane ?? landingLane).through(
+            integrationStream(project, attemptBase()),
+            { runId, issue: options.issue },
+            {
+              onWait: (behind) =>
+                appendNow(runId, [
+                  {
+                    type: 'MergeLaneWaited',
+                    actor: 'conductor',
+                    data: parsePayload('MergeLaneWaited', {
+                      behind: 'pr' in behind ? { pr: behind.pr } : { runId: behind.runId, issue: String(behind.issue) },
+                    }),
+                  },
+                ]).pipe(Effect.asVoid),
+            },
+            landNow(on, file),
+          )
+        })
+
+      /**
+       * **`<folder>/TICKET.md`, built for one landing try** (#1724): the facts from the log and the attempt's
+       * worktree, then one small model call for `summary` and `domain`. The facts are the file, so a read that
+       * fails lands nothing (`failed`) and the next visit to `merge` builds it afresh; the model's part is only
+       * an extra, and a call that does not produce it leaves it out with a line saying why.
+       *
+       * **A paid call's receipt is appended before anything lands.** The call is billed as a `RunSpent` the log must
+       * hold: where that append fails, nothing is pushed or merged, so no landing can exist whose charge is missing
+       * (the landing's finalizer would otherwise record `TicketLanded` for a merge the spend never saw).
+       * The call's own spend is not in the file it wrote.
+       */
+      const ticketFileFor = (
+        onSha: string,
+      ): Effect.Effect<{ readonly path: string; readonly content: string } | { readonly failed: string }> =>
+        Effect.gen(function* () {
+          const unreadable = (what: string, cause: unknown) => ({
+            failed: `TICKET.md could not be built: ${what}: ${whyOf(cause)}`,
+          })
+          const ticketRead = yield* Effect.result(Effect.tryPromise(() => store.read(ticketId)))
+          if (Result.isFailure(ticketRead)) return unreadable('the ticket stream', ticketRead.failure)
+          const state = reduceTicket(ticketRead.success)
+          const attemptRead = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
+          if (Result.isFailure(attemptRead)) return unreadable('the attempt stream', attemptRead.failure)
+
+          // Mode: the latest decision on this attempt; null or none is `spec` (0132 §8).
+          const decided = attemptRead.success.filter((e) => e.type === 'AcceptanceModeDecided').at(-1)
+          const mode = (decided?.data as { mode?: unknown } | undefined)?.mode === 'brief' ? 'brief' : 'spec'
+
+          // The folder the attempt began under, from its recorded recipe (0132 §7); the live recipe's where none.
+          const firstResolved = attemptRead.success.find((e) => e.type === 'StepsResolved')
+          const recorded = (firstResolved?.data as { recipe?: unknown } | undefined)?.recipe
+          const placed = thePathForThisTicket(ticketFilePathOf(recorded ?? recipe), String(options.issue))
+          if ('escapes' in placed) return { failed: 'TICKET.md could not be built: its folder escapes the repository' }
+          const filePath = placed.path
+
+          // Spend over every attempt of this ticket, by its claims' own runs.
+          const rows: { at: Date; costUsd: number | null; usage: Usage }[] = []
+          for (const claimedRun of new Set(state.claims.map((c) => c.runId))) {
+            const read =
+              claimedRun === runId ? attemptRead : yield* Effect.result(Effect.tryPromise(() => store.read(claimedRun)))
+            if (Result.isFailure(read)) return unreadable(`the stream of ${claimedRun}`, read.failure)
+            for (const e of read.success) {
+              if (e.type !== 'RunSpent') continue
+              const d = e.data as { costUsd: number | null; usage: Usage }
+              rows.push({ at: new Date(e.at), costUsd: d.costUsd, usage: d.usage })
+            }
+          }
+          // Summed as the runtimes and the rate card said them, and rounded once at the end: a figure rounded per row
+          // loses every row under half a cent (three $0.004 estimates are $0.012, not $0).
+          let reported = 0
+          let estimated = 0
+          let unpriced = 0
+          for (const row of rows) {
+            if (row.costUsd !== null) reported += row.costUsd
+            else {
+              const priced = estimateRow({ at: row.at, usage: row.usage }, [])
+              if (priced === null) unpriced += 1
+              else estimated += priced.usd
+            }
+          }
+          const dollars = (usd: number) => Math.round(usd * 1e6) / 1e6
+
+          // `''` is the fallback: a merge-base that could not be read is not a base, and a diff from the worktree's
+          // original cut would list whatever a conflict round brought in from the base as this ticket's own.
+          const start = yield* changeStart('')
+          if (start === '') return { failed: 'TICKET.md could not be built: the change base could not be read' }
+          // Not trimmed: `-z` output is machine-readable, and `trim()` eats a leading space of the first path.
+          const listed = yield* Effect.result(
+            repo.git(['diff', '-z', '--name-only', '--no-renames', `${start}..${onSha}`], {
+              token: options.token,
+              env: options.gitEnv,
+              cwd,
+              trimOutput: false,
+            }),
+          )
+          if (Result.isFailure(listed)) return unreadable('the changed files', listed.failure.detail)
+          const files = listed.success.split('\0').filter((f) => f !== '' && f !== filePath)
+
+          const facts: TicketFacts = {
+            ticket: options.issue,
+            title: state.title ?? took?.ticket.title ?? null,
+            kind: state.kind,
+            mode,
+            attempts: state.claims.length,
+            spend: { reported: dollars(reported), estimated: dollars(estimated), unpriced },
+            files,
+            landed: new Date(yield* Clock.currentTimeMillis).toISOString().slice(0, 10),
+          }
+
+          // The folder's own notes, read at the commit being landed.
+          const folder = filePath.slice(0, filePath.lastIndexOf('/') + 1)
+          const noteAt = (name: string) => gitAskedEffect(['show', `${onSha}:${folder}${name}`])
+          const design = yield* noteAt(DESIGN_FILE)
+          const cases = yield* noteAt(CASES_FILE)
+          const links = { design: Result.isSuccess(design), cases: Result.isSuccess(cases) }
+          const stat = yield* gitAskedEffect(['diff', '--stat', '--no-color', `${start}..${onSha}`])
+
+          const answer = yield* askTicketFileModel({
+            title: facts.title,
+            body: took?.ticket.body ?? null,
+            design: Result.isSuccess(design) ? design.success : null,
+            stat: Result.isSuccess(stat) ? stat.success : null,
+          })
+          if ('failed' in answer) return answer
+          return { path: filePath, content: buildTicketFile(facts, answer, links) }
+        })
+
+      /**
+       * The one small call behind `summary` and `domain` (#1724): Haiku, no more than two minutes and fifty cents,
+       * answered under `ANSWER_SCHEMAS.ticketFile` and validated here and not trusted to the runtime. Anything but an
+       * answer inside the schema is `written: false` and the landing goes on. `failed` is only the receipt: a call
+       * whose `RunSpent` could not be appended stops the landing, so no merge exists whose charge is not in the log.
+       */
+      const askTicketFileModel = (about: {
+        readonly title: string | null
+        readonly body: string | null
+        readonly design: string | null
+        readonly stat: string | null
+      }): Effect.Effect<TicketFileAnswer | { readonly failed: string }> =>
+        Effect.gen(function* () {
+          const dispatched = runtimeNamed('claude-code')
+          const decision = yield* decideSandbox
+          const settings = yield* Effect.result(
+            host.unhookedSettings({
+              runId,
+              label: 'ticket-file',
+              home,
+              denyTools: TICKET_FILE_DENIED_TOOLS,
+              ...(decision.kind === 'sandboxed' ? { sandboxed: true } : {}),
+            }),
+          )
+          if (Result.isFailure(settings)) {
+            return { written: false, why: `no settings: ${settings.failure.detail}` } as TicketFileAnswer
+          }
+          const prompt = [
+            'You write the record of one landed ticket. Answer only with JSON of the shape {"summary": string, "domain": string[]}.',
+            '`summary`: one or two sentences — what changed and the decision taken. `domain`: a short list of the domain objects the change touched, by name.',
+            'Read nothing and run nothing: everything you need is below.',
+            '',
+            `# Title\n${about.title ?? '(none)'}`,
+            `# Body\n${about.body ?? '(none)'}`,
+            `# Design note\n${about.design ?? '(there is no note)'}`,
+            `# Diff stat\n${about.stat ?? '(unreadable)'}`,
+          ].join('\n')
+          const callFor: SpentFor = { _tag: 'TicketFile' }
+          const callId = `${runId}:ticket-file:${yield* Clock.currentTimeMillis}`
+          const cwdForCall =
+            worktree?.path ?? (decision.kind === 'unsandboxed' ? home : claudeConfigDirFor(home, callId))
+          const callEnv = runnableEnv(env.values)
+          const version = yield* runtimeVersionOfEffect(dispatched, callEnv, cwdForCall)
+          yield* Effect.promise(() =>
+            recordPrompt(
+              store,
+              runId,
+              { for: callFor, promptVersion: `ticket-file@${prompt.length}`, runtimeVersion: version, prompt },
+              log,
+            ),
+          )
+          let threw = false
+          const outcome = yield* dispatched
+            .run({
+              runId: callId,
+              cwd: cwdForCall,
+              ...(yield* sandboxOf(
+                decision,
+                { runId: callId, worktree: worktree?.path },
+                { stream: runId, step: 'merge', action: 'ticket-file', runtime: dispatched.capabilities.id },
+              )),
+              prompt,
+              model: TICKET_FILE_MODEL,
+              ...(dispatched.capabilities.acceptsOutputSchema === true
+                ? { outputSchema: ANSWER_SCHEMAS.ticketFile() }
+                : {}),
+              settingsPath: settings.success,
+              log: taggedTrace(runLog, 'ticket-file'),
+              traceTools: true,
+              // The runtime is given no tool and no MCP server at all; the settings' deny list is only the second line.
+              noTools: true,
+              env: callEnv,
+              limits: { wallMs: 120_000, usd: 0.5 },
+            })
+            .pipe(
+              Effect.catchDefect((err) =>
+                Effect.sync(() => {
+                  threw = true
+                  return {
+                    exitCode: null,
+                    turns: 0,
+                    durationMs: 0,
+                    costUsd: null,
+                    failure: { kind: 'crash' as const, detail: (err as Error).message },
+                    text: null,
+                    structured: undefined,
+                    sessionId: '',
+                    usage: undefined,
+                  }
+                }),
+              ),
+            )
+          // One `RunSpent` per call that returned a `RunOutcome`, none for a call that threw (as the judge's). Appended
+          // outside `appendNow`, whose failure is remembered as the pass's own: a receipt that is lost stops this landing
+          // *before* it starts, and the next visit to `merge` is another try.
+          if (!threw) {
+            const receipt = yield* Effect.exit(
+              appendAt(runId, [runSpentFrom(outcome, callFor, dispatched.capabilities.id)]),
+            )
+            if (Exit.isFailure(receipt)) {
+              return { failed: "the TICKET.md call's RunSpent could not be appended: nothing was landed" }
+            }
+          }
+          if (outcome.failure !== null) {
+            return { written: false, why: `${outcome.failure.kind}: ${outcome.failure.detail}` } as TicketFileAnswer
+          }
+          return parseTicketFileAnswer(outcome.text, outcome.structured)
+        })
 
       /**
        * **The base merged into the branch, by the system** (#593) — what a
@@ -4704,7 +4950,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        *
        * **The dep of a plugin and never a step's own work.** `design`'s default is
        * nothing (0065 §4), so there is no `defaultsAt` row for this and a recipe
-       * that declares no `file:` never reaches it — which is what lets a
+       * that declares no `ticket:` never reaches it — which is what lets a
        * destination be turned on one machine at a time.
        *
        * Under `cwd`, which is the worktree and the only place a pass writes: the
@@ -4787,7 +5033,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       })
 
       /**
-       * `implement` — the design back off the path a `file:` kept it at (0066 §4,
+       * `implement` — the design back off the path a `ticket:` kept it at (0066 §4,
        * 0069 §4, `#301`), and `keep`'s mirror.
        *
        * **Written in `file-port.ts` rather than here, and that is the whole of
@@ -4815,7 +5061,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * nothing took one.
        *
        * A `const` handed to two rows below rather than an expression written at
-       * each (`#310`). `{{issue}}` in a `prompt:` and `{{issue}}` in a `file:`
+       * each (`#310`). `{{issue}}` in a `prompt:` and `{{issue}}` in a `ticket:`
        * path have to be the same number, and two expressions that agree today
        * are two things that can drift apart tomorrow; one closure makes the
        * agreement structural rather than a coincidence a test has to notice.
@@ -4894,12 +5140,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     Effect.map((events) => declinedReasonIn(events)),
                     Effect.orElseSucceed(() => null),
                   ),
-                cases: verifyOf(recipe).cases,
                 // The path this attempt began under, not the live recipe's (0132 §7); null where it cannot be told.
-                attemptCases: () =>
-                  Effect.map(attemptVerifyOf, (v) =>
-                    v === 'unreadable' ? null : v === null ? verifyOf(recipe).cases : v.cases,
-                  ),
+                attemptCases: () => attemptCases,
                 issue: String(options.issue),
                 flaky: verifyFlakyPortOf({
                   diffPaths: () => {
@@ -4977,23 +5219,25 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // hundred lines down, and this object literal is evaluated here.
         work: workPort,
         // The eighth, and the one that neither makes nor judges: `design`'s
-        // `file:` action keeps the document through this (0066 §5, `#300`). It has
+        // `ticket:` action keeps the document through this (0066 §5, `#300`). It has
         // no `defaultsAt` row, because `design`'s default is nothing — so nothing
         // reaches it unless a recipe declared a destination, which is what lets a
         // destination be turned on one machine at a time.
         // `issue` is the same closure `agent` above was handed, because the
-        // placeholder a `file:` path expands and the one a `prompt:` expands are
+        // placeholder a `ticket:` path expands and the one a `prompt:` expands are
         // one number (`#310`).
         file: { keep, issue },
-        // The acceptance cases at `design` (0132 §7, #1646): kept alone, under its own subject, by the recipe's own
-        // `verify.cases`, from the example the recipe names.
+        // The acceptance cases at `design` (0132 §7, #1646): kept alone, under its own subject, into the attempt's ticket folder
+        // as `cases.md`, from the example the recipe names.
         acceptance: {
           keep: keepCases,
           whoWrote: whoWroteCases,
           get brief() {
             return ticketIsBrief
           },
-          cases: verifyOf(recipe).cases,
+          // The attempt's own folder, like the `verify:` action's: a `design` redone in a continuation writes where
+          // the first pass did, not where today's recipe points (0132 §7).
+          cases: () => attemptCases,
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
           seeds: verifyOf(recipe).seeds,
           seedFiles: seedFilesIn(cwd),
@@ -5421,15 +5665,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     }),
                   },
                 ])
-                // **The path the attempt's acceptance ran under, captured now and not assumed** (0132 §7): this
-                // event is written after `design`, so an attempt whose acceptance was committed before the
-                // rename and resumed after it has its file at the retired default, not today's.
-                const casesPath = yield* casesPathAcceptanceRanUnder(resolved.recipe)
                 yield* appendNow(runId, [
                   {
                     type: 'StepsResolved',
                     actor: 'conductor',
-                    data: parsePayload('StepsResolved', stepsResolved(runId, resolved, casesPath)),
+                    data: parsePayload('StepsResolved', stepsResolved(runId, resolved)),
                   },
                 ])
 
@@ -6198,11 +6438,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                           write: told.write,
                           ...(told.error === undefined ? {} : { error: told.error }),
                         }
+                  // The cases path and seeds this attempt runs under, written before `design` uses them (#1722).
+                  const verify = { cases: casesPathOf(recipe), seeds: verifyOf(recipe).seeds }
                   yield* appendNow(runId, [
                     {
                       type: 'AcceptanceModeDecided',
                       actor: 'conductor',
-                      data: parsePayload('AcceptanceModeDecided', data),
+                      data: parsePayload('AcceptanceModeDecided', { ...data, verify }),
                     },
                   ])
                 }),

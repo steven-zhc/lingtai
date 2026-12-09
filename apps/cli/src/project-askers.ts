@@ -1,5 +1,5 @@
 /**
- * The terminal's input to the project list (ADR 0125 §9, `doc/design/1529.md`, #1529): one asker per question id,
+ * The terminal's input to the project list (ADR 0125 §9, `tickets/1529/design.md`, #1529): one asker per question id,
  * and the live trial port. **No list is defined here** — `projectList` is `@lingtai/setup`'s — and **no prompt is
  * written here**: an asker turns the runner's `Decided` into a call to the piece that draws that question, with the
  * default the runner decided (`current` where something is in force, `fallback` where nothing is), the descriptor's own

@@ -43,10 +43,22 @@ describe('checkDeclared', () => {
     expect(() => checkDeclared(`${MINIMAL}extends: pnpm-workspace\nsteps:\n`, '/r.yml')).not.toThrow()
   })
 
-  it('refuses verify.scripts naming verify.cases, as resolve does', () => {
+  it('refuses verify.scripts and verify.cases by name, pointing at ticket:, as resolve does', () => {
     expect(() => checkDeclared(`${MINIMAL}verify:\n  scripts: e2e/tickets/{{issue}}.md\n`, '/r.yml')).toThrow(
-      /verify\.cases/,
+      /verify\.scripts.*`ticket:`/,
     )
+    expect(() => checkDeclared(`${MINIMAL}verify:\n  cases: old/cases/{{issue}}.md\n`, '/r.yml')).toThrow(
+      /verify\.cases.*`ticket:`/,
+    )
+  })
+
+  it('refuses file: at design by name, as resolve does', () => {
+    expect(() =>
+      checkDeclared(
+        `${MINIMAL}steps:\n  design:\n    - name: draft\n      agent: claude-code\n    - name: keep\n      file: doc/design/{{issue}}.md\n`,
+        '/r.yml',
+      ),
+    ).toThrow(/`file:` is retired/)
   })
 
   it('passes extends: without consulting a preset', () => {

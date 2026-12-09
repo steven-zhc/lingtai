@@ -35,7 +35,7 @@ import {
   Recipe,
   agentPlugin,
   canonicalRecipe,
-  filePlugin,
+  ticketPlugin,
   fileBriefPlugin,
   definePlugin,
   REDO_STEPS,
@@ -163,7 +163,7 @@ describe('a plugin refuses a field it does not understand', () => {
     const none = StepMap.safeParse({ proposed: [{ name: 'nothing' }] })
     expect(none.error!.issues[0]!.message).toContain('"nothing" action at the "proposed" step names no plugin')
     expect(none.error!.issues[0]!.message).toContain(
-      '"run", "agent", "file", "file-brief", "watch", "human", "close", "labels"',
+      '"run", "agent", "ticket", "file-brief", "watch", "human", "close", "labels"',
     )
 
     const two = StepMap.safeParse({ proposed: [{ name: 'both', run: 'x', human: 'ok?' }] })
@@ -1094,16 +1094,18 @@ describe('the one `design` keeps with', () => {
    * refuses a field it does not understand. Somebody bringing the option back has
    * to come through this test and its paragraph.
    */
-  it('declares `file:` and no `commit:`, and refuses one by name', () => {
-    expect(filePlugin.declares).toEqual(['name', 'file'])
+  it('declares `ticket:` and no `commit:`, and refuses one by name', () => {
+    expect(ticketPlugin.declares).toEqual(['name', 'ticket'])
 
     const asked = StepMap.safeParse({
-      design: [DRAFTER, { name: 'keep it', file: 'doc/design/x.md', commit: false }],
+      design: [DRAFTER, { name: 'keep it', ticket: 'tickets/{{issue}}', commit: false }],
     })
     expect(asked.success).toBe(false)
-    expect(asked.error!.issues[0]!.message).toContain('"file" declares no "commit" field')
+    expect(asked.error!.issues[0]!.message).toContain('"ticket" declares no "commit" field')
 
-    expect(StepMap.safeParse({ design: [DRAFTER, { name: 'keep it', file: 'doc/design/x.md' }] }).success).toBe(true)
+    expect(StepMap.safeParse({ design: [DRAFTER, { name: 'keep it', ticket: 'tickets/{{issue}}' }] }).success).toBe(
+      true,
+    )
   })
 
   /**
@@ -1129,11 +1131,11 @@ describe('the one `design` keeps with', () => {
     expect(whyThePathEscapes('doc/design/')).toContain('empty segment')
 
     const refused = StepMap.safeParse({
-      design: [DRAFTER, { name: 'keep it', file: '../../notes/x.md' }],
+      design: [DRAFTER, { name: 'keep it', ticket: '../../notes/{{issue}}' }],
     })
     expect(refused.success).toBe(false)
     const why = refused.error!.issues[0]!.message
-    expect(why).toContain('"../../notes/x.md" is not a path inside the worktree')
+    expect(why).toContain('"../../notes/{{issue}}" is not a path inside the worktree')
     expect(why).toContain('with no `..` in it')
     // Refused at resolve, which is the whole of §6.
     expect(why).toContain('before a worktree, before an agent, before any money')
@@ -1157,8 +1159,8 @@ describe('the one `design` keeps with', () => {
    * *`{{issue}}` should become `{{ref}}`*, and Jira's is `PROJ-123`.
    */
   it('expands `{{issue}}` into the path, and judges what it expanded to', () => {
-    expect(thePathForThisTicket('doc/design/{{issue}}.md', '310')).toEqual({
-      path: 'doc/design/310.md',
+    expect(thePathForThisTicket('tickets/{{issue}}/design.md', '310')).toEqual({
+      path: 'tickets/310/design.md',
     })
     // A path with no placeholder is the same string it was written as, which is
     // what makes this land inert on a machine whose recipe names a fixed path.
@@ -1190,20 +1192,20 @@ describe('the one `design` keeps with', () => {
    */
   it('refuses a placeholder that is not `{{issue}}`, and names the one it takes', () => {
     const refused = StepMap.safeParse({
-      design: [DRAFTER, { name: 'keep it', file: 'doc/design/{{title}}.md' }],
+      design: [DRAFTER, { name: 'keep it', ticket: 'tickets/{{title}}' }],
     })
     expect(refused.success).toBe(false)
     const why = refused.error!.issues[0]!.message
-    expect(why).toContain('`{{title}}`, which a `file:` path does not take')
+    expect(why).toContain('`{{title}}`, which a `ticket:` folder does not take')
     expect(why).toContain('`{{issue}}` is the one placeholder')
     expect(why).toContain('slug problem')
 
     // And the one it takes passes the escape check unchanged, so nothing there
     // was loosened to make room for it: `doc`, `design`, `{{issue}}.md`.
-    expect(whyThePathEscapes('doc/design/{{issue}}.md')).toBeNull()
+    expect(whyThePathEscapes('tickets/{{issue}}/design.md')).toBeNull()
     expect(
       StepMap.safeParse({
-        design: [DRAFTER, { name: 'keep it', file: 'doc/design/{{issue}}.md' }],
+        design: [DRAFTER, { name: 'keep it', ticket: 'tickets/{{issue}}' }],
       }).success,
     ).toBe(true)
   })
@@ -1227,7 +1229,7 @@ describe('the one `design` keeps with', () => {
   it('says why the placeholder that was written is not the one, and never why a different one is not', () => {
     const whyNot = (path: string): string => {
       const refused = StepMap.safeParse({
-        design: [DRAFTER, { name: 'keep it', file: path }],
+        design: [DRAFTER, { name: 'keep it', ticket: path }],
       })
       expect(refused.success, `"${path}" was accepted`).toBe(false)
       return refused.error!.issues[0]!.message
@@ -1235,20 +1237,20 @@ describe('the one `design` keeps with', () => {
 
     // 0036's named successor to this field's own placeholder — and the spelling
     // `#310`'s comments cite as the reason the run-time check exists at all.
-    const ref = whyNot('doc/design/{{ref}}.md')
-    expect(ref).toContain('`{{ref}}`, which a `file:` path does not take')
+    const ref = whyNot('tickets/{{ref}}')
+    expect(ref).toContain('`{{ref}}`, which a `ticket:` folder does not take')
     expect(ref).toContain('0036 names the rename')
     expect(ref, "a `{{ref}}` was answered with `{{title}}`'s reason").not.toContain('slug problem')
 
     // A stray space inside the braces, which is a typo rather than a field.
-    const spaced = whyNot('doc/design/{{ issue }}.md')
+    const spaced = whyNot('tickets/{{ issue }}')
     expect(spaced).toContain('The spelling is exact')
     expect(spaced, "a typo was answered with `{{title}}`'s reason").not.toContain('slug problem')
 
     // Anything else: true of every name not listed, and of no field in particular.
     for (const each of ['{{body}}', '{{design}}', '{{failure}}']) {
-      const other = whyNot(`doc/design/${each}.md`)
-      expect(other).toContain(`\`${each}\`, which a \`file:\` path does not take`)
+      const other = whyNot(`tickets/${each}`)
+      expect(other).toContain(`\`${each}\`, which a \`ticket:\` folder does not take`)
       expect(other).toContain('The list is one name long on purpose')
       expect(other, `${each} was answered with \`{{title}}\`'s reason`).not.toContain('slug problem')
     }
@@ -1261,9 +1263,9 @@ describe('the one `design` keeps with', () => {
    * locator, under a recipe that reads as though the design is being kept. That is
    * `#61` reached through an order, and it is refused instead.
    */
-  it('refuses a `file:` written first, because it would keep nothing', () => {
+  it('refuses a `ticket:` written first, because it would keep nothing', () => {
     const first = StepMap.safeParse({
-      design: [{ name: 'keep it', file: 'doc/design/x.md' }, DRAFTER],
+      design: [{ name: 'keep it', ticket: 'tickets/{{issue}}' }, DRAFTER],
     })
     expect(first.success).toBe(false)
     expect(first.error!.issues[0]!.message).toContain('it is the first action there')
@@ -1276,16 +1278,28 @@ describe('the one `design` keeps with', () => {
    * `doc/`* and *the brief the ticket asked for* are two entries rather than one
    * block somebody half-wrote.
    */
-  it('takes two destinations, each with its own path', () => {
+  it('refuses a second `ticket:` at design, because a ticket has one folder', () => {
     const parsed = StepMap.safeParse({
       design: [
         DRAFTER,
-        { name: 'the note in the repository', file: 'doc/design/notes.md' },
-        { name: 'and one beside the ticket', file: 'doc/design/{{issue}}.md' },
+        { name: 'the note', ticket: 'tickets/{{issue}}' },
+        { name: 'and another', ticket: 'notes/{{issue}}' },
       ],
     })
-    expect(parsed.success).toBe(true)
-    expect(parsed.data!.design).toHaveLength(3)
+    expect(parsed.success).toBe(false)
+    expect(parsed.error!.issues[0]!.message).toContain('a ticket has one folder')
+  })
+
+  /** The value is optional: `ticket:` with nothing after it and `{}` are the default folder. */
+  it('takes `ticket:` with no value, `{}` or a folder, and refuses a folder with no `{{issue}}`', () => {
+    for (const written of [null, {}, 'tickets/{{issue}}', 'tickets/{{issue}}/']) {
+      const parsed = StepMap.safeParse({ design: [DRAFTER, { name: 'keep it', ticket: written }] })
+      expect(parsed.success, JSON.stringify(written)).toBe(true)
+    }
+    const shared = StepMap.safeParse({ design: [DRAFTER, { name: 'keep it', ticket: 'tickets/all' }] })
+    expect(shared.success).toBe(false)
+    expect(shared.error!.issues[0]!.message).toContain('so every ticket would share one folder')
+    expect(StepMap.safeParse({ design: [DRAFTER, { name: 'keep it', ticket: { folder: 'x' } }] }).success).toBe(false)
   })
 
   /**
@@ -1295,11 +1309,11 @@ describe('the one `design` keeps with', () => {
    * meaningless elsewhere, and the sentence is the same at the nine that refuse it.
    */
   it('serves `design` and says why the other steps are not its', () => {
-    expect(filePlugin.serves).toEqual(['design'])
-    expect(whyNoKindAt('design', 'file')).toBeNull()
+    expect(ticketPlugin.serves).toEqual(['design'])
+    expect(whyNoKindAt('design', 'ticket')).toBeNull()
     for (const step of STEPS.filter((each) => each !== 'design' && each !== 'end')) {
-      const why = whyNoKindAt(step, 'file')
-      expect(why, `file is no longer refused at ${step}`).not.toBeNull()
+      const why = whyNoKindAt(step, 'ticket')
+      expect(why, `ticket is no longer refused at ${step}`).not.toBeNull()
       expect(why, step).toContain('`design` is the one step that makes something large')
       expect(why, step).toContain('createFileAction')
       // Not one of `prepared`'s three paragraphs, which is what `#306` is about.
@@ -1655,7 +1669,7 @@ describe('replay (0108 §23)', () => {
       PLUGINS.filter((p) => p.replay === 'safe')
         .map((p) => p.key)
         .sort(),
-    ).toEqual(['acceptance', 'agent', 'backlog', 'file', 'file-brief', 'judge', 'run', 'verify', 'watch', 'worktree'])
+    ).toEqual(['acceptance', 'agent', 'backlog', 'file-brief', 'judge', 'run', 'ticket', 'verify', 'watch', 'worktree'])
   })
 
   it('refuses an external plugin at a redo step or "*" at import, and accepts one at end', () => {

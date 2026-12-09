@@ -230,6 +230,10 @@ describe('what a pass writes today, one row per ending (#461)', () => {
       'StepStarted',
       'StepEnded',
       'StepStarted',
+      // The landing's TICKET.md call (#1724): prompted, sandboxed and billed before the lane.
+      'RunPrompted',
+      'SandboxBoundaryRecorded',
+      'RunSpent',
       'StepEnded',
     ])
     expect(theHold(await theItem(store))).toBeNull()
@@ -285,7 +289,9 @@ describe('what a pass writes today, one row per ending (#461)', () => {
     expect(result).toMatchObject({ ok: true })
 
     const events = theRun(store)!
-    const prompted = events.filter((e) => e.type === 'RunPrompted')
+    const prompted = events.filter(
+      (e) => e.type === 'RunPrompted' && (e.data as PayloadOf<'RunPrompted'>).for?._tag !== 'TicketFile',
+    )
     expect(prompted).toHaveLength(1)
     const data = prompted[0]!.data as PayloadOf<'RunPrompted'>
     expect(data.for).toEqual({ _tag: 'Action', step: 'implement', name: expect.any(String), round: 0 })
@@ -401,10 +407,14 @@ describe('what a pass writes today, one row per ending (#461)', () => {
       'StepStarted',
       'StepEnded',
       'StepStarted',
+      // The landing's TICKET.md call (#1724): prompted, sandboxed and billed before the lane.
+      'RunPrompted',
+      'SandboxBoundaryRecorded',
+      'RunSpent',
       'StepEnded',
       'ProposalRouted',
     ])
-    expectEveryPromptBesideItsSpend(theRun(store)!, ['Action:review', 'Action:implement'])
+    expectEveryPromptBesideItsSpend(theRun(store)!, ['Action:review', 'Action:implement', 'TicketFile'])
     // **`FixApplied` is gone (#502): the fix round's own `StepEnded{step:
     // 'implement', round: 1}` is the one event now.**
     const fixApplied = theRun(store)!.find(
@@ -1079,6 +1089,10 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
       'StepStarted',
       'StepEnded',
       'StepStarted',
+      // The landing's TICKET.md call (#1724): prompted, sandboxed and billed before the lane.
+      'RunPrompted',
+      'SandboxBoundaryRecorded',
+      'RunSpent',
       'StepEnded',
       'ProposalRouted',
       'RunRefsPublished',
@@ -1109,7 +1123,7 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
    * three). The fake `integrate` appends a real `IntegrationRefused` row —
    * carrying those three fields for a `dirty-base` reason, which the real
    * lane (`packages/repo/src/integrate.ts`) only does for `conflict` — so
-   * this is the unit-level stand-in `doc/design/472.md`'s own *What nothing
+   * this is the unit-level stand-in `tickets/472/design.md`'s own *What nothing
    * here can verify* section asks for: whether the patch actually reads them
    * back onto the hold.
    */
@@ -1187,6 +1201,10 @@ runtime: { agent: claude-code, limits: { run: { turns: 10, wall: 2m }, attempt: 
       'StepStarted',
       'StepEnded',
       'StepStarted',
+      // The landing's TICKET.md call (#1724): prompted, sandboxed and billed before the lane.
+      'RunPrompted',
+      'SandboxBoundaryRecorded',
+      'RunSpent',
       'StepEnded',
       'ProposalRouted',
       'RunRefsPublished',

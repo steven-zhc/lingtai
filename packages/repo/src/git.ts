@@ -42,6 +42,8 @@ export interface GitRunOptions {
   env?: NodeJS.ProcessEnv
   /** Kills the child when it aborts; the promise then rejects. */
   signal?: AbortSignal
+  /** Written to the child's standard input, which is then closed (`hash-object --stdin`). */
+  input?: string
 }
 
 /**
@@ -337,6 +339,11 @@ export const spawnGit: SpawnGit = (args, invocation, options) =>
       // typed failure like any other, not a defect.
       resume(Effect.fail(failureOf(err, args)))
       return Effect.void
+    }
+    if (options.input !== undefined) {
+      // A child that exits before reading its input closes the pipe: that is its own failure to report, not ours.
+      child.stdin?.on('error', () => {})
+      child.stdin?.end(options.input)
     }
     // The canceller: runs on interrupt, after the signal has sent SIGTERM, and
     // holds the fiber until the child is gone.

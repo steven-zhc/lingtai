@@ -7,7 +7,7 @@ import type { StepPlan } from '@lingtai/conductor/filter'
  *
  * **Mirrored, not imported.** #461's rows are `it`s inside a conductor test
  * that drives a real pass through fakes with ~1000 lines of its own setup;
- * none of it is exported (`doc/design/466.md:116`). Every row below rebuilds
+ * none of it is exported (`tickets/466/design.md:116`). Every row below rebuilds
  * `typesOf(theItem)` and `typesOf(theRun)` wherever that conductor test's own
  * `it` block asserts them — captured by actually running that file's own
  * fixtures once (`packages/conductor/test/one-attempt.ts`) and copying the full

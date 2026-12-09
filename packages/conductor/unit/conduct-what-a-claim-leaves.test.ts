@@ -834,7 +834,7 @@ describe('when the agent meets the wall', () => {
 
       // Neither push ever landed the WIP sha on origin, so there is nothing
       // fetchable to account for — `noteKept` only fires once a push of the
-      // arm has actually succeeded (`doc/design/468.md`: "a sha named on the
+      // arm has actually succeeded (`tickets/468/design.md`: "a sha named on the
       // log must be fetchable").
       expect(run.some((e) => e.type === 'RunKeptUncommitted')).toBe(false)
     })

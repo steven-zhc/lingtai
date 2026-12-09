@@ -28,14 +28,17 @@ supplies it as **seeds** (§12).
 
 ## Decision
 
-1. **The cases are a file in the project's repository, at the path the recipe
-   names.** `verify.cases` is that path, with `{{issue}}` in it, and defaults to
-   `e2e/cases/{{issue}}.md`; `verify.example`, the example the acceptance agent
-   is shown, defaults to `e2e/example.md`; `verify.seeds`, the seed directory,
-   defaults to `e2e/seeds` (§12). All three are relative with no `..`, and
-   `cases` must contain `{{issue}}`, refused at resolve otherwise, as `file:`'s
-   path is (0105 §10). This is the one home of the path (0104 §5): `design` writes
-   there, `implement` may not change it, `build` reads it. Markdown, one `## `
+1. **The cases are a file in the project's repository, in the ticket's
+   folder.** A `ticket:` action at `design` names the folder, with `{{issue}}`
+   in it, and it is optional: the default is `tickets/{{issue}}`. The cases are
+   `<folder>/cases.md` and the design note is `<folder>/design.md`. The folder is
+   relative with no `..` and must contain `{{issue}}`, refused at resolve
+   otherwise (0105 §10); there is no `verify.cases`, and a `verify:` block that
+   names one is refused by name, as `file:` at `design` is. `verify.example`, the
+   example the acceptance agent is shown, defaults to `e2e/example.md`;
+   `verify.seeds`, the seed directory, defaults to `e2e/seeds` (§12), both
+   relative with no `..`. The folder is the one home of the path (0104 §5):
+   `design` writes there, `implement` may not change it, `build` reads it. Markdown, one `## `
    heading per use case, each line one step beginning with `given:`, `do:`,
    `check:` or `look:`. Pages only, in Playwright's bundled Chromium; a phone app
    has an interface and no implementation. The file is called the cases, never a
@@ -120,7 +123,7 @@ supplies it as **seeds** (§12).
      implementation or a browser. It answers with the cases, choosing a seed for
      each `given:` and writing the sentence that says what that case needs; a
      case that needs no prior state has no `given:`. Lingtai parses the answer
-     and commits it alone at `verify.cases` as
+     and commits it alone at `<ticket folder>/cases.md` as
      `test(acceptance): the cases for #<n>`. **It runs after the agents declared
      before it at `design`, one action at a time in declaration order:** two
      actions appending to one attempt's stream at once lost the race on every

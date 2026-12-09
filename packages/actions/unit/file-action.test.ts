@@ -204,7 +204,7 @@ describe("the step's own list hands a document forward", () => {
     const seen: (TheDesign | undefined)[] = []
     await handedToTheSecond(drafting({ verdict: 'passed', document: DOCUMENT }), {
       name: 'keep it',
-      kind: 'file',
+      kind: 'ticket',
       yields: 'design',
       run: async (given) => {
         seen.push(given.design)
@@ -226,7 +226,7 @@ describe("the step's own list hands a document forward", () => {
     const seen: (TheDesign | undefined)[] = []
     const watching = (name: string, answer: { document?: string; locator?: string }): Action => ({
       name,
-      kind: 'file',
+      kind: 'ticket',
       yields: 'design',
       run: async (given) => {
         seen.push(given.design)
@@ -238,7 +238,7 @@ describe("the step's own list hands a document forward", () => {
       actions: [
         drafting({ verdict: 'passed', document: DOCUMENT }),
         watching('the note', { document: DOCUMENT, locator: 'doc/design/notes.md' }),
-        watching('and one beside the ticket', { document: DOCUMENT, locator: 'doc/design/300.md' }),
+        watching('and one beside the ticket', { document: DOCUMENT, locator: 'tickets/300/design.md' }),
       ],
       context: context(NO_DESIGN),
       emit: () => {},
@@ -257,7 +257,7 @@ describe("the step's own list hands a document forward", () => {
     const seen: (TheDesign | undefined)[] = []
     await handedToTheSecond(drafting({ verdict: 'passed', evidence: 'checked something' }), {
       name: 'keep it',
-      kind: 'file',
+      kind: 'ticket',
       yields: 'design',
       run: async (given) => {
         seen.push(given.design)
@@ -276,18 +276,25 @@ describe("the recipe's own block, built", () => {
    * the keep comes off `deps.file`. One field beside `name`, which is the shape
    * the decision left — the commit is not the recipe's to answer.
    */
-  it('reads `file:` off the action, with the keep from the deps', async () => {
-    const kept = keeping({ at: 'doc/design/300-a-destination.md' })
-    const [action, ...rest] = actionsFromRecipe(
-      'design',
-      [{ name: 'keep the note', file: 'doc/design/300-a-destination.md' }],
-      { file: kept },
-    )
+  it('reads `ticket:` off the action, with the keep from the deps, and keeps at <folder>/design.md', async () => {
+    const kept = keeping({ at: 'work/300/design.md' }, '300')
+    const [action, ...rest] = actionsFromRecipe('design', [{ name: 'keep the note', ticket: 'work/{{issue}}/' }], {
+      file: kept,
+    })
 
     expect(rest).toEqual([])
-    expect(action!.kind).toBe('file')
+    expect(action!.kind).toBe('ticket')
     await action!.run(context({ document: DOCUMENT }))
-    expect(kept.seen).toEqual([{ path: 'doc/design/300-a-destination.md', document: DOCUMENT }])
+    expect(kept.seen).toEqual([{ path: 'work/300/design.md', document: DOCUMENT }])
+  })
+
+  it('keeps at the default folder for `ticket:` with no value and for `{}`', async () => {
+    for (const written of [null, {}]) {
+      const kept = keeping({ at: 'tickets/300/design.md' }, '300')
+      const [action] = actionsFromRecipe('design', [{ name: 'keep the note', ticket: written }], { file: kept })
+      await action!.run(context({ document: DOCUMENT }))
+      expect(kept.seen).toEqual([{ path: 'tickets/300/design.md', document: DOCUMENT }])
+    }
   })
 
   /**
@@ -308,8 +315,8 @@ describe("the recipe's own block, built", () => {
    * why it is a throw and not a verdict, where the escaping expansion is a
    * `did-not-finish` with a sentence on the card.
    */
-  it('refuses a `file:` by name when no keep was supplied', () => {
-    expect(() => actionsFromRecipe('design', [{ name: 'keep it', file: 'doc/design/x.md' }], {})).toThrow(
+  it('refuses a `ticket:` by name when no keep was supplied', () => {
+    expect(() => actionsFromRecipe('design', [{ name: 'keep it', ticket: 'tickets/{{issue}}' }], {})).toThrow(
       /no keep was supplied/,
     )
   })
@@ -330,15 +337,15 @@ describe("the recipe's own block, built", () => {
    * the recipe as written and the ticket comes off `deps.file`.
    */
   it('expands `{{issue}}` into the path it keeps at, and into the locator', async () => {
-    const kept = keeping({ at: 'doc/design/300.md' }, '300')
-    const [action] = actionsFromRecipe('design', [{ name: 'keep the note', file: 'doc/design/{{issue}}.md' }], {
+    const kept = keeping({ at: 'tickets/300/design.md' }, '300')
+    const [action] = actionsFromRecipe('design', [{ name: 'keep the note', ticket: 'tickets/{{issue}}' }], {
       file: kept,
     })
 
     const result = await action!.run(context({ document: DOCUMENT }))
-    expect(kept.seen).toEqual([{ path: 'doc/design/300.md', document: DOCUMENT }])
-    expect(result.locator).toBe('doc/design/300.md')
-    expect(result.evidence).toBe('wrote a 67 B design to `doc/design/300.md`, committed to the branch')
+    expect(kept.seen).toEqual([{ path: 'tickets/300/design.md', document: DOCUMENT }])
+    expect(result.locator).toBe('tickets/300/design.md')
+    expect(result.evidence).toBe('wrote a 67 B design to `tickets/300/design.md`, committed to the branch')
     expect(result.evidence).not.toContain('{{issue}}')
   })
 
@@ -358,15 +365,15 @@ describe("the recipe's own block, built", () => {
    * named evolution to `{{ref}}`, and a store whose refs read `PROJ-123`.
    */
   it('reports an expansion that escapes, and keeps nothing', async () => {
-    const kept = keeping({ at: 'doc/design/x.md' }, '../../etc/passwd')
-    const [action] = actionsFromRecipe('design', [{ name: 'keep the note', file: 'doc/design/{{issue}}.md' }], {
+    const kept = keeping({ at: 'tickets/x/design.md' }, '../../etc/passwd')
+    const [action] = actionsFromRecipe('design', [{ name: 'keep the note', ticket: 'tickets/{{issue}}' }], {
       file: kept,
     })
 
     const result = await action!.run(context({ document: DOCUMENT }))
     expect(result.verdict).toBe('did-not-finish')
     expect(result.evidence).toContain('".." segment')
-    expect(result.evidence).toContain('doc/design/{{issue}}.md')
+    expect(result.evidence).toContain('tickets/{{issue}}/design.md')
     expect(kept.seen, 'the keep was called with a path that escapes').toEqual([])
   })
 })
