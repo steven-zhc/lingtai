@@ -56,3 +56,5 @@ jobs:
         run: pnpm test
         env:
           HOME: /nonexistent
+          # Exported so the run proves it does not inherit one (#1736).
+          LINGTAI_HOME: /nonexistent/machine-home
