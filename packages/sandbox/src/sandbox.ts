@@ -21,6 +21,8 @@ import {
   type PolicyInputs,
   type ProjectAdditions,
   cacheDir,
+  pathsToResolve,
+  withRealPaths,
 } from './policy.ts'
 import {
   Host,
@@ -170,10 +172,23 @@ export const makeSandbox = Effect.gen(function* () {
         () => srt.unregisterCommandNetworkLists(commandId).pipe(Effect.ignore),
       )
 
+      // Each path's real spelling beside it (#1741): a path that will not resolve is kept as named, never a failed wrap.
+      const custom = customConfigFor(host, input)
+      const resolved = yield* Effect.forEach(
+        pathsToResolve(custom.filesystem),
+        (p) =>
+          fs.realPath(p).pipe(
+            Effect.map((r) => [p, r] as const),
+            Effect.orElseSucceed(() => [p, p] as const),
+          ),
+        { concurrency: 8 },
+      )
+      const config = { ...custom, filesystem: withRealPaths(custom.filesystem, new Map(resolved)) }
+
       // Only a wrap that succeeded owes a cleanup: srt undoes its own count when one throws.
       const wrapped = yield* Effect.acquireRelease(
         srt
-          .wrapWithSandboxArgv(quoteArgv(input.command), customConfigFor(host, input), { commandId })
+          .wrapWithSandboxArgv(quoteArgv(input.command), config, { commandId })
           .pipe(Effect.mapError((cause) => new SandboxWrapFailed({ cause }))),
         () => srt.cleanupAfterCommand.pipe(Effect.ignore),
       )

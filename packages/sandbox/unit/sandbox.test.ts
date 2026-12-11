@@ -57,6 +57,9 @@ interface Fake {
   total: number[]
   failViolations: boolean
   release?: Deferred.Deferred<void>
+  /** What `realPath` answers per path (#1741); a path not in it resolves to itself, one in `unresolvable` fails. */
+  real: Record<string, string>
+  unresolvable: string[]
 }
 
 const fake = (): Fake => {
@@ -72,6 +75,8 @@ const fake = (): Fake => {
     violations: {},
     total: [0],
     failViolations: false,
+    real: {},
+    unresolvable: [],
     srt: undefined as never,
   }
   const log = <A>(name: string, a: A) => Effect.sync(() => (f.calls.push(name), a))
@@ -113,6 +118,8 @@ const layerFor = (f: Fake, host: HostFacts) =>
         Layer.succeed(Host, host),
         Layer.succeed(SandboxFs, {
           ensureDir: (p: string) => Effect.sync(() => (f.calls.push('mkdir'), f.dirs.push(p))),
+          realPath: (p: string) =>
+            f.unresolvable.includes(p) ? Effect.fail(new Error('EACCES')) : Effect.succeed(f.real[p] ?? p),
         }),
       ),
     ),
@@ -312,6 +319,47 @@ describe('wrap', () => {
       )
       expect(JSON.stringify(exit)).toContain('SandboxPolicyRefused')
     }
+  })
+
+  // #1741: macOS's sandbox matches the real path, so `~/.codex` linked to another volume was granted nowhere.
+  it('adds each path’s real spelling beside it, for grants and denies alike', async () => {
+    const f = fake()
+    const codex = `${host.home}/.codex`
+    const codexReal = '/Volumes/Forge/home/codex'
+    const ssh = `${host.home}/.ssh`
+    const sshReal = '/Volumes/Keys/ssh'
+    const notYet = `${codex}/config.toml`
+    f.real = { [codex]: codexReal, [ssh]: sshReal, [notYet]: `${codexReal}/config.toml` }
+    await run(f, host, (s) => s.wrap(inputFor(host, { caller_additions: { write: [codex], denyWrite: [notYet] } })))
+    const fs = f.wraps[0]!.config.filesystem
+    expect(fs.allowWrite).toEqual(expect.arrayContaining([codex, codexReal]))
+    expect(fs.allowRead).toEqual(expect.arrayContaining([codex, codexReal]))
+    expect(fs.denyRead).toEqual(expect.arrayContaining([ssh, sshReal]))
+    expect(fs.denyWrite).toEqual(expect.arrayContaining([notYet, `${codexReal}/config.toml`]))
+    // Right after the named path, never in place of it.
+    expect(fs.allowWrite.indexOf(codexReal)).toBe(fs.allowWrite.indexOf(codex) + 1)
+  })
+
+  it('keeps a path that will not resolve as named, and leaves a glob alone', async () => {
+    const f = fake()
+    const codex = `${host.home}/.codex`
+    const glob = `${host.home}/.cache/*`
+    f.unresolvable = [codex]
+    f.real = { [glob]: '/elsewhere' }
+    const w = await run(f, host, (s) => s.wrap(inputFor(host, { caller_additions: { write: [codex, glob] } })))
+    expect(w.argv).toBeDefined()
+    const fs = f.wraps[0]!.config.filesystem
+    expect(fs.allowWrite).toEqual(expect.arrayContaining([codex, glob]))
+    expect(fs.allowWrite).not.toContain('/elsewhere')
+  })
+
+  it('leaves the recorded policy and its fingerprint as named', async () => {
+    const f = fake()
+    const codex = `${host.home}/.codex`
+    f.real = { [codex]: '/Volumes/Forge/home/codex' }
+    const input = inputFor(host, { caller_additions: { write: [codex] } })
+    const policy = await run(f, host, (s) => Effect.succeed(s.policyOf(input)))
+    expect(policy.allowWrite).not.toContain('/Volumes/Forge/home/codex')
   })
 
   it('hands the port one string that bash -c splits back into the same argv', async () => {
