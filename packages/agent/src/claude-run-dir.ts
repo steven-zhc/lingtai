@@ -136,8 +136,15 @@ export const prepareClaudeRunDirectory = (
     // to allow a path that was not made.
     const written = [join(dir, 'settings.json')]
     for (const name of COPIED_ITEMS) {
-      const copied = yield* copyItem(fs, join(options.source, name), join(dir, name), options.trace, [], SHAPE_OF[name])
-      if (copied) written.push(join(dir, name))
+      const copied = yield* copyItem(
+        fs,
+        join(/*turbopackIgnore: true*/ options.source, name),
+        join(/*turbopackIgnore: true*/ dir, name),
+        options.trace,
+        [],
+        SHAPE_OF[name],
+      )
+      if (copied) written.push(join(/*turbopackIgnore: true*/ dir, name))
     }
     return written
   })

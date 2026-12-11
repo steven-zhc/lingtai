@@ -63,7 +63,7 @@ async function resultsDir(io: VerifyIo, runId: string, round: string): Promise<s
     let path = join(runs, project.name)
     let found = true
     for (const part of [runId, 'verify', round, 'allure-results']) {
-      path = join(path, part)
+      path = join(/*turbopackIgnore: true*/ path, part)
       const st = await orNull(() => io.lstat(path))
       if (st === null || !st.isDirectory()) {
         found = false
@@ -80,7 +80,7 @@ export async function serveVerifyFile(io: VerifyIo, runId: string, round: string
   if (type === null) return notFound()
   const dir = await resultsDir(io, runId, round)
   if (dir === null) return notFound()
-  const path = join(dir, name)
+  const path = join(/*turbopackIgnore: true*/ dir, name)
   const st = await orNull(() => io.lstat(path))
   if (st === null || !st.isFile()) return notFound()
   const body = await orNull(() => io.readFile(path))
@@ -101,7 +101,7 @@ export async function serveVerifyZip(io: VerifyIo, runId: string, round: string)
   if (listed === null) return notFound()
   const entries: ZipEntry[] = []
   for (const { name } of [...listed].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    const path = join(dir, name)
+    const path = join(/*turbopackIgnore: true*/ dir, name)
     const st = await orNull(() => io.lstat(path))
     if (st === null || !st.isFile()) continue
     const data = await orNull(() => io.readFile(path))

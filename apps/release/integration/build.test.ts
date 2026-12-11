@@ -21,6 +21,7 @@ import { probeSeaBuild } from '../../cli/src/sea-build.ts'
 import { platformName } from '../../cli/src/version.ts'
 import { WRITE_SEED_SKILL } from '../../cli/src/write-seed-skill.ts'
 import { buildBinary } from '../src/binary.ts'
+import { strayPaths } from '../src/board-output.ts'
 import { buildRelease, layout, nativeFiles } from '../src/build.ts'
 
 /**
@@ -131,6 +132,10 @@ describe('pnpm build', () => {
 
   it('leaves no native file in the board, so it is the same on every platform', () => {
     expect(nativeFiles(join(first, 'board'))).toEqual([])
+  })
+
+  it('leaves no source, test or .DS_Store of the board in it', () => {
+    expect(strayPaths(layout(join(first, 'board')))).toEqual([])
   })
 
   it('gives the same layout on a second build', () => {
