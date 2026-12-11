@@ -270,9 +270,11 @@ export function launchBrowser(
     const mod = yield* loadPlaywright
     yield* ensureChromium(installer, say)
     // `handleSIGINT: false`: Playwright's default kills the browser on Ctrl+C before a trace can be saved.
+    // `channel: 'chromium'`: the full Chromium in new headless mode, not the headless shell, which on macOS 27
+    // loads a page and then never returns its screenshot (#1744). The installer already downloads both.
     let current: PwBrowser | null = null
     const launch = Effect.tryPromise({
-      try: () => mod.chromium.launch({ handleSIGINT: false }),
+      try: () => mod.chromium.launch({ handleSIGINT: false, channel: 'chromium' }),
       catch: launchFailure,
     })
     // Every Chromium this run starts, a replacement after a crash included, is closed with the scope.
