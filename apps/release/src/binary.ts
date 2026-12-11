@@ -38,6 +38,7 @@ import { join, resolve } from 'node:path'
 
 import { classifySeaBuild } from '../../cli/src/sea-build.ts'
 import { platformName } from '../../cli/src/version.ts'
+import { signAdHoc } from './sign.ts'
 
 export interface BinaryOptions {
   /** A directory `pnpm build` wrote. */
@@ -89,17 +90,9 @@ export function buildBinary({ dist, output = join(dist, 'lingtai'), sign = true 
   }
 
   if (sign && process.platform === 'darwin') {
-    run('codesign', ['--sign', '-', '--force', output])
-    run('codesign', ['--verify', output])
+    signAdHoc(output)
   }
   return output
-}
-
-function run(command: string, args: string[]): void {
-  const result = spawnSync(command, args, { encoding: 'utf8' })
-  if (result.status !== 0) {
-    throw new Error(`${command} ${args.join(' ')} exited ${result.status}\n${result.stdout}\n${result.stderr}`)
-  }
 }
 
 if (process.argv[1] === import.meta.filename) {
