@@ -197,6 +197,17 @@ describe(`pnpm binary${seaIncapable ? ` (skipped: ${seaSkipReason})` : ''}`, () 
     expect(unsigned.status).not.toBe(0)
     expect(unsigned.stderr).toMatch(/not signed at all/)
   })
+
+  // The hook is signed by `buildAttemptAssets`, asserted as the signature and not as the run: `:97` runs it and gets
+  // 2 on runners a stock Mac would kill it on. Verifying alone cannot prove the step ran, since bun >= 1.4.5's own
+  // linker signature verifies; that one reads `flags=0x20002(adhoc,linker-signed)`, ours reads `flags=0x2(adhoc)`.
+  it.runIf(process.platform === 'darwin')('signs the hook ad hoc, and only because buildAttemptAssets does', () => {
+    const hook = join(first, 'packages', 'hook', 'bin', 'lingtai-hook')
+    const verified = codesignVerify(hook)
+    expect(verified.status, verified.stderr).toBe(0)
+    const detail = spawnSync('codesign', ['-dv', hook], { encoding: 'utf8' })
+    expect(detail.stderr).toMatch(/flags=0x2\(adhoc\)/)
+  })
 })
 
 describe(`install.sh over the binary${seaIncapable ? ` (skipped: ${seaSkipReason})` : ''}`, () => {
