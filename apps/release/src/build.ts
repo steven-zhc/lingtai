@@ -24,6 +24,7 @@ import { build as esbuild } from 'esbuild'
 
 import { WRITE_SEED_SKILL } from '../../cli/src/write-seed-skill.ts'
 import { copyPlaywrightCore, readPlaywrightCore } from './playwright-core.ts'
+import { signAdHoc } from './sign.ts'
 import { readVendor } from './vendor.ts'
 
 /** `apps/release/src` → the repository root. */
@@ -75,6 +76,8 @@ function buildAttemptAssets(root: string, out: string): void {
       `hook build failed: ${built.error?.message ?? `exited ${built.status}`}\n${built.stdout}\n${built.stderr}`,
     )
   }
+  // bun 1.3.x leaves a signature that does not cover the file, and macOS 27 kills it (#1739). Re-sign ad hoc and verify.
+  if (process.platform === 'darwin') signAdHoc(hook)
   // The skill, at the relative path `verify seed new` reads it from under `repoRoot()`, which is `dist/` once bundled.
   mkdirSync(dirname(join(out, WRITE_SEED_SKILL)), { recursive: true })
   cpSync(join(root, WRITE_SEED_SKILL), join(out, WRITE_SEED_SKILL))
