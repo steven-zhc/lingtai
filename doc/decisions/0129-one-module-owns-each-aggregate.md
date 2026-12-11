@@ -80,6 +80,13 @@ What recurs where there is no owner:
 
 3. **Hosts call commands; they never append.** The board, the CLI and the
    daemon reach an aggregate only through its owner's commands and reads.
+   A seed (`e2e/seeds/`) is a test fixture, not a host: it writes a log
+   that exists for one run, so it may append the events a real history
+   would hold where no command records that state on its own — an
+   attempt's steps are only appended inside `runPass`. It calls the command
+   where one exists, types each event against `@lingtai/domain`, and never
+   writes a projection's table or a snapshot, which are reduced from the
+   log rather than written beside it.
 
 4. **A request is appended to the aggregate it is about.** A request to
    continue a ticket, to run one now, or to ask about one is an event on that
