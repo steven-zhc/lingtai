@@ -52,7 +52,7 @@ async function verifyDirOf(io: VerifyIo, runId: string): Promise<string | null> 
     let path = join(runs, project.name)
     let found = true
     for (const part of [runId, 'verify']) {
-      path = join(path, part)
+      path = join(/*turbopackIgnore: true*/ path, part)
       const st = await orNull(() => io.lstat(path))
       if (st === null || !st.isDirectory()) {
         found = false
@@ -216,10 +216,10 @@ export async function readAcceptance(
   const latest = mine[mine.length - 1]!
   const routeOf = (name: string) => `/api/verify/${input.runId}/${name}`
   const route = routeOf(latest.name)
-  const now = await readExecution(io, join(verify!, latest.name), route)
+  const now = await readExecution(io, join(/*turbopackIgnore: true*/ verify!, latest.name), route)
   const earlier: { name: string; ex: Execution }[] = []
   for (const e of mine.slice(0, -1)) {
-    const ex = await readExecution(io, join(verify!, e.name), routeOf(e.name))
+    const ex = await readExecution(io, join(/*turbopackIgnore: true*/ verify!, e.name), routeOf(e.name))
     if (ex !== null) earlier.push({ name: e.name, ex })
   }
   if (now === null) return goneView(top, mine.length)

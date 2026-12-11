@@ -374,7 +374,7 @@ export function createFileLocker(options: FileLockerOptions = {}): FileLocker {
         async confirm() {
           if (held === null || lost !== null || leaving) return false
           try {
-            if (statSync(p.lock).ino === held.inode) return true
+            if (statSync(/*turbopackIgnore: true*/ p.lock).ino === held.inode) return true
             lost = new Error(`${p.lock} is not the file this lock was taken on — it was deleted while held`)
           } catch (err) {
             lost = err as Error

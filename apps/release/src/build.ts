@@ -23,6 +23,7 @@ import { dirname, join, resolve } from 'node:path'
 import { build as esbuild } from 'esbuild'
 
 import { WRITE_SEED_SKILL } from '../../cli/src/write-seed-skill.ts'
+import { strayPaths, turbopackWarnings } from './board-output.ts'
 import { copyPlaywrightCore, readPlaywrightCore } from './playwright-core.ts'
 import { readVendor } from './vendor.ts'
 
@@ -117,6 +118,12 @@ function buildBoard(root: string, out: string): void {
   if (built.status !== 0) {
     throw new Error(`next build exited ${built.status}\n${built.stdout}\n${built.stderr}`)
   }
+  // Before the copy: a build that warned traced the whole of `apps/board`, and
+  // pruning that first would hide what this check exists to report.
+  const warned = turbopackWarnings(`${built.stdout}\n${built.stderr}`)
+  if (warned !== undefined) {
+    throw new Error(`next build traced the whole project — Turbopack warned:\n${warned}`)
+  }
 
   const board = join(out, 'board')
   // `verbatimSymlinks`: pnpm's tree is symlinks, and each is relative to where
@@ -125,6 +132,12 @@ function buildBoard(root: string, out: string): void {
   cpSync(join(app, '.next', 'static'), join(board, 'apps', 'board', '.next', 'static'), { recursive: true })
   cpSync(join(app, 'public'), join(board, 'apps', 'board', 'public'), { recursive: true })
   pruneSharp(board)
+  for (const path of strayPaths(layout(board))) rmSync(join(board, path), { recursive: true, force: true })
+
+  const left = strayPaths(layout(board))
+  if (left.length > 0) {
+    throw new Error(`the board holds what does not run — still in it:\n${left.join('\n')}`)
+  }
 
   const native = nativeFiles(board)
   if (native.length > 0) {
