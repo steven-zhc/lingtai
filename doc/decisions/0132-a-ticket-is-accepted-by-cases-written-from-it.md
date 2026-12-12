@@ -231,15 +231,19 @@ supplies it as **seeds** (§12).
       `verify.environments`, starts it once until `ready` answers, and gives the
       draft to a person to confirm; it writes one example seed and puts the
       `write-seed` skill in the project's `.claude/skills/`.
-    - `lingtai verify seed "<sentence>" [--name <seed>]` starts a fresh
+    - `lingtai seed run "<sentence>" [--name <seed>]` starts a fresh
       environment, runs the closest seed (or the one named), saying why it chose
       it, and leaves the application open at that state.
-    - `lingtai verify seed new "<sentence>"` runs an agent with the `write-seed`
+    - `lingtai seed write "<sentence>"` runs an agent with the `write-seed`
       skill on a new branch `seed/<name>` in a worktree of its own: it writes the
-      seed, tries it with `verify seed` until it takes, commits, and prints the
-      diff. `lingtai verify seed merge <name>` merges that branch into
+      seed, tries it with `seed run` until it takes, commits, and prints the
+      diff. `lingtai seed merge <name>` merges that branch into
       `branch.personal`, or `main` in a solo project, so attempts started after it
       see the seed. Neither touches the person's checkout.
+    - `lingtai seed drop <name>` removes the worktree and branch of a seed not wanted;
+      `lingtai seed list` prints the seeds the checkout has, each name and
+      description with its params under it, and each directory that was refused
+      with the reason.
     - The skill orders where a seed should get its state: the application's API,
       then its CLI or its framework's seeding, then SQL, then a copied directory.
 

@@ -31,7 +31,7 @@ build：install → format → lint → typecheck+test → verify（起环境；
 
 ## 一、现在做到了哪一步
 
-epic 的子票除 #1642（`check: style`）以外都已落地，包括这次改写所说明的 #1694–#1706：用例路径改名、`{run:dir}` 和 `{port:<name>}`、`reset` 与 `clean`、`SEED.md` 形式的 seed 和它的执行器、`verify seed`、`verify seed new` / `merge`、`verify init`、并行的 `design`。
+epic 的子票除 #1642（`check: style`）以外都已落地，包括这次改写所说明的 #1694–#1706：用例路径改名、`{run:dir}` 和 `{port:<name>}`、`reset` 与 `clean`、`SEED.md` 形式的 seed 和它的执行器、`seed run`、`seed write` / `merge`、`verify init`、并行的 `design`。
 
 | 环节 | 状态 | 在哪儿 |
 |---|---|---|
@@ -48,7 +48,7 @@ epic 的子票除 #1642（`check: style`）以外都已落地，包括这次改�
 | `design` 阶段的 `acceptance:`，与别的 agent 并行 | ✅ #1646、#1702；brief 票可以不写用例，回一句理由（#1676）；没有合适的 seed 回 `missing-seed`（#1700） | `packages/actions/src/acceptance-action.ts` |
 | `implement` 不准改用例，也不准改 seed | ✅ #1647；seed 目录同样受保护（0132 §7） | — |
 | `build` 阶段的 `verify:` | ✅ #1648 | `packages/actions/src/verify-action.ts` |
-| `lingtai verify seed`、`seed new` / `merge` / `drop` | ✅ | `apps/cli/src/verify-seed.ts`、`seed-branch.ts` |
+| `lingtai seed run`、`seed write` / `merge` / `drop` / `list` | ✅ | `apps/cli/src/verify-seed.ts`、`seed-branch.ts` |
 | `lingtai verify init` | ✅ #1706 | `apps/cli/src/verify-init.ts` |
 | 结果保留 30 天，看板能下载、能开 trace | ✅ #1650 | 存在 `~/.lingtai/runs/<project>/<runId>/verify/` |
 | 看板的 build 行：每个用例一行，附截图 | ✅ #1651 | 任务页 → 这次尝试 → build 行 |
@@ -186,13 +186,13 @@ pnpm -s lingtai verify run <没有 given 的用例文件> --env web --out /tmp/v
 npx allure serve /tmp/verify-web/allure-results
 ```
 
-想看 `tickets/1547/cases.md` 要的那个状态，用 `verify seed`（2.5）：它起环境、跑 seed、把应用留在那个状态，你自己打开 `/p/demo/pr` 看。
+想看 `tickets/1547/cases.md` 要的那个状态，用 `seed run`（2.5）：它起环境、跑 seed、把应用留在那个状态，你自己打开 `/p/demo/pr` 看。
 
 **不要在你平时跑看板的那个仓库里跑 `--env web`**：Next 16 不允许同一个目录同时跑两个 `next dev`，环境会起不来（`⨯ Another next dev server is already running`），算环境故障。要另开一个 worktree 再跑：
 
 ```bash
 git worktree add --detach /tmp/wt-verify origin/main && cd /tmp/wt-verify && CI=true pnpm install --frozen-lockfile
-pnpm -s lingtai verify seed "a project demo, PR 1 merged and PR 2 closed without merging" --env web --project lingtai
+pnpm -s lingtai seed run "a project demo, PR 1 merged and PR 2 closed without merging" --env web --project lingtai
 cd - && git worktree remove --force /tmp/wt-verify
 ```
 
@@ -224,7 +224,7 @@ cd - && git worktree remove --force /tmp/wt-verify
 单独试一个 seed：
 
 ```bash
-pnpm -s lingtai verify seed "a project demo, PR 1 merged and PR 2 closed without merging" --env web
+pnpm -s lingtai seed run "a project demo, PR 1 merged and PR 2 closed without merging" --env web
 ```
 
 它起一份新环境，用一次小模型调用从所有 `SEED.md` 里挑最接近的（并说明为什么挑它；`--name pr-history` 就不调模型直接用这个），跑完检查造成了没有，**然后把应用留在那个状态**，打印地址，直到你 Ctrl+C。没有合适的 seed 就什么都不起，退出码 2。它不拿项目锁、不写事件，可以和 daemon 同时跑（`apps/cli/src/verify-seed.ts`，每个参数见 `doc/cli.md`）。
@@ -232,11 +232,11 @@ pnpm -s lingtai verify seed "a project demo, PR 1 merged and PR 2 closed without
 ### 2.6 没有合适的 seed：让 agent 写一个，你来合并
 
 ```bash
-pnpm -s lingtai verify seed new "a signed-in admin with two open orders" --env web
-pnpm -s lingtai verify seed merge admin-with-orders
+pnpm -s lingtai seed write "a signed-in admin with two open orders" --env web
+pnpm -s lingtai seed merge admin-with-orders
 ```
 
-`seed new` 用 `write-seed` 这个 skill 起一个 agent，在 Lingtai 自己的 worktree 里（从个人分支切出，solo 项目是 `main`）开分支 `seed/<名字>`，写 seed、用 `verify seed` 试到它造成为止（或者 `runtime.limits.run` 用完），提交，推送，打印 diff 和"造成 / 没造成"（没造成退出码 1）。同名分支已经存在会被拒绝；它不开 PR，也不碰你的检出目录。skill 要求 seed 按这个顺序取状态：应用的 API，然后它的命令行或框架自带的灌数据，然后 SQL，最后才是拷贝一个目录。
+`seed write` 用 `write-seed` 这个 skill 起一个 agent，在 Lingtai 自己的 worktree 里（从个人分支切出，solo 项目是 `main`）开分支 `seed/<名字>`，写 seed、用 `seed run` 试到它造成为止（或者 `runtime.limits.run` 用完），提交，推送，打印 diff 和"造成 / 没造成"（没造成退出码 1）。同名分支已经存在会被拒绝；它不开 PR，也不碰你的检出目录。skill 要求 seed 按这个顺序取状态：应用的 API，然后它的命令行或框架自带的灌数据，然后 SQL，最后才是拷贝一个目录。
 
 `seed merge <名字>` 用合并提交把 `seed/<名字>` 并进个人分支，推送，删掉分支和 worktree；有冲突先交给 agent，解不开就留下 worktree 和手动收尾的命令。不要的 seed 用 `seed drop <名字>`（`apps/cli/src/seed-branch.ts`）。**合并之后才开始的尝试才看得到这个 seed**。
 
@@ -320,8 +320,8 @@ a project whose last PR merged and whose catch-up was refused because it was pau
 spec 票这时停下来等你，任务页写"missing test data"。**补法是先补 seed，再重新排队**：
 
 ```bash
-pnpm -s lingtai verify seed new "a project whose last PR merged and whose catch-up was refused"
-pnpm -s lingtai verify seed merge <名字>
+pnpm -s lingtai seed write "a project whose last PR merged and whose catch-up was refused"
+pnpm -s lingtai seed merge <名字>
 pnpm -s lingtai requeue #1584
 ```
 
@@ -402,7 +402,7 @@ pnpm -s lingtai service status        # daemon  up
 ## 六、已知的限制（第二部分要讨论的素材）
 
 1. **只能测网页。** 只在 CLI 输出或日志里看得到的后台行为，没有对应的步骤类型。
-2. **seed 现在只有两个，其余要人来补。** 大部分看板场景造不出数据，后台类的 spec 票会停在 `design`（例 B）。补 seed 的路是 `verify seed new` 再 `seed merge`；让 acceptance agent 自己写缺的 seed 还没做（0132 *Not built yet*）。
+2. **seed 现在只有两个，其余要人来补。** 大部分看板场景造不出数据，后台类的 spec 票会停在 `design`（例 B）。补 seed 的路是 `seed write` 再 `seed merge`；让 acceptance agent 自己写缺的 seed 还没做（0132 *Not built yet*）。
 3. **一个 `verify:` 动作只对应一个环境。** 官网的票拿到 `web`（看板）环境去跑一定是红的，官网也还没有自己的环境。
 4. **`check: style` 没做**（#1642），018 实验里样式类的缺陷暂时抓不到；**`look:` 只观察不拦。**
 5. **我们现在的票几乎都没写 `## Use cases`。** 打开之后它们全是 brief，流水线不会被卡住，但验收也拦不住什么。
@@ -421,11 +421,11 @@ pnpm -s lingtai service status        # daemon  up
 |---|---|
 | 网页应用 | CLI、纯 API、手机 |
 | 一条命令能在本地起来的应用（`runs-on: local`，每次一份全新临时目录） | Docker、多服务 |
-| 数据由项目自己的 seed 准备（`verify seed new` 帮你写），或在页面上点出来 | acceptance agent 自己写缺的 seed |
+| 数据由项目自己的 seed 准备（`seed write` 帮你写），或在页面上点出来 | acceptance agent 自己写缺的 seed |
 | 一个项目一个环境 | 一个项目多个环境（看板和官网分开）、用例里声明环境 |
 | `check:`，以及只观察的 `look:` | `check: style`（#1642）、`look:` 做门禁、导出 Playwright 代码 |
 
-**环境和数据（12-05 定了，详见 [e2e-acceptance.md](e2e-acceptance.md) §十二、§十三：三层、`SEED.md`、`verify init` / `verify seed`，现在都已做成）：** 环境由用户在 recipe 里声明，AI 可以起草（`verify init`），但不改；每次测试一份干净的环境（`reset`，没有就重起）；数据优先用项目的 seed，其次在页面上点出来，都不行就交给人。
+**环境和数据（12-05 定了，详见 [e2e-acceptance.md](e2e-acceptance.md) §十二、§十三：三层、`SEED.md`、`verify init` / `seed run`，现在都已做成）：** 环境由用户在 recipe 里声明，AI 可以起草（`verify init`），但不改；每次测试一份干净的环境（`reset`，没有就重起）；数据优先用项目的 seed，其次在页面上点出来，都不行就交给人。
 
 **发布前还差的三件：**
 
