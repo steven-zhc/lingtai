@@ -70,6 +70,8 @@ const cases = {
       ])
       expect(casesCheckOf({ refused: [] }, new Set([4]))).toEqual([])
       expect(casesCheckOf({ refused: [{ line: 2, why: 'x' }] }, new Set([4]))).toBeNull()
+      expect(casesCheckOf({ refused: [{ line: 4, why: 'x', rewrite: 'y' }] }, new Set([4]))).toBeNull()
+      expect(casesCheckOf({ refused: [], note: 'z' }, new Set([4]))).toBeNull()
     },
   },
   ticketFile: {

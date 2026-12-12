@@ -348,9 +348,11 @@ export function casesCheckOf(
   if (typeof structured !== 'object' || structured === null) return null
   const refused = (structured as { refused?: unknown }).refused
   if (!Array.isArray(refused)) return null
+  if (Object.keys(structured).some((k) => k !== 'refused')) return null
   const out: { line: number; why: string }[] = []
   for (const r of refused) {
-    if (typeof r !== 'object' || r === null) return null
+    if (typeof r !== 'object' || r === null || Array.isArray(r)) return null
+    if (Object.keys(r).some((k) => k !== 'line' && k !== 'why')) return null
     const { line, why } = r as { line?: unknown; why?: unknown }
     if (typeof line !== 'number' || !Number.isInteger(line) || !stepLines.has(line)) return null
     if (typeof why !== 'string' || why.trim() === '') return null
@@ -565,6 +567,14 @@ export function makeAcceptanceAction(
                 prompt: casesCheckPrompt(numbered),
                 model: deps.checkModel,
                 settingsPath: agent.settingsPath,
+                // The check keeps the runtime's tools, so it runs in the same containment the cases agent does.
+                ...(agent.sandboxFor === undefined
+                  ? {}
+                  : yield* agent.sandboxFor(id, context.cwd, {
+                      step: 'design',
+                      action: spec.name,
+                      runtime: agent.runtime.capabilities.id,
+                    })),
                 log: context.log,
                 env: context.env,
                 outputSchema: ANSWER_SCHEMAS.casesCheck(),

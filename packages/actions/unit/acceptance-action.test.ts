@@ -430,6 +430,43 @@ describe('seeds (#1700)', () => {
 })
 
 describe('the cases check (#1713)', () => {
+  it('the check runs in the sandbox the cases agent is given, under its own run id', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const asked: string[] = []
+    const agent: AgentPortDeps = {
+      ...agentOver(runtime),
+      sandboxFor: (id) => Effect.sync(() => (asked.push(id), { sandbox: { id } as never })),
+    }
+    const action = makeAcceptanceAction({ name: 'the cases' }, agent, {
+      keep: (spec) => Effect.succeed({ at: spec.path, head: HEAD }),
+      whoWrote: () => Effect.succeed({ _tag: 'nobody' }),
+      brief: null,
+      seeds: 'e2e/seeds',
+      seedFiles: noSeeds,
+      checkModel: 'gpt-5-mini',
+      cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
+      example: () => Effect.succeed('## an example\ndo: open /\n'),
+    })
+    await Effect.runPromise(action.run(context))
+    expect(runtime.seen[0]!.sandbox).toBeDefined()
+    expect(runtime.checks).toHaveLength(1)
+    expect(runtime.checks[0]!.sandbox).toBeDefined()
+    expect(runtime.checks[0]!.model).toBe('gpt-5-mini')
+    expect(asked).toContain(runtime.checks[0]!.runId)
+  })
+
+  it('an answer with a property the schema forbids is a skip, twice over', async () => {
+    const extra = checkAnswer({ refused: [{ line: 4, why: 'unsupported', rewrite: 'do: open /' }] })
+    const runtime = runtimeReplying(outcome(GOOD))
+    runtime.checkReplies.push(extra)
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('passed')
+    expect(result.evidence).toContain('check skipped')
+    expect(kept).toHaveLength(1)
+    expect(runtime.seen).toHaveLength(1)
+  })
+
   const WINDOW = [
     '# 58: a title',
     '',

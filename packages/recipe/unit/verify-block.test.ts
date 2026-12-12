@@ -210,6 +210,14 @@ describe('ports, ready, open and the placeholders (#1695)', () => {
     expect(bare.recipe.verify?.seedModel).toBeUndefined()
     expect(verifyOf(bare.recipe).seedModel).toBe('claude-haiku-5-5')
   })
+  it('passes any checkModel string through, whatever runtime it is for, and refuses an empty one', () => {
+    for (const ok of ['haiku', 'gpt-5-mini', 'o4-mini']) {
+      expect(VerifyBlock.safeParse({ checkModel: ok }).success, ok).toBe(true)
+    }
+    for (const bad of ['', 'two words']) {
+      expect(VerifyBlock.safeParse({ checkModel: bad }).success, bad).toBe(false)
+    }
+  })
   it('refuses a seedModel that is empty or has whitespace in it', () => {
     for (const bad of ['', 'claude haiku', ' x']) {
       expect(VerifyBlock.safeParse({ seedModel: bad }).success).toBe(false)

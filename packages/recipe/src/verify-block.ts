@@ -156,13 +156,6 @@ const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =
       environments: z.record(z.string(), environment).optional(),
     })
     .superRefine((block, ctx) => {
-      if (block.checkModel !== undefined && !KNOWN_SEED_MODEL.test(block.checkModel)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['checkModel'],
-          message: `checkModel: "${block.checkModel}" is not a model the claude-code runtime knows — a full id is claude-<haiku|sonnet|opus|fable>-<version> (claude-haiku-5-5), or an alias (haiku)`,
-        })
-      }
       if (block.seedModel !== undefined && !KNOWN_SEED_MODEL.test(block.seedModel)) {
         ctx.addIssue({
           code: 'custom',
