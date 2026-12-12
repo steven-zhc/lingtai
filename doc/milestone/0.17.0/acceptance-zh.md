@@ -31,12 +31,12 @@ recipe 已按新格式改过，备份在 `~/.lingtai/lingtai/recipe.yml.bak-2026
 ### 1.1 种子：一句话把应用放到某个状态（#1697–#1699、#1703、#1704）
 
 ```
-pnpm lingtai verify seed "project demo, PR 1 merged and PR 2 closed without merging" --project lingtai
+pnpm lingtai seed run "project demo, PR 1 merged and PR 2 closed without merging" --project lingtai
 ```
 
 这台机器注册了两个项目（chapter-garden、lingtai），所以每条 `verify` 命令都要带 `--project lingtai`。
 
-它**不碰**现在的灵台数据库：环境的 `LINGTAI_HOME` 是 `{run:dir}/home`，`pnpm e2e:init` 在那里写一份只用 SQLite 的 `config.yml`（`e2e/env/init.ts`），种子写进的是这个临时库；`verify seed` 自己不拿项目锁、不追加事件，可以和 daemon 同时跑。Ctrl+C 后整个临时目录删掉（加 `--keep` 才留下）。
+它**不碰**现在的灵台数据库：环境的 `LINGTAI_HOME` 是 `{run:dir}/home`，`pnpm e2e:init` 在那里写一份只用 SQLite 的 `config.yml`（`e2e/env/init.ts`），种子写进的是这个临时库；`seed run` 自己不拿项目锁、不追加事件，可以和 daemon 同时跑。Ctrl+C 后整个临时目录删掉（加 `--keep` 才留下）。
 
 应该看到：
 - 先说它选了哪个种子、为什么（这里应该是 `pr-history`），花一次小模型调用；
@@ -47,7 +47,7 @@ pnpm lingtai verify seed "project demo, PR 1 merged and PR 2 closed without merg
 再试一次指定名字（不调模型）：
 
 ```
-pnpm lingtai verify seed "project demo" --name project --project lingtai
+pnpm lingtai seed run "project demo" --name project --project lingtai
 ```
 
 应该看到：直接用 `project` 种子，没有“选种子”那一步。
@@ -71,7 +71,7 @@ pnpm lingtai verify run e2e/cases/1547.md --env web --project lingtai
 ### 1.3 让 agent 写一个新种子（#1705，会花一次 agent 的钱）
 
 ```
-pnpm lingtai verify seed new "a project with one ticket waiting on a person" --project lingtai
+pnpm lingtai seed write "a project with one ticket waiting on a person" --project lingtai
 ```
 
 应该看到：
@@ -80,8 +80,8 @@ pnpm lingtai verify seed new "a project with one ticket waiting on a person" --p
 - 你的工作目录一个文件都没动。
 
 然后二选一：
-- 要它：`pnpm lingtai verify seed merge <名字> --project lingtai`，合进 `steven-zhc/studio`，删掉分支和 worktree；
-- 不要：`pnpm lingtai verify seed drop <名字> --project lingtai`。
+- 要它：`pnpm lingtai seed merge <名字> --project lingtai`，合进 `steven-zhc/studio`，删掉分支和 worktree；
+- 不要：`pnpm lingtai seed drop <名字> --project lingtai`。
 
 ### 1.4 `verify init`：从零给一个项目起草环境（#1706）
 
@@ -200,7 +200,7 @@ pnpm --filter @lingtai/site dev
 | 7.3 | 中文的各章 | 第 1–12 章、requirements、upgrading、插件页都有中文（#1664–#1669） |
 | 7.4 | 一页还没翻的 | 显示英文，不报错（#1660） |
 | 7.5 | 英文改过、中文没跟上的一页 | 页面上说英文自那以后改过（#1661）；`pnpm docs:zh` 列出这些页 |
-| 7.6 | 验收相关的文档 | reference、CLI、插件页、the pass、验收指南讲的都是 cases、`{run:dir}`/`{port:<name>}`、SEED.md 种子、`verify seed`/`verify init`（#1707） |
+| 7.6 | 验收相关的文档 | reference、CLI、插件页、the pass、验收指南讲的都是 cases、`{run:dir}`/`{port:<name>}`、SEED.md 种子、`seed run`/`verify init`（#1707） |
 
 ---
 
@@ -215,6 +215,6 @@ pnpm --filter @lingtai/site dev
 | 步骤 | 结果 | 备注 |
 |---|---|---|
 | 1.1 | 拒绝 | 不带 `--project` 时报 `name the project: lingtai pr <project> (chapter-garden, lingtai)`：本机注册了两个项目，手册漏了 `--project lingtai`（已补）；提示里的 `lingtai pr <project>` 是错的——`chooseProject`（`apps/cli/src/pr.ts:406`）被 `verify`、`verify init`、`seed` 共用，命令名写死成了 `pr`，应说 `--project <p>`。要开票 |
-| 1.1 | 失败 | 在 `~/workspace/lingtai` 里跑：`start exited 1 before ready answered`——Next 16 *Another next dev server is already running*（PID 是常驻看板，`:17820`）。手工 `verify seed` / `verify run --env` 在操作者自己的检出目录里就跑不起来；改在 `~/workspace/lingtai-accept` 里跑（见 0.5）。→ #1725（`--branch` 另建 worktree；本地跑时核对 `origin`，撞车时说清原因） |
+| 1.1 | 失败 | 在 `~/workspace/lingtai` 里跑：`start exited 1 before ready answered`——Next 16 *Another next dev server is already running*（PID 是常驻看板，`:17820`）。手工 `seed run` / `verify run --env` 在操作者自己的检出目录里就跑不起来；改在 `~/workspace/lingtai-accept` 里跑（见 0.5）。→ #1725（`--branch` 另建 worktree；本地跑时核对 `origin`，撞车时说清原因） |
 | 1.1 | 待改 | 输出里灵台自己的话和子进程的输出混在一起，看不清。→ #1726（按调色板上色，子进程输出缩进、调暗） |
 | 1.2 | 待看 | `verify --help` 里还写着 “A `given:` line is broken here (no seed declared)”——1.2 说遇到这句就记下 |

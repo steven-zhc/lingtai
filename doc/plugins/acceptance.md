@@ -87,7 +87,7 @@ the state a case needs and no seed makes
 ````
 
 - On a `spec` ticket `design` stops for a person and the board says *missing test data* with the state. The
-  remedy is a seed (`lingtai verify seed new "<the state>"`, then `lingtai verify seed merge <name>`) and
+  remedy is a seed (`lingtai seed write "<the state>"`, then `lingtai seed merge <name>`) and
   `lingtai requeue #<n>`, since the answer is redone in a worktree that has it (`acceptance-action.ts:221-224`).
 - On a `brief` ticket it is a decline, below, with the missing state as the reason. An empty fence is refused.
 

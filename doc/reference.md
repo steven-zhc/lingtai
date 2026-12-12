@@ -485,7 +485,8 @@ from, and on this branch only the code has changed.
 
 #### the commands that make seeds
 
-[`lingtai verify seed`, `seed new`, `seed merge`, `seed drop` and `verify init`](cli.md#lingtai-verify) are
+[`lingtai seed run`, `seed write`, `seed merge`, `seed drop` and `seed list`](cli.md#lingtai-seed) and
+[`lingtai verify init`](cli.md#lingtai-verify) are
 described, with every flag, on the CLI page; the code is `apps/cli/src/verify-seed.ts`, `seed-branch.ts` and
 `verify-init.ts`.
 

@@ -528,11 +528,11 @@ environments:
 ### 让第一次上手就顺
 
 - **`lingtai verify init`**：AI 读 `package.json`、`docker-compose.yml`、`.env.example`、迁移目录和 README 的"本地运行"，起草 `verify.environments`，当场起一次看 `ready` 通不通，不通就改，通了交给用户确认；同时生成**一个示例 seed**（最小的 `SEED.md` 加项目第一张表的 SQL）。
-- **`lingtai verify seed "<一句话>"`**：不开票、不写用例，单独试 seed。起一份临时环境，找 seed、造数据，把地址给用户（或者停在那个页面），用户看一眼对不对。写完 `SEED.md` 马上能试。
+- **`lingtai seed run "<一句话>"`**：不开票、不写用例，单独试 seed。起一份临时环境，找 seed、造数据，把地址给用户（或者停在那个页面），用户看一眼对不对。写完 `SEED.md` 马上能试。
 
 用户在 0.17 的整条路：
 
-> `verify init` → 确认环境、改示例 seed → `verify seed "一个余额 100 的账户"` 看一眼 → 写一张带 Use cases 的票 → 在任务页上看截图和结果
+> `verify init` → 确认环境、改示例 seed → `seed run "一个余额 100 的账户"` 看一眼 → 写一张带 Use cases 的票 → 在任务页上看截图和结果
 
 ### 让 agent 帮着写 seed（0.17）
 
@@ -543,12 +543,12 @@ environments:
 1. `SEED.md` 的格式：开头 `name` / `description` / `params`，正文写给执行 seed 的 agent，最后一行写"生效的样子"。
 2. **找造数据的入口，按这个顺序**：应用自己的 API → 应用自己的 CLI 或框架的 seed 机制（`rails runner`、`loaddata`、`prisma db seed`）→ SQL 脚本 → 复制目录。越靠前越不容易造出应用自己写不出来的状态。
 3. 脚本只用环境的 `env`、`{run:dir}`、`{port:<名字>}`；不碰 seed 目录以外的文件，**不改应用代码**。
-4. 写完用 `lingtai verify seed --name <名字> "<一句话>"` 试，按"生效的样子"核对；不生效就改，直到生效。
+4. 写完用 `lingtai seed run --name <名字> "<一句话>"` 试，按"生效的样子"核对；不生效就改，直到生效。
 5. 先看 `e2e/seeds/` 里有没有能加参数复用的，有就改那一个，不新建。
 
 同一份 skill 用在两处：
 
-- **`lingtai verify seed new "<一句话>"`**：Lingtai 起一个 agent，拿这份 skill 当提示词，在一个新 worktree 的新分支（`seed/<名字>`）上写好、试好、提交，打印 diff 给用户看。用户满意就跑 **`lingtai verify seed merge <名字>`**，合回个人分支（team 项目是 `branch.personal`，solo 是 `main`），之后开始的 attempt 都从那里切出，就看得到这个 seed；不满意就丢掉分支。不动用户当前的工作区（12-06 定）。
+- **`lingtai seed write "<一句话>"`**：Lingtai 起一个 agent，拿这份 skill 当提示词，在一个新 worktree 的新分支（`seed/<名字>`）上写好、试好、提交，打印 diff 给用户看。用户满意就跑 **`lingtai seed merge <名字>`**，合回个人分支（team 项目是 `branch.personal`，solo 是 `main`），之后开始的 attempt 都从那里切出，就看得到这个 seed；不满意就丢掉分支。不动用户当前的工作区（12-06 定）。
 - **`verify init` 把它放进项目的 `.claude/skills/write-seed/`**：用户在自己的 Claude Code 里说"帮我写一个余额 100 的账户 seed"，用的是同一套写法。
 
 和 0.18 的区别：0.17 是**用户叫 agent 写、用户确认**；0.18 是验收 agent 在 design 阶段缺 seed 时**自己写**，跟用例文件一起进 PR。
@@ -562,17 +562,17 @@ environments:
 | 0.17 | 0.18 |
 |---|---|
 | `SEED.md` 格式、`verify.seeds` 可配置 | 验收 agent 在 design 缺 seed 时自己写，跟用例文件一起进 PR |
-| `write-seed` skill、`verify seed new`：用户叫 agent 写 seed，试到生效，在新分支上提交，`verify seed merge` 合回个人分支 | |
+| `write-seed` skill、`seed write`：用户叫 agent 写 seed，试到生效，在新分支上提交，`seed merge` 合回个人分支 | |
 | 一个工具：在 seed 目录里跑 shell 命令，放在沙箱里；怎么造数据全由 `SEED.md` 说 | 快照（导出再恢复） |
 | design 写 `given:` 提示词，build 由 Haiku 执行，记录执行了什么 | 按记录重放，不调模型 |
-| `verify init`（起草环境 + 示例 seed）、`verify seed` | `runs-on: docker`，读项目的 `docker-compose.yml` |
+| `verify init`（起草环境 + 示例 seed）、`seed run` | `runs-on: docker`，读项目的 `docker-compose.yml` |
 | `implement` 不能改 seed 目录 | CLI 步骤类型（跑命令、查输出和文件） |
 | Lingtai 的两个 seed 改成新格式 | |
 
 ### 还没定的
 
 1. ~~一个用例要两个 seed 时怎么写？~~ 12-06 定了：多行 `given:`，按顺序执行。
-2. ~~`verify seed` 找到多个候选时？~~ 12-06 定了：选最像的一个并说明理由，`--name` 可以指定。
+2. ~~`seed run` 找到多个候选时？~~ 12-06 定了：选最像的一个并说明理由，`--name` 可以指定。
 3. ~~沙箱能不能只放一个端口？~~ 12-06 在本机量过（`@anthropic-ai/sandbox-runtime` 0.0.83，macOS）：白名单写 `127.0.0.1:47811`，经沙箱代理的 HTTP 请求 47811 回 200、47812 回 403；直连本机端口一律不通；`allowLocalBinding: true` 时直连本机**所有**端口都通，没法只开一个。另外沙箱默认设 `no_proxy=localhost,127.0.0.1`，curl 会绕开代理直连然后被拦，Lingtai 执行 seed 时要把 `no_proxy`/`NO_PROXY` 清空。Linux 的沙箱是 bubblewrap，行为没量。所以定成上面"网络"那一行的规则。
 4. 改 ADR 0132 §6（`seed:` 换成 `verify.seeds` 和 `SEED.md`）和 `doc/reference.md` 的环境一节，在开票之前做。
 
@@ -585,7 +585,7 @@ environments:
 | | |
 |---|---|
 | 输入 | 项目代码：`package.json`、`docker-compose.yml`、`.env.example`、`prisma/migrations/` |
-| 做什么 | `lingtai verify init` 读这些，起草环境，当场起一次，`ready` 通了交给用户确认【0.17 新】；用户用 `verify seed new "一个余额可指定的已登录账户"` 让 agent 写 seed，`verify seed --name account` 试到生效【0.17 新】 |
+| 做什么 | `lingtai verify init` 读这些，起草环境，当场起一次，`ready` 通了交给用户确认【0.17 新】；用户用 `seed write "一个余额可指定的已登录账户"` 让 agent 写 seed，`seed run --name account` 试到生效【0.17 新】 |
 | 产出 | recipe 里的 `verify:` 块；仓库里的 `e2e/seeds/account/`、`e2e/example.md`、`.claude/skills/write-seed/` |
 
 recipe（`~/.lingtai/<project>/recipe.yml`，在任何工作树之外）：
