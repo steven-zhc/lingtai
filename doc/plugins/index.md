@@ -36,7 +36,7 @@ plugin is a red test rather than something somebody has to remember.
 | [`queue`](queue.md) | `claim` | Picks which ticket the pass is about. |
 | [`merge`](merge.md) | `merge` | Lands the branch on the base, with the base's own verify. |
 | [`verify`](verify.md) | `build` | Runs the ticket's acceptance cases in a named environment: green passes, red buys a fix round, a broken environment goes to a person. |
-| [`acceptance`](acceptance.md) | `design` | Has an agent write the ticket's acceptance cases from its body, beside the design, and commits them alone before `implement` starts. |
+| [`acceptance`](acceptance.md) | `implement` | Has an agent write the ticket's acceptance cases from its body and the design note, beside the implementer and never seeing its code, and commits them alone once both have finished. |
 | [`close`](close.md) | `end` | Closes the issue the pass was about. |
 | [`labels`](labels.md) | `end` | Sets the issue's labels, replacing Lingtai's own and keeping everybody else's. |
 | [`refs`](refs.md) | `end` | Deletes the history refs a landed ticket left on `origin`. |

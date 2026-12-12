@@ -1,108 +1,115 @@
-## Design: #1752: the cases agent runs beside the implementer at `implement`
+## Design note for #1752: the cases agent runs at `implement`
 
-ADR 0132 is *proposed* (`doc/decisions/0132-…md:3`). This shape follows its §7 as PR #1750 edits it, so it needs no superseding file. That edit is not in this worktree: §7 here still says `design` (`:120-131`). Do not edit the ADR here, because PR #1750 and the documents ticket own it.
+### What makes this more than moving `at`
 
-### 1. Where the concurrency lives: `runActionPipelineEffect`, for `implement` only
+**1. The race is not only between two `emit` calls. The implementer's own run writes at a version it cached.**
+During `implement`, the attempt's stream (`runId`) has more than one writer in this process:
 
-Put it in `packages/actions/src/action.ts` (`runActionPipelineEffect`, `:1054`), where #1702's concurrent batch lived before `4fd1cbfdb` removed it. `git show 4fd1cbfdb -- packages/actions/src/action.ts` shows that code: `runBatch`, `inTurn`, and the `Deferred` per member. Reuse its shape, but narrower:
+- **The hook server** appends at the version it keeps in memory: `store.append(run.runId, run.version, …)` at `packages/agent/src/hook-socket.ts:194`. It writes `RunAwaitingInput` and `RunContextExhausted` during the run (`:237`, `:245`) and the `RunTouchedFile` rows at flush (`:300`).
+- **The receipts** go through `appendFrom(runId, version, …)` (`conduct.ts:5818`, `:5889`), at `server.get(runId)?.version` captured when the run ends (`:5787`).
+- **`emit`** (`conduct.ts:5507`, through `appendOnce` in `append-once.ts:19`) reads the head and then appends.
+- **`recordPrompt`** reads and then appends (`record-prompt.ts:112`). Its doc already names the trap: *"a record appended after it would make the hook's next append a `ConcurrencyError`"* (`:64-66`).
+- **The sandbox rows** go through `appendInvocation` (`conduct.ts:1056-1064`).
 
-- **Only at `implement`.** The `acceptance` entry is paired with the step's `agent:` entry, the work action (`yields: 'commit'`, `work-action.ts:153`). The pipeline forks the acceptance run first, then runs the work action in its own fiber.
-- **Its position in the list does not change when it starts.** Order the results array in declaration order, not finishing order.
-- **Joined right after the work action.** A `run:` written after the agent (#390) runs after the join, so the cases commit lands before that run's commit.
-- **The resolve rules.** An `acceptance:` at `implement` with no `agent:` beside it is refused at resolve. Today a declared list replaces `defaultsAt` (`conduct.ts:5452-5454`), so a lone `acceptance:` would run no implementer at all. A second `acceptance:` in the list is refused too.
+The cases agent writes a `RunPrompted`, sandbox rows and a `RunSpent` (`action.ts:1376`) while the implementer is still running. Each of those moves the head under the hook server's cached `run.version`, with two results:
 
-### 2. The one writer, and why a lock around `emit` is not enough
+- **`RunTouchedFile` is lost and nothing says so.** The flush's refusal is swallowed: `server.flush(runId).catch(() => {})` at `conduct.ts:5786`.
+- **The receipt append is refused.** That becomes `unappended`, and the pass is re-raised as a defect (`conduct.ts:1010-1020`).
 
-`StepStarted` and `StepEnded` are `runStep`'s, written once around the pipeline. An action appends only its own receipts (`action.ts:791-800`). For the cases agent those are the prompt records (`prompted` → `recordPrompt(store, runId, …)`, `action.ts:1208-1215`, `conduct.ts:6611`) and one `RunSpent` (`action.ts:1371-1377`).
+Serialising `emit` alone does not fix this.
 
-While the implementer runs, three other writers already append to the same stream:
+**Decision: one writer per pass for the attempt stream, holding a `Semaphore` with one permit.**
 
-1. The pass's `emit`, which goes through `appendOnce`: one read, then a write at that length (`append-once.ts:26-37`, `conduct.ts:5509-5526`).
-2. **The hook socket, at a version it holds itself.** It is registered at `conduct.ts:5756-5759` (`server.register(runId, events.length)`) and appends `RunTouchedFile`, `RunContextExhausted` and `RunAwaitingInput` at `run.version` (`hook-socket.ts:186-196`, `:296-300`).
-3. **The receipts, appended at the socket's version** (`conduct.ts:5787`, `:5818`, `:5889`). The comment at `:1024-1033` says *"`server.get(runId).version` is where it got to and a read of our own would race it"*.
+- The writer runs one *append unit* at a time: read the head, decide, append at that head.
+- `appendAt`, `appendFrom`, `appendInvocation`, and `emit`'s `appendOnce` each run as one unit. `appendOnce`'s look and its write sit in the same permit, so its no-duplicates rule (`append-once.ts:7-17`) still holds.
+- The hook server (`host.serve({ store })`, `conduct.ts:5638`) and `recordPrompt` are handed a store whose `append` on `runId` goes through the writer. The expected version they pass is replaced by the head the writer read inside the permit.
+- That replacement is safe. The cached version exists only so these writers don't race this process's own read-then-append writers (#1164, `conduct.ts:1047-1050`), and the writer removes that race. A write from another process between the writer's read and its append is still a version conflict, as it is today.
+- The `append` facing promises runs its Effect with `Effect.runPromiseWith(yield* Effect.context())`, which the ratchet does not count (`schedule.ts`). Do not add an `async` function.
 
-A semaphore around `emit` would pass a unit test. In production it would still let one cases-agent prompt record land under the socket. The socket's next `RunTouchedFile` would then be a version conflict, and so would the implementer's `RunFinished`/`RunSpent` receipt. That last one is *"the `implement` step threw"* (`:1029-1032`).
+**2. Run the two at once inside `runActionPipelineEffect`, not around it.**
+Today the loop at `action.ts:1554` runs one action at a time.
 
-**Decision: the acceptance member's writes wait for the work action.**
+- At step `implement`, fork the `acceptance`-kind port before the loop and run the rest in order as now.
+- Hand the forked port the context the loop *would* have handed it: fold `afterHanding` (`:1119`) over the entries before it. That way `recorded`, `redo` and `rerun` are spent as before.
+- The port gets one more thing in its context: an Effect that resolves once the other actions have ended, to *keep* when they all passed and *discard* otherwise.
+- `makeAcceptanceAction` waits for that Effect just before its second `whoWrote` (`acceptance-action.ts:692`). On *discard* it returns its result without calling `keep`.
+- So the cases commit always lands after the implementer's last commit, including a `run:` that commits after the agent (`keptRun`, #390).
+- The implement-time guard `acceptanceCasesCheck(ref, startedAt)` (`conduct.ts:5869`, `:5945`) runs inside the work action. It therefore still measures only the implementer's commits.
 
-- The pipeline gives the acceptance fiber a `prompted`/`recordPrompt` and an `emit` that only queue, and return at once, while the work action runs. They must not block: `runOnce` awaits `prompted` before `runtime.run` (`acceptance-action.ts:466-469`), so a blocking one would hold the cases agent until the implementer ended.
-- When the work member's `runOne` returns, its receipts are in and the socket is unregistered (`conduct.ts:5758`). The pipeline then opens a gate.
-- The acceptance fiber flushes its queue in order, inside its own fiber. From then on it appends directly. The pipeline fiber only awaits the join, so one writer appends at a time by construction, and nothing in `packages/agent` changes.
+**Never interrupt the cases agent because the implementer failed. Wait for it.**
+An interrupted action records no `RunSpent` (`action.ts:1331-1337`), and its result is thrown away either way.
 
-This has two costs:
+### Ordering, so the head and the outcome read right
 
-- The board shows the cases agent's prompt only once the implementer has ended.
-- If a daemon is killed while the implementer still runs and the cases agent has already finished, that agent's queued `RunSpent` is lost. A drain does not lose it, because a drain finishes the pass. A `RunSpent` is written only when a run ends anyway (`action.ts:1368-1377`).
+- In `actionsAt('implement')` (`conduct.ts:5448`), move the acceptance port to the end of the returned list. `run-attempt.ts:3274-3278` hoists that list so `results[i]` belongs to `pipelineActions[i]`, and `headFrom` takes the *last* result that has a head (`run-attempt.ts:3605`). With the port last, the step's head is the cases commit. `implement`'s body reports no head of its own (`attempt-steps.ts:824`), so nothing overrides it.
+- When the other actions stop the pipeline, `stoppedAt` puts every later action under `skipped` (`action.ts:1609`). Take the acceptance port out of `skipped` and add its entry to `results`, because it ran.
+- **An `implement:` list holding only `acceptance:` must still run the implementer.** Today any declared entry replaces the default (`conduct.ts:5455`). If no declared entry is the work action, put `defaultsAt('implement')`'s work action in front of it.
+- **Fix rounds:** leave the acceptance port out of the list on the same condition that makes `conduct.ts:6400` choose `fixRound` (`brief.again !== null`, i.e. `context.again` is set). Filter it where `pipelineActions` is hoisted, so the zip with results stays aligned. An account-resumed first run carries `again` (`run-attempt.ts:3330`) and is treated as a round. A redo of the first `implement` has no `again`, so it runs both.
 
-**Test (actions unit).** Use a fake `emit` with `appendOnce`'s semantics: read, yield, then write at the read length, refusing on a mismatch. Use a fake `recordPrompt` on the same in-memory stream. Make both members finish on the same tick and assert both `RunSpent`s and both prompt records are on the stream. A second case uses a fake socket that holds a version: hold it across the work run and assert its append is not refused.
+### How the two outcomes combine
 
-### 3. The cases commit waits for the work, then moves the head
+The pipeline's answer is built only once both branches have ended:
 
-Add an `ActionContext` hook in the shape the deleted `inTurn` had. The acceptance action calls it before its second `whoWrote` and `keep` (`acceptance-action.ts:~668` onward). It resolves to whether the work action passed:
+- **The other actions did not pass:** their answer, exactly as today. The cases are not committed.
+- **They passed, and the cases agent passed** (cases committed, `no-cases`, or a person's cases kept): `ok`.
+- **They passed, and the cases agent asked** (`missing-seed` on a `spec` ticket, `acceptance-action.ts:524-531`): `askedAt`, as at `design` today.
+- **They passed, and the cases agent ended any other way** (it failed with `unreadable`, it did not finish, or it crashed): `didNotFinishAt` with `environment: { said: … }`. That reaches `EnvironmentFailed` for a person and is offered to no judge (`run-attempt.ts:3007-3015`), so no round is bought.
+  - Build this branch yourself. `stoppedAt` does not copy `result.environment` into `didNotFinishAt` (`action.ts:1498-1511`), and a plain `failed` at `implement` would be read as the implementer's.
+  - Leave `never-ran` (the account wall) as it is, since that is about the account and not the cases.
 
-- **The work passed.** Run `whoWrote` again, then `keep`. This is the existing subject `test(acceptance): the cases for #<n>` (`conduct.ts:5005-5011`), so `makeWhoWrote` still reads the commit as Lingtai's.
-- **The work did not pass.** Keep nothing. Return a non-refusing entry that still carries `spent`, so the money is billed. The step's ending is the work action's.
-- **Neither agent is interrupted for the other.** The cases agent is not interrupted when the implementer fails; it finishes and is billed, as the ticket asks. A defect in the acceptance fiber is read at the join and never interrupts the implementer.
+### The cases agent sees no worktree
 
-**The cases commit must also be recorded as the attempt's head.** At `design` it came before `implement`, so the implementer's `RunProposedCompletion` already covered it. Now it comes after. `RunProducedDiff`/`RunProposedCompletion` are the only events that move the attempt's head (`domain/src/attempt.ts:316-331`). Without one, `task_view.head_sha` and a continuation's head would name the implementer's commit.
+The ADR text says it *"does not touch the worktree"*. Today it runs with `cwd: context.cwd` (`acceptance-action.ts:473`, `:479`, and the check at `:566-574`), and that worktree is now the one the implementer is writing.
 
-So the acceptance deps gain the `recordCompletion` that `keptRunPort` is given (`conduct.ts:5021-5035`, `kept-run-port.ts:47-52`, *"so the log agrees with the head"*). Call it after `keep`, after the gate, so it is the single writer then too.
+- Give it an empty directory of its own as its cwd, through a new dependency the conductor provides. Its check uses the same directory.
+- Remove from `acceptanceText` (`:157`) the sentences *"You have … the worktree as it stands now"*, *"Read the application's routes from the repository"* and *"Read whatever you need to in this worktree…"*. Also remove each seed's `more:` path (`:141`), which points into the worktree.
+- One consequence: `do: open /path` routes now come from the ticket and the design note only. A route that does not exist goes red at `build` and buys a round, which is the intended trade.
+- **The design note** is `context.design.document`: the text `designOn(reached)` hands every `implement` action (`run-attempt.ts:3320`), the same text the implementer is briefed with. Put it under a heading that names `<ticket folder>/design.md`. Do not read it from the worktree while the implementer is writing there. If it is absent or `''`, the prompt says there is none.
+- Change the hard-coded `design` to the step in these places:
+  - the session ids `${context.runId}:design:${spec.name}…` (`:461`, plus the `again` and `check` variants);
+  - `step: 'design'` in `sandboxFor` (`:480`, `:574`);
+  - the log tag (`:462`).
 
-The Done-when test checks this order on fake git: the work's commit, then the keep's add/commit for `tickets/<n>/cases.md` only, then a `RunProposedCompletion` naming the keep's head.
+### Readers keyed on `design`
 
-### 4. The cases agent never runs in the worktree
+- `declinedReasonOf` returns `null` unless `outcome.step === 'design'` (`packages/domain/src/action.ts:502`).
+- `declinedReasonIn` takes the last `design` `StepEnded` (`events.ts:1550-1559`). The PR body's *no cases* reason comes from it (`conduct.ts:5141`).
+- Keying them on `implement` instead would be wrong: a fix round's `implement` `StepEnded` has no acceptance action and would wipe the reason.
+- **Read the last `StepEnded` whose outcome contains an `acceptance` action, at any step.** This also reads correctly an attempt that began under the old code and recorded its cases at `design`. That is not a compatibility branch.
 
-The cases agent runs with `cwd: context.cwd`, the worktree (`acceptance-action.ts:472`, `:550`, sandbox `:476-482`). The prompt tells it to *"Read the application's routes from the repository"* (`:189`). Beside a running implementer, that means reading half-written code.
+### Recipe
 
-**Decision: run it in an empty directory of its own.**
+- In `recipe.ts`, `acceptancePlugin.at` becomes `{ implement: notBuiltYet }` (`:1584`), and its doc comment says so.
+- At `recipe.ts:2195`, `whyNoKindAt` answers `acceptance` at `design` with a sentence saying it moved to `implement:`. At every other step it answers with a replacement for `ONLY_DESIGN_WRITES_THE_SCRIPT` (`:1822`): the author is a separate agent that never sees the code.
+- The `design` step's sentence drops `acceptance:` (`:2245-2255`), and the `implement` sentence names it.
+- `step-matrix.test.ts:1001` (`serving.get('design')`) and its count comment (`:889`) follow.
+- **ADR:** don't edit it in this worktree. 0132 §7 here still reads `design` (`doc/decisions/0132-…md:120-131`) because PR #1750, the in-place edit, is not on this branch. This change follows that edit, so it needs no superseding file.
 
-- Give the acceptance deps a scoped Effect that makes a temporary directory and removes it afterwards. New IO is an Effect (0101 §6), so add no `async`.
-- Use that directory as the `cwd` and as `sandboxFor`'s worktree, for both the answer run and the small-model check (`:540-556`). The check itself is out of scope; this only changes where it runs.
-- **Prompt changes in `acceptanceText` (`:157-200`):**
-  - Drop the *"you have … the worktree as it stands now"* sentence and the routes sentence. Routes come from the ticket and the design note.
-  - Drop the seed's `more: …/SEED.md` line (`:141`). The ADR gives it frontmatter only.
-  - Keep *"Derive each expected value from the ticket"*.
-- **Read everything still taken from the worktree before the implementer starts:** `whoWrote`, `readSeeds`, `deps.example()` (`conduct.ts:5244-5246` read `cwd`). The acceptance action signals through a `Deferred` that it has read them, and the pipeline starts the work action after that. This adds a git log and a few file reads to wall time.
-- **This is not enforced.** Nothing denies a read by absolute path. The guarantee is the empty cwd and a prompt that never names the worktree. Say that in the action's doc comment.
-- **The design note comes from `context.design`, not from the file.** `runStep` fills it from the last `design` visit (`action.ts:1063-1068`; `designOn` selects by step, `run-attempt.ts:3099-3102`). That is the text the implementer is briefed with, including on a continuation. Add a `## The design note` section with the document. When it is empty or absent, the section says *there is no design note for this ticket*. This satisfies the Done-when, because the note is `<ticket folder>/design.md`'s content wherever `ticket:` kept it.
-- **Replace the hard-coded `design` strings with the step the action runs at.** They are in the dispatch ids (`:461`, `:543`, `:610`), `sandboxFor`'s `step` (`:479`, `:549`) and the log note (`:462`). Keep `yields: 'design'`, which gives the `Asked` branch. `designOn` keys on the step, so an implement visit cannot replace the design.
+### Tests, all unit
 
-### 5. A failed cases agent goes to a person, not a redo
+- **The writer:**
+  - Use `createMemoryEventStore()`. Start a hook-server-style append at a cached version and an `emit` at the same moment.
+  - Assert that both events are in the stream and nothing was refused.
+  - Run it once against the old path first and see it red, or it proves nothing.
+- **The pipeline, beside `pipeline-design-in-order.test.ts`:**
+  - At `implement`, both actions start before either ends.
+  - The acceptance port's `keep` is called after the work port's commit, and only when the work passed.
+  - The acceptance entry is last in `results`.
+  - A cases agent that fails twice gives `didNotFinishAt.environment` and no `failedAt`.
+- **The conductor (`conductor/unit`):**
+  - The implementer's round-0 `RunPrompted` does not contain the cases text.
+  - The step's head is the commit `test(acceptance): the cases for #<n>`.
+- The real two-client race on Postgres is reachable only through `pnpm test:integration`. The memory-store test above is the unit claim that stands in for it.
 
-Implement is not one of `REFUSING_STEPS` (`run-attempt.ts:166`), so a `failed` verdict there becomes `did-not-finish`. `answer-unreadable` and `transient` are `StepRedone` causes (`:132`, retry text at `:2108-2109`). Left as it is, two unparseable answers would redo `implement` whole and pay for the implementer again.
+### What settles it in the log once it runs
 
-So the acceptance action's results that are neither passed nor `NEEDS_INPUT` carry `environment` with the sentence they already have. This covers twice unparseable, twice refused by the check, a crash, and an unreadable history. `did-not-finish` with `environment` routes to `EnvironmentFailed` at a person, with no judge (`run-attempt.ts:3009-3015`). Check that this branch is reached before the redo causes.
+For an attempt run after this lands:
 
-**Test:** the cases agent fails twice; the attempt's proposal is `EnvironmentFailed{from: 'implement'}`; the stream has no `StepRedone` and no second `implement` visit; the implementer's commit is still on the branch.
+- **Both started together:** `RunPrompted` with `for: { _tag: 'Action', step: 'implement', name: 'cases' }` appears between the implementer's `RunStarted` and its `RunFinished`.
+- **No receipts were lost:** `RunTouchedFile` events are present for an implementer that edited files. Their absence is the silent loss described in section 1.
+- **The cases commit is the step's head:** the `implement` `StepEnded` outcome's acceptance action has a `Drafted` head equal to the step's head.
+- **The race is gone:** no `did-not-finish` or defect detail contains `is no longer at version`.
 
-`missing-seed` on a `spec` ticket stays `NEEDS_INPUT` and reaches `asked`, as today (`:520-529`). `no-cases` passes, as today.
+### Cost to later changes
 
-### 6. Fix rounds and redos
-
-A route back to `implement` runs the step's list again, with `context.round > 0` (`run-attempt.ts:1749`). When the round is above 0, the acceptance action passes without running an agent: the cases are round 0's. The guards at `conduct.ts:5868`, `:5944` and `:6306` are unchanged.
-
-A redo (round 0, `context.redo`) runs both again. `whoWrote` then answers `ours`, and the cases are rewritten.
-
-"Not shown the cases" means two things: they are not in the implementer's prompt, and they are not on disk during its first dispatch. A redo or a fix round finds the file in the tree, which the #1647 guard already assumes.
-
-### 7. The recipe
-
-- **`acceptancePlugin.at`** becomes `{ implement: notBuiltYet }` (`recipe.ts:1592`). Rewrite its doc comment (`:1567-1577`).
-- **The refusal sentence.** Replace `ONLY_DESIGN_WRITES_THE_SCRIPT` (`:1821-1825`, chosen at `:2195`) with a sentence that:
-  - names `implement:`;
-  - says the plugin moved there;
-  - gives the reason as *a separate agent that never sees the code*, rather than *before any code*.
-- **The step sentences.** Drop `acceptance:` from `design`'s sentence (`:2245-2255`, which becomes two plugins). Add it to `implement`'s (`:2258-2267`).
-- **No compatibility branch.**
-- **`step-matrix.test.ts`.** `serving.get('design')` (`:1001`) becomes `['agent', 'ticket']`, `implement` gains `'acceptance'`, and update the count comment (`:889`).
-- **`from-recipe.ts:563-573` needs no change.**
-
-### What checks it
-
-Every claim above is checked by unit tests on fakes: the memory store, a fake socket version, fake git, and resolve over a string. Nothing depends on `pnpm test:integration`.
-
-Only a real run checks the real race against `claude`'s hook calls. On Studio, after the restart and the operator's recipe edit, the log settles it:
-
-- the `implement` visit's `StepEnded.outcome.actions` holds both the work action and `cases`;
-- no `RunFailed`, and no defect text *"is no longer at version"*, on that run's stream;
-- the `RunProposedCompletion.headSha` after the keep equals the head of `git log -1 -- tickets/<n>/cases.md`, and its subject is `test(acceptance): the cases for #<n>`.
+Every new append to an attempt's stream in `conduct.ts` must go through the writer. A direct `store.append(runId, …)` reopens #1722 only when two actions overlap, which is exactly when nobody is looking. Put the writer next to `appendAt` (`conduct.ts:980`) and say so in its doc comment.

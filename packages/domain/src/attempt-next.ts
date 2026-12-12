@@ -338,17 +338,21 @@ function designFellShort(step: Step, action: OfYields<'design'>, run: AttemptRef
     case 'Drafted':
       throw new ImpossibleOutcomeError(step, action.yields, 'Drafted always clears')
     case 'Asked': {
+      // At `design` before #1752 and at `implement` now, where the cases agent asks beside the implementer.
+      const designFrom = step === 'implement' ? 'implement' : 'design'
       const { questions, question } = action.result
       return {
         _tag: 'Propose',
         proposal:
           questions !== undefined && questions.length > 0
-            ? { _tag: 'InputNeeded', from: 'design', questions }
-            : { _tag: 'InputNeeded', from: 'design', questions: [], said: question },
+            ? { _tag: 'InputNeeded', from: designFrom, questions }
+            : { _tag: 'InputNeeded', from: designFrom, questions: [], said: question },
       }
     }
     case 'AnswerUnreadable':
-      return answerUnreadable(step, action.result.raw)
+      // The cases agent's, at `implement` (#1752): the cases were unreadable and the change was not judged, so it is
+      // the step's environment (`environmentFailedOr` says it to a person) and not an unreadable verdict.
+      return step === 'implement' ? setupRefused(step, action.evidence) : answerUnreadable(step, action.result.raw)
     case 'Interrupted':
       return interruptedAs(step, action.result.cause, action.evidence, run)
     case 'NotDone':

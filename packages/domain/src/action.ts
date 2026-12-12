@@ -495,11 +495,11 @@ export function designOf(outcome: StepOutcome): Design | null {
 }
 
 /**
- * The reason the acceptance agent gave for writing no cases, from one `design` step's outcome (#1676): the last
- * `acceptance` action whose result is `Drafted`. Every other outcome is `null`.
+ * The reason the acceptance agent gave for writing no cases, from one step's outcome (#1676): the last
+ * `acceptance` action whose result is `Drafted`. Every outcome without one is `null`, at whatever step it is: the
+ * action ran at `design` before #1752 and runs at `implement` now, and a fix round's `implement` has none.
  */
 export function declinedReasonOf(outcome: StepOutcome): string | null {
-  if (outcome.step !== 'design') return null
   let reason: string | null = null
   for (const action of outcome.actions) {
     if (action.plugin !== 'acceptance') continue

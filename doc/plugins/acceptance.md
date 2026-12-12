@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Does** | Has an agent write the ticket's acceptance cases from its body, parses them, and commits them alone at `verify.cases` before `implement` starts. |
-| **Write it at** | `design` — beside the `agent:` that drafts, in either order. The two run side by side. |
+| **Does** | Has an agent write the ticket's acceptance cases from its body, parses them, and commits them alone at `verify.cases` once the implementer has finished. |
+| **Write it at** | `implement` — beside the `agent:` that writes the change. Both start together; the cases are committed after the implementer's last commit, and only when it passed. |
 | **Needs** | `acceptance: <runtime>`, the agent that writes the cases, and a `verify:` block in the recipe. |
-| **Refuses** | A recipe with no `verify:` block, an implement-only runtime, and any step but `design`. |
+| **Refuses** | A recipe with no `verify:` block, an implement-only runtime, and any step but `implement` (`design` is refused by name: it moved). |
 | **Watch out** | It never returns a design document, so the drafter's is what `implement` is briefed with. Cases a person already wrote at the path are kept and no agent runs. |
 
 Reads the ticket's body, the recipe's `verify.example` and the frontmatter of every `SEED.md` under
@@ -57,8 +57,8 @@ and nothing but the attempt itself works in it.
 ## Examples
 
 ```yaml
-design:
-  - name: draft
+implement:
+  - name: build it
     agent: claude-code
   - name: cases
     acceptance: claude-code
@@ -73,7 +73,7 @@ build:
 ```
 
 > the recipe is refused when it resolves, before a worktree, before an agent, before any money, by a
-> sentence saying the cases are written from the ticket's body before any code, which is `design`.
+> sentence saying the cases are written by an agent beside the implementer, which is `implement`.
 
 ### When no seed fits
 

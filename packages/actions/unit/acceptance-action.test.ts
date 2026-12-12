@@ -106,11 +106,51 @@ function build(
     seeds: 'e2e/seeds',
     seedFiles,
     checkModel: 'haiku',
+    workdir: () => Effect.succeed('/tmp/cases-dir'),
     cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
     example: () => Effect.succeed('## an example\ndo: open /\n'),
   })
   return { action, kept }
 }
+
+describe('beside the implementer (#1752)', () => {
+  it('is told the design note under the folder it lives in, and that there is none when there is none', async () => {
+    const withNote = runtimeReplying(outcome(GOOD))
+    await Effect.runPromise(
+      build(withNote).action.run({ ...context, design: { document: 'THE SHAPE OF IT' } } as ActionContext),
+    )
+    expect(withNote.seen[0]!.prompt).toContain('`tickets/58/design.md`')
+    expect(withNote.seen[0]!.prompt).toContain('THE SHAPE OF IT')
+    const without = runtimeReplying(outcome(GOOD))
+    await Effect.runPromise(build(without).action.run(context))
+    expect(without.seen[0]!.prompt).toContain('There is no design note')
+    expect(without.seen[0]!.prompt).not.toContain('the worktree as it stands')
+  })
+
+  it('runs in the directory of its own and never in the worktree', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    await Effect.runPromise(build(runtime).action.run(context))
+    expect(runtime.seen.map((r) => r.cwd)).not.toContain('/tmp/wt')
+    expect(new Set(runtime.seen.map((r) => r.cwd))).toEqual(new Set(['/tmp/cases-dir']))
+  })
+
+  it('keeps the cases only once the others have ended and passed, and writes nothing where they did not', async () => {
+    for (const passed of [true, false]) {
+      const runtime = runtimeReplying(outcome(GOOD))
+      const { action, kept } = build(runtime)
+      const order: string[] = []
+      const result = await Effect.runPromise(
+        action.run({
+          ...context,
+          keepAfterOthers: Effect.sync(() => (order.push(`others answered ${passed}`), passed)),
+        } as ActionContext),
+      )
+      expect(kept).toHaveLength(passed ? 1 : 0)
+      expect(result.verdict).toBe('passed')
+      expect(result.head).toBe(passed ? HEAD : undefined)
+    }
+  })
+})
 
 const DECLINE = '```no-cases\nnothing here can be seen in a browser\n```'
 
@@ -348,7 +388,8 @@ describe('seeds (#1700)', () => {
     const prompt = runtime.seen[0]!.prompt
     expect(prompt).toContain('`one-project` — a project with one ticket')
     expect(prompt).toContain('`tickets` — how many')
-    expect(prompt).toContain('`e2e/seeds/one-project/SEED.md`')
+    // The agent has no worktree to read the seed's own file from (#1752).
+    expect(prompt).not.toContain('SEED.md')
     expect(prompt).toContain('given: <seed> <sentence>')
     expect(prompt).not.toContain('broken')
     expect(prompt).not.toContain('body text')
@@ -444,6 +485,7 @@ describe('the cases check (#1713)', () => {
       seeds: 'e2e/seeds',
       seedFiles: noSeeds,
       checkModel: 'gpt-5-mini',
+      workdir: () => Effect.succeed('/tmp/cases-dir'),
       cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
       example: () => Effect.succeed('## an example\ndo: open /\n'),
     })

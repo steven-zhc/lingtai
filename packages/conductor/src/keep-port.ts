@@ -89,3 +89,49 @@ export function makeWhoWrote(git: GitHere, issue: string) {
         : { _tag: 'a-person' }
     })
 }
+
+/**
+ * **The files changed since `since`, leaving out Lingtai's own cases commit and only that** (#1752). A step redone
+ * whole measures the implementer from the step's first start, and the cases commit Lingtai made when the earlier run
+ * ended sits inside that range: the implementer did not write it, so it must not read as the implementer changing
+ * the cases.
+ *
+ * **Which commit is Lingtai's is the log's word, not the commit's.** `recorded` is the heads the attempt's own
+ * stream says it proposed; one of them is Lingtai's cases commit only if it is an ancestor of `HEAD`, has a single
+ * parent, carries the cases subject and changed `casesPath` and nothing else. A subject the implementer wrote or
+ * kept by amending is not in the stream under that sha, so it is not exempt. Where there is such a commit `K`, the
+ * answer is the union of two **net** diffs, `since...K^` and `K...HEAD`, so a merge commit's own changes are seen and
+ * an edit that was made and reverted is not an edit. Where there is none, this is `whole`, the one diff over the
+ * range, exactly as before.
+ */
+export function changedFilesBesidesOurs(
+  git: GitHere,
+  issue: string,
+  since: string,
+  whole: string[],
+  casesPath: string,
+  recorded: readonly string[],
+): Effect.Effect<Result.Result<string, { readonly detail: string }>> {
+  return Effect.gen(function* () {
+    for (const sha of [...recorded].reverse()) {
+      const ancestor = yield* git(['merge-base', '--is-ancestor', sha, 'HEAD'])
+      if (Result.isFailure(ancestor)) continue
+      const parents = yield* git(['rev-list', '--parents', '-n', '1', sha])
+      if (Result.isFailure(parents)) continue
+      const [, parent, ...more] = parents.success.trim().split(/\s+/)
+      if (parent === undefined || more.length > 0) continue
+      const subject = yield* git(['log', '-1', '--format=%s', sha])
+      if (Result.isFailure(subject) || subject.success.trim() !== acceptanceSubject(issue)) continue
+      const changed = yield* git(['diff-tree', '--no-commit-id', '--name-only', '--no-renames', '-r', sha])
+      if (Result.isFailure(changed) || changed.success.trim() !== casesPath) continue
+      const before = yield* git(['diff', '--name-only', '--no-renames', `${since}...${parent}`])
+      if (Result.isFailure(before)) return before
+      const after = yield* git(['diff', '--name-only', '--no-renames', `${sha}...HEAD`])
+      if (Result.isFailure(after)) return after
+      return Result.succeed(
+        [...new Set([...before.success.split('\n'), ...after.success.split('\n')].filter((n) => n !== ''))].join('\n'),
+      )
+    }
+    return yield* git(whole)
+  })
+}

@@ -1565,15 +1565,16 @@ export const verifyPlugin = definePlugin('verify', {
 })
 
 /**
- * **Has an agent write the ticket's acceptance cases from its body, and commits them alone** (0132 §7, #1646).
+ * **Has an agent write the ticket's acceptance cases from its body, and commits them alone** (0132 §7, #1646, #1752).
  *
- * `acceptance: claude-code` at `design` hands the ticket's body, the recipe's `verify.example` and the seed
- * paths to the runtime, parses its answer as cases, and commits them at `<ticket folder>/cases.md` before `implement`
- * starts. **Cases a person already wrote are kept as they are** and no agent runs. It needs a `verify:` block:
- * without one there is no path to commit to.
+ * `acceptance: claude-code` at `implement`, beside the implementer's `agent:`, starts with it: it hands the ticket's
+ * body, the design note, the recipe's `verify.example` and the seed frontmatter to the runtime (never the code),
+ * parses its answer as cases, and once the implementer has finished and passed commits them at
+ * `<ticket folder>/cases.md`, after the implementer's last commit. **Cases a person already wrote are kept as they
+ * are** and no agent runs. It needs a `verify:` block: without one there is no path to commit to.
  *
  * It yields a design for `Asked` and for an unreadable answer, but **never returns a `document`**: the
- * drafter's is what `implement` is briefed with. `replay: 'safe'`: a redone `design` writes the same path.
+ * drafter's is what `implement` is briefed with. `replay: 'safe'`: a redone `implement` writes the same path.
  */
 export const acceptancePlugin = definePlugin('acceptance', {
   replay: 'safe',
@@ -1581,7 +1582,7 @@ export const acceptancePlugin = definePlugin('acceptance', {
     /** The runtime that writes the cases — the same enum as `agent:`. */
     acceptance: RuntimeId,
   },
-  at: { design: notBuiltYet },
+  at: { implement: notBuiltYet },
 })
 
 export const PLUGINS = [
@@ -1818,11 +1819,14 @@ const ONLY_BUILD_RUNS_THE_SCRIPT =
   "the ticket's acceptance cases are run against the change as built, once the `run:` checks beside it have " +
   'passed, and that is `build` — a refusal there buys a fix round, which no other step does for cases'
 
-/** Why an `acceptance:` is not legal anywhere but `design` (#1646). */
-const ONLY_DESIGN_WRITES_THE_SCRIPT =
-  "the ticket's acceptance cases are written from its body before any code, so that what it checks is what " +
-  'the ticket asked for rather than what was built, and that is `design` — after `implement` the author of the ' +
-  'change would be writing its own test'
+/**
+ * Why an `acceptance:` is not legal anywhere but `implement` (#1752). One sentence at every step, `design` too: it
+ * moved from there, and a recipe that still declares it there is told where it went.
+ */
+const ONLY_IMPLEMENT_WRITES_THE_SCRIPT =
+  "the ticket's acceptance cases are written by an agent that starts beside the implementer and never sees " +
+  'its code, so that what they check is what the ticket asked for rather than what was built — `acceptance:` ' +
+  'moved from `design` to `implement:`, where it is declared beside the `agent:` and both start together'
 
 /**
  * **Why a `queue:` belongs at `claim` and nowhere else** — `ONLY_ADMIT_CUTS`'s
@@ -2192,7 +2196,7 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (kind === 'worktree') return ONLY_ADMIT_CUTS
   if (kind === 'queue') return ONLY_CLAIM_TAKES
   if (kind === 'verify') return ONLY_BUILD_RUNS_THE_SCRIPT
-  if (kind === 'acceptance') return ONLY_DESIGN_WRITES_THE_SCRIPT
+  if (kind === 'acceptance') return ONLY_IMPLEMENT_WRITES_THE_SCRIPT
   if (kind === 'ticket') return ONLY_DESIGN_KEEPS
   if (kind === 'file-brief') return ONLY_IMPLEMENT_READS_IT_BACK
   // Before the step branches and not after them, for `judge:`'s reason (`#270`):
@@ -2245,10 +2249,9 @@ function whyThatPair(step: Step, kind: ActionKind): string {
   if (step === 'design') {
     return (
       '`design` produces a document before any code, or nothing, which is an answer (0058 §3), so the ' +
-      'three plugins it carries are the one that can write one — `agent:`, which is the key `agentPlugin` ' +
-      'declares there, and at this step it drafts rather than reviews — the one that keeps it, ' +
-      '`ticket:`, which writes it to a path and returns that path as the locator, and the one that writes ' +
-      "the ticket's acceptance cases, `acceptance:`, which commits it at `<ticket folder>/cases.md`. No code has been written when " +
+      'two plugins it carries are the one that can write one — `agent:`, which is the key `agentPlugin` ' +
+      'declares there, and at this step it drafts rather than reviews — and the one that keeps it, ' +
+      '`ticket:`, which writes it to a path and returns that path as the locator. No code has been written when ' +
       'this step runs, so a command has no diff to check and belongs at `build`, a cold read of one is ' +
       '`review`, and a glob has no file list to match. A hold is the one that reads as though it would ' +
       'work: a question about a change is a question about a change that exists, and `proposed:` is ' +
@@ -2259,7 +2262,8 @@ function whyThatPair(step: Step, kind: ActionKind): string {
     return (
       '`implement` is the change itself (0058 §3), so the plugins it carries are the one that writes ' +
       'it — `agent:`, which is the key `agentPlugin` declares there, and at this step it implements ' +
-      'rather than reads — and the one that may run a mechanical fix-up after it, `run:` (`#390`), ' +
+      "rather than reads — the one that writes the ticket's acceptance cases beside it, `acceptance:` " +
+      '(#1752), and the one that may run a mechanical fix-up after it, `run:` (`#390`), ' +
       "which commits what it changed rather than judging it. The step's own receipt is a commit " +
       '(0057 §2), which is what a glob and a hold cannot leave: a cold read of the change is `review`, ' +
       'and a glob over its file list and a hold on it are questions about a change already made, ' +

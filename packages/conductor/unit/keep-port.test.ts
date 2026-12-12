@@ -6,7 +6,7 @@
 import { Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { acceptanceSubject, makeKeep, makeWhoWrote } from '../src/keep-port.ts'
+import { acceptanceSubject, changedFilesBesidesOurs, makeKeep, makeWhoWrote } from '../src/keep-port.ts'
 import type { GitHere } from '../src/kept-run-port.ts'
 
 type Answer = Result.Result<string, { detail: string }>
@@ -125,5 +125,53 @@ describe('who wrote the cases', () => {
       ['ls-tree', '--name-only', 'HEAD', '--', PATH],
       ['log', '-1', '--format=%s', '--', PATH],
     ])
+  })
+})
+
+describe('the files changed since a step started, beside Lingtai’s own cases commit', () => {
+  const whole = ['diff', '--name-only', '--no-renames', 'start...HEAD']
+  const CASES = 'tickets/58/cases.md'
+  const SUBJECT = 'test(acceptance): the cases for #58'
+  const run = (
+    recorded: string[],
+    facts: { ancestor?: boolean; parents?: string; subject?: string; changed?: string } = {},
+  ) => {
+    const git: GitHere = (args) => {
+      if (args[0] === 'merge-base') {
+        return Effect.succeed(facts.ancestor === false ? Result.fail({ detail: 'no' }) : Result.succeed(''))
+      }
+      if (args[0] === 'rev-list') return Effect.succeed(Result.succeed(facts.parents ?? 'kkk ppp'))
+      if (args[0] === 'log') return Effect.succeed(Result.succeed(facts.subject ?? SUBJECT))
+      if (args[0] === 'diff-tree') return Effect.succeed(Result.succeed(facts.changed ?? CASES))
+      if (args[0] === 'diff' && args.at(-1) === 'start...ppp') return Effect.succeed(Result.succeed('src/a.ts\n'))
+      if (args[0] === 'diff' && args.at(-1) === 'kkk...HEAD') return Effect.succeed(Result.succeed('src/b.ts\n'))
+      return Effect.succeed(Result.succeed('the whole range'))
+    }
+    return Effect.runPromise(changedFilesBesidesOurs(git, '58', 'start', whole, CASES, recorded))
+  }
+
+  it('is the one diff over the range where the stream records no cases commit', async () => {
+    expect(await run([])).toEqual(Result.succeed('the whole range'))
+  })
+
+  it('leaves out the recorded cases commit, as two net diffs either side of it', async () => {
+    expect(await run(['kkk'])).toEqual(Result.succeed('src/a.ts\nsrc/b.ts'))
+  })
+
+  it('does not exempt a commit that carries the subject but is not the recorded one', async () => {
+    expect(await run([], {})).toEqual(Result.succeed('the whole range'))
+  })
+
+  it('does not exempt a recorded commit that is no longer in the history (an amend)', async () => {
+    expect(await run(['kkk'], { ancestor: false })).toEqual(Result.succeed('the whole range'))
+  })
+
+  it('does not exempt a recorded commit that changed anything but the cases', async () => {
+    expect(await run(['kkk'], { changed: `${CASES}\ntickets/58/SEED.md` })).toEqual(Result.succeed('the whole range'))
+  })
+
+  it('does not exempt a merge commit or one under another subject', async () => {
+    expect(await run(['kkk'], { parents: 'kkk p1 p2' })).toEqual(Result.succeed('the whole range'))
+    expect(await run(['kkk'], { subject: 'feat: the change' })).toEqual(Result.succeed('the whole range'))
   })
 })
