@@ -59,19 +59,16 @@ describe('the entry', () => {
     expect(homeOf({ LINGTAI_HOME: '/t/home' })).toBe('/t/home')
   })
 
-  it('has a SEED.md the reader accepts in each seed directory, listed in example.md', async () => {
+  it('has a SEED.md the reader accepts in each seed directory', async () => {
     const { readdirSync, readFileSync, existsSync } = await import('node:fs')
     const root = new URL('../seeds/', import.meta.url)
-    const example = readFileSync(new URL('../example.md', import.meta.url), 'utf8')
     const dirs = readdirSync(root, { withFileTypes: true })
       .filter((d) => d.isDirectory() && existsSync(new URL(`${d.name}/SEED.md`, root)))
       .map((d) => d.name)
-    expect(dirs.sort()).toEqual(['pr-history', 'project'])
     for (const name of dirs) {
       const seed = parseSeedMd(`/seeds/${name}`, readFileSync(new URL(`${name}/SEED.md`, root), 'utf8'))
       expect(seed).not.toHaveProperty('reason')
       expect((seed as { taken: { kind: string } | null }).taken?.kind).toBe('if')
-      expect(example).toContain(`- \`${name}\``)
     }
   })
 })

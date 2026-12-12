@@ -1,7 +1,7 @@
 # Example cases
 
 Cases are a list of use cases. Each use case is a heading and its lines, run in order against the board
-started by the `web` environment (`doc/reference.md`, *where cases run*).
+started by the `web` environment (`doc/reference.md`, _where cases run_).
 
     ## UC1: <what a person does and sees>
     - given: <seed> —— <one sentence: the state this case needs>
@@ -15,16 +15,11 @@ started by the `web` environment (`doc/reference.md`, *where cases run*).
 
 ## Seeds
 
-Each seed makes a history through the functions the conductor calls, never by appending events. Seeds are not
-idempotent: give each use case its own project.
-
-- `project` — a registered team project with no PRs.
-- `pr-history` — PRs that ended, numbered as the sentence says, each opened on the host first. A closed PR's
-  tickets are back in the draft.
+The seeds you may name in `given:` are the ones listed with this file, each with the name, description and params
+its `SEED.md` gives; pick the one whose description states what the case needs. Seeds are not idempotent: give
+each use case its own project.
 
 ## What a seed does not give
 
-- **No ticket pages.** A landed ticket's stream holds only its landing, and the draft lists it as `#<issue>`.
-  Cases that need a ticket's lifecycle need a new seed.
 - **No daemon.** Projections stand still, so a page that reads `task_view` will not see a seed. The PR page
   folds streams directly. A use case that needs the daemon says so in its `given:`.
