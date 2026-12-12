@@ -4,12 +4,13 @@
  */
 
 import { SEED_NAME } from './seed-name.ts'
+import { DEFAULT_VIEWPORT } from './window.ts'
 
 export type CheckOp = '=' | 'contains' | 'matches' | 'count ='
 
 export type Step =
   | { kind: 'given'; line: number; seed: string; sentence: string }
-  | { kind: 'open'; line: number; path: string }
+  | { kind: 'open'; line: number; path: string; viewport?: { width: number; height: number } }
   | { kind: 'do'; line: number; instruction: string }
   | { kind: 'check'; line: number; description: string; op: CheckOp; expected: string }
   | { kind: 'style'; line: number; property: string; description: string; expected: string }
@@ -108,6 +109,23 @@ function sentenceAfter(text: string): string {
   return t
 }
 
+const OPEN_FORM = 'do: open /path at <W>×<H> or at <W>, each 200–7680'
+
+/** Every `open /…` line is an open step or a refusal, never a model `do:`. */
+function parseOpen(line: number, rest: string): Parsed {
+  const m = /^open (\/\S*)(?: at ([1-9]\d*)(?:[×x]([1-9]\d*))?)?$/.exec(rest)
+  if (!m)
+    return { reason: `do: open … has something after the path that is not a window size; the form is ${OPEN_FORM}` }
+  const path = m[1]!
+  if (m[2] === undefined) return { step: { kind: 'open', line, path } }
+  const width = Number(m[2])
+  const height = m[3] === undefined ? DEFAULT_VIEWPORT.height : Number(m[3])
+  for (const n of [width, height]) {
+    if (n < 200 || n > 7680) return { reason: `do: open … at: a window side must be 200–7680, got ${n}` }
+  }
+  return { step: { kind: 'open', line, path, viewport: { width, height } } }
+}
+
 function parseStep(line: number, word: string, rest: string): Parsed {
   if (rest === '') return { reason: `${word}: has nothing after it` }
   switch (word) {
@@ -117,7 +135,7 @@ function parseStep(line: number, word: string, rest: string): Parsed {
       return { step: { kind: 'given', line, seed: m[1]!, sentence: sentenceAfter(m[2] ?? '') } }
     }
     case 'do':
-      if (/^open \/\S*$/.test(rest)) return { step: { kind: 'open', line, path: rest.slice(5) } }
+      if (rest.startsWith('open /')) return parseOpen(line, rest)
       return { step: { kind: 'do', line, instruction: rest } }
     case 'check':
       return parseCheck(line, rest)

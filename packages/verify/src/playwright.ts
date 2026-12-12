@@ -13,6 +13,7 @@ import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
 import { type Browser, type Page, PageError } from './ports.ts'
+import { DEFAULT_VIEWPORT } from './window.ts'
 
 type Pw = typeof import('playwright-core')
 
@@ -61,6 +62,7 @@ function adapt(page: PwPage): Page {
     })
   return {
     goto: (url) => pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 })).pipe(Effect.andThen(settle(page))),
+    setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
     snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),
     url: () => page.url(),
     textContent: (ref) =>
@@ -295,7 +297,7 @@ export function launchBrowser(
           const b = current
           const dir = yield* pw(() => mkdtemp(join(tmpdir(), 'lingtai-verify-trace-')))
           const tracePath = join(dir, 'trace.zip')
-          const context: BrowserContext = yield* pw(() => b.newContext())
+          const context: BrowserContext = yield* pw(() => b.newContext({ viewport: { ...DEFAULT_VIEWPORT } }))
           yield* pw(() => context.tracing.start({ screenshots: true, snapshots: true }))
           const page = yield* pw(() => context.newPage())
           let traceError: string | null = null

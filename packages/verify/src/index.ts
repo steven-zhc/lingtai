@@ -1,4 +1,5 @@
 export { parseCases } from './cases.ts'
+export { DEFAULT_VIEWPORT } from './window.ts'
 export type { Refusal, Step, UseCase, ParseResult, CheckOp } from './cases.ts'
 export { PageError, SeedFailed, SeedNotTaken, WriteFailed, STEP_MODEL, LOOK_MODEL } from './ports.ts'
 export type { Browser, Cookie, JsonSchema, Model, ModelAnswer, Page, PageAction, Seed, Spent, Stash } from './ports.ts'
