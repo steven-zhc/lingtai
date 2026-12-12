@@ -38,6 +38,7 @@ function fakePage(opts: PageOpts = {}) {
       log.push(`goto ${u}`)
       return opts.gotoFails === undefined ? Effect.void : Effect.fail(new PageError({ message: opts.gotoFails }))
     },
+    setViewport: (w, h) => Effect.sync(() => void log.push(`viewport ${w}×${h}`)),
     snapshot: () => Effect.succeed(SNAP),
     url: () => opts.url ?? 'http://x/p/demo/pr',
     textContent: (ref) => {
@@ -691,6 +692,27 @@ describe('look:', () => {
     expect(uc.steps[1]).toMatchObject({ status: 'broken', message: 'interrupted' })
     expect(uc.steps[1]!.look).toBeUndefined()
     expect(uc.status).toBe('broken')
+  })
+})
+
+describe('do: open … at (#1751)', () => {
+  it('sets the window before goto, a plain open keeps it, and the next case starts with no resize', async () => {
+    const f1 = fakePage()
+    const f2 = fakePage()
+    const r = await run('## a\n- do: open /x at 600×800\n- do: open /y\n## b\n- do: open /z', {
+      pages: [f1.page, f2.page],
+    })
+    expect(r.summary.end).toBe('finished')
+    expect(f1.log).toEqual(['viewport 600×800', 'goto http://x/x', 'goto http://x/y'])
+    expect(f2.log).toEqual(['goto http://x/z'])
+  })
+
+  it('a failed resize is broken, and does not navigate', async () => {
+    const f = fakePage()
+    f.page.setViewport = () => Effect.fail(new PageError({ message: 'no window' }))
+    const r = await run('## a\n- do: open /x at 600', { pages: [f.page] })
+    expect(f.log).toEqual([])
+    expect(JSON.stringify(r.written)).toContain('no window')
   })
 })
 

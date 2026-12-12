@@ -101,6 +101,8 @@ export type PageAction = 'click' | 'fill' | 'press' | 'hover'
 /** One page, as narrow as the runner's rules need: readiness lives inside `goto` and `act`. */
 export interface Page {
   goto(url: string): Effect.Effect<void, PageError>
+  /** Resizes the window; it holds until the next call, and a new use case starts at `DEFAULT_VIEWPORT`. */
+  setViewport(width: number, height: number): Effect.Effect<void, PageError>
   snapshot(): Effect.Effect<string, PageError>
   url(): string
   /** The element's `textContent` (not `innerText`: CSS `text-transform` changes that) and its `href`. */

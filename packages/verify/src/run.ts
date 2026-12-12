@@ -387,6 +387,10 @@ function runSteps(
           }
           case 'open': {
             const url = deps.base.replace(/\/$/, '') + step.path
+            if (step.viewport !== undefined) {
+              const sized = yield* page.setViewport(step.viewport.width, step.viewport.height).pipe(Effect.result)
+              if (sized._tag === 'Failure') return broken(sized.failure.message)
+            }
             return yield* page.goto(url).pipe(
               Effect.map(() => {
                 state.reached = true
