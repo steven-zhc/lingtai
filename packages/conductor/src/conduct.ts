@@ -5244,6 +5244,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
           seeds: verifyOf(recipe).seeds,
           seedFiles: seedFilesIn(cwd),
+          checkModel: verifyOf(recipe).checkModel,
         },
         // The ninth, and the other end of the eighth: `implement`'s
         // `file-brief:` action reads the design back through this (0069 §4,

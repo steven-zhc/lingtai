@@ -71,6 +71,7 @@ export {
   makeAcceptanceAction,
   acceptancePortDepsFrom,
   casesTextOf,
+  casesCheckOf,
   type AcceptanceActionDeps,
   type AcceptancePortDeps,
   type ListedSeed,

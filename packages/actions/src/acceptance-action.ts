@@ -1,5 +1,5 @@
-import { runtimeVersionOfEffect } from '@lingtai/agent'
-import { composePrompt, type PromptPart } from '@lingtai/domain'
+import { runtimeVersionOfEffect, type RunOutcome } from '@lingtai/agent'
+import { ANSWER_SCHEMAS, composePrompt, type PromptPart } from '@lingtai/domain'
 /**
  * The `acceptance:` action: **an agent writes the ticket's acceptance cases from its body, and it is committed
  * alone** (0132 §7, #1646).
@@ -26,8 +26,17 @@ import { composePrompt, type PromptPart } from '@lingtai/domain'
  *   understate it.
  */
 import { thePathForThisTicket } from '@lingtai/recipe'
-import { parseCases, readSeeds, SeedFiles, type ParseResult, type Refusal, type SeedFilesError } from '@lingtai/verify'
-import { Effect } from 'effect'
+import {
+  parseCases,
+  readSeeds,
+  SeedFiles,
+  STEP_TABLE,
+  type ParseResult,
+  type Refusal,
+  type SeedFilesError,
+  type UseCase,
+} from '@lingtai/verify'
+import { Cause, Effect } from 'effect'
 
 import {
   liftPromise,
@@ -80,6 +89,8 @@ export interface AcceptancePortDeps {
   seeds: string
   /** Reads `seeds` from the worktree; paths come back in the form `seeds` was given. */
   seedFiles: SeedFilesPort
+  /** The recipe's `verify.checkModel`: the small model that checks the cases name only steps the runner can do (#1713). */
+  checkModel: string
 }
 
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
@@ -91,6 +102,7 @@ export interface AcceptanceActionDeps {
   readonly brief: boolean | null
   seeds: string
   seedFiles: SeedFilesPort
+  checkModel: string
 }
 
 /** Lifts promise deps; a rejection is a defect, as for every other kind. */
@@ -104,6 +116,7 @@ export const acceptancePortDepsFrom = (deps: AcceptanceActionDeps): AcceptancePo
   },
   seeds: deps.seeds,
   seedFiles: deps.seedFiles,
+  checkModel: deps.checkModel,
 })
 
 export interface AcceptanceActionSpec {
@@ -323,6 +336,63 @@ function sumSpent(first: ActionSpent, second: ActionSpent | undefined): ActionSp
   }
 }
 
+/**
+ * The cases check's answer (#1713), validated here and not trusted to the schema: `{ refused: [{ line, why }] }`
+ * where every `line` is a step line of the cases. Anything else is `null`, which is *check skipped* — a model that
+ * names a heading or a blank line has misread the file, and a misreading must not block.
+ */
+export function casesCheckOf(
+  structured: unknown,
+  stepLines: ReadonlySet<number>,
+): { readonly line: number; readonly why: string }[] | null {
+  if (typeof structured !== 'object' || structured === null) return null
+  const refused = (structured as { refused?: unknown }).refused
+  if (!Array.isArray(refused)) return null
+  if (Object.keys(structured).some((k) => k !== 'refused')) return null
+  const out: { line: number; why: string }[] = []
+  for (const r of refused) {
+    if (typeof r !== 'object' || r === null || Array.isArray(r)) return null
+    if (Object.keys(r).some((k) => k !== 'line' && k !== 'why')) return null
+    const { line, why } = r as { line?: unknown; why?: unknown }
+    if (typeof line !== 'number' || !Number.isInteger(line) || !stepLines.has(line)) return null
+    if (typeof why !== 'string' || why.trim() === '') return null
+    out.push({ line, why: why.trim() })
+  }
+  return out
+}
+
+/** What the small model is asked: form, not truth. */
+export const casesCheckPrompt = (numbered: string): string =>
+  `You check acceptance cases for FORM only. A runner executes each step; it can do only these forms:
+
+${STEP_TABLE}
+
+For every step line below, decide whether the runner can do it as written. Name a line when its \`do:\` is not one action on
+one element of the page (a window size, key chord, scroll, hover, second tab, upload, shell command, reading source), when
+a \`check:\` reads something that is not on the page, or when a \`look:\` is not a question about the screen. Nothing the
+table lacks may be written into a \`do:\` in words. For each, say in \`why\` which form would do it, or that there is none.
+
+Do NOT judge whether an expected value is right, do not add or remove steps, and do not rewrite anything. Only name lines.
+Lines are numbered as in the file. Answer \`{"refused": []}\` when every step is one the runner can do.
+
+${numbered}
+`
+
+const noRun = (why: string): RunOutcome => ({
+  exitCode: null,
+  turns: 0,
+  durationMs: 0,
+  costUsd: null,
+  failure: { kind: 'crash', detail: why },
+  text: null,
+  sessionId: '',
+})
+
+const messageOfCause = (cause: Cause.Cause<unknown>): string => {
+  const e = Cause.squash(cause)
+  return e instanceof Error ? e.message : String(e)
+}
+
 export function makeAcceptanceAction(
   spec: AcceptanceActionSpec,
   agent: AgentPortDeps,
@@ -478,7 +548,83 @@ export function makeAcceptanceAction(
               ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
               : parseAgainst(cases, names)
         let spent = one.spent
-        if (!parsed.ok) {
+        let useCaseCount = parsed.ok ? parsed.useCases.length : 0
+        let skipped: string | null = null
+
+        // One small-model check of form (#1713). Interrupts propagate; every other failure is a skip.
+        const checkCases = (id: string, text: string, useCases: readonly UseCase[]) =>
+          Effect.gen(function* () {
+            const stepLines = new Set(useCases.flatMap((u) => u.steps.map((st) => st.line)))
+            const numbered = text
+              .split(/\r?\n/)
+              .map((l, i) => `${i + 1}: ${l}`)
+              .join('\n')
+            const outcome = yield* agent.runtime
+              .run({
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+                runId: id,
+                cwd: context.cwd,
+                prompt: casesCheckPrompt(numbered),
+                model: deps.checkModel,
+                settingsPath: agent.settingsPath,
+                // The check keeps the runtime's tools, so it runs in the same containment the cases agent does.
+                ...(agent.sandboxFor === undefined
+                  ? {}
+                  : yield* agent.sandboxFor(id, context.cwd, {
+                      step: 'design',
+                      action: spec.name,
+                      runtime: agent.runtime.capabilities.id,
+                    })),
+                log: context.log,
+                env: context.env,
+                outputSchema: ANSWER_SCHEMAS.casesCheck(),
+                // No `turns`: a schema answer is a forced tool call (see `apps/cli/src/verify.ts`).
+                limits: { wallMs: 120_000, usd: 0.5 },
+              })
+              .pipe(
+                Effect.catchCause((cause): Effect.Effect<RunOutcome> => {
+                  if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause as Cause.Cause<never>)
+                  return Effect.succeed(noRun(messageOfCause(cause)))
+                }),
+              )
+            const spentHere = spentOf(outcome, agent.runtime)
+            if (outcome.failure !== null) {
+              return { refused: null, skip: `${outcome.failure.kind}: ${outcome.failure.detail}`, spent: spentHere }
+            }
+            const refused = casesCheckOf(outcome.structured, stepLines)
+            if (refused === null) {
+              return { refused: null, skip: 'the answer was not one the check reads', spent: spentHere }
+            }
+            const lines = text.split(/\r?\n/)
+            return {
+              refused:
+                refused.length === 0
+                  ? null
+                  : refused.map((r): Refusal => ({
+                      line: r.line,
+                      text: (lines[r.line - 1] ?? '').trim(),
+                      reason: r.why,
+                    })),
+              skip: null,
+              spent: spentHere,
+            }
+          })
+
+        let problem: { kind: 'parse' | 'check'; refusals: readonly Refusal[] } | null = parsed.ok
+          ? null
+          : { kind: 'parse', refusals: parsed.refusals }
+        if (parsed.ok) {
+          const c = yield* checkCases(
+            rerunId(`${context.runId}:design:${spec.name}:check`, context),
+            cases,
+            parsed.useCases,
+          )
+          spent = sumSpent(spent, c.spent)
+          if (c.refused !== null) problem = { kind: 'check', refusals: c.refused }
+          else skipped = c.skip
+        }
+        let sentBack: readonly Refusal[] = []
+        if (problem !== null) {
           const again = composePrompt([
             ...partsOf(issue, text),
             `\n## Your last answer was refused\n\nYou answered:\n\n${
@@ -488,14 +634,14 @@ export function makeAcceptanceAction(
                     .split('\n')
                     .map((l) => `    ${l}`)
                     .join('\n')
-            }\n\nIt does not parse:\n\n${refusalsText(parsed.refusals)}\n\nReply with the whole cases file again, fixed, and nothing else.\n`,
+            }\n\n${problem.kind === 'check' ? 'The runner cannot do these steps:' : 'It does not parse:'}\n\n${refusalsText(problem.refusals)}\n\nReply with the whole cases file again, fixed, and nothing else.\n`,
           ])
           const two = yield* runOnce(
             rerunId(`${context.runId}:design:${spec.name}:again`, context),
             again,
             'acceptance',
           )
-          spent = sumSpent(one.spent, two.spent)
+          spent = sumSpent(spent, two.spent)
           if (two.answer.verdict !== 'passed') return { ...two.answer, spent }
           const miss2 = missingFrom(two.answer.document)
           if (miss2 !== null && miss2 !== '') return missingResult(miss2, spent)
@@ -519,6 +665,26 @@ export function makeAcceptanceAction(
               spent,
             }
           }
+          useCaseCount = parsed.useCases.length
+          const c = yield* checkCases(
+            rerunId(`${context.runId}:design:${spec.name}:check:again`, context),
+            cases,
+            parsed.useCases,
+          )
+          spent = sumSpent(spent, c.spent)
+          if (c.refused !== null) {
+            return {
+              verdict: 'failed',
+              evidence: boundedEvidence(
+                `the acceptance agent twice wrote cases with steps the runner cannot do, so none was committed:\n${refusalsText(c.refused)}`,
+              ),
+              findings: [],
+              unreadable: true,
+              spent,
+            }
+          }
+          skipped = c.skip
+          if (problem.kind === 'check') sentBack = problem.refusals
         }
 
         const turn = yield* Effect.gen(function* () {
@@ -550,7 +716,11 @@ export function makeAcceptanceAction(
         }
         return {
           verdict: 'passed',
-          evidence: `wrote the cases for #${issue.ref} to \`${kept.at}\` (${parsed.useCases.length} use case${parsed.useCases.length === 1 ? '' : 's'}), committed to the branch`,
+          evidence: `wrote the cases for #${issue.ref} to \`${kept.at}\` (${useCaseCount} use case${useCaseCount === 1 ? '' : 's'}), committed to the branch${
+            sentBack.length === 0
+              ? ''
+              : `; the check sent back line${sentBack.length === 1 ? '' : 's'} ${sentBack.map((r) => r.line).join(', ')} and the agent rewrote them`
+          }${skipped === null ? '' : `; check skipped: ${skipped}`}`,
           findings: [],
           spent,
           ...(kept.head === undefined ? {} : { head: kept.head }),

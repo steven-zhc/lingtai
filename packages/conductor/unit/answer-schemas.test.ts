@@ -3,7 +3,7 @@
  * parser accepts a sample the schema allows. The record is typed over `ANSWER_SCHEMAS`'s keys, so a schema added to
  * the table with no sample and parser here fails `pnpm typecheck`.
  */
-import { parseFindings } from '@lingtai/actions'
+import { casesCheckOf, parseFindings } from '@lingtai/actions'
 import { ANSWER_SCHEMAS, ReviewAnswer } from '@lingtai/domain'
 import { strictShapeViolations } from '@lingtai/domain/test/strict-shape'
 import { unwrapTriageEnvelope } from '@lingtai/domain/wait'
@@ -60,6 +60,18 @@ const cases = {
         why: 'the seam',
       })
       expect(chosenIn(null, ['claim'], { next: 'claim', why: 'only one' })).toEqual({ next: 'claim', why: 'only one' })
+    },
+  },
+  casesCheck: {
+    schemas: () => [ANSWER_SCHEMAS.casesCheck()],
+    check: () => {
+      expect(casesCheckOf({ refused: [{ line: 4, why: 'a window size' }] }, new Set([4]))).toEqual([
+        { line: 4, why: 'a window size' },
+      ])
+      expect(casesCheckOf({ refused: [] }, new Set([4]))).toEqual([])
+      expect(casesCheckOf({ refused: [{ line: 2, why: 'x' }] }, new Set([4]))).toBeNull()
+      expect(casesCheckOf({ refused: [{ line: 4, why: 'x', rewrite: 'y' }] }, new Set([4]))).toBeNull()
+      expect(casesCheckOf({ refused: [], note: 'z' }, new Set([4]))).toBeNull()
     },
   },
   ticketFile: {

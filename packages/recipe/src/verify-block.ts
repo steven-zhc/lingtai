@@ -24,6 +24,9 @@ export const DEFAULT_SEEDS = 'e2e/seeds'
 /** The model that runs a `given:` line unless the recipe's `verify.seedModel` names another (0132 §12). */
 export const DEFAULT_SEED_MODEL = 'claude-haiku-5-5'
 
+/** The model that checks the cases name only steps the runner can do, unless `verify.checkModel` names another (0132 §7, #1713). */
+export const DEFAULT_CHECK_MODEL = 'haiku'
+
 /**
  * Whether `verify.seedModel` is *shaped* like a model the `claude-code` runtime is asked for: one of its aliases
  * (`haiku`, `sonnet`, `opus`, `fable`) or a full id, `claude-<family>-<version>` with an optional date and `[1m]`.
@@ -149,6 +152,7 @@ const blockOf = (environment: typeof Environment | typeof RecordedEnvironment) =
       example: z.string().optional(),
       seeds: z.string().optional(),
       seedModel: z.string().regex(/^\S+$/, 'seedModel: a model id has no whitespace and is not empty').optional(),
+      checkModel: z.string().regex(/^\S+$/, 'checkModel: a model id has no whitespace and is not empty').optional(),
       environments: z.record(z.string(), environment).optional(),
     })
     .superRefine((block, ctx) => {
