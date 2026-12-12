@@ -29,6 +29,7 @@ const SNAP = '- button "Save" [ref=e1]\n- heading "Saved" [ref=e2]'
 
 const page: Page = {
   goto: () => Effect.void,
+  setViewport: () => Effect.void,
   snapshot: () => Effect.succeed(SNAP),
   url: () => 'http://127.0.0.1:1/',
   textContent: () => Effect.succeed({ text: 'Saved', href: '' }),

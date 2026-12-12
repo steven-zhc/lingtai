@@ -6,12 +6,16 @@ started by the `web` environment (`doc/reference.md`, _where cases run_).
     ## UC1: <what a person does and sees>
     - given: <seed> —— <one sentence: the state this case needs>
     - do: open /p/demo/pr
+    - do: open /p/demo/pr at 1857×900
     - check: <something read off the page> = "<value>"
     - look: <something only an eye can judge>
 
 - `given:` names a seed, a directory under `verify.seeds`, and says in a sentence the state this case needs; the
   seed runs before the page is opened.
 - `do:` acts on the page. `check:` reads a value off it. `look:` is judged by eye.
+- `do: open /path at <W>×<H>` (or `at <W>`, height 720) opens the page in a window of that size, by code; use it when the
+  ticket is about a window narrower or wider than 1280, and the size holds until the next `open` that names one. Every
+  use case starts at 1280×720.
 
 ## Seeds
 
