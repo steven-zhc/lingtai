@@ -377,7 +377,7 @@ describe('seeds (#1700)', () => {
     expect(result.verdict).toBe('did-not-finish')
     expect(result.because).toBe(NEEDS_INPUT)
     expect(result.evidence).toBe(
-      'missing test data: a project with two merged pull requests. Add a seed (`lingtai verify seed new "…"`, then `lingtai verify seed merge <name>`) and run `lingtai requeue #58`.',
+      'missing test data: a project with two merged pull requests. Add a seed (`lingtai seed write "…"`, then `lingtai seed merge <name>`) and run `lingtai requeue #58`.',
     )
     expect(result.questions).toBeUndefined()
     expect(kept).toEqual([])

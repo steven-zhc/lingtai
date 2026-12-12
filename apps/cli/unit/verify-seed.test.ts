@@ -1,5 +1,5 @@
 /**
- * `lingtai verify seed` (#1704) over a fake recipe, environment, browser, runner and model: what it chooses, what it
+ * `lingtai seed run` (#1704) over a fake recipe, environment, browser, runner and model: what it chooses, what it
  * starts, when it holds, and that the environment is released before the exit code is handed back.
  */
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
@@ -16,6 +16,7 @@ import {
   chooseEnvironment,
   chooserPrompt,
   storageStateOf,
+  seedListing,
   tailOf,
   verifySeed,
 } from '../src/verify-seed.ts'
@@ -398,15 +399,100 @@ describe('the pure parts', () => {
   })
 })
 
-describe('lingtai verify --help', () => {
-  it('lists seed', async () => {
-    let out = ''
-    let err = ''
-    vi.spyOn(process.stdout, 'write').mockImplementation((t: string | Uint8Array) => ((out += String(t)), true))
-    vi.spyOn(process.stderr, 'write').mockImplementation((t: string | Uint8Array) => ((err += String(t)), true))
-    vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void (out += `${a.join(' ')}\n`))
-    vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void (err += `${a.join(' ')}\n`))
-    await runCli(['node', 'lingtai', 'verify', '--help'], {})
-    expect(`${out}${err}`).toContain('seed')
+const helpOf = async (...args: string[]): Promise<string> => {
+  let text = ''
+  vi.spyOn(process.stdout, 'write').mockImplementation((t: string | Uint8Array) => ((text += String(t)), true))
+  vi.spyOn(process.stderr, 'write').mockImplementation((t: string | Uint8Array) => ((text += String(t)), true))
+  vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void (text += `${a.join(' ')}\n`))
+  vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void (text += `${a.join(' ')}\n`))
+  await runCli(['node', 'lingtai', ...args], {})
+  return text
+}
+
+const subcommandsOf = (help: string): string[] =>
+  (help.split('SUBCOMMANDS\n')[1] ?? '')
+    .split('\n')
+    .map((l) => l.trim().split(/\s+/)[0] ?? '')
+    .filter((w) => w !== '')
+
+describe('the help of verify and of seed', () => {
+  it('lingtai verify --help lists install, init and run, and no seed', async () => {
+    expect(subcommandsOf(await helpOf('verify', '--help')).sort()).toEqual(['init', 'install', 'run'])
+  })
+
+  it('lingtai seed --help lists run, write, merge, drop and list', async () => {
+    expect(subcommandsOf(await helpOf('seed', '--help')).sort()).toEqual(['drop', 'list', 'merge', 'run', 'write'])
+  })
+})
+
+describe('seed list', () => {
+  const files = (all: Record<string, string>): NonNullable<SeedParts['seedFiles']> =>
+    ({
+      list: () => Effect.succeed(Object.keys(all).map((f) => f.replace(/\/SEED\.md$/, ''))),
+      read: (file: string) => Effect.succeed(all[file] ?? null),
+    }) as unknown as NonNullable<SeedParts['seedFiles']>
+
+  const listed = async (
+    over: Partial<Pick<SeedParts, 'recipe' | 'seedFiles'>> = {},
+  ): Promise<{ code: number; out: string[]; err: string[] }> => {
+    const out: string[] = []
+    const err: string[] = []
+    const world = { log: (l: string) => void out.push(l), err: (l: string) => void err.push(l) }
+    const parts = { recipe: () => Effect.succeed(facts()), seedFiles, ...over }
+    const code = await Effect.runPromise(seedListing({ project: null }, world, parts))
+    return { code, out, err }
+  }
+
+  it('prints each seed with its params under it, and each refused directory with its reason, and exits 0', async () => {
+    const all = {
+      '/repo/seeds/empty-cart/SEED.md': seedMd('empty-cart', 'an empty cart'),
+      '/repo/seeds/two-orders/SEED.md':
+        '---\nname: two-orders\ndescription: two open orders\nparams:\n  count: how many orders\n  who: the admin\n---\nrun it\n',
+      '/repo/seeds/broken/SEED.md': 'no frontmatter here',
+    }
+    const r = await listed({ seedFiles: files(all) })
+    expect(r.code).toBe(0)
+    expect(r.err).toEqual([])
+    expect(r.out.slice(0, 4)).toEqual([
+      '  empty-cart — an empty cart',
+      '  two-orders — two open orders',
+      '      count: how many orders',
+      '      who: the admin',
+    ])
+    expect(r.out[4]).toMatch(/^ {2}refused .*broken.*: /)
+    expect(r.out).toHaveLength(5)
+  })
+
+  it('says `no seeds` for an empty root, and still exits 0', async () => {
+    const r = await listed({ seedFiles: files({}) })
+    expect(r.code).toBe(0)
+    expect(r.out).toEqual(['no seeds'])
+  })
+
+  it('a directory that cannot be listed is exit 2 with the reason, never `no seeds`', async () => {
+    const failing = {
+      list: () => Effect.fail(new Error('EACCES: permission denied')),
+      read: () => Effect.succeed(null),
+    } as unknown as NonNullable<SeedParts['seedFiles']>
+    const r = await listed({ seedFiles: failing })
+    expect(r.code).toBe(2)
+    expect(r.out).toEqual([])
+    expect(r.err.join('\n')).toContain('the seeds under seeds could not be read')
+    expect(r.err.join('\n')).toContain('EACCES')
+  })
+
+  it('a recipe that cannot be read is exit 2 with its refusal', async () => {
+    const r = await listed({ recipe: () => Effect.succeed('cannot read the recipe: not a git repository') })
+    expect(r.code).toBe(2)
+    expect(r.out).toEqual([])
+    expect(r.err).toEqual(['cannot read the recipe: not a git repository'])
+  })
+
+  it('lists the seeds of a recipe with no environment, and of one with two: it never asks which', async () => {
+    for (const environments of [{}, { web: SPEC, admin: SPEC }]) {
+      const r = await listed({ recipe: () => Effect.succeed(facts(environments)) })
+      expect(r.code).toBe(0)
+      expect(r.out).toContain('  two-orders — a signed-in admin with two open orders')
+    }
   })
 })

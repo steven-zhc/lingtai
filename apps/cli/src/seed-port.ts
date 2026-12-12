@@ -1,6 +1,6 @@
 /**
  * The `Seed` port of one environment instance (#1698, #1699): the model proposes commands, the sandboxed shell runs
- * them, `seeds.log` records them. It is the one builder both `verify:` (`verify-machine.ts`) and `lingtai verify seed`
+ * them, `seeds.log` records them. It is the one builder both `verify:` (`verify-machine.ts`) and `lingtai seed run`
  * (`verify-seed.ts`) compose, so the two cannot disagree about what a seed is or what ends one.
  *
  * It owns no policy about what a failure does to the run: a shell that could not be started and a log line that could
