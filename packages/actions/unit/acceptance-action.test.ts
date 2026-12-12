@@ -3,7 +3,7 @@
  * the design the drafter wrote is never touched.
  */
 import type { RunOutcome, RunRequest, Runtime } from '@lingtai/agent'
-import { SeedFilesError } from '@lingtai/verify'
+import { SeedFilesError, STEP_TABLE } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -27,10 +27,23 @@ const outcome = (text: string | null, turns = 5, costUsd: number | null = 0.5): 
   sessionId: 's',
 })
 
-function runtimeReplying(...replies: RunOutcome[]): Runtime & { seen: RunRequest[] } {
+/** A check answer as the runtime reports a forced tool call. */
+const checkAnswer = (structured: unknown): RunOutcome => ({ ...outcome(null, 1, 0.01), structured })
+
+/**
+ * Replies by request: a schema request is the cases check (#1713) and takes the next of `checkReplies`, defaulting to
+ * `{ refused: [] }`; any other is the cases agent and takes the next of `replies`. `seen` holds the agent's requests only.
+ */
+function runtimeReplying(
+  ...replies: RunOutcome[]
+): Runtime & { seen: RunRequest[]; checks: RunRequest[]; checkReplies: RunOutcome[] } {
   const seen: RunRequest[] = []
+  const checks: RunRequest[] = []
+  const checkReplies: RunOutcome[] = []
   return {
     seen,
+    checks,
+    checkReplies,
     capabilities: {
       id: 'claude-code',
       hooks: [],
@@ -39,6 +52,10 @@ function runtimeReplying(...replies: RunOutcome[]): Runtime & { seen: RunRequest
       enforces: ['turns', 'wall'],
     },
     run: (request) => {
+      if (request.outputSchema !== undefined) {
+        checks.push(request)
+        return Effect.succeed(checkReplies[checks.length - 1] ?? checkAnswer({ refused: [] }))
+      }
       seen.push(request)
       return Effect.succeed(replies[seen.length - 1] ?? outcome(null))
     },
@@ -88,6 +105,7 @@ function build(
     brief,
     seeds: 'e2e/seeds',
     seedFiles,
+    checkModel: 'haiku',
     cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
     example: () => Effect.succeed('## an example\ndo: open /\n'),
   })
@@ -191,7 +209,9 @@ describe('the acceptance action', () => {
     expect(runtime.seen[1]!.runId).not.toBe(runtime.seen[0]!.runId)
     expect(runtime.seen[1]!.prompt).toContain('check needs one of')
     expect(kept).toHaveLength(1)
-    expect(result.spent).toMatchObject({ turns: 12, durationMs: 2000, costUsd: 0.75 })
+    // Both answers and the check of the one that parsed: 5 + 7 + 1 turns.
+    expect(result.spent).toMatchObject({ turns: 13, durationMs: 3000 })
+    expect(result.spent?.costUsd).toBeCloseTo(0.76, 10)
   })
 
   it('unparsable cases twice is AnswerUnreadable material: failed, unreadable, nothing kept, one spend', async () => {
@@ -406,5 +426,88 @@ describe('seeds (#1700)', () => {
     expect(runtime.seen[1]!.prompt).toContain('the whole reply')
     expect(result.verdict).toBe('passed')
     expect(kept).toHaveLength(1)
+  })
+})
+
+describe('the cases check (#1713)', () => {
+  const WINDOW = [
+    '# 58: a title',
+    '',
+    '## it shows',
+    'do: open /x in a 600px window',
+    'check: the heading = "Hi"',
+    '',
+  ].join('\n')
+
+  it('a refusal names line and reason, goes back once, and the second answer is committed', async () => {
+    const runtime = runtimeReplying(outcome(WINDOW), outcome(GOOD))
+    runtime.checkReplies.push(
+      checkAnswer({ refused: [{ line: 4, why: 'a window size: there is no form that does it' }] }),
+    )
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen).toHaveLength(2)
+    expect(runtime.seen[1]!.prompt).toContain('The runner cannot do these steps:')
+    expect(runtime.seen[1]!.prompt).toContain('line 4: a window size: there is no form that does it')
+    expect(runtime.seen[1]!.prompt).toContain('`do: open /x in a 600px window`')
+    expect(kept).toEqual([{ path: 'tickets/58/cases.md', document: GOOD.trim() }])
+    expect(result.verdict).toBe('passed')
+    expect(result.evidence).toContain('sent back line 4')
+    expect(runtime.checks).toHaveLength(2)
+    expect(runtime.checks.every((c) => c.model === 'haiku')).toBe(true)
+  })
+
+  it('the check is given the step table and the lines numbered as the file is', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action } = build(runtime)
+    await Effect.runPromise(action.run(context))
+    expect(runtime.checks[0]!.prompt).toContain(STEP_TABLE)
+    expect(runtime.checks[0]!.prompt).toContain('4: do: open /x')
+  })
+
+  it('two refusals fail the action with the lines named, as unreadable (no fix round)', async () => {
+    const runtime = runtimeReplying(outcome(WINDOW), outcome(WINDOW))
+    const refusal = checkAnswer({ refused: [{ line: 4, why: 'a window size' }] })
+    runtime.checkReplies.push(refusal, refusal)
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('failed')
+    expect(result.unreadable).toBe(true)
+    expect(result.evidence).toContain('steps the runner cannot do')
+    expect(result.evidence).toContain('line 4: a window size')
+    expect(kept).toEqual([])
+    expect(runtime.seen).toHaveLength(2)
+  })
+
+  it('a check that errors keeps the parsed cases and says it was skipped', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    runtime.checkReplies.push({ ...outcome(null), failure: { kind: 'timeout', detail: 'took too long' } })
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('passed')
+    expect(result.evidence).toContain('check skipped: timeout: took too long')
+    expect(kept).toHaveLength(1)
+    expect(runtime.seen).toHaveLength(1)
+  })
+
+  it('an answer naming a line that is not a step is a skip, not a refusal', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    runtime.checkReplies.push(checkAnswer({ refused: [{ line: 1, why: 'the heading' }] }))
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.evidence).toContain('check skipped')
+    expect(kept).toHaveLength(1)
+    expect(runtime.seen).toHaveLength(1)
+  })
+
+  it('an unparseable first answer then a refused second one fails without a third run', async () => {
+    const runtime = runtimeReplying(outcome(BAD), outcome(WINDOW))
+    runtime.checkReplies.push(checkAnswer({ refused: [{ line: 4, why: 'a window size' }] }))
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.unreadable).toBe(true)
+    expect(result.evidence).toContain('steps the runner cannot do')
+    expect(kept).toEqual([])
+    expect(runtime.seen).toHaveLength(2)
   })
 })

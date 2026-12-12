@@ -73,6 +73,7 @@ describe('the verify block', () => {
       example: 'e2e/example.md',
       seeds: 'e2e/seeds',
       seedModel: 'claude-haiku-5-5',
+      checkModel: 'haiku',
       environments: {},
     })
     expect(acceptanceOn(bare.recipe)).toBe(false)

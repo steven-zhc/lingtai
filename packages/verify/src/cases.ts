@@ -108,6 +108,19 @@ function sentenceAfter(text: string): string {
   return t
 }
 
+/**
+ * The step forms the runner does today (0132 §2): what the cases check (#1713) holds every step to. A new form is a
+ * row here and a case in `parseStep`, in one change.
+ */
+export const STEP_TABLE = [
+  "- `given: <seed> —— <sentence>`: a seed the project has, set up before the case's first `do:`.",
+  '- `do: open /path`: navigates to a path on the application. Nothing else about the page (a window size, a viewport) can be set.',
+  '- `do: <instruction>`: ONE action on ONE element of the page, such as a click, typing into a field or choosing an option. Not a key chord, scroll, hover, second tab, upload, shell command, or reading source.',
+  '- `check: <description> <op> <expected>`: reads a value that is on the page; `<op>` is `=`, `contains`, `matches` or `count =`.',
+  '- `check: style <property> of <description> = <value>`: a computed style of one element on the page.',
+  '- `look: <question>`: a question about the screen, answered YES or NO from a screenshot.',
+].join('\n')
+
 function parseStep(line: number, word: string, rest: string): Parsed {
   if (rest === '') return { reason: `${word}: has nothing after it` }
   switch (word) {

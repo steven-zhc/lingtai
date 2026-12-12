@@ -237,6 +237,7 @@ const EVERY_DEP: ActionDeps = {
     example: async () => null,
     seeds: 'e2e/seeds',
     seedFiles: { list: () => Effect.succeed(null), read: () => Effect.succeed(null) },
+    checkModel: 'haiku',
   },
   fileBrief: { read: async () => ({ document: 'the shape' }) },
   // The eleventh, and `implement`'s own: a `run:` there commits through this
