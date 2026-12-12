@@ -79,13 +79,13 @@ export function classifyWorktree(f: WorktreeFacts): Verdict {
 const UNKNOWN_LOG = 'unknown: no ticket names this run'
 
 /**
- * `lingtai verify seed` makes worktrees that belong to no run — `seed.<name>`, `seed-merge.<name>` and
+ * `lingtai seed run` makes worktrees that belong to no run — `seed.<name>`, `seed-merge.<name>` and
  * `seed-pending.<stamp>` (`seed-branch.ts`) — and keeps work in them that is on no branch: a correction whose push failed,
  * a resolved merge the target moved away from. The log names none of them, so they would read as orphans, and a live seed
  * command's claim is a file this command does not read. They are kept, and only `seed merge`, `seed drop` and the next
- * `seed new` remove them, each under its own claim.
+ * `seed write` remove them, each under its own claim.
  */
-export const SEED_WORKTREE = 'a seed worktree: lingtai verify seed drop removes it'
+export const SEED_WORKTREE = 'a seed worktree: lingtai seed drop removes it'
 export const isSeedWorktree = (name: string): boolean => /^seed(-merge|-pending)?\./.test(name)
 
 export interface LogFacts {

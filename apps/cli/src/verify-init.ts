@@ -109,7 +109,7 @@ export interface InitParts {
   /** One agent turn that reads `root` and nothing else. */
   readonly agent: (ask: AgentAsk) => Effect.Effect<AgentAnswer, unknown>
   readonly startEnvironment: typeof startEnvironment
-  /** The exit `verify seed` gives for the example seed over the draft: 0 took, 1 did not, else it could not be tried. */
+  /** The exit `seed run` gives for the example seed over the draft: 0 took, 1 did not, else it could not be tried. */
   readonly trySeed: (
     seed: { name: string; files: readonly SeedFile[] },
     draft: VerifyEnvironment,

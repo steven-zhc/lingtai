@@ -1,5 +1,5 @@
 /**
- * `lingtai verify seed "<sentence>" [--name <seed>] [--env <name>]` (#1704, ADR 0132 §13): a person's command, run from
+ * `lingtai seed run "<sentence>" [--name <seed>] [--env <name>]` (#1704, ADR 0132 §13): a person's command, run from
  * a checkout. It chooses the seed a sentence asks for (or takes the one named), starts a fresh environment, runs the
  * seed the way acceptance does, says whether it took, and leaves the application running at that state until Ctrl+C.
  *
@@ -176,7 +176,12 @@ export const chooseEnvironment = (
 }
 
 const seedList = (seeds: readonly SeedEntry[], refused: readonly RefusedSeed[]): string[] => [
-  ...(seeds.length === 0 ? ['no seeds'] : seeds.map((s) => `  ${s.name} — ${s.description}`)),
+  ...(seeds.length === 0
+    ? ['no seeds']
+    : seeds.flatMap((s) => [
+        `  ${s.name} — ${s.description}`,
+        ...Object.entries(s.params).map(([param, what]) => `      ${param}: ${what}`),
+      ])),
   ...refused.map((r) => `  refused ${r.dir}: ${r.reason}`),
 ]
 
@@ -255,6 +260,34 @@ export const storageStateOf = (text: string): string | null => {
 }
 
 // --- the command ---------------------------------------------------------------------------------------------
+
+/**
+ * `lingtai seed list [--project <p>]`: the seeds `seed run` would read, printed. It never asks which environment, so a
+ * recipe with none, or with two and no `--env`, lists its seeds all the same. No model, no environment, no event.
+ */
+export function seedListing(
+  options: { project: string | null; root?: string },
+  world: SeedWorld = liveWorld,
+  parts: Pick<SeedParts, 'recipe' | 'seedFiles'> = realSeedParts,
+): Effect.Effect<number, unknown> {
+  return Effect.gen(function* () {
+    const facts = yield* parts.recipe(options.project)
+    if (typeof facts === 'string') {
+      world.err(facts)
+      return 2
+    }
+    const read = yield* readSeeds(resolve(options.root ?? facts.root, facts.seeds)).pipe(
+      Effect.provideService(SeedFiles, parts.seedFiles ?? diskSeedFiles),
+      Effect.result,
+    )
+    if (read._tag === 'Failure') {
+      world.err(`the seeds under ${facts.seeds} could not be read: ${read.failure.message}`)
+      return 2
+    }
+    for (const line of seedList(read.success.seeds, read.success.refused)) world.log(line)
+    return 0
+  })
+}
 
 export function verifySeed(
   options: VerifySeedOptions,
@@ -520,7 +553,7 @@ export function verifySeed(
                   }),
                 seed,
                 stash: fsStash(realResults),
-                write: fsResultWriter(results, 'verify seed'),
+                write: fsResultWriter(results, 'seed run'),
                 base: environment.base,
                 signal: abort.signal,
                 runStamp: stamp,

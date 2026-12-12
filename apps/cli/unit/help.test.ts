@@ -23,6 +23,7 @@ const ADR_GROUPS: Record<(typeof GROUPS)[number], string[]> = {
     'env',
     'end',
     'verify',
+    'seed',
   ],
   'waiting on you': ['approve', 'answer', 'ask', 'fix-refusal', 'redo-step', 'start-new-attempt', 'close'],
   daemon: ['start', 'daemon', 'service', 'restart', 'shutdown', 'pause', 'resume', 'ceiling', 'account'],

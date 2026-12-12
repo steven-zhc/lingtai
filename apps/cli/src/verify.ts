@@ -171,7 +171,13 @@ export const recipeOf = (project: string | null, at?: string): Effect.Effect<Rec
     if (state === null) return `no project named ${chosen.project} is registered — run lingtai add <owner>/<repo>`
     const resolved = yield* currentRecipeEffect(state)
     const verify = verifyOf(resolved.recipe)
-    const root = at ?? execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+    // A throw inside a generator is a defect, which `Effect.catch` below does not see; outside a checkout git fails.
+    const root =
+      at ??
+      (yield* Effect.try({
+        try: () => execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
+        catch: (e) => e,
+      }))
     return {
       project: chosen.project,
       root,

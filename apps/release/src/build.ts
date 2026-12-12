@@ -7,7 +7,7 @@
  *     board/          Next's standalone output; server.js is apps/board/server.js
  *       prompts/      the same ticket template again: the board's repoRoot() is board/ (#1481)
  *     prompts/        the ticket template read before a pass
- *     apps/cli/assets/skills/write-seed/  the skill `verify seed new` briefs its agent with (#1705)
+ *     apps/cli/assets/skills/write-seed/  the skill `seed write` briefs its agent with (#1705)
  *     packages/hook/  the native hook required before a pass
  *     node_modules/playwright-core/  what `lingtai verify` loads, at the version packages/verify pins (#1719)
  *     vendor/         srt's apply-seccomp (Linux) and proxy-agent jar, pinned by hash (#1154)
@@ -79,7 +79,7 @@ function buildAttemptAssets(root: string, out: string): void {
   }
   // bun 1.3.x leaves a signature that does not cover the file, and macOS 27 kills it (#1739). Re-sign ad hoc and verify.
   if (process.platform === 'darwin') signAdHoc(hook)
-  // The skill, at the relative path `verify seed new` reads it from under `repoRoot()`, which is `dist/` once bundled.
+  // The skill, at the relative path `seed write` reads it from under `repoRoot()`, which is `dist/` once bundled.
   mkdirSync(dirname(join(out, WRITE_SEED_SKILL)), { recursive: true })
   cpSync(join(root, WRITE_SEED_SKILL), join(out, WRITE_SEED_SKILL))
   mkdirSync(join(out, 'prompts'), { recursive: true })

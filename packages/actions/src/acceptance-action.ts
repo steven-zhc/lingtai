@@ -223,7 +223,7 @@ export function missingSeedOfAnswer(document: string): string | null {
 
 /** What a `spec` ticket's stop says: add the seed and requeue, since answering is redone in a worktree without it. */
 const missingTestData = (description: string, ref: string | number): string =>
-  `missing test data: ${description}. Add a seed (\`lingtai verify seed new "…"\`, then \`lingtai verify seed merge <name>\`) and run \`lingtai requeue #${ref}\`.`
+  `missing test data: ${description}. Add a seed (\`lingtai seed write "…"\`, then \`lingtai seed merge <name>\`) and run \`lingtai requeue #${ref}\`.`
 
 /**
  * \`parseCases\`, and every \`given:\` held to the seeds the project has (#1700). A \`missing-seed\` fence anywhere in

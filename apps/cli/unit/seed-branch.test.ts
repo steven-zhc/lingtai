@@ -1,5 +1,5 @@
 /**
- * `verify seed new`, `merge` and `drop` (#1705) over fakes for git, the runtime and `verifySeed`: nothing here reaches
+ * `seed write`, `merge` and `drop` (#1705) over fakes for git, the runtime and `verifySeed`: nothing here reaches
  * git, srt or `$HOME`.
  */
 import { readFileSync } from 'node:fs'
@@ -149,7 +149,7 @@ describe('the write-seed skill', () => {
     for (const word of ['`env`', '{run:dir}', '{port:<name>}']) expect(SKILL).toContain(word)
     expect(SKILL).toContain('Never change the application')
     // 4 the try
-    expect(SKILL).toContain('lingtai verify seed --name <name>')
+    expect(SKILL).toContain('lingtai seed run --name <name>')
     expect(SKILL).toContain('seeds.log')
     // 5 reuse
     expect(SKILL).toContain('Reuse first')
@@ -210,7 +210,7 @@ describe('the seeds directory as the recipe writes it', () => {
   })
 })
 
-describe('seed new', () => {
+describe('seed write', () => {
   const wrote = status('?? e2e/seeds/admins/SEED.md')
 
   it('cuts a worktree from the target, runs the agent with the skill, commits, pushes under an empty lease, tries it, prints the diff', async () => {
@@ -280,8 +280,8 @@ describe('seed new', () => {
     expect(r.err.join('\n')).toContain('seed/admins already exists on origin')
     expect(r.gits.some((g) => g.args[0] === 'push')).toBe(false)
     expect(r.tries).toHaveLength(0)
-    // The pending worktree is left, and is said to be the next `seed new`'s to remove: nothing addresses it by name.
-    expect(r.out.join('\n')).toContain('removed by the next `lingtai verify seed new`')
+    // The pending worktree is left, and is said to be the next `seed write`'s to remove: nothing addresses it by name.
+    expect(r.out.join('\n')).toContain('removed by the next `lingtai seed write`')
   })
 
   it('removes the pending worktrees of commands that are gone, and leaves one that is held', async () => {
@@ -294,7 +294,7 @@ describe('seed new', () => {
     r.session.remove = (path) => Effect.sync(() => void removed.push(path))
     expect(await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))).toBe(0)
     expect(removed).toEqual(['/wt/seed-pending.old'])
-    expect(r.out).toContain('worktree: removed /wt/seed-pending.old, left by a seed new that is gone')
+    expect(r.out).toContain('worktree: removed /wt/seed-pending.old, left by a seed write that is gone')
     // Its own worktree is held from before it exists, and the seed's from before it moves.
     expect(r.claims).toContain('seed.admins')
     expect(r.claims.some((c) => c.startsWith('seed-pending.s'))).toBe(true)
@@ -356,8 +356,8 @@ describe('seed new', () => {
     expect(r.agents).toHaveLength(2)
     expect(r.out.some((l) => l.startsWith('not taken'))).toBe(true)
     expect(r.out).toContain('seeds.log: /work/seeds.log')
-    expect(r.out.some((l) => l.includes('verify seed merge admins'))).toBe(true)
-    expect(r.out.some((l) => l.includes('verify seed drop admins'))).toBe(true)
+    expect(r.out.some((l) => l.includes('seed merge admins'))).toBe(true)
+    expect(r.out.some((l) => l.includes('seed drop admins'))).toBe(true)
   })
 
   it('puts back what the agent changed outside the seed’s directory, and says so in the next brief', async () => {
@@ -669,7 +669,7 @@ describe('seed merge', () => {
     await Effect.runPromise(seedMerge({ name: 'admins', project: null }, ok1.world, parts(ok1)))
     expect(ok1.claims).toEqual(['seed.admins', 'seed-merge.admins'])
 
-    // A `seed new` still writing in the seed's worktree, or a `seed merge` resolving in the merge's: not removed, and no
+    // A `seed write` still writing in the seed's worktree, or a `seed merge` resolving in the merge's: not removed, and no
     // push, merge or replacement happens either.
     for (const held of ['seed.admins', 'seed-merge.admins']) {
       const r = rig({ list: ['seed.admins', 'seed-merge.admins'], held: [held], git: (args) => remote(args) })
