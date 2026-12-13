@@ -618,6 +618,9 @@ steps:
       agent: claude-code
     - name: keep the note
       file: doc/design/{{issue}}.md
+  implement:
+    - name: build it
+      agent: claude-code
     - name: cases
       acceptance: claude-code
   build:
@@ -684,15 +687,15 @@ params:
 | 做什么 | 按固定规则：人贴的标签优先；`bug` 或没有 `## Use cases` → `brief`；否则 `spec`（`labels.ts:104-121`） |
 | 产出 | 标签 `lingtai:spec`。`spec` 的意思是：验收红了、修复轮用完，就停下等人，不落地 |
 
-### 第 3 步：design，两个 agent 并行跑【0.17 新：现在是依次跑】
+### 第 3 步：design 只有设计 agent，implement 才有两个 agent 并行跑【0.17 新】
 
-两个 agent 互不依赖：验收 agent 只看票正文，不看设计稿，所以不用等设计 agent。**一起开始，两个都完成了 design 才算完**，省下一个 agent 的时间。
+`design` 里只剩设计 agent；验收 agent 写在 `implement:` 下（写在 `design:` 下 recipe 会被拒绝，`recipe.ts:1829`），与实现者**同时开始**，两个都完成了 implement 才算完。
 
-- **现在的代码是依次跑的**：一个 step 里的动作按顺序一个一个执行（`conduct.ts` 按 `recipe.steps` 的顺序走）。并行要改执行器，0.17 要开一张票。
-- **能并行的前提已经有了**：两个 agent 都只**回答**，不在工作树里写文件、不提交（验收 agent 的提示词写明 *do not edit a file … do not commit*，`acceptance-action.ts:142-144`）；提交由 Lingtai 在两个都答完以后按顺序做：先设计稿，再用例文件。所以并行不会在同一个工作树里打架。
-- **一个失败了**：另一个照样跑完，但 design 这一步算失败；重做 design 时**两个都重跑**，成功那个的回答不留（按现在的规则，0108 §12；12-06 定）。
+- **验收 agent 不看实现**：它只看票正文、`e2e/example.md`、各 `SEED.md` 的开头，以及 design 写了的话那份设计稿；实现者看不到它写的用例。
+- **两个都只在各自的范围里动手**：验收 agent 只**回答**，不在工作树里写文件、不提交（提示词写明 *do not edit a file … do not commit*，`acceptance-action.ts:142-144`）；提交由 Lingtai 在实现者最后一次提交之后做，用例文件单独一个提交。所以并行不会在同一个工作树里打架。
+- **一个失败了**：重做 implement 时**两个都重跑**（0108 §12；12-06 定）。
+- **红了两个都再跑**：`verify:` 红了，修复者和验收 agent 一起再跑；修复者对某一步的 `Disputed` 交给验收 agent，不直接找人（0132 §7）。
 - **花费和并发**：同时多一个 agent 在跑，`runtime.concurrency` 不变（它数的是 attempt，不是 agent）。
-
 
 **3a. 设计 agent（"shape it"）【已有】**
 
@@ -708,7 +711,7 @@ params:
 |---|---|
 | 输入 | **只有**票正文、`e2e/example.md`【已有】，加上 seed 目录里每个 `SEED.md` 的**开头**（name / description / params）【0.17 新】，以及 `design` 写了的话那份设计稿。**不看实现** |
 | 做什么 | 每个 Use case 写成一个 `## UC`；给每个用例挑 seed、读那个 seed 的正文、写 `given:` 行【0.17 新】；不跑浏览器、不起应用 |
-| 输出格式 | 它的**回答**就是整份用例文件（markdown）。Lingtai 解析它：解析不了退回一次，两次都不行就停下等人；能解析，再交给一个小模型（Haiku）检查每一步都是运行器做得了的（`do: open /path at <W>×<H>` 可设窗口，别的键盘、悬停、滚动要用文字写的 `do:` 会被退回一次），通过后在实现者做完之后写到 `tickets/42/cases.md`，**单独一个提交**【已有】 |
+| 输出格式 | 它的**回答**就是整份用例文件（markdown）。Lingtai 解析它：解析不了退回一次，两次都不行就停下等人；能解析，再交给一个小模型（Haiku）检查每一步都是运行器做得了的（`do: open /path at <W>×<H>` 可设窗口，别的键盘、悬停、滚动要用文字写的 `do:` 会被退回一次），通过后（检查超时、出错或答不明白时跳过、不拦，用例照样提交，证据写 `check skipped`，所以提交不等于运行器兼容性已通过）在实现者做完之后写到 `tickets/42/cases.md`，**单独一个提交**【已有】 |
 | 找不到 seed | `spec` 票：停下，看板写"缺测试数据：<描述>"；`brief` 票：回一个 `no-cases` 代码块，写明原因【0.17 新，`no-script` 已有，改名 `no-cases`】 |
 
 产出的 `tickets/42/cases.md`：
@@ -736,7 +739,7 @@ params:
 
 | | |
 |---|---|
-| 输入 | 票正文 + `tickets/42/design.md`，工作树里看得到 `tickets/42/cases.md` |
+| 输入 | 票正文 + `tickets/42/design.md`；验收 agent 同时在写 `tickets/42/cases.md`，实现者不看它 |
 | 做什么 | 写代码、写单元测试、提交 |
 | 限制 | diff 碰到 `tickets/42/cases.md` 就拒绝（#1647）；碰到 `e2e/seeds/` 也拒绝【0.17 新】 |
 | 产出 | 分支上的提交 |
@@ -758,7 +761,7 @@ params:
 
 **5c. 每个用例：先造数据【0.17 新】**
 
-build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（design 阶段找好的）。对每一行：
+build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（验收 agent 在 implement 阶段找好的）。对每一行：
 
 | | |
 |---|---|
@@ -837,7 +840,7 @@ build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（de
 design ─ 设计 agent ──────────→ tickets/42/design.md
   ▼
 implement ┬ 实现者（改不了用例文件和 seed）──→ 代码提交      ┐ 同时开始，
-          └ 验收 agent ─ 读 SEED.md 开头 → 小模型检查 → tickets/42/cases.md ┘ 都完成才往下
+          └ 验收 agent ─ 读 SEED.md 开头 → 小模型检查（尽力，可跳过）→ tickets/42/cases.md ┘ 都完成才往下
                         （given: 写好 seed 名和提示词）
   ▼
 build ─ lint/typecheck/test 绿

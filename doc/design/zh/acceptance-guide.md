@@ -6,14 +6,14 @@
 
 ## 〇、一句话
 
-票里用大白话写"用户做什么、看到什么"（`## Use cases`）。到了 `implement` 这一步，一个 acceptance agent 按这些用例写一份**用例文件**（cases），放在 `tickets/<票号>/cases.md`；它和写代码的实现者**同时开始**，看不到代码，也不改工作树（`packages/recipe/src/recipe.ts:1585`、`:1823-1829`）。用例交给一个小模型（`verify.checkModel`，`acceptance-action.ts:105`）检查：每一步都得是运行器能做的，否则带着步骤号退回去重写一次，第二次还不行就归人处理，不买修复轮。实现者做完后，Lingtai 把用例单独提交。需要先有数据的用例，用 `given: <seed> <一句话>` 从项目自己的 seed 里选一个。实现做完、检查都过了之后，`build` 这一步起一份真的应用，先按每条 `given:` 造好数据，再由 AI 加 Playwright 在 Chromium 里一步步执行，**最后由代码判定**红还是绿。红了跟 `pnpm test` 红一样，买修复轮。
+票里用大白话写"用户做什么、看到什么"（`## Use cases`）。到了 `implement` 这一步，一个 acceptance agent 按这些用例写一份**用例文件**（cases），放在 `tickets/<票号>/cases.md`；它和写代码的实现者**同时开始**，看不到代码，也不改工作树（`packages/recipe/src/recipe.ts:1585`、`:1823-1829`）。用例交给一个小模型（`verify.checkModel`，`acceptance-action.ts:105`）检查：每一步都得是运行器能做的，否则带着步骤号退回去重写一次，第二次还不行就归人处理，不买修复轮；检查本身超时、出错或答得读不懂时不拦，用例照样提交，证据里写 `check skipped`，这时提交不等于运行器兼容性已通过。实现者做完后，Lingtai 把用例单独提交。需要先有数据的用例，用 `given: <seed> <一句话>` 从项目自己的 seed 里选一个。实现做完、检查都过了之后，`build` 这一步起一份真的应用，先按每条 `given:` 造好数据，再由 AI 加 Playwright 在 Chromium 里一步步执行，**最后由代码判定**红还是绿。红了跟 `pnpm test` 红一样，买修复轮。
 
 ```
 票（## Use cases）
   │ admit：贴 lingtai:spec 或 lingtai:brief
   ▼
 implement：两个 agent 同时开始。实现者写代码，改了用例文件或 verify.seeds 下的任何文件就算失败；
-  │       acceptance agent 写 tickets/<n>/cases.md，小模型检查后单独提交
+  │       acceptance agent 写 tickets/<n>/cases.md，小模型检查后单独提交（检查跳过时也提交）
   │       test(acceptance): the cases for #<n>   （packages/conductor/src/keep-port.ts:68）
   │       没有合适的 seed：spec 票停下来等人，brief 票可以回 no-cases 加理由
   ▼
@@ -372,7 +372,7 @@ A refactor with no behaviour a person can see in a browser.
       verify: web
 ```
 
-- **`acceptance:` 只能写在 `implement`**，写在 `design` 或别的步骤会被拒绝，并说它搬到哪里了（`recipe.ts:1829`、`doc/plugins/acceptance.md`）。它和 `agent:` 同时开始，看不到代码；用例过了小模型检查才提交。`verify:` 红了，修复者和它一起再跑，每个只改自己的文件；修复者对某一步的 `Disputed` 交给它，它回“用例不变”或“第 N 行改，因为票上写……”（要引用票），这一轮两边都没改就找人。
+- **`acceptance:` 只能写在 `implement`**，写在 `design` 或别的步骤会被拒绝，并说它搬到哪里了（`recipe.ts:1829`、`doc/plugins/acceptance.md`）。它和 `agent:` 同时开始，看不到代码；小模型检查是尽力而为：退回的步骤改过才提交，但检查超时、出错或答得读不懂时用例照样提交，证据里写 `check skipped`，提交不证明运行器兼容。`verify:` 红了，修复者和它一起再跑，每个只改自己的文件；修复者对某一步的 `Disputed` 交给它，它回“用例不变”或“第 N 行改，因为票上写……”（要引用票），这一轮两边都没改就找人。
 - **`verify:` 只能写在 `build`，而且要放在 `run:` 检查之后。** `pnpm test` 先红了，就省下这一步的钱（`doc/plugins/verify.md`）。
 - **不能和 `sandbox.required: true` 一起用。** verify 要在本机起服务、绑端口，沙箱不允许，所以 recipe 会被拒绝。（`given:` 的 shell 是另外由 Lingtai 套沙箱的，和这个选项无关。）
 - recipe 里的配置错误（旧的目录占位符、没声明的端口名、`seedModel` 不像模型名、路径里有 `..`……），在 recipe 解析时就会报出来，不花一分钱。
