@@ -66,7 +66,8 @@ export function resolutionCopyFor(
     return clippedApproveCopy(reason.proposal.limit)
   }
   // A fixer's dispute (#1763, 0108 §5): `Approve` is the person siding with the fixer, so the findings it named are void.
-  if (tag === 'Approve' && reason !== null && fixerDisputeOf(reason) !== null) return VOID_APPROVE_COPY
+  if (tag === 'Approve' && reason !== null && (fixerDisputeOf(reason)?.disputed?.length ?? 0) > 0)
+    return VOID_APPROVE_COPY
   if (reason?._tag === 'SatisfiedUnconfirmed') {
     const own = SATISFIED_WAIT_TITLE[tag]
     if (own !== undefined) return { title: own, consequence: RESOLUTION_COPY[tag].consequence }

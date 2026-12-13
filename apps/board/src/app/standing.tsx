@@ -1959,7 +1959,8 @@ export function Standing({
                                           : undefined
                                       }
                                       voidsFindings={
-                                        standing.reason != null && fixerDisputeOf(standing.reason) !== null
+                                        standing.reason != null &&
+                                        (fixerDisputeOf(standing.reason)?.disputed?.length ?? 0) > 0
                                       }
                                     />
                                   ) : null}

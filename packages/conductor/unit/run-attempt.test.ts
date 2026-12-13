@@ -2384,7 +2384,13 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
       emit,
       bodies,
       actionsAt,
-      from: { step: 'proposed', reviewedHead: 'abc1234def', reviewedHeadRefused: true, reviewedHeadFindings: [] },
+      from: {
+        step: 'proposed',
+        waive: [],
+        reviewedHead: 'abc1234def',
+        reviewedHeadRefused: true,
+        reviewedHeadFindings: [],
+      },
     })
 
     const visited = judged.map((j) => j.step)

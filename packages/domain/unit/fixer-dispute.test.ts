@@ -42,7 +42,8 @@ const triaged: TriageResult = {
     _tag: 'UndecidedQuestion',
     questions: [
       {
-        question: 'Should the finding stand for this ticket?',
+        id: 'q1',
+        text: 'Should the finding stand for this ticket?',
         answers: [
           { id: 'a', text: 'out of scope' },
           { id: 'b', text: 'in scope' },

@@ -61,7 +61,7 @@ async function disputed(issue: number, refusal: readonly ReturnType<typeof findi
   ])
   await store.append(run.runId, 0, [
     ...run.aStepEnded(anOutcome('review', 0, [refusedReview(refusal)])),
-    run.event('RunProposedCompletion', { headSha: HEAD, summary: 'done' }),
+    run.event('RunProposedCompletion', { headSha: HEAD }),
     run.event('RunRefsPublished', {
       branch: `agent/${issue}`,
       arm: `agent/${issue}-attempt-1`,
@@ -187,7 +187,7 @@ describe('Approve on a fixer’s dispute (#1763)', () => {
     ])
     await store.append(run.runId, 0, [
       ...run.aStepEnded(anOutcome('review', 0, [refusedReview([seed])])),
-      run.event('RunProposedCompletion', { headSha: HEAD, summary: 'done' }),
+      run.event('RunProposedCompletion', { headSha: HEAD }),
       run.event('RunRefsPublished', {
         branch: 'agent/1767',
         arm: 'agent/1767-attempt-1',

@@ -5,11 +5,20 @@ import { describe, expect, it } from 'vitest'
 import { RESOLUTION_COPY, resolutionCopyFor } from '../src/lib/resolution-copy.ts'
 
 const run = { runId: 'pass-1' }
-const direct = WaitReason.parse({ _tag: 'FixerDisagrees', run, said: 'finding 1: out of scope' })
+const direct = WaitReason.parse({
+  _tag: 'FixerDisagrees',
+  run,
+  said: 'finding 1: out of scope',
+  disputed: [{ finding: { severity: 'major', file: 'a.ts', line: 1, claim: 'c', failureScenario: 'f' }, why: 'w' }],
+})
 const escalated = WaitReason.parse({
   _tag: 'ProposedEscalated',
   run,
-  proposal: { _tag: 'FixerDisagrees', said: 'finding 1: out of scope' },
+  proposal: {
+    _tag: 'FixerDisagrees',
+    said: 'finding 1: out of scope',
+    disputed: [{ finding: { severity: 'major', file: 'a.ts', line: 1, claim: 'c', failureScenario: 'f' }, why: 'w' }],
+  },
   because: { _tag: 'NotAsked' },
 })
 const casesAnswered = WaitReason.parse({
