@@ -74,7 +74,11 @@ export async function main<T>(
   const asked =
     intent === undefined || mine === undefined ? undefined : { ...intent, started: mine.started, done: false }
   if (asked !== undefined) write(home, asked)
-  const exit = await Effect.runPromise(Effect.result(body(home, eventStore)))
+  // A read that dies (a store that will not open) is one line and exit 1, not a stack trace.
+  const guarded = body(home, eventStore).pipe(
+    Effect.catchDefect((d) => Effect.fail(d instanceof Error ? d : new Error(String(d)))),
+  )
+  const exit = await Effect.runPromise(Effect.result(guarded))
   if (exit._tag === 'Failure') {
     console.error(exit.failure.message)
     // A parent's data absent is a refusal (2), not a failure (1): the message names the seed to run first.
