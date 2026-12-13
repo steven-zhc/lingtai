@@ -648,6 +648,8 @@ export function isPersonAsk(reason: WaitReason, triage: TriageResult | null | un
   if (reason._tag === 'AskLimit' || reason._tag === 'OwnQuestion') return false
   if (reason._tag === 'AgentQuestion') return true
   if (reason._tag === 'ProposedEscalated' && reason.proposal._tag === 'InputNeeded') return true
+  // A fixer's dispute is a ruling and not a question (#1763): it spends no `personAsks`, as `triagedAsk` below says.
+  if (fixerDisputeOf(reason) !== null) return false
   return triageCauseOf(triage)?._tag === 'UndecidedQuestion'
 }
 
