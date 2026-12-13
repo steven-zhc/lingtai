@@ -260,14 +260,23 @@ supplies it as **seeds** (§12).
     - **Needs.** `needs` names, by seed name, the seeds whose data must exist
       first; absent, it needs nothing. A `needs` that names no seed, or a cycle,
       refuses the seed when it is read, with the reason, as a malformed
-      `SEED.md` is refused today.
+      `SEED.md` is refused today. A seed named in another's `needs` must end in
+      `taken-if:`, since its state is checked before it runs, where no page is
+      open; one ending otherwise is refused.
     - **Composing.** A `given:` line names the lowest seed (`given: attempt
-      <sentence>`). Lingtai walks `needs` up from it and runs the chain from the
-      top: for each seed, its `taken-if` first — taken, it is skipped; not, it
-      runs, given the same sentence, and the model reads that seed's params from
-      it. A second `given: attempt …` in one case therefore does not make the
-      project again. The order comes from `needs`, read by code; the model
-      chooses only each seed's params and commands.
+      <sentence>`). Lingtai walks `needs` up from it; the order comes from
+      `needs`, read by code. Then, before anything runs, one call of the build
+      model is given every seed's `params` in that chain and the sentence, and
+      answers each seed's params (`project: {project: demo}`, `ticket:
+      {project: demo, number: 201}`); the chain and its params are printed. Then
+      from the top: each seed's `taken-if` runs with its params — taken, the seed
+      is skipped; not, it runs, and its model is given those params rather than
+      reading them from the sentence again. `taken-if:` and the body may name a
+      param as `{param:<name>}`, expanded as `{run:dir}` is
+      (`taken-if: node taken.ts --project {param:project}`), so a check answers
+      for that data and not for the last command run. A second `given: attempt
+      …` in one case therefore does not make the same project again, and does
+      make a different one.
     - **A missing parent is said, never made.** A seed's own command that finds
       its parent's data absent exits 2 and names the seed to run first; a seed
       never makes its parent's data. When no seed makes a kind of data a chain
@@ -329,7 +338,8 @@ supplies it as **seeds** (§12).
   implementer and so adding no wall time, one small model run to check the
   cases, the cases agent again in every fix round after a red `verify:`, and at
   `build` about $0.02 and 30–60 s, plus one
-  small model run per `given:` line, plus the application's start: about 60 s for
+  small model call per `given:` line for its chain's params and one small model
+  run per seed of the chain not already taken, plus the application's start: about 60 s for
   the board in a fresh worktree, and that again between cases when an
   environment has no `reset`.
 - A recipe that declares no `acceptance:` and no `verify:` behaves as before.
