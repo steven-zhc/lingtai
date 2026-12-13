@@ -10,7 +10,7 @@
 
 Reads the ticket's body, the recipe's `verify.example` and the frontmatter of every `SEED.md` under
 `verify.seeds`, and asks the runtime for the cases as its reply (`packages/actions/src/acceptance-action.ts:362-378`).
-It is not shown the design, an implementation or a browser. The agent does not write in the worktree: the action
+It is shown the design note (when `design` wrote one) and never an implementation or a browser. The agent does not write in the worktree: the action
 parses the reply, and only cases that parse are written and committed as `test(acceptance): the cases for #<n>`
 (`packages/conductor/src/keep-port.ts:68`), with `--only` on that one path.
 
@@ -23,7 +23,7 @@ one of the project's seeds by name and says in a sentence what state this case n
 ## What it does
 
 - **Cases that do not parse** are sent back once, with the parser's refusals quoted, in a session of its own.
-  Unparsable twice, the step does not finish (`design` may not refuse), and no round is bought. A `given:` that names
+  Unparsable twice, the step does not finish and no round is bought. A `given:` that names
   a seed the project does not have is one of the refusals, and the reply lists the seeds there are
   (`acceptance-action.ts:226-250`).
 - **A question** instead of cases ends the step `asked`, as a drafter's does.
@@ -32,11 +32,21 @@ one of the project's seeds by name and says in a sentence what state this case n
   body and committed only if it changed. Any other subject is a person's, and the action passes with *cases were
   already written*, running no agent (`acceptance-action.ts:346-359`). A person's cases are not parsed here; `verify`
   at `build` reports on them. A history that cannot be read does not finish: it is never taken for "absent".
-- **Spend** is one `RunSpent` for the step, summing both runs. **`design` redone** commits only if the file changed.
-- **It runs beside the other agents at `design`.** Neither it nor a drafter writes in the worktree or commits, so
-  they run in parallel and Lingtai commits their answers afterwards in the order they are declared
-  (`acceptance-action.ts:512-515`, 0132 §7). If one fails, `design` fails and is redone whole, every agent in it
-  again.
+- **A small model checks the cases before they are committed** (`verify.checkModel`, `acceptance-action.ts:105`, `:612`;
+  0132 §7): every step must be one the runner can do, so a `do:` that asks for a key, a hover, a scroll, a second tab, an
+  upload or a command line is refused with the steps named. The refusal goes back to the cases agent once; a second one is
+  an environment failure, a person's, and buys no fix round.
+- **It runs beside the implementer at `implement`.** The two start together, and the cases agent never sees the code
+  (`recipe.ts:1585`, `:1823-1829`, 0132 §7). Lingtai commits the cases alone, after the implementer's last commit and
+  only once the check has passed. **Spend** is one `RunSpent` for the step, summing every run.
+- **A step the runner can do** is written as 0132 §2's table says, including `do: open /path at <W>×<H>`, which sets the
+  window to W×H and then navigates (`at <W>` alone keeps the height at 720). Every case starts in a 1280×720 window
+  (`packages/verify/src/window.ts:1`).
+- **On a red `verify:` both agents run again, each on its own files.** The fixer changes the code, and a step it believes
+  is wrong it answers with `Disputed`, which goes to the cases agent rather than to a person. The cases agent answers
+  *the cases stand*, or *line N changes, because the ticket says …* with the quotation; a change without one is refused.
+  A changed file is checked as above and committed alone as `test(acceptance): the cases for #<n>, round <k>`. A round
+  in which neither changed anything reaches a person (0132 §7).
 
 **What the check is not.** Ownership is read from the commit history when the action starts and again just
 before the write. A person saving the file in this worktree in the instant between that check and the
@@ -45,7 +55,8 @@ and nothing but the attempt itself works in it.
 
 ## Where it may be declared
 
-`design` only. After `implement` the author of the change would be writing its own test.
+`implement` only, beside the `agent:`. At `design` it is refused by name (`recipe.ts:1829`): it moved, and the cases
+are written by an agent that is not the implementer and never sees its code.
 
 ## Parameters
 
@@ -86,7 +97,7 @@ the state a case needs and no seed makes
 ```
 ````
 
-- On a `spec` ticket `design` stops for a person and the board says *missing test data* with the state. The
+- On a `spec` ticket `implement` stops for a person and the board says *missing test data* with the state. The
   remedy is a seed (`lingtai seed write "<the state>"`, then `lingtai seed merge <name>`) and
   `lingtai requeue #<n>`, since the answer is redone in a worktree that has it (`acceptance-action.ts:221-224`).
 - On a `brief` ticket it is a decline, below, with the missing state as the reason. An empty fence is refused.
@@ -102,8 +113,8 @@ why nothing here can be checked by a person in a browser
 ```
 ````
 
-- The action passes, commits nothing, and records the reason on the `design` step's result (`declined`). `verify`
-  reads it from the attempt's last `design` step, only where no cases file exists, and fills the reason of *Acceptance
+- The action passes, commits nothing, and records the reason on the step's result (`declined`). `verify`
+  reads it from the attempt's last such step, only where no cases file exists, and fills the reason of *Acceptance
   not passed* on the PR (`packages/actions/src/verify-action.ts:247-263`). Cases at `verify.cases` always win: they
   mean cases exist.
 - On a `spec` ticket, or one whose mode is unknown, the same answer is refused like cases that do not parse:

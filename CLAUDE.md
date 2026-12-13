@@ -143,7 +143,7 @@ Lingtai labels a ticket by a fixed rule (0132 §8): kind `bug`, or no
 wins, and Lingtai never removes one. `brief` costs something: red after the fix
 rounds lands anyway, and the PR's body says *acceptance not passed*. The trap:
 **no `given:`/`do:`/`check:`/`look:` lines in a ticket.** The acceptance agent
-writes those into the script file at `design` (0132 §1, §7); a ticket that
+writes those into the script file at `implement`, beside the implementer (0132 §1, §7); a ticket that
 carries them has written the script instead of the agent, and the expected
 values come from whoever wrote the ticket rather than being derived from it.
 Example, from #1547:

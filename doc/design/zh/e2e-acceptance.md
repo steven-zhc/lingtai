@@ -4,6 +4,8 @@
 
 *12-04：epic #1639 已经落地（只剩 #1642），怎么用、一步一步怎么跑，见 [acceptance-guide.md](acceptance-guide.md)。*
 
+*12-12：用例改在 implement 由验收 agent 与实现者并行写；小模型检查用例只含运行器做得了的步骤；红了两个 agent 都再跑；`do: open /path at <W>×<H>` 设窗口。见 0132 §7。下面 §十三 的 3b 和图已按此改写，前面各节记录的是当时怎么定的，不改。*
+
 *12-05：测试前的环境和数据怎么给，定了三层和 `SEED.md`，见 §十二；一张票从头到尾的完整例子见 §十三。§七、§八 里关于 `seed:` 单个入口程序的写法，由 §十二 取代。*
 
 ## 一、要做成什么
@@ -700,13 +702,13 @@ params:
 | 做什么 | 读代码，写这张票该怎么做 |
 | 产出 | `tickets/42/design.md`（markdown），由下一个动作 `keep the note` 提交 |
 
-**3b. 验收 agent（"cases"）**
+**3b. 验收 agent（"cases"，在 `implement` 与实现者并行）**
 
 | | |
 |---|---|
-| 输入 | **只有**票正文、`e2e/example.md`【已有】，加上 seed 目录里每个 `SEED.md` 的**开头**（name / description / params）【0.17 新】。**不看设计稿、不看实现** |
+| 输入 | **只有**票正文、`e2e/example.md`【已有】，加上 seed 目录里每个 `SEED.md` 的**开头**（name / description / params）【0.17 新】，以及 `design` 写了的话那份设计稿。**不看实现** |
 | 做什么 | 每个 Use case 写成一个 `## UC`；给每个用例挑 seed、读那个 seed 的正文、写 `given:` 行【0.17 新】；不跑浏览器、不起应用 |
-| 输出格式 | 它的**回答**就是整份用例文件（markdown）。Lingtai 解析它：解析不了退回一次，两次都不行就停下等人；能解析就写到 `tickets/42/cases.md`，**单独一个提交**【已有】 |
+| 输出格式 | 它的**回答**就是整份用例文件（markdown）。Lingtai 解析它：解析不了退回一次，两次都不行就停下等人；能解析，再交给一个小模型（Haiku）检查每一步都是运行器做得了的（`do: open /path at <W>×<H>` 可设窗口，别的键盘、悬停、滚动要用文字写的 `do:` 会被退回一次），通过后在实现者做完之后写到 `tickets/42/cases.md`，**单独一个提交**【已有】 |
 | 找不到 seed | `spec` 票：停下，看板写"缺测试数据：<描述>"；`brief` 票：回一个 `no-cases` 代码块，写明原因【0.17 新，`no-script` 已有，改名 `no-cases`】 |
 
 产出的 `tickets/42/cases.md`：
@@ -832,17 +834,17 @@ build 阶段**不再找 seed**：`given:` 那行已经写明了 seed 名字（de
 票 #42（Use cases）
   │ admit：贴 spec
   ▼
-design ┬ 设计 agent ──────────→ tickets/42/design.md          ┐ 并行，
-       └ 验收 agent ─ 读 SEED.md 开头 → tickets/42/cases.md   ┘ 都完成才往下
-                     （given: 写好 seed 名和提示词）
+design ─ 设计 agent ──────────→ tickets/42/design.md
   ▼
-implement（改不了用例文件和 seed）──→ 代码提交
+implement ┬ 实现者（改不了用例文件和 seed）──→ 代码提交      ┐ 同时开始，
+          └ 验收 agent ─ 读 SEED.md 开头 → 小模型检查 → tickets/42/cases.md ┘ 都完成才往下
+                        （given: 写好 seed 名和提示词）
   ▼
 build ─ lint/typecheck/test 绿
       └ verify: 起环境 → 每个用例：Haiku 按 SEED.md 跑命令造数据（沙箱里） → 核对生效 → do/check/look
                  → allure-results + seeds.log + environment.log
   ▼
-绿 → review → 落地          红 → 修复轮 → 再 build          环境坏 → 人
+绿 → review → 落地          红 → 修复者与验收 agent 都再跑 → 再 build          环境坏 → 人
 ```
 
 ## 来源

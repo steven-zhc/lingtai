@@ -8,12 +8,13 @@
 | **Refuses** | A name the recipe does not declare, any step but `build`, and `sandbox.required: true`. |
 | **Watch out** | A broken environment is **not** a red: it goes to a person and buys no round. A pause or the day's ceiling met mid-run is neither: the ticket is requeued. Cases that are red on the base are normal, so they are never a `run:`. |
 
-Reads the cases the ticket's agent wrote at `design`, starts the environment, has a model do each
+Reads the cases the acceptance agent wrote at `implement`, beside the implementer and checked by a small model, starts the environment, has a model do each
 use case's steps in a browser, and reads the verdict back from the results the run left.
 Green passes. Red is a refusal like a failing `pnpm test`: it buys a fix round, and the
 fixer's brief quotes each failed step with the cases' line, the model's reason and the
 screenshot's path. The cases are the ticket's and are not the fixer's to change; a step the
-fixer believes is wrong is answered with `Disputed`, naming its line.
+fixer believes is wrong is answered with `Disputed`, naming its line; that goes to the cases agent, which either keeps the
+case or changes the line quoting the ticket, and both agents run again on a red (0132 §7).
 
 ## What it does
 
@@ -37,7 +38,7 @@ Its message points at `seeds.log`, which the fix round reads (`seed-loop.ts:69-7
 A red result runs the whole port once more, in a fresh environment, before it refuses; red twice refuses. Red then
 green is [0108](../decisions-archive/0108-a-refusal-buys-a-round.md) §17's: it passes **when the cases file is not in
 this attempt's diff**, with one minor finding per red use case; no earlier flaky record is asked for
-(`packages/conductor/src/flaky-port.ts:49-71`). Cases the acceptance agent committed at `design` are in the diff, so
+(`packages/conductor/src/flaky-port.ts:49-71`). Cases the acceptance agent committed at `implement` are in the diff, so
 a red the second run did not repeat is still red and the first run's evidence is the fixer's brief; cases a person
 committed before the attempt are not, and a first-time flake there passes. A diff that cannot be read is red.
 
@@ -115,6 +116,6 @@ build:
 ## Related
 
 - [`run`](run.md) — the checks it follows, and why the cases are not one.
-- [`acceptance`](acceptance.md) — writes the cases this one runs, at `design`.
+- [`acceptance`](acceptance.md) — writes the cases this one runs, at `implement` beside the implementer.
 - [`judge`](judge.md) — answers a red; an environment failure is never offered to one.
 - [`plugins/index.md`](index.md) — the sixteen, and which step each serves.

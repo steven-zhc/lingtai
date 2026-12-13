@@ -27,7 +27,7 @@ plugin is a red test rather than something somebody has to remember.
 |---|---|---|
 | [`run`](run.md) | `prepared` `implement` `build` `proposed` `merge` | Runs a command. Its exit code is the verdict, and it is the extension point that needs nothing declared. |
 | [`agent`](agent.md) | `design` `implement` `review` `proposed` `merge` | Buys an agent a turn — to draft, to write, to read the diff cold, or to answer. |
-| [`ticket`](ticket.md) | `design` | Names the ticket's folder, keeps the design the step made there as `design.md`, and answers with the path. The cases are `cases.md` beside it. |
+| [`ticket`](ticket.md) | `design` | Names the ticket's folder, keeps the design the step made there as `design.md`, and answers with the path. The cases are `cases.md` beside it, written later at `implement`. |
 | [`file-brief`](file-brief.md) | `implement` | Reads that design back from where the `ticket:` kept it, and briefs the actions written after it. |
 | [`watch`](watch.md) | `proposed` | Holds the pass when the diff touches a path you named. |
 | [`human`](human.md) | `proposed` | Stops for a person, and asks them the question you wrote. |
