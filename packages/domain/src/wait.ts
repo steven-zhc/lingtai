@@ -466,6 +466,20 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
   }
 }
 
+/** Whether two findings are the same one: the fields a person read, as the event copies them verbatim (#1763). */
+function sameFinding(a: Finding, b: Finding): boolean {
+  return a.file === b.file && a.line === b.line && a.claim === b.claim && a.failureScenario === b.failureScenario
+}
+
+/**
+ * **What a person's void left standing** (#1763): `findings` without the voided ones. The one place that decides it, so
+ * `Approve`'s choice between *continue at `proposed`* and *a round on the rest*, the brief and the next review's `recheck`
+ * cannot disagree.
+ */
+export function voidedLeaves<F extends Finding>(findings: readonly F[], voided: readonly { finding: Finding }[]): F[] {
+  return findings.filter((f) => !voided.some((v) => sameFinding(f, v.finding)))
+}
+
 /**
  * What a granted fix round would be told to fix, or `null` when there is no
  * criterion for a fixer (0118 §1: "No branch to fix or no criterion for a
@@ -475,6 +489,8 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
 export function grantCriterion(
   reason: WaitReason,
   refusal?: { readonly key: string; readonly findings: readonly Finding[] } | null,
+  /** Findings a person voided (#1763): they leave the brief, and the fixer's dispute text with them. */
+  voided: readonly { readonly finding: Finding }[] = [],
 ): {
   printed: { step: Step; detail: string; because?: string }
   findings: Finding[]
@@ -490,11 +506,19 @@ export function grantCriterion(
   // whether a criterion exists depends on `said` alone, as it always did.
   const declinedBrief = (said: string | null) => {
     if (said === null) return null
-    const findings = (refusal != null && refusal.key.startsWith('review:') ? refusal.findings : []).filter(
-      (finding) => finding.failureScenario.trim().length > 0,
+    const findings = voidedLeaves(
+      (refusal != null && refusal.key.startsWith('review:') ? refusal.findings : []).filter(
+        (finding) => finding.failureScenario.trim().length > 0,
+      ),
+      voided,
     )
+    // Findings ruled void were not declined over: the fixer's own answer is about them, so it is not carried (#1763).
     return findings.length > 0
-      ? { printed: { step: 'review' as const, detail: 'Fix the recorded review findings.' }, findings, declined: said }
+      ? {
+          printed: { step: 'review' as const, detail: 'Fix the recorded review findings.' },
+          findings,
+          ...(voided.length > 0 ? {} : { declined: said }),
+        }
       : {
           printed: {
             step: 'review' as const,

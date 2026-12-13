@@ -66,6 +66,8 @@ import {
   diffPathspec,
   declinedReasonIn,
   proposedHeadsIn,
+  voidedOn,
+  type Finding,
 } from '@lingtai/domain'
 import {
   UNREACHABLE_WAITS,
@@ -109,6 +111,7 @@ import {
   judgeRouteJsonSchemaFor,
   continuationOf,
   grantCriterion,
+  voidedLeaves,
   answerStepOf,
   rerunStepOf,
   standingFor,
@@ -1601,7 +1604,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             conflictResolved: conflictResolvedOf(releasedEvents),
             reviewedHead: reviewedHeadOf(releasedEvents)?.head ?? null,
             reviewedHeadRefused: reviewedHeadOf(releasedEvents)?.refused === true,
-            reviewedHeadFindings: reviewedHeadOf(releasedEvents)?.findings ?? [],
+            reviewedHeadFindings: voidedLeaves(reviewedHeadOf(releasedEvents)?.findings ?? [], voidedOn(reduced, releasedFrom.runId)),
             alreadyDone: alreadyDoneOf(releasedEvents),
             approval: approvalOf(
               waitsFromState(reduced),
@@ -1679,7 +1682,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictResolved: conflictResolvedOf(releasedEvents),
           reviewedHead: reviewedHeadOf(releasedEvents)?.head ?? null,
           reviewedHeadRefused: reviewedHeadOf(releasedEvents)?.refused === true,
-          reviewedHeadFindings: reviewedHeadOf(releasedEvents)?.findings ?? [],
+          reviewedHeadFindings: voidedLeaves(reviewedHeadOf(releasedEvents)?.findings ?? [], voidedOn(reduced, releasedFrom.runId)),
           alreadyDone: alreadyDoneOf(releasedEvents),
           approval: approvalOf(
             waitsFromState(reduced),
@@ -1777,7 +1780,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictResolved: conflictResolvedOf(runEvents),
           reviewedHead: reviewedHeadOf(runEvents)?.head ?? null,
           reviewedHeadRefused: reviewedHeadOf(runEvents)?.refused === true,
-          reviewedHeadFindings: reviewedHeadOf(runEvents)?.findings ?? [],
+          reviewedHeadFindings: voidedLeaves(reviewedHeadOf(runEvents)?.findings ?? [], voidedOn(reduced, options.continuing.runId)),
           alreadyDone: alreadyDoneOf(runEvents),
           approval: approvalOf(
             waitsFromState(reduced),
@@ -1825,7 +1828,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         (reduced.waits.find((w) => w.waitId === approvedWaitId)?.resolution?.spent?.bound === 'conflictResolutions' ||
           (reason._tag === 'ProposedEscalated' && reason.proposal._tag === 'MergeConflict'))
       const lapRound = continuationRound(runState, granted && !conflictByTriage)
-      const criterion = granted ? grantCriterion(reason, standingRefusal(runState)) : null
+      const criterion = granted ? grantCriterion(reason, standingRefusal(runState), voidedOn(reduced, options.continuing.runId)) : null
       const next = granted ? { step: 'implement' as const } : continuationOf(reason, stepOutcomesOf(runEvents))
       if (next === null) return null
       return {
@@ -1950,7 +1953,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         conflictResolved: conflictResolvedOf(runEvents),
         reviewedHead: reviewedHeadOf(runEvents)?.head ?? null,
         reviewedHeadRefused: reviewedHeadOf(runEvents)?.refused === true,
-        reviewedHeadFindings: reviewedHeadOf(runEvents)?.findings ?? [],
+        reviewedHeadFindings: voidedLeaves(reviewedHeadOf(runEvents)?.findings ?? [], voidedOn(reduced, options.continuing.runId)),
         alreadyDone: alreadyDoneOf(runEvents),
       }
     })
@@ -6393,7 +6396,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               // **`committed` false and no `failure`** is the fixer declaring something other than
               // `Implemented`; a crash is `Interrupted` for the walk to rerun; a budget is `AgentFailed`.
               ...(budgetEnded || cause === undefined
-                ? { declared: decidedFix! }
+                ? { declared: namedFindings(decidedFix!, refusal) }
                 : cause === 'no-commits' || cause === 'no-structured-answer'
                   ? {}
                   : { interrupted: cause }),
@@ -7580,4 +7583,23 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       { captureStackTrace: false },
     ),
   )
+}
+
+/**
+ * A `Disputed` with the findings its numbers named, copied onto the stored outcome (#1763): the list they index lives only
+ * in this pass. A refusal that was one command's output or a merge has nothing to file, so its numbers name nothing.
+ */
+function namedFindings(
+  declared: ImplementOutcome,
+  refusal: { readonly on: 'findings' | 'output' | 'conflict'; readonly findings?: readonly Finding[] },
+): ImplementOutcome {
+  if (declared._tag !== 'Disputed' || refusal.on !== 'findings' || refusal.findings === undefined) return declared
+  const offered = refusal.findings
+  return {
+    ...declared,
+    findings: declared.findings.map((f) => {
+      const finding = offered[f.index - 1]
+      return finding === undefined ? f : { ...f, finding }
+    }),
+  }
 }
