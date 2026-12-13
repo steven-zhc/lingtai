@@ -2,7 +2,8 @@
  * The placeholder grammar of an environment (ADR 0132 §6, #1695), in one place so that the recipe's refusal at
  * resolve and `startEnvironment`'s expansion at start read the same text the same way. It imports nothing.
  *
- * Two placeholders, written `{kind:name}`: `{run:dir}` and `{port:<name>}`, a port declared in `ports`. Any other
+ * Three placeholders, written `{kind:name}`: `{run:dir}`, `{port:<name>}` (a port declared in `ports`) and, in a seed,
+ * `{param:<name>}` (a param the seed declares; its refusal is `paramRefusals`, read with the seed). Any other
  * `{…}` is shell text and is left alone — except the two retired spellings, `{tmp}` and a bare `{port}`, which
  * are refused by name rather than left to be passed to a shell unexpanded.
  */
@@ -54,9 +55,44 @@ export const placeholderRefusals = (text: string, declaredPorts: ReadonlySet<str
   return said
 }
 
-/** Replaces `{run:dir}` and each `{port:<name>}` that `vars` knows; everything else is left alone. */
-export const expand = (text: string, vars: { dir: string; ports: Readonly<Record<string, number>> }): string =>
-  text.replaceAll('{run:dir}', vars.dir).replace(/\{port:([^{}]*)\}/g, (whole, name: string) => {
-    const port = Object.hasOwn(vars.ports, name) ? vars.ports[name] : undefined
-    return port === undefined ? whole : String(port)
-  })
+const PARAM = /\{param:([^{}]*)\}/g
+
+/** One sentence for each `{param:<name>}` in a text whose name `declared` does not hold; empty when the text is fine. */
+export const paramRefusals = (text: string, declared: readonly string[]): string[] => {
+  const said: string[] = []
+  for (const m of text.matchAll(PARAM)) {
+    if (!declared.includes(m[1]!)) said.push(`${m[0]} names a param that the seed's \`params\` does not declare`)
+  }
+  return said
+}
+
+/** A value as one shell word: single quotes, a `'` inside written as `'\''`. */
+export const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
+
+/**
+ * Replaces `{run:dir}`, each `{port:<name>}` and each `{param:<name>}` that `vars` knows; everything else is left alone.
+ * One pass, so a value that itself reads `{run:dir}` stays the text it is. With `quoteParams` a param's value is
+ * written as one shell word — for a command, where a model's value must not change what `sh` runs.
+ */
+export const expand = (
+  text: string,
+  vars: { dir: string; ports: Readonly<Record<string, number>>; params?: Readonly<Record<string, string>> },
+  options: { quoteParams?: boolean } = {},
+): string =>
+  text.replace(
+    /\{(?:(run):([^{}]*)|(port):([^{}]*)|(param):([^{}]*))\}/g,
+    (whole, run, runName, port, portName, param, paramName) => {
+      if (run !== undefined) return runName === 'dir' ? vars.dir : whole
+      if (port !== undefined) {
+        const found = Object.hasOwn(vars.ports, portName) ? vars.ports[portName] : undefined
+        return found === undefined ? whole : String(found)
+      }
+      if (param !== undefined) {
+        const found =
+          vars.params !== undefined && Object.hasOwn(vars.params, paramName) ? vars.params[paramName] : undefined
+        if (found === undefined) return whole
+        return options.quoteParams === true ? shellQuote(found) : found
+      }
+      return whole
+    },
+  )

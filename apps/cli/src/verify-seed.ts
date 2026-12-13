@@ -598,6 +598,23 @@ export function verifySeed(
               abort.abort()
             },
             wrapShell: watchedShell(world),
+            report: (event) => {
+              const p = printOf(world).out
+              world.log(
+                p.gutter(
+                  event.kind === 'chain'
+                    ? `chain: ${event.names.join(' → ')}`
+                    : event.kind === 'params'
+                      ? `params ${event.seed}: ${
+                          Object.entries(event.params)
+                            .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+                            .join(', ') || '(none)'
+                        }`
+                      : `${event.seed}: ${event.kind === 'took' ? 'took' : 'skipped (taken)'}`,
+                  { undimmed: true },
+                ),
+              )
+            },
             ...(parts.seedShell === undefined ? {} : { seedShell: parts.seedShell }),
             ...(parts.sandboxHere === undefined ? {} : { sandboxHere: parts.sandboxHere }),
             ...(parts.seedFiles === undefined ? {} : { seedFiles: parts.seedFiles }),
