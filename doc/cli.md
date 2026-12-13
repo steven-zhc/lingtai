@@ -21,7 +21,7 @@ Generated from `apps/cli/src/commands.ts` and the parser; `lingtai --help` print
 | the values a project’s agents are given | [lingtai env](#lingtai-env) |
 | replay the end step for items that landed | [lingtai end](#lingtai-end) |
 | run acceptance cases in Chromium and write Allure results | [lingtai verify](#lingtai-verify) |
-| run, write, merge, drop and list seeds | [lingtai seed](#lingtai-seed) |
+| run, write, merge, drop, list and show seeds | [lingtai seed](#lingtai-seed) |
 
 ### lingtai add
 
@@ -429,7 +429,7 @@ lingtai verify run tickets/1547/cases.md --env web
 
 ### lingtai seed
 
-Run, write, merge, drop and list seeds.
+Run, write, merge, drop, list and show seeds.
 
 Changes state.
 
@@ -475,10 +475,19 @@ lingtai seed list [--project <p>]
   no model, takes no lock and appends no event. Exits 0 when the seeds
   were read (none prints `no seeds`), 2 when the recipe or the seeds could
   not be read.
+lingtai seed show <name> [--project <p>]
+  Prints one seed, read as `seed list` reads it: its name, its directory
+  (relative to the checkout), description, params (or `params: none`),
+  how Lingtai checks that it took (`taken-if:`, `taken-when:` or the last
+  command's exit), and the body of its SEED.md as read. An unknown name,
+  or one whose directory was refused, is answered as `seed run --name`
+  answers it, with the list after it, and exits 2. Starts no environment,
+  calls no model, takes no lock and appends no event.
 ```
 
 ```sh
 lingtai seed list
+lingtai seed show empty-cart
 lingtai seed run "a signed-in admin with two open orders"
 lingtai seed run "an empty cart" --name empty-cart --env web
 lingtai seed write "a signed-in admin with two open orders"

@@ -831,7 +831,7 @@ export const COMMANDS = [
   define({
     name: 'seed',
     group: 'everyday',
-    task: 'run, write, merge, drop and list seeds',
+    task: 'run, write, merge, drop, list and show seeds',
     effect: 'changes',
     usage: [
       'lingtai seed run "<sentence>" [--name <seed>] [--env <name>] [--keep]',
@@ -875,9 +875,18 @@ export const COMMANDS = [
       '  no model, takes no lock and appends no event. Exits 0 when the seeds',
       '  were read (none prints `no seeds`), 2 when the recipe or the seeds could',
       '  not be read.',
+      'lingtai seed show <name> [--project <p>]',
+      '  Prints one seed, read as `seed list` reads it: its name, its directory',
+      '  (relative to the checkout), description, params (or `params: none`),',
+      '  how Lingtai checks that it took (`taken-if:`, `taken-when:` or the last',
+      "  command's exit), and the body of its SEED.md as read. An unknown name,",
+      '  or one whose directory was refused, is answered as `seed run --name`',
+      '  answers it, with the list after it, and exits 2. Starts no environment,',
+      '  calls no model, takes no lock and appends no event.',
     ],
     examples: [
       'lingtai seed list',
+      'lingtai seed show empty-cart',
       'lingtai seed run "a signed-in admin with two open orders"',
       'lingtai seed run "an empty cart" --name empty-cart --env web',
       'lingtai seed write "a signed-in admin with two open orders"',

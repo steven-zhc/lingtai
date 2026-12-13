@@ -653,6 +653,7 @@ export interface Runners {
   verifyInstall: () => Effect.Effect<number, unknown>
   seedWrite: (options: SeedNewOptions) => Effect.Effect<number, unknown>
   seedList: (options: { project: string | null }) => Effect.Effect<number, unknown>
+  seedShow: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
   seedMerge: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
   seedDrop: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
 }
@@ -672,6 +673,11 @@ const liveRunners: Runners = {
     Effect.gen(function* () {
       const { seedListing } = yield* lift(() => import('./verify-seed.ts'))
       return yield* seedListing(options)
+    }),
+  seedShow: (options) =>
+    Effect.gen(function* () {
+      const { seedShow } = yield* lift(() => import('./verify-seed.ts'))
+      return yield* seedShow(options)
     }),
   verifyInstall: () =>
     Effect.gen(function* () {
@@ -1723,6 +1729,12 @@ const seedRunCommand = Command.make(
     ),
 ).pipe(Command.withDescription('start a fresh environment at the state a seed makes, and leave it open'))
 
+const seedShowCommand = Command.make('show', { name: Argument.String('name'), project: seedProject, noColor }, (args) =>
+  daemonHandler(args, () =>
+    runners.seedShow({ name: args.name, project: args.project._tag === 'Some' ? args.project.value : null }),
+  ),
+)
+
 const seedListCommand = Command.make('list', { project: seedProject, noColor }, (args) =>
   daemonHandler(args, () => runners.seedList({ project: args.project._tag === 'Some' ? args.project.value : null })),
 ).pipe(Command.withDescription('print the seeds this checkout has, each with its params, and the directories refused'))
@@ -1734,7 +1746,14 @@ const seedCommand = Command.make('seed', {}, () =>
   }),
 ).pipe(
   Command.withDescription(definitionOf('seed').task),
-  Command.withSubcommands([seedRunCommand, seedWriteCommand, seedMergeCommand, seedDropCommand, seedListCommand]),
+  Command.withSubcommands([
+    seedRunCommand,
+    seedWriteCommand,
+    seedMergeCommand,
+    seedDropCommand,
+    seedListCommand,
+    seedShowCommand,
+  ]),
 )
 
 export const root = Command.make('lingtai').pipe(

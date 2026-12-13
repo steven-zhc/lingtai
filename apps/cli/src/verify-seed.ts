@@ -12,7 +12,7 @@
  */
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 
 import { createRuntime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
@@ -175,13 +175,13 @@ export const chooseEnvironment = (
     : `${project}'s recipe has more than one environment under verify.environments — say which with --env; ${listed}`
 }
 
+const paramLines = (params: Record<string, string>): string[] =>
+  Object.entries(params).map(([param, what]) => `      ${param}: ${what}`)
+
 const seedList = (seeds: readonly SeedEntry[], refused: readonly RefusedSeed[]): string[] => [
   ...(seeds.length === 0
     ? ['no seeds']
-    : seeds.flatMap((s) => [
-        `  ${s.name} — ${s.description}`,
-        ...Object.entries(s.params).map(([param, what]) => `      ${param}: ${what}`),
-      ])),
+    : seeds.flatMap((s) => [`  ${s.name} — ${s.description}`, ...paramLines(s.params)])),
   ...refused.map((r) => `  refused ${r.dir}: ${r.reason}`),
 ]
 
@@ -265,18 +265,36 @@ export const storageStateOf = (text: string): string | null => {
  * `lingtai seed list [--project <p>]`: the seeds `seed run` would read, printed. It never asks which environment, so a
  * recipe with none, or with two and no `--env`, lists its seeds all the same. No model, no environment, no event.
  */
-export function seedListing(
+/** One seed by name, or why there is none: the answer `seed run --name` and `seed show` both give. */
+const namedSeed = (
+  seeds: readonly SeedEntry[],
+  refused: readonly RefusedSeed[],
+  name: string,
+  seedsDir: string,
+): SeedEntry | string => {
+  const found = seeds.find((s) => s.name === name)
+  if (found !== undefined) return found
+  const why = refused.find((r) => r.dir.replace(/\/+$/, '').split('/').pop() === name)
+  return why === undefined ? `no seed named ${name} under ${seedsDir}` : `the seed ${name} is refused: ${why.reason}`
+}
+
+/** The recipe, then the seeds it names read from the checkout; or the exit code after the refusal was printed. */
+const recipeAndSeeds = (
   options: { project: string | null; root?: string },
-  world: SeedWorld = liveWorld,
-  parts: Pick<SeedParts, 'recipe' | 'seedFiles'> = realSeedParts,
-): Effect.Effect<number, unknown> {
-  return Effect.gen(function* () {
+  world: SeedWorld,
+  parts: Pick<SeedParts, 'recipe' | 'seedFiles'>,
+): Effect.Effect<
+  { facts: RecipeFacts; root: string; seeds: readonly SeedEntry[]; refused: readonly RefusedSeed[] } | number,
+  unknown
+> =>
+  Effect.gen(function* () {
     const facts = yield* parts.recipe(options.project)
     if (typeof facts === 'string') {
       world.err(facts)
       return 2
     }
-    const read = yield* readSeeds(resolve(options.root ?? facts.root, facts.seeds)).pipe(
+    const root = options.root ?? facts.root
+    const read = yield* readSeeds(resolve(root, facts.seeds)).pipe(
       Effect.provideService(SeedFiles, parts.seedFiles ?? diskSeedFiles),
       Effect.result,
     )
@@ -284,7 +302,59 @@ export function seedListing(
       world.err(`the seeds under ${facts.seeds} could not be read: ${read.failure.message}`)
       return 2
     }
-    for (const line of seedList(read.success.seeds, read.success.refused)) world.log(line)
+    return { facts, root, seeds: read.success.seeds, refused: read.success.refused }
+  })
+
+export function seedListing(
+  options: { project: string | null; root?: string },
+  world: SeedWorld = liveWorld,
+  parts: Pick<SeedParts, 'recipe' | 'seedFiles'> = realSeedParts,
+): Effect.Effect<number, unknown> {
+  return Effect.gen(function* () {
+    const got = yield* recipeAndSeeds(options, world, parts)
+    if (typeof got === 'number') return got
+    for (const line of seedList(got.seeds, got.refused)) world.log(line)
+    return 0
+  })
+}
+
+/**
+ * `lingtai seed show <name> [--project <p>]`: one seed, as `seed list` and `seed run` read it — its directory,
+ * description, params, how it is checked, and the body of its SEED.md as read. An unknown or refused name is answered
+ * as `seed run --name` answers it. No model, no environment, no event.
+ */
+export function seedShow(
+  options: { project: string | null; name: string; root?: string },
+  world: SeedWorld = liveWorld,
+  parts: Pick<SeedParts, 'recipe' | 'seedFiles'> = realSeedParts,
+): Effect.Effect<number, unknown> {
+  return Effect.gen(function* () {
+    const got = yield* recipeAndSeeds(options, world, parts)
+    if (typeof got === 'number') return got
+    const seed = namedSeed(got.seeds, got.refused, options.name, got.facts.seeds)
+    if (typeof seed === 'string') {
+      world.err(seed)
+      for (const line of seedList(got.seeds, got.refused)) world.err(line)
+      return 2
+    }
+    const taken =
+      seed.taken === null
+        ? "taken: the last command's exit"
+        : seed.taken.kind === 'if'
+          ? `taken-if: ${seed.taken.command}`
+          : `taken-when: ${seed.taken.description}`
+    const params =
+      Object.keys(seed.params).length === 0 ? ['  params: none'] : ['  params:', ...paramLines(seed.params)]
+    for (const line of [
+      seed.name,
+      `  dir: ${relative(got.root, seed.dir)}`,
+      `  ${seed.description}`,
+      ...params,
+      `  ${taken}`,
+      '',
+      seed.body.replace(/\n+$/, ''),
+    ])
+      world.log(line)
     return 0
   })
 }
@@ -359,14 +429,9 @@ export function verifySeed(
       // Chosen before anything is started: none fitting starts nothing.
       let seedName: string
       if (options.name !== null) {
-        const found = seeds.find((s) => s.name === options.name)
-        if (found === undefined) {
-          const why = refused.find((r) => r.dir.replace(/\/+$/, '').split('/').pop() === options.name)
-          world.err(
-            why === undefined
-              ? `no seed named ${options.name} under ${facts.seeds}`
-              : `the seed ${options.name} is refused: ${why.reason}`,
-          )
+        const found = namedSeed(seeds, refused, options.name, facts.seeds)
+        if (typeof found === 'string') {
+          world.err(found)
           for (const line of seedList(seeds, refused)) world.err(line)
           return 2
         }
