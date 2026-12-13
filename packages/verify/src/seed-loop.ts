@@ -463,9 +463,12 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
       let lowestSkipped = false
       for (const seed of chain) {
         if (deps.signal.aborted) return yield* refuse('interrupted', seed)
-        // Only a check that names a param can tell which data it is asked about: one that does not would answer for
-        // whatever an earlier line made, so its seed runs.
-        if (seed.taken?.kind === 'if' && PARAM_NAMED.test(seed.taken.command)) {
+        // A seed with no params has one possible state, so its check is a pre-check. A seed that declares params needs
+        // a check that names one: otherwise it would answer for whatever an earlier line made, so its seed runs.
+        if (
+          seed.taken?.kind === 'if' &&
+          (Object.keys(seed.params).length === 0 || PARAM_NAMED.test(seed.taken.command))
+        ) {
           // Already made with these params? Then it is skipped: a seed is not idempotent, and running it again would fail.
           if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
           const pre = yield* takenIf(seed, 'taken-if')

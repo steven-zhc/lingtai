@@ -742,7 +742,7 @@ describe('a chain through the port', () => {
     expect(h.text()).not.toContain('project: took')
   })
 
-  it('a taken-if that names no param is never a pre-check: it would answer for an earlier line’s data, so the seed runs', async () => {
+  it('for a seed that declares params, a taken-if that names none is never a pre-check: it would answer for an earlier line’s data, so the seed runs', async () => {
     const seeds = chainSeeds()
     seeds[0] = { ...seeds[0]!, taken: { kind: 'if', command: 'taken-blind' } }
     const h = chainHarness(
@@ -763,6 +763,32 @@ describe('a chain through the port', () => {
     expect(h.sent.map((c) => c.command)).toEqual(['make a', 'taken-blind'])
     expect(h.text()).not.toContain('skipped (taken)')
     expect(h.text()).toContain('project: took')
+  })
+
+  it('a parameterless seed is pre-checked by a taken-if that names no param: two lines run its base once', async () => {
+    const seeds = chainSeeds()
+    seeds[0] = { ...seeds[0]!, params: {}, body: 'make base', taken: { kind: 'if', command: 'check-base' } }
+    const h = chainHarness(
+      [{ command: 'make base' }, { done: true }, { command: "make --title 'a'" }, { done: true }],
+      { project: {}, ticket: { title: 'a' } },
+    )
+    h.deps.seeds = Effect.succeed({ seeds, refused: [] })
+    let base = false
+    h.deps.shell = (command, o) =>
+      Effect.sync(() => {
+        h.sent.push({ command, cwd: o.cwd })
+        if (command === 'check-base') return { exitCode: base ? 0 : 1, timedOut: false }
+        if (command === 'make base') {
+          if (base) return { exitCode: 1, timedOut: false }
+          base = true
+        }
+        return { exitCode: 0, timedOut: false }
+      })
+    const port = makeSeedPort(h.deps)
+    expect((await Effect.runPromise(port('ticket', 's').pipe(Effect.result)))._tag).toBe('Success')
+    expect((await Effect.runPromise(port('ticket', 's').pipe(Effect.result)))._tag).toBe('Success')
+    expect(h.sent.filter((c) => c.command === 'make base')).toHaveLength(1)
+    expect(h.text()).toContain('project: skipped (taken)')
   })
 
   it('a lowest taken-when seed is said to have taken when the runner calls took(), and not before', async () => {
