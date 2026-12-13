@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path'
 import {
   type Model,
   type Seed,
+  type SeedEvent,
   type SeedShell,
   type Spent,
   SeedFailed,
@@ -51,6 +52,8 @@ export interface SeedPortDeps {
   readonly seedFiles?: typeof diskSeedFiles
   /** Wraps the real shell, to see each command as it runs. */
   readonly wrapShell?: (shell: SeedShell) => SeedShell
+  /** Told as a line goes: the chain, each seed's params, took or skipped per seed. */
+  readonly report?: (event: SeedEvent) => void
 }
 
 export const seedPortOver = (deps: SeedPortDeps): Seed => {
@@ -97,6 +100,7 @@ export const seedPortOver = (deps: SeedPortDeps): Seed => {
     tcp: Object.values(environment.ports).some((p) => p.tcp),
     timeout: deps.timeout,
     shell,
+    ...(deps.report === undefined ? {} : { report: deps.report }),
     logPath: seedLog,
     readRunFile: (name) =>
       Effect.tryPromise({

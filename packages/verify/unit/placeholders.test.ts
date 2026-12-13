@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { expand, parsePortValue, placeholderRefusals } from '../src/placeholders.ts'
+import { expand, paramRefusals, parsePortValue, placeholderRefusals } from '../src/placeholders.ts'
 
 describe('expand', () => {
   it('fills {run:dir} and each {port:<name>} wherever they appear', () => {
@@ -41,5 +41,27 @@ describe('placeholderRefusals', () => {
     expect(said[0]).toContain('{run:dir}')
     expect(said[1]).toContain('{port:<name>}')
     expect(said[3]).toContain('{port:api}')
+  })
+})
+
+describe('{param:<name>}', () => {
+  const vars = { dir: '/run', ports: { web: 8080 }, params: { project: 'my shop', note: "it's {run:dir}" } }
+  it('expands raw by default, and as one shell word in a command', () => {
+    expect(expand('x {param:project} {port:web}', vars)).toBe('x my shop 8080')
+    expect(expand('x {param:project}', vars, { quoteParams: true })).toBe("x 'my shop'")
+    expect(expand('x {param:note}', vars, { quoteParams: true })).toBe("x 'it'\\''s {run:dir}'")
+  })
+  it('is one pass: a value that reads {run:dir} stays that text', () => {
+    expect(expand('{param:note}', vars)).toBe("it's {run:dir}")
+  })
+  it('leaves a param it does not know, and any params-less caller, alone', () => {
+    expect(expand('{param:other}', vars)).toBe('{param:other}')
+    expect(expand('{param:project}', { dir: '/run', ports: {} })).toBe('{param:project}')
+  })
+  it('paramRefusals names each undeclared param, and placeholderRefusals does not see it', () => {
+    expect(paramRefusals('{param:a} {param:b}', ['a'])).toEqual([
+      "{param:b} names a param that the seed's `params` does not declare",
+    ])
+    expect(placeholderRefusals('{param:a}', new Set())).toEqual([])
   })
 })

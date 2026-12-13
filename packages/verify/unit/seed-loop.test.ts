@@ -5,8 +5,16 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { shellQuote } from '../src/placeholders.ts'
 import { type ModelAnswer } from '../src/ports.ts'
-import { SEED_MAX_TURNS, SEED_OUTPUT_TAIL, type SeedLoopDeps, TCP_SENTENCE, makeSeedPort } from '../src/seed-loop.ts'
+import {
+  SEED_MAX_TURNS,
+  chainOf,
+  SEED_OUTPUT_TAIL,
+  type SeedLoopDeps,
+  TCP_SENTENCE,
+  makeSeedPort,
+} from '../src/seed-loop.ts'
 import type { Seed as SeedEntry } from '../src/seeds.ts'
 
 const seed: SeedEntry = {
@@ -27,7 +35,10 @@ const harness = (
   runs: Run[] = [],
   over: Partial<SeedLoopDeps> = {},
   seeds: SeedLoopDeps['seeds'] = Effect.succeed({ seeds: [seed], refused: [] }),
+  paramsAnswer: unknown = { prHistory: { count: '1' } },
 ) => {
+  const paramsRef = { value: paramsAnswer }
+  const paramCalls: { prompt: string; callId: string; model: string; schema: unknown }[] = []
   const asked: { prompt: string; callId: string; model: string }[] = []
   const spent: { costUsd: number | null; model: string }[] = []
   const commands: { command: string; cwd: string; timeoutMs: number }[] = []
@@ -39,6 +50,11 @@ const harness = (
     model: {
       ask: (q) =>
         Effect.sync((): ModelAnswer => {
+          // The params call is the line's first; the replies are the turns' alone.
+          if (q.callId.endsWith(':params')) {
+            paramCalls.push({ prompt: q.prompt, callId: q.callId, model: q.model, schema: q.schema })
+            return { answer: paramsRef.value, costUsd: 0.01, failure: null }
+          }
           asked.push({ prompt: q.prompt, callId: q.callId, model: q.model })
           const r = replies[Math.min(ask, replies.length - 1)]!
           ask += 1
@@ -72,7 +88,17 @@ const harness = (
     now: () => clock,
     ...over,
   }
-  return { deps, port: makeSeedPort(deps), asked, spent, commands, log, text: () => log.join('') }
+  return {
+    deps,
+    port: makeSeedPort(deps),
+    asked,
+    paramCalls,
+    paramsRef,
+    spent,
+    commands,
+    log,
+    text: () => log.join(''),
+  }
 }
 
 const outcome = (h: ReturnType<typeof harness>, name = 'prHistory', sentence = 'one merged PR') =>
@@ -106,7 +132,7 @@ describe('a given: line through the loop', () => {
     const p = h.asked[0]!.prompt
     expect(p).toContain('Write /run/dir/state.json, then POST to http://127.0.0.1:47811/seed.')
     expect(p).toContain('a PR at /run/dir/x on 47811')
-    expect(p).toContain('count: how many PRs')
+    expect(p).toContain('Params chosen:\n- count: 1')
     expect(h.asked[0]!.model).toBe('claude-sonnet-5-5')
   })
 
@@ -115,11 +141,12 @@ describe('a given: line through the loop', () => {
     await outcome(h)
     await outcome(h)
     expect(h.asked.map((a) => a.callId)).toEqual([
-      'verify:stamp:seed:1:1',
-      'verify:stamp:seed:1:2',
+      'verify:stamp:seed:1:prHistory:1',
+      'verify:stamp:seed:1:prHistory:2',
       // The fake's replies run on across lines, so the second line is answered `done` at its first turn.
-      'verify:stamp:seed:2:1',
+      'verify:stamp:seed:2:prHistory:1',
     ])
+    expect(h.paramCalls.map((a) => a.callId)).toEqual(['verify:stamp:seed:1:params', 'verify:stamp:seed:2:params'])
   })
 
   it('a non-zero exit before done is fed back, not a failure', async () => {
@@ -215,7 +242,8 @@ describe('the bounds', () => {
     ])
     const r = await outcome(h)
     expect((r as { failure: Error }).failure.message).toBe('the seed did not take: $0.50')
-    expect(h.spent).toHaveLength(2)
+    // The params call is billed too, and counts against no seed's $0.50.
+    expect(h.spent).toHaveLength(3)
   })
 
   it('a done that arrives after the environment’s timeout is not a success, and starts nothing', async () => {
@@ -264,6 +292,7 @@ describe('the bill', () => {
     await outcome(h)
     expect(h.asked).toHaveLength(3)
     expect(h.spent).toEqual([
+      { costUsd: 0.01, model: 'claude-haiku-5-5' },
       { costUsd: 0.02, model: 'claude-haiku-5-5' },
       { costUsd: null, model: 'claude-haiku-5-5' },
       { costUsd: 0.03, model: 'claude-haiku-5-5' },
@@ -273,7 +302,7 @@ describe('the bill', () => {
   it('bills the call that failed, and the one whose answer was null', async () => {
     const h = harness([{ none: 'crash: x', cost: 0.01 }])
     await outcome(h)
-    expect(h.spent).toHaveLength(h.asked.length)
+    expect(h.spent).toHaveLength(h.asked.length + h.paramCalls.length)
   })
 })
 
@@ -386,6 +415,7 @@ describe('taken-if:, cookies and which failures are red (#1699)', () => {
   it('taken-if: runs its command expanded, in the seed’s directory, and exit 0 is taken even after a failed last command', async () => {
     const h = harness(
       [{ command: 'false' }, { done: true }],
+      // This check names no param, so it is no pre-check: the turn, then the post-check.
       [{ exitCode: 2 }, { exitCode: 0, output: 'ok' }],
       {},
       withTaken({ kind: 'if', command: 'test -f {run:dir}/state.json' }),
@@ -481,5 +511,340 @@ describe('taken-if:, cookies and which failures are red (#1699)', () => {
     const ctl = new AbortController()
     ctl.abort()
     expect(tag(await outcome(harness([{ done: true }], [], { signal: ctl.signal })))).toBe('SeedFailed')
+  })
+})
+
+// --- the chain (#1758) -------------------------------------------------------------------------------------
+
+const chainSeeds = (): SeedEntry[] => [
+  {
+    name: 'project',
+    description: 'a project',
+    params: { project: 'the project name' },
+    needs: [],
+    body: 'make --project {param:project}',
+    dir: '/repo/e2e/seeds/project',
+    taken: { kind: 'if', command: 'taken --project {param:project}' },
+  },
+  {
+    name: 'ticket',
+    description: 'a ticket',
+    params: { title: 'the title' },
+    needs: ['project'],
+    body: 'make --title {param:title}',
+    dir: '/repo/e2e/seeds/ticket',
+    taken: { kind: 'if', command: 'taken --title {param:title}' },
+  },
+  {
+    name: 'attempt',
+    description: 'an attempt',
+    params: {},
+    needs: ['ticket'],
+    body: 'make attempt',
+    dir: '/repo/e2e/seeds/attempt',
+    taken: { kind: 'when', description: 'the attempt page' },
+  },
+]
+
+const chainParams = (project: string, title = 't') => ({ project: { project }, ticket: { title }, attempt: {} })
+
+/**
+ * A shell that remembers what `make …` made: `taken …` exits 0 for what was made and 1 for what was not.
+ * Every command it is sent is in `sent`, with the directory it ran in.
+ */
+const chainHarness = (replies: Reply[], paramsAnswer: unknown, made: Set<string> = new Set()) => {
+  const h = harness(replies, [], {}, Effect.succeed({ seeds: chainSeeds(), refused: [] }), paramsAnswer)
+  const sent: { command: string; cwd: string }[] = []
+  h.deps.shell = (command, o) =>
+    Effect.sync(() => {
+      sent.push({ command, cwd: o.cwd })
+      if (command.startsWith('taken ')) {
+        return { exitCode: made.has(command.slice('taken '.length)) ? 0 : 1, timedOut: false }
+      }
+      if (command.startsWith('make ')) made.add(command.slice('make '.length))
+      return { exitCode: 0, timedOut: false }
+    })
+  return { ...h, port: makeSeedPort(h.deps), sent, made }
+}
+
+const failureOf = (r: { _tag: string }): string => (r as unknown as { failure: Error }).failure.message
+
+describe('chainOf', () => {
+  it('a chain of one, a chain of three, and a diamond that runs its base once, parents first', () => {
+    const seeds = chainSeeds()
+    expect(chainOf('project', seeds).map((s) => s.name)).toEqual(['project'])
+    expect(chainOf('attempt', seeds).map((s) => s.name)).toEqual(['project', 'ticket', 'attempt'])
+    const diamond: SeedEntry[] = [
+      { ...seeds[0]!, name: 'base' },
+      { ...seeds[0]!, name: 'left', needs: ['base'] },
+      { ...seeds[0]!, name: 'right', needs: ['base'] },
+      { ...seeds[0]!, name: 'top', needs: ['left', 'right'] },
+    ]
+    expect(chainOf('top', diamond).map((s) => s.name)).toEqual(['base', 'left', 'right', 'top'])
+  })
+})
+
+describe('a chain through the port', () => {
+  it('asks once for every seed’s params, prints the chain and the params, and says what became of each seed', async () => {
+    const events: unknown[] = []
+    const h = chainHarness(
+      [
+        { command: "make --project 'shop'" },
+        { done: true },
+        { command: "make --title 'first'" },
+        { done: true },
+        { command: 'make attempt' },
+        { done: true },
+      ],
+      chainParams('shop', 'first'),
+    )
+    h.deps.report = (e) => void events.push(e)
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('attempt', 'a ticket in shop').pipe(Effect.result))
+    // The first seed's post-check is `taken --project 'shop'`, which `make` has made true by then.
+    expect(r._tag).toBe('Success')
+    expect(h.paramCalls).toHaveLength(1)
+    expect(h.paramCalls[0]!.prompt).toContain('Seed: project')
+    expect(h.paramCalls[0]!.prompt).toContain('Seed: attempt')
+    expect(h.text()).toContain('=== chain: project → ticket → attempt')
+    expect(h.text()).toContain('params project: project="shop"')
+    expect(h.text()).toContain('params attempt: (none)')
+    expect(events).toEqual([
+      { kind: 'chain', names: ['project', 'ticket', 'attempt'] },
+      { kind: 'params', seed: 'project', params: { project: 'shop' } },
+      { kind: 'params', seed: 'ticket', params: { title: 'first' } },
+      { kind: 'params', seed: 'attempt', params: {} },
+      { kind: 'took', seed: 'project' },
+      { kind: 'took', seed: 'ticket' },
+      // The attempt ends in taken-when, which the runner checks after the port returns: not said to have taken here.
+    ])
+    // Each seed's prompt carries the params chosen for it, and the seed's body with them in.
+    expect(h.asked[0]!.prompt).toContain('Params chosen:\n- project: shop')
+    expect(h.asked[0]!.prompt).toContain('make --project shop')
+    expect(h.asked[2]!.prompt).toContain('- title: first')
+  })
+
+  it('a parent whose taken-if holds with its params is skipped: nothing is sent to the shell in its directory after it', async () => {
+    const h = chainHarness(
+      [{ command: "make --title 't'" }, { done: true }, { command: 'make attempt' }, { done: true }],
+      chainParams('shop'),
+      new Set(["--project 'shop'"]),
+    )
+    const r = await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
+    expect(r._tag).toBe('Success')
+    expect(h.sent.filter((c) => c.cwd === '/repo/e2e/seeds/project').map((c) => c.command)).toEqual([
+      "taken --project 'shop'",
+    ])
+    expect(h.text()).toContain('project: skipped (taken)')
+    expect(h.text()).toContain('ticket: took')
+    // A skip is decided before any turn of that seed: the pre-check is the first thing in the log after the params.
+    expect(h.text().indexOf('[taken-if] exit code 0')).toBeLessThan(h.text().indexOf('[ticket turn 1]'))
+    expect(h.text()).not.toContain('[project turn')
+  })
+
+  it('two lines on one port: the same parent params skip it, different ones run it', async () => {
+    const made = new Set<string>()
+    const h = chainHarness(
+      [
+        { command: "make --project 'shop'" },
+        { done: true },
+        { command: "make --title 'a'" },
+        { done: true },
+        { command: 'make attempt' },
+        { done: true },
+        // Second line, the same project: only the ticket and the attempt run.
+        { command: "make --title 'b'" },
+        { done: true },
+        { command: 'make attempt' },
+        { done: true },
+        // Third line, another project: it runs from the top.
+        { command: "make --project 'other'" },
+        { done: true },
+        { command: "make --title 'c'" },
+        { done: true },
+        { command: 'make attempt' },
+        { done: true },
+      ],
+      chainParams('shop', 'a'),
+      made,
+    )
+    const run = async (params: unknown) => {
+      h.paramsRef.value = params
+      h.sent.length = 0
+      const r = await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
+      expect(r._tag).toBe('Success')
+      return h.sent.filter((c) => c.command.startsWith('make --project')).map((c) => c.command)
+    }
+    expect(await run(chainParams('shop', 'a'))).toEqual(["make --project 'shop'"])
+    expect(await run(chainParams('shop', 'b'))).toEqual([])
+    expect(await run(chainParams('other', 'c'))).toEqual(["make --project 'other'"])
+  })
+
+  it('a param is one shell word in a command: a value with a space or a quote cannot change what runs', async () => {
+    const value = "my shop'; echo x"
+    const h = chainHarness([{ done: true }], { project: { project: value } }, new Set())
+    await Effect.runPromise(h.port('project', 's').pipe(Effect.result))
+    // The pre-check, then the post-check after done: the same quoted command both times.
+    expect(h.sent.map((c) => c.command)).toEqual(Array(2).fill(`taken --project ${shellQuote(value)}`))
+    expect(h.asked[0]!.prompt).toContain(`make --project ${value}`)
+    expect(shellQuote(value)).toBe("'my shop'\\''; echo x'")
+  })
+
+  it('a params answer outside the schema is the line not taken, and no seed runs', async () => {
+    const bad: unknown[] = [
+      'x',
+      { project: { project: 'a' } },
+      { ...chainParams('a'), ticket: { nope: 'x' } },
+      { ...chainParams('a'), ticket: { title: 3 } },
+      { ...chainParams('a'), stray: {} },
+    ]
+    for (const answer of bad) {
+      const h = chainHarness([{ done: true }], answer)
+      const r = await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
+      expect(r._tag).toBe('Failure')
+      expect(failureOf(r)).toContain('the seed did not take: the params answer was outside the schema')
+      expect(h.sent).toEqual([])
+      expect(h.asked).toEqual([])
+    }
+  })
+
+  it('a params call that answers nothing is the line not taken, named', async () => {
+    const h = chainHarness([{ done: true }], null)
+    h.deps.model.ask = () => Effect.succeed({ answer: null, costUsd: 0.01, failure: 'timeout: slow' })
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('attempt', 's').pipe(Effect.result))
+    expect(failureOf(r)).toContain('the seed did not take: the model did not choose the params: timeout: slow')
+  })
+
+  it('a needed seed that does not take names itself and the seed that needs it', async () => {
+    const h = chainHarness([{ command: 'make x' }, { done: true }], chainParams('shop'))
+    const r = await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
+    // `make x` did not make `--project 'shop'`, so the project's own post-check fails.
+    expect(failureOf(r)).toContain('the seed did not take: "project", which "ticket" needs: taken-if: taken --project')
+    expect(h.sent.some((c) => c.cwd.endsWith('/attempt') || c.cwd.endsWith('/ticket'))).toBe(false)
+  })
+
+  it('a declared param left out is empty, and the log says so', async () => {
+    const h = chainHarness([{ command: 'make x' }, { done: true }], {
+      project: {},
+      ticket: { title: 't' },
+      attempt: {},
+    })
+    await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
+    expect(h.text()).toContain('params project: project is empty')
+  })
+
+  it('the named seed is pre-checked too when it ends in taken-if: made already, it is skipped and never run', async () => {
+    const h = chainHarness([{ command: 'make x' }], { project: { project: 'shop' } }, new Set(["--project 'shop'"]))
+    const r = await Effect.runPromise(h.port('project', 's').pipe(Effect.result))
+    expect(r._tag).toBe('Success')
+    expect(h.sent.map((c) => c.command)).toEqual(["taken --project 'shop'"])
+    expect(h.asked).toEqual([])
+    expect(h.text()).toContain('project: skipped (taken)')
+    expect(h.text()).not.toContain('project: took')
+  })
+
+  it('for a seed that declares params, a taken-if that names none is never a pre-check: it would answer for an earlier line’s data, so the seed runs', async () => {
+    const seeds = chainSeeds()
+    seeds[0] = { ...seeds[0]!, taken: { kind: 'if', command: 'taken-blind' } }
+    const h = chainHarness(
+      [{ command: 'make a' }, { done: true }],
+      { project: { project: 'second' } },
+      new Set(['-blind']),
+    )
+    h.deps.seeds = Effect.succeed({ seeds, refused: [] })
+    h.deps.shell = (command, o) =>
+      Effect.sync(() => {
+        h.sent.push({ command, cwd: o.cwd })
+        // The blind check holds for whatever the first line made.
+        return { exitCode: 0, timedOut: false }
+      })
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('project', 's').pipe(Effect.result))
+    expect(r._tag).toBe('Success')
+    // The seed was asked for its turns (`make a` ran), and `taken-blind` ran once, as the post-check.
+    expect(h.sent.map((c) => c.command)).toEqual(['make a', 'taken-blind'])
+    expect(h.text()).not.toContain('skipped (taken)')
+    expect(h.text()).toContain('project: took')
+  })
+
+  it('a parameterless seed is pre-checked by a taken-if that names no param: two lines run its base once', async () => {
+    const seeds = chainSeeds()
+    seeds[0] = { ...seeds[0]!, params: {}, body: 'make base', taken: { kind: 'if', command: 'check-base' } }
+    const h = chainHarness(
+      [{ command: 'make base' }, { done: true }, { command: "make --title 'a'" }, { done: true }],
+      { project: {}, ticket: { title: 'a' } },
+    )
+    h.deps.seeds = Effect.succeed({ seeds, refused: [] })
+    let base = false
+    h.deps.shell = (command, o) =>
+      Effect.sync(() => {
+        h.sent.push({ command, cwd: o.cwd })
+        if (command === 'check-base') return { exitCode: base ? 0 : 1, timedOut: false }
+        if (command === 'make base') {
+          if (base) return { exitCode: 1, timedOut: false }
+          base = true
+        }
+        return { exitCode: 0, timedOut: false }
+      })
+    const port = makeSeedPort(h.deps)
+    expect((await Effect.runPromise(port('ticket', 's').pipe(Effect.result)))._tag).toBe('Success')
+    expect((await Effect.runPromise(port('ticket', 's').pipe(Effect.result)))._tag).toBe('Success')
+    expect(h.sent.filter((c) => c.command === 'make base')).toHaveLength(1)
+    expect(h.text()).toContain('project: skipped (taken)')
+  })
+
+  it('a lowest taken-when seed is said to have taken when the runner calls took(), and not before', async () => {
+    const events: unknown[] = []
+    const h = chainHarness(
+      [
+        { command: "make --project 'shop'" },
+        { done: true },
+        { command: "make --title 'a'" },
+        { done: true },
+        { command: 'make attempt' },
+        { done: true },
+      ],
+      chainParams('shop', 'a'),
+    )
+    h.deps.report = (e) => void events.push(e)
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('attempt', 's').pipe(Effect.result))
+    const when = (r as unknown as { success: { takenWhen: { took: () => void } } }).success.takenWhen
+    expect(h.text()).not.toContain('attempt: took')
+    when.took()
+    expect(h.text()).toContain('attempt: took')
+    expect(events).toContainEqual({ kind: 'took', seed: 'attempt' })
+  })
+
+  it('a lowest seed ending in taken-when is not said to have taken before the runner checks it', async () => {
+    const events: unknown[] = []
+    const h = chainHarness(
+      [
+        { command: "make --project 'shop'" },
+        { done: true },
+        { command: "make --title 'a'" },
+        { done: true },
+        { command: 'make attempt' },
+        { done: true },
+      ],
+      chainParams('shop', 'a'),
+    )
+    h.deps.report = (e) => void events.push(e)
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('attempt', 's').pipe(Effect.result))
+    expect(r._tag).toBe('Success')
+    expect(h.text()).not.toContain('attempt: took')
+    expect(events).not.toContainEqual({ kind: 'took', seed: 'attempt' })
+    expect(events).toContainEqual({ kind: 'took', seed: 'ticket' })
+  })
+
+  it('the deadline binds the whole line: the params call counts against it', async () => {
+    const h = chainHarness([{ done: true }], chainParams('shop'))
+    const clock = { t: 1_000 }
+    h.deps.now = () => clock.t
+    h.deps.model.ask = () =>
+      Effect.sync(() => {
+        clock.t += 121_000
+        return { answer: chainParams('shop'), costUsd: 0.01, failure: null }
+      })
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('attempt', 's').pipe(Effect.result))
+    expect(failureOf(r)).toContain('the seed did not take: 2m')
+    expect(h.sent).toEqual([])
   })
 })

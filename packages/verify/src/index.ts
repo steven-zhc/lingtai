@@ -19,4 +19,4 @@ export {
   SEED_SCHEMA,
   TCP_SENTENCE,
 } from './seed-loop.ts'
-export type { SeedLoopDeps, SeedShell } from './seed-loop.ts'
+export type { SeedEvent, SeedLoopDeps, SeedShell } from './seed-loop.ts'

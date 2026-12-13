@@ -449,15 +449,17 @@ describe('a given: line is run by the loop (#1698)', () => {
   const command: ModelAnswer = { answer: { done: false, command: 'echo hi', note: 'n' }, costUsd: 0.01, failure: null }
   /** The call made before anything is started, to ask whether the runtime has the seed model. */
   const probe: ModelAnswer = { answer: { ok: true }, costUsd: 0.001, failure: null }
+  /** The line's one params call (#1758), made right after the probe: the seed declares no params. */
+  const chosen: ModelAnswer = { answer: { prHistory: {} }, costUsd: 0.002, failure: null }
   const done: ModelAnswer = { answer: { done: true, command: '', note: 'made' }, costUsd: 0.03, failure: null }
 
-  it('one given: and two do: lines make exactly three request.spent calls after the model probe: one after every ask', async () => {
+  it('one given: and two do: lines make exactly four request.spent calls after the model probe: one after every ask (the params call is one)', async () => {
     const seen = seenOf()
     const machine = up(
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, done, act, act], {
+      parts(seen, [probe, chosen, done, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: () => Effect.die('never'),
@@ -469,10 +471,10 @@ describe('a given: line is run by the loop (#1698)', () => {
       seedModel: 'claude-haiku-5-5',
     })
     expect(answer._tag).toBe('Read')
-    expect(seen.asked).toBe(4)
-    expect(seen.spent).toHaveLength(4)
+    expect(seen.asked).toBe(5)
+    expect(seen.spent).toHaveLength(5)
     // Each receipt is its own call's: none billed twice, none dropped, and all against the running use case.
-    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.03, 0.01, 0.01])
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.002, 0.03, 0.01, 0.01])
     expect(new Set(seen.spent.map((s) => s.at.useCase))).toEqual(new Set(['Seeded']))
   })
 
@@ -483,7 +485,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, command, done, act, act], {
+      parts(seen, [probe, chosen, command, done, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: () =>
@@ -498,13 +500,13 @@ describe('a given: line is run by the loop (#1698)', () => {
     const answer = await run(seen, machine, { useCases: seedUseCases(), seeds: 'e2e/seeds' })
     expect(answer._tag).toBe('Read')
     expect(ran).toEqual(['echo hi @ /seeds/prHistory'])
-    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.01, 0.03, 0.01, 0.01])
+    expect(seen.spent.map((s) => s.spent.costUsd)).toEqual([0.001, 0.002, 0.01, 0.03, 0.01, 0.01])
     expect(stepsOf(answer)[0]!.status).toBe('passed')
   })
 
   it('writes seeds.log beside environment.log as it goes, with the whole output and the exit code', async () => {
     const seen = seenOf()
-    const answers = [probe, command, done, act, act]
+    const answers = [probe, chosen, command, done, act, act]
     const machine = up(
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
@@ -538,7 +540,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false }, db: { port: 47812, tcp: true } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, done, act, act], {
+      parts(seen, [probe, chosen, done, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: () => Effect.die('never'),
@@ -557,7 +559,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       {},
       join(root, 'env'),
     )(
-      parts(seen, [probe, command, command], {
+      parts(seen, [probe, chosen, command, command], {
         seedFiles: files,
         sandboxHere: Effect.fail({ message: 'bubblewrap is not installed' }),
         seedShell: () => {
@@ -578,7 +580,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, command, done, act, act], {
+      parts(seen, [probe, chosen, command, done, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: (ctx) => {
@@ -691,7 +693,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       { web: { port: 47811, tcp: false } },
       join(root, 'env'),
     )(
-      parts(seen, [probe, done, act, act], {
+      parts(seen, [probe, chosen, done, act, act], {
         seedFiles: files,
         sandboxHere: Effect.void,
         seedShell: () => Effect.die('never'),

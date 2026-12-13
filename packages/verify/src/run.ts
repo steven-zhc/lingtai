@@ -382,6 +382,7 @@ function runSteps(
               if (judged.verdict === 'NO') {
                 return notTaken(`taken-when "${takenWhen.description}" is not so: ${judged.reason}`)
               }
+              takenWhen.took?.()
             }
             return note === null ? ok : { status: 'passed', message: note }
           }

@@ -253,3 +253,18 @@ describe('needs', () => {
     expect(r.refused.a).toBe('its needs form a cycle: a → a')
   })
 })
+
+describe('{param:<name>} in a seed', () => {
+  const seedWith = (body: string) =>
+    parseSeedMd('s/a', `---\nname: a\ndescription: d\nparams:\n  project: the project\n---\n${body}`)
+  it('is accepted in the body and in taken-if when the seed declares it', () => {
+    expect(seedWith('make {param:project}\ntaken-if: node taken.ts {param:project}\n')).toMatchObject({ name: 'a' })
+  })
+  it('refuses an undeclared param, in the body or in taken-if, with the reason', () => {
+    expect(seedWith('make {param:nope}\n')).toEqual({
+      dir: 's/a',
+      reason: "{param:nope} names a param that the seed's `params` does not declare",
+    })
+    expect(seedWith('make\ntaken-if: node taken.ts {param:nope}\n')).toHaveProperty('reason')
+  })
+})
