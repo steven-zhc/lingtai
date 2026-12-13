@@ -5,7 +5,8 @@
  * srt keeps one instance per process, so this is a module-level object's methods behind Effects.
  * No `async` function and no `Effect.run*` here: the ratchet holds this package at 0 and 0.
  */
-import { mkdir } from 'node:fs/promises'
+import { mkdir, realpath } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 
 import { SandboxManager } from '@anthropic-ai/sandbox-runtime'
 import { Duration, Effect, Layer } from 'effect'
@@ -64,9 +65,19 @@ export const HostLive = Layer.effect(Host, readHost)
 
 export const SrtLive = Layer.succeed(Srt, srtPort)
 
+/** `realpath`, or the deepest existing ancestor's with the missing tail re-appended (#1741). */
+const realPathOf = (path: string): Effect.Effect<string, unknown> =>
+  Effect.tryPromise({ try: () => realpath(path), catch: raw }).pipe(
+    Effect.catch((e) => {
+      const parent = dirname(path)
+      return parent === path ? Effect.fail(e) : realPathOf(parent).pipe(Effect.map((r) => join(r, basename(path))))
+    }),
+  )
+
 export const SandboxFsLive = Layer.succeed(SandboxFs, {
   ensureDir: (path: string) =>
     Effect.tryPromise({ try: () => mkdir(path, { recursive: true }), catch: raw }).pipe(Effect.asVoid),
+  realPath: realPathOf,
 })
 
 /** Everything, from the process outward. S4–S6 provide this at their host's edge. */

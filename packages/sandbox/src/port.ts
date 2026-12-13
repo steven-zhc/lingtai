@@ -63,6 +63,12 @@ export class Host extends Context.Service<Host, HostFacts>()('@lingtai/sandbox/H
 export interface SandboxFsPort {
   /** `mkdir -p`. */
   ensureDir(path: string): Effect.Effect<void, unknown>
+  /**
+   * The path with every symlink resolved (#1741). A path that does not exist yet resolves through its deepest
+   * existing ancestor, the rest re-appended, so a deny on a file not yet written still names its real spelling.
+   * Fails only when no ancestor resolves; the caller keeps the path as named then.
+   */
+  realPath(path: string): Effect.Effect<string, unknown>
 }
 
 export class SandboxFs extends Context.Service<SandboxFs, SandboxFsPort>()('@lingtai/sandbox/SandboxFs') {}

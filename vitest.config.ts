@@ -4,6 +4,13 @@ import path from 'node:path'
 import type { Plugin } from 'vite'
 import { configDefaults, defineConfig } from 'vitest/config'
 
+import { dropInheritedHome } from './packages/event-store/test-support/inherited-home.ts'
+
+// Before anything else, and at module scope rather than in a setup file: the
+// workers' environment is copied from this process after this file has loaded,
+// and `globalSetup` runs in this process too (#1736).
+dropInheritedHome(process.env)
+
 /**
  * One config, two projects, and the line between them is 0060 §1.
  *

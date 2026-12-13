@@ -163,6 +163,39 @@ export const filesystemFor = (host: HostFacts, input: PolicyInputs) => {
   }
 }
 
+/** Whether srt reads `p` as a glob: such a path is handed over as named, never resolved (`staticPrefix`, `protect.ts`). */
+const isGlob = (p: string): boolean => /[*?[\]{}]/.test(p)
+
+/** Every path of `filesystemFor`'s lists that `withRealPaths` would look up: absolute and not a glob. */
+export const pathsToResolve = (fs: ReturnType<typeof filesystemFor>): string[] =>
+  unique([...fs.denyRead, ...fs.allowRead, ...fs.allowWrite, ...fs.denyWrite]).filter(
+    (p) => p.startsWith('/') && !isGlob(p),
+  )
+
+/**
+ * Each list with every path's real spelling added right after it where the two differ (#1741). macOS's sandbox
+ * matches the real path, so a grant or a deny written on a symlink — `~/.codex` linked to another volume — does not
+ * reach what it points to. `real` answers for the paths `pathsToResolve` named; a path it has no answer for stays as named.
+ */
+export const withRealPaths = (
+  fs: ReturnType<typeof filesystemFor>,
+  real: ReadonlyMap<string, string>,
+): ReturnType<typeof filesystemFor> => {
+  const add = (xs: readonly string[]): string[] =>
+    unique(
+      xs.flatMap((p) => {
+        const r = real.get(p)
+        return r !== undefined && r !== p ? [p, r] : [p]
+      }),
+    )
+  return {
+    denyRead: add(fs.denyRead),
+    allowRead: add(fs.allowRead),
+    allowWrite: add(fs.allowWrite),
+    denyWrite: add(fs.denyWrite),
+  }
+}
+
 /** srt's per-command `customConfig`. The three instance-only settings are never here: srt does not read them from it. */
 export const customConfigFor = (host: HostFacts, input: PolicyInputs) => ({
   filesystem: filesystemFor(host, input),
