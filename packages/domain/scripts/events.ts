@@ -98,6 +98,12 @@ export const ELSEWHERE: readonly { event: EventType; why: string; file: string; 
     anchor: "type: 'TicketSatisfied',",
   },
   {
+    event: 'FindingsVoided',
+    why: "`resolve-wait.ts` builds the event and `resolveTicketWaitEffect` appends the value in the resolution's own append, so the finder cannot attribute it",
+    file: 'packages/conductor/src/resolve-wait.ts',
+    anchor: "type: 'FindingsVoided',",
+  },
+  {
     event: 'WaitStarted',
     why: 'the owner builds the event and hands it to its own `appendOnTicket`, so the finder cannot attribute it',
     file: 'packages/conductor/src/ticket/commands.ts',
@@ -614,6 +620,7 @@ export const STREAMS = {
   TicketLinked: ['ticket-'],
   TicketLanded: ['ticket-'],
   TicketSatisfied: ['ticket-'],
+  FindingsVoided: ['ticket-'],
   TicketClosed: ['ticket-'],
   DispatchRefused: ['ticket-'],
   RunStarted: ['pass-'],

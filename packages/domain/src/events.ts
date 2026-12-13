@@ -587,6 +587,27 @@ export const TicketSatisfied = z.object({
 })
 
 /**
+ * A person sided with a fixer that disputed review findings, so those findings are void (#1763, 0108 §5, §9): appended in
+ * the same append as the `WaitResolved` that decided it, on the ticket's stream. Each finding is copied whole from the
+ * list the fixer was offered, because `Disputed` names them by number and the list lives only in the pass that held it.
+ *
+ * `step` and `action` name the refusing review the findings came from, and `onSha` the head it read: the backlog's key
+ * is built from them, so the same finding voided twice is one entry. A reader that wants *what is still owed* subtracts
+ * these from the refusal's findings (`voidedOn`).
+ *
+ * @summary Review findings a person ruled do not stand; each goes to the backlog and leaves the attempt's recheck.
+ */
+export const FindingsVoided = z.object({
+  waitId: z.string(),
+  runId: z.string(),
+  by: z.string(),
+  step: z.string(),
+  action: z.string(),
+  onSha: z.string().nullable(),
+  findings: z.array(z.object({ finding: Finding, why: z.string() })),
+})
+
+/**
  * A person decided nobody is going to do this — the second terminal, and the
  * first one that is not an outcome of work (#151).
  *
@@ -3439,6 +3460,7 @@ export const EVENTS = {
   TicketLinked,
   TicketLanded,
   TicketSatisfied,
+  FindingsVoided,
   TicketClosed,
   DispatchRefused,
   RunStarted,
@@ -3588,6 +3610,7 @@ export const EVENT_AT = {
   TicketLinked: [],
   TicketLanded: ['merge', 'end'],
   TicketSatisfied: ['review', 'end'],
+  FindingsVoided: ['outside'],
   TicketClosed: ['outside'],
   DispatchRefused: ['claim'],
   RunStarted: [...AGENT_STEPS],

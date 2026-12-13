@@ -34,6 +34,7 @@ import { actionFor, type CauseAction, type CauseBound, type CauseCounter, type C
 import { describeSplitProblem, frozenPlan, splitPlanProblems } from './split.ts'
 import { agentBranchOf, isTicketStream, parseTicketStream } from './streams.ts'
 import type { TriagePick } from './triage.ts'
+import { type Finding } from './vocabulary.ts'
 import { waitWords } from './wait-words.ts'
 import {
   allowedResolutions,
@@ -340,6 +341,9 @@ export interface TicketState {
    */
   dispatchRefusals: readonly { requiredTier?: Tier; runtime: string; missing: readonly string[] }[]
 
+  /** Every `FindingsVoided`, oldest first (#1763): the findings a person ruled do not stand, by the run they were raised on. */
+  voided: readonly VoidedOn[]
+
   /** Runs that have held this item, oldest first. A re-run appends. */
   runs: readonly string[]
   /**
@@ -453,6 +457,7 @@ export const emptyTicket: TicketState = {
   links: [],
   split: null,
   dispatchRefusals: [],
+  voided: [],
   runs: [],
   claims: [],
   lastAttemptAt: null,
@@ -483,6 +488,7 @@ export const LIFECYCLE_EVENTS: ReadonlySet<string> = new Set([
   'WaitResolved',
   'TicketLanded',
   'TicketSatisfied',
+  'FindingsVoided',
   'TicketClosed',
 ])
 
@@ -848,6 +854,11 @@ export function reduceTicketEvent(prior: TicketState, event: Envelope): TicketSt
         since: event.at,
         lifecycle: { status: 'satisfied', baseSha: d.baseSha, bodyVersion: d.bodyVersion },
       }
+    }
+
+    case 'FindingsVoided': {
+      const d = event.data as PayloadOf<'FindingsVoided'>
+      return { ...state, ...at, voided: [...state.voided, d] }
     }
 
     case 'DispatchRefused': {
@@ -1708,4 +1719,27 @@ export function confirmSatisfiedTransition(
     ok: true,
     events: [...resolved.events, satisfiedEvent(input.by, reason), ...input.ended],
   }
+}
+
+/** One `FindingsVoided`, as the ticket's state keeps it. */
+export type VoidedOn = PayloadOf<'FindingsVoided'>
+
+/** Whether two findings are the same one: the fields a person read, as the event copies them verbatim (#1763). */
+function sameFinding(a: Finding, b: Finding): boolean {
+  return a.file === b.file && a.line === b.line && a.claim === b.claim && a.failureScenario === b.failureScenario
+}
+
+/**
+ * **What a person's void left standing** (#1763): `findings` without the voided ones. The one place that decides it, so
+ * `Approve`'s choice between *continue at `proposed`* and *a round on the rest*, the brief and the next review's `recheck`
+ * cannot disagree.
+ */
+export function voidedLeaves<F extends Finding>(findings: readonly F[], voided: readonly { finding: Finding }[]): F[] {
+  return findings.filter((f) => !voided.some((v) => sameFinding(f, v.finding)))
+}
+
+/** Every finding voided on `runId`, in the order they were voided. */
+export function voidedOn(state: Pick<TicketState, 'voided'>, runId: string | null | undefined): VoidedOn['findings'] {
+  if (runId == null) return []
+  return state.voided.filter((v) => v.runId === runId).flatMap((v) => v.findings)
 }

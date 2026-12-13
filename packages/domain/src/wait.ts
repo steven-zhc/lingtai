@@ -118,6 +118,8 @@ const FixerDisagrees = z.object({
   said: z.string().nullable(),
   /** The cases agent's answer to the fixer's objection after a `verify:` red (#1714). Absent on a row written before. */
   cases: z.string().optional(),
+  /** The findings the fixer named, with its reason for each (#1763): what `Approve` voids. Absent on a row written before. */
+  disputed: z.array(z.object({ finding: Finding, why: z.string() })).optional(),
 })
 
 /** A first dispatch's `implement` changed nothing — there is only the ticket to argue with. */
@@ -641,9 +643,30 @@ export function limitedReason(reason: WaitReason, triage: TriageResult | null | 
   }
 }
 
+/**
+ * **A fixer's dispute that no cases agent answered** (#1763, 0108 §5, §22), in either of its two shapes, or `null`.
+ * One place decides it, so the offer, the person-ask count, the answer step, the board and `Approve` agree: a #1714 row
+ * (`cases` set) is the cases agent's and stays as it was.
+ */
+export function fixerDisputeOf(
+  reason: WaitReason,
+): { said: string | null; disputed: readonly { finding: Finding; why: string }[] | undefined } | null {
+  const body =
+    reason._tag === 'FixerDisagrees'
+      ? reason
+      : reason._tag === 'ProposedEscalated' && reason.proposal._tag === 'FixerDisagrees'
+        ? reason.proposal
+        : null
+  if (body === null || body.cases !== undefined) return null
+  return { said: body.said, disputed: body.disputed }
+}
+
 /** The `UndecidedQuestion` triage answered a wait with, where it did and asked something (#1254). A limit wait asks nothing. */
 function triagedAsk(reason: WaitReason, triage: TriageResult | null | undefined): { questions: number } | null {
   if (reason._tag === 'AskLimit' || reason._tag === 'OwnQuestion') return null
+  // A fixer's dispute is not a question (#1763, 0108 §22): its `Approve` and `FixRefusal` already ask whether the findings
+  // stand, and triage only explains. So it stays the row it was, and spends no `personAsks`.
+  if (fixerDisputeOf(reason) !== null) return null
   const cause = triageCauseOf(triage)
   if (cause === null || cause._tag !== 'UndecidedQuestion' || cause.questions.length === 0) return null
   return { questions: cause.questions.length }

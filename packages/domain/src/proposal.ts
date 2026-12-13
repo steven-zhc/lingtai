@@ -232,6 +232,11 @@ const FixerDisagrees = z.object({
   said: z.string().nullable(),
   /** What the cases agent answered to the fixer's objection after a `verify:` red (#1714): *the cases stand*, and why. */
   cases: z.string().optional(),
+  /**
+   * The findings the fixer named, each with its reason (#1763, 0108 §9): what `Approve` voids. Absent on a row written
+   * before, and where a number named no finding the log holds — an unknown value, and nothing is voided.
+   */
+  disputed: z.array(z.object({ finding: Finding, why: z.string() })).optional(),
 })
 type FixerDisagrees = z.infer<typeof FixerDisagrees>
 

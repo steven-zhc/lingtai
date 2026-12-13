@@ -14,7 +14,15 @@
 import { z } from 'zod'
 
 import { WaitId } from './action.ts'
-import { DiscussionHeld, DispatchRefused, IssueUpdated, ReleaseCause, SplitChild, TriageStartedBy } from './events.ts'
+import {
+  DiscussionHeld,
+  DispatchRefused,
+  FindingsVoided,
+  IssueUpdated,
+  ReleaseCause,
+  SplitChild,
+  TriageStartedBy,
+} from './events.ts'
 import type { Reducer } from './reducer.ts'
 import { emptyTicket, reduceTicketEvent, type TicketState } from './ticket.ts'
 import { Resolution, TriageResult, WaitReason } from './wait.ts'
@@ -88,6 +96,7 @@ const StoredTicket = z.strictObject({
   links: z.array(z.strictObject({ relation: z.enum(['caused-by', 'follows-up', 'duplicates']), otherRef: z.string() })),
   split: z.strictObject({ waitId: WaitId, children: z.array(SplitChild) }).nullable(),
   dispatchRefusals: z.array(DispatchRefused),
+  voided: z.array(FindingsVoided),
   runs: z.array(z.string()),
   claims: z.array(Claim),
   lastAttemptAt: IsoDate.nullable(),
@@ -197,7 +206,8 @@ export const ticketReducer: Reducer<TicketState> = {
   // 14: `cutFrom` keeps the branch a team pr-fix claim was cut from (#1341); a version-13 snapshot does not know.
   // 15: a `TicketLanded` after a `TicketClosed` sets `landed` and leaves the lifecycle closed (#1397); a version-14 snapshot kept it null.
   // 16: a wait's resolution carries its at (#1495); a version-15 snapshot lost it.
-  version: 16,
+  // 17: `voided` keeps the findings a person ruled do not stand (#1763); a version-16 snapshot has no such list.
+  version: 17,
   initial: emptyTicket,
   reduceEvent: reduceTicketEvent,
   encode: encodeTicket,
