@@ -26,11 +26,16 @@ case, and stops the environment whatever happened.
 with none the environment is stopped and started again. `clean` runs when an environment instance stops. The keys
 are in the [reference](../reference.md#where-acceptance-cases-run--verify-the-recipes).
 
-**A `given: <seed> <sentence>` line runs before the case's first `do:`.** The model `verify.seedModel` names reads
-the seed's `SEED.md` and the sentence and proposes shell commands one at a time, in a sandbox that writes only
+**A `given: <seed> <sentence>` line runs before the case's first `do:`, and it runs a chain.** A seed makes one kind of
+data (`project`, `ticket`, `attempt`), its state a param, and `needs` names the seeds whose data must exist first. The
+line names the lowest seed; Lingtai walks `needs` up from it and prints the chain (`chain: project → ticket → attempt`),
+one call of `verify.seedModel` chooses every seed's params from the sentence, and from the top each seed's `taken-if`
+runs with its params: taken, the seed is skipped, and a second `given:` for the same project does not make it again
+(`packages/verify/src/seed-loop.ts:134`, `:163-176`, `:470`). For each seed that runs, the model reads
+the seed's `SEED.md`, its params and the sentence and proposes shell commands one at a time, in a sandbox that writes only
 `{run:dir}`; it stops at done, 20 turns, the environment's `timeout` or $0.50 (`packages/verify/src/seed-loop.ts:1-14`,
 `apps/cli/src/seed-shell.ts:1-10`). Whether the seed **took** is its last line, `taken-if:` or `taken-when:`
-(`packages/verify/src/seeds.ts:90-101`). **A seed that does not take is red and buys a fix round**, not an
+(`packages/verify/src/seeds.ts:99-115`). **A seed that does not take is red and buys a fix round**, not an
 environment failure: the seed was tried on the branch it came from, and on this branch only the code has changed.
 Its message points at `seeds.log`, which the fix round reads (`seed-loop.ts:69-71`).
 

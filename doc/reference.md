@@ -359,7 +359,8 @@ An environment holds:
 **Two placeholders, `{run:dir}` and `{port:<name>}`**, are expanded in `env` values, `setup`, `start`, `ready`,
 `open`, `reset`, `clean`, a seed's `SEED.md` body and a `given:` sentence (`placeholders.ts:58-62`,
 `verify-block.ts:123-140`). `{run:dir}` is a directory made for the run and removed after it, unless `--keep`;
-`{port:<name>}` is the port that name got. **Any other `{…}` is shell text and is left alone.** The retired
+`{port:<name>}` is the port that name got. A seed's `taken-if:` and body may also name `{param:<name>}`, a param that seed
+declares and the chain's params call chose (`placeholders.ts:58`). **Any other `{…}` is shell text and is left alone.** The retired
 spellings are refused at resolve, each naming its replacement (`placeholders.ts:40-55`):
 
 - the placeholder the run directory used to be written as, a word `tmp` in braces: *write `{run:dir}`*;
@@ -430,8 +431,8 @@ begins `given:`, `do:`, `check:` or `look:` (`packages/verify/src/cases.ts:24`).
 `implement`, beside the implementer and checked by a small model (`verify.checkModel`); the implementer may not change it,
 nor anything under `verify.seeds`.
 
-- `given: <seed> <sentence>` names a directory under `verify.seeds` and says in a sentence what state this case
-  needs. One leading `——`, `—` or `--` before the sentence is punctuation, not part of it (`cases.ts:102-109`). A
+- `given: <seed> <sentence>` names the lowest seed whose data this case needs, a directory under `verify.seeds`, and
+  says in a sentence what state that is; the seed's `needs` chain runs first (see *a seed*). One leading `——`, `—` or `--` before the sentence is punctuation, not part of it (`cases.ts:102-109`). A
   case may have several, and they run in order before its first `do:`. The sentence is not JSON and not
   validated: the model that runs the seed reads it.
 - `do: open /path` is navigation, and `do: open /path at <W>×<H>` sets the window to W×H first (`at <W>` alone keeps the
@@ -446,24 +447,45 @@ or digit (`packages/verify/src/seed-name.ts:2`). It holds a `SEED.md` and the fi
 no `SEED.md` is a helper folder and is skipped; a seed whose `SEED.md` is refused is reported and left out
 (`packages/verify/src/seeds.ts:107-132`).
 
-- **The frontmatter** has `name` (the directory's name), `description` (what state it makes and when to use it)
-  and `params` (a map from a param's name to one line of text saying what it is, for the model to read and never
-  validated) (`seeds.ts:51-89`).
+- **One kind of data, its state in params.** A seed makes one kind of the application's data (a project, a ticket,
+  an attempt), never a scenario; what state that data is in is a param, not part of the name. A new state is a new param
+  on the seed that makes that data, and only a new kind of data is a new seed.
+- **The frontmatter** has `name` (the directory's name), `description` (what data it makes and when to use it),
+  `needs` and `params`. `needs` is a list of seed names whose data must exist first (`needs: [project]`); absent, it
+  needs nothing. A `needs` that is not a list, names no seed, names a refused seed or forms a cycle refuses the seed
+  with the reason (`packages/verify/src/seeds.ts:92-98`, `:218`, `:233-235`), and so does a needed seed that does not
+  end in `taken-if:`, since its state is checked where no page is open. `params` maps a param's name to one line of
+  text saying what it is, for the model to read and never validated. The four seeds in `e2e/seeds/` are `project`
+  (`project`), `ticket` (`project`, `number`, `title`, `kind`), `attempt` (`project`, `ticket`, `until`, `red`,
+  `evidence`, `worktree`) and `pr-history` (`project`, `merged`, `closed`).
 - **The body** tells the model that runs the seed how to make the state. Lingtai knows no kind of data: SQL, a
   copied directory, the application's own API or CLI are all commands the body names. Its **last line** says how
   Lingtai checks the seed took (`seeds.ts:90-101`):
-  - `taken-if: <command>`, run in the seed's shell: exit 0 is taken;
+  - `taken-if: <command>`, run in the seed's shell: exit 0 is taken. It and the body may name a param as
+    `{param:<name>}` (`packages/verify/src/placeholders.ts:6`), so the check answers for that data and not for the
+    last command run;
   - `taken-when: <what a page shows>`, checked in the browser once the cookies are loaded, the model answering YES
     or NO (`packages/verify/src/run.ts:349-383`);
   - neither: taken when the model says done and its last command exited 0.
 
   Any other last line that begins `taken-` is refused.
+- **A missing parent is said, never made.** A seed whose command finds its parent's data absent exits 2 and names the
+  seed to run first (`e2e/seeds/lib/seeds.ts:52`); it never makes its parent's data.
 - **Signing in.** A seed that signs in writes its cookies to `{run:dir}/cookies.txt` in curl's `-c` format, and
   Lingtai loads them into the browser before the case's first `do:` (`packages/verify/src/cookies.ts`).
 
 #### how a `given:` line runs
 
-The model named by `verify.seedModel` has no tools. It is given the seed's body and the line's sentence with the
+Lingtai walks `needs` up from the seed the line names, parents first, and prints the chain (`chain: project → ticket →
+attempt`; `chainOf`, `seed-loop.ts:134`). One call of `verify.seedModel` is then given every seed's `params` in the
+chain and the sentence, and answers each seed's params (`seed-loop.ts:163-176`); they are printed, `params <seed>:
+k="v", …`. Then from the top, each seed's `taken-if` runs with its params: taken, the seed is skipped
+(`<seed>: skipped (taken)`); not, it runs (`<seed>: took`). A seed that declares params and whose `taken-if:` names none
+of them cannot say which data it checked, so it always runs and is checked only after (`seed-loop.ts:470`). A second
+`given:` in one case therefore does not make the same project again, and does make a different one. When no seed
+makes a kind of data the chain needs, the run stops and names the missing kind.
+
+For each seed that runs, the model named by `verify.seedModel` has no tools. It is given the seed's body, its chosen params and the line's sentence with the
 placeholders expanded, and proposes one shell command at a time; Lingtai runs each in a shell and gives the
 result back (`packages/verify/src/seed-loop.ts:1-14`, `:91-120`). Three bounds end a line, each named when it does:
 **20 turns**, the environment's **`timeout`**, and **$0.50** (`seed-loop.ts:22-23`). An answer that arrives past a
@@ -487,9 +509,9 @@ from, and on this branch only the code has changed.
 
 #### the commands that make seeds
 
-[`lingtai seed run`, `seed write`, `seed merge`, `seed drop` and `seed list`](cli.md#lingtai-seed) and
+[`lingtai seed run`, `seed write`, `seed merge`, `seed drop`, `seed list` and `seed show`](cli.md#lingtai-seed) and
 [`lingtai verify init`](cli.md#lingtai-verify) are
-described, with every flag, on the CLI page; the code is `apps/cli/src/verify-seed.ts`, `seed-branch.ts` and
+described, with every flag, on the CLI page (`seed write` first extends the seed that makes that kind of data with a param, and writes a new seed only for a kind no seed makes); the code is `apps/cli/src/verify-seed.ts`, `seed-branch.ts` and
 `verify-init.ts`.
 
 ### what a run is given — `runtime.budget`, the recipe's
