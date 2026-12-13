@@ -274,7 +274,11 @@ supplies it as **seeds** (§12).
       reading them from the sentence again. `taken-if:` and the body may name a
       param as `{param:<name>}`, expanded as `{run:dir}` is
       (`taken-if: node taken.ts --project {param:project}`), so a check answers
-      for that data and not for the last command run. A second `given: attempt
+      for that data and not for the last command run. A seed that declares
+      params and whose `taken-if:` names none of them cannot say which data it
+      checked, so it is never skipped on it: it runs, and its `taken-if:`
+      checks only after. A seed that declares no params makes one thing, and
+      its `taken-if:` is checked before it runs like any other. A second `given: attempt
       …` in one case therefore does not make the same project again, and does
       make a different one.
     - **A missing parent is said, never made.** A seed's own command that finds
