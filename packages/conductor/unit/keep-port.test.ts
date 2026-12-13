@@ -222,56 +222,55 @@ describe('the cases commit of a fix round is Lingtai’s (#1714)', () => {
 
 describe('the change a round already committed (#1714)', () => {
   const edits = [{ line: 5, now: 'check: x = "Hi"', quote: 'The ticket says Hi.' }]
-  const gitWith =
-    (subject: string, body: string): GitHere =>
-    (args) =>
-      Effect.succeed(
-        Result.succeed(
-          args[0] === 'rev-parse' ? `${'c'.repeat(40)}\n` : args[2] === '--format=%s' ? `${subject}\n` : body,
-        ),
-      )
+  const SHA = 'c'.repeat(40)
+  const OTHER = 'd'.repeat(40)
+  const trailer = `lingtai-cases-change: ${JSON.stringify(edits)}`
+  /** `commits` newest first, as `git log` lists them; `show` answers a sha with its body. */
+  const gitOver =
+    (commits: readonly { sha: string; subject: string; body: string }[], failAt?: 'log' | 'show'): GitHere =>
+    (args) => {
+      if (args[0] === 'log') {
+        return Effect.succeed(
+          failAt === 'log'
+            ? Result.fail({ detail: 'index.lock exists' })
+            : Result.succeed(commits.map((c) => `${c.sha}\t${c.subject}`).join('\n') + '\n'),
+        )
+      }
+      if (args[0] === 'show') {
+        return Effect.succeed(
+          failAt === 'show'
+            ? Result.fail({ detail: 'index.lock exists' })
+            : Result.succeed(commits.find((c) => c.sha === args[3])?.body ?? ''),
+        )
+      }
+      return Effect.succeed(Result.fail({ detail: `unexpected ${args.join(' ')}` }))
+    }
+  const round2 = { sha: SHA, subject: acceptanceRoundSubject('58', 2), body: trailer }
+  const person = { sha: OTHER, subject: 'edit the cases', body: '' }
 
-  it("reads the lines off the last commit at the path when it is that round's", async () => {
-    const message = `${acceptanceRoundSubject('58', 2)}\n\nlingtai-cases-change: ${JSON.stringify(edits)}\n`
-    const body = message.split('\n').slice(2).join('\n')
-    const found = await Effect.runPromise(
-      makeRoundChange(gitWith(acceptanceRoundSubject('58', 2), body), '58')(PATH, 2),
-    )
-    expect(found).toEqual({ edits, head: 'c'.repeat(40) })
+  it("reads the lines off the round's own commit, and answers that commit as the head", async () => {
+    const found = await Effect.runPromise(makeRoundChange(gitOver([round2]), '58')(PATH, 2))
+    expect(found).toEqual({ edits, head: SHA })
   })
 
-  it("is null where the last commit is another round's", async () => {
-    const other = await Effect.runPromise(
-      makeRoundChange(gitWith(acceptanceRoundSubject('58', 1), 'lingtai-cases-change: []'), '58')(PATH, 2),
-    )
-    expect(other).toBeNull()
+  it("finds the round's commit under a person's later commit at the path", async () => {
+    const found = await Effect.runPromise(makeRoundChange(gitOver([person, round2]), '58')(PATH, 2))
+    expect(found).toEqual({ edits, head: SHA })
+  })
+
+  it("is null where no commit at the path is that round's", async () => {
+    const other = { sha: SHA, subject: acceptanceRoundSubject('58', 1), body: 'lingtai-cases-change: []' }
+    expect(await Effect.runPromise(makeRoundChange(gitOver([person, other]), '58')(PATH, 2))).toBeNull()
   })
 
   it("is unreadable, not null, where the round's own commit carries no lines", async () => {
-    const bare = await Effect.runPromise(makeRoundChange(gitWith(acceptanceRoundSubject('58', 2), ''), '58')(PATH, 2))
+    const bare = await Effect.runPromise(makeRoundChange(gitOver([{ ...round2, body: '' }]), '58')(PATH, 2))
     expect(bare).toEqual({ unreadable: expect.any(String) })
   })
 
   it('is unreadable, not null, where a git read fails', async () => {
-    const message = `lingtai-cases-change: ${JSON.stringify(edits)}`
-    const failing =
-      (failAt: 'subject' | 'body' | 'head'): GitHere =>
-      (args) =>
-        Effect.succeed(
-          (failAt === 'head' && args[0] === 'rev-parse') ||
-            (failAt === 'subject' && args[2] === '--format=%s') ||
-            (failAt === 'body' && args[2] === '--format=%b')
-            ? Result.fail({ detail: 'index.lock exists' })
-            : Result.succeed(
-                args[0] === 'rev-parse'
-                  ? `${'c'.repeat(40)}\n`
-                  : args[2] === '--format=%s'
-                    ? `${acceptanceRoundSubject('58', 2)}\n`
-                    : message,
-              ),
-        )
-    for (const at of ['subject', 'body', 'head'] as const) {
-      const found = await Effect.runPromise(makeRoundChange(failing(at), '58')(PATH, 2))
+    for (const at of ['log', 'show'] as const) {
+      const found = await Effect.runPromise(makeRoundChange(gitOver([round2], at), '58')(PATH, 2))
       expect(found, at).toEqual({ unreadable: expect.stringContaining('index.lock exists') })
     }
   })

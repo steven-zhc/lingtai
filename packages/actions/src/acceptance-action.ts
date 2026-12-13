@@ -507,6 +507,29 @@ export function makeAcceptanceAction(
         }
         const path = expanded.path
 
+        // **This round's change may already be on the branch**, committed by a run that stopped before its step ended
+        // (#1714): it is recorded now, from the commit, whoever has committed cases since and whatever `whoWrote` says,
+        // rather than reviewed again over the cases it changed or dropped from the PR.
+        if (context.again?.verifyRed === true && deps.roundChange !== undefined) {
+          const round = context.round ?? 0
+          const already = yield* deps.roundChange(path, round)
+          if (already !== null && 'unreadable' in already) {
+            return {
+              verdict: 'did-not-finish',
+              evidence: `the change this round already committed at \`${path}\` could not be read, so the cases were not reviewed again: ${already.unreadable}`,
+              findings: [],
+            }
+          }
+          if (already !== null) {
+            return {
+              verdict: 'passed',
+              evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them`,
+              findings: [],
+              reviewed: { round, answer: { _tag: 'change', edits: [...already.edits] } },
+              head: already.head,
+            }
+          }
+        }
         const keptAsItIs = (): ActionResult => ({
           verdict: 'passed',
           evidence: `cases were already written at \`${path}\`, by a person — kept as it is, and no agent ran`,
@@ -707,19 +730,6 @@ export function makeAcceptanceAction(
           }
           /** An edit that leaves the file as it is changes nothing: it is neither committed nor reported as a change. */
           const leavesAsIs = (text: string): boolean => text.trimEnd() === current.trimEnd()
-          // This round's change may already be on the branch, committed by a run that stopped before its step ended:
-          // it is recorded now, from the commit, rather than reviewed again over the cases it changed.
-          if (deps.roundChange !== undefined) {
-            const already = yield* deps.roundChange(path, round)
-            if (already !== null && 'unreadable' in already) {
-              return {
-                verdict: 'did-not-finish',
-                evidence: `the change this round already committed at \`${path}\` could not be read, so the cases were not reviewed again: ${already.unreadable}`,
-                findings: [],
-              }
-            }
-            if (already !== null) return changed(already.edits, already.head)
-          }
           const reviewId = rerunId(`${context.runId}:${STEP}:${spec.name}:round:${round}`, context)
           context.log?.note(STEP, `${reviewId} · reviewing the cases for #${issue.ref}`)
           const reviewPrompt = composePrompt(

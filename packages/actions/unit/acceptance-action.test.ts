@@ -750,6 +750,26 @@ describe('the review after a red verify (#1714)', () => {
     expect(result.reviewed).toBeUndefined()
   })
 
+  it("a person's later commit does not hide the change the round already committed: it is recorded, with no agent run", async () => {
+    const edits = [{ line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello' }]
+    const { runtime, asked } = reviewer()
+    const { action, kept } = over(runtime, { _tag: 'a-person' }, false, { edits, head: HEAD })
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(asked).toEqual([])
+    expect(kept).toEqual([])
+    expect(result.head).toBe(HEAD)
+    expect(result.reviewed).toEqual({ round: reviewing.round, answer: { _tag: 'change', edits } })
+  })
+
+  it("a person's cases with an unreadable round commit stop for a person rather than stand", async () => {
+    const { runtime, asked } = reviewer()
+    const { action } = over(runtime, { _tag: 'a-person' }, false, { unreadable: 'git log refused it: locked' })
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(asked).toEqual([])
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.reviewed).toBeUndefined()
+  })
+
   it("a person's cases stand with no agent run", async () => {
     const { runtime, asked } = reviewer()
     const { action, kept } = over(runtime, { _tag: 'a-person' })

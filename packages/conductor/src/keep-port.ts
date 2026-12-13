@@ -74,7 +74,8 @@ export function makeKeep(options: KeepPortOptions) {
  * **The change round `round` already committed at `path`, read off the commit itself** (#1714). The commit is made
  * before the step's `StepEnded` is appended, so a process that stops between the two leaves the change on the branch
  * and nowhere in the log; a step redone whole finds it here and records it rather than reviewing the changed cases as
- * if they were the first. `null`: the last commit at `path` is not that round's. **A read that fails is not that**:
+ * if they were the first. It is found anywhere in the path's history, so a person's later commit does not hide it.
+ * `null`: no commit at `path` is that round's. **A read that fails is not that**:
  * `{ unreadable }` — and so is a round's own commit whose lines are missing or malformed — because answering `null`
  * would review the already-changed cases as the first and leave the change out of the PR.
  */
@@ -86,10 +87,18 @@ export type RoundChange =
 export function makeRoundChange(git: GitHere, issue: string) {
   return (path: string, round: number): Effect.Effect<RoundChange> =>
     Effect.gen(function* () {
-      const subject = yield* git(['log', '-1', '--format=%s', '--', path])
-      if (Result.isFailure(subject)) return { unreadable: `git log refused it: ${subject.failure.detail}` }
-      if (subject.success.trim() !== casesRoundSubject(issue, round)) return null
-      const body = yield* git(['log', '-1', '--format=%b', '--', path])
+      // The whole history of the path, not its last commit: a person may have committed cases after the round did,
+      // and the round's change is still in the branch and owed to the PR.
+      const history = yield* git(['log', '--format=%H%x09%s', '--', path])
+      if (Result.isFailure(history)) return { unreadable: `git log refused it: ${history.failure.detail}` }
+      const wanted = casesRoundSubject(issue, round)
+      const sha = history.success
+        .split('\n')
+        .map((l) => l.split('\t'))
+        .find(([, subject]) => subject?.trim() === wanted)?.[0]
+        ?.trim()
+      if (sha === undefined || sha === '') return null
+      const body = yield* git(['show', '-s', '--format=%b', sha])
       if (Result.isFailure(body)) return { unreadable: `git log refused it: ${body.failure.detail}` }
       const line = body.success.split('\n').find((l) => l.startsWith(CASES_CHANGE_TRAILER))
       const lost = { unreadable: "the round's commit does not carry its changed lines" }
@@ -107,9 +116,7 @@ export function makeRoundChange(git: GitHere, issue: string) {
         if (typeof at !== 'number' || typeof now !== 'string' || typeof quote !== 'string') return lost
         edits.push({ line: at, now, quote })
       }
-      const head = yield* git(['rev-parse', 'HEAD'])
-      if (Result.isFailure(head)) return { unreadable: `git rev-parse refused it: ${head.failure.detail}` }
-      return { edits, head: head.success.trim() }
+      return { edits, head: sha }
     })
 }
 
