@@ -1,5 +1,5 @@
 import { runtimeVersionOfEffect, type RunOutcome } from '@lingtai/agent'
-import { ANSWER_SCHEMAS, composePrompt, type PromptPart } from '@lingtai/domain'
+import { ANSWER_SCHEMAS, composePrompt, type CaseEdit, type PromptPart } from '@lingtai/domain'
 /**
  * The `acceptance:` action: **an agent writes the ticket's acceptance cases from its body, and it is committed
  * alone** (0132 §7, #1646).
@@ -50,6 +50,7 @@ import {
   NEEDS_INPUT,
 } from './action.ts'
 import { draftAnswer, spentOf, type AgentPortDeps, type ReviewIssue } from './agent-action.ts'
+import { applyEdits, casesReviewOf, casesRoundSubject, roundMessage } from './case-review.ts'
 import { boundedEvidence } from './command.ts'
 import type { KeptAnswer } from './file-action.ts'
 
@@ -71,8 +72,20 @@ export type WhoWrote =
 
 export interface AcceptancePortDeps {
   /** Writes the cases and commits them alone, under this action's own subject. */
-  keep(spec: { readonly path: string; readonly document: string }): Effect.Effect<KeptAnswer>
+  keep(spec: {
+    readonly path: string
+    readonly document: string
+    /** The commit's subject, where it is not the plain one: a fix round's (#1714). */
+    readonly message?: string
+  }): Effect.Effect<KeptAnswer>
   whoWrote(path: string): Effect.Effect<WhoWrote>
+  /**
+   * The change round `round` already committed at `path`, read off the commit (#1714): a process that stopped between
+   * that commit and the step's `StepEnded` left it on the branch and nowhere in the log. Absent: nothing is read.
+   */
+  roundChange?(path: string, round: number): Effect.Effect<RoundChangeAnswer>
+  /** The text of the cases file in the worktree as it stands, or `null` where it cannot be read (#1714). */
+  read(path: string): Effect.Effect<string | null>
   /**
    * The cases path of the ticket folder the attempt's own recorded recipe names, placeholder unexpanded (#1722).
    * `null`: the attempt's record cannot be read, so which folder is its own is not known and nothing is written.
@@ -98,10 +111,15 @@ export interface AcceptancePortDeps {
   workdir: () => Effect.Effect<string>
 }
 
+/** What reading a round's already-committed change answers: it, none, or that it could not be read. */
+export type RoundChangeAnswer = { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null
+
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
 export interface AcceptanceActionDeps {
-  keep(spec: { readonly path: string; readonly document: string }): Promise<KeptAnswer>
+  keep(spec: { readonly path: string; readonly document: string; readonly message?: string }): Promise<KeptAnswer>
   whoWrote(path: string): Promise<WhoWrote>
+  roundChange?(path: string, round: number): Promise<RoundChangeAnswer>
+  read(path: string): Promise<string | null>
   cases: () => Promise<string | null>
   example(): Promise<string | null>
   readonly brief: boolean | null
@@ -115,6 +133,10 @@ export interface AcceptanceActionDeps {
 export const acceptancePortDepsFrom = (deps: AcceptanceActionDeps): AcceptancePortDeps => ({
   keep: (spec) => liftPromise(() => deps.keep(spec)),
   whoWrote: (path) => liftPromise(() => deps.whoWrote(path)),
+  ...(deps.roundChange === undefined
+    ? {}
+    : { roundChange: (path: string, round: number) => liftPromise(() => deps.roundChange!(path, round)) }),
+  read: (path) => liftPromise(() => deps.read(path)),
   cases: () => liftPromise(() => deps.cases()),
   example: () => liftPromise(() => deps.example()),
   get brief() {
@@ -397,6 +419,44 @@ Lines are numbered as in the file. Answer \`{"refused": []}\` when every step is
 ${numbered}
 `
 
+/**
+ * What the cases agent is handed after a red `verify:` (#1714): the ticket, the cases as they stand, what `verify:`
+ * printed (the failing steps, the model's reason, the screenshot's path) and the fixer's objection. Never the diff.
+ */
+export function casesReviewText(issue: ReviewIssue, current: string, printed: string, disputed: string | null): string {
+  const numbered = current
+    .split('\n')
+    .map((l, i) => `${i + 1}: ${l}`)
+    .join('\n')
+  return `# #${issue.ref}: ${issue.title}
+
+You wrote the acceptance cases for this ticket from its body below. A step of them just failed when the runner ran
+the built change, and the fixer is changing the code. **Your question is only whether the cases are wrong.**
+
+Answer \`{"answer": "stand", "why": "...", "edits": []}\` when the cases are right and the code is what is wrong. This is
+the usual answer. A failing step is a fault in the code until the ticket itself says otherwise.
+
+Answer \`{"answer": "change", "why": "", "edits": [...]}\` when a step asks for something the ticket does not say, or
+something the runner cannot do. Each edit is \`{"line": N, "now": "...", "quote": "..."}\`: line N of the cases as
+numbered below, what it is now (empty removes it; several lines are allowed), and **\`quote\`, a sentence of the ticket
+body, copied word for word, which is why the line changes**. An edit whose quotation is not in the ticket is
+refused, and one refused edit refuses them all. Never change a line to describe what was built: the ticket is the only
+reason a case changes.
+
+## The ticket
+
+${BODY_SLOT}
+
+## The cases as they stand
+
+${numbered}
+
+## What \`verify:\` printed
+
+${printed.trim() === '' ? '(nothing)' : printed}
+${disputed === null ? '' : `\n## The fixer's objection\n\nThe fixer changed no code and disputed these steps:\n\n${disputed}\n`}`
+}
+
 const noRun = (why: string): RunOutcome => ({
   exitCode: null,
   turns: 0,
@@ -444,6 +504,30 @@ export function makeAcceptanceAction(
         }
         const path = expanded.path
 
+        // **This round's change may already be on the branch**, committed by a run that stopped before its step ended
+        // (#1714): it is recorded now, from the commit, whoever has committed cases since and whatever `whoWrote` says,
+        // rather than reviewed again over the cases it changed or dropped from the PR.
+        if (context.again?.verifyRed === true && deps.roundChange !== undefined) {
+          const round = context.round ?? 0
+          const already = yield* deps.roundChange(path, round)
+          if (already !== null && 'unreadable' in already) {
+            return {
+              verdict: 'did-not-finish',
+              evidence: `the change this round already committed at \`${path}\` could not be read, so the cases were not reviewed again: ${already.unreadable}`,
+              findings: [],
+            }
+          }
+          if (already !== null) {
+            return {
+              verdict: 'passed',
+              evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them`,
+              findings: [],
+              reviewed: { round, answer: { _tag: 'change', edits: [...already.edits] } },
+              // No `head`: the round's commit is history, and a fixer resumed after it has committed on top. The
+              // step's head is the worktree's, which `headFrom` reads off the later actions.
+            }
+          }
+        }
         const keptAsItIs = (): ActionResult => ({
           verdict: 'passed',
           evidence: `cases were already written at \`${path}\`, by a person — kept as it is, and no agent ran`,
@@ -455,6 +539,17 @@ export function makeAcceptanceAction(
             verdict: 'did-not-finish',
             evidence: `the history of \`${path}\` could not be read (${before.detail}), so whether a person wrote cases there is not known and nothing was written`,
             findings: [],
+          }
+        }
+        // A person's cases are the specification: after a red `verify:` they stand, and no agent is paid (#1714).
+        if (before._tag === 'a-person' && context.again?.verifyRed === true) {
+          const round = context.round ?? 0
+          const why = 'a person wrote them, and they are the specification'
+          return {
+            verdict: 'passed',
+            evidence: `the cases for #${issue.ref} stand in round ${round}: ${why}`,
+            findings: [],
+            reviewed: { round, answer: { _tag: 'stand', why } },
           }
         }
         if (before._tag === 'a-person') return keptAsItIs()
@@ -512,65 +607,6 @@ export function makeAcceptanceAction(
               spent: spentOf(outcome, agent.runtime),
             }
           })
-
-        const first = composePrompt([
-          ...(context.redo === undefined ? [] : [`${redoParagraph(context.redo)}\n\n`]),
-          ...partsOf(issue, text),
-        ])
-        const composed = recordedOr(
-          context,
-          spec.name,
-          first,
-          context.redo === undefined ? undefined : redoParagraph(context.redo),
-        )
-        const one = yield* runOnce(draftId, composed, 'acceptance')
-        // A question, a runtime that never started, or one that did not finish: the drafter's own answers.
-        if (one.answer.verdict !== 'passed') return { ...one.answer, spent: one.spent }
-
-        // A decline is read before the cases parser, which would refuse the fence (#1676).
-        const declinedFrom = (document: string | undefined) => {
-          const reason = declinedReasonOfAnswer(document ?? '')
-          return reason === null ? null : brief && reason !== '' ? reason : ('refused' as const)
-        }
-        const declinedResult = (reason: string, spent: ActionSpent): ActionResult => ({
-          verdict: 'passed',
-          evidence: `no acceptance cases: ${reason}`,
-          findings: [],
-          declined: { reason },
-          spent,
-        })
-        // No seed fits: a `brief` ticket declines, a `spec` one stops for a person (#1700).
-        const missingFrom = (document: string | undefined) => missingSeedOfAnswer(document ?? '')
-        const missingResult = (description: string, spent: ActionSpent): ActionResult =>
-          brief
-            ? declinedResult(description, spent)
-            : {
-                verdict: 'did-not-finish',
-                because: NEEDS_INPUT,
-                evidence: boundedEvidence(missingTestData(description, issue.ref)),
-                findings: [],
-                spent,
-              }
-        const noMissingState: Refusal = {
-          line: null,
-          text: '',
-          reason: 'a `missing-seed` answer needs the state it is missing in its fence',
-        }
-        const miss1 = missingFrom(one.answer.document)
-        if (miss1 !== null && miss1 !== '') return missingResult(miss1, one.spent)
-        const first1 = declinedFrom(one.answer.document)
-        if (first1 !== null && first1 !== 'refused') return declinedResult(first1, one.spent)
-
-        let cases = casesTextOf(one.answer.document ?? '')
-        let parsed =
-          miss1 === ''
-            ? ({ ok: false, refusals: [noMissingState] } as const)
-            : first1 === 'refused'
-              ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
-              : parseAgainst(cases, names)
-        let spent = one.spent
-        let useCaseCount = parsed.ok ? parsed.useCases.length : 0
-        let skipped: string | null = null
 
         // One small-model check of form (#1713). Interrupts propagate; every other failure is a skip.
         const checkCases = (id: string, text: string, useCases: readonly UseCase[]) =>
@@ -630,6 +666,265 @@ export function makeAcceptanceAction(
               spent: spentHere,
             }
           })
+
+        // **After a red `verify:` this is the cases agent's review, not a first writing** (#1714): it answers *the
+        // cases stand* or the lines it changes, each quoting the ticket, and only that.
+        if (context.again?.verifyRed === true) {
+          const round = context.round ?? 0
+          const stands = (why: string, spentHere?: ActionSpent): ActionResult => ({
+            verdict: 'passed',
+            evidence: `the cases for #${issue.ref} stand in round ${round}: ${why}`,
+            findings: [],
+            reviewed: { round, answer: { _tag: 'stand', why } },
+            ...(spentHere === undefined ? {} : { spent: spentHere }),
+          })
+          const changed = (
+            edits: readonly CaseEdit[],
+            head: string | undefined,
+            spentHere?: ActionSpent,
+          ): ActionResult => ({
+            verdict: 'passed',
+            evidence: `changed ${edits.length} line${edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them`,
+            findings: [],
+            reviewed: { round, answer: { _tag: 'change', edits: [...edits] } },
+            ...(spentHere === undefined ? {} : { spent: spentHere }),
+            ...(head === undefined ? {} : { head }),
+          })
+          /** Commits the changed cases alone under the round's subject, where nobody else has written them meanwhile. */
+          const keepEdits = (text: string, edits: readonly CaseEdit[], spentHere: ActionSpent) =>
+            Effect.gen(function* () {
+              const after = yield* deps.whoWrote(path)
+              if (after._tag === 'unreadable') {
+                return {
+                  verdict: 'did-not-finish',
+                  evidence: `the history of \`${path}\` could not be read (${after.detail}), so nothing was written`,
+                  findings: [],
+                  spent: spentHere,
+                } satisfies ActionResult
+              }
+              if (after._tag === 'a-person') return stands('a person committed cases meanwhile', spentHere)
+              const kept = yield* deps.keep({
+                path,
+                document: text,
+                message: roundMessage(casesRoundSubject(issue.ref, round), edits),
+              })
+              if ('notKept' in kept) {
+                return {
+                  verdict: 'did-not-finish',
+                  evidence: `the changed cases were not kept at \`${path}\`: ${kept.notKept}`,
+                  findings: [],
+                  spent: spentHere,
+                } satisfies ActionResult
+              }
+              return changed(edits, kept.head, spentHere)
+            })
+          const current = yield* deps.read(path)
+          if (current === null) {
+            return {
+              verdict: 'did-not-finish',
+              evidence: `the cases at \`${path}\` could not be read, so they were not reviewed`,
+              findings: [],
+            }
+          }
+          /** An edit that leaves the file as it is changes nothing: it is neither committed nor reported as a change. */
+          const leavesAsIs = (text: string): boolean => text.trimEnd() === current.trimEnd()
+          const reviewId = rerunId(`${context.runId}:${STEP}:${spec.name}:round:${round}`, context)
+          context.log?.note(STEP, `${reviewId} · reviewing the cases for #${issue.ref}`)
+          const reviewPrompt = composePrompt(
+            partsOf(issue, (i) =>
+              casesReviewText(i, current, context.again?.printed?.detail ?? '', context.disputed ?? null),
+            ),
+          )
+          if (context.prompted !== undefined) {
+            const version = yield* runtimeVersionOfEffect(agent.runtime, context.env, context.cwd)
+            yield* liftPromise(() =>
+              context.prompted?.(`acceptance-review@${reviewPrompt.handed.length}`, reviewPrompt, version),
+            )
+          }
+          const reviewed = yield* agent.runtime.run({
+            ...(context.signal === undefined ? {} : { signal: context.signal }),
+            runId: reviewId,
+            cwd,
+            prompt: reviewPrompt.handed,
+            ...(spec.model === undefined ? {} : { model: spec.model }),
+            settingsPath: agent.settingsPath,
+            ...(agent.sandboxFor === undefined
+              ? {}
+              : yield* agent.sandboxFor(reviewId, cwd, {
+                  step: STEP,
+                  action: spec.name,
+                  runtime: agent.runtime.capabilities.id,
+                })),
+            log: context.log,
+            traceTools: true,
+            env: context.env,
+            outputSchema: ANSWER_SCHEMAS.casesReview(),
+            // No `turns`: a schema answer is a forced tool call.
+            limits: { wallMs: agent.limits.wallMs, usd: agent.limits.usd ?? 2 },
+          })
+          let spentHere = spentOf(reviewed, agent.runtime)
+          const outcomeAnswer = draftAnswer(reviewed, agent.runtime.capabilities.id)
+          const review = reviewed.failure === null ? casesReviewOf(reviewed.structured) : null
+          if (review === null) {
+            // An agent that did not start or did not finish is the drafter's own answer; one that answered in a
+            // shape this does not read changed nothing, and the cases stand for the round.
+            if (outcomeAnswer.verdict !== 'passed' && reviewed.failure !== null)
+              return { ...outcomeAnswer, spent: spentHere }
+            return stands('the review answered in a shape that was not read', spentHere)
+          }
+          if (review._tag === 'stand')
+            return stands(review.why === '' ? 'no change is called for' : review.why, spentHere)
+          const applied = applyEdits(current, review.edits, issue.body)
+          if (!applied.ok) {
+            return stands(`the change was refused, ${applied.refused}`, spentHere)
+          }
+          if (leavesAsIs(applied.text)) return stands('the change left the cases as they were', spentHere)
+          const seedsRead = yield* readSeeds(deps.seeds).pipe(
+            Effect.provideService(SeedFiles, deps.seedFiles),
+            Effect.map((r) => ({ ok: true as const, names: r.seeds.map((sd) => sd.name) })),
+            Effect.catch((e) => Effect.succeed({ ok: false as const, said: e.message })),
+          )
+          if (!seedsRead.ok) {
+            return {
+              verdict: 'did-not-finish',
+              evidence: `the seeds under \`${deps.seeds}\` could not be read (${seedsRead.said}), so the changed cases were not checked`,
+              findings: [],
+              spent: spentHere,
+            }
+          }
+          const parsedNow = parseAgainst(applied.text, seedsRead.names)
+          let refusedNow: readonly Refusal[] | null = parsedNow.ok ? null : parsedNow.refusals
+          if (parsedNow.ok) {
+            const c = yield* checkCases(rerunId(`${reviewId}:check`, context), applied.text, parsedNow.useCases)
+            spentHere = sumSpent(spentHere, c.spent)
+            refusedNow = c.refused
+          }
+          if (refusedNow !== null) {
+            // One send-back with the refusals quoted, as the first writing has: the edits are the agent's to redo.
+            const retryPrompt = composePrompt([
+              ...partsOf(issue, (i) =>
+                casesReviewText(i, current, context.again?.printed?.detail ?? '', context.disputed ?? null),
+              ),
+              `\n## Your last answer was refused\n\nApplied to the cases it gave:\n\n${applied.text
+                .split('\n')
+                .map((l) => `    ${l}`)
+                .join(
+                  '\n',
+                )}\n\nWhich is refused:\n\n${refusalsText(refusedNow)}\n\nAnswer again, with the edits fixed.\n`,
+            ])
+            const retryId = rerunId(`${reviewId}:again`, context)
+            const retried = yield* agent.runtime.run({
+              ...(context.signal === undefined ? {} : { signal: context.signal }),
+              runId: retryId,
+              cwd,
+              prompt: retryPrompt.handed,
+              ...(spec.model === undefined ? {} : { model: spec.model }),
+              settingsPath: agent.settingsPath,
+              ...(agent.sandboxFor === undefined
+                ? {}
+                : yield* agent.sandboxFor(retryId, cwd, {
+                    step: STEP,
+                    action: spec.name,
+                    runtime: agent.runtime.capabilities.id,
+                  })),
+              log: context.log,
+              traceTools: true,
+              env: context.env,
+              outputSchema: ANSWER_SCHEMAS.casesReview(),
+              limits: { wallMs: agent.limits.wallMs, usd: agent.limits.usd ?? 2 },
+            })
+            spentHere = sumSpent(spentHere, spentOf(retried, agent.runtime))
+            const again = retried.failure === null ? casesReviewOf(retried.structured) : null
+            const refusedTwice = (why: string): ActionResult => ({
+              verdict: 'failed',
+              evidence: boundedEvidence(
+                `the cases agent twice changed the cases to something the check refuses, so none was committed:\n${why}`,
+              ),
+              findings: [],
+              environment: {
+                said: `the cases agent could not change the cases for #${issue.ref}: the check refused them twice`,
+                detail: why,
+              },
+              spent: spentHere,
+            })
+            if (again === null) return refusedTwice(refusalsText(refusedNow))
+            if (again._tag === 'stand')
+              return stands(again.why === '' ? 'no change is called for' : again.why, spentHere)
+            const appliedAgain = applyEdits(current, again.edits, issue.body)
+            if (!appliedAgain.ok) return stands(`the change was refused, ${appliedAgain.refused}`, spentHere)
+            if (leavesAsIs(appliedAgain.text)) return stands('the change left the cases as they were', spentHere)
+            const parsedAgain = parseAgainst(appliedAgain.text, seedsRead.names)
+            if (!parsedAgain.ok) return refusedTwice(refusalsText(parsedAgain.refusals))
+            const checkedAgain = yield* checkCases(
+              rerunId(`${retryId}:check`, context),
+              appliedAgain.text,
+              parsedAgain.useCases,
+            )
+            spentHere = sumSpent(spentHere, checkedAgain.spent)
+            if (checkedAgain.refused !== null) return refusedTwice(refusalsText(checkedAgain.refused))
+            return yield* keepEdits(appliedAgain.text, again.edits, spentHere)
+          }
+          return yield* keepEdits(applied.text, review.edits, spentHere)
+        }
+
+        const first = composePrompt([
+          ...(context.redo === undefined ? [] : [`${redoParagraph(context.redo)}\n\n`]),
+          ...partsOf(issue, text),
+        ])
+        const composed = recordedOr(
+          context,
+          spec.name,
+          first,
+          context.redo === undefined ? undefined : redoParagraph(context.redo),
+        )
+        const one = yield* runOnce(draftId, composed, 'acceptance')
+        // A question, a runtime that never started, or one that did not finish: the drafter's own answers.
+        if (one.answer.verdict !== 'passed') return { ...one.answer, spent: one.spent }
+
+        // A decline is read before the cases parser, which would refuse the fence (#1676).
+        const declinedFrom = (document: string | undefined) => {
+          const reason = declinedReasonOfAnswer(document ?? '')
+          return reason === null ? null : brief && reason !== '' ? reason : ('refused' as const)
+        }
+        const declinedResult = (reason: string, spent: ActionSpent): ActionResult => ({
+          verdict: 'passed',
+          evidence: `no acceptance cases: ${reason}`,
+          findings: [],
+          declined: { reason },
+          spent,
+        })
+        // No seed fits: a `brief` ticket declines, a `spec` one stops for a person (#1700).
+        const missingFrom = (document: string | undefined) => missingSeedOfAnswer(document ?? '')
+        const missingResult = (description: string, spent: ActionSpent): ActionResult =>
+          brief
+            ? declinedResult(description, spent)
+            : {
+                verdict: 'did-not-finish',
+                because: NEEDS_INPUT,
+                evidence: boundedEvidence(missingTestData(description, issue.ref)),
+                findings: [],
+                spent,
+              }
+        const noMissingState: Refusal = {
+          line: null,
+          text: '',
+          reason: 'a `missing-seed` answer needs the state it is missing in its fence',
+        }
+        const miss1 = missingFrom(one.answer.document)
+        if (miss1 !== null && miss1 !== '') return missingResult(miss1, one.spent)
+        const first1 = declinedFrom(one.answer.document)
+        if (first1 !== null && first1 !== 'refused') return declinedResult(first1, one.spent)
+
+        let cases = casesTextOf(one.answer.document ?? '')
+        let parsed =
+          miss1 === ''
+            ? ({ ok: false, refusals: [noMissingState] } as const)
+            : first1 === 'refused'
+              ? ({ ok: false, refusals: [{ line: null, text: '', reason: noDecline(brief) }] } as const)
+              : parseAgainst(cases, names)
+        let spent = one.spent
+        let useCaseCount = parsed.ok ? parsed.useCases.length : 0
+        let skipped: string | null = null
 
         let problem: { kind: 'parse' | 'check'; refusals: readonly Refusal[] } | null = parsed.ok
           ? null

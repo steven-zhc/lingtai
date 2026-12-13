@@ -3,7 +3,7 @@
  * parser accepts a sample the schema allows. The record is typed over `ANSWER_SCHEMAS`'s keys, so a schema added to
  * the table with no sample and parser here fails `pnpm typecheck`.
  */
-import { casesCheckOf, parseFindings } from '@lingtai/actions'
+import { casesCheckOf, casesReviewOf, parseFindings } from '@lingtai/actions'
 import { ANSWER_SCHEMAS, ReviewAnswer } from '@lingtai/domain'
 import { strictShapeViolations } from '@lingtai/domain/test/strict-shape'
 import { unwrapTriageEnvelope } from '@lingtai/domain/wait'
@@ -72,6 +72,20 @@ const cases = {
       expect(casesCheckOf({ refused: [{ line: 2, why: 'x' }] }, new Set([4]))).toBeNull()
       expect(casesCheckOf({ refused: [{ line: 4, why: 'x', rewrite: 'y' }] }, new Set([4]))).toBeNull()
       expect(casesCheckOf({ refused: [], note: 'z' }, new Set([4]))).toBeNull()
+    },
+  },
+  casesReview: {
+    schemas: () => [ANSWER_SCHEMAS.casesReview()],
+    check: () => {
+      expect(casesReviewOf({ answer: 'stand', why: 'the ticket says so', edits: [] })).toEqual({
+        _tag: 'stand',
+        why: 'the ticket says so',
+      })
+      expect(casesReviewOf({ answer: 'change', why: '', edits: [{ line: 3, now: 'x', quote: 'the ticket' }] })).toEqual(
+        { _tag: 'change', edits: [{ line: 3, now: 'x', quote: 'the ticket' }] },
+      )
+      expect(casesReviewOf({ answer: 'change', why: '', edits: [] })).toBeNull()
+      expect(casesReviewOf({ answer: 'maybe', why: '', edits: [] })).toBeNull()
     },
   },
   ticketFile: {

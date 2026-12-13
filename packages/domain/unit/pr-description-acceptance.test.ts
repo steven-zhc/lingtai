@@ -186,3 +186,37 @@ describe('a PR body links screenshots through the board (#1676)', () => {
     expect(body).toContain('not linked): `/runs/x/shot.png`')
   })
 })
+
+describe('the cases a fix round changed (#1714)', () => {
+  const pr = (amended: unknown): Parameters<typeof prDescription>[0] => ({
+    title: null,
+    summary: null,
+    ticketsAreIssues: true,
+    tickets: [{ ticket: '1714', title: 'cases', open: true, amended } as never],
+  })
+
+  it('lists each round, each changed line, and the sentence of the ticket behind it', () => {
+    const { body } = prDescription(
+      pr([
+        {
+          round: 1,
+          edits: [
+            { line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello\nwhen the page opens.' },
+          ],
+        },
+        { round: 2, edits: [{ line: 9, now: '', quote: 'Nothing else is shown.' }] },
+      ]),
+    )
+    expect(body).toContain('**Acceptance cases changed in fix rounds**')
+    expect(body).toContain('#1714 — round 1')
+    expect(body).toContain('line 5 is now `check: the heading = "Hello"`')
+    expect(body).toContain('> The heading says Hello when the page opens.')
+    expect(body).toContain('#1714 — round 2')
+    expect(body).toContain('line 9 is now (removed)')
+  })
+
+  it('says so where the record could not be read, and writes nothing where no round changed the cases', () => {
+    expect(prDescription(pr('unread')).body).toContain('the changes to its cases could not be read')
+    expect(prDescription(pr(null)).body).not.toContain('Acceptance cases changed')
+  })
+})

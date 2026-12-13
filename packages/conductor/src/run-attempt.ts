@@ -1074,6 +1074,8 @@ export interface AttemptOptions {
       readonly startedAt?: string
       /** The tail of the unreadable message the interrupted redo was about to quote (#1398). */
       readonly unread?: string
+      /** The round it resumes was bought by a red `verify:` (#1714), so the cases agent still reviews the cases. */
+      readonly verifyRed?: true
     }
     /**
      * **The first visit of `step` continues what a person answered** (#1254, 0108 §22): the step asked, the answers are in
@@ -3147,11 +3149,20 @@ function sentBackTo(step: Step, reached: readonly StepReached[]): SentBack | nul
     arrived.outcome !== undefined
       ? disputedOf(arrived.outcome)
       : null
+  // #1714: a round bought by a red `verify:` — the `build` visit's deciding action is the `verify` plugin, which
+  // runs after the `run:` checks, so a red `run:` stops `build` before it. The cases agent reviews the cases in it.
+  const verifyRed =
+    step === 'implement' &&
+    arrived !== undefined &&
+    arrived.step === 'build' &&
+    arrived.outcome !== undefined &&
+    decidingAction(arrived.outcome)?.plugin === 'verify'
   return {
     why: route.why,
     asked,
     printed,
     ...(objection === null ? {} : { objection }),
+    ...(verifyRed ? { verifyRed: true as const } : {}),
   }
 }
 
@@ -3298,17 +3309,29 @@ function runVisit(
               firstVisitOfFrom &&
               options.from?.redo !== undefined &&
               options.from.redo.for.round > 0
-            ? { why: 'a fixing run an account limit cut off, run again', asked: null, printed: null }
+            ? {
+                why: 'a fixing run an account limit cut off, run again',
+                asked: null,
+                printed: null,
+                // #1714: a round a red `verify:` bought still owes the cases agent's review, and this process has
+                // no visit list to read that off, so the continuation carried it.
+                ...(options.from.redo.verifyRed === true ? { verifyRed: true as const } : {}),
+              }
             : sentBackTo(spec.step, reached)
       /**
        * **The cases agent does not run in a fix round** (#1752): an `implement` with `again` set is the round, and
        * the cases it would write were written, or refused, by the first run. A redo of the first `implement` has no
-       * `again`, so it runs both. Filtered here, where the list is hoisted, so `results[i]` still belongs to
-       * `pipelineActions[i]`.
+       * `again`, so it runs both. **Except in a round bought by a red `verify:`** (#1714), where it reviews the cases
+       * after the fixer. A round a person granted (`options.from.grant`) carries only the criterion's text, so it
+       * cannot be tied to a `verify:` red and runs the fixer alone. Filtered here, where the list is hoisted, so
+       * `results[i]` still belongs to `pipelineActions[i]`.
        */
       const pipelineActions = options
         .actionsAt(spec.step, actions)
-        .filter((action) => !(spec.step === 'implement' && again !== null && action.kind === 'acceptance'))
+        .filter(
+          (action) =>
+            !(spec.step === 'implement' && again !== null && again.verifyRed !== true && action.kind === 'acceptance'),
+        )
       // Called here, inside the step's span, so the context it captures is this step's.
       // A routing judge is dispatched under `proposed` between visits and never drains what it was refused:
       // discard that, so the read after this visit's actions is this visit's own (#1157).

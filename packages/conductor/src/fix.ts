@@ -536,6 +536,11 @@ export function fixBriefParts(input: {
   overruled?: { objection: string; ruling: string }
   /** The redo paragraph (`redoNoteOf`), when this step is redone: placed near the top (#1404). */
   redo?: string | null
+  /**
+   * The round was bought by a red `verify:` (#1714): the cases agent reviews the cases after this fixer, so a
+   * `Disputed` goes to it and not straight to a person.
+   */
+  casesReviewed?: boolean
   /** The recipe's own words at this action (`spec.prompt`): instructions, so before the long parts (#1404). */
   also?: string
 }): RecordPart[] {
@@ -601,8 +606,11 @@ ${checksBrief(input.checks)}
 ${input.also === undefined || input.also === '' ? '' : `\n## Also for this project\n\n${input.also}\n`}
 ## If this is not yours to fix, declare \`Disputed\`
 
-That is not giving up, and it is not a wasted round. **It is how your objection
-reaches a person.** End your final message with a fenced \`\`\`outcome block of JSON
+That is not giving up, and it is not a wasted round. **${
+      input.casesReviewed === true
+        ? 'It is how your objection reaches the cases agent, which answers whether the cases are wrong. A step you believe is wrong is answered with `Disputed`, naming its line'
+        : 'It is how your objection\nreaches a person'
+    }.** End your final message with a fenced \`\`\`outcome block of JSON
 naming each finding you dispute — by the number it has above — and why:
 
 \`\`\`outcome

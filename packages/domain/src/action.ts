@@ -234,6 +234,27 @@ const CommitAction = ActionBase.extend({
   ]),
 })
 
+/** One changed line of the cases file and the sentence of the ticket it was changed on (#1714). */
+export const CaseEdit = z.object({
+  /** A line of the cases file as it stood before the round. */
+  line: z.number().int().min(1),
+  /** What the line is now: several lines, or empty where the line is removed. */
+  now: z.string(),
+  /** A sentence of the ticket body, verbatim. */
+  quote: z.string(),
+})
+export type CaseEdit = z.infer<typeof CaseEdit>
+
+/** What the cases agent answered in fix round `round` (#1714). */
+export const ReviewedCases = z.object({
+  round: z.number().int().min(0),
+  answer: z.discriminatedUnion('_tag', [
+    z.object({ _tag: z.literal('stand'), why: z.string() }),
+    z.object({ _tag: z.literal('change'), edits: z.array(CaseEdit).min(1) }),
+  ]),
+})
+export type ReviewedCases = z.infer<typeof ReviewedCases>
+
 const DesignAction = ActionBase.extend({
   yields: z.literal('design'),
   result: z.discriminatedUnion('_tag', [
@@ -245,6 +266,9 @@ const DesignAction = ActionBase.extend({
       head: z.string().nullable().optional(),
       // The acceptance agent's reason for writing no cases, on a `brief` ticket (#1676).
       declined: z.object({ reason: z.string().min(1) }).optional(),
+      // The cases agent's answer in a fix round bought by a red `verify:` (#1714): the cases stand, or these lines
+      // changed, each quoting the ticket. Absent on every other run of the action.
+      reviewed: ReviewedCases.optional(),
     }),
     // `questions`: what was asked in triage's shape (#1253); `question` is its text. Absent on a row written before.
     z.object({
@@ -499,6 +523,15 @@ export function designOf(outcome: StepOutcome): Design | null {
  * `acceptance` action whose result is `Drafted`. Every outcome without one is `null`, at whatever step it is: the
  * action ran at `design` before #1752 and runs at `implement` now, and a fix round's `implement` has none.
  */
+export function reviewedCasesOf(outcome: StepOutcome): ReviewedCases | null {
+  for (const action of outcome.actions) {
+    if (action.plugin === 'acceptance' && action.result._tag === 'Drafted' && action.result.reviewed !== undefined)
+      return action.result.reviewed
+  }
+  return null
+}
+
+/** The reason as above. */
 export function declinedReasonOf(outcome: StepOutcome): string | null {
   let reason: string | null = null
   for (const action of outcome.actions) {

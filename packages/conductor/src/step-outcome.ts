@@ -267,6 +267,7 @@ function designResultOf(outcome: ActionOutcomeEntry): ResultOf<'design'> {
         // own `ending.head` disagreed about where the tree ended up).
         ...(outcome.head === undefined ? {} : { head: outcome.head }),
         ...(outcome.declined === undefined ? {} : { declined: outcome.declined }),
+        ...(outcome.reviewed === undefined ? {} : { reviewed: outcome.reviewed }),
       }
     case 'never-ran':
       return { _tag: 'NeverStarted', scope: 'conductor' }

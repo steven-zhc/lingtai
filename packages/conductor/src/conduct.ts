@@ -88,6 +88,7 @@ import {
   reduceTicket,
   reviewSummaryOf,
   stepOutcomesOf,
+  decidingAction,
   waitsFromState,
   personAsksFromState,
   ticketStream,
@@ -351,7 +352,7 @@ import {
   type Unread,
 } from './judge-agent.ts'
 import { type Declared, judgeDeclaredAt } from './judge.ts'
-import { acceptanceSubject, changedFilesBesidesOurs, makeKeep, makeWhoWrote } from './keep-port.ts'
+import { acceptanceSubject, changedFilesBesidesOurs, makeKeep, makeRoundChange, makeWhoWrote } from './keep-port.ts'
 import {
   commitWipExceptPlanted,
   keptRunPort,
@@ -900,6 +901,19 @@ export const continuationSpentWithTriage = (
     /** A person's fix rounds inside `rounds`: the allowance is judged without them. */
     personRounds,
   }
+}
+
+/**
+ * Whether the last visit of the stream to end, leaving out the router's own, was a `build` stopped by its `verify:`
+ * (#1714): the round a cut-off fixer resumes is then one the cases agent reviews after.
+ */
+export function lastEndedBuiltByVerify(events: Parameters<typeof stepOutcomesOf>[0]): boolean {
+  // The cut-off fixer's own `implement` ending is recorded before the release, so it is not the visit that decides
+  // what bought the round: the `build` before it is.
+  const ended = stepOutcomesOf(events).filter((o) => o.step !== 'proposed')
+  while (ended.at(-1)?.step === 'implement') ended.pop()
+  const last = ended.at(-1)
+  return last !== undefined && last.step === 'build' && decidingAction(last)?.plugin === 'verify'
 }
 
 /**
@@ -1690,6 +1704,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                         : 'the conductor stopped while it waited to be redone',
                     startedAt: stepStartedAtOf(releasedEvents, cutOffFor.step) ?? undefined,
                     ...(pendingRedo === null ? {} : { unread: pendingRedo.said }),
+                    // #1714: the round it resumes was bought by a red `verify:` where the last visit to end was
+                    // a `build` whose deciding action was `verify`; the cut-off fixer has not ended.
+                    ...(cutOffFor.step === 'implement' && lastEndedBuiltByVerify(releasedEvents)
+                      ? { verifyRed: true as const }
+                      : {}),
                   }
                 : { for: null, prompt: null, accountReruns },
           },
@@ -5026,6 +5045,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           return kept
         })
       const whoWroteCases = makeWhoWrote(gitAskedEffect, String(options.issue))
+      const roundChangeCases = makeRoundChange(gitAskedEffect, String(options.issue))
 
       /**
        * `keptRun` — the git a `run:` at `implement` needs, in its own module so
@@ -5252,6 +5272,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         acceptance: {
           keep: keepCases,
           whoWrote: whoWroteCases,
+          roundChange: roundChangeCases,
+          // The cases as they stand, for the review after a red `verify:` (#1714); `null` where they cannot be read.
+          read: (path: string) => readExampleIn(cwd, path),
           get brief() {
             return ticketIsBrief
           },
@@ -6180,6 +6203,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     // so no recorded offset depends on where the text before them happened to end.
                     redo: redoNote,
                     also: spec.prompt,
+                    ...(again.verifyRed === true ? { casesReviewed: true } : {}),
                   }),
                 ]
           const fixPrompt = fixParts.map((part) => (typeof part === 'string' ? part : part.text)).join('')
@@ -6750,6 +6774,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                           : { startedAt: continuation.released.rerun.startedAt }),
                         ...('unread' in continuation.released.rerun && continuation.released.rerun.unread !== undefined
                           ? { unread: continuation.released.rerun.unread }
+                          : {}),
+                        ...('verifyRed' in continuation.released.rerun && continuation.released.rerun.verifyRed === true
+                          ? { verifyRed: true as const }
                           : {}),
                       },
                     }

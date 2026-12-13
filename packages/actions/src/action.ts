@@ -46,8 +46,15 @@ import type {
   ComposedPrompt,
   WaitId,
 } from '@lingtai/domain'
-import { needsAPerson, portFailureOf } from '@lingtai/domain'
-import type { AcceptanceNotPassed, PortFailure, ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
+import { disputedText, needsAPerson, portFailureOf } from '@lingtai/domain'
+import type {
+  AcceptanceNotPassed,
+  PortFailure,
+  ImplementOutcome,
+  ReviewedCases,
+  RuntimeId,
+  TriageQuestion,
+} from '@lingtai/domain'
 import { context as otelContext } from '@opentelemetry/api'
 import { Cause, Deferred, Effect, Fiber } from 'effect'
 
@@ -303,6 +310,11 @@ interface ActionResultFields {
    */
   declined?: { reason: string }
   /**
+   * **What the cases agent answered in a fix round bought by a red `verify:`** (#1714): the cases stand, or the
+   * lines it changed and the sentence of the ticket behind each. Set only by the review mode of `acceptance:`.
+   */
+  reviewed?: ReviewedCases
+  /**
    * **Where it kept that document** — absent where it kept it nowhere, which is
    * every action today (`#297`, 0066 §3).
    *
@@ -536,6 +548,11 @@ export interface SentBack {
    * declined (#1199) and a judge overruled it. Exclusive with `said`.
    */
   readonly objection?: string | null
+  /**
+   * The round was bought by a red `verify:` (#1714): the cases agent reviews the cases after the fixer, in the same
+   * round. A fact read off the arriving `build` visit, never the printed text.
+   */
+  readonly verifyRed?: true
 }
 
 /** What a step redone whole tells its agent (0108 §12, #1245): rendered by `redoParagraph`. */
@@ -611,6 +628,11 @@ export interface ActionContext {
    * the implementer's last.
    */
   keepAfterOthers?: Effect.Effect<boolean>
+  /**
+   * What the fixer declared when it ended `Disputed` in a round bought by a red `verify:` (#1714), handed to the cases
+   * agent that runs after it. Set by the pipeline on that one action's context.
+   */
+  disputed?: string
   /** The worktree. Actions run where the agent worked, never anywhere else. */
   cwd: string
   /**
@@ -906,6 +928,8 @@ export interface PipelineResult {
     document?: string
     /** Why no acceptance cases were written. `ActionResult.declined`. */
     declined?: { reason: string }
+    /** What the cases agent answered in a verify round. `ActionResult.reviewed`. */
+    reviewed?: ReviewedCases
     /** Where it kept that document, where it kept it. `ActionResult.locator`. */
     locator?: string
     /** How an agent action was cut off, where one was. `ActionResult.interrupted`. */
@@ -1420,6 +1444,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           // a person (`#279`).
           ...(result.unreadable === undefined ? {} : { unreadable: result.unreadable }),
           ...(result.declined === undefined ? {} : { declined: result.declined }),
+          ...(result.reviewed === undefined ? {} : { reviewed: result.reviewed }),
           ...(result.diffTooLarge === undefined ? {} : { diffTooLarge: result.diffTooLarge }),
           // Spread for `head`'s reason a third time, and here *absent* is the whole
           // value: a reviewer that did not classify its refusal and one that said
@@ -1584,10 +1609,14 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
       0,
       rest.findIndex((a) => a.kind === 'agent'),
     )
+    // **After a red `verify:` the cases agent runs after the fixer, not beside it** (#1714): it is handed the fixer's
+    // `Disputed`, and its own commit must not be in the range the fixer's guard measures.
+    const reviewing = beside !== undefined && context.again?.verifyRed === true
+    let disputedBy: string | null = null
     let started = false
     const startBeside = (from: number): Effect.Effect<void> =>
       Effect.gen(function* () {
-        if (beside === undefined || started || answeredBeside !== null) return
+        if (beside === undefined || started || answeredBeside !== null || reviewing) return
         started = true
         // The context the loop would have handed it, had it run after the others.
         let forContext: ActionContext = context
@@ -1613,6 +1642,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
         const { result, entry } = yield* runOne(action, index, handed)
         results.push(entry)
         context = withDesign(context, result)
+        if (reviewing && result.declared?._tag === 'Disputed') disputedBy = disputedText(result.declared.findings)
 
         if (result.verdict === 'passed') {
           // **A passed review whose restore failed leaves the reviewer's tree, and the next action must not read
@@ -1676,6 +1706,47 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
     )
 
     if (beside === undefined) return others
+    if (reviewing) {
+      // The fixer ended, committed or disputed: the cases agent answers. Anything else (a crash, the wall, no start)
+      // already routes by its own rules, and the redo covers both agents.
+      if (answeredBeside !== null)
+        return others.ok ? { ...others, results: [...others.results, answeredBeside] } : others
+      if (!others.ok && disputedBy === null) return { ...others, skipped: [...others.skipped, beside.name] }
+      let forContext: ActionContext = context
+      for (const a of rest) forContext = afterHanding(forContext, a)
+      const ranAfter = yield* runOne(beside, actions.indexOf(beside), {
+        ...forContext,
+        ...(disputedBy === null ? {} : { disputed: disputedBy }),
+      })
+      const entryAfter = ranAfter.entry
+      const resultAfter = ranAfter.result
+      if (resultAfter.verdict === 'passed') return { ...others, results: [...others.results, entryAfter] }
+      if (
+        resultAfter.verdict === 'never-ran' ||
+        (resultAfter.verdict === 'did-not-finish' && resultAfter.because === NEEDS_INPUT)
+      ) {
+        return stoppedAt(beside, resultAfter, [...others.results, entryAfter], [])
+      }
+      const environmentAfter = resultAfter.environment ?? {
+        said: `the ${beside.name} action could not review the cases: ${resultAfter.evidence}`,
+        detail: resultAfter.evidence,
+      }
+      return {
+        ok: false,
+        failedAt: null,
+        heldAt: null,
+        neverRanAt: null,
+        didNotFinishAt: {
+          action: beside.name,
+          detail: resultAfter.evidence,
+          ...(resultAfter.because === undefined ? {} : { because: resultAfter.because }),
+          environment: environmentAfter,
+        },
+        askedAt: null,
+        results: [...others.results, { ...entryAfter, environment: environmentAfter }],
+        skipped: [],
+      }
+    }
     const cases = ran === undefined ? undefined : yield* Fiber.join(ran)
     const entry = cases?.entry ?? answeredBeside
     // **The others did not pass: their answer exactly as it was, and the cases agent's is set aside** — with no
