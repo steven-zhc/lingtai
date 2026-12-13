@@ -13,6 +13,7 @@ const seed: SeedEntry = {
   name: 'prHistory',
   description: 'a project with merged PRs',
   params: { count: 'how many PRs' },
+  needs: [],
   body: 'Write {run:dir}/state.json, then POST to http://127.0.0.1:{port:web}/seed.',
   dir: '/repo/e2e/seeds/prHistory',
   taken: null,

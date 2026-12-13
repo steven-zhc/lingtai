@@ -1,6 +1,6 @@
 /**
  * The seeds of ADR 0132 §12: each directory under `verify.seeds` holds a `SEED.md` whose frontmatter says what
- * the seed is (`name`, `description`, `params`) and whose body says how to make the state. This is the reader.
+ * the seed is (`name`, `description`, `params`, `needs`) and whose body says how to make the state. This is the reader.
  *
  * `parseSeedMd` is pure. `readSeeds` lists the directory behind the `SeedFiles` port, so its tests need no
  * filesystem (0060 §1). A refused seed is reported with its reason and left out of `seeds`; the list is never
@@ -18,6 +18,8 @@ export type Seed = {
   description: string
   /** A param's name to the free text that says what it is; for the agent to read, never validated. */
   params: Record<string, string>
+  /** The seeds whose data must exist first, by name, without duplicates, in the order written (ADR 0132 §12). */
+  needs: readonly string[]
   body: string
   dir: string
   /** The body's last line (#1699): how Lingtai checks that the seed took; `null` is the last command's exit. */
@@ -86,6 +88,14 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
       params[key] = String(value)
     }
   }
+  const needs: string[] = []
+  const wanted = map['needs']
+  if (wanted !== undefined) {
+    if (!Array.isArray(wanted) || !wanted.every((n) => typeof n === 'string' && SEED_NAME.test(n))) {
+      return refuse('needs is not a list of seed names: write needs: [project]')
+    }
+    for (const n of wanted as string[]) if (!needs.includes(n)) needs.push(n)
+  }
   const body = fenced[2] ?? ''
   const last = body
     .split(/\r?\n/)
@@ -99,7 +109,7 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
     }
     taken = m[1] === 'if' ? { kind: 'if', command: m[2]! } : { kind: 'when', description: m[2]! }
   }
-  return { name, description, params, body, dir, taken }
+  return { name, description, params, needs, body, dir, taken }
 }
 
 /**
@@ -129,5 +139,115 @@ export const readSeeds = (
       if ('reason' in parsed) refused.push(parsed)
       else seeds.push(parsed)
     }
-    return { seeds, refused }
+    return checkNeeds(seeds, refused)
   })
+
+/** The shortest cycle through `start` along `needs` among `members`, as `a → b → a`; `null` when there is none. */
+const cycleThrough = (start: string, members: ReadonlyMap<string, Seed>): string | null => {
+  const came = new Map<string, string[]>([[start, [start]]])
+  const queue = [start]
+  for (let i = 0; i < queue.length; i++) {
+    const at = queue[i]!
+    for (const n of members.get(at)!.needs) {
+      if (!members.has(n)) continue
+      if (n === start) return [...came.get(at)!, start].join(' → ')
+      if (!came.has(n)) {
+        came.set(n, [...came.get(at)!, n])
+        queue.push(n)
+      }
+    }
+  }
+  return null
+}
+
+/** The strongly connected components of the graph of `needs` among `seeds` (Tarjan), each in no particular order. */
+const components = (seeds: ReadonlyMap<string, Seed>): string[][] => {
+  const index = new Map<string, number>()
+  const low = new Map<string, number>()
+  const stack: string[] = []
+  const on = new Set<string>()
+  const found: string[][] = []
+  let next = 0
+  const visit = (v: string): void => {
+    index.set(v, next)
+    low.set(v, next)
+    next++
+    stack.push(v)
+    on.add(v)
+    for (const w of seeds.get(v)!.needs) {
+      if (!seeds.has(w)) continue
+      if (!index.has(w)) {
+        visit(w)
+        low.set(v, Math.min(low.get(v)!, low.get(w)!))
+      } else if (on.has(w)) low.set(v, Math.min(low.get(v)!, index.get(w)!))
+    }
+    if (low.get(v) === index.get(v)) {
+      const group: string[] = []
+      let w: string
+      do {
+        w = stack.pop()!
+        on.delete(w)
+        group.push(w)
+      } while (w !== v)
+      found.push(group)
+    }
+  }
+  for (const v of seeds.keys()) if (!index.has(v)) visit(v)
+  return found
+}
+
+/**
+ * The checks across seeds, once every `SEED.md` is parsed (ADR 0132 §12). One reason per seed, in a fixed order so
+ * the order of reading cannot change it: a cycle refuses every member first; then each seed's `needs` in the order
+ * written, the first that fails giving the reason (no such seed, a refused seed, a seed not ending in `taken-if:`),
+ * recomputed until nothing changes, since a refusal cascades and a seed's reason follows its needed seed's refusal. A refused seed is known by its directory's name. The
+ * result is in `dir` order.
+ */
+export const checkNeeds = (
+  seeds: readonly Seed[],
+  refused: readonly RefusedSeed[],
+): { seeds: Seed[]; refused: RefusedSeed[] } => {
+  const byName = new Map(seeds.map((s) => [s.name, s]))
+  const reasons = new Map<string, string>()
+  for (const group of components(byName)) {
+    if (group.length === 1 && !byName.get(group[0]!)!.needs.includes(group[0]!)) continue
+    const members = new Map(group.map((n) => [n, byName.get(n)!]))
+    for (const n of group) reasons.set(n, `its needs form a cycle: ${cycleThrough(n, members)}`)
+  }
+  const refusedBy = new Map(refused.map((r) => [baseName(r.dir), r.reason]))
+  const fixed = new Map(reasons)
+  for (let changed = true; changed;) {
+    changed = false
+    const before = new Map(reasons)
+    for (const s of seeds) {
+      if (fixed.has(s.name)) continue
+      let reason: string | null = null
+      for (const n of s.needs) {
+        const needed = byName.get(n)
+        const why = needed === undefined ? refusedBy.get(n) : before.get(n)
+        reason =
+          why !== undefined
+            ? `needs "${n}", which is refused: ${why}`
+            : needed === undefined
+              ? `needs names "${n}", which is no seed under verify.seeds`
+              : needed.taken?.kind !== 'if'
+                ? `needs "${n}", which ends in ${needed.taken === null ? 'nothing' : 'taken-when:'} — a needed seed must end in taken-if:`
+                : null
+        if (reason !== null) break
+      }
+      if ((reason ?? undefined) !== reasons.get(s.name)) {
+        if (reason === null) reasons.delete(s.name)
+        else reasons.set(s.name, reason)
+        changed = true
+      }
+    }
+  }
+  const all = [
+    ...seeds.map((s) => (reasons.has(s.name) ? { dir: s.dir, reason: reasons.get(s.name)! } : s)),
+    ...refused,
+  ].sort((a, b) => (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0))
+  return {
+    seeds: all.filter((x): x is Seed => 'name' in x),
+    refused: all.filter((x): x is RefusedSeed => !('name' in x)),
+  }
+}
