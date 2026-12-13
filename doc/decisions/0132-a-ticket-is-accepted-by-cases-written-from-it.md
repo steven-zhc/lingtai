@@ -1,6 +1,6 @@
-# 0132 — A ticket is accepted by cases written from it at `design`, run in a real browser at `build`, and judged by code
+# 0132 — A ticket is accepted by cases written from it at `implement` by an agent beside the implementer, run in a real browser at `build`, and judged by code
 
-**Status** proposed · 2026-12-06 · partly built (0.17.0). The discussion is
+**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12 · partly built (0.17.0). The discussion is
 [design/zh/e2e-acceptance.md](../design/zh/e2e-acceptance.md), §十二 and §十三
 for the environment, the seeds and one ticket end to end; the measurements are
 [experiment 018](../experiments/018-would-an-acceptance-agent-have-caught-it.md)
@@ -8,9 +8,10 @@ and [experiment 022](../experiments/022-an-acceptance-script-run-by-claude-p.md)
 
 An attempt asks whether the code is broken (`build`) and whether it reads right
 (`review`). Nothing asks whether the result does what the ticket asked. This ADR
-adds that question: the ticket's **cases**, written from the ticket before the
-code exists, run against the running application before anything lands, and
-decided by code rather than by a model's opinion.
+adds that question: the ticket's **cases**, written from the ticket by an agent
+that works beside the implementer and never sees its code, run against the
+running application before anything lands, and decided by code rather than by a
+model's opinion.
 
 ## Context
 
@@ -35,10 +36,11 @@ supplies it as **seeds** (§12).
    relative with no `..` and must contain `{{issue}}`, refused at resolve
    otherwise (0105 §10); there is no `verify.cases`, and a `verify:` block that
    names one is refused by name, as `file:` at `design` is. `verify.example`, the
-   example the acceptance agent is shown, defaults to `e2e/example.md`;
+   example the cases agent is shown, defaults to `e2e/example.md`;
    `verify.seeds`, the seed directory, defaults to `e2e/seeds` (§12), both
    relative with no `..`. The folder is the one home of the path (0104 §5):
-   `design` writes there, `implement` may not change it, `build` reads it. Markdown, one `## `
+   the cases agent writes the cases there at `implement`, the implementer may not
+   change them, `build` reads them. Markdown, one `## `
    heading per use case, each line one step beginning with `given:`, `do:`,
    `check:` or `look:`. Pages only, in Playwright's bundled Chromium; a phone app
    has an interface and no implementation. The file is called the cases, never a
@@ -50,6 +52,7 @@ supplies it as **seeds** (§12).
    |---|---|---|
    | `given: <seed> —— <sentence>` | a model with one tool, a shell in that seed's directory (§12), told the seed's `SEED.md` body and the sentence | the seed does not take (§12) |
    | `do: open /path` | code: navigation, no model | the page does not load |
+   | `do: open /path at <W>×<H>` | code: sets the window to W×H, then navigates, no model; `at <W>` alone keeps the height at 720 | the page does not load |
    | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot; Playwright acts | no element matches |
    | `check: <description> <op> <expected>` | the model returns a value and the element it read it from; code checks the value is in that element's `textContent`, whitespace aside (or is the page's address), then compares with `=`, `contains`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
    | `check: style <property> of <description> = <value>` | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
@@ -58,9 +61,18 @@ supplies it as **seeds** (§12).
    A case may have several `given:` lines; they run in order, before its first
    `do:`.
 
+   Every case starts in a 1280×720 window. A size set on an `open` holds until
+   the next `open` or the end of the case; an `open` without one keeps the size
+   it finds. A size is set only on an `open`, because a resize under a loaded
+   page is a different event from a page loaded at that size. A step the table
+   does not have (a key, a hover, a scroll, a second tab, an upload, a command
+   line) is not written as a `do:` in words: the runner cannot do it, and the
+   check in §7 refuses it.
+
 3. **Three rules keep the implementer from passing its own exam.** The expected
-   values are in the cases, committed at `design`, and `implement` cannot change
-   them, nor anything under `verify.seeds` (§7). The model is never shown the
+   values are in the cases, written by an agent that is not the implementer and
+   never sees its code, and the implementer cannot change them, nor anything
+   under `verify.seeds` (§7). The model is never shown the
    expected value. A value the model reads must be found in the element it names,
    or it was not read. There is no agent mode for `do:` and `check:`: the model is
    asked one step at a time and cannot take a detour.
@@ -117,25 +129,38 @@ supplies it as **seeds** (§12).
      to a person and buys no fix round (0108 §18).
 
 7. **In the attempt.**
-   - **`design`:** the `acceptance: <runtime>` plugin (0105 §2) runs an agent
-     given the ticket's body, the example (§1) and the frontmatter of every
-     `SEED.md` under `verify.seeds`. It does not see the design, an
-     implementation or a browser. It answers with the cases, choosing a seed for
-     each `given:` and writing the sentence that says what that case needs; a
-     case that needs no prior state has no `given:`. Lingtai parses the answer
-     and commits it alone at `<ticket folder>/cases.md` as
-     `test(acceptance): the cases for #<n>`. **It runs after the agents declared
-     before it at `design`, one action at a time in declaration order:** two
-     actions appending to one attempt's stream at once lost the race on every
-     attempt (#1719, #1722), so the actions never overlap. If one fails, `design`
-     fails and is redone whole, every agent in it again (0108 §12).
-   - **No seed fits:** on a `spec` ticket `design` stops for a person, the board
-     saying which state is missing; a `brief` ticket may answer `no-cases` and
-     say why.
-   - **`implement`:** a change to the cases file, or to anything under
-     `verify.seeds`, is `AgentFailed` (0108 §21), in the first run and in every
-     fix round. The paths are the ones the attempt's own recipe named, so a recipe
-     edited mid-attempt does not move them.
+   - **`implement`: two agents start together.** The `acceptance: <runtime>`
+     plugin (0105 §2) is declared at `implement:` beside the implementer's
+     `agent:`; at `design` it is refused by name, the refusal saying it moved.
+     - **The implementer** writes the code as before. It is not shown the cases,
+       which do not exist yet in its first run, so it builds to the ticket rather
+       than to the cases. A change to the cases file, or to anything under
+       `verify.seeds`, is `AgentFailed` (0108 §21), in the first run and in every
+       fix round. The paths are the ones the attempt's own recipe named, so a
+       recipe edited mid-attempt does not move them.
+     - **The cases agent** is given the ticket's body, the design note
+       (`<ticket folder>/design.md`, when `design` wrote one), the example (§1)
+       and the frontmatter of every `SEED.md` under `verify.seeds`. It does not
+       see the implementation or a browser, and it does not touch the worktree:
+       it answers with the cases as text, choosing a seed for each `given:` and
+       writing the sentence that says what that case needs; a case that needs no
+       prior state has no `given:`.
+     - Both runs belong to the attempt's one stream, and the conductor appends
+       their events one at a time: two actions appending to one stream at once
+       lost the race on every attempt at `design` (#1722), and running side by
+       side must not bring that back.
+   - **The cases are checked before they are committed.** Lingtai parses the
+     answer, then gives it to a small model (`verify.checkModel`, Haiku by
+     default) with §2's table: every step must be one the runner can do, and
+     nothing the table lacks (§2) may be written into a `do:` in words. A refusal
+     goes back to the cases agent with the steps named, once; a second refusal is
+     an environment failure (§6), a person's, and buys no fix round, since a case
+     the runner cannot do says nothing about the code. Once both agents have
+     finished and the check has passed, Lingtai commits the cases alone at
+     `<ticket folder>/cases.md` as `test(acceptance): the cases for #<n>`.
+   - **No seed fits:** on a `spec` ticket the attempt stops at `implement` for a
+     person, the board saying which state is missing; a `brief` ticket may
+     answer `no-cases` and say why.
    - **`review`:** the cases file is left out of the reviewed diff, in the first
      review, the re-review delta and the since-merge diff, and the prompt says it
      exists and is not the reviewer's. The review does not read the cases: a
@@ -149,16 +174,29 @@ supplies it as **seeds** (§12).
      reason, or for a seed that did not take, the seed's log and the rule that
      the seed cannot change. It is not run on the base (0108 §13): cases written
      for a ticket are red there by design.
-   - **Cases that are wrong:** a fixer may declare `Disputed`, naming the step.
-     Until sending it back to the acceptance agent is built, that reaches a
-     person.
+   - **Red: both agents run again, each on its own files.** Every fix round
+     after a red `verify:` runs the fixer and the cases agent together.
+     - The fixer is given what it is given today and changes the code. A step
+       it believes is wrong it answers with `Disputed`, naming the line; that is
+       no longer a person's at once but is handed to the cases agent.
+     - The cases agent is given the failing step, its screenshot and the
+       model's reason, the fixer's `Disputed` if there is one, and the ticket's
+       body. It answers one of two things: *the cases stand*, or *line N
+       changes, because the ticket says …*, quoting the ticket. A change without
+       a quotation is refused. A changed file is checked as above and committed
+       alone as `test(acceptance): the cases for #<n>, round <k>`, and the PR's
+       body lists every round's changed lines and the quotation behind each,
+       because a cases agent that has seen a screenshot of the implementation
+       can be drawn to describe it.
+     - A round in which neither agent changed anything reaches a person. The
+       round counts as one fix round, as today.
 
 8. **A ticket is `lingtai:spec` or `lingtai:brief`.** At `admit`, Lingtai adds one
    of the two labels by a fixed rule: kind `bug`, or no `## Use cases` section, is
    `brief`; anything else is `spec`. A person's label wins and is read again at
    every `admit`; Lingtai adds a label and never removes one.
    - **`spec`:** red after the fix rounds is a person's.
-   - **`brief`:** the acceptance agent may write no cases and say why. Red after
+   - **`brief`:** the cases agent may write no cases and say why. Red after
      the fix rounds lands anyway, and the PR's body says *acceptance not passed*,
      with the use cases and their screenshots.
 
@@ -249,8 +287,10 @@ supplies it as **seeds** (§12).
 
 ## Consequences
 
-- A ticket with cases costs one more agent run at `design`, run beside the
-  design rather than after it, and at `build` about $0.02 and 30–60 s, plus one
+- A ticket with cases costs one more agent run at `implement`, beside the
+  implementer and so adding no wall time, one small model run to check the
+  cases, the cases agent again in every fix round after a red `verify:`, and at
+  `build` about $0.02 and 30–60 s, plus one
   small model run per `given:` line, plus the application's start: about 60 s for
   the board in a fresh worktree, and that again between cases when an
   environment has no `reset`.
@@ -263,7 +303,8 @@ supplies it as **seeds** (§12).
 ## Not built yet
 
 A cache of located elements; the export (§11); `runs-on: docker`, reading the
-project's compose file; `look:` as a gate; sending disputed cases back to the
-acceptance agent; refusing to claim a `spec` ticket that has no use cases (it
-needs 0.18's drafting page); the acceptance agent writing a missing seed itself;
+project's compose file; `look:` as a gate; steps for a key, a hover, a scroll,
+a second tab and an upload, each added once a ticket shows it is needed and the
+runner can do it without a model choosing the action; refusing to claim a `spec` ticket that has no use cases (it
+needs 0.18's drafting page); the cases agent writing a missing seed itself;
 snapshot seeds; replaying `seeds.log` without a model; steps for a CLI; phones.

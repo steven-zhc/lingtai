@@ -1,6 +1,8 @@
-// The named seeds: each states a history by calling the functions the conductor calls, never by appending
-// events. A record function that refuses answers `false` and writes nothing, so every call here turns a
-// refusal into a failure that names the seed, the call and the PR.
+// The named seeds: each states a history by calling the functions the conductor calls where one records
+// that state, and by appending the events a real history holds where none does (0129 §3) — an attempt's
+// steps are appended only inside `runPass`. A seed never writes a projection's table or a snapshot. A
+// record function that refuses answers `false` and writes nothing, so every call here turns a refusal
+// into a failure that names the seed, the call and the PR.
 import { landTicketEffect } from '@lingtai/conductor/ticket'
 import { ticketStream } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
