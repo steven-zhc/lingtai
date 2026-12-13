@@ -8,13 +8,12 @@
 | **Refuses** | A name the recipe does not declare, any step but `build`, and `sandbox.required: true`. |
 | **Watch out** | A broken environment is **not** a red: it goes to a person and buys no round. A pause or the day's ceiling met mid-run is neither: the ticket is requeued. Cases that are red on the base are normal, so they are never a `run:`. |
 
-Reads the cases the acceptance agent wrote at `implement`, beside the implementer and checked by a small model, starts the environment, has a model do each
-use case's steps in a browser, and reads the verdict back from the results the run left.
-Green passes. Red is a refusal like a failing `pnpm test`: it buys a fix round, and the
-fixer's brief quotes each failed step with the cases' line, the model's reason and the
-screenshot's path. The cases are the ticket's and are not the fixer's to change; a step the
-fixer believes is wrong is answered with `Disputed`, naming its line; that goes to the cases agent, which either keeps the
-case or changes the line quoting the ticket, and both agents run again on a red (0132 §7).
+Reads the cases the acceptance agent wrote at `implement`, beside the implementer and checked by a small model,
+starts the environment, has a model do each use case's steps in a browser, and reads the verdict back. Green passes. Red is a refusal like a failing `pnpm test`: it buys a fix round, and the
+fixer's brief quotes each failed step with the cases' line, the model's reason and the screenshot's path. The cases
+are the ticket's and are not the fixer's to change; a step the fixer believes is wrong is answered with `Disputed`,
+naming its line, which goes to the cases agent (it keeps the case or changes the line quoting the ticket); both
+agents run again on a red (0132 §7).
 
 ## What it does
 
@@ -44,8 +43,8 @@ committed before the attempt are not, and a first-time flake there passes. A dif
 
 The conductor's host supplies the machine (`RunOnceOptions.verify`, `apps/cli/src/verify-machine.ts`) and the
 action's reads (the cases, the ticket's `lingtai:brief` label, the diff and the backlog); a host that supplies none
-refuses a declared `verify:` by name. **It never throws and never says `did-not-finish`.** A failure that is not a judged red — the environment would not
-start, a restart failed, Chromium is missing, the cases could not be read, a model did not
+refuses a declared `verify:` by name. **It never throws and never says `did-not-finish`.** A failure that is not a
+judged red — the environment would not start, a restart failed, Chromium is missing, the cases could not be read, a model did not
 answer — is an *environment failure*: `EnvironmentFailed`, the pass waits for a person, and no round is bought. An
 abort ends the action without a verdict, and the pass redoes it.
 
