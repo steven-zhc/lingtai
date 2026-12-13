@@ -336,7 +336,8 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
   TicketLinked: (d) => `${need(d, 'relation')} ${need(d, 'otherRef')}`,
   TicketLanded: (d) => `merged as ${sha(d, 'mergeCommit')}`,
   TicketSatisfied: (d) => `already satisfied on ${sha(d, 'baseSha')}`,
-  FindingsVoided: (d) => `${Array.isArray(d['findings']) ? d['findings'].length : 0} finding(s) ruled not to stand, filed to the backlog`,
+  FindingsVoided: (d) =>
+    `${Array.isArray(d['findings']) ? d['findings'].length : 0} finding(s) ruled not to stand, filed to the backlog`,
   // `requiredTier` is on events written before #1158 and absent on every later one.
   DispatchRefused: (d) =>
     d['requiredTier'] === undefined

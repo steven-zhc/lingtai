@@ -218,7 +218,10 @@ const SAMPLES = {
       action: 'review',
       onSha: null,
       findings: [
-        { finding: { file: 'a.ts', line: 1, claim: 'c', failureScenario: 's', severity: 'major' }, why: 'out of scope' },
+        {
+          finding: { file: 'a.ts', line: 1, claim: 'c', failureScenario: 's', severity: 'major' },
+          why: 'out of scope',
+        },
       ],
     },
   ],

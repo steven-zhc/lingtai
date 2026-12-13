@@ -26,7 +26,7 @@ import { useState, useTransition } from 'react'
 
 import type { ActionResult } from '@/lib/diff'
 import { ticketPath } from '@/lib/paths'
-import { clippedApproveCopy, RESOLUTION_COPY } from '@/lib/resolution-copy'
+import { clippedApproveCopy, RESOLUTION_COPY, VOID_APPROVE_COPY } from '@/lib/resolution-copy'
 
 import {
   answerCard,
@@ -88,6 +88,7 @@ export function Decide({
   refusing,
   recommended,
   clippedLimit,
+  voidsFindings,
 }: {
   project: string
   issue: number
@@ -126,6 +127,8 @@ export function Decide({
    * characters rather than merging, so the button says that.
    */
   clippedLimit?: number
+  /** Set on a fixer's dispute (#1763): Approve there rules the findings it named void, so the button says that. */
+  voidsFindings?: boolean
 }) {
   const [pending, setPending] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
@@ -162,8 +165,8 @@ export function Decide({
   if (done) return <p className="decided">{done}</p>
 
   const clipped = clippedLimit !== undefined
-  const idle = clipped ? clippedApproveCopy(clippedLimit).title : 'Approve'
-  const busy = clipped ? 'reviewing…' : 'merging…'
+  const idle = clipped ? clippedApproveCopy(clippedLimit).title : voidsFindings ? VOID_APPROVE_COPY.title : 'Approve'
+  const busy = clipped ? 'reviewing…' : voidsFindings ? 'voiding…' : 'merging…'
 
   if (asking) {
     return (

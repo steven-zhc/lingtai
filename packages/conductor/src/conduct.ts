@@ -1604,7 +1604,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             conflictResolved: conflictResolvedOf(releasedEvents),
             reviewedHead: reviewedHeadOf(releasedEvents)?.head ?? null,
             reviewedHeadRefused: reviewedHeadOf(releasedEvents)?.refused === true,
-            reviewedHeadFindings: voidedLeaves(reviewedHeadOf(releasedEvents)?.findings ?? [], voidedOn(reduced, releasedFrom.runId)),
+            reviewedHeadFindings: voidedLeaves(
+              reviewedHeadOf(releasedEvents)?.findings ?? [],
+              voidedOn(reduced, releasedFrom.runId),
+            ),
             alreadyDone: alreadyDoneOf(releasedEvents),
             approval: approvalOf(
               waitsFromState(reduced),
@@ -1682,7 +1685,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictResolved: conflictResolvedOf(releasedEvents),
           reviewedHead: reviewedHeadOf(releasedEvents)?.head ?? null,
           reviewedHeadRefused: reviewedHeadOf(releasedEvents)?.refused === true,
-          reviewedHeadFindings: voidedLeaves(reviewedHeadOf(releasedEvents)?.findings ?? [], voidedOn(reduced, releasedFrom.runId)),
+          reviewedHeadFindings: voidedLeaves(
+            reviewedHeadOf(releasedEvents)?.findings ?? [],
+            voidedOn(reduced, releasedFrom.runId),
+          ),
           alreadyDone: alreadyDoneOf(releasedEvents),
           approval: approvalOf(
             waitsFromState(reduced),
@@ -1780,7 +1786,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictResolved: conflictResolvedOf(runEvents),
           reviewedHead: reviewedHeadOf(runEvents)?.head ?? null,
           reviewedHeadRefused: reviewedHeadOf(runEvents)?.refused === true,
-          reviewedHeadFindings: voidedLeaves(reviewedHeadOf(runEvents)?.findings ?? [], voidedOn(reduced, options.continuing.runId)),
+          reviewedHeadFindings: voidedLeaves(
+            reviewedHeadOf(runEvents)?.findings ?? [],
+            voidedOn(reduced, options.continuing.runId),
+          ),
           alreadyDone: alreadyDoneOf(runEvents),
           approval: approvalOf(
             waitsFromState(reduced),
@@ -1828,7 +1837,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         (reduced.waits.find((w) => w.waitId === approvedWaitId)?.resolution?.spent?.bound === 'conflictResolutions' ||
           (reason._tag === 'ProposedEscalated' && reason.proposal._tag === 'MergeConflict'))
       const lapRound = continuationRound(runState, granted && !conflictByTriage)
-      const criterion = granted ? grantCriterion(reason, standingRefusal(runState), voidedOn(reduced, options.continuing.runId)) : null
+      const criterion = granted
+        ? grantCriterion(reason, standingRefusal(runState), voidedOn(reduced, options.continuing.runId))
+        : null
       const next = granted ? { step: 'implement' as const } : continuationOf(reason, stepOutcomesOf(runEvents))
       if (next === null) return null
       return {
@@ -1953,7 +1964,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         conflictResolved: conflictResolvedOf(runEvents),
         reviewedHead: reviewedHeadOf(runEvents)?.head ?? null,
         reviewedHeadRefused: reviewedHeadOf(runEvents)?.refused === true,
-        reviewedHeadFindings: voidedLeaves(reviewedHeadOf(runEvents)?.findings ?? [], voidedOn(reduced, options.continuing.runId)),
+        reviewedHeadFindings: voidedLeaves(
+          reviewedHeadOf(runEvents)?.findings ?? [],
+          voidedOn(reduced, options.continuing.runId),
+        ),
         alreadyDone: alreadyDoneOf(runEvents),
       }
     })

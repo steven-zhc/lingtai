@@ -118,9 +118,9 @@ describe('Approve on a fixer’s dispute (#1763)', () => {
     expect(voidedOn(state, run.runId)).toEqual([{ finding: seed, why: 'out of scope' }])
     // Nothing of the standing refusal is left to brief a fixer with, or to seed the next review.
     const refusal = standingRefusal(reduceAttempt(await store.read(run.runId)))!
-    expect(grantCriterion(waitsOf(await store.read(ticketId)).at(-1)!.reason, refusal, voidedOn(state, run.runId))).toMatchObject(
-      { findings: [] },
-    )
+    expect(
+      grantCriterion(waitsOf(await store.read(ticketId)).at(-1)!.reason, refusal, voidedOn(state, run.runId)),
+    ).toMatchObject({ findings: [] })
   })
 
   it('a second press is a repeat: it files nothing twice', async () => {
@@ -154,7 +154,11 @@ describe('Approve on a fixer’s dispute (#1763)', () => {
     // The brief is the undisputed rest, and says nothing of a decline over what was voided.
     const state = reduceTicket(await store.read(ticketId))
     const refusal = standingRefusal(reduceAttempt(await store.read(run.runId)))!
-    const criterion = grantCriterion(waitsOf(await store.read(ticketId)).at(-1)!.reason, refusal, voidedOn(state, run.runId))
+    const criterion = grantCriterion(
+      waitsOf(await store.read(ticketId)).at(-1)!.reason,
+      refusal,
+      voidedOn(state, run.runId),
+    )
     expect(criterion?.findings).toEqual([other])
     expect(criterion?.declined).toBeUndefined()
     // A second press is still a repeat.

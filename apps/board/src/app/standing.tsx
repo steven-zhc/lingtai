@@ -5,6 +5,7 @@ import { MERGE_HUNKS_ONE_BY_ONE, STEPS, type CauseHunk } from '@lingtai/domain'
 import {
   adviceResolution,
   allowedResolutions,
+  fixerDisputeOf,
   recommendedResolution,
   triageCauseOf,
   type Resolution,
@@ -1956,6 +1957,9 @@ export function Standing({
                                         standing.reason.proposal._tag === 'DiffTooLarge'
                                           ? standing.reason.proposal.limit
                                           : undefined
+                                      }
+                                      voidsFindings={
+                                        standing.reason != null && fixerDisputeOf(standing.reason) !== null
                                       }
                                     />
                                   ) : null}

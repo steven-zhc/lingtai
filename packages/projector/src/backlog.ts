@@ -251,7 +251,13 @@ export const backlogProjection: Projection = {
             const task = parseTicketStream(event.streamId)
             if (task === null) break
             for (const { finding: f } of d.findings) {
-              const key = findingKey({ issue: task.issue, step: d.step, action: d.action, file: f.file, claim: f.claim })
+              const key = findingKey({
+                issue: task.issue,
+                step: d.step,
+                action: d.action,
+                file: f.file,
+                claim: f.claim,
+              })
               yield* ctx.query(
                 `insert into finding_backlog
                    (project, key, issue, task_id, pr_stream, pr_n, run_id, step, action, on_sha, file, line,
