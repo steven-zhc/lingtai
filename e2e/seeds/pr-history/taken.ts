@@ -1,4 +1,5 @@
 #!/usr/bin/env node
-import { taken } from '../lib/taken.ts'
+import { prTakenArgs } from '../lib/args.ts'
+import { prHistoryTaken, takenBy } from '../lib/taken.ts'
 
-await taken('pr-history')
+await takenBy(prTakenArgs(process.argv.slice(2)), 'node taken.ts --project <name> [--merged "<n> ..."] [--closed "<n> ..."]', prHistoryTaken)
