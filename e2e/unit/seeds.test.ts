@@ -5,16 +5,23 @@ import { parseSeedMd } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { argsOf, projectArgs } from '../seeds/lib/args.ts'
-import { projectNamed } from '../seeds/lib/main.ts'
-import { homeOf, prHistory, project } from '../seeds/lib/seeds.ts'
+import { ticketStream } from '@lingtai/domain'
 
+import { argsOf, attemptArgs, prTakenArgs, projectArgs, ticketArgs } from '../seeds/lib/args.ts'
+import { projectNamed } from '../seeds/lib/main.ts'
+import { NeedsFirst, attempt, homeOf, prHistory, project, ticket } from '../seeds/lib/seeds.ts'
+import { attemptTaken, prHistoryTaken, projectTaken, ticketTaken } from '../seeds/lib/taken.ts'
+
+type Store = ReturnType<typeof createMemoryEventStore>
 const recipes: string[] = []
-const run = (name: string, args: unknown) => {
+const envOf = (store: Store) => ({ store, recipe: (p: string) => Effect.sync(() => void recipes.push(p)) })
+const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
+const taken = (store: Store) => ({ store, hasRecipe: () => true })
+/** `prHistory` makes no project of its own: the project seed runs first, as the chain does. */
+const run = (_name: string, args: { project: string } & Record<string, unknown>) => {
   const store = createMemoryEventStore()
-  const env = { store, recipe: (p: string) => Effect.sync(() => void recipes.push(p)) }
-  const seed = name === 'project' ? project : prHistory
-  return { store, done: Effect.runPromise(seed(args as never, env)) }
+  const env = envOf(store)
+  return { store, done: go(project({ project: args.project }, env).pipe(Effect.andThen(prHistory(args as never, env)))) }
 }
 
 describe('prHistory', () => {
@@ -49,6 +56,135 @@ describe('prHistory', () => {
   it('fails by name when a record function refuses', async () => {
     const { done } = run('prHistory', { project: 'twice', merged: [1, 1] })
     await expect(done).rejects.toThrow(/prHistory/)
+  })
+})
+
+describe('ticket and attempt', () => {
+  const chain = async () => {
+    const store = createMemoryEventStore()
+    const env = envOf(store)
+    await go(project({ project: 'demo' }, env))
+    return { store, env }
+  }
+  const ended = async (store: Store, n: string) => {
+    const claim = (await store.read(ticketStream('demo', n))).find((e) => e.type === 'TicketClaimed')!
+    const rows = await store.read((claim.data as { runId: string }).runId)
+    return { rows, ended: rows.filter((e) => e.type === 'StepEnded').map((e) => (e.data as any).outcome) }
+  }
+
+  it('reads a ticket 201 through review back as five accepted steps and an open proposed', async () => {
+    const { store, env } = await chain()
+    await go(ticket({ project: 'demo', number: '201', title: 'Waiting' }, env))
+    await go(attempt({ project: 'demo', ticket: '201', until: 'review', home: '/h' }, env))
+    const { rows, ended: steps } = await ended(store, '201')
+    expect(steps.map((o) => o.step)).toEqual(['admit', 'prepared', 'implement', 'build', 'review'])
+    expect(steps.every((o) => o.actions.every((a: any) => a.result.assessment?.verdict !== 'refused'))).toBe(true)
+    const last = rows[rows.length - 1]!
+    expect([last.type, (last.data as any).step]).toEqual(['StepStarted', 'proposed'])
+    expect(steps[0].actions[0].evidence.length).toBeGreaterThan(100)
+    // The claim is the ticket seed's alone: the attempt wrote none.
+    expect((await store.read(ticketStream('demo', '201'))).filter((e) => e.type === 'TicketClaimed')).toHaveLength(1)
+  })
+
+  it('reads a ticket 202 red at build back with its evidence exactly as given and its worktree', async () => {
+    const { store, env } = await chain()
+    await go(ticket({ project: 'demo', number: '202', title: '', kind: '' }, env))
+    await go(attempt({ project: 'demo', ticket: '202', red: 'build', evidence: 'x y\nz', worktree: '/w/p', home: '/h' }, env))
+    const { rows, ended: steps } = await ended(store, '202')
+    expect(steps.map((o) => o.step)).toEqual(['admit', 'prepared', 'implement', 'build'])
+    expect(steps[3].actions[0].evidence).toBe('x y\nz')
+    expect(steps[3].actions[0].result.assessment.verdict).toBe('refused')
+    expect(steps[0].actions[0].evidence).toBe('/w/p')
+    expect(rows[rows.length - 1]!.type).toBe('StepEnded')
+    const claim = (await store.read(ticketStream('demo', '202'))).find((e) => e.type === 'TicketClaimed')!
+    expect(claim.data).toMatchObject({ title: null, kind: 'feature', runId: expect.stringMatching(/^pass-/) })
+  })
+
+  it('leaves the step after an until step begun', async () => {
+    const { store, env } = await chain()
+    await go(ticket({ project: 'demo', number: '203' }, env))
+    await go(attempt({ project: 'demo', ticket: '203', until: 'admit', home: '/h' }, env))
+    const { rows } = await ended(store, '203')
+    expect(rows.map((e) => e.type)).toEqual(['RunStarted', 'StepStarted', 'StepEnded', 'StepStarted'])
+    expect((rows[3]!.data as any).step).toBe('prepared')
+  })
+
+  it('refuses with the seed to run first when the parent is absent', async () => {
+    const store = createMemoryEventStore()
+    const env = envOf(store)
+    const t = await go(Effect.flip(ticket({ project: 'demo', number: '1' }, env)))
+    expect(t).toBeInstanceOf(NeedsFirst)
+    expect(t.message).toMatch(/run the project seed first/)
+    const p = await go(Effect.flip(prHistory({ project: 'demo', merged: [1] }, env)))
+    expect(p).toBeInstanceOf(NeedsFirst)
+    await go(project({ project: 'demo' }, env))
+    const a = await go(Effect.flip(attempt({ project: 'demo', ticket: '1', until: 'review', home: '/h' }, env)))
+    expect(a).toBeInstanceOf(NeedsFirst)
+    expect(a.message).toMatch(/run the ticket seed first/)
+  })
+
+  it('answers each taken check as not taken on an empty store, and taken after its seed', async () => {
+    const empty = taken(createMemoryEventStore())
+    const no = (e: Effect.Effect<unknown, Error>) => go(Effect.flip(e))
+    expect((await no(projectTaken({ project: 'demo' }, empty))).message).toBe('project demo is not registered')
+    await no(ticketTaken({ project: 'demo', number: '201' }, empty))
+    await no(attemptTaken({ project: 'demo', ticket: '201', until: 'review' }, empty))
+    await no(prHistoryTaken({ project: 'demo', merged: [], closed: [] }, empty))
+
+    const { store, env } = await chain()
+    const t = taken(store)
+    await go(projectTaken({ project: 'demo' }, t))
+    // Registered but nothing else yet: still not taken, and without a crash.
+    await no(ticketTaken({ project: 'demo', number: '201' }, t))
+    await no(prHistoryTaken({ project: 'demo', merged: [], closed: [] }, t))
+    await go(ticket({ project: 'demo', number: '201', title: 'T' }, env))
+    await go(ticketTaken({ project: 'demo', number: '201', title: 'T' }, t))
+    await no(ticketTaken({ project: 'demo', number: '201', title: 'Other' }, t))
+    await no(attemptTaken({ project: 'demo', ticket: '201', until: 'review' }, t))
+    await go(attempt({ project: 'demo', ticket: '201', until: 'review', home: '/h' }, env))
+    await go(attemptTaken({ project: 'demo', ticket: '201', until: 'review' }, t))
+    await no(attemptTaken({ project: 'demo', ticket: '201', until: 'build' }, t))
+    await no(attemptTaken({ project: 'demo', ticket: '201', red: 'build' }, t))
+    await go(ticket({ project: 'demo', number: '202' }, env))
+    await go(attempt({ project: 'demo', ticket: '202', red: 'review', evidence: 'bad', home: '/h' }, env))
+    await go(attemptTaken({ project: 'demo', ticket: '202', red: 'review', evidence: 'bad' }, t))
+    await no(attemptTaken({ project: 'demo', ticket: '202', red: 'review', evidence: 'other' }, t))
+    await no(attemptTaken({ project: 'demo', ticket: '202', red: 'build' }, t))
+    await go(prHistory({ project: 'demo', merged: [1], closed: [2] }, env))
+    await go(prHistoryTaken({ project: 'demo', merged: [1], closed: [2] }, t))
+    await go(prHistoryTaken({ project: 'demo', merged: [], closed: [] }, t))
+    await no(prHistoryTaken({ project: 'demo', merged: [2], closed: [] }, t))
+  })
+})
+
+describe('the seed flags', () => {
+  it('treats an empty value as absent and requires exactly one of until and red', () => {
+    expect(attemptArgs(['--project', 'demo', '--ticket', '201', '--until', 'review', '--red', '', '--evidence', '', '--worktree', ''])).toEqual({
+      project: 'demo',
+      ticket: '201',
+      until: 'review',
+    })
+    expect(attemptArgs(['--project', 'demo', '--ticket', '2', '--until', '', '--red', 'build', '--evidence', 'e'])).toEqual({
+      project: 'demo',
+      ticket: '2',
+      red: 'build',
+      evidence: 'e',
+    })
+    expect(attemptArgs(['--project', 'demo', '--ticket', '2', '--until', 'build', '--red', 'build'])).toHaveProperty('refused')
+    expect(attemptArgs(['--project', 'demo', '--ticket', '2', '--until', '', '--red', ''])).toHaveProperty('refused')
+    expect(attemptArgs(['--project', 'demo', '--ticket', '2', '--red', 'implement'])).toHaveProperty('refused')
+    expect(attemptArgs(['--project', 'demo', '--ticket', '2', '--until', 'proposed'])).toHaveProperty('refused')
+  })
+
+  it('reads the ticket and pr-history flags, a list in one value split on spaces and commas', () => {
+    expect(ticketArgs(['--project', 'demo', '--number', '201', '--title', ''])).toEqual({ project: 'demo', number: '201' })
+    expect(ticketArgs(['--project', 'demo'])).toHaveProperty('refused')
+    expect(prTakenArgs(['--project', 'demo', '--merged', '1 3,5', '--closed', ''])).toEqual({
+      project: 'demo',
+      merged: [1, 3, 5],
+      closed: [],
+    })
+    expect(prTakenArgs(['--project', 'demo', '--merged', 'x'])).toHaveProperty('refused')
   })
 })
 

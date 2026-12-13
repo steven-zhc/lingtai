@@ -4,7 +4,7 @@
 // record function that refuses answers `false` and writes nothing, so every call here turns a refusal
 // into a failure that names the seed, the call and the PR.
 import { landTicketEffect } from '@lingtai/conductor/ticket'
-import { ticketStream } from '@lingtai/domain'
+import { attemptStream, parsePayload, ticketStream } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store'
 import {
   readDraft,
@@ -12,10 +12,14 @@ import {
   recordPrDraftOpened,
   recordPrInProgress,
   recordPrMerged,
+  readProjectEffect,
   registerProject,
   requestPrSubmit,
 } from '@lingtai/project'
+import { randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
+
+import { DEFAULT_RED_EVIDENCE, attemptEvents, longWorktree, type Step } from './attempt.ts'
 
 /** What a seed is given: the store, and the one write that is not an event. */
 export interface SeedEnv {
@@ -34,6 +38,39 @@ env: { plantAt: .env.local }
 runtime: { agent: claude-code }
 `
 
+/** A seed's parent data is absent: the command exits 2 and the message names the seed to run first. */
+export class NeedsFirst extends Error {
+  override readonly name = 'NeedsFirst'
+}
+
+export const toError = (e: unknown) => (e instanceof Error ? e : new Error(String(e)))
+
+/** The project must be registered, or the seed to run first is `project`. */
+const needsProject = (project: string, store: EventStore) =>
+  Effect.gen(function* () {
+    if ((yield* readProjectEffect(project, store)) === null) {
+      return yield* Effect.fail(new NeedsFirst(`project ${project} is not registered; run the project seed first`))
+    }
+  })
+
+export type Claim = { runId: string; title: string | null; kind: string | null }
+
+/** The `TicketClaimed` on a ticket's stream, or null when the stream has none. */
+export const readClaim = (project: string, number: string, store: EventStore) =>
+  Effect.tryPromise({ try: () => store.read(ticketStream(project, number)), catch: toError }).pipe(
+    Effect.map((rows) => (rows.find((e) => e.type === 'TicketClaimed')?.data as Claim | undefined) ?? null),
+  )
+
+/** The ticket's claim, or the seed to run first is `ticket`. */
+const claimOf = (project: string, number: string, store: EventStore) =>
+  Effect.gen(function* () {
+    const claim = yield* readClaim(project, number, store)
+    if (claim === null) {
+      return yield* Effect.fail(new NeedsFirst(`ticket ${project}#${number} has no TicketClaimed; run the ticket seed first`))
+    }
+    return claim
+  })
+
 const sha = (n: number, salt: string) => (salt + String(n)).padEnd(40, '0').slice(0, 40)
 
 const refused = (seed: string, call: string, project: string, n: number) =>
@@ -51,6 +88,53 @@ export const project = (args: { project: string }, env: SeedEnv): Effect.Effect<
     yield* env.recipe(args.project)
   })
 
+/** A ticket on the board: its stream's `TicketClaimed`, whose `runId` names the `pass-` stream an attempt goes on. */
+export const ticket = (
+  args: { project: string; number: string; title?: string; kind?: string },
+  env: SeedEnv,
+): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    yield* needsProject(args.project, env.store)
+    const event = {
+      type: 'TicketClaimed' as const,
+      actor: 'conductor',
+      data: parsePayload('TicketClaimed', {
+        runId: attemptStream(randomUUID()),
+        worker: 'conductor:seed',
+        title: args.title ? args.title : null,
+        kind: args.kind ? args.kind : 'feature',
+      }),
+    }
+    yield* Effect.tryPromise({ try: () => env.store.append(ticketStream(args.project, args.number), 0, [event]), catch: toError })
+  })
+
+/** An attempt on a ticket the `ticket` seed made: the steps it ran, in the `pass-` stream the claim names. */
+export const attempt = (
+  args: {
+    project: string
+    ticket: string
+    until?: Step
+    red?: Step
+    evidence?: string
+    worktree?: string
+    home: string
+  },
+  env: SeedEnv,
+): Effect.Effect<void, Error> =>
+  Effect.gen(function* () {
+    const claim = yield* claimOf(args.project, args.ticket, env.store)
+    const events = attemptEvents(claim.runId, {
+      project: args.project,
+      ticket: args.ticket,
+      worktree: args.worktree ? args.worktree : longWorktree(args.home, args.project, args.ticket),
+      evidence: args.evidence ? args.evidence : DEFAULT_RED_EVIDENCE,
+      until: args.until ?? null,
+      red: args.red ?? null,
+    })
+    // One append: a process that dies partway leaves the whole attempt or none of it.
+    yield* Effect.tryPromise({ try: () => env.store.append(claim.runId, 0, events), catch: toError })
+  })
+
 /** PRs that ended: each `merged` or `closed`, in the order of their numbers. */
 export const prHistory = (
   args: { project: string; merged?: number[]; closed?: number[] },
@@ -59,7 +143,7 @@ export const prHistory = (
   Effect.gen(function* () {
     const p = args.project
     const { store } = env
-    yield* project({ project: p }, env)
+    yield* needsProject(p, store)
     const all = [
       ...(args.merged ?? []).map((n) => [n, 'merged'] as const),
       ...(args.closed ?? []).map((n) => [n, 'closed'] as const),
