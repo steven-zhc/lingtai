@@ -294,8 +294,10 @@ export function approveHoldingEffect(options: ApproveOptions, ticketId: string):
       return { ok: false, ticketId, reason: resolved.reason, detail: resolved.detail }
     }
 
-    log(`approved ${onSha.slice(0, 7)} by ${options.by} — continues at ${continuation.step}`)
-    return { ok: true, ticketId, runId, continuesAt: continuation.step, unscheduled: resolved.unscheduled }
+    // What was written decides where it continues: a void with a blocker left is a `FixRefusal`, which is a round (#1763).
+    const continuesAt = resolved.wrote === 'FixRefusal' ? ('implement' as const) : continuation.step
+    log(`approved ${onSha.slice(0, 7)} by ${options.by} — continues at ${continuesAt}`)
+    return { ok: true, ticketId, runId, continuesAt, unscheduled: resolved.unscheduled }
   })
 }
 

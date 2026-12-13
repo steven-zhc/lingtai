@@ -169,6 +169,8 @@ export type ResolveWaitResult =
        * comment for what makes this never a reason to answer `ok: false`.
        */
       unscheduled?: string
+      /** The resolution that was written, which is not always the one asked: a void with a blocker left writes `FixRefusal` for `Approve` (#1763). */
+      wrote?: Resolution['_tag']
     }
   | {
       ok: false
@@ -307,7 +309,9 @@ export function resolveWaitHoldingEffect(
       }
     }
 
-    return unscheduled === undefined ? { ok: true, ticketId } : { ok: true, ticketId, unscheduled }
+    return unscheduled === undefined
+      ? { ok: true, ticketId, wrote: resolution._tag }
+      : { ok: true, ticketId, unscheduled, wrote: resolution._tag }
   })
 }
 
