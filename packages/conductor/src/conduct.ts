@@ -65,6 +65,7 @@ import {
   reviewDiffOf,
   diffPathspec,
   declinedReasonIn,
+  proposedHeadsIn,
 } from '@lingtai/domain'
 import {
   UNREACHABLE_WAITS,
