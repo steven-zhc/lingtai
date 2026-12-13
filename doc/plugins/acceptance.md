@@ -23,9 +23,8 @@ one of the project's seeds by name and says in a sentence what state this case n
 ## What it does
 
 - **Cases that do not parse** are sent back once, with the parser's refusals quoted, in a session of its own.
-  Unparsable twice, the step does not finish and no round is bought. A `given:` that names
-  a seed the project does not have is one of the refusals, and the reply lists the seeds there are
-  (`acceptance-action.ts:226-250`).
+  Unparsable twice, the step does not finish and no round is bought. A `given:` naming a seed the project
+  does not have is one of the refusals, and the reply lists the seeds there are (`acceptance-action.ts:226-250`).
 - **A question** instead of cases ends the step `asked`, as a drafter's does.
 - **Cases already at the path** are read from git: the last commit that touched it. If its subject is
   `test(acceptance): the cases for #<n>` it is this action's own from an earlier run, and is written again from the
@@ -39,24 +38,21 @@ one of the project's seeds by name and says in a sentence what state this case n
 - **It runs beside the implementer at `implement`.** The two start together, and the cases agent never sees the code
   (`recipe.ts:1585`, `:1823-1829`, 0132 §7). Lingtai commits the cases alone, after the implementer's last commit and
   only once the check has passed. **Spend** is one `RunSpent` for the step, summing every run.
-- **A step the runner can do** is written as 0132 §2's table says, including `do: open /path at <W>×<H>`, which sets the
-  window to W×H and then navigates (`at <W>` alone keeps the height at 720). Every case starts in a 1280×720 window
-  (`packages/verify/src/window.ts:1`).
+- **`do: open /path at <W>×<H>`** sets the window and then navigates (`at <W>` alone keeps height 720); every case
+  starts at 1280×720 (`packages/verify/src/window.ts:1`).
 - **On a red `verify:` both agents run again, each on its own files.** The fixer changes the code, and a step it believes
   is wrong it answers with `Disputed`, which goes to the cases agent rather than to a person. The cases agent answers
   *the cases stand*, or *line N changes, because the ticket says …* with the quotation; a change without one is refused.
-  A changed file is checked as above and committed alone as `test(acceptance): the cases for #<n>, round <k>`. A round
-  in which neither changed anything reaches a person (0132 §7).
+  A changed file is checked as above and committed alone as `test(acceptance): the cases for #<n>, round <k>`; a round
+  where neither changed anything reaches a person (0132 §7).
 
-**What the check is not.** Ownership is read from the commit history when the action starts and again just
-before the write. A person saving the file in this worktree in the instant between that check and the
-write is not excluded: no process can exclude another's write without a lock the worktree does not have,
-and nothing but the attempt itself works in it.
+**What the check is not.** Ownership is read from the commit history at the start and again just before the write.
+A person saving the file in the instant between is not excluded: the worktree has no lock, and nothing but the
+attempt works in it.
 
 ## Where it may be declared
 
-`implement` only, beside the `agent:`. At `design` it is refused by name (`recipe.ts:1829`): it moved, and the cases
-are written by an agent that is not the implementer and never sees its code.
+`implement` only, beside the `agent:`. At `design` it is refused by name (`recipe.ts:1829`): it moved.
 
 ## Parameters
 
@@ -77,14 +73,8 @@ implement:
 
 ## What it refuses
 
-```yaml
-build:
-  - name: cases
-    acceptance: claude-code
-```
-
-> the recipe is refused when it resolves, before a worktree, before an agent, before any money, by a
-> sentence saying the cases are written by an agent beside the implementer, which is `implement`.
+Declared at `build:` (or `design:`), the recipe is refused when it resolves, before a worktree or any money, by a
+sentence saying the cases are written beside the implementer, which is `implement`.
 
 ### When no seed fits
 
@@ -120,9 +110,8 @@ why nothing here can be checked by a person in a browser
 - On a `spec` ticket, or one whose mode is unknown, the same answer is refused like cases that do not parse:
   the agent is asked once more, and a second refusal is `AnswerUnreadable`. An empty reason is refused everywhere
   (`acceptance-action.ts:296-300`).
-- The PR links a screenshot through the board's file route (#1650) only where `board.host` names an address
-  reachable from elsewhere. Unset, `0.0.0.0`, `::`, `localhost` and any loopback address print the path as before,
-  since a link to the conducting machine's own loopback is dead on the code host.
+- The PR links a screenshot (#1650) only where `board.host` names an address reachable from elsewhere; unset,
+  `0.0.0.0`, `::`, `localhost` and loopback print the path, since a loopback link is dead on the code host.
 
 ## Related
 
