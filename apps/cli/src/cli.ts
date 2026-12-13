@@ -648,10 +648,12 @@ export interface Runners {
   rollback: (request: RollbackRequest) => Effect.Effect<number, unknown>
   uninstall: (request: UninstallRequest) => Effect.Effect<number, unknown>
   verify: (options: VerifyOptions) => Effect.Effect<number, unknown>
-  verifySeed: (options: VerifySeedOptions) => Effect.Effect<number, unknown>
+  seedRun: (options: VerifySeedOptions) => Effect.Effect<number, unknown>
   verifyInit: (options: { project: string | null; name: string }) => Effect.Effect<number, unknown>
   verifyInstall: () => Effect.Effect<number, unknown>
-  seedNew: (options: SeedNewOptions) => Effect.Effect<number, unknown>
+  seedWrite: (options: SeedNewOptions) => Effect.Effect<number, unknown>
+  seedList: (options: { project: string | null }) => Effect.Effect<number, unknown>
+  seedShow: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
   seedMerge: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
   seedDrop: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
 }
@@ -662,10 +664,20 @@ const liveRunners: Runners = {
       const { verifyRun } = yield* lift(() => import('./verify.ts'))
       return yield* verifyRun(options)
     }),
-  verifySeed: (options) =>
+  seedRun: (options) =>
     Effect.gen(function* () {
       const { verifySeed } = yield* lift(() => import('./verify-seed.ts'))
       return yield* verifySeed(options)
+    }),
+  seedList: (options) =>
+    Effect.gen(function* () {
+      const { seedListing } = yield* lift(() => import('./verify-seed.ts'))
+      return yield* seedListing(options)
+    }),
+  seedShow: (options) =>
+    Effect.gen(function* () {
+      const { seedShow } = yield* lift(() => import('./verify-seed.ts'))
+      return yield* seedShow(options)
     }),
   verifyInstall: () =>
     Effect.gen(function* () {
@@ -677,7 +689,7 @@ const liveRunners: Runners = {
       const { verifyInit } = yield* lift(() => import('./verify-init.ts'))
       return yield* verifyInit(options)
     }),
-  seedNew: (options) =>
+  seedWrite: (options) =>
     Effect.gen(function* () {
       const { seedNew } = yield* lift(() => import('./seed-branch.ts'))
       const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
@@ -1631,8 +1643,8 @@ const verifyRunCommand = Command.make(
 
 const seedProject = Flag.String('project').pipe(Flag.optional)
 
-const seedNewCommand = Command.make(
-  'new',
+const seedWriteCommand = Command.make(
+  'write',
   {
     sentence: Argument.String('sentence'),
     env: Flag.String('env').pipe(Flag.optional),
@@ -1641,7 +1653,7 @@ const seedNewCommand = Command.make(
   },
   (args) =>
     daemonHandler(args, () =>
-      runners.seedNew({
+      runners.seedWrite({
         sentence: args.sentence,
         env: args.env._tag === 'Some' ? args.env.value : null,
         project: args.project._tag === 'Some' ? args.project.value : null,
@@ -1663,33 +1675,6 @@ const seedDropCommand = Command.make('drop', { name: Argument.String('name'), pr
     runners.seedDrop({ name: args.name, project: args.project._tag === 'Some' ? args.project.value : null }),
   ),
 ).pipe(Command.withDescription('remove the branch seed/<name> and its worktree'))
-
-const verifySeedCommand = Command.make(
-  'seed',
-  {
-    sentence: Argument.String('sentence'),
-    name: Flag.String('name').pipe(Flag.optional),
-    env: Flag.String('env').pipe(Flag.optional),
-    project: Flag.String('project').pipe(Flag.optional),
-    keep: Flag.Boolean('keep').pipe(Flag.withDefault(false)),
-    noColor,
-  },
-  (args) =>
-    daemonHandler(args, () =>
-      Effect.gen(function* () {
-        return yield* runners.verifySeed({
-          sentence: args.sentence,
-          name: args.name._tag === 'Some' ? args.name.value : null,
-          env: args.env._tag === 'Some' ? args.env.value : null,
-          project: args.project._tag === 'Some' ? args.project.value : null,
-          keep: args.keep,
-        })
-      }),
-    ),
-).pipe(
-  Command.withDescription('start a fresh environment at the state a seed makes, and leave it open'),
-  Command.withSubcommands([seedNewCommand, seedMergeCommand, seedDropCommand]),
-)
 
 const verifyInstallCommand = Command.make('install', { noColor }, (args) =>
   daemonHandler(args, () => runners.verifyInstall()),
@@ -1717,7 +1702,58 @@ const verifyCommand = Command.make('verify', {}, () =>
   }),
 ).pipe(
   Command.withDescription(definitionOf('verify').task),
-  Command.withSubcommands([verifyRunCommand, verifySeedCommand, verifyInitCommand, verifyInstallCommand]),
+  Command.withSubcommands([verifyRunCommand, verifyInitCommand, verifyInstallCommand]),
+)
+
+const seedRunCommand = Command.make(
+  'run',
+  {
+    sentence: Argument.String('sentence'),
+    name: Flag.String('name').pipe(Flag.optional),
+    env: Flag.String('env').pipe(Flag.optional),
+    project: Flag.String('project').pipe(Flag.optional),
+    keep: Flag.Boolean('keep').pipe(Flag.withDefault(false)),
+    noColor,
+  },
+  (args) =>
+    daemonHandler(args, () =>
+      Effect.gen(function* () {
+        return yield* runners.seedRun({
+          sentence: args.sentence,
+          name: args.name._tag === 'Some' ? args.name.value : null,
+          env: args.env._tag === 'Some' ? args.env.value : null,
+          project: args.project._tag === 'Some' ? args.project.value : null,
+          keep: args.keep,
+        })
+      }),
+    ),
+).pipe(Command.withDescription('start a fresh environment at the state a seed makes, and leave it open'))
+
+const seedShowCommand = Command.make('show', { name: Argument.String('name'), project: seedProject, noColor }, (args) =>
+  daemonHandler(args, () =>
+    runners.seedShow({ name: args.name, project: args.project._tag === 'Some' ? args.project.value : null }),
+  ),
+)
+
+const seedListCommand = Command.make('list', { project: seedProject, noColor }, (args) =>
+  daemonHandler(args, () => runners.seedList({ project: args.project._tag === 'Some' ? args.project.value : null })),
+).pipe(Command.withDescription('print the seeds this checkout has, each with its params, and the directories refused'))
+
+const seedCommand = Command.make('seed', {}, () =>
+  Effect.suspend(() => {
+    console.error(commandHelp('seed'))
+    return exitWith(2)
+  }),
+).pipe(
+  Command.withDescription(definitionOf('seed').task),
+  Command.withSubcommands([
+    seedRunCommand,
+    seedWriteCommand,
+    seedMergeCommand,
+    seedDropCommand,
+    seedListCommand,
+    seedShowCommand,
+  ]),
 )
 
 export const root = Command.make('lingtai').pipe(
@@ -1761,6 +1797,7 @@ export const root = Command.make('lingtai').pipe(
     ceilingCommand,
     tokenCommand,
     verifyCommand,
+    seedCommand,
   ]),
 )
 

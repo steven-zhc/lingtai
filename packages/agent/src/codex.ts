@@ -1199,7 +1199,7 @@ export function gitWritableRoots(cwd: string): readonly string[] {
   // Where a commit's objects, its branch and its reflog land, and nothing else in
   // the repository it borrows them from. See the note above on each of the three.
   for (const store of GIT_STORES) {
-    const path = join(common, store)
+    const path = join(/*turbopackIgnore: true*/ common, store)
     try {
       // Present already, except `logs` on a mirror nothing has committed to yet.
       mkdirSync(path, { recursive: true })
@@ -1207,7 +1207,7 @@ export function gitWritableRoots(cwd: string): readonly string[] {
       // Unwritable, or not a directory. Naming it would be a root the sandbox
       // cannot take, so it is left out and git says what it could not write.
     }
-    if (existsSync(path)) roots.push(path)
+    if (existsSync(/*turbopackIgnore: true*/ path)) roots.push(path)
   }
   return roots
 }
@@ -1582,7 +1582,7 @@ export const codexRun = Effect.fn('agent.run')(function* (options: CodexOptions,
       }
       return yield* Effect.callback<RunOutcome>((resume) => {
         const seen: Seen = new Map()
-        const child = spawnChild(launch.command, [...launch.args], {
+        const child = spawnChild(/*turbopackIgnore: true*/ launch.command, [...launch.args], {
           cwd: request.cwd,
           env: launch.env,
           // **`"ignore"` on stdin is load-bearing**, not tidiness: `codex exec`

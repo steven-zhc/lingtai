@@ -826,6 +826,9 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
       break
     }
     case 'FixerDisagrees': {
+      // #1714: the cases agent answered the fixer's objection and the cases stand, so neither agent changed
+      // anything. Another round would be the same two answers again: only a person is on offer, with both.
+      if (proposal.cases !== undefined) break
       const hasCriterion = proposal.said !== null && proposal.said.trim() !== ''
       round('fix-lines', 'implement', hasCriterion)
       // 0108 §7: a restart is offered only for `findings`.

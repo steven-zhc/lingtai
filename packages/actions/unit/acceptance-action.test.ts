@@ -3,7 +3,8 @@
  * the design the drafter wrote is never touched.
  */
 import type { RunOutcome, RunRequest, Runtime } from '@lingtai/agent'
-import { SeedFilesError } from '@lingtai/verify'
+import type { CaseEdit } from '@lingtai/domain'
+import { SeedFilesError, STEP_TABLE } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -27,10 +28,23 @@ const outcome = (text: string | null, turns = 5, costUsd: number | null = 0.5): 
   sessionId: 's',
 })
 
-function runtimeReplying(...replies: RunOutcome[]): Runtime & { seen: RunRequest[] } {
+/** A check answer as the runtime reports a forced tool call. */
+const checkAnswer = (structured: unknown): RunOutcome => ({ ...outcome(null, 1, 0.01), structured })
+
+/**
+ * Replies by request: a schema request is the cases check (#1713) and takes the next of `checkReplies`, defaulting to
+ * `{ refused: [] }`; any other is the cases agent and takes the next of `replies`. `seen` holds the agent's requests only.
+ */
+function runtimeReplying(
+  ...replies: RunOutcome[]
+): Runtime & { seen: RunRequest[]; checks: RunRequest[]; checkReplies: RunOutcome[] } {
   const seen: RunRequest[] = []
+  const checks: RunRequest[] = []
+  const checkReplies: RunOutcome[] = []
   return {
     seen,
+    checks,
+    checkReplies,
     capabilities: {
       id: 'claude-code',
       hooks: [],
@@ -39,6 +53,10 @@ function runtimeReplying(...replies: RunOutcome[]): Runtime & { seen: RunRequest
       enforces: ['turns', 'wall'],
     },
     run: (request) => {
+      if (request.outputSchema !== undefined) {
+        checks.push(request)
+        return Effect.succeed(checkReplies[checks.length - 1] ?? checkAnswer({ refused: [] }))
+      }
       seen.push(request)
       return Effect.succeed(replies[seen.length - 1] ?? outcome(null))
     },
@@ -85,14 +103,56 @@ function build(
         return keep?.() ?? { at: spec.path, head: HEAD }
       }),
     whoWrote: () => Effect.sync(() => who[Math.min(asked++, who.length - 1)]!),
+    read: () => Effect.succeed(GOOD),
     brief,
     seeds: 'e2e/seeds',
     seedFiles,
+    checkModel: 'haiku',
+    workdir: () => Effect.succeed('/tmp/cases-dir'),
     cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
     example: () => Effect.succeed('## an example\ndo: open /\n'),
   })
   return { action, kept }
 }
+
+describe('beside the implementer (#1752)', () => {
+  it('is told the design note under the folder it lives in, and that there is none when there is none', async () => {
+    const withNote = runtimeReplying(outcome(GOOD))
+    await Effect.runPromise(
+      build(withNote).action.run({ ...context, design: { document: 'THE SHAPE OF IT' } } as ActionContext),
+    )
+    expect(withNote.seen[0]!.prompt).toContain('`tickets/58/design.md`')
+    expect(withNote.seen[0]!.prompt).toContain('THE SHAPE OF IT')
+    const without = runtimeReplying(outcome(GOOD))
+    await Effect.runPromise(build(without).action.run(context))
+    expect(without.seen[0]!.prompt).toContain('There is no design note')
+    expect(without.seen[0]!.prompt).not.toContain('the worktree as it stands')
+  })
+
+  it('runs in the directory of its own and never in the worktree', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    await Effect.runPromise(build(runtime).action.run(context))
+    expect(runtime.seen.map((r) => r.cwd)).not.toContain('/tmp/wt')
+    expect(new Set(runtime.seen.map((r) => r.cwd))).toEqual(new Set(['/tmp/cases-dir']))
+  })
+
+  it('keeps the cases only once the others have ended and passed, and writes nothing where they did not', async () => {
+    for (const passed of [true, false]) {
+      const runtime = runtimeReplying(outcome(GOOD))
+      const { action, kept } = build(runtime)
+      const order: string[] = []
+      const result = await Effect.runPromise(
+        action.run({
+          ...context,
+          keepAfterOthers: Effect.sync(() => (order.push(`others answered ${passed}`), passed)),
+        } as ActionContext),
+      )
+      expect(kept).toHaveLength(passed ? 1 : 0)
+      expect(result.verdict).toBe('passed')
+      expect(result.head).toBe(passed ? HEAD : undefined)
+    }
+  })
+})
 
 const DECLINE = '```no-cases\nnothing here can be seen in a browser\n```'
 
@@ -191,7 +251,9 @@ describe('the acceptance action', () => {
     expect(runtime.seen[1]!.runId).not.toBe(runtime.seen[0]!.runId)
     expect(runtime.seen[1]!.prompt).toContain('check needs one of')
     expect(kept).toHaveLength(1)
-    expect(result.spent).toMatchObject({ turns: 12, durationMs: 2000, costUsd: 0.75 })
+    // Both answers and the check of the one that parsed: 5 + 7 + 1 turns.
+    expect(result.spent).toMatchObject({ turns: 13, durationMs: 3000 })
+    expect(result.spent?.costUsd).toBeCloseTo(0.76, 10)
   })
 
   it('unparsable cases twice is AnswerUnreadable material: failed, unreadable, nothing kept, one spend', async () => {
@@ -328,7 +390,8 @@ describe('seeds (#1700)', () => {
     const prompt = runtime.seen[0]!.prompt
     expect(prompt).toContain('`one-project` — a project with one ticket')
     expect(prompt).toContain('`tickets` — how many')
-    expect(prompt).toContain('`e2e/seeds/one-project/SEED.md`')
+    // The agent has no worktree to read the seed's own file from (#1752).
+    expect(prompt).not.toContain('SEED.md')
     expect(prompt).toContain('given: <seed> <sentence>')
     expect(prompt).not.toContain('broken')
     expect(prompt).not.toContain('body text')
@@ -377,7 +440,7 @@ describe('seeds (#1700)', () => {
     expect(result.verdict).toBe('did-not-finish')
     expect(result.because).toBe(NEEDS_INPUT)
     expect(result.evidence).toBe(
-      'missing test data: a project with two merged pull requests. Add a seed (`lingtai verify seed new "…"`, then `lingtai verify seed merge <name>`) and run `lingtai requeue #58`.',
+      'missing test data: a project with two merged pull requests. Add a seed (`lingtai seed write "…"`, then `lingtai seed merge <name>`) and run `lingtai requeue #58`.',
     )
     expect(result.questions).toBeUndefined()
     expect(kept).toEqual([])
@@ -406,5 +469,310 @@ describe('seeds (#1700)', () => {
     expect(runtime.seen[1]!.prompt).toContain('the whole reply')
     expect(result.verdict).toBe('passed')
     expect(kept).toHaveLength(1)
+  })
+})
+
+describe('the cases check (#1713)', () => {
+  it('the check runs in the sandbox the cases agent is given, under its own run id', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const asked: string[] = []
+    const agent: AgentPortDeps = {
+      ...agentOver(runtime),
+      sandboxFor: (id) => Effect.sync(() => (asked.push(id), { sandbox: { id } as never })),
+    }
+    const action = makeAcceptanceAction({ name: 'the cases' }, agent, {
+      keep: (spec) => Effect.succeed({ at: spec.path, head: HEAD }),
+      whoWrote: () => Effect.succeed({ _tag: 'nobody' }),
+      read: () => Effect.succeed(GOOD),
+      brief: null,
+      seeds: 'e2e/seeds',
+      seedFiles: noSeeds,
+      checkModel: 'gpt-5-mini',
+      workdir: () => Effect.succeed('/tmp/cases-dir'),
+      cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
+      example: () => Effect.succeed('## an example\ndo: open /\n'),
+    })
+    await Effect.runPromise(action.run(context))
+    expect(runtime.seen[0]!.sandbox).toBeDefined()
+    expect(runtime.checks).toHaveLength(1)
+    expect(runtime.checks[0]!.sandbox).toBeDefined()
+    expect(runtime.checks[0]!.model).toBe('gpt-5-mini')
+    expect(asked).toContain(runtime.checks[0]!.runId)
+  })
+
+  it('an answer with a property the schema forbids is a skip, twice over', async () => {
+    const extra = checkAnswer({ refused: [{ line: 4, why: 'unsupported', rewrite: 'do: open /' }] })
+    const runtime = runtimeReplying(outcome(GOOD))
+    runtime.checkReplies.push(extra)
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('passed')
+    expect(result.evidence).toContain('check skipped')
+    expect(kept).toHaveLength(1)
+    expect(runtime.seen).toHaveLength(1)
+  })
+
+  const WINDOW = ['# 58: a title', '', '## it shows', 'do: scroll to the footer', 'check: the heading = "Hi"', ''].join(
+    '\n',
+  )
+
+  it('a refusal names line and reason, goes back once, and the second answer is committed', async () => {
+    const runtime = runtimeReplying(outcome(WINDOW), outcome(GOOD))
+    runtime.checkReplies.push(
+      checkAnswer({ refused: [{ line: 4, why: 'a window size: there is no form that does it' }] }),
+    )
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen).toHaveLength(2)
+    expect(runtime.seen[1]!.prompt).toContain('The runner cannot do these steps:')
+    expect(runtime.seen[1]!.prompt).toContain('line 4: a window size: there is no form that does it')
+    expect(runtime.seen[1]!.prompt).toContain('`do: scroll to the footer`')
+    expect(kept).toEqual([{ path: 'tickets/58/cases.md', document: GOOD.trim() }])
+    expect(result.verdict).toBe('passed')
+    expect(result.evidence).toContain('sent back line 4')
+    expect(runtime.checks).toHaveLength(2)
+    expect(runtime.checks.every((c) => c.model === 'haiku')).toBe(true)
+  })
+
+  it('the check is given the step table and the lines numbered as the file is', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action } = build(runtime)
+    await Effect.runPromise(action.run(context))
+    expect(runtime.checks[0]!.prompt).toContain(STEP_TABLE)
+    expect(runtime.checks[0]!.prompt).toContain('4: do: open /x')
+  })
+
+  it('two refusals fail the action with the lines named, as unreadable (no fix round)', async () => {
+    const runtime = runtimeReplying(outcome(WINDOW), outcome(WINDOW))
+    const refusal = checkAnswer({ refused: [{ line: 4, why: 'a window size' }] })
+    runtime.checkReplies.push(refusal, refusal)
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('failed')
+    expect(result.unreadable).toBe(true)
+    expect(result.evidence).toContain('steps the runner cannot do')
+    expect(result.evidence).toContain('line 4: a window size')
+    expect(kept).toEqual([])
+    expect(runtime.seen).toHaveLength(2)
+  })
+
+  it('a check that errors keeps the parsed cases and says it was skipped', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    runtime.checkReplies.push({ ...outcome(null), failure: { kind: 'timeout', detail: 'took too long' } })
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('passed')
+    expect(result.evidence).toContain('check skipped: timeout: took too long')
+    expect(kept).toHaveLength(1)
+    expect(runtime.seen).toHaveLength(1)
+  })
+
+  it('an answer naming a line that is not a step is a skip, not a refusal', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    runtime.checkReplies.push(checkAnswer({ refused: [{ line: 1, why: 'the heading' }] }))
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.evidence).toContain('check skipped')
+    expect(kept).toHaveLength(1)
+    expect(runtime.seen).toHaveLength(1)
+  })
+
+  it('an unparseable first answer then a refused second one fails without a third run', async () => {
+    const runtime = runtimeReplying(outcome(BAD), outcome(WINDOW))
+    runtime.checkReplies.push(checkAnswer({ refused: [{ line: 4, why: 'a window size' }] }))
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.unreadable).toBe(true)
+    expect(result.evidence).toContain('steps the runner cannot do')
+    expect(kept).toEqual([])
+    expect(runtime.seen).toHaveLength(2)
+  })
+})
+
+describe('the review after a red verify (#1714)', () => {
+  const ISSUE_BODY = 'the ticket body, in full. The heading says Hello when the page opens.'
+  const reviewing = {
+    ...context,
+    round: 1,
+    again: {
+      why: 'verify red',
+      asked: null,
+      printed: { step: 'build', detail: 'line 5: heading was Hello' },
+      verifyRed: true,
+    },
+  } as unknown as ActionContext
+
+  /** A runtime whose review requests (`answer` in the schema) take `answers` in turn; the check passes. */
+  function reviewer(...answers: unknown[]) {
+    const asked: RunRequest[] = []
+    const runtime: Runtime = {
+      capabilities: {
+        id: 'claude-code',
+        hooks: [],
+        canFailClosed: true,
+        canRewriteToolCall: false,
+        enforces: ['turns', 'wall'],
+      },
+      run: (request) => {
+        const props = (request.outputSchema as { properties?: Record<string, unknown> } | undefined)?.properties
+        if (props !== undefined && 'answer' in props) {
+          asked.push(request)
+          return Effect.succeed(checkAnswer(answers[asked.length - 1]))
+        }
+        return Effect.succeed(checkAnswer({ refused: [] }))
+      },
+    }
+    return { runtime, asked }
+  }
+
+  function over(
+    runtime: Runtime,
+    who: WhoWrote = { _tag: 'ours' },
+    checkRefusals = false,
+    committed: { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null = null,
+  ) {
+    const kept: { path: string; document: string; message?: string }[] = []
+    const agent: AgentPortDeps = { ...agentOver(runtime), issue: () => Effect.succeed({ ...ISSUE, body: ISSUE_BODY }) }
+    const action = makeAcceptanceAction({ name: 'the cases' }, agent, {
+      keep: (spec) => Effect.sync((): KeptAnswer => (kept.push(spec), { at: spec.path, head: HEAD })),
+      whoWrote: () => Effect.succeed(who),
+      roundChange: () => Effect.succeed(committed),
+      read: () => Effect.succeed(GOOD),
+      brief: null,
+      seeds: 'e2e/seeds',
+      seedFiles: noSeeds,
+      checkModel: checkRefusals ? 'refuse' : 'haiku',
+      workdir: () => Effect.succeed('/tmp/cases-dir'),
+      cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
+      example: () => Effect.succeed(''),
+    })
+    return { action, kept }
+  }
+
+  const change = (quote: string) => ({
+    answer: 'change',
+    why: '',
+    edits: [{ line: 5, now: 'check: the heading = "Hello"', quote }],
+  })
+
+  it('a change quoting a sentence found in the body is committed under the round subject', async () => {
+    const { runtime, asked } = reviewer(change('The heading says  Hello\nwhen the page opens.'))
+    const { action, kept } = over(runtime)
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(result.verdict).toBe('passed')
+    expect(result.head).toBe(HEAD)
+    expect(kept).toHaveLength(1)
+    // The subject names the round, and the commit carries the changed lines and the quotation as its own record.
+    expect(kept[0]!.message?.split('\n')[0]).toBe('test(acceptance): the cases for #58, round 1')
+    expect(kept[0]!.message).toContain('lingtai-cases-change: [{"line":5,')
+    expect(kept[0]!.document).toContain('check: the heading = "Hello"')
+    expect(result.reviewed).toEqual({
+      round: 1,
+      answer: { _tag: 'change', edits: [expect.objectContaining({ line: 5 })] },
+    })
+    // The agent is shown what verify printed, and runs in its own directory.
+    expect(asked[0]!.prompt).toContain('line 5: heading was Hello')
+    expect(asked[0]!.cwd).toBe('/tmp/cases-dir')
+  })
+
+  it('a change whose quotation is not in the body is refused whole: nothing is kept and the cases stand', async () => {
+    const { runtime } = reviewer(change('The heading says Goodbye.'))
+    const { action, kept } = over(runtime)
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(result.verdict).toBe('passed')
+    expect(kept).toEqual([])
+    expect(result.head).toBeUndefined()
+    expect(result.reviewed?.answer._tag).toBe('stand')
+    expect(result.evidence).toContain('not in the ticket')
+  })
+
+  it('a change with an empty quotation is refused', async () => {
+    const { runtime } = reviewer(change('   '))
+    const { action, kept } = over(runtime)
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(kept).toEqual([])
+    expect(result.reviewed?.answer._tag).toBe('stand')
+  })
+
+  it("a stand is recorded with its reason, and hands the fixer's objection to the agent", async () => {
+    const { runtime, asked } = reviewer({ answer: 'stand', why: 'the ticket says Hello', edits: [] })
+    const { action, kept } = over(runtime)
+    const result = await Effect.runPromise(action.run({ ...reviewing, disputed: 'line 5 is wrong' } as ActionContext))
+    expect(kept).toEqual([])
+    expect(result.reviewed).toEqual({ round: 1, answer: { _tag: 'stand', why: 'the ticket says Hello' } })
+    expect(asked[0]!.prompt).toContain('line 5 is wrong')
+  })
+
+  it('a change that gives a line its existing text commits nothing and is not reported as a change', async () => {
+    const existing = GOOD.split('\n')[4]!
+    const { runtime } = reviewer({
+      answer: 'change',
+      why: '',
+      edits: [{ line: 5, now: existing, quote: 'The heading says Hello when the page opens.' }],
+    })
+    const { action, kept } = over(runtime)
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(kept).toEqual([])
+    expect(result.head).toBeUndefined()
+    expect(result.reviewed?.answer._tag).toBe('stand')
+  })
+
+  it('a round whose change a stopped run already committed records it from the commit, with no agent run', async () => {
+    const { runtime, asked } = reviewer()
+    const { action, kept } = over(runtime, { _tag: 'ours' }, false, {
+      edits: [{ line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello' }],
+    })
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(asked).toEqual([])
+    expect(kept).toEqual([])
+    // The round's commit is history: a resumed fixer's newer head must not be overridden by it.
+    expect(result.head).toBeUndefined()
+    expect(result.reviewed).toEqual({
+      round: 1,
+      answer: {
+        _tag: 'change',
+        edits: [{ line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello' }],
+      },
+    })
+  })
+
+  it('a round whose already-committed change cannot be read is not reviewed again over the changed cases', async () => {
+    const { runtime, asked } = reviewer()
+    const { action, kept } = over(runtime, { _tag: 'ours' }, false, { unreadable: 'git log refused it: locked' })
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(asked).toEqual([])
+    expect(kept).toEqual([])
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.evidence).toContain('git log refused it: locked')
+    expect(result.reviewed).toBeUndefined()
+  })
+
+  it("a person's later commit does not hide the change the round already committed: it is recorded, with no agent run", async () => {
+    const edits = [{ line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello' }]
+    const { runtime, asked } = reviewer()
+    const { action, kept } = over(runtime, { _tag: 'a-person' }, false, { edits })
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(asked).toEqual([])
+    expect(kept).toEqual([])
+    expect(result.head).toBeUndefined()
+    expect(result.reviewed).toEqual({ round: reviewing.round, answer: { _tag: 'change', edits } })
+  })
+
+  it("a person's cases with an unreadable round commit stop for a person rather than stand", async () => {
+    const { runtime, asked } = reviewer()
+    const { action } = over(runtime, { _tag: 'a-person' }, false, { unreadable: 'git log refused it: locked' })
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(asked).toEqual([])
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.reviewed).toBeUndefined()
+  })
+
+  it("a person's cases stand with no agent run", async () => {
+    const { runtime, asked } = reviewer()
+    const { action, kept } = over(runtime, { _tag: 'a-person' })
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(asked).toEqual([])
+    expect(kept).toEqual([])
+    expect(result.reviewed?.answer._tag).toBe('stand')
   })
 })

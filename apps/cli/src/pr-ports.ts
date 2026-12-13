@@ -20,7 +20,15 @@ import { ciProviderFor } from '@lingtai/conductor/ci-providers'
 import { projectClientEffect } from '@lingtai/conductor/filter'
 import { ownerlessClientEffect } from '@lingtai/conductor/ownerless'
 import { currentRecipeEffect } from '@lingtai/conductor/projects'
-import { type AcceptanceNotPassed, acceptanceNotPassedOf, StepEnded, ticketStream } from '@lingtai/domain'
+import {
+  type AcceptanceNotPassed,
+  acceptanceNotPassedOf,
+  type CaseEdit,
+  type DescribedTicket,
+  reviewedCasesOf,
+  StepEnded,
+  ticketStream,
+} from '@lingtai/domain'
 import { boardHost, boardUrl, githubClientAuth, stateDir } from '@lingtai/env'
 import type { EventStore } from '@lingtai/event-store/store'
 import { createGitHubClient, makeGitHub } from '@lingtai/github'
@@ -135,7 +143,10 @@ export function livePrPorts(
   const acceptanceOf = (
     project: string,
     ticket: string,
-  ): Effect.Effect<readonly AcceptanceNotPassed[] | null | 'unread'> =>
+  ): Effect.Effect<{
+    readonly acceptance: readonly AcceptanceNotPassed[] | null | 'unread'
+    readonly amended: DescribedTicket['amended']
+  }> =>
     Effect.gen(function* () {
       const claims = yield* Effect.tryPromise({ try: () => store.read(ticketStream(project, ticket)), catch: asError })
       const runId = claims
@@ -143,17 +154,26 @@ export function livePrPorts(
         .map((e) => (e.data as { runId?: string }).runId)
         .filter((id): id is string => typeof id === 'string')
         .at(-1)
-      if (runId === undefined) return null
+      if (runId === undefined) return { acceptance: null, amended: null }
       const events = yield* Effect.tryPromise({ try: () => store.read(runId), catch: asError })
       let found: AcceptanceNotPassed[] | null = null
+      // #1714: every fix round's changed cases, read off the `implement` visits; a visit that cannot be read is
+      // listed as unread and never taken as no change.
+      const amended: { round: number; edits: readonly CaseEdit[] }[] = []
       for (const e of events) {
         if (e.type !== 'StepEnded') continue
         const ended = StepEnded.safeParse(e.data)
-        if (!ended.success) return 'unread' as const
+        if (!ended.success) return { acceptance: 'unread' as const, amended: 'unread' as const }
         if (ended.data.outcome.step === 'build') found = acceptanceNotPassedOf(ended.data.outcome)
+        if (ended.data.outcome.step === 'implement') {
+          const reviewed = reviewedCasesOf(ended.data.outcome)
+          if (reviewed !== null && reviewed.answer._tag === 'change') {
+            amended.push({ round: reviewed.round, edits: reviewed.answer.edits })
+          }
+        }
       }
-      return found
-    }).pipe(Effect.orElseSucceed(() => 'unread' as const))
+      return { acceptance: found, amended: amended.length === 0 ? null : amended }
+    }).pipe(Effect.orElseSucceed(() => ({ acceptance: 'unread' as const, amended: 'unread' as const })))
   /**
    * The `pr:` agent (#1318): **no tools**, as a discussion's is — an empty directory and a settings file that denies
    * everything (`prepare`), a runtime built with `tools: 'none'`, and nothing but what it needs to authenticate. Without
@@ -365,8 +385,8 @@ export function livePrPorts(
               rows === null || rows.length === 0 || rows.some((r) => r.costUsd === null)
                 ? null
                 : rows.reduce((sum, r) => sum + (r.costUsd ?? 0), 0)
-            const acceptance = yield* acceptanceOf(project, ticket)
-            return { ticket, open, spend, acceptance }
+            const { acceptance, amended } = yield* acceptanceOf(project, ticket)
+            return { ticket, open, spend, acceptance, amended }
           }),
         )
       }),

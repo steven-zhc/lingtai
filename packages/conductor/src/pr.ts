@@ -36,7 +36,7 @@ import {
   reduceTicket,
   ticketStream,
 } from '@lingtai/domain'
-import type { AcceptanceNotPassed, RuntimeId, Usage } from '@lingtai/domain'
+import type { AcceptanceNotPassed, DescribedTicket, RuntimeId, Usage } from '@lingtai/domain'
 import type { EventStore } from '@lingtai/event-store/store'
 import { type GitHub, GitHubFailed, PermissionDenied, type PullState } from '@lingtai/github'
 import {
@@ -142,6 +142,8 @@ export interface PrPorts {
       readonly spend: number | null
       /** What its landing pass's `build` recorded about acceptance (#1658); `'unread'` where that could not be read. Absent: nothing known. */
       readonly acceptance?: readonly AcceptanceNotPassed[] | null | 'unread'
+      /** The lines its cases agent changed in fix rounds (#1714); `'unread'` where that could not be read. */
+      readonly amended?: DescribedTicket['amended']
     }[]
   >
   /**
@@ -438,7 +440,7 @@ const describeRead = (
       tickets.map((t) => t.ticket),
     )
     const recipe = yield* ports.recipe(project)
-    const unread = facts.some((f) => f.acceptance === 'unread')
+    const unread = facts.some((f) => f.acceptance === 'unread' || f.amended === 'unread')
     const described = prDescription({
       title: state?.summary?.title ?? null,
       summary: state?.summary?.text ?? null,
@@ -446,7 +448,7 @@ const describeRead = (
       board: ports.board?.() ?? null,
       tickets: tickets.map((t) => {
         const read = facts.find((f) => f.ticket === t.ticket)
-        return { ...t, open: read?.open ?? null, acceptance: read?.acceptance ?? null }
+        return { ...t, open: read?.open ?? null, acceptance: read?.acceptance ?? null, amended: read?.amended ?? null }
       }),
     })
     return { ...described, unread }
@@ -1491,7 +1493,13 @@ const bounded = (ports: PrPorts, ms: number): PrPorts => {
           duration: ms,
           orElse: () =>
             Effect.succeed(
-              tickets.map((ticket) => ({ ticket, open: null, spend: null, acceptance: 'unread' as const })),
+              tickets.map((ticket) => ({
+                ticket,
+                open: null,
+                spend: null,
+                acceptance: 'unread' as const,
+                amended: 'unread' as const,
+              })),
             ),
         }),
       ),

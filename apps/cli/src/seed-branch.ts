@@ -1,13 +1,13 @@
 /**
- * `lingtai verify seed new "<sentence>"`, `seed merge <name>` and `seed drop <name>` (#1705, ADR 0132 §13): an agent
+ * `lingtai seed write "<sentence>"`, `seed merge <name>` and `seed drop <name>` (#1705, ADR 0132 §13): an agent
  * writes a seed on a branch `seed/<name>`, in a worktree of Lingtai's own cut from the project's mirror, and a person
  * lands it or drops it. Neither touches the person's checkout.
  *
- * Like `verify seed` these are not passes: no conductor lock, no event, no `RunSpent`, no ceiling check. What is spent is
+ * Like `seed run` these are not passes: no conductor lock, no event, no `RunSpent`, no ceiling check. What is spent is
  * printed at the end.
  *
- * **The agent does not run `verify seed`; `seed new` does, between the agent's rounds.** The agent runs inside srt and
- * `verify seed` starts srt again for every seed command (ADR 0127 §1: srt is the only boundary and cannot nest), so an
+ * **The agent does not run `seed run`; `seed write` does, between the agent's rounds.** The agent runs inside srt and
+ * `seed run` starts srt again for every seed command (ADR 0127 §1: srt is the only boundary and cannot nest), so an
  * agent that called it would fail on the sandbox rather than on the seed. Each round is a new run, briefed with the
  * last verdict, as `pr-resolve.ts` briefs its rounds.
  *
@@ -303,7 +303,7 @@ const holdsWork = (session: SeedSession, path: string, within: string): Effect.E
   })
 
 /**
- * The pending worktrees (`seed-pending.<stamp>`) of `seed new` commands that are gone: one that was interrupted, or that
+ * The pending worktrees (`seed-pending.<stamp>`) of `seed write` commands that are gone: one that was interrupted, or that
  * stopped before its seed had a name, leaves one that no `seed drop <name>` can address. A pending worktree whose command
  * still runs is held, and is not touched. A failure here is said and does not stop the command that is starting.
  */
@@ -321,17 +321,17 @@ const reclaimPending = (session: SeedSession, world: SeedWorld): Effect.Effect<v
       ).pipe(Effect.result)
       if (reclaimed._tag === 'Failure')
         world.err(`an abandoned worktree ${path} could not be removed: ${messageOf(reclaimed.failure)}`)
-      else if (reclaimed.success) world.log(`worktree: removed ${path}, left by a seed new that is gone`)
+      else if (reclaimed.success) world.log(`worktree: removed ${path}, left by a seed write that is gone`)
     }
   })
 
-/** What is said of a pending worktree a command leaves behind: the next `seed new` removes it. */
-const PENDING_KEPT = 'it is removed by the next `lingtai verify seed new`'
+/** What is said of a pending worktree a command leaves behind: the next `seed write` removes it. */
+const PENDING_KEPT = 'it is removed by the next `lingtai seed write`'
 
 const tailLines = (text: string | null, n: number): string[] =>
   text === null ? [] : text.replace(/\n+$/, '').split('\n').slice(-n)
 
-// --- seed new ------------------------------------------------------------------------------------------------
+// --- seed write ------------------------------------------------------------------------------------------------
 
 export function seedNew(
   options: SeedNewOptions,
@@ -368,7 +368,7 @@ export function seedNew(
         ])).trim()
         yield* reclaimPending(session, world)
         const id = `${PENDING}${session.stamp()}`
-        // Held before the worktree exists and until this command ends, so a later `seed new` sweeping abandoned pending
+        // Held before the worktree exists and until this command ends, so a later `seed write` sweeping abandoned pending
         // worktrees finds this one taken, and one whose command is gone not.
         if (!(yield* session.claim(id))) return yield* Effect.fail(new Error(`${id} is held by another command`))
         const path = facts.worktreeOf(id)
@@ -518,7 +518,7 @@ export function seedNew(
               return 2
             }
             const moved = facts.worktreeOf(worktreeId(chosen))
-            // Taken before anything is decided about the name: a `seed merge` or `seed drop` of it, or a second `seed new`
+            // Taken before anything is decided about the name: a `seed merge` or `seed drop` of it, or a second `seed write`
             // that chose it, holds it for as long as it works there, and is refused by ours.
             const taken = yield* session.list(facts.worktreesDir)
             if (taken.includes(worktreeId(chosen)) || !(yield* session.claim(worktreeId(chosen)))) {
@@ -673,7 +673,7 @@ export function seedNew(
       }
       if (result === 2 || result === 130) {
         if (fin.name !== null && fin.pushed !== null) {
-          world.log(`${branchOf(fin.name)} was pushed; \`lingtai verify seed drop ${fin.name}\` removes it`)
+          world.log(`${branchOf(fin.name)} was pushed; \`lingtai seed drop ${fin.name}\` removes it`)
         }
         world.log(`worktree: ${path}`)
         if (fin.name === null) world.log(`the worktree has no seed yet: ${PENDING_KEPT}`)
@@ -691,14 +691,14 @@ export function seedNew(
       for (const line of diff.stdout.replace(/\n+$/, '').split('\n')) world.log(po.gutter(line))
       if (fin.took) {
         world.log(`${po.pass('took')} — ${branchOf(seedName)} is pushed`)
-        world.log(`lingtai verify seed merge ${seedName}   lands it on ${facts.target}`)
-        world.log(`lingtai verify seed drop ${seedName}    removes the branch and the worktree`)
+        world.log(`lingtai seed merge ${seedName}   lands it on ${facts.target}`)
+        world.log(`lingtai seed drop ${seedName}    removes the branch and the worktree`)
         return spent(0)
       }
       world.log(`${po.fail('not taken')}: ${ending}`)
       if (fin.lastLog !== null) world.log(`seeds.log: ${fin.lastLog}`)
-      world.log(`lingtai verify seed merge ${seedName}   lands it as it stands`)
-      world.log(`lingtai verify seed drop ${seedName}    removes the branch and the worktree`)
+      world.log(`lingtai seed merge ${seedName}   lands it as it stands`)
+      world.log(`lingtai seed drop ${seedName}    removes the branch and the worktree`)
       return spent(1)
     }),
   )
@@ -731,7 +731,7 @@ export function seedDrop(
           id,
           path: session.facts.worktreeOf(id),
         }))
-        // Both taken before either is removed: a worktree a `seed new` is still writing in, or a `seed merge` is resolving in,
+        // Both taken before either is removed: a worktree a `seed write` is still writing in, or a `seed merge` is resolving in,
         // is not dropped from under it.
         yield* claimAll(
           session,
@@ -810,7 +810,7 @@ export function seedMerge(
       }
 
       // The two worktrees this command may remove, each taken exclusively before anything is decided about it (`claimAll`,
-      // first in `merged`): a command that holds one — a `seed new` still writing in the seed's, a `seed merge` or `seed
+      // first in `merged`): a command that holds one — a `seed write` still writing in the seed's, a `seed merge` or `seed
       // drop` working on either — refuses this one, and one that starts later is refused by ours.
 
       // Set once the target has the seed, so that what fails after it is said to be a cleanup and not a merge that did not
@@ -828,12 +828,12 @@ export function seedMerge(
             present.includes(mergeWorktreeId(name)) && (yield* holdsWork(session, mergePath, own ? 'HEAD' : ref))
           if (keepMerge) {
             world.err(`the merge of ${branch} left work at ${mergePath}, and it was not removed`)
-            world.err(`finish it there, or \`lingtai verify seed drop ${name}\` removes it`)
+            world.err(`finish it there, or \`lingtai seed drop ${name}\` removes it`)
           } else yield* removeWorktree(session, mergePath)
           const keepSeed = present.includes(worktreeId(name)) && (yield* holdsWork(session, seedPath, seedSha))
           if (keepSeed) {
             world.err(`the seed's worktree ${seedPath} holds work that is not on origin, and it was not removed`)
-            world.err(`\`lingtai verify seed drop ${name}\` removes it`)
+            world.err(`\`lingtai seed drop ${name}\` removes it`)
           } else yield* removeWorktree(session, seedPath)
           yield* session.git(['update-ref', '-d', `refs/heads/${branch}`], { write: true })
           return { keepMerge, keepSeed }
@@ -853,7 +853,7 @@ export function seedMerge(
           (yield* holdsWork(session, seedPath, seedSha))
         ) {
           world.err(`the seed's worktree ${seedPath} holds work that is not on origin — nothing was merged`)
-          world.err(`push it from there, or \`lingtai verify seed drop ${name}\` removes it with the branch`)
+          world.err(`push it from there, or \`lingtai seed drop ${name}\` removes it with the branch`)
           return 2
         }
         // Where an earlier run landed the merge and stopped before the cleanup: straight to the cleanup.
@@ -903,7 +903,7 @@ export function seedMerge(
         if (present.includes(mergeWorktreeId(name))) {
           if (yield* holdsWork(session, mergePath, ref)) {
             world.err(`an earlier merge of ${branch} left work at ${mergePath}, and it was not removed`)
-            world.err(`finish it there, or \`lingtai verify seed drop ${name}\` removes it with the branch`)
+            world.err(`finish it there, or \`lingtai seed drop ${name}\` removes it with the branch`)
             return 2
           }
           yield* removeWorktree(session, mergePath)
@@ -1015,7 +1015,7 @@ export function seedMerge(
         // told so, with what finishes it, rather than that nothing was merged.
         if (inTarget) {
           world.err(`${branch} is in ${facts.target}, but the cleanup did not finish: ${messageOf(merged.failure)}`)
-          world.err(`\`lingtai verify seed drop ${name}\` removes what is left`)
+          world.err(`\`lingtai seed drop ${name}\` removes what is left`)
           return spent(1)
         }
         world.err(`${printOf(world).err.fail('not merged')}: ${messageOf(merged.failure)}`)

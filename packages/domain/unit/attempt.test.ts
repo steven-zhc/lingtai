@@ -115,6 +115,32 @@ describe('reduceAttempt', () => {
     expect(s.promptRefs).toEqual(refs)
   })
 
+  it('keeps the implementer’s prompt when the cases agent records one at implement round 0, in either order (#1752)', () => {
+    const implementer = {
+      promptVersion: 'ticket@3',
+      bytes: 12,
+      prompt: 'do the thing',
+      for: { _tag: 'Action' as const, step: 'implement' as const, name: 'implement', round: 0 },
+    }
+    const cases = {
+      promptVersion: 'cases@1',
+      bytes: 9,
+      prompt: 'write cases',
+      for: { _tag: 'Action' as const, step: 'implement' as const, name: 'cases', round: 0 },
+      actionKind: 'acceptance',
+    }
+    for (const order of [
+      [implementer, cases],
+      [cases, implementer],
+    ]) {
+      const e = makeStream('pass-01JX')
+      const s = reduceAttempt([e('RunStarted', started), ...order.map((d) => e('RunPrompted', d))])
+      expect(s.prompts).toBe(1)
+      expect(s.prompt).toBe('do the thing')
+      expect(s.promptMeta).toEqual({ version: 'ticket@3', bytes: 12 })
+    }
+  })
+
   it('still takes a legacy record with no `for`, and leaves promptRefs unset (#928)', () => {
     const e = makeStream('pass-01JU')
     const s = reduceAttempt([e('RunPrompted', { promptVersion: 'ticket@3', bytes: 12, prompt: 'do the thing' })])

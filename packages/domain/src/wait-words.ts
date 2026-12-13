@@ -348,7 +348,11 @@ function escalatedColumns(
       )
     case 'FixerDisagrees':
       return judgement(
-        stepLine('implement', 'declined', proposal.said ?? 'the fixing agent committed nothing'),
+        stepLine(
+          'implement',
+          'declined',
+          withCases(proposal.said ?? 'the fixing agent committed nothing', proposal.cases),
+        ),
         run,
         proposal.said,
       )
@@ -401,7 +405,7 @@ export function waitWords(
 
     case 'FixerDisagrees':
       return judgement(
-        stepLine('implement', 'declined', reason.said ?? 'the fixing agent committed nothing'),
+        stepLine('implement', 'declined', withCases(reason.said ?? 'the fixing agent committed nothing', reason.cases)),
         reason.run,
         reason.said,
       )
@@ -620,4 +624,9 @@ export const SYSTEM_LINE_UNREAD: SystemLine = {
 export function systemLineText(line: SystemLine): string {
   const head = line.because === null ? line.action : `${line.because}; ${line.action}`
   return line.bound === null ? head : `${head} — ${line.bound}`
+}
+
+/** The fixer's objection with the cases agent's answer to it beside, where a `verify:` red had one (#1714). */
+function withCases(said: string, cases: string | undefined): string {
+  return cases === undefined ? said : `${said}; the cases agent answered: ${cases}`
 }

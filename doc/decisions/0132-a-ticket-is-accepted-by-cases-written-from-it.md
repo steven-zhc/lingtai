@@ -327,8 +327,11 @@ supplies it as **seeds** (§12).
       kind of data no seed makes. `lingtai seed merge <name>` merges that branch
       into `branch.personal`, or `main` in a solo project, so attempts started
       after it see the seed. Neither touches the person's checkout.
-    - `lingtai seed list` prints every seed, and `lingtai seed show <name>` one,
-      each with its `needs` and params.
+    - `lingtai seed drop <name>` removes the worktree and branch of a seed not
+      wanted. `lingtai seed list` prints the seeds the checkout has, each name
+      and description with its `needs` and params under it, and each directory
+      that was refused with the reason; `lingtai seed show <name>` prints one
+      seed whole.
     - The skill orders where a seed should get its state: the application's API,
       then its CLI or its framework's seeding, then SQL, then a copied directory.
 

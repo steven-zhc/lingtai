@@ -582,7 +582,12 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
       // the stream beside that call's `RunSpent`; the attempt's `prompt` stays
       // the implementer's. That is the record with no `for` (written by the hook
       // before #928) or the one the conductor writes for `implement` round 0.
-      if (d.for !== undefined && !(d.for._tag === 'Action' && d.for.step === 'implement' && d.for.round === 0))
+      // **Nor is every `implement` round-0 record the implementer's** (#1752): the cases agent runs at `implement`
+      // beside it, and the pipeline's own record of it carries the `actionKind` the conductor's never does.
+      if (
+        d.for !== undefined &&
+        !(d.for._tag === 'Action' && d.for.step === 'implement' && d.for.round === 0 && d.actionKind === undefined)
+      )
         return state
       // The count is what it always was; the text is what #88 added. A v1 event
       // has none, and leaving the previous one in place would be a lie about

@@ -698,3 +698,63 @@ describe('fromOf', () => {
     expect(fromOf({ _tag: 'VerifyRed', output: 'red' })).toBe('merge')
   })
 })
+
+describe('nextOf: the cases agent answers a fixer that disputed after a red verify (#1714)', () => {
+  const disputed = action(
+    'commit',
+    {
+      _tag: 'Completed',
+      head: null,
+      question: null,
+      outcome: { _tag: 'Disputed', findings: [{ index: 5, why: 'the window size is not in the ticket' }] },
+    },
+    { plugin: 'agent', name: 'write the change' },
+  )
+  const cases = (reviewed?: unknown) =>
+    action(
+      'design',
+      { _tag: 'Drafted', design: { document: '' }, ...(reviewed === undefined ? {} : { reviewed }) },
+      { plugin: 'acceptance', name: 'the cases' },
+    )
+
+  it('a Disputed fixer alone is still FixerDisagrees, as a red run: round has it', () => {
+    expect(nextOf(outcome('implement', [disputed], 1), run)).toEqual({
+      _tag: 'Propose',
+      proposal: { _tag: 'FixerDisagrees', said: 'finding 5: the window size is not in the ticket' },
+    })
+  })
+
+  it('Disputed and a cases agent that said the cases stand reaches a person with both answers', () => {
+    const result = nextOf(
+      outcome(
+        'implement',
+        [disputed, cases({ round: 1, answer: { _tag: 'stand', why: 'the ticket says 1280 wide' } })],
+        1,
+      ),
+      run,
+    )
+    expect(result).toMatchObject({
+      _tag: 'Propose',
+      proposal: { _tag: 'FixerDisagrees', cases: 'the ticket says 1280 wide' },
+    })
+    expect((result as { proposal: { said: string | null } }).proposal.said).toContain('the window size')
+  })
+
+  it('Disputed and cases that changed goes on to build, and does not reach a person', () => {
+    const result = nextOf(
+      outcome(
+        'implement',
+        [
+          disputed,
+          cases({
+            round: 1,
+            answer: { _tag: 'change', edits: [{ line: 5, now: 'x', quote: 'the window is any size' }] },
+          }),
+        ],
+        1,
+      ),
+      run,
+    )
+    expect(result).toEqual({ _tag: 'Advance', to: 'build' })
+  })
+})

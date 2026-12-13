@@ -128,14 +128,14 @@ lt verify run tickets/<N>/cases.md --env web --project chapter-garden
 
 种子要有东西可造才测得出来。lingtai 有：项目、票、attempt、PR，全在事件日志里，`e2e/seeds/` 下已经有 `project`（注册一个 team 项目）和 `pr-history`（带 PR 历史）两个种子，recipe 里也配好了 `verify.environments.web`（起一个看板，`LINGTAI_HOME` 在 `{run:dir}/home`）。
 
-`verify seed` 不领票、不拿项目锁、不追加事件，所以在 Studio 上跑不会和 Foundry 抢任何东西，也可以和 Studio 的 daemon 同时跑。Studio 上注册了两个项目，命令都带 `--project lingtai`，在 `~/workspace/lingtai` 里用 `pnpm lingtai`。
+`seed run` 不领票、不拿项目锁、不追加事件，所以在 Studio 上跑不会和 Foundry 抢任何东西，也可以和 Studio 的 daemon 同时跑。Studio 上注册了两个项目，命令都带 `--project lingtai`，在 `~/workspace/lingtai` 里用 `pnpm lingtai`。
 
 ### 1.2 让 agent 写一个新种子（#1705，会花一次 agent 的钱）
 
 挑一个现有两个种子造不出来的状态。这次写的是**一个通用的 attempt 种子**：以后看板的测试大多围着票和 attempt 转，经常要先把一个 attempt 放到某个状态再往下测。眼前就有一张等着它的票：#1740（attempt 卡片里步骤行溢出）在 design 被问住，因为 `project` 和 `pr-history` 都造不出有步骤行的 attempt。
 
 ```
-pnpm lingtai verify seed new "a team project with two tickets whose attempts ran past admit: one passed every step through review and waits at proposed, its admit row naming a long worktree path; one whose build went red, with an evidence line of 600 characters and no spaces. An attempt's steps are StepStarted and StepEnded events on its pass- stream, which the ticket's TicketClaimed names by runId; no conductor function records a step on its own, so append those events" --project lingtai
+pnpm lingtai seed write "a team project with two tickets whose attempts ran past admit: one passed every step through review and waits at proposed, its admit row naming a long worktree path; one whose build went red, with an evidence line of 600 characters and no spaces. An attempt's steps are StepStarted and StepEnded events on its pass- stream, which the ticket's TicketClaimed names by runId; no conductor function records a step on its own, so append those events" --project lingtai
 ```
 
 > 种子可以按真实历史的样子直接追加事件（0129 §3），但不写投影表和快照。步骤行只在 `runPass` 里写，没有单独的函数可调；看 #1740 自己的日志，一次 attempt 就是 `ticket-` 流上的 `TicketClaimed{runId}` 加上 `pass-` 流上一对对的 `StepStarted` / `StepEnded{outcome: {step, round, actions: [{plugin, name, onSha, evidence, yields, result}]}}`，`admit` 那个 action 的 `evidence` 就是 worktree 路径。句子里给 agent 的就是这个形状。
@@ -147,19 +147,19 @@ pnpm lingtai verify seed new "a team project with two tickets whose attempts ran
 - 种子的 `SEED.md` 里写着参数（至少 `--project`），不是只为 #1740 写死的一次性数据。
 
 然后二选一：
-- 要它：`pnpm lingtai verify seed merge <名字> --project lingtai`，合进 `steven-zhc/studio`，删掉分支和 worktree；
-- 不要：`pnpm lingtai verify seed drop <名字> --project lingtai`。
+- 要它：`pnpm lingtai seed merge <名字> --project lingtai`，合进 `steven-zhc/studio`，删掉分支和 worktree；
+- 不要：`pnpm lingtai seed drop <名字> --project lingtai`。
 
 这次**要它**，1.3 和 #1740 都要用。合进去以后在 `~/workspace/lingtai` 里 `git fetch origin steven-zhc/studio`，在一个 `steven-zhc/studio` 的检出里跑 1.3（主检出跟的是 `main`，看不到新种子）；或者先只用现有的两个种子走 1.3，新种子等它进了 `main` 再试。
 
 合进去以后让 #1740 接着走：`pnpm lingtai start-new-attempt lingtai --issue 1740`，再 `pnpm lingtai now lingtai --issue 1740`。新 attempt 从 `steven-zhc/studio` 切，看得到这个种子。应该看到 design 不再报 *missing test data*，写出的 cases 用 `given:` 引这个种子；build 时 `verify run` 起看板、截图，修之前步骤行溢出、修之后不溢出。
 
-想看 `drop` 那条路：再 `seed new` 一个随便的，然后 `drop`，分支和 worktree 都没了。
+想看 `drop` 那条路：再 `seed write` 一个随便的，然后 `drop`，分支和 worktree 都没了。
 
 ### 1.3 种子：一句话把应用放到某个状态（#1697–#1699、#1703、#1704）
 
 ```
-pnpm lingtai verify seed "a team project that already has a merged PR" --project lingtai
+pnpm lingtai seed run "a team project that already has a merged PR" --project lingtai
 ```
 
 它**不碰**你的数据：环境在 `{run:dir}` 里起，看板的 `LINGTAI_HOME` 是临时目录，不是 `~/.lingtai`。Ctrl+C 后整个临时目录删掉（加 `--keep` 才留下）。
@@ -173,7 +173,7 @@ pnpm lingtai verify seed "a team project that already has a merged PR" --project
 
 再试两次：
 - 换一句该选 `project` 的话（比如 "an empty team project"），看它换了种子；
-- 指定名字（不调模型）：`pnpm lingtai verify seed "<一句话>" --name project --project lingtai`，应该直接用那个种子，没有“选种子”那一步。
+- 指定名字（不调模型）：`pnpm lingtai seed run "<一句话>" --name project --project lingtai`，应该直接用那个种子，没有“选种子”那一步。
 
 可选：拿 lingtai 自己落地过的一张 spec 票的 `tickets/N/cases.md`（或 `e2e/tickets/` 下的旧 cases）跑 `pnpm lingtai verify run <文件> --env web --project lingtai`，看带 `given:` 的用例是不是先造种子再跑；如果 `given:` 报 broken，记下来（`apps/cli/src/commands.ts:844` 的帮助里就这么写着）。
 
@@ -262,7 +262,7 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | 7.3 | 中文的各章 | 第 1–12 章、requirements、upgrading、插件页都有中文（#1664–#1669） |
 | 7.4 | 一页还没翻的 | 显示英文，不报错（#1660） |
 | 7.5 | 英文改过、中文没跟上的一页 | 页面上说英文自那以后改过（#1661）；`pnpm docs:zh` 列出这些页 |
-| 7.6 | 验收相关的文档 | reference、CLI、插件页、the pass、验收指南讲的都是 cases、`{run:dir}`/`{port:<name>}`、SEED.md 种子、`verify seed`/`verify init`（#1707）。拿 1.1–1.4 实际做的对照，看文档有没有漏步骤 |
+| 7.6 | 验收相关的文档 | reference、CLI、插件页、the pass、验收指南讲的都是 cases、`{run:dir}`/`{port:<name>}`、SEED.md 种子、`seed run`/`verify init`（#1707）。拿 1.1–1.4 实际做的对照，看文档有没有漏步骤 |
 
 ---
 

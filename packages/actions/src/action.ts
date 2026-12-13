@@ -46,10 +46,17 @@ import type {
   ComposedPrompt,
   WaitId,
 } from '@lingtai/domain'
-import { needsAPerson, portFailureOf } from '@lingtai/domain'
-import type { AcceptanceNotPassed, PortFailure, ImplementOutcome, RuntimeId, TriageQuestion } from '@lingtai/domain'
+import { disputedText, needsAPerson, portFailureOf } from '@lingtai/domain'
+import type {
+  AcceptanceNotPassed,
+  PortFailure,
+  ImplementOutcome,
+  ReviewedCases,
+  RuntimeId,
+  TriageQuestion,
+} from '@lingtai/domain'
 import { context as otelContext } from '@opentelemetry/api'
-import { Cause, Effect } from 'effect'
+import { Cause, Deferred, Effect, Fiber } from 'effect'
 
 import { inSpanEffect } from './spans.ts'
 
@@ -303,6 +310,11 @@ interface ActionResultFields {
    */
   declined?: { reason: string }
   /**
+   * **What the cases agent answered in a fix round bought by a red `verify:`** (#1714): the cases stand, or the
+   * lines it changed and the sentence of the ticket behind each. Set only by the review mode of `acceptance:`.
+   */
+  reviewed?: ReviewedCases
+  /**
    * **Where it kept that document** — absent where it kept it nowhere, which is
    * every action today (`#297`, 0066 §3).
    *
@@ -536,6 +548,11 @@ export interface SentBack {
    * declined (#1199) and a judge overruled it. Exclusive with `said`.
    */
   readonly objection?: string | null
+  /**
+   * The round was bought by a red `verify:` (#1714): the cases agent reviews the cases after the fixer, in the same
+   * round. A fact read off the arriving `build` visit, never the printed text.
+   */
+  readonly verifyRed?: true
 }
 
 /** What a step redone whole tells its agent (0108 §12, #1245): rendered by `redoParagraph`. */
@@ -605,6 +622,17 @@ export interface ActionContext {
    * been handed it, so a later agent in the same step is briefed as on any visit.
    */
   redo?: RedoNote
+  /**
+   * Handed to the `acceptance` action when it runs beside the others at `implement` (#1752): resolves once they
+   * have ended, `true` when every one passed. The cases are committed only on `true`, so their commit lands after
+   * the implementer's last.
+   */
+  keepAfterOthers?: Effect.Effect<boolean>
+  /**
+   * What the fixer declared when it ended `Disputed` in a round bought by a red `verify:` (#1714), handed to the cases
+   * agent that runs after it. Set by the pipeline on that one action's context.
+   */
+  disputed?: string
   /** The worktree. Actions run where the agent worked, never anywhere else. */
   cwd: string
   /**
@@ -900,6 +928,8 @@ export interface PipelineResult {
     document?: string
     /** Why no acceptance cases were written. `ActionResult.declined`. */
     declined?: { reason: string }
+    /** What the cases agent answered in a verify round. `ActionResult.reviewed`. */
+    reviewed?: ReviewedCases
     /** Where it kept that document, where it kept it. `ActionResult.locator`. */
     locator?: string
     /** How an agent action was cut off, where one was. `ActionResult.interrupted`. */
@@ -917,6 +947,12 @@ export interface PipelineResult {
   }[]
   /** Actions never reached because an earlier one failed or is waiting. */
   skipped: string[]
+  /**
+   * What an action that ran beside the others said when the others did not pass and its answer was set aside (#1752).
+   * Not in `results`, because it must not be the step's deciding action; named so that the outcome says what the
+   * action said instead of recording it as never reached with nothing.
+   */
+  setAside?: PipelineResult['results']
 }
 
 export interface PipelineOptions {
@@ -940,6 +976,8 @@ export interface PipelineOptions {
    */
   recordPrompt?: (call: {
     for: SpentFor
+    /** The calling action's `kind`: the attempt reducer must not read another action's prompt as the implementer's (#1752). */
+    actionKind: string
     promptVersion: string
     runtimeVersion: string | null
     prompt: string | ComposedPrompt
@@ -1212,7 +1250,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
             : {
                 ...ctx,
                 prompted: (promptVersion, prompt, runtimeVersion) =>
-                  recordPrompt({ for: spentFor, promptVersion, runtimeVersion, prompt }),
+                  recordPrompt({ for: spentFor, actionKind: action.kind, promptVersion, runtimeVersion, prompt }),
               }
         // Each model call a `verify:` makes is appended as it is made (#1648), so a daemon killed in a later call has
         // already recorded the ones that finished. `emit` is the pass's own append and a refusal from it re-raises the
@@ -1406,6 +1444,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           // a person (`#279`).
           ...(result.unreadable === undefined ? {} : { unreadable: result.unreadable }),
           ...(result.declined === undefined ? {} : { declined: result.declined }),
+          ...(result.reviewed === undefined ? {} : { reviewed: result.reviewed }),
           ...(result.diffTooLarge === undefined ? {} : { diffTooLarge: result.diffTooLarge }),
           // Spread for `head`'s reason a third time, and here *absent* is the whole
           // value: a reviewer that did not classify its refusal and one that said
@@ -1551,73 +1590,203 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
       }
     }
 
-    for (let index = 0; index < actions.length; index++) {
-      const action = actions[index]!
-      const answered = answeredAlready(action)
-      if (answered !== null) {
-        results.push(answered)
-        continue
-      }
-      // What the action is handed is the context before it takes what it leaves for the ones after it.
-      const handed = context
-      context = afterHanding(context, action)
-      const { result, entry } = yield* runOne(action, index, handed)
-      results.push(entry)
-      context = withDesign(context, result)
-
-      if (result.verdict === 'passed') {
-        // **A passed review whose restore failed leaves the reviewer's tree, and the next action must not read
-        // it** (#587, #1599): a second reviewer would approve code the restore then removes. Put the tree back
-        // and go on when that works; stop only when it does not, or when nothing here can put it back. The verdict
-        // stays in `results` either way, and the conductor resets again before anything else runs.
-        if (result.restoreFailed === undefined || index === actions.length - 1) continue
-        const problem = options.putBack === undefined ? 'nothing here can reset the worktree' : yield* options.putBack()
-        if (problem === null) continue
-        // A restore that failed for a lasting reason is a person's, with the words and the repair (0108 §24, #1690).
-        // Only here, where the step stopped on it: a tree that was put back reads nothing, and a verdict is never replaced.
-        const why = result.restoreFailure
-        const environment =
-          why !== undefined && needsAPerson(why)
-            ? {
-                said: `the ${action.name} step could not put the worktree back: ${why.row ?? result.restoreFailed}`,
-                detail: `${result.restoreFailed}; ${problem}`,
-                retries: why.retries,
-                repair: why.repair,
-              }
-            : undefined
-        return {
-          ok: false,
-          failedAt: null,
-          heldAt: null,
-          neverRanAt: null,
-          didNotFinishAt: {
-            action: action.name,
-            detail: `${result.restoreFailed}; ${problem}`,
-            because: 'worktree-not-restored',
-            ...(environment === undefined ? {} : { environment }),
-          },
-          askedAt: null,
-          results,
-          skipped: actions.slice(index + 1).map((a) => a.name),
-        }
-      }
-
-      return stoppedAt(
-        action,
-        result,
-        results,
-        actions.slice(index + 1).map((a) => a.name),
-      )
+    // **At `implement` the cases agent runs beside the others** (#1752): the `acceptance` action starts with the
+    // first of them and is told, once they have all ended, whether to keep what it wrote. It is never interrupted
+    // for the others' failure — an interrupted action records no `RunSpent`, and its answer is thrown away anyway.
+    let beside: ActionPort | undefined
+    if (step === 'implement') {
+      for (const a of actions) if (a.kind === 'acceptance') beside = a
     }
+    const rest = beside === undefined ? actions : actions.filter((a) => a !== beside)
+    const decided = Deferred.makeUnsafe<boolean>()
+    let ran: Fiber.Fiber<{ readonly result: ActionResult; readonly entry: ResultEntry }> | undefined
+    let answeredBeside: ResultEntry | null = null
+    if (beside !== undefined) answeredBeside = answeredAlready(beside)
+    // **It starts with the first agent, not before the actions in front of it** (#1752): a `file-brief:` declared
+    // ahead of the implementer hands on the design it read back, and the cases agent is shown that document, not the
+    // one the step started with. With no agent in the step it starts first.
+    const startAt = Math.max(
+      0,
+      rest.findIndex((a) => a.kind === 'agent'),
+    )
+    // **After a red `verify:` the cases agent runs after the fixer, not beside it** (#1714): it is handed the fixer's
+    // `Disputed`, and its own commit must not be in the range the fixer's guard measures.
+    const reviewing = beside !== undefined && context.again?.verifyRed === true
+    let disputedBy: string | null = null
+    let started = false
+    const startBeside = (from: number): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        if (beside === undefined || started || answeredBeside !== null || reviewing) return
+        started = true
+        // The context the loop would have handed it, had it run after the others.
+        let forContext: ActionContext = context
+        for (const a of rest.slice(from)) forContext = afterHanding(forContext, a)
+        ran = yield* Effect.forkChild(
+          runOne(beside, actions.indexOf(beside), { ...forContext, keepAfterOthers: Deferred.await(decided) }),
+        )
+      })
+    if (rest.length === 0) yield* startBeside(0)
 
+    const others: PipelineResult = yield* Effect.gen(function* () {
+      for (let index = 0; index < rest.length; index++) {
+        const action = rest[index]!
+        if (index === startAt) yield* startBeside(index)
+        const answered = answeredAlready(action)
+        if (answered !== null) {
+          results.push(answered)
+          continue
+        }
+        // What the action is handed is the context before it takes what it leaves for the ones after it.
+        const handed = context
+        context = afterHanding(context, action)
+        const { result, entry } = yield* runOne(action, index, handed)
+        results.push(entry)
+        context = withDesign(context, result)
+        if (reviewing && result.declared?._tag === 'Disputed') disputedBy = disputedText(result.declared.findings)
+
+        if (result.verdict === 'passed') {
+          // **A passed review whose restore failed leaves the reviewer's tree, and the next action must not read
+          // it** (#587, #1599): a second reviewer would approve code the restore then removes. Put the tree back
+          // and go on when that works; stop only when it does not, or when nothing here can put it back. The verdict
+          // stays in `results` either way, and the conductor resets again before anything else runs.
+          if (result.restoreFailed === undefined || index === rest.length - 1) continue
+          const problem =
+            options.putBack === undefined ? 'nothing here can reset the worktree' : yield* options.putBack()
+          if (problem === null) continue
+          // A restore that failed for a lasting reason is a person's, with the words and the repair (0108 §24, #1690).
+          // Only here, where the step stopped on it: a tree that was put back reads nothing, and a verdict is never replaced.
+          const why = result.restoreFailure
+          const environment =
+            why !== undefined && needsAPerson(why)
+              ? {
+                  said: `the ${action.name} step could not put the worktree back: ${why.row ?? result.restoreFailed}`,
+                  detail: `${result.restoreFailed}; ${problem}`,
+                  retries: why.retries,
+                  repair: why.repair,
+                }
+              : undefined
+          return {
+            ok: false,
+            failedAt: null,
+            heldAt: null,
+            neverRanAt: null,
+            didNotFinishAt: {
+              action: action.name,
+              detail: `${result.restoreFailed}; ${problem}`,
+              because: 'worktree-not-restored',
+              ...(environment === undefined ? {} : { environment }),
+            },
+            askedAt: null,
+            results,
+            skipped: rest.slice(index + 1).map((a) => a.name),
+          }
+        }
+
+        return stoppedAt(
+          action,
+          result,
+          results,
+          rest.slice(index + 1).map((a) => a.name),
+        )
+      }
+
+      return {
+        ok: true,
+        failedAt: null,
+        heldAt: null,
+        neverRanAt: null,
+        didNotFinishAt: null,
+        askedAt: null,
+        results,
+        skipped: [],
+      }
+    }).pipe(
+      Effect.tap((r) => Deferred.succeed(decided, r.ok)),
+      Effect.onError(() => Deferred.succeed(decided, false)),
+    )
+
+    if (beside === undefined) return others
+    if (reviewing) {
+      // The fixer ended, committed or disputed: the cases agent answers. Anything else (a crash, the wall, no start)
+      // already routes by its own rules, and the redo covers both agents.
+      if (answeredBeside !== null)
+        return others.ok ? { ...others, results: [...others.results, answeredBeside] } : others
+      if (!others.ok && disputedBy === null) return { ...others, skipped: [...others.skipped, beside.name] }
+      let forContext: ActionContext = context
+      for (const a of rest) forContext = afterHanding(forContext, a)
+      const ranAfter = yield* runOne(beside, actions.indexOf(beside), {
+        ...forContext,
+        ...(disputedBy === null ? {} : { disputed: disputedBy }),
+      })
+      const entryAfter = ranAfter.entry
+      const resultAfter = ranAfter.result
+      if (resultAfter.verdict === 'passed') return { ...others, results: [...others.results, entryAfter] }
+      if (
+        resultAfter.verdict === 'never-ran' ||
+        (resultAfter.verdict === 'did-not-finish' && resultAfter.because === NEEDS_INPUT)
+      ) {
+        return stoppedAt(beside, resultAfter, [...others.results, entryAfter], [])
+      }
+      const environmentAfter = resultAfter.environment ?? {
+        said: `the ${beside.name} action could not review the cases: ${resultAfter.evidence}`,
+        detail: resultAfter.evidence,
+      }
+      return {
+        ok: false,
+        failedAt: null,
+        heldAt: null,
+        neverRanAt: null,
+        didNotFinishAt: {
+          action: beside.name,
+          detail: resultAfter.evidence,
+          ...(resultAfter.because === undefined ? {} : { because: resultAfter.because }),
+          environment: environmentAfter,
+        },
+        askedAt: null,
+        results: [...others.results, { ...entryAfter, environment: environmentAfter }],
+        skipped: [],
+      }
+    }
+    const cases = ran === undefined ? undefined : yield* Fiber.join(ran)
+    const entry = cases?.entry ?? answeredBeside
+    // **The others did not pass: their answer exactly as it was, and the cases agent's is set aside** — with no
+    // entry in the results, so it cannot be the step's deciding action (the last one that ran), which a passing
+    // cases entry after a failed implementer would otherwise make the step's answer. What it said is carried beside
+    // them, so the outcome records the run that happened and not a bare *not reached*.
+    if (!others.ok) {
+      return {
+        ...others,
+        skipped: [...others.skipped, beside.name],
+        // Not started at all, where an action in front of the implementer stopped the step first.
+        ...(entry === null ? {} : { setAside: [entry] }),
+      }
+    }
+    const result = cases?.result
+    if (entry === null) return others
+    if (result === undefined || result.verdict === 'passed') return { ...others, results: [...others.results, entry] }
+    // The account's wall, or a question the ticket needs answered: what they are anywhere else.
+    if (result.verdict === 'never-ran' || (result.verdict === 'did-not-finish' && result.because === NEEDS_INPUT)) {
+      return stoppedAt(beside, result, [...others.results, entry], [])
+    }
+    // Anything else is the cases agent's and not the implementer's: a person is told as the environment, and no
+    // round is bought. The words are on the entry too, which is where the step's outcome reads them from.
+    const environment = result.environment ?? {
+      said: `the ${beside.name} action could not write the cases: ${result.evidence}`,
+      detail: result.evidence,
+    }
     return {
-      ok: true,
+      ok: false,
       failedAt: null,
       heldAt: null,
       neverRanAt: null,
-      didNotFinishAt: null,
+      didNotFinishAt: {
+        action: beside.name,
+        detail: result.evidence,
+        ...(result.because === undefined ? {} : { because: result.because }),
+        environment,
+      },
       askedAt: null,
-      results,
+      results: [...others.results, { ...entry, environment }],
       skipped: [],
     }
   })
