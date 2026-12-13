@@ -349,6 +349,9 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
           return { command, output, ok: !ran.timedOut && ran.exitCode === 0, ran }
         })
 
+      // A chain of one keeps the log as it was; a longer one names the seed on each turn.
+      const tag = (seed: SeedEntry): string => (chain.length === 1 ? 'turn ' : `${seed.name} turn `)
+
       // One seed's turn loop, then its own post-check. Its bounds are its own: 20 turns and $0.50.
       const runOne = (seed: SeedEntry) =>
         Effect.gen(function* () {
@@ -377,10 +380,10 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
               ms: now() - t1,
               model: deps.seedModel,
             })
-            if (answered.costUsd === null) deps.log(`[${seed.name} turn ${turn}] model call: unpriced\n`)
+            if (answered.costUsd === null) deps.log(`[${tag(seed)}${turn}] model call: unpriced\n`)
             else {
               usd += answered.costUsd
-              deps.log(`[${seed.name} turn ${turn}] model call: ${money(answered.costUsd)}, ${money(usd)} so far\n`)
+              deps.log(`[${tag(seed)}${turn}] model call: ${money(answered.costUsd)}, ${money(usd)} so far\n`)
             }
             if (deps.signal.aborted) return yield* refuse('interrupted', seed)
 
@@ -427,7 +430,7 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
             }
             if (deps.signal.aborted) return yield* refuse('interrupted', seed)
 
-            deps.log(`[${seed.name} turn ${turn}] $ ${answer.command}\n`)
+            deps.log(`[${tag(seed)}${turn}] $ ${answer.command}\n`)
             let output = ''
             let cut = false
             const ran = yield* deps
@@ -446,8 +449,8 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
               .pipe(Effect.catch((e) => Effect.fail(refuse(e.message, seed))))
             deps.log(
               ran.timedOut
-                ? `\n[${seed.name} turn ${turn}] killed at the timeout\n`
-                : `\n[${seed.name} turn ${turn}] exit code ${ran.exitCode === null ? 'none (a signal)' : ran.exitCode}\n`,
+                ? `\n[${tag(seed)}${turn}] killed at the timeout\n`
+                : `\n[${tag(seed)}${turn}] exit code ${ran.exitCode === null ? 'none (a signal)' : ran.exitCode}\n`,
             )
             turns.push({ command: answer.command, exitCode: ran.exitCode, timedOut: ran.timedOut, output, cut })
           }
