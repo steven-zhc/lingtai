@@ -796,6 +796,15 @@ export const RunPrompted = z.object({
    */
   for: SpentFor.optional(),
   /**
+   * Added by #1752. The kind of the pipeline action that handed this prompt (`acceptance`, `agent`, …), written
+   * by the pipeline's own `prompted` and never by the conductor's record of the implementer. **Absent means the
+   * implementer's** (or a record from before this field, when no other action recorded at `implement` round 0).
+   * The attempt reducer takes a round-0 `implement` prompt as the attempt's own only when this is absent: the
+   * cases agent runs at `implement` beside the implementer under the same `for` shape, and a step is not an
+   * identity.
+   */
+  actionKind: z.string().optional(),
+  /**
    * Added by #929 (0100 §14). The first line of `<binary> --version` as the
    * runtime that answered this call printed it, read for that call in that
    * call's environment. **Absent means a record written before this field.
@@ -1542,17 +1551,30 @@ export const StepEnded = z.object({
   outcome: StepOutcome,
 })
 
+/** The heads an attempt's stream proposed (`RunProposedCompletion`), oldest first: what Lingtai's own commits are known by (#1752). */
+export function proposedHeadsIn(events: readonly { readonly type: string; readonly data: unknown }[]): string[] {
+  return events.flatMap((e) => {
+    if (e.type !== 'RunProposedCompletion') return []
+    const head = (e.data as { headSha?: unknown } | null)?.headSha
+    return typeof head === 'string' ? [head] : []
+  })
+}
+
 /**
- * The acceptance agent's reason for writing no cases, from the **last** `design` `StepEnded` among a stream's
- * events and from it alone (#1676): a redone `design` that wrote cases answers `null` however an earlier one
- * ended, and a last one that does not parse answers `null` rather than falling back to an earlier.
+ * The acceptance agent's reason for writing no cases, from the **last** `StepEnded` among a stream's events whose
+ * outcome holds an `acceptance` action, and from it alone (#1676, #1752): a redone step that wrote cases answers
+ * `null` however an earlier one ended, and a last one that does not parse answers `null` rather than falling back
+ * to an earlier. **Not keyed on a step**: the action runs at `implement`, and a fix round's `implement` holds none,
+ * so keying on the step would let it wipe the reason; an attempt that began when it ran at `design` reads the same.
  */
 export function declinedReasonIn(events: readonly { readonly type: string; readonly data: unknown }[]): string | null {
   let last: unknown = undefined
   for (const e of events) {
     if (e.type !== 'StepEnded') continue
-    const step = (e.data as { outcome?: { step?: unknown } } | null)?.outcome?.step
-    if (step === 'design') last = e.data
+    const actions = (e.data as { outcome?: { actions?: unknown } } | null)?.outcome?.actions
+    if (Array.isArray(actions) && actions.some((a) => (a as { plugin?: unknown } | null)?.plugin === 'acceptance')) {
+      last = e.data
+    }
   }
   if (last === undefined) return null
   const parsed = StepEnded.safeParse(last)

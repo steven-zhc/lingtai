@@ -3275,7 +3275,6 @@ function runVisit(
       // (`#466`): `result.results[i]` belongs to `pipelineActions[i]`, and a
       // second call to `actionsAt` is not a guarantee that it returns the
       // same actions in the same order twice.
-      const pipelineActions = options.actionsAt(spec.step, actions)
       /**
        * **Only `options.from.step`'s own first visit** (`AttemptOptions.from`'s
        * own doc) — `reached` already carries every visit this walk has made,
@@ -3286,6 +3285,30 @@ function runVisit(
       const waived = firstVisitOfFrom ? options.from?.waive : undefined
       const readClippedAt = firstVisitOfFrom ? options.from?.readClipped?.onSha : undefined
       const readClippedKept = firstVisitOfFrom ? options.from?.readClipped?.kept : undefined
+      /** Why this step is run a second time, if it is: a fix round, or a first run an account limit cut off. */
+      const again =
+        spec.step === 'implement' &&
+        options.from?.step === 'implement' &&
+        !reached.some((visit) => visit.step === 'implement') &&
+        options.from.grant
+          ? options.from.grant
+          : // An account-resumed fixer is a fix round, not a first implementation (#1205): its dispatch
+            // id and its spend are the round's.
+            spec.step === 'implement' &&
+              firstVisitOfFrom &&
+              options.from?.redo !== undefined &&
+              options.from.redo.for.round > 0
+            ? { why: 'a fixing run an account limit cut off, run again', asked: null, printed: null }
+            : sentBackTo(spec.step, reached)
+      /**
+       * **The cases agent does not run in a fix round** (#1752): an `implement` with `again` set is the round, and
+       * the cases it would write were written, or refused, by the first run. A redo of the first `implement` has no
+       * `again`, so it runs both. Filtered here, where the list is hoisted, so `results[i]` still belongs to
+       * `pipelineActions[i]`.
+       */
+      const pipelineActions = options
+        .actionsAt(spec.step, actions)
+        .filter((action) => !(spec.step === 'implement' && again !== null && action.kind === 'acceptance'))
       // Called here, inside the step's span, so the context it captures is this step's.
       // A routing judge is dispatched under `proposed` between visits and never drains what it was refused:
       // discard that, so the read after this visit's actions is this visit's own (#1157).
@@ -3319,20 +3342,7 @@ function runVisit(
           ...reaching.context,
           ...(readClippedAt === undefined ? {} : { readClippedAt }),
           design: designOn(reached),
-          again:
-            spec.step === 'implement' &&
-            options.from?.step === 'implement' &&
-            !reached.some((visit) => visit.step === 'implement') &&
-            options.from.grant
-              ? options.from.grant
-              : // An account-resumed fixer is a fix round, not a first implementation (#1205): its dispatch
-                // id and its spend are the round's.
-                spec.step === 'implement' &&
-                  firstVisitOfFrom &&
-                  options.from?.redo !== undefined &&
-                  options.from.redo.for.round > 0
-                ? { why: 'a fixing run an account limit cut off, run again', asked: null, printed: null }
-                : sentBackTo(spec.step, reached),
+          again,
         },
         emit: emitAsPromise,
         ...(options.recordPrompt === undefined ? {} : { recordPrompt: options.recordPrompt }),

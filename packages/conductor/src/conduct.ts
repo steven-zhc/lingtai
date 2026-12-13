@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, posix } from 'node:path'
 
 import {
@@ -65,6 +65,7 @@ import {
   reviewDiffOf,
   diffPathspec,
   declinedReasonIn,
+  proposedHeadsIn,
 } from '@lingtai/domain'
 import {
   UNREACHABLE_WAITS,
@@ -316,6 +317,7 @@ import {
   type Worked,
   bodiesFor,
 } from './attempt-steps.ts'
+import { makeAttemptWriter } from './attempt-writer.ts'
 import {
   armForState,
   alreadyDoneOf,
@@ -349,7 +351,7 @@ import {
   type Unread,
 } from './judge-agent.ts'
 import { type Declared, judgeDeclaredAt } from './judge.ts'
-import { acceptanceSubject, makeKeep, makeWhoWrote } from './keep-port.ts'
+import { acceptanceSubject, changedFilesBesidesOurs, makeKeep, makeWhoWrote } from './keep-port.ts'
 import {
   commitWipExceptPlanted,
   keptRunPort,
@@ -967,6 +969,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
     const project = options.project.project!
     const basePromptVersion = options.promptVersion ?? 'ticket@1'
 
+    // **One writer for the attempt's stream** (#1752, `attempt-writer.ts`): every append this pass makes is one append
+    // unit of it. Every new append to an attempt's stream in this file goes through `oneAtATime` or `attemptStore`.
+    const { oneAtATime, store: attemptStore } = makeAttemptWriter(store, yield* Effect.context<never>())
+
     /**
      * An append at whatever version the stream is at, and nothing else.
      *
@@ -980,12 +986,14 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
      * interrupt too. Everything else uses `appendNow`.
      */
     const appendAt = (stream: string, events: readonly ToAppend[]): Effect.Effect<number> =>
-      Effect.gen(function* () {
-        const at = (yield* Effect.promise(() => store.read(stream))).length
-        const written = yield* Effect.promise(() => store.append(stream, at, events))
-        // The version of the last event written: what a later event can name (#931).
-        return written.length > 0 ? written[written.length - 1]!.version : at
-      })
+      oneAtATime(
+        Effect.gen(function* () {
+          const at = (yield* Effect.promise(() => store.read(stream))).length
+          const written = yield* Effect.promise(() => store.append(stream, at, events))
+          // The version of the last event written: what a later event can name (#931).
+          return written.length > 0 ? written[written.length - 1]!.version : at
+        }),
+      )
 
     /**
      * The same append, **remembered when the store refuses it**.
@@ -1022,17 +1030,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       remembered(appendAt(stream, events))
 
     /**
-     * The same, at a version the caller already holds rather than one read here.
-     *
-     * The receipts, and only those: the hook server wrote to the run's stream
-     * while the agent worked, so `server.get(runId).version` is where it got to
-     * and a read of our own would race it. Remembered like `appendNow` and for
-     * its reason — the dispatch is inside the walk, so a store that refuses one
-     * of these arrives as *the `implement` step threw* unless this says
-     * otherwise.
+     * The same, for the receipts: written at the head the writer reads, and not at the version the hook server held
+     * when the run ended (#1752) — that version is stale the moment anything else appended. Remembered like
+     * `appendNow` and for its reason — the dispatch is inside the walk, so a store that refuses one of these arrives
+     * as *the `implement` step threw* unless this says otherwise.
      */
-    const appendFrom = (stream: string, version: number, events: readonly ToAppend[]): Effect.Effect<void> =>
-      Effect.promise(() => store.append(stream, version, events)).pipe(
+    const appendFrom = (stream: string, _version: number, events: readonly ToAppend[]): Effect.Effect<void> =>
+      appendAt(stream, events).pipe(
         Effect.asVoid,
         Effect.tapDefect((defect) =>
           Effect.sync(() => {
@@ -1042,36 +1046,12 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
       )
 
     /**
-     * The hook server of the `implement` dispatch in flight, so that an append made mid-run keeps its version.
-     *
-     * It appends to the stream at its own in-memory `run.version` and advances it (`hook-socket.ts`), so an
-     * append made here by a read of the head would leave that version one behind and its next
-     * `RunTouchedFile` would be refused (#1164).
-     */
-    let hookRuns: { get(runId: string): { version: number } | undefined } | undefined
-    /**
-     * An invocation's sandbox rows, on the pass's stream and at the version a registered hook server holds.
+     * An invocation's sandbox rows, on the pass's stream, through the writer: the hook server appends to the same
+     * stream while the agent works, and the writer is what keeps the two from refusing each other (#1164, #1752).
      * `remember`: a refused append is remembered as the pass's defect (`appendNow`'s reason), for both rows.
      */
-    const appendInvocation = (stream: string, events: readonly ToAppend[], remember: boolean): Effect.Effect<void> => {
-      const registered = hookRuns?.get(stream)
-      if (registered === undefined) {
-        return remember ? appendNow(stream, events).pipe(Effect.asVoid) : appendAt(stream, events).pipe(Effect.asVoid)
-      }
-      return Effect.promise(() =>
-        store.append(stream, registered.version, events).then((written) => {
-          if (written.length > 0) registered.version = written[written.length - 1]!.version
-        }),
-      ).pipe(
-        remember
-          ? Effect.tapDefect((defect) =>
-              Effect.sync(() => {
-                unappended ??= defect
-              }),
-            )
-          : (self) => self,
-      )
-    }
+    const appendInvocation = (stream: string, events: readonly ToAppend[], remember: boolean): Effect.Effect<void> =>
+      remember ? appendNow(stream, events).pipe(Effect.asVoid) : appendAt(stream, events).pipe(Effect.asVoid)
     // What this pass's invocations were refused, by step; `runStep` drains it into the step's outcome (#1157).
     const refusals = makeRefusalCollector()
     /** Tells the Project what sandbox a run met. A failure is a log line: the next run's transition records it. */
@@ -2600,7 +2580,18 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           if (verify === 'unreadable') return { _tag: 'Unreadable' } as CasesCheck
           const where = thePathForThisTicket(verify.cases, ref)
           if ('escapes' in where) return { _tag: 'Unreadable' } as CasesCheck
-          const listed = yield* Effect.result(gitHere(changedFilesArgs(since)))
+          // The heads this attempt's own stream proposed: the only commits that can be Lingtai's cases commit.
+          const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
+          if (Result.isFailure(read)) return { _tag: 'Unreadable' } as CasesCheck
+          const recorded = proposedHeadsIn(read.success)
+          const listed = yield* changedFilesBesidesOurs(
+            gitAskedEffect,
+            ref,
+            since,
+            changedFilesArgs(since),
+            where.path,
+            recorded,
+          )
           if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as CasesCheck
           return casesCheckOf(where.path, verify.seeds, listed.success.split('\n'))
         })
@@ -3859,7 +3850,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               let threw = false
               yield* Effect.promise(() =>
                 recordPrompt(
-                  store,
+                  attemptStore,
                   runId,
                   {
                     for: judgeFor,
@@ -4491,7 +4482,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const version = yield* runtimeVersionOfEffect(dispatched, callEnv, cwdForCall)
           yield* Effect.promise(() =>
             recordPrompt(
-              store,
+              attemptStore,
               runId,
               { for: callFor, promptVersion: `ticket-file@${prompt.length}`, runtimeVersion: version, prompt },
               log,
@@ -5001,13 +4992,39 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           write: writeInWorktree,
           message: `docs(design): the shape for #${options.issue}`,
         })(spec)
-      /** The `acceptance:` at `design`: its own subject, a dirty path refused, and who wrote a path last (#1646). */
-      const keepCases = makeKeep({
+      /** The empty directory the cases agent runs in (#1752): made on first ask, and one for the pass. */
+      let casesDirAt: string | undefined
+      const casesDir: Effect.Effect<string> = Effect.gen(function* () {
+        casesDirAt ??= yield* Effect.promise(() => mkdtemp(join(tmpdir(), 'lingtai-cases-')))
+        return casesDirAt
+      })
+      /** The `acceptance:` at `implement`: its own subject, a dirty path refused, and who wrote a path last (#1646). */
+      const keepCasesOnly = makeKeep({
         git: gitAskedEffect,
         write: writeInWorktree,
         message: acceptanceSubject(String(options.issue)),
         guardDirty: true,
       })
+      /**
+       * The cases commit is also the attempt's head (#1752): it lands after the implementer's, so without a record
+       * `task_view.head_sha` and a continuation would name the implementer's. **Recording it is also how a later
+       * run knows the commit is Lingtai's** (`changedFilesBesidesOurs`): the log's word, not the subject's.
+       */
+      const keepCases: typeof keepCasesOnly = (spec) =>
+        Effect.gen(function* () {
+          const kept = yield* keepCasesOnly(spec)
+          if ('head' in kept && kept.head !== undefined) {
+            yield* recordDiff(branch, kept.head)
+            yield* appendNow(runId, [
+              {
+                type: 'RunProposedCompletion',
+                actor: 'conductor',
+                data: parsePayload('RunProposedCompletion', { headSha: kept.head }),
+              },
+            ])
+          }
+          return kept
+        })
       const whoWroteCases = makeWhoWrote(gitAskedEffect, String(options.issue))
 
       /**
@@ -5230,7 +5247,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // placeholder a `ticket:` path expands and the one a `prompt:` expands are
         // one number (`#310`).
         file: { keep, issue },
-        // The acceptance cases at `design` (0132 §7, #1646): kept alone, under its own subject, into the attempt's ticket folder
+        // The acceptance cases at `implement` (0132 §7, #1646, #1752): kept alone, under its own subject, into the attempt's ticket folder
         // as `cases.md`, from the example the recipe names.
         acceptance: {
           keep: keepCases,
@@ -5245,6 +5262,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           seeds: verifyOf(recipe).seeds,
           seedFiles: seedFilesIn(cwd),
           checkModel: verifyOf(recipe).checkModel,
+          // The cases agent never sees the worktree the implementer is writing in (#1752): an empty directory of
+          // its own, made once for the pass.
+          workdir: () => casesDir,
         },
         // The ninth, and the other end of the eighth: `implement`'s
         // `file-brief:` action reads the design back through this (0069 §4,
@@ -5453,7 +5473,25 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // and composes either way: `--no-merge` holds a recipe that declares
         // nothing at `merge` exactly as it holds one that declares a person.
         const running = declared.length > 0 ? declared : defaultsAt(step)
+        if (step === 'implement') return casesBesideTheImplementer(running)
         return step === 'merge' ? heldBeforeTheLane(running) : running
+      }
+
+      /**
+       * **The cases agent starts beside the implementer and its entry is the last in the list** (#1752).
+       *
+       * `run-attempt.ts` hoists this list so `results[i]` belongs to `pipelineActions[i]`, and `headFrom` takes the
+       * *last* result that has a head: with the `acceptance:` entry last, the step's head is the cases commit, and
+       * `implement`'s body reports no head of its own. **An `implement:` that declares only `acceptance:` still runs the
+       * implementer**: any declared entry replaces the default, so when none of them is the work action the
+       * default's goes in front.
+       */
+      const casesBesideTheImplementer = (running: readonly ActionPort[]): readonly ActionPort[] => {
+        const cases = running.filter((a) => a.kind === 'acceptance')
+        if (cases.length === 0) return running
+        const others = running.filter((a) => a.kind !== 'acceptance')
+        const withWork = others.some((a) => a.kind === 'agent') ? others : [...defaultsAt('implement'), ...others]
+        return [...withWork, ...cases]
       }
 
       /**
@@ -5517,11 +5555,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               } else spent.usd += costUsd
             }
             const data = parsePayload(event.type, event.data)
-            return yield* appendOnce(store, runId, appendedAt, event, {
-              type: event.type,
-              actor: 'conductor',
-              data,
-            } as ToAppend)
+            return yield* oneAtATime(
+              appendOnce(store, runId, appendedAt, event, {
+                type: event.type,
+                actor: 'conductor',
+                data,
+              } as ToAppend),
+            )
           }),
         )
 
@@ -5637,12 +5677,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               Effect.gen(function* () {
                 const server = yield* host.serve({
                   socketPath: wiring.socketPath,
-                  store,
+                  store: attemptStore,
                   onDecision: (_r, hook, verdict, call) =>
                     runLog.note(call.tool === '' ? hook : call.tool, `${verdict.padEnd(6)}${call.target}`),
                   onLifecycle: (_r, hook) => runLog.note('hook', hook),
                 })
-                hookRuns = server
 
                 yield* appendNow(runId, [
                   {
@@ -5741,7 +5780,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 const implementerVersion = yield* runtimeVersionOfEffect(dispatched, agentEnv, tree.path)
                 yield* Effect.promise(() =>
                   recordPrompt(
-                    store,
+                    attemptStore,
                     runId,
                     {
                       for: implementerFor,
@@ -6159,7 +6198,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const fixVersion = yield* runtimeVersionOfEffect(dispatched, fixEnv, tree.path)
           yield* Effect.promise(() =>
             recordPrompt(
-              store,
+              attemptStore,
               runId,
               { for: fixFor, promptVersion: `fix@${fixPrompt.length}`, runtimeVersion: fixVersion, prompt: fixParts },
               log,
@@ -6177,12 +6216,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               Effect.gen(function* () {
                 const server = yield* host.serve({
                   socketPath: wiring.socketPath,
-                  store,
+                  store: attemptStore,
                   onDecision: (_r, hook, verdict, call) =>
                     runLog.note(call.tool === '' ? hook : call.tool, `fix:${round} ${verdict.padEnd(6)}${call.target}`),
                   onLifecycle: (_r, hook) => runLog.note('hook', `fix:${round} ${hook}`),
                 })
-                hookRuns = server
                 // After `recordPrompt`: `register` reads the stream's length (#928).
                 yield* Effect.acquireRelease(
                   Effect.promise(() => store.read(runId).then((events) => server.register(runId, events.length))),
@@ -6608,7 +6646,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             ),
           ),
         emit,
-        recordPrompt: (call) => recordPrompt(store, runId, call, log),
+        recordPrompt: (call) => recordPrompt(attemptStore, runId, call, log),
         actionsAt,
         sandboxAt: (step) => sandboxOutcomeOf(refusals.drain(step)),
         bodies: passBodies,

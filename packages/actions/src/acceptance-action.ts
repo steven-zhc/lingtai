@@ -91,6 +91,11 @@ export interface AcceptancePortDeps {
   seedFiles: SeedFilesPort
   /** The recipe's `verify.checkModel`: the small model that checks the cases name only steps the runner can do (#1713). */
   checkModel: string
+  /**
+   * An empty directory of this action's own, where its agent and the cases check run (#1752). It runs beside the
+   * implementer and never sees the worktree the implementer is writing in.
+   */
+  workdir: () => Effect.Effect<string>
 }
 
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
@@ -103,6 +108,7 @@ export interface AcceptanceActionDeps {
   seeds: string
   seedFiles: SeedFilesPort
   checkModel: string
+  workdir: () => Promise<string>
 }
 
 /** Lifts promise deps; a rejection is a defect, as for every other kind. */
@@ -117,6 +123,7 @@ export const acceptancePortDepsFrom = (deps: AcceptanceActionDeps): AcceptancePo
   seeds: deps.seeds,
   seedFiles: deps.seedFiles,
   checkModel: deps.checkModel,
+  workdir: () => liftPromise(() => deps.workdir()),
 })
 
 export interface AcceptanceActionSpec {
@@ -124,6 +131,9 @@ export interface AcceptanceActionSpec {
   /** The recipe's `model:` for the runtime, as `agent:` has it. */
   model?: string
 }
+
+/** The step this action runs at since #1752; its dispatch ids and sandbox rows carry it. */
+const STEP = 'implement' as const
 
 const BODY_SLOT = '\u0000body\u0000'
 
@@ -138,7 +148,6 @@ record) cannot be written: that is a \`missing-seed\`.`
       return [
         `- \`${s.name}\` — ${s.description.trim()}`,
         ...(params.length === 0 ? [] : [`  params: ${params.map(([k, v]) => `\`${k}\` — ${v}`).join('; ')}`]),
-        `  more: \`${s.dir.replace(/\/+$/, '')}/SEED.md\``,
       ].join('\n')
     })
     .join('\n')
@@ -149,10 +158,12 @@ and says, in a sentence, what the case needs from it:
 
 ${list}
 
-You may read a seed's \`SEED.md\` to write the sentence; you do not have to. Name only a seed in this list: any other
-name is refused. A case that needs no prior state has no \`given:\`. Where no seed here makes the state a case needs,
+Name only a seed in this list: any other name is refused. A case that needs no prior state has no \`given:\`. Where no seed here makes the state a case needs,
 that is a \`missing-seed\`.`
 }
+
+/** The directory a path is in, as the prompt names the design note beside the cases. */
+const folderOf = (path: string): string => path.replace(/\/[^/]*$/, '')
 
 function acceptanceText(
   issue: ReviewIssue,
@@ -160,16 +171,26 @@ function acceptanceText(
   seeds: readonly ListedSeed[],
   path: string,
   brief: boolean,
+  design: string | null,
 ): string {
   return `You are writing the acceptance cases for a change nobody has written yet. The cases are what a person
 reads to decide whether the change does what the ticket says, and what a model then follows in a browser once the
-change is built. You have the ticket and the worktree as it stands now, which is the base and not the change.
+change is built. You have the ticket, the design note and nothing else: the change is being written at the same
+time by somebody else, and you never see it.
 
 ## The ticket
 
 #${issue.ref} — ${issue.title}
 
 ${issue.body}
+
+## The design note
+
+${
+  design === null || design.trim() === ''
+    ? `There is no design note for this ticket (\`${folderOf(path)}/design.md\` was not written).`
+    : `This is \`${folderOf(path)}/design.md\`, the note the implementer is briefed with:\n\n${design}`
+}
 
 ## The format
 
@@ -186,14 +207,12 @@ One use case for each thing the ticket's "Use cases" section describes, or, wher
 
 ${seedsSection(seeds)}
 
-Read the application's routes from the repository for the \`do: open /path\` lines, and use only routes that exist.
-**Derive each expected value from the ticket**, never from an implementation: nothing has been written, so there is
-none to read, and a value copied from the code the author is about to write would only prove the code agrees with
-itself.
+Take the routes for the \`do: open /path\` lines from the ticket and the design note, and invent none they do not name.
+**Derive each expected value from the ticket**, never from an implementation: you have none to read, and a value
+copied from the code the author is writing would only prove the code agrees with itself.
 
-Read whatever you need to in this worktree. **Do not change it**: do not edit a file, do not run a command that
-writes one, do not commit, and do not start the application or a browser. The cases are committed from your reply,
-and what you leave behind is not read.
+You have no worktree. Do not edit a file, do not run a command that writes one, do not commit, and do not start the
+application or a browser. The cases are committed from your reply, and what you leave behind is not read.
 
 ${QUESTION_NOTE}
 
@@ -457,9 +476,11 @@ export function makeAcceptanceAction(
         const names = seeds.map((s) => s.name)
         const example = yield* deps.example()
         const brief = deps.brief === true
-        const text = (i: ReviewIssue) => acceptanceText(i, example, seeds, path, brief)
-        const draftId = rerunId(`${context.runId}:design:${spec.name}`, context)
-        context.log?.note('design', `${draftId} · writing the cases for #${issue.ref}`)
+        const design = context.design?.document ?? null
+        const text = (i: ReviewIssue) => acceptanceText(i, example, seeds, path, brief, design)
+        const cwd = yield* deps.workdir()
+        const draftId = rerunId(`${context.runId}:${STEP}:${spec.name}`, context)
+        context.log?.note(STEP, `${draftId} · writing the cases for #${issue.ref}`)
 
         const runOnce = (id: string, composed: ReturnType<typeof composePrompt>, label: string) =>
           Effect.gen(function* () {
@@ -470,14 +491,14 @@ export function makeAcceptanceAction(
             const outcome = yield* agent.runtime.run({
               ...(context.signal === undefined ? {} : { signal: context.signal }),
               runId: id,
-              cwd: context.cwd,
+              cwd,
               prompt: composed.handed,
               ...(spec.model === undefined ? {} : { model: spec.model }),
               settingsPath: agent.settingsPath,
               ...(agent.sandboxFor === undefined
                 ? {}
-                : yield* agent.sandboxFor(id, context.cwd, {
-                    step: 'design',
+                : yield* agent.sandboxFor(id, cwd, {
+                    step: STEP,
                     action: spec.name,
                     runtime: agent.runtime.capabilities.id,
                   })),
@@ -563,15 +584,15 @@ export function makeAcceptanceAction(
               .run({
                 ...(context.signal === undefined ? {} : { signal: context.signal }),
                 runId: id,
-                cwd: context.cwd,
+                cwd,
                 prompt: casesCheckPrompt(numbered),
                 model: deps.checkModel,
                 settingsPath: agent.settingsPath,
                 // The check keeps the runtime's tools, so it runs in the same containment the cases agent does.
                 ...(agent.sandboxFor === undefined
                   ? {}
-                  : yield* agent.sandboxFor(id, context.cwd, {
-                      step: 'design',
+                  : yield* agent.sandboxFor(id, cwd, {
+                      step: STEP,
                       action: spec.name,
                       runtime: agent.runtime.capabilities.id,
                     })),
@@ -615,7 +636,7 @@ export function makeAcceptanceAction(
           : { kind: 'parse', refusals: parsed.refusals }
         if (parsed.ok) {
           const c = yield* checkCases(
-            rerunId(`${context.runId}:design:${spec.name}:check`, context),
+            rerunId(`${context.runId}:${STEP}:${spec.name}:check`, context),
             cases,
             parsed.useCases,
           )
@@ -637,7 +658,7 @@ export function makeAcceptanceAction(
             }\n\n${problem.kind === 'check' ? 'The runner cannot do these steps:' : 'It does not parse:'}\n\n${refusalsText(problem.refusals)}\n\nReply with the whole cases file again, fixed, and nothing else.\n`,
           ])
           const two = yield* runOnce(
-            rerunId(`${context.runId}:design:${spec.name}:again`, context),
+            rerunId(`${context.runId}:${STEP}:${spec.name}:again`, context),
             again,
             'acceptance',
           )
@@ -667,7 +688,7 @@ export function makeAcceptanceAction(
           }
           useCaseCount = parsed.useCases.length
           const c = yield* checkCases(
-            rerunId(`${context.runId}:design:${spec.name}:check:again`, context),
+            rerunId(`${context.runId}:${STEP}:${spec.name}:check:again`, context),
             cases,
             parsed.useCases,
           )
@@ -687,6 +708,16 @@ export function makeAcceptanceAction(
           if (problem.kind === 'check') sentBack = problem.refusals
         }
 
+        // **The cases are committed after the implementer's last commit, and only when it passed** (#1752): wait for
+        // the others in the step to end. Where they did not pass, the result is thrown away and nothing is kept.
+        if (context.keepAfterOthers !== undefined && !(yield* context.keepAfterOthers)) {
+          return {
+            verdict: 'passed',
+            evidence: `the cases for #${issue.ref} were written and not committed: the other actions in this step did not pass`,
+            findings: [],
+            spent,
+          }
+        }
         const turn = yield* Effect.gen(function* () {
           // The agent took minutes: a person may have committed cases meanwhile.
           const after = yield* deps.whoWrote(path)

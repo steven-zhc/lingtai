@@ -368,6 +368,20 @@ export function outcomeOf(
   result: PipelineResult,
 ): StepOutcome {
   const built = actions.map((action, i) => actionOf(action, result.results[i], onSha))
+  // **An action that ran beside the others and was set aside keeps the answer it gave** (#1752): its verdict and
+  // its result, not a *not reached* that says it never ran. It is placed in front of the action that decided the
+  // step, because a deciding action is the last one with a result and the failed work, not the set-aside run, is
+  // what decided it.
+  for (const said of result.setAside ?? []) {
+    const at = actions.findIndex((a) => a.name === said.action)
+    if (at === -1 || result.results[at] !== undefined) continue
+    const [own] = built.splice(at, 1)
+    if (own === undefined) continue
+    const real = actionOf(actions[at]!, said, onSha)
+    let deciding = built.length
+    while (deciding > 0 && built[deciding - 1]!.result._tag === 'NotReached') deciding--
+    built.splice(Math.max(deciding - 1, 0), 0, real)
+  }
   // The pipeline stops at the first action that did not pass, so the last result is the deciding one and the only
   // one that can carry an environment failure (#1689).
   const environment = result.results.at(-1)?.environment
