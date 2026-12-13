@@ -56,8 +56,10 @@ there and fails under `seed run` fails in every acceptance run.
 
 ## 5. Reuse first
 
-The sentence a person gives may span several kinds of data. Write the **lowest** kind it needs — the one the others
-rest on — and let `needs` bring in its parents.
+The sentence a person gives may span several kinds of data. Write the **lowest** kind it needs — the one that rests on
+the others, the dependent at the bottom of the chain, never the parent they come from — and let `needs` bring in its
+parents. For "a user with a refunded order", where `order` needs `user`, that is `order`: running it runs `user` first,
+whereas extending `user` would never make the order.
 
 1. Read every `SEED.md` that exists.
 2. If a seed makes that kind of data, **add the param there**, in place; the diff shows the change. Do not add a
