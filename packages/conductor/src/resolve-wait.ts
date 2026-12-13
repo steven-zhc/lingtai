@@ -527,7 +527,12 @@ function prepare(
       wroteBody = true
       recorded = { picks: answers.picks, section: answers.text }
     }
-    if ((resolution._tag === 'FixRefusal' && voided?.fix !== true) || resolution._tag === 'StartNewAttempt') {
+    // A fixer's dispute is a ruling and not a question (#1763): triage only explains, so its recommended answer is never the
+    // person's, whichever way they rule.
+    if (
+      fixerDisputeOf(block.reason) === null &&
+      ((resolution._tag === 'FixRefusal' && voided?.fix !== true) || resolution._tag === 'StartNewAttempt')
+    ) {
       const triage = triageFactsFromState(item, options.waitId).result
       const triaged = triageCauseOf(triage)
       const answers = triaged !== null ? triageAnswersText(triaged, options.picks) : null

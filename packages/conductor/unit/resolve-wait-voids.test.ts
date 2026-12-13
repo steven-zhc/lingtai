@@ -4,13 +4,23 @@
  */
 import { reduceTicket, standingRefusal, reduceAttempt, ticketStream, voidedOn, waitsOf } from '@lingtai/domain'
 import type { Action } from '@lingtai/domain'
-import { aClaim, anAttempt, anAttemptRef, aWait, aWaitId, anOutcome } from '@lingtai/domain/test/events'
+import {
+  aClaim,
+  anAttempt,
+  anAttemptRef,
+  aTriaged,
+  aTriageStart,
+  aWait,
+  aWaitId,
+  anOutcome,
+} from '@lingtai/domain/test/events'
 import { makeStream } from '@lingtai/domain/test/support'
 import { grantCriterion } from '@lingtai/domain/wait'
 import type { EventStore } from '@lingtai/event-store'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { describe, expect, it } from 'vitest'
 
+import { memoryTickets } from '../test/memory-tickets.ts'
 import { resolveWaitHolding } from '../test/promise-faces.ts'
 
 const PROJECT = 'lingtai'
@@ -164,6 +174,54 @@ describe('Approve on a fixer’s dispute (#1763)', () => {
     // A second press is still a repeat.
     expect(await approve()).toMatchObject({ ok: true, ticketId })
     expect((await store.read(ticketId)).filter((e) => e.type === 'FindingsVoided')).toHaveLength(1)
+  })
+
+  it('FixRefusal on a dispute never records triage’s recommended answer as the person’s', async () => {
+    const { store, ticketId, waitId } = await disputed(1768, [seed, other])
+    const item = makeStream(ticketId)
+    await store.append(ticketId, (await store.read(ticketId)).length, [
+      ...aTriageStart(item, waitId, 1),
+      ...aTriaged(item, waitId, 1, {
+        _tag: 'TriageAnswered',
+        cause: {
+          _tag: 'UndecidedQuestion',
+          questions: [
+            {
+              id: 'q1',
+              text: 'Should the finding stand?',
+              answers: [
+                { id: 'a', text: 'out of scope' },
+                { id: 'b', text: 'in scope' },
+              ],
+              recommended: 'a',
+            },
+          ],
+        },
+        summary: 's',
+        want: null,
+      } as never),
+    ])
+    const tickets = memoryTickets()
+    await tickets.createIssue({ title: 't', body: 'the ticket', labels: [] })
+    const before = (await store.read(ticketId)).length
+    expect(
+      await resolveWaitHolding(
+        {
+          ticketId,
+          issue: 1768,
+          waitId,
+          resolution: { _tag: 'FixRefusal', onSha: HEAD, ref: '' },
+          by: 'human:steven',
+          client: { refSha: async () => HEAD },
+          store,
+          github: tickets,
+        },
+        ticketId,
+      ),
+    ).toMatchObject({ ok: true })
+    expect((await tickets.getIssue(1)).body).toBe('the ticket')
+    const resolved = (await store.read(ticketId)).slice(before).find((e) => e.type === 'WaitResolved')
+    expect(resolved?.data).not.toHaveProperty('answers')
   })
 
   it('an old row that recorded no `disputed` continues as Approve always did, and voids nothing', async () => {

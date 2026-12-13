@@ -499,7 +499,7 @@ export function grantCriterion(
   conflict?: { baseSha: string; paths: string[] }
 } | null {
   if (reason._tag === 'AgentCrashed' && reason.standing !== undefined)
-    return grantCriterion(reason.standing.reason, refusal)
+    return grantCriterion(reason.standing.reason, refusal, voided)
   // A fixer declined: the criterion is the review findings it declined (the
   // attempt's standing review refusal), and its own answer is context only,
   // carried apart as `declined` (#935). The offer passes no refusal, so

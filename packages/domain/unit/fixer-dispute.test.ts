@@ -140,6 +140,28 @@ describe('what a void leaves standing', () => {
     expect(rest?.declined).toBeUndefined()
   })
 
+  it('a crash over the dispute is granted the same rest: the void follows the grant through the standing reason', () => {
+    const crashed = WaitReasonSchema.parse({
+      _tag: 'AgentCrashed',
+      run,
+      step: 'implement',
+      cause: 'crash',
+      detail: 'the fixer died',
+      standing: {
+        waitId: 'w-1',
+        reason: {
+          _tag: 'FixerDisagrees',
+          run,
+          said: 'finding 1: out of scope',
+          disputed: [{ finding: seed, why: 'x' }],
+        },
+      },
+    })
+    const refusal = { key: 'review:review', findings: [seed, other] }
+    expect(grantCriterion(crashed, refusal, [{ finding: seed }])?.findings).toEqual([other])
+    expect(grantCriterion(crashed, refusal, [{ finding: seed }])?.declined).toBeUndefined()
+  })
+
   it('disputedFindingsOf carries the findings only when every number named one', () => {
     expect(disputedFindingsOf([{ why: 'w', finding: seed }])).toEqual({ disputed: [{ finding: seed, why: 'w' }] })
     expect(disputedFindingsOf([{ why: 'w', finding: seed }, { why: 'v' }])).toEqual({})
