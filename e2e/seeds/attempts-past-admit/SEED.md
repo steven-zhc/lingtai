@@ -19,6 +19,10 @@ tickets, #201 and #202. Each gets a `TicketClaimed` on its ticket stream, and th
 - **#202** went red at `build`: the `StepEnded`'s verdict is refused, and the action's evidence is exactly 600
   characters with no space in them. The attempt stops there.
 
+What `taken-if:` reads back: each ticket's `TicketClaimed` names a `runId`; that `pass-` stream must hold #201's
+`StepEnded` rows through `review` and a last `StepStarted` for `proposed`, and #202's refused `build` whose evidence is
+600 characters with no whitespace; both `admit` rows must carry a path over 100 characters.
+
 Why events are appended: the API and the CLI start a conductor pass and a real agent, and no conductor function
 records a step on its own, so there was no earlier way to make a step; the `StepStarted` and `StepEnded` payloads are
 checked by `parsePayload` before they are written. Seeds are not idempotent: a second run on the same project fails at
