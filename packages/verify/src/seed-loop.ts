@@ -153,6 +153,8 @@ export type SeedEvent =
   | { kind: 'params'; seed: string; params: Record<string, string> }
   | { kind: 'skipped' | 'took'; seed: string }
 
+const PARAM_NAMED = /\{param:[^{}]*\}/
+
 const paramsText = (params: Readonly<Record<string, string>>): string => {
   const pairs = Object.entries(params).map(([k, v]) => `${k}=${JSON.stringify(v)}`)
   return pairs.length === 0 ? '(none)' : pairs.join(', ')
@@ -461,7 +463,9 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
       let lowestSkipped = false
       for (const seed of chain) {
         if (deps.signal.aborted) return yield* refuse('interrupted', seed)
-        if (seed.taken?.kind === 'if') {
+        // Only a check that names a param can tell which data it is asked about: one that does not would answer for
+        // whatever an earlier line made, so its seed runs.
+        if (seed.taken?.kind === 'if' && PARAM_NAMED.test(seed.taken.command)) {
           // Already made with these params? Then it is skipped: a seed is not idempotent, and running it again would fail.
           if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
           const pre = yield* takenIf(seed, 'taken-if')
@@ -515,6 +519,10 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
                 timeoutLabel: deps.timeout.label,
                 now,
                 logPath: deps.logPath ?? null,
+                took: () => {
+                  deps.log(`${lowest.name}: took\n`)
+                  deps.report?.({ kind: 'took', seed: lowest.name })
+                },
               }
             : null,
       }

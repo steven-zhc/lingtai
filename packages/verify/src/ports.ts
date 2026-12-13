@@ -71,6 +71,8 @@ export interface TakenWhen {
   now: () => number
   /** Where `seeds.log` is, for a failure's message to point at. */
   logPath: string | null
+  /** Called by the runner once the check passed: the seed's `took` line in `seeds.log`, and its report. */
+  took?: () => void
 }
 
 /** One cookie, as Playwright takes it: `expires` is -1 for a session cookie. */

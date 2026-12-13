@@ -8,7 +8,7 @@ Today the port is a single closure (`seed-loop.ts:143-312`). Split it into three
 
 - **`chainOf(name, seeds): SeedEntry[]`**: pure and exported. It walks `needs` depth-first in the order they are written and emits a seed after all its parents (post-order). A name already emitted is skipped, which runs a diamond once. It does not need to handle failure, because `checkNeeds` has already refused cycles and unknown or refused needs (`seeds.ts:206-252`). That covers only the needed seeds. The named seed itself still goes through today's not-found and refused path (`seed-loop.ts:164-171`) before the walk starts.
 - **`runOne(seed, params, deadline, n)`**: today's turn loop (`:176-311`), moved out with the following changes. Everything it says is still through `refuse`/`didNotTake`.
-- **The port**: load, walk, make the params call, then for each seed top-first either pre-check and skip or call `runOne`. Read `cookies.txt` and return `takenWhen` once, after the lowest seed. Today these are inside the `done` branch (`:254-281`). A skipped parent's cookies are already in `{run:dir}`, so reading the file once at the end sees them.
+- **The port**: load, walk, make the params call, then for each seed top-first either pre-check and skip or call `runOne`. Read `cookies.txt` and return `takenWhen` once, after the lowest seed. A lowest seed that ends in `taken-when:` has no `took` line yet: its `takenWhen` carries a `took()` the runner calls once the browser check passes, which writes `<seed>: took` to `seeds.log` and reports it. Today these are inside the `done` branch (`:254-281`). A skipped parent's cookies are already in `{run:dir}`, so reading the file once at the end sees them.
 
 ## Decisions the ticket leaves open
 
@@ -46,7 +46,7 @@ So, when `expand` builds a command (the `taken-if:` pre-check and the post-check
 **7. Pre-check and post-check share one helper**, `takenIf(seed, params, deadline)`, built from `:221-247` and returning `{ ok } | { why }`:
 - **Pre-check:** non-zero exit or a kill at the timeout means *run the seed*. Nothing is reported as a failure, and the next deadline check decides whether there is time left. `SeedFailed` from the shell and an abort keep today's `refuse` path (`:235-236`).
 - **Post-check:** unchanged; a failure goes to `didNotTake`.
-- The lowest seed is never pre-checked, even when it ends in `taken-if:`, because the ticket says it "always runs".
+- Every seed that ends in `taken-if:`, the lowest included, is pre-checked, but only when that command names a `{param:}`. A command that names none cannot tell which data it is asked about (the shipped `node taken.ts` reads the last `make` intent), so it would report an earlier line's data as this line's: such a seed always runs, and its `taken-if:` is its post-check only.
 
 **8. A not-taken message names the seed only when it is a needed seed.** Use `the seed did not take: "project", which "ticket" needs: <why>`. The lowest seed keeps today's text (`:156`), which matches `run.ts:357`'s `taken-when` wording, so existing assertions on a chain of one stay green. Prefix `refuse` messages the same way, as in `interrupted while running "project"`.
 

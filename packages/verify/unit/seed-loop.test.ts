@@ -415,14 +415,14 @@ describe('taken-if:, cookies and which failures are red (#1699)', () => {
   it('taken-if: runs its command expanded, in the seed’s directory, and exit 0 is taken even after a failed last command', async () => {
     const h = harness(
       [{ command: 'false' }, { done: true }],
-      // The first is the pre-check (not taken yet), then the turn, then the post-check.
-      [{ exitCode: 1 }, { exitCode: 2 }, { exitCode: 0, output: 'ok' }],
+      // This check names no param, so it is no pre-check: the turn, then the post-check.
+      [{ exitCode: 2 }, { exitCode: 0, output: 'ok' }],
       {},
       withTaken({ kind: 'if', command: 'test -f {run:dir}/state.json' }),
     )
     const r = await outcome(h)
     expect(r._tag).toBe('Success')
-    expect(h.commands[2]).toMatchObject({ command: 'test -f /run/dir/state.json', cwd: '/repo/e2e/seeds/prHistory' })
+    expect(h.commands[1]).toMatchObject({ command: 'test -f /run/dir/state.json', cwd: '/repo/e2e/seeds/prHistory' })
     expect(h.text()).toContain('[taken-if] $ test -f /run/dir/state.json')
   })
 
@@ -740,6 +740,51 @@ describe('a chain through the port', () => {
     expect(h.asked).toEqual([])
     expect(h.text()).toContain('project: skipped (taken)')
     expect(h.text()).not.toContain('project: took')
+  })
+
+  it('a taken-if that names no param is never a pre-check: it would answer for an earlier line’s data, so the seed runs', async () => {
+    const seeds = chainSeeds()
+    seeds[0] = { ...seeds[0]!, taken: { kind: 'if', command: 'taken-blind' } }
+    const h = chainHarness(
+      [{ command: 'make a' }, { done: true }],
+      { project: { project: 'second' } },
+      new Set(['-blind']),
+    )
+    h.deps.seeds = Effect.succeed({ seeds, refused: [] })
+    h.deps.shell = (command, o) =>
+      Effect.sync(() => {
+        h.sent.push({ command, cwd: o.cwd })
+        // The blind check holds for whatever the first line made.
+        return { exitCode: 0, timedOut: false }
+      })
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('project', 's').pipe(Effect.result))
+    expect(r._tag).toBe('Success')
+    // The seed was asked for its turns (`make a` ran), and `taken-blind` ran once, as the post-check.
+    expect(h.sent.map((c) => c.command)).toEqual(['make a', 'taken-blind'])
+    expect(h.text()).not.toContain('skipped (taken)')
+    expect(h.text()).toContain('project: took')
+  })
+
+  it('a lowest taken-when seed is said to have taken when the runner calls took(), and not before', async () => {
+    const events: unknown[] = []
+    const h = chainHarness(
+      [
+        { command: "make --project 'shop'" },
+        { done: true },
+        { command: "make --title 'a'" },
+        { done: true },
+        { command: 'make attempt' },
+        { done: true },
+      ],
+      chainParams('shop', 'a'),
+    )
+    h.deps.report = (e) => void events.push(e)
+    const r = await Effect.runPromise(makeSeedPort(h.deps)('attempt', 's').pipe(Effect.result))
+    const when = (r as unknown as { success: { takenWhen: { took: () => void } } }).success.takenWhen
+    expect(h.text()).not.toContain('attempt: took')
+    when.took()
+    expect(h.text()).toContain('attempt: took')
+    expect(events).toContainEqual({ kind: 'took', seed: 'attempt' })
   })
 
   it('a lowest seed ending in taken-when is not said to have taken before the runner checks it', async () => {
