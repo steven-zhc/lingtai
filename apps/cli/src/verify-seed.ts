@@ -181,7 +181,11 @@ const paramLines = (params: Record<string, string>): string[] =>
 const seedList = (seeds: readonly SeedEntry[], refused: readonly RefusedSeed[]): string[] => [
   ...(seeds.length === 0
     ? ['no seeds']
-    : seeds.flatMap((s) => [`  ${s.name} — ${s.description}`, ...paramLines(s.params)])),
+    : seeds.flatMap((s) => [
+        `  ${s.name} — ${s.description}`,
+        ...(s.needs.length === 0 ? [] : [`      needs: ${s.needs.join(', ')}`]),
+        ...paramLines(s.params),
+      ])),
   ...refused.map((r) => `  refused ${r.dir}: ${r.reason}`),
 ]
 
@@ -349,6 +353,7 @@ export function seedShow(
       seed.name,
       `  dir: ${relative(got.root, seed.dir)}`,
       `  ${seed.description}`,
+      `  needs: ${seed.needs.length === 0 ? 'none' : seed.needs.join(', ')}`,
       ...params,
       `  ${taken}`,
       '',

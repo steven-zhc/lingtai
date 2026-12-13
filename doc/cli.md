@@ -470,14 +470,15 @@ lingtai seed drop <name> [--project <p>]
 lingtai seed list [--project <p>]
   Prints the seeds this checkout has, read as `seed run` reads them (the
   recipe's verify.seeds under the top level of the current directory's
-  checkout): each name and description, its params under it, and each
+  checkout): each name and description, its needs and params under it, and each
   directory that was refused with the reason. Starts no environment, calls
   no model, takes no lock and appends no event. Exits 0 when the seeds
   were read (none prints `no seeds`), 2 when the recipe or the seeds could
   not be read.
 lingtai seed show <name> [--project <p>]
   Prints one seed, read as `seed list` reads it: its name, its directory
-  (relative to the checkout), description, params (or `params: none`),
+  (relative to the checkout), description, needs (or `needs: none`), params
+  (or `params: none`),
   how Lingtai checks that it took (`taken-if:`, `taken-when:` or the last
   command's exit), and the body of its SEED.md as read. An unknown name,
   or one whose directory was refused, is answered as `seed run --name`
