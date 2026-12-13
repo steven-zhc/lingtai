@@ -42,6 +42,14 @@ describe('an agent that runs only at implement', () => {
     ).rejects.toThrow(/steps\.review.*copilot.*only as the `agent:` at `implement`/s)
   })
 
+  it('is refused as the cases agent at implement, which is not wired with the hook (#1752)', async () => {
+    await expect(
+      resolve(
+        `${HEAD}verify:\n  example: tickets/1/cases.md\nsteps:\n  implement:\n    - name: cases\n      acceptance: copilot\nruntime:\n  agent: claude-code\n`,
+      ),
+    ).rejects.toThrow(/steps\.implement.*acceptance: copilot.*ACP hook/s)
+  })
+
   it('is refused as runtime.agent, by name', async () => {
     await expect(resolve(`${HEAD}runtime:\n  agent: copilot\n`)).rejects.toThrow(/runtime\.agent names `copilot`/)
   })

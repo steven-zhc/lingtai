@@ -3659,7 +3659,15 @@ export const Recipe = z
         ]
         for (const [key, value] of named.flatMap((n) => (n ? [n] : []))) {
           if (!isImplementOnlyAgent(value!)) continue
-          if (key === 'judge' || step !== 'implement') {
+          if (key === 'acceptance') {
+            // The cases agent is dispatched by the acceptance action, which hands its runtime no hook socket or run id
+            // (#1752): the implementer's path is the only one that wires them, so these two would crash at dispatch.
+            refuse(
+              `steps.${step}'s "${action.name}" names \`acceptance: ${value}\`, which needs the ACP hook ` +
+                '(LINGTAI_HOOK_SOCKET, LINGTAI_HOOK_RUN_ID) that only the implementer is wired with — name another ' +
+                'runtime for the cases agent',
+            )
+          } else if (key === 'judge' || step !== 'implement') {
             refuse(
               `steps.${step}'s "${action.name}" names \`${key}: ${value}\`, which runs only as the \`agent:\` at ` +
                 '`implement` until the ACP hook is wired at review and judges (#1300)',

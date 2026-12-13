@@ -42,9 +42,9 @@ An interrupted action records no `RunSpent` (`action.ts:1331-1337`), and its res
 ### Ordering, so the head and the outcome read right
 
 - In `actionsAt('implement')` (`conduct.ts:5448`), move the acceptance port to the end of the returned list. `run-attempt.ts:3274-3278` hoists that list so `results[i]` belongs to `pipelineActions[i]`, and `headFrom` takes the *last* result that has a head (`run-attempt.ts:3605`). With the port last, the step's head is the cases commit. `implement`'s body reports no head of its own (`attempt-steps.ts:824`), so nothing overrides it.
-- When the other actions stop the pipeline, `stoppedAt` puts every later action under `skipped` (`action.ts:1609`). Take the acceptance port out of `skipped` and add its entry to `results`, because it ran.
+- When the other actions stop the pipeline, `stoppedAt` puts every later action under `skipped` (`action.ts:1609`). Take the acceptance port out of `skipped` and put its entry in `setAside` (`action.ts:931`, set at `:1690`), not in `results`: it ran, and its answer is set aside, so it must not be the step's deciding action. The outcome names what it said.
 - **An `implement:` list holding only `acceptance:` must still run the implementer.** Today any declared entry replaces the default (`conduct.ts:5455`). If no declared entry is the work action, put `defaultsAt('implement')`'s work action in front of it.
-- **Fix rounds:** leave the acceptance port out of the list on the same condition that makes `conduct.ts:6400` choose `fixRound` (`brief.again !== null`, i.e. `context.again` is set). Filter it where `pipelineActions` is hoisted, so the zip with results stays aligned. An account-resumed first run carries `again` (`run-attempt.ts:3330`) and is treated as a round. A redo of the first `implement` has no `again`, so it runs both.
+- **Fix rounds:** leave the acceptance port out of the list on the same condition that makes `conduct.ts:6400` choose `fixRound` (`brief.again !== null`, i.e. `context.again` is set). Filter it where `pipelineActions` is hoisted, so the zip with results stays aligned. An account-resumed run carries `again` only when it resumes a round, `redo.for.round > 0` (`run-attempt.ts:3289-3300`), and then it is treated as a round. An account-resumed *first* implementation (round 0) has no `again`, and neither has a redo of the first `implement`, so both run the cases agent too.
 
 ### How the two outcomes combine
 
@@ -94,7 +94,7 @@ The ADR text says it *"does not touch the worktree"*. Today it runs with `cwd: c
 - **The pipeline, beside `pipeline-design-in-order.test.ts`:**
   - At `implement`, both actions start before either ends.
   - The acceptance port's `keep` is called after the work port's commit, and only when the work passed.
-  - The acceptance entry is last in `results`.
+  - The acceptance entry is last in `results` when the other actions passed, and in `setAside` (never `results`) when they did not.
   - A cases agent that fails twice gives `didNotFinishAt.environment` and no `failedAt`.
 - **The conductor (`conductor/unit`):**
   - The implementer's round-0 `RunPrompted` does not contain the cases text.

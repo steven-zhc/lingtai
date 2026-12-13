@@ -952,6 +952,8 @@ export interface PipelineOptions {
    */
   recordPrompt?: (call: {
     for: SpentFor
+    /** The calling action's `kind`: the attempt reducer must not read another action's prompt as the implementer's (#1752). */
+    actionKind: string
     promptVersion: string
     runtimeVersion: string | null
     prompt: string | ComposedPrompt
@@ -1224,7 +1226,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
             : {
                 ...ctx,
                 prompted: (promptVersion, prompt, runtimeVersion) =>
-                  recordPrompt({ for: spentFor, promptVersion, runtimeVersion, prompt }),
+                  recordPrompt({ for: spentFor, actionKind: action.kind, promptVersion, runtimeVersion, prompt }),
               }
         // Each model call a `verify:` makes is appended as it is made (#1648), so a daemon killed in a later call has
         // already recorded the ones that finished. `emit` is the pass's own append and a refusal from it re-raises the
