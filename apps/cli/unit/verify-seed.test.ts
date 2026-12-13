@@ -17,6 +17,7 @@ import {
   chooserPrompt,
   storageStateOf,
   seedListing,
+  seedShow,
   tailOf,
   verifySeed,
 } from '../src/verify-seed.ts'
@@ -420,8 +421,15 @@ describe('the help of verify and of seed', () => {
     expect(subcommandsOf(await helpOf('verify', '--help')).sort()).toEqual(['init', 'install', 'run'])
   })
 
-  it('lingtai seed --help lists run, write, merge, drop and list', async () => {
-    expect(subcommandsOf(await helpOf('seed', '--help')).sort()).toEqual(['drop', 'list', 'merge', 'run', 'write'])
+  it('lingtai seed --help lists run, write, merge, drop, list and show', async () => {
+    expect(subcommandsOf(await helpOf('seed', '--help')).sort()).toEqual([
+      'drop',
+      'list',
+      'merge',
+      'run',
+      'show',
+      'write',
+    ])
   })
 })
 
@@ -494,5 +502,84 @@ describe('seed list', () => {
       expect(r.code).toBe(0)
       expect(r.out).toContain('  two-orders — a signed-in admin with two open orders')
     }
+  })
+})
+
+describe('seed show', () => {
+  const all: Record<string, string> = {
+    '/repo/e2e/seeds/with-params/SEED.md':
+      '---\nname: with-params\ndescription: two open orders\nparams:\n  count: how many orders\n  who: the admin\n---\nrun make.ts\n\ntaken-if: node taken.ts\n',
+    '/repo/e2e/seeds/no-params/SEED.md':
+      seedMd('no-params', 'an empty cart') + '\ntaken-when: the cart page says empty\n',
+    '/repo/e2e/seeds/last-exit/SEED.md': seedMd('last-exit', 'plain'),
+    '/repo/e2e/seeds/broken/SEED.md': 'no frontmatter here',
+  }
+  const files = {
+    list: () => Effect.succeed(Object.keys(all).map((f) => f.replace(/\/SEED\.md$/, ''))),
+    read: (file: string) => Effect.succeed(all[file] ?? null),
+  } as unknown as NonNullable<SeedParts['seedFiles']>
+
+  const shown = async (name: string, over: Partial<Pick<SeedParts, 'recipe'>> = {}) => {
+    const out: string[] = []
+    const err: string[] = []
+    const world = { log: (l: string) => void out.push(l), err: (l: string) => void err.push(l) }
+    const parts = { recipe: () => Effect.succeed({ ...facts(), seeds: 'e2e/seeds' }), seedFiles: files, ...over }
+    const code = await Effect.runPromise(seedShow({ project: null, name }, world, parts))
+    return { code, out, err }
+  }
+
+  it('prints a seed with params: name, dir, description, params, taken-if and the body as read', async () => {
+    const r = await shown('with-params')
+    expect(r.code).toBe(0)
+    expect(r.err).toEqual([])
+    expect(r.out).toEqual([
+      'with-params',
+      '  dir: e2e/seeds/with-params',
+      '  two open orders',
+      '  params:',
+      '      count: how many orders',
+      '      who: the admin',
+      '  taken-if: node taken.ts',
+      '',
+      'run make.ts\n\ntaken-if: node taken.ts',
+    ])
+  })
+
+  it('prints `params: none` and a taken-when', async () => {
+    const r = await shown('no-params')
+    expect(r.code).toBe(0)
+    expect(r.out.slice(0, 5)).toEqual([
+      'no-params',
+      '  dir: e2e/seeds/no-params',
+      '  an empty cart',
+      '  params: none',
+      '  taken-when: the cart page says empty',
+    ])
+  })
+
+  it('prints the last command’s exit when taken is null', async () => {
+    const r = await shown('last-exit')
+    expect(r.out).toContain("  taken: the last command's exit")
+  })
+
+  it('an unknown name is answered as `seed run --name` does, the list after it, exit 2', async () => {
+    const r = await shown('lib')
+    expect(r.code).toBe(2)
+    expect(r.out).toEqual([])
+    expect(r.err[0]).toBe('no seed named lib under e2e/seeds')
+    expect(r.err).toContain('  with-params — two open orders')
+  })
+
+  it('a refused name says it is refused and why, never unknown, exit 2', async () => {
+    const r = await shown('broken')
+    expect(r.code).toBe(2)
+    expect(r.err[0]).toMatch(/^the seed broken is refused: /)
+    expect(r.err.some((l) => l.startsWith('  refused '))).toBe(true)
+  })
+
+  it('a recipe that cannot be read is the refusal of seed list, exit 2', async () => {
+    const r = await shown('x', { recipe: () => Effect.succeed('cannot read the recipe: not a git repository') })
+    expect(r.code).toBe(2)
+    expect(r.err).toEqual(['cannot read the recipe: not a git repository'])
   })
 })
