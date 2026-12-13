@@ -174,7 +174,7 @@ const RULES = `## The rules
   that only needs a decision is \`Divergent\`, with its question.
 - **The acceptance cases file is never a \`FixableLines\` line** (#1714). When
   the wait comes from a red \`verify:\`, a failing line of the cases, such as
-  \`tickets/<n>/cases.md\`, is not a line you may point at: the implementer may
+  \`tickets/<n>/cases.md\`, is not a line you may name: the implementer may
   not change that file, and a case that is wrong is answered by the cases agent
   in the same fix round, quoting the ticket. A \`FixableLines\` fix there names
   code, never the cases file.
