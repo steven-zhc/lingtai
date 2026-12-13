@@ -90,7 +90,7 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
   }
   const needs: string[] = []
   const wanted = map['needs']
-  if (wanted !== undefined && wanted !== null) {
+  if (wanted !== undefined) {
     if (!Array.isArray(wanted) || !wanted.every((n) => typeof n === 'string' && SEED_NAME.test(n))) {
       return refuse('needs is not a list of seed names: write needs: [project]')
     }
@@ -200,7 +200,7 @@ const components = (seeds: ReadonlyMap<string, Seed>): string[][] => {
  * The checks across seeds, once every `SEED.md` is parsed (ADR 0132 §12). One reason per seed, in a fixed order so
  * the order of reading cannot change it: a cycle refuses every member first; then each seed's `needs` in the order
  * written, the first that fails giving the reason (no such seed, a refused seed, a seed not ending in `taken-if:`),
- * repeated until nothing changes since a refusal cascades. A refused seed is known by its directory's name. The
+ * recomputed until nothing changes, since a refusal cascades and a seed's reason follows its needed seed's refusal. A refused seed is known by its directory's name. The
  * result is in `dir` order.
  */
 export const checkNeeds = (
@@ -215,15 +215,17 @@ export const checkNeeds = (
     for (const n of group) reasons.set(n, `its needs form a cycle: ${cycleThrough(n, members)}`)
   }
   const refusedBy = new Map(refused.map((r) => [baseName(r.dir), r.reason]))
+  const fixed = new Map(reasons)
   for (let changed = true; changed;) {
     changed = false
     const before = new Map(reasons)
     for (const s of seeds) {
-      if (before.has(s.name)) continue
+      if (fixed.has(s.name)) continue
+      let reason: string | null = null
       for (const n of s.needs) {
         const needed = byName.get(n)
         const why = needed === undefined ? refusedBy.get(n) : before.get(n)
-        const reason =
+        reason =
           why !== undefined
             ? `needs "${n}", which is refused: ${why}`
             : needed === undefined
@@ -231,11 +233,12 @@ export const checkNeeds = (
               : needed.taken?.kind !== 'if'
                 ? `needs "${n}", which ends in ${needed.taken === null ? 'nothing' : 'taken-when:'} — a needed seed must end in taken-if:`
                 : null
-        if (reason !== null) {
-          reasons.set(s.name, reason)
-          changed = true
-          break
-        }
+        if (reason !== null) break
+      }
+      if ((reason ?? undefined) !== reasons.get(s.name)) {
+        if (reason === null) reasons.delete(s.name)
+        else reasons.set(s.name, reason)
+        changed = true
       }
     }
   }

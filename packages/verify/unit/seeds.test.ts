@@ -143,14 +143,23 @@ describe('needs', () => {
     `---\nname: ${name}\ndescription: d\n${needs}---\nDo it.\n${last}\n`
   const parse = (needs: string) => parseSeedMd('s/a', md('a', needs))
 
-  it('is read as a list, once each in the order written; absent, null and [] are no needs', () => {
+  it('is read as a list, once each in the order written; absent and [] are no needs', () => {
     expect(parse('needs: [project, ticket, project]\n')).toMatchObject({ needs: ['project', 'ticket'] })
     expect(parse('needs:\n  - project\n  - ticket\n')).toMatchObject({ needs: ['project', 'ticket'] })
-    for (const none of ['', 'needs:\n', 'needs: []\n']) expect(parse(none)).toMatchObject({ needs: [] })
+    for (const none of ['', 'needs: []\n']) expect(parse(none)).toMatchObject({ needs: [] })
   })
 
   it('is refused unless it is a list of seed names', () => {
-    for (const bad of ['needs: project\n', 'needs: {a: b}\n', 'needs: [a b]\n', 'needs: [1]\n', 'needs: [[a]]\n']) {
+    for (const bad of [
+      'needs: project\n',
+      'needs: {a: b}\n',
+      'needs: [a b]\n',
+      'needs: [1]\n',
+      'needs: [[a]]\n',
+      'needs:\n',
+      'needs: null\n',
+      'needs: ~\n',
+    ]) {
       expect(parse(bad)).toEqual({ dir: 's/a', reason: 'needs is not a list of seed names: write needs: [project]' })
     }
   })
@@ -228,6 +237,15 @@ describe('needs', () => {
     expect(r.refused.b).toBe('its needs form a cycle: b → c → a → b')
     expect(r.refused.c).toBe('its needs form a cycle: c → a → b → c')
     expect(r.refused.d).toBe(`needs "a", which is refused: ${r.refused.a}`)
+  })
+
+  it('a seed needing a seed that is refused for its own needs says so, though it also lacks taken-if:', async () => {
+    const r = await read({
+      attempt: md('attempt', 'needs: [ticket]\n'),
+      ticket: md('ticket', 'needs: [gone]\n', 'Done.'),
+    })
+    expect(r.refused.ticket).toBe('needs names "gone", which is no seed under verify.seeds')
+    expect(r.refused.attempt).toBe(`needs "ticket", which is refused: ${r.refused.ticket}`)
   })
 
   it('a seed that needs itself is a cycle of one', async () => {
