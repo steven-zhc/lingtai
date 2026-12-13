@@ -777,7 +777,7 @@ function writeKeyEffect(wanted: string, pem: string, distinguish: string): Effec
       const ext = extname(absolute)
       const aside = `${basename(absolute, ext)}.${distinguish}${ext}`
       path = `${wanted.slice(0, wanted.length - basename(wanted).length)}${aside}`
-      target = join(dirname(absolute), aside)
+      target = join(/*turbopackIgnore: true*/ dirname(absolute), aside)
     }
 
     yield* io(() => writeFile(target, pem, { mode: KEY_FILE_MODE }))

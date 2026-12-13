@@ -232,11 +232,14 @@ const EVERY_DEP: ActionDeps = {
   acceptance: {
     keep: async () => ({ at: 'tickets/1/cases.md' }),
     whoWrote: async () => ({ _tag: 'nobody' }),
+    read: async () => null,
     brief: null,
     cases: async () => 'tickets/{{issue}}/cases.md',
     example: async () => null,
     seeds: 'e2e/seeds',
     seedFiles: { list: () => Effect.succeed(null), read: () => Effect.succeed(null) },
+    checkModel: 'haiku',
+    workdir: async () => '/tmp/cases',
   },
   fileBrief: { read: async () => ({ document: 'the shape' }) },
   // The eleventh, and `implement`'s own: a `run:` there commits through this
@@ -885,7 +888,8 @@ describe('every step × kind cell runs or refuses', () => {
    *
    * **Twenty-two since `verify:`** (`#1648`), the second plugin at `build`.
    *
-   * **Twenty-three since `acceptance:`** (`#1646`), the third plugin at `design`.
+   * **Twenty-three since `acceptance:`** (`#1646`), the third plugin at `design`; it moved to `implement` (`#1752`),
+   * which leaves the count where it was.
    */
   it('runs twenty-three of the hundred and sixty cells and refuses a hundred and thirty-seven', () => {
     const cellsThatRun = STEPS.flatMap((step) => PLUGINS.filter((plugin) => servesStep(plugin, step)))
@@ -997,7 +1001,7 @@ describe('every step × kind cell runs or refuses', () => {
     // checks** (`#300`): one makes the document and one keeps it, which is the pair
     // 0066 §5 asks for and the reason a destination is a plugin rather than a field
     // on the drafter.
-    expect(serving.get('design')).toEqual(['agent', 'ticket', 'acceptance'])
+    expect(serving.get('design')).toEqual(['agent', 'ticket'])
     // **And `implement` is the third, on the same terms read backwards** (`#301`):
     // one reads the design back off the locator and one is briefed with it, which
     // is the same destination as `design`'s pair at the other end. Two keys and not
@@ -1007,7 +1011,8 @@ describe('every step × kind cell runs or refuses', () => {
     // but a mechanical fix-up after the agent, which commits what it changed
     // rather than keeping what the agent made. `run:` sorts first because
     // `PLUGINS`' own order does, not because it runs first in a recipe.
-    expect(serving.get('implement')).toEqual(['run', 'agent', 'file-brief'])
+    // And `acceptance:` since `#1752`: the cases agent starts beside the implementer.
+    expect(serving.get('implement')).toEqual(['run', 'agent', 'file-brief', 'acceptance'])
     expect(serving.get('proposed')).toEqual(['run', 'agent', 'watch', 'human', 'judge'])
     // **`merge` is not `proposed` with a fifth entry, and `#270` is where the two
     // stopped being the same list.** It carries three: two checks, and the lane the

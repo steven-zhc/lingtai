@@ -1,5 +1,5 @@
 /**
- * The real ports of `seed new`, `seed merge` and `seed drop` (#1705): the project's mirror and worktrees, the claude-code
+ * The real ports of `seed write`, `seed merge` and `seed drop` (#1705): the project's mirror and worktrees, the claude-code
  * runtime in srt, and `verifySeed` run in this process after each of the agent's rounds. The commands themselves are
  * `seed-branch.ts`, which a test runs on fakes.
  */
@@ -230,7 +230,7 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
       agent: (request) =>
         Effect.gen(function* () {
           const runtime = yield* Effect.try({ try: () => createRuntime('claude-code'), catch: asError })
-          // No allow rule for `lingtai`: the try is made by `seed new`, outside this sandbox (ADR 0127 §1).
+          // No allow rule for `lingtai`: the try is made by `seed write`, outside this sandbox (ADR 0127 §1).
           const settingsPath = yield* writeUnhookedSettingsEffect(request.runId, 'seed', home, false).pipe(
             Effect.mapError(asError),
           )

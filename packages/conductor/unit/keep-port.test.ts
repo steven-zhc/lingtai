@@ -6,7 +6,15 @@
 import { Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { acceptanceSubject, makeKeep, makeWhoWrote } from '../src/keep-port.ts'
+import {
+  acceptanceRoundSubject,
+  acceptanceSubject,
+  changedFilesBesidesOurs,
+  isAcceptanceSubject,
+  makeKeep,
+  makeRoundChange,
+  makeWhoWrote,
+} from '../src/keep-port.ts'
 import type { GitHere } from '../src/kept-run-port.ts'
 
 type Answer = Result.Result<string, { detail: string }>
@@ -125,5 +133,145 @@ describe('who wrote the cases', () => {
       ['ls-tree', '--name-only', 'HEAD', '--', PATH],
       ['log', '-1', '--format=%s', '--', PATH],
     ])
+  })
+})
+
+describe('the files changed since a step started, beside Lingtai’s own cases commit', () => {
+  const whole = ['diff', '--name-only', '--no-renames', 'start...HEAD']
+  const CASES = 'tickets/58/cases.md'
+  const SUBJECT = 'test(acceptance): the cases for #58'
+  const run = (
+    recorded: string[],
+    facts: { ancestor?: boolean; parents?: string; subject?: string; changed?: string } = {},
+  ) => {
+    const git: GitHere = (args) => {
+      if (args[0] === 'merge-base') {
+        return Effect.succeed(facts.ancestor === false ? Result.fail({ detail: 'no' }) : Result.succeed(''))
+      }
+      if (args[0] === 'rev-list') return Effect.succeed(Result.succeed(facts.parents ?? 'kkk ppp'))
+      if (args[0] === 'log') return Effect.succeed(Result.succeed(facts.subject ?? SUBJECT))
+      if (args[0] === 'diff-tree') return Effect.succeed(Result.succeed(facts.changed ?? CASES))
+      if (args[0] === 'diff' && args.at(-1) === 'start...ppp') return Effect.succeed(Result.succeed('src/a.ts\n'))
+      if (args[0] === 'diff' && args.at(-1) === 'kkk...HEAD') return Effect.succeed(Result.succeed('src/b.ts\n'))
+      return Effect.succeed(Result.succeed('the whole range'))
+    }
+    return Effect.runPromise(changedFilesBesidesOurs(git, '58', 'start', whole, CASES, recorded))
+  }
+
+  it('is the one diff over the range where the stream records no cases commit', async () => {
+    expect(await run([])).toEqual(Result.succeed('the whole range'))
+  })
+
+  it('leaves out the recorded cases commit, as two net diffs either side of it', async () => {
+    expect(await run(['kkk'])).toEqual(Result.succeed('src/a.ts\nsrc/b.ts'))
+  })
+
+  it('does not exempt a commit that carries the subject but is not the recorded one', async () => {
+    expect(await run([], {})).toEqual(Result.succeed('the whole range'))
+  })
+
+  it('does not exempt a recorded commit that is no longer in the history (an amend)', async () => {
+    expect(await run(['kkk'], { ancestor: false })).toEqual(Result.succeed('the whole range'))
+  })
+
+  it('does not exempt a recorded commit that changed anything but the cases', async () => {
+    expect(await run(['kkk'], { changed: `${CASES}\ntickets/58/SEED.md` })).toEqual(Result.succeed('the whole range'))
+  })
+
+  it('leaves out a cases commit of a fix round, whichever round it is (#1714)', async () => {
+    expect(await run(['kkk'], { subject: `${SUBJECT}, round 2` })).toEqual(Result.succeed('src/a.ts\nsrc/b.ts'))
+    expect(await run(['kkk'], { subject: `${SUBJECT}, round x` })).toEqual(Result.succeed('the whole range'))
+  })
+
+  it('does not exempt a merge commit or one under another subject', async () => {
+    expect(await run(['kkk'], { parents: 'kkk p1 p2' })).toEqual(Result.succeed('the whole range'))
+    expect(await run(['kkk'], { subject: 'feat: the change' })).toEqual(Result.succeed('the whole range'))
+  })
+})
+
+describe('the cases commit of a fix round is Lingtai’s (#1714)', () => {
+  it('one predicate: the plain, the round and the retired subject, and no other', () => {
+    expect(isAcceptanceSubject('test(acceptance): the cases for #58', '58')).toBe(true)
+    expect(isAcceptanceSubject(acceptanceRoundSubject('58', 3), '58')).toBe(true)
+    expect(isAcceptanceSubject('test(acceptance): the script for #58', '58')).toBe(true)
+    expect(isAcceptanceSubject('test(acceptance): the cases for #58, round', '58')).toBe(false)
+    expect(isAcceptanceSubject('test(acceptance): the cases for #580, round 1', '58')).toBe(false)
+    expect(isAcceptanceSubject('fix: the cases for #58, round 1', '58')).toBe(false)
+  })
+
+  it('whoWrote reads the round subject as ours, so a later review round runs and a person is still a person', async () => {
+    const IN_HEAD = Result.succeed(`${PATH}\n`)
+    const ask = (subject: string) =>
+      Effect.runPromise(makeWhoWrote(fakeGit({ log: Result.succeed(subject), 'ls-tree': IN_HEAD }).git, '58')(PATH))
+    expect(await ask(acceptanceRoundSubject('58', 1))).toEqual({ _tag: 'ours' })
+    expect(await ask('fix: the cases, by hand')).toEqual({ _tag: 'a-person' })
+  })
+
+  it('a keep takes the subject of its own call', async () => {
+    const { git, argv } = fakeGit({ diff: Result.fail({ detail: 'a difference' }) })
+    await Effect.runPromise(
+      makeKeep({ git, write, message: 'plain' })({
+        path: PATH,
+        document: 'x',
+        message: acceptanceRoundSubject('58', 1),
+      }),
+    )
+    expect(argv.find((a) => a[0] === 'commit')).toContain('test(acceptance): the cases for #58, round 1')
+  })
+})
+
+describe('the change a round already committed (#1714)', () => {
+  const edits = [{ line: 5, now: 'check: x = "Hi"', quote: 'The ticket says Hi.' }]
+  const SHA = 'c'.repeat(40)
+  const OTHER = 'd'.repeat(40)
+  const trailer = `lingtai-cases-change: ${JSON.stringify(edits)}`
+  /** `commits` newest first, as `git log` lists them; `show` answers a sha with its body. */
+  const gitOver =
+    (commits: readonly { sha: string; subject: string; body: string }[], failAt?: 'log' | 'show'): GitHere =>
+    (args) => {
+      if (args[0] === 'log') {
+        return Effect.succeed(
+          failAt === 'log'
+            ? Result.fail({ detail: 'index.lock exists' })
+            : Result.succeed(commits.map((c) => `${c.sha}\t${c.subject}`).join('\n') + '\n'),
+        )
+      }
+      if (args[0] === 'show') {
+        return Effect.succeed(
+          failAt === 'show'
+            ? Result.fail({ detail: 'index.lock exists' })
+            : Result.succeed(commits.find((c) => c.sha === args[3])?.body ?? ''),
+        )
+      }
+      return Effect.succeed(Result.fail({ detail: `unexpected ${args.join(' ')}` }))
+    }
+  const round2 = { sha: SHA, subject: acceptanceRoundSubject('58', 2), body: trailer }
+  const person = { sha: OTHER, subject: 'edit the cases', body: '' }
+
+  it("reads the lines off the round's own commit, and answers no head: the commit is history, not the tip", async () => {
+    const found = await Effect.runPromise(makeRoundChange(gitOver([round2]), '58')(PATH, 2))
+    expect(found).toEqual({ edits })
+  })
+
+  it("finds the round's commit under a person's later commit at the path", async () => {
+    const found = await Effect.runPromise(makeRoundChange(gitOver([person, round2]), '58')(PATH, 2))
+    expect(found).toEqual({ edits })
+  })
+
+  it("is null where no commit at the path is that round's", async () => {
+    const other = { sha: SHA, subject: acceptanceRoundSubject('58', 1), body: 'lingtai-cases-change: []' }
+    expect(await Effect.runPromise(makeRoundChange(gitOver([person, other]), '58')(PATH, 2))).toBeNull()
+  })
+
+  it("is unreadable, not null, where the round's own commit carries no lines", async () => {
+    const bare = await Effect.runPromise(makeRoundChange(gitOver([{ ...round2, body: '' }]), '58')(PATH, 2))
+    expect(bare).toEqual({ unreadable: expect.any(String) })
+  })
+
+  it('is unreadable, not null, where a git read fails', async () => {
+    for (const at of ['log', 'show'] as const) {
+      const found = await Effect.runPromise(makeRoundChange(gitOver([round2], at), '58')(PATH, 2))
+      expect(found, at).toEqual({ unreadable: expect.stringContaining('index.lock exists') })
+    }
   })
 })

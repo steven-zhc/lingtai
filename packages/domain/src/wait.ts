@@ -112,7 +112,13 @@ const SatisfiedUnconfirmed = z.object({
 })
 
 /** A fix round's `implement` changed nothing — the fixer disagrees with the reviewer. */
-const FixerDisagrees = z.object({ _tag: z.literal('FixerDisagrees'), run: AttemptRef, said: z.string().nullable() })
+const FixerDisagrees = z.object({
+  _tag: z.literal('FixerDisagrees'),
+  run: AttemptRef,
+  said: z.string().nullable(),
+  /** The cases agent's answer to the fixer's objection after a `verify:` red (#1714). Absent on a row written before. */
+  cases: z.string().optional(),
+})
 
 /** A first dispatch's `implement` changed nothing — there is only the ticket to argue with. */
 const NothingProduced = z.object({ _tag: z.literal('NothingProduced'), run: AttemptRef, said: z.string().nullable() })

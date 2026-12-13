@@ -132,7 +132,7 @@ describe('lingtai clean — worktrees', () => {
     expect(r.out).toContain('uncommitted changes')
   })
 
-  it('keeps the worktrees `verify seed` makes, however old and clean, and says why', async () => {
+  it('keeps the worktrees `seed run` makes, however old and clean, and says why', async () => {
     const w: World = {
       worktrees: {
         'seed.admins': { ageMs: OLD },

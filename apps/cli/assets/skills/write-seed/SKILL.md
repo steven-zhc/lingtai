@@ -42,12 +42,12 @@ A later way is for when an earlier one cannot make the state. Say in the body wh
 
 ## 4. Try it, through Lingtai
 
-Try the seed with `lingtai verify seed --name <name> "<sentence>"`, where the sentence says the state wanted. It runs
+Try the seed with `lingtai seed run --name <name> "<sentence>"`, where the sentence says the state wanted. It runs
 the seed in a fresh sandboxed environment, the way acceptance runs it, says whether it **took** or **did not take**, and
 writes `seeds.log` — read it. Repeat until it takes.
 
 **Never run the seed's commands in your own shell.** Your shell is not the sandbox they will run in; a seed that works
-there and fails under `verify seed` fails in every acceptance run.
+there and fails under `seed run` fails in every acceptance run.
 
 ## 5. Reuse first
 

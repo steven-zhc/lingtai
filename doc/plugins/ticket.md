@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Does** | Names the ticket's folder, keeps the document a `design` step made at `<folder>/design.md` as a committed file, and answers with the path as the locator. The acceptance cases go in the same folder, as `<folder>/cases.md`. |
+| **Does** | Names the ticket's folder, keeps the document a `design` step made at `<folder>/design.md` as a committed file, and answers with the path as the locator. The acceptance cases go in the same folder, as `<folder>/cases.md`, written at `implement` by the acceptance agent beside the implementer. |
 | **Write it at** | `design` — and nowhere else. |
 | **Needs** | Nothing: `ticket:` with no value, or `ticket: {}`, is the default folder `tickets/{{issue}}`. Or `ticket`: a folder inside the worktree with `{{issue}}` in it, which becomes the ticket's number. |
 | **Refuses** | `..`, an absolute or `~` path, any placeholder but `{{issue}}`, a folder with no `{{issue}}`, any step but `design`, a second `ticket:`, `ticket:` written before the drafter. `file:` and `verify.cases` are refused by name. |

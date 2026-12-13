@@ -427,13 +427,15 @@ declares no seed: seeds are the project's, in the directory `verify.seeds` names
 
 Markdown at the path `verify.cases` names for the ticket, one `## ` heading per use case, each line a step that
 begins `given:`, `do:`, `check:` or `look:` (`packages/verify/src/cases.ts:24`). The acceptance agent writes it at
-`design`; `implement` may not change it, nor anything under `verify.seeds`.
+`implement`, beside the implementer and checked by a small model (`verify.checkModel`); the implementer may not change it,
+nor anything under `verify.seeds`.
 
 - `given: <seed> <sentence>` names a directory under `verify.seeds` and says in a sentence what state this case
   needs. One leading `——`, `—` or `--` before the sentence is punctuation, not part of it (`cases.ts:102-109`). A
   case may have several, and they run in order before its first `do:`. The sentence is not JSON and not
   validated: the model that runs the seed reads it.
-- `do: open /path` is navigation, `do: <instruction>` is one action, `check: <description> <op> <expected>` compares
+- `do: open /path` is navigation, and `do: open /path at <W>×<H>` sets the window to W×H first (`at <W>` alone keeps the
+  height at 720; every case starts at 1280×720, `packages/verify/src/window.ts:1`), `do: <instruction>` is one action, `check: <description> <op> <expected>` compares
   a value read from the page (`=`, `contains`, `matches`, `count =`), and `look: <question>` is observed and decides
   nothing yet (0132 §2, §9).
 
@@ -485,7 +487,8 @@ from, and on this branch only the code has changed.
 
 #### the commands that make seeds
 
-[`lingtai verify seed`, `seed new`, `seed merge`, `seed drop` and `verify init`](cli.md#lingtai-verify) are
+[`lingtai seed run`, `seed write`, `seed merge`, `seed drop` and `seed list`](cli.md#lingtai-seed) and
+[`lingtai verify init`](cli.md#lingtai-verify) are
 described, with every flag, on the CLI page; the code is `apps/cli/src/verify-seed.ts`, `seed-branch.ts` and
 `verify-init.ts`.
 
@@ -1373,7 +1376,7 @@ written as a stand-in.
 | `judge:` | — it says which step is next when something refuses. **`proposed` reads it** (`#274`): one entry per `when:`, and the router takes the one whose direction matches | the set of steps the workflow offers it, and for nine of the fifteen directions an agent — `red` and `verify-failed` are answered by the `same-worktree` built-in and `base-moved` by `merge-the-base` (#593), which spend nothing, `already-done` is a rule's move (`check-done`, #1251: `review` checks the implementer's evidence at the base) and never asks a judge, `sandbox-refused` is never judged at all (#1157): allowing a host or installing the sandbox is the operator's, so a `judge:` at it is refused when the recipe resolves, and `environment` (#1648) is the same for the environment a `verify:` ran its script in. **The other nine cost a run each time they arrive**, and only where you declare a runtime for them — `#471`'s seven included, since `#472` wires `nextOf` to propose all of them: declare nothing and they reach a person, free, as they always did; declare one and it is asked every time the direction arrives. See §`judge:` below |
 | `backlog:` | — it says what a severity costs: at or below the bar a finding is filed and buys no round. No step reads it yet | nothing, and that is the reading to budget from — filing spends no agent |
 | `verify:` | — it runs the ticket's acceptance cases in a named environment at `build`: green passes, red buys a fix round, and an environment that did not work goes to a person with no round bought | one environment name, a key of `verify.environments`; the cases are the ticket's and are not the fixer's to change | what the model calls inside the cases (and each `given:` line's seed run) cost, billed one `RunSpent` per call, and a red is run once more in a fresh environment before it refuses |
-| `acceptance:` | — it has an agent write the ticket's acceptance cases from its body, the example and the frontmatter of each seed, parses them, and commits them alone at `verify.cases`, at `design`, beside the other agents declared there (0132 §7, `#1646`). It never returns a design: the drafter's is what `implement` is briefed with. Cases a person already wrote are kept and no agent runs | a `verify:` block in the recipe, and the runtime it names |
+| `acceptance:` | — it has an agent write the ticket's acceptance cases from its body, the example and the frontmatter of each seed, parses them, and commits them alone at `verify.cases`, at `implement`, beside the `agent:` there, once a small model has checked that every step is one the runner can do, or the check was skipped because it timed out or answered unreadably, which the evidence says and which does not block (0132 §7, `#1646`, `#1752`); on a red `verify:` it runs again beside the fixer. It never returns a design: the drafter's is what `implement` is briefed with. Cases a person already wrote are kept and no agent runs | a `verify:` block in the recipe, and the runtime it names |
 
 **`agent:` is the one key that changed meaning rather than arriving** (`#245`,
 [0063](decisions-archive/0063-every-setting-is-the-recipes.md) §2). It carried the

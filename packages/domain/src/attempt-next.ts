@@ -20,7 +20,7 @@
  */
 import { z } from 'zod'
 
-import { Action, cleared, decidingAction, Integration, StepOutcome } from './action.ts'
+import { Action, cleared, decidingAction, Integration, reviewedCasesOf, StepOutcome } from './action.ts'
 import { disputedText, unclearText } from './implement-outcome.ts'
 import { mergeRefusalProposal, Proposal } from './proposal.ts'
 import { Finding, Step, STEPS } from './vocabulary.ts'
@@ -196,6 +196,18 @@ export function nextOf(outcome: StepOutcome, run: AttemptRef): NextOfResult {
     return { _tag: 'Landed', integrated: action.result.integration.mergeSha }
   }
 
+  // #1714: a fixer's `Disputed` after a `verify:` red is answered by the cases agent in the same round. Where it
+  // changed the cases the round goes on to `build`; where they stand, the objection reaches a person with both answers.
+  const reviewed = reviewedCasesOf(outcome)
+  if (reviewed !== null && disputedOf(outcome) !== null) {
+    return reviewed.answer._tag === 'change'
+      ? { _tag: 'Advance', to: STEPS[STEPS.indexOf(step) + 1]! }
+      : {
+          _tag: 'Propose',
+          proposal: { _tag: 'FixerDisagrees', said: disputedOf(outcome), cases: reviewed.answer.why },
+        }
+  }
+
   if (action !== null && !cleared(action)) {
     return environmentFailedOr(outcome, sandboxRefusedOr(outcome, fellShortAs(step, action, run)))
   }
@@ -338,17 +350,21 @@ function designFellShort(step: Step, action: OfYields<'design'>, run: AttemptRef
     case 'Drafted':
       throw new ImpossibleOutcomeError(step, action.yields, 'Drafted always clears')
     case 'Asked': {
+      // At `design` before #1752 and at `implement` now, where the cases agent asks beside the implementer.
+      const designFrom = step === 'implement' ? 'implement' : 'design'
       const { questions, question } = action.result
       return {
         _tag: 'Propose',
         proposal:
           questions !== undefined && questions.length > 0
-            ? { _tag: 'InputNeeded', from: 'design', questions }
-            : { _tag: 'InputNeeded', from: 'design', questions: [], said: question },
+            ? { _tag: 'InputNeeded', from: designFrom, questions }
+            : { _tag: 'InputNeeded', from: designFrom, questions: [], said: question },
       }
     }
     case 'AnswerUnreadable':
-      return answerUnreadable(step, action.result.raw)
+      // The cases agent's, at `implement` (#1752): the cases were unreadable and the change was not judged, so it is
+      // the step's environment (`environmentFailedOr` says it to a person) and not an unreadable verdict.
+      return step === 'implement' ? setupRefused(step, action.evidence) : answerUnreadable(step, action.result.raw)
     case 'Interrupted':
       return interruptedAs(step, action.result.cause, action.evidence, run)
     case 'NotDone':

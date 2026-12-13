@@ -20,7 +20,50 @@ export const TICKET_FILE_ANSWER_JSON_SCHEMA = {
   additionalProperties: false,
 } as const
 
+/** What the cases check answers (#1713): the step lines the runner cannot do, and why; empty means the cases pass. */
+export const CASES_CHECK_ANSWER_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    refused: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { line: { type: 'integer' }, why: { type: 'string' } },
+        required: ['line', 'why'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['refused'],
+  additionalProperties: false,
+} as const
+
+/**
+ * What the cases agent answers in a fix round after a red `verify:` (#1714): *the cases stand*, or the lines it
+ * changes, each quoting the ticket. One flat object, since a runtime's forced tool call takes an object at the root.
+ */
+export const CASES_REVIEW_ANSWER_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    answer: { type: 'string', enum: ['stand', 'change'] },
+    why: { type: 'string' },
+    edits: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { line: { type: 'integer' }, now: { type: 'string' }, quote: { type: 'string' } },
+        required: ['line', 'now', 'quote'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['answer', 'why', 'edits'],
+  additionalProperties: false,
+} as const
+
 export const ANSWER_SCHEMAS = {
+  casesReview: () => CASES_REVIEW_ANSWER_JSON_SCHEMA,
+  casesCheck: () => CASES_CHECK_ANSWER_JSON_SCHEMA,
   ticketFile: () => TICKET_FILE_ANSWER_JSON_SCHEMA,
   review: () => REVIEW_ANSWER_JSON_SCHEMA,
   triage: () => TRIAGE_ANSWER_JSON_SCHEMA,

@@ -27,7 +27,7 @@ plugin is a red test rather than something somebody has to remember.
 |---|---|---|
 | [`run`](run.md) | `prepared` `implement` `build` `proposed` `merge` | Runs a command. Its exit code is the verdict, and it is the extension point that needs nothing declared. |
 | [`agent`](agent.md) | `design` `implement` `review` `proposed` `merge` | Buys an agent a turn — to draft, to write, to read the diff cold, or to answer. |
-| [`ticket`](ticket.md) | `design` | Names the ticket's folder, keeps the design the step made there as `design.md`, and answers with the path. The cases are `cases.md` beside it. |
+| [`ticket`](ticket.md) | `design` | Names the ticket's folder, keeps the design the step made there as `design.md`, and answers with the path. The cases are `cases.md` beside it, written later at `implement`. |
 | [`file-brief`](file-brief.md) | `implement` | Reads that design back from where the `ticket:` kept it, and briefs the actions written after it. |
 | [`watch`](watch.md) | `proposed` | Holds the pass when the diff touches a path you named. |
 | [`human`](human.md) | `proposed` | Stops for a person, and asks them the question you wrote. |
@@ -36,7 +36,7 @@ plugin is a red test rather than something somebody has to remember.
 | [`queue`](queue.md) | `claim` | Picks which ticket the pass is about. |
 | [`merge`](merge.md) | `merge` | Lands the branch on the base, with the base's own verify. |
 | [`verify`](verify.md) | `build` | Runs the ticket's acceptance cases in a named environment: green passes, red buys a fix round, a broken environment goes to a person. |
-| [`acceptance`](acceptance.md) | `design` | Has an agent write the ticket's acceptance cases from its body, beside the design, and commits them alone before `implement` starts. |
+| [`acceptance`](acceptance.md) | `implement` | Has an agent write the ticket's acceptance cases from its body and the design note, beside the implementer and never seeing its code, and commits them alone once both have finished. |
 | [`close`](close.md) | `end` | Closes the issue the pass was about. |
 | [`labels`](labels.md) | `end` | Sets the issue's labels, replacing Lingtai's own and keeping everybody else's. |
 | [`refs`](refs.md) | `end` | Deletes the history refs a landed ticket left on `origin`. |

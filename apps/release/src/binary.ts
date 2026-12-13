@@ -8,7 +8,7 @@
  *     packages/hook/  the compiled hook for this platform
  *     prompts/        the ticket template
  *     node_modules/   playwright-core, which `lingtai verify` loads from beside the binary (#1719)
- *     apps/           the skill `verify seed new` briefs its agent with (#1705), where `repoRoot()` finds it
+ *     apps/           the skill `seed write` briefs its agent with (#1705), where `repoRoot()` finds it
  *
  * So `dist/` minus `lingtai.cjs` and `package.json` is what an installer unpacks
  * into `versions/<v>/`, and the binary finds all four resource directories
@@ -38,6 +38,7 @@ import { join, resolve } from 'node:path'
 
 import { classifySeaBuild } from '../../cli/src/sea-build.ts'
 import { platformName } from '../../cli/src/version.ts'
+import { signAdHoc } from './sign.ts'
 
 export interface BinaryOptions {
   /** A directory `pnpm build` wrote. */
@@ -89,17 +90,9 @@ export function buildBinary({ dist, output = join(dist, 'lingtai'), sign = true 
   }
 
   if (sign && process.platform === 'darwin') {
-    run('codesign', ['--sign', '-', '--force', output])
-    run('codesign', ['--verify', output])
+    signAdHoc(output)
   }
   return output
-}
-
-function run(command: string, args: string[]): void {
-  const result = spawnSync(command, args, { encoding: 'utf8' })
-  if (result.status !== 0) {
-    throw new Error(`${command} ${args.join(' ')} exited ${result.status}\n${result.stdout}\n${result.stderr}`)
-  }
 }
 
 if (process.argv[1] === import.meta.filename) {

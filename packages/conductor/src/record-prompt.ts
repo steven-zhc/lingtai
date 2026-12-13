@@ -83,6 +83,8 @@ export function recordPrompt(
   stream: string,
   call: {
     readonly for: SpentFor
+    /** The kind of the pipeline action that handed it; absent for the conductor's own records (#1752). */
+    readonly actionKind?: string
     readonly promptVersion: string
     /** What the dispatched runtime's `--version` printed just before this call, or null (#929). Written as given. */
     readonly runtimeVersion: string | null
@@ -118,6 +120,7 @@ export function recordPrompt(
               bytes: utf8Bytes(composed.handed),
               prompt: composed.recorded,
               for: call.for,
+              ...(call.actionKind === undefined ? {} : { actionKind: call.actionKind }),
               runtimeVersion: call.runtimeVersion,
               ...(refs.length === 0 ? {} : { refs }),
             }),

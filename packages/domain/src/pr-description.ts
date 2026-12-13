@@ -6,7 +6,7 @@
  * listed here. Nothing about the body is stored: it is written when the PR is opened and when `lingtai pr` prints it.
  */
 
-import type { AcceptanceNotPassed } from './action.ts'
+import type { AcceptanceNotPassed, CaseEdit } from './action.ts'
 import { hostIsReachable, verifyFileHref } from './verify-files.ts'
 
 /** One ticket the PR holds, with the fact read for it: `open` is null where it could not be read. */
@@ -20,6 +20,11 @@ export interface DescribedTicket {
    * where the log could not be read: an unreadable record is listed, never taken as a pass.
    */
   readonly acceptance?: readonly AcceptanceNotPassed[] | null | 'unread'
+  /**
+   * The lines the cases agent changed in each fix round after a red `verify:` (#1714), with the sentence of the ticket
+   * behind each; null or empty where none were, `'unread'` where the log could not be read.
+   */
+  readonly amended?: readonly { readonly round: number; readonly edits: readonly CaseEdit[] }[] | null | 'unread'
 }
 
 export interface DescribedPr {
@@ -86,6 +91,27 @@ const acceptanceSection: PrSection = (pr) => {
   return ['**Acceptance not passed**', ...blocks].join('\n')
 }
 
+/** **Every round's changed lines and the quotation behind each** (#1714): a change to the cases is never invisible. */
+const casesChangedSection: PrSection = (pr) => {
+  const flagged = pr.tickets.filter((t) => t.amended === 'unread' || (t.amended ?? []).length > 0)
+  if (flagged.length === 0) return null
+  const quoted = (text: string): string => `> ${text.trim().replace(/\s+/g, ' ')}`
+  const blocks = flagged.flatMap((t) => {
+    const rounds = t.amended
+    if (rounds === 'unread' || rounds === null || rounds === undefined) {
+      return [`- ${label(t, pr)} — the changes to its cases could not be read`]
+    }
+    return rounds.flatMap((r) => [
+      `- ${label(t, pr)} — round ${r.round}`,
+      ...r.edits.flatMap((e) => [
+        `  - line ${e.line} is now ${e.now === '' ? '(removed)' : `\`${e.now.replace(/\s*\n\s*/g, ' / ')}\``}, because the ticket says:`,
+        `    ${quoted(e.quote)}`,
+      ]),
+    ])
+  })
+  return ['**Acceptance cases changed in fix rounds**', ...blocks].join('\n')
+}
+
 const ticketsSection: PrSection = (pr) => {
   if (pr.tickets.length === 0) return null
   const summarised = hasSummary(pr)
@@ -113,7 +139,12 @@ const footerSection: PrSection = (pr) =>
   `Made with Lingtai · ${pr.tickets.length} ticket${pr.tickets.length === 1 ? '' : 's'}`
 
 /** The sections Lingtai writes itself, under the person's or the agent's summary. */
-export const GENERATED_SECTIONS: readonly PrSection[] = [acceptanceSection, ticketsSection, footerSection]
+export const GENERATED_SECTIONS: readonly PrSection[] = [
+  acceptanceSection,
+  casesChangedSection,
+  ticketsSection,
+  footerSection,
+]
 
 /** In the order they are rendered: the summary, acceptance not passed, the tickets, the footer. */
 export const PR_SECTIONS: readonly PrSection[] = [summarySection, ...GENERATED_SECTIONS]

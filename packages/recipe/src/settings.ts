@@ -72,7 +72,7 @@ import {
   type StepAction,
   type TicketSource,
 } from './recipe.ts'
-import { DEFAULT_EXAMPLE, DEFAULT_SEEDS, DEFAULT_SEED_MODEL } from './verify-block.ts'
+import { DEFAULT_CHECK_MODEL, DEFAULT_EXAMPLE, DEFAULT_SEEDS, DEFAULT_SEED_MODEL } from './verify-block.ts'
 
 export type { TicketSource } from './recipe.ts'
 
@@ -209,12 +209,14 @@ export function verifyOf(recipe: Recipe): {
   example: string
   seeds: string
   seedModel: string
+  checkModel: string
   environments: NonNullable<NonNullable<Recipe['verify']>['environments']>
 } {
   return {
     example: recipe.verify?.example ?? DEFAULT_EXAMPLE,
     seeds: recipe.verify?.seeds ?? DEFAULT_SEEDS,
     seedModel: recipe.verify?.seedModel ?? DEFAULT_SEED_MODEL,
+    checkModel: recipe.verify?.checkModel ?? DEFAULT_CHECK_MODEL,
     environments: recipe.verify?.environments ?? {},
   }
 }

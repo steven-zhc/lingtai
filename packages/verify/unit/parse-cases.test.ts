@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
-import { parseCases } from '../src/index.ts'
+import { DEFAULT_VIEWPORT, parseCases } from '../src/index.ts'
 
 const refusalsOf = (text: string) => {
   const r = parseCases(text)
@@ -43,6 +43,42 @@ describe('parseCases', () => {
     )
     if (!r.ok) throw new Error('refused')
     expect(r.useCases[0]!.steps.map((s) => s.kind)).toEqual(['do', 'open'])
+  })
+
+  describe('do: open … at', () => {
+    const open = (rest: string) => {
+      const r = parseCases(`## a\n- do: open ${rest}`)
+      if (!r.ok) throw new Error(`refused: ${r.refusals[0]!.reason}`)
+      return r.useCases[0]!.steps[0]
+    }
+    it('reads W×H, WxH and W alone (height 720)', () => {
+      expect(open('/x at 600×800')).toEqual({
+        kind: 'open',
+        line: 2,
+        path: '/x',
+        viewport: { width: 600, height: 800 },
+      })
+      expect(open('/x at 600x800')).toMatchObject({ viewport: { width: 600, height: 800 } })
+      expect(open('/x at 1857')).toMatchObject({ viewport: { width: 1857, height: 720 } })
+      expect(DEFAULT_VIEWPORT).toEqual({ width: 1280, height: 720 })
+      expect(open('/x')).toEqual({ kind: 'open', line: 2, path: '/x' })
+    })
+    it.each([
+      ['at 600px', /<W>×<H>/],
+      ['at 0×800', /<W>×<H>/],
+      ['in a narrow window', /<W>×<H>/],
+      ['and click Save', /<W>×<H>/],
+      ['at 600X800', /<W>×<H>/],
+      ['at 600 × 800', /<W>×<H>/],
+      ['at 100×800', /200–7680/],
+      ['at 7681', /200–7680/],
+      ['at 800×100', /200–7680/],
+    ])('refuses /x %s naming the form', (tail, reason) => {
+      const r = refusalsOf(`## a\n- do: open /x ${tail}`)
+      expect(r).toHaveLength(1)
+      expect(r[0]).toMatchObject({ line: 2 })
+      expect(r[0]!.reason).toMatch(reason)
+    })
   })
 
   it('refuses cases with no heading, with line null', () => {

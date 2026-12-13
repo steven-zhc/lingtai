@@ -7,7 +7,7 @@
  *     board/          Next's standalone output; server.js is apps/board/server.js
  *       prompts/      the same ticket template again: the board's repoRoot() is board/ (#1481)
  *     prompts/        the ticket template read before a pass
- *     apps/cli/assets/skills/write-seed/  the skill `verify seed new` briefs its agent with (#1705)
+ *     apps/cli/assets/skills/write-seed/  the skill `seed write` briefs its agent with (#1705)
  *     packages/hook/  the native hook required before a pass
  *     node_modules/playwright-core/  what `lingtai verify` loads, at the version packages/verify pins (#1719)
  *     vendor/         srt's apply-seccomp (Linux) and proxy-agent jar, pinned by hash (#1154)
@@ -23,7 +23,9 @@ import { dirname, join, resolve } from 'node:path'
 import { build as esbuild } from 'esbuild'
 
 import { WRITE_SEED_SKILL } from '../../cli/src/write-seed-skill.ts'
+import { strayPaths, turbopackWarnings } from './board-output.ts'
 import { copyPlaywrightCore, readPlaywrightCore } from './playwright-core.ts'
+import { signAdHoc } from './sign.ts'
 import { readVendor } from './vendor.ts'
 
 /** `apps/release/src` → the repository root. */
@@ -75,7 +77,9 @@ function buildAttemptAssets(root: string, out: string): void {
       `hook build failed: ${built.error?.message ?? `exited ${built.status}`}\n${built.stdout}\n${built.stderr}`,
     )
   }
-  // The skill, at the relative path `verify seed new` reads it from under `repoRoot()`, which is `dist/` once bundled.
+  // bun 1.3.x leaves a signature that does not cover the file, and macOS 27 kills it (#1739). Re-sign ad hoc and verify.
+  if (process.platform === 'darwin') signAdHoc(hook)
+  // The skill, at the relative path `seed write` reads it from under `repoRoot()`, which is `dist/` once bundled.
   mkdirSync(dirname(join(out, WRITE_SEED_SKILL)), { recursive: true })
   cpSync(join(root, WRITE_SEED_SKILL), join(out, WRITE_SEED_SKILL))
   mkdirSync(join(out, 'prompts'), { recursive: true })
@@ -117,6 +121,12 @@ function buildBoard(root: string, out: string): void {
   if (built.status !== 0) {
     throw new Error(`next build exited ${built.status}\n${built.stdout}\n${built.stderr}`)
   }
+  // Before the copy: a build that warned traced the whole of `apps/board`, and
+  // pruning that first would hide what this check exists to report.
+  const warned = turbopackWarnings(`${built.stdout}\n${built.stderr}`)
+  if (warned !== undefined) {
+    throw new Error(`next build traced the whole project — Turbopack warned:\n${warned}`)
+  }
 
   const board = join(out, 'board')
   // `verbatimSymlinks`: pnpm's tree is symlinks, and each is relative to where
@@ -125,6 +135,12 @@ function buildBoard(root: string, out: string): void {
   cpSync(join(app, '.next', 'static'), join(board, 'apps', 'board', '.next', 'static'), { recursive: true })
   cpSync(join(app, 'public'), join(board, 'apps', 'board', 'public'), { recursive: true })
   pruneSharp(board)
+  for (const path of strayPaths(layout(board))) rmSync(join(board, path), { recursive: true, force: true })
+
+  const left = strayPaths(layout(board))
+  if (left.length > 0) {
+    throw new Error(`the board holds what does not run — still in it:\n${left.join('\n')}`)
+  }
 
   const native = nativeFiles(board)
   if (native.length > 0) {
