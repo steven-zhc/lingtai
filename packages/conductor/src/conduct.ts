@@ -6185,6 +6185,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     // so no recorded offset depends on where the text before them happened to end.
                     redo: redoNote,
                     also: spec.prompt,
+                    ...(again.verifyRed === true ? { casesReviewed: true } : {}),
                   }),
                 ]
           const fixPrompt = fixParts.map((part) => (typeof part === 'string' ? part : part.text)).join('')

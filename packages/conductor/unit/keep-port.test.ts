@@ -6,7 +6,14 @@
 import { Effect, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { acceptanceSubject, changedFilesBesidesOurs, makeKeep, makeWhoWrote } from '../src/keep-port.ts'
+import {
+  acceptanceRoundSubject,
+  acceptanceSubject,
+  changedFilesBesidesOurs,
+  isAcceptanceSubject,
+  makeKeep,
+  makeWhoWrote,
+} from '../src/keep-port.ts'
 import type { GitHere } from '../src/kept-run-port.ts'
 
 type Answer = Result.Result<string, { detail: string }>
@@ -170,8 +177,44 @@ describe('the files changed since a step started, beside Lingtai’s own cases c
     expect(await run(['kkk'], { changed: `${CASES}\ntickets/58/SEED.md` })).toEqual(Result.succeed('the whole range'))
   })
 
+  it('leaves out a cases commit of a fix round, whichever round it is (#1714)', async () => {
+    expect(await run(['kkk'], { subject: `${SUBJECT}, round 2` })).toEqual(Result.succeed('src/a.ts\nsrc/b.ts'))
+    expect(await run(['kkk'], { subject: `${SUBJECT}, round x` })).toEqual(Result.succeed('the whole range'))
+  })
+
   it('does not exempt a merge commit or one under another subject', async () => {
     expect(await run(['kkk'], { parents: 'kkk p1 p2' })).toEqual(Result.succeed('the whole range'))
     expect(await run(['kkk'], { subject: 'feat: the change' })).toEqual(Result.succeed('the whole range'))
+  })
+})
+
+describe('the cases commit of a fix round is Lingtai’s (#1714)', () => {
+  it('one predicate: the plain, the round and the retired subject, and no other', () => {
+    expect(isAcceptanceSubject('test(acceptance): the cases for #58', '58')).toBe(true)
+    expect(isAcceptanceSubject(acceptanceRoundSubject('58', 3), '58')).toBe(true)
+    expect(isAcceptanceSubject('test(acceptance): the script for #58', '58')).toBe(true)
+    expect(isAcceptanceSubject('test(acceptance): the cases for #58, round', '58')).toBe(false)
+    expect(isAcceptanceSubject('test(acceptance): the cases for #580, round 1', '58')).toBe(false)
+    expect(isAcceptanceSubject('fix: the cases for #58, round 1', '58')).toBe(false)
+  })
+
+  it('whoWrote reads the round subject as ours, so a later review round runs and a person is still a person', async () => {
+    const IN_HEAD = Result.succeed(`${PATH}\n`)
+    const ask = (subject: string) =>
+      Effect.runPromise(makeWhoWrote(fakeGit({ log: Result.succeed(subject), 'ls-tree': IN_HEAD }).git, '58')(PATH))
+    expect(await ask(acceptanceRoundSubject('58', 1))).toEqual({ _tag: 'ours' })
+    expect(await ask('fix: the cases, by hand')).toEqual({ _tag: 'a-person' })
+  })
+
+  it('a keep takes the subject of its own call', async () => {
+    const { git, argv } = fakeGit({ diff: Result.fail({ detail: 'a difference' }) })
+    await Effect.runPromise(
+      makeKeep({ git, write, message: 'plain' })({
+        path: PATH,
+        document: 'x',
+        message: acceptanceRoundSubject('58', 1),
+      }),
+    )
+    expect(argv.find((a) => a[0] === 'commit')).toContain('test(acceptance): the cases for #58, round 1')
   })
 })
