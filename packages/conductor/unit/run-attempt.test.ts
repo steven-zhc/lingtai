@@ -2367,6 +2367,41 @@ describe('PassOptions.from: continuing a held run (#465, 0120 §6)', () => {
     ])
     expect(result.end).toMatchObject({ _tag: 'Landed' })
   })
+
+  /**
+   * #1763, 0108 §9: a person siding with a disputing fixer voided every blocker and major of the refusal, so the attempt
+   * goes on at `proposed` on the head it already has: `implement` is not dispatched (it would have nothing to change) and
+   * `review` does not run again to refuse the same way.
+   */
+  it('goes on at proposed after every finding was voided, and runs neither implement nor review', async () => {
+    const { bodies } = watching()
+    const { actionsAt, judged } = judging()
+    const { emit } = events()
+
+    const result = await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt,
+      from: {
+        step: 'proposed',
+        waive: [],
+        reviewedHead: 'abc1234def',
+        reviewedHeadRefused: true,
+        reviewedHeadFindings: [],
+      },
+    })
+
+    const visited = judged.map((j) => j.step)
+    expect(visited).toContain('proposed')
+    expect(visited).toContain('merge')
+    expect(visited).not.toContain('implement')
+    expect(visited).not.toContain('review')
+    expect(result.steps.map((v) => v.step)).not.toContain('implement')
+    expect(result.steps.map((v) => v.step)).not.toContain('review')
+    expect(result.end).toMatchObject({ _tag: 'Landed' })
+  })
 })
 
 // ------------------------------------------- the head, the round, the findings ----

@@ -340,6 +340,9 @@ export interface TicketState {
    */
   dispatchRefusals: readonly { requiredTier?: Tier; runtime: string; missing: readonly string[] }[]
 
+  /** Every `FindingsVoided`, oldest first (#1763): the findings a person ruled do not stand, by the run they were raised on. */
+  voided: readonly VoidedOn[]
+
   /** Runs that have held this item, oldest first. A re-run appends. */
   runs: readonly string[]
   /**
@@ -453,6 +456,7 @@ export const emptyTicket: TicketState = {
   links: [],
   split: null,
   dispatchRefusals: [],
+  voided: [],
   runs: [],
   claims: [],
   lastAttemptAt: null,
@@ -483,6 +487,7 @@ export const LIFECYCLE_EVENTS: ReadonlySet<string> = new Set([
   'WaitResolved',
   'TicketLanded',
   'TicketSatisfied',
+  'FindingsVoided',
   'TicketClosed',
 ])
 
@@ -848,6 +853,11 @@ export function reduceTicketEvent(prior: TicketState, event: Envelope): TicketSt
         since: event.at,
         lifecycle: { status: 'satisfied', baseSha: d.baseSha, bodyVersion: d.bodyVersion },
       }
+    }
+
+    case 'FindingsVoided': {
+      const d = event.data as PayloadOf<'FindingsVoided'>
+      return { ...state, ...at, voided: [...state.voided, d] }
     }
 
     case 'DispatchRefused': {
@@ -1708,4 +1718,13 @@ export function confirmSatisfiedTransition(
     ok: true,
     events: [...resolved.events, satisfiedEvent(input.by, reason), ...input.ended],
   }
+}
+
+/** One `FindingsVoided`, as the ticket's state keeps it. */
+export type VoidedOn = PayloadOf<'FindingsVoided'>
+
+/** Every finding voided on `runId`, in the order they were voided. */
+export function voidedOn(state: Pick<TicketState, 'voided'>, runId: string | null | undefined): VoidedOn['findings'] {
+  if (runId == null) return []
+  return state.voided.filter((v) => v.runId === runId).flatMap((v) => v.findings)
 }

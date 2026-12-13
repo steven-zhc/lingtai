@@ -10,6 +10,7 @@ import { z } from 'zod'
 
 import { normaliseItem } from './done-when.ts'
 import { AskedQuestions, TriageQuestion, askedText } from './triage.ts'
+import { Finding } from './vocabulary.ts'
 
 /** The stored outcome: lenient, because nothing on the log may become unreadable (#1253's bar is the writer's). */
 export const ImplementOutcome = z.discriminatedUnion('_tag', [
@@ -23,7 +24,12 @@ export const ImplementOutcome = z.discriminatedUnion('_tag', [
   }),
   z.object({
     _tag: z.literal('Disputed'),
-    findings: z.array(z.object({ index: z.number().int(), why: z.string() })),
+    /**
+     * `finding` is the finding the number named, copied where the outcome is stored (#1763): the numbers index a list that
+     * lives only in memory, so a person siding with the fixer could not otherwise say which findings are void. Absent on
+     * an old outcome, and where the refusal was one command's output or a merge.
+     */
+    findings: z.array(z.object({ index: z.number().int(), why: z.string(), finding: Finding.optional() })),
   }),
   z.object({ _tag: z.literal('Unclear'), questions: z.array(TriageQuestion), said: z.string().optional() }),
   /** The work is already on the base (#1251): each `## Done when` item with what satisfies it; `baseSha` and `bodyVersion` are added where it is stored. */

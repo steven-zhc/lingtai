@@ -309,7 +309,8 @@ export function reduceControl(events: readonly Envelope[]): ControlState {
  */
 export const controlReducer: Reducer<ControlState> = {
   name: 'control',
-  version: 8,
+  // 9: the fixture now holds `FindingsVoided` (#1763); the fold is as it was.
+  version: 9,
   initial: emptyControl,
   reduceEvent: reduceControlEvent,
   encode: encodeControl,

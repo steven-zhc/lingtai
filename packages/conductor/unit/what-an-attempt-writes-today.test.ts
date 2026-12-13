@@ -890,6 +890,13 @@ runtime:
     expect((hold as Extract<WaitReason, { _tag: 'ProposedEscalated' }>).proposal).toMatchObject({
       _tag: 'FixerDisagrees',
       said: expect.stringContaining('the approach cannot work'),
+      // #1763: the numbers the fixer named are resolved to the findings it was offered, so a person's `Approve` can void them.
+      disputed: [
+        {
+          finding: expect.objectContaining({ file: 'src/fix.ts', claim: 'the approach cannot work' }),
+          why: 'the approach cannot work',
+        },
+      ],
     })
 
     const all = await allEvents(store)
@@ -906,7 +913,16 @@ runtime:
       _tag: 'Completed',
       head: null,
       question: null,
-      outcome: { _tag: 'Disputed', findings: [{ index: 1, why: 'the approach cannot work' }] },
+      outcome: {
+        _tag: 'Disputed',
+        findings: [
+          {
+            index: 1,
+            why: 'the approach cannot work',
+            finding: expect.objectContaining({ file: 'src/fix.ts', claim: 'the approach cannot work' }),
+          },
+        ],
+      },
     })
     const routes = routesOf(all)
     expect(routes).toHaveLength(2)

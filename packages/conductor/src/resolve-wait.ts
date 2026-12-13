@@ -37,12 +37,16 @@ import {
   triageFactsFromState,
   type AttemptState,
   rerunHeadOf,
+  standingRefusal,
+  voidedOn,
   savedHeadOf,
   type ToAppend,
   type WaitId,
   type TriagePick,
 } from '@lingtai/domain'
 import {
+  fixerDisputeOf,
+  voidedLeaves,
   describeSplitProblem,
   splitPlanProblems,
   triageCauseOf,
@@ -165,6 +169,8 @@ export type ResolveWaitResult =
        * comment for what makes this never a reason to answer `ok: false`.
        */
       unscheduled?: string
+      /** The resolution that was written, which is not always the one asked: a void with a blocker left writes `FixRefusal` for `Approve` (#1763). */
+      wrote?: Resolution['_tag']
     }
   | {
       ok: false
@@ -303,7 +309,9 @@ export function resolveWaitHoldingEffect(
       }
     }
 
-    return unscheduled === undefined ? { ok: true, ticketId } : { ok: true, ticketId, unscheduled }
+    // Said only where it is not what was asked for (#1763), so every other caller's result is what it was.
+    const wrote = resolution._tag === options.resolution._tag ? {} : { wrote: resolution._tag }
+    return unscheduled === undefined ? { ok: true, ticketId, ...wrote } : { ok: true, ticketId, unscheduled, ...wrote }
   })
 }
 
@@ -345,7 +353,15 @@ function prepare(
         })
     }
 
-    let resolution = options.resolution
+    // **`Approve` on a fixer's dispute voids the findings it named** (#1763, 0108 §5, §9): the event rides in this resolution's
+    // own append. Where an undisputed blocker or major is left, the resolution written is the `FixRefusal` on it.
+    let voided: { with: ToAppend[]; fix: boolean } | null = null
+    if (options.resolution._tag === 'Approve') voided = yield* voidOf(options, store, ticketId, item, block)
+
+    let resolution: Resolution =
+      voided?.fix && options.resolution._tag === 'Approve'
+        ? { _tag: 'FixRefusal', onSha: options.resolution.onSha, ref: '' }
+        : options.resolution
     if (resolution._tag === 'FixRefusal') {
       const saved = yield* savedHead(store, ticketId, block.runId, {
         snapshots: options.snapshots,
@@ -511,7 +527,12 @@ function prepare(
       wroteBody = true
       recorded = { picks: answers.picks, section: answers.text }
     }
-    if (resolution._tag === 'FixRefusal' || resolution._tag === 'StartNewAttempt') {
+    // A fixer's dispute is a ruling and not a question (#1763): triage only explains, so its recommended answer is never the
+    // person's, whichever way they rule.
+    if (
+      fixerDisputeOf(block.reason) === null &&
+      ((resolution._tag === 'FixRefusal' && voided?.fix !== true) || resolution._tag === 'StartNewAttempt')
+    ) {
       const triage = triageFactsFromState(item, options.waitId).result
       const triaged = triageCauseOf(triage)
       const answers = triaged !== null ? triageAnswersText(triaged, options.picks) : null
@@ -543,7 +564,56 @@ function prepare(
         recorded = { picks: answers.picks, section: answers.text }
       }
     }
-    return { ok: true, prepared: { resolution, ...(recorded ? { answers: recorded } : {}), wroteBody } } as const
+    return {
+      ok: true,
+      prepared: {
+        resolution,
+        ...(recorded ? { answers: recorded } : {}),
+        wroteBody,
+        ...(voided !== null ? { with: voided.with } : {}),
+      },
+    } as const
+  })
+}
+
+/**
+ * What `Approve` on a fixer's dispute voids, and whether a round is still owed (#1763): `null` where the wait is not one
+ * (or an old row that recorded no `disputed`, which voids nothing and continues as `Approve` always did). `fix` is true
+ * where a blocker or major of the refusal is left once the disputed ones are gone — `voidedLeaves` decides, as the brief does.
+ */
+function voidOf(
+  options: ResolveWaitOptions,
+  store: EventStore,
+  ticketId: string,
+  item: TicketState,
+  block: BlockedLifecycle,
+): Effect.Effect<{ with: ToAppend[]; fix: boolean } | null, unknown> {
+  return Effect.gen(function* () {
+    const dispute = fixerDisputeOf(block.reason)
+    if (dispute === null || dispute.disputed === undefined || dispute.disputed.length === 0 || block.runId === null)
+      return null
+    const state = yield* readThroughSnapshot(store, attemptReducer, block.runId, 'all', {
+      snapshots: options.snapshots,
+      writer: options.writer,
+    })
+    const refusal = standingRefusal(state)
+    const [step = 'review', action = 'review'] = refusal?.key.split(':') ?? []
+    const owed = (refusal?.findings ?? []).filter((f) => f.failureScenario.trim().length > 0)
+    const rest = voidedLeaves(voidedLeaves(owed, voidedOn(item, block.runId)), dispute.disputed)
+    const event: ToAppend = {
+      type: 'FindingsVoided',
+      actor: options.by,
+      data: parsePayload('FindingsVoided', {
+        waitId: options.waitId,
+        runId: block.runId,
+        by: options.by,
+        step,
+        action: refusal?.action ?? action,
+        onSha: refusal === undefined ? null : (state.steps[refusal.key]?.onSha ?? null),
+        findings: dispute.disputed,
+      }),
+    }
+    return { with: [event], fix: rest.some((f) => f.severity !== 'minor') }
   })
 }
 
