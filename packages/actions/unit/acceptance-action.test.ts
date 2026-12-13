@@ -629,10 +629,7 @@ describe('the review after a red verify (#1714)', () => {
     runtime: Runtime,
     who: WhoWrote = { _tag: 'ours' },
     checkRefusals = false,
-    committed:
-      | { readonly edits: readonly CaseEdit[]; readonly head: string }
-      | { readonly unreadable: string }
-      | null = null,
+    committed: { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null = null,
   ) {
     const kept: { path: string; document: string; message?: string }[] = []
     const agent: AgentPortDeps = { ...agentOver(runtime), issue: () => Effect.succeed({ ...ISSUE, body: ISSUE_BODY }) }
@@ -724,12 +721,12 @@ describe('the review after a red verify (#1714)', () => {
     const { runtime, asked } = reviewer()
     const { action, kept } = over(runtime, { _tag: 'ours' }, false, {
       edits: [{ line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello' }],
-      head: HEAD,
     })
     const result = await Effect.runPromise(action.run(reviewing))
     expect(asked).toEqual([])
     expect(kept).toEqual([])
-    expect(result.head).toBe(HEAD)
+    // The round's commit is history: a resumed fixer's newer head must not be overridden by it.
+    expect(result.head).toBeUndefined()
     expect(result.reviewed).toEqual({
       round: 1,
       answer: {
@@ -753,11 +750,11 @@ describe('the review after a red verify (#1714)', () => {
   it("a person's later commit does not hide the change the round already committed: it is recorded, with no agent run", async () => {
     const edits = [{ line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello' }]
     const { runtime, asked } = reviewer()
-    const { action, kept } = over(runtime, { _tag: 'a-person' }, false, { edits, head: HEAD })
+    const { action, kept } = over(runtime, { _tag: 'a-person' }, false, { edits })
     const result = await Effect.runPromise(action.run(reviewing))
     expect(asked).toEqual([])
     expect(kept).toEqual([])
-    expect(result.head).toBe(HEAD)
+    expect(result.head).toBeUndefined()
     expect(result.reviewed).toEqual({ round: reviewing.round, answer: { _tag: 'change', edits } })
   })
 

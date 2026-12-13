@@ -112,10 +112,7 @@ export interface AcceptancePortDeps {
 }
 
 /** What reading a round's already-committed change answers: it, none, or that it could not be read. */
-export type RoundChangeAnswer =
-  | { readonly edits: readonly CaseEdit[]; readonly head: string }
-  | { readonly unreadable: string }
-  | null
+export type RoundChangeAnswer = { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null
 
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
 export interface AcceptanceActionDeps {
@@ -526,7 +523,8 @@ export function makeAcceptanceAction(
               evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them`,
               findings: [],
               reviewed: { round, answer: { _tag: 'change', edits: [...already.edits] } },
-              head: already.head,
+              // No `head`: the round's commit is history, and a fixer resumed after it has committed on top. The
+              // step's head is the worktree's, which `headFrom` reads off the later actions.
             }
           }
         }

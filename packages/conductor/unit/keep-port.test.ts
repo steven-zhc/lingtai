@@ -248,14 +248,14 @@ describe('the change a round already committed (#1714)', () => {
   const round2 = { sha: SHA, subject: acceptanceRoundSubject('58', 2), body: trailer }
   const person = { sha: OTHER, subject: 'edit the cases', body: '' }
 
-  it("reads the lines off the round's own commit, and answers that commit as the head", async () => {
+  it("reads the lines off the round's own commit, and answers no head: the commit is history, not the tip", async () => {
     const found = await Effect.runPromise(makeRoundChange(gitOver([round2]), '58')(PATH, 2))
-    expect(found).toEqual({ edits, head: SHA })
+    expect(found).toEqual({ edits })
   })
 
   it("finds the round's commit under a person's later commit at the path", async () => {
     const found = await Effect.runPromise(makeRoundChange(gitOver([person, round2]), '58')(PATH, 2))
-    expect(found).toEqual({ edits, head: SHA })
+    expect(found).toEqual({ edits })
   })
 
   it("is null where no commit at the path is that round's", async () => {

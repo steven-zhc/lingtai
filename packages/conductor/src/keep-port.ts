@@ -79,10 +79,7 @@ export function makeKeep(options: KeepPortOptions) {
  * `{ unreadable }` — and so is a round's own commit whose lines are missing or malformed — because answering `null`
  * would review the already-changed cases as the first and leave the change out of the PR.
  */
-export type RoundChange =
-  | { readonly edits: readonly CaseEdit[]; readonly head: string }
-  | { readonly unreadable: string }
-  | null
+export type RoundChange = { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null
 
 export function makeRoundChange(git: GitHere, issue: string) {
   return (path: string, round: number): Effect.Effect<RoundChange> =>
@@ -116,7 +113,9 @@ export function makeRoundChange(git: GitHere, issue: string) {
         if (typeof at !== 'number' || typeof now !== 'string' || typeof quote !== 'string') return lost
         edits.push({ line: at, now, quote })
       }
-      return { edits, head: sha }
+      // No head is answered: the commit is the round's, not the branch's tip, and a fixer resumed after it has
+      // committed on top.
+      return { edits }
     })
 }
 
