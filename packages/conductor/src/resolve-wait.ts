@@ -309,9 +309,9 @@ export function resolveWaitHoldingEffect(
       }
     }
 
-    return unscheduled === undefined
-      ? { ok: true, ticketId, wrote: resolution._tag }
-      : { ok: true, ticketId, unscheduled, wrote: resolution._tag }
+    // Said only where it is not what was asked for (#1763), so every other caller's result is what it was.
+    const wrote = resolution._tag === options.resolution._tag ? {} : { wrote: resolution._tag }
+    return unscheduled === undefined ? { ok: true, ticketId, ...wrote } : { ok: true, ticketId, unscheduled, ...wrote }
   })
 }
 
