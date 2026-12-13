@@ -1074,6 +1074,8 @@ export interface AttemptOptions {
       readonly startedAt?: string
       /** The tail of the unreadable message the interrupted redo was about to quote (#1398). */
       readonly unread?: string
+      /** The round it resumes was bought by a red `verify:` (#1714), so the cases agent still reviews the cases. */
+      readonly verifyRed?: true
     }
     /**
      * **The first visit of `step` continues what a person answered** (#1254, 0108 §22): the step asked, the answers are in
@@ -3307,7 +3309,14 @@ function runVisit(
               firstVisitOfFrom &&
               options.from?.redo !== undefined &&
               options.from.redo.for.round > 0
-            ? { why: 'a fixing run an account limit cut off, run again', asked: null, printed: null }
+            ? {
+                why: 'a fixing run an account limit cut off, run again',
+                asked: null,
+                printed: null,
+                // #1714: a round a red `verify:` bought still owes the cases agent's review, and this process has
+                // no visit list to read that off, so the continuation carried it.
+                ...(options.from.redo.verifyRed === true ? { verifyRed: true as const } : {}),
+              }
             : sentBackTo(spec.step, reached)
       /**
        * **The cases agent does not run in a fix round** (#1752): an `implement` with `again` set is the round, and

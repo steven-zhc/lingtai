@@ -72,3 +72,10 @@ export function applyEdits(cases: string, edits: readonly CaseEdit[], body: stri
   }
   return { ok: true, text: out.join('\n') }
 }
+
+/** The trailer a round's commit carries its changed lines in, so the commit is its own record of them (#1714). */
+export const CASES_CHANGE_TRAILER = 'lingtai-cases-change: '
+
+/** The message of a round's commit: the subject, and the changed lines with the sentences quoted for them. */
+export const roundMessage = (subject: string, edits: readonly CaseEdit[]): string =>
+  `${subject}\n\n${CASES_CHANGE_TRAILER}${JSON.stringify(edits)}\n`

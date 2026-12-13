@@ -3,6 +3,7 @@
  * the design the drafter wrote is never touched.
  */
 import type { RunOutcome, RunRequest, Runtime } from '@lingtai/agent'
+import type { CaseEdit } from '@lingtai/domain'
 import { SeedFilesError, STEP_TABLE } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
@@ -624,12 +625,18 @@ describe('the review after a red verify (#1714)', () => {
     return { runtime, asked }
   }
 
-  function over(runtime: Runtime, who: WhoWrote = { _tag: 'ours' }, checkRefusals = false) {
+  function over(
+    runtime: Runtime,
+    who: WhoWrote = { _tag: 'ours' },
+    checkRefusals = false,
+    committed: { readonly edits: readonly CaseEdit[]; readonly head: string } | null = null,
+  ) {
     const kept: { path: string; document: string; message?: string }[] = []
     const agent: AgentPortDeps = { ...agentOver(runtime), issue: () => Effect.succeed({ ...ISSUE, body: ISSUE_BODY }) }
     const action = makeAcceptanceAction({ name: 'the cases' }, agent, {
       keep: (spec) => Effect.sync((): KeptAnswer => (kept.push(spec), { at: spec.path, head: HEAD })),
       whoWrote: () => Effect.succeed(who),
+      roundChange: () => Effect.succeed(committed),
       read: () => Effect.succeed(GOOD),
       brief: null,
       seeds: 'e2e/seeds',
@@ -655,7 +662,9 @@ describe('the review after a red verify (#1714)', () => {
     expect(result.verdict).toBe('passed')
     expect(result.head).toBe(HEAD)
     expect(kept).toHaveLength(1)
-    expect(kept[0]!.message).toBe('test(acceptance): the cases for #58, round 1')
+    // The subject names the round, and the commit carries the changed lines and the quotation as its own record.
+    expect(kept[0]!.message?.split('\n')[0]).toBe('test(acceptance): the cases for #58, round 1')
+    expect(kept[0]!.message).toContain('lingtai-cases-change: [{"line":5,')
     expect(kept[0]!.document).toContain('check: the heading = "Hello"')
     expect(result.reviewed).toEqual({
       round: 1,
@@ -692,6 +701,39 @@ describe('the review after a red verify (#1714)', () => {
     expect(kept).toEqual([])
     expect(result.reviewed).toEqual({ round: 1, answer: { _tag: 'stand', why: 'the ticket says Hello' } })
     expect(asked[0]!.prompt).toContain('line 5 is wrong')
+  })
+
+  it('a change that gives a line its existing text commits nothing and is not reported as a change', async () => {
+    const existing = GOOD.split('\n')[4]!
+    const { runtime } = reviewer({
+      answer: 'change',
+      why: '',
+      edits: [{ line: 5, now: existing, quote: 'The heading says Hello when the page opens.' }],
+    })
+    const { action, kept } = over(runtime)
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(kept).toEqual([])
+    expect(result.head).toBeUndefined()
+    expect(result.reviewed?.answer._tag).toBe('stand')
+  })
+
+  it('a round whose change a stopped run already committed records it from the commit, with no agent run', async () => {
+    const { runtime, asked } = reviewer()
+    const { action, kept } = over(runtime, { _tag: 'ours' }, false, {
+      edits: [{ line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello' }],
+      head: HEAD,
+    })
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(asked).toEqual([])
+    expect(kept).toEqual([])
+    expect(result.head).toBe(HEAD)
+    expect(result.reviewed).toEqual({
+      round: 1,
+      answer: {
+        _tag: 'change',
+        edits: [{ line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello' }],
+      },
+    })
   })
 
   it("a person's cases stand with no agent run", async () => {

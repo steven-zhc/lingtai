@@ -2734,6 +2734,57 @@ describe('the cases agent reviews the cases in a round a red verify bought (#171
       'fixer round 0',
     ])
   })
+
+  /** Resumes a fixing round an account limit cut off, as the continuation hands it over. */
+  async function resumed(verifyRed: boolean) {
+    const calls: string[] = []
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async (ctx) => (calls.push(`fixer round ${ctx.round ?? 0}`), { ...PASSED, head: COMMITTED }),
+    }
+    const cases: Action = {
+      name: 'the cases',
+      kind: 'acceptance',
+      yields: 'design',
+      run: async (ctx) => (calls.push(`cases verifyRed=${ctx.again?.verifyRed === true}`), { ...PASSED }),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit } = events()
+    await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer, cases] : base(step, actions),
+      from: {
+        step: 'implement',
+        waive: undefined,
+        roundsSpent: 1,
+        redo: {
+          for: { step: 'implement', name: 'write the change', round: 1 },
+          prompt: null,
+          accountReruns: 1,
+          why: "the account's limit cut it off",
+          ...(verifyRed ? { verifyRed: true } : {}),
+        },
+      },
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    return calls
+  }
+
+  it('a fixing round a red verify: bought and an account limit cut off still runs the cases agent when resumed', async () => {
+    expect((await resumed(true)).slice(0, 2)).toEqual(['fixer round 1', 'cases verifyRed=true'])
+  })
+
+  it('a resumed round that was not bought by a red verify: runs the fixer alone', async () => {
+    expect((await resumed(false))[0]).toBe('fixer round 1')
+    expect(await resumed(false)).not.toContain('cases verifyRed=true')
+  })
 })
 
 describe('a body can read what the steps before it said', () => {

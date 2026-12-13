@@ -12,6 +12,7 @@ import {
   changedFilesBesidesOurs,
   isAcceptanceSubject,
   makeKeep,
+  makeRoundChange,
   makeWhoWrote,
 } from '../src/keep-port.ts'
 import type { GitHere } from '../src/kept-run-port.ts'
@@ -216,5 +217,35 @@ describe('the cases commit of a fix round is Lingtai’s (#1714)', () => {
       }),
     )
     expect(argv.find((a) => a[0] === 'commit')).toContain('test(acceptance): the cases for #58, round 1')
+  })
+})
+
+describe('the change a round already committed (#1714)', () => {
+  const edits = [{ line: 5, now: 'check: x = "Hi"', quote: 'The ticket says Hi.' }]
+  const gitWith =
+    (subject: string, body: string): GitHere =>
+    (args) =>
+      Effect.succeed(
+        Result.succeed(
+          args[0] === 'rev-parse' ? `${'c'.repeat(40)}\n` : args[2] === '--format=%s' ? `${subject}\n` : body,
+        ),
+      )
+
+  it("reads the lines off the last commit at the path when it is that round's", async () => {
+    const message = `${acceptanceRoundSubject('58', 2)}\n\nlingtai-cases-change: ${JSON.stringify(edits)}\n`
+    const body = message.split('\n').slice(2).join('\n')
+    const found = await Effect.runPromise(
+      makeRoundChange(gitWith(acceptanceRoundSubject('58', 2), body), '58')(PATH, 2),
+    )
+    expect(found).toEqual({ edits, head: 'c'.repeat(40) })
+  })
+
+  it("is null where the last commit is another round's or carries no lines", async () => {
+    const other = await Effect.runPromise(
+      makeRoundChange(gitWith(acceptanceRoundSubject('58', 1), 'lingtai-cases-change: []'), '58')(PATH, 2),
+    )
+    expect(other).toBeNull()
+    const bare = await Effect.runPromise(makeRoundChange(gitWith(acceptanceRoundSubject('58', 2), ''), '58')(PATH, 2))
+    expect(bare).toBeNull()
   })
 })

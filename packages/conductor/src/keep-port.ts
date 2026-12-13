@@ -14,7 +14,8 @@
  * exclude another's save between a check and a write without a lock, and the worktree has none; the ownership rule
  * is the history's (`whoWrote`), and this is the second look at the one place the history cannot see.
  */
-import { casesRoundSubject, type WhoWrote } from '@lingtai/actions'
+import { CASES_CHANGE_TRAILER, casesRoundSubject, type WhoWrote } from '@lingtai/actions'
+import type { CaseEdit } from '@lingtai/domain'
 import { Effect, Result } from 'effect'
 
 import type { GitHere } from './kept-run-port.ts'
@@ -66,6 +67,42 @@ export function makeKeep(options: KeepPortOptions) {
       }
       const head = yield* git(['rev-parse', 'HEAD'])
       return Result.isFailure(head) ? { at: spec.path } : { at: spec.path, head: head.success.trim() }
+    })
+}
+
+/**
+ * **The change round `round` already committed at `path`, read off the commit itself** (#1714). The commit is made
+ * before the step's `StepEnded` is appended, so a process that stops between the two leaves the change on the branch
+ * and nowhere in the log; a step redone whole finds it here and records it rather than reviewing the changed cases as
+ * if they were the first. `null`: the last commit at `path` is not that round's, or its lines cannot be read.
+ */
+export function makeRoundChange(git: GitHere, issue: string) {
+  return (
+    path: string,
+    round: number,
+  ): Effect.Effect<{ readonly edits: readonly CaseEdit[]; readonly head: string } | null> =>
+    Effect.gen(function* () {
+      const subject = yield* git(['log', '-1', '--format=%s', '--', path])
+      if (Result.isFailure(subject) || subject.success.trim() !== casesRoundSubject(issue, round)) return null
+      const body = yield* git(['log', '-1', '--format=%b', '--', path])
+      if (Result.isFailure(body)) return null
+      const line = body.success.split('\n').find((l) => l.startsWith(CASES_CHANGE_TRAILER))
+      if (line === undefined) return null
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(line.slice(CASES_CHANGE_TRAILER.length))
+      } catch {
+        return null
+      }
+      if (!Array.isArray(parsed) || parsed.length === 0) return null
+      const edits: CaseEdit[] = []
+      for (const e of parsed) {
+        const { line: at, now, quote } = (e ?? {}) as { line?: unknown; now?: unknown; quote?: unknown }
+        if (typeof at !== 'number' || typeof now !== 'string' || typeof quote !== 'string') return null
+        edits.push({ line: at, now, quote })
+      }
+      const head = yield* git(['rev-parse', 'HEAD'])
+      return Result.isFailure(head) ? null : { edits, head: head.success.trim() }
     })
 }
 
