@@ -6,21 +6,20 @@
 
 ## 〇、一句话
 
-票里用大白话写"用户做什么、看到什么"（`## Use cases`）。到了 `design` 这一步，一个 agent 按这些用例写一份**用例文件**（cases），放在 `e2e/cases/<票号>.md`；它和起草设计文档的 agent **并行**跑，各自不改工作树，Lingtai 事后按声明顺序提交（`packages/actions/src/acceptance-action.ts:512-515`）。需要先有数据的用例，用 `given: <seed> <一句话>` 从项目自己的 seed 里选一个。实现做完、检查都过了之后，`build` 这一步起一份真的应用，先按每条 `given:` 造好数据，再由 AI 加 Playwright 在 Chromium 里一步步执行，**最后由代码判定**红还是绿。红了跟 `pnpm test` 红一样，买修复轮。
+票里用大白话写"用户做什么、看到什么"（`## Use cases`）。到了 `implement` 这一步，一个 acceptance agent 按这些用例写一份**用例文件**（cases），放在 `tickets/<票号>/cases.md`；它和写代码的实现者**同时开始**，看不到代码，也不改工作树（`packages/recipe/src/recipe.ts:1585`、`:1823-1829`）。用例交给一个小模型（`verify.checkModel`，`acceptance-action.ts:105`）检查：每一步都得是运行器能做的，否则带着步骤号退回去重写一次，第二次还不行就归人处理，不买修复轮；检查本身超时、出错或答得读不懂时不拦，用例照样提交，证据里写 `check skipped`，这时提交不等于运行器兼容性已通过。实现者做完后，Lingtai 把用例单独提交。需要先有数据的用例，用 `given: <seed> <一句话>` 从项目自己的 seed 里选一个。实现做完、检查都过了之后，`build` 这一步起一份真的应用，先按每条 `given:` 造好数据，再由 AI 加 Playwright 在 Chromium 里一步步执行，**最后由代码判定**红还是绿。红了跟 `pnpm test` 红一样，买修复轮。
 
 ```
 票（## Use cases）
   │ admit：贴 lingtai:spec 或 lingtai:brief
   ▼
-design：acceptance agent 写 e2e/cases/<n>.md，单独提交（与起草设计的 agent 并行）
+implement：两个 agent 同时开始。实现者写代码，改了用例文件或 verify.seeds 下的任何文件就算失败；
+  │       acceptance agent 写 tickets/<n>/cases.md，小模型检查后单独提交（检查跳过时也提交）
   │       test(acceptance): the cases for #<n>   （packages/conductor/src/keep-port.ts:68）
   │       没有合适的 seed：spec 票停下来等人，brief 票可以回 no-cases 加理由
   ▼
-implement：agent 写代码；改了用例文件，或 verify.seeds 下的任何文件，就算失败
-  ▼
 build：install → format → lint → typecheck+test → verify（起环境；每个用例：reset、given 造数据、AI 逐步执行、代码判定）
   │ 绿 → review
-  │ 红 → 修复轮；修复轮用完以后：spec 等人处理，brief 照样落地，PR 上写明"验收没过"
+  │ 红 → 修复轮，修复者和 acceptance agent 一起再跑（修复者的 `Disputed` 交给 acceptance agent，不直接找人）；修复轮用完以后：spec 等人处理，brief 照样落地，PR 上写明"验收没过"
   ▼
 看板：这次尝试的 build 行里，每个用例一行，附截图和 trace；结果保留 30 天
 ```
@@ -31,7 +30,7 @@ build：install → format → lint → typecheck+test → verify（起环境；
 
 ## 一、现在做到了哪一步
 
-epic 的子票除 #1642（`check: style`）以外都已落地，包括这次改写所说明的 #1694–#1706：用例路径改名、`{run:dir}` 和 `{port:<name>}`、`reset` 与 `clean`、`SEED.md` 形式的 seed 和它的执行器、`seed run`、`seed write` / `merge`、`verify init`、并行的 `design`。
+epic 的子票除 #1642（`check: style`）以外都已落地，包括这次改写所说明的 #1694–#1706：用例路径改名、`{run:dir}` 和 `{port:<name>}`、`reset` 与 `clean`、`SEED.md` 形式的 seed 和它的执行器、`seed run`、`seed write` / `merge`、`verify init`、在 `implement` 与实现者并行的 acceptance agent。
 
 | 环节 | 状态 | 在哪儿 |
 |---|---|---|
@@ -45,7 +44,7 @@ epic 的子票除 #1642（`check: style`）以外都已落地，包括这次改�
 | seed：`verify.seeds` 下每个目录一个 `SEED.md` | ✅ #1697；Lingtai 自己有两个：`project`、`pr-history` | `packages/verify/src/seeds.ts`、`e2e/seeds/` |
 | seed 执行器（模型 + 沙箱里的 shell）和"有没有造成" | ✅ #1698、#1699 | `packages/verify/src/seed-loop.ts`、`apps/cli/src/seed-shell.ts` |
 | Lingtai 自己的 `e2e/` | ✅ #1645 | `e2e/example.md`、`tickets/1547/cases.md`、`e2e/env/`（`init.ts`、`reset.ts`）、`e2e/seeds/` |
-| `design` 阶段的 `acceptance:`，与别的 agent 并行 | ✅ #1646、#1702；brief 票可以不写用例，回一句理由（#1676）；没有合适的 seed 回 `missing-seed`（#1700） | `packages/actions/src/acceptance-action.ts` |
+| `implement` 阶段的 `acceptance:`，与实现者并行，小模型检查用例，红了两个 agent 都再跑；`do: open /path at <W>×<H>` 设置窗口，默认 1280×720（`packages/verify/src/window.ts:1`） | ✅ #1646、#1702；brief 票可以不写用例，回一句理由（#1676）；没有合适的 seed 回 `missing-seed`（#1700） | `packages/actions/src/acceptance-action.ts` |
 | `implement` 不准改用例，也不准改 seed | ✅ #1647；seed 目录同样受保护（0132 §7） | — |
 | `build` 阶段的 `verify:` | ✅ #1648 | `packages/actions/src/verify-action.ts` |
 | `lingtai seed run`、`seed write` / `merge` / `drop` / `list` | ✅ | `apps/cli/src/verify-seed.ts`、`seed-branch.ts` |
@@ -55,7 +54,7 @@ epic 的子票除 #1642（`check: style`）以外都已落地，包括这次改�
 | `admit` 时贴 spec / brief | ✅ #1657 | `packages/conductor/src/labels.ts:104-121` |
 | 红了之后 spec 和 brief 各怎么走 | ✅ #1658 | `verify-action.ts:231-242` |
 | `## Use cases` 怎么写 | ✅ #1659 | `CLAUDE.md` 的 *Opening an issue* 一节 |
-| **在本项目里真正打开** | ✅ **2026-12-05 打开**：运行中的 recipe（`~/.lingtai/lingtai/recipe.yml`）加了 `verify.environments.web`，`design:` 最后加了 `acceptance: claude-code`，`build:` 最后加了 `verify: web`；GitHub 上建好了 `lingtai:spec` 和 `lingtai:brief` 两个标签 | 那份 recipe 在本机的 `~/.lingtai/` 下，改过它的人才看得到现在的写法；下面第二节的块是照仓库自己的命令写的**示例**，不是那份文件的拷贝 |
+| **在本项目里真正打开** | ✅ **2026-12-05 打开**：运行中的 recipe（`~/.lingtai/lingtai/recipe.yml`）加了 `verify.environments.web` 和 `build:` 最后的 `verify: web`；`acceptance:` 现在要声明在 `implement:` 下，仍写在 `design:` 下的 recipe 会被拒绝（`recipe.ts:1829`），仓库里看不出运行中那份 recipe 现在怎么写；GitHub 上建好了 `lingtai:spec` 和 `lingtai:brief` 两个标签 | 那份 recipe 在本机的 `~/.lingtai/` 下，改过它的人才看得到现在的写法；下面第二节的块是照仓库自己的命令写的**示例**，不是那份文件的拷贝 |
 
 **第一次用时发现的三个工具 bug 已经修好，并合进了 `main`：**
 
@@ -261,7 +260,7 @@ pnpm -s lingtai verify init
 | | spec | brief |
 |---|---|---|
 | 必须有用例 | 是，没写出来就是红 | 不是，agent 可以回 `no-cases` 加理由 |
-| 没有合适的 seed | `design` 停下来等人，看板写"缺测试数据"和缺的状态 | 当作"不写用例"，缺的状态就是理由 |
+| 没有合适的 seed | `implement` 停下来等人，看板写"缺测试数据"和缺的状态 | 当作"不写用例"，缺的状态就是理由 |
 | 修复轮用完还是红 | 等人处理 | 照样落地，PR 正文写"acceptance not passed"，附用例和截图 |
 
 **写票最大的坑：** `## Use cases` 里**只写大白话**，不要写 `given:` / `do:` / `check:` / `look:` 这些行。用例是 agent 根据票推出来的，`given:` 里选哪个 seed、写哪句话也是它定；你要是自己写了，期望值就变成写票的人给的，而不是从需求推出来的（`CLAUDE.md` 的同一节）。
@@ -294,7 +293,7 @@ without merging.
 …
 ````
 
-agent 在 `design` 阶段根据这两段，写出来的就是 `tickets/1547/cases.md` 那样的用例：第一条是 `given: pr-history —— project "demo", PR 1 merged and PR 2 closed without merging`。破折号可有可无，`——`、`—`、`--` 开头的一个会被当作标点去掉（`packages/verify/src/cases.ts:102-109`）。
+agent 在 `implement` 阶段根据这两段，写出来的就是 `tickets/1547/cases.md` 那样的用例：第一条是 `given: pr-history —— project "demo", PR 1 merged and PR 2 closed without merging`。破折号可有可无，`——`、`—`、`--` 开头的一个会被当作标点去掉（`packages/verify/src/cases.ts:102-109`）。
 
 ### 例 B：后台改动但看板上能看到结果 → spec，前提是有对应的 seed
 
@@ -309,7 +308,7 @@ project was paused, the PR page shows the catch-up as owed and retried
 automatically, in the ordinary colour, with the pause's own sentence as the reason.
 ````
 
-**这张票现在会停在 `design`：** `e2e/seeds/` 下只有 `project` 和 `pr-history`，造不出"补同步失败"。agent 不会瞎编一个 seed 名（写了不存在的名字，解析会拒绝并列出现有的 seed，`acceptance-action.ts:226-250`），也不会把这个用例悄悄删掉，而是整个回答只写一个围栏（`acceptance-action.ts:204-220`）：
+**这张票现在会停在 `implement`：** `e2e/seeds/` 下只有 `project` 和 `pr-history`，造不出"补同步失败"。agent 不会瞎编一个 seed 名（写了不存在的名字，解析会拒绝并列出现有的 seed，`acceptance-action.ts:226-250`），也不会把这个用例悄悄删掉，而是整个回答只写一个围栏（`acceptance-action.ts:204-220`）：
 
 ````text
 ```missing-seed
@@ -325,7 +324,7 @@ pnpm -s lingtai seed merge <名字>
 pnpm -s lingtai requeue #1584
 ```
 
-重新排队是因为 `design` 要在一个带着新 seed 的 worktree 里重做（`acceptance-action.ts:221-224`）。
+重新排队是因为 `implement` 要在一个带着新 seed 的 worktree 里重做（`acceptance-action.ts:221-224`）。
 
 ### 例 C：纯后台 / 重构 → brief，不写 Use cases
 
@@ -345,7 +344,7 @@ A refactor with no behaviour a person can see in a browser.
 
 **先确认 daemon 跑的是包含 #1694–#1706 的代码**（`pnpm -s lingtai doctor` 的 `daemon: currency`），不是的话按下面的步骤重启。
 
-在第二步那个 `verify:` 配置块的基础上，再改两处 `steps:`：
+在第二步那个 `verify:` 配置块的基础上，再改两处 `steps:`（`implement:` 和 `build:`）：
 
 ```yaml
   design:
@@ -354,7 +353,12 @@ A refactor with no behaviour a person can see in a browser.
       …                       # 原样保留
     - name: keep the note
       file: doc/design/{{issue}}.md
-    - name: cases             # ← 新增：按票写验收用例，和上面的 agent 并行
+
+  implement:
+    - name: build it
+      agent: claude-code
+      …                       # 原样保留
+    - name: cases             # ← 新增：按票写验收用例，和上面的 agent 同时开始
       acceptance: claude-code
 
   build:
@@ -368,7 +372,7 @@ A refactor with no behaviour a person can see in a browser.
       verify: web
 ```
 
-- **`acceptance:` 只能写在 `design`**，写在别的步骤会被拒绝（`doc/plugins/acceptance.md`）。它和同一步里的其它 agent 并行跑，谁的答案先到都不影响顺序：Lingtai 事后按声明顺序提交；其中一个失败，整个 `design` 重做，里面的 agent 全部再来一遍。
+- **`acceptance:` 只能写在 `implement`**，写在 `design` 或别的步骤会被拒绝，并说它搬到哪里了（`recipe.ts:1829`、`doc/plugins/acceptance.md`）。它和 `agent:` 同时开始，看不到代码；小模型检查是尽力而为：退回的步骤改过才提交，但检查超时、出错或答得读不懂时用例照样提交，证据里写 `check skipped`，提交不证明运行器兼容。`verify:` 红了，修复者和它一起再跑，每个只改自己的文件；修复者对某一步的 `Disputed` 交给它，它回“用例不变”或“第 N 行改，因为票上写……”（要引用票），这一轮两边都没改就找人。注意：红轮里改动用例的那次检查若被跳过，照样提交，但这一轮的证据里**不会**写 `check skipped`（只有第一次写用例的证据会写），所以从证据里看不出红轮里的检查被跳过了。
 - **`verify:` 只能写在 `build`，而且要放在 `run:` 检查之后。** `pnpm test` 先红了，就省下这一步的钱（`doc/plugins/verify.md`）。
 - **不能和 `sandbox.required: true` 一起用。** verify 要在本机起服务、绑端口，沙箱不允许，所以 recipe 会被拒绝。（`given:` 的 shell 是另外由 Lingtai 套沙箱的，和这个选项无关。）
 - recipe 里的配置错误（旧的目录占位符、没声明的端口名、`seedModel` 不像模型名、路径里有 `..`……），在 recipe 解析时就会报出来，不花一分钱。
@@ -394,7 +398,7 @@ pnpm -s lingtai service status        # daemon  up
   - 每个失败的用例一行：失败在用例文件第几行、读到了什么值、从哪个元素读的、截图缩略图、`trace ↗`（在看板的 `/trace/` 里打开）；
   - 通过的用例折成一行，点开能看列表。
 - **磁盘上：** `~/.lingtai/runs/lingtai/<runId>/verify/`，30 天后由 reconcile 清掉（#1650）。目录里除了 `allure-results/`，还有 `environment.log`（`setup`、`start`、`reset`、`clean`）和 `seeds.log`（每条 seed 命令、退出码和输出）。
-- **票上：** `design` 阶段会多出一个提交 `test(acceptance): the cases for #<n>`，在 studio 上就能看到用例本身。
+- **票上：** `implement` 阶段会多出一个提交 `test(acceptance): the cases for #<n>`，在 studio 上就能看到用例本身。
 - **花费：** 每次模型调用记一条 `RunSpent`，`for: Acceptance`，在 `/report` 里能看到（没有 `/spend` 页）；每条 `given:` 也是一次小模型调用，同样记账。
 
 ---
@@ -402,7 +406,7 @@ pnpm -s lingtai service status        # daemon  up
 ## 六、已知的限制（第二部分要讨论的素材）
 
 1. **只能测网页。** 只在 CLI 输出或日志里看得到的后台行为，没有对应的步骤类型。
-2. **seed 现在只有两个，其余要人来补。** 大部分看板场景造不出数据，后台类的 spec 票会停在 `design`（例 B）。补 seed 的路是 `seed write` 再 `seed merge`；让 acceptance agent 自己写缺的 seed 还没做（0132 *Not built yet*）。
+2. **seed 现在只有两个，其余要人来补。** 大部分看板场景造不出数据，后台类的 spec 票会停在 `implement`（例 B）。补 seed 的路是 `seed write` 再 `seed merge`；让 acceptance agent 自己写缺的 seed 还没做（0132 *Not built yet*）。
 3. **一个 `verify:` 动作只对应一个环境。** 官网的票拿到 `web`（看板）环境去跑一定是红的，官网也还没有自己的环境。
 4. **`check: style` 没做**（#1642），018 实验里样式类的缺陷暂时抓不到；**`look:` 只观察不拦。**
 5. **我们现在的票几乎都没写 `## Use cases`。** 打开之后它们全是 brief，流水线不会被卡住，但验收也拦不住什么。
