@@ -155,7 +155,8 @@ const APPROVE_HOVER: Readonly<Record<string, string>> = {
   conflict: 'The agent could not combine the two versions of the same lines, so it asked you; you let the work land.',
   build: 'The tests or build were still red when the rounds ran out, so it asked you; you let the work land anyway.',
   'base-moved': 'Newer code landed first and could not be merged cleanly, so it asked you; you let the work land.',
-  disputed: 'The agent and the review still disagreed, so it asked you; you decided and let the work land.',
+  disputed:
+    'The agent and the review still disagreed, so it asked you; you sided with the agent: the findings it disputed do not stand, were filed to the backlog, and the attempt went on.',
 }
 
 export const WAITING_ON_YOU = 'waiting on you'

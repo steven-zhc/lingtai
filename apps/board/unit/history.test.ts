@@ -209,6 +209,19 @@ const SAMPLES = {
     { runId: RUN, outcome: anOutcome('review', 0, [ONE_ACTION]) },
     { runId: RUN, outcome: anOutcome('prepared', 0, []) },
   ],
+  FindingsVoided: [
+    {
+      waitId: 'w-1',
+      runId: 'r-1',
+      by: 'human:steven',
+      step: 'review',
+      action: 'review',
+      onSha: null,
+      findings: [
+        { finding: { file: 'a.ts', line: 1, claim: 'c', failureScenario: 's', severity: 'major' }, why: 'out of scope' },
+      ],
+    },
+  ],
   FindingAccepted: [{ project: 'lingtai', key: 'k1', by: 'human:steven', kind: 'bug', labels: ['bug'] }],
   FindingProposed: [{ project: 'lingtai', key: 'k1', by: 'agent:' + RUN, externalRef: '60', url: null }],
   FindingDeclined: [{ project: 'lingtai', key: 'k1', by: 'human:steven', reason: 'not a bug' }],

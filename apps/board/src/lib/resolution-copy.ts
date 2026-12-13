@@ -1,4 +1,4 @@
-import type { Resolution, WaitReason } from '@lingtai/domain/wait'
+import { fixerDisputeOf, type Resolution, type WaitReason } from '@lingtai/domain/wait'
 
 /** Every start-new-attempt cost line says so (0118 §7): an automatic new attempt is neither spent nor refunded. */
 export const NO_RESTART_EFFECT = 'This neither spends nor refunds one of the ticket’s automatic new attempts.'
@@ -65,11 +65,20 @@ export function resolutionCopyFor(
   if (tag === 'Approve' && reason?._tag === 'ProposedEscalated' && reason.proposal._tag === 'DiffTooLarge') {
     return clippedApproveCopy(reason.proposal.limit)
   }
+  // A fixer's dispute (#1763, 0108 §5): `Approve` is the person siding with the fixer, so the findings it named are void.
+  if (tag === 'Approve' && reason !== null && fixerDisputeOf(reason) !== null) return VOID_APPROVE_COPY
   if (reason?._tag === 'SatisfiedUnconfirmed') {
     const own = SATISFIED_WAIT_TITLE[tag]
     if (own !== undefined) return { title: own, consequence: RESOLUTION_COPY[tag].consequence }
   }
   return RESOLUTION_COPY[tag]
+}
+
+/** `Approve` on a fixer's dispute, for a surface that has the reason. */
+export const VOID_APPROVE_COPY = {
+  title: 'The findings do not stand: void them and continue',
+  consequence:
+    'Side with the fixer. The findings it disputed are filed to the backlog and leave this attempt. If they were every blocker and major of the refusal, the attempt continues at proposed on this head; if an undisputed blocker or major is left, it gets one fix round on those alone.',
 }
 
 /** The mock's titles for the confirm wait (#1252), keyed here so no other wait reads them. */
