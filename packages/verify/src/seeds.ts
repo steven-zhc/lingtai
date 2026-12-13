@@ -9,6 +9,7 @@
 import { Context, Data, Effect } from 'effect'
 import { parse } from 'yaml'
 
+import { paramRefusals } from './placeholders.ts'
 import { SEED_NAME } from './seed-name.ts'
 
 export { SEED_NAME }
@@ -97,6 +98,8 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
     for (const n of wanted as string[]) if (!needs.includes(n)) needs.push(n)
   }
   const body = fenced[2] ?? ''
+  const undeclared = paramRefusals(body, Object.keys(params))
+  if (undeclared.length > 0) return refuse(undeclared[0]!)
   const last = body
     .split(/\r?\n/)
     .findLast((l) => l.trim() !== '')
