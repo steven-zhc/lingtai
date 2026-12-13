@@ -1,10 +1,10 @@
 // What every seed command shares: LINGTAI_HOME is checked first, and only then is the store loaded, because
 // loading it opens the log under LINGTAI_HOME (unset, it falls back to the operator's own ~/.lingtai).
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Effect } from 'effect'
 
-import { RECIPE, homeOf } from './seeds.ts'
+import { NeedsFirst, RECIPE, homeOf } from './seeds.ts'
 
 /**
  * What one `make.ts` invocation was asked for, kept in a file of its own under `{home}/.seeds/` so `taken-if:` can
@@ -40,17 +40,6 @@ const write = (home: string, intent: Intent) => {
   writeFileSync(mine!.file, JSON.stringify(intent))
 }
 
-/** Every invocation of `seed`, oldest start first. */
-export const attemptsOf = (home: string, seed: string): Intent[] => {
-  const dir = intentDir(home)
-  if (!existsSync(dir)) return []
-  return readdirSync(dir)
-    .filter((f) => f.startsWith(`${seed}--`) && f.endsWith('.json'))
-    .sort()
-    .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as Intent)
-    .filter((i) => i.seed === seed)
-}
-
 /**
  * The first thing a `make.ts` does, before it reads its flags: records that this invocation started and has not
  * finished, in a file of its own, so one refused at its flags still leaves `taken-if:` an unfinished attempt.
@@ -68,7 +57,7 @@ export function begin(seed: string, argv: readonly string[] = []): void {
 }
 
 /**
- * Checks `LINGTAI_HOME`, then hands `body` the home and the store it names; exits 2 on a refusal, 1 on a failure.
+ * Checks `LINGTAI_HOME`, then hands `body` the home and the store it names; exits 2 on a refusal (or a parent's data absent), 1 on a failure.
  * With an `intent`, it is written before `body` runs and marked done only after `body` succeeds, so a run that
  * fails leaves an unfinished intent that `taken-if:` refuses.
  */
@@ -88,7 +77,8 @@ export async function main<T>(
   const exit = await Effect.runPromise(Effect.result(body(home, eventStore)))
   if (exit._tag === 'Failure') {
     console.error(exit.failure.message)
-    process.exit(1)
+    // A parent's data absent is a refusal (2), not a failure (1): the message names the seed to run first.
+    process.exit(exit.failure instanceof NeedsFirst ? 2 : 1)
   }
   if (asked !== undefined) {
     write(home, { ...asked, done: true })
