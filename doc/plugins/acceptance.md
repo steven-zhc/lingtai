@@ -46,7 +46,10 @@ one of the project's seeds by name and says in a sentence what state this case n
   is wrong it answers with `Disputed`, which goes to the cases agent rather than to a person. The cases agent answers
   *the cases stand*, or *line N changes, because the ticket says …* with the quotation; a change without one is refused.
   A changed file is checked as above and committed alone as `test(acceptance): the cases for #<n>, round <k>`; a round
-  where neither changed anything reaches a person (0132 §7).
+  where neither changed anything reaches a person (0132 §7). **The round's evidence does not carry `check skipped`**:
+  a check that skips there still commits the changed cases, and the result says only that they were committed
+  (`acceptance-action.ts:687`). Only the first writing's evidence records a skip, so a changed case is no proof the
+  runner can do its steps either, and nothing in the round's evidence tells you the check did not run.
 
 **What the check is not.** Ownership is read from history at the start and just before the write; a person saving
 in between is not excluded, since the worktree has no lock.

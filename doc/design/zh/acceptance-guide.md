@@ -372,7 +372,7 @@ A refactor with no behaviour a person can see in a browser.
       verify: web
 ```
 
-- **`acceptance:` 只能写在 `implement`**，写在 `design` 或别的步骤会被拒绝，并说它搬到哪里了（`recipe.ts:1829`、`doc/plugins/acceptance.md`）。它和 `agent:` 同时开始，看不到代码；小模型检查是尽力而为：退回的步骤改过才提交，但检查超时、出错或答得读不懂时用例照样提交，证据里写 `check skipped`，提交不证明运行器兼容。`verify:` 红了，修复者和它一起再跑，每个只改自己的文件；修复者对某一步的 `Disputed` 交给它，它回“用例不变”或“第 N 行改，因为票上写……”（要引用票），这一轮两边都没改就找人。
+- **`acceptance:` 只能写在 `implement`**，写在 `design` 或别的步骤会被拒绝，并说它搬到哪里了（`recipe.ts:1829`、`doc/plugins/acceptance.md`）。它和 `agent:` 同时开始，看不到代码；小模型检查是尽力而为：退回的步骤改过才提交，但检查超时、出错或答得读不懂时用例照样提交，证据里写 `check skipped`，提交不证明运行器兼容。`verify:` 红了，修复者和它一起再跑，每个只改自己的文件；修复者对某一步的 `Disputed` 交给它，它回“用例不变”或“第 N 行改，因为票上写……”（要引用票），这一轮两边都没改就找人。注意：红轮里改动用例的那次检查若被跳过，照样提交，但这一轮的证据里**不会**写 `check skipped`（只有第一次写用例的证据会写），所以从证据里看不出红轮里的检查被跳过了。
 - **`verify:` 只能写在 `build`，而且要放在 `run:` 检查之后。** `pnpm test` 先红了，就省下这一步的钱（`doc/plugins/verify.md`）。
 - **不能和 `sandbox.required: true` 一起用。** verify 要在本机起服务、绑端口，沙箱不允许，所以 recipe 会被拒绝。（`given:` 的 shell 是另外由 Lingtai 套沙箱的，和这个选项无关。）
 - recipe 里的配置错误（旧的目录占位符、没声明的端口名、`seedModel` 不像模型名、路径里有 `..`……），在 recipe 解析时就会报出来，不花一分钱。
