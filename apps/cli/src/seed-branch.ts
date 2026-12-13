@@ -215,7 +215,7 @@ export const briefOf = (input: BriefInput): string =>
     '---',
     `The state wanted: ${input.sentence}`,
     input.name === null
-      ? `You are in a checkout of the project at ${input.target}. Write the seed under ${input.seeds}/<name>/ — choose the name, and write exactly one seed directory (or extend an existing one). Change nothing outside it.`
+      ? `You are in a checkout of the project at ${input.target}. Write the seed under ${input.seeds}/<name>/ — write exactly one seed directory, the one for the lowest kind of data the sentence needs, and extend the seed for that kind if there is one. Change nothing outside it.`
       : `You are in a checkout of the project, on the branch seed/${input.name}. The seed is ${input.seeds}/${input.name}/. Change nothing outside it.`,
     'Lingtai tries the seed after your turn. Do not run `lingtai` or the seed’s commands yourself. End your turn when the seed is written; the result is given to you if another round is needed.',
     ...(input.notes.length === 0 ? [] : ['What happened since your last turn:', ...input.notes.map((n) => `- ${n}`)]),

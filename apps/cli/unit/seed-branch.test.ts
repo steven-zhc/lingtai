@@ -138,7 +138,7 @@ const parts = (r: Rig) => ({ open: () => Effect.succeed(r.session) })
 const status = (...entries: string[]) => `${entries.join('\0')}\0`
 
 describe('the write-seed skill', () => {
-  it('names the six rules', () => {
+  it('names the rules, through the pre-check and cookies', () => {
     // 1 SEED.md
     for (const word of ['name', 'description', 'params', 'taken-if:', 'taken-when:']) expect(SKILL).toContain(word)
     // 2 the order
@@ -151,8 +151,14 @@ describe('the write-seed skill', () => {
     // 4 the try
     expect(SKILL).toContain('lingtai seed run --name <name>')
     expect(SKILL).toContain('seeds.log')
-    // 5 reuse
+    // 5 reuse, and the lowest kind
     expect(SKILL).toContain('Reuse first')
+    expect(SKILL).toContain('**lowest** kind')
+    // needs
+    expect(SKILL).toContain('needs:')
+    expect(SKILL).toContain('exits 2')
+    // the pre-check
+    expect(SKILL).toContain('{param:')
     // 6 cookies
     expect(SKILL).toContain('{run:dir}/cookies.txt')
     expect(SKILL).toContain('-c')
@@ -169,6 +175,9 @@ describe('the write-seed skill', () => {
     })
     expect(brief).toContain(SKILL.trimEnd())
     expect(brief).toContain('admins exist')
+    expect(brief).toContain('exactly one seed directory')
+    expect(brief).toContain('the lowest kind of data the sentence needs')
+    expect(brief).toContain('Change nothing outside it.')
     expect(brief).toContain('Lingtai tries the seed after your turn. Do not run `lingtai`')
   })
 })

@@ -11,10 +11,15 @@ takes. The seed is the whole of your change.
 
 ## 1. `SEED.md`
 
+A seed makes **one kind of the application's data**, and is named after that kind: `order`, `user`. Never name it for a
+scenario (`two-orders-one-refunded`); a scenario is a state of one kind, and a state is a param.
+
 - Frontmatter:
   - `name`: the directory's name, exactly.
   - `description`: what state it makes and when to use it, in a sentence a person choosing between seeds can read.
   - `params`: each one a name and free text saying what it is. A param is how one seed serves many states.
+  - `needs`: the seeds whose data this one rests on, a list of seed names: `needs: [user]`. Write `needs: []` when it
+    rests on nothing.
 - A body, written for the model that runs it: what to do, in order, with the commands.
 - The **last line** says when it took, in one of two forms:
   - `taken-if: <command>` — preferred. A command whose exit 0 means the state exists (a request that must answer 200,
@@ -51,10 +56,44 @@ there and fails under `seed run` fails in every acceptance run.
 
 ## 5. Reuse first
 
-Before writing a seed, read the existing ones. If one makes nearly the state wanted, **extend it with a param** rather
-than add a near-copy. A seed's directory that already exists is extended in place; the diff shows the change.
+The sentence a person gives may span several kinds of data. Write the **lowest** kind it needs — the one the others
+rest on — and let `needs` bring in its parents.
 
-## 6. Cookies
+1. Read every `SEED.md` that exists.
+2. If a seed makes that kind of data, **add the param there**, in place; the diff shows the change. Do not add a
+   near-copy, and do not write a new seed for a new state.
+3. If no seed makes that kind, write the first one. A project with no seeds yet has nothing to extend: write the first
+   seed, with `needs: []` when it rests on nothing.
+
+## 6. `needs`
+
+A seed for a kind of data that rests on another kind declares it: `needs: [user]`. It is a flow list of seed names and
+nothing else; the reader refuses anything more (`needs is not a list of seed names: write needs: [project]`).
+
+- The seed **never makes its parent's data**. The parent is another seed, and `given:` runs a seed's parents before it.
+- When the parent's data is absent, the seed's command exits 2 and names the parent. Exit 2 is a convention for the
+  person reading `seeds.log`: any non-zero exit already fails the seed.
+- If the parent seed does not exist, do not write it here: say which one is missing in your last message, and a person
+  adds it.
+
+## 7. The pre-check
+
+`taken-if:` runs **before** the seed as well as after it. Lingtai runs it first only when the seed has no params, or when
+the check names one with the `{param:…}` form; a seed with params whose check names none would answer for whatever an
+earlier line made, so its seed runs. So when a seed has params, its check names the data they name:
+
+```
+taken-if: node taken.ts --order {param:order}
+```
+
+- Exit 0 means the data is there, and the seed is skipped: a seed is not idempotent, and running it again would fail.
+  Any non-zero exit means the seed runs.
+- So the check answers *not taken* cleanly — a non-zero exit — when nothing exists. It runs first, on a fresh
+  environment: it must not assume anything the seed itself makes.
+- A seed that another seed `needs` **must end in `taken-if:`**. A `taken-when:` there is refused (*a needed seed must
+  end in taken-if:*).
+
+## 8. Cookies
 
 A seed that signs a user in writes the session to `{run:dir}/cookies.txt`, in the format curl's `-c` writes
 (`curl -c {run:dir}/cookies.txt …`). The browser that looks at the application is given those cookies, so it is already
