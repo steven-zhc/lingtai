@@ -5252,6 +5252,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         acceptance: {
           keep: keepCases,
           whoWrote: whoWroteCases,
+          // The cases as they stand, for the review after a red `verify:` (#1714); `null` where they cannot be read.
+          read: (path: string) =>
+            Effect.tryPromise(() => readFile(join(cwd, path), 'utf8')).pipe(
+              Effect.catch(() => Effect.succeed(null as string | null)),
+            ),
           get brief() {
             return ticketIsBrief
           },

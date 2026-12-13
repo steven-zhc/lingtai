@@ -14,7 +14,7 @@
  * exclude another's save between a check and a write without a lock, and the worktree has none; the ownership rule
  * is the history's (`whoWrote`), and this is the second look at the one place the history cannot see.
  */
-import type { WhoWrote } from '@lingtai/actions'
+import { casesRoundSubject, type WhoWrote } from '@lingtai/actions'
 import { Effect, Result } from 'effect'
 
 import type { GitHere } from './kept-run-port.ts'
@@ -34,7 +34,12 @@ export interface KeepPortOptions {
 
 export function makeKeep(options: KeepPortOptions) {
   const { git } = options
-  return (spec: { readonly path: string; readonly document: string }): Effect.Effect<KeepAnswer> =>
+  return (spec: {
+    readonly path: string
+    readonly document: string
+    /** A subject for this call alone (#1714: the round's own); the options' otherwise. */
+    readonly message?: string
+  }): Effect.Effect<KeepAnswer> =>
     Effect.gen(function* () {
       if (options.guardDirty === true) {
         // `--untracked-files=all` is spelled out: `status.showUntrackedFiles=no` in the user's config would otherwise
@@ -56,7 +61,7 @@ export function makeKeep(options: KeepPortOptions) {
       // `--quiet` implies `--exit-code`: a failure here is *a difference to commit*, the ordinary branch.
       const staged = yield* git(['diff', '--cached', '--quiet', '--', spec.path])
       if (Result.isFailure(staged)) {
-        const committed = yield* git(['commit', '-m', options.message, '--only', '--', spec.path])
+        const committed = yield* git(['commit', '-m', spec.message ?? options.message, '--only', '--', spec.path])
         if (Result.isFailure(committed)) return { notKept: `git commit refused it: ${committed.failure.detail}` }
       }
       const head = yield* git(['rev-parse', 'HEAD'])
@@ -66,6 +71,19 @@ export function makeKeep(options: KeepPortOptions) {
 
 /** The subject an `acceptance:`'s own commit carries: how a later run tells its cases from a person's. */
 export const acceptanceSubject = (issue: string): string => `test(acceptance): the cases for #${issue}`
+
+/** The subject of the cases agent's review in fix round `round` (#1714). */
+export const acceptanceRoundSubject = (issue: string, round: number): string => casesRoundSubject(issue, round)
+
+/**
+ * Whether `subject` is a cases commit of Lingtai's for `issue`: the plain subject, a fix round's (#1714) or the
+ * retired one. One predicate, so `makeWhoWrote` and `changedFilesBesidesOurs` cannot disagree about it.
+ */
+export const isAcceptanceSubject = (subject: string, issue: string): boolean =>
+  subject === acceptanceSubject(issue) ||
+  subject === retiredAcceptanceSubject(issue) ||
+  (subject.startsWith(`${acceptanceSubject(issue)}, round `) &&
+    /^\d+$/.test(subject.slice(acceptanceSubject(issue).length + ', round '.length)))
 
 /** The subject before the rename, read only off commits already in a history (0132 §7): an attempt's own file. */
 const retiredAcceptanceSubject = (issue: string): string => `test(acceptance): the script for #${issue}`
@@ -84,9 +102,7 @@ export function makeWhoWrote(git: GitHere, issue: string) {
       if (Result.isFailure(log)) return { _tag: 'unreadable', detail: log.failure.detail }
       const subject = log.success.trim()
       if (subject === '') return { _tag: 'nobody' }
-      return subject === acceptanceSubject(issue) || subject === retiredAcceptanceSubject(issue)
-        ? { _tag: 'ours' }
-        : { _tag: 'a-person' }
+      return isAcceptanceSubject(subject, issue) ? { _tag: 'ours' } : { _tag: 'a-person' }
     })
 }
 
@@ -121,7 +137,7 @@ export function changedFilesBesidesOurs(
       const [, parent, ...more] = parents.success.trim().split(/\s+/)
       if (parent === undefined || more.length > 0) continue
       const subject = yield* git(['log', '-1', '--format=%s', sha])
-      if (Result.isFailure(subject) || subject.success.trim() !== acceptanceSubject(issue)) continue
+      if (Result.isFailure(subject) || !isAcceptanceSubject(subject.success.trim(), issue)) continue
       const changed = yield* git(['diff-tree', '--no-commit-id', '--name-only', '--no-renames', '-r', sha])
       if (Result.isFailure(changed) || changed.success.trim() !== casesPath) continue
       const before = yield* git(['diff', '--name-only', '--no-renames', `${since}...${parent}`])

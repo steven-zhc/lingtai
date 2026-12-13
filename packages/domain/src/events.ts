@@ -1572,7 +1572,14 @@ export function declinedReasonIn(events: readonly { readonly type: string; reado
   for (const e of events) {
     if (e.type !== 'StepEnded') continue
     const actions = (e.data as { outcome?: { actions?: unknown } } | null)?.outcome?.actions
-    if (Array.isArray(actions) && actions.some((a) => (a as { plugin?: unknown } | null)?.plugin === 'acceptance')) {
+    // A fix round's review of the cases (#1714) is not the first run's answer: it carries `reviewed` and is skipped.
+    const acceptance = Array.isArray(actions)
+      ? actions.filter((a) => (a as { plugin?: unknown } | null)?.plugin === 'acceptance')
+      : []
+    if (
+      acceptance.length > 0 &&
+      !acceptance.some((a) => (a as { result?: { reviewed?: unknown } } | null)?.result?.reviewed !== undefined)
+    ) {
       last = e.data
     }
   }

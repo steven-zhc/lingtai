@@ -227,7 +227,12 @@ const NothingProduced = z.object({ _tag: z.literal('NothingProduced'), said: z.s
 type NothingProduced = z.infer<typeof NothingProduced>
 
 /** `implement` in a fix round cleared and committed nothing — the fixer disagrees with the reviewer. */
-const FixerDisagrees = z.object({ _tag: z.literal('FixerDisagrees'), said: z.string().nullable() })
+const FixerDisagrees = z.object({
+  _tag: z.literal('FixerDisagrees'),
+  said: z.string().nullable(),
+  /** What the cases agent answered to the fixer's objection after a `verify:` red (#1714): *the cases stand*, and why. */
+  cases: z.string().optional(),
+})
 type FixerDisagrees = z.infer<typeof FixerDisagrees>
 
 /** The lane refused for one of the seven reasons that are neither a conflict nor a red re-verify (those are `MergeConflict`/`VerifyRed` above). */
