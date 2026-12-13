@@ -458,15 +458,17 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         })
 
       let lowestUsd = 0
+      let lowestSkipped = false
       for (const seed of chain) {
         if (deps.signal.aborted) return yield* refuse('interrupted', seed)
-        if (seed !== lowest && seed.taken?.kind === 'if') {
+        if (seed.taken?.kind === 'if') {
           // Already made with these params? Then it is skipped: a seed is not idempotent, and running it again would fail.
           if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
           const pre = yield* takenIf(seed, 'taken-if')
           if (pre.ok) {
             deps.log(`${seed.name}: skipped (taken)\n`)
             deps.report?.({ kind: 'skipped', seed: seed.name })
+            if (seed === lowest) lowestSkipped = true
             continue
           }
         }
@@ -491,8 +493,15 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
           deps.log(`cookies.txt: ${cookies.length} cookie${cookies.length === 1 ? '' : 's'}\n`)
         }
       }
-      deps.log(`${lowest.name}: took\n`)
-      deps.report?.({ kind: 'took', seed: lowest.name })
+      // A `taken-when:` is checked by the runner after this returns, so the lowest seed is not said to have taken yet.
+      if (lowestSkipped) {
+        // already said: skipped (taken)
+      } else if (lowest.taken?.kind === 'when') {
+        deps.log(`${lowest.name}: ran; its taken-when is checked next\n`)
+      } else {
+        deps.log(`${lowest.name}: took\n`)
+        deps.report?.({ kind: 'took', seed: lowest.name })
+      }
       return {
         note: deps.tcp ? TCP_SENTENCE : null,
         cookies,
