@@ -629,7 +629,10 @@ describe('the review after a red verify (#1714)', () => {
     runtime: Runtime,
     who: WhoWrote = { _tag: 'ours' },
     checkRefusals = false,
-    committed: { readonly edits: readonly CaseEdit[]; readonly head: string } | null = null,
+    committed:
+      | { readonly edits: readonly CaseEdit[]; readonly head: string }
+      | { readonly unreadable: string }
+      | null = null,
   ) {
     const kept: { path: string; document: string; message?: string }[] = []
     const agent: AgentPortDeps = { ...agentOver(runtime), issue: () => Effect.succeed({ ...ISSUE, body: ISSUE_BODY }) }
@@ -734,6 +737,17 @@ describe('the review after a red verify (#1714)', () => {
         edits: [{ line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello' }],
       },
     })
+  })
+
+  it('a round whose already-committed change cannot be read is not reviewed again over the changed cases', async () => {
+    const { runtime, asked } = reviewer()
+    const { action, kept } = over(runtime, { _tag: 'ours' }, false, { unreadable: 'git log refused it: locked' })
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(asked).toEqual([])
+    expect(kept).toEqual([])
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.evidence).toContain('git log refused it: locked')
+    expect(result.reviewed).toBeUndefined()
   })
 
   it("a person's cases stand with no agent run", async () => {

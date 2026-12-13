@@ -907,10 +907,12 @@ export const continuationSpentWithTriage = (
  * Whether the last visit of the stream to end, leaving out the router's own, was a `build` stopped by its `verify:`
  * (#1714): the round a cut-off fixer resumes is then one the cases agent reviews after.
  */
-function lastEndedBuiltByVerify(events: Parameters<typeof stepOutcomesOf>[0]): boolean {
-  const last = stepOutcomesOf(events)
-    .filter((o) => o.step !== 'proposed')
-    .at(-1)
+export function lastEndedBuiltByVerify(events: Parameters<typeof stepOutcomesOf>[0]): boolean {
+  // The cut-off fixer's own `implement` ending is recorded before the release, so it is not the visit that decides
+  // what bought the round: the `build` before it is.
+  const ended = stepOutcomesOf(events).filter((o) => o.step !== 'proposed')
+  while (ended.at(-1)?.step === 'implement') ended.pop()
+  const last = ended.at(-1)
   return last !== undefined && last.step === 'build' && decidingAction(last)?.plugin === 'verify'
 }
 
@@ -6772,6 +6774,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                           : { startedAt: continuation.released.rerun.startedAt }),
                         ...('unread' in continuation.released.rerun && continuation.released.rerun.unread !== undefined
                           ? { unread: continuation.released.rerun.unread }
+                          : {}),
+                        ...('verifyRed' in continuation.released.rerun && continuation.released.rerun.verifyRed === true
+                          ? { verifyRed: true as const }
                           : {}),
                       },
                     }

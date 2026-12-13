@@ -74,35 +74,42 @@ export function makeKeep(options: KeepPortOptions) {
  * **The change round `round` already committed at `path`, read off the commit itself** (#1714). The commit is made
  * before the step's `StepEnded` is appended, so a process that stops between the two leaves the change on the branch
  * and nowhere in the log; a step redone whole finds it here and records it rather than reviewing the changed cases as
- * if they were the first. `null`: the last commit at `path` is not that round's, or its lines cannot be read.
+ * if they were the first. `null`: the last commit at `path` is not that round's. **A read that fails is not that**:
+ * `{ unreadable }` — and so is a round's own commit whose lines are missing or malformed — because answering `null`
+ * would review the already-changed cases as the first and leave the change out of the PR.
  */
+export type RoundChange =
+  | { readonly edits: readonly CaseEdit[]; readonly head: string }
+  | { readonly unreadable: string }
+  | null
+
 export function makeRoundChange(git: GitHere, issue: string) {
-  return (
-    path: string,
-    round: number,
-  ): Effect.Effect<{ readonly edits: readonly CaseEdit[]; readonly head: string } | null> =>
+  return (path: string, round: number): Effect.Effect<RoundChange> =>
     Effect.gen(function* () {
       const subject = yield* git(['log', '-1', '--format=%s', '--', path])
-      if (Result.isFailure(subject) || subject.success.trim() !== casesRoundSubject(issue, round)) return null
+      if (Result.isFailure(subject)) return { unreadable: `git log refused it: ${subject.failure.detail}` }
+      if (subject.success.trim() !== casesRoundSubject(issue, round)) return null
       const body = yield* git(['log', '-1', '--format=%b', '--', path])
-      if (Result.isFailure(body)) return null
+      if (Result.isFailure(body)) return { unreadable: `git log refused it: ${body.failure.detail}` }
       const line = body.success.split('\n').find((l) => l.startsWith(CASES_CHANGE_TRAILER))
-      if (line === undefined) return null
+      const lost = { unreadable: "the round's commit does not carry its changed lines" }
+      if (line === undefined) return lost
       let parsed: unknown
       try {
         parsed = JSON.parse(line.slice(CASES_CHANGE_TRAILER.length))
       } catch {
-        return null
+        return lost
       }
-      if (!Array.isArray(parsed) || parsed.length === 0) return null
+      if (!Array.isArray(parsed) || parsed.length === 0) return lost
       const edits: CaseEdit[] = []
       for (const e of parsed) {
         const { line: at, now, quote } = (e ?? {}) as { line?: unknown; now?: unknown; quote?: unknown }
-        if (typeof at !== 'number' || typeof now !== 'string' || typeof quote !== 'string') return null
+        if (typeof at !== 'number' || typeof now !== 'string' || typeof quote !== 'string') return lost
         edits.push({ line: at, now, quote })
       }
       const head = yield* git(['rev-parse', 'HEAD'])
-      return Result.isFailure(head) ? null : { edits, head: head.success.trim() }
+      if (Result.isFailure(head)) return { unreadable: `git rev-parse refused it: ${head.failure.detail}` }
+      return { edits, head: head.success.trim() }
     })
 }
 

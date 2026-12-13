@@ -83,10 +83,7 @@ export interface AcceptancePortDeps {
    * The change round `round` already committed at `path`, read off the commit (#1714): a process that stopped between
    * that commit and the step's `StepEnded` left it on the branch and nowhere in the log. Absent: nothing is read.
    */
-  roundChange?(
-    path: string,
-    round: number,
-  ): Effect.Effect<{ readonly edits: readonly CaseEdit[]; readonly head: string } | null>
+  roundChange?(path: string, round: number): Effect.Effect<RoundChangeAnswer>
   /** The text of the cases file in the worktree as it stands, or `null` where it cannot be read (#1714). */
   read(path: string): Effect.Effect<string | null>
   /**
@@ -114,14 +111,17 @@ export interface AcceptancePortDeps {
   workdir: () => Effect.Effect<string>
 }
 
+/** What reading a round's already-committed change answers: it, none, or that it could not be read. */
+export type RoundChangeAnswer =
+  | { readonly edits: readonly CaseEdit[]; readonly head: string }
+  | { readonly unreadable: string }
+  | null
+
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
 export interface AcceptanceActionDeps {
   keep(spec: { readonly path: string; readonly document: string; readonly message?: string }): Promise<KeptAnswer>
   whoWrote(path: string): Promise<WhoWrote>
-  roundChange?(
-    path: string,
-    round: number,
-  ): Promise<{ readonly edits: readonly CaseEdit[]; readonly head: string } | null>
+  roundChange?(path: string, round: number): Promise<RoundChangeAnswer>
   read(path: string): Promise<string | null>
   cases: () => Promise<string | null>
   example(): Promise<string | null>
@@ -711,6 +711,13 @@ export function makeAcceptanceAction(
           // it is recorded now, from the commit, rather than reviewed again over the cases it changed.
           if (deps.roundChange !== undefined) {
             const already = yield* deps.roundChange(path, round)
+            if (already !== null && 'unreadable' in already) {
+              return {
+                verdict: 'did-not-finish',
+                evidence: `the change this round already committed at \`${path}\` could not be read, so the cases were not reviewed again: ${already.unreadable}`,
+                findings: [],
+              }
+            }
             if (already !== null) return changed(already.edits, already.head)
           }
           const reviewId = rerunId(`${context.runId}:${STEP}:${spec.name}:round:${round}`, context)
