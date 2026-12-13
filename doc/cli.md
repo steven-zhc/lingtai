@@ -470,8 +470,9 @@ lingtai seed drop <name> [--project <p>]
 lingtai seed list [--project <p>]
   Prints the seeds this checkout has, read as `seed run` reads them (the
   recipe's verify.seeds under the top level of the current directory's
-  checkout): each name and description, its needs and params under it, and each
-  directory that was refused with the reason. Starts no environment, calls
+  checkout): each name and description, its needs and params under it,
+  and each directory that was refused with the reason. Starts no
+  environment, calls
   no model, takes no lock and appends no event. Exits 0 when the seeds
   were read (none prints `no seeds`), 2 when the recipe or the seeds could
   not be read.
