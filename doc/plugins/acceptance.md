@@ -32,29 +32,26 @@ one of the project's seeds by name and says in a sentence what state this case n
   already written*, running no agent (`acceptance-action.ts:346-359`). A person's cases are not parsed here; `verify`
   at `build` reports on them. A history that cannot be read does not finish: it is never taken for "absent".
 - **A small model checks the cases before they are committed, as a best effort** (`verify.checkModel`,
-  `acceptance-action.ts:105`, `:612`; 0132 §7): every step must be one the runner can do, so a `do:` that asks for a key,
-  a hover, a scroll, a second tab, an upload or a command line is refused with the steps named. The refusal goes back to
-  the cases agent once; a second one is an environment failure, a person's, and buys no fix round. **A check that times
-  out, errors or answers unreadably does not block**: the parsed cases are committed anyway and the step's evidence says
-  `check skipped: <why>` (`casesCheckOf`, `acceptance-action.ts:382`). A commit is therefore not proof that the runner
-  can do every step; read the evidence, and expect an unsupported step to show up as a red at `verify`.
+  `acceptance-action.ts:105`, `:612`; 0132 §7): every step must be one the runner can do, so a `do:` asking for a key,
+  a hover, a scroll, a second tab, an upload or a command line is refused with the steps named. The refusal goes back
+  once; a second is an environment failure, a person's, and buys no round. **A check that times out, errors or answers
+  unreadably does not block**: the cases are committed and the evidence says `check skipped: <why>` (`casesCheckOf`,
+  `acceptance-action.ts:382`). A commit is not proof the runner can do every step; expect an unsupported one as a red.
 - **It runs beside the implementer at `implement`.** The two start together, and the cases agent never sees the code
-  (`recipe.ts:1585`, `:1823-1829`, 0132 §7). Lingtai commits the cases alone, after the implementer's last commit,
-  once the check has passed or been skipped. **Spend** is one `RunSpent` for the step, summing every run.
-- **`do: open /path at <W>×<H>`** sets the window and then navigates (`at <W>` alone keeps height 720); every case
-  starts at 1280×720 (`packages/verify/src/window.ts:1`).
+  (`recipe.ts:1585`, `:1823-1829`, 0132 §7). Lingtai commits the cases alone after the implementer's last commit,
+  once the check passed or was skipped. **Spend** is one `RunSpent`, summing every run.
+- **`do: open /path at <W>×<H>`** sets the window, then navigates (`at <W>` keeps height 720); cases start at
+  1280×720 (`packages/verify/src/window.ts:1`).
 - **On a red `verify:` both agents run again, each on its own files.** The fixer changes the code, and a step it believes
   is wrong it answers with `Disputed`, which goes to the cases agent rather than to a person. The cases agent answers
   *the cases stand*, or *line N changes, because the ticket says …* with the quotation; a change without one is refused.
   A changed file is checked as above and committed alone as `test(acceptance): the cases for #<n>, round <k>`; a round
   where neither changed anything reaches a person (0132 §7).
 
-**What the check is not.** Ownership is read from the commit history at the start and again just before the write.
-A person saving the file in the instant between is not excluded: the worktree has no lock, and nothing but the
-attempt works in it.
+**What the check is not.** Ownership is read from history at the start and just before the write; a person saving
+in between is not excluded, since the worktree has no lock.
 
 ## Where it may be declared
-
 `implement` only, beside the `agent:`. At `design` it is refused by name (`recipe.ts:1829`): it moved.
 
 ## Parameters
