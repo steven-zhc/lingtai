@@ -38,7 +38,7 @@ const USE_MARK = ' — use '
  * detail's prose. `--json` keeps `ticketId`, which `verdictJson` emits and
  * `subject` is not part of.
  */
-export function toldAsIssue(options: AskCommandOptions, answered: Answered): Answered {
+export function toldAsIssue(options: Pick<AskCommandOptions, 'project' | 'issue'>, answered: Answered): Answered {
   const { verdict } = answered
   if (verdict.ticketId === undefined) return answered
   const subject = `#${options.issue}`
@@ -70,7 +70,7 @@ export function blankRefusal(verb: 'ask' | 'answer', options: AskCommandOptions)
 }
 
 /** The refusal for a project that was never added. */
-export function noProjectRefusal(options: AskCommandOptions): Answered {
+export function noProjectRefusal(options: Pick<AskCommandOptions, 'project'>): Answered {
   return refusal(1, 'no-project', `no project named "${options.project}"`, {
     next: 'lingtai add <owner>/<repo>',
   })
