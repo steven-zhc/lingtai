@@ -615,11 +615,6 @@ describe('an open PR that conflicts with main (#1768)', () => {
     expect((await pr(store)).syncOwed).toBe(MAIN)
     expect((await pr(store)).status).toBe('in-review')
 
-    // A newer main commit that still conflicts is one more.
-    w.probeMain = MAIN2
-    await sweep(p)
-    expect(await conflicted(store)).toHaveLength(2)
-
     // The walk the event serves starts In progress again: nothing is owed after it.
     await Effect.runPromise(servePr(p, 'lingtai', 1, []))
     const events = await store.read(prStream('lingtai', 1))

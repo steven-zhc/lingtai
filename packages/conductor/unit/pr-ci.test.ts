@@ -1015,7 +1015,7 @@ describe('ciTimeoutDetail', () => {
     const git =
       (ancestor: number, mergeTree: { code: number; stdout: string }) =>
       (args: readonly string[]): { code: number; stdout: string } | undefined => {
-        if (args[0] === 'rev-parse') return { code: 0, stdout: `${args[2]?.includes('probe-main') ? MAIN : FROZEN}\n` }
+        if (args[0] === 'rev-parse') return { code: 0, stdout: `${args[3]?.includes('probe-main') ? MAIN : FROZEN}\n` }
         if (args[0] === 'merge-base') return { code: ancestor, stdout: '' }
         if (args[0] === 'merge-tree') return mergeTree
         return undefined
