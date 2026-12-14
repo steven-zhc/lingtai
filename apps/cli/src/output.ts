@@ -99,6 +99,8 @@ export interface Thing {
   waiting?: boolean | undefined
   /** A ticket's `#n`, drawn `muted` before the name. */
   id?: string | undefined
+  /** An already-drawn status prefix, followed by one space, for statuses `failed` and `waiting` do not cover. */
+  mark?: string | undefined
 }
 
 /**
@@ -107,7 +109,7 @@ export interface Thing {
  */
 export function thing(t: Thing, ink: Ink = paint): string[] {
   return [
-    `${t.failed === true ? `${ink.fail('✗')} ` : ''}${t.waiting === true ? `${ink.signal('●')} ` : ''}${
+    `${t.failed === true ? `${ink.fail('✗')} ` : ''}${t.waiting === true ? `${ink.signal('●')} ` : ''}${t.mark === undefined ? '' : `${t.mark} `}${
       t.id === undefined ? '' : `${ink.muted(t.id)}${t.name === '' ? '' : '  '}`
     }${t.name === '' ? '' : ink.accent(t.name)}`,
     ...(t.sentence === undefined ? [] : [`  ${t.sentence}`]),
@@ -156,6 +158,11 @@ export const LABEL_COLUMN = 9
 /** A label right-aligned in the column. Padded from the plain word's width, since the rendered badge carries escapes. */
 export function labelled(rendered: string, word: string): string {
   return `${' '.repeat(LABEL_COLUMN - (word.length + 2))}${rendered}`
+}
+
+/** A line in the short view's blank label column: the text starts where the text after a badge does. */
+export function continuation(text: string): string {
+  return `${' '.repeat(LABEL_COLUMN + 1)}${text}`
 }
 
 /** One step of a `NEXT` block: the command, and what it is for. */

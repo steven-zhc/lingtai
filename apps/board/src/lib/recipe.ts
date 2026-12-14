@@ -911,7 +911,7 @@ export interface Provenance {
  * **The whole map and not the rows' keys.** `branch.main` and `env.required` are
  * in it and in no reading, and a page whose exhaustive list was assembled from
  * what the reading above already showed would be exhaustive of the wrong thing.
- * This is `provenanceLines`' block, which `lingtai doctor` has printed since
+ * This is `provenancePairs`' block, which `lingtai doctor` has printed since
  * #180 and no surface with a screen ever has.
  */
 export function provenanceRows(provenance: Readonly<Record<string, string>>): Provenance[] {
