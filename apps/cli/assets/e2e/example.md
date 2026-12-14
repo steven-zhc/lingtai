@@ -25,7 +25,10 @@ its `SEED.md` gives; pick the one whose description states what the case needs. 
 data the case needs (a case about one record names the seed that makes that record, not the one that makes
 everything around it): that seed's `needs` run first. A seed is skipped only when its own check says its data
 already exists with those params; one that makes data and has no such check runs again on every `given:` that names
-it, and fails on data that is already there. So name a seed once in a use case, and never twice for the same data.
+it, and fails on data that is already there. Each `given:` selects one set of params for its seed and makes one
+record from it, so a case that needs two records from one seed (two orders to compare, say) names that seed in two
+`given:` lines, each with its own params. Never name a seed twice with the same params, and never to make data that
+is already there.
 
 ## What a seed does not give
 
