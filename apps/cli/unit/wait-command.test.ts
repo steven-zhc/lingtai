@@ -1,9 +1,26 @@
 import type { WaitReason } from '@lingtai/domain/wait'
 import { describe, expect, it } from 'vitest'
 
-import { waitCommand } from '../src/wait-command.ts'
+import { waitCommand, waitEntries } from '../src/wait-command.ts'
 
 const at = (reason: unknown) => ({ project: 'p', issue: 3, reason: reason as WaitReason })
+
+describe('waitEntries', () => {
+  it('names no first command when the ranked move has none, never promoting an alternative', () => {
+    const moves = { first: 'ConfirmSatisfied', rest: ['EditBodyAndStartNewAttempt', 'StartNewAttempt'] } as const
+    const { first, entries } = waitEntries(
+      { first: moves.first, rest: [...moves.rest] },
+      at({ _tag: 'SatisfiedUnconfirmed' }),
+    )
+    expect(first).toBeNull()
+    expect(entries.length).toBeGreaterThan(0)
+  })
+
+  it('names the ranked first command when it has one', () => {
+    const { first } = waitEntries({ first: 'Approve', rest: ['StartNewAttempt'] }, at({ _tag: 'SignoffRequired' }))
+    expect(first).toBe('lingtai approve p --issue 3')
+  })
+})
 
 describe('waitCommand', () => {
   it('puts approve first, bare, for a signoff, and merges the requeue pair', () => {
