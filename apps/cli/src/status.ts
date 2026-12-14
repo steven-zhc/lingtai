@@ -85,8 +85,8 @@ import { Effect } from 'effect'
 import { ceilingFactsJson, ceilingUnreadLine, lockJson, lockLine, raisedLine, reachedLine } from './ceiling-words.ts'
 import { daySpendLine } from './day-ceiling.ts'
 import { lift, recovering } from './exit.ts'
-import { heading, keyValues, section, symbol, table } from './output.ts'
-import { waitCommand } from './wait-command.ts'
+import { heading, keyValues, renderNextColon, section, table, things, type Thing } from './output.ts'
+import { waitCommand, waitEntries } from './wait-command.ts'
 
 /** The resolution `recommendedResolution` names for a triaged `ConflictingHunks`; null for anything else (#656). */
 export function conflictRecommendation(
@@ -224,12 +224,12 @@ function sourceName(source: TicketSource): string {
 
 /** The eligible-count line, named after wherever this project's tickets live. */
 export function offerLine(source: string, count: number, passed: string | null): string {
-  return `  from ${source}: ${count} eligible` + (passed !== null ? `, ${passed}` : '')
+  return `from ${source}: ${count} eligible` + (passed !== null ? `, ${passed}` : '')
 }
 
 /** The failure line, naming the same system the line above would have. */
 export function offerFailedLine(source: string, err: Error): string {
-  return `  (${source} unavailable: ${err.message} — the queue cannot be listed)`
+  return `(${source} unavailable: ${err.message} — the queue cannot be listed)`
 }
 
 /**
@@ -358,6 +358,8 @@ export interface StatusWait {
   recommendation: string | null
   /** The command line for the wait (#769): the system's move first, the others after it; not in `--json`. */
   command: string
+  /** The one command the system ranked first, null when it ranked none; what `next:` closes on. Not in `--json`. */
+  first: string | null
   /** There is raw failure output, kept on the log and the card rather than printed. */
   raw: boolean
 }
@@ -646,13 +648,14 @@ export const readStatus = (
                   }),
                   detail: waitDetail(words, t.wait.reason, t.triage, t.savedHead),
                   recommendation: conflictRecommendation(t.wait.reason, t.triage, t.savedHead),
-                  command: waitCommand(
-                    waitMoves(t.wait.reason, {
+                  ...(() => {
+                    const moves = waitMoves(t.wait.reason, {
                       triage: t.triage?.result ?? null,
                       savedHead: typeof t.savedHead === 'object' ? false : t.savedHead,
-                    }),
-                    { project: name, issue: t.issue, reason: t.wait.reason },
-                  ),
+                    })
+                    const at = { project: name, issue: t.issue, reason: t.wait.reason }
+                    return { command: waitCommand(moves, at), first: waitEntries(moves, at).first }
+                  })(),
                   raw: Boolean(words.diagnosis?.raw),
                 },
         }
@@ -834,27 +837,34 @@ export function renderStatus(
   if (report.message !== null) return [report.message]
   const blocks: string[] = []
   const now = report.now ?? new Date()
-  if (report.spend !== undefined || report.ceiling !== undefined) {
+  // Spend is today's, across every project, so it is drawn once: in the first project's block, where the Queue's
+  // *nothing starts: ceiling* points at it.
+  const spendSection = (): string[] => {
+    if (report.spend === undefined && report.ceiling === undefined) return []
     const spendLines = report.spend === undefined ? [] : [report.spend]
     const c = report.ceiling
     if (c !== undefined && 'unread' in c) spendLines.push(ceilingUnreadLine(c.unread))
     else if (c !== undefined) {
+      // A reached ceiling is a stop, not a failure: plain, neither bold red nor the amber of a person waited on.
       if (c.reached !== null) {
         const said = reachedLine(c.reached, now, 'no new work starts')
-        spendLines.push(c.reached.passed ? paint.muted(said) : paint.fail(said))
+        spendLines.push(c.reached.passed ? paint.muted(said) : said)
       }
       if (c.raised !== null) spendLines.push(paint.muted(raisedLine(c.raised, now)))
     }
-    blocks.push(section('Spend', spendLines))
+    return ['', section('Spend', spendLines)]
   }
-  for (const p of report.projects) {
-    const lines: string[] = [heading(p.project), '']
-    if ('unread' in p.locks) lines.push(`could not read what holds ${p.project} — ${p.locks.unread}`, '')
-    else {
-      const held = p.locks.flatMap((l) => lockLine(p.project, l, now) ?? [])
-      if (held.length > 0) lines.push(...held, '')
-    }
+  let nextCommand: string | null = null
+  report.projects.forEach((p, index) => {
+    const lines: string[] = [heading(p.project)]
+    if (index === 0) lines.push(...spendSection())
+    const locks =
+      'unread' in p.locks
+        ? [`could not read what holds ${p.project} — ${p.locks.unread}`]
+        : p.locks.flatMap((l) => lockLine(p.project, l, now) ?? [])
+    if (locks.length > 0) lines.push('', section('Locks', locks))
     lines.push(
+      '',
       section(
         'Project',
         keyValues([
@@ -890,8 +900,8 @@ export function renderStatus(
       }
     }
     if (p.source !== null) {
-      if (p.offerError !== null) queue.push(offerFailedLine(p.source, new Error(p.offerError)).trim())
-      else if (p.eligible !== null) queue.push(offerLine(p.source, p.eligible, p.passedOverLine).trim())
+      if (p.offerError !== null) queue.push(offerFailedLine(p.source, new Error(p.offerError)))
+      else if (p.eligible !== null) queue.push(offerLine(p.source, p.eligible, p.passedOverLine))
     }
     if (p.dependenciesUnread !== null) queue.push(`(${p.dependenciesUnread})`)
     for (const line of p.landedLines ?? []) queue.push(`(${line})`)
@@ -902,7 +912,7 @@ export function renderStatus(
       queue.push(
         ...table(
           ['ID', 'KIND', 'TITLE', 'STATE'],
-          rows.map((r) => [`#${r.ref}`, r.kind, r.title, stateCell(r)]),
+          rows.map((r) => [paint.muted(`#${r.ref}`), r.kind, r.title, stateCell(r)]),
           { columns: options.columns },
         ),
       )
@@ -925,38 +935,39 @@ export function renderStatus(
     // Every wait, every time: the reason is a question only a person can answer.
     const waiting = p.known.filter((t) => t.wait !== null)
     if (waiting.length > 0) {
-      const lines2: string[] = []
-      for (const t of waiting) {
+      const asThings: Thing[] = waiting.map((t) => {
         const w = t.wait!
-        lines2.push(`${symbol.signal()} #${t.ref}${t.title === '' ? '' : `  ${t.title}`}`)
         // "ready to land" already says what "waiting for your review" said.
         const prefix = w.short === null && w.words ? `${w.words}: ` : ''
-        lines2.push(`    ${prefix}${oneLine(w.line)}`)
-        lines2.push(`    ${w.command}`)
+        const facts: [string, string][] = [['run', w.command]]
         if (options.all) {
           // Compared whole, then cut: a cut sentence would swallow the suffix after it.
-          for (const d of w.detail) {
-            const rest = d.startsWith(w.line) ? d.slice(w.line.length).trim() : d
-            if (rest !== '') lines2.push(`    ${oneLine(rest)}`)
-          }
+          const rests = w.detail
+            .map((d) => (d.startsWith(w.line) ? d.slice(w.line.length).trim() : d))
+            .filter((rest) => rest !== '')
+          rests.forEach((rest) => facts.push(['detail', oneLine(rest)]))
         }
-      }
-      lines.push('', section('Waiting on you', lines2))
+        return { waiting: true, id: `#${t.ref}`, name: t.title, sentence: `${prefix}${oneLine(w.line)}`, facts }
+      })
+      lines.push('', section('Waiting on you', things(asThings)))
+      if (nextCommand === null) nextCommand = waiting.find((t) => t.wait!.first !== null)?.wait!.first ?? null
     }
 
     // What the system decided for a person, while it still stands (#1259). Plain, never the amber of *waiting on you*.
     const decided = p.known.filter((t) => t.system !== null)
     if (decided.length > 0) {
-      const lines3: string[] = []
-      for (const t of decided) {
-        lines3.push(`#${t.ref}${t.title === '' ? '' : `  ${t.title}`}`)
-        lines3.push(`    ${t.system}`)
-      }
-      lines.push('', section('Decided for you', lines3))
+      const asThings: Thing[] = decided.map((t) => ({
+        id: `#${t.ref}`,
+        name: t.title,
+        sentence: t.system!,
+        facts: [],
+      }))
+      lines.push('', section('Decided for you', things(asThings)))
     }
     blocks.push(lines.join('\n'))
-  }
-  return blocks.join('\n\n').split('\n')
+  })
+  const out = blocks.join('\n\n').split('\n')
+  return nextCommand === null ? out : [...out, '', renderNextColon(nextCommand)]
 }
 
 /** `whyNothingRuns` as `--json` carries it: the first root, and every other under `--all`. */
