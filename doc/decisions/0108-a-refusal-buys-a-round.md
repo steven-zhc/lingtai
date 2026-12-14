@@ -82,10 +82,21 @@ fixes the actions, their bounds and the endings that router works inside.
    The re-review is handed the same findings (`ActionContext.recheck`) and
    asked whether those sequences still happen, so silencing a finding does not
    pass. A fixer that holds a finding wrong says so and declares `Disputed`
-   (§21): the router hears `fixer-disagrees` and a judge rules between the
-   reviewer and the fixer. The fixer right: the finding is void and filed to
-   the backlog (§9), and the attempt goes on. The reviewer right: another
-   `fixRefusal`, carrying the judge's reason.
+   (§21), naming each finding it disputes by its number: the router hears
+   `fixer-disagrees`, and the reviewer and the fixer are ruled between.
+   - **The reviewer right:** another `fixRefusal`, carrying the reason.
+   - **The fixer right:** the findings it named are void. Each is filed to the
+     backlog (§9) and leaves `recheck`, so no later review is handed it again.
+     If they were every `blocker` and `major` of the refusal, the attempt goes
+     on at `proposed` on the same head, and neither `implement` nor `review`
+     runs again: nothing is left for either to change or to find. If any
+     undisputed one remains, the answer is `fixRefusal` on those alone.
+   - **A person rules for the fixer**, with `Approve` on the
+     `FixerDisagrees` wait (0118 §1); a judge may rule only for the reviewer.
+     Ruling is never a question the person answers in prose: an answer
+     continues the step that asked (§22), and a re-run `implement` with
+     nothing left to change can only declare `Implemented` on an unmoved head,
+     which §21 reads as `AgentFailed`.
 
 6. **A judge answers within the bounds; triage answers where a wait would
    open; both name a cause, and the system chooses the action.**
@@ -98,7 +109,9 @@ fixes the actions, their bounds and the endings that router works inside.
      that `when:`. It reads only the step's own evidence (the findings, the
      fixer's objection, the implementer's per-item evidence), so it is cheap
      and is the usual path; this repository declares `judge: claude-code` at
-     `findings`. Where no judge is declared, triage answers instead. An answer
+     `findings`. Where no judge is declared, triage answers instead, except
+     on `fixer-disagrees`, where it explains and the ruling is a person's
+     (§5). An answer
      the system cannot read is asked for once more, in a new session, with that
      answer and why it was not read, before a person is; a second one that cannot
      be read goes to a person, and a refused answer is not asked again.
@@ -226,8 +239,8 @@ fixes the actions, their bounds and the endings that router works inside.
    time with `lingtai backlog` or the board's backlog page; nothing is decided by
    rule. Accepting appends `FindingAccepted` on `bkl-<project>-<key>`, then the
    `TicketStore` opens the issue (`FindingProposed`); declining appends
-   `FindingDeclined` (`packages/conductor/src/backlog.ts`). A finding a judge
-   voided on a fixer's dispute (§5) is filed the same way.
+   `FindingDeclined` (`packages/conductor/src/backlog.ts`). A finding voided
+   on a fixer's dispute (§5) is filed the same way.
 
 10. **"Never started" is three facts, never the message.** A receipt is
     `never-started` when it is an error, took at most one turn and cost nothing
@@ -448,7 +461,7 @@ fixes the actions, their bounds and the endings that router works inside.
     | `red`, `verify-failed` | A check refused, twice (§17); or a ticket's acceptance script was red at `build` ([0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) §7) | The built-in judge: `fixRefusal` |
     | `environment` | The environment a `verify:` declared did not start, or a seed failed (0132 §6) | `askPerson(environment)`: no round is bought, since no diff can fix it |
     | `findings` | The reviewer refused with findings | A declared judge (§6); triage where none is declared |
-    | `fixer-disagrees` | A fixer declared `Disputed` (§5) | A declared judge; triage where none is |
+    | `fixer-disagrees` | A fixer declared `Disputed` (§5) | A declared judge, which may only send it back to `fixRefusal`; otherwise a person, who may void the findings (§5). Triage explains it and asks nothing |
     | `already-done` | `implement` declared `AlreadyDone` (§21) | `review` checks the evidence (§21) |
     | `conflict` | The lane could not merge | A rule: `resolveConflict` while `conflictResolutions` is left; a person once spent |
     | `setup-refused` | `prepared` failed before any agent ran | A rule: a transient error in the failure table (a registry's 5xx) is `redoStep`; anything else is triage, usually `SetupBroken` |
@@ -556,7 +569,10 @@ fixes the actions, their bounds and the endings that router works inside.
     recommended answer. The page draws them with the recommended answer first,
     and a person may write their own. The answers are written into the body's
     answers section (0118 §6, `triageAnswersText`), then the step that asked
-    is continued as §12 does it. Each stop to ask spends one `personAsks`;
+    is continued as §12 does it. Triage's questions replace the resolutions
+    the wait began with, except on `FixerDisagrees`: there the question is
+    always whether the findings stand, and `Approve` and `fixRefusal` are
+    its answers (§5). Each stop to ask spends one `personAsks`;
     with none left the ticket is `askPerson(limit)` and nothing continues on
     its own. **A spent `personAsks` never lets an agent decide in a person's
     place**: the person edits the body, closes the ticket, or redoes the step.
@@ -703,6 +719,9 @@ What changes:
   `Unfinished`; the cause→action table in `respond`; `ifVersion` required;
   the append-then-act protocol for `by: judge` and `by: triage`; a run that
   met `run.turns` or `run.wall` sent to triage.
+- **A judge ruling for a fixer (§5).** A judge at `fixer-disagrees` that
+  finds the fixer right sends the wait to a person rather than voiding the
+  findings itself.
 - **`backlog:` does not set the bar.** The plugin is declared in
   `packages/recipe/src/recipe.ts`, but the `minor` bar is still a literal in
   `verdictFor` and in the backlog reduce. Wiring it means handing one value to

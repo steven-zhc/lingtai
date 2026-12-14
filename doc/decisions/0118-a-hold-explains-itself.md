@@ -290,8 +290,12 @@ which kind a wait was got inferred again in each place that needed it, from
        `Approve` continues the same attempt at `merge` with the count at zero,
        so it reads as _keep merging the base in_, and no fix is granted —
        there is nothing wrong with the lines.
-     - `FixerDisagrees`' `Approve` sides with the fixer;
-       `EditBodyAndStartNewAttempt` sides with the reviewer.
+     - `FixerDisagrees`' `Approve` sides with the fixer: the findings it
+       disputed are void and filed to the backlog, and the attempt continues
+       at `proposed` on the same head, or is `FixRefusal` on any undisputed
+       `blocker` or `major` left (0108 §5). `FixRefusal` and
+       `EditBodyAndStartNewAttempt` side with the reviewer. Triage's
+       `UndecidedQuestion` never replaces this row (0108 §22).
      - **`RedoStep` is offered by `redoStepOf(reason)`**: the step it names is
        the step it redoes, so the offer and the continuation cannot disagree.
        It is offered at `prepared`, `design`, `implement` and `review` (0108
