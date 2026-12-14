@@ -50,15 +50,21 @@ function blocksOf(usage: readonly string[]): { blocks: Block[]; notes: string[] 
   return { blocks, notes }
 }
 
-/** The subcommand words one block's invocations name: `install|start [why]` gives install and start. */
+/**
+ * The subcommand words one invocation names: `install|start|shutdown [why]|restart [why]|uninstall` gives all five.
+ * An optional argument is dropped whole, so the alternatives on either side of it stay one token.
+ */
+function wordsOfLine(line: string): string[] {
+  const third = line
+    .replace(/\s*\[[^\]]*\]/g, '')
+    .trim()
+    .split(/\s+/)[2]
+  return third === undefined ? [] : third.split('|').filter((w) => /^[a-z][a-z-]*$/.test(w))
+}
+
+/** The subcommand words one block's invocations name. */
 function subcommandWords(block: Block): string[] {
-  return block.invocations.flatMap((line) => {
-    const third = line
-      .replace(/\[[^\]]*\]/g, ' ')
-      .trim()
-      .split(/\s+/)[2]
-    return third === undefined ? [] : third.split('|').filter((w) => /^[a-z][a-z-]*$/.test(w))
-  })
+  return block.invocations.flatMap(wordsOfLine)
 }
 
 /**
@@ -133,7 +139,14 @@ export function commandHelp(name: Parameters<typeof definitionOf>[0], options: H
   const c = definitionOf(name)
   const { blocks, notes } = blocksOf(c.usage)
   const word = options.subcommand
-  const chosen = word === undefined ? [] : blocks.filter((b) => subcommandWords(b).includes(word))
+  // A block is chosen when one of its invocations names the word, and only those invocations are shown: the
+  // paragraphs beneath them are shared, the invocation lines that name another subcommand are not.
+  const chosen =
+    word === undefined
+      ? []
+      : blocks
+          .filter((b) => subcommandWords(b).includes(word))
+          .map((b) => ({ ...b, invocations: b.invocations.filter((l) => wordsOfLine(l).includes(word)) }))
   const one = chosen.length > 0
   const lines = layout(one ? chosen : blocks, notes, options.columns)
   const examples = one

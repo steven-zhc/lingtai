@@ -71,8 +71,8 @@ lingtai add [<owner>/<repo>] [flags]
   --install <cmd>              what prepares a worktree, e.g. npm ci
   --build <cmd|none>           a check that must pass before review; repeat it
                                for more than one
-  --check-build yes|no         try install and build once first;
-                               --defaults skips it unless yes
+  --check-build yes|no         try install and build once first; --defaults
+                               skips it unless yes
   --land <branch|hold>
       where an attempt lands, or hold every one for a person at proposed
   --refusal-fixes <n>          fixes after a refusal an attempt may buy
@@ -101,8 +101,8 @@ Changes state.
 ```text
 lingtai run <project> [flags]
   --issue <n>   one nominated issue instead of the queue
-  --max <n>     stop after n items
-                continues what you approved first, then takes the queue
+  --max <n>     stop after n items; continues what you approved first, then
+                takes the queue
   --once        the same as --max 1
   --no-merge    stop after the steps and ask before merging
 ```
@@ -251,8 +251,7 @@ lingtai report --from <date> --to <date> [--kind <k>] [--project <p>]
   ones, spend by kind, and the tickets that went round most.
   --window <w>    today, or 7d: the last seven days (the default)
   --from <date>   first day of a range, as YYYY-MM-DD, local time
-  --to <date>     last day of it, included; with --from, never with
-                  --window
+  --to <date>     last day of it, included; with --from, never with --window
   --kind <k>      one kind; unclassified tickets are left out
   --project <p>   one project; every project by default
   --json          one document instead of the sections
@@ -868,8 +867,7 @@ lingtai init [flags]
   ~/.lingtai/config.yml written. Run it again to continue, or to see what is
   set.
   --store <sqlite|postgres>
-      the store, instead of being asked. postgres takes
-      --database-url with it
+      the store, instead of being asked. postgres takes --database-url with it
   --database-url <url>   instead of being asked
   --port <n>             the board's port, for this run. default: 17820, or
                          board.port
@@ -896,8 +894,8 @@ lingtai init [flags]
   --install <cmd>              what prepares a worktree, e.g. npm ci
   --build <cmd|none>           a check that must pass before review; repeat it
                                for more than one
-  --check-build yes|no         try install and build once first;
-                               --defaults skips it unless yes
+  --check-build yes|no         try install and build once first; --defaults
+                               skips it unless yes
   --land <branch|hold>
       where an attempt lands, or hold every one for a person at proposed
   --refusal-fixes <n>          fixes after a refusal an attempt may buy

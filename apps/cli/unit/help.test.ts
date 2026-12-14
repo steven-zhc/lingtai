@@ -171,6 +171,7 @@ describe('layout', () => {
     expect(plain).not.toContain('\u001b')
     delete process.env['NO_COLOR']
     process.env['FORCE_COLOR'] = '1'
+    process.env['TERM'] = 'xterm-256color' // FORCE_COLOR does not override TERM=dumb
     expect(stripColour(render())).toBe(plain)
   })
 })
@@ -199,6 +200,7 @@ describe('usage layout', () => {
   it('puts a blank line before every block after the first, and paints each invocation', () => {
     delete process.env['NO_COLOR']
     process.env['FORCE_COLOR'] = '1'
+    process.env['TERM'] = 'xterm-256color' // FORCE_COLOR does not override TERM=dumb
     for (const c of COMMANDS) {
       if (c.name === 'version') continue
       const lines = commandHelp(c.name, { columns: 100 }).split('\n')
@@ -214,15 +216,22 @@ describe('usage layout', () => {
     }
   })
 
-  it('has no hand-wrapped prose: no paragraph ends mid-sentence into a lower-case line at the same indent', () => {
+  it('has no hand-wrapped prose: an unfinished line is never continued by another, however it is indented', () => {
+    const indent = (s: string): number => s.length - s.trimStart().length
+    // a flag entry starts at the flags' own indent; anything else beginning with `-` is a wrapped flag name
+    const entry = (l: string): boolean => indent(l) === 2 && l.trim().startsWith('-')
+    // a flag with nothing after it: its description is the lines hung beneath, which is the layout and not a wrap
+    const flagAlone = (l: string): boolean => l.trim().startsWith('-') && !/\S {2,}\S/.test(l.trim())
     for (const c of COMMANDS) {
       c.usage.forEach((line, i) => {
         const next = c.usage[i + 1]
-        if (next === undefined || isInvocation(line) || isInvocation(next)) return
-        const indent = (s: string): number => s.length - s.trimStart().length
-        if (indent(line) !== indent(next) || line.trim() === '' || next.trim().startsWith('-')) return
-        if (/[.:;?)]$/.test(line.trimEnd())) return
-        expect(/^[a-z]/.test(next.trim()), `${c.name}: ${line} / ${next}`).toBe(false)
+        if (next === undefined || isInvocation(line) || isInvocation(next) || line.trim() === '') return
+        if (flagAlone(line) || /[.:;?)]$/.test(line.trimEnd())) return
+        const where = `${c.name}: ${line} / ${next}`
+        if (entry(next)) return
+        expect(next.trim().startsWith('-'), where).toBe(false)
+        expect(indent(next) > indent(line), where).toBe(false)
+        if (indent(next) === indent(line)) expect(/^[a-z]/.test(next.trim()), where).toBe(false)
       })
     }
   })
@@ -250,9 +259,14 @@ describe('a subcommand answers alone', () => {
       const blocksOf = (text: string): string[] =>
         (text.split('\nusage\n')[1] ?? '').split(/\n(?:reads only|changes state)/)[0]!.split('\n\n')
       const named = (b: string): boolean =>
-        b
-          .split('\n')
-          .some((l) => l.startsWith('  lingtai ') && new RegExp(`lingtai ${name} (\\S*[|])?${word}\\b`).test(l))
+        b.split('\n').some((l) => {
+          if (!l.startsWith('  lingtai ')) return false
+          const third = l
+            .replace(/\s*\[[^\]]*\]/g, '')
+            .trim()
+            .split(/\s+/)[2]
+          return third?.split('|').includes(word) ?? false
+        })
       const out = commandHelp(name, { subcommand: word, columns: 100 })
       // a block is chosen whole, so the answer is exactly the blocks that name the word (and the command's note)
       const chosen = blocksOf(out).filter((b) => b.trim() !== '')
@@ -277,9 +291,19 @@ describe('a subcommand answers alone', () => {
     expect(capture(['help', 'seed', 'run']).out).toBe(capture(['seed', 'run', '--help']).out)
   })
 
-  it('service start answers the block that names it', () => {
-    const out = capture(['service', 'start', '--help']).out
-    expect(out).toContain('install|start')
+  it.each(['install', 'start', 'shutdown', 'restart', 'uninstall'])('service %s answers, without status', (word) => {
+    expect(subcommandsOf('service')).toContain(word)
+    const r = capture(['service', word, '--help'])
+    expect(r.out).not.toContain('no subcommand')
+    expect(r.out).toContain('install|start|shutdown [why]|restart [why]|uninstall')
+    expect(r.out).not.toContain('lingtai service status')
+  })
+
+  it('service status answers without the lifecycle line', () => {
+    const r = capture(['service', 'status', '--help'])
+    expect(r.out).not.toContain('no subcommand')
+    expect(r.out).toContain('lingtai service status [--json]')
+    expect(r.out).not.toContain('install|start')
   })
 
   it('an unknown subcommand says so and then shows the whole help, exit 0', () => {
