@@ -17,4 +17,9 @@ describe('the example template', () => {
   it('names no route or fact that is true of Lingtai alone', () => {
     expect(text).not.toMatch(/\/p\/|task_view|daemon/)
   })
+
+  it('does not say a `given:` makes one record, since a seed may make several', () => {
+    expect(text).not.toMatch(/makes one\s+record/)
+    expect(text).toMatch(/count/)
+  })
 })
