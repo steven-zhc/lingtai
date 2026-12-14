@@ -27,7 +27,13 @@ vi.mock('../src/fix-refusal.ts', () => ({
     seen.calls.push({ command: 'fix-refusal', options })
     return Effect.succeed({
       code: 1,
-      verdict: { outcome: 'refused', reason: 'head-moved', ticketId: 'ticket-p-5', detail: 'the head moved' },
+      verdict: {
+        outcome: 'refused',
+        reason: 'head-moved',
+        ticketId: 'ticket-p-5',
+        subject: '#5',
+        detail: 'the head moved',
+      },
     })
   },
 }))
@@ -129,7 +135,7 @@ describe('fix-refusal', () => {
   it('prints a refusal as one verdict line and the detail, exit 1', async () => {
     const r = await capture(['fix-refusal', 'p', '--issue', '5', '--if-head', 'abc1234'])
     expect(r.code).toBe(1)
-    expect(r.out).toBe('✗ refusal fix refused (head-moved) ticket-p-5\n  the head moved\n')
+    expect(r.out).toBe('✗ refusal fix refused (head-moved) #5\n  the head moved\n')
     expect(seen.calls[0]?.options).toEqual({ project: 'p', issue: 5, ifHead: 'abc1234' })
   })
 
