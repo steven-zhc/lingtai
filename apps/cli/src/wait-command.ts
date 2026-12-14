@@ -11,6 +11,21 @@ export function waitCommand(
   moves: { first: Tag | null; rest: Tag[] },
   at: { project: string; issue: number | string; reason: WaitReason },
 ): string {
+  const { first, entries } = waitEntries(moves, at)
+  if (entries.length === 0) return 'the board'
+  if (first === null) return `one of: ${entries.join(', or ')}   (or the board)`
+  const [, ...rest] = entries
+  return `${first}   (${[...rest.map((e) => `or ${e}`), 'or the board'].join(', ')})`
+}
+
+/**
+ * The commands of a wait's moves, one each, and the first of them only when the system ranked one (`moves.first`);
+ * null when it ranked none or there is no command to run.
+ */
+export function waitEntries(
+  moves: { first: Tag | null; rest: Tag[] },
+  at: { project: string; issue: number | string; reason: WaitReason },
+): { first: string | null; entries: string[] } {
   const base = (verb: string): string => `lingtai ${verb} ${at.project} --issue ${at.issue}`
   const { reason } = at
   const asksForAnswer =
@@ -46,8 +61,5 @@ export function waitCommand(
       entries.push(`${base('answer')} "<choice>"`)
     }
   }
-  if (entries.length === 0) return 'the board'
-  if (moves.first === null) return `one of: ${entries.join(', or ')}   (or the board)`
-  const [first, ...rest] = entries
-  return `${first}   (${[...rest.map((e) => `or ${e}`), 'or the board'].join(', ')})`
+  return { first: moves.first === null ? null : (entries[0] ?? null), entries }
 }

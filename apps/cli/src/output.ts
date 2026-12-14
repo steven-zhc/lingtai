@@ -95,6 +95,10 @@ export interface Thing {
   facts: readonly (readonly [string, string])[]
   /** Drawn with `✗` before the name; the reason is then the first fact. */
   failed?: boolean | undefined
+  /** Drawn with the amber `●` before the name: a person is being waited on (0121 §2). */
+  waiting?: boolean | undefined
+  /** A ticket's `#n`, drawn `muted` before the name. */
+  id?: string | undefined
 }
 
 /**
@@ -103,7 +107,9 @@ export interface Thing {
  */
 export function thing(t: Thing, ink: Ink = paint): string[] {
   return [
-    `${t.failed === true ? `${ink.fail('✗')} ` : ''}${ink.accent(t.name)}`,
+    `${t.failed === true ? `${ink.fail('✗')} ` : ''}${t.waiting === true ? `${ink.signal('●')} ` : ''}${
+      t.id === undefined ? '' : `${ink.muted(t.id)}${t.name === '' ? '' : '  '}`
+    }${t.name === '' ? '' : ink.accent(t.name)}`,
     ...(t.sentence === undefined ? [] : [`  ${t.sentence}`]),
     ...keyValues(t.facts, ink).map((line) => `  ${line}`),
   ]
