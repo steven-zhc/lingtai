@@ -16,6 +16,7 @@
  */
 import { posix } from 'node:path'
 
+import type { EnvironmentFailed } from '@lingtai/verify/environment'
 import { Effect, Scope } from 'effect'
 
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
@@ -117,6 +118,11 @@ export interface SeedSession {
   stamp: () => string
   /** A signal of the caller's own, in place of Ctrl+C: a test aborts it. */
   abort?: AbortController
+  /**
+   * Makes a fresh worktree ready to run in: the recipe's own `steps.prepared` `run:` actions, in order, in `root`. `seed run`
+   * hands it to `verifySeed`, which calls it once a seed is chosen. Absent where there is nothing to run.
+   */
+  prepare?: (root: string, signal: AbortSignal) => Effect.Effect<void, EnvironmentFailed>
 }
 
 export interface SeedBranchParts {
@@ -147,6 +153,11 @@ const branchOf = (name: string): string => `seed/${name}`
 const worktreeId = (name: string): string => `seed.${name}`
 const mergeWorktreeId = (name: string): string => `seed-merge.${name}`
 const PENDING = 'seed-pending.'
+/** A `seed run`'s own worktree. `seed-run-kept.` (`--keep`) is a different namespace on purpose: nothing sweeps it. */
+const RUN = 'seed-run.'
+export const RUN_KEPT = 'seed-run-kept.'
+/** What the next `seed write` or `seed run` removes when no live command holds it. */
+const SWEPT: readonly string[] = [PENDING, RUN]
 
 /** The paths `git status --porcelain -z -uall` names, each with its two-letter status. */
 export const changedPaths = (porcelainZ: string): { status: string; path: string }[] => {
@@ -238,7 +249,7 @@ const messageOf = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * The worktree removed: its directory and git's registration of it. Both steps tolerate their target already being gone,
  * so `seed drop` and a rerun of `seed merge` can share them without taking turns.
  */
-const removeWorktree = (session: SeedSession, path: string): Effect.Effect<void, Error> =>
+export const removeWorktree = (session: SeedSession, path: string): Effect.Effect<void, Error> =>
   Effect.gen(function* () {
     yield* session.remove(path)
     yield* must(session, 'git worktree prune', ['worktree', 'prune'], { write: true })
@@ -310,7 +321,7 @@ const holdsWork = (session: SeedSession, path: string, within: string): Effect.E
 const reclaimPending = (session: SeedSession, world: SeedWorld): Effect.Effect<void, Error> =>
   Effect.gen(function* () {
     const listed = yield* session.list(session.facts.worktreesDir)
-    for (const id of listed.filter((l) => l.startsWith(PENDING))) {
+    for (const id of listed.filter((l) => SWEPT.some((p) => l.startsWith(p)))) {
       const path = session.facts.worktreeOf(id)
       const reclaimed = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -321,8 +332,36 @@ const reclaimPending = (session: SeedSession, world: SeedWorld): Effect.Effect<v
       ).pipe(Effect.result)
       if (reclaimed._tag === 'Failure')
         world.err(`an abandoned worktree ${path} could not be removed: ${messageOf(reclaimed.failure)}`)
-      else if (reclaimed.success) world.log(`worktree: removed ${path}, left by a seed write that is gone`)
+      else if (reclaimed.success)
+        world.log(`worktree: removed ${path}, left by a seed ${id.startsWith(RUN) ? 'run' : 'write'} that is gone`)
     }
+  })
+
+/**
+ * A worktree of Lingtai's own, cut from the target as just fetched: fetch, read the target, sweep what abandoned commands
+ * left, claim a fresh id under `prefix` and `git worktree add --detach`. The claim is held until the caller's scope ends.
+ */
+export const cutWorktree = (
+  session: SeedSession,
+  world: SeedWorld,
+  prefix: string,
+): Effect.Effect<{ cut: string; path: string }, Error, Scope.Scope> =>
+  Effect.gen(function* () {
+    const { facts } = session
+    yield* session.fetch
+    const cut = (yield* must(session, `cannot read ${facts.target}`, [
+      'rev-parse',
+      '--verify',
+      `refs/heads/${facts.target}^{commit}`,
+    ])).trim()
+    yield* reclaimPending(session, world)
+    const id = `${prefix}${session.stamp()}`
+    // Held before the worktree exists and until this command ends, so a later command sweeping abandoned worktrees finds
+    // this one taken, and one whose command is gone not.
+    if (!(yield* session.claim(id))) return yield* Effect.fail(new Error(`${id} is held by another command`))
+    const path = facts.worktreeOf(id)
+    yield* must(session, 'git worktree add', ['worktree', 'add', '--force', '--detach', path, cut], { write: true })
+    return { cut, path }
   })
 
 /** What is said of a pending worktree a command leaves behind: the next `seed write` removes it. */
@@ -359,24 +398,7 @@ export function seedNew(
         world.err(`the write-seed skill could not be read: ${messageOf(skill.failure)}`)
         return 2
       }
-      const prepared = yield* Effect.gen(function* () {
-        yield* session.fetch
-        const cut = (yield* must(session, `cannot read ${facts.target}`, [
-          'rev-parse',
-          '--verify',
-          `refs/heads/${facts.target}^{commit}`,
-        ])).trim()
-        yield* reclaimPending(session, world)
-        const id = `${PENDING}${session.stamp()}`
-        // Held before the worktree exists and until this command ends, so a later `seed write` sweeping abandoned pending
-        // worktrees finds this one taken, and one whose command is gone not.
-        if (!(yield* session.claim(id))) return yield* Effect.fail(new Error(`${id} is held by another command`))
-        const path = facts.worktreeOf(id)
-        yield* must(session, 'git worktree add', ['worktree', 'add', '--force', '--detach', path, cut], {
-          write: true,
-        })
-        return { cut, path }
-      }).pipe(Effect.result)
+      const prepared = yield* cutWorktree(session, world, PENDING).pipe(Effect.result)
       if (prepared._tag === 'Failure') {
         world.err(`the seed worktree could not be made: ${messageOf(prepared.failure)}`)
         return 2

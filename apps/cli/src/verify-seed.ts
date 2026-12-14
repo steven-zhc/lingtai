@@ -63,6 +63,8 @@ export interface VerifySeedOptions {
   hold?: boolean
   /** The checkout the seeds and the environment's `workdir` come from, in place of the recipe's `git rev-parse`. */
   root?: string
+  /** `--here`: the run is in the checkout it was typed in. Only said back when the environment fails to start. */
+  here?: boolean
 }
 
 export interface SeedWorld {
@@ -91,6 +93,8 @@ export interface SeedParts {
   readonly abort?: AbortController
   /** The directory this command's logs and results go in. */
   readonly workDir?: Effect.Effect<string, unknown>
+  /** Makes the checkout ready (an install), after a seed is chosen and before the environment starts. */
+  readonly prepare?: (root: string, signal: AbortSignal) => Effect.Effect<void, EnvironmentFailed>
   /** Told of every model call as it is tallied, so a caller that runs this beside an agent can sum the spend. */
   readonly tally?: (model: string, costUsd: number | null, ms: number) => void
 }
@@ -519,7 +523,7 @@ export function verifySeed(
           const scope = yield* Effect.uninterruptible(
             Scope.make().pipe(Effect.tap((made) => Effect.sync(() => void (live = made)))),
           )
-          const opened = yield* parts
+          const started = parts
             .startEnvironment(spec, {
               cwd: resolve(root, spec.workdir),
               root,
@@ -534,7 +538,13 @@ export function verifySeed(
                 abort.abort()
               },
             })
-            .pipe(Effect.provideService(Scope.Scope, scope), Effect.result)
+            .pipe(Effect.provideService(Scope.Scope, scope))
+          // The checkout made ready first (an install in a fresh worktree); its failure is a start failure, said the same way.
+          const opened = yield* (
+            parts.prepare === undefined
+              ? started
+              : parts.prepare(root, abort.signal).pipe(Effect.flatMap(() => started))
+          ).pipe(Effect.result)
           if (opened._tag === 'Failure') {
             // Closed here so that `clean` runs for a start that failed partway.
             yield* Scope.close(scope, Exit.void)
@@ -543,6 +553,8 @@ export function verifySeed(
             world.err(`${pe.fail('environment failure')}: ${f.step} — ${f.message}`)
             if (f.tail !== '') world.err(pe.gutter(f.tail))
             world.err(pe.closing(`the whole log: ${join(work, 'environment.log')}`, true))
+            if (options.here === true)
+              world.err(`it ran in ${root} because of --here; without the flag \`seed run\` uses a worktree of its own`)
             return f.interrupted ? 130 : 2
           }
           const environment: RunningEnvironment = opened.success

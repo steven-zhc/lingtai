@@ -87,6 +87,9 @@ const UNKNOWN_LOG = 'unknown: no ticket names this run'
  */
 export const SEED_WORKTREE = 'a seed worktree: lingtai seed drop removes it'
 export const isSeedWorktree = (name: string): boolean => /^seed(-merge|-pending)?\./.test(name)
+/** A `seed run`'s own worktree: removed when the command ends, or by the next `seed run`; `--keep` leaves one for a person. */
+export const SEED_RUN_WORKTREE = 'a seed run worktree: the command removes it, or `git worktree remove` for a kept one'
+export const isSeedRunWorktree = (name: string): boolean => /^seed-run(-kept)?\./.test(name)
 
 export interface LogFacts {
   readonly run: Read<RunFacts>
@@ -267,6 +270,7 @@ const judgeWorktree = (
 ) =>
   Effect.gen(function* () {
     if (isSeedWorktree(name)) return { verdict: 'keep', reason: SEED_WORKTREE } as Verdict
+    if (isSeedRunWorktree(name)) return { verdict: 'keep', reason: SEED_RUN_WORKTREE } as Verdict
     const path = join(o.home, 'worktrees', project, name)
     const registered: Read<boolean> = registeredSet.ok
       ? { ok: true, value: registeredSet.value.has(path) }
@@ -428,7 +432,12 @@ export const cleanEffect = (options: CleanOptions) =>
   })
 
 /** The reasons worth a line even though they are kept: what a person may want to act on. */
-const LISTED_KEEPS: ReadonlySet<string> = new Set(['uncommitted changes', UNKNOWN_LOG, SEED_WORKTREE])
+const LISTED_KEEPS: ReadonlySet<string> = new Set([
+  'uncommitted changes',
+  UNKNOWN_LOG,
+  SEED_WORKTREE,
+  SEED_RUN_WORKTREE,
+])
 
 const removeItem = (port: CleanPort, home: string, item: CleanItem, registeredSet: Read<ReadonlySet<string>>) =>
   Effect.gen(function* () {

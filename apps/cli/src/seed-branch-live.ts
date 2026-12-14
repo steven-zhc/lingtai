@@ -7,6 +7,7 @@ import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
+import { commandEffect } from '@lingtai/actions'
 import { createRuntime, writeUnhookedSettingsEffect } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
 import { decidePassSandbox, runtimesOf } from '@lingtai/conductor'
@@ -28,6 +29,7 @@ import {
 } from '@lingtai/repo'
 import { standInExcludes } from '@lingtai/sandbox'
 import { SeedFiles, readSeeds } from '@lingtai/verify'
+import { EnvironmentFailed } from '@lingtai/verify/environment'
 import { Effect } from 'effect'
 
 import { chooseProject, registeredProjects } from './pr.ts'
@@ -40,6 +42,15 @@ import { recipeOf } from './verify.ts'
 import { WRITE_SEED_SKILL } from './write-seed-skill.ts'
 
 const TOKEN_MS = 60_000
+const PREPARE_TIMEOUT = '10m'
+
+/** The `run:` actions of a recipe step, in order, with the timeout `resolvedRunActions` drops. */
+const runActions = (actions: readonly unknown[]): { name: string; run: string; timeout?: string }[] =>
+  actions.flatMap((a) => {
+    if (typeof a !== 'object' || a === null || typeof (a as { run?: unknown }).run !== 'string') return []
+    const { name, run, timeout } = a as { name?: unknown; run: string; timeout?: unknown }
+    return [{ name: typeof name === 'string' ? name : '', run, ...(typeof timeout === 'string' ? { timeout } : {}) }]
+  })
 
 const asError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))
 
@@ -266,6 +277,28 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
           }
         }),
       verify: (request) => tryIn(name, request),
+      prepare: (root, signal) =>
+        Effect.gen(function* () {
+          for (const a of runActions(recipe.steps.prepared)) {
+            const out = yield* commandEffect({
+              run: a.run,
+              timeoutMs: parseDuration(a.timeout ?? PREPARE_TIMEOUT),
+              timeoutLabel: a.timeout ?? PREPARE_TIMEOUT,
+              cwd: root,
+              env: runnableEnv({}),
+              signal,
+            })
+            if (!out.ok)
+              return yield* Effect.fail(
+                new EnvironmentFailed({
+                  step: 'install',
+                  message: `${a.name === '' ? a.run : a.name} failed`,
+                  tail: out.evidence,
+                  interrupted: signal.aborted,
+                }),
+              )
+          }
+        }),
       now: () => Date.now(),
       stamp: () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     }
