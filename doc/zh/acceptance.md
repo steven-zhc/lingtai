@@ -1,6 +1,6 @@
 ---
 source: doc/acceptance.md
-blob: 1d6ace95e4ee8b069ac57180b1720f620c97e791
+blob: 814ac47646be3976405910c05742f91121ce9222
 ---
 
 # 验收
