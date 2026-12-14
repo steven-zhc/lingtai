@@ -68,7 +68,7 @@ describe('asRedoIssue', () => {
       ...under(['the wait was resolved, but scheduling failed: boom']),
       'next: lingtai redo-step p --issue 5',
     ])
-    expect(verdictJson(told.verdict)).toMatchObject({ extra: { unscheduled: 'boom' } })
+    expect(verdictJson(told.verdict)).toMatchObject({ unscheduled: 'boom' })
     expect(asRedoIssue({ ...options, ifHead: 'abc123' }, answered).verdict.next).toBe(
       'lingtai redo-step p --issue 5 --if-head abc123',
     )
