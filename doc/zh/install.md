@@ -1,6 +1,6 @@
 ---
 source: doc/install.md
-blob: 7e3bb3baed0675f9c0e4666180ca965aa1c5dfee
+blob: b3e035c9deec11d9785b92c8ff01166517a65f50
 ---
 
 # 安装
@@ -20,7 +20,7 @@ Lingtai 是这台机器上的一个命令行程序。装它要三步,大约五�
   | [Codex](https://github.com/openai/codex) | `codex login` | 实现和评审 |
   | [GitHub Copilot CLI](https://docs.github.com/zh/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) | `copilot login` | 实现和讨论。暂时不能评审:这一版 Lingtai 只在 `implement` 这一步给 Copilot 接上了钩子,所以要再配一个 Claude Code 或 Codex |
 
-  两个更好:一个写代码,一个评审。怎么安装、怎么登录,以及沙箱里运行要的 token,见第 10 章[设置智能体](agents.md)。
+  两个更好:一个写代码,一个评审。怎么安装、怎么登录,以及沙箱里运行要的 token,见第 12 章[设置智能体](agents.md)。
 
 <!-- site: callout -->
 **Lingtai 免费。** 它不收任何费用:没有账号,没有订阅,也不按票收钱。所有花费都是智能体的,由各家厂商从你的 Claude、ChatGPT 或 Copilot 订阅里扣,或者按你的 API key 计费。Lingtai 只负责把花了多少显示出来,并在达到你设的每日上限时停下。

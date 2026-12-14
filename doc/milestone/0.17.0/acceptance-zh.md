@@ -156,8 +156,8 @@ pnpm lingtai seed show attempt --project lingtai
 ```
 
 应该看到：
-- `list`：四个种子，每个一行名字和说明，下面是它的 `needs` 和参数；被拒的目录也列出来，带原因；
-- `show attempt`：`needs: [ticket]`，参数有 `project`、`ticket`、`until`、`red`、`evidence`、`worktree`（或者 #1759 定下来的那一组），正文最后一行是 `taken-if:`，里面用 `{param:project}` 这样的占位，不是只看“最后一条命令成没成”。
+- `list`：四个种子，每个一行 `<名字> — <说明>`，下面是它的 `needs: …` 和参数；被拒的目录是一行 `refused <目录>: <原因>`；
+- `show attempt`：`needs: [ticket]`，dir、说明，参数有 `project`、`ticket`、`until`、`red`、`evidence`、`worktree`，正文最后一行是 `taken-if:`，里面用 `{param:project}` 这样的占位，不是只看“最后一条命令成没成”。
 
 想看拒绝：在一个 `seed/` 分支的 worktree 里（或者临时改一份检出）把某个种子的 `needs` 写成不存在的名字、或者两个种子互相 need，`seed list` 应该把它列为被拒，说清原因。**试完还原。**
 
@@ -171,8 +171,8 @@ pnpm lingtai seed run "a team project whose ticket's attempt went red at build, 
 
 应该看到：
 - 先说它选了哪个种子、为什么（这句应该选最低的 `attempt`），花一次小模型调用；
-- 打印整条链 `project → ticket → attempt`，和一次模型调用定下来的每个种子的参数；
-- 从顶上往下，每个种子说 took 还是 skipped；第一次跑三个都是 took；
+- 打印整条链 `chain: project → ticket → attempt`，再给每个种子一行 `params <种子>: k="v", …`（一次模型调用定下所有参数）；
+- 从顶上往下，每个种子说 `<种子>: took` 还是 skipped；`seed run` 起的是全新的环境，所以三个都是 took，看不到 `skipped (taken)`；
 - 每条命令、输出尾巴、退出码都打印出来；
 - 给出一个地址，看板停在那里，打开能看到这个项目、这张票、这次 attempt，build 那行是红的，证据那行很长；你自己 `:17820` 上的看板不受影响；
 - Ctrl+C 之后环境停掉、临时目录删掉，最后打印这次花了多少钱；
@@ -180,7 +180,7 @@ pnpm lingtai seed run "a team project whose ticket's attempt went red at build, 
 
 再试几次：
 - 换一句只要项目的话（比如 "an empty team project"），看它选 `project`，链只有一个；
-- 一句要 PR 历史的话（"a team project that already has a merged PR"），看它选 `pr-history`；
+- 一句要 PR 历史的话（"a team project that already has a merged PR"），看它选 `pr-history`，链是 `chain: project → pr-history`；
 - 指定名字（不调模型选种子）：`pnpm lingtai seed run "<一句话>" --name attempt --project lingtai`，没有“选种子”那一步，参数照样由一次模型调用定。
 
 **跳过**要在一个用例里有两条 `given:` 时才看得到：同一个项目上的第二个 attempt，`project` 和 `ticket` 应该是 skipped，只造新的 attempt；换一个项目名，三个都重新造。拿 1A.5 里 #1740 的 cases 看，或者自己写一个两条 `given:` 的 cases 文件用 `verify run` 跑（见下）。
@@ -199,7 +199,8 @@ pnpm lingtai seed write "an attempt that waits at proposed after a person approv
 - 在 `seed/<名字>` 分支、灵台自己的 worktree 里改，每轮写完都自己试一次，直到 took 或预算用完；
 - 改的是 `e2e/seeds/attempt/`（加一个参数，比如人批准过、带几条发现），**没有**新建种子目录；
 - 打印 diff、took / not taken、花费，分支推上去了；
-- `~/workspace/lingtai` 一个文件都没动。
+- `~/workspace/lingtai` 一个文件都没动；
+- 这时 `pnpm lingtai seed show attempt --project lingtai` 读的是你自己的检出，新参数还在 `seed/<名字>` 分支的 worktree 里，所以它**仍然只显示原来的参数**，这是对的；`seed merge` 合进 `steven-zhc/studio`、你的检出拿到之后才看得到。
 
 然后二选一：
 - 要它：`pnpm lingtai seed merge <名字> --project lingtai`，合进 `steven-zhc/studio`，删掉分支和 worktree；
@@ -213,6 +214,8 @@ pnpm lingtai seed write "an attempt that waits at proposed after a person approv
 pnpm lingtai start-new-attempt lingtai --issue 1740
 pnpm lingtai now lingtai --issue 1740
 ```
+
+`attempt` 种子造得出它要的样子：`--until review` 的一张等在 proposed，`--red build --evidence <600 个没有空格的字符>` 的一张 build 红了，`--worktree` 给 admit 行一个很长的路径。
 
 应该看到：implement 时 cases agent 写的 cases 用 `given: attempt …` 引这个种子，窄窗口的用例写成 `do: open … at W×H`；build 时 `verify run` 起看板、跑种子链、截图，修之前步骤行溢出、修之后不溢出。
 

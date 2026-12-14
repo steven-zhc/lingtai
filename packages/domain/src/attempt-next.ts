@@ -301,7 +301,14 @@ function commitFellShort(step: Step, action: OfYields<'commit'>, run: AttemptRef
             },
           }
         case 'Disputed':
-          return { _tag: 'Propose', proposal: { _tag: 'FixerDisagrees', said: disputedText(declared.findings) } }
+          return {
+            _tag: 'Propose',
+            proposal: {
+              _tag: 'FixerDisagrees',
+              said: disputedText(declared.findings),
+              ...disputedFindingsOf(declared.findings),
+            },
+          }
         case 'Unclear':
           return {
             _tag: 'Propose',
@@ -578,6 +585,17 @@ function signoffRequired(step: Step, actionName: string, question: string, run: 
 
 function requeuedNeverStarted(scope: 'conductor' | 'work-item'): NextOfResult {
   return { _tag: 'Requeued', cause: { _tag: 'NeverStarted', scope } }
+}
+
+/**
+ * The findings a `Disputed` named, each with its reason, for the proposal to carry (#1763). Only when every number named a
+ * finding the outcome stored: one that did not leaves the row without `disputed`, which is an unknown value and voids nothing.
+ */
+export function disputedFindingsOf(findings: readonly { why: string; finding?: Finding | undefined }[]): {
+  disputed?: { finding: Finding; why: string }[]
+} {
+  const named = findings.flatMap((f) => (f.finding === undefined ? [] : [{ finding: f.finding, why: f.why }]))
+  return findings.length > 0 && named.length === findings.length ? { disputed: named } : {}
 }
 
 /** What the agent said when it declared `Disputed` (#1250), finding by finding; `null` where it declared otherwise. */

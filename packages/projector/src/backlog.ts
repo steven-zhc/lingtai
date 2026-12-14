@@ -25,10 +25,10 @@
  * sighting — the run and gate an accepted issue cites as its origin. A declined
  * entry therefore stays declined, which is the whole of *does not ask again*.
  *
- * Only a passing gate's assessment, through `findingsRaisedOf`. A refusing
- * one's findings have somewhere to go already — a fix round, and then a
- * person (0038 §1–§4) — and a minor on a failing gate is in the prompt the
- * fixing agent is handed.
+ * Only a passing gate's assessment, through `findingsRaisedOf` — and, since #1763, a `FindingsVoided`: the findings a
+ * person ruled do not stand, of any severity. A refusing one's findings have somewhere to go already — a fix round, and
+ * then a person (0038 §1–§4) — and a minor on a failing gate is in the prompt the fixing agent is handed; what a person
+ * voids leaves that road and comes here instead (0108 §9).
  */
 import type { Finding, FindingState, PayloadOf } from '@lingtai/domain'
 import {
@@ -238,6 +238,53 @@ export const backlogProjection: Projection = {
              on conflict (run_id) do nothing`,
               [event.streamId, d.ticketId],
             )
+            break
+          }
+
+          /**
+           * **A person ruled these findings do not stand** (#1763, 0108 §9): each is filed as this ticket's own, keyed the
+           * way a passing gate's minor is, so the same finding voided twice is one entry. The subject is the ticket stream
+           * itself, so no `finding_backlog_run` row is needed. `severity` is what the finding carried.
+           */
+          case 'FindingsVoided': {
+            const d = event.data as PayloadOf<'FindingsVoided'>
+            const task = parseTicketStream(event.streamId)
+            if (task === null) break
+            for (const { finding: f } of d.findings) {
+              const key = findingKey({
+                issue: task.issue,
+                step: d.step,
+                action: d.action,
+                file: f.file,
+                claim: f.claim,
+              })
+              yield* ctx.query(
+                `insert into finding_backlog
+                   (project, key, issue, task_id, pr_stream, pr_n, run_id, step, action, on_sha, file, line,
+                    severity, claim, failure_scenario, raised_seq, raised_at)
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+                 on conflict (project, key) do nothing`,
+                [
+                  task.project,
+                  key,
+                  task.issue,
+                  event.streamId,
+                  null,
+                  null,
+                  d.runId,
+                  d.step,
+                  d.action,
+                  d.onSha ?? '',
+                  f.file,
+                  f.line,
+                  f.severity,
+                  f.claim,
+                  f.failureScenario,
+                  seq,
+                  event.at,
+                ],
+              )
+            }
             break
           }
 

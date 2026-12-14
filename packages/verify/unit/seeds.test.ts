@@ -22,6 +22,7 @@ describe('parseSeedMd', () => {
       name: 'account',
       description: 'a signed-in user, for any case that needs one',
       params: { balance: 'a number, default 0', count: '3' },
+      needs: [],
       body: "Create the user, then sign in.\n\nLast: the page shows the user's name.\n",
       dir: 'e2e/seeds/account',
       taken: null,
@@ -134,5 +135,136 @@ describe('readSeeds', () => {
   it('a root that cannot be listed fails the read, and is never an empty list', async () => {
     const r = await run({ dirs: [], texts: {}, listFails: true })
     expect(r._tag).toBe('Failure')
+  })
+})
+
+describe('needs', () => {
+  const md = (name: string, needs: string, last = 'taken-if: true') =>
+    `---\nname: ${name}\ndescription: d\n${needs}---\nDo it.\n${last}\n`
+  const parse = (needs: string) => parseSeedMd('s/a', md('a', needs))
+
+  it('is read as a list, once each in the order written; absent and [] are no needs', () => {
+    expect(parse('needs: [project, ticket, project]\n')).toMatchObject({ needs: ['project', 'ticket'] })
+    expect(parse('needs:\n  - project\n  - ticket\n')).toMatchObject({ needs: ['project', 'ticket'] })
+    for (const none of ['', 'needs: []\n']) expect(parse(none)).toMatchObject({ needs: [] })
+  })
+
+  it('is refused unless it is a list of seed names', () => {
+    for (const bad of [
+      'needs: project\n',
+      'needs: {a: b}\n',
+      'needs: [a b]\n',
+      'needs: [1]\n',
+      'needs: [[a]]\n',
+      'needs:\n',
+      'needs: null\n',
+      'needs: ~\n',
+    ]) {
+      expect(parse(bad)).toEqual({ dir: 's/a', reason: 'needs is not a list of seed names: write needs: [project]' })
+    }
+  })
+
+  const read = async (seeds: Record<string, string>, dirs = Object.keys(seeds)) => {
+    const r = await run({
+      dirs: dirs.map((d) => `e2e/seeds/${d}`),
+      texts: Object.fromEntries(Object.entries(seeds).map(([n, t]) => [`e2e/seeds/${n}/SEED.md`, t])),
+    })
+    if (r._tag !== 'Success') throw new Error('failed')
+    return {
+      seeds: r.success.seeds.map((s) => s.name),
+      refused: Object.fromEntries(r.success.refused.map((x) => [x.dir.replace('e2e/seeds/', ''), x.reason])),
+    }
+  }
+
+  it('a seed that needs a seed ending in taken-if: is listed', async () => {
+    const r = await read({ project: md('project', ''), ticket: md('ticket', 'needs: [project]\n') })
+    expect(r).toEqual({ seeds: ['project', 'ticket'], refused: {} })
+  })
+
+  it('a name that is no seed refuses the seed', async () => {
+    const r = await read({ ticket: md('ticket', 'needs: [project]\n') })
+    expect(r.refused).toEqual({ ticket: 'needs names "project", which is no seed under verify.seeds' })
+  })
+
+  it('a folder with no SEED.md is no seed', async () => {
+    const r = await read({ ticket: md('ticket', 'needs: [helpers]\n') }, ['helpers', 'ticket'])
+    expect(r.refused.ticket).toContain('which is no seed')
+  })
+
+  it('a needed seed ending in taken-when: or nothing refuses the seed', async () => {
+    const r = await read({
+      a: md('a', 'needs: [w, n]\n'),
+      b: md('b', 'needs: [n]\n'),
+      w: md('w', '', 'taken-when: x'),
+      n: md('n', '', 'Done.'),
+    })
+    expect(r.seeds).toEqual(['n', 'w'])
+    expect(r.refused.a).toBe('needs "w", which ends in taken-when: — a needed seed must end in taken-if:')
+    expect(r.refused.b).toBe('needs "n", which ends in nothing — a needed seed must end in taken-if:')
+  })
+
+  it('a refused seed refuses the seed that needs it, through a chain, whichever is read first', async () => {
+    const r = await read({
+      attempt: md('attempt', 'needs: [ticket]\n'),
+      ticket: md('ticket', 'needs: [project]\n'),
+      project: md('project', 'needs: [gone]\n'),
+    })
+    expect(r.seeds).toEqual([])
+    expect(r.refused.project).toBe('needs names "gone", which is no seed under verify.seeds')
+    expect(r.refused.ticket).toBe(`needs "project", which is refused: ${r.refused.project}`)
+    expect(r.refused.attempt).toBe(`needs "ticket", which is refused: ${r.refused.ticket}`)
+  })
+
+  it('a seed whose SEED.md is malformed or unreadable refuses the seeds that need it', async () => {
+    const r = await read({
+      bad: '---\nname: bad\n---\n',
+      gone: new Error('EIO') as never,
+      a: md('a', 'needs: [bad]\n'),
+      b: md('b', 'needs: [gone]\n'),
+    })
+    expect(r.refused.a).toBe(`needs "bad", which is refused: ${r.refused.bad}`)
+    expect(r.refused.b).toBe(`needs "gone", which is refused: ${r.refused.gone}`)
+  })
+
+  it('a cycle refuses every member with the cycle from it, and a seed needing a member', async () => {
+    const r = await read({
+      a: md('a', 'needs: [b]\n'),
+      b: md('b', 'needs: [c]\n'),
+      c: md('c', 'needs: [a]\n'),
+      d: md('d', 'needs: [a]\n'),
+    })
+    expect(r.refused.a).toBe('its needs form a cycle: a → b → c → a')
+    expect(r.refused.b).toBe('its needs form a cycle: b → c → a → b')
+    expect(r.refused.c).toBe('its needs form a cycle: c → a → b → c')
+    expect(r.refused.d).toBe(`needs "a", which is refused: ${r.refused.a}`)
+  })
+
+  it('a seed needing a seed that is refused for its own needs says so, though it also lacks taken-if:', async () => {
+    const r = await read({
+      attempt: md('attempt', 'needs: [ticket]\n'),
+      ticket: md('ticket', 'needs: [gone]\n', 'Done.'),
+    })
+    expect(r.refused.ticket).toBe('needs names "gone", which is no seed under verify.seeds')
+    expect(r.refused.attempt).toBe(`needs "ticket", which is refused: ${r.refused.ticket}`)
+  })
+
+  it('a seed that needs itself is a cycle of one', async () => {
+    const r = await read({ a: md('a', 'needs: [a]\n') })
+    expect(r.refused.a).toBe('its needs form a cycle: a → a')
+  })
+})
+
+describe('{param:<name>} in a seed', () => {
+  const seedWith = (body: string) =>
+    parseSeedMd('s/a', `---\nname: a\ndescription: d\nparams:\n  project: the project\n---\n${body}`)
+  it('is accepted in the body and in taken-if when the seed declares it', () => {
+    expect(seedWith('make {param:project}\ntaken-if: node taken.ts {param:project}\n')).toMatchObject({ name: 'a' })
+  })
+  it('refuses an undeclared param, in the body or in taken-if, with the reason', () => {
+    expect(seedWith('make {param:nope}\n')).toEqual({
+      dir: 's/a',
+      reason: "{param:nope} names a param that the seed's `params` does not declare",
+    })
+    expect(seedWith('make\ntaken-if: node taken.ts {param:nope}\n')).toHaveProperty('reason')
   })
 })

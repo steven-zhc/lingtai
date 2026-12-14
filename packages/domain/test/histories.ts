@@ -1154,6 +1154,28 @@ const late_claimedThenSatisfied = (() => {
   ].map((e, i) => ({ ...e, seq: BigInt(9_000_000 + i), at: new Date(START_MS + 9_000_000 + i * STEP_MS) }))
 })()
 
+/** #1763: a claim, and a person ruled the findings a fixer disputed do not stand. Stamped apart, as the one above is. */
+const late_claimedThenVoided = (() => {
+  const t = makeStream(ticketStream(PROJECT, 9200))
+  return [
+    ...aClaim(t, attemptStream('t9200-1')),
+    t('FindingsVoided', {
+      waitId: 'w-9200',
+      runId: attemptStream('t9200-1'),
+      by: 'human:steven',
+      step: 'review',
+      action: 'review',
+      onSha: 'a'.repeat(40),
+      findings: [
+        {
+          finding: { file: 'src/a.ts', line: 1, claim: 'out of scope', failureScenario: 'breaks', severity: 'major' },
+          why: 'the finding is outside the ticket',
+        },
+      ],
+    }),
+  ].map((e, i) => ({ ...e, seq: BigInt(9_100_000 + i), at: new Date(START_MS + 9_100_000 + i * STEP_MS) }))
+})()
+
 /**
  * #932: a route stored by reference. The `ProposalRouted` carries no findings;
  * it names the refusing `StepEnded` by its version on the stream and the action.
@@ -1228,6 +1250,7 @@ export const lateHistories = {
     kindThenTriage: late_kindThenTriage,
     kindedClaimAfterClosed: late_kindedClaimAfterClosed,
     claimedThenSatisfied: late_claimedThenSatisfied,
+    claimedThenVoided: late_claimedThenVoided,
   },
   control: {
     ceilingResumedByPerson: late_ceilingResumedByPerson,
@@ -1460,6 +1483,7 @@ export const COVERS = {
     'TicketClosed',
     'TicketLanded',
     'TicketSatisfied',
+    'FindingsVoided',
     'DispatchRefused',
     'IssueUpdated',
     'IssueUpdateFailed',

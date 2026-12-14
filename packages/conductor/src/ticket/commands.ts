@@ -408,6 +408,8 @@ export type PreparedResolve = {
   resolution: Resolution
   answers?: PayloadOf<'WaitResolved'>['answers']
   wroteBody?: boolean
+  /** Events appended after the resolution's own, in the same append (#1763: a void rides with the `Approve` that decided it). */
+  with?: readonly ToAppend[]
 }
 
 export type ResolveTicketWaitResult<R> =
@@ -464,8 +466,13 @@ export function resolveTicketWaitEffect<R>(
     const { resolution, answers } = prepared.prepared
     const written = prepared.prepared.wroteBody === true
     // What is written is checked, not what was asked: `prepare` may rewrite a resolution (a grant's head), never its kind.
+    // The one exception: an `Approve` that voids a dispute's findings is written as the `FixRefusal` on what is left (#1763).
+    const voidsIntoFix =
+      options.resolution._tag === 'Approve' &&
+      resolution._tag === 'FixRefusal' &&
+      (prepared.prepared.with ?? []).some((e) => e.type === 'FindingsVoided')
     if (
-      resolution._tag !== options.resolution._tag ||
+      (resolution._tag !== options.resolution._tag && !voidsIntoFix) ||
       !(resolution._tag === 'Split'
         ? systemSplitAllowed(state, options.waitId, options.by)
         : allowedResolutions(
@@ -507,7 +514,11 @@ export function resolveTicketWaitEffect<R>(
       version = fresh.version
     }
 
-    const lost = yield* appendLost(store, ticketId, version, [...events.events, ...(options.with ?? [])])
+    const lost = yield* appendLost(store, ticketId, version, [
+      ...events.events,
+      ...(prepared.prepared.with ?? []),
+      ...(options.with ?? []),
+    ])
     if (lost) return { ok: false, lost: true, written } as const
     return { ok: true, kind: 'resolved', resolution, runId: block.runId } as const
   })

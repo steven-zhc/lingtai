@@ -118,6 +118,8 @@ const FixerDisagrees = z.object({
   said: z.string().nullable(),
   /** The cases agent's answer to the fixer's objection after a `verify:` red (#1714). Absent on a row written before. */
   cases: z.string().optional(),
+  /** The findings the fixer named, with its reason for each (#1763): what `Approve` voids. Absent on a row written before. */
+  disputed: z.array(z.object({ finding: Finding, why: z.string() })).optional(),
 })
 
 /** A first dispatch's `implement` changed nothing — there is only the ticket to argue with. */
@@ -464,6 +466,20 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
   }
 }
 
+/** Whether two findings are the same one: the fields a person read, as the event copies them verbatim (#1763). */
+function sameFinding(a: Finding, b: Finding): boolean {
+  return a.file === b.file && a.line === b.line && a.claim === b.claim && a.failureScenario === b.failureScenario
+}
+
+/**
+ * **What a person's void left standing** (#1763): `findings` without the voided ones. The one place that decides it, so
+ * `Approve`'s choice between *continue at `proposed`* and *a round on the rest*, the brief and the next review's `recheck`
+ * cannot disagree.
+ */
+export function voidedLeaves<F extends Finding>(findings: readonly F[], voided: readonly { finding: Finding }[]): F[] {
+  return findings.filter((f) => !voided.some((v) => sameFinding(f, v.finding)))
+}
+
 /**
  * What a granted fix round would be told to fix, or `null` when there is no
  * criterion for a fixer (0118 §1: "No branch to fix or no criterion for a
@@ -473,6 +489,8 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
 export function grantCriterion(
   reason: WaitReason,
   refusal?: { readonly key: string; readonly findings: readonly Finding[] } | null,
+  /** Findings a person voided (#1763): they leave the brief, and the fixer's dispute text with them. */
+  voided: readonly { readonly finding: Finding }[] = [],
 ): {
   printed: { step: Step; detail: string; because?: string }
   findings: Finding[]
@@ -481,18 +499,26 @@ export function grantCriterion(
   conflict?: { baseSha: string; paths: string[] }
 } | null {
   if (reason._tag === 'AgentCrashed' && reason.standing !== undefined)
-    return grantCriterion(reason.standing.reason, refusal)
+    return grantCriterion(reason.standing.reason, refusal, voided)
   // A fixer declined: the criterion is the review findings it declined (the
   // attempt's standing review refusal), and its own answer is context only,
   // carried apart as `declined` (#935). The offer passes no refusal, so
   // whether a criterion exists depends on `said` alone, as it always did.
   const declinedBrief = (said: string | null) => {
     if (said === null) return null
-    const findings = (refusal != null && refusal.key.startsWith('review:') ? refusal.findings : []).filter(
-      (finding) => finding.failureScenario.trim().length > 0,
+    const findings = voidedLeaves(
+      (refusal != null && refusal.key.startsWith('review:') ? refusal.findings : []).filter(
+        (finding) => finding.failureScenario.trim().length > 0,
+      ),
+      voided,
     )
+    // Findings ruled void were not declined over: the fixer's own answer is about them, so it is not carried (#1763).
     return findings.length > 0
-      ? { printed: { step: 'review' as const, detail: 'Fix the recorded review findings.' }, findings, declined: said }
+      ? {
+          printed: { step: 'review' as const, detail: 'Fix the recorded review findings.' },
+          findings,
+          ...(voided.length > 0 ? {} : { declined: said }),
+        }
       : {
           printed: {
             step: 'review' as const,
@@ -622,6 +648,8 @@ export function isPersonAsk(reason: WaitReason, triage: TriageResult | null | un
   if (reason._tag === 'AskLimit' || reason._tag === 'OwnQuestion') return false
   if (reason._tag === 'AgentQuestion') return true
   if (reason._tag === 'ProposedEscalated' && reason.proposal._tag === 'InputNeeded') return true
+  // A fixer's dispute is a ruling and not a question (#1763): it spends no `personAsks`, as `triagedAsk` below says.
+  if (fixerDisputeOf(reason) !== null) return false
   return triageCauseOf(triage)?._tag === 'UndecidedQuestion'
 }
 
@@ -641,9 +669,30 @@ export function limitedReason(reason: WaitReason, triage: TriageResult | null | 
   }
 }
 
+/**
+ * **A fixer's dispute that no cases agent answered** (#1763, 0108 §5, §22), in either of its two shapes, or `null`.
+ * One place decides it, so the offer, the person-ask count, the answer step, the board and `Approve` agree: a #1714 row
+ * (`cases` set) is the cases agent's and stays as it was.
+ */
+export function fixerDisputeOf(
+  reason: WaitReason,
+): { said: string | null; disputed: readonly { finding: Finding; why: string }[] | undefined } | null {
+  const body =
+    reason._tag === 'FixerDisagrees'
+      ? reason
+      : reason._tag === 'ProposedEscalated' && reason.proposal._tag === 'FixerDisagrees'
+        ? reason.proposal
+        : null
+  if (body === null || body.cases !== undefined) return null
+  return { said: body.said, disputed: body.disputed }
+}
+
 /** The `UndecidedQuestion` triage answered a wait with, where it did and asked something (#1254). A limit wait asks nothing. */
 function triagedAsk(reason: WaitReason, triage: TriageResult | null | undefined): { questions: number } | null {
   if (reason._tag === 'AskLimit' || reason._tag === 'OwnQuestion') return null
+  // A fixer's dispute is not a question (#1763, 0108 §22): its `Approve` and `FixRefusal` already ask whether the findings
+  // stand, and triage only explains. So it stays the row it was, and spends no `personAsks`.
+  if (fixerDisputeOf(reason) !== null) return null
   const cause = triageCauseOf(triage)
   if (cause === null || cause._tag !== 'UndecidedQuestion' || cause.questions.length === 0) return null
   return { questions: cause.questions.length }

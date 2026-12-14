@@ -32,6 +32,7 @@ You are given a seed (instructions for making one kind of state) and a sentence 
 Each turn, answer with the next single shell command to run, and done false; or, when the state exists, done true and a one-line note.
 The command runs with sh in the seed's directory, which you may read and cannot write. You may write only under the run directory.
 The network reaches only the ports named below, over HTTP through a proxy. Your earlier commands, their exit codes and their output are given.
+The params are already chosen: use them, and do not choose others from the sentence.
 A command that exits non-zero is not the end: read its output and try again. Never print or invent credentials.`
 
 export const SEED_SCHEMA: JsonSchema = {
@@ -54,7 +55,7 @@ export interface SeedLoopDeps {
   model: Model
   spent: Spent
   seedModel: string
-  /** Names this run's calls: `verify:${runStamp}:seed:${n}:${turn}`. */
+  /** Names this run's calls: `verify:${runStamp}:seed:${n}:params` and `…:seed:${n}:${seed}:${turn}`. */
   runStamp: string
   signal: AbortSignal
   /** Read once, when the first `given:` runs; a failure is every line's. */
@@ -72,6 +73,8 @@ export interface SeedLoopDeps {
   logPath?: string
   /** `{run:dir}/<name>` as text, `null` when absent; a file that exists and cannot be read fails. The loop has no filesystem. */
   readRunFile?: (name: string) => Effect.Effect<string | null, { message: string }>
+  /** Told as a line goes: the chain, each seed's params, and took or skipped per seed. */
+  report?: (event: SeedEvent) => void
   now?: () => number
 }
 
@@ -91,19 +94,19 @@ const money = (usd: number): string => `$${usd.toFixed(2)}`
 export const seedPrompt = (
   seed: SeedEntry,
   sentence: string,
-  vars: SeedLoopDeps['vars'],
+  vars: SeedLoopDeps['vars'] & { params?: Readonly<Record<string, string>> },
   turns: readonly Turn[],
 ): string => {
-  const params = Object.entries(seed.params).map(([name, what]) => `- ${name}: ${what}`)
+  const params = Object.entries(vars.params ?? {}).map(([name, value]) => `- ${name}: ${value}`)
   const ports = Object.entries(vars.ports).map(([name, port]) => `- ${name}: ${port}`)
   const parts = [
     SEED_SYSTEM,
     `Seed: ${seed.name} — ${seed.description}`,
-    ...(params.length === 0 ? [] : [`Params:\n${params.join('\n')}`]),
+    ...(params.length === 0 ? [] : [`Params chosen:\n${params.join('\n')}`]),
     `Run directory (the only place you may write): ${vars.dir}`,
     `Ports (HTTP, through the proxy):\n${ports.length === 0 ? '(none)' : ports.join('\n')}`,
     `The seed's instructions:\n${expand(seed.body, vars).trim()}`,
-    `The state this test needs: ${expand(sentence, vars)}`,
+    `The state this test needs (for context; the params above are already chosen from it): ${expand(sentence, vars)}`,
   ]
   turns.forEach((t, i) => {
     const exit = t.timedOut
@@ -127,6 +130,94 @@ const asAnswer = (raw: unknown): { done: boolean; command: string; note: string 
   return { done: o['done'], command: o['command'], note: o['note'] }
 }
 
+/** A seed and everything it needs, parents first: depth-first in the order `needs` is written, each seed once. */
+export const chainOf = (name: string, seeds: readonly SeedEntry[]): SeedEntry[] => {
+  const byName = new Map(seeds.map((s) => [s.name, s]))
+  const out: SeedEntry[] = []
+  const seen = new Set<string>()
+  const walk = (n: string): void => {
+    if (seen.has(n)) return
+    seen.add(n)
+    const seed = byName.get(n)
+    if (seed === undefined) return
+    for (const parent of seed.needs) walk(parent)
+    out.push(seed)
+  }
+  walk(name)
+  return out
+}
+
+/** What `seed run` is told as a line goes: the chain, each seed's params, and what became of each seed. */
+export type SeedEvent =
+  | { kind: 'chain'; names: string[] }
+  | { kind: 'params'; seed: string; params: Record<string, string> }
+  | { kind: 'skipped' | 'took'; seed: string }
+
+const PARAM_NAMED = /\{param:[^{}]*\}/
+
+const paramsText = (params: Readonly<Record<string, string>>): string => {
+  const pairs = Object.entries(params).map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+  return pairs.length === 0 ? '(none)' : pairs.join(', ')
+}
+
+const paramsSchema = (chain: readonly SeedEntry[]): JsonSchema => ({
+  type: 'object',
+  properties: Object.fromEntries(
+    chain.map((s) => [
+      s.name,
+      {
+        type: 'object',
+        properties: Object.fromEntries(
+          Object.keys(s.params).map((p) => [p, { type: 'string', description: s.params[p]! }]),
+        ),
+      },
+    ]),
+  ),
+  required: chain.map((s) => s.name),
+})
+
+/** The params answer checked against the chain: why it is outside the schema, or each seed's params. */
+const asParams = (
+  raw: unknown,
+  chain: readonly SeedEntry[],
+): { why: string } | { params: Map<string, Record<string, string>> } => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return { why: 'it is not an object keyed by seed name' }
+  const o = raw as Record<string, unknown>
+  for (const key of Object.keys(o)) {
+    if (!chain.some((s) => s.name === key)) return { why: `"${key}" is not a seed of this chain` }
+  }
+  const params = new Map<string, Record<string, string>>()
+  for (const seed of chain) {
+    const given = o[seed.name]
+    if (typeof given !== 'object' || given === null || Array.isArray(given)) {
+      return { why: `"${seed.name}" is missing or is not an object` }
+    }
+    const g = given as Record<string, unknown>
+    const chosen: Record<string, string> = {}
+    for (const [key, value] of Object.entries(g)) {
+      if (!Object.hasOwn(seed.params, key)) return { why: `"${seed.name}" has no param "${key}"` }
+      if (typeof value !== 'string') return { why: `${seed.name}.${key} is not a string` }
+      chosen[key] = value
+    }
+    // A declared param left out is empty, and said so when the seed runs.
+    for (const declared of Object.keys(seed.params)) chosen[declared] ??= ''
+    params.set(seed.name, chosen)
+  }
+  return { params }
+}
+
+const paramsPrompt = (chain: readonly SeedEntry[], sentence: string): string =>
+  [
+    `You choose the params for a chain of seeds, from one sentence. A seed is instructions for making one kind of state; the seeds are listed parents first and each is run in that order with the params you choose here.`,
+    `Answer with an object keyed by seed name, each an object of the params that seed declares, every value a string. Choose a value for every param.`,
+    ...chain.map((s) => {
+      const params = Object.entries(s.params).map(([name, what]) => `  - ${name}: ${what}`)
+      return `Seed: ${s.name} — ${s.description}\n${params.length === 0 ? '  (no params)' : `  Params:\n${params.join('\n')}`}`
+    }),
+    `The sentence: ${sentence}`,
+  ].join('\n\n')
+
 /** The `Seed` port over a model and a shell. Its `n` is how many lines it has been asked to run. */
 export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
   const now = deps.now ?? Date.now
@@ -147,22 +238,34 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         deps.log(`${message}\n`)
         return deps.tcp ? `${message}\n${TCP_SENTENCE}` : message
       }
+      // Which seed a message is about: nothing for the one the line names, the seed and its dependent for a needed one.
+      let chain: SeedEntry[] = []
+      const whose = (seed: SeedEntry): string => {
+        if (seed.name === name) return ''
+        const by = chain.find((s) => s.needs.includes(seed.name))
+        return `"${seed.name}"${by === undefined ? '' : `, which "${by.name}" needs`}`
+      }
       // Broken: a person's, or the environment's (the seed was not tried, or the run was stopped).
-      const refuse = (message: string): SeedFailed => new SeedFailed({ message: say(message) })
+      const refuse = (message: string, seed?: SeedEntry): SeedFailed => {
+        const who = seed === undefined ? '' : whose(seed)
+        return new SeedFailed({ message: say(who === '' ? message : `${message} (in ${who})`) })
+      }
       // Red: the seed was tried on this branch and its state is not there (#1699).
-      const didNotTake = (why: string) =>
-        new SeedNotTaken({
+      const didNotTake = (why: string, seed?: SeedEntry) => {
+        const who = seed === undefined ? '' : whose(seed)
+        return new SeedNotTaken({
           message: say(
-            `the seed did not take: ${why}${deps.logPath === undefined ? '' : `\nseeds.log: ${deps.logPath}`}`,
+            `the seed did not take: ${who === '' ? '' : `${who}: `}${why}${deps.logPath === undefined ? '' : `\nseeds.log: ${deps.logPath}`}`,
           ),
         })
+      }
 
       const read = yield* load
       deps.log(`\n=== given: ${name} ${expand(sentence, deps.vars)}\n`)
       if (deps.tcp) deps.log(`${TCP_SENTENCE}\n`)
       if ('failed' in read) return yield* refuse(`the seeds could not be read: ${read.failed}`)
-      const seed = read.seeds.find((s) => s.name === name)
-      if (seed === undefined) {
+      const named = read.seeds.find((s) => s.name === name)
+      if (named === undefined) {
         const refused = read.refused.find((r) => baseName(r.dir) === name)
         return yield* refuse(
           refused === undefined
@@ -170,144 +273,261 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
             : `the seed "${name}" was refused: ${refused.reason}`,
         )
       }
+      chain = chainOf(name, read.seeds)
+      const lowest = chain[chain.length - 1]!
 
-      const startedAt = now()
-      const deadline = startedAt + deps.timeout.ms
-      const turns: Turn[] = []
-      let usd = 0
-      for (let turn = 1; turn <= SEED_MAX_TURNS; turn++) {
-        if (deps.signal.aborted) return yield* refuse('interrupted')
-        if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
+      // The environment's deadline binds the whole line, the params call included.
+      const deadline = now() + deps.timeout.ms
 
-        const t0 = now()
-        const answered = yield* deps.model.ask({
-          prompt: seedPrompt(seed, sentence, deps.vars, turns),
-          schema: SEED_SCHEMA,
-          model: deps.seedModel,
-          signal: deps.signal,
-          callId: `verify:${deps.runStamp}:seed:${n}:${turn}`,
-        })
-        yield* deps.spent({
-          costUsd: answered.costUsd,
-          ...(answered.usage === undefined ? {} : { usage: answered.usage }),
-          ms: now() - t0,
-          model: deps.seedModel,
-        })
-        if (answered.costUsd === null) deps.log(`[turn ${turn}] model call: unpriced\n`)
-        else {
-          usd += answered.costUsd
-          deps.log(`[turn ${turn}] model call: ${money(answered.costUsd)}, ${money(usd)} so far\n`)
-        }
-        if (deps.signal.aborted) return yield* refuse('interrupted')
+      // One call chooses every seed's params.
+      if (deps.signal.aborted) return yield* refuse('interrupted')
+      if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
+      const t0 = now()
+      const chosen = yield* deps.model.ask({
+        prompt: paramsPrompt(chain, expand(sentence, deps.vars)),
+        schema: paramsSchema(chain),
+        model: deps.seedModel,
+        signal: deps.signal,
+        callId: `verify:${deps.runStamp}:seed:${n}:params`,
+      })
+      yield* deps.spent({
+        costUsd: chosen.costUsd,
+        ...(chosen.usage === undefined ? {} : { usage: chosen.usage }),
+        ms: now() - t0,
+        model: deps.seedModel,
+      })
+      deps.log(
+        chosen.costUsd === null ? '[params] model call: unpriced\n' : `[params] model call: ${money(chosen.costUsd)}\n`,
+      )
+      if (deps.signal.aborted) return yield* refuse('interrupted')
+      if (chosen.answer === null) {
+        return yield* didNotTake(
+          `the model did not choose the params${chosen.failure === null ? '' : `: ${chosen.failure}`}`,
+        )
+      }
+      const checked = asParams(chosen.answer, chain)
+      if ('why' in checked) {
+        return yield* didNotTake(
+          `the params answer was outside the schema: ${checked.why}: ${JSON.stringify(chosen.answer).slice(0, 200)}`,
+        )
+      }
+      if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
+      const paramsOf = (seed: SeedEntry): Record<string, string> => checked.params.get(seed.name)!
 
-        if (answered.answer === null) {
-          return yield* didNotTake(
-            `the model did not answer${answered.failure === null ? '' : `: ${answered.failure}`}`,
+      deps.log(`=== chain: ${chain.map((s) => s.name).join(' → ')}\n`)
+      deps.report?.({ kind: 'chain', names: chain.map((s) => s.name) })
+      for (const seed of chain) {
+        deps.log(`params ${seed.name}: ${paramsText(paramsOf(seed))}\n`)
+        deps.report?.({ kind: 'params', seed: seed.name, params: paramsOf(seed) })
+      }
+
+      // `taken-if:` with the seed's params, quoted: the shell reads a model's value as one word. The result is
+      // the shell's, and what it means is the caller's.
+      const takenIf = (seed: SeedEntry, label: string) =>
+        Effect.gen(function* () {
+          const command = expand(
+            seed.taken?.kind === 'if' ? seed.taken.command : '',
+            { ...deps.vars, params: paramsOf(seed) },
+            { quoteParams: true },
           )
-        }
-        const answer = asAnswer(answered.answer)
-        if (answer === null) {
-          return yield* didNotTake(
-            `the model's answer was outside the schema: ${JSON.stringify(answered.answer).slice(0, 200)}`,
+          deps.log(`[${label}] $ ${command}\n`)
+          let output = ''
+          const ran = yield* deps
+            .shell(command, {
+              cwd: seed.dir,
+              timeoutMs: Math.max(1, deadline - now()),
+              onOutput: (chunk) => {
+                deps.log(chunk)
+                output = (output + chunk).slice(-4 * SEED_OUTPUT_TAIL)
+              },
+            })
+            .pipe(Effect.catch((e) => Effect.fail(refuse(e.message, seed))))
+          if (deps.signal.aborted) return yield* refuse('interrupted', seed)
+          deps.log(
+            ran.timedOut
+              ? `\n[${label}] killed at the timeout\n`
+              : `\n[${label}] exit code ${ran.exitCode === null ? 'none (a signal)' : ran.exitCode}\n`,
           )
-        }
+          return { command, output, ok: !ran.timedOut && ran.exitCode === 0, ran }
+        })
 
-        // The bounds bind a `done` as they bind a command: a line that overran its time or its money did not take.
-        if (usd >= SEED_MAX_USD) return yield* didNotTake(money(SEED_MAX_USD))
-        if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
+      // A chain of one keeps the log as it was; a longer one names the seed on each turn.
+      const tag = (seed: SeedEntry): string => (chain.length === 1 ? 'turn ' : `${seed.name} turn `)
 
-        if (answer.done) {
-          const last = turns[turns.length - 1]
-          if (seed.taken?.kind === 'if') {
-            const command = expand(seed.taken.command, deps.vars)
-            if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
-            deps.log(`[taken-if] $ ${command}\n`)
+      // One seed's turn loop, then its own post-check. Its bounds are its own: 20 turns and $0.50.
+      const runOne = (seed: SeedEntry) =>
+        Effect.gen(function* () {
+          const params = paramsOf(seed)
+          for (const [key, value] of Object.entries(params)) {
+            if (value === '') deps.log(`params ${seed.name}: ${key} is empty\n`)
+          }
+          const vars = { ...deps.vars, params }
+          const turns: Turn[] = []
+          let usd = 0
+          for (let turn = 1; turn <= SEED_MAX_TURNS; turn++) {
+            if (deps.signal.aborted) return yield* refuse('interrupted', seed)
+            if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
+
+            const t1 = now()
+            const answered = yield* deps.model.ask({
+              prompt: seedPrompt(seed, sentence, vars, turns),
+              schema: SEED_SCHEMA,
+              model: deps.seedModel,
+              signal: deps.signal,
+              callId: `verify:${deps.runStamp}:seed:${n}:${seed.name}:${turn}`,
+            })
+            yield* deps.spent({
+              costUsd: answered.costUsd,
+              ...(answered.usage === undefined ? {} : { usage: answered.usage }),
+              ms: now() - t1,
+              model: deps.seedModel,
+            })
+            if (answered.costUsd === null) deps.log(`[${tag(seed)}${turn}] model call: unpriced\n`)
+            else {
+              usd += answered.costUsd
+              deps.log(`[${tag(seed)}${turn}] model call: ${money(answered.costUsd)}, ${money(usd)} so far\n`)
+            }
+            if (deps.signal.aborted) return yield* refuse('interrupted', seed)
+
+            if (answered.answer === null) {
+              return yield* didNotTake(
+                `the model did not answer${answered.failure === null ? '' : `: ${answered.failure}`}`,
+                seed,
+              )
+            }
+            const answer = asAnswer(answered.answer)
+            if (answer === null) {
+              return yield* didNotTake(
+                `the model's answer was outside the schema: ${JSON.stringify(answered.answer).slice(0, 200)}`,
+                seed,
+              )
+            }
+
+            // The bounds bind a `done` as they bind a command: a line that overran its time or its money did not take.
+            if (usd >= SEED_MAX_USD) return yield* didNotTake(money(SEED_MAX_USD), seed)
+            if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
+
+            if (answer.done) {
+              const last = turns[turns.length - 1]
+              if (seed.taken?.kind === 'if') {
+                const checkedAfter = yield* takenIf(seed, 'taken-if')
+                if (!checkedAfter.ok) {
+                  const tail = checkedAfter.output.slice(-SEED_OUTPUT_TAIL).trim()
+                  return yield* didNotTake(
+                    `taken-if: ${checkedAfter.command} ${checkedAfter.ran.timedOut ? 'was killed at the timeout' : `exited ${checkedAfter.ran.exitCode === null ? 'on a signal' : checkedAfter.ran.exitCode}`}${tail === '' ? '' : `\n${tail}`}`,
+                    seed,
+                  )
+                }
+              } else if (seed.taken === null && last !== undefined && (last.timedOut || last.exitCode !== 0)) {
+                return yield* didNotTake(
+                  `the model said done, but the last command ${last.timedOut ? 'was killed at the timeout' : `exited ${last.exitCode === null ? 'on a signal' : last.exitCode}`}`,
+                  seed,
+                )
+              }
+              deps.log(`done: ${answer.note}\n`)
+              return { usd }
+            }
+            if (answer.command.trim() === '') {
+              return yield* didNotTake('the model proposed an empty command and did not say done', seed)
+            }
+            if (deps.signal.aborted) return yield* refuse('interrupted', seed)
+
+            deps.log(`[${tag(seed)}${turn}] $ ${answer.command}\n`)
             let output = ''
+            let cut = false
             const ran = yield* deps
-              .shell(command, {
+              .shell(answer.command, {
                 cwd: seed.dir,
                 timeoutMs: Math.max(1, deadline - now()),
                 onOutput: (chunk) => {
                   deps.log(chunk)
-                  output = (output + chunk).slice(-4 * SEED_OUTPUT_TAIL)
+                  output += chunk
+                  if (output.length > 4 * SEED_OUTPUT_TAIL) {
+                    output = output.slice(-4 * SEED_OUTPUT_TAIL)
+                    cut = true
+                  }
                 },
               })
-              .pipe(Effect.catch((e) => Effect.fail(refuse(e.message))))
-            if (deps.signal.aborted) return yield* refuse('interrupted')
+              .pipe(Effect.catch((e) => Effect.fail(refuse(e.message, seed))))
             deps.log(
               ran.timedOut
-                ? '\n[taken-if] killed at the timeout\n'
-                : `\n[taken-if] exit code ${ran.exitCode === null ? 'none (a signal)' : ran.exitCode}\n`,
+                ? `\n[${tag(seed)}${turn}] killed at the timeout\n`
+                : `\n[${tag(seed)}${turn}] exit code ${ran.exitCode === null ? 'none (a signal)' : ran.exitCode}\n`,
             )
-            if (ran.timedOut || ran.exitCode !== 0) {
-              const tail = output.slice(-SEED_OUTPUT_TAIL).trim()
-              return yield* didNotTake(
-                `taken-if: ${command} ${ran.timedOut ? 'was killed at the timeout' : `exited ${ran.exitCode === null ? 'on a signal' : ran.exitCode}`}${tail === '' ? '' : `\n${tail}`}`,
-              )
-            }
-          } else if (seed.taken === null && last !== undefined && (last.timedOut || last.exitCode !== 0)) {
-            return yield* didNotTake(
-              `the model said done, but the last command ${last.timedOut ? 'was killed at the timeout' : `exited ${last.exitCode === null ? 'on a signal' : last.exitCode}`}`,
-            )
+            turns.push({ command: answer.command, exitCode: ran.exitCode, timedOut: ran.timedOut, output, cut })
           }
-          deps.log(`done: ${answer.note}\n`)
-          let cookies: readonly Cookie[] = []
-          if (deps.readRunFile !== undefined) {
-            const file = yield* deps
-              .readRunFile('cookies.txt')
-              .pipe(Effect.catch((e) => Effect.fail(refuse(`cookies.txt could not be read: ${e.message}`))))
-            if (file !== null) {
-              const parsed = parseCookies(file)
-              if ('error' in parsed) return yield* didNotTake(parsed.error)
-              cookies = parsed.cookies
-              deps.log(`cookies.txt: ${cookies.length} cookie${cookies.length === 1 ? '' : 's'}\n`)
-            }
-          }
-          return {
-            note: deps.tcp ? TCP_SENTENCE : null,
-            cookies,
-            takenWhen:
-              seed.taken?.kind === 'when'
-                ? {
-                    description: expand(seed.taken.description, deps.vars),
-                    deadline,
-                    usd,
-                    maxUsd: SEED_MAX_USD,
-                    timeoutLabel: deps.timeout.label,
-                    now,
-                    logPath: deps.logPath ?? null,
-                  }
-                : null,
+          return yield* didNotTake(`${SEED_MAX_TURNS} turns`, seed)
+        })
+
+      let lowestUsd = 0
+      let lowestSkipped = false
+      for (const seed of chain) {
+        if (deps.signal.aborted) return yield* refuse('interrupted', seed)
+        // A seed with no params has one possible state, so its check is a pre-check. A seed that declares params needs
+        // a check that names one: otherwise it would answer for whatever an earlier line made, so its seed runs.
+        if (
+          seed.taken?.kind === 'if' &&
+          (Object.keys(seed.params).length === 0 || PARAM_NAMED.test(seed.taken.command))
+        ) {
+          // Already made with these params? Then it is skipped: a seed is not idempotent, and running it again would fail.
+          if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
+          const pre = yield* takenIf(seed, 'taken-if')
+          if (pre.ok) {
+            deps.log(`${seed.name}: skipped (taken)\n`)
+            deps.report?.({ kind: 'skipped', seed: seed.name })
+            if (seed === lowest) lowestSkipped = true
+            continue
           }
         }
-        if (answer.command.trim() === '')
-          return yield* didNotTake('the model proposed an empty command and did not say done')
-        if (deps.signal.aborted) return yield* refuse('interrupted')
-
-        deps.log(`[turn ${turn}] $ ${answer.command}\n`)
-        let output = ''
-        let cut = false
-        const ran = yield* deps
-          .shell(answer.command, {
-            cwd: seed.dir,
-            timeoutMs: Math.max(1, deadline - now()),
-            onOutput: (chunk) => {
-              deps.log(chunk)
-              output += chunk
-              if (output.length > 4 * SEED_OUTPUT_TAIL) {
-                output = output.slice(-4 * SEED_OUTPUT_TAIL)
-                cut = true
-              }
-            },
-          })
-          .pipe(Effect.catch((e) => Effect.fail(refuse(e.message))))
-        deps.log(
-          ran.timedOut
-            ? `\n[turn ${turn}] killed at the timeout\n`
-            : `\n[turn ${turn}] exit code ${ran.exitCode === null ? 'none (a signal)' : ran.exitCode}\n`,
-        )
-        turns.push({ command: answer.command, exitCode: ran.exitCode, timedOut: ran.timedOut, output, cut })
+        const ran = yield* runOne(seed)
+        if (seed === lowest) lowestUsd = ran.usd
+        else {
+          deps.log(`${seed.name}: took\n`)
+          deps.report?.({ kind: 'took', seed: seed.name })
+        }
       }
-      return yield* didNotTake(`${SEED_MAX_TURNS} turns`)
+
+      // Its parents may have left cookies, so they are read once, after the lowest seed.
+      let cookies: readonly Cookie[] = []
+      if (deps.readRunFile !== undefined) {
+        const file = yield* deps
+          .readRunFile('cookies.txt')
+          .pipe(Effect.catch((e) => Effect.fail(refuse(`cookies.txt could not be read: ${e.message}`))))
+        if (file !== null) {
+          const parsed = parseCookies(file)
+          if ('error' in parsed) return yield* didNotTake(parsed.error)
+          cookies = parsed.cookies
+          deps.log(`cookies.txt: ${cookies.length} cookie${cookies.length === 1 ? '' : 's'}\n`)
+        }
+      }
+      // A `taken-when:` is checked by the runner after this returns, so the lowest seed is not said to have taken yet.
+      if (lowestSkipped) {
+        // already said: skipped (taken)
+      } else if (lowest.taken?.kind === 'when') {
+        deps.log(`${lowest.name}: ran; its taken-when is checked next\n`)
+      } else {
+        deps.log(`${lowest.name}: took\n`)
+        deps.report?.({ kind: 'took', seed: lowest.name })
+      }
+      return {
+        note: deps.tcp ? TCP_SENTENCE : null,
+        cookies,
+        takenWhen:
+          lowest.taken?.kind === 'when'
+            ? {
+                description: expand(lowest.taken.description, { ...deps.vars, params: paramsOf(lowest) }),
+                deadline,
+                usd: lowestUsd,
+                maxUsd: SEED_MAX_USD,
+                timeoutLabel: deps.timeout.label,
+                now,
+                logPath: deps.logPath ?? null,
+                took: () => {
+                  deps.log(`${lowest.name}: took\n`)
+                  deps.report?.({ kind: 'took', seed: lowest.name })
+                },
+              }
+            : null,
+      }
     })
 }

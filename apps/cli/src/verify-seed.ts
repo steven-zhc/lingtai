@@ -181,7 +181,11 @@ const paramLines = (params: Record<string, string>): string[] =>
 const seedList = (seeds: readonly SeedEntry[], refused: readonly RefusedSeed[]): string[] => [
   ...(seeds.length === 0
     ? ['no seeds']
-    : seeds.flatMap((s) => [`  ${s.name} — ${s.description}`, ...paramLines(s.params)])),
+    : seeds.flatMap((s) => [
+        `  ${s.name} — ${s.description}`,
+        ...(s.needs.length === 0 ? [] : [`      needs: ${s.needs.join(', ')}`]),
+        ...paramLines(s.params),
+      ])),
   ...refused.map((r) => `  refused ${r.dir}: ${r.reason}`),
 ]
 
@@ -349,6 +353,7 @@ export function seedShow(
       seed.name,
       `  dir: ${relative(got.root, seed.dir)}`,
       `  ${seed.description}`,
+      `  needs: ${seed.needs.length === 0 ? 'none' : seed.needs.join(', ')}`,
       ...params,
       `  ${taken}`,
       '',
@@ -593,6 +598,23 @@ export function verifySeed(
               abort.abort()
             },
             wrapShell: watchedShell(world),
+            report: (event) => {
+              const p = printOf(world).out
+              world.log(
+                p.gutter(
+                  event.kind === 'chain'
+                    ? `chain: ${event.names.join(' → ')}`
+                    : event.kind === 'params'
+                      ? `params ${event.seed}: ${
+                          Object.entries(event.params)
+                            .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
+                            .join(', ') || '(none)'
+                        }`
+                      : `${event.seed}: ${event.kind === 'took' ? 'took' : 'skipped (taken)'}`,
+                  { undimmed: true },
+                ),
+              )
+            },
             ...(parts.seedShell === undefined ? {} : { seedShell: parts.seedShell }),
             ...(parts.sandboxHere === undefined ? {} : { sandboxHere: parts.sandboxHere }),
             ...(parts.seedFiles === undefined ? {} : { seedFiles: parts.seedFiles }),

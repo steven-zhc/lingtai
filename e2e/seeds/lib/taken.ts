@@ -1,57 +1,121 @@
-// The independent read `taken-if:` prints into seeds.log. `taken-if:` cannot see the `given:` sentence, so it reads
-// what `make.ts` was asked for (the intents under `{home}/.seeds/`) and checks the log against each: the intent must
-// have finished, the project must have its recipe.yml, and every PR it named must stand in the state it named.
-// It fails when no command of this seed was run, so a seed nobody ran, or one that failed, is not taken.
+// The independent read `taken-if:` prints into seeds.log. It runs before the seed too (the pre-check), when nothing of
+// this seed has run, so each check reads the data its flags name and answers *not taken* (a failure of one line) where
+// that data is absent. It never asks whether a command finished: the log is the only witness.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { Effect } from 'effect'
 
-import { type Intent, attemptsOf, main } from './main.ts'
+import type { EventStore } from '@lingtai/event-store'
+import { listPrs, readDraft, readProjectEffect } from '@lingtai/project'
 
-/** Per project, its latest invocation: an earlier one's outcome says nothing of a later one's. */
-type Named = Intent & { project: string }
-const latestPerProject = (attempts: Intent[]): Named[] => {
-  const by = new Map<string, Named>()
-  for (const i of attempts) if (i.project !== null) by.set(i.project, i as Named)
-  return [...by.values()]
+import { expectedSteps, type Shape } from './attempt.ts'
+import type { AttemptArgs } from './args.ts'
+import { main, usage } from './main.ts'
+import { readClaim, toError } from './seeds.ts'
+
+/** What a check reads: the store, and whether `{home}/<project>/recipe.yml` exists (the one read that is not the log). */
+export interface TakenEnv {
+  readonly store: EventStore
+  readonly hasRecipe: (project: string) => boolean
 }
 
-export async function taken(seed: string): Promise<never> {
+const fail = (message: string) => Effect.fail(new Error(message))
+
+const registered = (project: string, env: TakenEnv) =>
+  Effect.gen(function* () {
+    if ((yield* readProjectEffect(project, env.store)) === null) return yield* fail(`project ${project} is not registered`)
+  })
+
+/** The project is registered and has its recipe.yml. */
+export const projectTaken = (a: { project: string }, env: TakenEnv) =>
+  Effect.gen(function* () {
+    yield* registered(a.project, env)
+    if (!env.hasRecipe(a.project)) return yield* fail(`project ${a.project} has no recipe.yml`)
+    return [`project ${a.project}`]
+  })
+
+/** The project is registered and the ticket's stream has a `TicketClaimed` (with this title, when one is named). */
+export const ticketTaken = (a: { project: string; number: string; title?: string }, env: TakenEnv) =>
+  Effect.gen(function* () {
+    yield* registered(a.project, env)
+    const claim = yield* readClaim(a.project, a.number, env.store)
+    if (claim === null) return yield* fail(`ticket ${a.project}#${a.number} has no TicketClaimed`)
+    if (a.title !== undefined && claim.title !== a.title) {
+      return yield* fail(`ticket ${a.project}#${a.number} is titled ${JSON.stringify(claim.title)}, wanted ${JSON.stringify(a.title)}`)
+    }
+    return [`ticket ${a.project}#${a.number}: ${claim.runId}`]
+  })
+
+type Row = { type: string; data: any }
+
+/** The ticket's claim names a `pass-` stream whose `StepEnded` rows are the ones `until` or `red` implies. */
+export const attemptTaken = (a: AttemptArgs, env: TakenEnv) =>
+  Effect.gen(function* () {
+    yield* registered(a.project, env)
+    const claim = yield* readClaim(a.project, a.ticket, env.store)
+    if (claim === null) return yield* fail(`ticket ${a.project}#${a.ticket} has no TicketClaimed`)
+    const rows = (yield* Effect.tryPromise({ try: () => env.store.read(claim.runId), catch: toError })) as Row[]
+    if (rows.length === 0) return yield* fail(`ticket ${a.project}#${a.ticket}'s attempt ${claim.runId} has no steps`)
+    const shape: Shape = { until: a.until ?? null, red: a.red ?? null }
+    const want = expectedSteps(shape)
+    const ended = rows.filter((e) => e.type === 'StepEnded').map((e) => e.data.outcome)
+    const names = ended.map((o) => o.step as string)
+    const said = `ticket ${a.project}#${a.ticket} ended ${names.join(',') || '(nothing)'}`
+    if (names.length !== want.ended.length || want.ended.some((s, i) => names[i] !== s)) {
+      return yield* fail(`${said}, wanted ${want.ended.join(',')}`)
+    }
+    const verdictOf = (o: any): string | undefined => o.actions[0]?.result?.assessment?.verdict
+    for (const o of ended) {
+      const red = o.step === a.red
+      if (red && verdictOf(o) !== 'refused') return yield* fail(`${said}, but ${o.step} is not red`)
+      if (!red && verdictOf(o) === 'refused') return yield* fail(`${said}, but ${o.step} is red`)
+    }
+    const last = rows[rows.length - 1]
+    if (want.open !== null && !(last?.type === 'StepStarted' && last.data.step === want.open)) {
+      return yield* fail(`${said}, which is not waiting at ${want.open}`)
+    }
+    if (want.open === null && last?.type !== 'StepEnded') return yield* fail(`${said}, which has a step still open`)
+    if (a.evidence !== undefined) {
+      const got = ended.find((o) => o.step === a.red)?.actions[0]?.evidence
+      if (got !== a.evidence) return yield* fail(`${said}, but the red step's evidence is not the one asked for`)
+    }
+    if (a.worktree !== undefined) {
+      const got = ended.find((o) => o.step === 'admit')?.actions[0]?.evidence
+      if (got !== a.worktree) return yield* fail(`${said}, but the admit row's worktree is ${JSON.stringify(got)}`)
+    }
+    return [`${said}${want.open === null ? '' : `; waits at ${want.open}`}`]
+  })
+
+/** Every PR the flags name stands in the state named; with none named, at least one PR has merged or closed. */
+export const prHistoryTaken = (a: { project: string; merged: number[]; closed: number[] }, env: TakenEnv) =>
+  Effect.gen(function* () {
+    yield* registered(a.project, env)
+    if (!env.hasRecipe(a.project)) return yield* fail(`project ${a.project} has no recipe.yml`)
+    const prs = yield* listPrs(a.project, env.store)
+    const lines = [`project ${a.project}`, ...prs.map((pr) => `  PR ${pr.n}: ${pr.status}`)]
+    const wanted = [...a.merged.map((n) => [n, 'merged'] as const), ...a.closed.map((n) => [n, 'closed'] as const)]
+    for (const [n, status] of wanted) {
+      const got = prs.find((pr) => pr.n === n)?.status
+      if (got !== status) return yield* fail(`${a.project} PR ${n} is ${got ?? 'absent'}, wanted ${status}`)
+    }
+    if (wanted.length === 0 && !prs.some((pr) => pr.status === 'merged' || pr.status === 'closed')) {
+      return yield* fail(`${a.project} has no PR that merged or closed`)
+    }
+    const draft = yield* readDraft(a.project, env.store)
+    return [...lines, `  draft: ${draft.map((t) => `#${t.ticket}`).join(', ') || '(empty)'}`]
+  })
+
+/** The entry a seed's `taken.ts` calls: its flags are parsed first (a refusal is exit 2), then its check runs. */
+export async function takenBy<A>(
+  parsed: A | { refused: string },
+  line: string,
+  check: (a: A, env: TakenEnv) => Effect.Effect<string[], Error>,
+): Promise<never> {
+  if (typeof parsed === 'object' && parsed !== null && 'refused' in parsed) usage(String(parsed.refused), line)
   return main((home, store) =>
-    Effect.gen(function* () {
-      const { listPrs, readDraft, readProjectEffect } = yield* Effect.promise(() => import('@lingtai/project'))
-      const attempts = attemptsOf(home, seed)
-      const intents = latestPerProject(attempts)
-      if (attempts.length === 0) return yield* Effect.fail(new Error(`no ${seed} command was run under ${home}`))
-      // An attempt that named no project is not attributed to one; a later finished command is what clears it,
-      // and the latest attempt must be finished.
-      const last = attempts[attempts.length - 1]
-      if (last === undefined || !last.done) {
-        return yield* Effect.fail(new Error(`the latest ${seed} command did not finish; run it again`))
-      }
-      for (const i of intents) {
-        if (!i.done) return yield* Effect.fail(new Error(`${seed} for ${i.project} did not finish`))
-        if (!existsSync(join(home, i.project, 'recipe.yml'))) {
-          return yield* Effect.fail(new Error(`project ${i.project} has no recipe.yml under ${home}`))
-        }
-        const registered = yield* readProjectEffect(i.project, store)
-        if (registered === null) return yield* Effect.fail(new Error(`project ${i.project} is not registered in the log`))
-        const prs = yield* listPrs(i.project, store)
-        console.log(`project ${i.project}`)
-        for (const pr of prs) console.log(`  PR ${pr.n}: ${pr.status}`)
-        const wanted = [
-          ...i.merged.map((n) => [n, 'merged'] as const),
-          ...i.closed.map((n) => [n, 'closed'] as const),
-        ]
-        for (const [n, status] of wanted) {
-          const got = prs.find((pr) => pr.n === n)?.status
-          if (got !== status) {
-            return yield* Effect.fail(new Error(`${i.project} PR ${n} is ${got ?? 'absent'}, wanted ${status}`))
-          }
-        }
-        const draft = yield* readDraft(i.project, store)
-        console.log(`  draft: ${draft.map((t) => `#${t.ticket}`).join(', ') || '(empty)'}`)
-      }
-    }),
+    check(parsed as A, { store, hasRecipe: (p) => existsSync(join(home, p, 'recipe.yml')) }).pipe(
+      Effect.map((lines) => void lines.forEach((l) => console.log(l))),
+    ),
   )
 }
+

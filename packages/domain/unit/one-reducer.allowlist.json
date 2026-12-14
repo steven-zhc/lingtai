@@ -473,6 +473,14 @@
   },
   {
     "file": "packages/conductor/src/ticket/commands.ts",
+    "function": "resolveTicketWaitEffect",
+    "type": "FindingsVoided",
+    "count": 1,
+    "class": "reaction",
+    "reason": "Appends the void beside the resolution it rode in on (#1763), in the one version-checked append; it keeps no state."
+  },
+  {
+    "file": "packages/conductor/src/ticket/commands.ts",
     "function": "startTriage",
     "type": "TriageStarted",
     "count": 1,
@@ -558,6 +566,14 @@
     "count": 1,
     "class": "select",
     "reason": "Names the tickets on a PR branch's lane — every ticket with an attempt, a refusal or a success there, not each one's last event — so each is decided by its own stream; keeps no state (#1395)."
+  },
+  {
+    "file": "packages/projector/src/backlog.ts",
+    "function": "reduce",
+    "type": "FindingsVoided",
+    "count": 1,
+    "class": "join",
+    "reason": "Files each voided finding to `finding_backlog`, once, keyed by `findingKey` (#1763); the table is this projection's fold of the log."
   },
   {
     "file": "packages/projector/src/backlog.ts",

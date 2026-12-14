@@ -374,7 +374,7 @@ describe('--env', () => {
 
 describe('the pure parts', () => {
   const seed = (name: string, description: string, params: Record<string, string> = {}): SeedEntry =>
-    ({ name, description, params, body: '', dir: `/s/${name}`, taken: null }) as SeedEntry
+    ({ name, description, params, needs: [], body: '', dir: `/s/${name}`, taken: null }) as SeedEntry
 
   it('the chooser prompt lists every seed with its description and params, and the sentence', () => {
     const p = chooserPrompt('an admin', [
@@ -512,6 +512,10 @@ describe('seed show', () => {
     '/repo/e2e/seeds/no-params/SEED.md':
       seedMd('no-params', 'an empty cart') + '\ntaken-when: the cart page says empty\n',
     '/repo/e2e/seeds/last-exit/SEED.md': seedMd('last-exit', 'plain'),
+    '/repo/e2e/seeds/project/SEED.md': seedMd('project', 'a project') + '\ntaken-if: true\n',
+    '/repo/e2e/seeds/ticket/SEED.md': seedMd('ticket', 'a ticket') + '\ntaken-if: true\n',
+    '/repo/e2e/seeds/with-needs/SEED.md':
+      '---\nname: with-needs\ndescription: a chain\nneeds: [project, ticket]\n---\nrun it\n',
     '/repo/e2e/seeds/broken/SEED.md': 'no frontmatter here',
   }
   const files = {
@@ -536,6 +540,7 @@ describe('seed show', () => {
       'with-params',
       '  dir: e2e/seeds/with-params',
       '  two open orders',
+      '  needs: none',
       '  params:',
       '      count: how many orders',
       '      who: the admin',
@@ -545,13 +550,25 @@ describe('seed show', () => {
     ])
   })
 
+  it('prints the needs of a seed that has them', async () => {
+    const r = await shown('with-needs')
+    expect(r.code).toBe(0)
+    expect(r.out.slice(0, 4)).toEqual([
+      'with-needs',
+      '  dir: e2e/seeds/with-needs',
+      '  a chain',
+      '  needs: project, ticket',
+    ])
+  })
+
   it('prints `params: none` and a taken-when', async () => {
     const r = await shown('no-params')
     expect(r.code).toBe(0)
-    expect(r.out.slice(0, 5)).toEqual([
+    expect(r.out.slice(0, 6)).toEqual([
       'no-params',
       '  dir: e2e/seeds/no-params',
       '  an empty cart',
+      '  needs: none',
       '  params: none',
       '  taken-when: the cart page says empty',
     ])

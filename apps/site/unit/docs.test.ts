@@ -203,13 +203,84 @@ describe('checks-and-spend is chapter 8, what is checked and what is spent', () 
       'Where you see what was spent',
       'Next',
     ])
-    expect(body).toContain('(safety.md)')
+    expect(body).toContain('(acceptance.md)')
     expect(body).toContain('Read `error_max_turns` as *the ticket was wrong*, not *the number was low*.')
     expect(body).toContain('limits.day_usd')
   })
 })
 
-describe('safety is chapter 9, what an agent can reach', () => {
+describe('acceptance is chapter 9, how use cases are checked', () => {
+  it('stays between 600 and 800 words, in six sections and a Next, and keeps its links', async () => {
+    const body = await readFile(path.join(docRoot, 'acceptance.md'), 'utf8')
+    const words = proseOf(body)
+    expect(words).toBeGreaterThanOrEqual(600)
+    expect(words).toBeLessThanOrEqual(800) // #1764
+    expect(
+      headingsOf(body)
+        .filter((h) => h.depth === 2)
+        .map((h) => h.text),
+    ).toEqual([
+      'What acceptance checks',
+      'What a case looks like',
+      'Turning it on',
+      'Running a case yourself',
+      'When a case is red',
+      'What it costs',
+      'Next',
+    ])
+    for (const link of [
+      '(tickets.md)',
+      '(checks-and-spend.md)',
+      '(plugins/verify.md)',
+      '(plugins/acceptance.md)',
+      '(seeds.md)',
+      '(safety.md)',
+    ]) {
+      expect(body).toContain(link)
+    }
+  })
+})
+
+describe('seeds is chapter 10, how a given: line gets its data', () => {
+  it('stays between 600 and 800 words, in seven sections and a Next, and keeps its links', async () => {
+    const body = await readFile(path.join(docRoot, 'seeds.md'), 'utf8')
+    const words = proseOf(body)
+    expect(words).toBeGreaterThanOrEqual(600)
+    expect(words).toBeLessThanOrEqual(800) // #1765
+    expect(
+      headingsOf(body)
+        .filter((h) => h.depth === 2)
+        .map((h) => h.text),
+    ).toEqual([
+      'What a seed is',
+      'A SEED.md, line by line',
+      'Why taken-if names its params',
+      'needs, and the chain',
+      'Writing one',
+      'Trying one',
+      'When a seed does not take',
+      'Next',
+    ])
+    for (const link of ['(acceptance.md)', '(plugins/verify.md)', '(cli.md#lingtai-seed)', '(safety.md)']) {
+      expect(body).toContain(link)
+    }
+  })
+
+  it('says a needed seed must end in taken-if:, in both languages', async () => {
+    for (const file of ['seeds.md', 'zh/seeds.md']) {
+      const body = await readFile(path.join(docRoot, file), 'utf8')
+      expect(body).toMatch(/needs.*taken-if:/)
+    }
+  })
+
+  it('shows the project seed exactly as it is on disk, so the page follows the file', async () => {
+    const seed = await readFile(path.join(docRoot, '..', 'e2e', 'seeds', 'project', 'SEED.md'), 'utf8')
+    const body = await readFile(path.join(docRoot, 'seeds.md'), 'utf8')
+    expect(body).toContain('```markdown\n' + seed.trimEnd() + '\n```')
+  })
+})
+
+describe('safety is chapter 11, what an agent can reach', () => {
   it('stays between 600 and 800 words, in four sections and a Next, and keeps every limit', async () => {
     const body = await readFile(path.join(docRoot, 'safety.md'), 'utf8')
     const words = proseOf(body)
@@ -241,7 +312,7 @@ describe('safety is chapter 9, what an agent can reach', () => {
   })
 })
 
-describe('agents is chapter 10, setting up the agents', () => {
+describe('agents is chapter 12, setting up the agents', () => {
   it('stays between 600 and 800 words, has one section per agent, and keeps every limit', async () => {
     const body = await readFile(path.join(docRoot, 'agents.md'), 'utf8')
     const words = proseOf(body)
@@ -718,6 +789,8 @@ describe('the book', () => {
     expect(neighboursOf('fit', all).previous).toBeNull()
     expect(neighboursOf('install', all).previous?.file).toBe('fit.md')
     expect(neighboursOf('tutorial', all).previous?.file).toBe('install.md')
+    expect(neighboursOf('acceptance', all).next?.file).toBe('seeds.md')
+    expect(neighboursOf('seeds', all).next?.file).toBe('safety.md')
     expect(neighboursOf('safety', all).next?.file).toBe('agents.md')
     expect(neighboursOf('agents', all).next).toBeNull()
   })

@@ -41,13 +41,13 @@ epic 的子票除 #1642（`check: style`）以外都已落地，包括这次改�
 | recipe 里的 `verify:` 配置块和本地环境 | ✅ #1644 | `packages/recipe/src/verify-block.ts`；只支持 `runs-on: local`、`run: ai` |
 | 端口和占位符：`ports`、`{run:dir}`、`{port:<name>}` | ✅ #1695；旧写法（花括号里只写 `tmp`，或者只写 `port` 不带名字）已经不认，会报错并说该写什么 | `packages/verify/src/placeholders.ts`、`environment.ts:329-335` |
 | 用例之间的 `reset` 和每个环境实例的 `clean` | ✅ #1696（`tickets/1696/design.md`） | `packages/verify/src/environment.ts:36-41`、`:531-541` |
-| seed：`verify.seeds` 下每个目录一个 `SEED.md` | ✅ #1697；Lingtai 自己有两个：`project`、`pr-history` | `packages/verify/src/seeds.ts`、`e2e/seeds/` |
+| seed：`verify.seeds` 下每个目录一个 `SEED.md` | ✅ #1697；Lingtai 自己有四个：`project`、`ticket`、`attempt`、`pr-history`，各造一种数据 | `packages/verify/src/seeds.ts`、`e2e/seeds/` |
 | seed 执行器（模型 + 沙箱里的 shell）和"有没有造成" | ✅ #1698、#1699 | `packages/verify/src/seed-loop.ts`、`apps/cli/src/seed-shell.ts` |
 | Lingtai 自己的 `e2e/` | ✅ #1645 | `e2e/example.md`、`tickets/1547/cases.md`、`e2e/env/`（`init.ts`、`reset.ts`）、`e2e/seeds/` |
 | `implement` 阶段的 `acceptance:`，与实现者并行，小模型检查用例，红了两个 agent 都再跑；`do: open /path at <W>×<H>` 设置窗口，默认 1280×720（`packages/verify/src/window.ts:1`） | ✅ #1646、#1702；brief 票可以不写用例，回一句理由（#1676）；没有合适的 seed 回 `missing-seed`（#1700） | `packages/actions/src/acceptance-action.ts` |
 | `implement` 不准改用例，也不准改 seed | ✅ #1647；seed 目录同样受保护（0132 §7） | — |
 | `build` 阶段的 `verify:` | ✅ #1648 | `packages/actions/src/verify-action.ts` |
-| `lingtai seed run`、`seed write` / `merge` / `drop` / `list` | ✅ | `apps/cli/src/verify-seed.ts`、`seed-branch.ts` |
+| `lingtai seed run`、`seed write` / `merge` / `drop` / `list` / `show` | ✅ | `apps/cli/src/verify-seed.ts`、`seed-branch.ts` |
 | `lingtai verify init` | ✅ #1706 | `apps/cli/src/verify-init.ts` |
 | 结果保留 30 天，看板能下载、能开 trace | ✅ #1650 | 存在 `~/.lingtai/runs/<project>/<runId>/verify/` |
 | 看板的 build 行：每个用例一行，附截图 | ✅ #1651 | 任务页 → 这次尝试 → build 行 |
@@ -203,14 +203,18 @@ cd - && git worktree remove --force /tmp/wt-verify
 
 ### 2.5 seed 是什么，怎么单独试一个
 
-**seed 是一个自己描述自己的目录**（0132 §12）：`verify.seeds` 下每个子目录放一个 `SEED.md` 和它用到的文件（一个命令、几条 SQL、一个要拷贝的目录）。看 `e2e/seeds/pr-history/SEED.md`：
+**seed 是一个自己描述自己的目录，只造一种数据**（0132 §12）：`verify.seeds` 下每个子目录放一个 `SEED.md` 和它用到的文件（一个命令、几条 SQL、一个要拷贝的目录）。看 `e2e/seeds/pr-history/SEED.md`：
 
-- **开头的 frontmatter**：`name`（必须等于目录名，字母、数字、`_`、`-`）、`description`（它造出什么状态、什么时候用）、`params`（每个参数一行说明，只给模型看，不校验）（`packages/verify/src/seeds.ts:51-89`）；
+- **开头的 frontmatter**：`name`（必须等于目录名，字母、数字、`_`、`-`）、`description`（它造出什么状态、什么时候用）、`needs`（先要有哪些 seed 的数据，写成 `needs: [project]`；不写就是什么都不需要。不是列表、指向不存在或被拒绝的 seed、成环，都会连同原因拒绝这个 seed，`packages/verify/src/seeds.ts:96`、`:218`、`:233-235`；被别人 `needs` 的 seed 必须以 `taken-if:` 结尾）、`params`（每个参数一行说明，只给模型看，不校验）。
+- **一个 seed 造一种数据，状态是参数，不是名字。** 项目、票、attempt 各是一个 seed；“一个跑到 proposed 的 attempt”和“一个 build 红了的 attempt”是 `attempt` 的 `until` 和 `red` 两个参数，不是两个 seed。四个 seed 的参数：`project`：`project`；`ticket`：`project`、`number`、`title`、`kind`；`attempt`：`project`、`ticket`、`until`、`red`、`evidence`、`worktree`；`pr-history`：`project`、`merged`、`closed`。新状态是在造这种数据的 seed 上加一个参数，只有新的数据种类才是新 seed；
 - **正文**：告诉模型怎么造这个状态。Lingtai 不认识任何一种数据，SQL、拷贝目录、应用自己的 API 或命令行，都只是正文里写的命令；
-- **最后一行**说怎么确认造成了（`seeds.ts:90-101`）：`taken-if: <命令>`（在 seed 的 shell 里跑，退出码 0 就是造成了，`pr-history` 就是这样），或 `taken-when: <页面上应该看到什么>`（载入 cookies 之后在浏览器里查，由模型答 YES / NO）；两个都没有，就看模型说 done 且最后一条命令退出码是 0。别的以 `taken-` 开头的最后一行会被拒绝；
+- **最后一行**说怎么确认造成了（`seeds.ts:107-113`）：`taken-if: <命令>`（在 seed 的 shell 里跑，退出码 0 就是造成了，`pr-history` 就是这样），或 `taken-when: <页面上应该看到什么>`（载入 cookies 之后在浏览器里查，由模型答 YES / NO）；两个都没有，就看模型说 done 且最后一条命令退出码是 0。`taken-if:` 和正文里可以写 `{param:<名字>}`，展开成这个 seed 的参数（`packages/verify/src/placeholders.ts:6`），所以检查回答的是这份数据，不是上一条命令。别的以 `taken-` 开头的最后一行会被拒绝；
+- **缺了上游只说，不补。** seed 自己的命令发现上游数据不在，就以退出码 2 退出并说出该先跑哪个 seed（`e2e/seeds/lib/seeds.ts:52`），不会自己去造上游的数据；
 - 需要登录的 seed 把 cookies 写到 `{run:dir}/cookies.txt`（curl 的 `-c` 格式），Lingtai 在用例第一条 `do:` 之前把它们装进浏览器。
 
-**一条 `given:` 怎么跑**（`packages/verify/src/seed-loop.ts:1-14`）：`verify.seedModel`（默认 Haiku）读 seed 正文和那句话（占位符已展开），**一次提一条 shell 命令**，Lingtai 在沙箱里执行再把结果还给它。最多 20 轮、不超过环境的 `timeout`、不超过 $0.50，每条都说明是哪个界限停的。shell 是 Lingtai 的进程不是模型的，所以没有任何凭据（`apps/cli/src/seed-shell.ts:1-10`）：
+**一条 `given:` 跑的是一条链。** 它点名最低的那个 seed（`given: attempt …`），Lingtai 顺着 `needs` 往上走，上游在前（`chainOf`，`seed-loop.ts:134`），先打印链：`chain: project → ticket → attempt`。然后一次 `verify.seedModel` 调用拿到链上每个 seed 的 `params` 和那句话，给每个 seed 定下参数（`seed-loop.ts:163-176`），打印成 `params <seed>: k="v", …`。再从最上游起，每个 seed 先用自己的参数跑 `taken-if`：造成了就 `<seed>: skipped (taken)`，没有才跑，跑完 `<seed>: took`。所以同一个用例里第二条 `given: attempt …` 不会再造一遍同一个项目，换一个项目才会造。声明了参数、`taken-if:` 却没用 `{param:}` 提到其中任何一个的 seed，说不清检查的是哪份数据，所以从不跳过：它总是跑，事后才检查（`seed-loop.ts:470`）。
+
+**链上每个要跑的 seed** 是这样跑的（`seed-loop.ts:1-14`）：`verify.seedModel`（默认 Haiku）读 seed 正文、定下的参数和那句话（占位符已展开），**一次提一条 shell 命令**，Lingtai 在沙箱里执行再把结果还给它。最多 20 轮、不超过环境的 `timeout`、不超过 $0.50，每条都说明是哪个界限停的。shell 是 Lingtai 的进程不是模型的，所以没有任何凭据（`apps/cli/src/seed-shell.ts:1-10`）：
 
 - 只能写 `{run:dir}`，seed 目录只读；
 - 只看得到环境的 `env`，看不到 conductor 的；
@@ -226,16 +230,16 @@ cd - && git worktree remove --force /tmp/wt-verify
 pnpm -s lingtai seed run "a project demo, PR 1 merged and PR 2 closed without merging" --env web
 ```
 
-它起一份新环境，用一次小模型调用从所有 `SEED.md` 里挑最接近的（并说明为什么挑它；`--name pr-history` 就不调模型直接用这个），跑完检查造成了没有，**然后把应用留在那个状态**，打印地址，直到你 Ctrl+C。没有合适的 seed 就什么都不起，退出码 2。它不拿项目锁、不写事件，可以和 daemon 同时跑（`apps/cli/src/verify-seed.ts`，每个参数见 `doc/cli.md`）。
+它起一份新环境，用一次小模型调用从所有 `SEED.md` 里挑最低的那个（并说明为什么挑它；`--name pr-history` 就不调模型直接用这个），打印链和每个 seed 的参数，逐个跑并说 `took`（新环境里链上第一个 seed 不可能已经造过，所以这里不会出现 `skipped (taken)`），跑完检查造成了没有，**然后把应用留在那个状态**，打印地址，直到你 Ctrl+C。没有合适的 seed 就什么都不起，退出码 2。它不拿项目锁、不写事件，可以和 daemon 同时跑（`apps/cli/src/verify-seed.ts`，每个参数见 `doc/cli.md`）。`pnpm -s lingtai seed list` 列出每个 seed：`  <名字> — <描述>`，下面是 `needs:` 和各个参数，被拒绝的目录是 `refused <目录>: <原因>`；`seed show <名字>` 打印一个 seed 的全部（dir、描述、needs、params、taken-if 和正文）。
 
-### 2.6 没有合适的 seed：让 agent 写一个，你来合并
+### 2.6 没有合适的 seed：让 agent 加一个，你来合并
 
 ```bash
 pnpm -s lingtai seed write "a signed-in admin with two open orders" --env web
 pnpm -s lingtai seed merge admin-with-orders
 ```
 
-`seed write` 用 `write-seed` 这个 skill 起一个 agent，在 Lingtai 自己的 worktree 里（从个人分支切出，solo 项目是 `main`）开分支 `seed/<名字>`，写 seed、用 `seed run` 试到它造成为止（或者 `runtime.limits.run` 用完），提交，推送，打印 diff 和"造成 / 没造成"（没造成退出码 1）。同名分支已经存在会被拒绝；它不开 PR，也不碰你的检出目录。skill 要求 seed 按这个顺序取状态：应用的 API，然后它的命令行或框架自带的灌数据，然后 SQL，最后才是拷贝一个目录。
+`seed write` 用 `write-seed` 这个 skill 起一个 agent。**agent 先找造这种数据的 seed，往里加一个参数；只有没有任何 seed 造这种数据时才写新 seed，并写上它的 `needs`**。它在 Lingtai 自己的 worktree 里（从个人分支切出，solo 项目是 `main`）开分支 `seed/<名字>`，写 seed、用 `seed run` 试到它造成为止（或者 `runtime.limits.run` 用完），提交，推送，打印 diff 和"造成 / 没造成"（没造成退出码 1）。同名分支已经存在会被拒绝；它不开 PR，也不碰你的检出目录。skill 要求 seed 按这个顺序取状态：应用的 API，然后它的命令行或框架自带的灌数据，然后 SQL，最后才是拷贝一个目录。
 
 `seed merge <名字>` 用合并提交把 `seed/<名字>` 并进个人分支，推送，删掉分支和 worktree；有冲突先交给 agent，解不开就留下 worktree 和手动收尾的命令。不要的 seed 用 `seed drop <名字>`（`apps/cli/src/seed-branch.ts`）。**合并之后才开始的尝试才看得到这个 seed**。
 
@@ -293,7 +297,7 @@ without merging.
 …
 ````
 
-agent 在 `implement` 阶段根据这两段，写出来的就是 `tickets/1547/cases.md` 那样的用例：第一条是 `given: pr-history —— project "demo", PR 1 merged and PR 2 closed without merging`。破折号可有可无，`——`、`—`、`--` 开头的一个会被当作标点去掉（`packages/verify/src/cases.ts:102-109`）。
+agent 在 `implement` 阶段根据这两段，写出来的就是 `tickets/1547/cases.md` 那样的用例：第一条是 `given: pr-history —— project "demo", PR 1 merged and PR 2 closed without merging`。这一行跑的链是 `project → pr-history`：`pr-history` 的 `needs` 是 `project`，已经造过的项目被跳过（`skipped (taken)`）。破折号可有可无，`——`、`—`、`--` 开头的一个会被当作标点去掉（`packages/verify/src/cases.ts:102-109`）。
 
 ### 例 B：后台改动但看板上能看到结果 → spec，前提是有对应的 seed
 
@@ -308,7 +312,7 @@ project was paused, the PR page shows the catch-up as owed and retried
 automatically, in the ordinary colour, with the pause's own sentence as the reason.
 ````
 
-**这张票现在会停在 `implement`：** `e2e/seeds/` 下只有 `project` 和 `pr-history`，造不出"补同步失败"。agent 不会瞎编一个 seed 名（写了不存在的名字，解析会拒绝并列出现有的 seed，`acceptance-action.ts:226-250`），也不会把这个用例悄悄删掉，而是整个回答只写一个围栏（`acceptance-action.ts:204-220`）：
+**这张票现在会停在 `implement`：** `e2e/seeds/` 下是 `project`、`ticket`、`attempt`、`pr-history` 四个，没有一个造得出"补同步被拒绝"这个状态。agent 不会瞎编一个 seed 名（写了不存在的名字，解析会拒绝并列出现有的 seed，`acceptance-action.ts:226-250`），也不会把这个用例悄悄删掉，而是整个回答只写一个围栏（`acceptance-action.ts:204-220`）：
 
 ````text
 ```missing-seed
@@ -316,7 +320,7 @@ a project whose last PR merged and whose catch-up was refused because it was pau
 ```
 ````
 
-spec 票这时停下来等你，任务页写"missing test data"。**补法是先补 seed，再重新排队**：
+spec 票这时停下来等你，任务页写"missing test data"。**补法是先补 seed，再重新排队**（“项目被暂停”是 `project` 的一个新状态，所以 `seed write` 会给 `project` 加一个参数，不会新开一个目录）：
 
 ```bash
 pnpm -s lingtai seed write "a project whose last PR merged and whose catch-up was refused"
@@ -406,7 +410,7 @@ pnpm -s lingtai service status        # daemon  up
 ## 六、已知的限制（第二部分要讨论的素材）
 
 1. **只能测网页。** 只在 CLI 输出或日志里看得到的后台行为，没有对应的步骤类型。
-2. **seed 现在只有两个，其余要人来补。** 大部分看板场景造不出数据，后台类的 spec 票会停在 `implement`（例 B）。补 seed 的路是 `seed write` 再 `seed merge`；让 acceptance agent 自己写缺的 seed 还没做（0132 *Not built yet*）。
+2. **seed 现在只有四个，每个造一种数据，其余要人来补。** 大部分看板场景造不出数据，后台类的 spec 票会停在 `implement`（例 B）。补 seed 的路是 `seed write`（先给造这种数据的 seed 加参数）再 `seed merge`；让 acceptance agent 自己写缺的 seed 还没做（0132 *Not built yet*）。
 3. **一个 `verify:` 动作只对应一个环境。** 官网的票拿到 `web`（看板）环境去跑一定是红的，官网也还没有自己的环境。
 4. **`check: style` 没做**（#1642），018 实验里样式类的缺陷暂时抓不到；**`look:` 只观察不拦。**
 5. **我们现在的票几乎都没写 `## Use cases`。** 打开之后它们全是 brief，流水线不会被卡住，但验收也拦不住什么。
@@ -433,7 +437,7 @@ pnpm -s lingtai service status        # daemon  up
 
 **发布前还差的三件：**
 
-1. 在 Lingtai 自己身上跑通一张真票（epic #1639 的 Done-when）：一张带 `## Use cases` 的看板小功能，用现有的 `pr-history` seed，任务页能看到截图。
+1. 在 Lingtai 自己身上跑通一张真票（epic #1639 的 Done-when）：一张带 `## Use cases` 的看板小功能，用现有的 `pr-history` seed（它跑的链是 `project → pr-history`，`project` 已造过就跳过），任务页能看到截图。
 2. 新用户照着文档能跑通：给教程用的示例项目 Chapter Garden 配好 `verify:` 环境和 seed，教程加一节"写一张带用例的票，看它被验收"。（是否放进 0.17 待定；不放就在 0.17.1。）
 3. #1642 移到 0.18.0，发布说明里写明 `check: style` 还没做。
 
