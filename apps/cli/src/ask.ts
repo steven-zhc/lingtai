@@ -29,6 +29,53 @@ export interface AskCommandOptions {
   by?: string
 }
 
+/** The conductor's `not-a-question` sentence names the command after this; the verdict draws it as `next:`. */
+const USE_MARK = ' — use '
+
+/**
+ * What a person is told (0121 §5): the ticket as `#n`, never its stream id, and
+ * the command the outcome names as the closing `next:` rather than in the
+ * detail's prose. `--json` keeps `ticketId`, which `verdictJson` emits and
+ * `subject` is not part of.
+ */
+export function toldAsIssue(options: AskCommandOptions, answered: Answered): Answered {
+  const { verdict } = answered
+  if (verdict.ticketId === undefined) return answered
+  const subject = `#${options.issue}`
+  let detail = verdict.detail.replaceAll(verdict.ticketId, subject)
+  let next = verdict.next
+  if (verdict.reason === 'not-a-question') {
+    const cut = detail.indexOf(USE_MARK)
+    if (cut >= 0) {
+      detail = detail.slice(0, cut)
+      next = `lingtai start-new-attempt ${options.project} --issue ${options.issue} --into-body "<answer>"`
+    }
+  }
+  return { ...answered, verdict: { ...verdict, subject, detail, ...(next === undefined ? {} : { next }) } }
+}
+
+/** The refusal for a question or answer nobody wrote; its `next` names the real project and issue. */
+export function blankRefusal(verb: 'ask' | 'answer', options: AskCommandOptions): Answered {
+  return refusal(
+    2,
+    'blank',
+    verb === 'ask' ? 'the question is the whole of the hold' : 'the answer is what every attempt is told',
+    {
+      next:
+        verb === 'ask'
+          ? `lingtai ask ${options.project} --issue ${options.issue} "<question>"`
+          : `lingtai answer ${options.project} --issue ${options.issue} "<choice>"`,
+    },
+  )
+}
+
+/** The refusal for a project that was never added. */
+export function noProjectRefusal(options: AskCommandOptions): Answered {
+  return refusal(1, 'no-project', `no project named "${options.project}"`, {
+    next: 'lingtai add <owner>/<repo>',
+  })
+}
+
 function decide(
   verb: 'ask' | 'answer',
   options: AskCommandOptions,
@@ -39,18 +86,12 @@ function decide(
     // note: a question nobody wrote holds a ticket for nothing, and an answer
     // nobody wrote is a block overruled in silence.
     if (!options.text.trim()) {
-      return refusal(
-        2,
-        'blank',
-        verb === 'ask'
-          ? `lingtai ask <project> --issue <n> "<question>" — the question is the whole of the hold`
-          : `lingtai answer <project> --issue <n> "<choice>" — the answer is what every attempt is told`,
-      )
+      return blankRefusal(verb, options)
     }
 
     const project = yield* readProjectEffect(options.project)
     if (!project) {
-      return refusal(1, 'no-project', `no project named "${options.project}" — run lingtai add <owner>/<repo> first`)
+      return noProjectRefusal(options)
     }
 
     const append = Effect.gen(function* () {
@@ -62,7 +103,7 @@ function decide(
           : yield* answerEffect({ project: options.project, issue: options.issue, answer: options.text, by })
       return fromOutcome(outcome)
     })
-    const answered: Answered = yield* append
+    const answered: Answered = toldAsIssue(options, yield* append)
     return answered.code === 0 ? yield* withConductorNote(answered) : answered
   })
 }
