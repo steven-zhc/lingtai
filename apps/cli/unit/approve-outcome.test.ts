@@ -9,7 +9,9 @@ import { describe, expect, it, vi } from 'vitest'
 const boundOf = async <T>(op: Promise<T>) => ({ ok: true as const, value: await op })
 const store_append = (h: Awaited<ReturnType<typeof world>>, events: ReturnType<typeof aLanding>) => h.append(events)
 
-import { followApproval, WAIT_MS, type FollowWorld } from '../src/approve.ts'
+import { followApproval, noProject, WAIT_MS, type FollowWorld } from '../src/approve.ts'
+import { stripColour, under } from '../src/output.ts'
+import { renderVerdict, VERBS, verdictJson } from '../src/verdict.ts'
 
 /**
  * What `approve` says after the approval committed (#748). These run
@@ -254,5 +256,35 @@ describe('followApproval reads the ticket through its snapshot', () => {
     } finally {
       latest.mockRestore()
     }
+  })
+})
+
+describe('the no-project refusal', () => {
+  it('closes on next: with the command, and plain mode is the same text', () => {
+    const saved = process.env['NO_COLOR']
+    process.env['NO_COLOR'] = '1'
+    try {
+      const text = renderVerdict(VERBS['approve'].refused, noProject('x').verdict).join('\n')
+      expect(text).toBe(
+        ['✗ not approved (no-project)', ...under(['no project named "x"']), 'next: lingtai add <owner>/<repo>'].join(
+          '\n',
+        ),
+      )
+      expect(text).toBe(stripColour(text))
+    } finally {
+      if (saved === undefined) delete process.env['NO_COLOR']
+      else process.env['NO_COLOR'] = saved
+    }
+  })
+
+  it('--json keeps its fields and gains next', () => {
+    const a = noProject('x')
+    expect(a.code).toBe(1)
+    expect(verdictJson(a.verdict)).toMatchObject({
+      outcome: 'refused',
+      reason: 'no-project',
+      detail: 'no project named "x"',
+      next: 'lingtai add <owner>/<repo>',
+    })
   })
 })
