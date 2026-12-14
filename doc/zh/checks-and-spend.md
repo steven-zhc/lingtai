@@ -1,6 +1,6 @@
 ---
 source: doc/checks-and-spend.md
-blob: 6e36194b706a92cb079171e3704c50d4a2e5aec9
+blob: cd48c03b9cd72b17deb2fee64dbe0ef476947cf7
 ---
 
 # 检查与花费
@@ -55,4 +55,4 @@ GitHub Copilot 可以在 `implement` 和 `discuss.agent` 指定;Antigravity 只�
 
 ## 下一章
 
-[安全](safety.md)
+[验收](acceptance.md)

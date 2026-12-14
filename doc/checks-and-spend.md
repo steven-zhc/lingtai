@@ -50,4 +50,4 @@ The footer of every page that reads the log shows today's spend against the ceil
 
 ## Next
 
-[Safety](safety.md)
+[Acceptance](acceptance.md)
