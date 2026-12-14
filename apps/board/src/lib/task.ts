@@ -2259,7 +2259,14 @@ async function readAttemptsOnce(taskId: string) {
     const heldRun = heldRunOf(ticketState.lifecycle)
     const branch = ticketState.externalRef === null ? '' : agentBranchOf(ticketState.externalRef)
     const reduced = claims.map((c, i) =>
-      presentAttempt(states[i]!, c, i + 1, progressOf(states[i]!, undefined, null), c.runId === heldRun, branch),
+      presentAttempt(
+        states[i]!,
+        c,
+        i + 1,
+        progressOf(states[i]!, undefined, null, { superseded: true }),
+        c.runId === heldRun,
+        branch,
+      ),
     )
     return { states, reduced, plain: standingOf(own, reduced) }
   })
