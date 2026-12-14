@@ -1,6 +1,6 @@
 # 0132 — A ticket is accepted by cases written from it at `implement` by an agent beside the implementer, run in a real browser at `build`, and judged by code
 
-**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12 · partly built (0.17.0). The discussion is
+**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13 · partly built (0.17.0). The discussion is
 [design/zh/e2e-acceptance.md](../design/zh/e2e-acceptance.md), §十二 and §十三
 for the environment, the seeds and one ticket end to end; the measurements are
 [experiment 018](../experiments/018-would-an-acceptance-agent-have-caught-it.md)
@@ -230,14 +230,63 @@ supplies it as **seeds** (§12).
     a `.spec.ts` beside them. The healer is not used: its instructions let it
     change expected values.
 
-12. **A seed is a directory that describes itself.** Each directory under
-    `verify.seeds` holds a `SEED.md` and the files it uses (a command, SQL, a
-    directory to copy). `SEED.md` opens with frontmatter — `name`, `description`
-    (what state it makes and when to use it) and `params` — and its body tells the
-    model that runs it how to make the state and, last, what the state looks like
-    once it has taken. Lingtai knows no kind of data: SQL, a copied directory, the
-    application's own API or CLI are all commands the body names.
-    - **Running one.** For each `given:` line, the build model (`verify.seedModel`,
+12. **A seed is a directory that describes itself, and makes one kind of
+    data.** Each directory under `verify.seeds` holds a `SEED.md` and the files
+    it uses (a command, SQL, a directory to copy). `SEED.md` opens with
+    frontmatter — `name`, `description` (what it makes and when to use it),
+    `needs` and `params` — and its body tells the model that runs it how to make
+    the state and, last, what the state looks like once it has taken. Lingtai
+    knows no kind of data: SQL, a copied directory, the application's own API or
+    CLI are all commands the body names.
+    - **One kind of data, its state in params.** A seed makes one kind of the
+      application's data — a project, a ticket, an attempt — never a scenario.
+      What state that data is in is a param, not part of the name:
+
+      ```
+      name: attempt
+      description: An attempt on one ticket that ran to a step; it may go red at one.
+      needs: [ticket]
+      params:
+        project: the project's name
+        ticket: the ticket's number
+        until: the last step that ran and passed, for example review
+        red: the step that went red, for example build; instead of until
+        evidence: the red step's evidence, as written
+        worktree: the worktree path on the admit row
+      ```
+
+      A new state is a new param on the seed that makes that data; only a new
+      kind of data is a new seed.
+    - **Needs.** `needs` names, by seed name, the seeds whose data must exist
+      first; absent, it needs nothing. A `needs` that names no seed, or a cycle,
+      refuses the seed when it is read, with the reason, as a malformed
+      `SEED.md` is refused today. A seed named in another's `needs` must end in
+      `taken-if:`, since its state is checked before it runs, where no page is
+      open; one ending otherwise is refused.
+    - **Composing.** A `given:` line names the lowest seed (`given: attempt
+      <sentence>`). Lingtai walks `needs` up from it; the order comes from
+      `needs`, read by code. Then, before anything runs, one call of the build
+      model is given every seed's `params` in that chain and the sentence, and
+      answers each seed's params (`project: {project: demo}`, `ticket:
+      {project: demo, number: 201}`); the chain and its params are printed. Then
+      from the top: each seed's `taken-if` runs with its params — taken, the seed
+      is skipped; not, it runs, and its model is given those params rather than
+      reading them from the sentence again. `taken-if:` and the body may name a
+      param as `{param:<name>}`, expanded as `{run:dir}` is
+      (`taken-if: node taken.ts --project {param:project}`), so a check answers
+      for that data and not for the last command run. A seed that declares
+      params and whose `taken-if:` names none of them cannot say which data it
+      checked, so it is never skipped on it: it runs, and its `taken-if:`
+      checks only after. A seed that declares no params makes one thing, and
+      its `taken-if:` is checked before it runs like any other. A second `given: attempt
+      …` in one case therefore does not make the same project again, and does
+      make a different one.
+    - **A missing parent is said, never made.** A seed's own command that finds
+      its parent's data absent exits 2 and names the seed to run first; a seed
+      never makes its parent's data. When no seed makes a kind of data a chain
+      needs, `seed run` and `verify:` stop and name the missing kind, and a
+      person adds it with `seed write`.
+    - **Running one.** For each seed of a `given:` line's chain, the build model (`verify.seedModel`,
       Haiku by default) is given the seed's body and the line's sentence,
       placeholders expanded, and proposes shell commands one at a time; it has no
       tools of its own. Lingtai runs each command in a shell whose working
@@ -270,18 +319,23 @@ supplies it as **seeds** (§12).
       draft to a person to confirm; it writes one example seed and puts the
       `write-seed` skill in the project's `.claude/skills/`.
     - `lingtai seed run "<sentence>" [--name <seed>]` starts a fresh
-      environment, runs the closest seed (or the one named), saying why it chose
-      it, and leaves the application open at that state.
+      environment, chooses the lowest seed (or takes the one named), saying why,
+      prints its chain (`project → ticket → attempt`), runs it saying of each
+      seed whether it took or was skipped, and leaves the application open at
+      that state.
     - `lingtai seed write "<sentence>"` runs an agent with the `write-seed`
       skill on a new branch `seed/<name>` in a worktree of its own: it writes the
       seed, tries it with `seed run` until it takes, commits, and prints the
-      diff. `lingtai seed merge <name>` merges that branch into
-      `branch.personal`, or `main` in a solo project, so attempts started after it
-      see the seed. Neither touches the person's checkout.
-    - `lingtai seed drop <name>` removes the worktree and branch of a seed not wanted;
-      `lingtai seed list` prints the seeds the checkout has, each name and
-      description with its params under it, and each directory that was refused
-      with the reason.
+      diff. The agent first looks for the seed that makes that kind of data and
+      adds a param to it; it writes a new seed, with its `needs`, only for a
+      kind of data no seed makes. `lingtai seed merge <name>` merges that branch
+      into `branch.personal`, or `main` in a solo project, so attempts started
+      after it see the seed. Neither touches the person's checkout.
+    - `lingtai seed drop <name>` removes the worktree and branch of a seed not
+      wanted. `lingtai seed list` prints the seeds the checkout has, each name
+      and description with its `needs` and params under it, and each directory
+      that was refused with the reason; `lingtai seed show <name>` prints one
+      seed whole.
     - The skill orders where a seed should get its state: the application's API,
       then its CLI or its framework's seeding, then SQL, then a copied directory.
 
@@ -291,7 +345,8 @@ supplies it as **seeds** (§12).
   implementer and so adding no wall time, one small model run to check the
   cases, the cases agent again in every fix round after a red `verify:`, and at
   `build` about $0.02 and 30–60 s, plus one
-  small model run per `given:` line, plus the application's start: about 60 s for
+  small model call per `given:` line for its chain's params and one small model
+  run per seed of the chain not already taken, plus the application's start: about 60 s for
   the board in a fresh worktree, and that again between cases when an
   environment has no `reset`.
 - A recipe that declares no `acceptance:` and no `verify:` behaves as before.
