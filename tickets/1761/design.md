@@ -83,7 +83,7 @@ Each page restates §12–§13 in its own language and register. Cite the code a
 - **What the operator should see:**
   - The diff touches only `e2e/seeds/project/`, adds a param, and adds no directory.
   - The branch is `seed/project`, because the name is read off the diff (`apps/cli/src/seed-branch.ts:495`, `:534` `seed: ${name} on ${branchOf(name)}`).
-  - Then `seed show project` shows the new param.
+  - `seed show project` reads the caller's checkout (`apps/cli/src/verify.ts:178`), not the `seed/project` worktree, so before a merge it still shows the original params; the new param appears only after `seed merge` and the checkout has it.
 - **Merge or drop:** default to `drop`, since nothing later needs it. That also exercises `drop`, so delete the *"再 `seed write` 一个随便的"* ("`seed write` another throwaway one") paragraph.
 
 **#1740 paragraph (:155).** Point it at the existing `attempt` seed with `--until`, `--red`, `--evidence` and `--worktree`. Do not assert that #1740 is still held at `design`. That is settled by the last `StepEnded` on its stream (`lingtai status lingtai --issue 1740`), so write it as a condition.

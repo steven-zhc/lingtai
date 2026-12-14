@@ -144,7 +144,7 @@ pnpm lingtai seed write "a team project that is paused, with a reason" --project
 - 在 `seed/project` 分支、灵台自己的 worktree 里改种子（分支名是从 diff 里读出来的，不是你给的）；每轮写完都自己试一次，直到 took 或预算用完；
 - 打印的 diff **只动 `e2e/seeds/project/`**，加了一个参数，没有新目录；
 - 打印 took / not taken、花费；`~/workspace/lingtai` 一个文件都没动；
-- 然后 `pnpm lingtai seed show project --project lingtai`，应该能看到新加的参数。
+- 这时 `pnpm lingtai seed show project --project lingtai` 读的是你自己的检出，新参数还在 `seed/project` 分支的 worktree 里，所以它**仍然只显示原来的参数**，这是对的。新参数要等 `seed merge` 合进个人分支、你的检出拿到它之后才看得到（下面选了 `drop`，所以这次不会出现）。
 
 然后选 `drop`（这次后面没有东西要用它）：`pnpm lingtai seed drop project --project lingtai`，分支和 worktree 都没了，这也是 `drop` 那条路。想留下它就用 `seed merge project --project lingtai`，合进 `steven-zhc/studio`（主检出跟的是 `main`，看不到；要在一个 `steven-zhc/studio` 的检出里跑 1.3）。
 
