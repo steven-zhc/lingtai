@@ -1,13 +1,13 @@
-# 0103 — The pipeline: an attempt is ten fixed steps, four may refuse, and only `proposed` routes
+# 0103 — The pipeline: an attempt walks nine steps, four places may refuse, and the router `proposed` decides every way off them
 
 **Status** accepted · 2026-10-01
 
 Lingtai is a development pipeline, not a workflow builder. Every attempt walks the
-same ten steps in the same order; what each step *does* is the plugins the
+same nine steps in the same order, beside one router; what each step *does* is the plugins the
 recipe declares there, or that step's default plugin when it declares nothing.
 The workflow keeps exactly three things for itself: the order, which four steps
 may refuse (and what a refusal buys), and the rule that every step which does
-not simply pass arrives at `proposed`, the one step that routes. A judge chooses
+not simply pass arrives at `proposed`, the router. A judge chooses
 the next step from a set the workflow computed; it never sets the bounds.
 
 ## Context
@@ -24,11 +24,21 @@ never report a fault.
 
 ## Decision
 
-1. **There are ten steps, in a fixed order, and the set is closed.** `claim`,
-   `admit`, `prepared`, `design`, `implement`, `build`, `review`, `proposed`,
-   `merge`, `end` — `Step`/`STEPS` in `packages/domain/src/events.ts`, and the
-   spine the loop walks is that tuple and nothing else (the spine in
-   `packages/conductor/src/run-attempt.ts`). The UI, the recipe's `steps:` keys and the
+1. **There are nine steps on the line, in a fixed order, and one router beside
+   them; the set is closed.** `claim`, `admit`, `prepared`, `design`,
+   `implement`, `build`, `review`, `merge`, `end` are walked in that order.
+   `proposed` is the router: not a step on the line but where the line is left.
+   Every step that does not simply pass arrives at it, and `review` arrives at it
+   every time, because going on to `merge` is one of its answers — judging
+   `review`'s findings and asking for a sign-off the recipe declares are routing
+   too (§6, §9). **A person is shown the nine numbered 1–9 and the router with no
+   number, drawn apart from the line**: on the concepts page's diagram, and on
+   the board's step rail, where a routing decision is drawn under the step the
+   attempt left and never as a segment of its own. The code keeps one name for
+   all ten: `Step`/`STEPS` in `packages/domain/src/vocabulary.ts` lists
+   `proposed` eighth, the spine the loop walks is that tuple (the spine in
+   `packages/conductor/src/run-attempt.ts`), and the router's visit is a
+   `StepStarted`/`StepEnded` like any other. The recipe's `steps:` keys and the
    log share these names. `waiting` is not a step: it is where an attempt rests until
    a person moves it. A step's contents are the recipe's; its existence is not.
 
