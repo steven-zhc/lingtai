@@ -908,7 +908,7 @@ describe('the rail on the task page', () => {
   })
 
   /** The router is drawn under the step the attempt left, never as a cell of its own (0103 §1). */
-  it('draws nine segments and no proposed cell while the router is the live point', () => {
+  it('draws nine segments and no proposed cell while the router is running', () => {
     const rank = opening(page(building(PLAN)))
     expect(rank.match(/<li class="seg /g)).toHaveLength(9)
     expect(rank).not.toMatch(/<li class="seg s-running"/)
@@ -1017,7 +1017,7 @@ describe('the rail on the task page', () => {
     expect(landed.standing.state).toBe('landed')
     const html = record(landed)
     expect(html).toContain('class="seg s-never-ran"')
-    // `proposed` is not a segment, so a point configured there is not drawn as one.
+    // `proposed` is not a segment, so what is configured there is not drawn as one.
     expect(html).not.toMatch(/<li class="seg [^"]*"[^>]*title="proposed:/)
     expect(html).not.toMatch(/\d+ pending/)
 
