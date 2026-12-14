@@ -16,7 +16,6 @@ import { liveHistoryEffect } from '@lingtai/conductor/ticket-history'
 import { held } from '@lingtai/daemon'
 import type { ProjectState } from '@lingtai/domain'
 import { boardHost, boardPort, boardReachHost, githubAuthKind, stateDir } from '@lingtai/env'
-import { paint } from '@lingtai/env/colour'
 import type { Locker } from '@lingtai/env/lock'
 import type { EventStore } from '@lingtai/event-store/store'
 import { ghStatusEffect, type GhStatus, type Installation, parseSlug } from '@lingtai/github'
@@ -74,6 +73,7 @@ import {
 } from './github-app.ts'
 import { liveMachineText, writeGithubAuth } from './github-auth.ts'
 import { waitForKeypress } from './keypress.ts'
+import { keyValues } from './output.ts'
 import { projectAskers, trialPortOver } from './project-askers.ts'
 import { fetchedRates, toolOnPath } from './project-support.ts'
 import { interactivity, liveAsk, runAgainTail } from './prompt.ts'
@@ -653,7 +653,7 @@ function runLocalBranch(
       !proposal.tickets.because.startsWith('kept:') &&
       proposal.tickets.because !== NO_GITHUB_ORIGIN
     ) {
-      world.log(paint.muted(`tickets       db — ${proposal.tickets.because}`))
+      world.log(keyValues([['tickets', `db — ${proposal.tickets.because}`]])[0]!)
     }
     // A mirror retains its old origin when fetched. Invalidate it once, before a repair trial can provision it;
     // when no trial runs, the same effect removes it before registration.

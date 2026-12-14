@@ -7,7 +7,7 @@ import { Effect } from 'effect'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parseDocument } from 'yaml'
 
-import { type AddWorld, addFlowEffect, githubProjectEffect } from '../src/add.ts'
+import { type AddWorld, addFlowEffect, githubProjectEffect, refuse } from '../src/add.ts'
 import { fakeDiscussAgents } from '../test/discuss-fakes.ts'
 
 const fx = <A>(f: () => Promise<A>) => Effect.tryPromise({ try: f, catch: (e) => e })
@@ -1132,5 +1132,18 @@ describe('a GitHub add ends on the card, not on a dump of every setting (#755)',
     const last = stripColour(logged.join('\n').split('\n').at(-1)!)
     expect(last).toMatch(/^\s*\[next\] \S/)
     expect(last).not.toMatch(/ 1 /)
+  })
+})
+
+describe('a refusal carries ✗', () => {
+  it('goes to the world’s own mark where it has one, and to error with a plain ✗ otherwise', () => {
+    const errors: string[] = []
+    const marked: string[] = []
+    const base = { error: (l: string) => errors.push(l) } as unknown as AddWorld
+    refuse(base, 'x was not registered')
+    expect(errors).toEqual(['✗ x was not registered'])
+    refuse({ ...base, fail: (l: string) => marked.push(l) } as AddWorld, 'x was not registered')
+    expect(marked).toEqual(['x was not registered'])
+    expect(errors).toHaveLength(1)
   })
 })
