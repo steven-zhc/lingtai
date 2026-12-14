@@ -417,6 +417,12 @@ export const ELSEWHERE: readonly { event: EventType; why: string; file: string; 
     anchor: "type: 'PrFixLanded',",
   },
   {
+    event: 'PrMainConflicted',
+    why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
+    file: 'packages/domain/src/pr.ts',
+    anchor: "type: 'PrMainConflicted',",
+  },
+  {
     event: 'PrMergedBack',
     why: "returned from a transition; `@lingtai/project`'s `transitionPr` appends it",
     file: 'packages/domain/src/pr.ts',
@@ -704,6 +710,7 @@ export const STREAMS = {
   BranchSynced: ['pr-'],
   PrOutsideMerged: ['pr-'],
   PrFixLanded: ['pr-'],
+  PrMainConflicted: ['pr-'],
   PrMergedBack: ['pr-'],
   PrMergeBackFailed: ['pr-'],
   PrCaughtUp: ['pr-'],

@@ -44,6 +44,10 @@ interface World {
   closed: number[]
   fetches: number
   gitCalls: string[][]
+  /** What `merge-tree --write-tree` answers: clean unless a test says otherwise. */
+  mergeTree?: { code: number; stdout: string }
+  /** What `rev-parse` answers for the probe of `main`; the PR branch's probe is FROZEN. */
+  probeMain?: string
 }
 
 const open: PullState = {
@@ -94,6 +98,9 @@ function ports(store: EventStore, w: World, recipe: Recipe = team): PrPorts {
         ? Effect.succeed(mainAnswer(args)!)
         : Effect.sync(() => {
             w.gitCalls.push([...args])
+            if (args[0] === 'merge-tree') return { stderr: '', ...(w.mergeTree ?? { code: 0, stdout: '' }) }
+            if (args[0] === 'rev-parse' && args[3]?.includes('probe-main'))
+              return { code: 0, stdout: `${w.probeMain ?? MAIN}\n`, stderr: '' }
             if (args[0] === 'rev-parse') return { code: 0, stdout: `${FROZEN}\n`, stderr: '' }
             if (args[0] === 'cat-file') return { code: 0, stdout: '', stderr: '' }
             if (args[0] === 'merge-base' && args[2]?.startsWith('m')) return { code: 0, stdout: '', stderr: '' }
@@ -587,5 +594,100 @@ describe('a pr-fix landing on the PR branch (#1341)', () => {
     await landedOnPrBranch(store, '3')
     await sweep(ports(store, w))
     expect(await types(store)).toHaveLength(before)
+  })
+})
+
+describe('an open PR that conflicts with main (#1768)', () => {
+  const MAIN2 = 'b'.repeat(40)
+  const conflict = { code: 1, stdout: `${'t'.repeat(40)}\0a.ts\0\0CONFLICT\0` }
+  /** In review on GitHub: opened, which the checks that follow the push would otherwise have to reach. */
+  const onGitHub = async () => {
+    const made = await inReview()
+    const events = await made.store.read(prStream('lingtai', 1))
+    await made.store.append(prStream('lingtai', 1), events.length, [
+      {
+        type: 'PrOpened',
+        actor: 'conductor',
+        data: { host: 'github', number: 7, url: 'https://github.com/o/r/pull/7' },
+      },
+    ])
+    return made
+  }
+  const conflicted = async (store: EventStore) =>
+    (await store.read(prStream('lingtai', 1))).filter((e) => e.type === 'PrMainConflicted')
+
+  it('an In review PR gets one PrMainConflicted per main commit, and the next walk starts at the sync', async () => {
+    const { store, w } = await onGitHub()
+    w.mergeTree = conflict
+    const p = ports(store, w)
+    await sweep(p)
+    await sweep(p)
+    const found = await conflicted(store)
+    expect(found).toHaveLength(1)
+    expect(found[0]!.data).toEqual({ mainCommit: MAIN, head: FROZEN, paths: ['a.ts'] })
+    expect((await pr(store)).syncOwed).toBe(MAIN)
+    expect((await pr(store)).status).toBe('in-review')
+
+    // The walk the event serves starts In progress again: nothing is owed after it.
+    await Effect.runPromise(servePr(p, 'lingtai', 1, []))
+    const events = await store.read(prStream('lingtai', 1))
+    expect(events.filter((e) => e.type === 'PrInProgress').at(-1)!.data).toMatchObject({ because: 'main-conflict' })
+    expect(reducePr(events).syncOwed).toBeNull()
+  })
+
+  it('a PR on a remote that is not GitHub is never followed to a conflict with main', async () => {
+    const { store, w } = await inReview(elsewhere)
+    w.mergeTree = conflict
+    await sweep(ports(store, w, elsewhere))
+    expect(await conflicted(store)).toHaveLength(0)
+    expect(w.gitCalls.some((c) => c[0] === 'merge-tree')).toBe(false)
+  })
+
+  it('behind main with no conflict records nothing', async () => {
+    const { store, w } = await onGitHub()
+    w.mergeTree = { code: 0, stdout: '' }
+    await sweep(ports(store, w))
+    expect(await conflicted(store)).toHaveLength(0)
+  })
+
+  it('a merge-tree that fails records nothing and the sweep goes on to close merged tickets', async () => {
+    const { store, w } = await onGitHub()
+    w.mergeTree = { code: 128, stdout: '' }
+    await sweep(ports(store, w))
+    expect(await conflicted(store)).toHaveLength(0)
+    expect((await pr(store)).status).toBe('in-review')
+  })
+
+  it('a sync-conflict wait on the same main commit is not triggered again; on a newer one it is', async () => {
+    const { store, w } = await onGitHub()
+    const before = await store.read(prStream('lingtai', 1))
+    await store.append(prStream('lingtai', 1), before.length, [
+      {
+        type: 'PrWaiting',
+        actor: 'conductor',
+        data: {
+          step: 'sync',
+          reason: 'sync-conflict',
+          detail: 'rounds spent',
+          headSha: FROZEN,
+          conflict: {
+            merging: 'main',
+            commit: MAIN,
+            paths: ['a.ts'],
+            ours: [],
+            theirs: [],
+            roundsUsed: 2,
+            last: null,
+          },
+        },
+      },
+    ])
+    w.mergeTree = conflict
+    const p = ports(store, w)
+    await sweep(p)
+    expect(await conflicted(store)).toHaveLength(0)
+    w.probeMain = MAIN2
+    await sweep(p)
+    expect(await conflicted(store)).toHaveLength(1)
   })
 })
