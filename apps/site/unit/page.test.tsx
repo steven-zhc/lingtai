@@ -121,7 +121,8 @@ describe("the home page's argument", () => {
         s !== 'tickets' &&
         s !== 'agents' &&
         s !== 'checks-and-spend' &&
-        s !== 'acceptance',
+        s !== 'acceptance' &&
+        s !== 'seeds',
     )
     expect(hrefs).toEqual(inMenu.map((s) => `/docs/${s}/`).sort((a, b) => hrefs.indexOf(a) - hrefs.indexOf(b)))
     expect(new Set(hrefs)).toEqual(new Set(inMenu.map((s) => `/docs/${s}/`)))
@@ -162,6 +163,7 @@ describe("the home page's argument", () => {
       'agents',
       'checks-and-spend',
       'acceptance',
+      'seeds',
       'upgrading-to-0.16',
       'from-symphony',
       'plugins',

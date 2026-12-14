@@ -18,7 +18,7 @@ steps and about five minutes.
 
   Two is better: one implements, the other reviews. Installing each, signing
   in, and the token a sandboxed run needs are in
-  [Setting up agents](agents.md), chapter 11.
+  [Setting up agents](agents.md), chapter 12.
 
 <!-- site: callout -->
 **Lingtai is free.** It charges nothing: no account, no

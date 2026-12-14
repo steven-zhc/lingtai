@@ -1,6 +1,6 @@
 ---
 source: doc/acceptance.md
-blob: 814ac47646be3976405910c05742f91121ce9222
+blob: 3c13ecefbb6a3db4cec5ebfce3016bbd59afeecc
 ---
 
 # 验收
@@ -56,8 +56,8 @@ blob: 814ac47646be3976405910c05742f91121ce9222
 
 每一次模型调用在被回答的那一刻就记为花费,`for: Acceptance`。用例智能体又是一次调用。手动运行会打印它的调用和花费,不追加任何事件,所以不出现在任何看板上。
 
-`verify:` 在沙箱之外运行,所以带 `sandbox.required: true` 又指定了它的配方会被拒绝。限制见[检查与花费](checks-and-spend.md)。
+`verify:` 在[沙箱](safety.md)之外运行,所以带 `sandbox.required: true` 又指定了它的配方会被拒绝。限制见[检查与花费](checks-and-spend.md)。
 
 ## 下一章
 
-[安全](safety.md)
+[种子](seeds.md)

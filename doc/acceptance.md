@@ -51,8 +51,8 @@ An environment that will not start, or a missing Chromium, is not red. It goes t
 
 Every model call is recorded as spend, `for: Acceptance`, the moment it is answered. The cases agent is one more call. A run by hand prints its calls and their spend, and appends no event, so it appears on no board.
 
-`verify:` runs outside the sandbox, so a recipe with `sandbox.required: true` that names it is refused. The limits are in [Checks and spend](checks-and-spend.md).
+`verify:` runs outside [the sandbox](safety.md), so a recipe with `sandbox.required: true` that names it is refused. The limits are in [Checks and spend](checks-and-spend.md).
 
 ## Next
 
-[Safety](safety.md)
+[Seeds](seeds.md)
