@@ -572,7 +572,7 @@ describe('plain mode and the structured provenance (#1778)', () => {
     {
       name: 'recipe: alpha',
       status: 'ok',
-      detail: 'abc for main',
+      detail: 'abc for main\n         runtime.agent            claude-code ← the recipe\n         an attempt: up to 5m',
       facts: [
         ['runtime.agent', 'claude-code ← the recipe'],
         ['an attempt', 'up to 5m'],
@@ -611,14 +611,16 @@ describe('plain mode and the structured provenance (#1778)', () => {
     lines(false)
   })
 
-  it('--json carries the provenance as [key, value] pairs and the detail has none of it', () => {
+  it('--json carries the provenance as [key, value] pairs and leaves the detail as it was', () => {
     const check = doctorJson(full).checks as { name: string; detail: string; facts?: string[][] }[]
     const row = check.find((c) => c.name === 'recipe: alpha')!
     expect(row.facts).toEqual([
       ['runtime.agent', 'claude-code ← the recipe'],
       ['an attempt', 'up to 5m'],
     ])
-    expect(row.detail).toBe('abc for main')
+    expect(row.detail).toBe(
+      'abc for main\n         runtime.agent            claude-code ← the recipe\n         an attempt: up to 5m',
+    )
     expect(check.find((c) => c.name === 'daemon: liveness')).not.toHaveProperty('facts')
   })
 })

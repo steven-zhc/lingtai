@@ -372,7 +372,7 @@ describe('per-project rows through declaredEnvironment', () => {
 })
 
 describe('recipe: <project> provenance (#1778)', () => {
-  it('is a list of pairs on the row, and the detail carries only the sentences', () => {
+  it('is a list of pairs on the row, and the detail still carries every value, its origin and the attempt ceiling', () => {
     const f = {
       ...(filterOk('claude-code') as object),
       provenance: { 'runtime.agent': '← the recipe' },
@@ -381,7 +381,8 @@ describe('recipe: <project> provenance (#1778)', () => {
     const row = recipeRow(f, 'claude-code')
     expect(row.facts?.[0]).toEqual(['runtime.agent', '← the recipe'])
     expect(row.facts?.at(-1)?.[0]).toBe('an attempt')
-    expect(row.detail).not.toContain('←')
-    expect(row.detail.endsWith('\n')).toBe(false)
+    expect(row.detail).toContain('         runtime.agent            ← the recipe\n')
+    expect(row.detail).toMatch(/\n {9}an attempt: .+$/)
+    expect(row.detail).toBe(row.detail.trimEnd())
   })
 })

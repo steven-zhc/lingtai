@@ -2603,6 +2603,11 @@ export function provenancePairs(provenance: Readonly<Record<string, string>>): [
   return Object.entries(provenance)
 }
 
+/** The same pairs as the indented text `detail` has always carried, which `--json` keeps byte for byte. */
+export function provenanceText(pairs: readonly (readonly [string, string])[]): string {
+  return pairs.map(([key, from]) => `         ${key.padEnd(24)} ${from}\n`).join('')
+}
+
 /**
  * One resolve per registered project, shared by every row below that grades
  * one — `recipe:`'s own row, and since `#389` the `unconverged` rows, which
@@ -2913,7 +2918,8 @@ export function recipeRow(f: ProjectFilter, dispatched: string, signedIn: readon
       title: `${f.project} names an agent this conductor will not dispatch`,
       detail:
         `${wrongAgent.sentence} — every run of this project is refused before its claim, and nothing will be taken.\n` +
-        agentRemedy(wrongAgent, f.project, dispatched),
+        `${agentRemedy(wrongAgent, f.project, dispatched)}\n` +
+        provenanceText(provenancePairs(f.provenance)),
       facts: provenancePairs(f.provenance),
     }
   }
@@ -2924,7 +2930,9 @@ export function recipeRow(f: ProjectFilter, dispatched: string, signedIn: readon
         status: 'ok' as const,
         detail:
           `${f.configHash.slice(0, 12)} for ${f.ref} · picks up ${f.kinds.join(' > ')} · ` +
-          `excludes ${f.exclude.length > 0 ? f.exclude.join(', ') : 'nothing'}`,
+          `excludes ${f.exclude.length > 0 ? f.exclude.join(', ') : 'nothing'}\n` +
+          provenanceText(provenancePairs(f.provenance)) +
+          `         an attempt: ${attemptCeiling(f.limits)}`,
         // The resolved recipe and where each value came from (#180): the
         // recipe file, the machine file, detection or a default. Four
         // places cannot be read by opening one file, so they are said here.
@@ -4730,7 +4738,13 @@ function markOf(status: CheckStatus): string | undefined {
 }
 
 function checkThing(r: CheckResult): Thing {
-  const [found = '', ...more] = r.detail.split('\n').filter((l) => l !== '')
+  // `detail` still carries the provenance as indented text for `--json`; here those lines are drawn as facts instead.
+  const drawnAsFacts = new Set(
+    r.facts === undefined
+      ? []
+      : [...provenanceText(r.facts).split('\n'), `         an attempt: ${r.facts.at(-1)?.[1]}`],
+  )
+  const [found = '', ...more] = r.detail.split('\n').filter((l) => l !== '' && !drawnAsFacts.has(l))
   const fix = r.fix?.split('\n') ?? []
   const facts: [string, string][] = [
     ['found', found],
