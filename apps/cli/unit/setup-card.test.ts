@@ -2,7 +2,7 @@
 import { resolveSource } from '@lingtai/recipe'
 import { attemptsAtOnce, type CeilingRead } from '@lingtai/recipe/settings'
 import type { SetupRow } from '@lingtai/setup'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { labelNames } from '../src/add-labels.ts'
 import type { DoctorReport } from '../src/doctor.ts'
@@ -392,5 +392,42 @@ describe('the next row where no discussion runtime is usable (#1616)', () => {
     expect(next([...FACTS.rows!, answered], 'lingtai ticket new --project p')[0]).toMatch(
       /next +lingtai ticket new --project p$/,
     )
+  })
+})
+
+describe('the card in plain mode and in colour', () => {
+  const rows = [
+    item('where', 'code', '/repo  local', 'project'),
+    item('writer', 'writes', 'codex', 'attempt'),
+    { ...item('tickets', 'tickets', 'GitHub', 'tickets'), notes: ['first note', 'second note'] },
+  ]
+  const facts: SetupCardFacts = {
+    ...FACTS,
+    runtimes: [
+      { id: 'claude-code', signedIn: true, state: 'signed-in', detail: '' },
+      { id: 'codex', signedIn: false, state: 'did-not-start', detail: '' },
+      { id: 'antigravity', signedIn: false, state: 'signed-out', detail: '' },
+    ],
+    rows,
+  }
+
+  it('prints the same lines with no escape codes, and words rather than ? for a runtime that did not start', () => {
+    vi.stubEnv('FORCE_COLOR', '1')
+    vi.stubEnv('NO_COLOR', '')
+    const coloured = renderSetupCard(facts)
+    vi.unstubAllEnvs()
+    vi.stubEnv('NO_COLOR', '1')
+    vi.stubEnv('FORCE_COLOR', '')
+    const plain = renderSetupCard(facts)
+    vi.unstubAllEnvs()
+    expect(coloured).toContain('\x1b')
+    expect(plain).not.toContain('\x1b')
+    expect(plain).toBe(stripColour(coloured))
+    const lines = plain.split('\n')
+    expect(lines.find((l) => l.includes('agents'))).toMatch(/claude-code ✓ {2}codex did not start {2}antigravity ✗$/)
+    expect(plain).not.toContain('?')
+    const first = lines.find((l) => l.includes('first note'))!
+    const row = lines.find((l) => l.includes('GitHub'))!
+    expect(first.indexOf('first note')).toBe(row.indexOf('GitHub'))
   })
 })
