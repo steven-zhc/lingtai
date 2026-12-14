@@ -29,6 +29,32 @@ export interface AskCommandOptions {
   by?: string
 }
 
+/** `lingtai add`'s refusal for a project that is not added; `ask` and both `answer` paths say it from here. */
+export function noProject(project: string): Answered {
+  return refusal(1, 'no-project', `no project named "${project}"`, { next: 'lingtai add <owner>/<repo>' })
+}
+
+/**
+ * What `answer` hands the renderer, in the person's words (0121 §5): the ticket is `#n` and not its stream id, and a
+ * command the conductor's sentence ends on is the closing `next:` rather than prose. The `--json` document keeps
+ * `ticketId` as the stream id. Pure, and applied to `answer` alone — the conductor's sentences are also the board's.
+ */
+export function forPerson(answered: Answered, context: { project: string; issue: number }): Answered {
+  const { verdict } = answered
+  if (verdict.ticketId === undefined) return answered
+  const subject = `#${context.issue}`
+  let detail = verdict.detail.replaceAll(verdict.ticketId, subject)
+  let next = verdict.next
+  if (verdict.reason === 'not-a-question') {
+    const cut = detail.indexOf(' — use ')
+    if (cut !== -1) {
+      detail = detail.slice(0, cut)
+      next = `lingtai start-new-attempt ${context.project} --issue ${context.issue} --into-body "<text>"`
+    }
+  }
+  return { ...answered, verdict: { ...verdict, subject, detail, ...(next === undefined ? {} : { next }) } }
+}
+
 function decide(
   verb: 'ask' | 'answer',
   options: AskCommandOptions,
@@ -39,18 +65,18 @@ function decide(
     // note: a question nobody wrote holds a ticket for nothing, and an answer
     // nobody wrote is a block overruled in silence.
     if (!options.text.trim()) {
-      return refusal(
-        2,
-        'blank',
-        verb === 'ask'
-          ? `lingtai ask <project> --issue <n> "<question>" — the question is the whole of the hold`
-          : `lingtai answer <project> --issue <n> "<choice>" — the answer is what every attempt is told`,
-      )
+      return verb === 'ask'
+        ? refusal(2, 'blank', `lingtai ask <project> --issue <n> "<question>" — the question is the whole of the hold`)
+        : refusal(2, 'blank', 'the answer is what every attempt is told', {
+            next: `lingtai answer ${options.project} --issue ${options.issue} "<choice>"`,
+          })
     }
 
     const project = yield* readProjectEffect(options.project)
     if (!project) {
-      return refusal(1, 'no-project', `no project named "${options.project}" — run lingtai add <owner>/<repo> first`)
+      return verb === 'answer'
+        ? noProject(options.project)
+        : refusal(1, 'no-project', `no project named "${options.project}" — run lingtai add <owner>/<repo> first`)
     }
 
     const append = Effect.gen(function* () {
@@ -72,7 +98,9 @@ export function askVerdict(options: AskCommandOptions, progress: (line: string) 
 }
 
 export function answerVerdict(options: AskCommandOptions, progress: (line: string) => void) {
-  return decide('answer', options, progress)
+  return Effect.map(decide('answer', options, progress), (answered) =>
+    forPerson(answered, { project: options.project, issue: options.issue }),
+  )
 }
 
 export function askCommand(options: AskCommandOptions, log = console.log): Effect.Effect<number, unknown> {
