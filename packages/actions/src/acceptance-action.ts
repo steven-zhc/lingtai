@@ -94,6 +94,11 @@ export interface AcceptancePortDeps {
   /** The text of the recipe's `verify.example`, from the worktree; null where there is none. */
   example: () => Effect.Effect<string | null>
   /**
+   * Lingtai's generic example (#1770), read only where `example` is `null`. A failure is an error and never a quiet
+   * fall back: the install is broken, and the cases agent is not paid for until it is not.
+   */
+  template: () => Effect.Effect<string, Error>
+  /**
    * Whether the ticket is `brief` (0132 §8), and so may be answered *no cases* (#1676). A getter: admit sets it
    * after the deps are built. Unknown (`null`) is `spec`.
    */
@@ -122,6 +127,7 @@ export interface AcceptanceActionDeps {
   read(path: string): Promise<string | null>
   cases: () => Promise<string | null>
   example(): Promise<string | null>
+  template(): Promise<string>
   readonly brief: boolean | null
   seeds: string
   seedFiles: SeedFilesPort
@@ -139,6 +145,8 @@ export const acceptancePortDepsFrom = (deps: AcceptanceActionDeps): AcceptancePo
   read: (path) => liftPromise(() => deps.read(path)),
   cases: () => liftPromise(() => deps.cases()),
   example: () => liftPromise(() => deps.example()),
+  template: () =>
+    Effect.tryPromise({ try: () => deps.template(), catch: (e) => (e instanceof Error ? e : new Error(String(e))) }),
   get brief() {
     return deps.brief
   },
@@ -189,7 +197,7 @@ const folderOf = (path: string): string => path.replace(/\/[^/]*$/, '')
 
 function acceptanceText(
   issue: ReviewIssue,
-  example: string | null,
+  example: { readonly text: string; readonly own: boolean },
   seeds: readonly ListedSeed[],
   path: string,
   brief: boolean,
@@ -217,9 +225,9 @@ ${
 ## The format
 
 ${
-  example === null
-    ? '_The recipe names no example file, or the file is not there. Use `## ` for a use case, and under it `given:`, `do:`, `check:` and `look:` lines, one step each._'
-    : `This is the example the project keeps. Follow its format exactly:\n\n\`\`\`\n${example}\n\`\`\``
+  example.own
+    ? `This is the example the project keeps. Follow its format exactly:\n\n\`\`\`\n${example.text}\n\`\`\``
+    : `The project keeps no example at its \`verify.example\`, so this is Lingtai's generic one. Follow its format exactly, and take the routes from the ticket and the design note, not from here:\n\n\`\`\`\n${example.text}\n\`\`\``
 }
 
 ## What to write
@@ -569,7 +577,23 @@ export function makeAcceptanceAction(
         }
         const seeds = read.seeds
         const names = seeds.map((s) => s.name)
-        const example = yield* deps.example()
+        const own = yield* deps.example()
+        let example: { readonly text: string; readonly own: boolean }
+        if (own !== null) example = { text: own, own: true }
+        else {
+          const template = yield* deps.template().pipe(
+            Effect.map((text) => ({ ok: true as const, text })),
+            Effect.catch((e) => Effect.succeed({ ok: false as const, said: e.message })),
+          )
+          if (!template.ok) {
+            return {
+              verdict: 'did-not-finish',
+              evidence: `the example template could not be read (${template.said}), so no agent ran`,
+              findings: [],
+            }
+          }
+          example = { text: template.text, own: false }
+        }
         const brief = deps.brief === true
         const design = context.design?.document ?? null
         const text = (i: ReviewIssue) => acceptanceText(i, example, seeds, path, brief, design)

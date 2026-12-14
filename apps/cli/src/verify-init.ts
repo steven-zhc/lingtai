@@ -23,7 +23,7 @@ import { runnableEnv } from '@lingtai/agent-env'
 import { currentRecipeEffect, signedInHere } from '@lingtai/conductor/projects'
 import { repoRoot, stateDir } from '@lingtai/env'
 import { HOST_FOR_SAVING, changeRecipe, readProjectEffect, recipePath } from '@lingtai/project'
-import { VerifyBlock, type VerifyEnvironment, editedText } from '@lingtai/recipe'
+import { EXAMPLE_TEMPLATE, VerifyBlock, type VerifyEnvironment, editedText } from '@lingtai/recipe'
 import { parseDuration } from '@lingtai/recipe/duration'
 import { ceilingOf, verifyOf } from '@lingtai/recipe/settings'
 import type { JsonSchema } from '@lingtai/verify'
@@ -68,6 +68,8 @@ export interface InitFacts {
   recipePath: string
   /** `verify.seeds`, relative to `root`. */
   seeds: string
+  /** `verify.example`, relative to `root`: where the generic example is written when nothing is there (#1770). */
+  example: string
   seedModel: string
   /** What each agent turn may take: the recipe's `runtime.limits.run`. */
   limits: { wallMs: number; usd?: number }
@@ -106,6 +108,8 @@ export interface InitParts {
   /** The repository as the brief shows it: the file list and the text of what tells how it runs. */
   readonly survey: (root: string) => Effect.Effect<string, unknown>
   readonly skillText: Effect.Effect<string, unknown>
+  /** Lingtai's generic example of cases (#1770). A failure is an error naming the path, never a fall back. */
+  readonly exampleText: Effect.Effect<string, unknown>
   /** One agent turn that reads `root` and nothing else. */
   readonly agent: (ask: AgentAsk) => Effect.Effect<AgentAnswer, unknown>
   readonly startEnvironment: typeof startEnvironment
@@ -438,6 +442,11 @@ export function verifyInit(
 
       // --- the example seed, tried before anything is written ----------------------------------------------
       const skill = yield* parts.skillText
+      const template = yield* parts.exampleText.pipe(Effect.result)
+      if (template._tag === 'Failure') {
+        world.err(`${messageOf(template.failure)}; nothing was written`)
+        return spent(2)
+      }
       const seedsAt = facts.seeds
       const drafted = yield* ask({
         runId: `init-${stamp}-seed`,
@@ -544,8 +553,15 @@ export function verifyInit(
         for (const f of seedFiles) yield* put(join(facts.root, seedsAt, seedName, f.path), f.text)
       }
       yield* put(join(facts.root, SKILL_AT), skill)
+      const exampleAt = join(facts.root, facts.example)
+      yield* put(exampleAt, template.success)
       for (const path of written) world.log(`wrote ${path}`)
       for (const path of left) world.log(`left alone, it exists: ${path}`)
+      if (written.includes(exampleAt)) {
+        world.log(
+          `${facts.example} is the example the acceptance agent follows when it writes cases: editing it changes how cases are written, and it may be left as it is`,
+        )
+      }
       world.log('these are in the working tree, uncommitted — commit them yourself')
       return spent(0)
     }),
@@ -660,12 +676,20 @@ export const realInitParts: InitParts = {
         root: execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
         recipePath: recipePath(chosen.project, stateDir()),
         seeds: verify.seeds,
+        example: verify.example,
         seedModel: verify.seedModel,
         limits: { wallMs: parseDuration(run.wall), ...(run.usd === undefined ? {} : { usd: run.usd }) },
       } satisfies InitFacts
     }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`))),
   survey: surveyOf,
   skillText: io(() => readFile(resolve(repoRoot(), WRITE_SEED_SKILL), 'utf8')),
+  exampleText: Effect.suspend(() => {
+    const path = resolve(repoRoot(), EXAMPLE_TEMPLATE)
+    return Effect.tryPromise({
+      try: () => readFile(path, 'utf8'),
+      catch: (e) => new Error(`cannot read the example template at ${path}: ${messageOf(e)}`),
+    })
+  }),
   agent: readerTurn,
   startEnvironment,
   trySeed: (seed, draft, facts, envName, tally, abort) =>

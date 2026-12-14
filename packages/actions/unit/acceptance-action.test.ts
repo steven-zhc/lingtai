@@ -93,6 +93,8 @@ function build(
   keep?: () => KeptAnswer,
   brief: boolean | null = null,
   seedFiles: SeedFilesPort = noSeeds,
+  example: string | null = '## an example\ndo: open /\n',
+  template: () => Effect.Effect<string, Error> = () => Effect.succeed('THE TEMPLATE'),
 ) {
   let asked = 0
   const kept: { path: string; document: string }[] = []
@@ -110,10 +112,47 @@ function build(
     checkModel: 'haiku',
     workdir: () => Effect.succeed('/tmp/cases-dir'),
     cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
-    example: () => Effect.succeed('## an example\ndo: open /\n'),
+    example: () => Effect.succeed(example),
+    template,
   })
   return { action, kept }
 }
+
+describe('the generic example template (#1770)', () => {
+  const noFallback = 'The recipe names no example file'
+
+  it('is shown in place of the one sentence where the project keeps no example', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action } = build(runtime, [{ _tag: 'nobody' }], undefined, null, noSeeds, null, () =>
+      Effect.succeed('A MARKER OF THE TEMPLATE'),
+    )
+    await Effect.runPromise(action.run(context))
+    expect(runtime.seen[0]!.prompt).toContain('A MARKER OF THE TEMPLATE')
+    expect(runtime.seen[0]!.prompt).not.toContain(noFallback)
+  })
+
+  it('does not run an agent where the template cannot be read, and names why', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const { action } = build(runtime, [{ _tag: 'nobody' }], undefined, null, noSeeds, null, () =>
+      Effect.fail(new Error('the example template at /lingtai/x.md could not be read: EACCES')),
+    )
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.evidence).toContain('/lingtai/x.md')
+    expect(runtime.seen).toHaveLength(0)
+  })
+
+  it('never reads the template where the project keeps its own example', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    let read = 0
+    const { action } = build(runtime, [{ _tag: 'nobody' }], undefined, null, noSeeds, '## the project own\n', () =>
+      Effect.sync(() => (read++, 'THE TEMPLATE')),
+    )
+    await Effect.runPromise(action.run(context))
+    expect(read).toBe(0)
+    expect(runtime.seen[0]!.prompt).toContain('## the project own')
+  })
+})
 
 describe('beside the implementer (#1752)', () => {
   it('is told the design note under the folder it lives in, and that there is none when there is none', async () => {
@@ -491,6 +530,7 @@ describe('the cases check (#1713)', () => {
       workdir: () => Effect.succeed('/tmp/cases-dir'),
       cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
       example: () => Effect.succeed('## an example\ndo: open /\n'),
+      template: () => Effect.succeed('THE TEMPLATE'),
     })
     await Effect.runPromise(action.run(context))
     expect(runtime.seen[0]!.sandbox).toBeDefined()
@@ -645,6 +685,7 @@ describe('the review after a red verify (#1714)', () => {
       workdir: () => Effect.succeed('/tmp/cases-dir'),
       cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
       example: () => Effect.succeed(''),
+      template: () => Effect.succeed('THE TEMPLATE'),
     })
     return { action, kept }
   }
