@@ -8,7 +8,7 @@ import { STEPS } from '@lingtai/domain'
 
 import manifest from '../../../doc/events.json' with { type: 'json' }
 import type { EventsDoc } from '../../../packages/domain/scripts/events.ts'
-import { keyValues, section, table } from './output.ts'
+import { heading, keyValues, section, table } from './output.ts'
 
 export type EventEntry = EventsDoc['events'][number]
 
@@ -23,7 +23,7 @@ export function eventsBySection(doc: EventsDoc): [string, EventEntry[]][] {
 }
 
 export function renderEvents(doc: EventsDoc, options: { columns?: number | undefined } = {}): string[] {
-  return eventsBySection(doc).flatMap(([at, list], i) => [
+  const body = eventsBySection(doc).flatMap(([at, list], i) => [
     ...(i > 0 ? [''] : []),
     section(at, [
       ...table(
@@ -33,6 +33,7 @@ export function renderEvents(doc: EventsDoc, options: { columns?: number | undef
       ),
     ]),
   ])
+  return [heading('events'), '', ...body]
 }
 
 export function renderEvent(event: EventEntry): string[] {
