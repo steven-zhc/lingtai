@@ -596,7 +596,7 @@ export function LandedRow({
           says why it stops where it does. */}
       {card.progress ? (
         <span className="lseq">
-          <Segs steps={card.progress.steps} at={null} labels={false} />
+          <Segs steps={card.progress.steps} at={null} labels={false} routed={card.progress.routed ?? null} />
         </span>
       ) : null}
       {showProject ? <span className="proj">{card.project}</span> : null}

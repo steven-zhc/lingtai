@@ -241,16 +241,17 @@ export function AttemptTab({
       {run.review === null ? null : <ReviewSummary review={run.review} />}
 
       <h3 className="asechead sec-h">Steps</h3>
-      {/* All ten, always — including the ones nothing was configured at. A step
+      {/* All nine, always — including the ones nothing was configured at. A step
           that is merely omitted looks exactly like a step that was configured
           and silently did not run, and only one of those is our bug (ADR 0016
-          §4, and 0061 §5 for the ten). Labelled, with nothing lit: where a run
+          §4). The router is not a segment: its decision is drawn under the step
+          the attempt left (0103 §1). Labelled, with nothing lit: where a run
           in flight is *now* is rank 2's to say, and this is the record. */}
       {followed ? null : run.progress === null ? (
         <p className="empty">Nothing is recorded for this attempt, so no step has been reached.</p>
       ) : (
         <div className="seq aseq">
-          <Segs steps={run.progress.steps} at={null} labels />
+          <Segs steps={run.progress.steps} at={null} labels routed={run.progress.routed ?? null} />
         </div>
       )}
       <StepRows

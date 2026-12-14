@@ -1,7 +1,10 @@
 import type { StepPlan } from '@lingtai/conductor/filter'
 import {
+  fromOf,
   judgeWhenOfTag,
   nowOf,
+  routeMove,
+  stepOf,
   STEPS,
   type AttemptState,
   type JudgeReply,
@@ -10,6 +13,13 @@ import {
 } from '@lingtai/domain'
 
 export { AGENT, stepOf, type Phase } from '@lingtai/domain'
+
+/**
+ * The steps the board's rail draws: the line without the router (0103 §1). `proposed` stays in `Step`,
+ * `STEPS` and `AttemptProgress.steps` — the step list, the recipe's actions and `refusedAt` read it —
+ * and is left out only where segments are drawn.
+ */
+export const RAIL_STEPS: readonly Step[] = STEPS.filter((s) => s !== 'proposed')
 /**
  * Where a run has got to *now*, drawn from its `AttemptState` (`progressOf`).
  *
@@ -170,6 +180,15 @@ export interface StepProgress {
   actions: readonly ActionProgress[]
 }
 
+/** One routing line under a segment: `↩ implement`, `→ go on`, `● waiting on you`, `↺ new attempt`. */
+export interface RoutedLine {
+  /** The rail step it is drawn under: the one the attempt left. */
+  under: Step
+  form: 'back' | 'on' | 'person' | 'new-attempt'
+  to?: Step
+  title: string
+}
+
 export interface AttemptProgress {
   /**
    * When the run's first event landed, ISO — the prepare gates, which run
@@ -179,8 +198,15 @@ export interface AttemptProgress {
   since: string
   /** Null between phases: the agent has finished and no gate has started yet. */
   now: Phase | null
-  /** All ten, in pass order. */
+  /** All ten, in pass order. The rail draws `RAIL_STEPS` of them. */
   steps: readonly StepProgress[]
+  /**
+   * The attempt's latest routing decision, drawn under the step it left (0103 §1). Null where there is
+   * no route, or none to say (a router asking itself again; a wait a later step has moved past).
+   */
+  routed?: RoutedLine | null
+  /** The rail's marked step: `now`'s own step, except at `proposed`, where it is the step the attempt came from. */
+  marked?: Step | null
   /**
    * Whether any plan is known: the log's `StepsResolved`, or a recipe read. A
    * plan that is known and empty at every step is not the same as none.
@@ -404,6 +430,7 @@ export function progressOf(
    * because nothing should have run in them. See `RailCandidate.ending`.
    */
   ending: 'landed' | 'satisfied' | null = null,
+  options: { superseded?: boolean } = {},
 ): AttemptProgress | null {
   if (state.openedAt === null) return null
 
@@ -485,11 +512,116 @@ export function progressOf(
     return { step, planned, state: stepState, actions }
   })
 
+  const now = nowOf(state)
+  const { routed, marked } = routedOf(
+    state,
+    steps,
+    now === null ? null : stepOf(now.label),
+    options.superseded === true,
+  )
   return {
     since: state.openedAt.toISOString(),
-    now: nowOf(state),
+    now,
     steps,
+    routed,
+    marked,
     planKnown: state.resolved != null || plan.size > 0,
+  }
+}
+
+/** The nearest step before `proposed` that was reached (neither `skipped` nor `pending`): normally `review`. */
+function reachedBeforeRouter(steps: readonly StepProgress[]): Step | null {
+  const before = RAIL_STEPS.slice(0, STEPS.indexOf('proposed')).reverse()
+  for (const step of before) {
+    const st = steps.find((p) => p.step === step)?.state
+    if (st !== undefined && st !== 'skipped' && st !== 'pending') return step
+  }
+  return null
+}
+
+/**
+ * The routing line and the marked segment (0103 §1; #1810). The state keeps only the last route, so one line.
+ *
+ * `person` is drawn only while nothing has started since (`state.step === null`) and never on a superseded
+ * attempt: the route is never cleared, and a question answered leaves `WaitOnPerson` standing while
+ * `implement` runs again.
+ */
+function routedOf(
+  state: AttemptState,
+  steps: readonly StepProgress[],
+  at: Step | null,
+  superseded: boolean,
+): { routed: RoutedLine | null; marked: Step | null } {
+  const route = state.route
+  const under = (): Step | null => {
+    if (route === null) return null
+    const from = fromOf(route.offer.proposal)
+    return from === 'proposed' ? reachedBeforeRouter(steps) : from
+  }
+  let line: RoutedLine | null = null
+  if (route !== null) {
+    const from = under()
+    let move: ReturnType<typeof routeMove> | null = null
+    try {
+      move = routeMove(route.offer, route.reply, route.decision)
+    } catch {
+      move = null
+    }
+    if (from !== null && move !== null) line = lineOf(from, move, state.step === null && !superseded)
+  }
+
+  // A sign-off declared at `proposed:` is newer than any stored route: the route is written before the pass
+  // walks on to `proposed`. It is drawn under the step the attempt came from.
+  const proposed = steps.find((p) => p.step === 'proposed')
+  const heldAtRouter = proposed?.state === 'asked' && state.step === null
+  const came = reachedBeforeRouter(steps)
+  if (heldAtRouter && came !== null && !superseded) {
+    return { routed: personLine(came), marked: came }
+  }
+
+  let marked: Step | null = at
+  if (at === 'proposed') {
+    // A judge being asked: the route in the state may belong to an earlier visit.
+    const refusedAt = state.refusal === null ? null : stepOf(state.refusal.key)
+    const routeVersion = route?.offer.ended?.version ?? -1
+    if (state.refusal !== null && state.refusal.endedVersion > routeVersion && refusedAt !== null) {
+      marked = refusedAt === 'proposed' ? came : refusedAt
+    } else {
+      marked = route === null ? null : under()
+    }
+  }
+  return { routed: line, marked }
+}
+
+function personLine(under: Step): RoutedLine {
+  return { under, form: 'person', title: `waiting on you: the router asked a person after ${under}` }
+}
+
+/** What each move says. Exhaustive on `RouteMove['_tag']`: a new move fails `pnpm typecheck` rather than drawing nothing. */
+function lineOf(under: Step, move: ReturnType<typeof routeMove>, showPerson: boolean): RoutedLine | null {
+  switch (move._tag) {
+    case 'FixRefusal':
+      return { under, form: 'back', to: move.to, title: `${under} went back to ${move.to}` }
+    case 'MergeBaseBranch':
+      return {
+        under,
+        form: 'back',
+        to: 'build',
+        title: `${under}: the base was merged in and the walk resumed at build`,
+      }
+    case 'LandAgain':
+      return { under, form: 'back', to: 'merge', title: `${under}: landing again from merge` }
+    case 'RerunStep':
+      // The router asking itself again is not a place on the line.
+      return move.step === 'proposed'
+        ? null
+        : { under, form: 'back', to: move.step, title: `${under} went back to ${move.step}` }
+    case 'CheckDone':
+      return { under, form: 'on', title: `${under} went on` }
+    case 'Requeued':
+      return { under, form: 'new-attempt', title: `${under} ended this attempt: ${move.cause._tag}` }
+    case 'WaitOnPerson':
+      return showPerson ? personLine(under) : null
   }
 }
 
