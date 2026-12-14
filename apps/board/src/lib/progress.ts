@@ -587,7 +587,8 @@ function routedOf(
     if (state.refusal !== null && state.refusal.endedVersion > routeVersion && refusedAt !== null) {
       marked = refusedAt === 'proposed' ? came : refusedAt
     } else {
-      marked = route === null ? null : under()
+      // No route and no refusal to name it: the nearest step the attempt reached, so a live card still marks one.
+      marked = (route === null ? null : under()) ?? came
     }
   }
   return { routed: line, marked }

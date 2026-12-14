@@ -49,7 +49,7 @@ import { landedCount } from '../src/app/footer.tsx'
 import { Card, LandedRow } from '../src/app/page.tsx'
 import { Rail, segTitle } from '../src/app/rail.tsx'
 import { LANDED_OPEN, WAITING_RAILS, railCandidates, toCard } from '../src/lib/board.ts'
-import { progressOf, spentOf, type AttemptProgress, type StepProgress } from '../src/lib/progress.ts'
+import { progressOf, RAIL_STEPS, spentOf, type AttemptProgress, type StepProgress } from '../src/lib/progress.ts'
 import { planOf, type PlanView } from '../src/lib/queued.ts'
 import { emptyBill, grantedOf, type Bill } from '../src/lib/spend.ts'
 
@@ -466,20 +466,20 @@ const asBoard = (t: Partial<TaskCard>, events: Envelope[], plan = PLAN) => {
 
 // --- reading the markup ----------------------------------------------------
 
-/** The ten segments, as the step state each carries. */
+/** The nine segments, as the step state each carries. */
 const segments = (html: string): string[] => [...html.matchAll(/<li class="seg s-([a-z-]+)"/g)].map((m) => m[1] ?? '')
 
 /** Every cell's tone, in order, across the whole rail. */
 const cells = (html: string): string[] => [...html.matchAll(/<span class="scell (t-[a-z]+)"/g)].map((m) => m[1] ?? '')
 
-/** The cells belonging to one step, by its position in `STEPS`. */
+/** The cells belonging to one step, by its position in `RAIL_STEPS`. */
 function cellsAt(html: string, step: Step): string[] {
   const parts = html.split(/<li class="seg s-[a-z-]+"/).slice(1)
-  const one = parts[STEPS.indexOf(step)] ?? ''
+  const one = parts[RAIL_STEPS.indexOf(step)] ?? ''
   return [...one.matchAll(/<span class="scell (t-[a-z]+)"/g)].map((m) => m[1] ?? '')
 }
 
-/** The ten names under the bar, each with the weight it carries. */
+/** The nine names under the bar, each with the weight it carries. */
 const labels = (html: string): [string, string][] =>
   [...html.matchAll(/<span class="slab (l-[a-z]+)">([^<]*)<\/span>/g)].map((m) => [m[1] ?? '', m[2] ?? ''])
 
@@ -506,7 +506,7 @@ const objects = (html: string): number =>
 // --- what a running card says ---------------------------------------------
 
 describe('a running card', () => {
-  it('draws the bar, the ten names and one sentence', () => {
+  it('draws the bar, the nine names and one sentence', () => {
     const html = render({}, running())
 
     expect(segments(html)).toEqual([
@@ -521,12 +521,12 @@ describe('a running card', () => {
       'pending',
       'skipped',
       'skipped',
-      'running',
+      // `proposed` is the router: it is not a segment (0103 §1).
       // `merge` has a default action, not reached yet.
       'pending',
       'pending',
     ])
-    expect(labels(html).map(([, name]) => name)).toEqual([...STEPS])
+    expect(labels(html).map(([, name]) => name)).toEqual([...RAIL_STEPS])
     expect((html.match(/<p class="snow/g) ?? []).length).toBe(1)
   })
 
@@ -543,7 +543,9 @@ describe('a running card', () => {
   it("says the step's name in the label and names no action, since a running step carries none any more", () => {
     const html = render({}, running())
 
-    expect(labels(html)).toContainEqual(['l-at', 'proposed'])
+    // The router is not a name on the rail; the attempt's mark is on the step it came from.
+    expect(labels(html).map(([, name]) => name)).not.toContain('proposed')
+    expect(labels(html).filter(([tone]) => tone === 'l-at')).toEqual([['l-at', 'prepared']])
     // `elapsed()`'s own three shapes — `41s`, `2m34s`, `1h07m` — and nothing else.
     expect(sentence(html)).toMatch(/^\d+s$|^\d+m\d+s$|^\d+h\d+m$/)
     expect(sentence(html)).not.toContain('proposed')
@@ -568,12 +570,11 @@ describe('a running card', () => {
     expect(labels(render({}, running()))).toEqual([
       ['l-done', 'claim'],
       ['l-done', 'admit'],
-      ['l-done', 'prepared'],
+      ['l-at', 'prepared'],
       ['l-off', 'design'],
       ['l-done', 'implement'],
       ['l-off', 'build'],
       ['l-off', 'review'],
-      ['l-at', 'proposed'],
       ['l-done', 'merge'],
       ['l-done', 'end'],
     ])
@@ -637,9 +638,8 @@ describe('a running card', () => {
     const html = render({}, running())
 
     expect(html).not.toContain('1 passed')
-    // `proposed` is `build` and `review`, plus the running step's own
-    // unnamed placeholder cell — neither action is reached yet.
-    expect(cellsAt(html, 'proposed')).toEqual(['t-run'])
+    // `proposed` draws no segment at all (0103 §1).
+    expect(html).not.toContain('title="proposed:')
     expect(cellsAt(html, 'prepared')).toEqual(['t-pass'])
   })
 
@@ -654,14 +654,14 @@ describe('a running card', () => {
   })
 })
 
-// --- all ten, in every lane that reduces -------------------------------------
+// --- all nine, in every lane that reduces -------------------------------------
 
-describe('all ten steps, in every lane', () => {
+describe('all nine steps, in every lane', () => {
   /**
    * ADR 0016 §4. A step that is merely omitted is indistinguishable from one
    * that was configured and silently did not run, and only the second of those
    * is Lingtai's bug — so the bar cannot be *filled means done*, and cannot
-   * draw fewer than ten.
+   * draw fewer than nine.
    *
    * **Ten and not "the ones that are configured", which is the trap this file
    * exists to hold shut.** Four of the ten are `skipped` on every card whatever
@@ -672,23 +672,22 @@ describe('all ten steps, in every lane', () => {
    * 0016 §4's failure and exactly what 0061 §5 forbids. What gives way for the
    * width is the label, in `globals.css`.
    */
-  it('draws ten segments on a running card', () => {
-    expect(segments(render({}, running()))).toHaveLength(10)
+  it('draws nine segments on a running card', () => {
+    expect(segments(render({}, running()))).toHaveLength(9)
   })
 
-  it('draws ten segments on a blocked card', () => {
+  it('draws nine segments on a blocked card', () => {
     const html = render({ state: 'waiting', failed: 1, awaitingSha: 'b'.repeat(40) }, refused())
 
-    expect(segments(html)).toHaveLength(10)
-    expect(segments(html)[STEPS.indexOf('proposed')]).toBe('failed')
-    expect(labels(html)).toContainEqual(['l-bad', 'proposed'])
+    expect(segments(html)).toHaveLength(9)
+    expect(labels(html).map(([, name]) => name)).not.toContain('proposed')
   })
 
-  it('draws ten segments on a landed row', () => {
+  it('draws nine segments on a landed row', () => {
     const landed = card({ state: 'landed' }, landedPastMerge(), MERGE_PLAN, true)
     const html = renderToStaticMarkup(<LandedRow card={landed} showProject={false} issue={null} />)
 
-    expect(segments(html)).toHaveLength(10)
+    expect(segments(html)).toHaveLength(9)
     // No names on the rail, though the row is two lines (#1493); the marks are what
     // is scanned, and each segment's title says the rest.
     expect(labels(html)).toEqual([])
@@ -773,8 +772,6 @@ describe('a card stopped on a person', () => {
     expect(sentence(html)).toBe('nothing running — 0 rounds · 0 restarts left')
     expect(html).not.toContain('between steps')
     expect(html).not.toContain('the agent has finished and no step has started yet')
-    // The rail itself is unchanged and honest: the gates it drew all passed.
-    expect(cellsAt(html, 'proposed')).toEqual(['t-pass'])
     // And the reason is on the card, one line down, from the row's wait.
     expect(html).toContain('conflict: base moved')
   })
@@ -827,9 +824,8 @@ describe('a card answering a refusal', () => {
 
     expect(sentence(html)).toBe('between steps')
     expect(html).not.toContain('build refused')
-    // The segment is red all the same. The bar reports the verdict; the
-    // sentence reports who is waiting on what.
-    expect(cellsAt(html, 'proposed')).toEqual(['t-fail'])
+    // `proposed` is no segment; its refusal is in the step list below the rail.
+    expect(segments(html)).toHaveLength(9)
   })
 
   /**
@@ -845,9 +841,7 @@ describe('a card answering a refusal', () => {
     const html = render({}, fixRound())
 
     expect(labels(html).filter(([tone]) => tone === 'l-at')).toEqual([['l-at', 'implement']])
-    // And the refused segment stays red: the round is answering that verdict,
-    // not replacing it.
-    expect(cellsAt(html, 'proposed')).toEqual(['t-fail'])
+    expect(segments(html)).toHaveLength(9)
   })
 
   /**
@@ -1097,7 +1091,6 @@ describe('the hatch, and what may not draw it', () => {
       'skipped',
       'pending',
       'pending',
-      'pending',
     ])
     expect(cells(html)).not.toContain('t-never')
   })
@@ -1212,7 +1205,7 @@ describe('what the column can give a card', () => {
    * back in 0016 §4's failure. So this asks what guarantees a cut label is cut
    * on a whole character:
    *
-   * 1. the bar is a **grid of ten**, not a flex row that wraps; and
+   * 1. the bar is a **grid of nine**, not a flex row that wraps; and
    * 2. `.slab` hides overflow and ends it in an ellipsis on one line, so the
    *    browser cuts between glyphs at any width.
    *
@@ -1220,7 +1213,7 @@ describe('what the column can give a card', () => {
    * resize must not move this test.
    */
   it('cuts a label on a whole character at any width', () => {
-    expect(CSS).toMatch(/\.segs\s*\{[^}]*grid-template-columns:\s*repeat\(10,/)
+    expect(CSS).toMatch(/\.segs\s*\{[^}]*grid-template-columns:\s*repeat\(9,/)
     expect(CSS).toMatch(/\.slab\s*\{[^}]*white-space:\s*nowrap/)
     expect(CSS).toMatch(/\.slab\s*\{[^}]*overflow:\s*hidden/)
     expect(CSS).toMatch(/\.slab\s*\{[^}]*text-overflow:\s*ellipsis/)
@@ -1230,7 +1223,7 @@ describe('what the column can give a card', () => {
   /** The `title` the ellipsis leans on, which is the rail's and not the card's. */
   it('carries the whole name on every segment, clipped label or not', () => {
     const html = render({}, running())
-    for (const step of STEPS) {
+    for (const step of RAIL_STEPS) {
       expect(html).toContain(`title="${step}:`)
     }
   })
@@ -1352,13 +1345,13 @@ describe('the plan reduced into the rail (#781)', () => {
   it('appends a plan step the rail lacks as a column', () => {
     const extra: PlanView = { ...view, steps: [...view.steps, { step: 'later', actions: ['x'], skipped: false }] }
     const appended = renderToStaticMarkup(<Rail progress={none()} live={false} plan={extra} />)
-    expect(appended).toContain(`--steps:${none().steps.length + 1}`)
-    expect(segments(appended)).toHaveLength(none().steps.length)
+    expect(appended).toContain(`--steps:${RAIL_STEPS.length + 1}`)
+    expect(segments(appended)).toHaveLength(RAIL_STEPS.length)
   })
 
   it('draws the plan as segments, with no sentence, when nothing has run', () => {
     const html = renderToStaticMarkup(<Rail progress={null} live={false} plan={view} />)
-    expect(html.match(/<li class="seg /g)).toHaveLength(STEPS.length)
+    expect(html.match(/<li class="seg /g)).toHaveLength(RAIL_STEPS.length)
     expect(html).not.toContain('snow')
   })
 
@@ -1394,17 +1387,11 @@ describe('a judge at proposed whose reason did not come up', () => {
       <LandedRow card={card({ state: 'landed' }, landedWithJudge(), PLAN, true)} showProject={false} issue={null} />,
     )
 
-    expect(segments(html)[STEPS.indexOf('proposed')]).toBe('skipped')
-    expect(cellsAt(html, 'proposed')).toEqual(['t-skipped'])
-    const label = labels(html).find(([, name]) => name === 'proposed')
-    expect(label?.[0]).not.toBe('l-bad')
-    expect(label?.[0]).not.toBe('l-off')
-
-    const title = new RegExp(`<li class="seg s-skipped" title="([^"]*${JUDGE}[^"]*)"`).exec(html)?.[1] ?? ''
-    expect(title).toContain(JUDGE)
-    expect(title).toContain('findings')
-    expect(title).not.toContain("Lingtai's bug")
-    expect(title).not.toContain('Lingtai&#x27;s bug')
+    // The router is no segment (0103 §1): nothing on the rail is drawn for the judge, and nothing says a bug.
+    expect(segments(html)).toHaveLength(RAIL_STEPS.length)
+    expect(labels(html).map(([, name]) => name)).not.toContain('proposed')
+    expect(html).not.toContain("Lingtai's bug")
+    expect(html).not.toContain('Lingtai&#x27;s bug')
   })
 })
 

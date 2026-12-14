@@ -6,6 +6,7 @@ import {
   STEPS,
   type Action,
   type Envelope,
+  type AttemptState,
   type JudgeReply,
   type Proposal,
   type Step,
@@ -35,6 +36,7 @@ import {
   describeHeld,
   elapsed,
   progressOf,
+  RAIL_STEPS,
   spentOf,
   type StepProgress,
   type StepState,
@@ -750,5 +752,94 @@ describe('a person-held step carries its question (#1572)', () => {
     expect(asked?.question).toBe('approve the merge?')
     expect(segTitle(step as StepProgress)).toBe('proposed: held for you — approve the merge?')
     expect(segTitle(step as StepProgress)).not.toContain('send findings')
+  })
+})
+
+/**
+ * The rail draws nine segments and the attempt's latest route under the step it left (#1810, 0103 §1). Built on
+ * fixed `AttemptState`s: nothing here lays anything out.
+ */
+describe('the routing line under the step the attempt left', () => {
+  const POLICY = { refusalFixes: 3, newAttempts: 1, conflictResolutions: 3 }
+  const FRESH = { rounds: 0, newAttempts: 0 }
+
+  /** A route whose judge picked the first candidate whose move satisfies `pick`; no pick is an unasked judge. */
+  function routed(proposal: Proposal, pick: string | null, policy = POLICY, spent = FRESH) {
+    const offer = offerFor(proposal, policy, spent)
+    const chosen = pick === null ? undefined : offer.available.find((c) => c.next._tag === pick)
+    const reply: JudgeReply =
+      chosen === undefined ? { _tag: 'NotAsked' } : { _tag: 'Selected', candidate: chosen.id, why: 'because' }
+    return { runId: 'pass-59', offer, reply, decision: decideRoute(offer, reply) }
+  }
+
+  const base = () => reduceAttempt(timeline())
+  const withRoute = (route: ReturnType<typeof routed>, over: Partial<AttemptState> = {}): AttemptState =>
+    ({ ...base(), route, ...over }) as AttemptState
+  const lines = (state: AttemptState, ending: 'landed' | null = null, options = {}) =>
+    progressOf(state, PLAN, ending, options)
+
+  it('has no router among the names it draws, and no line on a ticket that went straight through', () => {
+    expect(RAIL_STEPS).not.toContain('proposed')
+    expect(RAIL_STEPS).toHaveLength(STEPS.length - 1)
+    const progress = progressOf(base(), PLAN, 'landed')
+    expect(progress?.routed).toBeNull()
+    // The router stays in the data the step list reads.
+    expect(progress?.steps.map((p) => p.step)).toContain('proposed')
+  })
+
+  it('says a red build was sent back to implement, under build', () => {
+    const state = withRoute(routed({ _tag: 'BuildRed', output: '2 failed' }, 'FixRefusal'))
+    expect(lines(state)?.routed).toMatchObject({ under: 'build', form: 'back', to: 'implement' })
+  })
+
+  it('says an agent that asked is waiting on a person, under implement, while nothing has started since', () => {
+    const state = withRoute(
+      routed({ _tag: 'InputNeeded', from: 'implement', questions: [], said: 'which one?' }, null),
+      {
+        step: null,
+      },
+    )
+    expect(lines(state)?.routed).toMatchObject({ under: 'implement', form: 'person' })
+    expect(lines(state)?.marked).toBe('implement')
+  })
+
+  it('says nothing of the wait once the answer has started the next step, nor on a superseded attempt', () => {
+    const asked = routed({ _tag: 'InputNeeded', from: 'implement', questions: [], said: 'which one?' }, null)
+    // `base()`'s own `proposed` step is in flight: something has started since the route.
+    expect(lines(withRoute(asked))?.routed).toBeNull()
+    expect(lines(withRoute(asked, { step: null }), null, { superseded: true })?.routed).toBeNull()
+  })
+
+  it('says a sign-off declared at proposed is waiting under review, and marks review', () => {
+    const state = {
+      ...base(),
+      step: null,
+      route: null,
+      steps: {
+        'review:agent': { verdict: 'passed', evidence: null },
+        'proposed:human': { verdict: 'asked', evidence: 'land it?' },
+      },
+    } as unknown as AttemptState
+    const plan: StepPlan = new Map([...PLAN, ['proposed', [{ name: 'human' }]]] as never)
+    const progress = progressOf(state, plan)
+    expect(progress?.routed).toMatchObject({ under: 'review', form: 'person' })
+    expect(progress?.marked).toBe('review')
+  })
+
+  it('keeps a hold at merge on merge', () => {
+    const state = {
+      ...base(),
+      step: null,
+      askedAt: new Date('2026-09-04T17:30:00Z'),
+      lifecycle: { status: 'awaiting-approval', step: 'merge' },
+    } as unknown as AttemptState
+    expect(progressOf(state, PLAN)?.marked).toBe('merge')
+  })
+
+  it('says a new attempt ended this one, under the step it left', () => {
+    const state = withRoute(
+      routed({ _tag: 'BuildRed', output: '2 failed' }, 'Requeued', { ...POLICY, refusalFixes: 0 }),
+    )
+    expect(lines(state)?.routed).toMatchObject({ under: 'build', form: 'new-attempt' })
   })
 })
