@@ -27,6 +27,7 @@ export function seedRun(
   world: SeedWorld = liveWorld,
   branch: SeedBranchParts,
   seedParts: SeedParts = realSeedParts,
+  recipeAt: (project: string | null, root: string) => ReturnType<SeedParts['recipe']> = recipeOf,
 ): Effect.Effect<number, unknown> {
   if (options.here === true) {
     world.log(`checkout: ${options.root ?? process.cwd()} (--here)`)
@@ -66,7 +67,7 @@ export function seedRun(
       world.log(`cut from ${session.facts.target} at ${cut.slice(0, 12)}`)
       return yield* verifySeed({ ...options, root: path }, world, {
         ...seedParts,
-        recipe: (p) => recipeOf(p, path),
+        recipe: (p) => recipeAt(p, path),
         startEnvironment: (...args) => {
           environmentReached = true
           return seedParts.startEnvironment(...args)

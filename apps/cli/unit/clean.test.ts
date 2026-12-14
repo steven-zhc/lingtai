@@ -10,7 +10,7 @@ import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { type CleanPort, cleanEffect, MIN_AGE_MS, SEED_WORKTREE } from '../src/clean.ts'
+import { type CleanPort, cleanEffect, MIN_AGE_MS, SEED_RUN_WORKTREE, SEED_WORKTREE } from '../src/clean.ts'
 
 const HOME = '/h'
 const NOW = 1_000_000_000_000
@@ -145,6 +145,16 @@ describe('lingtai clean — worktrees', () => {
     expect(r.calls).toEqual([])
     expect(r.out).toContain(SEED_WORKTREE)
     expect(r.code).toBe(0)
+  })
+
+  it('keeps the worktrees `seed run` cuts for itself, kept or not, and says why', async () => {
+    const w: World = {
+      worktrees: { 'seed-run.k1-abc': { ageMs: OLD }, 'seed-run-kept.k2-abc': { ageMs: OLD } },
+      logs: [],
+    }
+    const r = await run(w, await seeded(), true)
+    expect(r.calls).toEqual([])
+    expect(r.out).toContain(SEED_RUN_WORKTREE)
   })
 
   it('keeps a claimed attempt whose run stream has no ticketId yet', async () => {

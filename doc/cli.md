@@ -448,7 +448,7 @@ Run, write, merge, drop, list and show seeds.
 Changes state.
 
 ```text
-lingtai seed run "<sentence>" [--name <seed>] [--env <name>] [--keep]
+lingtai seed run "<sentence>" [--name <seed>] [--env <name>] [--keep] [--here]
   Starts a fresh recipe environment, runs the seed the sentence asks for,
   checks it took, and leaves the application running at that state until
   Ctrl+C. The seed is chosen by one small model call over every SEED.md, which
@@ -462,7 +462,14 @@ lingtai seed run "<sentence>" [--name <seed>] [--env <name>] [--keep]
   so it may run beside a daemon; its model calls and their spend are printed
   at the end. --env is required when the recipe has more than one environment;
   --project and --keep are as for `verify run --env`. Any sentence will do,
-  `list` and `write` included.
+  `list` and `write` included. Runs in a worktree of its own, cut from the
+  base branch of the project as pushed (so the seeds are read from there, not
+  from this checkout, and a checkout whose board is already running is no
+  clash), made ready with steps.prepared of the recipe run actions, and
+  removed at the end; --keep leaves it with the environment and prints its
+  path. --here runs in the current checkout instead, for a person already in a
+  worktree of their own or trying a seed not yet pushed. `seed list` and `seed
+  show` still read the current checkout.
 
 lingtai seed write "<sentence>" [--env <name>] [--project <p>]
   Has an agent write a seed with the write-seed skill, on a branch seed/<name>
