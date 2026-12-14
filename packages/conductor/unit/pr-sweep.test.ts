@@ -600,13 +600,26 @@ describe('a pr-fix landing on the PR branch (#1341)', () => {
 describe('an open PR that conflicts with main (#1768)', () => {
   const MAIN2 = 'b'.repeat(40)
   const conflict = { code: 1, stdout: `${'t'.repeat(40)}\0a.ts\0\0CONFLICT\0` }
+  /** In review on GitHub: opened, which the checks that follow the push would otherwise have to reach. */
+  const onGitHub = async () => {
+    const made = await inReview()
+    const events = await made.store.read(prStream('lingtai', 1))
+    await made.store.append(prStream('lingtai', 1), events.length, [
+      {
+        type: 'PrOpened',
+        actor: 'conductor',
+        data: { host: 'github', number: 7, url: 'https://github.com/o/r/pull/7' },
+      },
+    ])
+    return made
+  }
   const conflicted = async (store: EventStore) =>
     (await store.read(prStream('lingtai', 1))).filter((e) => e.type === 'PrMainConflicted')
 
   it('an In review PR gets one PrMainConflicted per main commit, and the next walk starts at the sync', async () => {
-    const { store, w } = await inReview(elsewhere)
+    const { store, w } = await onGitHub()
     w.mergeTree = conflict
-    const p = ports(store, w, elsewhere)
+    const p = ports(store, w)
     await sweep(p)
     await sweep(p)
     const found = await conflicted(store)
@@ -622,23 +635,31 @@ describe('an open PR that conflicts with main (#1768)', () => {
     expect(reducePr(events).syncOwed).toBeNull()
   })
 
-  it('behind main with no conflict records nothing', async () => {
+  it('a PR on a remote that is not GitHub is never followed to a conflict with main', async () => {
     const { store, w } = await inReview(elsewhere)
-    w.mergeTree = { code: 0, stdout: '' }
+    w.mergeTree = conflict
     await sweep(ports(store, w, elsewhere))
+    expect(await conflicted(store)).toHaveLength(0)
+    expect(w.gitCalls.some((c) => c[0] === 'merge-tree')).toBe(false)
+  })
+
+  it('behind main with no conflict records nothing', async () => {
+    const { store, w } = await onGitHub()
+    w.mergeTree = { code: 0, stdout: '' }
+    await sweep(ports(store, w))
     expect(await conflicted(store)).toHaveLength(0)
   })
 
   it('a merge-tree that fails records nothing and the sweep goes on to close merged tickets', async () => {
-    const { store, w } = await inReview(elsewhere)
+    const { store, w } = await onGitHub()
     w.mergeTree = { code: 128, stdout: '' }
-    await sweep(ports(store, w, elsewhere))
+    await sweep(ports(store, w))
     expect(await conflicted(store)).toHaveLength(0)
     expect((await pr(store)).status).toBe('in-review')
   })
 
   it('a sync-conflict wait on the same main commit is not triggered again; on a newer one it is', async () => {
-    const { store, w } = await inReview(elsewhere)
+    const { store, w } = await onGitHub()
     const before = await store.read(prStream('lingtai', 1))
     await store.append(prStream('lingtai', 1), before.length, [
       {
@@ -662,7 +683,7 @@ describe('an open PR that conflicts with main (#1768)', () => {
       },
     ])
     w.mergeTree = conflict
-    const p = ports(store, w, elsewhere)
+    const p = ports(store, w)
     await sweep(p)
     expect(await conflicted(store)).toHaveLength(0)
     w.probeMain = MAIN2

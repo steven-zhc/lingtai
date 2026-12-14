@@ -74,4 +74,30 @@ describe('PrMainConflicted', () => {
     expect(mainConflictRestartTransition(again)).toBeNull()
     expect(mainConflictRestartTransition(inReview)).toBeNull()
   })
+
+  it('rejects a stale observation: a sync that recorded a newer target, or one that resolved this main commit', () => {
+    const newer = 'c'.repeat(40)
+    const walking = reducePrEvent(inReview, event('BranchSynced', { mainCommit: main1, head: newer, how: 'resolved' }))
+    expect(walking.target).toBe(newer)
+    expect(mainConflictedTransition(walking, conflict(main1))).toBeNull()
+    expect(mainConflictedTransition(walking, conflict(main2))).toBeNull()
+    // Pushed, and the PR is in review on the resolved head: the delayed observation of the old head and main commit.
+    const pushed = { ...walking, status: 'in-review' as const, lastPushed: newer }
+    expect(mainConflictedTransition(pushed, conflict(main1))).toBeNull()
+    expect(mainConflictedTransition(pushed, { ...conflict(main2), head: newer })).not.toBeNull()
+    // A restart that cleared the debt does not take the same commit again once it is resolved.
+    const restarted = reducePrEvent(pushed, event('PrInProgress', { ...pushed, because: 'restart', frozenSha: newer }))
+    expect(mainConflictedTransition(restarted, { ...conflict(main1), head: newer })).toBeNull()
+  })
+
+  it('a sync recorded after the conflict answers it: the restart is not taken and the resolved target stands', () => {
+    const owed = reducePrEvent(inReview, event('PrMainConflicted', conflict(main1)))
+    const synced = reducePrEvent(
+      owed,
+      event('BranchSynced', { mainCommit: main1, head: 'c'.repeat(40), how: 'resolved' }),
+    )
+    expect(synced.syncOwed).toBeNull()
+    expect(mainConflictRestartTransition(synced)).toBeNull()
+    expect(synced.target).toBe('c'.repeat(40))
+  })
 })

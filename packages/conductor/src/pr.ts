@@ -1676,7 +1676,8 @@ const learnOnePr = (
       return false
     }
     if (host !== null && key !== null && host.state === 'open') memory.set(prStream(project, n), key)
-    yield* findMainConflict(ports, project, state, say)
+    // Only a GitHub PR is followed to a conflict with `main`: any other remote was never followed past its push (#1768).
+    if (onGitHub) yield* findMainConflict(ports, project, state, say)
     return false
   })
 

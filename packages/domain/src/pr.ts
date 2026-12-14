@@ -516,6 +516,8 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
         ...withStep(state, { step, headSha: d.head }),
         ...at,
         target: d.head,
+        // The owed sync has run: a conflict observed before it is answered, not owed again (#1768).
+        syncOwed: null,
         covers,
         adopted: d.how === 'clean' ? null : state.adopted,
         resolutions:
@@ -959,7 +961,8 @@ export function fixLandedTransition(
 /**
  * An open PR conflicts with `main` (#1768). Appends nothing for a PR that is not open or has not begun its walk, one
  * already owed this `main` commit, or one that waits on a conflict with this same commit (its rounds are spent), so the
- * walk's append and the sweep's write it once per `main` commit. `sync-locked` is left alone: its wait ends when the lock
+ * walk's append and the sweep's write it once per `main` commit, and nothing for an observation of a head the PR has moved
+ * on from or of a `main` commit a sync already resolved. `sync-locked` is left alone: its wait ends when the lock
  * lifts and the sync runs against the `main` of that time.
  */
 export function mainConflictedTransition(
@@ -968,6 +971,10 @@ export function mainConflictedTransition(
 ): ToAppend<PayloadOf<'PrMainConflicted'>> | null {
   if (!isOpen(state) || state.status === 'requested') return null
   if (state.syncOwed === conflict.mainCommit) return null
+  // An observation of a head the PR has moved on from is stale: a sync that already recorded a newer target, or a
+  // resolution of this very `main` commit, answers it.
+  if (state.target !== null && state.target !== conflict.head) return null
+  if (state.resolutions.some((r) => r.mainCommit === conflict.mainCommit)) return null
   if (state.wait?.reason === 'sync-conflict' && state.wait.conflict?.commit === conflict.mainCommit) return null
   return { type: 'PrMainConflicted', actor: 'conductor', data: conflict }
 }
