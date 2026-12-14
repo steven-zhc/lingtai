@@ -180,6 +180,11 @@ const sleepFor = (ms: number, signal?: AbortSignal): Promise<void> =>
     signal?.addEventListener('abort', done, { once: true })
   })
 
+/** The refusal for a project the log has never heard of: the command to run is the closing `next:` (0121 §5). */
+export function noProject(project: string): Answered {
+  return refusal(1, 'no-project', `no project named "${project}"`, { next: 'lingtai add <owner>/<repo>' })
+}
+
 /** `progress` is where a command's side remarks go: stdout, or stderr under `--json`. */
 export function approveVerdict(
   options: ApproveCommandOptions,
@@ -189,7 +194,7 @@ export function approveVerdict(
   return Effect.gen(function* () {
     const project = yield* readProjectEffect(options.project)
     if (!project) {
-      return refusal(1, 'no-project', `no project named "${options.project}" — run lingtai add <owner>/<repo> first`)
+      return noProject(options.project)
     }
 
     // **A project with no owner has no App to check and no GitHub client to
