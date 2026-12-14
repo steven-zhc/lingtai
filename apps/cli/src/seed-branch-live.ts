@@ -292,6 +292,11 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
           if (actions.length === 0) return
           const failed = (message: string, tail: string) =>
             new EnvironmentFailed({ step: 'install', message, tail, interrupted: signal.aborted })
+          // An abort that landed during an await is already past: `commandEffect` listens only for later ones.
+          const cancelled = Effect.suspend(() =>
+            signal.aborted ? Effect.fail(failed('interrupted before the install started', '')) : Effect.void,
+          )
+          yield* cancelled
           // The names the recipe declared beside the actions, read the way a ticket's run reads them (0037 §1).
           const resolved = yield* Effect.tryPromise({
             try: () =>
@@ -299,6 +304,7 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
             catch: (e) => failed(`the environment could not be read: ${asError(e).message}`, ''),
           })
           for (const a of actions) {
+            yield* cancelled
             const label = a.name === '' ? a.run : a.name
             const env = yield* Effect.try({
               try: () =>

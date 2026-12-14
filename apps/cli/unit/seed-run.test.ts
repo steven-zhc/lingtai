@@ -37,7 +37,7 @@ const rig = (
     list?: string[]
     fetchFails?: boolean
     hangAdd?: boolean
-    prepare?: 'ok' | 'fail' | 'none'
+    prepare?: 'ok' | 'fail' | 'aborted' | 'none'
     held?: string[]
   } = {},
 ) => {
@@ -80,15 +80,18 @@ const rig = (
       ? {}
       : {
           prepare: () =>
-            Effect.sync(() => void events.push('prepare')).pipe(
+            Effect.sync(() => {
+              events.push('prepare')
+              if (over.prepare === 'aborted') abort.abort()
+            }).pipe(
               Effect.flatMap(() =>
-                over.prepare === 'fail'
+                over.prepare === 'fail' || over.prepare === 'aborted'
                   ? Effect.fail({
                       _tag: 'EnvironmentFailed',
                       step: 'install',
                       message: 'boom',
                       tail: '',
-                      interrupted: false,
+                      interrupted: over.prepare === 'aborted',
                     } as never)
                   : Effect.void,
               ),
@@ -198,6 +201,13 @@ describe('seed run in a worktree of its own', () => {
     expect(await run(r, options())).toBe(2)
     expect(r.err.join('\n')).toContain('environment failure')
     expect(r.err.join('\n')).toContain('install — boom')
+    expect(r.events).not.toContain('start')
+    expect(r.events).toContain('remove /wt/seed-run.s1')
+  })
+
+  it('Ctrl+C during the preparation starts nothing, exits 130 and removes the worktree', async () => {
+    const r = rig({ prepare: 'aborted' })
+    expect(await run(r, options())).toBe(130)
     expect(r.events).not.toContain('start')
     expect(r.events).toContain('remove /wt/seed-run.s1')
   })
