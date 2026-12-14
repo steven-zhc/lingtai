@@ -236,6 +236,7 @@ const EVERY_DEP: ActionDeps = {
     brief: null,
     cases: async () => 'tickets/{{issue}}/cases.md',
     example: async () => null,
+    template: async () => 'THE TEMPLATE',
     seeds: 'e2e/seeds',
     seedFiles: { list: () => Effect.succeed(null), read: () => Effect.succeed(null) },
     checkModel: 'haiku',

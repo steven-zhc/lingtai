@@ -22,6 +22,7 @@ import { dirname, join, resolve } from 'node:path'
 
 import { build as esbuild } from 'esbuild'
 
+import { EXAMPLE_TEMPLATE } from '../../../packages/recipe/src/example-template.ts'
 import { WRITE_SEED_SKILL } from '../../cli/src/write-seed-skill.ts'
 import { strayPaths, turbopackWarnings } from './board-output.ts'
 import { copyPlaywrightCore, readPlaywrightCore } from './playwright-core.ts'
@@ -82,6 +83,9 @@ function buildAttemptAssets(root: string, out: string): void {
   // The skill, at the relative path `seed write` reads it from under `repoRoot()`, which is `dist/` once bundled.
   mkdirSync(dirname(join(out, WRITE_SEED_SKILL)), { recursive: true })
   cpSync(join(root, WRITE_SEED_SKILL), join(out, WRITE_SEED_SKILL))
+  // The generic example, likewise: `verify init` and the conductor read it from the same place under `repoRoot()`.
+  mkdirSync(dirname(join(out, EXAMPLE_TEMPLATE)), { recursive: true })
+  cpSync(join(root, EXAMPLE_TEMPLATE), join(out, EXAMPLE_TEMPLATE))
   mkdirSync(join(out, 'prompts'), { recursive: true })
   cpSync(join(root, 'prompts', 'ticket.md'), join(out, 'prompts', 'ticket.md'))
   // The board's `repoRoot()` is its own standalone root, so its preview reads the template there (#1481).
