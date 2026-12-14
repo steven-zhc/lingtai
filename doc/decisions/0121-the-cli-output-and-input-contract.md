@@ -179,11 +179,16 @@ using them in a terminal.
    one (and is left out otherwise, never `null`), and `detail` is the sentence
    the text form prints. A refusal is an outcome and exits non-zero as it
    always did; the `error` document stays for a command that could not run — a
-   usage error, or a handler that threw. Whatever such a command writes along
+   usage error, or a handler that threw. A person is shown the ticket as `#n`,
+   never its stream id. Whatever such a command writes along
    the way (the projector's warnings, the line `approve` prints as it
    resolves) goes to stderr under `--json`. The text form is one verdict line,
-   `✗ not approved (<reason>)` on a refusal, and `next:` only where the
-   refusal names a command. **An approval says its outcome**, naming the
+   `✗ not approved (<reason>)` on a refusal; a detail the verdict carries is
+   the lines of a section under it, two columns in, drawn by `output.ts`; and a
+   command the outcome names to run is the closing `next:`, flush left, never
+   inside the detail's prose. A person is shown the ticket as `#n`, never its
+   stream id, and a note the command adds (no conductor is running) comes
+   after the verdict line, never before it. **An approval says its outcome**, naming the
    ticket `#n`: `✓ #n approved — landed on <base> in <sha7>` when a conductor
    holding the lock lands it within 60 seconds, `— <holder> is continuing it;
    lingtai status says when it lands` when it has not by then, and `— it
