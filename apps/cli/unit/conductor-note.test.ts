@@ -64,12 +64,14 @@ describe('requeue prints the note through its deps seam', () => {
   it('prints the line when the holder is null', async () => {
     const { code, lines } = await run(async () => null)
     expect(code).toBe(0)
-    expect(lines).toContain(NO_CONDUCTOR)
+    // After the verdict line, two columns in — a line of the verdict's section (0121 §5).
+    expect(lines.findIndex((l) => l.includes(NO_CONDUCTOR))).toBeGreaterThan(0)
+    expect(lines).toContain(`  ${NO_CONDUCTOR}`)
   })
 
   it('prints nothing about a conductor when a name holds the lock', async () => {
     const { lines } = await run(async () => 'lingtai daemon (pid 1 on h)')
-    expect(lines).not.toContain(NO_CONDUCTOR)
+    expect(lines.join('\n')).not.toContain(NO_CONDUCTOR)
     expect(lines.join('\n')).not.toContain('could not tell')
   })
 

@@ -11,13 +11,13 @@ import { eventStore, log, readThroughSnapshot } from '@lingtai/event-store'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { noteConductor } from './conductor-note.ts'
+import { withConductorNote } from './conductor-note.ts'
 import { VERBS, logVerdict, refusal, type Answered } from './verdict.ts'
 
 /** The SHA and ref are selected under the decision lock from the held run's log. */
 export function fixRefusalVerdict(
   options: { project: string; issue: number; ifHead?: string },
-  progress: (line: string) => void,
+  _progress: (line: string) => void,
 ): Effect.Effect<Answered, unknown> {
   return Effect.gen(function* () {
     const project = yield* readProjectEffect(options.project)
@@ -70,8 +70,7 @@ export function fixRefusalVerdict(
       } satisfies Answered
     })
     const answered: Answered = yield* append
-    if (answered.code === 0) yield* noteConductor(progress)
-    return answered
+    return answered.code === 0 ? yield* withConductorNote(answered) : answered
   })
 }
 

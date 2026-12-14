@@ -27,7 +27,7 @@ import { hasGitHubAuth } from '@lingtai/env'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { noteConductor } from './conductor-note.ts'
+import { withConductorNote } from './conductor-note.ts'
 import { VERBS, fromOutcome, logVerdict, refusal, type Answered } from './verdict.ts'
 
 export interface CloseCommandOptions {
@@ -40,7 +40,7 @@ export interface CloseCommandOptions {
 
 export function closeVerdict(
   options: CloseCommandOptions,
-  progress: (line: string) => void,
+  _progress: (line: string) => void,
 ): Effect.Effect<Answered, unknown> {
   return Effect.gen(function* () {
     if (!options.reason.trim()) {
@@ -77,8 +77,7 @@ export function closeVerdict(
       return fromOutcome(outcome)
     })
     const answered: Answered = yield* append
-    if (answered.code === 0) yield* noteConductor(progress)
-    return answered
+    return answered.code === 0 ? yield* withConductorNote(answered) : answered
   })
 }
 
