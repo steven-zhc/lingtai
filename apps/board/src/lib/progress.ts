@@ -549,7 +549,8 @@ const BEFORE_ROUTER: Step = 'review'
  *   `lifecycle.step`), and neither `merge` nor `end` has a verdict on the commit it asked about, which is what
  *   running after it would have left. An older visit's verdict is on another commit.
  * - From any other step: that step has a verdict that did not settle it (anything but passed or waived: asked,
- *   failed, did not finish) on the head the attempt is at; the answer's pass replaces it.
+ *   failed, did not finish); the answer's pass replaces it. The head is not compared: publishing the preserved
+ *   work of an interrupted step moves `headSha` past the verdict's `onSha` without answering anything.
  */
 function waitIsCurrent(state: AttemptState, from: Step): boolean {
   if (state.step !== null) return false
@@ -561,11 +562,7 @@ function waitIsCurrent(state: AttemptState, from: Step): boolean {
     )
   }
   return Object.entries(state.steps).some(
-    ([key, s]) =>
-      key.startsWith(`${from}:`) &&
-      s.verdict !== 'passed' &&
-      s.verdict !== 'waived' &&
-      (!s.onSha || state.headSha === null || s.onSha === state.headSha),
+    ([key, s]) => key.startsWith(`${from}:`) && s.verdict !== 'passed' && s.verdict !== 'waived',
   )
 }
 

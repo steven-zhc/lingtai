@@ -863,7 +863,9 @@ describe('the routing line under the step the attempt left', () => {
         routed({ _tag: 'InputNeeded', from: 'implement', questions: [], said: 'which one?' }, null),
         {
           step: null,
-          steps: { ...base().steps, 'implement:agent': { verdict, evidence: null, onSha: '' } },
+          // The interrupted work was published afterwards: the head moved past the verdict's commit.
+          headSha: 'b'.repeat(40),
+          steps: { ...base().steps, 'implement:agent': { verdict, evidence: null, onSha: 'a'.repeat(40) } },
         } as unknown as Partial<AttemptState>,
       )
       expect(lines(state)?.routed).toMatchObject({ under: 'implement', form: 'person' })
