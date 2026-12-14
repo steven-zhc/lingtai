@@ -113,7 +113,7 @@ describe('start-new-attempt', () => {
       ['start-new-attempt', 'p', '--issue', '5', '--into-body', '  '],
     ]) {
       const r = await capture(argv)
-      expect(r).toEqual({ code: 2, out: '', err: '--into-body takes text\n' })
+      expect(r).toEqual({ code: 2, out: '', err: '✗ --into-body takes text\n' })
     }
     expect(seen.calls).toEqual([])
   })
@@ -122,7 +122,7 @@ describe('start-new-attempt', () => {
 describe('fix-refusal', () => {
   it('--if-head with no value is refused in its own words, exit 2', async () => {
     const r = await capture(['fix-refusal', 'p', '--issue', '5', '--if-head'])
-    expect(r).toEqual({ code: 2, out: '', err: '--if-head takes the commit SHA, full or at least 7 characters\n' })
+    expect(r).toEqual({ code: 2, out: '', err: '✗ --if-head takes the commit SHA, full or at least 7 characters\n' })
     expect(seen.calls).toEqual([])
   })
 
@@ -156,7 +156,7 @@ describe('approve --reject', () => {
       [
         '✗ not approved (removed-flag)',
         '  --reject is gone: it asked the same question again and ended nothing.',
-        '  next: lingtai start-new-attempt p --issue 5',
+        'next: lingtai start-new-attempt p --issue 5',
         '',
       ].join('\n'),
     )
@@ -224,7 +224,7 @@ describe('integer flags (#770)', () => {
       const r = await capture([command, ...rest])
       expect(r.code).toBe(2)
       expect(r.out).toBe('')
-      expect(r.err).toMatch(new RegExp(`^--${flag} takes (an issue number|a number|a port number)${tail}\\n$`))
+      expect(r.err).toMatch(new RegExp(`^✗ --${flag} takes (an issue number|a number|a port number)${tail}\\n$`))
       expect(r.err).not.toContain('a integer')
       vi.restoreAllMocks()
       const j = await capture([command, ...rest, '--json'])

@@ -11,6 +11,8 @@
 import { conductorLockHolder } from '@lingtai/daemon'
 import { Cause, Effect } from 'effect'
 
+import type { Answered } from './verdict.ts'
+
 /** How long `approve` waits for a conductor to land what it approved, and how long a note waits for the lock's answer. */
 export const WAIT_MS = 60_000
 
@@ -113,3 +115,9 @@ export const noteConductor = (say: (line: string) => void, note: ConductorNote =
   Effect.map(note(), (line) => {
     if (line !== null) say(line)
   })
+
+/** An accepted answer with the note carried in its verdict, drawn after the verdict line and never in `--json` (0121 §5). */
+export const withConductorNote = (answered: Answered, note: ConductorNote = conductorNote): Effect.Effect<Answered> =>
+  Effect.map(note(), (line) =>
+    line === null ? answered : { ...answered, verdict: { ...answered.verdict, note: line } },
+  )

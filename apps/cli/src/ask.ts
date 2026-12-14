@@ -18,7 +18,7 @@ import { answerEffect, askEffect } from '@lingtai/conductor/ask'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { noteConductor } from './conductor-note.ts'
+import { withConductorNote } from './conductor-note.ts'
 import { VERBS, fromOutcome, logVerdict, refusal, type Answered } from './verdict.ts'
 
 export interface AskCommandOptions {
@@ -32,7 +32,7 @@ export interface AskCommandOptions {
 function decide(
   verb: 'ask' | 'answer',
   options: AskCommandOptions,
-  progress: (line: string) => void,
+  _progress: (line: string) => void,
 ): Effect.Effect<Answered, unknown> {
   return Effect.gen(function* () {
     // Refused here and not defaulted, for the reason `requeue` refuses an empty
@@ -63,8 +63,7 @@ function decide(
       return fromOutcome(outcome)
     })
     const answered: Answered = yield* append
-    if (answered.code === 0) yield* noteConductor(progress)
-    return answered
+    return answered.code === 0 ? yield* withConductorNote(answered) : answered
   })
 }
 

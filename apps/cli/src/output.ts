@@ -69,9 +69,14 @@ export function heading(title: string): string {
   return paint.accent(title)
 }
 
+/** The lines of a section's body, two columns in (0121 §1); a blank line stays blank. */
+export function under(lines: readonly string[]): string[] {
+  return lines.map((line) => (line === '' ? '' : `  ${line}`))
+}
+
 /** A heading and its lines, indented under it. */
 export function section(title: string, lines: readonly string[]): string {
-  return [heading(title), ...lines.map((line) => (line === '' ? '' : `  ${line}`))].join('\n')
+  return [heading(title), ...under(lines)].join('\n')
 }
 
 /** `key  value` with the values in one column. */
@@ -123,6 +128,11 @@ export interface NextStep {
 /** The single closing `NEXT` line: the badge in the label column, then the command. */
 export function renderNextLine(command: string): string {
   return `${labelled(badge('next', 'next'), 'next')} ${paint.accent(command)}`
+}
+
+/** The closing `next:` of a command that is not `init`/`add`/`doctor`: flush left, the command in accent (0121 §5). */
+export function renderNextColon(command: string): string {
+  return `next: ${paint.accent(command)}`
 }
 
 /** 0121 §1's numbered block: the badge on the first line, the column blank on the others, `<command> — <for>`. */
