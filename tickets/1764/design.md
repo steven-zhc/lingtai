@@ -70,7 +70,7 @@ Every fact below is on `main`. Use these sources rather than the ADR's prose whe
   - Exit codes are 0, 1, 2 and 130.
   - It prints its model calls and their spend, and *"appends no event"*.
 - **Two things that make hand-running differ from a pass. The chapter must say both, or the 1547 example misleads:**
-  - *"`look:` and `check: style` steps are skipped for now"* (`commands.ts:803`).
+  - `check: style` steps are skipped (`run.ts:413`), but a `look:` runs by hand: `apps/cli/src/verify.ts` supplies the screenshot-reading runtime, `run.ts` calls it, and the answer is recorded as an observation that never fails the case. It costs a model call. (`--help` at `commands.ts:803` still says both are skipped; it is out of this ticket.)
   - *"A `given:` line is broken here (no seed declared); `lingtai seed run` is what runs a seed"* (`commands.ts:810-812`). The code agrees: `packages/verify/src/run.ts:79`, *"Absent: a `given:` is broken, no seed declared"*.
 
   Both of 1547's use cases start with `given:`, so `lingtai verify run tickets/1547/cases.md --env web` (the `--help` example itself, `:828`) reports them broken. Write it this way: by hand, start at the state with `lingtai seed run "<sentence>"` (link to the seeds chapter, one line, no more), then point `verify run --base` at it with cases that carry no `given:`. Do not claim the 1547 file goes green by hand.

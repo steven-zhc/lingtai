@@ -40,7 +40,7 @@ blob: 1d6ace95e4ee8b069ac57180b1720f620c97e791
 
 `lingtai verify run <cases.md>` 不经过 pass 直接运行一个文件。用 `--base <url>` 指向你自己启动的应用,或用 `--env <name>` 启动配方里的环境,并在每种退出方式下停掉它。它在 `--out` 指定的目录下写 `allure-results/`,默认是新的临时目录:每个用例一个结果、每步一张截图、一个 `trace.zip`。它会打印 `npx allure serve <path>`。
 
-手动运行时,`look:` 和 `check: style` 步骤被跳过,`given:` 行则是 broken,因为这里没有声明种子。所以上面那个文件手动跑不会变绿。先用 `lingtai seed run "<sentence>"` 造出状态([种子](seeds.md)),再用 `--base` 指向应用,运行不带 `given:` 的用例。
+手动运行时,`look:` 步骤会执行,并花一次模型调用去读它的截图:答案被记为一条观察,不会让用例失败。`check: style` 步骤被跳过,`given:` 行则是 broken,因为这里没有声明种子。所以上面那个文件手动跑不会变绿。先用 `lingtai seed run "<sentence>"` 造出状态([种子](seeds.md)),再用 `--base` 指向应用,运行不带 `given:` 的用例。
 
 在 pass 里,证据、`environment.log` 和 `seeds.log` 在 `~/.lingtai/runs/<project>/<runId>/verify/` 下,保留三十天,任务页的尝试标签页有链接。
 

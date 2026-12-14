@@ -35,7 +35,7 @@ Three pieces, all in the recipe. Write `verify: web` as the last action at `buil
 
 `lingtai verify run <cases.md>` runs a file without a pass. Give it `--base <url>` for an app you started, or `--env <name>` to start the recipe's environment and stop it on every exit. It writes `allure-results/` under the directory `--out` names, a new temporary one by default: a result per use case, a screenshot per step, a `trace.zip`. It prints `npx allure serve <path>`.
 
-By hand, `look:` and `check: style` steps are skipped, and a `given:` line is broken, because no seed is declared there. So the file above will not go green by hand. Reach the state with `lingtai seed run "<sentence>"` ([Seeds](seeds.md)), then point `--base` at the app with cases that carry no `given:`.
+By hand, a `look:` step runs, and costs a model call to read its screenshot: the answer is recorded as an observation and never fails the case. `check: style` steps are skipped, and a `given:` line is broken, because no seed is declared there. So the file above will not go green by hand. Reach the state with `lingtai seed run "<sentence>"` ([Seeds](seeds.md)), then point `--base` at the app with cases that carry no `given:`.
 
 In a pass, the evidence, `environment.log` and `seeds.log` are under `~/.lingtai/runs/<project>/<runId>/verify/`, kept thirty days, and the task page's attempt tab links to them.
 
