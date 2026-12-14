@@ -34,9 +34,10 @@ import {
   type FollowRunLogOptions,
   type RunLogFollowed,
 } from '@lingtai/conductor/run-log'
+import { paintOn } from '@lingtai/env/colour'
 import { Effect, Stream } from 'effect'
 
-import { heading, keyValues, symbol } from './output.ts'
+import { keyValues, section, table, type Ink, symbol } from './output.ts'
 
 export interface AttachOptions {
   runId: string
@@ -64,17 +65,12 @@ export const attach = (options: AttachOptions): Effect.Effect<number> =>
       // heard of, and a run that landed and took its log with it (0034 §4) — are
       // named as the one question it can answer, with the list somebody wanting
       // to attach almost always actually wanted.
-      err(`${symbol.fail()} no run log for ${options.runId}`)
-      err('Either the run landed — a log is deleted when its diff reaches the base branch — or the id is not one.')
       const logs = yield* (options.list ?? listRunLogsEffect)(options.home)
-      if (logs.length === 0) {
-        err('There are no run logs on this machine.')
-      } else {
-        err('')
-        err('Logs that are here, newest first:')
-        for (const log of logs.slice(0, ATTACH_LIST_MAX)) err(`  ${log.runId}\t${log.project}`)
-        if (logs.length > ATTACH_LIST_MAX) err(`  … and ${logs.length - ATTACH_LIST_MAX} more`)
-      }
+      for (const line of noRunLog(options.runId, logs, {
+        ink: paintOn(process.stderr),
+        columns: process.stderr.columns,
+      }))
+        err(line)
       return 1
     }
 
@@ -125,7 +121,32 @@ export const attach = (options: AttachOptions): Effect.Effect<number> =>
 
 /** The heading, where the log is, and one blank line before the run's own lines. */
 export function attachHeader(found: { project: string; path: string }): string[] {
-  return [heading(`attached to ${found.project}`), ...keyValues([['log', found.path]]), '']
+  return [...section(`attached to ${found.project}`, keyValues([['log', found.path]])).split('\n'), '']
+}
+
+/** The lines for a run id with no log: what is true, then the logs that are here. Pure; `attach` writes them to stderr. */
+export function noRunLog(
+  runId: string,
+  logs: readonly { runId: string; project: string }[],
+  options: { ink: Ink; columns?: number | undefined },
+): string[] {
+  const { ink, columns } = options
+  const lines = [
+    `${ink.fail('✗')} no run log for ${runId}`,
+    'Either the run landed — a log is deleted when its diff reaches the base branch — or the id is not one.',
+  ]
+  if (logs.length === 0) return [...lines, 'There are no run logs on this machine.']
+  const rows = logs.slice(0, ATTACH_LIST_MAX).map((log) => [log.runId, log.project] as const)
+  const more = logs.length > ATTACH_LIST_MAX ? [`… and ${logs.length - ATTACH_LIST_MAX} more`] : []
+  return [
+    ...lines,
+    '',
+    ...section(
+      'Logs that are here, newest first',
+      [...table(['RUN', 'PROJECT'], rows, { columns, ink }), ...more],
+      ink,
+    ).split('\n'),
+  ]
 }
 
 /** Enough of a list to recognise the one you meant, and not a page of scroll. */
