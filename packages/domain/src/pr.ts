@@ -961,8 +961,7 @@ export function fixLandedTransition(
 /**
  * An open PR conflicts with `main` (#1768). Appends nothing for a PR that is not open or has not begun its walk, one
  * already owed this `main` commit, or one that waits on a conflict with this same commit (its rounds are spent), so the
- * walk's append and the sweep's write it once per `main` commit, and nothing for an observation of a head the PR has moved
- * on from or of a `main` commit a sync already resolved. `sync-locked` is left alone: its wait ends when the lock
+ * walk's append and the sweep's write it once per `main` commit, and nothing for a `main` commit a sync already resolved. `sync-locked` is left alone: its wait ends when the lock
  * lifts and the sync runs against the `main` of that time.
  */
 export function mainConflictedTransition(
@@ -971,9 +970,9 @@ export function mainConflictedTransition(
 ): ToAppend<PayloadOf<'PrMainConflicted'>> | null {
   if (!isOpen(state) || state.status === 'requested') return null
   if (state.syncOwed === conflict.mainCommit) return null
-  // An observation of a head the PR has moved on from is stale: a sync that already recorded a newer target, or a
-  // resolution of this very `main` commit, answers it.
-  if (state.target !== null && state.target !== conflict.head) return null
+  // `conflict.head` is the PR branch as the host has it now, which may be ahead of `target` when others pushed: it is
+  // live, not stale, and `outside` merges those commits when the walk goes round. Only a `main` commit a sync already
+  // resolved is answered.
   if (state.resolutions.some((r) => r.mainCommit === conflict.mainCommit)) return null
   if (state.wait?.reason === 'sync-conflict' && state.wait.conflict?.commit === conflict.mainCommit) return null
   return { type: 'PrMainConflicted', actor: 'conductor', data: conflict }
