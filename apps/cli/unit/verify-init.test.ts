@@ -47,6 +47,7 @@ const FACTS: InitFacts = {
   root: '/repo',
   recipePath: RECIPE_PATH_AT,
   seeds: 'e2e/seeds',
+  example: 'e2e/example.md',
   seedModel: 'haiku',
   limits: { wallMs: 60_000 },
 }
@@ -86,6 +87,8 @@ const harness = (
     /** The recipe changes under the person's hands between the read and the write. */
     changesUnder?: string
     refusal?: string | null
+    example?: string
+    exampleText?: Effect.Effect<string, unknown>
   } = {},
 ) => {
   const w: World = { out: [], err: [], asked: [], confirms: [], started: [], files: new Map(), changed: [] }
@@ -97,9 +100,10 @@ const harness = (
   const answers = [...(over.answers ?? [true])]
   const parts: InitParts = {
     refusal: () => (over.refusal === undefined ? null : over.refusal),
-    facts: () => Effect.succeed(FACTS),
+    facts: () => Effect.succeed(over.example === undefined ? FACTS : { ...FACTS, example: over.example }),
     survey: () => Effect.succeed('SURVEY'),
     skillText: Effect.succeed('THE SKILL'),
+    exampleText: over.exampleText ?? Effect.succeed('THE EXAMPLE'),
     agent: (ask) =>
       Effect.sync(() => {
         w.asked.push(ask)
@@ -154,6 +158,42 @@ const harness = (
 
 const seedPath = '/repo/e2e/seeds/empty/SEED.md'
 const skillPath = `/repo/${SKILL_AT}`
+
+describe('the generic example (#1770)', () => {
+  const said = 'is the example the acceptance agent follows when it writes cases'
+
+  it('is written at verify.example, and the person is told what it is for', async () => {
+    const { w, run } = harness()
+    expect(await run()).toBe(0)
+    expect(w.files.get('/repo/e2e/example.md')).toBe('THE EXAMPLE')
+    expect(w.out).toContain('wrote /repo/e2e/example.md')
+    const line = w.out.find((l) => l.includes(said))!
+    expect(line).toContain('editing it changes how cases are written')
+    expect(line).toContain('may be left as it is')
+  })
+
+  it('is written at a nested path when verify.example names one', async () => {
+    const { w, run } = harness({ example: 'qa/cases/shape.md' })
+    expect(await run()).toBe(0)
+    expect(w.files.get('/repo/qa/cases/shape.md')).toBe('THE EXAMPLE')
+  })
+
+  it('is left alone where a file is already there, and the line is not printed', async () => {
+    const { w, run } = harness({ files: { '/repo/e2e/example.md': 'MINE' } })
+    expect(await run()).toBe(0)
+    expect(w.files.get('/repo/e2e/example.md')).toBe('MINE')
+    expect(w.out).toContain('left alone, it exists: /repo/e2e/example.md')
+    expect(w.out.join('\n')).not.toContain(said)
+  })
+
+  it('writes nothing, and exits 2, where the template cannot be read', async () => {
+    const { w, run } = harness({ exampleText: Effect.fail(new Error('cannot read the example template at /x')) })
+    expect(await run()).toBe(2)
+    expect(w.err.join('\n')).toContain('cannot read the example template at /x; nothing was written')
+    expect(w.changed).toHaveLength(0)
+    expect(w.files.has('/repo/e2e/example.md')).toBe(false)
+  })
+})
 
 describe('a draft that starts', () => {
   it('is printed with its try and its ports, and on yes is written with a backup, the seed and the skill', async () => {
@@ -369,6 +409,7 @@ describe('Ctrl+C', () => {
       facts: () => Effect.succeed(FACTS),
       survey: () => Effect.succeed('S'),
       skillText: Effect.succeed('K'),
+      exampleText: Effect.succeed('E'),
       agent: () => Effect.succeed(answer(DRAFT)),
       startEnvironment: ((_spec: unknown, o: { signal?: AbortSignal }) =>
         Effect.sync(() => {
@@ -400,6 +441,7 @@ describe('Ctrl+C', () => {
       facts: () => Effect.succeed(FACTS),
       survey: () => Effect.succeed('S'),
       skillText: Effect.succeed('K'),
+      exampleText: Effect.succeed('E'),
       agent: (ask: AgentAsk) =>
         Effect.sync(() => {
           asked.push(ask)

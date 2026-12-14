@@ -17,6 +17,7 @@ import { join } from 'node:path'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { EXAMPLE_TEMPLATE } from '../../../packages/recipe/src/example-template.ts'
 import { probeSeaBuild } from '../../cli/src/sea-build.ts'
 import { platformName } from '../../cli/src/version.ts'
 import { WRITE_SEED_SKILL } from '../../cli/src/write-seed-skill.ts'
@@ -97,6 +98,7 @@ describe('pnpm build', () => {
     expect(existsSync(hook)).toBe(true)
     expect(spawnSync(hook, [], { encoding: 'utf8' }).status).toBe(2)
     expect(existsSync(join(first, WRITE_SEED_SKILL))).toBe(true)
+    expect(existsSync(join(first, EXAMPLE_TEMPLATE))).toBe(true)
     expect(existsSync(join(first, 'prompts', 'ticket.md'))).toBe(true)
     expect(readFileSync(join(first, 'board', 'prompts', 'ticket.md'))).toEqual(
       readFileSync(join(first, 'prompts', 'ticket.md')),

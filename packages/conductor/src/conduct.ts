@@ -420,7 +420,7 @@ import {
   type SplitChildBrief,
 } from './ticket/commands.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
-import { readExampleIn, readCasesIn, seedFilesIn } from './verify-cases.ts'
+import { readExampleIn, readCasesIn, readTemplate, seedFilesIn } from './verify-cases.ts'
 
 /** How many times a person asked for `RedoStep` on `runId`'s waits: one summand of a rerun's dispatch suffix (#1218). */
 /** The releases of `runId` that each started a rerun of it: an account limit's lift and a redo a stop interrupted (#1398). */
@@ -5299,6 +5299,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // the first pass did, not where today's recipe points (0132 §7).
           cases: () => attemptCases,
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
+          template: readTemplate,
           seeds: verifyOf(recipe).seeds,
           seedFiles: seedFilesIn(cwd),
           checkModel: verifyOf(recipe).checkModel,
