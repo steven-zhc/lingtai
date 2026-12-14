@@ -9,6 +9,7 @@ import {
   type ControlState,
   type ProjectState,
 } from '@lingtai/domain'
+import { paint } from '@lingtai/env/colour'
 import { describeWaitLines, type readTasksEffect } from '@lingtai/projector'
 import { Recipe } from '@lingtai/recipe'
 import { attemptsAtOnce } from '@lingtai/recipe/settings'
@@ -45,28 +46,28 @@ import {
 
 describe('offerLine', () => {
   it('names GitHub for a github project', () => {
-    expect(offerLine('GitHub', 3, null)).toBe('  from GitHub: 3 eligible')
+    expect(offerLine('GitHub', 3, null)).toBe('from GitHub: 3 eligible')
   })
 
   it('names the ticket table for a db project, never GitHub', () => {
     const line = offerLine('the ticket table', 5, null)
-    expect(line).toBe('  from the ticket table: 5 eligible')
+    expect(line).toBe('from the ticket table: 5 eligible')
     expect(line).not.toContain('GitHub')
   })
 
   it('appends the passed-over clause when there is one', () => {
-    expect(offerLine('GitHub', 3, '1 blocked-by')).toBe('  from GitHub: 3 eligible, 1 blocked-by')
+    expect(offerLine('GitHub', 3, '1 blocked-by')).toBe('from GitHub: 3 eligible, 1 blocked-by')
   })
 })
 
 describe('offerFailedLine', () => {
   it('names GitHub as what is unavailable for a github project', () => {
-    expect(offerFailedLine('GitHub', new Error('503'))).toBe('  (GitHub unavailable: 503 — the queue cannot be listed)')
+    expect(offerFailedLine('GitHub', new Error('503'))).toBe('(GitHub unavailable: 503 — the queue cannot be listed)')
   })
 
   it('names the ticket table for a db project, never GitHub', () => {
     const line = offerFailedLine('the ticket table', new Error('no such table'))
-    expect(line).toBe('  (the ticket table unavailable: no such table — the queue cannot be listed)')
+    expect(line).toBe('(the ticket table unavailable: no such table — the queue cannot be listed)')
     expect(line).not.toContain('GitHub')
   })
 })
@@ -96,6 +97,7 @@ const asked: StatusWait = {
   detail: [],
   recommendation: null,
   command: 'lingtai answer lingtai --issue 609 "<choice>"   (or the board)',
+  first: 'lingtai answer lingtai --issue 609 "<choice>"',
   raw: true,
 }
 
@@ -159,6 +161,7 @@ const fixture: StatusReport = {
             detail: [],
             recommendation: null,
             command: 'one of: lingtai start-new-attempt lingtai --issue 610   (or the board)',
+            first: null,
             raw: false,
           },
         }),
@@ -541,8 +544,21 @@ describe('renderStatus keeps every fact the old output printed', () => {
     expect(plain).not.toMatch(/\d+ waiting on you/)
   })
 
-  it('prints no next: line after the block, the command being under its row', () => {
-    expect(plain.split('\n').some((l) => l.startsWith('next:'))).toBe(false)
+  it("closes on next: with the first ranked wait's one command, as the last line", () => {
+    const lines = plain.split('\n')
+    expect(lines.at(-1)).toBe(`next: ${asked.first}`)
+    expect(lines.filter((l) => l.startsWith('next:'))).toHaveLength(1)
+  })
+
+  it('prints no next: when no wait has a ranked command', () => {
+    const unranked: StatusReport = {
+      ...fixture,
+      projects: fixture.projects.map((p) => ({
+        ...p,
+        known: p.known.map((t) => (t.wait === null ? t : { ...t, wait: { ...t.wait, first: null } })),
+      })),
+    }
+    expect(renderStatus(unranked).some((l) => l.startsWith('next:'))).toBe(false)
   })
 
   it('under --all, never says "failure" or repeats the judgement line', () => {
@@ -565,6 +581,7 @@ describe('renderStatus keeps every fact the old output printed', () => {
       recommendation: null,
       command:
         'lingtai approve lingtai --issue 1   (or lingtai start-new-attempt lingtai --issue 1 [--into-body "<text>"], or the board)',
+      first: 'lingtai approve lingtai --issue 1',
       raw: true,
     }
     const report: StatusReport = {
@@ -592,7 +609,7 @@ describe('renderStatus keeps every fact the old output printed', () => {
       const out = renderStatus(report, { all }).join('\n')
       const lines = out.split('\n').map((l) => l.trim())
       expect(lines.filter((l) => l === 'ready to land — the recipe asks you to approve each attempt')).toHaveLength(1)
-      expect(out).toContain('#1  Add the chapter')
+      expect(out).toContain('● #1  Add the chapter')
       expect(out).toContain(`lingtai approve ${report.projects[0]!.project} --issue 1   (or lingtai start-new-attempt`)
       expect(out).not.toContain('failure')
       expect(out).not.toContain('your judgement is needed')
@@ -949,6 +966,54 @@ describe('what holds new work (#1005)', () => {
     )
     expect(out.match(/reached at 14:20/g)).toHaveLength(1)
     expect(out).toContain('nothing starts: ceiling')
+  })
+
+  const withEnv = (env: Record<string, string | undefined>, fn: () => void) => {
+    const keep = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]))
+    try {
+      for (const [k, v] of Object.entries(env)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+      fn()
+    } finally {
+      for (const [k, v] of Object.entries(keep)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+    }
+  }
+
+  it('plain: every line is in a section under the project heading, nothing is indented past two levels, and it closes on next:', () => {
+    withEnv({ TERM: undefined, FORCE_COLOR: undefined, NO_COLOR: '1' }, () => {
+      const r = report(control({ reached: reachedToday }), 25, ['a', 'b'])
+      r.projects[0]!.locks = [
+        ...(r.projects[0]!.locks as never[]),
+        { kind: 'paused', by: 'human:steven', since: at },
+      ] as never
+      const lines = renderStatus(r, { all: true })
+      const joined = lines.join('\n')
+      expect(joined).not.toContain('\u001b')
+      expect(lines.filter((l) => /^ {5,}\S/.test(l))).toEqual([])
+      const first = lines.findIndex((l) => l === 'a')
+      expect(first).toBe(0)
+      expect(lines.indexOf('Spend')).toBeGreaterThan(first)
+      expect(lines.filter((l) => l === 'Spend')).toHaveLength(1)
+      expect(lines.indexOf('Locks')).toBeGreaterThan(first)
+      expect(lines.indexOf('Locks')).toBeLessThan(lines.indexOf('Project'))
+      expect(lines.at(-1)?.startsWith('next: ')).toBe(true)
+      expect(joined).toContain('● #609')
+    })
+  })
+
+  it('coloured: the reached ceiling is neither bold red nor amber, and ids are muted', () => {
+    withEnv({ TERM: undefined, NO_COLOR: undefined, FORCE_COLOR: '1' }, () => {
+      const lines = renderStatus(report(control({ reached: reachedToday })))
+      const reached = lines.find((l) => l.includes('reached at 14:20'))!
+      expect(reached).toBeDefined()
+      expect(reached).not.toContain('\u001b[1;31m')
+      expect(lines.join('\n')).toContain(paint.muted('#609'))
+    })
   })
 
   it('shows a project waiting on a limited runtime the lock’s sentence in its Project section', () => {
