@@ -88,7 +88,7 @@ branch, the review's changes, and the merge back. One topic, one ADR.
    | 5 | Title and summary | the `pr:` agent writes them (§5) | the project locked → no summary; the first ticket's title, and the PR says why |
    | 6 | Push | pushes the PR branch named at the freeze (`PrInProgress.prBranch`) in the merge lane's turn | an unknown answer → one look at the remote, never a second blind push (#1125) |
    | 7 | Open as a draft | opens the PR on the code host as a **draft** | a code host that cannot open drafts → **waiting on you**, never opened ready |
-   | 8 | CI | reads the checks on the head (§6) | red, none started in 30 minutes, or timed out → **waiting on you**, the failing checks named |
+   | 8 | CI | first looks for a conflict with `main` (§3), and on one goes back to step 2 without waiting for checks; then reads the checks on the head (§6) | red, none started in 30 minutes, or timed out → **waiting on you**, the failing checks named |
    | 9 | Top up the summary | adds what happened since the summary was written (§5) | nothing new → skipped, nothing spent |
    | 10 | Mark ready | reads the head again; marks the PR ready when it is the commit CI passed (§7) | the head moved → back to step 8, on the new head |
 
@@ -105,10 +105,12 @@ branch, the review's changes, and the merge back. One topic, one ADR.
    gives the rounds from a terminal); or *take it back to Draft*, which closes the
    PR on the code host and hands its tickets to the draft, for the next one.
 
-3. **`main` is brought in when a PR is submitted or reworked, and once more
-   into `branch.personal` after the PR merges (§10).**
-   The sync is PR work: it runs on the PR branch, as step 2, at *Submit* and at
-   each rework (§8) — never on a claim or a sweep. Between those points
+3. **`main` is brought in when a PR is submitted or reworked, or when an open
+   PR is found to conflict with it, and once more into `branch.personal` after
+   the PR merges (§10).**
+   The sync is PR work: it runs on the PR branch, as step 2, at *Submit*, at
+   each rework (§8), and when an open PR conflicts with `main` — never on a
+   claim, and never run by a sweep. Between those points
    `branch.personal` may fall behind `main`; tickets are cut from it as it is,
    and what conflicts is met at the next submit.
    - When `origin/<branch.main>` is already an ancestor of the PR branch
@@ -116,6 +118,24 @@ branch, the review's changes, and the merge back. One topic, one ADR.
      the merge lane's own turn ([0122](0122-several-passes-share-one-conductor.md)
      §3), so a sync and a landing never push a branch at once, and **the result
      passes `build` before it is pushed**.
+   - **Lingtai finds an open PR's conflict with `main` itself**, rather than
+     waiting for the code host: a code host runs no checks on a PR that
+     conflicts, so a conflict left to CI is read as checks that never started.
+     - It looks at step 8 each time the step is served, and at each sweep of a
+       PR *In review*. It reads local git, never the host's `mergeable`:
+       `git merge-base --is-ancestor` first, and `git merge-tree --write-tree`
+       only when `main` is not an ancestor.
+     - `main` ahead with no conflict: nothing is done; the host runs CI on its
+       own merge.
+     - A conflict: the PR goes back to *In progress* **from step 2**, by §8's
+       table for a rework. A sweep records the fact and pushes nothing; the
+       next walk of the PR runs the sync.
+     - The conflict agent's rounds spent: the PR waits on you with
+       `sync-conflict`, naming the `main` commit and the files.
+     - One trigger per `main` commit: rounds are counted per `main` commit, and
+       a commit the PR already waits on is not triggered again by a sweep.
+     - A read that fails records nothing, and is neither a conflict nor its
+       absence.
    - **A conflict is resolved by an agent, as an attempt's is**:
      [0108](0108-a-refusal-buys-a-round.md) §8's `resolveConflict`, on a worktree
      of the PR branch, handed what each side meant — the tickets whose code
