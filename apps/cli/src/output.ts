@@ -128,14 +128,18 @@ export function things(ts: readonly Thing[], ink: Ink = paint): string[] {
 export function table(
   header: readonly string[],
   rows: readonly (readonly string[])[],
-  options: { columns?: number | undefined } = {},
+  options: { columns?: number | undefined; ink?: Ink | undefined } = {},
 ): string[] {
+  const ink = options.ink ?? paint
   const widths = header.map((h, i) => Math.max(width(h), ...rows.map((row) => width(row[i] ?? ''))))
   const total = widths.reduce((a, b) => a + b, 0) + 2 * Math.max(0, widths.length - 1)
   if (options.columns !== undefined && total > options.columns) {
     return rows.flatMap((row, r) => [
       ...(r > 0 ? [''] : []),
-      ...keyValues(header.map((h, i) => [h, row[i] ?? ''] as const)),
+      ...keyValues(
+        header.map((h, i) => [h, row[i] ?? ''] as const),
+        ink,
+      ),
     ])
   }
   const line = (cells: readonly string[]): string =>
@@ -143,7 +147,7 @@ export function table(
       .map((cell, i) => (i === cells.length - 1 ? cell : pad(cell, widths[i] ?? 0)))
       .join('  ')
       .trimEnd()
-  return [line(header.map((h) => paint.muted(h))), ...rows.map(line)]
+  return [line(header.map((h) => ink.muted(h))), ...rows.map(line)]
 }
 
 /** The width of the label column in the short view: `[problem]` and ` PROBLEM `, `[warning]` and ` WARNING ` — the same width. */
