@@ -29,30 +29,51 @@ export interface AskCommandOptions {
   by?: string
 }
 
-/** `lingtai add`'s refusal for a project that is not added; `ask` and both `answer` paths say it from here. */
-export function noProject(project: string): Answered {
-  return refusal(1, 'no-project', `no project named "${project}"`, { next: 'lingtai add <owner>/<repo>' })
-}
+/** The conductor's `not-a-question` sentence names the command after this; the verdict draws it as `next:`. */
+const USE_MARK = ' — use '
 
 /**
- * What `answer` hands the renderer, in the person's words (0121 §5): the ticket is `#n` and not its stream id, and a
- * command the conductor's sentence ends on is the closing `next:` rather than prose. The `--json` document keeps
- * `ticketId` as the stream id. Pure, and applied to `answer` alone — the conductor's sentences are also the board's.
+ * What a person is told (0121 §5): the ticket as `#n`, never its stream id, and
+ * the command the outcome names as the closing `next:` rather than in the
+ * detail's prose. `--json` keeps `ticketId`, which `verdictJson` emits and
+ * `subject` is not part of.
  */
-export function forPerson(answered: Answered, context: { project: string; issue: number }): Answered {
+export function toldAsIssue(options: Pick<AskCommandOptions, 'project' | 'issue'>, answered: Answered): Answered {
   const { verdict } = answered
   if (verdict.ticketId === undefined) return answered
-  const subject = `#${context.issue}`
+  const subject = `#${options.issue}`
   let detail = verdict.detail.replaceAll(verdict.ticketId, subject)
   let next = verdict.next
   if (verdict.reason === 'not-a-question') {
-    const cut = detail.indexOf(' — use ')
-    if (cut !== -1) {
+    const cut = detail.indexOf(USE_MARK)
+    if (cut >= 0) {
       detail = detail.slice(0, cut)
-      next = `lingtai start-new-attempt ${context.project} --issue ${context.issue} --into-body "<text>"`
+      next = `lingtai start-new-attempt ${options.project} --issue ${options.issue} --into-body "<answer>"`
     }
   }
   return { ...answered, verdict: { ...verdict, subject, detail, ...(next === undefined ? {} : { next }) } }
+}
+
+/** The refusal for a question or answer nobody wrote; its `next` names the real project and issue. */
+export function blankRefusal(verb: 'ask' | 'answer', options: AskCommandOptions): Answered {
+  return refusal(
+    2,
+    'blank',
+    verb === 'ask' ? 'the question is the whole of the hold' : 'the answer is what every attempt is told',
+    {
+      next:
+        verb === 'ask'
+          ? `lingtai ask ${options.project} --issue ${options.issue} "<question>"`
+          : `lingtai answer ${options.project} --issue ${options.issue} "<choice>"`,
+    },
+  )
+}
+
+/** The refusal for a project that was never added. */
+export function noProjectRefusal(options: Pick<AskCommandOptions, 'project'>): Answered {
+  return refusal(1, 'no-project', `no project named "${options.project}"`, {
+    next: 'lingtai add <owner>/<repo>',
+  })
 }
 
 function decide(
@@ -65,18 +86,12 @@ function decide(
     // note: a question nobody wrote holds a ticket for nothing, and an answer
     // nobody wrote is a block overruled in silence.
     if (!options.text.trim()) {
-      return verb === 'ask'
-        ? refusal(2, 'blank', `lingtai ask <project> --issue <n> "<question>" — the question is the whole of the hold`)
-        : refusal(2, 'blank', 'the answer is what every attempt is told', {
-            next: `lingtai answer ${options.project} --issue ${options.issue} "<choice>"`,
-          })
+      return blankRefusal(verb, options)
     }
 
     const project = yield* readProjectEffect(options.project)
     if (!project) {
-      return verb === 'answer'
-        ? noProject(options.project)
-        : refusal(1, 'no-project', `no project named "${options.project}" — run lingtai add <owner>/<repo> first`)
+      return noProjectRefusal(options)
     }
 
     const append = Effect.gen(function* () {
@@ -88,7 +103,7 @@ function decide(
           : yield* answerEffect({ project: options.project, issue: options.issue, answer: options.text, by })
       return fromOutcome(outcome)
     })
-    const answered: Answered = yield* append
+    const answered: Answered = toldAsIssue(options, yield* append)
     return answered.code === 0 ? yield* withConductorNote(answered) : answered
   })
 }
@@ -98,9 +113,7 @@ export function askVerdict(options: AskCommandOptions, progress: (line: string) 
 }
 
 export function answerVerdict(options: AskCommandOptions, progress: (line: string) => void) {
-  return Effect.map(decide('answer', options, progress), (answered) =>
-    forPerson(answered, { project: options.project, issue: options.issue }),
-  )
+  return decide('answer', options, progress)
 }
 
 export function askCommand(options: AskCommandOptions, log = console.log): Effect.Effect<number, unknown> {

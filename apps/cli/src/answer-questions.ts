@@ -12,7 +12,7 @@ import { eventStore, log, readThroughSnapshot } from '@lingtai/event-store'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { forPerson, noProject } from './ask.ts'
+import { noProjectRefusal, toldAsIssue } from './ask.ts'
 import { conductorNote } from './conductor-note.ts'
 import { refusal, type Answered } from './verdict.ts'
 
@@ -43,9 +43,7 @@ export function answerQuestionsVerdict(
   options: { project: string; issue: number; picks: readonly string[] },
   _progress: (line: string) => void,
 ): Effect.Effect<Answered | null, unknown> {
-  return Effect.map(answerQuestions(options), (answered) =>
-    answered === null ? null : forPerson(answered, { project: options.project, issue: options.issue }),
-  )
+  return Effect.map(answerQuestions(options), (answered) => (answered === null ? null : toldAsIssue(options, answered)))
 }
 
 function answerQuestions(options: {
@@ -57,7 +55,7 @@ function answerQuestions(options: {
     const parsed = parsePicks(options.picks)
     if (!parsed.ok) return refusal(2, 'bad-pick', parsed.detail)
     const project = yield* readProjectEffect(options.project)
-    if (!project) return noProject(options.project)
+    if (!project) return noProjectRefusal(options)
     const ticketId = ticketStream(options.project, options.issue)
     const item = yield* readThroughSnapshot(eventStore, ticketReducer, ticketId, 'all', { snapshots: log.snapshots })
     const life = item.lifecycle
