@@ -182,7 +182,7 @@ import { ceilingUnreadLine, raisedLine, reachedLine } from './ceiling-words.ts'
 import { type CleanListing, cleanListingEffect } from './clean.ts'
 import { readDaySpend } from './day-ceiling.ts'
 import { lift } from './exit.ts'
-import { heading, LABEL_COLUMN, labelled, renderNextLine, section, symbol, width } from './output.ts'
+import { continuation, heading, labelled, renderNextLine, section, symbol, things, type Thing } from './output.ts'
 import { RUN_UNDER_A_PAUSE } from './run.ts'
 import { liveCanary, type CanaryResult } from './sandbox-canary.ts'
 import { probeSeaBuild, type SeaProbe } from './sea-build.ts'
@@ -254,6 +254,8 @@ export interface CheckResult {
   refusals?: readonly { project: string; read: ReturnType<typeof describeRefusal> }[]
   /** Milliseconds the call that produced this row took — rows from one call share it. Set by `runDoctor`. */
   ms?: number
+  /** Key/value pairs drawn as facts under `--verbose` (the recipe's provenance); `--json` carries them as `[key, value]`. */
+  facts?: readonly (readonly [string, string])[]
 }
 
 /** What `runDoctor` tells a caller about the step it is in: `done` is the rows pushed so far. */
@@ -2596,11 +2598,14 @@ export function recipeClientFor(env: NodeJS.ProcessEnv): ClientForEffect {
   return hasGitHubAuth(env) ? (state) => githubClientForEffect(state) : () => Effect.succeed(offlineClient)
 }
 
-/** One line per value, `key  value ← where`, indented under the row. */
-export function provenanceLines(provenance: Readonly<Record<string, string>>): string {
+/** One pair per value, `key` and `← where`, drawn by `keyValues` under the row. */
+export function provenancePairs(provenance: Readonly<Record<string, string>>): [string, string][] {
   return Object.entries(provenance)
-    .map(([key, from]) => `         ${key.padEnd(24)} ${from}\n`)
-    .join('')
+}
+
+/** The same pairs as the indented text `detail` has always carried, which `--json` keeps byte for byte. */
+export function provenanceText(pairs: readonly (readonly [string, string])[]): string {
+  return pairs.map(([key, from]) => `         ${key.padEnd(24)} ${from}\n`).join('')
 }
 
 /**
@@ -2769,19 +2774,27 @@ export function fixOldSpellings(
 /** The lines `--fix` prints, one block per project that was written or failed. */
 export function renderSpellingFixes(fixes: readonly SpellingFix[] | null): string[] {
   if (fixes === null) return ['the project streams could not be read — nothing was fixed']
-  const out: string[] = []
+  const shown: Thing[] = []
   for (const f of fixes) {
     if (f.outcome === 'written') {
-      out.push(
-        `${f.project}: rewrote the recipe (new hash ${f.sourceHash.slice(0, 12)})`,
-        ...f.lines.map((l) => `  ${l}`),
-      )
-    } else if (f.outcome === 'failed') out.push(`${f.project}: not fixed — ${f.detail}`)
-    else if (f.detail !== undefined) out.push(`${f.project}: skipped — ${f.detail}`)
+      shown.push({
+        name: f.project,
+        sentence: 'rewrote the recipe',
+        facts: [
+          ['new hash', paint.muted(f.sourceHash.slice(0, 12))],
+          ...f.lines
+            .map((l): [string, string] => ['changed', l])
+            .map(([k, l], i): [string, string] => [i === 0 ? k : '', l]),
+        ],
+      })
+    } else if (f.outcome === 'failed') shown.push({ name: f.project, failed: true, facts: [['reason', f.detail]] })
+    else if (f.detail !== undefined) shown.push({ name: f.project, facts: [['skipped', f.detail]] })
   }
-  if (!out.some((l) => !l.startsWith('  ') && !l.includes('skipped'))) out.push('nothing to fix')
-  else if (out.some((l) => l.includes('rewrote the recipe')))
+  const out = things(shown)
+  if (!fixes.some((f) => f.outcome !== 'nothing')) out.push(...(out.length > 0 ? [''] : []), 'nothing to fix')
+  else if (fixes.some((f) => f.outcome === 'written'))
     out.push(
+      '',
       'if this stops between the file and the log, the next load records the file as `by: file` — the text is kept, only who saved it is lost',
     )
   return out
@@ -2906,7 +2919,8 @@ export function recipeRow(f: ProjectFilter, dispatched: string, signedIn: readon
       detail:
         `${wrongAgent.sentence} — every run of this project is refused before its claim, and nothing will be taken.\n` +
         `${agentRemedy(wrongAgent, f.project, dispatched)}\n` +
-        provenanceLines(f.provenance),
+        provenanceText(provenancePairs(f.provenance)),
+      facts: provenancePairs(f.provenance),
     }
   }
   return f.ok
@@ -2917,16 +2931,14 @@ export function recipeRow(f: ProjectFilter, dispatched: string, signedIn: readon
         detail:
           `${f.configHash.slice(0, 12)} for ${f.ref} · picks up ${f.kinds.join(' > ')} · ` +
           `excludes ${f.exclude.length > 0 ? f.exclude.join(', ') : 'nothing'}\n` +
-          // The resolved recipe and where each value came from (#180): the
-          // recipe file, the machine file, detection or a default. Four
-          // places cannot be read by opening one file, so they are said here.
-          provenanceLines(f.provenance) +
-          // What a pass of this project may cost, from the same function
-          // `lingtai add` and the board's chip call (0039 §3). Doctor is
-          // where an operator looks before starting something, which makes
-          // it the place this number is most worth knowing — and it is the
-          // one number here that is a product rather than a setting.
+          provenanceText(provenancePairs(f.provenance)) +
           `         an attempt: ${attemptCeiling(f.limits)}`,
+        // The resolved recipe and where each value came from (#180): the
+        // recipe file, the machine file, detection or a default. Four
+        // places cannot be read by opening one file, so they are said here.
+        // And what a pass of this project may cost, from the same function
+        // `lingtai add` and the board's chip call (0039 §3).
+        facts: [...provenancePairs(f.provenance), ['an attempt', attemptCeiling(f.limits)]],
       }
     : {
         name: `recipe: ${f.project}`,
@@ -4709,22 +4721,39 @@ export function areaOf(result: CheckResult): string {
 /** Inside a section: what is wrong first, what is merely worth knowing next. */
 const STATUS_ORDER: readonly CheckStatus[] = ['fail', 'warn', 'info', 'ok', 'skip']
 
-function marker(status: CheckStatus): string {
-  const slot = (text: string, drawn: string): string => drawn + ' '.repeat(Math.max(0, 4 - width(text)))
+/** The prefix `Thing` cannot draw itself: `fail` is `failed`, the rest are drawn here. `!` and `note` are not amber (0121 §2). */
+function markOf(status: CheckStatus): string | undefined {
   switch (status) {
     case 'ok':
-      return slot('✓', symbol.pass())
+      return symbol.pass()
     case 'fail':
-      return slot('✗', symbol.fail())
-    // `!` is not amber, and not bold: amber is a person being waited on, and nothing else (0121 §2).
-    // It is read because its section is drawn above the green ones.
+      return undefined
     case 'warn':
-      return slot('!', '!')
+      return '!'
     case 'info':
-      return slot('note', 'note')
+      return 'note'
     case 'skip':
-      return slot('skip', paint.muted('skip'))
+      return paint.muted('skip')
   }
+}
+
+function checkThing(r: CheckResult): Thing {
+  // `detail` still carries the provenance as indented text for `--json`; here those lines are drawn as facts instead.
+  const drawnAsFacts = new Set(
+    r.facts === undefined
+      ? []
+      : [...provenanceText(r.facts).split('\n'), `         an attempt: ${r.facts.at(-1)?.[1]}`],
+  )
+  const [found = '', ...more] = r.detail.split('\n').filter((l) => l !== '' && !drawnAsFacts.has(l))
+  const fix = r.fix?.split('\n') ?? []
+  const facts: [string, string][] = [
+    ['found', found],
+    ...more.map((l): [string, string] => ['', l]),
+    ...fix.map((l, i): [string, string] => [i === 0 ? 'fix' : '', l]),
+    ...(r.facts ?? []).map(([k, v]): [string, string] => [k, v]),
+    ...(r.ms === undefined ? [] : [['took', paint.muted(seconds(r.ms))] as [string, string]]),
+  ]
+  return { name: r.name, failed: r.status === 'fail', mark: markOf(r.status), facts }
 }
 
 /**
@@ -4775,7 +4804,7 @@ export function renderDoctor(report: DoctorReport, opts: { verbose?: boolean; ne
       lines.push(
         '',
         `${labelled(badge(t.status, t.status === 'fail' ? 'problem' : 'warning'), t.status === 'fail' ? 'problem' : 'warning')} ${t.status === 'fail' ? `${symbol.fail()} ` : ''}${t.title ?? t.name}  ${paint.muted(`· ${t.areas.join(', ').toLowerCase()}`)}`,
-        `${' '.repeat(LABEL_COLUMN + 1)}${t.detail.split('\n')[0]}`,
+        continuation(t.detail.split('\n')[0] ?? ''),
         ...(t.fix === undefined
           ? []
           : t.fix
@@ -4783,7 +4812,7 @@ export function renderDoctor(report: DoctorReport, opts: { verbose?: boolean; ne
               .map((line, i) =>
                 i === 0
                   ? `${labelled(badge('fix', 'fix'), 'fix')} ${paint.accent(line)}`
-                  : `${' '.repeat(LABEL_COLUMN + 1)}${paint.accent(line)}`,
+                  : continuation(paint.accent(line)),
               )),
       )
     }
@@ -4813,12 +4842,7 @@ export function renderDoctor(report: DoctorReport, opts: { verbose?: boolean; ne
     })
   for (const { area, rows } of areas) {
     const ordered = STATUS_ORDER.flatMap((status) => rows.filter((r) => r.status === status))
-    const checks = ordered.flatMap((r) => [
-      `${marker(r.status)}  ${r.name}${r.ms === undefined ? '' : paint.muted(` ${seconds(r.ms)}`)}`,
-      ...r.detail.split('\n').map((line) => `${' '.repeat(6)}${line}`),
-      ...(r.fix === undefined ? [] : fixLines(r.fix, 6)),
-    ])
-    lines.push(...section(area, checks).split('\n'))
+    lines.push(...section(area, things(ordered.map(checkThing))).split('\n'))
   }
   const noted =
     (report.warned > 0 ? `, ${report.warned} need attention` : '') + (report.info > 0 ? `, ${report.info} noted` : '')
@@ -4832,11 +4856,6 @@ export function renderDoctor(report: DoctorReport, opts: { verbose?: boolean; ne
         ),
   )
   return lines
-}
-
-/** A `fix` block: `fix` and the first command, each further line under it. Never wrapped here — the terminal does that. */
-function fixLines(fix: string, indent: number): string[] {
-  return fix.split('\n').map((line, i) => `${' '.repeat(indent)}${i === 0 ? 'fix  ' : '     '}${line}`)
 }
 
 interface ToFix {
@@ -4971,6 +4990,7 @@ export function doctorJson(report: DoctorReport): Record<string, unknown> {
       ...(r.title === undefined ? {} : { title: r.title }),
       ...(r.fix === undefined ? {} : { fix: r.fix }),
       ...(r.ms === undefined ? {} : { ms: r.ms }),
+      ...(r.facts === undefined ? {} : { facts: r.facts.map(([key, value]) => [key, value]) }),
     })),
   }
 }
