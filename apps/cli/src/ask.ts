@@ -54,6 +54,28 @@ export function toldAsIssue(options: AskCommandOptions, answered: Answered): Ans
   return { ...answered, verdict: { ...verdict, subject, detail, ...(next === undefined ? {} : { next }) } }
 }
 
+/** The refusal for a question or answer nobody wrote; its `next` names the real project and issue. */
+export function blankRefusal(verb: 'ask' | 'answer', options: AskCommandOptions): Answered {
+  return refusal(
+    2,
+    'blank',
+    verb === 'ask' ? 'the question is the whole of the hold' : 'the answer is what every attempt is told',
+    {
+      next:
+        verb === 'ask'
+          ? `lingtai ask ${options.project} --issue ${options.issue} "<question>"`
+          : `lingtai answer ${options.project} --issue ${options.issue} "<choice>"`,
+    },
+  )
+}
+
+/** The refusal for a project that was never added. */
+export function noProjectRefusal(options: AskCommandOptions): Answered {
+  return refusal(1, 'no-project', `no project named "${options.project}"`, {
+    next: 'lingtai add <owner>/<repo>',
+  })
+}
+
 function decide(
   verb: 'ask' | 'answer',
   options: AskCommandOptions,
@@ -64,24 +86,12 @@ function decide(
     // note: a question nobody wrote holds a ticket for nothing, and an answer
     // nobody wrote is a block overruled in silence.
     if (!options.text.trim()) {
-      return refusal(
-        2,
-        'blank',
-        verb === 'ask' ? 'the question is the whole of the hold' : 'the answer is what every attempt is told',
-        {
-          next:
-            verb === 'ask'
-              ? `lingtai ask ${options.project} --issue ${options.issue} "<question>"`
-              : `lingtai answer ${options.project} --issue ${options.issue} "<choice>"`,
-        },
-      )
+      return blankRefusal(verb, options)
     }
 
     const project = yield* readProjectEffect(options.project)
     if (!project) {
-      return refusal(1, 'no-project', `no project named "${options.project}"`, {
-        next: 'lingtai add <owner>/<repo>',
-      })
+      return noProjectRefusal(options)
     }
 
     const append = Effect.gen(function* () {

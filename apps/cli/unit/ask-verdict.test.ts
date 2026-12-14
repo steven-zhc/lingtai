@@ -7,14 +7,19 @@ import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { toldAsIssue, type AskCommandOptions } from '../src/ask.ts'
+import { blankRefusal, noProjectRefusal, toldAsIssue, type AskCommandOptions } from '../src/ask.ts'
 import { stripColour } from '../src/output.ts'
-import { fromOutcome, refusal, renderVerdict, VERBS, verdictJson } from '../src/verdict.ts'
+import { fromOutcome, renderVerdict, VERBS, verdictJson } from '../src/verdict.ts'
 
-const saved = { NO_COLOR: process.env['NO_COLOR'], FORCE_COLOR: process.env['FORCE_COLOR'] }
+const saved = {
+  NO_COLOR: process.env['NO_COLOR'],
+  FORCE_COLOR: process.env['FORCE_COLOR'],
+  TERM: process.env['TERM'],
+}
 beforeEach(() => {
   process.env['NO_COLOR'] = '1'
   delete process.env['FORCE_COLOR']
+  process.env['TERM'] = 'xterm-256color'
 })
 afterEach(() => {
   for (const [k, v] of Object.entries(saved)) {
@@ -28,12 +33,7 @@ const STREAM = ticketStream('lingtai', 122)
 
 describe('ask / answer verdicts, plain', () => {
   it('a blank question: the sentence, then the command to run flush left', () => {
-    const told = toldAsIssue(
-      options,
-      refusal(2, 'blank', 'the question is the whole of the hold', {
-        next: 'lingtai ask lingtai --issue 122 "<question>"',
-      }),
-    )
+    const told = toldAsIssue(options, blankRefusal('ask', { ...options, text: ' ' }))
     expect(renderVerdict(VERBS.ask.refused, told.verdict)).toEqual([
       '✗ not asked (blank)',
       '  the question is the whole of the hold',
@@ -41,8 +41,17 @@ describe('ask / answer verdicts, plain', () => {
     ])
   })
 
+  it('a blank answer: the command to run is next, with the real project and issue', () => {
+    const told = toldAsIssue(options, blankRefusal('answer', { ...options, text: ' ' }))
+    expect(renderVerdict(VERBS.answer.refused, told.verdict)).toEqual([
+      '✗ not answered (blank)',
+      '  the answer is what every attempt is told',
+      'next: lingtai answer lingtai --issue 122 "<choice>"',
+    ])
+  })
+
   it('no project: the name, then `lingtai add` as next', () => {
-    const v = refusal(1, 'no-project', 'no project named "nope"', { next: 'lingtai add <owner>/<repo>' }).verdict
+    const v = toldAsIssue({ ...options, project: 'nope' }, noProjectRefusal({ ...options, project: 'nope' })).verdict
     expect(renderVerdict(VERBS.ask.refused, v)).toEqual([
       '✗ not asked (no-project)',
       '  no project named "nope"',
@@ -121,6 +130,7 @@ describe('ask / answer verdicts, coloured', () => {
     const plain = renderVerdict(VERBS.answer.refused, told.verdict)
     delete process.env['NO_COLOR']
     process.env['FORCE_COLOR'] = '1'
+    process.env['TERM'] = 'xterm-256color'
     const coloured = renderVerdict(VERBS.answer.refused, told.verdict)
     expect(coloured.map(stripColour)).toEqual(plain)
     expect(coloured.join('')).toContain('\u001b[')
