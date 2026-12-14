@@ -27,6 +27,7 @@ import {
   ticketStream,
   unknownLine,
 } from '@lingtai/domain'
+import { paint } from '@lingtai/env/colour'
 import { eventStore, log, readThroughSnapshot } from '@lingtai/event-store'
 import type { EventStore } from '@lingtai/event-store/store'
 import {
@@ -49,14 +50,15 @@ import { readTasksEffect } from '@lingtai/projector'
 import { type Recipe, ceilingOf, modeOf, prDestinationOf } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
+import { heading, keyValues, renderNextColon, section, symbol, table } from './output.ts'
 import { livePrPorts } from './pr-ports.ts'
 import { type Answered, refusal } from './verdict.ts'
 
-/** The CI line (`CI 5/5 green`, `CI ✕ e2e / chromium`, `CI none: …`), the failing checks' links, and any artifacts. */
-export function ciLines(pr: PrState): string[] {
-  if (pr.ciSkipped !== null && pr.checks === null) return [`  CI none: ${pr.ciSkipped.why}`]
+/** The CI verdict as a value for the `ci` key, and the rows of the `Checks` section: failing checks, skipped ones, artifacts. */
+export function ciView(pr: PrState): { value: string; rows: string[][] } | null {
+  if (pr.ciSkipped !== null && pr.checks === null) return { value: `none: ${pr.ciSkipped.why}`, rows: [] }
   const read = pr.checks
-  if (read === null) return []
+  if (read === null) return null
   const passing = new Set(['success', 'neutral', 'skipped'])
   // The recorded verdict decides, never today's recipe: the same event reads the same however `pr.ci.required` is edited.
   // Only what the verdict counted and found failing: a queued or running check the recipe excludes is observed, not failed.
@@ -69,16 +71,19 @@ export function ciLines(pr: PrState): string[] {
         )
   const skipped = read.checks.filter((c) => c.state === 'skipped')
   const total = read.checks.length
-  const head =
+  const green = read.checks.filter((c) => passing.has(c.state)).length
+  const value =
     read.verdict === 'green'
-      ? `  CI green · ${read.checks.filter((c) => passing.has(c.state)).length}/${total} checks passing`
-      : `  CI ✕ ${failing.map((c) => c.name).join(', ')} · ${read.checks.filter((c) => passing.has(c.state)).length} of ${total} green`
-  return [
-    head,
-    ...(skipped.length === 0 ? [] : [`    skipped: ${skipped.map((c) => c.name).join(', ')}`]),
-    ...failing.map((c) => `    ${c.name}: ${c.url}`),
-    ...read.checks.flatMap((c) => (c.artifacts ?? []).map((a) => `    ${c.name} ${a.kind}: ${a.url}`)),
-  ]
+      ? `${symbol.pass()} green · ${green}/${total} checks passing`
+      : `${symbol.fail()} ${failing.map((c) => c.name).join(', ')} · ${green} of ${total} green`
+  return {
+    value,
+    rows: [
+      ...skipped.map((c) => [c.name, 'skipped', '']),
+      ...failing.map((c) => [c.name, 'failing', c.url]),
+      ...read.checks.flatMap((c) => (c.artifacts ?? []).map((a) => [c.name, a.kind, a.url])),
+    ],
+  }
 }
 
 /** How long a Submit waits for the freeze before it says what it is waiting on. */
@@ -144,12 +149,6 @@ export interface PrReport {
   readonly json: Record<string, unknown>
 }
 
-const stepLines = (state: PrState): string[] =>
-  prStepRows(inProgressStepNames(), state).map(
-    (row) =>
-      `  ${row.status === 'done' ? '✓' : row.status === 'waiting' ? '!' : '·'} ${row.step}${row.headSha === null ? '' : ` @ ${row.headSha.slice(0, 7)}`}`,
-  )
-
 /** The view of a waiting PR, as `lingtai pr` and the PR page both read it. A local project's checkout is `repo.remote`, a path. */
 const localCheckout = (recipe: Recipe): string | null => {
   const where = prDestinationOf(recipe)
@@ -164,45 +163,18 @@ const waitViewOf = (state: PrState, project: string, recipe: Recipe) =>
     conflictResolutions: ceilingOf(recipe).attempt.conflictResolutions,
   })
 
+/** The catch-up cell of the earlier-PRs table: a wait on a person is the amber `●`. */
+const catchUpCell = (state: PrState): string =>
+  `${catchUpWaits(state) ? `${symbol.signal()} ` : ''}${catchUpLine(state)}`
+
 const orUnknown = <A>(value: A | null, show: (a: A) => string): string => (value === null ? 'unknown' : show(value))
 
-/** What a person reads under a waiting PR's line: the facts first, then the ways out as commands. */
-const waitLines = (state: PrState, project: string, recipe: Recipe): string[] => {
-  const view = waitViewOf(state, project, recipe)
-  if (view === null) return []
-  const since = view.since === null ? '' : ` since ${view.since.toISOString()}`
-  if (view.kind === 'plain') {
-    return [
-      `  waiting on you at ${view.step}${since} (${view.reason}): ${view.detail}`,
-      ...(view.commands.length === 0 ? [] : ['  to go on:', ...view.commands.map((c) => `    ${c}`)]),
-    ]
-  }
-  const outside = view.merging === 'outside' || view.reason.startsWith('outside-')
-  const rounds =
-    view.roundsUsed === null || view.roundsAllowed === null
-      ? 'rounds: unknown'
-      : `${view.roundsUsed} of ${view.roundsAllowed} rounds spent`
-  return [
-    `  waiting on you at ${outside ? 'outside' : 'sync'}${since} (${view.reason}): ${view.detail.split('\n')[0] ?? ''}`,
-    `  ${outside ? 'commits others pushed' : 'main moved'}: ${orUnknown(view.mainAhead, String)} commit(s); conflicts in ${orUnknown(view.paths, (p) => p.join(', '))}; ${rounds}`,
-    ...(view.ours === null
-      ? ['  ours: unknown']
-      : ['  ours:', ...view.ours.map((o) => `    #${o.issue} ${o.title} (${o.mergeCommit.slice(0, 7)})`)]),
-    ...(view.theirs === null
-      ? ['  theirs: unknown']
-      : ['  theirs:', ...view.theirs.map((t) => `    ${t.sha.slice(0, 7)} ${t.author}: ${t.subject}`)]),
-    ...(view.lastRefusal === null ? [] : [`  last refusal at ${view.lastRefusal.step}: ${view.lastRefusal.said}`]),
-    ...((view.reason === 'sync-conflict' || view.reason === 'outside-conflict' || view.reason === 'outside-red') &&
-    view.commit !== null
-      ? [`  give the agent 3 more rounds: lingtai pr rounds ${project}`]
-      : []),
-    '  or resolve it by hand:',
-    ...view.commands.map((c) => `    ${c}`),
-  ]
-}
-
 /** The draft and the open PR, read from the log. Solo is refused by name; a failed read fails. */
-export const prReport = (project: string, world: PrWorld): Effect.Effect<PrReport, Error> =>
+export const prReport = (
+  project: string,
+  world: PrWorld,
+  options: { columns?: number | undefined } = {},
+): Effect.Effect<PrReport, Error> =>
   Effect.gen(function* () {
     const recipe = yield* world.recipe(project)
     if (modeOf(recipe) !== 'team') {
@@ -216,67 +188,188 @@ export const prReport = (project: string, world: PrWorld): Effect.Effect<PrRepor
     const draft: readonly PrDraftTicket[] = yield* readDraftTickets(project, world.store)
 
     let description: { title: string; body: string } | null = null
-    const lines: string[] = [
-      draft.length === 0
-        ? `Next PR: nothing has landed on ${recipe.branch.personal ?? recipe.branch.main} that a PR does not hold`
-        : `Next PR: ${draft.length} ticket(s) landed on ${recipe.branch.personal ?? recipe.branch.main}`,
-      ...draft.map((t) => `  #${t.ticket} ${t.title}`),
-    ]
+    const columns = options.columns
+    const blocks: string[][] = []
+    const where = recipe.branch.personal ?? recipe.branch.main
+    blocks.push(
+      section(
+        draft.length === 0 ? 'Next PR' : `Next PR  ${draft.length} ticket(s) landed on ${where}`,
+        draft.length === 0
+          ? [`nothing has landed on ${where} that a PR does not hold`]
+          : table(
+              ['ID', 'TITLE', 'COMMIT'],
+              draft.map((t) => [paint.muted(`#${t.ticket}`), t.title, paint.muted((t.mergeCommit ?? '').slice(0, 7))]),
+              { columns },
+            ),
+      ).split('\n'),
+    )
     const ended = latest !== null && (latest.status === 'merged' || latest.status === 'closed') ? latest : null
+    const earlier: string[][] = []
     if (ended !== null && ended.n !== null && ended.ended !== null) {
       const by = ended.ended.how === null ? '' : ended.ended.how === 'host' ? ' as the host reports' : ' by git'
-      lines.push(`${prName(ended, codeHost)}: ${ended.status}${by} at ${ended.ended.at.toISOString()}`)
+      earlier.push([
+        prName(ended, codeHost),
+        `${ended.status}${by}`,
+        ended.status === 'merged' ? catchUpCell(ended) : '',
+        paint.muted(ended.ended.at.toISOString()),
+      ])
     }
-    if (ended !== null && ended.status === 'merged') lines.push(catchUpLine(ended))
     // An older merged PR whose catch-up is still owed or waiting is not hidden by a newer PR (#1371): each is named as `prName` names it.
     for (const older of prs) {
       if (older === latest || older.n === null || older.status !== 'merged') continue
-      if (catchUpOwed(older) || catchUpWaits(older)) lines.push(`${prName(older, codeHost)}: ${catchUpLine(older)}`)
+      if (catchUpOwed(older) || catchUpWaits(older))
+        earlier.push([
+          prName(older, codeHost),
+          'merged',
+          catchUpCell(older),
+          older.ended === null ? '' : paint.muted(older.ended.at.toISOString()),
+        ])
     }
+    if (earlier.length > 0)
+      blocks.push(section('Earlier PRs', table(['PR', 'STATUS', 'CATCH-UP', 'AT'], earlier, { columns })).split('\n'))
     // The board's `fixesFor` guard: only a waiting or in-review PR can be fixed, so nothing else is read.
     const fixing =
       open !== null && (open.status === 'waiting' || open.status === 'in-review')
         ? fixingOf(open, yield* readPrFixes(project, open, { listing: false }, world.prFixes))
         : null
+    let next: string | null = null
     if (open !== null && open.n !== null) {
+      const view = waitViewOf(open, project, recipe)
       // A wait that is only a pr-fix waiting on the person says so (`countsAsWaiting` holds: `waitsOn` is never set while it moves to In progress).
-      const status =
-        open.status === 'waiting' && fixing !== null && fixing.waitsOn !== null
-          ? `waiting on you — fixing #${fixing.waitsOn.issue} waits on you`
-          : open.status
-      lines.push(
-        `${prName(open, codeHost)}: ${status}${open.prBranch === null ? '' : ` — ${open.prBranch}`}`,
-        ...waitLines(open, project, recipe),
-        ...stepLines(open),
-        ...(fixing === null
-          ? []
-          : [
-              ...fixing.tickets.map((t) => `  fixing: #${t.issue} ${t.title} · ${t.word}`),
-              ...(fixing.unknown === null ? [] : [`  ${unknownLine(fixing.unknown)}`]),
-            ]),
+      const fixingWaits = open.status === 'waiting' && fixing !== null && fixing.waitsOn !== null
+      const status = fixingWaits ? `fixing #${fixing.waitsOn?.issue} waits on you` : open.status
+      const ci = ciView(open)
+      const facts: [string, string][] = [
+        ['status', `${open.status === 'waiting' ? `${symbol.signal()} ` : ''}${status}`],
+        ...(open.prBranch === null ? [] : [['branch', open.prBranch] as [string, string]]),
+        ...(open.host === null ? [] : [['url', open.host.url] as [string, string]]),
+        ...(ci === null ? [] : [['ci', ci.value] as [string, string]]),
+      ]
+      const commands: { title: string; lines: string[] }[] = []
+      const conflict: string[][] = []
+      let conflictUnknown: [string, string][] = []
+      if (view !== null) {
+        const since = view.since === null ? [] : [['since', paint.muted(view.since.toISOString())] as [string, string]]
+        if (view.kind === 'plain') {
+          facts.push(...since, ['reason', `${view.step}: ${view.reason}`], ['detail', view.detail])
+          if (view.commands.length > 0) commands.push({ title: 'To go on', lines: [...view.commands] })
+          next = view.commands[0] ?? null
+        } else {
+          const outside = view.merging === 'outside' || view.reason.startsWith('outside-')
+          const rounds =
+            view.roundsUsed === null || view.roundsAllowed === null
+              ? 'unknown'
+              : `${view.roundsUsed} of ${view.roundsAllowed} spent`
+          facts.push(
+            ...since,
+            ['reason', `${outside ? 'outside' : 'sync'}: ${view.reason}`],
+            ['detail', view.detail.split('\n')[0] ?? ''],
+            [outside ? 'others pushed' : 'main moved', `${orUnknown(view.mainAhead, String)} commit(s)`],
+            ['conflicts', orUnknown(view.paths, (p) => p.join(', '))],
+            ['rounds', rounds],
+            ...(view.lastRefusal === null
+              ? []
+              : [['last refusal', `${view.lastRefusal.step}: ${view.lastRefusal.said}`] as [string, string]]),
+          )
+          if (view.ours === null) conflictUnknown.push(['ours', 'unknown'])
+          else
+            conflict.push(
+              ...view.ours.map((o) => [
+                'ours',
+                paint.muted(o.mergeCommit.slice(0, 7)),
+                `${paint.muted(`#${o.issue}`)} ${o.title}`,
+              ]),
+            )
+          if (view.theirs === null) conflictUnknown.push(['theirs', 'unknown'])
+          else
+            conflict.push(
+              ...view.theirs.map((t) => ['theirs', paint.muted(t.sha.slice(0, 7)), `${t.author}: ${t.subject}`]),
+            )
+          const offersRounds =
+            (view.reason === 'sync-conflict' || view.reason === 'outside-conflict' || view.reason === 'outside-red') &&
+            view.commit !== null
+          if (offersRounds)
+            commands.push({ title: 'Give the agent 3 more rounds', lines: [`lingtai pr rounds ${project}`] })
+          commands.push({ title: 'Or resolve it by hand', lines: [...view.commands] })
+          next = offersRounds ? `lingtai pr rounds ${project}` : (view.commands[0] ?? null)
+        }
+      }
+      // A fixing wait's command is the ticket's (approve or answer), not one this file can name.
+      if (fixingWaits) next = null
+      const steps = prStepRows(inProgressStepNames(), open).map((row) => [
+        row.step,
+        row.status === 'done'
+          ? `${symbol.pass()} done`
+          : row.status === 'waiting'
+            ? `${symbol.signal()} waiting`
+            : row.status,
+        row.headSha === null ? '' : paint.muted(row.headSha.slice(0, 7)),
+      ])
+      blocks.push(
+        section(prName(open, codeHost), [
+          ...keyValues(facts),
+          ...(steps.length === 0 ? [] : ['', ...table(['STEP', 'STATE', 'HEAD'], steps, { columns })]),
+        ]).split('\n'),
       )
-      if (open.host !== null) lines.push(`  ${open.host.url}`)
-      lines.push(...ciLines(open))
+      if (ci !== null && ci.rows.length > 0)
+        blocks.push(section('Checks', table(['CHECK', 'STATE', 'LINK'], ci.rows, { columns })).split('\n'))
+      if (fixing !== null && (fixing.tickets.length > 0 || fixing.unknown !== null))
+        blocks.push(
+          section('Fixing', [
+            ...(fixing.tickets.length === 0
+              ? []
+              : table(
+                  ['ID', 'TITLE', 'STATE'],
+                  fixing.tickets.map((t) => [
+                    paint.muted(`#${t.issue}`),
+                    t.title,
+                    `${t.waitsOnYou ? `${symbol.signal()} ` : ''}${t.word}`,
+                  ]),
+                  { columns },
+                )),
+            ...(fixing.unknown === null ? [] : [unknownLine(fixing.unknown)]),
+          ]).split('\n'),
+        )
+      if (conflict.length > 0 || conflictUnknown.length > 0)
+        blocks.push(
+          section('Conflict', [
+            ...(conflict.length === 0 ? [] : table(['SIDE', 'COMMIT', 'WHAT'], conflict, { columns })),
+            ...keyValues(conflictUnknown),
+          ]).split('\n'),
+        )
+      for (const c of commands)
+        if (c.lines.length > 0)
+          blocks.push(
+            section(
+              c.title,
+              c.lines.map((l) => paint.accent(l)),
+            ).split('\n'),
+          )
       // On a remote Lingtai does not follow, the person opens the PR by hand: the description is theirs to paste.
       const checkout = localCheckout(recipe)
       if (open.status === 'in-review' && prHostOf(recipe) === 'none' && checkout !== null) {
         // A local project: the PR is a branch in the checkout. There is no pull request to paste a description into.
-        lines.push(
-          `  ${open.prBranch ?? 'the branch'} is pushed into ${checkout}; merge it into ${open.main ?? 'main'} there (Lingtai sees the merge):`,
-          ...mergeCommands(open, checkout).map((c) => `    ${c}`),
+        const merge = mergeCommands(open, checkout)
+        blocks.push(
+          section(
+            `${open.prBranch ?? 'the branch'} is pushed into ${checkout}; merge it into ${open.main ?? 'main'} there (Lingtai sees the merge)`,
+            merge.map((c) => paint.accent(c)),
+          ).split('\n'),
         )
+        next = merge[0] ?? null
       } else if (open.status === 'in-review' && prHostOf(recipe) === 'none') {
         const described = yield* world.describe(project, open.n)
-        lines.push(
-          `  ${open.prBranch ?? 'the branch'} is pushed; open the pull request by hand with:`,
-          '',
-          described.title,
-          '',
+        blocks.push([
+          heading(`${open.prBranch ?? 'the branch'} is pushed; open the pull request by hand with`),
+          heading(described.title),
           described.body,
-        )
+        ])
         description = described
       }
     }
+    const lines: string[] = [heading(project)]
+    for (const block of blocks) lines.push('', ...block)
+    if (next !== null) lines.push('', renderNextColon(next))
     return {
       code: 0,
       lines,

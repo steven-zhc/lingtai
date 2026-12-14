@@ -11,7 +11,12 @@ import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { stripColour } from '../src/output.ts'
 import { type PrWorld, prReport } from '../src/pr.ts'
+
+const plain = (lines: readonly string[]): string[] => lines.map(stripColour)
+const hasRow = (lines: readonly string[], ...cells: string[]): boolean =>
+  plain(lines).some((l) => cells.every((c) => l.includes(c)))
 
 const recipe = {
   mode: 'team',
@@ -101,7 +106,8 @@ const run = (store: EventStore, prFixes: PrFixReads) => Effect.runPromise(prRepo
 describe('lingtai pr names the pr-fix tickets fixing the open PR', () => {
   it('a pr-fix waiting on you is `fixing: #3 … · waiting on you`', async () => {
     const report = await run(await pr('in-review'), reads([{ issue: '3', title: 'a fix', state: 'waiting' }]))
-    expect(report.lines).toContain('  fixing: #3 a fix · waiting on you')
+    expect(plain(report.lines)).toContain('Fixing')
+    expect(hasRow(report.lines, '#3', 'a fix', '● waiting on you')).toBe(true)
     expect(report.json.pr).toMatchObject({
       fixing: [{ issue: 3, title: 'a fix', word: 'waiting on you', waitsOnYou: true }],
       fixingUnknown: null,
@@ -119,8 +125,12 @@ describe('lingtai pr names the pr-fix tickets fixing the open PR', () => {
         { r1: 'implement' },
       ),
     )
-    const fixing = report.lines.filter((l) => l.startsWith('  fixing:'))
-    expect(fixing).toEqual(['  fixing: #3 a fix · running · implement', '  fixing: #7 later · queued'])
+    const fixing = plain(report.lines).filter((l) => /^ {2}#[37] /.test(l))
+    expect(fixing).toHaveLength(2)
+    expect(fixing[0]).toContain('a fix')
+    expect(fixing[0]).toContain('running · implement')
+    expect(fixing[1]).toContain('later')
+    expect(fixing[1]).toContain('queued')
   })
 
   it('a pr-fix cut from another PR, or an ended one, is not named', async () => {
@@ -131,27 +141,27 @@ describe('lingtai pr names the pr-fix tickets fixing the open PR', () => {
         { issue: '4', title: 'done', state: 'landed' },
       ]),
     )
-    expect(report.lines.filter((l) => l.includes('fixing:'))).toEqual([])
+    expect(plain(report.lines)).not.toContain('Fixing')
   })
 
   it('a PR that waits only because of a pr-fix waiting on you says so on its status line', async () => {
     const report = await run(await pr('ci-red'), reads([{ issue: '3', title: 'a fix', state: 'waiting' }]))
-    expect(report.lines).toContain(
-      'the PR being submitted: waiting on you — fixing #3 waits on you — lingtai-team-pr-1',
-    )
+    expect(plain(report.lines)).toContain('  status  ● fixing #3 waits on you')
+    expect(plain(report.lines).some((l) => l.startsWith('next:'))).toBe(false)
   })
 
   it('a ci-red PR with a pr-fix that is running keeps the bare wait', async () => {
     const report = await run(await pr('ci-red'), reads([{ issue: '3', title: 'a fix', state: 'running', runId: 'r1' }]))
-    expect(report.lines).toContain('the PR being submitted: waiting — lingtai-team-pr-1')
-    expect(report.lines).toContain('  fixing: #3 a fix · running')
+    expect(plain(report.lines)).toContain('  status  ● waiting')
+    expect(hasRow(report.lines, '#3', 'a fix', 'running')).toBe(true)
   })
 
   it('a failed read prints the could-not-tell line and still prints the rest', async () => {
     const failing: PrFixReads = { ...reads([]), tasks: () => Effect.fail(new Error('task_view is unreadable')) }
     const report = await run(await pr('in-review'), failing)
-    expect(report.lines).toContain('  could not tell whether a pr-fix is open: task_view is unreadable')
-    expect(report.lines).toContain('PR 1: in-review — lingtai-team-pr-1')
+    expect(plain(report.lines)).toContain('  could not tell whether a pr-fix is open: task_view is unreadable')
+    expect(plain(report.lines)).toContain('PR 1')
+    expect(plain(report.lines)).toContain('  status  in-review')
     expect(report.json.pr).toMatchObject({ fixing: [], fixingUnknown: 'task_view is unreadable' })
   })
 
@@ -165,7 +175,7 @@ describe('lingtai pr names the pr-fix tickets fixing the open PR', () => {
       },
     }
     const report = await run(await pr('merged'), counting)
-    expect(report.lines.filter((l) => l.includes('fixing'))).toEqual([])
+    expect(plain(report.lines)).not.toContain('Fixing')
     expect(asked).toBe(0)
   })
 })

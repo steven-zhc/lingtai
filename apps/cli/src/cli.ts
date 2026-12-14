@@ -486,7 +486,7 @@ const prCommand = Command.make('pr', { project: prProject, json, noColor }, (arg
       else console.log(chosen.refused.verdict.detail)
       return yield* exitWith(chosen.refused.code)
     }
-    const report = yield* pr.prReport(chosen.project, pr.livePrWorld())
+    const report = yield* pr.prReport(chosen.project, pr.livePrWorld(), { columns: process.stdout.columns })
     if (args.json) printJson('pr', report.json)
     else for (const line of report.lines) console.log(line)
     yield* exitWith(report.code)
