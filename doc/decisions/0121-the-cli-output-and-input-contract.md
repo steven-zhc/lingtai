@@ -133,6 +133,12 @@ using them in a terminal.
    long one fact may be (`oneLine` in `status.ts`) is a rule about content, not
    about width, and stays.
 
+   **Help prose is the one thing the command wraps.** A definition's usage
+   prose is written as paragraphs, and `--help` wraps them to the terminal's
+   `columns`, at most 100, and to 80 when the stream is redirected. An
+   invocation line is never wrapped: it is drawn in the accent colour, and a
+   blank line separates one invocation's block from the next.
+
 5. **`--json`.** Every command whose definition says it only reads takes
    `--json`. Under it, stdout carries exactly one JSON value and nothing else
    — no prose, no progress lines — with no colour and no prompts. The top
@@ -202,7 +208,10 @@ using them in a terminal.
    answers before the log is loaded — so they work with no project
    configured, no database and no network. `--help` anywhere in the arguments
    prints that command's help, does nothing else, and exits 0: it is a
-   question, never an instruction.
+   question, never an instruction. `<command> <subcommand> --help` prints only
+   that subcommand's block and the examples that invoke it; a word that is not
+   one of the command's subcommands prints the whole command's help under a
+   line saying so.
 
 9. **Libraries.** `@effect/cli` parses arguments and holds the command
    definitions (0101: Effect where configuration is read and something is
