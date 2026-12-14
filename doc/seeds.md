@@ -55,7 +55,7 @@ So the check names its params, as `{param:project}` does above. A seed with para
 chain: project → ticket → attempt
 ```
 
-Each seed is then taken or skipped on its own check. A seed never makes its parent's data. `ticket`'s body says it "exits 2 naming `project` when the project is not registered: the project is never made here."
+Every seed named in `needs` must end in `taken-if:`: a parent that ends in `taken-when:` or in nothing is refused before anything runs, since its state has to be checked without a model. Each seed is then taken or skipped on its own check. A seed never makes its parent's data. `ticket`'s body says it "exits 2 naming `project` when the project is not registered: the project is never made here."
 
 ## Writing one
 

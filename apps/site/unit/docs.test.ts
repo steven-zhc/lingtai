@@ -266,6 +266,13 @@ describe('seeds is chapter 10, how a given: line gets its data', () => {
     }
   })
 
+  it('says a needed seed must end in taken-if:, in both languages', async () => {
+    for (const file of ['seeds.md', 'zh/seeds.md']) {
+      const body = await readFile(path.join(docRoot, file), 'utf8')
+      expect(body).toMatch(/needs.*taken-if:/)
+    }
+  })
+
   it('shows the project seed exactly as it is on disk, so the page follows the file', async () => {
     const seed = await readFile(path.join(docRoot, '..', 'e2e', 'seeds', 'project', 'SEED.md'), 'utf8')
     const body = await readFile(path.join(docRoot, 'seeds.md'), 'utf8')

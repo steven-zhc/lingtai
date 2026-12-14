@@ -1,6 +1,6 @@
 ---
 source: doc/seeds.md
-blob: fc34756c1ab8dfeafecad400ea2d2c1341306210
+blob: 06f3e5f95acd3efbdbeb70a754106158b215eb5f
 ---
 
 # 种子
@@ -60,7 +60,7 @@ taken-if: node taken.ts --project {param:project}
 chain: project → ticket → attempt
 ```
 
-随后每个种子按自己的检查,被执行或被跳过。种子从不制造它父级的数据。`ticket` 的正文说,项目未注册时它以 2 退出并点出 `project`:项目从不在这里创建。
+`needs` 里点名的每个种子都必须以 `taken-if:` 结尾:以 `taken-when:` 结尾或没有检查的父级,会在任何东西运行之前被拒绝,因为它的状态必须不靠模型就能检查。随后每个种子按自己的检查,被执行或被跳过。种子从不制造它父级的数据。`ticket` 的正文说,项目未注册时它以 2 退出并点出 `project`:项目从不在这里创建。
 
 ## 写一个
 
