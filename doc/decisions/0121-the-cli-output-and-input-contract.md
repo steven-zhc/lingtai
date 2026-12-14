@@ -179,8 +179,7 @@ using them in a terminal.
    one (and is left out otherwise, never `null`), and `detail` is the sentence
    the text form prints. A refusal is an outcome and exits non-zero as it
    always did; the `error` document stays for a command that could not run — a
-   usage error, or a handler that threw. A person is shown the ticket as `#n`,
-   never its stream id. Whatever such a command writes along
+   usage error, or a handler that threw. Whatever such a command writes along
    the way (the projector's warnings, the line `approve` prints as it
    resolves) goes to stderr under `--json`. The text form is one verdict line,
    `✗ not approved (<reason>)` on a refusal; a detail the verdict carries is
