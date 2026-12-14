@@ -36,7 +36,7 @@ import { eventStore, log, readThroughSnapshot, type EventStore } from '@lingtai/
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { type ConductorNote, noteConductor } from './conductor-note.ts'
+import { type ConductorNote, withConductorNote } from './conductor-note.ts'
 import { VERBS, fromOutcome, logVerdict, refusal, type Answered } from './verdict.ts'
 
 export interface StartNewAttemptCommandOptions {
@@ -119,8 +119,7 @@ export function startNewAttemptVerdict(
       return fromOutcome(outcome)
     })
     const answered: Answered = yield* append
-    if (answered.code === 0) yield* noteConductor(progress, deps.conductorNote)
-    return answered
+    return answered.code === 0 ? yield* withConductorNote(answered, deps.conductorNote) : answered
   })
 }
 

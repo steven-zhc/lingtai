@@ -12,7 +12,7 @@ import { eventStore, log, readThroughSnapshot } from '@lingtai/event-store'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { noteConductor } from './conductor-note.ts'
+import { conductorNote } from './conductor-note.ts'
 import { refusal, type Answered } from './verdict.ts'
 
 /**
@@ -40,7 +40,7 @@ export function parsePicks(
  */
 export function answerQuestionsVerdict(
   options: { project: string; issue: number; picks: readonly string[] },
-  progress: (line: string) => void,
+  _progress: (line: string) => void,
 ): Effect.Effect<Answered | null, unknown> {
   return Effect.gen(function* () {
     const parsed = parsePicks(options.picks)
@@ -89,13 +89,14 @@ export function answerQuestionsVerdict(
         `the wait was resolved, but scheduling failed: ${result.unscheduled}; run it again to schedule it`,
         { ticketId, extra: { unscheduled: result.unscheduled } },
       )
-    yield* noteConductor(progress)
+    const note = yield* conductorNote()
     return {
       code: 0,
       verdict: {
         outcome: 'accepted',
         ticketId,
         detail: 'the answers are in the body; the step continues on the saved work',
+        ...(note === null ? {} : { note }),
       },
     } satisfies Answered
   })

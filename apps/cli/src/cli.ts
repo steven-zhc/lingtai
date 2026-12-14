@@ -175,8 +175,10 @@ function answerWith(
   return Effect.gen(function* () {
     if (args.noColor) applyNoColor()
     const answered = yield* run(progressFor(args.json))
-    if (args.json) printJson(command, verdictJson(answered.verdict))
-    else
+    if (args.json) {
+      printJson(command, verdictJson(answered.verdict))
+      if (answered.verdict.note !== undefined) console.error(answered.verdict.note)
+    } else
       for (const line of renderVerdict(
         answered.verdict.outcome === 'accepted' ? VERBS[command].accepted : VERBS[command].refused,
         answered.verdict,
@@ -1980,14 +1982,14 @@ export const cli = (
       const value = flagValue(args.slice(1), flag)
       if (value !== undefined && !(trimmed ? value?.trim() : value)) {
         if (args.some(jsonOn)) printJsonError(args[0]!, 'usage', sentence)
-        else console.error(sentence)
+        else console.error(`${symbol.fail()} ${sentence}`)
         return 2
       }
     }
     const refusal = integerRefusal(args)
     if (refusal !== undefined) {
       if (args.some(jsonOn)) printJsonError(args[0]!, 'usage', refusal)
-      else console.error(refusal)
+      else console.error(`${symbol.fail()} ${refusal}`)
       return 2
     }
     if (args[0] === 'approve' || args[0] === 'start-new-attempt') {
