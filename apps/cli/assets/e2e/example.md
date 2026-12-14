@@ -23,8 +23,9 @@ project's verify environment starts.
 The seeds you may name in `given:` are the ones listed with this file, each with the name, description and params
 its `SEED.md` gives; pick the one whose description states what the case needs. Name the seed for the lowest kind of
 data the case needs (a case about one record names the seed that makes that record, not the one that makes
-everything around it): that seed's `needs` run first, and each seed is skipped when its data already exists with
-those params, so a second `given:` naming the same data does not make it again.
+everything around it): that seed's `needs` run first. A seed is skipped only when its own check says its data
+already exists with those params; one that makes data and has no such check runs again on every `given:` that names
+it, and fails on data that is already there. So name a seed once in a use case, and never twice for the same data.
 
 ## What a seed does not give
 

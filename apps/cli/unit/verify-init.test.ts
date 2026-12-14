@@ -192,6 +192,8 @@ describe('the generic example (#1770)', () => {
     expect(w.err.join('\n')).toContain('cannot read the example template at /x; nothing was written')
     expect(w.changed).toHaveLength(0)
     expect(w.files.has('/repo/e2e/example.md')).toBe(false)
+    // the environment draft was paid for before the read, so the spend is still said
+    expect(w.out.join('\n')).toMatch(/1 agent call \$0\.0100.*median/)
   })
 })
 

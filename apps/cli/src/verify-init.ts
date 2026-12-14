@@ -445,7 +445,7 @@ export function verifyInit(
       const template = yield* parts.exampleText.pipe(Effect.result)
       if (template._tag === 'Failure') {
         world.err(`${messageOf(template.failure)}; nothing was written`)
-        return 2
+        return spent(2)
       }
       const seedsAt = facts.seeds
       const drafted = yield* ask({
