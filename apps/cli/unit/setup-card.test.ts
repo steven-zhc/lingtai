@@ -412,6 +412,7 @@ describe('the card in plain mode and in colour', () => {
   }
 
   it('prints the same lines with no escape codes, and words rather than ? for a runtime that did not start', () => {
+    vi.stubEnv('TERM', 'xterm-256color') // TERM=dumb outranks FORCE_COLOR, so the test must not inherit it
     vi.stubEnv('FORCE_COLOR', '1')
     vi.stubEnv('NO_COLOR', '')
     const coloured = renderSetupCard(facts)
