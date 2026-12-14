@@ -892,7 +892,8 @@ describe('the rail on the task page', () => {
     const rank = opening(html)
     // The rail is the card's own: the same classes, drawn by the same `Rail`.
     expect(rank).toContain('class="seq"')
-    expect(rank).toMatch(/class="slab l-at">proposed</)
+    // `proposed` is the router, not a segment of the line (0103 §1): no cell draws it.
+    expect(rank).not.toMatch(/class="slab [^"]*">proposed</)
     expect(rank).toMatch(/class="snow"[^>]*>\s*2m34s</)
     expect(rank).not.toContain(' / ')
     // The rail itself is not inside a disclosure.
@@ -906,13 +907,11 @@ describe('the rail on the task page', () => {
     expect(rank).not.toContain(' / ')
   })
 
-  /** A step is one cell, however many actions it plans; the running one is lit. */
-  it('draws proposed as one running cell however many actions it plans', () => {
+  /** The router is drawn under the step the attempt left, never as a cell of its own (0103 §1). */
+  it('draws nine segments and no proposed cell while the router is the live point', () => {
     const rank = opening(page(building(PLAN)))
-    const proposed = rank.match(
-      /<li class="seg s-running"[^>]*><span class="sbar">((?:<span class="scell[^"]*"><\/span>)+)<\/span>/,
-    )
-    expect(proposed?.[1]).toBe('<span class="scell t-run"></span>')
+    expect(rank.match(/<li class="seg /g)).toHaveLength(9)
+    expect(rank).not.toMatch(/<li class="seg s-running"/)
   })
 
   it("is the board's own Rail, imported by the board and the attempt tab and defined in neither", () => {
@@ -1018,7 +1017,8 @@ describe('the rail on the task page', () => {
     expect(landed.standing.state).toBe('landed')
     const html = record(landed)
     expect(html).toContain('class="seg s-never-ran"')
-    expect(html).toMatch(/<li class="seg s-never-ran"[^>]*title="proposed: build, review — configured and did not run/)
+    // `proposed` is not a segment, so a point configured there is not drawn as one.
+    expect(html).not.toMatch(/<li class="seg [^"]*"[^>]*title="proposed:/)
     expect(html).not.toMatch(/\d+ pending/)
 
     // And the same stream on an item that did not land is only not reached yet:

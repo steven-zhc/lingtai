@@ -706,10 +706,6 @@ it('1. lands with no rounds spent', () => {
       state: 'skipped',
     },
     {
-      step: 'proposed',
-      state: 'skipped',
-    },
-    {
       step: 'merge',
       state: 'passed',
     },
@@ -1574,10 +1570,6 @@ it('2. lands after one refusal fix (review lines, judge, implement, green)', () 
     },
     {
       step: 'review',
-      state: 'passed',
-    },
-    {
-      step: 'proposed',
       state: 'passed',
     },
     {
@@ -3031,10 +3023,6 @@ it('5. restarts spent: the second arrival holds, not requeues', () => {
       state: 'failed',
     },
     {
-      step: 'proposed',
-      state: 'asked',
-    },
-    {
       step: 'merge',
       state: 'pending',
     },
@@ -3547,10 +3535,6 @@ it('6. `implement` produces no commits at round 0 (`StepDidNotFinish`, `DidNotFi
     },
     {
       step: 'review',
-      state: 'skipped',
-    },
-    {
-      step: 'proposed',
       state: 'skipped',
     },
     {
@@ -4346,10 +4330,6 @@ it('7. `implement` changes nothing in a refusal fix (`FixDeclined`/`Declined`)',
       state: 'failed',
     },
     {
-      step: 'proposed',
-      state: 'pending',
-    },
-    {
       step: 'merge',
       state: 'pending',
     },
@@ -5136,10 +5116,6 @@ it('9. a check before the lane at `merge` refuses (`CheckRed`)', () => {
       state: 'skipped',
     },
     {
-      step: 'proposed',
-      state: 'skipped',
-    },
-    {
       step: 'merge',
       state: 'asked',
     },
@@ -5847,10 +5823,6 @@ it('10a. the merge lane refuses on a conflict (`Routed{when: "conflict"}`)', () 
     },
     {
       step: 'review',
-      state: 'skipped',
-    },
-    {
-      step: 'proposed',
       state: 'skipped',
     },
     {
@@ -6564,10 +6536,6 @@ it('10b. the merge lane refuses on a dirty base (`MergeRefused`)', () => {
       state: 'skipped',
     },
     {
-      step: 'proposed',
-      state: 'skipped',
-    },
-    {
       step: 'merge',
       state: 'asked',
     },
@@ -6915,10 +6883,6 @@ it('11. an agent asks a question (`StepAsked`)', () => {
     },
     {
       step: 'review',
-      state: 'skipped',
-    },
-    {
-      step: 'proposed',
       state: 'skipped',
     },
     {
@@ -7517,10 +7481,6 @@ it('12. a declared `human:` at `proposed` (`Human`)', () => {
     {
       step: 'review',
       state: 'skipped',
-    },
-    {
-      step: 'proposed',
-      state: 'asked',
     },
     {
       step: 'merge',
@@ -8279,10 +8239,6 @@ it('13. a judge answer is unreadable', () => {
       state: 'failed',
     },
     {
-      step: 'proposed',
-      state: 'asked',
-    },
-    {
       step: 'merge',
       state: 'pending',
     },
@@ -8955,10 +8911,6 @@ it("13b. the cold reviewer's own answer is unreadable", () => {
       state: 'failed',
     },
     {
-      step: 'proposed',
-      state: 'pending',
-    },
-    {
       step: 'merge',
       state: 'pending',
     },
@@ -9514,10 +9466,6 @@ it('14a. the turn ceiling is hit mid-run (`Ceiling`)', () => {
       state: 'skipped',
     },
     {
-      step: 'proposed',
-      state: 'skipped',
-    },
-    {
       step: 'merge',
       state: 'pending',
     },
@@ -9994,10 +9942,6 @@ it('14b. the wall is hit mid-run (`DidNotFinish`, not `Ceiling`)', () => {
     },
     {
       step: 'review',
-      state: 'skipped',
-    },
-    {
-      step: 'proposed',
       state: 'skipped',
     },
     {
@@ -10803,10 +10747,6 @@ it("14c. a refusal fix's own agent hits the turn ceiling (`DidNotFinish`, not th
       state: 'failed',
     },
     {
-      step: 'proposed',
-      state: 'pending',
-    },
-    {
       step: 'merge',
       state: 'pending',
     },
@@ -11466,10 +11406,6 @@ it("14d. the cold reviewer's own wall is `DidNotFinish`, not a `Ceiling` nobody 
     {
       step: 'review',
       state: 'did-not-finish',
-    },
-    {
-      step: 'proposed',
-      state: 'pending',
     },
     {
       step: 'merge',
