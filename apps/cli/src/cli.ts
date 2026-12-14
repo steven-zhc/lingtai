@@ -652,8 +652,8 @@ export interface Runners {
   verifyInit: (options: { project: string | null; name: string }) => Effect.Effect<number, unknown>
   verifyInstall: () => Effect.Effect<number, unknown>
   seedWrite: (options: SeedNewOptions) => Effect.Effect<number, unknown>
-  seedList: (options: { project: string | null }) => Effect.Effect<number, unknown>
-  seedShow: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
+  seedList: (options: { project: string | null; json: boolean }) => Effect.Effect<number, unknown>
+  seedShow: (options: { name: string; project: string | null; json: boolean }) => Effect.Effect<number, unknown>
   seedMerge: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
   seedDrop: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
 }
@@ -1729,14 +1729,28 @@ const seedRunCommand = Command.make(
     ),
 ).pipe(Command.withDescription('start a fresh environment at the state a seed makes, and leave it open'))
 
-const seedShowCommand = Command.make('show', { name: Argument.String('name'), project: seedProject, noColor }, (args) =>
-  daemonHandler(args, () =>
-    runners.seedShow({ name: args.name, project: args.project._tag === 'Some' ? args.project.value : null }),
-  ),
+const seedShowCommand = Command.make(
+  'show',
+  { name: Argument.String('name'), project: seedProject, json, noColor },
+  (args) =>
+    daemonHandler(
+      args,
+      () =>
+        runners.seedShow({
+          name: args.name,
+          project: args.project._tag === 'Some' ? args.project.value : null,
+          json: args.json,
+        }),
+      args.json ? 'seed show' : undefined,
+    ),
 )
 
-const seedListCommand = Command.make('list', { project: seedProject, noColor }, (args) =>
-  daemonHandler(args, () => runners.seedList({ project: args.project._tag === 'Some' ? args.project.value : null })),
+const seedListCommand = Command.make('list', { project: seedProject, json, noColor }, (args) =>
+  daemonHandler(
+    args,
+    () => runners.seedList({ project: args.project._tag === 'Some' ? args.project.value : null, json: args.json }),
+    args.json ? 'seed list' : undefined,
+  ),
 ).pipe(Command.withDescription('print the seeds this checkout has, each with its params, and the directories refused'))
 
 const seedCommand = Command.make('seed', {}, () =>

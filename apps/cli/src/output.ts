@@ -65,19 +65,48 @@ export const symbol = {
   signal: (): string => paint.signal('●'),
 }
 
-export function heading(title: string): string {
-  return paint.accent(title)
+/** The palette a rendering draws with: `paint` for stdout, `paintOn(process.stderr)` for a line written there. */
+export type Ink = { readonly [K in keyof typeof paint]: (text: string) => string }
+
+export function heading(title: string, ink: Ink = paint): string {
+  return ink.accent(title)
 }
 
 /** A heading and its lines, indented under it. */
-export function section(title: string, lines: readonly string[]): string {
-  return [heading(title), ...lines.map((line) => (line === '' ? '' : `  ${line}`))].join('\n')
+export function section(title: string, lines: readonly string[], ink: Ink = paint): string {
+  return [heading(title, ink), ...lines.map((line) => (line === '' ? '' : `  ${line}`))].join('\n')
 }
 
 /** `key  value` with the values in one column. */
-export function keyValues(pairs: readonly (readonly [string, string])[]): string[] {
+export function keyValues(pairs: readonly (readonly [string, string])[], ink: Ink = paint): string[] {
   const keyWidth = Math.max(0, ...pairs.map(([key]) => width(key)))
-  return pairs.map(([key, value]) => `${paint.muted(pad(key, keyWidth))}  ${value}`)
+  return pairs.map(([key, value]) => `${ink.muted(pad(key, keyWidth))}  ${value}`)
+}
+
+/** One item of a list of things (0121 §1): a name, a sentence, and facts. It carries no knowledge of what it names. */
+export interface Thing {
+  name: string
+  sentence?: string | undefined
+  facts: readonly (readonly [string, string])[]
+  /** Drawn with `✗` before the name; the reason is then the first fact. */
+  failed?: boolean | undefined
+}
+
+/**
+ * One thing: the name at column 0 in `accent`, the sentence and an aligned block of facts two columns in. The caller
+ * places it — a lone thing's name is the heading, and a list goes in a `section`, which adds the second level.
+ */
+export function thing(t: Thing, ink: Ink = paint): string[] {
+  return [
+    `${t.failed === true ? `${ink.fail('✗')} ` : ''}${ink.accent(t.name)}`,
+    ...(t.sentence === undefined ? [] : [`  ${t.sentence}`]),
+    ...keyValues(t.facts, ink).map((line) => `  ${line}`),
+  ]
+}
+
+/** Several things, one blank line between each. Alignment is per thing, so one long key moves no other thing's values. */
+export function things(ts: readonly Thing[], ink: Ink = paint): string[] {
+  return ts.flatMap((t, i) => [...(i > 0 ? [''] : []), ...thing(t, ink)])
 }
 
 /**
