@@ -538,29 +538,35 @@ export function progressOf(
  */
 const BEFORE_ROUTER: Step = 'review'
 
-/** Whether a step took part in the walk: anything but unreached, unconfigured or never-ran. */
-const reachedAt = (steps: readonly StepProgress[], step: Step): boolean => {
-  const st = steps.find((p) => p.step === step)?.state
-  return st !== undefined && st !== 'pending' && st !== 'skipped' && st !== 'never-ran'
-}
-
 /**
  * Whether a wait on a person that the log recorded is still the attempt's current one. The route is never
  * cleared and `state.step` is null between any two steps, so neither says it: an answered question leaves its
- * route behind, and an approved sign-off leaves its `asked` verdict.
+ * route behind, and an approved sign-off leaves its `asked` verdict. What orders them is the commit a verdict
+ * was made against (`StepState.onSha`), not which steps have a verdict at all: a step that ran in an earlier
+ * visit still has one.
  *
  * - From `proposed`: the attempt's hold is a sign-off at `proposed:` (a later hold at `merge` replaces
- *   `lifecycle.step`), and nothing at or after `merge` has run since it was approved.
- * - From any other step: that step's own verdict is still `asked`; the answer's pass replaces it.
+ *   `lifecycle.step`), and neither `merge` nor `end` has a verdict on the commit it asked about, which is what
+ *   running after it would have left. An older visit's verdict is on another commit.
+ * - From any other step: that step has a verdict that did not settle it (anything but passed or waived: asked,
+ *   failed, did not finish) on the head the attempt is at; the answer's pass replaces it.
  */
-function waitIsCurrent(state: AttemptState, steps: readonly StepProgress[], from: Step): boolean {
+function waitIsCurrent(state: AttemptState, from: Step): boolean {
   if (state.step !== null) return false
   if (from === 'proposed') {
     const held = state.lifecycle
     if (held.status !== 'awaiting-approval' || !held.step.startsWith('proposed:')) return false
-    return !reachedAt(steps, 'merge') && !reachedAt(steps, 'end')
+    return !Object.entries(state.steps).some(
+      ([key, s]) => (key.startsWith('merge:') || key.startsWith('end:')) && s.onSha === held.onSha,
+    )
   }
-  return Object.entries(state.steps).some(([key, s]) => key.startsWith(`${from}:`) && s.verdict === 'asked')
+  return Object.entries(state.steps).some(
+    ([key, s]) =>
+      key.startsWith(`${from}:`) &&
+      s.verdict !== 'passed' &&
+      s.verdict !== 'waived' &&
+      (!s.onSha || state.headSha === null || s.onSha === state.headSha),
+  )
 }
 
 /**
@@ -591,13 +597,13 @@ function routedOf(
       move = null
     }
     if (from !== null && move !== null)
-      line = lineOf(from, move, !superseded && waitIsCurrent(state, steps, fromOf(route.offer.proposal)))
+      line = lineOf(from, move, !superseded && waitIsCurrent(state, fromOf(route.offer.proposal)))
   }
 
   // A sign-off declared at `proposed:` is newer than any stored route: the route is written before the pass
   // walks on to `proposed`. It is drawn under the step the attempt came from.
   const proposed = steps.find((p) => p.step === 'proposed')
-  const heldAtRouter = proposed?.state === 'asked' && waitIsCurrent(state, steps, 'proposed')
+  const heldAtRouter = proposed?.state === 'asked' && waitIsCurrent(state, 'proposed')
   const came = BEFORE_ROUTER
   if (heldAtRouter && !superseded) {
     return { routed: personLine(came, proposed), marked: came }

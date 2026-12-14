@@ -857,6 +857,38 @@ describe('the routing line under the step the attempt left', () => {
     expect(progress?.marked).toBe('review')
   })
 
+  it('says a person is waited on when the source step failed or did not finish, with no asked verdict', () => {
+    for (const verdict of ['failed', 'did-not-finish']) {
+      const state = withRoute(
+        routed({ _tag: 'InputNeeded', from: 'implement', questions: [], said: 'which one?' }, null),
+        {
+          step: null,
+          steps: { ...base().steps, 'implement:agent': { verdict, evidence: null, onSha: '' } },
+        } as unknown as Partial<AttemptState>,
+      )
+      expect(lines(state)?.routed).toMatchObject({ under: 'implement', form: 'person' })
+      expect(lines(state)?.marked).toBe('implement')
+    }
+  })
+
+  it('shows a new sign-off at proposed after a return from merge, though merge still has an old verdict', () => {
+    const state = {
+      ...base(),
+      step: null,
+      route: null,
+      lifecycle: { status: 'awaiting-approval', step: 'proposed:human', onSha: 'new', question: 'land it?' },
+      steps: {
+        'review:agent': { verdict: 'passed', evidence: null, onSha: 'new' },
+        'merge:merge': { verdict: 'failed', evidence: 'conflict', onSha: 'old' },
+        'proposed:human': { verdict: 'asked', evidence: 'land it?', onSha: 'new' },
+      },
+    } as unknown as AttemptState
+    const plan: StepPlan = new Map([...PLAN, ['proposed', [{ name: 'human' }]]] as never)
+    const progress = progressOf(state, plan)
+    expect(progress?.routed).toMatchObject({ under: 'review', form: 'person' })
+    expect(progress?.marked).toBe('review')
+  })
+
   it('moves a held sign-off to merge once it is approved and the attempt holds at merge', () => {
     const state = {
       ...base(),

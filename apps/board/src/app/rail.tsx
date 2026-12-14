@@ -81,7 +81,7 @@ const CELL_TONE: Record<StepState, string> = {
  * colour over its name would say the thing the ending exists to stop saying.
  */
 function labelTone(p: StepProgress, at: string | null): string {
-  if (p.actions.length === 0) return 'l-off'
+  if (p.actions.length === 0) return p.step === at ? 'l-at' : 'l-off'
   if (p.state === 'failed' || p.state === 'never-ran' || p.state === 'did-not-finish') return 'l-bad'
   if (p.state === 'asked') return 'l-held'
   if (p.state === 'running' || p.step === at) return 'l-at'
