@@ -2,9 +2,10 @@
 import type { ReportTicketRow } from '@lingtai/conductor/report'
 import type { ProjectionLag, TicketReportRow } from '@lingtai/projector'
 import { Effect } from 'effect'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { COMMANDS } from '../src/commands.ts'
+import { stripColour } from '../src/output.ts'
 import { describeLags, moneyText, parseReport, runReport, type ReportOptions, type ReportPorts } from '../src/report.ts'
 
 // The reader's row and the aggregation's must stay one shape: a field added to one is a type error here.
@@ -68,7 +69,7 @@ const caughtUp = (name: string, lag = 0n): ProjectionLag => ({
   updatedAt: null,
 })
 
-async function run(options: ReportOptions, ports: ReportPorts = {}) {
+async function run(options: ReportOptions, ports: ReportPorts = {}, extra: { columns?: number } = {}) {
   let out = ''
   let err = ''
   const seen: { tickets: unknown[]; spend: unknown[] } = { tickets: [], spend: [] }
@@ -82,7 +83,7 @@ async function run(options: ReportOptions, ports: ReportPorts = {}) {
         now: () => NOW,
         ...ports,
       },
-      { out: { write: (t) => ((out += t), true) }, err: { write: (t) => ((err += t), true) }, columns: undefined },
+      { out: { write: (t) => ((out += t), true) }, err: { write: (t) => ((err += t), true) }, columns: extra.columns },
     ),
   )
   return { code, out, err, seen }
@@ -246,14 +247,17 @@ describe('lingtai report’s text', () => {
     expect(r.out).toContain('by kind')
     expect(r.out).toContain('mean $1.50 reported + $0.25 estimated')
     expect(r.out).toContain('1 unpriced')
-    expect(r.out).toContain('ticket-lingtai-1  bug  landed')
+    expect(r.out).toContain('ticket-lingtai-1')
+    expect(r.out).toMatch(/^ {4}kind +bug$/m)
+    expect(r.out).toMatch(/^ {4}outcome +landed$/m)
     expect(r.out).toContain('over 3 fix rounds · 2 attempts · 1 run unpriced')
   })
 
   it('names a ticket whose state could not be read, in text and in json (#1349)', async () => {
     const unread = row({ ticket: 'repo#9', unread: 'stream unavailable', title: 'could not read' })
     const text = await run({}, { tickets: () => Effect.succeed([unread]) })
-    expect(text.out).toContain("repo#9  could not read this ticket's state: stream unavailable")
+    expect(text.out).toContain('why its state could not be read')
+    expect(text.out).toMatch(/^ {2}repo#9 +stream unavailable$/m)
     const json = JSON.parse((await run({ json: true }, { tickets: () => Effect.succeed([unread]) })).out)
     expect(json.unread).toEqual([{ ticket: 'repo#9', unread: 'stream unavailable' }])
   })
@@ -313,9 +317,11 @@ describe('lingtai report’s text', () => {
       Answering: { reportedCents: 300, reportedRuns: 1, estimatedUsd: 0, estimatedRuns: 0, unknown: 0 },
     }
     const r = await run({}, { tickets: () => Effect.succeed([row({ waits: [wait], cost, fixRounds: 2 })]) })
-    expect(r.out).toContain('ticket-lingtai-1  bug  landed  $4.00 reported')
-    expect(r.out).toContain('spent on: fixing review findings 75% · building 25%')
-    expect(r.out).toContain('waited for a decision on a refused check · triage: merge by hand · answered')
+    const lines = r.out.split('\n')
+    expect(lines).toContain('  ticket-lingtai-1')
+    expect(lines.some((l) => /^ {4}cost +\$4\.00 reported/.test(l))).toBe(true)
+    expect(lines).toContain('    spent on  fixing review findings 75% · building 25%')
+    expect(lines).toContain('    waited    a decision on a refused check · triage: merge by hand · answered')
     expect(r.out).not.toMatch(/CheckRefused|ConflictingHunks|AnswerQuestion|censored|cause —/)
   })
 
@@ -352,7 +358,11 @@ describe('lingtai report’s text', () => {
 
   it('says how many attempts the machine time skipped', async () => {
     const r = await run({}, { tickets: () => Effect.succeed([row({ intervalsEmpty: 2, intervalsOpen: 1 })]) })
-    expect(r.out).toContain('3 attempts left out of machine time: 2 with no sign of life, 1 still open')
+    const lines = r.out.split('\n')
+    const fact = lines.findIndex((l) => l.includes('left out of machine time'))
+    expect(lines[fact]).toMatch(/^ {2}left out of machine time {2}3 attempts: 2 with no sign of life, 1 still open$/)
+    expect(fact).toBeGreaterThan(lines.indexOf('tickets'))
+    expect(fact).toBeLessThan(lines.findIndex((l) => l.startsWith('landed tickets')))
   })
 })
 
@@ -412,5 +422,39 @@ describe('lingtai report’s definition', () => {
     expect(def?.group).toBe('everyday')
     expect(def?.effect).toBe('reads')
     expect(def?.usage.join('\n')).toMatch(/Only reads: it changes nothing/)
+  })
+})
+
+describe('lingtai report’s layout (#1775)', () => {
+  const TOP = [row({ fixRounds: 2, title: 'a title', unread: null, recovered: true, intervalsEmpty: 1 })]
+  const draw = (extra: { columns?: number } = {}) => run({}, { tickets: () => Effect.succeed(TOP) }, extra)
+
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('plain mode has no escape codes and the same text as colour on', async () => {
+    vi.stubEnv('FORCE_COLOR', '1')
+    vi.stubEnv('TERM', 'xterm-256color')
+    vi.stubEnv('NO_COLOR', '')
+    const on = await draw()
+    vi.stubEnv('NO_COLOR', '1')
+    const off = await draw()
+    expect(off.out).not.toContain('\u001b')
+    expect(stripColour(on.out)).toBe(off.out)
+  })
+
+  it('colours the heading in accent and a ticket id as a muted name', async () => {
+    vi.stubEnv('FORCE_COLOR', '1')
+    vi.stubEnv('TERM', 'xterm-256color')
+    vi.stubEnv('NO_COLOR', '')
+    const r = await draw()
+    expect(r.out.split('\n')[0]).toBe('\u001b[36mreport for 2026-10-22 to 2026-10-28\u001b[0m')
+    expect(r.out).toContain('\u001b[36m\u001b[2mticket-lingtai-1')
+  })
+
+  it('falls back to key/value blocks for a table too wide for the terminal', async () => {
+    vi.stubEnv('NO_COLOR', '1')
+    const r = await draw({ columns: 20 })
+    expect(r.out.split('\n')).toContain('  ticket  ticket-lingtai-1')
+    expect(r.out).toMatch(/^ {2}title +a title$/m)
   })
 })

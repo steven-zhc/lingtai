@@ -24,6 +24,7 @@ import {
   resolutionWords,
 } from '@lingtai/conductor/report'
 import { ticketReducer, type TicketState } from '@lingtai/domain'
+import { paint } from '@lingtai/env/colour'
 import { eventStore, readThroughSnapshot } from '@lingtai/event-store'
 import {
   projectionLagEffect,
@@ -34,7 +35,7 @@ import {
 } from '@lingtai/projector'
 import { Cause, Effect } from 'effect'
 
-import { jsonDocument, keyValues, section, table } from './output.ts'
+import { heading, jsonDocument, keyValues, section, symbol, table, things } from './output.ts'
 
 /**
  * One ticket's state off the log for a row stored in an older shape (#1349). No snapshots and no writer:
@@ -182,20 +183,22 @@ export function renderReport(r: Report, options: { columns?: number | undefined 
     return [`no tickets and no spend in ${label}`]
   }
 
-  const out: string[] = [`report for ${label}`, '']
-  const counts = [
+  const out: string[] = [heading(`report for ${label}`), '']
+  const skipped = r.intervals.empty + r.intervals.open
+  const counts: (readonly [string, string])[] = [
     ['landed', String(r.counts.landed)],
     ['closed', String(r.counts.closed)],
     ['open', String(r.counts.open)],
-  ] as const
+    ...(skipped > 0
+      ? [
+          [
+            'left out of machine time',
+            `${skipped} ${skipped === 1 ? 'attempt' : 'attempts'}: ${r.intervals.empty} with no sign of life, ${r.intervals.open} still open`,
+          ] as const,
+        ]
+      : []),
+  ]
   out.push(section('tickets', keyValues(counts)))
-  const skipped = r.intervals.empty + r.intervals.open
-  if (skipped > 0) {
-    out.push(
-      '',
-      `${skipped} ${skipped === 1 ? 'attempt' : 'attempts'} left out of machine time: ${r.intervals.empty} with no sign of life, ${r.intervals.open} still open`,
-    )
-  }
 
   const l = r.landed
   out.push(
@@ -264,20 +267,33 @@ export function renderReport(r: Report, options: { columns?: number | undefined 
       '',
       section(
         'most fix rounds',
-        top.flatMap((t) => [
-          `${t.ticket}  ${kindName(t.kind)}  ${t.outcome}  ${moneyText(t.cost)}`,
-          ...(t.title === null ? [] : [`  ${t.title}`]),
-          `  ${t.sentence}`,
-          ...(t.purposeShares.length > 0
-            ? [
-                `  spent on: ${t.purposeShares.map((p) => `${purposeWords(p.purpose)} ${percent(p.share)}`).join(' · ')}`,
-              ]
-            : []),
-          ...t.waits.map(
-            (w) =>
-              `  waited for ${reasonWords(w.reason)}${w.cause === null ? '' : ` · triage: ${causeWords(w.cause)}`} · ${resolutionWords(w.resolution)}`,
-          ),
-        ]),
+        things(
+          top.map((t) => ({
+            name: paint.muted(t.ticket),
+            sentence: t.sentence,
+            facts: [
+              ...(t.title == null ? [] : [['title', t.title] as const]),
+              ['kind', kindName(t.kind)] as const,
+              ['outcome', t.outcome] as const,
+              ['cost', moneyText(t.cost)] as const,
+              ...(t.purposeShares.length > 0
+                ? [
+                    [
+                      'spent on',
+                      t.purposeShares.map((p) => `${purposeWords(p.purpose)} ${percent(p.share)}`).join(' · '),
+                    ] as const,
+                  ]
+                : []),
+              ...t.waits.map(
+                (w) =>
+                  [
+                    'waited',
+                    `${reasonWords(w.reason)}${w.cause === null ? '' : ` · triage: ${causeWords(w.cause)}`} · ${resolutionWords(w.resolution)}`,
+                  ] as const,
+              ),
+            ],
+          })),
+        ),
       ),
     )
   }
@@ -286,7 +302,11 @@ export function renderReport(r: Report, options: { columns?: number | undefined 
       '',
       section(
         'titles recovered from the log',
-        r.recovered.map((t) => `${t.ticket}  ${t.title}`),
+        table(
+          ['ticket', 'title'],
+          r.recovered.map((t) => [paint.muted(t.ticket), t.title]),
+          options,
+        ),
       ),
     )
   }
@@ -295,7 +315,11 @@ export function renderReport(r: Report, options: { columns?: number | undefined 
       '',
       section(
         'tickets that could not be read',
-        r.unread.map((u) => `${u.ticket}  could not read this ticket's state: ${u.unread}`),
+        table(
+          ['ticket', 'why its state could not be read'],
+          r.unread.map((u) => [paint.muted(u.ticket), u.unread]),
+          options,
+        ),
       ),
     )
   }
@@ -337,7 +361,7 @@ export const runReport = (
     const parsed = parseReport(options)
     if (!parsed.ok) {
       if (asJson) out.write(`${jsonDocument('report', { error: { code: 'usage', message: parsed.message } })}\n`)
-      else err.write(`${parsed.message}\n`)
+      else err.write(`${symbol.fail()} ${parsed.message}\n`)
       return 2
     }
     const { query } = parsed
