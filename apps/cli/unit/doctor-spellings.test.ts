@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from 'node:util'
+
 /** #1307: the `recipe: <project> spelling` row, `--fix`, and the refusal of `--fix --json`. */
 import { projectStream } from '@lingtai/domain'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
@@ -227,5 +229,28 @@ describe('fixRefusal', () => {
     expect(fixRefusal({ fix: true, json: true })).toMatch(/--fix.*--json/)
     expect(fixRefusal({ fix: true, json: false })).toBeNull()
     expect(fixRefusal({ fix: false, json: true })).toBeNull()
+  })
+})
+
+describe('renderSpellingFixes in plain mode (#1778)', () => {
+  it('is the same lines with the colour stripped, and says nothing to fix from the array', () => {
+    const fixes = [
+      { project: 'a', outcome: 'failed', detail: 'disk full' },
+      { project: 'b', outcome: 'written', sourceHash: 'abcdef0123456789', lines: ['x', 'y'] },
+      { project: 'c', outcome: 'nothing', detail: 'already current' },
+    ] as const
+    delete process.env['TERM']
+    delete process.env['NO_COLOR']
+    process.env['FORCE_COLOR'] = '1'
+    const coloured = renderSpellingFixes(fixes).join('\n')
+    delete process.env['FORCE_COLOR']
+    process.env['NO_COLOR'] = '1'
+    const plain = renderSpellingFixes(fixes).join('\n')
+    expect(stripVTControlCharacters(coloured)).toBe(plain)
+    expect(plain).toContain('b\n  rewrote the recipe\n  new hash  abcdef012345\n  changed   x\n            y')
+    expect(renderSpellingFixes([{ project: 'c', outcome: 'nothing', detail: 'already current' }]).join('\n')).toContain(
+      'nothing to fix',
+    )
+    expect(plain).not.toContain('nothing to fix')
   })
 })

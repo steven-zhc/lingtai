@@ -225,8 +225,8 @@ describe('lingtai doctor through runCli (#716)', () => {
   it('--verbose shows each row’s time, and --json carries ms', async () => {
     process.env['NO_COLOR'] = '1'
     const text = await run(['doctor', '--verbose'], timed)
-    expect(text.out).toContain('node: at or above the floor 1.2s')
-    expect(text.out).toContain('packages load under Node <0.1s')
+    expect(text.out).toContain('took   1.2s')
+    expect(text.out).toContain('took   <0.1s')
     const json = await run(['doctor', '--json'], timed)
     const checks = JSON.parse(json.out).checks as { name: string; ms?: number }[]
     expect(checks.map((c) => c.ms)).toEqual([1234, 3, expect.any(Number)])

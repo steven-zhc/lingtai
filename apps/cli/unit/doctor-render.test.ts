@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from 'node:util'
+
 import { RECIPE_PATH, resolveRecipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
 /** The shape of `lingtai doctor`: the text, the `--json` document, and the command through `@effect/cli` (#619). */
@@ -561,5 +563,62 @@ ${subscribers}
     const rs = [sub, env].map((r) => timed(r, 5))
     shareFixes(rs)
     expect(rs[0]!.fix).toBe(env.fix)
+  })
+})
+
+describe('plain mode and the structured provenance (#1778)', () => {
+  const rows: DoctorReport['results'] = [
+    ...results,
+    {
+      name: 'recipe: alpha',
+      status: 'ok',
+      detail: 'abc for main',
+      facts: [
+        ['runtime.agent', 'claude-code ← the recipe'],
+        ['an attempt', 'up to 5m'],
+      ],
+      ms: 1500,
+    },
+    { name: 'env: p extensions', status: 'warn', detail: 'one\ntwo', fix: 'lingtai env set p A\nlingtai env set p B' },
+  ]
+  const full: DoctorReport = { results: rows, ...tally(rows) }
+  const lines = (verbose: boolean): string[] => {
+    delete process.env['TERM']
+    process.env['FORCE_COLOR'] = '1'
+    delete process.env['NO_COLOR']
+    const coloured = renderDoctor(full, { verbose })
+    delete process.env['FORCE_COLOR']
+    process.env['NO_COLOR'] = '1'
+    const plain = renderDoctor(full, { verbose })
+    expect(plain.join('\n')).not.toContain('\u001b')
+    expect(coloured.length).toBe(plain.length)
+    return [stripVTControlCharacters(coloured.join('\n')), plain.join('\n')]
+  }
+
+  it('--verbose is the same lines with the colour stripped', () => {
+    const [stripped, plain] = lines(true)
+    expect(stripped).toBe(plain)
+  })
+
+  it('draws the provenance as aligned facts, and the time as a fact', () => {
+    process.env['NO_COLOR'] = '1'
+    const text = renderDoctor(full, { verbose: true }).join('\n')
+    expect(text).toContain('    found          abc for main\n    runtime.agent  claude-code ← the recipe')
+    expect(text).toContain('    an attempt     up to 5m\n    took           1.5s')
+  })
+
+  it('the default view has no escape in plain mode and the same number of lines', () => {
+    lines(false)
+  })
+
+  it('--json carries the provenance as [key, value] pairs and the detail has none of it', () => {
+    const check = doctorJson(full).checks as { name: string; detail: string; facts?: string[][] }[]
+    const row = check.find((c) => c.name === 'recipe: alpha')!
+    expect(row.facts).toEqual([
+      ['runtime.agent', 'claude-code ← the recipe'],
+      ['an attempt', 'up to 5m'],
+    ])
+    expect(row.detail).toBe('abc for main')
+    expect(check.find((c) => c.name === 'daemon: liveness')).not.toHaveProperty('facts')
   })
 })
