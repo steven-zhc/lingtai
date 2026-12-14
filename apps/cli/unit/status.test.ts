@@ -605,6 +605,21 @@ describe('renderStatus keeps every fact the old output printed', () => {
       expect(renderStatus(r, { all: true }).join('\n')).toContain(suffix)
     })
 
+    it('under --all, every detail fact is keyed and none is indented past two levels', () => {
+      const wait: StatusWait = { ...held, detail: ['first detail', 'second detail', 'third detail'] }
+      const r: StatusReport = {
+        ...report,
+        projects: [{ ...report.projects[0]!, known: [row({ taskId: 't1', ref: '1', state: 'waiting', wait })] }],
+      }
+      const lines = renderStatus(r, { all: true })
+      for (const text of ['first detail', 'second detail', 'third detail']) {
+        const line = lines.find((l) => l.includes(text))!
+        expect(line).toBeDefined()
+        expect(line.indexOf(text)).toBeLessThanOrEqual(14)
+        expect(line.trim().startsWith('detail')).toBe(true)
+      }
+    })
+
     it.each([false, true])('says the sentence once, then the command (all: %s)', (all) => {
       const out = renderStatus(report, { all }).join('\n')
       const lines = out.split('\n').map((l) => l.trim())

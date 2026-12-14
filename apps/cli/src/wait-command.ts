@@ -11,7 +11,8 @@ export function waitCommand(
   moves: { first: Tag | null; rest: Tag[] },
   at: { project: string; issue: number | string; reason: WaitReason },
 ): string {
-  const { first, entries } = waitEntries(moves, at)
+  const { entries } = waitEntries(moves, at)
+  const first = moves.first === null ? null : (entries[0] ?? null)
   if (entries.length === 0) return 'the board'
   if (first === null) return `one of: ${entries.join(', or ')}   (or the board)`
   const [, ...rest] = entries
@@ -19,8 +20,8 @@ export function waitCommand(
 }
 
 /**
- * The commands of a wait's moves, one each, and the first of them only when the system ranked one (`moves.first`);
- * null when it ranked none or there is no command to run.
+ * The commands of a wait's moves, one each, and `first`: the command of the move the system ranked first, null when
+ * it ranked none or that move has no command (`ConfirmSatisfied`) — a later entry is an alternative, never promoted.
  */
 export function waitEntries(
   moves: { first: Tag | null; rest: Tag[] },
@@ -33,7 +34,9 @@ export function waitEntries(
   const ordered = [...(moves.first === null ? [] : [moves.first]), ...moves.rest]
   const entries: string[] = []
   let requeued = false
-  for (const tag of ordered) {
+  let firstEntry: string | null = null
+  for (const [index, tag] of ordered.entries()) {
+    if (index === 1 && moves.first !== null) firstEntry = entries[0] ?? null
     if (tag === 'StartNewAttempt' || tag === 'EditBodyAndStartNewAttempt') {
       if (requeued) continue
       requeued = true
@@ -61,5 +64,6 @@ export function waitEntries(
       entries.push(`${base('answer')} "<choice>"`)
     }
   }
-  return { first: moves.first === null ? null : (entries[0] ?? null), entries }
+  if (ordered.length === 1 && moves.first !== null) firstEntry = entries[0] ?? null
+  return { first: firstEntry, entries }
 }

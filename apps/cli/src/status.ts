@@ -945,7 +945,7 @@ export function renderStatus(
           const rests = w.detail
             .map((d) => (d.startsWith(w.line) ? d.slice(w.line.length).trim() : d))
             .filter((rest) => rest !== '')
-          rests.forEach((rest, i) => facts.push([i === 0 ? 'detail' : '', oneLine(rest)]))
+          rests.forEach((rest) => facts.push(['detail', oneLine(rest)]))
         }
         return { waiting: true, id: `#${t.ref}`, name: t.title, sentence: `${prefix}${oneLine(w.line)}`, facts }
       })
