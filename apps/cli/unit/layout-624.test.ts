@@ -172,6 +172,6 @@ describe('backlog listing', () => {
 describe('attach header', () => {
   it('is a heading, where the log is, and a blank line before the run’s own lines', () => {
     const lines = attachHeader({ project: 'lingtai', path: '/home/x/.lingtai/runs/lingtai/2d6f1c.log' })
-    expect(lines).toEqual(['attached to lingtai', 'log  /home/x/.lingtai/runs/lingtai/2d6f1c.log', ''])
+    expect(lines).toEqual(['attached to lingtai', '  log  /home/x/.lingtai/runs/lingtai/2d6f1c.log', ''])
   })
 })
