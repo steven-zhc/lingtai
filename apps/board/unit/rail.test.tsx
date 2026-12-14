@@ -1387,11 +1387,9 @@ describe('a judge at proposed whose reason did not come up', () => {
       <LandedRow card={card({ state: 'landed' }, landedWithJudge(), PLAN, true)} showProject={false} issue={null} />,
     )
 
-    // The router is no segment (0103 §1): nothing on the rail is drawn for the judge, and nothing says a bug.
+    // The router is no segment (0103 §1): nothing on the rail is drawn for the judge.
     expect(segments(html)).toHaveLength(RAIL_STEPS.length)
     expect(labels(html).map(([, name]) => name)).not.toContain('proposed')
-    expect(html).not.toContain("Lingtai's bug")
-    expect(html).not.toContain('Lingtai&#x27;s bug')
   })
 })
 

@@ -591,6 +591,8 @@ function routedOf(
       marked = (route === null ? null : under()) ?? came
     }
   }
+  // A person being waited on: the wait is the router's and the step is the one it came from, whatever `at` says.
+  if (line?.form === 'person' && (at === null || at === 'proposed')) marked = line.under
   return { routed: line, marked }
 }
 

@@ -837,9 +837,13 @@ describe('the routing line under the step the attempt left', () => {
   })
 
   it('says a new attempt ended this one, under the step it left', () => {
-    const state = withRoute(
-      routed({ _tag: 'BuildRed', output: '2 failed' }, 'Requeued', { ...POLICY, refusalFixes: 0 }),
-    )
+    // The offer is hand-made: `routeMove` reads only `available`, the reply and the decision.
+    const offer = {
+      ...offerFor({ _tag: 'BuildRed', output: '2 failed' }, POLICY, FRESH),
+      available: [{ id: 'new-attempt', next: { _tag: 'Requeued', cause: { _tag: 'NewAttempt', newAttempt: 1 } } }],
+    } as unknown as ReturnType<typeof offerFor>
+    const reply: JudgeReply = { _tag: 'Selected', candidate: 'new-attempt', why: 'start over' }
+    const state = withRoute({ runId: 'pass-59', offer, reply, decision: decideRoute(offer, reply) })
     expect(lines(state)?.routed).toMatchObject({ under: 'build', form: 'new-attempt' })
   })
 })

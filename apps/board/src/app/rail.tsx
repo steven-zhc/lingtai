@@ -339,7 +339,8 @@ export function Rail({
   times?: Partial<Record<string, string>>
 }) {
   if (progress === null && !plan) return null
-  const drawn = progress !== null ? progress.steps : plannedSegments(plan ?? null)
+  const drawn =
+    progress !== null ? progress.steps.filter((p) => RAIL_STEPS.includes(p.step)) : plannedSegments(plan ?? null)
   const columns = plan ? columnsOf(drawn, plan) : null
   const style = columns === null ? undefined : ({ '--steps': columns.length } as CSSProperties)
   if (progress === null) {
