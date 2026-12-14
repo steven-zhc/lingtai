@@ -6,6 +6,8 @@
 
 *12-12：用例改在 implement 由验收 agent 与实现者并行写；小模型检查用例只含运行器做得了的步骤；红了两个 agent 都再跑；`do: open /path at <W>×<H>` 设窗口。见 0132 §7。下面 §十三 的 3b 和图已按此改写，前面各节记录的是当时怎么定的，不改。*
 
+*12-13：seed 改成**一个 seed 造一种数据**，状态是参数不是名字；frontmatter 多了 `needs`，一行 `given:` 点名最低的 seed 并跑完它的 `needs` 链，每个 seed 先用自己的参数跑 `taken-if` 再决定跳过还是执行；新增 `seed show`；`seed write` 先给造这种数据的 seed 加参数。见 0132 §12、§13。下面 §十二 的“seed 是一个目录”和“让 agent 帮着写 seed”已按此改写，前面各节记录的是当时怎么定的，不改。*
+
 *12-05：测试前的环境和数据怎么给，定了三层和 `SEED.md`，见 §十二；一张票从头到尾的完整例子见 §十三。§七、§八 里关于 `seed:` 单个入口程序的写法，由 §十二 取代。*
 
 ## 一、要做成什么
@@ -374,7 +376,7 @@ AutoQA-Agent 和我们最像：Markdown 用例、走 Claude Code 登录、能导
 
 ### seed 是一个目录，像 skill 一样自己说明自己
 
-借 Anthropic skill 的结构：每个 seed 一个目录，开头写**它造出什么、什么时候用、参数**，正文写**给 agent 的说明**，旁边放它要用的文件。系统不规定数据有几种类型，由 seed 自己说明；解析交给 agent。
+借 Anthropic skill 的结构：每个 seed 一个目录，**只造一种数据**（一个账户、一张票、一个 attempt，不是一个场景），开头写**它造出什么、什么时候用、先要有什么（`needs`）、参数**，正文写**给 agent 的说明**，旁边放它要用的文件。系统不规定数据有几种类型，由 seed 自己说明；解析交给 agent。**数据处在什么状态是参数，不是名字**：`attempt` 的 `until`、`red` 是参数，不是“跑到 proposed 的 attempt”“build 红了的 attempt”两个 seed；新状态是在造这种数据的 seed 上加一个参数，只有新的数据种类才是新 seed。
 
 ```
 e2e/seeds/                  # 可配置：verify.seeds，默认 e2e/seeds
@@ -391,16 +393,20 @@ e2e/seeds/                  # 可配置：verify.seeds，默认 e2e/seeds
 ---
 name: account
 description: 一个已登录用户和他的一个账户，余额可指定。用例里出现"账户""余额"时用它。
+needs: [user]
 params:
+  user: 用户名
   balance: 数字，默认 0
 ---
 
-先运行 create.sh 建用户和账户，参数照 params 填（它用 $DATABASE_URL 执行 accounts.sql）；要带套餐时再运行 plans.sh。
+先运行 create.sh 只建账户，挂在 `user` 参数指定的用户下，参数照 params 填（它用 $DATABASE_URL 执行 accounts.sql）；用户由 `needs` 里的 user seed 先造好，这里不建；用户不存在就以退出码 2 退出并说出该先跑 user seed。要带套餐时再运行 plans.sh。
 余额是"可用余额"，冻结金额用 frozen 参数，不要算进 balance。
-生效的样子：页面右上角显示用户名 seed-user。
+taken-if: curl -fb {run:dir}/cookies.txt http://127.0.0.1:{port:app}/api/accounts | jq -e '.[] | select(.user == "{param:user}" and .balance == {param:balance})'
 ```
 
 最后一行**怎么确认生效**是推荐写的，两种写法都行（12-06 定）：写成**命令**（`curl -b {run:dir}/cookies.txt http://127.0.0.1:{port:app}/api/me` 返回 seed-user、查库有这一行），Haiku 在 shell 里查；写成**页面上看到什么**（"打开 / 右上角是 seed-user"），系统装好 cookie 后在浏览器里查一次，结果拦流程。命令的写法便宜、稳定，也不受这张票改页面的影响，`write-seed` 推荐它。没生效**算红、买修复轮**（见 §十三 5f）：seed 在主分支上试过，分支上变的只有代码。
+
+**`needs` 和链。** `needs` 按 seed 名写出先要有哪些 seed 的数据；不写就是什么都不需要。`needs` 指向不存在的 seed、成环，读 `SEED.md` 时就连同原因拒绝；被别人 `needs` 的 seed 必须以 `taken-if:` 结尾，因为检查发生在没有页面的时候。`given:` 点名最低的 seed（`given: account …`），Lingtai 顺着 `needs` 往上走，先打印链（`chain: user → account`），再用**一次**小模型调用给链上每个 seed 定下参数；然后从最上游起，每个 seed 先用自己的参数跑 `taken-if`：造成了就跳过（`skipped (taken)`），没有才跑，模型拿到的是定好的参数，不再从那句话里重读。`taken-if:` 和正文里用 `{param:<名字>}` 引用参数，检查回答的就是这份数据：它查的必须是这个 seed 自己造的东西（上面的 `account` 查账户和余额），不能只查上游的结果（用户已登录），否则上游一造好，这个 seed 就被当成已造成而跳过。声明了参数、`taken-if:` 却没引用其中任何一个的 seed 从不被跳过，事后才检查。所以同一个用例里第二条 `given:` 不会再造同一个项目，换一个项目才会造。**缺了上游只说，不补**：seed 的命令发现上游数据不在，以退出码 2 退出并说出该先跑哪个 seed，不会自己造；没有任何 seed 造链上需要的那种数据时，`seed run` 和 `verify:` 停下来说出缺的种类，由人用 `seed write` 补上。
 
 内存里的对象不单独算一种：进程一重启就没了，要么应用启动时从库或文件读进来（归 SQL 或目录），要么用应用自己的代码造（归命令，`bin/rails runner`、`loaddata`、`prisma db seed` 都是这一种）。
 
@@ -542,15 +548,15 @@ environments:
 
 写法放在**一个 skill** 里，叫 `write-seed`，内容是：
 
-1. `SEED.md` 的格式：开头 `name` / `description` / `params`，正文写给执行 seed 的 agent，最后一行写"生效的样子"。
+1. `SEED.md` 的格式：开头 `name` / `description` / `needs` / `params`，正文写给执行 seed 的 agent，最后一行写"生效的样子"。
 2. **找造数据的入口，按这个顺序**：应用自己的 API → 应用自己的 CLI 或框架的 seed 机制（`rails runner`、`loaddata`、`prisma db seed`）→ SQL 脚本 → 复制目录。越靠前越不容易造出应用自己写不出来的状态。
 3. 脚本只用环境的 `env`、`{run:dir}`、`{port:<名字>}`；不碰 seed 目录以外的文件，**不改应用代码**。
 4. 写完用 `lingtai seed run --name <名字> "<一句话>"` 试，按"生效的样子"核对；不生效就改，直到生效。
-5. 先看 `e2e/seeds/` 里有没有能加参数复用的，有就改那一个，不新建。
+5. 先找造这种数据的 seed，往里加一个参数，不新建；只有没有任何 seed 造这种数据时才写新 seed，并写上它的 `needs`。
 
 同一份 skill 用在两处：
 
-- **`lingtai seed write "<一句话>"`**：Lingtai 起一个 agent，拿这份 skill 当提示词，在一个新 worktree 的新分支（`seed/<名字>`）上写好、试好、提交，打印 diff 给用户看。用户满意就跑 **`lingtai seed merge <名字>`**，合回个人分支（team 项目是 `branch.personal`，solo 是 `main`），之后开始的 attempt 都从那里切出，就看得到这个 seed；不满意就丢掉分支。不动用户当前的工作区（12-06 定）。
+- **`lingtai seed write "<一句话>"`**：Lingtai 起一个 agent，拿这份 skill 当提示词，在一个新 worktree 的新分支（`seed/<名字>`）上写好、试好、提交，打印 diff 给用户看（`lingtai seed list` 列出现有的 seed 和各自的 `needs`、参数，`seed show <名字>` 打印一个 seed 的全部）。用户满意就跑 **`lingtai seed merge <名字>`**，合回个人分支（team 项目是 `branch.personal`，solo 是 `main`），之后开始的 attempt 都从那里切出，就看得到这个 seed；不满意就丢掉分支。不动用户当前的工作区（12-06 定）。
 - **`verify init` 把它放进项目的 `.claude/skills/write-seed/`**：用户在自己的 Claude Code 里说"帮我写一个余额 100 的账户 seed"，用的是同一套写法。
 
 和 0.18 的区别：0.17 是**用户叫 agent 写、用户确认**；0.18 是验收 agent 在 design 阶段缺 seed 时**自己写**，跟用例文件一起进 PR。

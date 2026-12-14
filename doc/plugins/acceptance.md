@@ -16,7 +16,7 @@ parses the reply, and only cases that parse are written and committed as `test(a
 
 The cases are a Markdown file, one `## ` heading per use case, each line a step that begins `given:`, `do:`,
 `check:` or `look:`. **A case that needs state before it starts begins with `given: <seed> <sentence>`**: it chooses
-one of the project's seeds by name and says in a sentence what state this case needs; a case that needs none has no
+one of the project's seeds by name and says in a sentence what state this case needs. A seed makes one kind of data, so the line names the lowest and its `needs` chain runs first, each seed already taken skipped ([reference](../reference.md#how-a-given-line-runs)); a case that needs none has no
 `given:` (`acceptance-action.ts:114-138`). The grammar, the seed directory and what a seed is are in the
 [reference](../reference.md#where-acceptance-cases-run--verify-the-recipes).
 
@@ -87,8 +87,8 @@ the state a case needs and no seed makes
 ````
 
 - On a `spec` ticket `implement` stops for a person and the board says *missing test data* with the state. The
-  remedy is a seed (`lingtai seed write "<the state>"`, then `lingtai seed merge <name>`) and
-  `lingtai requeue #<n>`, since the answer is redone in a worktree that has it (`acceptance-action.ts:221-224`).
+  remedy is a seed, or a param on the seed that makes that kind of data (`lingtai seed write "<the state>"`, then
+  `lingtai seed merge <name>`) and `lingtai requeue #<n>`, since the answer is redone in a worktree that has it (`acceptance-action.ts:221-224`).
 - On a `brief` ticket it is a decline, below, with the missing state as the reason. An empty fence is refused.
 
 ### Declining, on a `brief` ticket

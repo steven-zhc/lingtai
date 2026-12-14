@@ -26,13 +26,13 @@ case, and stops the environment whatever happened.
 with none the environment is stopped and started again. `clean` runs when an environment instance stops. The keys
 are in the [reference](../reference.md#where-acceptance-cases-run--verify-the-recipes).
 
-**A `given: <seed> <sentence>` line runs before the case's first `do:`.** The model `verify.seedModel` names reads
-the seed's `SEED.md` and the sentence and proposes shell commands one at a time, in a sandbox that writes only
-`{run:dir}`; it stops at done, 20 turns, the environment's `timeout` or $0.50 (`packages/verify/src/seed-loop.ts:1-14`,
-`apps/cli/src/seed-shell.ts:1-10`). Whether the seed **took** is its last line, `taken-if:` or `taken-when:`
-(`packages/verify/src/seeds.ts:90-101`). **A seed that does not take is red and buys a fix round**, not an
-environment failure: the seed was tried on the branch it came from, and on this branch only the code has changed.
-Its message points at `seeds.log`, which the fix round reads (`seed-loop.ts:69-71`).
+**A `given: <seed> <sentence>` line runs a chain before the case's first `do:`.** A seed makes one kind of data
+(`project`, `ticket`, `attempt`), its state a param, and `needs` names the seeds whose data must exist first. The line
+names the lowest; Lingtai prints the chain (`chain: project → ticket → attempt`), one call of `verify.seedModel` chooses
+every seed's params, and from the top each seed's `taken-if` runs with them: taken, it is skipped (`seed-loop.ts:134`,
+`:470`). Each seed that runs has the model propose shell commands in a sandbox that writes only `{run:dir}`, until done,
+20 turns, the `timeout` or $0.50 (`seed-loop.ts:1-14`). **A seed that does not take** (`seeds.ts:107-113`) **is red and
+buys a fix round**, not an environment failure, and `seeds.log` says why.
 
 A red result runs the whole port once more, in a fresh environment, before it refuses; red twice refuses. Red then
 green is [0108](../decisions-archive/0108-a-refusal-buys-a-round.md) §17's: it passes **when the cases file is not in
