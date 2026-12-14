@@ -186,6 +186,8 @@ export interface RoutedLine {
   under: Step
   form: 'back' | 'on' | 'person' | 'new-attempt'
   to?: Step
+  /** The router's own step, when its sign-off declared at `proposed:` is the wait: its question is the hover text. */
+  router?: StepProgress
   title: string
 }
 
@@ -529,22 +531,43 @@ export function progressOf(
   }
 }
 
-/** The nearest step before `proposed` that was reached (neither `skipped` nor `pending`): normally `review`. */
-function reachedBeforeRouter(steps: readonly StepProgress[]): Step | null {
-  const before = RAIL_STEPS.slice(0, STEPS.indexOf('proposed')).reverse()
-  for (const step of before) {
-    const st = steps.find((p) => p.step === step)?.state
-    if (st !== undefined && st !== 'skipped' && st !== 'pending') return step
+/**
+ * The step the attempt came from when it arrives at the router with no route naming one: `review`, which every
+ * pass walks to reach `proposed` (0103 §1). A `review` with no actions is `skipped` and was still walked, so its
+ * state says nothing about whether it was visited.
+ */
+const BEFORE_ROUTER: Step = 'review'
+
+/** Whether a step took part in the walk: anything but unreached, unconfigured or never-ran. */
+const reachedAt = (steps: readonly StepProgress[], step: Step): boolean => {
+  const st = steps.find((p) => p.step === step)?.state
+  return st !== undefined && st !== 'pending' && st !== 'skipped' && st !== 'never-ran'
+}
+
+/**
+ * Whether a wait on a person that the log recorded is still the attempt's current one. The route is never
+ * cleared and `state.step` is null between any two steps, so neither says it: an answered question leaves its
+ * route behind, and an approved sign-off leaves its `asked` verdict.
+ *
+ * - From `proposed`: the attempt's hold is a sign-off at `proposed:` (a later hold at `merge` replaces
+ *   `lifecycle.step`), and nothing at or after `merge` has run since it was approved.
+ * - From any other step: that step's own verdict is still `asked`; the answer's pass replaces it.
+ */
+function waitIsCurrent(state: AttemptState, steps: readonly StepProgress[], from: Step): boolean {
+  if (state.step !== null) return false
+  if (from === 'proposed') {
+    const held = state.lifecycle
+    if (held.status !== 'awaiting-approval' || !held.step.startsWith('proposed:')) return false
+    return !reachedAt(steps, 'merge') && !reachedAt(steps, 'end')
   }
-  return null
+  return Object.entries(state.steps).some(([key, s]) => key.startsWith(`${from}:`) && s.verdict === 'asked')
 }
 
 /**
  * The routing line and the marked segment (0103 §1; #1810). The state keeps only the last route, so one line.
  *
- * `person` is drawn only while nothing has started since (`state.step === null`) and never on a superseded
- * attempt: the route is never cleared, and a question answered leaves `WaitOnPerson` standing while
- * `implement` runs again.
+ * `person` is drawn only while the wait is still current (`waitIsCurrent`) and never on a superseded attempt:
+ * the route is never cleared, and a question answered leaves `WaitOnPerson` standing while the attempt goes on.
  */
 function routedOf(
   state: AttemptState,
@@ -556,7 +579,7 @@ function routedOf(
   const under = (): Step | null => {
     if (route === null) return null
     const from = fromOf(route.offer.proposal)
-    return from === 'proposed' ? reachedBeforeRouter(steps) : from
+    return from === 'proposed' ? BEFORE_ROUTER : from
   }
   let line: RoutedLine | null = null
   if (route !== null) {
@@ -567,16 +590,17 @@ function routedOf(
     } catch {
       move = null
     }
-    if (from !== null && move !== null) line = lineOf(from, move, state.step === null && !superseded)
+    if (from !== null && move !== null)
+      line = lineOf(from, move, !superseded && waitIsCurrent(state, steps, fromOf(route.offer.proposal)))
   }
 
   // A sign-off declared at `proposed:` is newer than any stored route: the route is written before the pass
   // walks on to `proposed`. It is drawn under the step the attempt came from.
   const proposed = steps.find((p) => p.step === 'proposed')
-  const heldAtRouter = proposed?.state === 'asked' && state.step === null
-  const came = reachedBeforeRouter(steps)
-  if (heldAtRouter && came !== null && !superseded) {
-    return { routed: personLine(came), marked: came }
+  const heldAtRouter = proposed?.state === 'asked' && waitIsCurrent(state, steps, 'proposed')
+  const came = BEFORE_ROUTER
+  if (heldAtRouter && !superseded) {
+    return { routed: personLine(came, proposed), marked: came }
   }
 
   let marked: Step | null = at
@@ -596,8 +620,13 @@ function routedOf(
   return { routed: line, marked }
 }
 
-function personLine(under: Step): RoutedLine {
-  return { under, form: 'person', title: `waiting on you: the router asked a person after ${under}` }
+function personLine(under: Step, router?: StepProgress): RoutedLine {
+  return {
+    under,
+    form: 'person',
+    ...(router === undefined ? {} : { router }),
+    title: `waiting on you: the router asked a person after ${under}`,
+  }
 }
 
 /** What each move says. Exhaustive on `RouteMove['_tag']`: a new move fails `pnpm typecheck` rather than drawing nothing. */

@@ -194,11 +194,9 @@ export function Segs({
    */
   labels: boolean
 }) {
-  // The held sentence of a sign-off declared at `proposed:` is said on the segment it is drawn under.
-  const router = steps.find((p) => p.step === 'proposed')
   const title = (p: StepProgress): string => {
     if (routed === null || routed.under !== p.step) return segTitle(p)
-    const hold = routed.form === 'person' && router?.state === 'asked' ? ` — ${segTitle(router)}` : ''
+    const hold = routed.router === undefined ? '' : ` — ${segTitle(routed.router)}`
     return `${segTitle(p)} — ${ROUTE_WORDS[routed.form](routed)}: ${routed.title}${hold}`
   }
   return (

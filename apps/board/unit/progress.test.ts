@@ -797,10 +797,22 @@ describe('the routing line under the step the attempt left', () => {
       routed({ _tag: 'InputNeeded', from: 'implement', questions: [], said: 'which one?' }, null),
       {
         step: null,
-      },
+        steps: { ...base().steps, 'implement:agent': { verdict: 'asked', evidence: 'which one?' } },
+      } as unknown as Partial<AttemptState>,
     )
     expect(lines(state)?.routed).toMatchObject({ under: 'implement', form: 'person' })
     expect(lines(state)?.marked).toBe('implement')
+  })
+
+  it('does not bring the wait back once the answered step has ended again, nor after landing', () => {
+    const asked = routed({ _tag: 'InputNeeded', from: 'implement', questions: [], said: 'which one?' }, null)
+    // The answer ran `implement` again: its verdict is no longer `asked`, and nothing is running now.
+    const answered = withRoute(asked, {
+      step: null,
+      steps: { ...base().steps, 'implement:agent': { verdict: 'passed', evidence: null } },
+    } as unknown as Partial<AttemptState>)
+    expect(lines(answered)?.routed).toBeNull()
+    expect(lines(answered, 'landed')?.routed).toBeNull()
   })
 
   it('says nothing of the wait once the answer has started the next step, nor on a superseded attempt', () => {
@@ -815,6 +827,7 @@ describe('the routing line under the step the attempt left', () => {
       ...base(),
       step: null,
       route: null,
+      lifecycle: { status: 'awaiting-approval', step: 'proposed:human', onSha: 'a', question: 'land it?' },
       steps: {
         'review:agent': { verdict: 'passed', evidence: null },
         'proposed:human': { verdict: 'asked', evidence: 'land it?' },
@@ -824,6 +837,42 @@ describe('the routing line under the step the attempt left', () => {
     const progress = progressOf(state, plan)
     expect(progress?.routed).toMatchObject({ under: 'review', form: 'person' })
     expect(progress?.marked).toBe('review')
+  })
+
+  it('puts the sign-off under review when review had nothing configured and was skipped', () => {
+    const state = {
+      ...base(),
+      step: null,
+      route: null,
+      lifecycle: { status: 'awaiting-approval', step: 'proposed:human', onSha: 'a', question: 'land it?' },
+      steps: { 'proposed:human': { verdict: 'asked', evidence: 'land it?' } },
+    } as unknown as AttemptState
+    const plan: StepPlan = new Map([
+      ['review', []],
+      ['proposed', [{ name: 'human' }]],
+    ] as never)
+    const progress = progressOf(state, plan)
+    expect(progress?.steps.find((p) => p.step === 'review')?.state).toBe('skipped')
+    expect(progress?.routed).toMatchObject({ under: 'review', form: 'person' })
+    expect(progress?.marked).toBe('review')
+  })
+
+  it('moves a held sign-off to merge once it is approved and the attempt holds at merge', () => {
+    const state = {
+      ...base(),
+      step: null,
+      route: null,
+      askedAt: new Date('2026-09-04T17:30:00Z'),
+      lifecycle: { status: 'awaiting-approval', step: 'merge:merge', onSha: 'a', question: 'land it?' },
+      steps: {
+        'proposed:human': { verdict: 'asked', evidence: 'land it?' },
+        'merge:merge': { verdict: 'asked', evidence: 'land it?' },
+      },
+    } as unknown as AttemptState
+    const plan: StepPlan = new Map([...PLAN, ['proposed', [{ name: 'human' }]]] as never)
+    const progress = progressOf(state, plan)
+    expect(progress?.routed).toBeNull()
+    expect(progress?.marked).toBe('merge')
   })
 
   it('keeps a hold at merge on merge', () => {

@@ -545,7 +545,8 @@ describe('a running card', () => {
 
     // The router is not a name on the rail; the attempt's mark is on the step it came from.
     expect(labels(html).map(([, name]) => name)).not.toContain('proposed')
-    expect(labels(html).filter(([tone]) => tone === 'l-at')).toEqual([['l-at', 'prepared']])
+    // The mark is on `review` (`progress.marked`), which has nothing configured here, so its name stays `off`.
+    expect(labels(html).filter(([tone]) => tone === 'l-at')).toEqual([])
     // `elapsed()`'s own three shapes — `41s`, `2m34s`, `1h07m` — and nothing else.
     expect(sentence(html)).toMatch(/^\d+s$|^\d+m\d+s$|^\d+h\d+m$/)
     expect(sentence(html)).not.toContain('proposed')
@@ -570,7 +571,7 @@ describe('a running card', () => {
     expect(labels(render({}, running()))).toEqual([
       ['l-done', 'claim'],
       ['l-done', 'admit'],
-      ['l-at', 'prepared'],
+      ['l-done', 'prepared'],
       ['l-off', 'design'],
       ['l-done', 'implement'],
       ['l-off', 'build'],
