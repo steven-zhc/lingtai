@@ -549,8 +549,9 @@ const BEFORE_ROUTER: Step = 'review'
  *   `lifecycle.step`), and neither `merge` nor `end` has a verdict on the commit it asked about, which is what
  *   running after it would have left. An older visit's verdict is on another commit.
  * - From any other step: that step has a verdict that did not settle it (anything but passed or waived: asked,
- *   failed, did not finish); the answer's pass replaces it. The head is not compared: publishing the preserved
- *   work of an interrupted step moves `headSha` past the verdict's `onSha` without answering anything.
+ *   failed, did not finish); the answer's pass replaces it. The head alone is not compared: publishing the
+ *   preserved work of an interrupted step moves `headSha` past the verdict's `onSha` without answering anything.
+ *   What does answer it is the step passing on the head while the verdict is on an older commit.
  */
 function waitIsCurrent(state: AttemptState, from: Step): boolean {
   if (state.step !== null) return false
@@ -561,8 +562,15 @@ function waitIsCurrent(state: AttemptState, from: Step): boolean {
       ([key, s]) => (key.startsWith('merge:') || key.startsWith('end:')) && s.onSha === held.onSha,
     )
   }
-  return Object.entries(state.steps).some(
-    ([key, s]) => key.startsWith(`${from}:`) && s.verdict !== 'passed' && s.verdict !== 'waived',
+  const ofStep = Object.entries(state.steps).filter(([key]) => key.startsWith(`${from}:`))
+  // A rerun of the step that passed on the head has answered every verdict on an older commit: the conductor's
+  // synthetic sign-off (`build:conductor:judge`) is not an action the rerun replaces, so it stays `asked` on the
+  // commit the wait was about. A verdict on the head itself is never answered this way.
+  const settledOnHead = ofStep.some(
+    ([, s]) => (s.verdict === 'passed' || s.verdict === 'waived') && s.onSha === state.headSha,
+  )
+  return ofStep.some(
+    ([, s]) => s.verdict !== 'passed' && s.verdict !== 'waived' && !(settledOnHead && s.onSha !== state.headSha),
   )
 }
 

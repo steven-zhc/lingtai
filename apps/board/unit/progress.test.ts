@@ -873,6 +873,32 @@ describe('the routing line under the step the attempt left', () => {
     }
   })
 
+  it('does not bring back a synthetic sign-off once the step has passed on a newer commit, landed or not', () => {
+    const A = 'a'.repeat(40)
+    const B = 'b'.repeat(40)
+    // A red build out of rounds waits on a person; the person grants another round and the rerun passes on B.
+    const exhausted = routed({ _tag: 'BuildRed', output: '2 failed' }, null, POLICY, { rounds: 3, newAttempts: 1 })
+    const waiting = withRoute(exhausted, {
+      step: null,
+      headSha: B,
+      steps: {
+        ...base().steps,
+        'build:conductor:judge': { verdict: 'asked', evidence: 'out of rounds', onSha: A },
+        'build:build': { verdict: 'passed', evidence: null, onSha: B },
+      },
+    } as unknown as Partial<AttemptState>)
+    // Before the rerun passed, the same wait is current.
+    const before = withRoute(exhausted, {
+      step: null,
+      headSha: A,
+      steps: { ...base().steps, 'build:conductor:judge': { verdict: 'asked', evidence: 'x', onSha: A } },
+    } as unknown as Partial<AttemptState>)
+    expect(lines(before)?.routed).toMatchObject({ under: 'build', form: 'person' })
+    expect(lines(waiting)?.routed).toBeNull()
+    expect(lines(waiting, 'landed')?.routed).toBeNull()
+    expect(lines(waiting)?.marked).not.toBe('build')
+  })
+
   it('shows a new sign-off at proposed after a return from merge, though merge still has an old verdict', () => {
     const state = {
       ...base(),
