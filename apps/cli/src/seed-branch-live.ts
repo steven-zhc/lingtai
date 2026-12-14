@@ -9,7 +9,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 
 import { commandEffect } from '@lingtai/actions'
 import { createRuntime, writeUnhookedSettingsEffect } from '@lingtai/agent'
-import { runnableEnv } from '@lingtai/agent-env'
+import { extensionEnv, productionPatterns, resolveAgentEnv, runnableEnv } from '@lingtai/agent-env'
 import { decidePassSandbox, runtimesOf } from '@lingtai/conductor'
 import { currentRecipeEffect } from '@lingtai/conductor/projects'
 import { githubClientAuth, lockDir, repoRoot, stateDir } from '@lingtai/env'
@@ -44,12 +44,21 @@ import { WRITE_SEED_SKILL } from './write-seed-skill.ts'
 const TOKEN_MS = 60_000
 const PREPARE_TIMEOUT = '10m'
 
-/** The `run:` actions of a recipe step, in order, with the timeout `resolvedRunActions` drops. */
-const runActions = (actions: readonly unknown[]): { name: string; run: string; timeout?: string }[] =>
+/** The `run:` actions of a recipe step, in order, with the timeout `resolvedRunActions` drops and the names each declares. */
+const runActions = (
+  actions: readonly unknown[],
+): { name: string; run: string; timeout?: string; env: readonly string[] }[] =>
   actions.flatMap((a) => {
     if (typeof a !== 'object' || a === null || typeof (a as { run?: unknown }).run !== 'string') return []
-    const { name, run, timeout } = a as { name?: unknown; run: string; timeout?: unknown }
-    return [{ name: typeof name === 'string' ? name : '', run, ...(typeof timeout === 'string' ? { timeout } : {}) }]
+    const { name, run, timeout, env } = a as { name?: unknown; run: string; timeout?: unknown; env?: unknown }
+    return [
+      {
+        name: typeof name === 'string' ? name : '',
+        run,
+        env: Array.isArray(env) ? env.filter((n): n is string => typeof n === 'string') : [],
+        ...(typeof timeout === 'string' ? { timeout } : {}),
+      },
+    ]
   })
 
 const asError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))
@@ -277,26 +286,47 @@ const openSession = (project: string | null): Effect.Effect<SeedSession | string
           }
         }),
       verify: (request) => tryIn(name, request),
-      prepare: (root, signal) =>
+      prepare: (root, signal, log) =>
         Effect.gen(function* () {
-          for (const a of runActions(recipe.steps.prepared)) {
+          const actions = runActions(recipe.steps.prepared)
+          if (actions.length === 0) return
+          const failed = (message: string, tail: string) =>
+            new EnvironmentFailed({ step: 'install', message, tail, interrupted: signal.aborted })
+          // The names the recipe declared beside the actions, read the way a ticket's run reads them (0037 §1).
+          const resolved = yield* Effect.tryPromise({
+            try: () =>
+              resolveAgentEnv({ project: name, required: [], allow: [...new Set(actions.flatMap((a) => a.env))] }),
+            catch: (e) => failed(`the environment could not be read: ${asError(e).message}`, ''),
+          })
+          for (const a of actions) {
+            const label = a.name === '' ? a.run : a.name
+            const env = yield* Effect.try({
+              try: () =>
+                runnableEnv(extensionEnv(resolved.merged, a.env, productionPatterns(recipe.env.refuseHosts)).values),
+              catch: (e) => failed(`${label} was refused: ${asError(e).message}`, ''),
+            })
+            log(`$ ${a.run}`)
+            let partial = ''
             const out = yield* commandEffect({
               run: a.run,
               timeoutMs: parseDuration(a.timeout ?? PREPARE_TIMEOUT),
               timeoutLabel: a.timeout ?? PREPARE_TIMEOUT,
               cwd: root,
-              env: runnableEnv({}),
+              env,
               signal,
+              // The shell is a group of its own, so a timeout or an abort takes what it started too.
+              ownGroup: true,
+              onOutput: (chunk) => {
+                const lines = (partial + chunk).split('\n')
+                partial = lines.pop() ?? ''
+                for (const line of lines) log(line)
+              },
             })
-            if (!out.ok)
-              return yield* Effect.fail(
-                new EnvironmentFailed({
-                  step: 'install',
-                  message: `${a.name === '' ? a.run : a.name} failed`,
-                  tail: out.evidence,
-                  interrupted: signal.aborted,
-                }),
-              )
+            if (partial !== '') log(partial)
+            if (!out.ok) {
+              log(out.evidence)
+              return yield* Effect.fail(failed(`${label} failed`, out.evidence))
+            }
           }
         }),
       now: () => Date.now(),

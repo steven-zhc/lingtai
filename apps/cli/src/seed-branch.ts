@@ -122,7 +122,7 @@ export interface SeedSession {
    * Makes a fresh worktree ready to run in: the recipe's own `steps.prepared` `run:` actions, in order, in `root`. `seed run`
    * hands it to `verifySeed`, which calls it once a seed is chosen. Absent where there is nothing to run.
    */
-  prepare?: (root: string, signal: AbortSignal) => Effect.Effect<void, EnvironmentFailed>
+  prepare?: (root: string, signal: AbortSignal, log: (line: string) => void) => Effect.Effect<void, EnvironmentFailed>
 }
 
 export interface SeedBranchParts {
@@ -345,6 +345,8 @@ export const cutWorktree = (
   session: SeedSession,
   world: SeedWorld,
   prefix: string,
+  /** Told the path once the claim is held and before `git worktree add` runs, so a caller can own its removal from then on. */
+  claimed?: (path: string) => Effect.Effect<void, never, Scope.Scope>,
 ): Effect.Effect<{ cut: string; path: string }, Error, Scope.Scope> =>
   Effect.gen(function* () {
     const { facts } = session
@@ -360,6 +362,7 @@ export const cutWorktree = (
     // this one taken, and one whose command is gone not.
     if (!(yield* session.claim(id))) return yield* Effect.fail(new Error(`${id} is held by another command`))
     const path = facts.worktreeOf(id)
+    if (claimed !== undefined) yield* claimed(path)
     yield* must(session, 'git worktree add', ['worktree', 'add', '--force', '--detach', path, cut], { write: true })
     return { cut, path }
   })

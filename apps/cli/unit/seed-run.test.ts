@@ -33,7 +33,13 @@ const ok = (stdout = ''): GitAnswer => ({ code: 0, stdout, stderr: '' })
 const seedMd = '---\nname: a\ndescription: a seed\n---\nrun it\n'
 
 const rig = (
-  over: { list?: string[]; fetchFails?: boolean; prepare?: 'ok' | 'fail' | 'none'; held?: string[] } = {},
+  over: {
+    list?: string[]
+    fetchFails?: boolean
+    hangAdd?: boolean
+    prepare?: 'ok' | 'fail' | 'none'
+    held?: string[]
+  } = {},
 ) => {
   const events: string[] = []
   const gits: string[][] = []
@@ -46,11 +52,13 @@ const rig = (
     skill: Effect.succeed(''),
     fetch: over.fetchFails === true ? Effect.fail(new Error('network down')) : Effect.void,
     git: (args) =>
-      Effect.sync(() => {
-        gits.push(args)
-        if (args[0] === 'rev-parse') return ok('abcdef1234567890\n')
-        return ok()
-      }),
+      over.hangAdd === true && args[0] === 'worktree' && args[1] === 'add'
+        ? Effect.sync(() => void gits.push(args)).pipe(Effect.flatMap(() => Effect.never))
+        : Effect.sync(() => {
+            gits.push(args)
+            if (args[0] === 'rev-parse') return ok('abcdef1234567890\n')
+            return ok()
+          }),
     checkedOut: () => Effect.succeed(null),
     readText: () => Effect.succeed(null),
     list: () => Effect.succeed(over.list ?? []),
@@ -192,6 +200,30 @@ describe('seed run in a worktree of its own', () => {
     expect(r.err.join('\n')).toContain('install — boom')
     expect(r.events).not.toContain('start')
     expect(r.events).toContain('remove /wt/seed-run.s1')
+  })
+
+  it('--keep with an install that fails removes the worktree and does not say it kept one', async () => {
+    const r = rig({ prepare: 'fail' })
+    expect(await run(r, options({ keep: true }))).toBe(2)
+    expect(r.events).toContain('remove /wt/seed-run-kept.s1')
+    expect(r.out.join('\n')).not.toContain('kept worktree')
+    expect(r.events).not.toContain('start')
+  })
+
+  it('Ctrl+C while the worktree is being cut removes it, whatever --keep says', async () => {
+    for (const keep of [false, true]) {
+      const r = rig({ hangAdd: true })
+      setTimeout(() => r.abort.abort(), 20)
+      const code = await Effect.runPromise(
+        seedRun(options({ keep }), r.world, r.branch, { ...r.parts('ok'), abort: r.abort }, r.recipeAt),
+      )
+      expect(code).toBe(130)
+      expect(r.started).toEqual([])
+      expect(r.events).toContain(`remove /wt/${keep ? 'seed-run-kept' : 'seed-run'}.s1`)
+      expect(r.events.indexOf('remove /wt/seed-run' + (keep ? '-kept' : '') + '.s1')).toBeLessThan(
+        r.events.indexOf('release seed-run' + (keep ? '-kept' : '') + '.s1'),
+      )
+    }
   })
 
   it('a fetch that fails starts nothing and says so', async () => {
