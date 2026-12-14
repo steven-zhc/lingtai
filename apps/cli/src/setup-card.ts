@@ -27,7 +27,7 @@ import {
 
 import type { DoctorReport } from './doctor.ts'
 import type { IssueTakes } from './next-steps.ts'
-import { heading, symbol, width } from './output.ts'
+import { heading, keyValues, symbol, under } from './output.ts'
 
 interface CardAgent {
   agent: string
@@ -152,9 +152,10 @@ function tilde(path: string, userHome: string): string {
 }
 
 function agentsRow(runtimes: readonly RuntimeFound[]): string {
-  const mark = (r: RuntimeFound): string =>
-    r.state === 'signed-in' ? symbol.pass() : r.state === 'did-not-start' ? '?' : symbol.fail()
-  return runtimes.map((r) => `${r.id} ${mark(r)}`).join('  ')
+  // A runtime that did not start is told in words: no glyph means "failed" without saying the probe could not be read.
+  const state = (r: RuntimeFound): string =>
+    r.state === 'signed-in' ? symbol.pass() : r.state === 'did-not-start' ? 'did not start' : symbol.fail()
+  return runtimes.map((r) => `${r.id} ${state(r)}`).join('  ')
 }
 
 type Row = readonly [label: string, value: string, notes?: readonly string[]]
@@ -172,15 +173,18 @@ export interface DrawnGroup {
  * line apart. The column is the widest label of the groups handed in, plus two.
  */
 export function drawGroups(groups: readonly DrawnGroup[]): string[] {
-  const column = Math.max(0, ...groups.flatMap((g) => g.rows.map(([label]) => width(label)))) + 2
-  return groups.flatMap((g, i) => [
-    ...(i === 0 ? [] : ['']),
-    g.title,
-    ...g.rows.flatMap(([label, value, notes]) => [
-      `  ${paint.muted(label)}${' '.repeat(column - width(label))}${value}`,
-      ...(notes ?? []).map((n) => `${' '.repeat(2 + column)}${paint.muted(n)}`),
-    ]),
-  ])
+  // One `keyValues` call over every group, so the value column is shared; each note is a row with an empty key.
+  const pairsOf = (g: DrawnGroup): (readonly [string, string])[] =>
+    g.rows.flatMap(([label, value, notes]): (readonly [string, string])[] => [
+      [label, value],
+      ...(notes ?? []).map((n): readonly [string, string] => ['', paint.muted(n)]),
+    ])
+  const lines = keyValues(groups.flatMap(pairsOf))
+  let at = 0
+  return groups.flatMap((g, i) => {
+    const slice = lines.slice(at, (at += pairsOf(g).length))
+    return [...(i === 0 ? [] : ['']), g.title, ...under(slice)]
+  })
 }
 
 /** The rows the card and the list derive from facts, not from answers, by group (0125 §9). A missing fact is no row. */

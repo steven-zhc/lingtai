@@ -2,6 +2,7 @@ import { exclusiveAdd } from '@lingtai/conductor/add-from-page'
 import type { GithubReach } from '@lingtai/conductor/onboard'
 import { taken } from '@lingtai/conductor/pick-repository'
 import { githubAuthKind, machineDayCeiling, storeChoice, type StoreChoice } from '@lingtai/env'
+import { paintOn } from '@lingtai/env/colour'
 import { parseSlug } from '@lingtai/github'
 import { ghStatusEffect } from '@lingtai/github'
 import { recipePath, recipeText } from '@lingtai/project'
@@ -82,6 +83,8 @@ export interface AddWorld {
   /** Reads the repository's issue forms (#1518) — the live read unless a test says otherwise; it cannot fail. */
   issueForms?: (owner: string, repo: string, reach: GithubReach) => Effect.Effect<IssueForms>
   error: (line: string) => void
+  /** A refusal that carries `✗` in the ink of the stream it is written to; absent, `error` gets a plain `✗ `. */
+  fail?: (line: string) => void
   /** Where the card goes — the same `log` the questions were asked through. */
   log: (line: string) => void
   /** Closes the frame where the card is about to be drawn. */
@@ -496,7 +499,7 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
   }
   if (asked !== null && (result.updated === undefined || result.reach === undefined)) {
     // `add()` said why; nothing was registered, and a script must not read this as success.
-    world.error(`${slug} was not registered`)
+    refuse(world, `${slug} was not registered`)
     return { exit: 1 }
   }
   if (repaired !== null && result.updated !== undefined) {
@@ -504,6 +507,10 @@ export const githubProjectEffect = Effect.fn('add.githubProject')(function* (
   }
   return { exit: 0 }
 })
+
+/** A refusal marked `✗`; the mark is painted by the stream that prints it. */
+export const refuse = (world: AddWorld, line: string): void =>
+  (world.fail ?? ((l: string) => world.error(`✗ ${l}`)))(line)
 
 /** The daily ceiling, read once; `undefined` where the world has no port, so no `at once` row is drawn anywhere. */
 const readCeiling = (world: AddWorld): CeilingRead | undefined =>
@@ -541,7 +548,10 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
     }),
   )
   if ('threw' in read) {
-    world.error(`${repo} is registered, but its recipe could not be read back for the summary — ${read.threw.message}`)
+    refuse(
+      world,
+      `${repo} is registered, but its recipe could not be read back for the summary — ${read.threw.message}`,
+    )
     return { exit: 1 }
   }
   const recipeCard: CardRecipe = read.ok.card
@@ -712,6 +722,9 @@ export function liveAddWorld(): AddWorld {
     isDirectory: directoryExistsEffect,
     error: (line) => {
       if (!liveFrame.refuse(line)) console.error(line)
+    },
+    fail: (line) => {
+      if (!liveFrame.refuse(`✗ ${line}`)) console.error(`${paintOn(process.stderr).fail('✗')} ${line}`)
     },
     log: liveFrame.log,
     endFrame: liveFrame.close,
