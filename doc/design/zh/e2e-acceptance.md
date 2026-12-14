@@ -401,12 +401,12 @@ params:
 
 先运行 create.sh 只建账户，挂在 `user` 参数指定的用户下，参数照 params 填（它用 $DATABASE_URL 执行 accounts.sql）；用户由 `needs` 里的 user seed 先造好，这里不建；用户不存在就以退出码 2 退出并说出该先跑 user seed。要带套餐时再运行 plans.sh。
 余额是"可用余额"，冻结金额用 frozen 参数，不要算进 balance。
-taken-if: curl -fb {run:dir}/cookies.txt http://127.0.0.1:{port:app}/api/me | grep -q '{param:user}'
+taken-if: curl -fb {run:dir}/cookies.txt http://127.0.0.1:{port:app}/api/accounts | jq -e '.[] | select(.user == "{param:user}" and .balance == {param:balance})'
 ```
 
 最后一行**怎么确认生效**是推荐写的，两种写法都行（12-06 定）：写成**命令**（`curl -b {run:dir}/cookies.txt http://127.0.0.1:{port:app}/api/me` 返回 seed-user、查库有这一行），Haiku 在 shell 里查；写成**页面上看到什么**（"打开 / 右上角是 seed-user"），系统装好 cookie 后在浏览器里查一次，结果拦流程。命令的写法便宜、稳定，也不受这张票改页面的影响，`write-seed` 推荐它。没生效**算红、买修复轮**（见 §十三 5f）：seed 在主分支上试过，分支上变的只有代码。
 
-**`needs` 和链。** `needs` 按 seed 名写出先要有哪些 seed 的数据；不写就是什么都不需要。`needs` 指向不存在的 seed、成环，读 `SEED.md` 时就连同原因拒绝；被别人 `needs` 的 seed 必须以 `taken-if:` 结尾，因为检查发生在没有页面的时候。`given:` 点名最低的 seed（`given: account …`），Lingtai 顺着 `needs` 往上走，先打印链（`chain: user → account`），再用**一次**小模型调用给链上每个 seed 定下参数；然后从最上游起，每个 seed 先用自己的参数跑 `taken-if`：造成了就跳过（`skipped (taken)`），没有才跑，模型拿到的是定好的参数，不再从那句话里重读。`taken-if:` 和正文里用 `{param:<名字>}` 引用参数，检查回答的就是这份数据。声明了参数、`taken-if:` 却没引用其中任何一个的 seed 从不被跳过，事后才检查。所以同一个用例里第二条 `given:` 不会再造同一个项目，换一个项目才会造。**缺了上游只说，不补**：seed 的命令发现上游数据不在，以退出码 2 退出并说出该先跑哪个 seed，不会自己造；没有任何 seed 造链上需要的那种数据时，`seed run` 和 `verify:` 停下来说出缺的种类，由人用 `seed write` 补上。
+**`needs` 和链。** `needs` 按 seed 名写出先要有哪些 seed 的数据；不写就是什么都不需要。`needs` 指向不存在的 seed、成环，读 `SEED.md` 时就连同原因拒绝；被别人 `needs` 的 seed 必须以 `taken-if:` 结尾，因为检查发生在没有页面的时候。`given:` 点名最低的 seed（`given: account …`），Lingtai 顺着 `needs` 往上走，先打印链（`chain: user → account`），再用**一次**小模型调用给链上每个 seed 定下参数；然后从最上游起，每个 seed 先用自己的参数跑 `taken-if`：造成了就跳过（`skipped (taken)`），没有才跑，模型拿到的是定好的参数，不再从那句话里重读。`taken-if:` 和正文里用 `{param:<名字>}` 引用参数，检查回答的就是这份数据：它查的必须是这个 seed 自己造的东西（上面的 `account` 查账户和余额），不能只查上游的结果（用户已登录），否则上游一造好，这个 seed 就被当成已造成而跳过。声明了参数、`taken-if:` 却没引用其中任何一个的 seed 从不被跳过，事后才检查。所以同一个用例里第二条 `given:` 不会再造同一个项目，换一个项目才会造。**缺了上游只说，不补**：seed 的命令发现上游数据不在，以退出码 2 退出并说出该先跑哪个 seed，不会自己造；没有任何 seed 造链上需要的那种数据时，`seed run` 和 `verify:` 停下来说出缺的种类，由人用 `seed write` 补上。
 
 内存里的对象不单独算一种：进程一重启就没了，要么应用启动时从库或文件读进来（归 SQL 或目录），要么用应用自己的代码造（归命令，`bin/rails runner`、`loaddata`、`prisma db seed` 都是这一种）。
 
