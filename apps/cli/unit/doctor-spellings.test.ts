@@ -198,7 +198,7 @@ steps:
     const w = world({ [recipePath('a', HOME)]: OLD, [recipePath('b', HOME)]: OLD }, 'a')
     const out = (await w.fix(['a', 'b']))!
     expect(out.map((f) => f.outcome)).toEqual(['failed', 'written'])
-    expect(renderSpellingFixes(out).join('\n')).toContain('a: not fixed')
+    expect(renderSpellingFixes(out).join('\n')).toContain('✗ a\n  reason  disk full')
   })
 
   it('a recipe lookup that fails for another reason is failed, not nothing to fix', async () => {

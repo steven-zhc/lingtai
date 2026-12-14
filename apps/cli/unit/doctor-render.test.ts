@@ -62,7 +62,7 @@ describe('an info row (#718)', () => {
 
   it('is drawn among its area in --verbose', () => {
     const text = renderDoctor(rep, { verbose: true }).join('\n')
-    expect(text).toContain('note  runtime: other settings in scope')
+    expect(text).toContain('note runtime: other settings in scope')
     expect(text).toContain('second line')
     expect(text).toContain('1 noted')
   })
@@ -201,9 +201,9 @@ describe('renderDoctor', () => {
     process.env['NO_COLOR'] = '1'
     const text = renderDoctor(report, { verbose: true }).join('\n')
     expect(text).toContain(
-      'Daemon\n  !     daemon: currency\n        running 8f3a1c2 — 3 commit(s) behind origin/main — restart the daemon to take them\n  ✓     daemon: liveness\n        up, last beat 2s ago',
+      'Daemon\n  ! daemon: currency\n    found  running 8f3a1c2 — 3 commit(s) behind origin/main — restart the daemon to take them\n\n  ✓ daemon: liveness\n    found  up, last beat 2s ago',
     )
-    expect(text.indexOf('✗     environment')).toBeLessThan(text.indexOf('✗     schema: tables'))
+    expect(text.indexOf('✗ environment')).toBeLessThan(text.indexOf('✗ schema: tables'))
   })
 
   it('loses no name and no detail', () => {
@@ -242,7 +242,8 @@ describe('renderDoctor', () => {
     const coloured = renderDoctor(report, { verbose: true })
     expect(coloured.find((l) => l.includes('✗') && l.includes('environment'))).toContain('\u001b')
     const warn = coloured.find((l) => l.includes('!') && l.includes('daemon: currency'))!
-    expect(warn).not.toContain('\u001b')
+    // `!` is the mark and is not amber; the name after it is the accent every thing's name is drawn in.
+    expect(warn.slice(0, 4)).toBe('  ! ')
     expect(renderDoctor(report).find((l) => l.includes('daemon: currency'))).not.toContain('✗')
   })
 
@@ -316,7 +317,9 @@ describe('renderDoctor', () => {
       },
     ]
     const text = renderDoctor({ results: rs, ...tally(rs) }, { verbose: true }).join('\n')
-    expect(text).toContain('        two\n        fix  lingtai env set p A\n             lingtai env set p B')
+    expect(text).toContain(
+      '    found  one\n           two\n    fix    lingtai env set p A\n           lingtai env set p B',
+    )
   })
 
   it('with warnings only, says no to fix and counts the warnings', () => {
