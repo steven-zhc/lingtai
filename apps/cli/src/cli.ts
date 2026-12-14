@@ -668,8 +668,9 @@ const liveRunners: Runners = {
     }),
   seedRun: (options) =>
     Effect.gen(function* () {
-      const { verifySeed } = yield* lift(() => import('./verify-seed.ts'))
-      return yield* verifySeed(options)
+      const { seedRun } = yield* lift(() => import('./seed-run.ts'))
+      const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
+      return yield* seedRun(options, undefined, liveSeedBranchParts)
     }),
   seedList: (options) =>
     Effect.gen(function* () {
@@ -1715,6 +1716,7 @@ const seedRunCommand = Command.make(
     env: Flag.String('env').pipe(Flag.optional),
     project: Flag.String('project').pipe(Flag.optional),
     keep: Flag.Boolean('keep').pipe(Flag.withDefault(false)),
+    here: Flag.Boolean('here').pipe(Flag.withDefault(false)),
     noColor,
   },
   (args) =>
@@ -1726,6 +1728,7 @@ const seedRunCommand = Command.make(
           env: args.env._tag === 'Some' ? args.env.value : null,
           project: args.project._tag === 'Some' ? args.project.value : null,
           keep: args.keep,
+          here: args.here,
         })
       }),
     ),

@@ -42,14 +42,16 @@ describe('lingtai seed, with its five verbs', () => {
     const runners: Partial<Runners> = { ...allNever, seedRun: (o) => (seen.push(o), Effect.succeed(0)) }
     const a = await capture(['seed', 'run', 'admins exist', '--name', 'admins'], runners)
     expect(a.code).toBe(0)
-    expect(seen).toEqual([{ sentence: 'admins exist', name: 'admins', env: null, project: null, keep: false }])
+    expect(seen).toEqual([
+      { sentence: 'admins exist', name: 'admins', env: null, project: null, keep: false, here: false },
+    ])
   })
 
   it('runs a seed for the sentence "list": a verb is no collision any more', async () => {
     const seen: unknown[] = []
     const runners: Partial<Runners> = { ...allNever, seedRun: (o) => (seen.push(o), Effect.succeed(0)) }
     expect((await capture(['seed', 'run', 'list'], runners)).code).toBe(0)
-    expect(seen).toEqual([{ sentence: 'list', name: null, env: null, project: null, keep: false }])
+    expect(seen).toEqual([{ sentence: 'list', name: null, env: null, project: null, keep: false, here: false }])
   })
 
   it('reaches seedWrite with `write "<sentence>"`', async () => {
