@@ -1217,6 +1217,9 @@ export const walkPr = (
   steps: readonly PrStep[] = IN_PROGRESS_STEPS,
 ): Effect.Effect<void, Error> =>
   Effect.gen(function* () {
+    // A conflict with `main` sends the PR back to the sync once a walk: a sync that ends without clearing it would
+    // otherwise go round for ever, and the next serve (the sweep's timer) looks again.
+    let conflictedHere = false
     for (;;) {
       // The loop is stopping (#1542): the step before this one finished and is recorded, so stop at the boundary.
       if (ports.stopping?.() === true) return
@@ -1256,6 +1259,8 @@ export const walkPr = (
         return
       }
       if (answer.kind === 'conflicted') {
+        if (conflictedHere) return
+        conflictedHere = true
         const { kind: _kind, ...conflict } = answer
         yield* recordPrMainConflicted(project, n, { ...conflict, paths: [...conflict.paths] }, ports.store)
         continue
