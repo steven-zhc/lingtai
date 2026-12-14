@@ -101,6 +101,15 @@ describe('rendering', () => {
     expect(text).toContain('https://example.test/site/Late')
   })
 
+  it('opens with the heading and a blank line, and plain mode has no escape codes', () => {
+    vi.stubEnv('NO_COLOR', '1')
+    const lines = renderEvents(small)
+    expect(lines[0]).toBe('events')
+    expect(lines[1]).toBe('')
+    expect(lines.join('\n')).not.toContain('\u001b')
+    vi.unstubAllEnvs()
+  })
+
   it('shows one event with its sites and summary when it has one', () => {
     const text = renderEvent(findEvent(small, 'early')!).join('\n')
     expect(text).toContain('says a thing')
