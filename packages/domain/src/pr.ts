@@ -55,6 +55,12 @@ export interface PrState {
    */
   fixOwed: boolean
   /**
+   * The `main` commit an open PR's head conflicts with and In progress has not yet started again for (`PrMainConflicted`
+   * sets it, `PrInProgress` clears it, #1768). Null: none owed. It is also what makes the sweep and the walk write the
+   * event once per `main` commit.
+   */
+  syncOwed: string | null
+  /**
    * How many of `tickets` each commit holds (#1341): set when a head becomes the PR's — frozen, restarted, a pr-fix's
    * landing, a sync. What an ending or a merge back covers is read from here, never from the branch as a whole.
    */
@@ -228,6 +234,7 @@ export const emptyPr: PrState = {
   draft: [],
   lastPushed: null,
   fixOwed: false,
+  syncOwed: null,
   covers: {},
   mergedTickets: [],
   mergedExact: true,
@@ -343,6 +350,7 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
         // A restart names a head already recorded: what that head held stays what it was, not what the PR holds now.
         covers: { ...state.covers, [d.frozenSha]: state.covers[d.frozenSha] ?? d.tickets.length },
         fixOwed: false,
+        syncOwed: null,
         steps: [],
         wait: null,
         following: null,
@@ -369,6 +377,10 @@ export function reducePrEvent(state: PrState, event: Envelope): PrState {
         wait: null,
         waitSince: null,
       }
+    }
+    case 'PrMainConflicted': {
+      const d = event.data as PayloadOf<'PrMainConflicted'>
+      return { ...state, ...at, syncOwed: d.mainCommit }
     }
     case 'PrFixLanded': {
       const d = event.data as PayloadOf<'PrFixLanded'>
@@ -942,6 +954,38 @@ export function fixLandedTransition(
   if (!isOpen(state) || state.status === 'requested') return null
   if (state.tickets.some((t) => t.ticket === landed.ticket)) return null
   return { type: 'PrFixLanded', actor: 'conductor', data: landed }
+}
+
+/**
+ * An open PR conflicts with `main` (#1768). Appends nothing for a PR that is not open or has not begun its walk, one
+ * already owed this `main` commit, or one that waits on a conflict with this same commit (its rounds are spent), so the
+ * walk's append and the sweep's write it once per `main` commit. `sync-locked` is left alone: its wait ends when the lock
+ * lifts and the sync runs against the `main` of that time.
+ */
+export function mainConflictedTransition(
+  state: PrState,
+  conflict: PayloadOf<'PrMainConflicted'>,
+): ToAppend<PayloadOf<'PrMainConflicted'>> | null {
+  if (!isOpen(state) || state.status === 'requested') return null
+  if (state.syncOwed === conflict.mainCommit) return null
+  if (state.wait?.reason === 'sync-conflict' && state.wait.conflict?.commit === conflict.mainCommit) return null
+  return { type: 'PrMainConflicted', actor: 'conductor', data: conflict }
+}
+
+/** Starts In progress again from its first step because the head conflicts with `main`: the sync runs again (#1768). */
+export function mainConflictRestartTransition(state: PrState): ToAppend<PayloadOf<'PrInProgress'>> | null {
+  if (state.syncOwed === null || !isOpen(state) || state.status === 'requested') return null
+  if (state.branch === null || state.main === null || state.prBranch === null) return null
+  const head = state.lastPushed ?? state.target
+  if (head === null) return null
+  return inProgress({
+    because: 'main-conflict',
+    branch: state.branch,
+    main: state.main,
+    frozenSha: head,
+    prBranch: state.prBranch,
+    tickets: state.tickets,
+  })
 }
 
 /**

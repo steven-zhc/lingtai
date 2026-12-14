@@ -599,6 +599,8 @@ const FORMAT: Partial<Record<EventType, Formatter>> = {
     return `Merged ${count} commit${count === 1 ? '' : 's'} others pushed to the PR branch (${sha(d, 'remoteHead')}) as ${sha(d, 'head')}${d['how'] === 'resolved' ? ', resolved by the conflict agent' : ''} and built`
   },
   PrFixLanded: (d) => `A pr-fix ticket landed on the PR branch as ${sha(d, 'mergeCommit')}: In progress again`,
+  PrMainConflicted: (d) =>
+    `The PR conflicts with main (${sha(d, 'mainCommit')}) in ${Array.isArray(d['paths']) ? d['paths'].length : 0} file(s): In progress again from the sync`,
   PrMergedBack: (d) =>
     `The PR branch (${sha(d, 'prHead')}) was merged back into the personal branch as ${sha(d, 'mergeCommit')}`,
   SyncRoundStarted: (d) =>
