@@ -1299,7 +1299,7 @@ function startCommand(name: 'start' | 'daemon') {
           return yield* daemonCommand(
             flags,
             null,
-            name === 'start' ? () => console.log(`${symbol.pass()} started`) : null,
+            () => console.log(`${symbol.pass()} started`),
             startIsVerbose(name, args.verbose),
             writer,
           )
