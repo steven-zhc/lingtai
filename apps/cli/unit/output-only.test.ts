@@ -37,7 +37,7 @@ interface Hit {
 const SINK_NAMES = new Set(['log', 'err', 'error'])
 const NOT_A_SINK_RECEIVER = new Set(['Effect', 'Console', 'Logger'])
 /** Methods whose result is the receiver's lines, so what the receiver holds is what is printed. */
-const PASS_THROUGH = new Set(['join', 'concat', 'sort', 'reverse', 'toSorted', 'toReversed'])
+const PASS_THROUGH = new Set(['join', 'concat', 'sort', 'reverse', 'toSorted', 'toReversed', 'filter'])
 
 const FIX: Record<Clause, string> = {
   indent:
@@ -134,8 +134,12 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
    */
   const flow = (node: ts.Expression, atStart: boolean, lines = true): void => {
     const e = unwrap(node)
-    const ctx = ts.isIdentifier(e) ? paramCtx.get(declarationOf(e) as ts.Declaration) : undefined
-    const memo = `${e.getStart(sf)}:${e.end}:${atStart}:${lines}:${ctx?.atStart}:${ctx?.lines}`
+    // the whole callback context is part of the key: a callback body revisited under another one is read again
+    const ctx = [...paramCtx]
+      .map(([d, c]) => `${d.pos}=${c.atStart}${c.lines}`)
+      .sort()
+      .join(',')
+    const memo = `${e.getStart(sf)}:${e.end}:${atStart}:${lines}:${ctx}`
     if (seen.has(memo)) return
     seen.add(memo)
 
@@ -191,6 +195,7 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
       if (!ts.isPropertyAccessExpression(e.expression)) return
       const method = e.expression.name.text
       if (method === 'map' && e.arguments[0]) return returned(e.arguments[0], atStart, lines)
+      if (method === 'slice') return sliced(e, e.expression.expression, atStart, lines)
       if (PASS_THROUGH.has(method)) {
         let elementsAreLines = true
         if (method === 'join') {
@@ -239,6 +244,34 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
         }
       }
     }
+  }
+
+  /**
+   * `receiver.slice(a, b)`: with literal bounds on an array literal only the kept elements are printed, so an
+   * omitted one is never read. A string is not followed (its slice drops characters); any other receiver passes through.
+   */
+  const sliced = (call: ts.CallExpression, receiver: ts.Expression, atStart: boolean, lines: boolean): void => {
+    let r = unwrap(receiver)
+    if (ts.isIdentifier(r)) {
+      const d = declarationOf(r)
+      if (d && ts.isVariableDeclaration(d) && d.initializer) r = unwrap(d.initializer)
+    }
+    if (ts.isStringLiteral(r) || ts.isNoSubstitutionTemplateLiteral(r) || ts.isTemplateExpression(r)) return
+    const bound = (a: ts.Expression | undefined): number | undefined | null => {
+      if (!a) return undefined
+      const u = unwrap(a)
+      if (ts.isNumericLiteral(u)) return Number(u.text)
+      if (ts.isPrefixUnaryExpression(u) && u.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(u.operand))
+        return -Number(u.operand.text)
+      return null
+    }
+    const from = bound(call.arguments[0])
+    const to = bound(call.arguments[1])
+    if (ts.isArrayLiteralExpression(r) && from !== null && to !== null && !r.elements.some(ts.isSpreadElement)) {
+      r.elements.slice(from, to).forEach((el, i) => flow(el, lines || (i === 0 && atStart), lines))
+      return
+    }
+    flow(receiver, atStart, lines)
   }
 
   /** `x` is one element of `array`, reached where `atStart` says; a `.map` callback's x sits where its output does. */
@@ -349,6 +382,15 @@ describe('the detector, on fixed source', () => {
     // the review of the third attempt
     ["['  name'].map((name) => `${name}: ${count}`).forEach(log)", 'indent'],
     ["log(['a', 'b'].join('\\x1b[31m'))", 'escape'],
+    // what a slice or a filter keeps is printed
+    ["['fine', '  printed'].slice(1).forEach(log)", 'indent'],
+    ["['fine', '  printed'].filter(x => x !== 'fine').forEach(log)", 'indent'],
+    ["['fine', '\\u001b[31mprinted'].slice(1).forEach(log)", 'escape'],
+    ["['fine', '\\u001b[31mprinted'].filter(x => x !== 'fine').forEach(log)", 'escape'],
+    ["const xs = ['a'].slice(0); xs.push('  p'); xs.forEach(log)", 'indent'],
+    // the same callback body is read under each way its lines are joined
+    ["const xs = ['key:', ' value'].map(x => `${x}!`); log(xs.join('')); log(xs.join('\\n'))", 'indent'],
+    ["const xs = ['key:', ' value'].map(x => `${x}!`); log(xs.join('\\n')); log(xs.join(''))", 'indent'],
     ["log(['  x'].join(''))", 'indent'],
     ["log(['  x'].map(x => x).join(''))", 'indent'],
     ["log(cond ? ['  x'].join('') : 'z')", 'indent'],
@@ -384,7 +426,6 @@ describe('the detector, on fixed source', () => {
     "['key:', ' value'].forEach((x) => log(`k${x}`))",
     "log(['key:', ' value'].map((x) => `${x}!`).join(''))",
     "['  omitted', 'fine'].slice(1).forEach(log)",
-    "['  omitted', 'fine'].filter((x) => x === 'fine').forEach(log)",
     "['\\u001b[1momitted', 'fine'].slice(1).forEach(log)",
     "log('a'.concat('  b'))",
     // a call is not followed, in this file or another: the function that builds the lines is held by its own ticket
