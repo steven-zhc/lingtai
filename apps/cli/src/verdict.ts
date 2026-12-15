@@ -9,7 +9,7 @@
  */
 import { paint } from '@lingtai/env/colour'
 
-import { renderNextColon, symbol, under } from './output.ts'
+import { heading, renderNextColon, symbol, under } from './output.ts'
 
 export interface Verdict {
   outcome: 'accepted' | 'refused'
@@ -25,6 +25,9 @@ export interface Verdict {
   detail: string
   /** A line the command adds (`no conductor is running`): drawn after the detail, never in the `--json` document. */
   note?: string
+  /** A long text the command carries (`pr summary`): `said` stands for it on the verdict line, and the text comes last
+   * under its own heading, printed as it is. Drawn only, never in the `--json` document, where `detail` holds the text. */
+  block?: { said: string; heading: string; text: string }
   /** A command to run next, where the old text already named one. */
   next?: string
   /** Fields only this command has; they are in the document and not in the line. */
@@ -42,10 +45,13 @@ export function renderVerdict(verb: string, v: Verdict): string[] {
     ...(subject ? [paint.muted(subject)] : []),
   ]
   const tail = v.note === undefined ? [] : [v.note]
-  const close = v.next === undefined ? [] : [renderNextColon(v.next)]
+  const close = [
+    ...(v.block === undefined ? [] : [heading(v.block.heading), ...v.block.text.split('\n')]),
+    ...(v.next === undefined ? [] : [renderNextColon(v.next)]),
+  ]
   if (v.form === 'sentence' && v.outcome === 'accepted') {
     return [
-      `${[glyph, ...(subject ? [paint.muted(subject)] : []), verb].join(' ')} — ${v.detail}`,
+      `${[glyph, ...(subject ? [paint.muted(subject)] : []), verb].join(' ')} — ${v.block?.said ?? v.detail}`,
       ...under(tail),
       ...close,
     ]

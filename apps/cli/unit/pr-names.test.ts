@@ -11,7 +11,10 @@ import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { stripColour } from '../src/output.ts'
 import { type PrWorld, prReport, prRequestVerdict } from '../src/pr.ts'
+
+const plain = (lines: readonly string[]): string[] => lines.map(stripColour)
 
 const base = {
   mode: 'team',
@@ -88,8 +91,10 @@ describe('lingtai pr names a PR as the person sees it', () => {
       },
     ])
     const report = await Effect.runPromise(prReport('p', world(store, github)))
-    expect(report.lines).toContain('PR #5: in-review — lingtai-team-pr-1')
-    expect(report.lines).toContain('  https://github.com/o/r/pull/5')
+    expect(plain(report.lines)).toContain('PR #5')
+    expect(plain(report.lines)).toContain('  status  in-review')
+    expect(plain(report.lines)).toContain('  branch  lingtai-team-pr-1')
+    expect(plain(report.lines)).toContain('  url     https://github.com/o/r/pull/5')
     expect(report.lines.join('\n')).not.toContain('pull request #')
     expect(report.json.pr).toMatchObject({ n: 1, name: 'PR #5', host: { number: 5 } })
   })
@@ -102,22 +107,25 @@ describe('lingtai pr names a PR as the person sees it', () => {
       { type: 'PrMerged', actor: 'conductor', data: { how: 'host', headSha: HEAD, mergeSha: 'c'.repeat(40) } },
     ])
     const report = await Effect.runPromise(prReport('p', world(store, github)))
-    const line = report.lines.find((l) => l.startsWith('PR #2: merged'))
-    expect(line).toMatch(/^PR #2: merged as the host reports at /)
+    const line = plain(report.lines).find((l) => l.startsWith('  PR #2'))
+    expect(line).toMatch(/^ {2}PR #2 {2}merged as the host reports {2}\S/)
+    expect(plain(report.lines)).toContain('Earlier PRs')
     expect(report.lines.join('\n')).not.toContain('pull request #')
     expect(report.json.ended).toMatchObject({ n: 1, name: 'PR #2', host: { number: 2 } })
   })
 
   it('the draft is Next PR', async () => {
     const report = await Effect.runPromise(prReport('p', world(createMemoryEventStore(), github)))
-    expect(report.lines[0]).toBe('Next PR: nothing has landed on lingtai-team that a PR does not hold')
+    expect(plain(report.lines).slice(0, 3)).toEqual(['p', '', 'Next PR'])
+    expect(plain(report.lines)[3]).toBe('  nothing has landed on lingtai-team that a PR does not hold')
   })
 
   it('a submitted PR the host has not opened is the PR being submitted', async () => {
     const store = createMemoryEventStore()
     await frozen(store, 1)
     const report = await Effect.runPromise(prReport('p', world(store, github)))
-    expect(report.lines).toContain('the PR being submitted: in-progress — lingtai-team-pr-1')
+    expect(plain(report.lines)).toContain('the PR being submitted')
+    expect(plain(report.lines)).toContain('  status  in-progress')
     expect(report.json.pr).toMatchObject({ n: 1, name: 'the PR being submitted', host: null })
   })
 
@@ -126,8 +134,8 @@ describe('lingtai pr names a PR as the person sees it', () => {
     await frozen(store, 1)
     await append(store, 1, [{ type: 'PrOpened', actor: 'conductor', data: { host: 'none', number: null, url: null } }])
     const report = await Effect.runPromise(prReport('p', world(store, noHost)))
-    expect(report.lines).toContain('PR 1: in-review — lingtai-team-pr-1')
-    expect(report.lines.filter((l) => l.startsWith('PR #'))).toEqual([])
+    expect(plain(report.lines)).toContain('PR 1')
+    expect(plain(report.lines).filter((l) => l.startsWith('PR #'))).toEqual([])
   })
 })
 
