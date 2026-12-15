@@ -29,6 +29,7 @@ import { launchBrowser } from '@lingtai/verify/playwright'
 import { Cause, Effect, Exit, Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { renderNextColon, symbol, table } from './output.ts'
 import { chooseProject, registeredProjects } from './pr.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 
@@ -53,9 +54,16 @@ export interface VerifyWorld {
   err: (line: string) => void
   /** How lines are set apart (#1726); absent is plain text. */
   print?: VerifyPrint
+  /** The terminal's width for the results table; absent is a stream never folded. */
+  columns?: number
 }
 
-const liveWorld: VerifyWorld = { log: (l) => console.log(l), err: (l) => console.error(l), print: livePrint() }
+const liveWorld: VerifyWorld = {
+  log: (l) => console.log(l),
+  err: (l) => console.error(l),
+  print: livePrint(),
+  ...(process.stdout.columns === undefined ? {} : { columns: process.stdout.columns }),
+}
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -467,17 +475,18 @@ export function verifyRun(
 
       const po = printOf(world).out
       const pe = printOf(world).err
-      for (const r of summary.results) {
-        // Padded before it is coloured, so the escapes do not eat the column.
-        const tone =
-          r.status === 'passed'
-            ? po.pass
-            : r.status === 'failed' || r.status === 'broken'
-              ? po.fail
-              : (text: string) => text
-        const cell = `${tone(r.status)}${' '.repeat(Math.max(0, 7 - r.status.length))}`
-        world.log(`${cell} ${r.name}${r.message === null ? '' : ` — ${r.message}`}`)
-      }
+      const mark = (status: string): string =>
+        status === 'passed'
+          ? symbol.pass(po.ink)
+          : status === 'failed' || status === 'broken'
+            ? symbol.fail(po.ink)
+            : ''
+      for (const line of table(
+        ['', 'status', 'use case', 'message'],
+        summary.results.map((r) => [mark(r.status), r.status, r.name, r.message ?? '']),
+        { columns: world.columns, ink: po.ink },
+      ))
+        world.log(line)
       const path = join(outDir, 'allure-results')
       // The application ended under the run: whatever the use cases said was said about a dead or wrong server.
       const gone = died as EnvironmentFailed | null
@@ -494,17 +503,11 @@ export function verifyRun(
         world.err(`${pe.fail('environment failure')}: ${gone.step} — ${gone.message}`)
         if (gone.tail !== '') world.err(pe.gutter(gone.tail))
       }
-      // On a terminal the spend, the results path and the allure command are one closing block, so whatever else
-      // the run has to say comes before it; off one the order is today's.
-      if (po.layout) {
-        said()
-        goneSaid()
-      }
+      said()
+      goneSaid()
       world.log(po.closing(spendLine(byModel, latencies), true))
-      if (!po.layout) said()
       world.log(po.closing(`results: ${path}`))
-      world.log(`npx allure serve ${path}`)
-      if (!po.layout) goneSaid()
+      world.log(renderNextColon(`npx allure serve ${path}`, po.ink))
       if (gone !== null) return 2
       return exitCodeOf(summary)
     }),
