@@ -507,6 +507,11 @@ describe('lingtai init ends by printing the recipe, doctor, and the board line (
     // memoises rather than asking `boardAt`/`board` a second time.
     expect(calls).toEqual({ boardAt: 1, board: 1 })
     expect(logged.join('\n')).toContain('the board keeps running in this terminal')
+    // On the card's path the line stands alone after the card: no heading, no indent of its own.
+    expect(logged).toContain(
+      'the board keeps running in this terminal — ctrl-c stops it, and lingtai board starts it again',
+    )
+    expect(logged).not.toContain('Board')
     expect(lines(logged).filter((l) => l.includes('[next]'))).toHaveLength(1)
     expectClosesOn(logged, githubInitSteps('http://127.0.0.1:17820/setup/repository'))
   })

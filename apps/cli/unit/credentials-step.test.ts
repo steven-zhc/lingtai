@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { claudeTokenFlow } from '../src/claude-token.ts'
 import { codexLoginFlow } from '../src/codex-token.ts'
 import { type CredentialsWorld, credentialsStep } from '../src/credentials-step.ts'
+import { stripColour, symbol } from '../src/output.ts'
 
 const recipe = (agent: string, sandbox: boolean, steps: Record<string, unknown[]> = {}) =>
   ({ runtime: { agent }, steps, sandbox: { enabled: sandbox } }) as never
@@ -175,9 +176,12 @@ describe('the credentials step (#1613)', () => {
     const ran = await go(credentialsStep(x.w)(recipe('copilot', true, { build: [{ agent: 'codex' }] }), {}))
     expect(ran).toBe(true)
     expect(flowsRun(x.events)).toEqual(['flow copilot', 'flow codex'])
-    expect(x.events.some((e) => e.includes('could not be set up: boom') && e.includes('lingtai token copilot'))).toBe(
-      true,
-    )
+    const failure = x.events.find((e) => e.includes('could not be set up: boom'))
+    expect(failure).toBeDefined()
+    expect(failure).toContain('lingtai token copilot')
+    // The glyph is the failure's colour; the words after it are plain (0121 §2), and plain mode drops only the escapes.
+    expect(stripColour(failure ?? '')).toMatch(/^log: ✗ the Copilot token could not be set up: boom/)
+    expect(failure?.startsWith(`log: ${symbol.fail()} `)).toBe(true)
   })
 
   it('rechecks after the answer, so a sign-in finished during the question starts no flow', async () => {
