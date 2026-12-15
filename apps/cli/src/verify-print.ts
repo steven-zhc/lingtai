@@ -8,18 +8,19 @@
  * world, and `seed-branch-live.ts`'s world that parses the lines it is given,
  * see exactly the words they always did. Only the live worlds set it.
  *
- * Each stream decides for itself, from its own `isTTY`:
- * - **layout** (the gutter, the blank line) only when the stream is a terminal
- *   — so `NO_COLOR` keeps the layout, and `FORCE_COLOR` does not put one on a pipe;
- * - **colour** only on such a terminal, and only when `coloured()` agrees for
- *   that same stream (`paintOn`), never because of stdout's capability.
+ * One layout, with colour or without (0121 §3): the gutter and the blank line are drawn on every
+ * stream, and **colour** is decided in `coloured()` alone (`paintOn`), for that same stream. Plain
+ * output is the same text with no escape codes, never a different layout.
  *
- * Off a terminal nothing changes: not an escape, not an indent.
+ * A world with no `print` is a world that parses what it is given (`seed-branch-live.ts` finds
+ * `seeds.log: ` at the start of a line), not a person's plain mode.
  */
 import { stripVTControlCharacters } from 'node:util'
 
 import * as clack from '@clack/prompts'
 import { paintOn, plain } from '@lingtai/env/colour'
+
+import type { Ink as Palette } from './output.ts'
 
 type Ink = (text: string) => string
 
@@ -27,6 +28,8 @@ type Ink = (text: string) => string
 export interface Lines {
   /** Whether the layout (gutter, blank line) is drawn on this stream. */
   readonly layout: boolean
+  /** The stream's whole palette, for what `output.ts` draws. */
+  readonly ink: Palette
   readonly pass: Ink
   readonly fail: Ink
   readonly signal: Ink
@@ -55,6 +58,7 @@ const same: Ink = plain
 
 export const plainLines: Lines = {
   layout: false,
+  ink: { pass: same, fail: same, signal: same, held: same, accent: same, muted: same },
   pass: same,
   fail: same,
   signal: same,
@@ -69,17 +73,9 @@ export const plainPrint: VerifyPrint = { out: plainLines, err: plainLines }
 type Stream = { isTTY?: boolean }
 
 export function linesFor(stream: Stream): Lines {
-  // A stream that is not a terminal gets neither layout nor escapes, whatever FORCE_COLOR says: a pipe reads
-  // the same words it always did. `NO_COLOR` on a terminal keeps the layout and drops the colour.
-  const layout = (): boolean => stream.isTTY === true
   const paint = paintOn(stream)
-  const tone =
-    (ink: Ink): Ink =>
-    (text) =>
-      layout() ? ink(text) : text
-  const muted = tone(paint.muted)
+  const muted = paint.muted
   const gutter: Lines['gutter'] = (text, options) => {
-    if (!layout()) return text
     const bar = muted(clack.S_BAR)
     return text
       .split('\n')
@@ -90,19 +86,17 @@ export function linesFor(stream: Stream): Lines {
       .join('\n')
   }
   const closing: Lines['closing'] = (line, first = false) => {
-    if (!layout()) return line
     const at = line.indexOf(': ')
     const body = at < 0 ? line : `${muted(line.slice(0, at))}${line.slice(at)}`
     return first ? `\n${body}` : body
   }
   return {
-    get layout() {
-      return layout()
-    },
-    pass: tone(paint.pass),
-    fail: tone(paint.fail),
-    signal: tone(paint.signal),
-    accent: tone(paint.accent),
+    layout: true,
+    ink: paint,
+    pass: paint.pass,
+    fail: paint.fail,
+    signal: paint.signal,
+    accent: paint.accent,
     muted,
     gutter,
     closing,
