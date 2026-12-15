@@ -15,6 +15,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import type { WaitReason } from '@lingtai/domain/wait'
 import { repoRoot } from '@lingtai/env'
 import { paintOn } from '@lingtai/env/colour'
 import { resolveRecipe, type ResolvedRecipe } from '@lingtai/recipe'
@@ -152,13 +153,58 @@ describe('where `run.ts` calls it', () => {
 })
 
 describe('heldLines', () => {
-  it('says what is held, that nothing merged, and closes on approve — with no escape code', () => {
-    const lines = heldLines('lingtai', 42, { headSha: 'abcdef0123456', ticketId: 'T-1' }, plain)
+  const held = { headSha: 'abcdef0123456', ticketId: 'T-1' }
+  const run = { runId: 'pass-1' }
+  const signoff: WaitReason = {
+    _tag: 'SignoffRequired',
+    run,
+    step: 'proposed',
+    action: 'human',
+    question: 'merge it?',
+  }
+  const crashed: WaitReason = { _tag: 'AgentCrashed', run, step: 'implement', cause: 'crash', detail: 'it died' }
+  const asked: WaitReason = {
+    _tag: 'AgentQuestion',
+    run,
+    step: 'design',
+    questions: [
+      {
+        id: 'q1',
+        text: 'which base?',
+        answers: [
+          { id: 'a', text: 'main' },
+          { id: 'b', text: 'dev' },
+        ],
+        recommended: 'a',
+      },
+    ],
+  }
+  const budget: WaitReason = { _tag: 'BudgetExhausted', run, cause: 'out-of-turns', detail: 'ran out' }
+
+  it('says what is held, that nothing merged, and closes on approve where approval is offered — with no escape code', () => {
+    const lines = heldLines('lingtai', 42, { ...held, summary: { wait: signoff } }, plain)
     expect(lines).toEqual([
       '● held at abcdef0 — T-1 is waiting on you',
       'nothing was merged.',
       'next: lingtai approve lingtai --issue 42',
     ])
     expect(lines.join('\n')).not.toContain(ESC)
+  })
+
+  it('never advertises approve for a crash: approval is refused there, so it closes on status', () => {
+    const lines = heldLines('lingtai', 42, { ...held, summary: { wait: crashed } }, plain)
+    expect(lines.at(-1)).toBe('next: lingtai status lingtai')
+  })
+
+  it('closes on answer for a wait that asked questions', () => {
+    const lines = heldLines('lingtai', 42, { ...held, summary: { wait: asked } }, plain)
+    expect(lines.at(-1)).toBe('next: lingtai answer lingtai --issue 42')
+  })
+
+  it('closes on status for an exhausted budget, and when no wait came back', () => {
+    expect(heldLines('lingtai', 42, { ...held, summary: { wait: budget } }, plain).at(-1)).toBe(
+      'next: lingtai status lingtai',
+    )
+    expect(heldLines('lingtai', 42, held, plain).at(-1)).toBe('next: lingtai status lingtai')
   })
 })

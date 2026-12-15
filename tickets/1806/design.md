@@ -2,7 +2,7 @@
 
 Two lines in `apps/cli/src/run.ts` change. Nothing in `output.ts` changes, and no other command does. One decision isn't obvious from the ticket: which command `next:` names. That comes first.
 
-### 1. `run.ts:777`: `next:` names `lingtai approve`, not a re-run
+### 1. `run.ts:777`: `next:` names the command the wait offers, not a re-run
 
 Today the held branch prints this at `run.ts:776-777`:
 
@@ -17,7 +17,9 @@ Turning that prose into `next: lingtai run <project> --issue <n>` would pass on 
 
 `run.ts:739-748` agrees. A nominated `run --issue n` continues the held run only when `isOwed(row)` says so, and a row is owed only after an approval (`run.ts:688-690`: *"`approve` appends a request and whoever holds the conductor lock continues the run"*). Without `approve`, a re-run starts over.
 
-So the line becomes `renderNextColon(\`lingtai approve ${options.project} --issue ${options.issue}\`)` (`output.ts:180`). Some notes:
+**Not every held run can be approved.** `ok: 'held'` is also a question, a crash, an exhausted budget or an empty result, and `continuationOf` (`wait.ts`) is `null` for those, so `approve` would refuse `not-offered`. `heldLines` reads `summary.wait` off the result and asks `allowedResolutions` what the wait offers: `Approve` → `lingtai approve`, else `AnswerQuestions` → `lingtai answer`, else `lingtai status <project>` (also the answer when no wait came back).
+
+Where approval is offered, the line becomes `renderNextColon(\`lingtai approve ${options.project} --issue ${options.issue}\`)` (`output.ts:180`). Some notes:
 
 - `options.issue` is always defined here, because the queue branch returns at `run.ts:735`.
 - The usage is `lingtai approve <project> --issue <n>` (`approve.ts:4`).

@@ -54,6 +54,7 @@ import {
 import { ratesSettled } from '@lingtai/conductor/rate-snapshot'
 import { lockedEffect, makeGuard, readControlEffect } from '@lingtai/daemon'
 import { accountWords, type ControlState, type ProjectState } from '@lingtai/domain'
+import { allowedResolutions, type WaitReason } from '@lingtai/domain/wait'
 import { githubClientAuth, hasGitHubAuth, repoRoot, stateDir } from '@lingtai/env'
 import { paint } from '@lingtai/env/colour'
 import { eventStore, log as theLog, type EventStore } from '@lingtai/event-store'
@@ -231,19 +232,29 @@ const stillPaused = (store: EventStore | undefined): Effect.Effect<string | null
  */
 /**
  * What a held run says: the fact, what did not happen, and the one command
- * that finishes it. `approve` and not a re-run, because a re-run starts a new
- * run with a new diff (`approve.ts`).
+ * that moves it on — which depends on what the ticket is waiting for. A wait
+ * that offers `Approve` is finished by `approve` and not a re-run, because a
+ * re-run starts a new run with a new diff (`approve.ts`); one that asked
+ * questions is `answer`; a crash, an exhausted budget or an empty result
+ * offers neither, and `status` is where the wait and its own remedy are read.
  */
 export function heldLines(
   project: string,
   issue: number | undefined,
-  result: { headSha: string; ticketId: string },
+  result: { headSha: string; ticketId: string; summary?: { wait?: WaitReason } },
   ink: Ink = paint,
 ): string[] {
+  const wait = result.summary?.wait
+  const offered = wait === undefined ? [] : allowedResolutions(wait)
+  const next = offered.includes('Approve')
+    ? `lingtai approve ${project} --issue ${issue}`
+    : offered.includes('AnswerQuestions')
+      ? `lingtai answer ${project} --issue ${issue}`
+      : `lingtai status ${project}`
   return [
     `${symbol.signal(ink)} held at ${result.headSha.slice(0, 7)} — ${result.ticketId} is waiting on you`,
     'nothing was merged.',
-    renderNextColon(`lingtai approve ${project} --issue ${issue}`, ink),
+    renderNextColon(next, ink),
   ]
 }
 
