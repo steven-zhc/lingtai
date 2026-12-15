@@ -59,10 +59,10 @@ Every line comes from `output.ts`; `pr.ts` writes no leading spaces and calls no
    - Then a blank line, then the steps as `table(['STEP', 'STATE', 'HEAD'], …)`.
    - Glyphs, per 0121 §2:
      - `done` → `symbol.pass()`.
-     - `waiting` → `symbol.signal()`. A PR's `waiting` is always a wait on a person: `prWaitOf` only answers for `status === 'waiting'` (`packages/domain/src/pr-wait.ts:112`), and it is what every *waiting on you* line here is drawn from.
+     - `waiting` → `symbol.signal()` only when `countsAsWaiting(pr, fixing)` holds. A stored `waiting` is not a wait on a person: a red CI with a pr-fix in flight (`movesToProgress`) is in progress, and draws the plain word.
      - `pending` → no glyph and the plain word. `·` is not in the ADR's table.
      - The head sha7 is `muted`.
-   - The `status` value gets `symbol.signal()` whenever the PR is waiting, including the *fixing #n waits on you* case (`:243-246`).
+   - The `status` value gets `symbol.signal()` when `countsAsWaiting` holds, including the *fixing #n waits on you* case, and not when the PR moves to In progress.
    - `ci`:
      - `symbol.pass()` + `green · k/n checks passing`.
      - `symbol.fail()` + the failing names + `k of n green`. This replaces `CI ✕` at `:75`.

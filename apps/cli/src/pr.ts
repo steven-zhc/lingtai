@@ -15,9 +15,11 @@ import {
   attemptReducer,
   catchUpOwed,
   catchUpWaits,
+  countsAsWaiting,
   isOpen,
   fixingOf,
   mergeCommands,
+  NOT_FIXING,
   openAmong,
   prName,
   prStepRows,
@@ -188,7 +190,8 @@ export const prReport = (
     const draft: readonly PrDraftTicket[] = yield* readDraftTickets(project, world.store)
 
     let description: { title: string; body: string } | null = null
-    const columns = options.columns
+    // Every table is drawn inside a section, which indents it two columns: the width it may take is the terminal's less those.
+    const columns = options.columns === undefined ? undefined : Math.max(0, options.columns - 2)
     const blocks: string[][] = []
     const where = recipe.branch.personal ?? recipe.branch.main
     blocks.push(
@@ -205,6 +208,12 @@ export const prReport = (
     )
     const ended = latest !== null && (latest.status === 'merged' || latest.status === 'closed') ? latest : null
     const earlier: string[][] = []
+    // The first wait the Earlier PRs table shows: its command is the closing `next:`, before any later PR's.
+    let earlierNext: string | null = null
+    const catchUpNext = (state: PrState): void => {
+      if (earlierNext === null && catchUpWaits(state))
+        earlierNext = `lingtai pr retry ${project} --pr ${state.host?.number ?? state.n}`
+    }
     if (ended !== null && ended.n !== null && ended.ended !== null) {
       const by = ended.ended.how === null ? '' : ended.ended.how === 'host' ? ' as the host reports' : ' by git'
       earlier.push([
@@ -213,17 +222,20 @@ export const prReport = (
         ended.status === 'merged' ? catchUpCell(ended) : '',
         paint.muted(ended.ended.at.toISOString()),
       ])
+      if (ended.status === 'merged') catchUpNext(ended)
     }
     // An older merged PR whose catch-up is still owed or waiting is not hidden by a newer PR (#1371): each is named as `prName` names it.
     for (const older of prs) {
       if (older === latest || older.n === null || older.status !== 'merged') continue
-      if (catchUpOwed(older) || catchUpWaits(older))
+      if (catchUpOwed(older) || catchUpWaits(older)) {
         earlier.push([
           prName(older, codeHost),
           'merged',
           catchUpCell(older),
           older.ended === null ? '' : paint.muted(older.ended.at.toISOString()),
         ])
+        catchUpNext(older)
+      }
     }
     if (earlier.length > 0)
       blocks.push(section('Earlier PRs', table(['PR', 'STATUS', 'CATCH-UP', 'AT'], earlier, { columns })).split('\n'))
@@ -237,10 +249,12 @@ export const prReport = (
       const view = waitViewOf(open, project, recipe)
       // A wait that is only a pr-fix waiting on the person says so (`countsAsWaiting` holds: `waitsOn` is never set while it moves to In progress).
       const fixingWaits = open.status === 'waiting' && fixing !== null && fixing.waitsOn !== null
+      // `waiting` is stored state: it is a wait on a person only by the domain's rule. A red CI with a pr-fix in flight is in progress.
+      const waitsOnYou = countsAsWaiting(open, fixing ?? NOT_FIXING)
       const status = fixingWaits ? `fixing #${fixing.waitsOn?.issue} waits on you` : open.status
       const ci = ciView(open)
       const facts: [string, string][] = [
-        ['status', `${open.status === 'waiting' ? `${symbol.signal()} ` : ''}${status}`],
+        ['status', `${waitsOnYou ? `${symbol.signal()} ` : ''}${status}`],
         ...(open.prBranch === null ? [] : [['branch', open.prBranch] as [string, string]]),
         ...(open.host === null ? [] : [['url', open.host.url] as [string, string]]),
         ...(ci === null ? [] : [['ci', ci.value] as [string, string]]),
@@ -295,13 +309,13 @@ export const prReport = (
         }
       }
       // A fixing wait's command is the ticket's (approve or answer), not one this file can name.
-      if (fixingWaits) next = null
+      if (fixingWaits || (open.status === 'waiting' && !waitsOnYou)) next = null
       const steps = prStepRows(inProgressStepNames(), open).map((row) => [
         row.step,
         row.status === 'done'
           ? `${symbol.pass()} done`
           : row.status === 'waiting'
-            ? `${symbol.signal()} waiting`
+            ? `${waitsOnYou ? `${symbol.signal()} ` : ''}waiting`
             : row.status,
         row.headSha === null ? '' : paint.muted(row.headSha.slice(0, 7)),
       ])
@@ -369,7 +383,9 @@ export const prReport = (
     }
     const lines: string[] = [heading(project)]
     for (const block of blocks) lines.push('', ...block)
-    if (next !== null) lines.push('', renderNextColon(next))
+    // The closing command is the first wait displayed: an earlier PR's catch-up comes before the open PR.
+    const closing = earlierNext ?? next
+    if (closing !== null) lines.push('', renderNextColon(closing))
     return {
       code: 0,
       lines,

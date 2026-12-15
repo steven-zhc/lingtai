@@ -152,7 +152,10 @@ describe('lingtai pr names the pr-fix tickets fixing the open PR', () => {
 
   it('a ci-red PR with a pr-fix that is running keeps the bare wait', async () => {
     const report = await run(await pr('ci-red'), reads([{ issue: '3', title: 'a fix', state: 'running', runId: 'r1' }]))
-    expect(plain(report.lines)).toContain('  status  ● waiting')
+    // A red CI with a pr-fix in flight is work in progress, not a wait on a person: no amber mark, no closing command.
+    expect(plain(report.lines)).toContain('  status  waiting')
+    expect(report.lines.some((l) => l.includes('●'))).toBe(false)
+    expect(plain(report.lines).some((l) => l.startsWith('next:'))).toBe(false)
     expect(hasRow(report.lines, '#3', 'a fix', 'running')).toBe(true)
   })
 
@@ -193,18 +196,18 @@ describe('lingtai pr draws plain mode as the same text without escapes (0121 §3
       else process.env[name] = saved[name]
     }
   })
-  const draw = async (columns?: number) => {
-    const store = await pr('ci-red')
-    return Effect.runPromise(
+  // One store per test, drawn from every time: a store stamps its events with the real clock, so two stores differ in `since`.
+  const draw = (store: EventStore, columns?: number) =>
+    Effect.runPromise(
       prReport('p', world(store, reads([{ issue: '3', title: 'a fix', state: 'waiting' }])), { columns }),
     )
-  }
 
   it('has no escape in plain mode, and equals the coloured text with its escapes stripped', async () => {
+    const store = await pr('ci-red')
     setColour(true)
-    const coloured = await draw()
+    const coloured = await draw(store)
     setColour(false)
-    const plainReport = await draw()
+    const plainReport = await draw(store)
     expect(coloured.lines.join('\n')).toContain(ESC)
     expect(plainReport.lines.join('\n')).not.toContain(ESC)
     expect(plainReport.lines).toEqual(coloured.lines.map(stripColour))
@@ -213,7 +216,7 @@ describe('lingtai pr draws plain mode as the same text without escapes (0121 §3
 
   it('indents no deeper than two levels, and writes the glyphs 0121 §2 gives', async () => {
     setColour(false)
-    const { lines } = await draw()
+    const { lines } = await draw(await pr('ci-red'))
     for (const line of lines) expect(/^ */.exec(line)?.[0].length ?? 0).toBeLessThanOrEqual(4)
     expect(lines).toContain('  status  ● fixing #3 waits on you')
     expect(lines.some((l) => l.includes('!'))).toBe(false)
@@ -221,8 +224,9 @@ describe('lingtai pr draws plain mode as the same text without escapes (0121 §3
 
   it('draws a table as key/value blocks on a narrow terminal, and whole when redirected', async () => {
     setColour(false)
-    const narrow = await draw(20)
-    const wide = await draw(undefined)
+    const store = await pr('ci-red')
+    const narrow = await draw(store, 20)
+    const wide = await draw(store, undefined)
     expect(narrow.lines.some((l) => /STATE +HEAD/.test(l))).toBe(false)
     expect(wide.lines.some((l) => /STATE +HEAD/.test(l))).toBe(true)
   })
