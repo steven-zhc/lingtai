@@ -93,7 +93,7 @@ describe('a restart refuses before it drains', () => {
       const prepared = await Effect.runPromise(prepareRestart(ARGS, w.log, w.facts))
       expect(prepared.ok).toBe(false)
       expect(w.calls).not.toContain('ask')
-      expect(w.lines.join('\n')).toContain('not restarting:')
+      expect(w.lines.join('\n')).toContain('not restarting')
     })
 
     it(`${name}: supervised path asks nothing and never calls the service`, async () => {
@@ -103,7 +103,7 @@ describe('a restart refuses before it drains', () => {
       expect(code).not.toBe(0)
       expect(w.calls).not.toContain('ask')
       expect(service).not.toHaveBeenCalled()
-      expect(w.lines.join('\n')).toContain('not restarting:')
+      expect(w.lines.join('\n')).toContain('not restarting')
     })
   }
 

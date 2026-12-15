@@ -31,6 +31,7 @@ export { gitRefChannel, type GitRefChannelOptions } from './git-refs.ts'
 export { ownerlessClient, ownerlessClientEffect, type OwnerlessClient } from './ownerless.ts'
 export {
   describeFilter,
+  type DescribedProject,
   describeFilters,
   filterFacts,
   stepPlan,

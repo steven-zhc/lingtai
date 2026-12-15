@@ -181,6 +181,11 @@ export function renderNextColon(command: string): string {
   return `next: ${paint.accent(command)}`
 }
 
+/** A true line with nothing to do (0121 §2): the `NOTE` badge, `muted` and flush left, then the sentence. */
+export function renderNote(text: string): string {
+  return `${badge('muted', 'note')} ${text}`
+}
+
 /** 0121 §1's numbered block: the badge on the first line, the column blank on the others, `<command> — <for>`. */
 export function renderNextBlock(steps: readonly NextStep[]): string[] {
   return steps.map((step, i) => {

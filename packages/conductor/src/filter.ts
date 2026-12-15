@@ -524,38 +524,41 @@ function oneLine(message: string): string {
   return message.replace(/\s*\n\s*/g, ' ').trim()
 }
 
-/** Wide enough for the project names this has, and stable so the block aligns. */
-const NAME_WIDTH = 14
+/**
+ * One project as the CLI draws it: a name, whether its recipe failed, and facts. The shape is `Thing`'s in
+ * `apps/cli/src/output.ts`, declared here so the conductor never imports the CLI; the CLI hands it to `things()`.
+ * A failed project's reason is its first fact.
+ */
+export interface DescribedProject {
+  name: string
+  failed: boolean
+  facts: readonly (readonly [string, string])[]
+}
 
 /**
- * The block a person reads: two or three lines per project, aligned.
- *
- *     lingtai        recipe 3f8a1c2b9d04 from main
- *       picks up     bug > tech-debt > feature   (in priority order)
- *       excludes     blocked, in-progress, lingtai:hold
- *
- * and, for one that will not resolve, the same slot rather than a gap:
- *
- *     lingtai        RECIPE INVALID — source.kinds.3: Invalid option …
- *                    nothing will be taken from this project
- *
- * Loud on purpose. The failure it names cost a whole queue and read, from
- * outside, exactly like a backlog nobody had labelled.
+ * One project's facts, as data. For one that will not resolve the same slot is kept rather than a gap: `failed`, the
+ * reason first, then what that means. Loud on purpose — the failure cost a whole queue and read, from outside,
+ * exactly like a backlog nobody had labelled.
  */
-export function describeFilter(filter: ProjectFilter, options: DescribeFilterOptions = {}): string[] {
-  const name = filter.project.padEnd(NAME_WIDTH)
-  const gap = ' '.repeat(NAME_WIDTH)
+export function describeFilter(filter: ProjectFilter, options: DescribeFilterOptions = {}): DescribedProject {
   if (!filter.ok) {
-    return [`${name} RECIPE INVALID — ${filter.problem}`, `${gap} nothing will be taken from this project`]
+    return {
+      name: filter.project,
+      failed: true,
+      facts: [
+        ['recipe', `invalid — ${filter.problem}`],
+        ['takes', 'nothing from this project'],
+      ],
+    }
   }
-  const [recipe, ...rest] = filterFacts(filter)
   // `filterFacts` stays the whole count (`lingtai status` reads it); only this reader may shorten the row (#1579).
   const said = (key: string, value: string): string =>
     key === 'an attempt' && options.attempt === 'run' ? runBoundOf(filter) : value
-  return [
-    `${name} ${recipe![0]} ${recipe![1]}`,
-    ...rest.map(([key, value]) => `  ${key.padEnd(FACT_KEY_WIDTH)}${said(key, value)}`),
-  ]
+  return {
+    name: filter.project,
+    failed: false,
+    facts: filterFacts(filter).map(([key, value]) => [key, said(key, value)] as const),
+  }
 }
 
 /**
@@ -574,8 +577,6 @@ export function runBoundOf(filter: Extract<ProjectFilter, { ok: true }>): string
 export interface DescribeFilterOptions {
   attempt?: 'whole' | 'run'
 }
-
-const FACT_KEY_WIDTH = 13
 
 /**
  * `describeFilter`'s content as key/value pairs, for a reader that lays it out
@@ -628,6 +629,9 @@ export function describeAssignee(rule: AssigneeRule | undefined, selection?: Sel
   }
 }
 
-export function describeFilters(filters: readonly ProjectFilter[], options: DescribeFilterOptions = {}): string[] {
-  return filters.flatMap((filter) => describeFilter(filter, options))
+export function describeFilters(
+  filters: readonly ProjectFilter[],
+  options: DescribeFilterOptions = {},
+): DescribedProject[] {
+  return filters.map((filter) => describeFilter(filter, options))
 }
