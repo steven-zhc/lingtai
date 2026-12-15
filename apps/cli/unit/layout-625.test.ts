@@ -399,3 +399,16 @@ describe('the install commands, laid out', () => {
     expect(lines.join('\n')).not.toContain(ESC)
   })
 })
+
+describe('rolledBack (#1800)', () => {
+  it('closes on next: with no indent and no escape codes', async () => {
+    const { rolledBack } = await import('../src/install.ts')
+    const lines = rolledBack('/h/bin/shim', '1.2.0', '1.1.0')
+    expect(lines.at(-1)).toBe('next: lingtai shutdown, then lingtai start')
+    for (const l of lines) {
+      expect(l.startsWith(' ')).toBe(false)
+      expect(l).not.toContain('\x1b')
+    }
+    expect(lines.slice(0, -1).some((l) => l.includes('lingtai '))).toBe(false)
+  })
+})
