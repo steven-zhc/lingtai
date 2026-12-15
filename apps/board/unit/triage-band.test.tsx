@@ -98,8 +98,8 @@ describe('current wait triage band', () => {
             id: 'q',
             text: '<question>',
             answers: [
-              { id: 'a', text: '<answer>' },
-              { id: 'b', text: '<other answer>' },
+              { id: 'a', text: '<answer>', target: null },
+              { id: 'b', text: '<other answer>', target: null },
             ],
             recommended: 'a',
           },
@@ -239,7 +239,14 @@ describe('every question kind (#1255)', () => {
   }
 
   it('triage UndecidedQuestion', () => {
-    ordered(draw(advised({ _tag: 'UndecidedQuestion', questions: [question] })))
+    ordered(
+      draw(
+        advised({
+          _tag: 'UndecidedQuestion',
+          questions: [{ ...question, answers: question.answers.map((a) => ({ ...a, target: null })) }],
+        }),
+      ),
+    )
   })
 
   it('a ConflictingHunks divergent hunk', () => {

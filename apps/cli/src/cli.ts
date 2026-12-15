@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { coloured, paint } from '@lingtai/env/colour'
+import { coloured } from '@lingtai/env/colour'
 import type { SnapshotWriter } from '@lingtai/event-store/snapshot-writer'
 import { Console, Effect } from 'effect'
 /**
@@ -486,7 +486,7 @@ const prCommand = Command.make('pr', { project: prProject, json, noColor }, (arg
       else console.log(chosen.refused.verdict.detail)
       return yield* exitWith(chosen.refused.code)
     }
-    const report = yield* pr.prReport(chosen.project, pr.livePrWorld())
+    const report = yield* pr.prReport(chosen.project, pr.livePrWorld(), { columns: process.stdout.columns })
     if (args.json) printJson('pr', report.json)
     else for (const line of report.lines) console.log(line)
     yield* exitWith(report.code)
@@ -842,7 +842,7 @@ const liveRunners: Runners = {
     Effect.gen(function* () {
       const { uninstall } = yield* lift(() => import('./install.ts'))
       const { liveWorld } = yield* lift(() => import('./world.ts'))
-      return yield* uninstall(request, liveWorld(import.meta.filename))
+      return yield* uninstall({ ...request, columns: process.stdout.columns }, liveWorld(import.meta.filename))
     }),
 }
 
@@ -1299,7 +1299,7 @@ function startCommand(name: 'start' | 'daemon') {
           return yield* daemonCommand(
             flags,
             null,
-            name === 'start' ? () => console.log(`${symbol.pass()} started`) : null,
+            () => console.log(`${symbol.pass()} started`),
             startIsVerbose(name, args.verbose),
             writer,
           )
@@ -1450,7 +1450,12 @@ const clean = Command.make(
       Effect.gen(function* () {
         const { cleanEffect } = yield* lift(() => import('./clean.ts'))
         const home = process.env['LINGTAI_HOME'] ?? `${process.env['HOME'] ?? '.'}/.lingtai`
-        return yield* cleanEffect({ home, project: given(args.project), yes: args.yes })
+        return yield* cleanEffect({
+          home,
+          project: given(args.project),
+          yes: args.yes,
+          columns: process.stdout.columns,
+        })
       }),
     ),
 ).pipe(Command.withDescription(definitionOf('clean').task))
@@ -1575,12 +1580,10 @@ function serviceVerb(verb: keyof typeof SERVICE_DONE) {
           )
         else if (code === 0 && unconfirmed && !boardHad)
           console.log(
-            paint.muted(
-              `${verb}: the supervisor already had a conductor process, so it was not started or confirmed — the board was started`,
-            ),
+            `${verb}: the supervisor already had a conductor process, so it was not started or confirmed — the board was started`,
           )
         else if (code === 0 && unconfirmed)
-          console.log(paint.muted(`${verb}: the supervisor already had a process, so nothing was started or confirmed`))
+          console.log(`${verb}: the supervisor already had a process, so nothing was started or confirmed`)
         else if (code === 0) console.log(`${symbol.pass()} ${SERVICE_DONE[verb]}`)
         else if (code === SHUTDOWN_BOARD_ONLY || code === START_BOARD_ONLY)
           console.log(`${symbol.fail()} ${verb} — the conductor did, the board did not`)

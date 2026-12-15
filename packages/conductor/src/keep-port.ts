@@ -14,7 +14,7 @@
  * exclude another's save between a check and a write without a lock, and the worktree has none; the ownership rule
  * is the history's (`whoWrote`), and this is the second look at the one place the history cannot see.
  */
-import { CASES_CHANGE_TRAILER, casesRoundSubject, type WhoWrote } from '@lingtai/actions'
+import { CASES_CHANGE_TRAILER, casesAnsweredSubject, casesRoundSubject, type WhoWrote } from '@lingtai/actions'
 import type { CaseEdit } from '@lingtai/domain'
 import { Effect, Result } from 'effect'
 
@@ -82,13 +82,13 @@ export function makeKeep(options: KeepPortOptions) {
 export type RoundChange = { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null
 
 export function makeRoundChange(git: GitHere, issue: string) {
-  return (path: string, round: number): Effect.Effect<RoundChange> =>
+  return (path: string, round: number, answered?: string): Effect.Effect<RoundChange> =>
     Effect.gen(function* () {
       // The whole history of the path, not its last commit: a person may have committed cases after the round did,
       // and the round's change is still in the branch and owed to the PR.
       const history = yield* git(['log', '--format=%H%x09%s', '--', path])
       if (Result.isFailure(history)) return { unreadable: `git log refused it: ${history.failure.detail}` }
-      const wanted = casesRoundSubject(issue, round)
+      const wanted = answered === undefined ? casesRoundSubject(issue, round) : casesAnsweredSubject(issue, answered)
       const sha = history.success
         .split('\n')
         .map((l) => l.split('\t'))
@@ -132,27 +132,53 @@ export const acceptanceRoundSubject = (issue: string, round: number): string => 
 export const isAcceptanceSubject = (subject: string, issue: string): boolean =>
   subject === acceptanceSubject(issue) ||
   subject === retiredAcceptanceSubject(issue) ||
+  // A person's answer applied to the cases (#1812): its own subject, so a #1714 round never mistakes it for its own.
+  subject.startsWith(`${acceptanceSubject(issue)}, answered `) ||
   (subject.startsWith(`${acceptanceSubject(issue)}, round `) &&
     /^\d+$/.test(subject.slice(acceptanceSubject(issue).length + ', round '.length)))
 
 /** The subject before the rename, read only off commits already in a history (0132 §7): an attempt's own file. */
 const retiredAcceptanceSubject = (issue: string): string => `test(acceptance): the script for #${issue}`
 
+/** The blob id `git ls-tree` names for a path (`<mode> blob <oid>\t<path>`); mode is left out: content only. */
+const blobOf = (lsTree: string): string | undefined => lsTree.trim().split('\t')[0]?.split(/\s+/)[2]
+
 /**
- * Whose cases are at `path`: the last commit that touched it, by its subject — **and only while the path is in
- * `HEAD`**. A history that ends in a deletion is evidence of cases that are gone, not of any that are there.
+ * Whose cases are at `path` (#1811): **the blob at `HEAD` against the blob at Lingtai's last cases commit** — the
+ * newest commit touching the path whose subject passes `isAcceptanceSubject`. The same blob is ours whatever commit
+ * touched the path last (an implementer's drop and restore leaves the cases unchanged); another blob is a person's,
+ * and so is a history with no such commit, where the subject rule gives `a-person` because no subject passed.
+ * **Only while the path is in `HEAD`**: a history that ends in a deletion is evidence of cases that are gone.
+ *
+ * **`HEAD`'s blob is read last**, so a commit landing during the reads is seen by the read that matters: a person's
+ * commit after the log was walked changes `HEAD`'s blob, and the answer is `a-person`, not a comparison of two blobs
+ * both read before it. A commit after that last read is the caller's `guardDirty` and nothing here can bind it.
  */
 export function makeWhoWrote(git: GitHere, issue: string) {
   return (path: string): Effect.Effect<WhoWrote> =>
     Effect.gen(function* () {
-      const tracked = yield* git(['ls-tree', '--name-only', 'HEAD', '--', path])
-      if (Result.isFailure(tracked)) return { _tag: 'unreadable', detail: tracked.failure.detail }
-      if (tracked.success.trim() === '') return { _tag: 'nobody' }
-      const log = yield* git(['log', '-1', '--format=%s', '--', path])
+      const log = yield* git(['log', '--format=%H%x00%s', '--', path])
       if (Result.isFailure(log)) return { _tag: 'unreadable', detail: log.failure.detail }
-      const subject = log.success.trim()
-      if (subject === '') return { _tag: 'nobody' }
-      return isAcceptanceSubject(subject, issue) ? { _tag: 'ours' } : { _tag: 'a-person' }
+      if (log.success.trim() === '') return { _tag: 'nobody' }
+      let sha: string | undefined
+      for (const line of log.success.split('\n')) {
+        const nul = line.indexOf('\0')
+        if (nul < 0) continue
+        if (isAcceptanceSubject(line.slice(nul + 1).trim(), issue)) {
+          sha = line.slice(0, nul).trim()
+          break
+        }
+      }
+      let was: string | undefined
+      if (sha !== undefined) {
+        const then = yield* git(['ls-tree', sha, '--', path])
+        if (Result.isFailure(then)) return { _tag: 'unreadable', detail: then.failure.detail }
+        was = blobOf(then.success)
+      }
+      const now = yield* git(['ls-tree', 'HEAD', '--', path])
+      if (Result.isFailure(now)) return { _tag: 'unreadable', detail: now.failure.detail }
+      if (now.success.trim() === '') return { _tag: 'nobody' }
+      return was !== undefined && was === blobOf(now.success) ? { _tag: 'ours' } : { _tag: 'a-person' }
     })
 }
 

@@ -403,37 +403,35 @@ describe('projectClient', () => {
 })
 
 describe('describeFilter', () => {
+  const factOf = (d: ReturnType<typeof describeFilter>, key: string): string | undefined =>
+    d.facts.find(([k]) => k === key)?.[1]
+
   it('names the recipe, what it picks up and excludes, what a pass costs and when it retries', async () => {
     const filter = await projectFilter(project, async () => client(RECIPE), fromFile)
-    const lines = describeFilter(filter)
+    const d = describeFilter(filter)
 
-    expect(lines).toHaveLength(6)
-    expect(lines[0]).toMatch(/^lingtai\s+recipe [0-9a-f]{12} from main$/)
-    expect(lines[1]).toContain('picks up     bug > tech-debt > documentation')
-    expect(lines[1]).toContain('(in priority order)')
-    expect(lines[2]).toContain('excludes     blocked, agent:hold')
+    expect(d.name).toBe('lingtai')
+    expect(d.failed).toBe(false)
+    expect(d.facts.map(([k]) => k)).toEqual(['recipe', 'picks up', 'excludes', 'assignee', 'an attempt', 'retries'])
+    expect(factOf(d, 'recipe')).toMatch(/^[0-9a-f]{12} from main$/)
+    expect(factOf(d, 'picks up')).toContain('bug > tech-debt > documentation')
+    expect(factOf(d, 'picks up')).toContain('(in priority order)')
+    expect(factOf(d, 'excludes')).toBe('blocked, agent:hold')
     // Said when the machine says nothing, as `both` — unassigned work and
     // everybody's, which is what the queue did before it read an assignee (#181).
-    const assignee = lines.splice(3, 1)[0]
-    expect(assignee).toContain('assignee     any issue, whoever it is assigned to')
-    // Printed by a recipe that never mentions it, which is the point: a default
-    // that spends money has to be readable without opening Lingtai's source
-    // (0025 §2), and a line that only appears when it is on is not that.
-    // The product and not the numbers: what an operator is deciding about is
-    // what one pass of this project can cost (0039 §3).
-    expect(lines[3]).toContain('an attempt   up to 53 implement runs')
-    // And for the same reason again: the backoff decides when this project
-    // spends money next, and it was in none of the four places that describe a
-    // project (#95).
-    expect(lines[4]).toContain('retries      after 1h, unless a repair is pending')
+    expect(factOf(d, 'assignee')).toContain('any issue, whoever it is assigned to')
+    // Printed by a recipe that never mentions it, which is the point (0025 §2, 0039 §3).
+    expect(factOf(d, 'an attempt')).toContain('up to 53 implement runs')
+    // The backoff decides when this project spends money next (#95).
+    expect(factOf(d, 'retries')).toBe('after 1h, unless a repair is pending')
   })
 
   it('the an-attempt row is one short line for a start that is not verbose, and the whole count by default (#1579)', async () => {
     const filter = await projectFilter(project, async () => client(RECIPE), fromFile)
-    const whole = describeFilter(filter).find((l) => l.includes('an attempt'))!
-    const short = describeFilter(filter, { attempt: 'run' }).find((l) => l.includes('an attempt'))!
+    const whole = factOf(describeFilter(filter), 'an attempt')!
+    const short = factOf(describeFilter(filter, { attempt: 'run' }), 'an attempt')!
     expect(whole).toContain('up to 53 implement runs')
-    expect(describeFilter(filter, { attempt: 'whole' }).find((l) => l.includes('an attempt'))).toBe(whole)
+    expect(factOf(describeFilter(filter, { attempt: 'whole' }), 'an attempt')).toBe(whole)
     expect(short).toContain(' a run')
     expect(short).not.toContain('implement runs a ticket')
     // A narrowed `implement` is not the run's bound: the row reads `runtime.limits.run` (#1579).
@@ -441,24 +439,28 @@ describe('describeFilter', () => {
       ...filter,
       limits: { ...(filter as { limits: object }).limits, wall: '1m', turns: 2 },
     } as typeof filter
-    expect(describeFilter(narrowed, { attempt: 'run' }).find((l) => l.includes('an attempt'))).toBe(short)
+    expect(factOf(describeFilter(narrowed, { attempt: 'run' }), 'an attempt')).toBe(short)
     // `lingtai status` reads `filterFacts`, which stays the whole count.
     expect(filterFacts(filter).find(([key]) => key === 'an attempt')![1]).toContain('up to 53 implement runs')
   })
 
   /**
-   * A project that will take nothing gets a *line*, not an absence. Being
+   * A project that will take nothing is a failed thing, not an absence. Being
    * omitted is what an empty queue already looks like, which is the whole
    * confusion #76 records.
    */
-  it('gives a project whose recipe will not resolve its own line, loudly', async () => {
+  it('gives a project whose recipe will not resolve its own failed entry, the reason first', async () => {
     const filter = await projectFilter(project, async () => client('nope: 1\n'), fromFile)
-    const lines = describeFilter(filter)
+    const d = describeFilter(filter)
 
-    expect(lines).toHaveLength(2)
-    expect(lines[0]).toContain('lingtai')
-    expect(lines[0]).toContain('RECIPE INVALID')
-    expect(lines[1]).toContain('nothing will be taken from this project')
+    expect(d.name).toBe('lingtai')
+    expect(d.failed).toBe(true)
+    expect(d.facts[0]![0]).toBe('recipe')
+    expect(d.facts[0]![1]).toContain('invalid')
+    expect(d.facts[1]).toEqual(['takes', 'nothing from this project'])
+    expect(d.facts.every(([key]) => key !== '')).toBe(true)
+    // `status` keeps its own pairs, which are JSON.
+    expect(filterFacts(filter)[0]![1]).toContain('INVALID')
   })
 })
 

@@ -2,7 +2,7 @@
 
 *How one attempt goes*
 
-Lingtai works a ticket in an **attempt**: ten steps. This chapter follows one attempt in the tutorial's Chapter Garden project, from claim to the end.
+Lingtai works a ticket in an **attempt**: nine steps and a router. This chapter follows one attempt in the tutorial's Chapter Garden project, from claim to the end.
 
 ## One ticket, start to finish
 
@@ -11,11 +11,9 @@ runs an **attempt**. An agent writes the
 change, the recipe's checks run, the AI review reads it, and then the attempt
 stops where the recipe says a person decides.
 
-![An attempt goes through the ten steps. A refused setup, a red build, the review's findings and a refused merge all arrive at proposed, which decides what is next: first a rule, then a judge the recipe names, then you. Going back either continues the same attempt at implement, in the same worktree, or starts a new attempt from the base branch at claim.](img/concepts.svg)
+![An attempt runs nine numbered steps from claim to end. A step that does not simply pass arrives at the router, proposed, drawn apart and unnumbered. It decides where next: first a rule, then a judge the recipe names, then you.](img/concepts.svg)
 
 [Open the diagram at full size](img/concepts.svg).
-
-`proposed` decides where a ticket goes next, back or on; what runs at each step is yours to name in the recipe.
 
 <!-- site: keytable -->
 | Step | What happens, and why it is its own step |
@@ -27,11 +25,12 @@ stops where the recipe says a person decides.
 | `implement` | An agent writes the change in the worktree. |
 | `build` | Runs your checks, such as tests. Red goes back to the agent before anyone reads the code. |
 | `review` | A second agent reads the change cold and lists findings. It reports; it does not decide. |
-| `proposed` | The one step that decides: land it, send it back, or wait for you. |
 | `merge` | Lands the branch on your branch (`main` in solo), checks again, pushes. |
 | `end` | Runs on every outcome: closes or labels the ticket. |
 
-A card stops at `proposed`, the only step that decides. It stops there when the recipe names a person at it, or when a limit or a question needs one. When the agent asked questions with choices, the board offers *Answer and continue the step*; a question in prose has no answer button, only editing the ticket, starting a new attempt or closing. A question a person raised themselves is answered with **Answer the question**. [When it fails](when-it-fails.md) has what a refusal looks like and what to do at a wait.
+The router, `proposed`, sits under them with no number: it decides where a ticket goes next. What runs at each step is yours to name in the recipe.
+
+A card stops at `proposed`, the router. It stops there when the recipe names a person at it, or when a limit or a question needs one. When the agent asked questions with choices, the board offers *Answer and continue the step*; a question in prose has no answer button, only editing the ticket, starting a new attempt or closing. A question a person raised themselves is answered with **Answer the question**. [When it fails](when-it-fails.md) has what a refusal looks like and what to do at a wait.
 
 ## Two ways to go back
 

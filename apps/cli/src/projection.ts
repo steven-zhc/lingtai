@@ -23,7 +23,7 @@ import {
 import { Effect } from 'effect'
 
 import { lift, recovering } from './exit.ts'
-import { heading, symbol, table } from './output.ts'
+import { section, symbol, table } from './output.ts'
 
 /**
  * Every projection this system runs, named here in the open.
@@ -36,20 +36,16 @@ import { heading, symbol, table } from './output.ts'
  */
 export const PROJECTIONS = [taskViewProjection, backlogProjection, spendProjection, ticketReportProjection] as const
 
-/** `projection lag`, laid out: a heading and a table, or the one line for a log with no checkpoint. */
+/** `projection lag`, laid out: a section holding a table, or the one line for a log with no checkpoint. */
 export function renderProjectionLag(
   lags: readonly ProjectionLag[],
   options: { columns?: number | undefined } = {},
 ): string[] {
   if (lags.length === 0) return ['no projection has a checkpoint yet']
-  return [
-    heading('projections'),
-    ...table(
-      ['NAME', 'AT', 'BEHIND', 'UPDATED'],
-      lags.map((l) => [l.name, `${l.lastSeq}/${l.headSeq}`, `${l.lag}`, l.updatedAt?.toISOString() ?? 'never']),
-      options,
-    ),
-  ]
+  // The table is drawn inside a section, which indents it two columns: the width it may take is the terminal's less those.
+  const columns = options.columns === undefined ? undefined : Math.max(0, options.columns - 2)
+  const rows = lags.map((l) => [l.name, `${l.lastSeq}/${l.headSeq}`, `${l.lag}`, l.updatedAt?.toISOString() ?? 'never'])
+  return section('projections', table(['NAME', 'AT', 'BEHIND', 'UPDATED'], rows, { columns })).split('\n')
 }
 
 /** `--json`: the three sequence numbers are `bigint`s, so they are decimal strings (`JSON.stringify` throws on one). */

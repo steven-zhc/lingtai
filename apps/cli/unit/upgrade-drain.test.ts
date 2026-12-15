@@ -191,4 +191,42 @@ describe("lingtai upgrade's drain", () => {
     expect(drained.ok).toBe(true)
     expect(asks).toBeGreaterThan(1)
   })
+
+  it('writes ✗ then plain text for a refusal and muted text for the drain, with no escape codes under NO_COLOR', async () => {
+    const saved = process.env['NO_COLOR']
+    process.env['NO_COLOR'] = '1'
+    try {
+      const store = createMemoryEventStore()
+      await Effect.runPromise(requestShutdownUnlessStandingEffect('human:alice', 'maintenance', null, store))
+      const theirs: string[] = []
+      await drainForUpgrade(how(store, { holder: Effect.succeed('steven@host pid 777'), log: (l) => theirs.push(l) }))
+      expect(theirs).toHaveLength(1)
+      expect(theirs[0]).toMatch(/^✗ not upgrading: a shutdown asked by human:alice — maintenance — is standing, /)
+
+      const red: string[] = []
+      await drainForUpgrade(
+        how(createMemoryEventStore(), {
+          doctor: Effect.succeed(1),
+          holder: Effect.succeed('steven@host pid 777'),
+          log: (l) => red.push(l),
+        }),
+      )
+      expect(red[0]).toMatch(/^✗ not upgrading: lingtai doctor failed, and nothing was asked to stop\./)
+
+      const draining: string[] = []
+      await drainForUpgrade(
+        how(createMemoryEventStore(), {
+          holder: Effect.succeed('steven@host pid 777'),
+          log: (l) => draining.push(l),
+        }),
+      )
+      expect(draining).toEqual(['draining steven@host pid 777 — nothing in flight.'])
+
+      const esc = String.fromCharCode(27)
+      for (const line of [...theirs, ...red, ...draining]) expect(line).not.toContain(esc)
+    } finally {
+      if (saved === undefined) delete process.env['NO_COLOR']
+      else process.env['NO_COLOR'] = saved
+    }
+  })
 })

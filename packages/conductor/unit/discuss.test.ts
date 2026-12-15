@@ -96,8 +96,8 @@ describe('the brief', () => {
                 id: 'q',
                 text: 'Which path?',
                 answers: [
-                  { id: 'a', text: 'Use A' },
-                  { id: 'b', text: 'Use B' },
+                  { id: 'a', text: 'Use A', target: null },
+                  { id: 'b', text: 'Use B', target: null },
                 ],
                 recommended: 'b',
               },

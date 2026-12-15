@@ -18,6 +18,7 @@ import { HOLD_LABEL, acceptFindingEffect, declineFindingEffect, githubTicketStor
 import { projectClientEffect } from '@lingtai/conductor/filter'
 import { prName } from '@lingtai/domain'
 import { hasGitHubAuth } from '@lingtai/env'
+import { paint } from '@lingtai/env/colour'
 import { eventStore } from '@lingtai/event-store'
 import { listPrs, readProjectEffect } from '@lingtai/project'
 import { type BacklogEntry, readBacklogEffect, readLagEffect, readTasksEffect, subjectOf } from '@lingtai/projector'
@@ -25,7 +26,7 @@ import { kindsOf } from '@lingtai/recipe/settings'
 import { Cause, Effect } from 'effect'
 
 import { noteConductor } from './conductor-note.ts'
-import { section } from './output.ts'
+import { type Thing, section, symbol, things } from './output.ts'
 import { livePrPorts } from './pr-ports.ts'
 
 const USAGE = `lingtai backlog [project] [--all]
@@ -84,7 +85,7 @@ function oneLine(text: string, n = 120): string {
  * `prName` is what a person calls the PR a resolution finding was raised on (ADR 0131 §10), read by the listing and
  * passed in for the same reason; `null` is a stream the log no longer holds, said so and never named by Lingtai's `n`.
  */
-export function describeEntry(e: BacklogEntry, title: string | null = null, prNamed: string | null = null): string[] {
+export function describeEntry(e: BacklogEntry, title: string | null = null, prNamed: string | null = null): Thing {
   const where = e.line === null ? e.file : `${e.file}:${e.line}`
   const subject = subjectOf(e)
   const ticket =
@@ -93,25 +94,26 @@ export function describeEntry(e: BacklogEntry, title: string | null = null, prNa
       : subject.kind === 'unknown'
         ? 'unknown subject'
         : title === null
-          ? `raised while working #${subject.issue}`
-          : `#${subject.issue} ${oneLine(title, 60)}`
-  const lines = [
-    `${e.key}  ${ticket}  ${e.step}:${e.action}  ${where}`,
-    `    ${oneLine(e.claim)}`,
-    `    fails when: ${oneLine(e.failureScenario)}`,
-    `    from ${e.runId} at seq ${e.raisedSeq}`,
+          ? `raised while working ${paint.muted(`#${subject.issue}`)}`
+          : `${paint.muted(`#${subject.issue}`)} ${oneLine(title, 60)}`
+  const facts: [string, string][] = [
+    ['ticket', ticket],
+    ['where', where],
+    ['fails when', oneLine(e.failureScenario)],
+    ['from', `${e.step}:${e.action} in ${paint.muted(e.runId)} at seq ${paint.muted(e.raisedSeq)}`],
   ]
   if (e.status === 'accepted' && e.proposedRef === null) {
-    lines.push(
-      `    accepted as ${e.kind} by ${e.decidedBy}, and no issue is recorded yet — ` +
-        `lingtai backlog accept ${e.project} ${e.key} opens it, or finds the one already opened`,
-    )
+    facts.push([
+      'decided',
+      `accepted as ${e.kind} by ${e.decidedBy}; no issue is recorded yet — ` +
+        `${paint.accent(`lingtai backlog accept ${e.project} ${e.key}`)} opens it, or finds the one already opened`,
+    ])
   }
   if (e.status === 'accepted' && e.proposedRef !== null) {
-    lines.push(`    accepted by ${e.decidedBy} → ${e.proposedUrl ?? e.proposedRef}`)
+    facts.push(['decided', `accepted by ${e.decidedBy} → ${e.proposedUrl ?? e.proposedRef}`])
   }
-  if (e.status === 'declined') lines.push(`    declined by ${e.decidedBy}: ${oneLine(e.reason ?? '')}`)
-  return lines
+  if (e.status === 'declined') facts.push(['decided', `declined by ${e.decidedBy}: ${oneLine(e.reason ?? '')}`])
+  return { name: e.key, sentence: oneLine(e.claim), facts }
 }
 
 export interface BacklogListOptions {
@@ -232,14 +234,12 @@ export function renderBacklog(listing: BacklogListing): string[] {
   for (const [project, listed] of byProject) {
     if (!first) lines.push('')
     first = false
-    lines.push(
-      section(
-        project,
-        listed.flatMap((l) => describeEntry(l.entry, l.title, l.prName ?? null)),
-      ),
-    )
+    lines.push(section(project, things(listed.map((l) => describeEntry(l.entry, l.title, l.prName ?? null)))))
   }
-  if (!listing.all) lines.push('', 'next: lingtai backlog accept <project> <key> --kind <kind>')
+  // Drawn here, not by `renderNextColon`: that one's label is plain, and the other commands that call it are not this ticket's.
+  if (!listing.all) {
+    lines.push('', `${paint.muted('next:')} ${paint.accent('lingtai backlog accept <project> <key> --kind <kind>')}`)
+  }
   return lines
 }
 
@@ -289,7 +289,7 @@ const finish = (
   lagOf: ReadLag = readLagEffect,
 ): Effect.Effect<number> =>
   Effect.gen(function* () {
-    log(r.detail)
+    log(`${r.ok ? symbol.pass() : symbol.fail()} ${r.detail}`)
     if (!r.ok && r.detail.startsWith('no backlog entry ')) {
       // A refusal that already explains itself does not grow a second failure.
       const lagRead = yield* settleMessage(lagOf('finding_backlog'))
@@ -306,7 +306,7 @@ export const decideFinding = (decision: BacklogDecision, log = console.log): Eff
   Effect.gen(function* () {
     const { verb, project, key } = decision
     if ((decision.extra ?? []).length > 0) {
-      log('one key at a time — a backlog entry is decided by a person reading it, not by a list')
+      log(`${symbol.fail()} one key at a time — a backlog entry is decided by a person reading it, not by a list`)
       return 2
     }
     const by = `human:${userInfo().username}`
@@ -314,7 +314,9 @@ export const decideFinding = (decision: BacklogDecision, log = console.log): Eff
     if (verb === 'decline') {
       const reason = decision.reason ?? ''
       if (!reason.trim()) {
-        log('lingtai backlog decline needs --reason <why> — a decline nobody can explain gets asked again')
+        log(
+          `${symbol.fail()} lingtai backlog decline needs --reason <why> — a decline nobody can explain gets asked again`,
+        )
         return 2
       }
       const r = yield* declineFindingEffect({ project, key, by, reason })
@@ -326,13 +328,13 @@ export const decideFinding = (decision: BacklogDecision, log = console.log): Eff
     const kind = decision.kind
     if (!hasGitHubAuth()) {
       log(
-        'no GitHub App configured — write github: in ~/.lingtai/config.yml (the /setup/github-app page on the board writes it), see doc/decisions/0114-a-github-app-not-a-token.md',
+        `${symbol.fail()} no GitHub App configured — write github: in ~/.lingtai/config.yml (the /setup/github-app page on the board writes it), see doc/decisions/0114-a-github-app-not-a-token.md`,
       )
       return 1
     }
     const state = yield* readProjectEffect(project)
     if (!state?.owner) {
-      log(`no project named "${project}" — run lingtai add <owner>/<repo> first`)
+      log(`${symbol.fail()} no project named "${project}" — run lingtai add <owner>/<repo> first`)
       return 1
     }
     // The recipe on the base branch decides which kinds the queue sees, so it

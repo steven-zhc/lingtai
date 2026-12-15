@@ -24,8 +24,8 @@ const QUESTION: Cause = {
       id: 'q',
       text: 'which?',
       answers: [
-        { id: 'a', text: 'A' },
-        { id: 'b', text: 'B' },
+        { id: 'a', text: 'A', target: null },
+        { id: 'b', text: 'B', target: null },
       ],
       recommended: 'a',
     },

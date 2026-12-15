@@ -93,6 +93,7 @@ import { Cause, Effect } from 'effect'
 
 import { doctorReportEffect } from './doctor.ts'
 import { lift } from './exit.ts'
+import { heading, symbol, things, under, type Thing } from './output.ts'
 import { SHUTDOWN_BOARD_ONLY, START_BOARD_ONLY, type LockQueue } from './service.ts'
 import { noSteps, type Steps } from './steps.ts'
 import { holdsAnAttempt, wallLimitNow } from './wall-limit.ts'
@@ -249,6 +250,8 @@ export interface Before {
 
 /** One reason not to start, and the one flag that overrides it — or null, for none. */
 export interface Refusal {
+  /** A short noun phrase for what was refused, drawn after `✗`. */
+  name: string
   line: string
   waiver: '--dirty' | '--despite-doctor' | null
 }
@@ -291,6 +294,7 @@ export interface Waivers {
  */
 export function planRestart(before: Before, waivers: Waivers): Plan {
   const refusals: Refusal[] = identityRefusals(before.identity).map((r) => ({
+    name: r.what === 'dirty' ? 'worktree dirty' : r.what === 'unpushed' ? 'commit not pushed' : 'commit unestablished',
     line: r.line,
     waiver: r.what === 'dirty' ? '--dirty' : null,
   }))
@@ -300,6 +304,7 @@ export function planRestart(before: Before, waivers: Waivers): Plan {
   const loaded = before.loaded
   if (loaded !== null && (loaded.sha !== before.identity.sha || loaded.dirty !== before.identity.dirty)) {
     refusals.unshift({
+      name: 'checkout moved',
       line:
         `the checkout moved while this waited — this process loaded ${describeIdentity(loaded)} and the disk is now ` +
         `${describeIdentity(before.identity)}. Node holds the code it imported, so a daemon started here would run ` +
@@ -310,6 +315,7 @@ export function planRestart(before: Before, waivers: Waivers): Plan {
 
   if (before.doctorFailed > 0) {
     refusals.push({
+      name: 'doctor failing',
       line:
         `lingtai doctor reports ${before.doctorFailed} failed check(s) — a restart onto a system that ` +
         `cannot pass its own checks is how a stopped daemon becomes a stopped system`,
@@ -320,6 +326,7 @@ export function planRestart(before: Before, waivers: Waivers): Plan {
   const started = before.startedSince
   if (started !== null && 'unread' in started) {
     refusals.unshift({
+      name: 'start unreadable',
       line:
         `whether a daemon started while this waited could not be read — ${started.unread}. ` +
         `A start here could be a second conductor after one that holds the lock; lingtai doctor says what is up`,
@@ -327,6 +334,7 @@ export function planRestart(before: Before, waivers: Waivers): Plan {
     })
   } else if (started !== null) {
     refusals.unshift({
+      name: 'daemon started',
       line:
         `a daemon started while this waited — ${started.by} started ${describeIdentity(started)} as ${started.worker}. ` +
         `A start here would be a second conductor after the one that holds the lock; lingtai doctor says what is up`,
@@ -338,6 +346,7 @@ export function planRestart(before: Before, waivers: Waivers): Plan {
   const adopted = standing !== null && standing.by === before.by ? standing : null
   if (standing !== null && adopted === null) {
     refusals.unshift({
+      name: 'shutdown standing',
       line:
         `a shutdown asked by ${standing.by} — ${standing.reason} — is already standing. ` +
         `Somebody asked this system to stop, and restarting over that would be this command deciding for them. ` +
@@ -409,6 +418,7 @@ export function startRefusals(input: {
   const { examined, running, standing, ended } = input
   if (examined.sha !== running.sha || examined.dirty !== running.dirty) {
     out.push({
+      name: 'checkout moved',
       line:
         `the checkout moved between the checks and the start — ${describeIdentity(examined)} was checked and ` +
         `${describeIdentity(running)} is what the daemon runs`,
@@ -419,6 +429,7 @@ export function startRefusals(input: {
   // exempt by `by` and by nothing else: anybody else's is their decision.
   if (standing !== null && 'unread' in standing) {
     out.push({
+      name: 'shutdown unreadable',
       line:
         `whether a shutdown is standing could not be read — ${standing.unread}. ` +
         `One somebody else asked for would be ended by this start; lingtai status says what stands`,
@@ -426,6 +437,7 @@ export function startRefusals(input: {
     })
   } else if (standing !== null && standing.by !== input.by && standing.version <= input.unreadThrough) {
     out.push({
+      name: 'shutdown landed',
       line:
         `a shutdown asked by ${standing.by} — ${standing.reason} — landed between the checks and the start, and a ` +
         `daemon reads nothing appended before it started (#159), so this one would take work over that stop`,
@@ -434,6 +446,7 @@ export function startRefusals(input: {
   }
   if (ended !== undefined && 'unread' in ended) {
     out.push({
+      name: 'shutdown unreadable',
       line:
         `whether a shutdown landed between the checks and the start could not be read — ${ended.unread}. ` +
         `The start ends a drain, so one that landed may be gone; lingtai status says what stands`,
@@ -443,6 +456,7 @@ export function startRefusals(input: {
     for (const r of ended) {
       if (r.by === input.by) continue
       out.push({
+        name: 'shutdown ended',
         line: `the start ended a shutdown asked by ${r.by} — ${r.reason} — that landed between the checks and the start`,
         waiver: null,
       })
@@ -464,12 +478,11 @@ export function startRefusals(input: {
  */
 export function lostTheLock(holder: string | null, log: (line: string) => void): number {
   log(
-    paint.held(
-      `the lock was taken first${holder ? ` (${holder})` : ''}, and this started nothing. Whether a daemon is conducting ` +
+    `${symbol.fail()} ` +
+      (`the lock was taken first${holder ? ` (${holder})` : ''}, and this started nothing. Whether a daemon is conducting ` +
         `afterwards is not something this process can know — a lingtai run exits when its attempt ends, and a ` +
         `daemon that read the drain before this start exits too. lingtai doctor says whether one is up; ` +
-        `if none is, lingtai restart again waits for the lock and starts one.`,
-    ),
+        `if none is, lingtai restart again waits for the lock and starts one.`),
   )
   return 1
 }
@@ -545,9 +558,8 @@ export function openDaemon(
         unreadThrough: started.since,
       })
       if (refused.length > 0) {
-        how.log(paint.fail('not starting:'))
-        for (const r of refused) how.log(paint.fail(`  · ${r.line}`))
-        how.log(paint.fail('Nothing started, and no daemon is running: lingtai restart checks again.'))
+        for (const l of refusalLines('not starting', refused)) how.log(l)
+        how.log('Nothing started, and no daemon is running: lingtai restart checks again.')
         yield* started.daemon.stop()
         yield* started.daemon.stopped()
         return { ok: false, code: 1 } as const
@@ -843,6 +855,7 @@ const checkBeforeTheDrain = (
         'not restarting:',
         [
           {
+            name: 'lock holder unreadable',
             line:
               `who is conducting could not be asked — ${(err as Error).message}. Nothing was asked to stop ` +
               `and nothing was stopped. lingtai restart asks again`,
@@ -864,6 +877,7 @@ const checkBeforeTheDrain = (
         'not restarting:',
         [
           {
+            name: 'daemon state unreadable',
             line:
               `whether a daemon is up could not be read — ${(err as Error).message}. Nothing was asked to stop ` +
               `and nothing was stopped. lingtai restart asks again`,
@@ -893,7 +907,7 @@ const checkBeforeTheDrain = (
       sayRefusal('not restarting:', plan.because, log)
       return { ok: false, code: 1 } as Checked
     }
-    for (const line of plan.overridden) log(paint.signal(line))
+    for (const line of plan.overridden) log(line)
     return { ok: true, before, plan, identity } as Checked
   })
 
@@ -945,7 +959,7 @@ const checkAfterTheWait = (
       const line =
         `whether a shutdown landed while this waited could not be read — ${control.unread}. ` +
         `The start ends a drain, so one somebody else asked for may be gone; lingtai status says what stands`
-      const because: Refusal[] = [{ line, waiver: null }]
+      const because: Refusal[] = [{ name: 'shutdown unreadable', line, waiver: null }]
       return { plan: { go: 'refuse', because: plan.go === 'refuse' ? [...because, ...plan.because] : because }, now }
     }
     return { plan, now }
@@ -1005,6 +1019,7 @@ export const prepareRestart = (
         'not restarting:',
         [
           {
+            name: 'control stream unreadable',
             line: 'where the control stream is could not be read, so a start during the wait could not be told from this one. Nothing was stopped',
             waiver: null,
           },
@@ -1036,6 +1051,7 @@ export const prepareRestart = (
           'not restarting:',
           [
             {
+              name: 'shutdown landed',
               line:
                 `a shutdown asked by ${asked.standing.by} — ${asked.standing.reason} — landed while this was checking. ` +
                 `Nothing was asked to stop by this command and nothing was stopped. ${FOREIGN_REMEDY}`,
@@ -1059,11 +1075,9 @@ export const prepareRestart = (
       }
       if (args.timeoutMs !== null && drainTimeoutMs !== args.timeoutMs) {
         log(
-          paint.signal(
-            `--timeout is not applied: the standing request is the one the daemon acts on, and it asks for ` +
-              `${drainTimeoutMs === null ? 'no timeout' : `${Math.round(drainTimeoutMs / 1000)}s`}. ` +
-              `the standing request is the one acted on; a restart after the next start asks with yours.`,
-          ),
+          `--timeout is not applied: the standing request is the one the daemon acts on, and it asks for ` +
+            `${drainTimeoutMs === null ? 'no timeout' : `${Math.round(drainTimeoutMs / 1000)}s`}. ` +
+            `the standing request is the one acted on; a restart after the next start asks with yours.`,
         )
       }
       const held = yield* recovering(facts.inFlight(), () => null as string[] | null)
@@ -1214,6 +1228,7 @@ export const restartSupervised = (
         'not restarting:',
         [
           {
+            name: 'control stream unreadable',
             line: 'where the control stream is could not be read, so a start during the wait could not be told from this one. Nothing was stopped',
             waiver: null,
           },
@@ -1236,9 +1251,7 @@ export const restartSupervised = (
     // down and unsupervised over a UI, under a sentence blaming the drain (#187).
     if (drained !== 0 && drained !== SHUTDOWN_BOARD_ONLY) {
       log(
-        paint.held(
-          'nothing was started: the drain above did not finish. lingtai service status says what the supervisor has.',
-        ),
+        `${symbol.fail()} nothing was started: the drain above did not finish. lingtai service status says what the supervisor has.`,
       )
       return drained
     }
@@ -1285,9 +1298,7 @@ export const restartSupervised = (
     if (started !== 0 && started !== START_BOARD_ONLY) return started
     if (started === START_BOARD_ONLY) {
       log(
-        paint.held(
-          "the conductor started; the board did not come up, which is said above. The checks below are the conductor's.",
-        ),
+        "the conductor started; the board did not come up, which is said above. The checks below are the conductor's.",
       )
     }
 
@@ -1357,14 +1368,32 @@ function describeIdentity(id: Pick<Identity, 'sha' | 'dirty'>): string {
   return `${id.sha ? id.sha.slice(0, 7) : 'an unrecorded commit'}${id.dirty ? ' (worktree dirty)' : ''}`
 }
 
-function sayRefusal(heading: string, because: readonly Refusal[], log: (line: string) => void): void {
-  log(paint.fail(heading))
-  for (const r of because) {
-    log(paint.fail(`  · ${r.line}`))
-    // The flag beside the one thing it overrides, so reading it is reading what
-    // it costs. A refusal with no flag says so by having none.
-    if (r.waiver) log(paint.muted(`    ${r.waiver} starts in spite of this one, when you have read it and mean it.`))
-  }
+/**
+ * A heading and each refusal as a ✗ thing: the reason first, then the flag beside the one thing it overrides, so
+ * reading it is reading what it costs. A refusal with no flag says so by having none.
+ */
+export function refusalLines(title: string, because: readonly Refusal[]): string[] {
+  return [
+    heading(title.replace(/:$/, '')),
+    ...under(
+      things(
+        because.map((r): Thing => ({
+          name: r.name,
+          failed: true,
+          facts: [
+            ['reason', r.line],
+            ...(r.waiver
+              ? [['override', `${r.waiver} starts in spite of this one, when you have read it and mean it.`] as const]
+              : []),
+          ],
+        })),
+      ),
+    ),
+  ]
+}
+
+function sayRefusal(title: string, because: readonly Refusal[], log: (line: string) => void): void {
+  for (const l of refusalLines(title, because)) log(l)
 }
 
 /**
@@ -1437,7 +1466,7 @@ export function waitForTheLock(
           if (answer.holder === null) return 'free' as const
         } else if (!failing) {
           failing = true
-          log(paint.signal(`could not ask who holds the lock — ${answer.message}. Still ${doing}; it is asked again.`))
+          log(`could not ask who holds the lock — ${answer.message}. Still ${doing}; it is asked again.`)
         }
         if (interrupted) return 'interrupted' as const
         if (giveUpAfterMs !== null && Date.now() - began > giveUpAfterMs) return 'gave-up' as const
@@ -1550,24 +1579,26 @@ export function formatFailures(
   failed: number,
 ): string {
   // Said, and not counted: this restart is what they ask for.
-  const answered = results
+  const answered: Thing[] = results
     .filter((r) => r.status === 'fail' && r.restartAnswers)
-    .map((r) => paint.held(`  · ${r.name} — a restart is its remedy, so it does not refuse this one: ${r.detail}`))
+    .map((r) => ({
+      name: r.name,
+      failed: true,
+      facts: [
+        ['reason', r.detail],
+        ['refuses', 'no — a restart is its remedy'],
+      ],
+    }))
   if (failed === 0) {
-    return [
-      paint.pass(
-        answered.length === 0 ? 'doctor: nothing failed' : 'doctor: nothing failed that this restart does not answer',
-      ),
-      ...answered,
-    ].join('\n')
+    const verdict = `${symbol.pass()} ${
+      answered.length === 0 ? 'doctor: nothing failed' : 'doctor: nothing failed that this restart does not answer'
+    }`
+    return [verdict, ...under(things(answered))].join('\n')
   }
-  return [
-    paint.fail(`doctor: ${failed} check(s) FAILED`),
-    ...results
-      .filter((r) => r.status === 'fail' && !r.restartAnswers)
-      .map((r) => paint.fail(`  · ${r.name}: ${r.detail}`)),
-    ...answered,
-  ].join('\n')
+  const gating: Thing[] = results
+    .filter((r) => r.status === 'fail' && !r.restartAnswers)
+    .map((r) => ({ name: r.name, failed: true, facts: [['reason', r.detail]] }))
+  return [`${symbol.fail()} doctor: ${failed} check(s) FAILED`, ...under(things([...gating, ...answered]))].join('\n')
 }
 
 // ------------------------------------------------------------ whose start --

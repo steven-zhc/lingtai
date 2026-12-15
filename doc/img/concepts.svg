@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 452" role="img" aria-labelledby="title description">
-<title id="title">One attempt: ten steps, and every way back goes through proposed</title>
-<desc id="description">A ticket goes through claim, admit, prepared, design, implement, build, review, proposed, merge and end. A refused setup, a red build, the review's findings, an agent's question and a refused merge all arrive at proposed, the one step that decides what is next: first a rule, then a judge the recipe names, and a person only when neither answers. Going back either continues the same attempt at implement, in the same worktree, or starts a new attempt from the base branch at claim.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 864 556" role="img" aria-labelledby="title description">
+<title id="title">One attempt: nine numbered steps, and the router proposed under them</title>
+<desc id="description">An attempt runs nine numbered steps from claim to end. A step that does not simply pass arrives at the router, proposed, drawn apart and unnumbered. It decides where next: first a rule, then a judge the recipe names, then you.</desc>
 <style>
 :root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--accf:rgba(11,106,112,.14);--warn:#a4540a;--warnf:rgba(164,84,10,.12)}
 @media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--accf:rgba(84,198,204,.16);--warn:#e8a25c;--warnf:rgba(232,162,92,.14)}}
@@ -12,36 +12,46 @@ text{font:13px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:
 </style>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
 
-<text class="title" x="16" y="28">one attempt · ten steps · every way back goes through proposed</text>
 
-<!-- the spine -->
-<rect class="box" x="16" y="56" width="76" height="44" rx="6"/><text class="step" x="23" y="70">1</text><text class="name" x="23" y="89">claim</text>
-<rect class="box" x="100" y="56" width="76" height="44" rx="6"/><text class="step" x="107" y="70">2</text><text class="name" x="107" y="89">admit</text>
-<rect class="box" x="184" y="56" width="76" height="44" rx="6"/><text class="step" x="191" y="70">3</text><text class="name" x="191" y="89">prepared</text>
-<rect class="box" x="268" y="56" width="76" height="44" rx="6"/><text class="step" x="275" y="70">4</text><text class="name" x="275" y="89">design</text>
-<rect class="box" x="352" y="56" width="76" height="44" rx="6"/><text class="step" x="359" y="70">5</text><text class="name" x="359" y="89">implement</text>
-<rect class="box" x="436" y="56" width="76" height="44" rx="6"/><text class="step" x="443" y="70">6</text><text class="name" x="443" y="89">build</text>
-<rect class="box" x="520" y="56" width="76" height="44" rx="6"/><text class="step" x="527" y="70">7</text><text class="name" x="527" y="89">review</text>
-<rect class="accent" x="604" y="56" width="76" height="44" rx="6"/><text class="step" x="611" y="70">8</text><text class="name" x="611" y="89">proposed</text>
-<rect class="box" x="688" y="56" width="76" height="44" rx="6"/><text class="step" x="695" y="70">9</text><text class="name" x="695" y="89">merge</text>
-<rect class="box" x="772" y="56" width="76" height="44" rx="6"/><text class="step" x="779" y="70">10</text><text class="name" x="779" y="89">end</text>
-<path class="arrow" d="M92 78H99"/><path class="arrow" d="M176 78H183"/><path class="arrow" d="M260 78H267"/><path class="arrow" d="M344 78H351"/><path class="arrow" d="M428 78H435"/><path class="arrow" d="M512 78H519"/><path class="arrow" d="M596 78H603"/><path class="arrow" d="M680 78H687"/><path class="arrow" d="M764 78H771"/>
+<text class="title" x="16" y="28">one attempt · nine steps · the router proposed, under them</text>
 
-<!-- what arrives at the router -->
-<path class="arrow" d="M222 100V166"/><text class="lbl" x="228" y="122">setup refused</text>
-<path class="arrow" d="M474 100V166"/><text class="lbl" x="480" y="136">red</text>
-<path class="arrow" d="M558 100V166"/><text class="lbl" x="564" y="136">findings</text>
-<path class="arrow" d="M726 100V166"/><text class="lbl" x="732" y="128">merge refused,</text><text class="lbl" x="732" y="142">verify red</text>
-<!-- the two ways back -->
-<path class="back" d="M398 168V102"/><text class="acct" x="310" y="156">same attempt</text>
-<path class="again" d="M54 168V102"/><text class="wrn" x="62" y="136">new attempt</text>
+<!-- the line: nine numbered steps -->
+<rect class="box" x="16" y="56" width="84" height="44" rx="6"/><text class="step" x="23" y="70">1</text><text class="name" x="23" y="89">claim</text>
+<rect class="box" x="110" y="56" width="84" height="44" rx="6"/><text class="step" x="117" y="70">2</text><text class="name" x="117" y="89">admit</text>
+<rect class="box" x="204" y="56" width="84" height="44" rx="6"/><text class="step" x="211" y="70">3</text><text class="name" x="211" y="89">prepared</text>
+<rect class="box" x="298" y="56" width="84" height="44" rx="6"/><text class="step" x="305" y="70">4</text><text class="name" x="305" y="89">design</text>
+<rect class="box" x="392" y="56" width="84" height="44" rx="6"/><text class="step" x="399" y="70">5</text><text class="name" x="399" y="89">implement</text>
+<rect class="box" x="486" y="56" width="84" height="44" rx="6"/><text class="step" x="493" y="70">6</text><text class="name" x="493" y="89">build</text>
+<rect class="box" x="580" y="56" width="84" height="44" rx="6"/><text class="step" x="587" y="70">7</text><text class="name" x="587" y="89">review</text>
+<rect class="box" x="674" y="56" width="84" height="44" rx="6"/><text class="step" x="681" y="70">8</text><text class="name" x="681" y="89">merge</text>
+<rect class="box" x="768" y="56" width="84" height="44" rx="6"/><text class="step" x="775" y="70">9</text><text class="name" x="775" y="89">end</text>
+<path class="arrow" d="M100 78H109"/><path class="arrow" d="M194 78H203"/><path class="arrow" d="M288 78H297"/><path class="arrow" d="M382 78H391"/><path class="arrow" d="M476 78H485"/><path class="arrow" d="M570 78H579"/><path class="arrow" d="M758 78H767"/>
+<text class="lbl" x="669" y="48" text-anchor="middle">always via the router</text>
 
-<!-- the router -->
-<rect class="accent" x="16" y="168" width="832" height="52" rx="8"/>
-<text class="h" x="32" y="189">proposed decides what is next</text>
-<text class="note" x="32" y="208">A refusal, the review's findings or an agent's question all come here. First a rule, then a judge the recipe names, then you.</text>
-<path class="arrow" d="M149 220V246"/><path class="arrow" d="M432 220V246"/><path class="arrow" d="M715 220V246"/>
+<!-- down into the router -->
+<path class="arrow" d="M232 100V188"/><text class="lbl" x="238" y="130">refused</text>
+<path class="arrow" d="M326 100V188"/><text class="lbl" x="332" y="130">asked</text>
+<path class="arrow" d="M420 100V188"/><text class="lbl" x="414" y="150" text-anchor="end">asked ·</text><text class="lbl" x="414" y="164" text-anchor="end">did not finish</text>
+<path class="arrow" d="M514 100V188"/><text class="lbl" x="508" y="130" text-anchor="end">red</text>
+<path class="back" d="M608 100V188"/><text class="acct" x="614" y="130">every review</text>
+<path class="arrow" d="M702 100V188"/><text class="lbl" x="696" y="150" text-anchor="end">conflict ·</text><text class="lbl" x="696" y="164" text-anchor="end">refused</text>
+<!-- up out of it -->
+<path class="back" d="M448 190V102"/><text class="acct" x="454" y="130">back</text>
+<path class="back" d="M542 190V102"/><text class="acct" x="548" y="130">re-check</text>
+<path class="back" d="M730 190V102"/><text class="acct" x="736" y="130">go on</text>
+<path class="again" d="M204 232H58V102"/><text class="wrn" x="66" y="170">new attempt from the base</text>
 
+<!-- the router, unnumbered -->
+<rect class="accent" x="204" y="190" width="554" height="62" rx="8"/>
+<text class="h" x="220" y="209">router · proposed</text>
+<text class="note" x="220" y="226">decides where next: first a rule, then a judge the recipe names, then you</text>
+<text class="note" x="220" y="243">a sign-off the recipe declares is asked for here</text>
+<path class="again" d="M744 252V262" style="stroke-dasharray:none"/>
+<rect class="hold" x="640" y="264" width="208" height="42" rx="8"/>
+<text class="wrn" x="652" y="282">waiting on you</text><text class="note" x="652" y="298">answer · approve · start over</text>
+
+<text class="h" x="16" y="324">proposed decides what is next</text>
+<g transform="translate(0 86)">
 <!-- who answers -->
 <rect class="box" x="16" y="248" width="266" height="130" rx="8"/>
 <text class="h" x="30" y="270">1 · A rule, free</text>
@@ -67,9 +77,8 @@ text{font:13px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;fill:
 <text class="wrn" x="596" y="350">Start a new attempt from base</text>
 <text class="wrn" x="596" y="368">Add to the ticket and start a new attempt</text>
 <text class="note" x="596" y="390">Close the ticket</text>
-<text class="note" x="596" y="408" style="font-size:11px">end runs on every outcome.</text>
+<text class="note" x="596" y="408" style="font-size:11px">end runs on every outcome.</text></g>
 
 <!-- legend -->
-<path class="back" d="M18 404H46"/><text class="note" x="54" y="408">same attempt: back to implement, same worktree and branch</text>
-<path class="again" d="M18 430H46"/><text class="note" x="54" y="434">new attempt: back to claim, a fresh worktree from the base branch</text>
+<text class="note" x="16" y="534"><tspan class="acct">teal: the same attempt goes on, in the same worktree</tspan> · <tspan class="wrn">amber dashed: a new attempt from claim · amber: a person decides</tspan></text>
 </svg>

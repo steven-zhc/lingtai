@@ -384,7 +384,7 @@ lingtai end replay lingtai --issue <n>
 
 Run acceptance cases in Chromium and write Allure results.
 
-Reads only.
+Changes state.
 
 ```text
 lingtai verify install

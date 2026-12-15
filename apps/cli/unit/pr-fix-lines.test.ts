@@ -9,9 +9,14 @@ import type { PrFixReads } from '@lingtai/project'
 import { recordPrNumber } from '@lingtai/project/test/pr-numbers'
 import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
+import { stripColour } from '../src/output.ts'
 import { type PrWorld, prReport } from '../src/pr.ts'
+
+const plain = (lines: readonly string[]): string[] => lines.map(stripColour)
+const hasRow = (lines: readonly string[], ...cells: string[]): boolean =>
+  plain(lines).some((l) => cells.every((c) => l.includes(c)))
 
 const recipe = {
   mode: 'team',
@@ -101,7 +106,8 @@ const run = (store: EventStore, prFixes: PrFixReads) => Effect.runPromise(prRepo
 describe('lingtai pr names the pr-fix tickets fixing the open PR', () => {
   it('a pr-fix waiting on you is `fixing: #3 … · waiting on you`', async () => {
     const report = await run(await pr('in-review'), reads([{ issue: '3', title: 'a fix', state: 'waiting' }]))
-    expect(report.lines).toContain('  fixing: #3 a fix · waiting on you')
+    expect(plain(report.lines)).toContain('Fixing')
+    expect(hasRow(report.lines, '#3', 'a fix', '● waiting on you')).toBe(true)
     expect(report.json.pr).toMatchObject({
       fixing: [{ issue: 3, title: 'a fix', word: 'waiting on you', waitsOnYou: true }],
       fixingUnknown: null,
@@ -119,8 +125,12 @@ describe('lingtai pr names the pr-fix tickets fixing the open PR', () => {
         { r1: 'implement' },
       ),
     )
-    const fixing = report.lines.filter((l) => l.startsWith('  fixing:'))
-    expect(fixing).toEqual(['  fixing: #3 a fix · running · implement', '  fixing: #7 later · queued'])
+    const fixing = plain(report.lines).filter((l) => /^ {2}#[37] /.test(l))
+    expect(fixing).toHaveLength(2)
+    expect(fixing[0]).toContain('a fix')
+    expect(fixing[0]).toContain('running · implement')
+    expect(fixing[1]).toContain('later')
+    expect(fixing[1]).toContain('queued')
   })
 
   it('a pr-fix cut from another PR, or an ended one, is not named', async () => {
@@ -131,27 +141,30 @@ describe('lingtai pr names the pr-fix tickets fixing the open PR', () => {
         { issue: '4', title: 'done', state: 'landed' },
       ]),
     )
-    expect(report.lines.filter((l) => l.includes('fixing:'))).toEqual([])
+    expect(plain(report.lines)).not.toContain('Fixing')
   })
 
   it('a PR that waits only because of a pr-fix waiting on you says so on its status line', async () => {
     const report = await run(await pr('ci-red'), reads([{ issue: '3', title: 'a fix', state: 'waiting' }]))
-    expect(report.lines).toContain(
-      'the PR being submitted: waiting on you — fixing #3 waits on you — lingtai-team-pr-1',
-    )
+    expect(plain(report.lines)).toContain('  status  ● fixing #3 waits on you')
+    expect(plain(report.lines).some((l) => l.startsWith('next:'))).toBe(false)
   })
 
   it('a ci-red PR with a pr-fix that is running keeps the bare wait', async () => {
     const report = await run(await pr('ci-red'), reads([{ issue: '3', title: 'a fix', state: 'running', runId: 'r1' }]))
-    expect(report.lines).toContain('the PR being submitted: waiting — lingtai-team-pr-1')
-    expect(report.lines).toContain('  fixing: #3 a fix · running')
+    // A red CI with a pr-fix in flight is work in progress, not a wait on a person: no amber mark, no closing command.
+    expect(plain(report.lines)).toContain('  status  waiting')
+    expect(report.lines.some((l) => l.includes('●'))).toBe(false)
+    expect(plain(report.lines).some((l) => l.startsWith('next:'))).toBe(false)
+    expect(hasRow(report.lines, '#3', 'a fix', 'running')).toBe(true)
   })
 
   it('a failed read prints the could-not-tell line and still prints the rest', async () => {
     const failing: PrFixReads = { ...reads([]), tasks: () => Effect.fail(new Error('task_view is unreadable')) }
     const report = await run(await pr('in-review'), failing)
-    expect(report.lines).toContain('  could not tell whether a pr-fix is open: task_view is unreadable')
-    expect(report.lines).toContain('PR 1: in-review — lingtai-team-pr-1')
+    expect(plain(report.lines)).toContain('  could not tell whether a pr-fix is open: task_view is unreadable')
+    expect(plain(report.lines)).toContain('PR 1')
+    expect(plain(report.lines)).toContain('  status  in-review')
     expect(report.json.pr).toMatchObject({ fixing: [], fixingUnknown: 'task_view is unreadable' })
   })
 
@@ -165,7 +178,56 @@ describe('lingtai pr names the pr-fix tickets fixing the open PR', () => {
       },
     }
     const report = await run(await pr('merged'), counting)
-    expect(report.lines.filter((l) => l.includes('fixing'))).toEqual([])
+    expect(plain(report.lines)).not.toContain('Fixing')
     expect(asked).toBe(0)
+  })
+})
+
+describe('lingtai pr draws plain mode as the same text without escapes (0121 §3)', () => {
+  const ESC = String.fromCharCode(27)
+  const saved = { ...process.env }
+  const setColour = (on: boolean) => {
+    for (const name of ['NO_COLOR', 'FORCE_COLOR', 'TERM']) delete process.env[name]
+    process.env[on ? 'FORCE_COLOR' : 'NO_COLOR'] = '1'
+  }
+  afterEach(() => {
+    for (const name of ['NO_COLOR', 'FORCE_COLOR', 'TERM']) {
+      if (saved[name] === undefined) delete process.env[name]
+      else process.env[name] = saved[name]
+    }
+  })
+  // One store per test, drawn from every time: a store stamps its events with the real clock, so two stores differ in `since`.
+  const draw = (store: EventStore, columns?: number) =>
+    Effect.runPromise(
+      prReport('p', world(store, reads([{ issue: '3', title: 'a fix', state: 'waiting' }])), { columns }),
+    )
+
+  it('has no escape in plain mode, and equals the coloured text with its escapes stripped', async () => {
+    const store = await pr('ci-red')
+    setColour(true)
+    const coloured = await draw(store)
+    setColour(false)
+    const plainReport = await draw(store)
+    expect(coloured.lines.join('\n')).toContain(ESC)
+    expect(plainReport.lines.join('\n')).not.toContain(ESC)
+    expect(plainReport.lines).toEqual(coloured.lines.map(stripColour))
+    expect(plainReport.json).toEqual(coloured.json)
+  })
+
+  it('indents no deeper than two levels, and writes the glyphs 0121 §2 gives', async () => {
+    setColour(false)
+    const { lines } = await draw(await pr('ci-red'))
+    for (const line of lines) expect(/^ */.exec(line)?.[0].length ?? 0).toBeLessThanOrEqual(4)
+    expect(lines).toContain('  status  ● fixing #3 waits on you')
+    expect(lines.some((l) => l.includes('!'))).toBe(false)
+  })
+
+  it('draws a table as key/value blocks on a narrow terminal, and whole when redirected', async () => {
+    setColour(false)
+    const store = await pr('ci-red')
+    const narrow = await draw(store, 20)
+    const wide = await draw(store, undefined)
+    expect(narrow.lines.some((l) => /STATE +HEAD/.test(l))).toBe(false)
+    expect(wide.lines.some((l) => /STATE +HEAD/.test(l))).toBe(true)
   })
 })

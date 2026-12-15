@@ -29,6 +29,7 @@ import { Effect } from 'effect'
 import { claudeTokenFlow, liveSetupTokenRun, stateOf as claudeStateOf } from './claude-token.ts'
 import { codexLoginFlow, liveCodexLogin } from './codex-token.ts'
 import { copilotTokenFlow, stateOf as copilotStateOf } from './copilot-token.ts'
+import { symbol } from './output.ts'
 import { stoppedAtQuestion } from './prompt.ts'
 import { questionEffect, type QuestionWorld } from './question.ts'
 
@@ -150,9 +151,7 @@ export const credentialsStep =
                 ? Effect.fail(err)
                 : Effect.sync(() =>
                     world.log(
-                      paint.fail(
-                        `${NAME[runtime]} could not be set up: ${(err as Error)?.message || String(err)} — run \`${TOKEN_COMMAND[runtime]}\``,
-                      ),
+                      `${symbol.fail()} ${NAME[runtime]} could not be set up: ${(err as Error)?.message || String(err)} — run \`${TOKEN_COMMAND[runtime]}\``,
                     ),
                   ),
             ),

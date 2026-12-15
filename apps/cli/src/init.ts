@@ -988,6 +988,8 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
       }
     }
     let needBoard = false
+    // The Board block's lines, drawn once under its heading by `section` (0121 §1) unless the card was drawn.
+    const board: string[] = []
 
     // The board is never printed about unless it refused: the card has no row for it, and
     // `next:` is what tells a person to start one.
@@ -999,26 +1001,27 @@ export function initCommandEffect(args: WizardFlags, world: InitWorld): Effect.E
       const running = yield* world.boardAt(port)
       needBoard = running === null
       if (!cardDrawn) {
-        world.log(heading('Board'))
-        world.log(
-          running !== null
-            ? paint.muted(`the board was already running at ${running} — this started none`)
-            : paint.muted('no board was started'),
+        board.push(
+          running !== null ? `the board was already running at ${running} — this started none` : 'no board was started',
         )
       }
     } else {
       needBoard = 'refused' in started
-      if (!cardDrawn) world.log(heading('Board'))
-      if ('refused' in started) world.log(paint.fail(`the board did not start — ${started.refused}`))
-      else if (started.started) {
+      if ('refused' in started) {
+        const refusal = `${symbol.fail()} the board did not start — ${started.refused}`
+        // On the card's paths the heading is not drawn, and the line stands on its own after the card.
+        if (cardDrawn) world.log(refusal)
+        else board.push(refusal)
+      } else if (started.started) {
         // Said on the card's paths too: it is why this terminal does not return, and how to stop it.
-        world.log(
-          paint.muted('the board keeps running in this terminal — ctrl-c stops it, and lingtai board starts it again'),
-        )
+        const keeps = 'the board keeps running in this terminal — ctrl-c stops it, and lingtai board starts it again'
+        if (cardDrawn) world.log(keeps)
+        else board.push(keeps)
       } else if (!cardDrawn) {
-        world.log(paint.muted(`the board was already running at ${started.url} — this started none`))
+        board.push(`the board was already running at ${started.url} — this started none`)
       }
     }
+    if (board.length > 0) world.log(section('Board', board))
     // The last thing printed (0121 §1): a failure closes on one line, anything else on the path's numbered block.
     if (fix !== undefined) {
       world.log(renderNextLine(fix))

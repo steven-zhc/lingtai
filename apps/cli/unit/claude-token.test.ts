@@ -1,6 +1,6 @@
 import { RUNTIME_SANDBOX_FACTS } from '@lingtai/agent/sandbox-facts'
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   claudeTokenCommand,
@@ -12,6 +12,7 @@ import {
   type SetupTokenRun,
 } from '../src/claude-token.ts'
 import { claudeTokenRow } from '../src/doctor.ts'
+import { stripColour } from '../src/output.ts'
 
 const FAKE = 'sk-ant-oat01-FAKE_TOKEN_must_not_appear_0123456789'
 const PATH = '/h/.lingtai/config.yml'
@@ -150,6 +151,13 @@ describe('claude setup-token spawner', () => {
 })
 
 describe('lingtai token claude', () => {
+  beforeEach(() => {
+    vi.stubEnv('NO_COLOR', '1')
+    vi.stubEnv('FORCE_COLOR', '')
+    vi.stubEnv('TERM', 'xterm-256color')
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
   it('keep changes nothing, and a set token is never shown', async () => {
     const x = world({ file: `claude:\n  oauth_token: ${FAKE}\n`, choice: 'keep' })
     expect(await go(claudeTokenCommand(x.w))).toBe(0)
@@ -217,12 +225,62 @@ describe('lingtai token claude', () => {
     expect(replaced.logs.join('\n')).toContain(first)
     const none = world({ interactive: false })
     expect(await go(claudeTokenCommand(none.w))).toBe(1)
-    expect(none.logs[0]).toContain(first)
-    expect(none.logs.at(-1)).toContain('needs a terminal')
+    expect(none.logs[0]).toContain('token claude')
+    expect(none.logs[2]).toContain(first)
+    expect(none.logs.at(-1)).toContain('✗ this needs a terminal')
   })
 
   it('refuses without a terminal, and on an unreadable file', async () => {
     expect(await go(claudeTokenCommand(world({ interactive: false }).w))).toBe(1)
     expect(await go(claudeTokenCommand(world({ file: 'a: [\n' }).w))).toBe(1)
+  })
+})
+
+describe('the layout of lingtai token claude (0121)', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  /** Colour decided by the test, never by the terminal this runs in. */
+  const plainMode = () => {
+    vi.stubEnv('NO_COLOR', '1')
+    vi.stubEnv('FORCE_COLOR', '')
+    vi.stubEnv('TERM', 'xterm-256color')
+  }
+  const colourMode = () => {
+    vi.stubEnv('NO_COLOR', '')
+    vi.stubEnv('FORCE_COLOR', '1')
+    vi.stubEnv('TERM', 'xterm-256color')
+  }
+  const run = async () => {
+    const x = world({ file: `claude:\n  oauth_token: ${FAKE}\n`, choice: 'replace', pasted: FAKE })
+    await go(claudeTokenCommand(x.w))
+    expect(everything(x)).not.toContain(FAKE.slice(10))
+    return x.logs.join('\n')
+  }
+
+  it('opens with the heading, says where the credential is, and ✓ saved with its file two columns in', async () => {
+    plainMode()
+    const text = await run()
+    const lines = text.split('\n')
+    expect(lines[0]).toBe('token claude')
+    expect(lines[1]).toBe('')
+    expect(lines).toContain(`  file  ${PATH}`)
+    expect(lines).toContain('✓ saved claude.oauth_token')
+  })
+
+  it('refuses an unreadable file with ✗', async () => {
+    plainMode()
+    const x = world({ file: 'a: [\n' })
+    expect(await go(claudeTokenCommand(x.w))).toBe(1)
+    expect(x.logs[0]).toBe('token claude')
+    expect(x.logs.some((l) => l.startsWith('✗ '))).toBe(true)
+  })
+
+  it('plain mode has no escape codes; coloured mode strips to the same text', async () => {
+    plainMode()
+    const plain = await run()
+    expect(plain).not.toContain('\u001b')
+    colourMode()
+    const coloured = await run()
+    expect(coloured).toContain('\u001b')
+    expect(stripColour(coloured)).toBe(plain)
   })
 })

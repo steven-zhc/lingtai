@@ -178,4 +178,40 @@ describe('the approval a refusal reaches a person with', () => {
     // that was, in fact, still refusing.
     expect(refusingOn(reduced, reduced.headSha!)).toEqual(['proposed:judge'])
   })
+
+  /**
+   * **A readback that fails after the hold is committed is not the raised reason.**
+   * The summary of a held run is read off the ticket's own waits, so a store that
+   * stops answering must leave it with no wait — `run` then closes on `status` —
+   * and never the reason as it was raised, which the reducer may since have
+   * turned into something that offers a different move (a sixth person ask is
+   * `AskLimit`, and `answer` is refused there).
+   */
+  it('carries no wait in the summary when the ticket cannot be read back after the hold', async () => {
+    const inner = memoryStore()
+    const store: typeof inner = {
+      ...inner,
+      read: async (id) => {
+        const events = await inner.read(id)
+        if (events.some((e) => e.type === 'WaitStarted')) throw new Error('store went away')
+        return events
+      },
+    }
+    const result = await once(
+      {
+        project,
+        client: fakeGitHub([], restartRecipe(0)),
+        runtime: refusingRuntime,
+        issue: 7,
+        hookBinary: '/tmp/fake/lingtai-hook',
+        prompt: 'fix {{issue}}',
+        merge: false,
+        home: '/tmp/fake-home',
+        store,
+      },
+      fakePorts([], inner),
+    )
+    expect(result).toMatchObject({ ok: 'held', step: 'proposed' })
+    expect((result as { summary: { wait?: unknown } }).summary.wait).toBeUndefined()
+  })
 })

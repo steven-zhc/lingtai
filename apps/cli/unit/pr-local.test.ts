@@ -11,6 +11,7 @@ import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { stripColour } from '../src/output.ts'
 import { type PrWorld, prReport } from '../src/pr.ts'
 
 const base = {
@@ -65,10 +66,10 @@ describe('lingtai pr on a local project’s PR in review', () => {
   it('prints the same two commands the page does, and neither calls nor prints the description', async () => {
     const described: string[] = []
     const report = await Effect.runPromise(prReport('p', world(await inReview(), local, described)))
-    const text = report.lines.join('\n')
+    const text = report.lines.map(stripColour).join('\n')
     expect(text).toContain('lingtai-base-pr-1 is pushed into /path/comic-local')
-    expect(text).toContain('    git -C /path/comic-local switch main')
-    expect(text).toContain('    git -C /path/comic-local merge --no-ff lingtai-base-pr-1')
+    expect(text).toContain('  git -C /path/comic-local switch main')
+    expect(text).toContain('  git -C /path/comic-local merge --no-ff lingtai-base-pr-1')
     expect(text).not.toContain('open the pull request by hand')
     expect(text).not.toContain('The body.')
     expect(described).toEqual([])
@@ -80,8 +81,8 @@ describe('lingtai pr on another remote URL', () => {
   it('still prints the description under “open the pull request by hand”', async () => {
     const described: string[] = []
     const report = await Effect.runPromise(prReport('p', world(await inReview(), gitlab, described)))
-    const text = report.lines.join('\n')
-    expect(text).toContain('lingtai-base-pr-1 is pushed; open the pull request by hand with:')
+    const text = report.lines.map(stripColour).join('\n')
+    expect(text).toContain('lingtai-base-pr-1 is pushed; open the pull request by hand with')
     expect(text).toContain('A title')
     expect(text).toContain('The body.')
     expect(text).not.toContain('git -C')

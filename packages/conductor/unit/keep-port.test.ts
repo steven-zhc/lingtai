@@ -97,41 +97,90 @@ describe('keeping the cases', () => {
 })
 
 describe('who wrote the cases', () => {
-  const IN_HEAD = Result.succeed(`${PATH}\n`)
-  const ask = (log: Answer, tree: Answer = IN_HEAD) =>
-    Effect.runPromise(makeWhoWrote(fakeGit({ log, 'ls-tree': tree }).git, '58')(PATH))
+  const blob = (oid: string) => Result.succeed(`100644 blob ${oid}\t${PATH}\n`)
+  const OURS = '647'.padEnd(40, '0')
+  const RESTORE = `${'aed'.padEnd(40, '0')}\0test(acceptance): restore #58's cases, which the implementer does not edit`
+  const DROP = `${'248'.padEnd(40, '0')}\0test(acceptance): drop the browser cases for #58's diagram`
+  const FIRST = `${OURS}\0test(acceptance): the cases for #58`
+  const lines = (...l: string[]) => Result.succeed(`${l.join('\n')}\n`)
+
+  /** `trees` answers `ls-tree` by its tree-ish (`HEAD` or a sha); `log` answers the walk. Records every argv. */
+  function fake(log: Answer, trees: Record<string, Answer>) {
+    const argv: string[][] = []
+    const git: GitHere = (args) => {
+      argv.push(args)
+      if (args[0] === 'log') return Effect.succeed(log)
+      return Effect.succeed(trees[args[1]!] ?? Result.succeed(''))
+    }
+    return { git, argv }
+  }
+  const ask = (log: Answer, trees: Record<string, Answer>) =>
+    Effect.runPromise(makeWhoWrote(fake(log, trees).git, '58')(PATH))
 
   it('nobody where the path has no history', async () => {
-    expect(await ask(Result.succeed(''))).toEqual({ _tag: 'nobody' })
+    expect(await ask(Result.succeed(''), { HEAD: blob('a') })).toEqual({ _tag: 'nobody' })
   })
-  it('nobody where the last commit that touched the path deleted it', async () => {
-    expect(await ask(Result.succeed('chore: drop the cases'), Result.succeed(''))).toEqual({ _tag: 'nobody' })
-    expect(await ask(Result.succeed('test(acceptance): the cases for #58'), Result.succeed(''))).toEqual({
-      _tag: 'nobody',
+  it('nobody where HEAD lacks the path, whoever touched it last', async () => {
+    expect(await ask(lines(`${'b'.repeat(40)}\0chore: drop the cases`), {})).toEqual({ _tag: 'nobody' })
+    expect(await ask(lines(FIRST), { [OURS]: blob('a') })).toEqual({ _tag: 'nobody' })
+  })
+  it('unreadable, and never nobody, where any of the three reads fails', async () => {
+    const boom = Result.fail({ detail: 'boom' })
+    expect(await ask(boom, { HEAD: blob('a') })).toEqual({ _tag: 'unreadable', detail: 'boom' })
+    expect(await ask(lines(FIRST), { HEAD: boom, [OURS]: blob('a') })).toEqual({ _tag: 'unreadable', detail: 'boom' })
+    expect(await ask(lines(FIRST), { HEAD: blob('a'), [OURS]: boom })).toEqual({ _tag: 'unreadable', detail: 'boom' })
+  })
+  it('ours where HEAD holds the blob of the commit with the cases subject', async () => {
+    expect(await ask(lines(FIRST), { HEAD: blob('a'), [OURS]: blob('a') })).toEqual({ _tag: 'ours' })
+  })
+  it("ours after an implementer's drop and restore (#1809): the last subject is not Lingtai's, the content is", async () => {
+    expect(await ask(lines(RESTORE, DROP, FIRST), { HEAD: blob('a'), [OURS]: blob('a') })).toEqual({ _tag: 'ours' })
+  })
+  it('a person where an implementer subject came with other content', async () => {
+    expect(await ask(lines(RESTORE, DROP, FIRST), { HEAD: blob('b'), [OURS]: blob('a') })).toEqual({
+      _tag: 'a-person',
     })
   })
-  it('unreadable where the tree cannot be read', async () => {
-    expect(await ask(Result.succeed('x'), Result.fail({ detail: 'bad HEAD' }))).toEqual({
-      _tag: 'unreadable',
-      detail: 'bad HEAD',
+  it("a person where a person edited after Lingtai's commit", async () => {
+    const edit = `${'c'.repeat(40)}\0fix: my own specification`
+    expect(await ask(lines(edit, FIRST), { HEAD: blob('b'), [OURS]: blob('a') })).toEqual({ _tag: 'a-person' })
+  })
+  it("a person where a person reverted a round's edit, because the reference is the round's commit", async () => {
+    const round = `${'d'.repeat(40)}\0test(acceptance): the cases for #58, round 2`
+    const revert = `${'c'.repeat(40)}\0revert: the round`
+    expect(await ask(lines(revert, round, FIRST), { HEAD: blob('a'), ['d'.repeat(40)]: blob('b') })).toEqual({
+      _tag: 'a-person',
     })
   })
-  it("ours on the action's own subject, exactly", async () => {
-    expect(await ask(Result.succeed('test(acceptance): the cases for #58\n'))).toEqual({ _tag: 'ours' })
+  it('a person where HEAD moved on after the log was walked, because HEAD is read last', async () => {
+    expect(await ask(lines(FIRST), { HEAD: blob('b'), [OURS]: blob('a') })).toEqual({ _tag: 'a-person' })
   })
-  it("a person on any other subject, including another ticket's", async () => {
-    expect(await ask(Result.succeed('test(acceptance): the cases for #59'))).toEqual({ _tag: 'a-person' })
-    expect(await ask(Result.succeed('fix: my own specification'))).toEqual({ _tag: 'a-person' })
+  it("a person on another ticket's subject, and where no subject passes", async () => {
+    const other = `${'e'.repeat(40)}\0test(acceptance): the cases for #59`
+    expect(await ask(lines(other), { HEAD: blob('a') })).toEqual({ _tag: 'a-person' })
+    expect(await ask(lines(`${'e'.repeat(40)}\0fix: my own specification`), { HEAD: blob('a') })).toEqual({
+      _tag: 'a-person',
+    })
   })
-  it('unreadable, and never nobody, where git fails', async () => {
-    expect(await ask(Result.fail({ detail: 'boom' }))).toEqual({ _tag: 'unreadable', detail: 'boom' })
+  it('compares content and not mode', async () => {
+    const exec = Result.succeed(`100755 blob a\t${PATH}\n`)
+    expect(await ask(lines(FIRST), { HEAD: exec, [OURS]: blob('a') })).toEqual({ _tag: 'ours' })
   })
-  it('asks git whether the path is in HEAD, then for the last commit that touched that path only', async () => {
-    const { git, argv } = fakeGit({ 'ls-tree': Result.succeed(`${PATH}\n`) })
+  it('walks the log of that path, then reads the commit and HEAD last, the same path each time', async () => {
+    const { git, argv } = fake(lines(RESTORE, DROP, FIRST), { HEAD: blob('a'), [OURS]: blob('a') })
     await Effect.runPromise(makeWhoWrote(git, '58')(PATH))
     expect(argv).toEqual([
-      ['ls-tree', '--name-only', 'HEAD', '--', PATH],
-      ['log', '-1', '--format=%s', '--', PATH],
+      ['log', '--format=%H%x00%s', '--', PATH],
+      ['ls-tree', OURS, '--', PATH],
+      ['ls-tree', 'HEAD', '--', PATH],
+    ])
+  })
+  it('asks nothing of a commit where no subject passes', async () => {
+    const { git, argv } = fake(lines(`${'e'.repeat(40)}\0fix: mine`), { HEAD: blob('a') })
+    await Effect.runPromise(makeWhoWrote(git, '58')(PATH))
+    expect(argv).toEqual([
+      ['log', '--format=%H%x00%s', '--', PATH],
+      ['ls-tree', 'HEAD', '--', PATH],
     ])
   })
 })
@@ -193,6 +242,8 @@ describe('the cases commit of a fix round is Lingtai’s (#1714)', () => {
   it('one predicate: the plain, the round and the retired subject, and no other', () => {
     expect(isAcceptanceSubject('test(acceptance): the cases for #58', '58')).toBe(true)
     expect(isAcceptanceSubject(acceptanceRoundSubject('58', 3), '58')).toBe(true)
+    // A person's answer applied to the cases (#1812) is Lingtai's commit too, and not a round's.
+    expect(isAcceptanceSubject('test(acceptance): the cases for #58, answered 58/wait-1', '58')).toBe(true)
     expect(isAcceptanceSubject('test(acceptance): the script for #58', '58')).toBe(true)
     expect(isAcceptanceSubject('test(acceptance): the cases for #58, round', '58')).toBe(false)
     expect(isAcceptanceSubject('test(acceptance): the cases for #580, round 1', '58')).toBe(false)
@@ -200,9 +251,15 @@ describe('the cases commit of a fix round is Lingtai’s (#1714)', () => {
   })
 
   it('whoWrote reads the round subject as ours, so a later review round runs and a person is still a person', async () => {
-    const IN_HEAD = Result.succeed(`${PATH}\n`)
+    const sha = 'f'.repeat(40)
+    const blob = Result.succeed(`100644 blob a\t${PATH}\n`)
     const ask = (subject: string) =>
-      Effect.runPromise(makeWhoWrote(fakeGit({ log: Result.succeed(subject), 'ls-tree': IN_HEAD }).git, '58')(PATH))
+      Effect.runPromise(
+        makeWhoWrote(
+          (args) => Effect.succeed(args[0] === 'log' ? Result.succeed(`${sha}\0${subject}\n`) : blob),
+          '58',
+        )(PATH),
+      )
     expect(await ask(acceptanceRoundSubject('58', 1))).toEqual({ _tag: 'ours' })
     expect(await ask('fix: the cases, by hand')).toEqual({ _tag: 'a-person' })
   })
