@@ -201,7 +201,7 @@ describe('lingtai ticket', () => {
     expect(code).toBe(0)
     // The heading and the header row, then the rows.
     expect(lines[0]).toBe('p')
-    expect(lines[1]).toMatch(/^ID\s+KIND\s+TITLE$/)
+    expect(lines[1]).toMatch(/^ {2}ID\s+KIND\s+TITLE$/)
     const rows = lines.slice(2)
     expect(rows).toHaveLength(2)
     expect(rows[0]).toContain('#1')
@@ -232,7 +232,7 @@ describe('lingtai ticket', () => {
     const code = await ticketList({ project: 'p', all: true }, log, reading)
     expect(code).toBe(0)
     const rows = lines.slice(2)
-    expect(rows.map((l) => l.split(/\s+/)[0])).toEqual(['#1', '#2', '#3'])
+    expect(rows.map((l) => l.trim().split(/\s+/)[0])).toEqual(['#1', '#2', '#3'])
     expect(rows[1]).toContain('closed')
   })
 
@@ -909,6 +909,7 @@ describe('lingtai ticket new --title (#1060)', () => {
     const { log, lines } = sink()
     expect(await ticketNew({ project: 'p', ...flags }, log, noEditor(wrapped))).toBe(1)
     expect(lines.join('\n')).toContain(said)
+    expect(lines[0]).toContain('✗ ')
     expect(state.creates).toBe(0)
   })
 })
