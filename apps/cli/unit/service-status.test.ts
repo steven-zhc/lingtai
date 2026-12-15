@@ -196,7 +196,10 @@ describe('the lines, plain', () => {
 
 describe('colour changes nothing but escapes', () => {
   const savedForce = process.env['FORCE_COLOR']
+  const savedTerm = process.env['TERM']
   afterEach(() => {
+    if (savedTerm === undefined) delete process.env['TERM']
+    else process.env['TERM'] = savedTerm
     if (savedForce === undefined) delete process.env['FORCE_COLOR']
     else process.env['FORCE_COLOR'] = savedForce
   })
@@ -205,6 +208,8 @@ describe('colour changes nothing but escapes', () => {
     const plain = renderServiceStatus(withMissing, { justStarted: true })
     delete process.env['NO_COLOR']
     process.env['FORCE_COLOR'] = '1'
+    // `TERM=dumb` (a headless shell) beats FORCE_COLOR; the test must not inherit it.
+    process.env['TERM'] = 'xterm'
     const coloured = renderServiceStatus(withMissing, { justStarted: true })
     expect(coloured.join('\n')).toContain('\u001b')
     // eslint-disable-next-line no-control-regex
