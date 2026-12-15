@@ -279,10 +279,6 @@ shutdown`'s withdrawal — never runs; a library's own `SIGINT` listener
 
 ## Not built yet
 
-- A unit test holds every command to `output.ts`: a command module that writes
-  a line with its own leading spaces or its own escape code fails it. Until it
-  exists, `seed list` and `seed show` are known to build their lines by hand,
-  and the other commands have not been checked.
 - The opening heading is drawn by `heading()`, which every section heading
   shares, so it is not yet bold.
 - A plain `init` on a `gh` machine that already has projects still prints the
