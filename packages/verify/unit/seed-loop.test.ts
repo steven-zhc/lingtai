@@ -785,6 +785,19 @@ describe('a chain through the port', () => {
     expect(h.text()).toContain('ticket: took')
   })
 
+  // LocalLibrary, 2026-12-15: the book seed, run for "a copy on loan", stopped because it made no copy.
+  it('a parent in a chain is told to make only its own part, and the lowest seed is not', async () => {
+    const h = chainHarness(
+      [{ command: 'make --project "$project"' }, { done: true }, { command: 'make --title "$title"' }, { done: true }],
+      { project: { project: 'shop' }, ticket: { title: 't' } },
+    )
+    await Effect.runPromise(h.port('ticket', 's').pipe(Effect.result))
+    expect(h.asked[0]!.prompt).toContain('This seed is one link of a chain: make only what its own instructions make')
+    expect(h.asked[0]!.prompt).toContain('ticket runs after it and makes the rest of the state.')
+    expect(h.asked.at(-1)!.prompt).not.toContain('This seed is one link of a chain')
+    expect(SEED_SYSTEM).toMatch(/Never stop because the seed does not make the whole state of the sentence/)
+  })
+
   it('the shell prompt tells the model each param is an environment variable, written in double quotes', () => {
     expect(SEED_SYSTEM).toMatch(/environment variable of its own name/)
     expect(SEED_SYSTEM).toMatch(/write "\$name", in double quotes, never inside single quotes/)

@@ -36,7 +36,7 @@ The network reaches only the ports named below, over HTTP through a proxy. Your 
 The params are already chosen: use them, and do not choose others from the sentence.
 Every param is an environment variable of its own name in each command: write "$name", in double quotes, never inside single quotes and never retyping its value.
 A command that exits non-zero is not the end: read its output and try again. Never print or invent credentials.
-When the state cannot be made from these instructions with these params (something it rests on does not exist, say), answer done false, an empty command, and a note saying why: that ends the line, and the note is what the seed's author reads.`
+When this seed's own instructions cannot be carried out with these params (something they rest on does not exist, say), answer done false, an empty command, and a note saying why: that ends the line, and the note is what the seed's author reads. Never stop because the seed does not make the whole state of the sentence: when it is one link of a chain, the seeds after it make the rest.`
 
 export const SEED_SCHEMA: JsonSchema = {
   type: 'object',
@@ -108,6 +108,8 @@ export const seedPrompt = (
   sentence: string,
   vars: SeedLoopDeps['vars'] & { params?: Readonly<Record<string, string>> },
   turns: readonly Turn[],
+  /** The seeds this one is made for, when it is a parent in a chain: it makes its own part and nothing more. */
+  dependents: readonly string[] = [],
 ): string => {
   const params = Object.entries(vars.params ?? {}).map(([name, value]) => `- ${name}: ${value}`)
   const ports = Object.entries(vars.ports).map(([name, port]) => `- ${name}: ${port}`)
@@ -121,6 +123,11 @@ export const seedPrompt = (
     `Ports (HTTP, through the proxy):\n${ports.length === 0 ? '(none)' : ports.join('\n')}`,
     `The seed's instructions:\n${expand(seed.body, vars).trim()}`,
     `The state this test needs (for context; the params above are already chosen from it): ${expand(sentence, vars)}`,
+    ...(dependents.length === 0
+      ? []
+      : [
+          `This seed is one link of a chain: make only what its own instructions make, with the params above, and say done. ${dependents.join(', ')} ${dependents.length === 1 ? 'runs' : 'run'} after it and ${dependents.length === 1 ? 'makes' : 'make'} the rest of the state.`,
+        ]),
   ]
   turns.forEach((t, i) => {
     const exit = t.timedOut
@@ -388,7 +395,13 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
 
             const t1 = now()
             const answered = yield* deps.model.ask({
-              prompt: seedPrompt(seed, sentence, vars, turns),
+              prompt: seedPrompt(
+                seed,
+                sentence,
+                vars,
+                turns,
+                seed === lowest ? [] : chain.slice(chain.indexOf(seed) + 1).map((s) => s.name),
+              ),
               schema: SEED_SCHEMA,
               model: deps.seedModel,
               signal: deps.signal,
