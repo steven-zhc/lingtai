@@ -359,8 +359,9 @@ An environment holds:
 **Two placeholders, `{run:dir}` and `{port:<name>}`**, are expanded in `env` values, `setup`, `start`, `ready`,
 `open`, `reset`, `clean`, a seed's `SEED.md` body and a `given:` sentence (`placeholders.ts:58-62`,
 `verify-block.ts:123-140`). `{run:dir}` is a directory made for the run and removed after it, unless `--keep`;
-`{port:<name>}` is the port that name got. A seed's `taken-if:` and body may also name `{param:<name>}`, a param that seed
-declares and the chain's params call chose (`placeholders.ts:58`). **Any other `{…}` is shell text and is left alone.** The retired
+`{port:<name>}` is the port that name got. A seed's params are not placeholders: each is an environment variable of its
+own name in every command the seed runs, so a command reads it as `"$name"` (`packages/verify/src/seed-lint.ts`). **Any
+other `{…}` is shell text and is left alone.** The retired
 spellings are refused at resolve, each naming its replacement (`placeholders.ts:40-55`):
 
 - the placeholder the run directory used to be written as, a word `tmp` in braces: *write `{run:dir}`*;
@@ -461,9 +462,11 @@ no `SEED.md` is a helper folder and is skipped; a seed whose `SEED.md` is refuse
 - **The body** tells the model that runs the seed how to make the state. Lingtai knows no kind of data: SQL, a
   copied directory, the application's own API or CLI are all commands the body names. Its **last line** says how
   Lingtai checks the seed took (`seeds.ts:90-101`):
-  - `taken-if: <command>`, run in the seed's shell: exit 0 is taken. It and the body may name a param as
-    `{param:<name>}` (`packages/verify/src/placeholders.ts:6`), so the check answers for that data and not for the
-    last command run;
+  - `taken-if: <command>`, run in the seed's shell: exit 0 is taken. It and the body read a param as `"$name"`, an
+    environment variable Lingtai sets before each command (`packages/verify/src/seed-lint.ts`), so the check answers
+    for that data and not for the last command run. A param name is lower-case letters, digits and `_`; a command
+    that puts `$name` inside single quotes, or writes `{param:name}`, is refused with what to write instead. Only the
+    fenced code blocks and the `taken-if:` line are read for that, never the prose;
   - `taken-when: <what a page shows>`, checked in the browser once the cookies are loaded, the model answering YES
     or NO (`packages/verify/src/run.ts:349-383`);
   - neither: taken when the model says done and its last command exited 0.

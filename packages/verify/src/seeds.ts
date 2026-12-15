@@ -9,7 +9,7 @@
 import { Context, Data, Effect } from 'effect'
 import { parse } from 'yaml'
 
-import { paramRefusals } from './placeholders.ts'
+import { PARAM_NAME, paramNameRefusal, seedLint } from './seed-lint.ts'
 import { SEED_NAME } from './seed-name.ts'
 
 export { SEED_NAME }
@@ -17,7 +17,7 @@ export { SEED_NAME }
 export type Seed = {
   name: string
   description: string
-  /** A param's name to the free text that says what it is; for the agent to read, never validated. */
+  /** A param's name (an environment variable, `PARAM_NAME`) to the free text that says what it is; the text is for the agent to read, never validated. */
   params: Record<string, string>
   /** The seeds whose data must exist first, by name, without duplicates, in the order written (ADR 0132 §12). */
   needs: readonly string[]
@@ -83,6 +83,7 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
       return refuse('params is not a map from a param name to what it is')
     }
     for (const [key, value] of Object.entries(declared)) {
+      if (!PARAM_NAME.test(key)) return refuse(paramNameRefusal(key))
       if (typeof value === 'object' && value !== null) {
         return refuse(`params.${key} is a ${Array.isArray(value) ? 'list' : 'map'}: write it as one line of text`)
       }
@@ -98,8 +99,6 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
     for (const n of wanted as string[]) if (!needs.includes(n)) needs.push(n)
   }
   const body = fenced[2] ?? ''
-  const undeclared = paramRefusals(body, Object.keys(params))
-  if (undeclared.length > 0) return refuse(undeclared[0]!)
   const last = body
     .split(/\r?\n/)
     .findLast((l) => l.trim() !== '')
@@ -112,6 +111,8 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
     }
     taken = m[1] === 'if' ? { kind: 'if', command: m[2]! } : { kind: 'when', description: m[2]! }
   }
+  const lint = seedLint(body, taken?.kind === 'if' ? taken.command : null, Object.keys(params))
+  if (lint.length > 0) return refuse(lint.join('; '))
   return { name, description, params, needs, body, dir, taken }
 }
 

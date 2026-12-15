@@ -202,7 +202,7 @@ export const draftPrompt = (name: string, survey: string, last: { step: string; 
 
 export const seedPrompt = (name: string, skill: string, draft: VerifyEnvironment, seedsDir: string): string =>
   [
-    `Write the smallest example seed that works with this environment, named ${name}, for the repository you may read. The skill below says how a seed is written.`,
+    `Write the smallest example seed that works with the environment ${name}, for the repository you may read. Name it after the kind of data it makes, as the skill below says — never after the environment. The skill says how a seed is written.`,
     skill,
     `The environment, as drafted:\n${stringify({ [name]: draft })}`,
     [

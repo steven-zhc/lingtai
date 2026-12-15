@@ -16,7 +16,7 @@ import { isSea } from 'node:sea'
 import { seedShellSettings } from '@lingtai/sandbox'
 import { readHost } from '@lingtai/sandbox/host'
 import { seedShellArgv, seedShellEnv } from '@lingtai/sandbox/seed-shell'
-import { type SeedShell, SeedFailed, SeedFilesError } from '@lingtai/verify'
+import { type SeedShell, SeedFailed, SeedFilesError, paramExports } from '@lingtai/verify'
 import { type GroupHooks, runGrouped } from '@lingtai/verify/environment'
 import { Effect } from 'effect'
 
@@ -70,7 +70,8 @@ export const makeSeedShell = (ctx: SeedShellContext): Effect.Effect<SeedShell, S
     return (command, options) =>
       runGrouped(
         'seed',
-        seedShellArgv({ self: selfArgv(), settingsPath, command }),
+        // The params are set by Lingtai, as one exported line before the command: the command is never rewritten.
+        seedShellArgv({ self: selfArgv(), settingsPath, command: `${paramExports(options.params ?? {})}${command}` }),
         { cwd: options.cwd, env },
         options.timeoutMs,
         ctx.hooks,

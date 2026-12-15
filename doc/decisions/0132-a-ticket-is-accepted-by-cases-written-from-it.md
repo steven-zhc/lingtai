@@ -287,10 +287,16 @@ supplies it as **seeds** (§12).
       {project: demo, number: 201}`); the chain and its params are printed. Then
       from the top: each seed's `taken-if` runs with its params — taken, the seed
       is skipped; not, it runs, and its model is given those params rather than
-      reading them from the sentence again. `taken-if:` and the body may name a
-      param as `{param:<name>}`, expanded as `{run:dir}` is
-      (`taken-if: node taken.ts --project {param:project}`), so a check answers
-      for that data and not for the last command run. A seed that declares
+      reading them from the sentence again. Each param is an environment variable
+      of its own name in every command the seed runs, and Lingtai never
+      rewrites a command: `taken-if:` and the body read it as `"$name"`
+      (`taken-if: node taken.ts --project "$project"`), so a check answers for
+      that data and not for the last command run. A param name is lower-case
+      letters, digits and `_`. The fenced code blocks and the `taken-if:` line
+      — what runs, never the prose — are refused when they write
+      `{param:name}` or put `$name` inside single quotes, each with what to
+      write instead; `seed write` gives that refusal to its agent as the next
+      round's note. A seed that declares
       params and whose `taken-if:` names none of them cannot say which data it
       checked, so it is never skipped on it: it runs, and its `taken-if:`
       checks only after. A seed that declares no params makes one thing, and

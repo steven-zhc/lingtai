@@ -277,7 +277,7 @@ describe('seeds is chapter 10, how a given: line gets its data', () => {
     // read as the tool, not as the application under test.
     for (const file of ['seeds.md', 'zh/seeds.md']) {
       const body = await readFile(path.join(docRoot, file), 'utf8')
-      expect(body).toMatch(/```markdown\n---\nname: store\n[\s\S]*?taken-if: .*\{param:store\}\n```/)
+      expect(body).toMatch(/```markdown\n---\nname: store\n[\s\S]*?taken-if: .*"\$store"\n```/)
       expect(body).toContain('chain: store → book → order')
     }
   })

@@ -678,6 +678,13 @@ export function seedNew(
             return 0
           }
           if (tried.success.code !== 1) {
+            // A seed the reader refused is the agent's to fix, as a red one is: the refusal says what to write instead.
+            const refusal = tried.success.lines.find((l) => l.includes(`the seed ${name} is refused: `))
+            if (refusal !== undefined) {
+              notes.push(`Lingtai could not read the seed, so it was not tried — ${refusal.trim()}`)
+              if (outcome.failure !== null) return 1
+              continue
+            }
             world.err('the seed could not be tried — it is not known whether it takes')
             return 2
           }

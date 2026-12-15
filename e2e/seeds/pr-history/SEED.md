@@ -18,4 +18,4 @@ again with the flag it names. Each PR lands one ticket of its own, opened in the
 any the ticket seed made. It exits 2 naming `project` when the project is not registered: the project is
 never made here.
 
-taken-if: node taken.ts --project {param:project} --merged {param:merged} --closed {param:closed}
+taken-if: node taken.ts --project "$project" --merged "$merged" --closed "$closed"

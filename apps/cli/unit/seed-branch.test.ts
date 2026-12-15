@@ -158,7 +158,11 @@ describe('the write-seed skill', () => {
     expect(SKILL).toContain('needs:')
     expect(SKILL).toContain('exits 2')
     // the pre-check
-    expect(SKILL).toContain('{param:')
+    expect(SKILL).toContain('taken-if: node taken.ts --order "$order"')
+    // params are environment variables, and a seed never rests on data that happens to be there
+    expect(SKILL).toContain('Params are environment variables')
+    expect(SKILL).toContain('Never inside single quotes')
+    expect(SKILL).toContain('Never rest on data that happens to be there')
     // 6 cookies
     expect(SKILL).toContain('{run:dir}/cookies.txt')
     expect(SKILL).toContain('-c')

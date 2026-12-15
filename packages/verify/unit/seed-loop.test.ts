@@ -5,7 +5,6 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { shellQuote } from '../src/placeholders.ts'
 import { type ModelAnswer } from '../src/ports.ts'
 import {
   SEED_MAX_TURNS,
@@ -133,7 +132,7 @@ describe('a given: line through the loop', () => {
     const p = h.asked[0]!.prompt
     expect(p).toContain('Write /run/dir/state.json, then POST to http://127.0.0.1:47811/seed.')
     expect(p).toContain('a PR at /run/dir/x on 47811')
-    expect(p).toContain('Params chosen:\n- count: 1')
+    expect(p).toContain('Params chosen, each the environment variable of its name in every command:\n- count: 1')
     expect(h.asked[0]!.model).toBe('claude-sonnet-5-5')
   })
 
@@ -488,7 +487,8 @@ describe('taken-if:, cookies and which failures are red (#1699)', () => {
       _tag: 'Success',
       success: {
         cookies: [{ name: 'sid', value: 'abc', expires: -1 }],
-        takenWhen: { description: 'port 47811 shows Ann', maxUsd: 0.5 },
+        // A taken-when is prose, so its params are said beside it rather than written into it.
+        takenWhen: { description: 'port 47811 shows Ann (params: count="1")', maxUsd: 0.5 },
       },
     })
   })
@@ -523,18 +523,18 @@ const chainSeeds = (): SeedEntry[] => [
     description: 'a project',
     params: { project: 'the project name' },
     needs: [],
-    body: 'make --project {param:project}',
+    body: 'make --project "$project"',
     dir: '/repo/e2e/seeds/project',
-    taken: { kind: 'if', command: 'taken --project {param:project}' },
+    taken: { kind: 'if', command: 'taken --project "$project"' },
   },
   {
     name: 'ticket',
     description: 'a ticket',
     params: { title: 'the title' },
     needs: ['project'],
-    body: 'make --title {param:title}',
+    body: 'make --title "$title"',
     dir: '/repo/e2e/seeds/ticket',
-    taken: { kind: 'if', command: 'taken --title {param:title}' },
+    taken: { kind: 'if', command: 'taken --title "$title"' },
   },
   {
     name: 'attempt',
@@ -553,12 +553,24 @@ const chainParams = (project: string, title = 't') => ({ project: { project }, t
  * A shell that remembers what `make …` made: `taken …` exits 0 for what was made and 1 for what was not.
  * Every command it is sent is in `sent`, with the directory it ran in.
  */
+/** A value as one single-quoted shell word, as `export` writes it. */
+const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
+
+/** What a shell runs once the params are its environment: `"$x"` and `$x` read as the value's own word. */
+const asShell = (command: string, params: Readonly<Record<string, string>> = {}): string =>
+  command.replace(/"\$([a-z_][a-z0-9_]*)"|\$([a-z_][a-z0-9_]*)/g, (whole, quoted?: string, bare?: string) => {
+    const name = (quoted ?? bare)!
+    return Object.hasOwn(params, name) ? shellQuote(params[name]!) : whole
+  })
+
 const chainHarness = (replies: Reply[], paramsAnswer: unknown, made: Set<string> = new Set()) => {
   const h = harness(replies, [], {}, Effect.succeed({ seeds: chainSeeds(), refused: [] }), paramsAnswer)
-  const sent: { command: string; cwd: string }[] = []
-  h.deps.shell = (command, o) =>
+  // `command` is what the shell ran with the params set; `raw` is the text Lingtai handed it, never rewritten.
+  const sent: { command: string; raw: string; cwd: string; params: Readonly<Record<string, string>> }[] = []
+  h.deps.shell = (raw, o) =>
     Effect.sync(() => {
-      sent.push({ command, cwd: o.cwd })
+      const command = asShell(raw, o.params)
+      sent.push({ command, raw, cwd: o.cwd, params: o.params ?? {} })
       if (command.startsWith('taken ')) {
         return { exitCode: made.has(command.slice('taken '.length)) ? 0 : 1, timedOut: false }
       }
@@ -618,9 +630,11 @@ describe('a chain through the port', () => {
       { kind: 'took', seed: 'ticket' },
       // The attempt ends in taken-when, which the runner checks after the port returns: not said to have taken here.
     ])
-    // Each seed's prompt carries the params chosen for it, and the seed's body with them in.
-    expect(h.asked[0]!.prompt).toContain('Params chosen:\n- project: shop')
-    expect(h.asked[0]!.prompt).toContain('make --project shop')
+    // Each seed's prompt carries the params chosen for it, and the seed's body as written: the params are not put in.
+    expect(h.asked[0]!.prompt).toContain(
+      'Params chosen, each the environment variable of its name in every command:\n- project: shop',
+    )
+    expect(h.asked[0]!.prompt).toContain('make --project "$project"')
     expect(h.asked[2]!.prompt).toContain('- title: first')
   })
 
@@ -680,14 +694,16 @@ describe('a chain through the port', () => {
     expect(await run(chainParams('other', 'c'))).toEqual(["make --project 'other'"])
   })
 
-  it('a param is one shell word in a command: a value with a space or a quote cannot change what runs', async () => {
+  // LocalLibrary, 2026-12-15: a {param:x} written into the text was quoted by Lingtai, and every author quoted it again.
+  it('a param reaches the command as an environment variable: the text runs as written, whatever the value holds', async () => {
     const value = "my shop'; echo x"
     const h = chainHarness([{ done: true }], { project: { project: value } }, new Set())
     await Effect.runPromise(h.port('project', 's').pipe(Effect.result))
-    // The pre-check, then the post-check after done: the same quoted command both times.
-    expect(h.sent.map((c) => c.command)).toEqual(Array(2).fill(`taken --project ${shellQuote(value)}`))
-    expect(h.asked[0]!.prompt).toContain(`make --project ${value}`)
-    expect(shellQuote(value)).toBe("'my shop'\\''; echo x'")
+    // The pre-check, then the post-check after done: the command as the seed wrote it, the value in its environment.
+    expect(h.sent.map((c) => c.raw)).toEqual(Array(2).fill('taken --project "$project"'))
+    expect(h.sent.map((c) => c.params)).toEqual(Array(2).fill({ project: value }))
+    expect(h.asked[0]!.prompt).toContain('make --project "$project"')
+    expect(h.asked[0]!.prompt).toContain(`- project: ${value}`)
   })
 
   it('a params answer outside the schema is the line not taken, and no seed runs', async () => {
@@ -756,28 +772,29 @@ describe('a chain through the port', () => {
   })
 
   // 1A.3, 2026-12-15: the model retyped a 770-character evidence into its command as 920, and taken-if read 770.
-  it('a param the model writes as {param:x} in its command is put in by Lingtai, quoted, and the next turn sees what ran', async () => {
+  it('a param the model writes as "$x" in its command is the value Lingtai set, never retyped, and the log shows the command as written', async () => {
     const long = 'abcdefghij'.repeat(60) + "it's"
     const h = chainHarness(
-      [
-        { command: 'make --project {param:project}' },
-        { done: true },
-        { command: 'make --title {param:title}' },
-        { done: true },
-      ],
+      [{ command: 'make --project "$project"' }, { done: true }, { command: 'make --title "$title"' }, { done: true }],
       { project: { project: 'shop' }, ticket: { title: long } },
     )
     await Effect.runPromise(h.port('ticket', 's').pipe(Effect.result))
-    const quoted = shellQuote(long)
-    expect(h.sent.map((c) => c.command)).toContain(`make --title ${quoted}`)
-    expect(h.made.has(`--title ${quoted}`)).toBe(true)
-    expect(h.text()).toContain(`$ make --title ${quoted}`)
+    expect(h.sent.map((c) => c.command)).toContain(`make --title ${shellQuote(long)}`)
+    expect(h.made.has(`--title ${shellQuote(long)}`)).toBe(true)
+    expect(h.text()).toContain('$ make --title "$title"')
     expect(h.text()).toContain('ticket: took')
   })
 
-  it('the shell prompt tells the model to write a param as {param:<name>} rather than retype it', () => {
-    expect(SEED_SYSTEM).toMatch(/\{param:<name>\}, bare and outside any quotes/)
-    expect(SEED_SYSTEM).toMatch(/never retype a value yourself/)
+  it('the shell prompt tells the model each param is an environment variable, written in double quotes', () => {
+    expect(SEED_SYSTEM).toMatch(/environment variable of its own name/)
+    expect(SEED_SYSTEM).toMatch(/write "\$name", in double quotes, never inside single quotes/)
+  })
+
+  // LocalLibrary, 2026-12-15: the book the params named was not there, and the model answered an empty command.
+  it('an empty command with a note is the model saying it cannot make the state, and the note is the reason given', async () => {
+    const h = chainHarness([{ command: '', note: 'no book titled The Great Gatsby' }], { project: { project: 'shop' } })
+    const r = await Effect.runPromise(h.port('project', 's').pipe(Effect.result))
+    expect(failureOf(r)).toContain('the model could not make the state: no book titled The Great Gatsby')
   })
 
   it("the params prompt keeps the chain's shared values the same as the parent's", async () => {
@@ -794,7 +811,7 @@ describe('a chain through the port', () => {
     seeds[2] = {
       ...seeds[2]!,
       params: { until: 'the step it reached', red: 'the step that went red instead of until' },
-      taken: { kind: 'if', command: 'taken --until {param:until} --red {param:red}' },
+      taken: { kind: 'if', command: 'taken --until "$until" --red "$red"' },
     }
     const h = chainHarness(
       [
@@ -836,7 +853,7 @@ describe('a chain through the port', () => {
     h.deps.seeds = Effect.succeed({ seeds, refused: [] })
     h.deps.shell = (command, o) =>
       Effect.sync(() => {
-        h.sent.push({ command, cwd: o.cwd })
+        h.sent.push({ command, raw: command, cwd: o.cwd, params: o.params ?? {} })
         // The blind check holds for whatever the first line made.
         return { exitCode: 0, timedOut: false }
       })
@@ -859,7 +876,7 @@ describe('a chain through the port', () => {
     let base = false
     h.deps.shell = (command, o) =>
       Effect.sync(() => {
-        h.sent.push({ command, cwd: o.cwd })
+        h.sent.push({ command, raw: command, cwd: o.cwd, params: o.params ?? {} })
         if (command === 'check-base') return { exitCode: base ? 0 : 1, timedOut: false }
         if (command === 'make base') {
           if (base) return { exitCode: 1, timedOut: false }
