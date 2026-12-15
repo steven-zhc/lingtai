@@ -10,9 +10,14 @@
  * `console.error`), except on `Effect`, `Console` and `Logger`. `.write` is not a sink: the one module that
  * draws through it with its own styling is `prompt.ts`, the clack frame.
  *
- * What is read: string and template literals in a sink's argument at the start of a line, and the
- * literals of an array a sink prints (in the same file). A render function returning `string[]` to
- * another file is not followed; that function's own ticket holds it.
+ * The scan follows what *reaches* a sink and nothing else. From each sink argument it follows, within the
+ * one file: literals; template parts and their `${}` expressions; `?:`, `||`, `??`, `&&` and `+`; a binding
+ * (resolved by the compiler's symbol, so two `lines` in two functions are two bindings) to its initializer
+ * and its `push`/`unshift` arguments; a `for…of` variable and a `.forEach((x) => …)` parameter to the array
+ * they walk; `.map` to what its callback returns; `.join`, `.filter`, `.slice`, `.concat`, `.sort`, `.reverse`
+ * to their receiver; array literals and their spreads. Anything else (`.length`, `.trimStart()`, a call into
+ * another file, a regex) is not followed, so a literal that is never printed is never flagged. A render
+ * function returning `string[]` to another file is not followed either: that function's own ticket holds it.
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -30,12 +35,14 @@ interface Hit {
 
 const SINK_NAMES = new Set(['log', 'err', 'error'])
 const NOT_A_SINK_RECEIVER = new Set(['Effect', 'Console', 'Logger'])
+/** Methods whose result is the receiver's lines, so what the receiver holds is what is printed. */
+const PASS_THROUGH = new Set(['join', 'filter', 'slice', 'concat', 'sort', 'reverse', 'toSorted', 'toReversed'])
 
 const FIX: Record<Clause, string> = {
   indent:
     '0121 §1, "Indentation has two levels and no third … no command writes its own leading spaces": build it with section()/under()/thing()/keyValues() from apps/cli/src/output.ts',
   escape:
-    '0121 §2, "Symbols and colour come from packages/env/src/colour.ts": draw it with paint/symbol, or label() for a badge',
+    '0121 §2, "Symbols and colour come from packages/env/src/colour.ts": draw it with paint/symbol, or badge() from @lingtai/env/colour (labelled() in output.ts for the label column)',
 }
 
 /** What 0121 exempts: a run's own lines (§5), help prose (§4). Keyed on the literal's source text, never a line number. */
@@ -50,164 +57,199 @@ const calleeIsSink = (callee: ts.Expression): boolean => {
   return false
 }
 
-const isSinkCall = (node: ts.Node): node is ts.CallExpression =>
-  ts.isCallExpression(node) && calleeIsSink(node.expression)
-
 const hasEscape = (text: string): boolean => text.includes('\u001b') || text.includes('\u009b')
-
 const startsIndented = (text: string): boolean => text.startsWith(' ') || /\n /.test(text)
 
-/** Literal nodes a printed expression starts a line with, plus any escape code anywhere it can carry one. */
-function literalsOf(node: ts.Expression, sf: ts.SourceFile, atStart: boolean, out: Hit[]): void {
-  const hit = (n: ts.Node, clause: Clause): void =>
-    void out.push({
-      line: sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1,
-      literal: n.getText(sf),
-      clause,
-    })
-  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)) {
-    return literalsOf(node.expression, sf, atStart, out)
-  }
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    if (hasEscape(node.text)) hit(node, 'escape')
-    else if (atStart ? startsIndented(node.text) : /\n /.test(node.text)) hit(node, 'indent')
-    return
-  }
-  if (ts.isTemplateExpression(node)) {
-    const texts = [node.head.text, ...node.templateSpans.map((s) => s.literal.text)]
-    if (
-      texts.some((t) => hasEscape(t)) ||
-      node.templateSpans.some((sp) => ts.isCallExpression(sp.expression) && isFromCharCode27(sp.expression))
-    ) {
-      hit(node, 'escape')
-    } else if ((atStart && startsIndented(node.head.text)) || texts.some((t) => /\n /.test(t))) hit(node, 'indent')
-    return
-  }
-  if (ts.isConditionalExpression(node)) {
-    literalsOf(node.whenTrue, sf, atStart, out)
-    literalsOf(node.whenFalse, sf, atStart, out)
-    return
-  }
-  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    literalsOf(node.left, sf, atStart, out)
-    literalsOf(node.right, sf, false, out)
-    return
-  }
-  if (ts.isCallExpression(node)) {
-    if (isFromCharCode27(node)) return hit(node, 'escape')
-    // `lines.join('\n')`: the receiver is what is printed; the call's own arguments are separators.
-    if (ts.isPropertyAccessExpression(node.expression)) literalsOf(node.expression.expression, sf, atStart, out)
-    return
-  }
-  if (ts.isArrayLiteralExpression(node)) {
-    for (const e of node.elements) if (!ts.isSpreadElement(e)) literalsOf(e, sf, true, out)
-  }
-}
-
-const isFromCharCode27 = (call: ts.CallExpression): boolean =>
+const isFromCharCodeEscape = (call: ts.CallExpression): boolean =>
   ts.isPropertyAccessExpression(call.expression) &&
   call.expression.name.text === 'fromCharCode' &&
-  call.expression.expression.getText() === 'String' &&
+  ts.isIdentifier(call.expression.expression) &&
+  call.expression.expression.text === 'String' &&
   call.arguments.some((a) => ts.isNumericLiteral(a) && (a.text === '27' || a.text === '155'))
 
-const identifiersIn = (node: ts.Node): Set<string> => {
-  const found = new Set<string>()
-  const visit = (n: ts.Node): void => {
-    if (ts.isRegularExpressionLiteral(n)) return
-    if (ts.isIdentifier(n)) found.add(n.text)
-    ts.forEachChild(n, visit)
-  }
-  visit(node)
-  return found
+const unwrap = (e: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)
+    ? unwrap(e.expression)
+    : e
+
+/** A one-file program with no libs, so the checker can resolve a local name to its declaration and nothing more. */
+function parse(text: string, fileName: string): { sf: ts.SourceFile; checker: ts.TypeChecker } {
+  const options: ts.CompilerOptions = { noLib: true, noResolve: true, target: ts.ScriptTarget.Latest }
+  const host = ts.createCompilerHost(options)
+  const sf0 = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true)
+  host.getSourceFile = (name) => (name === fileName ? sf0 : undefined)
+  host.fileExists = (name) => name === fileName
+  host.readFile = (name) => (name === fileName ? text : undefined)
+  const program = ts.createProgram([fileName], options, host)
+  return { sf: program.getSourceFile(fileName) ?? sf0, checker: program.getTypeChecker() }
 }
 
 /** Every hit in one file's text. */
 export function scan(text: string, fileName = 'x.ts'): Hit[] {
-  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true)
-  const hits: Hit[] = []
-
-  // Arrays bound in this file: name → the expressions put in it (initializer elements and `.push(…)` arguments).
-  const arrays = new Map<string, ts.Expression[]>()
-  const collect = (n: ts.Node): void => {
-    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) {
-      const init = ts.isAsExpression(n.initializer) ? n.initializer.expression : n.initializer
-      if (ts.isArrayLiteralExpression(init)) arrays.set(n.name.text, [...init.elements])
-    }
-    ts.forEachChild(n, collect)
+  const { sf, checker } = parse(text, fileName)
+  const hits = new Map<string, Hit>()
+  const record = (n: ts.Node, clause: Clause): void => {
+    const line = sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1
+    const key = `${n.getStart(sf)}:${clause}`
+    if (!hits.has(key)) hits.set(key, { line, literal: n.getText(sf), clause })
   }
-  collect(sf)
-  const pushes = (n: ts.Node): void => {
+
+  const declarationOf = (id: ts.Identifier): ts.Declaration | undefined =>
+    checker.getSymbolAtLocation(id)?.declarations?.[0]
+
+  // Lines added to an array after it was bound: `lines.push(a, b)`, keyed on the binding, not the name.
+  const pushed = new Map<ts.Declaration, ts.Expression[]>()
+  const collectPushes = (n: ts.Node): void => {
     if (
       ts.isCallExpression(n) &&
       ts.isPropertyAccessExpression(n.expression) &&
-      n.expression.name.text === 'push' &&
-      ts.isIdentifier(n.expression.expression) &&
-      arrays.has(n.expression.expression.text)
+      (n.expression.name.text === 'push' || n.expression.name.text === 'unshift') &&
+      ts.isIdentifier(n.expression.expression)
     ) {
-      arrays.get(n.expression.expression.text)?.push(...n.arguments)
+      const d = declarationOf(n.expression.expression)
+      if (d) pushed.set(d, [...(pushed.get(d) ?? []), ...n.arguments])
     }
-    ts.forEachChild(n, pushes)
+    ts.forEachChild(n, collectPushes)
   }
-  pushes(sf)
+  collectPushes(sf)
 
-  const printed = new Set<string>()
+  const seen = new Set<string>()
+  /** Follow `node` as something that is printed. `atStart`: what it holds begins a line. */
+  const flow = (node: ts.Expression, atStart: boolean): void => {
+    const e = unwrap(node)
+    const memo = `${e.getStart(sf)}:${e.end}:${atStart}`
+    if (seen.has(memo)) return
+    seen.add(memo)
+
+    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) {
+      if (hasEscape(e.text)) record(e, 'escape')
+      else if (atStart ? startsIndented(e.text) : /\n /.test(e.text)) record(e, 'indent')
+      return
+    }
+    if (ts.isTemplateExpression(e)) {
+      let start = atStart
+      const part = (t: string): void => {
+        if (hasEscape(t)) record(e, 'escape')
+        else if (start ? startsIndented(t) : /\n /.test(t)) record(e, 'indent')
+        if (t !== '') start = false
+      }
+      part(e.head.text)
+      for (const span of e.templateSpans) {
+        flow(span.expression, start)
+        start = false
+        part(span.literal.text)
+      }
+      return
+    }
+    if (ts.isConditionalExpression(e)) {
+      flow(e.whenTrue, atStart)
+      flow(e.whenFalse, atStart)
+      return
+    }
+    if (ts.isBinaryExpression(e)) {
+      const k = e.operatorToken.kind
+      if (k === ts.SyntaxKind.PlusToken) {
+        flow(e.left, atStart)
+        flow(e.right, false)
+      } else if (
+        k === ts.SyntaxKind.BarBarToken ||
+        k === ts.SyntaxKind.QuestionQuestionToken ||
+        k === ts.SyntaxKind.AmpersandAmpersandToken
+      ) {
+        flow(e.left, atStart)
+        flow(e.right, atStart)
+      }
+      return
+    }
+    if (ts.isArrayLiteralExpression(e)) {
+      for (const el of e.elements) flow(ts.isSpreadElement(el) ? el.expression : el, true)
+      return
+    }
+    if (ts.isCallExpression(e)) {
+      if (isFromCharCodeEscape(e)) return record(e, 'escape')
+      if (!ts.isPropertyAccessExpression(e.expression)) return
+      const method = e.expression.name.text
+      if (method === 'map' && e.arguments[0]) return returned(e.arguments[0])
+      if (PASS_THROUGH.has(method)) {
+        flow(e.expression.expression, true)
+        // the separator and the pieces of `concat` are lines too
+        if (method === 'join') {
+          const sep = e.arguments[0] && unwrap(e.arguments[0])
+          if (sep && (ts.isStringLiteral(sep) || ts.isNoSubstitutionTemplateLiteral(sep)) && /\n /.test(sep.text)) {
+            record(sep, 'indent')
+          }
+        }
+        if (method === 'concat') for (const a of e.arguments) flow(a, true)
+      }
+      return
+    }
+    if (ts.isIdentifier(e)) {
+      const d = declarationOf(e)
+      if (!d) return
+      for (const p of pushed.get(d) ?? []) flow(ts.isSpreadElement(p) ? p.expression : p, true)
+      if (ts.isVariableDeclaration(d)) {
+        const list = d.parent
+        if (
+          ts.isVariableDeclarationList(list) &&
+          ts.isForOfStatement(list.parent) &&
+          list.parent.initializer === list
+        ) {
+          return flow(list.parent.expression, true)
+        }
+        if (ts.isIdentifier(d.name) && d.initializer) flow(d.initializer, atStart)
+        return
+      }
+      // `arr.forEach((x) => …)`: x is one element of arr
+      if (ts.isParameter(d) && d.parent.parameters[0] === d) {
+        const fn = d.parent
+        const call = fn.parent
+        if (
+          (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) &&
+          ts.isCallExpression(call) &&
+          call.arguments[0] === fn &&
+          ts.isPropertyAccessExpression(call.expression) &&
+          call.expression.name.text === 'forEach'
+        ) {
+          flow(call.expression.expression, true)
+        }
+      }
+    }
+  }
+
+  /** What a `.map` callback returns is what the mapped lines become. */
+  const returned = (fn: ts.Expression): void => {
+    const f = unwrap(fn)
+    if (!ts.isArrowFunction(f) && !ts.isFunctionExpression(f)) return
+    if (!ts.isBlock(f.body)) return flow(f.body, true)
+    const visit = (n: ts.Node): void => {
+      if (ts.isFunctionLike(n) && n !== f) return
+      if (ts.isReturnStatement(n) && n.expression) flow(n.expression, true)
+      ts.forEachChild(n, visit)
+    }
+    visit(f.body)
+  }
+
   const visit = (n: ts.Node): void => {
+    // never read a regex: it is a pattern, not a line
     if (ts.isRegularExpressionLiteral(n)) return
     if (ts.isNewExpression(n) && n.expression.getText(sf) === 'RegExp') return
-    if (isSinkCall(n)) {
-      for (const a of n.arguments) {
-        literalsOf(a, sf, true, hits)
-        for (const id of identifiersIn(a)) if (arrays.has(id)) printed.add(id)
+    if (ts.isCallExpression(n)) {
+      if (calleeIsSink(n.expression)) for (const a of n.arguments) flow(a, true)
+      // `arr.forEach(log)`: every element of arr is printed
+      if (
+        ts.isPropertyAccessExpression(n.expression) &&
+        n.expression.name.text === 'forEach' &&
+        n.arguments[0] &&
+        calleeIsSink(unwrap(n.arguments[0]))
+      ) {
+        flow(n.expression.expression, true)
       }
-    }
-    if (ts.isForOfStatement(n) && ts.isIdentifier(n.expression) && arrays.has(n.expression.text)) {
-      const loopVar = ts.isVariableDeclarationList(n.initializer)
-        ? n.initializer.declarations[0]?.name.getText(sf)
-        : undefined
-      let prints = false
-      const find = (m: ts.Node): void => {
-        if (isSinkCall(m) && m.arguments.some((a) => loopVar !== undefined && identifiersIn(a).has(loopVar))) {
-          prints = true
-        }
-        ts.forEachChild(m, find)
-      }
-      find(n.statement)
-      if (prints) printed.add(n.expression.text)
-    }
-    if (
-      ts.isCallExpression(n) &&
-      ts.isPropertyAccessExpression(n.expression) &&
-      n.expression.name.text === 'forEach' &&
-      ts.isIdentifier(n.expression.expression) &&
-      arrays.has(n.expression.expression.text) &&
-      n.arguments[0] !== undefined &&
-      (calleeIsSink(n.arguments[0]) ||
-        ((ts.isArrowFunction(n.arguments[0]) || ts.isFunctionExpression(n.arguments[0])) &&
-          (() => {
-            let found = false
-            const f = (m: ts.Node): void => {
-              if (isSinkCall(m)) found = true
-              ts.forEachChild(m, f)
-            }
-            f(n.arguments[0])
-            return found
-          })()))
-    ) {
-      printed.add(n.expression.expression.text)
     }
     ts.forEachChild(n, visit)
   }
   visit(sf)
 
-  for (const name of printed) for (const e of arrays.get(name) ?? []) literalsOf(e, sf, true, hits)
-
-  const seen = new Set<string>()
-  return hits.filter((h) => {
-    const key = `${h.line}:${h.literal}:${h.clause}`
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
+  return [...hits.values()].sort((a, b) => a.line - b.line)
 }
 
 const srcDir = new URL('../src/', import.meta.url)
@@ -255,6 +297,21 @@ describe('the detector, on fixed source', () => {
     ["log('a\\n  b')", 'indent'],
     ["log('\\u001b[1mx')", 'escape'],
     ['log(`${String.fromCharCode(27)}[1m`)', 'escape'],
+    // the four reproduced by the review of the first attempt
+    [
+      "function a() { const lines = ['  forbidden']; lines.forEach(log) } function b() { const lines = ['fine']; use(lines) }",
+      'indent',
+    ],
+    ['log(`${enabled ? "\\x1b[31m" : ""}message`)', 'escape'],
+    ['log(`${ok ? "  success" : "  failure"}`)', 'indent'],
+    ["for (const line of ['  forbidden']) world.log(line)", 'indent'],
+    ["['  forbidden'].forEach(log)", 'indent'],
+    ["const lines = [...['  forbidden']]; lines.forEach(log)", 'indent'],
+    // flows through bindings, pushes, callbacks and joins
+    ["const lines = []; lines.push('  x'); log(lines.join('\\n'))", 'indent'],
+    ['lines.map((l) => `  ${l}`).forEach(log)', 'indent'],
+    ["const indent = '  '; log(`${indent}x`)", 'indent'],
+    ["['a'].forEach((l) => { log(l); }); const x = ['  b']; x.forEach((l) => world.err(l))", 'indent'],
   ] as const)('hits %s', (source, clause) => {
     expect(hits(source)).toContain(clause)
   })
@@ -269,6 +326,12 @@ describe('the detector, on fixed source', () => {
     "log('')",
     "log(lines.join('  '))",
     "const l = ['  b']; use(l)",
+    // a literal that is never printed
+    "function a() { const lines = ['  forbidden']; use(lines) } function b() { const lines = ['fine']; lines.forEach(log) }",
+    "const args = ['  input']; log(args.length)",
+    "const args = ['  input']; args.forEach(() => log('done'))",
+    "log('  x'.trimStart())",
+    "const l = ['  b']; for (const s of l) log('done')",
   ])('passes %s', (source) => {
     expect(hits(source)).toEqual([])
   })
