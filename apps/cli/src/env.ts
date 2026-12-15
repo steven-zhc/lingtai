@@ -28,7 +28,7 @@ import { type ProjectEnvListing, projectEnvNames, setProjectEnv, unsetProjectEnv
 import { Effect } from 'effect'
 
 import { lift } from './exit.ts'
-import { heading, keyValues, printJson, symbol, table } from './output.ts'
+import { keyValues, printJson, section, symbol, table } from './output.ts'
 
 const DEFERRED = 'project file — asks for a secret source (a "!" value), which is not built yet'
 
@@ -38,26 +38,29 @@ const DEFERRED = 'project file — asks for a secret source (a "!" value), which
  */
 export function renderEnvList(
   listing: ProjectEnvListing,
-  project?: string,
+  project: string,
   options: { columns?: number | undefined } = {},
 ): string[] {
   if (listing.names.length === 0) return [`no names — nothing in ${listing.file}`]
   const deferred = new Set(listing.deferred)
-  return [
-    ...(project === undefined ? [] : [heading(`env ${project}`)]),
-    ...keyValues([['file', listing.file]]),
-    `${listing.names.length} name(s), values never shown`,
+  // The table is drawn inside a section, which indents it two columns.
+  const columns = options.columns === undefined ? undefined : Math.max(0, options.columns - 2)
+  return section(`env ${project}`, [
+    ...keyValues([
+      ['file', listing.file],
+      ['names', `${listing.names.length}, values never shown`],
+    ]),
     '',
     ...table(
       ['NAME', 'LAYER'],
       listing.names.map((n) => [n.name, deferred.has(n.name) ? DEFERRED : n.layer]),
-      options,
+      { columns },
     ),
-  ]
+  ]).split('\n')
 }
 
-export function formatEnvList(listing: ProjectEnvListing): string {
-  return renderEnvList(listing).join('\n')
+export function formatEnvList(listing: ProjectEnvListing, project: string): string {
+  return renderEnvList(listing, project).join('\n')
 }
 
 /** `--json`: names and layers, and no field that could carry a value. */
