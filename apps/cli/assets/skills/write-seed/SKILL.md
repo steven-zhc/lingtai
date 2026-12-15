@@ -96,8 +96,9 @@ nothing else; the reader refuses anything more (`needs is not a list of seed nam
   seed that assumes the row is there fails the first time a param names one that is not.
 - When the parent's data is absent, the seed's command exits 2 and names the parent. Exit 2 is a convention for the
   person reading `seeds.log`: any non-zero exit already fails the seed.
-- If the parent seed does not exist, do not write it here: say which one is missing in your last message, and a person
-  adds it.
+- **If the parent seed does not exist yet, still declare it** (`needs: [book]`) and write only this seed. Lingtai then
+  stops and tells the person to write the parent first. Never write the parent here, and never leave `needs` empty to
+  get past it.
 
 ## 8. The pre-check
 

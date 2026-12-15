@@ -219,6 +219,16 @@ export interface BriefInput {
   notes: readonly string[]
 }
 
+/** The parent a refusal says has no seed yet, or null: `needs names "book", which is no seed under verify.seeds`. */
+export const missingParent = (reason: string | undefined): string | null =>
+  reason === undefined
+    ? null
+    : (/needs names "([^"]+)", which is no seed under verify\.seeds/.exec(reason)?.[1] ?? null)
+
+/** Why `seed write` stops when the seed needs a parent nobody has written: the person writes that one first. */
+export const parentFirst = (seed: string, parent: string): string =>
+  `${seed} needs ${parent}, which has no seed yet — write that one first (lingtai seed write "<a ${parent}>"), then this one again`
+
 /** The agent's brief: the skill, then the state wanted, then what Lingtai does around the agent's turn. */
 export const briefOf = (input: BriefInput): string =>
   [
@@ -452,10 +462,21 @@ export function seedNew(
       let took = false
       let ending = 'the bound is spent'
       let round = 0
+      let lastNotes: string | null = null
 
       const result = yield* Effect.gen(function* () {
         while (true) {
           round += 1
+          // What the agent is sent back with is said here too, one line each: 27 rounds once went by with nothing on
+          // screen but their numbers (LocalLibrary, 2026-12-15).
+          for (const note of notes) world.log(`  sent back: ${note.split('\n')[0]}`)
+          // A round that would be sent back with what the last one was is no progress, whatever the bound has left.
+          const said = notes.join('\n')
+          if (round > 2 && said !== '' && said === lastNotes) {
+            ending = 'the agent was sent back with the same note twice — the seed is not moving'
+            return 1
+          }
+          lastNotes = said
           const left = leftOf()
           if (isSpent(left)) {
             ending = 'the bound is spent'
@@ -531,6 +552,11 @@ export function seedNew(
             const read = yield* session.readSeeds(`${path}/${facts.seeds}`)
             const refusedOne = read.refused.find((r) => r.name === chosen)
             if (refusedOne !== undefined || !read.names.includes(chosen)) {
+              const parent = missingParent(refusedOne?.reason)
+              if (parent !== null) {
+                notes = [parentFirst(chosen, parent)]
+                return 1
+              }
               notes.push(`the seed ${chosen} is refused: ${refusedOne?.reason ?? 'it is not a seed'}`)
               if (outcome.failure !== null) return 1
               continue
@@ -681,6 +707,11 @@ export function seedNew(
             // A seed the reader refused is the agent's to fix, as a red one is: the refusal says what to write instead.
             const refusal = tried.success.lines.find((l) => l.includes(`the seed ${name} is refused: `))
             if (refusal !== undefined) {
+              const parent = missingParent(refusal)
+              if (parent !== null) {
+                ending = parentFirst(name, parent)
+                return 1
+              }
               notes.push(`Lingtai could not read the seed, so it was not tried — ${refusal.trim()}`)
               if (outcome.failure !== null) return 1
               continue
