@@ -2821,6 +2821,8 @@ describe('the cases agent reviews the cases in a round a red verify bought (#171
     expect(await resumed(false)).not.toContain('cases verifyRed=true')
   })
 
+  const CASES_COMMIT = 'ca5e5c0'
+
   /** The first visit of `implement` continuing a person's answer, asked in fix round 1 (#1812). */
   async function answered(cases: boolean, implementToo = false) {
     const calls: string[] = []
@@ -2829,7 +2831,9 @@ describe('the cases agent reviews the cases in a round a red verify bought (#171
       kind: 'agent',
       yields: 'commit',
       run: async (ctx) => (
-        calls.push(`fixer again=${ctx.again === null || ctx.again === undefined ? 'null' : 'set'}`),
+        calls.push(
+          `fixer again=${ctx.again === null || ctx.again === undefined ? 'null' : 'set'}${implementToo && cases ? ` from=${ctx.redo?.startedAt}` : ''}`,
+        ),
         { ...PASSED, head: COMMITTED }
       ),
     }
@@ -2841,7 +2845,7 @@ describe('the cases agent reviews the cases in a round a red verify bought (#171
         calls.push(
           `cases again=${ctx.again === null || ctx.again === undefined ? 'null' : 'set'} answered=${ctx.redo?.answered ?? '-'} cases=${ctx.redo?.answeredCases === true}`,
         ),
-        { ...PASSED }
+        { ...PASSED, ...(cases ? { head: CASES_COMMIT } : {}) }
       ),
     }
     const { bodies } = watching()
@@ -2861,6 +2865,8 @@ describe('the cases agent reviews the cases in a round a red verify bought (#171
         answered: {
           key: '7/wait-1',
           accountReruns: 0,
+          // Where the asking step began: the implementer's second visit must not be measured from it.
+          startedAt: 'a5c1d00',
           ...(cases ? { cases: true } : {}),
           ...(implementToo ? { implementToo: true } : {}),
         },
@@ -2884,7 +2890,11 @@ describe('the cases agent reviews the cases in a round a red verify bought (#171
   })
 
   it('a mixed answer runs the cases agent first and alone, then the implementer alone, never both at once', async () => {
-    expect(await answered(true, true)).toEqual(['cases again=null answered=7/wait-1 cases=true', 'fixer again=null'])
+    // The implementer is measured from the cases agent's commit, never from before it: that commit is not its work.
+    expect(await answered(true, true)).toEqual([
+      'cases again=null answered=7/wait-1 cases=true',
+      `fixer again=null from=${CASES_COMMIT}`,
+    ])
   })
 })
 

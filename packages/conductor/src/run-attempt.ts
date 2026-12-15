@@ -2617,6 +2617,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       const accountRerunsSpent = accountRerun?.accountReruns ?? options.from?.answered?.accountReruns ?? 0
       const implementersVisit = afterCases && at === 'implement' && options.from?.answered !== undefined
       afterCases = false
+      // **The implementer's visit begins where the cases agent left the tree** (#1812): measured from the asking step's
+      // start, the cases agent's commit would satisfy the implementer's receipt and be taken for its work.
+      const implementersStart = implementersVisit && options.headNow ? yield* options.headNow() : null
       const visitContext: ActionContext =
         rerun !== null
           ? { ...rerun.context, rerun: stepRedosSpent + landingRetriesSpent + accountRerunsSpent }
@@ -2626,7 +2629,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                 rerun: stepRedosSpent + landingRetriesSpent + options.from!.answered!.accountReruns,
                 redo: {
                   why: 'answered',
-                  startedAt: options.from!.answered!.startedAt ?? onSha,
+                  startedAt: implementersStart ?? onSha,
                   head: onSha,
                   answered: options.from!.answered!.key,
                   answeredAfterCases: true as const,
