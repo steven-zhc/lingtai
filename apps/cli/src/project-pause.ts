@@ -9,9 +9,12 @@
  */
 import { type ControlState, type Guard, lockFailure, resumeConductor, readControl } from '@lingtai/daemon'
 import { CONTROL_STREAM, type ProjectState, lockSentence } from '@lingtai/domain'
+import { paint } from '@lingtai/env/colour'
 import { ConcurrencyError, type EventStore, eventStore } from '@lingtai/event-store'
 import { loadProjects, pauseProject, resumeProject } from '@lingtai/project'
 import { Effect } from 'effect'
+
+import { symbol, table } from './output.ts'
 
 export interface ProjectPauseOptions {
   /** The suite passes a memory store and a collector; nothing else should set them. */
@@ -19,7 +22,19 @@ export interface ProjectPauseOptions {
   log?: (line: string) => void
   /** The registered projects. Defaults to `loadProjects`. */
   projects?: () => Promise<readonly ProjectState[]>
+  /** The terminal's width; unset reads stdout, and a redirect has none (0121 §4). */
+  columns?: number | undefined
 }
+
+/** One project a pause or resume acted on, as the table draws it. */
+export interface PauseRow {
+  project: string
+  state: 'paused' | 'resumed'
+  by?: string | undefined
+  since?: Date | undefined
+}
+
+const widthOf = (options: ProjectPauseOptions): number | undefined => options.columns ?? process.stdout.columns
 
 const asError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))
 
@@ -50,6 +65,43 @@ function select(
 
 export const IN_FLIGHT_FINISHES = 'an attempt already in flight finishes; nothing new starts'
 
+/** The table of what a pause did, and the closing line unless `closing` is false (a failure part-way). */
+export function pauseLines(
+  rows: readonly PauseRow[],
+  options: { columns?: number | undefined; closing?: boolean } = {},
+): string[] {
+  const withWho = rows.some((r) => r.since !== undefined)
+  const header = withWho ? ['PROJECT', 'STATE', 'BY', 'SINCE'] : ['PROJECT', 'STATE']
+  const body = rows.map((r) => [
+    r.project,
+    paint.held('paused'),
+    ...(withWho ? [r.by ?? '', r.since === undefined ? '' : paint.muted(r.since.toISOString())] : []),
+  ])
+  return [
+    ...table(header, body, { columns: options.columns }),
+    ...(options.closing === false ? [] : [`${symbol.pass()} paused — ${IN_FLIGHT_FINISHES}`]),
+  ]
+}
+
+/** The table of what a resume did, the setup's pause it lifted, and the closing line. */
+export function resumeLines(
+  rows: readonly PauseRow[],
+  lifted: string | null,
+  options: { columns?: number | undefined; closing?: boolean } = {},
+): string[] {
+  return [
+    ...(rows.length === 0
+      ? []
+      : table(
+          ['PROJECT', 'STATE'],
+          rows.map((r) => [r.project, 'resumed']),
+          { columns: options.columns },
+        )),
+    ...(lifted === null ? [] : [`lifted the setup's pause — ${lifted}`]),
+    ...(options.closing === false ? [] : [`${symbol.pass()} resumed`]),
+  ]
+}
+
 export const pauseProjects = (name: string | undefined, by: string, options: ProjectPauseOptions = {}) =>
   Effect.gen(function* () {
     const log = options.log ?? console.log
@@ -62,17 +114,26 @@ export const pauseProjects = (name: string | undefined, by: string, options: Pro
       log('no registered projects — nothing to pause')
       return 0 as Outcome
     }
-    for (const p of chosen) {
-      const project = p.project!
-      const answer = yield* pauseProject(project, by, options.store ?? eventStore).pipe(
-        Effect.mapError((e) => new Error(`could not pause ${project} — ${e.message}`)),
-      )
-      if (answer.kind === 'appended') log(`${project}: paused`)
-      else if (answer.kind === 'already') {
-        log(`${project}: already paused by ${answer.by} since ${answer.since.toISOString()}`)
+    const rows: PauseRow[] = []
+    const columns = widthOf(options)
+    yield* Effect.gen(function* () {
+      for (const p of chosen) {
+        const project = p.project!
+        const answer = yield* pauseProject(project, by, options.store ?? eventStore).pipe(
+          Effect.mapError((e) => new Error(`could not pause ${project} — ${e.message}`)),
+        )
+        if (answer.kind === 'appended') rows.push({ project, state: 'paused', by })
+        else if (answer.kind === 'already') rows.push({ project, state: 'paused', by: answer.by, since: answer.since })
       }
-    }
-    log(IN_FLIGHT_FINISHES)
+    }).pipe(
+      // What landed before the failure stays on screen: the pauses are in the log.
+      Effect.onError(() =>
+        Effect.sync(() => {
+          if (rows.length > 0) for (const line of pauseLines(rows, { columns, closing: false })) log(line)
+        }),
+      ),
+    )
+    for (const line of pauseLines(rows, { columns })) log(line)
     return 0 as Outcome
   })
 
@@ -84,52 +145,60 @@ export const resumeProjects = (name: string | undefined, by: string, options: Pr
     )
     const chosen = select(registered, name, log)
     if (chosen === null) return 2 as Outcome
-    let did = 0
+    const rows: PauseRow[] = []
+    let lifted: string | null = null
+    let notPaused = false
+    const columns = widthOf(options)
 
-    for (const p of chosen) {
-      const project = p.project!
-      // Bare resume says nothing of a project that was not paused; a named one says so.
-      if (name === undefined && p.paused === null) continue
-      const answer = yield* resumeProject(project, by, options.store ?? eventStore).pipe(
-        Effect.mapError((e) => new Error(`could not resume ${project} — ${e.message}`)),
-      )
-      if (answer.kind === 'appended') {
-        did += 1
-        log(`${project}: resumed`)
-      } else log(`${project}: not paused`)
-    }
-
-    if (name === undefined) {
-      // Read and append at the head the read was taken at: a pause that lands in
-      // between (the setup's, say) fails the append and is read again, so what
-      // is printed is what this resume lifted and not what it saw a moment before.
-      const store = options.store ?? eventStore
-      const lift = (attempt: number): Effect.Effect<ControlState | null, unknown> =>
-        Effect.gen(function* () {
-          const head = yield* Effect.tryPromise({ try: () => store.head(CONTROL_STREAM), catch: asError })
-          const control = yield* Effect.tryPromise({ try: () => readControl(options.store), catch: asError })
-          if (!control.paused) return null
-          return yield* Effect.tryPromise({
-            try: () => resumeConductor(by, options.store, head),
-            catch: (e) => e,
-          }).pipe(
-            Effect.as(control),
-            Effect.catchIf(
-              (e) => e instanceof ConcurrencyError && attempt < 4,
-              () => lift(attempt + 1),
-            ),
-          )
-        })
-      const lifted = yield* lift(0).pipe(
-        Effect.mapError((e) => new Error(`could not lift the conductor-wide pause — ${asError(e).message}`)),
-      )
-      if (lifted !== null) {
-        const control = lifted
-        did += 1
-        log(`lifted the setup's pause — ${control.reason ?? 'no reason given'}`)
+    yield* Effect.gen(function* () {
+      for (const p of chosen) {
+        const project = p.project!
+        // Bare resume says nothing of a project that was not paused; a named one says so.
+        if (name === undefined && p.paused === null) continue
+        const answer = yield* resumeProject(project, by, options.store ?? eventStore).pipe(
+          Effect.mapError((e) => new Error(`could not resume ${project} — ${e.message}`)),
+        )
+        if (answer.kind === 'appended') rows.push({ project, state: 'resumed' })
+        else notPaused = true
       }
-      if (did === 0) log('nothing to resume')
-    }
+
+      if (name === undefined) {
+        // Read and append at the head the read was taken at: a pause that lands in
+        // between (the setup's, say) fails the append and is read again, so what
+        // is printed is what this resume lifted and not what it saw a moment before.
+        const store = options.store ?? eventStore
+        const lift = (attempt: number): Effect.Effect<ControlState | null, unknown> =>
+          Effect.gen(function* () {
+            const head = yield* Effect.tryPromise({ try: () => store.head(CONTROL_STREAM), catch: asError })
+            const control = yield* Effect.tryPromise({ try: () => readControl(options.store), catch: asError })
+            if (!control.paused) return null
+            return yield* Effect.tryPromise({
+              try: () => resumeConductor(by, options.store, head),
+              catch: (e) => e,
+            }).pipe(
+              Effect.as(control),
+              Effect.catchIf(
+                (e) => e instanceof ConcurrencyError && attempt < 4,
+                () => lift(attempt + 1),
+              ),
+            )
+          })
+        const control = yield* lift(0).pipe(
+          Effect.mapError((e) => new Error(`could not lift the conductor-wide pause — ${asError(e).message}`)),
+        )
+        if (control !== null) lifted = control.reason ?? 'no reason given'
+      }
+    }).pipe(
+      Effect.onError(() =>
+        Effect.sync(() => {
+          if (rows.length > 0) for (const line of resumeLines(rows, lifted, { columns, closing: false })) log(line)
+        }),
+      ),
+    )
+
+    if (rows.length === 0 && lifted === null) {
+      log(name === undefined || !notPaused ? 'nothing to resume' : `nothing to resume — ${name} is not paused`)
+    } else for (const line of resumeLines(rows, lifted, { columns })) log(line)
     return 0 as Outcome
   })
 
