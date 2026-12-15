@@ -16,10 +16,12 @@ import { join, relative } from 'node:path'
 import { promisify } from 'node:util'
 
 import { reduceTicket, TICKET_STREAM_PREFIX, ticketReducer, type TicketLifecycle } from '@lingtai/domain'
+import { paint } from '@lingtai/env/colour'
 import { type EventStore, eventStore, log as processLog, readThroughSnapshot } from '@lingtai/event-store'
 import { taskStateOf } from '@lingtai/projector/task-view'
 import { Effect } from 'effect'
 
+import { heading, type Ink, keyValues, renderNextColon, symbol, table, under } from './output.ts'
 import type { Outcome } from './project-pause.ts'
 
 const execFile = promisify(execFileCb)
@@ -87,6 +89,9 @@ const UNKNOWN_LOG = 'unknown: no ticket names this run'
  */
 export const SEED_WORKTREE = 'a seed worktree: lingtai seed drop removes it'
 export const isSeedWorktree = (name: string): boolean => /^seed(-merge|-pending)?\./.test(name)
+/** A `seed run`'s own worktree: removed when the command ends, or by the next `seed run`; `--keep` leaves one for a person. */
+export const SEED_RUN_WORKTREE = 'a seed run worktree: the command removes it, or `git worktree remove` for a kept one'
+export const isSeedRunWorktree = (name: string): boolean => /^seed-run(-kept)?\./.test(name)
 
 export interface LogFacts {
   readonly run: Read<RunFacts>
@@ -182,6 +187,8 @@ export interface CleanOptions {
   readonly store?: EventStore
   readonly port?: CleanPort
   readonly log?: (line: string) => void
+  /** The terminal's width; `undefined` is a redirect, which is never truncated (0121 §4). */
+  readonly columns?: number | undefined
 }
 
 export interface CleanItem {
@@ -267,6 +274,7 @@ const judgeWorktree = (
 ) =>
   Effect.gen(function* () {
     if (isSeedWorktree(name)) return { verdict: 'keep', reason: SEED_WORKTREE } as Verdict
+    if (isSeedRunWorktree(name)) return { verdict: 'keep', reason: SEED_RUN_WORKTREE } as Verdict
     const path = join(o.home, 'worktrees', project, name)
     const registered: Read<boolean> = registeredSet.ok
       ? { ok: true, value: registeredSet.value.has(path) }
@@ -357,6 +365,45 @@ const listEffect = (options: Omit<CleanOptions, 'yes'>) =>
 export const cleanListingEffect = (options: Omit<CleanOptions, 'yes'>): Effect.Effect<CleanListing> =>
   listEffect(options).pipe(Effect.map(({ items, unreadable }) => ({ items, unreadable })))
 
+export interface CleanRow {
+  readonly state: 'remove' | 'removed' | 'keep' | 'unchecked' | 'failed'
+  readonly path: string
+  readonly size: string
+  readonly why: string
+}
+
+export const sizeWord = (kb: number | null): string =>
+  kb === null ? '?' : kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`
+
+/** The whole output as lines: heading, the table of what was found, the total as a fact, and the next step. */
+export function renderClean(
+  rows: readonly CleanRow[],
+  summary: { readonly count: number; readonly size: string },
+  options: { readonly yes: boolean; readonly columns?: number | undefined; readonly ink?: Ink | undefined },
+): string[] {
+  const ink = options.ink ?? paint
+  const cells = rows.map((r) => [
+    r.state === 'unchecked' || r.state === 'failed' ? `${symbol.fail(ink)} ${r.state}` : r.state,
+    r.path,
+    r.size,
+    r.why,
+  ])
+  const total = `${summary.count} item${summary.count === 1 ? '' : 's'}, ${summary.size}`
+  return [
+    heading('clean', ink),
+    ...(cells.length > 0
+      ? under(
+          table(['STATE', 'PATH', 'SIZE', 'WHY'], cells, {
+            columns: options.columns === undefined ? undefined : options.columns - 2,
+            ink,
+          }),
+        )
+      : []),
+    ...under(keyValues([[options.yes ? 'removed' : 'removable', total]], ink)),
+    ...(!options.yes && summary.count > 0 ? [renderNextColon('lingtai clean --yes', ink)] : []),
+  ]
+}
+
 /** Run the command; the exit code is 1 when anything could not be checked or removed. */
 export const cleanEffect = (options: CleanOptions) =>
   Effect.gen(function* () {
@@ -364,16 +411,20 @@ export const cleanEffect = (options: CleanOptions) =>
     const port = options.port ?? realPort
     const { home } = options
     const { items, unreadable, ctx, registeredBy } = yield* listEffect(options)
+    const rows: CleanRow[] = []
     let failed = false
     for (const dir of unreadable) {
       failed = true
-      log(`unchecked ${dir}  could not be checked: the directory could not be read`)
+      rows.push({
+        state: 'unchecked',
+        path: dir,
+        size: sizeWord(null),
+        why: 'could not be checked: the directory could not be read',
+      })
     }
 
-    const sizeWord = (kb: number | null): string =>
-      kb === null ? '?' : kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`
-    const line = (tag: string, item: CleanItem, reason: string) =>
-      log(`${tag.padEnd(9)} ${relative(home, item.path)}  ${sizeWord(item.sizeKb)}  ${reason}`)
+    const line = (state: CleanRow['state'], item: CleanItem, why: string) =>
+      void rows.push({ state, path: relative(home, item.path), size: sizeWord(item.sizeKb), why })
 
     // Re-judged immediately before each removal: the verdict may have moved.
     const removed: CleanItem[] = []
@@ -420,15 +471,17 @@ export const cleanEffect = (options: CleanOptions) =>
     }
 
     const total = removed.reduce((n, i) => n + (i.sizeKb ?? 0), 0)
-    log(
-      `${options.yes ? 'removed' : 'removable'}: ${removed.length} item${removed.length === 1 ? '' : 's'}, ${sizeWord(total)}`,
-    )
-    if (!options.yes && removed.length > 0) log('run `lingtai clean --yes` to remove them')
+    for (const l of renderClean(rows, { count: removed.length, size: sizeWord(total) }, options)) log(l)
     return (failed ? 1 : 0) as Outcome
   })
 
 /** The reasons worth a line even though they are kept: what a person may want to act on. */
-const LISTED_KEEPS: ReadonlySet<string> = new Set(['uncommitted changes', UNKNOWN_LOG, SEED_WORKTREE])
+const LISTED_KEEPS: ReadonlySet<string> = new Set([
+  'uncommitted changes',
+  UNKNOWN_LOG,
+  SEED_WORKTREE,
+  SEED_RUN_WORKTREE,
+])
 
 const removeItem = (port: CleanPort, home: string, item: CleanItem, registeredSet: Read<ReadonlySet<string>>) =>
   Effect.gen(function* () {

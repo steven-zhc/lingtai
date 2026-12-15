@@ -9,7 +9,7 @@
  * would hide. And the supervisor's own lines are printed as it said them — a job
  * being *loaded* is not a daemon taking work.
  */
-import { keyValues, section } from './output.ts'
+import { things } from './output.ts'
 
 /** The supervisor's answer, or why it could not be asked; never reduced into "not loaded". */
 export type SupervisorAnswer = { lines: readonly string[] } | { unread: string }
@@ -42,13 +42,22 @@ function supervisorLines(a: SupervisorAnswer): string[] {
   return lines.length > 0 ? lines : ['loaded, and said nothing about the process']
 }
 
-function supervisorBlock(s: ServiceStatus, job: JobStatus): string[] {
+type Fact = readonly [string, string]
+
+/** supervisor, its further lines, via: the facts every job has. Continuation lines have an empty key. */
+function supervisorFacts(s: ServiceStatus, job: JobStatus): Fact[] {
   const via = s.platform === 'launchd' ? 'launchctl' : 'systemctl --user'
   const [first = '', ...rest] = supervisorLines(job.supervisor)
-  return [...keyValues([['supervisor', first]]), ...rest.map((l) => `  ${l}`), `  (${via}, ${job.target})`]
+  return [['supervisor', first], ...rest.map((l): Fact => ['', l]), ['via', `${via}, ${job.target}`]]
 }
 
-export function renderServiceStatus(s: ServiceStatus): string[] {
+export interface RenderOptions {
+  /** `install` has just started the daemon: the beacon may be one beat behind that start. */
+  justStarted?: boolean | undefined
+}
+
+/** One thing per job (0121 §1), never one merged block; every indent is `output.ts`'s. */
+export function renderServiceStatus(s: ServiceStatus, options: RenderOptions = {}): string[] {
   const beacon =
     typeof s.conductor.beacon === 'string' ? s.conductor.beacon : `could not read it — ${s.conductor.beacon.unread}`
   const answers = s.board.answers
@@ -59,20 +68,33 @@ export function renderServiceStatus(s: ServiceStatus): string[] {
         ? 'nothing answers'
         : `could not ask — ${answers.unread}`
   const missing = s.board.missing
-  return [
-    ...section('the conductor', [
-      ...supervisorBlock(s, s.conductor),
-      ...keyValues([['daemon', beacon]]),
-      '  (daemon_status, the beacon — whether it is beating, which loaded does not say)',
-    ]).split('\n'),
-    '',
-    ...section('the board', [
-      ...supervisorBlock(s, s.board),
-      ...keyValues([['board', boardWord]]),
-      `  (${s.board.url} — whether a board answers there, which loaded does not say)`,
-      ...(missing === null ? [] : [`${missing.why}, so this machine has no board job to keep`, ...missing.remedy]),
-    ]).split('\n'),
-  ]
+  return things([
+    {
+      name: 'the conductor',
+      facts: [
+        ...supervisorFacts(s, s.conductor),
+        ['daemon', beacon],
+        ...(options.justStarted === true
+          ? [['', 'may be one beat behind the start just recorded — pnpm lingtai service status'] as Fact]
+          : []),
+        ['from', 'daemon_status, the beacon — whether it is beating, which loaded does not say'],
+      ],
+    },
+    {
+      name: 'the board',
+      facts: [
+        ...supervisorFacts(s, s.board),
+        ['board', boardWord],
+        ['from', `${s.board.url} — whether a board answers there, which loaded does not say`],
+        ...(missing === null
+          ? []
+          : [
+              ['missing', `${missing.why}, so this machine has no board job to keep`] as Fact,
+              ...missing.remedy.map((l): Fact => ['', l]),
+            ]),
+      ],
+    },
+  ])
 }
 
 export function serviceStatusJson(s: ServiceStatus): Record<string, unknown> {

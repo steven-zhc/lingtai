@@ -37,7 +37,7 @@ describe('renderVerdict, plain', () => {
       next: 'lingtai approve lingtai --issue 617',
     })
     expect(lines.join('\n')).toContain('(store down)')
-    expect(lines.at(-1)).toBe('  next: lingtai approve lingtai --issue 617')
+    expect(lines.at(-1)).toBe('next: lingtai approve lingtai --issue 617')
   })
 
   it('approve refused: the reason code in parentheses and the detail verbatim', () => {
@@ -106,7 +106,7 @@ describe('renderVerdict, plain', () => {
     expect(renderVerdict(VERBS.approve.refused, answered.verdict)).toEqual([
       '✗ not approved (removed-flag)',
       '  --reject is gone: it asked the same question again and ended nothing.',
-      '  next: lingtai start-new-attempt lingtai --issue 617',
+      'next: lingtai start-new-attempt lingtai --issue 617',
     ])
   })
 
@@ -218,5 +218,56 @@ describe('verdictJson', () => {
     ).toMatchObject({
       unscheduled: 'boom',
     })
+  })
+})
+
+describe('the note', () => {
+  const v: Verdict = {
+    outcome: 'accepted',
+    ticketId: TICKET,
+    detail: 'detail',
+    note: 'note',
+    next: 'cmd',
+  }
+
+  it('plain: the verdict line, the detail and the note two columns in, then a flush next:', () => {
+    expect(renderVerdict(VERBS.close.accepted, v)).toEqual([`✓ closed ${TICKET}`, '  detail', '  note', 'next: cmd'])
+  })
+
+  it('the sentence form keeps its one line, then the note, then next:', () => {
+    expect(renderVerdict(VERBS.approve.accepted, { ...v, form: 'sentence', subject: '#1' })).toEqual([
+      '✓ #1 approved — detail',
+      '  note',
+      'next: cmd',
+    ])
+  })
+
+  it('is not in the --json document', () => {
+    expect(verdictJson(v)).not.toHaveProperty('note')
+  })
+})
+
+describe('a verdict carrying a block (pr summary)', () => {
+  const v: Verdict = {
+    outcome: 'accepted',
+    subject: 'p PR #5',
+    form: 'sentence',
+    detail: 'line one\n  indented two',
+    block: { said: "the open PR's summary", heading: 'Summary', text: 'line one\n  indented two' },
+  }
+
+  it('draws the line, then the heading, then the text flush left as it is', () => {
+    expect(renderVerdict('summary', v)).toEqual([
+      "✓ p PR #5 summary — the open PR's summary",
+      'Summary',
+      'line one',
+      '  indented two',
+    ])
+  })
+
+  it('leaves the full text in the document and no block', () => {
+    const json = verdictJson(v)
+    expect(json['detail']).toBe('line one\n  indented two')
+    expect(Object.keys(json)).not.toContain('block')
   })
 })

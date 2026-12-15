@@ -9,7 +9,7 @@
  */
 import { paint } from '@lingtai/env/colour'
 
-import { symbol } from './output.ts'
+import { heading, renderNextColon, symbol, under } from './output.ts'
 
 export interface Verdict {
   outcome: 'accepted' | 'refused'
@@ -23,13 +23,18 @@ export interface Verdict {
   form?: 'sentence'
   /** The command's own sentence, word for word. */
   detail: string
+  /** A line the command adds (`no conductor is running`): drawn after the detail, never in the `--json` document. */
+  note?: string
+  /** A long text the command carries (`pr summary`): `said` stands for it on the verdict line, and the text comes last
+   * under its own heading, printed as it is. Drawn only, never in the `--json` document, where `detail` holds the text. */
+  block?: { said: string; heading: string; text: string }
   /** A command to run next, where the old text already named one. */
   next?: string
   /** Fields only this command has; they are in the document and not in the line. */
   extra?: Record<string, unknown>
 }
 
-/** `✓ approved <ticket>` or `✗ not approved (<reason>)`, then the detail indented and `next:`. */
+/** `✓ approved <ticket>` or `✗ not approved (<reason>)`, then the detail under it, the note, and a flush `next:`. */
 export function renderVerdict(verb: string, v: Verdict): string[] {
   const glyph = v.outcome === 'accepted' ? symbol.pass() : symbol.fail()
   const subject = v.subject ?? v.ticketId
@@ -39,17 +44,19 @@ export function renderVerdict(verb: string, v: Verdict): string[] {
     ...(v.reason === undefined ? [] : [`(${v.reason})`]),
     ...(subject ? [paint.muted(subject)] : []),
   ]
+  const tail = v.note === undefined ? [] : [v.note]
+  const close = [
+    ...(v.block === undefined ? [] : [heading(v.block.heading), ...v.block.text.split('\n')]),
+    ...(v.next === undefined ? [] : [renderNextColon(v.next)]),
+  ]
   if (v.form === 'sentence' && v.outcome === 'accepted') {
     return [
-      `${[glyph, ...(subject ? [paint.muted(subject)] : []), verb].join(' ')} — ${v.detail}`,
-      ...(v.next === undefined ? [] : [`  ${paint.muted('next:')} ${v.next}`]),
+      `${[glyph, ...(subject ? [paint.muted(subject)] : []), verb].join(' ')} — ${v.block?.said ?? v.detail}`,
+      ...under(tail),
+      ...close,
     ]
   }
-  return [
-    head.join(' '),
-    ...v.detail.split('\n').map((line) => (line === '' ? '' : `  ${line}`)),
-    ...(v.next === undefined ? [] : [`  ${paint.muted('next:')} ${v.next}`]),
-  ]
+  return [head.join(' '), ...under([...v.detail.split('\n'), ...tail]), ...close]
 }
 
 /** The body of the `--json` document: a refusal is an outcome here, never the `error` document. */
@@ -85,6 +92,7 @@ export const VERBS = {
   'pr rounds': { accepted: 'rounds given', refused: 'no rounds given' },
   'pr back': { accepted: 'taken back', refused: 'not taken back' },
   'pr summary': { accepted: 'summary', refused: 'summary not replaced' },
+  'ceiling raise': { accepted: 'ceiling raised', refused: 'ceiling not raised' },
 } as const
 
 /** A refusal the CLI itself made, before the conductor was asked. */

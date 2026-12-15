@@ -158,7 +158,7 @@ describe('which seed', () => {
     expect(code).toBe(2)
     expect(t.seen.started).toBe(0)
     expect(t.seen.err.join('\n')).toContain('no seed fits: nothing makes refunds')
-    expect(t.seen.err.join('\n')).toContain('empty-cart — a signed-in user with an empty cart')
+    expect(t.seen.err.join('\n')).toContain('  empty-cart\n    a signed-in user with an empty cart')
     expect(t.seen.err.join('\n')).toContain('refused')
     // The chooser call was paid for, so the spend is printed though nothing was started.
     expect(t.seen.out.at(-1)).toMatch(/^1 seed-model call \$0\.0100/)
@@ -442,12 +442,13 @@ describe('seed list', () => {
 
   const listed = async (
     over: Partial<Pick<SeedParts, 'recipe' | 'seedFiles'>> = {},
+    json = false,
   ): Promise<{ code: number; out: string[]; err: string[] }> => {
     const out: string[] = []
     const err: string[] = []
     const world = { log: (l: string) => void out.push(l), err: (l: string) => void err.push(l) }
     const parts = { recipe: () => Effect.succeed(facts()), seedFiles, ...over }
-    const code = await Effect.runPromise(seedListing({ project: null }, world, parts))
+    const code = await Effect.runPromise(seedListing({ project: null, json }, world, parts))
     return { code, out, err }
   }
 
@@ -461,14 +462,95 @@ describe('seed list', () => {
     const r = await listed({ seedFiles: files(all) })
     expect(r.code).toBe(0)
     expect(r.err).toEqual([])
-    expect(r.out.slice(0, 4)).toEqual([
-      '  empty-cart — an empty cart',
-      '  two-orders — two open orders',
-      '      count: how many orders',
-      '      who: the admin',
+    expect(r.out.slice(0, 9)).toEqual([
+      'seeds',
+      '  empty-cart',
+      '    an empty cart',
+      '',
+      '  two-orders',
+      '    two open orders',
+      '    count  how many orders',
+      '    who    the admin',
+      '',
     ])
-    expect(r.out[4]).toMatch(/^ {2}refused .*broken.*: /)
-    expect(r.out).toHaveLength(5)
+    expect(r.out[9]).toMatch(/^ {2}✗ .*broken$/)
+    expect(r.out[10]).toMatch(/^ {4}refused {2}.+/)
+    expect(r.out).toHaveLength(11)
+  })
+
+  it('names the needs of a seed first among its facts, and leaves the line out when there are none', async () => {
+    const all = {
+      '/repo/seeds/project/SEED.md': seedMd('project', 'a project') + '\ntaken-if: true\n',
+      '/repo/seeds/chain/SEED.md':
+        '---\nname: chain\ndescription: a chain\nneeds: [project]\nparams:\n  n: how many\n---\nx\n',
+    }
+    const r = await listed({ seedFiles: files(all) })
+    expect(r.out).toEqual([
+      'seeds',
+      '  chain',
+      '    a chain',
+      '    needs  project',
+      '    n      how many',
+      '',
+      '  project',
+      '    a project',
+    ])
+  })
+
+  it('has no hand-placed alignment across seeds: a long param name moves only its own seed', async () => {
+    const all = {
+      '/repo/seeds/a/SEED.md': '---\nname: a\ndescription: da\nparams:\n  a-very-long-param-name: x\n---\nx\n',
+      '/repo/seeds/b/SEED.md': '---\nname: b\ndescription: db\nparams:\n  p: y\n---\nx\n',
+    }
+    const r = await listed({ seedFiles: files(all) })
+    expect(r.out).toContain('    p  y')
+  })
+
+  it('with only refused directories, prints the heading and the refused things', async () => {
+    const r = await listed({ seedFiles: files({ '/repo/seeds/broken/SEED.md': 'no frontmatter here' }) })
+    expect(r.code).toBe(0)
+    expect(r.out[0]).toBe('seeds')
+    expect(r.out[1]).toMatch(/^ {2}✗ .*broken$/)
+  })
+
+  it('--json is one document with the seeds and the refused directories', async () => {
+    const all = {
+      '/repo/seeds/two-orders/SEED.md':
+        '---\nname: two-orders\ndescription: two open orders\nparams:\n  count: how many orders\n---\nrun it\n\ntaken-if: true\n',
+      '/repo/seeds/broken/SEED.md': 'no frontmatter here',
+    }
+    const r = await listed({ seedFiles: files(all) }, true)
+    expect(r.code).toBe(0)
+    expect(r.err).toEqual([])
+    expect(r.out).toHaveLength(1)
+    const doc = JSON.parse(r.out[0]!)
+    expect(doc.command).toBe('seed list')
+    expect(doc.seeds).toEqual([
+      {
+        name: 'two-orders',
+        description: 'two open orders',
+        dir: expect.stringMatching(/two-orders$/),
+        needs: [],
+        params: { count: 'how many orders' },
+        taken: { kind: 'if', command: 'true' },
+      },
+    ])
+    expect(doc.refused).toEqual([{ dir: expect.stringMatching(/broken$/), reason: expect.any(String) }])
+  })
+
+  it('--json with no seeds is an empty array', async () => {
+    const r = await listed({ seedFiles: files({}) }, true)
+    expect(JSON.parse(r.out[0]!)).toMatchObject({ command: 'seed list', seeds: [], refused: [] })
+  })
+
+  it('--json on an unreadable recipe is the error document on stdout, exit 2, nothing on stderr', async () => {
+    const r = await listed({ recipe: () => Effect.succeed('cannot read the recipe') }, true)
+    expect(r.code).toBe(2)
+    expect(r.err).toEqual([])
+    expect(JSON.parse(r.out[0]!)).toMatchObject({
+      command: 'seed list',
+      error: { code: 'recipe', message: 'cannot read the recipe' },
+    })
   })
 
   it('says `no seeds` for an empty root, and still exits 0', async () => {
@@ -500,7 +582,7 @@ describe('seed list', () => {
     for (const environments of [{}, { web: SPEC, admin: SPEC }]) {
       const r = await listed({ recipe: () => Effect.succeed(facts(environments)) })
       expect(r.code).toBe(0)
-      expect(r.out).toContain('  two-orders — a signed-in admin with two open orders')
+      expect(r.out).toContain('    a signed-in admin with two open orders')
     }
   })
 })
@@ -523,12 +605,12 @@ describe('seed show', () => {
     read: (file: string) => Effect.succeed(all[file] ?? null),
   } as unknown as NonNullable<SeedParts['seedFiles']>
 
-  const shown = async (name: string, over: Partial<Pick<SeedParts, 'recipe'>> = {}) => {
+  const shown = async (name: string, over: Partial<Pick<SeedParts, 'recipe'>> = {}, json = false) => {
     const out: string[] = []
     const err: string[] = []
     const world = { log: (l: string) => void out.push(l), err: (l: string) => void err.push(l) }
     const parts = { recipe: () => Effect.succeed({ ...facts(), seeds: 'e2e/seeds' }), seedFiles: files, ...over }
-    const code = await Effect.runPromise(seedShow({ project: null, name }, world, parts))
+    const code = await Effect.runPromise(seedShow({ project: null, name, json }, world, parts))
     return { code, out, err }
   }
 
@@ -538,15 +620,17 @@ describe('seed show', () => {
     expect(r.err).toEqual([])
     expect(r.out).toEqual([
       'with-params',
-      '  dir: e2e/seeds/with-params',
       '  two open orders',
-      '  needs: none',
-      '  params:',
-      '      count: how many orders',
-      '      who: the admin',
-      '  taken-if: node taken.ts',
+      '  dir       e2e/seeds/with-params',
+      '  needs     none',
+      '  count     how many orders',
+      '  who       the admin',
+      '  taken-if  node taken.ts',
       '',
-      'run make.ts\n\ntaken-if: node taken.ts',
+      'SEED.md',
+      'run make.ts',
+      '',
+      'taken-if: node taken.ts',
     ])
   })
 
@@ -555,9 +639,9 @@ describe('seed show', () => {
     expect(r.code).toBe(0)
     expect(r.out.slice(0, 4)).toEqual([
       'with-needs',
-      '  dir: e2e/seeds/with-needs',
       '  a chain',
-      '  needs: project, ticket',
+      '  dir     e2e/seeds/with-needs',
+      '  needs   project, ticket',
     ])
   })
 
@@ -566,17 +650,17 @@ describe('seed show', () => {
     expect(r.code).toBe(0)
     expect(r.out.slice(0, 6)).toEqual([
       'no-params',
-      '  dir: e2e/seeds/no-params',
       '  an empty cart',
-      '  needs: none',
-      '  params: none',
-      '  taken-when: the cart page says empty',
+      '  dir         e2e/seeds/no-params',
+      '  needs       none',
+      '  params      none',
+      '  taken-when  the cart page says empty',
     ])
   })
 
   it('prints the last command’s exit when taken is null', async () => {
     const r = await shown('last-exit')
-    expect(r.out).toContain("  taken: the last command's exit")
+    expect(r.out).toContain("  taken   the last command's exit")
   })
 
   it('an unknown name is answered as `seed run --name` does, the list after it, exit 2', async () => {
@@ -584,14 +668,51 @@ describe('seed show', () => {
     expect(r.code).toBe(2)
     expect(r.out).toEqual([])
     expect(r.err[0]).toBe('no seed named lib under e2e/seeds')
-    expect(r.err).toContain('  with-params — two open orders')
+    expect(r.err).toContain('  with-params')
+    expect(r.err).toContain('    two open orders')
   })
 
   it('a refused name says it is refused and why, never unknown, exit 2', async () => {
     const r = await shown('broken')
     expect(r.code).toBe(2)
     expect(r.err[0]).toMatch(/^the seed broken is refused: /)
-    expect(r.err.some((l) => l.startsWith('  refused '))).toBe(true)
+    expect(r.err.some((l) => /^ {2}✗ .*broken$/.test(l))).toBe(true)
+  })
+
+  it('--json is the seed with its body, params as an object and taken as a value', async () => {
+    const r = await shown('last-exit', {}, true)
+    expect(r.code).toBe(0)
+    const doc = JSON.parse(r.out[0]!)
+    expect(doc.command).toBe('seed show')
+    expect(doc.seed).toMatchObject({
+      name: 'last-exit',
+      dir: 'e2e/seeds/last-exit',
+      needs: [],
+      params: {},
+      taken: { kind: 'exit' },
+    })
+    expect(typeof doc.seed.body).toBe('string')
+  })
+
+  it('--json on an unknown name is the error document, exit 2, nothing on stderr', async () => {
+    const r = await shown('lib', {}, true)
+    expect(r.code).toBe(2)
+    expect(r.err).toEqual([])
+    expect(JSON.parse(r.out[0]!)).toMatchObject({
+      command: 'seed show',
+      error: { code: 'unknown-seed', message: 'no seed named lib under e2e/seeds' },
+    })
+  })
+
+  it('--json on a refused name says refused-seed', async () => {
+    const r = await shown('broken', {}, true)
+    expect(JSON.parse(r.out[0]!).error.code).toBe('refused-seed')
+  })
+
+  it('--json on an unreadable recipe is the recipe error document', async () => {
+    const r = await shown('x', { recipe: () => Effect.succeed('cannot read the recipe') }, true)
+    expect(r.code).toBe(2)
+    expect(JSON.parse(r.out[0]!).error.code).toBe('recipe')
   })
 
   it('a recipe that cannot be read is the refusal of seed list, exit 2', async () => {

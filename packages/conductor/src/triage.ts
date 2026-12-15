@@ -88,7 +88,7 @@ export interface TriageEvidence {
 
 // ----------------------------------------------------------------- brief ----
 
-const ANSWER_SHAPE = `{"cause": {"_tag": "UndecidedQuestion", "questions": [...]},
+const ANSWER_SHAPE = `{"cause": {"_tag": "UndecidedQuestion", "questions": [{"id": ..., "text": ..., "answers": [{"id": ..., "text": ..., "target": "cases" | "implement" | null}], "recommended": ...}]},
  "summary": "one sentence for the card",
  "want": "one sentence of what the ticket wants, or null"}
 
@@ -178,6 +178,10 @@ const RULES = `## The rules
   not change that file, and a case that is wrong is answered by the cases agent
   in the same fix round, quoting the ticket. A \`FixableLines\` fix there names
   code, never the cases file.
+- **An answer that changes the acceptance cases carries \`"target": "cases"\`** (#1812). When a question
+  asks whether to drop, add or reword a case in \`tickets/<n>/cases.md\`, each answer that does so has
+  \`{"id": ..., "text": ..., "target": "cases"}\`: the cases agent alone then rewrites the cases to it, and the
+  implementer is not run. Any other answer carries \`"target": "implement"\` or \`null\`.
 - **A \`DiffTooLarge\` wait is evidence for \`TicketTooBig\`** (0108 §14): the
   reviewer was never run because the change was longer than it reads whole.
   Give a \`plan\` only when the ticket really holds separable work; a change that

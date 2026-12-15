@@ -12,7 +12,8 @@ import { eventStore, log, readThroughSnapshot } from '@lingtai/event-store'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { noteConductor } from './conductor-note.ts'
+import { noProjectRefusal, toldAsIssue } from './ask.ts'
+import { conductorNote } from './conductor-note.ts'
 import { refusal, type Answered } from './verdict.ts'
 
 /**
@@ -40,13 +41,21 @@ export function parsePicks(
  */
 export function answerQuestionsVerdict(
   options: { project: string; issue: number; picks: readonly string[] },
-  progress: (line: string) => void,
+  _progress: (line: string) => void,
 ): Effect.Effect<Answered | null, unknown> {
+  return Effect.map(answerQuestions(options), (answered) => (answered === null ? null : toldAsIssue(options, answered)))
+}
+
+function answerQuestions(options: {
+  project: string
+  issue: number
+  picks: readonly string[]
+}): Effect.Effect<Answered | null, unknown> {
   return Effect.gen(function* () {
     const parsed = parsePicks(options.picks)
     if (!parsed.ok) return refusal(2, 'bad-pick', parsed.detail)
     const project = yield* readProjectEffect(options.project)
-    if (!project) return refusal(1, 'no-project', `no project named "${options.project}"`)
+    if (!project) return noProjectRefusal(options)
     const ticketId = ticketStream(options.project, options.issue)
     const item = yield* readThroughSnapshot(eventStore, ticketReducer, ticketId, 'all', { snapshots: log.snapshots })
     const life = item.lifecycle
@@ -83,19 +92,19 @@ export function answerQuestionsVerdict(
     })
     if (!result.ok) return refusal(1, result.reason, result.detail, { ticketId: result.ticketId })
     if (result.unscheduled !== undefined)
-      return refusal(
-        1,
-        'unscheduled',
-        `the wait was resolved, but scheduling failed: ${result.unscheduled}; run it again to schedule it`,
-        { ticketId, extra: { unscheduled: result.unscheduled } },
-      )
-    yield* noteConductor(progress)
+      return refusal(1, 'unscheduled', `the wait was resolved, but scheduling failed: ${result.unscheduled}`, {
+        ticketId,
+        next: `lingtai answer ${options.project} --issue ${options.issue}${options.picks.map((p) => ` --pick ${p}`).join('')}`,
+        extra: { unscheduled: result.unscheduled },
+      })
+    const note = yield* conductorNote()
     return {
       code: 0,
       verdict: {
         outcome: 'accepted',
         ticketId,
         detail: 'the answers are in the body; the step continues on the saved work',
+        ...(note === null ? {} : { note }),
       },
     } satisfies Answered
   })

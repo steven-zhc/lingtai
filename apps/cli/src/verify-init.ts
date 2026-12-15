@@ -23,7 +23,7 @@ import { runnableEnv } from '@lingtai/agent-env'
 import { currentRecipeEffect, signedInHere } from '@lingtai/conductor/projects'
 import { repoRoot, stateDir } from '@lingtai/env'
 import { HOST_FOR_SAVING, changeRecipe, readProjectEffect, recipePath } from '@lingtai/project'
-import { VerifyBlock, type VerifyEnvironment, editedText } from '@lingtai/recipe'
+import { EXAMPLE_TEMPLATE, VerifyBlock, type VerifyEnvironment, editedText } from '@lingtai/recipe'
 import { parseDuration } from '@lingtai/recipe/duration'
 import { ceilingOf, verifyOf } from '@lingtai/recipe/settings'
 import type { JsonSchema } from '@lingtai/verify'
@@ -32,6 +32,7 @@ import { Cause, Effect } from 'effect'
 import { parse as parseYaml, stringify } from 'yaml'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { keyValues, section, symbol } from './output.ts'
 import { chooseProject, registeredProjects } from './pr.ts'
 import { PromptRefused, askConfirm, interactivity } from './prompt.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
@@ -68,6 +69,8 @@ export interface InitFacts {
   recipePath: string
   /** `verify.seeds`, relative to `root`. */
   seeds: string
+  /** `verify.example`, relative to `root`: where the generic example is written when nothing is there (#1770). */
+  example: string
   seedModel: string
   /** What each agent turn may take: the recipe's `runtime.limits.run`. */
   limits: { wallMs: number; usd?: number }
@@ -106,6 +109,8 @@ export interface InitParts {
   /** The repository as the brief shows it: the file list and the text of what tells how it runs. */
   readonly survey: (root: string) => Effect.Effect<string, unknown>
   readonly skillText: Effect.Effect<string, unknown>
+  /** Lingtai's generic example of cases (#1770). A failure is an error naming the path, never a fall back. */
+  readonly exampleText: Effect.Effect<string, unknown>
   /** One agent turn that reads `root` and nothing else. */
   readonly agent: (ask: AgentAsk) => Effect.Effect<AgentAnswer, unknown>
   readonly startEnvironment: typeof startEnvironment
@@ -285,14 +290,15 @@ export const declares = (text: string, name: string): boolean | null => {
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
-const portsLine = (ports: Record<string, { port: number; tcp: boolean }>): string => {
+const portsValue = (ports: Record<string, { port: number; tcp: boolean }>): string => {
   const named = Object.entries(ports).map(([n, p]) => `${n}=${p.port}${p.tcp ? '/tcp' : ''}`)
-  return named.length === 0 ? 'ports: none' : `ports: ${named.join(' ')}`
+  return named.length === 0 ? 'none' : named.join(' ')
 }
 
 interface Tried {
   draft: VerifyEnvironment
-  lines: string[]
+  /** What the try found, as `[key, value]` for `keyValues`. */
+  facts: (readonly [string, string])[]
 }
 
 export function verifyInit(
@@ -302,6 +308,7 @@ export function verifyInit(
 ): Effect.Effect<number, unknown> {
   return Effect.scoped(
     Effect.gen(function* () {
+      const po = printOf(world).out
       // Before any money is spent: nobody to ask means nothing to draft for.
       const cannotAsk = parts.refusal()
       if (cannotAsk !== null) {
@@ -403,12 +410,15 @@ export function verifyInit(
               root: facts.root,
               signal: abort.signal,
             })
-            const lines = [`started: ready answered at ${running.base}`, portsLine(running.ports)]
+            const found: (readonly [string, string])[] = [
+              ['started', `ready answered at ${running.base}`],
+              ['ports', portsValue(running.ports)],
+            ]
             if (running.reset !== null) {
               yield* running.reset
-              lines.push('reset: ran once')
+              found.push(['reset', 'ran once'])
             }
-            return lines
+            return found
           }),
         ).pipe(Effect.result)
         if (abort.signal.aborted) return interrupted()
@@ -417,11 +427,11 @@ export function verifyInit(
           last = { step: f.step, tail: `${f.message}${f.tail === '' ? '' : `\n${f.tail}`}` }
           const pe = printOf(world).err
           world.err(
-            `try ${attempt}: ${f.step} ${pe.fail('failed')} — ${f.message}${f.tail === '' ? '' : `\n${pe.gutter(f.tail)}`}`,
+            `${symbol.fail(pe.ink)} try ${attempt}: ${f.step} ${pe.fail('failed')} — ${f.message}${f.tail === '' ? '' : `\n${pe.gutter(f.tail)}`}`,
           )
           continue
         }
-        tried = { draft, lines: result.success }
+        tried = { draft, facts: result.success }
       }
 
       if (tried === null) {
@@ -438,6 +448,11 @@ export function verifyInit(
 
       // --- the example seed, tried before anything is written ----------------------------------------------
       const skill = yield* parts.skillText
+      const template = yield* parts.exampleText.pipe(Effect.result)
+      if (template._tag === 'Failure') {
+        world.err(`${messageOf(template.failure)}; nothing was written`)
+        return spent(2)
+      }
       const seedsAt = facts.seeds
       const drafted = yield* ask({
         runId: `init-${stamp}-seed`,
@@ -467,8 +482,8 @@ export function verifyInit(
           code === 0 ? seed.files : withNote(seed.files, code === 1 ? 'it did not take' : 'it could not be tried')
         seedLine =
           code === 0
-            ? `seed ${seedName}: took`
-            : `seed ${seedName}: ${code === 1 ? 'did not take' : 'could not be tried'} — it will be written with a note saying so`
+            ? `${symbol.pass(po.ink)} seed ${seedName} took`
+            : `${symbol.fail(po.ink)} seed ${seedName} ${code === 1 ? 'did not take' : 'could not be tried'} — it will be written with a note saying so`
       }
 
       if (abort.signal.aborted) return interrupted()
@@ -489,7 +504,7 @@ export function verifyInit(
         return spent(2)
       }
       world.log(shown)
-      for (const line of tried.lines) world.log(line)
+      world.log(section('tried', keyValues(tried.facts, po.ink), po.ink))
       world.log(seedLine)
       world.log(
         `Writing verify.environments.${name} turns nothing on by itself. Acceptance starts when you add \`verify: ${name}\` as an action under \`build:\` in the recipe.`,
@@ -534,7 +549,9 @@ export function verifyInit(
         world.log(shown)
         return spent(1)
       }
-      world.log(`wrote verify.environments.${name} to ${facts.recipePath}; the previous recipe is at ${backup}`)
+      world.log(
+        `${symbol.pass(po.ink)} wrote verify.environments.${name} to ${facts.recipePath}; the previous recipe is at ${backup}`,
+      )
 
       const written: string[] = []
       const left: string[] = []
@@ -544,8 +561,15 @@ export function verifyInit(
         for (const f of seedFiles) yield* put(join(facts.root, seedsAt, seedName, f.path), f.text)
       }
       yield* put(join(facts.root, SKILL_AT), skill)
-      for (const path of written) world.log(`wrote ${path}`)
+      const exampleAt = join(facts.root, facts.example)
+      yield* put(exampleAt, template.success)
+      for (const path of written) world.log(`${symbol.pass(po.ink)} wrote ${path}`)
       for (const path of left) world.log(`left alone, it exists: ${path}`)
+      if (written.includes(exampleAt)) {
+        world.log(
+          `${facts.example} is the example the acceptance agent follows when it writes cases: editing it changes how cases are written, and it may be left as it is`,
+        )
+      }
       world.log('these are in the working tree, uncommitted — commit them yourself')
       return spent(0)
     }),
@@ -660,12 +684,20 @@ export const realInitParts: InitParts = {
         root: execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
         recipePath: recipePath(chosen.project, stateDir()),
         seeds: verify.seeds,
+        example: verify.example,
         seedModel: verify.seedModel,
         limits: { wallMs: parseDuration(run.wall), ...(run.usd === undefined ? {} : { usd: run.usd }) },
       } satisfies InitFacts
     }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`))),
   survey: surveyOf,
   skillText: io(() => readFile(resolve(repoRoot(), WRITE_SEED_SKILL), 'utf8')),
+  exampleText: Effect.suspend(() => {
+    const path = resolve(repoRoot(), EXAMPLE_TEMPLATE)
+    return Effect.tryPromise({
+      try: () => readFile(path, 'utf8'),
+      catch: (e) => new Error(`cannot read the example template at ${path}: ${messageOf(e)}`),
+    })
+  }),
   agent: readerTurn,
   startEnvironment,
   trySeed: (seed, draft, facts, envName, tally, abort) =>

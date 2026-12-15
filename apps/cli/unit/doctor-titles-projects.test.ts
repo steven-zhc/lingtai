@@ -370,3 +370,19 @@ describe('per-project rows through declaredEnvironment', () => {
     expect(row.fix).toBeUndefined()
   })
 })
+
+describe('recipe: <project> provenance (#1778)', () => {
+  it('is a list of pairs on the row, and the detail still carries every value, its origin and the attempt ceiling', () => {
+    const f = {
+      ...(filterOk('claude-code') as object),
+      provenance: { 'runtime.agent': '← the recipe' },
+      limits: { refusalFixes: 1, conflictResolutions: 1, newAttempts: 1, turns: 10, wall: '1h', wallMs: 3_600_000 },
+    } as never
+    const row = recipeRow(f, 'claude-code')
+    expect(row.facts?.[0]).toEqual(['runtime.agent', '← the recipe'])
+    expect(row.facts?.at(-1)?.[0]).toBe('an attempt')
+    expect(row.detail).toContain('         runtime.agent            ← the recipe\n')
+    expect(row.detail).toMatch(/\n {9}an attempt: .+$/)
+    expect(row.detail).toBe(row.detail.trimEnd())
+  })
+})

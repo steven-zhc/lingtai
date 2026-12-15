@@ -32,6 +32,7 @@ import {
   Hunk,
   MERGE_HUNKS_ONE_BY_ONE,
   READS_PER_TURN,
+  TRIAGE_ANSWERS_MAX,
   TRIAGE_FIXES_MAX,
   TRIAGE_QUESTIONS_MAX,
   TRIAGE_TEXT_MAX,
@@ -650,6 +651,8 @@ export function isPersonAsk(reason: WaitReason, triage: TriageResult | null | un
   if (reason._tag === 'ProposedEscalated' && reason.proposal._tag === 'InputNeeded') return true
   // A fixer's dispute is a ruling and not a question (#1763): it spends no `personAsks`, as `triagedAsk` below says.
   if (fixerDisputeOf(reason) !== null) return false
+  // A refused answer is told to the person and not asked again (#1812): it spends no `personAsks`.
+  if (answerRefusedOf(reason)) return false
   return triageCauseOf(triage)?._tag === 'UndecidedQuestion'
 }
 
@@ -687,12 +690,23 @@ export function fixerDisputeOf(
   return { said: body.said, disputed: body.disputed }
 }
 
+/** Whether a wait is a person's answer that was refused and not applied (#1812): told, never asked again. */
+export function answerRefusedOf(reason: WaitReason): boolean {
+  return (
+    reason._tag === 'ProposedEscalated' &&
+    reason.proposal._tag === 'EnvironmentFailed' &&
+    reason.proposal.answerRefused === true
+  )
+}
+
 /** The `UndecidedQuestion` triage answered a wait with, where it did and asked something (#1254). A limit wait asks nothing. */
 function triagedAsk(reason: WaitReason, triage: TriageResult | null | undefined): { questions: number } | null {
   if (reason._tag === 'AskLimit' || reason._tag === 'OwnQuestion') return null
   // A fixer's dispute is not a question (#1763, 0108 §22): its `Approve` and `FixRefusal` already ask whether the findings
   // stand, and triage only explains. So it stays the row it was, and spends no `personAsks`.
   if (fixerDisputeOf(reason) !== null) return null
+  // Nor is a person's answer that was refused (#1812): they are told, and there is nothing to ask again.
+  if (answerRefusedOf(reason)) return null
   const cause = triageCauseOf(triage)
   if (cause === null || cause._tag !== 'UndecidedQuestion' || cause.questions.length === 0) return null
   return { questions: cause.questions.length }
@@ -721,7 +735,40 @@ export function answerStepOf(reason: WaitReason, triage?: TriageResult | null): 
   return named === 'design' || named === 'implement' || named === 'review' || named === 'prepared' ? named : 'implement'
 }
 
+/**
+ * Who acts on a wait's answers (#1812). It reads the questions in the order `resolveWaitEffect` picks them: a wait's own
+ * questions (an `AgentQuestion`, an `InputNeeded`) are the implementer's and carry no target, so `implement` alone;
+ * otherwise triage's, where a missing index takes the recommended answer, an `{ own }` pick has no answer and so no
+ * target (`implement`), and an answer without a target, or an old `TriageResult`, is `implement`.
+ */
+export function answerTargetsOf(
+  reason: WaitReason,
+  triage: TriageResult | null | undefined,
+  answers: Readonly<Record<string, TriagePick>>,
+): { readonly cases: boolean; readonly implement: boolean } {
+  const own =
+    reason._tag === 'AgentQuestion' ||
+    (reason._tag === 'ProposedEscalated' && reason.proposal._tag === 'InputNeeded') ||
+    (reason._tag === 'AskLimit' && reason.asked._tag === 'AgentQuestion')
+  const cause = triageCauseOf(triage)
+  if (own || cause === null || cause._tag !== 'UndecidedQuestion') return { cases: false, implement: true }
+  let cases = false
+  let implement = false
+  cause.questions.forEach((question, index) => {
+    const pick = answers[String(index)] ?? question.recommended
+    if (typeof pick !== 'string') {
+      implement = true
+      return
+    }
+    const target = question.answers.find((a) => a.id === pick)?.target
+    if (target === 'cases') cases = true
+    else implement = true
+  })
+  return { cases, implement }
+}
+
 /** The step a wait's own reason says it stopped at, `null` where it names none. */
+
 function stepNamedBy(reason: WaitReason): Step | null {
   if (reason._tag === 'AgentCrashed' && reason.standing !== undefined) return stepNamedBy(reason.standing.reason)
   switch (reason._tag) {
@@ -1142,10 +1189,41 @@ const LineFix = z.strictObject({
   what: z.string().max(TRIAGE_TEXT_MAX),
 })
 
+/**
+ * Who acts on a picked answer (#1812): `cases` is the cases agent changing `tickets/<n>/cases.md` to it, `implement`
+ * the implementer, as ever. Absent or `null` means `implement`. Only triage's own `UndecidedQuestion` carries it; the shared
+ * `TriageQuestion` does not, so the implementer's own questions can never route around *not the implementer's to edit*.
+ */
+export const AnswerTarget = z.enum(['cases', 'implement'])
+export type AnswerTarget = z.infer<typeof AnswerTarget>
+
+/** `TriageQuestion`'s shape with an optional target on each answer, so it stays assignable to `TriageQuestion`. */
+const TargetedQuestion = z
+  .strictObject({
+    id: z.string().max(TRIAGE_TEXT_MAX),
+    text: z.string().max(TRIAGE_TEXT_MAX),
+    answers: z
+      .array(
+        z.strictObject({
+          id: z.string().max(TRIAGE_TEXT_MAX),
+          text: z.string().max(TRIAGE_TEXT_MAX),
+          // `null` where nobody named one, and a row logged before this field existed reads as `null` too: the strict
+          // schema a runtime is handed wants every key required, and the log must still parse.
+          target: AnswerTarget.nullable().default(null),
+        }),
+      )
+      .max(TRIAGE_ANSWERS_MAX),
+    recommended: z.string().max(TRIAGE_TEXT_MAX),
+  })
+  .refine((q) => q.answers.some((a) => a.id === q.recommended), {
+    message: 'recommended must name one of the answers',
+    path: ['recommended'],
+  })
+
 /** Questions only a person can answer. */
 const UndecidedQuestion = z.strictObject({
   _tag: z.literal('UndecidedQuestion'),
-  questions: z.array(TriageQuestion).max(TRIAGE_QUESTIONS_MAX),
+  questions: z.array(TargetedQuestion).max(TRIAGE_QUESTIONS_MAX),
 })
 
 /** Specific edits, and the approach is sound. */

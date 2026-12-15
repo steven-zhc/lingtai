@@ -1,3 +1,4 @@
+import { paintOn } from '@lingtai/env/colour'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import {
@@ -9,6 +10,8 @@ import {
   section,
   symbol,
   table,
+  thing,
+  things,
   width,
 } from '../src/output.ts'
 import { refusal } from '../src/prompt.ts'
@@ -155,5 +158,72 @@ describe('the NEXT block (0121 §1, #756)', () => {
       if (before === undefined) delete process.env['NO_COLOR']
       else process.env['NO_COLOR'] = before
     }
+  })
+})
+
+describe('a list of things (0121 §1)', () => {
+  const seeds = [
+    { name: 'alpha', sentence: 'the first', facts: [['needs', 'x'] as const, ['a-long-key', 'y'] as const] },
+    { name: 'beta', sentence: 'the second', facts: [['k', 'v'] as const] },
+  ]
+
+  it('draws name, sentence and an aligned block, a blank line between things, alignment per thing', () => {
+    expect(things(seeds)).toEqual([
+      'alpha',
+      '  the first',
+      '  needs       x',
+      '  a-long-key  y',
+      '',
+      'beta',
+      '  the second',
+      '  k  v',
+    ])
+  })
+
+  it('colours the name in accent and the keys muted, under FORCE_COLOR', () => {
+    process.env['FORCE_COLOR'] = '1'
+    const lines = thing(seeds[1]!)
+    expect(lines[0]).toBe(`${ESC}[36mbeta${ESC}[0m`)
+    expect(lines[2]).toBe(`  ${ESC}[2mk${ESC}[0m  v`)
+  })
+
+  it('is the same text without a single escape under NO_COLOR', () => {
+    process.env['NO_COLOR'] = '1'
+    process.env['FORCE_COLOR'] = '1'
+    const lines = things(seeds)
+    expect(lines.join('\n')).not.toContain(ESC)
+    expect(lines[0]).toBe('alpha')
+  })
+
+  it('draws a failed thing with ✗ before its name and the reason as its first fact', () => {
+    expect(thing({ name: 'e2e/seeds/broken', facts: [['refused', 'no frontmatter']], failed: true })).toEqual([
+      '✗ e2e/seeds/broken',
+      '  refused  no frontmatter',
+    ])
+    process.env['FORCE_COLOR'] = '1'
+    expect(thing({ name: 'b', facts: [], failed: true })[0]).toBe(`${ESC}[1;31m✗${ESC}[0m ${ESC}[36mb${ESC}[0m`)
+  })
+
+  it('is empty for an empty list, and a thing with no sentence or facts is its name alone', () => {
+    expect(things([])).toEqual([])
+    expect(thing({ name: 'lone', facts: [] })).toEqual(['lone'])
+  })
+
+  it('measures with width, so a wide character does not skew the keys', () => {
+    expect(
+      thing({
+        name: 'n',
+        facts: [
+          ['一二', '1'],
+          ['a', '2'],
+        ],
+      }),
+    ).toEqual(['n', '  一二  1', '  a     2'])
+  })
+
+  it('follows the ink it is given rather than stdout: a stderr that is not a terminal stays plain', () => {
+    process.env['FORCE_COLOR'] = ''
+    const stderr = { isTTY: false }
+    expect(things(seeds, paintOn(stderr)).join('\n')).not.toContain(ESC)
   })
 })

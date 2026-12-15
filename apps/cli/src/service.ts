@@ -84,7 +84,7 @@ import { repoRoot, stateDir } from '@lingtai/env'
 import { Cause, Context, Effect, Fiber } from 'effect'
 
 import { lift } from './exit.ts'
-import { jsonErrorDocument } from './output.ts'
+import { jsonErrorDocument, printJson, renderNote, under } from './output.ts'
 import {
   renderServiceStatus,
   serviceStatusCode,
@@ -965,18 +965,6 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
       })
     const unload = () => unloadJob(DAEMON_JOB)
 
-    /** Two answers to two questions, neither reduced into the other. */
-    const report = (): Effect.Effect<number> =>
-      Effect.gen(function* () {
-        log(`supervisor  (${platform === 'launchd' ? `launchctl, ${target}` : `systemctl --user, ${SYSTEMD_UNIT}`})`)
-        const answer = askSupervisor(platform, exec, uid)
-        const lines = 'unread' in answer ? [`could not ask — ${answer.unread}`] : answer.lines
-        for (const l of lines.length > 0 ? lines : ['loaded, and said nothing about the process']) log(`  ${l}`)
-        log('daemon      (daemon_status, the beacon — whether it is beating, which loaded does not say)')
-        log(`  ${yield* options.liveness().pipe(answeringUnread((message) => `could not read it — ${message}`))}`)
-        return 'unread' in answer ? 1 : 0
-      })
-
     const installed = existsSync(file.path)
     const notInstalled = (): number => {
       error(`${file.path} does not exist — pnpm lingtai service install`)
@@ -1001,7 +989,7 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
      */
     const sayNoBoard = (missing: { why: string; remedy: readonly string[] }, what: 'written' | 'started'): void => {
       log(`${missing.why}, so no board job was ${what}`)
-      for (const line of missing.remedy) log(`      ${line}`)
+      for (const line of under(missing.remedy)) log(line)
     }
 
     /** Whether a Lingtai board answers where it should — the board's own word, not the supervisor's. */
@@ -1136,7 +1124,7 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
         const missing = why ? options.board.missing() : null
         if (missing !== null) {
           log(missing.why)
-          for (const line of missing.remedy) log(`      ${line}`)
+          for (const line of under(missing.remedy)) log(line)
         }
         const answer = askJob(BOARD_JOB)
         if (!answer) return 1
@@ -1203,31 +1191,6 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
         if (platform === 'systemd' && !run(['systemctl', '--user', 'daemon-reload'])) code = 1
         log(`removed ${jobFile.path} (logs kept in ${jobFile.logs})`)
         return code
-      })
-
-    /** The board's two answers, beside the daemon's two and reduced into neither. */
-    const reportBoard = (): Effect.Effect<number> =>
-      Effect.gen(function* () {
-        log(
-          `supervisor  (${platform === 'launchd' ? `launchctl, ${boardTarget}` : `systemctl --user, ${BOARD_SYSTEMD_UNIT}`})`,
-        )
-        const answer = askSupervisor(platform, exec, uid, BOARD_JOB)
-        const lines = 'unread' in answer ? [`could not ask — ${answer.unread}`] : answer.lines
-        for (const l of lines.length > 0 ? lines : ['loaded, and said nothing about the process']) log(`  ${l}`)
-        log(`board       (${options.board.url} — whether a board answers there, which loaded does not say)`)
-        const asked = yield* boardAnswers()
-        log(
-          `  ${typeof asked === 'string' ? `answers on ${asked}` : asked === null ? 'nothing answers' : `could not ask — ${asked.unread}`}`,
-        )
-        // Where there is no board to serve, the address above is the default's and
-        // nothing is on it — said here, or a `board.port` that is not a port number
-        // reads as a board that is merely down.
-        const missing = options.board.missing()
-        if (missing !== null) {
-          log(`  ${missing.why}, so this machine has no board job to keep`)
-          for (const line of missing.remedy) log(`  ${line}`)
-        }
-        return 'unread' in answer ? 1 : 0
       })
 
     /**
@@ -1534,16 +1497,14 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
         return yield* waiting.pipe(Effect.ensuring(leaving))
       })
 
-    switch (verb) {
-      case 'status': {
-        // Two jobs, two reports, and never one summary: a board that is up beside
-        // a conductor launchd respawns every thirty seconds is the exact state a
-        // single word for both would hide.
+    /** Two jobs, two answers each, and never one summary: what `status` and `install` both draw. */
+    const readServiceStatus = (): Effect.Effect<ServiceStatus> =>
+      Effect.gen(function* () {
         const asked = (job?: Job): SupervisorAnswer => {
           const answer = askSupervisor(platform, exec, uid, job)
           return 'unread' in answer ? { unread: answer.unread } : { lines: answer.lines }
         }
-        const status: ServiceStatus = {
+        return {
           platform,
           conductor: {
             target: platform === 'launchd' ? target : SYSTEMD_UNIT,
@@ -1558,7 +1519,16 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
             missing: options.board.missing(),
           },
         }
-        if (options.json) log(JSON.stringify({ version: 1, command: 'service status', ...serviceStatusJson(status) }))
+      })
+
+    switch (verb) {
+      case 'status': {
+        // Two jobs, two reports, and never one summary: a board that is up beside
+        // a conductor launchd respawns every thirty seconds is the exact state a
+        // single word for both would hide.
+        const status = yield* readServiceStatus()
+        if (options.json)
+          printJson('service status', serviceStatusJson(status), { write: (t) => log(t.replace(/\n$/, '')) })
         else for (const line of renderServiceStatus(status)) log(line)
         return serviceStatusCode(status)
       }
@@ -1607,8 +1577,11 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
             // Not reloaded: that would signal a pass in flight. launchd reads the
             // plist only when it loads the job — a KeepAlive respawn reuses the
             // definition already loaded — so this file is not in effect yet.
-            log(`note  launchd already had ${LAUNCHD_LABEL} loaded, and keeps using the definition it loaded,`)
-            log('      respawns included, until: pnpm lingtai service restart')
+            log(
+              renderNote(
+                `launchd already had ${LAUNCHD_LABEL} loaded, and keeps using the definition it loaded, respawns included, until: pnpm lingtai service restart`,
+              ),
+            )
           } else if (yield* shutdownStands()) {
             error('the files are written and nothing was loaded')
             return 1
@@ -1624,8 +1597,11 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
           if (!run(['systemctl', '--user', 'enable', SYSTEMD_UNIT])) return 1
           const active = before.lines.includes('ActiveState=active')
           if (active) {
-            log('note  systemd has reloaded the unit, and the process it already had keeps the one it started with')
-            log('      until its next start: pnpm lingtai service restart')
+            log(
+              renderNote(
+                'systemd has reloaded the unit, and the process it already had keeps the one it started with until its next start: pnpm lingtai service restart',
+              ),
+            )
           } else if (yield* shutdownStands()) {
             error("the units are written, the daemon's is enabled, and nothing was started")
             return 1
@@ -1637,12 +1613,15 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
           const linger = lingering(exec, username)
           if (linger === 'no') {
             log(
-              `note  lingering is off for ${username}, so the user manager, and the daemon, stop at their last logout:`,
+              renderNote(
+                `lingering is off for ${username}, so the user manager, and the daemon, stop at their last logout: sudo loginctl enable-linger ${username}`,
+              ),
             )
-            log(`      sudo loginctl enable-linger ${username}`)
           } else if (linger !== 'yes') {
             log(
-              `note  could not read whether lingering is on — ${linger.unread}. Without it the daemon stops at ${username}'s last logout`,
+              renderNote(
+                `could not read whether lingering is on — ${linger.unread}. Without it the daemon stops at ${username}'s last logout`,
+              ),
             )
           }
         }
@@ -1666,15 +1645,12 @@ export const serviceCommand = (args: string[], options: ServiceOptions): Effect.
         const boardCode = noBoard === null && boardEnabled ? yield* startBoard() : 0
 
         log('')
-        log('the conductor')
-        const code = yield* report()
         // After the start's record, so the beacon has had its first beat — but a
         // beacon is five seconds apart, and the record is what said it started.
-        if (started)
-          log('the beacon above may be one beat behind the start recorded before it — pnpm lingtai service status')
-        log('')
-        log('the board')
-        const boardReport = yield* reportBoard()
+        const status = yield* readServiceStatus()
+        for (const line of renderServiceStatus(status, { justStarted: started })) log(line)
+        const code = 'unread' in status.conductor.supervisor ? 1 : 0
+        const boardReport = 'unread' in status.board.supervisor ? 1 : 0
         // Every leg of the conductor's has returned above or is `code`; the three
         // left are the board's alone, and say so by their number.
         return code !== 0 ? code : !boardEnabled || boardCode !== 0 || boardReport !== 0 ? START_BOARD_ONLY : 0

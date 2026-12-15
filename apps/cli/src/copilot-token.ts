@@ -15,6 +15,7 @@ import { copilotEnvironmentWinsSentence, type MachineText, setCopilotTokenEffect
 import { Effect, Redacted } from 'effect'
 
 import { printCredentialSteps } from './credential-steps.ts'
+import { heading, keyValues, symbol, under } from './output.ts'
 import type { QuestionWorld } from './question.ts'
 
 export interface CopilotTokenWorld extends Pick<QuestionWorld, 'ask' | 'log'> {
@@ -45,19 +46,28 @@ export const stateOf = (
 /** `lingtai token copilot`: runs whenever asked. Exit code 0 saved or kept, 1 refused. */
 export const copilotTokenCommand = (world: CopilotTokenWorld): Effect.Effect<0 | 1, unknown> =>
   Effect.gen(function* () {
+    world.log(heading('token copilot'))
+    world.log('')
     const state = stateOf(world)
     if ('unreadable' in state) {
-      world.log(`${state.unreadable} — fix it and run this again`)
+      world.log(`${symbol.fail()} ${state.unreadable} — fix it and run this again`)
       return 1 as const
     }
     if (!world.interactive) {
       printCredentialSteps(world, 'copilot')
-      world.log('this needs a terminal — or set copilot.github_token in ~/.lingtai/config.yml by hand')
+      world.log(`${symbol.fail()} this needs a terminal — or set copilot.github_token in ~/.lingtai/config.yml by hand`)
       return 1 as const
     }
-    if (state.environment)
-      world.log("a token is set in this process's environment (LINGTAI_COPILOT_GITHUB_TOKEN), which a run reads first")
-    if (state.file) world.log(`a token is already set in ${world.path}`)
+    const where: [string, string][] = [
+      ...(state.environment
+        ? [['environment', 'LINGTAI_COPILOT_GITHUB_TOKEN, which a run reads first'] as [string, string]]
+        : []),
+      ...(state.file ? [['file', world.path] as [string, string]] : []),
+    ]
+    if (where.length > 0) {
+      world.log('a token is already set:')
+      for (const line of under(keyValues(where))) world.log(line)
+    }
     if (state.environment || state.file) {
       const choice = yield* Effect.tryPromise(() =>
         world.ask('', { message: 'replace it, or keep it?', defaultValue: 'keep', choices: ['keep', 'replace'] }),
@@ -96,12 +106,16 @@ export const copilotTokenFlow = (world: CopilotTokenWorld): Effect.Effect<0 | 1,
     }
     return yield* setCopilotTokenEffect(world.machine, world.path, Redacted.make(pasted), world.env).pipe(
       Effect.map((done) => {
-        world.log(`saved copilot.github_token in ${world.path}`)
-        if (done.environmentWins) world.log(copilotEnvironmentWinsSentence("this process's"))
+        world.log(`${symbol.pass()} saved copilot.github_token`)
+        const lines = [
+          ...keyValues([['file', world.path]]),
+          ...(done.environmentWins ? [copilotEnvironmentWinsSentence("this process's")] : []),
+        ]
+        for (const line of under(lines)) world.log(line)
         return 0 as const
       }),
       Effect.catch((refused) => {
-        world.log(`${refused.say} — nothing was written`)
+        world.log(`${symbol.fail()} ${refused.say} — nothing was written`)
         return Effect.succeed(1 as const)
       }),
     )

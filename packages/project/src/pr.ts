@@ -32,6 +32,8 @@ import {
   restartTransition,
   fixLandedTransition,
   fixRestartTransition,
+  mainConflictedTransition,
+  mainConflictRestartTransition,
   draftOpenedTransition,
   addDraftTicket,
   emptyPr,
@@ -522,6 +524,31 @@ export const recordPrFixRestart = (project: string, n: number, store: EventStore
     project,
     n,
     (state) => fixRestartTransition(state),
+    (_state, appended) => appended,
+  )
+
+/** An open PR's head conflicts with `main` (#1768): appends nothing for the `main` commit it is already owed or waits on. */
+export const recordPrMainConflicted = (
+  project: string,
+  n: number,
+  conflict: PayloadOf<'PrMainConflicted'>,
+  store: EventStore,
+) =>
+  transitionPr(
+    store,
+    project,
+    n,
+    (state) => mainConflictedTransition(state, conflict),
+    (_state, appended) => appended,
+  )
+
+/** In progress starts again because the head conflicts with `main`: the sync runs again. */
+export const recordPrMainConflictRestart = (project: string, n: number, store: EventStore) =>
+  transitionPr(
+    store,
+    project,
+    n,
+    (state) => mainConflictRestartTransition(state),
     (_state, appended) => appended,
   )
 

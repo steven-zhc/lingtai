@@ -58,12 +58,13 @@ describe('lingtai pause [project]', () => {
     expect(await Effect.runPromise(pauseProjects('lingtai', 'human:a', w.options))).toBe(0)
     expect(await w.types('lingtai')).toEqual(['ProjectConfigured', 'ProjectPaused'])
     expect(await w.types('other')).toEqual(['ProjectConfigured'])
-    expect(w.lines[0]).toBe('lingtai: paused')
+    expect(w.lines[1]).toMatch(/^lingtai\s+paused$/)
+    expect(w.lines.at(-1)).toMatch(/^✓ paused/)
 
     w.lines.length = 0
     await Effect.runPromise(pauseProjects('lingtai', 'human:b', w.options))
     expect(await w.types('lingtai')).toEqual(['ProjectConfigured', 'ProjectPaused'])
-    expect(w.lines[0]).toMatch(/^lingtai: already paused by human:a since /)
+    expect(w.lines[1]).toMatch(/^lingtai\s+paused\s+human:a\s+\d{4}-/)
 
     // A stale project list does not name the actor: the standing pause does.
     const stale = async () =>
@@ -73,7 +74,7 @@ describe('lingtai pause [project]', () => {
       }))
     w.lines.length = 0
     await Effect.runPromise(pauseProjects('lingtai', 'human:c', { ...w.options, projects: stale as never }))
-    expect(w.lines[0]).toMatch(/^lingtai: already paused by human:a since /)
+    expect(w.lines[1]).toMatch(/^lingtai\s+paused\s+human:a\s+\d{4}-/)
     expect(w.lines.at(-1)).toContain('an attempt already in flight finishes; nothing new starts')
   })
 
@@ -93,6 +94,23 @@ describe('lingtai pause [project]', () => {
   })
 })
 
+describe('a failure part-way', () => {
+  it('prints the rows that landed, no closing line, and propagates the error', async () => {
+    const w = await world()
+    const real = w.store.append.bind(w.store)
+    const store = Object.assign(Object.create(w.store), {
+      append: (stream: string, ...rest: unknown[]) =>
+        stream === projectStream('other')
+          ? Promise.reject(new Error('disk'))
+          : (real as never as Function)(stream, ...rest),
+    })
+    const exit = await Effect.runPromiseExit(pauseProjects(undefined, 'human:a', { ...w.options, store }))
+    expect(exit._tag).toBe('Failure')
+    expect(w.lines.join('\n')).toMatch(/lingtai\s+paused/)
+    expect(w.lines.join('\n')).not.toContain('✓')
+  })
+})
+
 describe('lingtai resume [project]', () => {
   it('resumes a paused project, and says not paused otherwise', async () => {
     const w = await world()
@@ -100,7 +118,12 @@ describe('lingtai resume [project]', () => {
     w.lines.length = 0
     await Effect.runPromise(resumeProjects('lingtai', 'human:a', w.options))
     await Effect.runPromise(resumeProjects('lingtai', 'human:a', w.options))
-    expect(w.lines).toEqual(['lingtai: resumed', 'lingtai: not paused'])
+    expect(w.lines).toEqual([
+      'PROJECT  STATE',
+      'lingtai  resumed',
+      '✓ resumed',
+      'nothing to resume — lingtai is not paused',
+    ])
     expect(await w.types('lingtai')).toEqual(['ProjectConfigured', 'ProjectPaused', 'ProjectResumed'])
     expect(await Effect.runPromise(resumeProjects('nosuch', 'human:a', w.options))).toBe(2)
   })
@@ -111,7 +134,8 @@ describe('lingtai resume [project]', () => {
     await setupPause(w.store, 'because')
     w.lines.length = 0
     await Effect.runPromise(resumeProjects(undefined, 'human:a', w.options))
-    expect(w.lines).toContain('lingtai: resumed')
+    expect(w.lines).toContain('lingtai  resumed')
+    expect(w.lines.at(-1)).toBe('✓ resumed')
     expect(w.lines.join('\n')).toContain("lifted the setup's pause — because")
     expect((await w.store.read(CONTROL_STREAM)).map((e) => e.type)).toEqual(['ConductorPaused', 'ConductorResumed'])
     expect(await w.types('other')).toEqual(['ProjectConfigured'])

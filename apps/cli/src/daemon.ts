@@ -5,7 +5,14 @@
  */
 import { existsSync } from 'node:fs'
 
-import { createSlots, describeFilters, makePrHandlers, type PrWalking, projectFiltersEffect } from '@lingtai/conductor'
+import {
+  createSlots,
+  describeFilters,
+  makePrHandlers,
+  type PrWalking,
+  type ProjectFilter,
+  projectFiltersEffect,
+} from '@lingtai/conductor'
 import { currentRecipeEffect } from '@lingtai/conductor/projects'
 import { ratesSettled } from '@lingtai/conductor/rate-snapshot'
 import {
@@ -57,7 +64,7 @@ import { daemonLiveness } from './doctor.ts'
 import { lift, recovering } from './exit.ts'
 import { configPath } from './init.ts'
 import { trackLiveSpend } from './live-spend.ts'
-import { symbol } from './output.ts'
+import { type Ink, section, symbol, things } from './output.ts'
 import { livePrPorts } from './pr-ports.ts'
 import { pauseProjects, resumeProjects } from './project-pause.ts'
 import { PROJECTIONS } from './projection.ts'
@@ -82,6 +89,15 @@ import {
 import { renderVerdict } from './verdict.ts'
 import { versionFacts } from './version.ts'
 import { holdsAnAttempt, shutdownWaitSentence, wallLimit, wallLimitNow } from './wall-limit.ts'
+
+/** The `Projects` block `start` and `daemon` print: each project a thing, or the one line saying none is registered. */
+export function projectsSection(filters: readonly ProjectFilter[], verbose: boolean, ink: Ink = paint): string[] {
+  const body =
+    filters.length === 0
+      ? ['no project registered — run lingtai add <owner>/<repo>']
+      : things(describeFilters(filters, { attempt: verbose ? 'whole' : 'run' }), ink)
+  return section('Projects', body, ink).split('\n')
+}
 
 /** What `lingtai service` reads off the log, shared with the restart that starts through it. */
 export function serviceOptions(): ServiceOptions {
@@ -359,7 +375,7 @@ export function daemonStopping(ports: StoppingPorts) {
       // warned: nothing is broken, and a red chip would send…". A shutdown is a
       // person's word, and a person's word is never the green one nor the red.
       console.log(paint.held(`draining — ${doing}, then stopping (${why}).`))
-      console.log(paint.muted(`press ctrl-c again to stop now${leaves() === '' ? '' : ` — ${leaves()}`}.`))
+      console.log(`press ctrl-c again to stop now${leaves() === '' ? '' : ` — ${leaves()}`}.`)
       // Nothing held is no limit to give (#1579): only an attempt, or one that could not be read, is what a bound is about.
       // A walk alone is still waited on, so that much is said.
       const waiting = !holdsAnAttempt(attempts) ? (held.walks ? 'it is waiting, not hung.' : '') : null
@@ -368,7 +384,7 @@ export function daemonStopping(ports: StoppingPorts) {
           ? (waiting ??
             `an attempt is the agents, the steps and the merge lane. What one may spend is ${ports.limits ?? wallLimit([])}. It is waiting, not hung.`)
           : `giving up after ${Math.round(timeoutMs / 1000)}s if it has not finished${leaves() === '' ? '' : `, which leaves things as the second ctrl-c would: ${leaves()}`}.`
-      if (wait !== '') console.log(paint.muted(wait))
+      if (wait !== '') console.log(wait)
       yield* ports.beacon.say('draining')
 
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -581,9 +597,8 @@ export function daemonCommand(
       // logged one `pass failed:` line, but only once a pass had run, and one line
       // into scrollback. A daemon that cannot read a recipe now says so in the
       // block you are already reading while it starts.
-      if (registered.length === 0) console.log('no project registered — run lingtai add <owner>/<repo>')
       const filters = yield* projectFiltersEffect(registered)
-      for (const line of describeFilters(filters, { attempt: verbose ? 'whole' : 'run' })) console.log(line)
+      for (const line of projectsSection(filters, verbose)) console.log(line)
 
       const { clients, unresolved } = yield* clientsForProjectsEffect(registered)
       // **Report, don't repair** (#389). A project whose client will not build —
@@ -938,7 +953,7 @@ export function daemonCommand(
         // Discussions go with the conductor, and that is what this flag says: they
         // spend money and 0033 §3 puts everything that spends money in the process
         // that takes work. A daemon told to take none answers none either.
-        console.log(paint.muted('projections only — no work will be taken and no question answered'))
+        console.log('projections only — no work will be taken and no question answered')
 
         // It still stops when it is told to. Nothing is in flight here — there is
         // no pass to finish — so this drain is over as soon as it begins, which is

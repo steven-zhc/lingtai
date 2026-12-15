@@ -404,9 +404,7 @@ describe('lingtai uninstall', () => {
     })
     expect(await uninstall({ yes: true, nothingConducts: false }, w)).toBe(0)
     const said = lines.join('\n')
-    expect(said).toContain(
-      'Its private key is in LINGTAI_GITHUB_APP_PRIVATE_KEY in your environment, which nothing here removed',
-    )
+    expect(said).toContain('in LINGTAI_GITHUB_APP_PRIVATE_KEY in your environment, which nothing here removed')
     expect(said).not.toContain('cannot be recovered')
   })
 
@@ -433,7 +431,7 @@ describe('lingtai uninstall', () => {
     await installOld()
     const w = world({ running: () => [{ pid: 4242, command: 'node /x/.local/bin/lingtai start' }] })
     expect(await uninstall({ yes: true, nothingConducts: false }, w)).toBe(1)
-    expect(lines.join('\n')).toContain('pid 4242')
+    expect(lines.join('\n')).toContain('4242')
     expect(existsSync(join(home, '.lingtai'))).toBe(true)
   })
 
@@ -475,10 +473,10 @@ describe('lingtai uninstall', () => {
     expect(existsSync(join(home, '.lingtai'))).toBe(false)
     expect(existsSync(installPaths({ HOME: home }).shim)).toBe(false)
     const said = lines.join('\n')
-    expect(said).toContain('The GitHub App lingtai-steven still exists and is still installed on 2 repositories')
-    expect(said).toContain('Its private key is gone and cannot be recovered')
+    expect(said).toContain('lingtai-steven — still installed on 2 repositories')
+    expect(said).toContain('gone and cannot be recovered — if you reinstall, create a new App')
     expect(said).toContain('https://github.com/settings/apps/lingtai-steven')
-    expect(said).toContain('the database LINGTAI_DATABASE_URL names is untouched')
+    expect(said).toContain('LINGTAI_DATABASE_URL names — not under ~/.lingtai, untouched; its tables are yours to drop')
   })
 
   /**
@@ -499,7 +497,7 @@ describe('lingtai uninstall', () => {
 
     const said = lines.join('\n')
     expect(said).toContain(
-      'the database at postgresql://u:***@db.example.com:5432/postgres is untouched, and its tables are yours to drop',
+      'at postgresql://u:***@db.example.com:5432/postgres — not under ~/.lingtai, untouched; its tables are yours to drop',
     )
     expect(said).not.toContain('LINGTAI_DATABASE_URL')
   })
@@ -539,7 +537,7 @@ describe('lingtai uninstall', () => {
     expect(saidBeforeAsking.join('\n')).toContain(`The event log is ${db}`)
     // And never the sentence for a log somewhere else, which would be the same
     // defect turned inside out.
-    expect(said).not.toContain('is untouched')
+    expect(said).not.toContain('untouched')
   })
 
   /**
@@ -569,10 +567,10 @@ describe('lingtai uninstall', () => {
     // log is somewhere else.
     expect(saidBeforeAsking.join('\n')).toContain(`The event log ${db} is under`)
     expect(said).toContain('every event in that file was recorded before it did')
-    expect(said).toContain(`The SQLite log at ${db} went with it, and cannot be recovered.`)
-    expect(said).not.toContain('The log is not under ~/.lingtai')
+    expect(said).toContain(`${db} — removed, cannot be recovered`)
+    expect(said).not.toContain('not under ~/.lingtai')
     // And the database it does leave standing is still said to be standing.
-    expect(said).toContain('The Postgres database this machine reads is untouched')
+    expect(said).toContain('the Postgres database this machine reads is untouched')
   })
 
   it('says nothing about a log where none is configured', async () => {
@@ -580,7 +578,7 @@ describe('lingtai uninstall', () => {
     expect(await uninstall({ yes: true, nothingConducts: false }, world())).toBe(0)
     const said = lines.join('\n')
     expect(said).not.toContain('The event log')
-    expect(said).not.toContain('is untouched')
+    expect(said).not.toContain('untouched')
   })
 })
 

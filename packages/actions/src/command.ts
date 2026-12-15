@@ -123,6 +123,11 @@ export interface RunCommandOptions {
    * had. The caller sets `ownGroup`: the group leader is srt's wrapper.
    */
   wrapped?: { argv: readonly string[]; env: Readonly<Record<string, string>> }
+  /**
+   * Told of every chunk of output as it arrives, in full: `evidence` keeps only a bounded tail, and a caller that points a
+   * person at a log of the whole output has to write that log itself.
+   */
+  onOutput?: (chunk: string) => void
 }
 
 /**
@@ -312,6 +317,7 @@ function spawnCommand(options: RunCommandOptions, report: (end: CommandEnd) => v
   /** When the process ended, so reading the result file is not billed to it. */
   let endedAt: number | null = null
   const collect = (chunk: Buffer) => {
+    options.onOutput?.(chunk.toString())
     out += chunk.toString()
     if (out.length > BUFFER_BYTES) out = out.slice(-BUFFER_BYTES / 2)
   }

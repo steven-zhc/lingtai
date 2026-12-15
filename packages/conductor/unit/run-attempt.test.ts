@@ -2820,6 +2820,82 @@ describe('the cases agent reviews the cases in a round a red verify bought (#171
     expect((await resumed(false))[0]).toBe('fixer round 1')
     expect(await resumed(false)).not.toContain('cases verifyRed=true')
   })
+
+  const CASES_COMMIT = 'ca5e5c0'
+
+  /** The first visit of `implement` continuing a person's answer, asked in fix round 1 (#1812). */
+  async function answered(cases: boolean, implementToo = false) {
+    const calls: string[] = []
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async (ctx) => (
+        calls.push(
+          `fixer again=${ctx.again === null || ctx.again === undefined ? 'null' : 'set'}${implementToo && cases ? ` from=${ctx.redo?.startedAt}` : ''}`,
+        ),
+        { ...PASSED, head: COMMITTED }
+      ),
+    }
+    const casesAgent: Action = {
+      name: 'the cases',
+      kind: 'acceptance',
+      yields: 'design',
+      run: async (ctx) => (
+        calls.push(
+          `cases again=${ctx.again === null || ctx.again === undefined ? 'null' : 'set'} answered=${ctx.redo?.answered ?? '-'} cases=${ctx.redo?.answeredCases === true}`,
+        ),
+        { ...PASSED, ...(cases ? { head: CASES_COMMIT } : {}) }
+      ),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit } = events()
+    await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer, casesAgent] : base(step, actions),
+      from: {
+        step: 'implement',
+        waive: undefined,
+        roundsSpent: 1,
+        answered: {
+          key: '7/wait-1',
+          accountReruns: 0,
+          // Where the asking step began: the implementer's second visit must not be measured from it.
+          startedAt: 'a5c1d00',
+          ...(cases ? { cases: true } : {}),
+          ...(implementToo ? { implementToo: true } : {}),
+        },
+      },
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    return calls
+  }
+
+  it('an answered continuation of a question asked in a fix round has no `again`, so the cases agent runs beside the fixer', async () => {
+    // Pinned (#1812): `again` is null here, so the round filter never drops the cases agent.
+    expect((await answered(false)).sort()).toEqual([
+      // The implementer is handed the `redo` first, so the cases agent beside it is not told it asked.
+      'cases again=null answered=- cases=false',
+      'fixer again=null',
+    ])
+  })
+
+  it('an answer that targets the cases runs the cases agent alone, and no fixer', async () => {
+    expect(await answered(true)).toEqual(['cases again=null answered=7/wait-1 cases=true'])
+  })
+
+  it('a mixed answer runs the cases agent first and alone, then the implementer alone, never both at once', async () => {
+    // The implementer is measured from the cases agent's commit, never from before it: that commit is not its work.
+    expect(await answered(true, true)).toEqual([
+      'cases again=null answered=7/wait-1 cases=true',
+      `fixer again=null from=${CASES_COMMIT}`,
+    ])
+  })
 })
 
 describe('a body can read what the steps before it said', () => {

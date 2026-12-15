@@ -387,8 +387,8 @@ describe('install on macOS', () => {
       LAUNCHD_LABEL,
     )
     expect((await stat(join(home, '.lingtai/logs'))).isDirectory()).toBe(true)
-    expect(out).toContain('  state = running')
-    expect(out).toContain('  last seen 3000s ago (pid 41) — not running')
+    expect(out).toContain('  supervisor  state = running')
+    expect(out).toContain('  daemon      last seen 3000s ago (pid 41) — not running')
     expect(out.join('\n')).not.toMatch(/taking work|already running/)
   })
 
@@ -402,9 +402,9 @@ describe('install on macOS', () => {
     const text = out.join('\n')
     expect(text).toContain(`launchd already had ${LAUNCHD_LABEL} loaded`)
     expect(text).toContain('pnpm lingtai service restart')
-    expect(out).toContain('  state = spawn scheduled')
-    expect(out).toContain('  last exit code = 78: EX_CONFIG')
-    expect(out).toContain('  last seen 3000s ago (pid 41) — not running')
+    expect(out).toContain('  supervisor  state = spawn scheduled')
+    expect(out).toContain(`${' '.repeat(14)}last exit code = 78: EX_CONFIG`)
+    expect(out).toContain('  daemon      last seen 3000s ago (pid 41) — not running')
     expect(text).not.toMatch(/taking work|already running|is running|left it running/)
   })
 
@@ -1699,8 +1699,8 @@ describe('two jobs', () => {
     // The conductor's block, then the board's, and the board is plainly down
     // while its job is plainly loaded.
     expect(said.indexOf('the conductor')).toBeLessThan(said.indexOf('the board'))
-    expect(said).toContain(`(launchctl, gui/${UID}/${LAUNCHD_LABEL})`)
-    expect(said).toContain(`(launchctl, gui/${UID}/${BOARD_LAUNCHD_LABEL})`)
+    expect(out).toContain(`  via         launchctl, gui/${UID}/${LAUNCHD_LABEL}`)
+    expect(out).toContain(`  via         launchctl, gui/${UID}/${BOARD_LAUNCHD_LABEL}`)
     expect(said).toContain('nothing answers')
   })
 
@@ -1900,10 +1900,10 @@ describe('two jobs', () => {
     expect(s.calls).toContain(`systemctl --user enable ${SYSTEMD_UNIT}`)
     expect(s.calls).toContain(`systemctl --user start ${SYSTEMD_UNIT}`)
     // Both reports ran, in their order — neither was skipped by the return.
-    expect(said).toContain(`supervisor  (systemctl --user, ${SYSTEMD_UNIT})`)
-    expect(said).toContain(`supervisor  (systemctl --user, ${BOARD_SYSTEMD_UNIT})`)
-    expect(said.indexOf(`supervisor  (systemctl --user, ${SYSTEMD_UNIT})`)).toBeLessThan(
-      said.indexOf(`supervisor  (systemctl --user, ${BOARD_SYSTEMD_UNIT})`),
+    expect(said).toContain(`systemctl --user, ${SYSTEMD_UNIT}\n`)
+    expect(said).toContain(`systemctl --user, ${BOARD_SYSTEMD_UNIT}\n`)
+    expect(said.indexOf(`systemctl --user, ${SYSTEMD_UNIT}\n`)).toBeLessThan(
+      said.indexOf(`systemctl --user, ${BOARD_SYSTEMD_UNIT}\n`),
     )
     // And the board's own leg is what did not happen, in the board's words.
     expect(boardCalls.filter((c) => c.startsWith('systemctl --user start'))).toEqual([])

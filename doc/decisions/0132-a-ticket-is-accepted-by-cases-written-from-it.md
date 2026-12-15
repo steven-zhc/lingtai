@@ -192,6 +192,20 @@ supplies it as **seeds** (§12).
        can be drawn to describe it.
      - A round in which neither agent changed anything reaches a person. The
        round counts as one fix round, as today.
+     - **A person's answer that changes the cases is the cases agent's alone.**
+       Triage marks such an answer `"target": "cases"`; when any answer picked
+       carries it, the `implement` that continues the answered wait (whichever
+       step asked) runs the cases agent and no implementer. Each of its edits
+       quotes the `lingtai:answer` section, and nothing else in the ticket.
+       Edits that leave the cases as they are are not proof the answer was
+       applied: only the answer's own commit is. `stand` is refused there, as
+       are a reply that cannot be read and cases a person wrote: each ends the
+       step as `EnvironmentFailed` marked `answerRefused`, which the person is
+       told and which triage never asks about, so it spends no `personAsks`.
+       The commit is `test(acceptance): the cases for #<n>, answered <key>`.
+       An answer that mixes targets runs the cases agent first and alone, then
+       the implementer alone as the next visit of the step; one that names no
+       target is the implementer's as ever.
 
 8. **A ticket is `lingtai:spec` or `lingtai:brief`.** At `admit`, Lingtai adds one
    of the two labels by a fixed rule: kind `bug`, or no `## Use cases` section, is

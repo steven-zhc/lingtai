@@ -66,6 +66,8 @@ import {
   recordPrRestart,
   recordPrFixLanded,
   recordPrFixRestart,
+  recordPrMainConflicted,
+  recordPrMainConflictRestart,
   readUnheldFixLandings,
   recordPrStepDone,
   recordPrWaiting,
@@ -76,6 +78,7 @@ import { Clock, Effect, Result, Semaphore } from 'effect'
 
 import { CiProvider, type CiProviderShape } from './ci.ts'
 import { type LandingLane, landingLane } from './landing-lane.ts'
+import { mainConflict } from './pr-conflict.ts'
 import { asError, dropRef, fetchInto, fetchedRef, gitSaid, remoteSha, targetRef } from './pr-git.ts'
 import { outsideStep } from './pr-outside.ts'
 import { type PrSummarizer, summaryStep, topupStep } from './pr-summary.ts'
@@ -255,6 +258,13 @@ export type StepAnswer =
   | { readonly kind: 'again' }
   /** An earlier step's work is gone: In progress starts again from its first step. */
   | { readonly kind: 'restart' }
+  /** The head conflicts with `main` (#1768): recorded, and In progress starts again from the sync. */
+  | {
+      readonly kind: 'conflicted'
+      readonly mainCommit: string
+      readonly head: string
+      readonly paths: readonly string[]
+    }
 
 export interface PrStep {
   readonly name: string
@@ -833,6 +843,23 @@ const ciStep: PrStep = {
       // No CI verdict is recorded for a PR that is closed or merged: the sweep records that.
       if (pull.state !== 'open' || pull.merged) return { kind: 'again' } as StepAnswer
       const target = pull.headSha
+      // A head that conflicts with `main` gets no checks from GitHub, so it would wait on CI that never starts (#1768):
+      // asked of git before the verdict, and before `PrCiFollowing` resets the clock for a head about to be replaced. A
+      // failed read is neither a conflict nor the absence of one: the next serve asks again.
+      const probed = yield* Effect.result(mainConflict(ports, project, n, state))
+      if (Result.isFailure(probed)) {
+        if (probed.failure instanceof PermissionDenied) return yield* Effect.fail(probed.failure)
+        ports.log?.(`pr ${project} #${n}: main conflict read failed: ${probed.failure.message}`)
+        return { kind: 'again' } as StepAnswer
+      }
+      if (probed.success.kind === 'conflict') {
+        return {
+          kind: 'conflicted',
+          mainCommit: probed.success.mainCommit,
+          head: probed.success.head,
+          paths: probed.success.paths,
+        } as StepAnswer
+      }
       // Recorded as the step's own event, so the verdict and every wait carry the head CI followed.
       yield* recordPrCiFollowing(project, n, { headSha: target }, ports.store)
       const skipped = (why: string): StepAnswer => ({
@@ -1190,6 +1217,9 @@ export const walkPr = (
   steps: readonly PrStep[] = IN_PROGRESS_STEPS,
 ): Effect.Effect<void, Error> =>
   Effect.gen(function* () {
+    // A conflict with `main` sends the PR back to the sync once a walk: a sync that ends without clearing it would
+    // otherwise go round for ever, and the next serve (the sweep's timer) looks again.
+    let conflictedHere = false
     for (;;) {
       // The loop is stopping (#1542): the step before this one finished and is recorded, so stop at the boundary.
       if (ports.stopping?.() === true) return
@@ -1198,6 +1228,10 @@ export const walkPr = (
       // before anything else — a walk already under way on the old pass is answered by the target having moved.
       if (state !== null && state.fixOwed) {
         yield* recordPrFixRestart(project, n, ports.store)
+        state = yield* readPr(project, n, ports.store)
+      } else if (state !== null && state.syncOwed !== null) {
+        // The head conflicts with `main` (#1768): the sync runs again, and hands the conflict to the agent.
+        yield* recordPrMainConflictRestart(project, n, ports.store)
         state = yield* readPr(project, n, ports.store)
       }
       if (state === null || state.status !== 'in-progress') return
@@ -1223,6 +1257,13 @@ export const walkPr = (
       if (answer.kind === 'restart') {
         yield* recordPrRestart(project, n, ports.store)
         return
+      }
+      if (answer.kind === 'conflicted') {
+        if (conflictedHere) return
+        conflictedHere = true
+        const { kind: _kind, ...conflict } = answer
+        yield* recordPrMainConflicted(project, n, { ...conflict, paths: [...conflict.paths] }, ports.store)
+        continue
       }
       if (answer.kind === 'wait') {
         yield* recordPrWaiting(
@@ -1447,6 +1488,7 @@ export const servePendingPrs = (
             pr.status === 'in-progress' ||
             pr.pending !== null ||
             pr.fixOwed ||
+            pr.syncOwed !== null ||
             ((pr.descriptionOwed || boardKnown(ports)) && pr.host !== null && isOpen(pr)) ||
             mergeBackOwed(pr) ||
             catchUpOwed(pr)) &&
@@ -1634,8 +1676,38 @@ const learnOnePr = (
       return false
     }
     if (host !== null && key !== null && host.state === 'open') memory.set(prStream(project, n), key)
+    // Only a GitHub PR is followed to a conflict with `main`: any other remote was never followed past its push (#1768).
+    if (onGitHub) yield* findMainConflict(ports, project, state, say)
     return false
   })
+
+/**
+ * An In review PR, or one waiting at step 8 or on a conflict with an older `main`, may now conflict with `main` (#1768):
+ * the sweep records the fact and takes no work, so the next walk runs the sync. Outside `learnOnePr`'s memo — `main`
+ * moving does not change the host's answer. A failed read records nothing and never fails the sweep.
+ */
+const findMainConflict = (
+  ports: PrPorts,
+  project: string,
+  state: PrState,
+  say: (line: string) => void,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const n = state.n
+    if (n === null || state.syncOwed !== null) return
+    const watched =
+      state.status === 'in-review' ||
+      (state.status === 'waiting' && (state.wait?.step === 'ci' || state.wait?.reason === 'sync-conflict'))
+    if (!watched) return
+    const found = yield* mainConflict(ports, project, n, state)
+    if (found.kind !== 'conflict') return
+    yield* recordPrMainConflicted(
+      project,
+      n,
+      { mainCommit: found.mainCommit, head: found.head, paths: [...found.paths] },
+      ports.store,
+    )
+  }).pipe(Effect.catch((err: Error) => Effect.sync(() => say(`main conflict read failed: ${err.message}`))))
 
 /**
  * Closes every ticket a merged PR held, keyed by its `PrMerged`: a ticket whose stream already has

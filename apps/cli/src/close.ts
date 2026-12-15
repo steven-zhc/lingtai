@@ -27,7 +27,7 @@ import { hasGitHubAuth } from '@lingtai/env'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { noteConductor } from './conductor-note.ts'
+import { withConductorNote } from './conductor-note.ts'
 import { VERBS, fromOutcome, logVerdict, refusal, type Answered } from './verdict.ts'
 
 export interface CloseCommandOptions {
@@ -38,18 +38,39 @@ export interface CloseCommandOptions {
   by?: string
 }
 
+/** The refusal for a project the log has never heard of: the command to run is the closing `next:` (0121 §5). */
+export function noProject(project: string): Answered {
+  return refusal(1, 'no-project', `no project named "${project}"`, { next: 'lingtai add <owner>/<repo>' })
+}
+
+/** The conductor's sentences name the stream id; the person knows the ticket as `#n`. */
+export function asIssue(answered: Answered, issue: number): Answered {
+  const { verdict } = answered
+  const subject = `#${issue}`
+  return {
+    ...answered,
+    verdict: {
+      ...verdict,
+      subject,
+      detail: verdict.ticketId === undefined ? verdict.detail : verdict.detail.replaceAll(verdict.ticketId, subject),
+    },
+  }
+}
+
 export function closeVerdict(
   options: CloseCommandOptions,
-  progress: (line: string) => void,
+  _progress: (line: string) => void,
 ): Effect.Effect<Answered, unknown> {
   return Effect.gen(function* () {
     if (!options.reason.trim()) {
-      return refusal(2, 'blank', `lingtai close <project> --issue <n> "<reason>" — nothing lifts a close, so say why`)
+      return refusal(2, 'blank', 'nothing lifts a close, so say why', {
+        next: `lingtai close ${options.project} --issue ${options.issue} "<reason>"`,
+      })
     }
 
     const project = yield* readProjectEffect(options.project)
     if (!project?.owner) {
-      return refusal(1, 'no-project', `no project named "${options.project}" — run lingtai add <owner>/<repo> first`)
+      return noProject(options.project)
     }
     if (!hasGitHubAuth()) {
       return refusal(
@@ -74,11 +95,10 @@ export function closeVerdict(
         // A value already held, handed over as the seam's promise thunk: no IO hides here.
         recipe: () => Promise.resolve(resolved),
       })
-      return fromOutcome(outcome)
+      return asIssue(fromOutcome(outcome), options.issue)
     })
     const answered: Answered = yield* append
-    if (answered.code === 0) yield* noteConductor(progress)
-    return answered
+    return answered.code === 0 ? yield* withConductorNote(answered) : answered
   })
 }
 

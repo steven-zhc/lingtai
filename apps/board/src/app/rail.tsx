@@ -2,11 +2,20 @@ import { inWords } from '@lingtai/conductor/queue'
 import { formatTurns } from '@lingtai/recipe/duration'
 import type { CSSProperties } from 'react'
 
-import { elapsed, stepOf, type StepProgress, type StepState, type AttemptProgress } from '@/lib/progress'
+import {
+  elapsed,
+  RAIL_STEPS,
+  stepOf,
+  type AttemptProgress,
+  type RoutedLine,
+  type StepProgress,
+  type StepState,
+} from '@/lib/progress'
 import type { PlanView } from '@/lib/queued'
 
 /**
- * The ten steps as a sequence, on every surface that draws one.
+ * The nine steps of the line as a sequence, on every surface that draws one; the router is drawn under the step
+ * it left (0103 §1), never as a segment.
  *
  * **Two surfaces, one file.** The board's running and waiting cards draw
  * `Rail`, its landed rows draw `Segs` bare, and the task page draws both: the
@@ -72,7 +81,7 @@ const CELL_TONE: Record<StepState, string> = {
  * colour over its name would say the thing the ending exists to stop saying.
  */
 function labelTone(p: StepProgress, at: string | null): string {
-  if (p.actions.length === 0) return 'l-off'
+  if (p.actions.length === 0) return p.step === at ? 'l-at' : 'l-off'
   if (p.state === 'failed' || p.state === 'never-ran' || p.state === 'did-not-finish') return 'l-bad'
   if (p.state === 'asked') return 'l-held'
   if (p.state === 'running' || p.step === at) return 'l-at'
@@ -119,10 +128,19 @@ export function segTitle(p: StepProgress): string {
   return `${p.step}: ${verdicts}`
 }
 
+/** The words of one routing line, under the step the attempt left. */
+const ROUTE_WORDS: Record<RoutedLine['form'], (r: RoutedLine) => string> = {
+  back: (r) => `↩ ${r.to}`,
+  on: () => '→ go on',
+  person: () => '● waiting on you',
+  'new-attempt': () => '↺ new attempt',
+}
+
 /**
- * The ten steps, in pass order, as a bar.
+ * The nine steps of the line, in pass order, as a bar. `proposed` is the router and is drawn as the line under
+ * the step the attempt left (`routed`), not as a segment; it stays in the step list below the rail.
  *
- * **All ten, always.** A step that is merely omitted is indistinguishable
+ * **All nine, always.** A step that is merely omitted is indistinguishable
  * from one that was configured and silently did not run, and only the second of
  * those is Lingtai's bug (0016 §4). It was all *five*, always, until the
  * vocabulary widened (0058 §3); the rule did not change and the number it
@@ -161,8 +179,11 @@ export function Segs({
   at,
   labels,
   times,
+  routed = null,
 }: {
   steps: readonly StepProgress[]
+  /** The attempt's latest routing decision, drawn under the step it left. */
+  routed?: RoutedLine | null
   /** How long a finished step took, printed under its name. Only the live task page hands it in. */
   times?: Partial<Record<string, string>>
   at: string | null
@@ -173,19 +194,29 @@ export function Segs({
    */
   labels: boolean
 }) {
+  const title = (p: StepProgress): string => {
+    if (routed === null || routed.under !== p.step) return segTitle(p)
+    const hold = routed.router === undefined ? '' : ` — ${segTitle(routed.router)}`
+    return `${segTitle(p)} — ${ROUTE_WORDS[routed.form](routed)}: ${routed.title}${hold}`
+  }
   return (
     <ol className="segs">
-      {steps.map((p) => (
-        <li key={p.step} className={`seg s-${p.state}`} title={segTitle(p)}>
-          <span className="sbar">
-            <span className={`scell ${CELL_TONE[p.state]}`} />
-          </span>
-          {labels ? <span className={`slab ${labelTone(p, at)}`}>{p.step}</span> : null}
-          {labels && p.step !== at && times?.[p.step] !== undefined ? (
-            <span className="stime mono">{times[p.step]}</span>
-          ) : null}
-        </li>
-      ))}
+      {steps
+        .filter((p) => RAIL_STEPS.includes(p.step))
+        .map((p) => (
+          <li key={p.step} className={`seg s-${p.state}`} title={title(p)}>
+            <span className="sbar">
+              <span className={`scell ${CELL_TONE[p.state]}`} />
+            </span>
+            {labels ? <span className={`slab ${labelTone(p, at)}`}>{p.step}</span> : null}
+            {labels && routed !== null && routed.under === p.step ? (
+              <span className={`sroute mono r-${routed.form}`}>{ROUTE_WORDS[routed.form](routed)}</span>
+            ) : null}
+            {labels && p.step !== at && times?.[p.step] !== undefined ? (
+              <span className="stime mono">{times[p.step]}</span>
+            ) : null}
+          </li>
+        ))}
     </ol>
   )
 }
@@ -306,7 +337,8 @@ export function Rail({
   times?: Partial<Record<string, string>>
 }) {
   if (progress === null && !plan) return null
-  const drawn = progress !== null ? progress.steps : plannedSegments(plan ?? null)
+  const drawn =
+    progress !== null ? progress.steps.filter((p) => RAIL_STEPS.includes(p.step)) : plannedSegments(plan ?? null)
   const columns = plan ? columnsOf(drawn, plan) : null
   const style = columns === null ? undefined : ({ '--steps': columns.length } as CSSProperties)
   if (progress === null) {
@@ -320,6 +352,8 @@ export function Rail({
   // The point half of `proposed:build`, which is what the label highlights.
   // Null where the phase names no point — the agent, and a bought round.
   const at = now === null ? null : stepOf(now.label)
+  // At `proposed` the marked segment is the step the attempt came from (`progressOf`'s `marked`).
+  const marked = progress.marked === undefined ? at : progress.marked
   // Only when nothing is in flight, **and** only off the running lane — the
   // sentence's own title says a person is being waited on, and that is a fact
   // about the lane rather than about the stream. A refusal from an earlier
@@ -330,7 +364,7 @@ export function Rail({
 
   return (
     <div className="seq" style={style}>
-      <Segs steps={progress.steps} at={at} labels times={times} />
+      <Segs steps={progress.steps} at={marked} labels times={times} routed={progress.routed ?? null} />
       {!line ? null : now ? (
         <p
           className="snow"
@@ -415,7 +449,7 @@ function plannedSegments(plan: PlanView | null): StepProgress[] {
   const out: StepProgress[] = []
   for (const p of plan.steps) {
     const step = stepOf(p.step)
-    if (step === null) continue
+    if (step === null || !RAIL_STEPS.includes(step)) continue
     const state: StepState = p.skipped ? 'skipped' : 'pending'
     out.push({ step, planned: p.actions, state, actions: p.actions.map((name) => ({ name, state })) })
   }
@@ -425,7 +459,7 @@ function plannedSegments(plan: PlanView | null): StepProgress[] {
 /** The rail's steps in order, then any plan step the rail lacks. Nothing is dropped. */
 function columnsOf(drawn: readonly StepProgress[], plan: PlanView): string[] {
   const names: string[] = drawn.map((p) => p.step)
-  for (const p of plan.steps) if (!names.includes(p.step)) names.push(p.step)
+  for (const p of plan.steps) if (p.step !== 'proposed' && !names.includes(p.step)) names.push(p.step)
   return names
 }
 

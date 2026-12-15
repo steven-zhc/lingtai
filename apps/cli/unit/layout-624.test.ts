@@ -47,12 +47,12 @@ describe('ticket list', () => {
     const lines = renderTicketList(listing)
     expect(lines.join('\n')).not.toContain('\u001b')
     expect(lines[0]).toBe('p')
-    expect(lines[1]).toMatch(/^ID\s+KIND\s+TITLE$/)
-    expect(lines[2]).toMatch(/^#3\s+bug\s+a title/)
+    expect(lines[1]).toMatch(/^ {2}ID\s+KIND\s+TITLE$/)
+    expect(lines[2]).toMatch(/^ {2}#3\s+bug\s+a title/)
     // The kind label is the KIND column's; the others are tags, and `closed` is one.
     expect(lines[2]).toContain('[agent:hold]')
     expect(lines[2]).not.toContain('[bug]')
-    expect(lines[3]).toMatch(/^#10\s+—\s+unclassified {2}\[closed\] \[triage\]$/)
+    expect(lines[3]).toMatch(/^ {2}#10\s+—\s+unclassified {2}\[closed\] \[triage\]$/)
   })
 
   it('stays one line when there is nothing', () => {
@@ -62,7 +62,15 @@ describe('ticket list', () => {
 
   it('becomes a block per row where the terminal is narrower than the table', () => {
     const lines = renderTicketList(listing, { columns: 20 })
-    expect(lines[1]).toMatch(/^ID\s+#3$/)
+    expect(lines[1]).toMatch(/^ {2}ID\s+#3$/)
+  })
+
+  it("measures the table without the section's two-column indent", () => {
+    const wide = renderTicketList(listing)
+    const tableWidth = Math.max(...wide.slice(1).map((l) => l.length)) - 2
+    // Exactly the table's own width fits the table only if the indent is not counted against it.
+    expect(renderTicketList(listing, { columns: tableWidth + 2 })[1]).toMatch(/^ {2}ID\s+KIND\s+TITLE$/)
+    expect(renderTicketList(listing, { columns: tableWidth + 1 })[1]).toMatch(/^ {2}ID\s+#3$/)
   })
 
   it('--json carries the full title, every label, and the kind or null', () => {
@@ -121,9 +129,8 @@ describe('backlog listing', () => {
     const lines = renderBacklog(backlog()).join('\n').split('\n')
     expect(lines.join('\n')).not.toContain('\u001b')
     expect(lines[0]).toBe('lingtai')
-    expect(lines[1]).toBe(
-      '  0123456789ab  #49 the end point runs on every outcome  proposed:review  apps/cli/src/doctor.ts:1204',
-    )
+    expect(lines[1]).toBe('  0123456789ab')
+    expect(lines[3]).toMatch(/^ {4}ticket {6}#49 /)
     expect(lines).toContain('other')
     expect(lines).toContain('next: lingtai backlog accept <project> <key> --kind <kind>')
     expect(lines.join('\n')).not.toContain('accept one:')
@@ -172,6 +179,6 @@ describe('backlog listing', () => {
 describe('attach header', () => {
   it('is a heading, where the log is, and a blank line before the run’s own lines', () => {
     const lines = attachHeader({ project: 'lingtai', path: '/home/x/.lingtai/runs/lingtai/2d6f1c.log' })
-    expect(lines).toEqual(['attached to lingtai', 'log  /home/x/.lingtai/runs/lingtai/2d6f1c.log', ''])
+    expect(lines).toEqual(['attached to lingtai', '  log  /home/x/.lingtai/runs/lingtai/2d6f1c.log', ''])
   })
 })

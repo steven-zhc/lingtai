@@ -167,6 +167,8 @@ interface ActionResultFields {
     detail?: string
     retries?: number
     repair?: string | null
+    /** A person's answer was refused (#1812): the person is told, and triage asks nothing of it. */
+    answerRefused?: true
   }
   /**
    * Set beside `verdict: 'never-ran'` where what stopped the action is **this project's** (a person's pause, the
@@ -565,6 +567,10 @@ export interface RedoNote {
   readonly head: string
   /** The key of the body section that holds the answers to what this step asked (#1254): the step continues, it was not interrupted. */
   readonly answered?: string
+  /** The answers all change the cases (#1812): the agent that gets this did not ask, and applies them alone. */
+  readonly answeredCases?: true
+  /** The cases agent has applied the answers that were its own (#1812); this run is the implementer's, alone. */
+  readonly answeredAfterCases?: true
   /** The last 300 characters of a final message no outcome could be read from (#1398): quoted back with the block to end with. */
   readonly unread?: string
 }
@@ -1611,7 +1617,8 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
     )
     // **After a red `verify:` the cases agent runs after the fixer, not beside it** (#1714): it is handed the fixer's
     // `Disputed`, and its own commit must not be in the range the fixer's guard measures.
-    const reviewing = beside !== undefined && context.again?.verifyRed === true
+    const reviewing =
+      beside !== undefined && (context.again?.verifyRed === true || context.redo?.answeredCases === true)
     let disputedBy: string | null = null
     let started = false
     const startBeside = (from: number): Effect.Effect<void> =>
@@ -1873,7 +1880,10 @@ export function withRedoParagraph(prompt: string, paragraph: string | null | und
  * the commits made for the cut-off run). Never written into a `review`'s brief. One function, so the three
  * agents that are handed it cannot word it differently.
  */
-export function redoParagraph(redo: RedoNote, kept: readonly string[] = []): string {
+export function redoParagraph(redo: RedoNote, kept: readonly string[] = [], forCases = false): string {
+  // The cases agent never asked: it runs beside the implementer, or alone (#1812), and must not be told it did.
+  if (redo.answered !== undefined && forCases)
+    return `A person answered a question about this ticket: the answers are in the ticket body, between the \`<!-- lingtai:answer ${redo.answered} -->\` and \`<!-- /lingtai:answer -->\` markers. You did not ask it. Your work so far is committed to ${redo.head}; carry on from it, and do not redo what is committed.`
   if (redo.answered !== undefined)
     return `You stopped this step to ask a person, and they answered: the answers are in the ticket body, between the \`<!-- lingtai:answer ${redo.answered} -->\` and \`<!-- /lingtai:answer -->\` markers. Your work so far is committed to ${redo.head}; carry on from it with the answers, do not ask again what they settle, and do not redo what is committed.`
   const saved = kept.length === 0 ? '' : `, including any unfinished work Lingtai saved for you (${kept.join(', ')})`

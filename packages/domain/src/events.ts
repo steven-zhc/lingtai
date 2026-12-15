@@ -2747,7 +2747,7 @@ export const PrSubmitRefused = z.object({ reason: PrRefusalReason, detail: z.str
  * @summary A PR's branch was frozen at one commit with the tickets it holds, and it is In progress.
  */
 export const PrInProgress = z.object({
-  because: z.enum(['submit', 'restart', 'retry', 'pr-fix']),
+  because: z.enum(['submit', 'restart', 'retry', 'pr-fix', 'main-conflict']),
   branch: z.string(),
   main: z.string(),
   frozenSha: z.string(),
@@ -2766,6 +2766,20 @@ export const PrFixLanded = z.object({
   mergeCommit: z.string().min(1),
   /** The ticket's title, for the PR's list of what it holds; absent where it was not known. */
   title: z.string().optional(),
+})
+
+/**
+ * An open PR's head conflicts with `main` (#1768): found by local git at step 8 or on a sweep of an In review PR, and
+ * recorded once per `mainCommit`. The PR is owed In progress again from its sync, which hands the conflict to the agent.
+ *
+ * @summary An open PR conflicts with `main`, so the PR is owed a sync again.
+ */
+export const PrMainConflicted = z.object({
+  /** The `main` commit the head was merged against. */
+  mainCommit: z.string().min(1),
+  /** The PR branch's head as the host had it when the conflict was found. */
+  head: z.string().min(1),
+  paths: z.array(z.string()),
 })
 
 /**
@@ -3532,6 +3546,7 @@ export const EVENTS = {
   PrSubmitRefused,
   PrInProgress,
   PrFixLanded,
+  PrMainConflicted,
   PrStepDone,
   PrWaiting,
   PrPushed,
@@ -3683,6 +3698,7 @@ export const EVENT_AT = {
   PrSubmitRefused: ['outside'],
   PrInProgress: ['outside'],
   PrFixLanded: ['outside'],
+  PrMainConflicted: ['outside'],
   PrStepDone: ['outside'],
   PrWaiting: ['outside'],
   PrPushed: ['outside'],

@@ -25,6 +25,7 @@ import {
 import { Effect, Redacted } from 'effect'
 
 import { printCredentialSteps } from './credential-steps.ts'
+import { heading, keyValues, symbol, under } from './output.ts'
 import type { QuestionWorld } from './question.ts'
 
 /** What `claude setup-token` prints a token as. Global, so a line with two is two matches. */
@@ -201,12 +202,17 @@ export const stateOf = (world: Pick<ClaudeTokenWorld, 'machine' | 'path' | 'env'
 const save = (world: ClaudeTokenWorld, token: Redacted.Redacted<string>): Effect.Effect<boolean> =>
   setClaudeTokenEffect(world.machine, world.path, token, world.env).pipe(
     Effect.map((done) => {
-      world.log(`saved claude.oauth_token in ${world.path}`)
-      if (done.environmentWins) world.log(environmentWinsSentence("this process's"))
+      world.log(`${symbol.pass()} saved claude.oauth_token`)
+      const lines = [
+        ...keyValues([['file', world.path]]),
+        ...(done.environmentWins ? [environmentWinsSentence("this process's")] : []),
+      ]
+      for (const line of under(lines)) world.log(line)
       return true
     }),
     Effect.catch((refused) => {
-      world.log(`${refused.say}. ${CLAUDE_TOKEN_SKIPPED}`)
+      world.log(`${symbol.fail()} ${refused.say}.`)
+      world.log(under([CLAUDE_TOKEN_SKIPPED]).join('\n'))
       return Effect.succeed(false)
     }),
   )
@@ -229,19 +235,28 @@ export const claudeTokenFlow = (world: ClaudeTokenWorld, askFirst = false): Effe
 /** `lingtai token claude`: runs whenever asked. Exit code 0 saved or kept, 1 refused. */
 export const claudeTokenCommand = (world: ClaudeTokenWorld): Effect.Effect<0 | 1, unknown> =>
   Effect.gen(function* () {
+    world.log(heading('token claude'))
+    world.log('')
     const state = stateOf(world)
     if ('unreadable' in state) {
-      world.log(`${state.unreadable} — fix it and run this again`)
+      world.log(`${symbol.fail()} ${state.unreadable} — fix it and run this again`)
       return 1 as const
     }
     if (!world.interactive) {
       printCredentialSteps(world, 'claude-code')
-      world.log('this needs a terminal — or set claude.oauth_token in ~/.lingtai/config.yml by hand')
+      world.log(`${symbol.fail()} this needs a terminal — or set claude.oauth_token in ~/.lingtai/config.yml by hand`)
       return 1 as const
     }
-    if (state.environment)
-      world.log("a token is set in this process's environment (LINGTAI_CLAUDE_OAUTH_TOKEN), which a run reads first")
-    if (state.file) world.log(`a token is already set in ${world.path}`)
+    const where: [string, string][] = [
+      ...(state.environment
+        ? [['environment', 'LINGTAI_CLAUDE_OAUTH_TOKEN, which a run reads first'] as [string, string]]
+        : []),
+      ...(state.file ? [['file', world.path] as [string, string]] : []),
+    ]
+    if (where.length > 0) {
+      world.log('a token is already set:')
+      for (const line of under(keyValues(where))) world.log(line)
+    }
     if (state.environment || state.file) {
       const choice = yield* Effect.tryPromise(() =>
         world.ask('', { message: 'replace it, or keep it?', defaultValue: 'keep', choices: ['keep', 'replace'] }),

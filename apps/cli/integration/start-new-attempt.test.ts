@@ -159,7 +159,7 @@ describe('lingtai requeue', () => {
     expect(code).toBe(1)
     // "not blocked" on its own sends nobody anywhere; the state it *is* in does.
     expect(said.join('\n')).toContain('claimed')
-    expect(said.join('\n')).toContain(wi(RUNNING))
+    expect(said.join('\n')).toContain(`#${RUNNING}`)
     expect((await store.read(wi(RUNNING))).some((e) => e.type === 'WaitResolved')).toBe(false)
   })
 

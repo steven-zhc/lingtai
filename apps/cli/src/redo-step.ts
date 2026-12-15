@@ -11,13 +11,46 @@ import { eventStore, log, readThroughSnapshot } from '@lingtai/event-store'
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { noteConductor } from './conductor-note.ts'
+import { asIssue } from './close.ts'
+import { withConductorNote } from './conductor-note.ts'
 import { VERBS, logVerdict, refusal, type Answered } from './verdict.ts'
+
+const REQUEUE_CLAUSES = [' Requeue for a fresh attempt.', ' or requeue for a fresh attempt.'] as const
+const UNSCHEDULED_CLAUSE = '; run it again to schedule it'
+
+/**
+ * What a person is told (0121 §5): the ticket as `#n`, and every command the
+ * outcome names as the closing `next:` rather than in the detail's prose.
+ * `--json` keeps `ticketId`. A sentence the conductor words differently is left as it is.
+ */
+export function asRedoIssue(
+  options: { project: string; issue: number; ifHead?: string },
+  answered: Answered,
+): Answered {
+  const told = asIssue(answered, options.issue)
+  const { verdict } = told
+  let detail = verdict.detail
+  let next = verdict.next
+  if (verdict.reason === 'unscheduled' && detail.endsWith(UNSCHEDULED_CLAUSE)) {
+    detail = detail.slice(0, -UNSCHEDULED_CLAUSE.length)
+    next = `lingtai redo-step ${options.project} --issue ${options.issue}${options.ifHead === undefined ? '' : ` --if-head ${options.ifHead}`}`
+  } else if (verdict.reason === 'no-rerun-head' || verdict.reason === 'stale') {
+    for (const clause of REQUEUE_CLAUSES) {
+      if (detail.endsWith(clause)) {
+        const stem = detail.slice(0, -clause.length)
+        detail = clause.startsWith(' or') ? `${stem}.` : stem
+        next = `lingtai start-new-attempt ${options.project} --issue ${options.issue}`
+        break
+      }
+    }
+  }
+  return { ...told, verdict: { ...verdict, detail, ...(next === undefined ? {} : { next }) } }
+}
 
 /** The head is selected under the decision lock from the held run's log, and the step reruns on it (#1218). */
 export function redoStepVerdict(
   options: { project: string; issue: number; ifHead?: string },
-  progress: (line: string) => void,
+  _progress: (line: string) => void,
 ): Effect.Effect<Answered, unknown> {
   return Effect.gen(function* () {
     const project = yield* readProjectEffect(options.project)
@@ -74,9 +107,8 @@ export function redoStepVerdict(
         verdict: { outcome: 'accepted', ticketId, detail: 'the step runs again on the saved work' },
       } satisfies Answered
     })
-    const answered: Answered = yield* append
-    if (answered.code === 0) yield* noteConductor(progress)
-    return answered
+    const answered: Answered = asRedoIssue(options, yield* append)
+    return answered.code === 0 ? yield* withConductorNote(answered) : answered
   })
 }
 

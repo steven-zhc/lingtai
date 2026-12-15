@@ -16,6 +16,7 @@ import { join, relative, resolve } from 'node:path'
 
 import { createRuntime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
+import { paint, paintOn } from '@lingtai/env/colour'
 import {
   type JsonSchema,
   type Model,
@@ -43,6 +44,7 @@ import { launchBrowser } from '@lingtai/verify/playwright'
 import { Effect, Exit, Scope } from 'effect'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { type Ink, type Thing, heading, jsonDocument, jsonErrorDocument, section, thing, things } from './output.ts'
 import { seedPortOver } from './seed-port.ts'
 import { type SeedShellContext, diskSeedFiles } from './seed-shell.ts'
 import { unavailableOf } from './verify-machine.ts'
@@ -63,6 +65,8 @@ export interface VerifySeedOptions {
   hold?: boolean
   /** The checkout the seeds and the environment's `workdir` come from, in place of the recipe's `git rev-parse`. */
   root?: string
+  /** `--here`: the run is in the checkout it was typed in. Only said back when the environment fails to start. */
+  here?: boolean
 }
 
 export interface SeedWorld {
@@ -91,6 +95,12 @@ export interface SeedParts {
   readonly abort?: AbortController
   /** The directory this command's logs and results go in. */
   readonly workDir?: Effect.Effect<string, unknown>
+  /** Makes the checkout ready (an install), after a seed is chosen and before the environment starts. */
+  readonly prepare?: (
+    root: string,
+    signal: AbortSignal,
+    log: (line: string) => void,
+  ) => Effect.Effect<void, EnvironmentFailed>
   /** Told of every model call as it is tallied, so a caller that runs this beside an agent can sum the spend. */
   readonly tally?: (model: string, costUsd: number | null, ms: number) => void
 }
@@ -175,19 +185,53 @@ export const chooseEnvironment = (
     : `${project}'s recipe has more than one environment under verify.environments — say which with --env; ${listed}`
 }
 
-const paramLines = (params: Record<string, string>): string[] =>
-  Object.entries(params).map(([param, what]) => `      ${param}: ${what}`)
-
-const seedList = (seeds: readonly SeedEntry[], refused: readonly RefusedSeed[]): string[] => [
-  ...(seeds.length === 0
-    ? ['no seeds']
-    : seeds.flatMap((s) => [
-        `  ${s.name} — ${s.description}`,
-        ...(s.needs.length === 0 ? [] : [`      needs: ${s.needs.join(', ')}`]),
-        ...paramLines(s.params),
-      ])),
-  ...refused.map((r) => `  refused ${r.dir}: ${r.reason}`),
+/** The seeds and the refused directories as things (0121 §1): a refused one is `✗`, its reason the first and only fact. */
+const seedThings = (seeds: readonly SeedEntry[], refused: readonly RefusedSeed[], root: string): Thing[] => [
+  ...seeds.map((s): Thing => ({
+    name: s.name,
+    sentence: s.description,
+    facts: [
+      ...(s.needs.length === 0 ? [] : [['needs', s.needs.join(', ')] as const]),
+      ...Object.entries(s.params).map(([param, what]) => [param, what] as const),
+    ],
+  })),
+  ...refused.map((r): Thing => ({ name: relative(root, r.dir), facts: [['refused', r.reason]], failed: true })),
 ]
+
+/**
+ * The list `seed list` prints, and the one an unknown or refused name is answered with: the seeds directory as the
+ * heading, each seed under it. `ink` follows the stream the lines are written to.
+ */
+const seedList = (
+  seeds: readonly SeedEntry[],
+  refused: readonly RefusedSeed[],
+  where: { root: string; seedsDir: string },
+  ink: Ink = paint,
+): string[] =>
+  seeds.length === 0 && refused.length === 0
+    ? ['no seeds']
+    : section(where.seedsDir, things(seedThings(seeds, refused, where.root), ink), ink).split('\n')
+
+/** A seed as `--json` says it: what the text draws, with the params still an object and `taken` always a value. */
+const seedJson = (s: SeedEntry, root: string) => ({
+  name: s.name,
+  description: s.description,
+  dir: relative(root, s.dir),
+  needs: s.needs,
+  params: s.params,
+  taken:
+    s.taken === null
+      ? { kind: 'exit' }
+      : s.taken.kind === 'if'
+        ? { kind: 'if', command: s.taken.command }
+        : { kind: 'when', description: s.taken.description },
+})
+
+/** Prints the `--json` error document and returns 2, the exit a refusal of these commands has always had. */
+const jsonRefusal = (world: SeedWorld, command: string, code: string, message: string): number => {
+  world.log(jsonErrorDocument(command, code, message))
+  return 2
+}
 
 export const CHOOSER_SCHEMA: JsonSchema = {
   type: 'object',
@@ -282,42 +326,61 @@ const namedSeed = (
   return why === undefined ? `no seed named ${name} under ${seedsDir}` : `the seed ${name} is refused: ${why.reason}`
 }
 
-/** The recipe, then the seeds it names read from the checkout; or the exit code after the refusal was printed. */
+/** A refusal to read: the exit code, and the code and sentence `--json` gives it. */
+type Unread = { code: 2; error: { code: 'recipe' | 'seeds-unreadable'; message: string } }
+
+/** The recipe, then the seeds it names read from the checkout; or why they could not be. */
 const recipeAndSeeds = (
   options: { project: string | null; root?: string },
-  world: SeedWorld,
   parts: Pick<SeedParts, 'recipe' | 'seedFiles'>,
 ): Effect.Effect<
-  { facts: RecipeFacts; root: string; seeds: readonly SeedEntry[]; refused: readonly RefusedSeed[] } | number,
+  { facts: RecipeFacts; root: string; seeds: readonly SeedEntry[]; refused: readonly RefusedSeed[] } | Unread,
   unknown
 > =>
   Effect.gen(function* () {
     const facts = yield* parts.recipe(options.project)
-    if (typeof facts === 'string') {
-      world.err(facts)
-      return 2
-    }
+    if (typeof facts === 'string') return { code: 2, error: { code: 'recipe', message: facts } } as const
     const root = options.root ?? facts.root
     const read = yield* readSeeds(resolve(root, facts.seeds)).pipe(
       Effect.provideService(SeedFiles, parts.seedFiles ?? diskSeedFiles),
       Effect.result,
     )
     if (read._tag === 'Failure') {
-      world.err(`the seeds under ${facts.seeds} could not be read: ${read.failure.message}`)
-      return 2
+      return {
+        code: 2,
+        error: {
+          code: 'seeds-unreadable',
+          message: `the seeds under ${facts.seeds} could not be read: ${read.failure.message}`,
+        },
+      } as const
     }
     return { facts, root, seeds: read.success.seeds, refused: read.success.refused }
   })
 
+const unread = (got: object): got is Unread => 'error' in got
+
 export function seedListing(
-  options: { project: string | null; root?: string },
+  options: { project: string | null; root?: string; json?: boolean },
   world: SeedWorld = liveWorld,
   parts: Pick<SeedParts, 'recipe' | 'seedFiles'> = realSeedParts,
 ): Effect.Effect<number, unknown> {
   return Effect.gen(function* () {
-    const got = yield* recipeAndSeeds(options, world, parts)
-    if (typeof got === 'number') return got
-    for (const line of seedList(got.seeds, got.refused)) world.log(line)
+    const got = yield* recipeAndSeeds(options, parts)
+    if (unread(got)) {
+      if (options.json === true) return jsonRefusal(world, 'seed list', got.error.code, got.error.message)
+      world.err(got.error.message)
+      return got.code
+    }
+    if (options.json === true) {
+      world.log(
+        jsonDocument('seed list', {
+          seeds: got.seeds.map((s) => seedJson(s, got.root)),
+          refused: got.refused.map((r) => ({ dir: relative(got.root, r.dir), reason: r.reason })),
+        }),
+      )
+      return 0
+    }
+    for (const line of seedList(got.seeds, got.refused, { root: got.root, seedsDir: got.facts.seeds })) world.log(line)
     return 0
   })
 }
@@ -328,38 +391,59 @@ export function seedListing(
  * as `seed run --name` answers it. No model, no environment, no event.
  */
 export function seedShow(
-  options: { project: string | null; name: string; root?: string },
+  options: { project: string | null; name: string; root?: string; json?: boolean },
   world: SeedWorld = liveWorld,
   parts: Pick<SeedParts, 'recipe' | 'seedFiles'> = realSeedParts,
 ): Effect.Effect<number, unknown> {
   return Effect.gen(function* () {
-    const got = yield* recipeAndSeeds(options, world, parts)
-    if (typeof got === 'number') return got
+    const got = yield* recipeAndSeeds(options, parts)
+    if (unread(got)) {
+      if (options.json === true) return jsonRefusal(world, 'seed show', got.error.code, got.error.message)
+      world.err(got.error.message)
+      return got.code
+    }
     const seed = namedSeed(got.seeds, got.refused, options.name, got.facts.seeds)
     if (typeof seed === 'string') {
+      if (options.json === true) {
+        const refusedName = got.refused.some((r) => r.dir.replace(/\/+$/, '').split('/').pop() === options.name)
+        return jsonRefusal(world, 'seed show', refusedName ? 'refused-seed' : 'unknown-seed', seed)
+      }
       world.err(seed)
-      for (const line of seedList(got.seeds, got.refused)) world.err(line)
+      const ink = paintOn(process.stderr)
+      for (const line of seedList(got.seeds, got.refused, { root: got.root, seedsDir: got.facts.seeds }, ink)) {
+        world.err(line)
+      }
       return 2
     }
-    const taken =
+    const body = seed.body.replace(/\n+$/, '')
+    if (options.json === true) {
+      world.log(jsonDocument('seed show', { seed: { ...seedJson(seed, got.root), body } }))
+      return 0
+    }
+    const taken: readonly (readonly [string, string])[] =
       seed.taken === null
-        ? "taken: the last command's exit"
+        ? [['taken', "the last command's exit"]]
         : seed.taken.kind === 'if'
-          ? `taken-if: ${seed.taken.command}`
-          : `taken-when: ${seed.taken.description}`
-    const params =
-      Object.keys(seed.params).length === 0 ? ['  params: none'] : ['  params:', ...paramLines(seed.params)]
-    for (const line of [
-      seed.name,
-      `  dir: ${relative(got.root, seed.dir)}`,
-      `  ${seed.description}`,
-      `  needs: ${seed.needs.length === 0 ? 'none' : seed.needs.join(', ')}`,
-      ...params,
-      `  ${taken}`,
+          ? [['taken-if', seed.taken.command]]
+          : [['taken-when', seed.taken.description]]
+    const params = Object.entries(seed.params).map(([param, what]) => [param, what] as const)
+    const lines = [
+      ...thing({
+        name: seed.name,
+        sentence: seed.description,
+        facts: [
+          ['dir', relative(got.root, seed.dir)],
+          ['needs', seed.needs.length === 0 ? 'none' : seed.needs.join(', ')],
+          ...(params.length === 0 ? [['params', 'none'] as const] : params),
+          ...taken,
+        ],
+      }),
+      // The body is printed as written, at column 0, under a heading that says whose words they are.
       '',
-      seed.body.replace(/\n+$/, ''),
-    ])
-      world.log(line)
+      heading('SEED.md'),
+      ...body.split('\n'),
+    ]
+    for (const line of lines) world.log(line)
     return 0
   })
 }
@@ -437,7 +521,9 @@ export function verifySeed(
         const found = namedSeed(seeds, refused, options.name, facts.seeds)
         if (typeof found === 'string') {
           world.err(found)
-          for (const line of seedList(seeds, refused)) world.err(line)
+          for (const line of seedList(seeds, refused, { root, seedsDir: facts.seeds }, paintOn(process.stderr))) {
+            world.err(line)
+          }
           return 2
         }
         seedName = found.name
@@ -445,7 +531,9 @@ export function verifySeed(
       } else {
         if (seeds.length === 0) {
           world.err(`no seed to choose from under ${facts.seeds}`)
-          for (const line of seedList(seeds, refused)) world.err(line)
+          for (const line of seedList(seeds, refused, { root, seedsDir: facts.seeds }, paintOn(process.stderr))) {
+            world.err(line)
+          }
           return 2
         }
         const chooser = yield* parts.chooser
@@ -476,12 +564,16 @@ export function verifySeed(
         }
         if (!choice.fits) {
           world.err(`no seed fits: ${choice.reason}`)
-          for (const line of seedList(seeds, refused)) world.err(line)
+          for (const line of seedList(seeds, refused, { root, seedsDir: facts.seeds }, paintOn(process.stderr))) {
+            world.err(line)
+          }
           return spent(2)
         }
         if (!seeds.some((s) => s.name === choice.name)) {
           world.err(`the seed model chose "${choice.name}", which is not one of the seeds: ${choice.reason}`)
-          for (const line of seedList(seeds, refused)) world.err(line)
+          for (const line of seedList(seeds, refused, { root, seedsDir: facts.seeds }, paintOn(process.stderr))) {
+            world.err(line)
+          }
           return spent(2)
         }
         seedName = choice.name
@@ -519,7 +611,7 @@ export function verifySeed(
           const scope = yield* Effect.uninterruptible(
             Scope.make().pipe(Effect.tap((made) => Effect.sync(() => void (live = made)))),
           )
-          const opened = yield* parts
+          const started = parts
             .startEnvironment(spec, {
               cwd: resolve(root, spec.workdir),
               root,
@@ -534,7 +626,13 @@ export function verifySeed(
                 abort.abort()
               },
             })
-            .pipe(Effect.provideService(Scope.Scope, scope), Effect.result)
+            .pipe(Effect.provideService(Scope.Scope, scope))
+          // The checkout made ready first (an install in a fresh worktree); its failure is a start failure, said the same way.
+          const opened = yield* (
+            parts.prepare === undefined
+              ? started
+              : parts.prepare(root, abort.signal, (line) => void envLog.push(line)).pipe(Effect.flatMap(() => started))
+          ).pipe(Effect.result)
           if (opened._tag === 'Failure') {
             // Closed here so that `clean` runs for a start that failed partway.
             yield* Scope.close(scope, Exit.void)
@@ -543,6 +641,8 @@ export function verifySeed(
             world.err(`${pe.fail('environment failure')}: ${f.step} — ${f.message}`)
             if (f.tail !== '') world.err(pe.gutter(f.tail))
             world.err(pe.closing(`the whole log: ${join(work, 'environment.log')}`, true))
+            if (options.here === true)
+              world.err(`it ran in ${root} because of --here; without the flag \`seed run\` uses a worktree of its own`)
             return f.interrupted ? 130 : 2
           }
           const environment: RunningEnvironment = opened.success

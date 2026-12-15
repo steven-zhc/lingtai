@@ -32,7 +32,7 @@ describe('lingtai env list', () => {
     await setProjectEnv({ project: PROJECT, name: 'DATABASE_URL', value: SECRET, home })
     await setProjectEnv({ project: PROJECT, name: 'API_KEY', value: 'sk-live-abc123', home })
 
-    const out = formatEnvList(await projectEnvNames({ project: PROJECT, home }))
+    const out = formatEnvList(await projectEnvNames({ project: PROJECT, home }), PROJECT)
 
     expect(out).toContain('API_KEY')
     expect(out).toContain('DATABASE_URL')
@@ -45,7 +45,7 @@ describe('lingtai env list', () => {
   })
 
   it('says so plainly when a project has nothing, rather than printing a header over nothing', async () => {
-    const out = formatEnvList(await projectEnvNames({ project: 'nothinghere', home }))
+    const out = formatEnvList(await projectEnvNames({ project: 'nothinghere', home }), 'nothinghere')
     expect(out).toContain('no names')
     expect(out).toContain('nothinghere.env')
   })

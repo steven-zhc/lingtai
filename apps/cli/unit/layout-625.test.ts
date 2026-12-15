@@ -10,7 +10,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type Runners } from '../src/cli.ts'
 import { envListJson, formatEnvList, renderEnvList } from '../src/env.ts'
-import { releaseCheck, rollback, uninstall, upgrade, type World } from '../src/install.ts'
+import {
+  leftBehind,
+  lockHolderRefusal,
+  releaseCheck,
+  rollback,
+  runningRefusal,
+  shimStillRuns,
+  uninstall,
+  upgrade,
+  upgradedClose,
+  type World,
+} from '../src/install.ts'
+import { width } from '../src/output.ts'
 import { projectionLagJson, renderProjectionLag } from '../src/projection.ts'
 import { runCli } from '../test/cli.ts'
 
@@ -191,12 +203,12 @@ describe('env list, laid out', () => {
     const lines = renderEnvList(listing, 'p')
     expect(lines).toEqual([
       'env p',
-      'file  /h/.lingtai/env/p.env',
-      '2 name(s), values never shown',
+      '  file   /h/.lingtai/env/p.env',
+      '  names  2, values never shown',
       '',
-      'NAME         LAYER',
-      'API_KEY      project file',
-      'FROM_SECRET  project file — asks for a secret source (a "!" value), which is not built yet',
+      '  NAME         LAYER',
+      '  API_KEY      project file',
+      '  FROM_SECRET  project file — asks for a secret source (a "!" value), which is not built yet',
     ])
     expect(lines.join('\n')).not.toContain(ESC)
   })
@@ -204,7 +216,23 @@ describe('env list, laid out', () => {
   it('stays one line for a project with nothing, and keeps formatEnvList’s string form', () => {
     const empty: ProjectEnvListing = { file: '/h/p.env', names: [], deferred: [] }
     expect(renderEnvList(empty, 'p')).toEqual(['no names — nothing in /h/p.env'])
-    expect(formatEnvList(listing)).toContain('API_KEY')
+    expect(formatEnvList(listing, 'p')).toContain('API_KEY')
+  })
+
+  it('turns the table into indented key/value blocks on a narrow terminal', () => {
+    const lines = renderEnvList(
+      {
+        ...listing,
+        names: [{ name: 'API_KEY_WITH_A_LONG_NAME', layer: 'project file' }] as ProjectEnvListing['names'],
+        deferred: [],
+      },
+      'p',
+      { columns: 34 },
+    )
+    expect(lines.slice(0, 2)).toEqual(['env p', '  file   /h/.lingtai/env/p.env'])
+    expect(lines.slice(4).every((l) => l === '' || l.startsWith('  '))).toBe(true)
+    expect(lines.slice(4).join('\n')).not.toContain('NAME         LAYER')
+    for (const l of lines.slice(4)) expect(width(l)).toBeLessThanOrEqual(34)
   })
 
   it('--json carries names, layers and the deferred flag, and no field a value could be in', () => {
@@ -235,12 +263,31 @@ describe('projection lag, laid out', () => {
     const lines = renderProjectionLag(lags)
     expect(lines).toEqual([
       'projections',
-      'NAME       AT       BEHIND  UPDATED',
-      'task_view  812/812  0       2026-10-25T01:02:03.000Z',
-      'spend      10/12    2       never',
+      '  NAME       AT       BEHIND  UPDATED',
+      '  task_view  812/812  0       2026-10-25T01:02:03.000Z',
+      '  spend      10/12    2       never',
     ])
     expect(lines.join('\n')).not.toContain(ESC)
     expect(renderProjectionLag([])).toEqual(['no projection has a checkpoint yet'])
+  })
+
+  it('counts the section indent against the terminal: a table that fits only unindented becomes key/value blocks', () => {
+    // The widest row is 51 columns; at 52 it fits bare but not two columns in.
+    const lines = renderProjectionLag(lags, { columns: 52 })
+    expect(lines[0]).toBe('projections')
+    expect(lines.slice(1).every((l) => l === '' || l.startsWith('  '))).toBe(true)
+    expect(lines.slice(1)).toEqual([
+      '  NAME     task_view',
+      '  AT       812/812',
+      '  BEHIND   0',
+      '  UPDATED  2026-10-25T01:02:03.000Z',
+      '',
+      '  NAME     spend',
+      '  AT       10/12',
+      '  BEHIND   2',
+      '  UPDATED  never',
+    ])
+    expect(lines.join('\n')).not.toContain(ESC)
   })
 
   it('--json writes the bigint seqs as decimal strings, and an empty log as an empty list', () => {
@@ -380,5 +427,111 @@ describe('the install commands, laid out', () => {
       '✓ nothing is installed: there is no /nonexistent-625/home/.lingtai and no /nonexistent-625/bin/lingtai',
     ])
     expect(lines.join('\n')).not.toContain(ESC)
+  })
+})
+
+describe('rolledBack (#1800)', () => {
+  it('closes on next: with no indent and no escape codes', async () => {
+    const { rolledBack } = await import('../src/install.ts')
+    const lines = rolledBack('/h/bin/shim', '1.2.0', '1.1.0')
+    expect(lines.at(-1)).toBe('next: lingtai shutdown, then lingtai start')
+    for (const l of lines) {
+      expect(l.startsWith(' ')).toBe(false)
+      expect(l).not.toContain('\x1b')
+    }
+    expect(lines.slice(0, -1).some((l) => l.includes('lingtai '))).toBe(false)
+  })
+})
+
+describe('lingtai upgrade closes in plain mode (#1799)', () => {
+  it('ends on a flush-left next: line, with no escape codes and no indented line', () => {
+    const lines = upgradedClose({ versions: '/home/.lingtai/versions' }, '1.0.0')
+    expect(lines.at(-1)).toBe('next: lingtai start')
+    expect(lines[0]).toContain('/home/.lingtai/versions/1.0.0 is kept: lingtai rollback returns to it')
+    for (const line of lines) {
+      expect(line.startsWith(' ')).toBe(false)
+      expect(line).not.toContain(ESC)
+    }
+  })
+
+  it('says the shim still runs the old version, plain and without a next:', () => {
+    const line = shimStillRuns('1.0.0')
+    expect(line).toBe('the shim still runs 1.0.0. lingtai upgrade again picks up where this stopped')
+    expect(line).not.toContain(ESC)
+  })
+})
+
+describe('lingtai uninstall layout in plain mode (#1801)', () => {
+  const plain = (lines: string[]): void => {
+    for (const line of lines) expect(line).not.toContain(ESC)
+  }
+
+  it('refuses a running process with a table, one muted line and a closing next:', () => {
+    const lines = runningRefusal([{ pid: 4242, command: 'node /x/.local/bin/lingtai start' }], 120)
+    expect(lines).toEqual([
+      '✗ not uninstalling — these are running from what would be removed:',
+      '  PID   COMMAND',
+      '  4242  node /x/.local/bin/lingtai start',
+      'it stops a daemon after its attempt; run lingtai uninstall again after it',
+      'next: lingtai shutdown',
+    ])
+    plain(lines)
+  })
+
+  it('falls back to key/value blocks when the table is too wide', () => {
+    const lines = runningRefusal([{ pid: 1, command: 'node /a/very/long/command/line' }], 10)
+    expect(lines[1]).toBe('  PID      1')
+    expect(lines[2]).toBe('  COMMAND  node /a/very/long/command/line')
+  })
+
+  it('counts the two indented columns when it decides the table is too wide', () => {
+    const wide = runningRefusal([{ pid: 1, command: '1234567' }], 12)
+    expect(wide[1]).toBe('  PID      1')
+    const fits = runningRefusal([{ pid: 1, command: '1234567' }], 14)
+    expect(fits[1]).toBe('  PID  COMMAND')
+  })
+
+  it('refuses a lock holder with the same close', () => {
+    const lines = lockHolderRefusal('steven@host pid 777', '/h/.lingtai')
+    expect(lines[0]).toBe(
+      '✗ not uninstalling — steven@host pid 777 holds the conductor lock, and its worktrees, recipe and run logs are under /h/.lingtai',
+    )
+    expect(lines.at(-1)).toBe('next: lingtai shutdown')
+    plain(lines)
+  })
+
+  it('lists what is left as one key/value block', () => {
+    const lines = leftBehind(
+      {
+        slug: 'lingtai-steven',
+        owner: 'steven',
+        organisation: false,
+        installations: 1,
+        repositories: 2,
+        key: { path: '/h/.lingtai/key.pem' },
+      } as never,
+      false,
+      { kind: 'file', path: '/h/.lingtai/log.db', alsoElsewhere: true } as never,
+      '/h/.lingtai',
+    )
+    expect(lines.join('\n')).toBe(
+      [
+        'left behind',
+        '  app        lingtai-steven — still installed on 2 repositories (1 installation)',
+        '  remove at  https://github.com/settings/apps/lingtai-steven',
+        '  key        gone and cannot be recovered — if you reinstall, create a new App',
+        '  log        /h/.lingtai/log.db — removed, cannot be recovered',
+        '  database   the Postgres database this machine reads is untouched, and its tables are yours to drop',
+      ].join('\n'),
+    )
+    plain(lines)
+  })
+
+  it('never shows an App that could not be asked as none', () => {
+    const text = leftBehind({ unread: 'offline' }, false, { kind: 'none' } as never, '/h').join('\n')
+    expect(text).toContain('could not be asked (offline)')
+    expect(text).toContain('https://github.com/settings/apps')
+    expect(text).not.toContain('none configured')
+    expect(leftBehind(null, false, { kind: 'none' } as never, '/h').join('\n')).toContain('none configured here')
   })
 })

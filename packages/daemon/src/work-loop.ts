@@ -123,6 +123,7 @@ export const PR_EVENTS = [
   'PrBackRequested',
   'PrSummaryEdited',
   'PrFixLanded',
+  'PrMainConflicted',
   'PrMerged',
   'TicketLanded',
   'TicketReleased',

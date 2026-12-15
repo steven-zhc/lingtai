@@ -28,13 +28,26 @@ describe('verify-print', () => {
     expect(p.err.gutter('a\nb')).toBe('a\nb')
     expect(p.out.closing('open: http://x', true)).toBe('open: http://x')
     expect(p.out.layout).toBe(false)
+    expect(p.out.ink.pass('x')).toBe('x')
   })
 
-  it('writes nothing extra to a stream that is not a terminal', () => {
+  it('draws the same layout on a pipe, with no escape codes', () => {
     const l = linesFor({ isTTY: false })
+    expect(l.layout).toBe(true)
     expect(l.pass('took')).toBe('took')
-    expect(l.gutter('$ node ./serve.ts dev\nboom')).toBe('$ node ./serve.ts dev\nboom')
-    expect(l.closing('the whole log: /tmp/x', true)).toBe('the whole log: /tmp/x')
+    expect(l.gutter('$ node ./serve.ts dev\nboom')).toBe('│  $ node ./serve.ts dev\n│  boom')
+    expect(l.closing('the whole log: /tmp/x', true)).toBe('\nthe whole log: /tmp/x')
+  })
+
+  it('gives identical strings under NO_COLOR on a terminal and on a pipe', () => {
+    process.env['NO_COLOR'] = '1'
+    const draw = (l: ReturnType<typeof linesFor>): string[] => [
+      l.gutter('one\ntwo'),
+      l.closing('results: /tmp/x', true),
+      l.fail('x'),
+      l.ink.pass('y'),
+    ]
+    expect(draw(linesFor({ isTTY: true }))).toEqual(draw(linesFor({ isTTY: false })))
   })
 
   it('keeps the layout and drops the colour under NO_COLOR', () => {
@@ -68,13 +81,11 @@ describe('verify-print', () => {
     expect(out).not.toContain(`${ESC}[2m${own}`)
   })
 
-  it('writes no escape and no layout to a pipe, even with FORCE_COLOR set', () => {
+  it('colours a pipe under FORCE_COLOR, because coloured() decides alone', () => {
     process.env['FORCE_COLOR'] = '1'
     const l = linesFor({ isTTY: false })
-    expect(l.layout).toBe(false)
-    expect(l.fail('environment failure')).toBe('environment failure')
-    expect(l.gutter('a\nb')).toBe('a\nb')
-    expect(l.closing('open: http://x', true)).toBe('open: http://x')
+    expect(l.fail('environment failure')).toBe(`${ESC}[1;31menvironment failure${ESC}[0m`)
+    expect(l.ink.accent('x')).toBe(`${ESC}[36mx${ESC}[0m`)
   })
 
   it('colours a terminal stderr whatever stdout is', () => {

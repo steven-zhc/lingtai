@@ -34,6 +34,23 @@ export function casesReviewOf(structured: unknown): CasesReview | null {
 export const casesRoundSubject = (issue: string, round: number): string =>
   `test(acceptance): the cases for #${issue}, round ${round}`
 
+/** The subject of the commit holding the cases agent's edits to a person's answer, keyed on the answered wait (#1812). */
+export const casesAnsweredSubject = (issue: string, key: string): string =>
+  `test(acceptance): the cases for #${issue}, answered ${key}`
+
+/**
+ * The text of the `lingtai:answer <key>` section of a ticket body, between its markers, or `null` where there is none.
+ * An answered edit quotes this and nothing else in the body (#1812): the answer is what binds the change.
+ */
+export function answerSectionOf(body: string, key: string): string | null {
+  const open = `<!-- lingtai:answer ${key} -->`
+  const at = body.indexOf(open)
+  if (at < 0) return null
+  const from = at + open.length
+  const to = body.indexOf('<!-- /lingtai:answer -->', from)
+  return to < 0 ? null : body.slice(from, to).trim()
+}
+
 const collapse = (s: string): string => s.replace(/\s+/g, ' ').trim()
 
 /** Whether `quote` is a sentence of `body`, whitespace aside. An empty quotation is never found. */

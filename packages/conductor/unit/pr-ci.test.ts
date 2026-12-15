@@ -65,6 +65,9 @@ interface World {
   readFails: boolean
   markFails: boolean
   observed: number
+  /** Answers a `git` call before the default does; undefined passes it on. */
+  git?: (args: readonly string[]) => { code: number; stdout: string } | undefined
+  gitCalls?: (readonly string[])[]
   /** A provider that can re-run: `rerun` is called with these checks; `rerunFails` is its failure's reason. */
   canRerun?: boolean
   rerunCalls?: (readonly CiCheck[])[]
@@ -205,7 +208,12 @@ const ports = (store: EventStore, w: World, recipe: Recipe): PrPorts => {
     tickets: () => Effect.fail(new Error('none')),
     github: () => Effect.succeed(github),
     facts: (_p, tickets) => Effect.succeed(tickets.map((ticket) => ({ ticket, open: true, spend: 0 }))),
-    git: (_p, args) => Effect.succeed({ code: 0, stdout: args[0] === 'rev-parse' ? `${FROZEN}\n` : '', stderr: '' }),
+    git: (_p, args) => {
+      w.gitCalls?.push(args)
+      const said = w.git?.(args)
+      if (said !== undefined) return Effect.succeed({ ...said, stderr: '' })
+      return Effect.succeed({ code: 0, stdout: args[0] === 'rev-parse' ? `${FROZEN}\n` : '', stderr: '' })
+    },
     remote: (_p, args) =>
       Effect.succeed({ code: 0, stdout: args[0] === 'ls-remote' ? `${FROZEN}\t${REF}` : '', stderr: '' }),
     ci: () => Effect.succeed(recipe.pr?.ci?.provider === 'none' ? null : provider),
@@ -1001,5 +1009,64 @@ describe('ciTimeoutDetail', () => {
     expect(ciTimeoutDetail('5cfe961', { missing: ['x'], pending: ['check'] }, 'https://u')).toBe(
       "required checks never reported on 5cfe961: x; still running past the recipe's timeout: check — see the runs: https://u",
     )
+  })
+  describe('a head that conflicts with main (#1768)', () => {
+    const MAIN = '9'.repeat(40)
+    const git =
+      (ancestor: number, mergeTree: { code: number; stdout: string }) =>
+      (args: readonly string[]): { code: number; stdout: string } | undefined => {
+        if (args[0] === 'rev-parse') return { code: 0, stdout: `${args[3]?.includes('probe-main') ? MAIN : FROZEN}\n` }
+        if (args[0] === 'merge-base') return { code: ancestor, stdout: '' }
+        if (args[0] === 'merge-tree') return mergeTree
+        return undefined
+      }
+    const conflict = { code: 1, stdout: `${'t'.repeat(40)}\0a.ts\0b/c.ts\0\0CONFLICT (content)\0` }
+    // `sync` is not among this file's steps, so the walk after the restart stops at its own guard.
+    const servedWith = async (w: World, recipe = recipeWith()) => {
+      const store = await frozen()
+      w.gitCalls = []
+      await serve(ports(store, w, recipe))
+      return store
+    }
+
+    it('records the conflict and starts In progress again before CI is followed', async () => {
+      const w = { ...aWorld([]), git: git(1, conflict) }
+      const store = await servedWith(w)
+      const seen = await types(store)
+      const at = seen.indexOf('PrMainConflicted')
+      expect(at).toBeGreaterThan(-1)
+      expect(seen[at + 1]).toBe('PrInProgress')
+      expect(seen.slice(0, at)).not.toContain('PrCiFollowing')
+      const events = await store.read(prStream('lingtai', 1))
+      const found = events.find((e) => e.type === 'PrMainConflicted')!
+      expect(found.data).toEqual({ mainCommit: MAIN, head: FROZEN, paths: ['a.ts', 'b/c.ts'] })
+      const again = events.filter((e) => e.type === 'PrInProgress').at(-1)!
+      expect(again.data).toMatchObject({ because: 'main-conflict' })
+      expect(reducePr(events).syncOwed).toBeNull()
+      expect(w.gitCalls!.some((a) => a[0] === 'merge-tree' && a.includes('--write-tree'))).toBe(true)
+    })
+
+    it('still triggers with pr.ci.provider: none', async () => {
+      const w = { ...aWorld([]), git: git(1, conflict) }
+      const store = await servedWith(w, recipeWith({ provider: 'none' }))
+      expect(await types(store)).toContain('PrMainConflicted')
+    })
+
+    it('behind main without a conflict goes on as before', async () => {
+      const w = { ...aWorld([check('a', 'success')]), git: git(1, { code: 0, stdout: `${'t'.repeat(40)}\n` }) }
+      const store = await servedWith(w)
+      const seen = await types(store)
+      expect(seen).not.toContain('PrMainConflicted')
+      expect(seen).toContain('PrOpened')
+    })
+
+    it('a merge-tree that fails records nothing and the step is asked again', async () => {
+      const w = { ...aWorld([check('a', 'success')]), git: git(1, { code: 128, stdout: '' }) }
+      const store = await servedWith(w)
+      const seen = await types(store)
+      expect(seen).not.toContain('PrMainConflicted')
+      expect(seen).not.toContain('PrCiFollowing')
+      expect(seen.filter((t) => t === 'PrInProgress')).toHaveLength(1)
+    })
   })
 })

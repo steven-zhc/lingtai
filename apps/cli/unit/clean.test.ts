@@ -5,12 +5,22 @@
 import { ticketStream } from '@lingtai/domain'
 import { aClaim, aLanding } from '@lingtai/domain/test/events'
 import { makeStream } from '@lingtai/domain/test/support'
+import { paint } from '@lingtai/env/colour'
 import type { EventStore } from '@lingtai/event-store'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { type CleanPort, cleanEffect, MIN_AGE_MS, SEED_WORKTREE } from '../src/clean.ts'
+import {
+  type CleanPort,
+  type CleanRow,
+  cleanEffect,
+  MIN_AGE_MS,
+  renderClean,
+  SEED_RUN_WORKTREE,
+  SEED_WORKTREE,
+} from '../src/clean.ts'
+import { type Ink, stripColour, width } from '../src/output.ts'
 
 const HOME = '/h'
 const NOW = 1_000_000_000_000
@@ -112,7 +122,7 @@ describe('lingtai clean — worktrees', () => {
   it('lists but removes nothing without --yes, and says how', async () => {
     const r = await run(world(), await seeded(), false)
     expect(r.calls).toEqual([])
-    expect(r.out).toContain('remove    worktrees/lingtai/pass-done')
+    expect(r.out).toMatch(/remove\s+worktrees\/lingtai\/pass-done/)
     expect(r.out).toContain('lingtai clean --yes')
   })
 
@@ -145,6 +155,16 @@ describe('lingtai clean — worktrees', () => {
     expect(r.calls).toEqual([])
     expect(r.out).toContain(SEED_WORKTREE)
     expect(r.code).toBe(0)
+  })
+
+  it('keeps the worktrees `seed run` cuts for itself, kept or not, and says why', async () => {
+    const w: World = {
+      worktrees: { 'seed-run.k1-abc': { ageMs: OLD }, 'seed-run-kept.k2-abc': { ageMs: OLD } },
+      logs: [],
+    }
+    const r = await run(w, await seeded(), true)
+    expect(r.calls).toEqual([])
+    expect(r.out).toContain(SEED_RUN_WORKTREE)
   })
 
   it('keeps a claimed attempt whose run stream has no ticketId yet', async () => {
@@ -185,6 +205,8 @@ describe('lingtai clean — a read that fails', () => {
     const r = await run(w, await seeded(), true, failing)
     expect(r.code).toBe(1)
     expect(r.out).toContain('could not be checked')
+    expect(r.out).toMatch(/unchecked\s+worktrees\/lingtai\s/)
+    expect(r.out).not.toContain('../')
   })
 
   it('keeps everything and exits 1 when the log cannot be read', async () => {
@@ -208,5 +230,62 @@ describe('lingtai clean — a read that fails', () => {
     const b = await run(w, await seeded(), true, failingList)
     expect(fake.calls).toEqual([])
     expect(b.code).toBe(1)
+  })
+})
+
+describe('renderClean', () => {
+  const rows: CleanRow[] = [
+    { state: 'remove', path: 'worktrees/a', size: '1 KB', why: 'done' },
+    { state: 'unchecked', path: 'worktrees/日本語', size: '?', why: 'could not be checked: x' },
+    { state: 'failed', path: 'worktrees/c', size: '2 KB', why: 'boom' },
+    { state: 'keep', path: 'worktrees/d', size: '3 KB', why: 'uncommitted changes' },
+  ]
+  const plain = {
+    yes: false,
+    ink: { ...paint, ...Object.fromEntries(Object.keys(paint).map((k) => [k, (t: string) => t])) } as Ink,
+  }
+  const summary = { count: 1, size: '1 KB' }
+
+  it('indents only through under, and marks only unchecked and failed with ✗', () => {
+    const lines = renderClean(rows, summary, plain)
+    expect(lines[0]).toBe('clean')
+    expect(lines.at(-1)).toBe('next: lingtai clean --yes')
+    const marked = lines.filter((l) => l.includes('✗')).map((l) => l.trim().split(/\s+/)[1])
+    expect(marked).toEqual(['unchecked', 'failed'])
+    for (const l of lines.slice(1, -1)) expect(l.startsWith('  ')).toBe(true)
+    expect(lines.some((l) => /^\s+\S/.test(l) && !l.startsWith('  '))).toBe(false)
+  })
+
+  it('aligns a wide-character path by width', () => {
+    const lines = renderClean(rows, summary, plain)
+    const cols = lines
+      .filter((l) => /KB|\?/.test(l) && l.includes('worktrees'))
+      .map((l) => width(l.slice(0, l.search(/ {2}(\d+ KB|\?)/))))
+    expect(new Set(cols).size).toBe(1)
+  })
+
+  it('becomes key/value blocks on a narrow terminal', () => {
+    const lines = renderClean(rows, summary, { ...plain, columns: 20 })
+    expect(lines.some((l) => /^\s+STATE\s+remove$/.test(l))).toBe(true)
+  })
+
+  it('counts the two columns under() adds: no line is wider than the terminal', () => {
+    const one = [{ state: 'remove', path: 'worktrees/a', size: '1 KB', why: 'done' }] as CleanRow[]
+    for (const columns of [32, 33, 40, 60]) {
+      const lines = renderClean(one, summary, { ...plain, columns })
+      for (const l of lines) expect(width(l)).toBeLessThanOrEqual(columns)
+    }
+    expect(renderClean(one, summary, { ...plain, columns: 32 }).some((l) => /^\s+STATE\s+remove$/.test(l))).toBe(true)
+  })
+
+  it('draws the closing line through the injected ink', () => {
+    const ink = { ...plain.ink, accent: (t: string) => `<${t}>` } as Ink
+    expect(renderClean(rows, summary, { yes: false, ink }).at(-1)).toBe('next: <lingtai clean --yes>')
+  })
+
+  it('with no rows leaves the table out; colour off equals colour on stripped', () => {
+    expect(renderClean([], { count: 0, size: '0 KB' }, plain)).toEqual(['clean', '  removable  0 items, 0 KB'])
+    expect(renderClean(rows, summary, plain).join('\n')).not.toContain('\u001b')
+    expect(renderClean(rows, summary, { yes: false }).map(stripColour)).toEqual(renderClean(rows, summary, plain))
   })
 })

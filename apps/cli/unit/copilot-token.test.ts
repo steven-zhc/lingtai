@@ -1,6 +1,6 @@
 import { RUNTIME_SANDBOX_FACTS } from '@lingtai/agent/sandbox-facts'
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type CopilotTokenWorld, copilotTokenCommand } from '../src/copilot-token.ts'
 
@@ -62,6 +62,13 @@ const STEPS = RUNTIME_SANDBOX_FACTS.copilot.credentialSteps!
 const at = (t: string[], part: string) => t.findIndex((l) => l.includes(part))
 
 describe('lingtai token copilot', () => {
+  beforeEach(() => {
+    vi.stubEnv('NO_COLOR', '1')
+    vi.stubEnv('FORCE_COLOR', '')
+    vi.stubEnv('TERM', 'xterm-256color')
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
   it('prints the steps, then offers the browser, then shows the hidden prompt', async () => {
     const x = world({ pasted: GOOD })
     expect(await go(x.w)).toBe(0)
@@ -99,8 +106,9 @@ describe('lingtai token copilot', () => {
   it('without a terminal prints the steps, then refuses, and opens nothing', async () => {
     const x = world({ interactive: false })
     expect(await go(x.w)).toBe(1)
-    expect(x.logs[0]).toContain(STEPS.lines[0]!)
-    expect(x.logs.at(-1)).toContain('needs a terminal')
+    expect(x.logs[0]).toContain('token copilot')
+    expect(x.logs[2]).toContain(STEPS.lines[0]!)
+    expect(x.logs.at(-1)).toContain('✗ this needs a terminal')
     expect(x.opened).toEqual([])
     expect(x.asked).toEqual([])
   })

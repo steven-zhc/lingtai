@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { coloured, paint } from '@lingtai/env/colour'
+import { coloured } from '@lingtai/env/colour'
 import type { SnapshotWriter } from '@lingtai/event-store/snapshot-writer'
 import { Console, Effect } from 'effect'
 /**
@@ -175,8 +175,10 @@ function answerWith(
   return Effect.gen(function* () {
     if (args.noColor) applyNoColor()
     const answered = yield* run(progressFor(args.json))
-    if (args.json) printJson(command, verdictJson(answered.verdict))
-    else
+    if (args.json) {
+      printJson(command, verdictJson(answered.verdict))
+      if (answered.verdict.note !== undefined) console.error(answered.verdict.note)
+    } else
       for (const line of renderVerdict(
         answered.verdict.outcome === 'accepted' ? VERBS[command].accepted : VERBS[command].refused,
         answered.verdict,
@@ -484,7 +486,7 @@ const prCommand = Command.make('pr', { project: prProject, json, noColor }, (arg
       else console.log(chosen.refused.verdict.detail)
       return yield* exitWith(chosen.refused.code)
     }
-    const report = yield* pr.prReport(chosen.project, pr.livePrWorld())
+    const report = yield* pr.prReport(chosen.project, pr.livePrWorld(), { columns: process.stdout.columns })
     if (args.json) printJson('pr', report.json)
     else for (const line of report.lines) console.log(line)
     yield* exitWith(report.code)
@@ -652,8 +654,8 @@ export interface Runners {
   verifyInit: (options: { project: string | null; name: string }) => Effect.Effect<number, unknown>
   verifyInstall: () => Effect.Effect<number, unknown>
   seedWrite: (options: SeedNewOptions) => Effect.Effect<number, unknown>
-  seedList: (options: { project: string | null }) => Effect.Effect<number, unknown>
-  seedShow: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
+  seedList: (options: { project: string | null; json: boolean }) => Effect.Effect<number, unknown>
+  seedShow: (options: { name: string; project: string | null; json: boolean }) => Effect.Effect<number, unknown>
   seedMerge: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
   seedDrop: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
 }
@@ -666,8 +668,9 @@ const liveRunners: Runners = {
     }),
   seedRun: (options) =>
     Effect.gen(function* () {
-      const { verifySeed } = yield* lift(() => import('./verify-seed.ts'))
-      return yield* verifySeed(options)
+      const { seedRun } = yield* lift(() => import('./seed-run.ts'))
+      const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
+      return yield* seedRun(options, undefined, liveSeedBranchParts)
     }),
   seedList: (options) =>
     Effect.gen(function* () {
@@ -839,7 +842,7 @@ const liveRunners: Runners = {
     Effect.gen(function* () {
       const { uninstall } = yield* lift(() => import('./install.ts'))
       const { liveWorld } = yield* lift(() => import('./world.ts'))
-      return yield* uninstall(request, liveWorld(import.meta.filename))
+      return yield* uninstall({ ...request, columns: process.stdout.columns }, liveWorld(import.meta.filename))
     }),
 }
 
@@ -1296,7 +1299,7 @@ function startCommand(name: 'start' | 'daemon') {
           return yield* daemonCommand(
             flags,
             null,
-            name === 'start' ? () => console.log(`${symbol.pass()} started`) : null,
+            () => console.log(`${symbol.pass()} started`),
             startIsVerbose(name, args.verbose),
             writer,
           )
@@ -1447,7 +1450,12 @@ const clean = Command.make(
       Effect.gen(function* () {
         const { cleanEffect } = yield* lift(() => import('./clean.ts'))
         const home = process.env['LINGTAI_HOME'] ?? `${process.env['HOME'] ?? '.'}/.lingtai`
-        return yield* cleanEffect({ home, project: given(args.project), yes: args.yes })
+        return yield* cleanEffect({
+          home,
+          project: given(args.project),
+          yes: args.yes,
+          columns: process.stdout.columns,
+        })
       }),
     ),
 ).pipe(Command.withDescription(definitionOf('clean').task))
@@ -1572,12 +1580,10 @@ function serviceVerb(verb: keyof typeof SERVICE_DONE) {
           )
         else if (code === 0 && unconfirmed && !boardHad)
           console.log(
-            paint.muted(
-              `${verb}: the supervisor already had a conductor process, so it was not started or confirmed — the board was started`,
-            ),
+            `${verb}: the supervisor already had a conductor process, so it was not started or confirmed — the board was started`,
           )
         else if (code === 0 && unconfirmed)
-          console.log(paint.muted(`${verb}: the supervisor already had a process, so nothing was started or confirmed`))
+          console.log(`${verb}: the supervisor already had a process, so nothing was started or confirmed`)
         else if (code === 0) console.log(`${symbol.pass()} ${SERVICE_DONE[verb]}`)
         else if (code === SHUTDOWN_BOARD_ONLY || code === START_BOARD_ONLY)
           console.log(`${symbol.fail()} ${verb} — the conductor did, the board did not`)
@@ -1713,6 +1719,7 @@ const seedRunCommand = Command.make(
     env: Flag.String('env').pipe(Flag.optional),
     project: Flag.String('project').pipe(Flag.optional),
     keep: Flag.Boolean('keep').pipe(Flag.withDefault(false)),
+    here: Flag.Boolean('here').pipe(Flag.withDefault(false)),
     noColor,
   },
   (args) =>
@@ -1724,19 +1731,34 @@ const seedRunCommand = Command.make(
           env: args.env._tag === 'Some' ? args.env.value : null,
           project: args.project._tag === 'Some' ? args.project.value : null,
           keep: args.keep,
+          here: args.here,
         })
       }),
     ),
 ).pipe(Command.withDescription('start a fresh environment at the state a seed makes, and leave it open'))
 
-const seedShowCommand = Command.make('show', { name: Argument.String('name'), project: seedProject, noColor }, (args) =>
-  daemonHandler(args, () =>
-    runners.seedShow({ name: args.name, project: args.project._tag === 'Some' ? args.project.value : null }),
-  ),
+const seedShowCommand = Command.make(
+  'show',
+  { name: Argument.String('name'), project: seedProject, json, noColor },
+  (args) =>
+    daemonHandler(
+      args,
+      () =>
+        runners.seedShow({
+          name: args.name,
+          project: args.project._tag === 'Some' ? args.project.value : null,
+          json: args.json,
+        }),
+      args.json ? 'seed show' : undefined,
+    ),
 )
 
-const seedListCommand = Command.make('list', { project: seedProject, noColor }, (args) =>
-  daemonHandler(args, () => runners.seedList({ project: args.project._tag === 'Some' ? args.project.value : null })),
+const seedListCommand = Command.make('list', { project: seedProject, json, noColor }, (args) =>
+  daemonHandler(
+    args,
+    () => runners.seedList({ project: args.project._tag === 'Some' ? args.project.value : null, json: args.json }),
+    args.json ? 'seed list' : undefined,
+  ),
 ).pipe(Command.withDescription('print the seeds this checkout has, each with its params, and the directories refused'))
 
 const seedCommand = Command.make('seed', {}, () =>
@@ -1966,14 +1988,14 @@ export const cli = (
       const value = flagValue(args.slice(1), flag)
       if (value !== undefined && !(trimmed ? value?.trim() : value)) {
         if (args.some(jsonOn)) printJsonError(args[0]!, 'usage', sentence)
-        else console.error(sentence)
+        else console.error(`${symbol.fail()} ${sentence}`)
         return 2
       }
     }
     const refusal = integerRefusal(args)
     if (refusal !== undefined) {
       if (args.some(jsonOn)) printJsonError(args[0]!, 'usage', refusal)
-      else console.error(refusal)
+      else console.error(`${symbol.fail()} ${refusal}`)
       return 2
     }
     if (args[0] === 'approve' || args[0] === 'start-new-attempt') {

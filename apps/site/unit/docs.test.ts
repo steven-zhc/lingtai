@@ -555,11 +555,13 @@ describe('where a link inside a document goes', () => {
     expect(body).toContain('(img/concepts.svg)')
     await expect(readFile(path.join(docRoot, 'img/concepts.svg'), 'utf8')).resolves.toContain('<svg')
     let at = -1
-    for (const step of STEPS) {
+    // nine steps on the line; the router `proposed` is drawn apart, under them
+    for (const step of STEPS.filter((s) => s !== 'proposed')) {
       const next = body.indexOf(`\`${step}\``, at + 1)
       expect(next, `the page names ${step} after the step before it`).toBeGreaterThan(at)
       at = next
     }
+    expect(body.indexOf('`proposed`', at + 1), 'the router comes after the nine').toBeGreaterThan(at)
   })
 
   it('quotes only the labels the board shows', async () => {

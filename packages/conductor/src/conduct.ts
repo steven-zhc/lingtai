@@ -113,6 +113,7 @@ import {
   grantCriterion,
   voidedLeaves,
   answerStepOf,
+  answerTargetsOf,
   rerunStepOf,
   standingFor,
   waivedActionsAt,
@@ -420,7 +421,7 @@ import {
   type SplitChildBrief,
 } from './ticket/commands.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
-import { readExampleIn, readCasesIn, seedFilesIn } from './verify-cases.ts'
+import { readExampleIn, readCasesIn, readTemplate, seedFilesIn } from './verify-cases.ts'
 
 /** How many times a person asked for `RedoStep` on `runId`'s waits: one summand of a rerun's dispatch suffix (#1218). */
 /** The releases of `runId` that each started a rerun of it: an account limit's lift and a redo a stop interrupted (#1398). */
@@ -1740,8 +1741,21 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // **An `AnswerQuestions` is a redo of the step that asked** (#1254, 0108 §12): the same re-cut on the saved head,
         // the same counters, no `stepRedos` spent — and no recorded prompt replayed, which would send the old body.
         const answering = approvedWait.resolution._tag === 'AnswerQuestions'
+        // **Who acts on the answers** (#1812), read off the log's own `WaitResolved` and `WaitTriaged`.
+        const targets =
+          approvedWait.resolution._tag === 'AnswerQuestions'
+            ? answerTargetsOf(
+                reason,
+                reduced.waits.find((w) => w.waitId === approvedWaitId)?.triage.result,
+                approvedWait.resolution.answers,
+              )
+            : { cases: false, implement: true }
+        // An answer that changes the cases continues `implement` whichever step asked: that is where the cases agent
+        // runs, and the steps after it (`build`, `verify`, `review`) follow as usual.
         const step = answering
-          ? answerStepOf(reason, reduced.waits.find((w) => w.waitId === approvedWaitId)?.triage.result)
+          ? targets.cases
+            ? ('implement' as const)
+            : answerStepOf(reason, reduced.waits.find((w) => w.waitId === approvedWaitId)?.triage.result)
           : rerunStepOf(reason)
         if (step === null) return null
         const head = releasedHeadOf(runEvents)
@@ -1760,6 +1774,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             ? {
                 key: `${ticketId}/${approvedWaitId}`,
                 accountReruns,
+                ...(targets.cases ? { cases: true as const } : {}),
+                ...(targets.cases && targets.implement ? { implementToo: true as const } : {}),
                 // Measured from where the asking step began, not from the saved head: commits it made before asking count (#1254).
                 startedAt: stepStartedAtOf(runEvents, step) ?? undefined,
               }
@@ -5299,6 +5315,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // the first pass did, not where today's recipe points (0132 §7).
           cases: () => attemptCases,
           example: () => readExampleIn(cwd, verifyOf(recipe).example),
+          template: readTemplate,
           seeds: verifyOf(recipe).seeds,
           seedFiles: seedFilesIn(cwd),
           checkModel: verifyOf(recipe).checkModel,
@@ -7474,13 +7491,21 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           yield* standDownAccount({ of: 'mid-run', step: reason.step }, walled, reason.detail)
         }
         log(`held at ${headSha.slice(0, 7) || 'the base'} — ${question}`)
+        // The wait as the ticket recorded it, not as it was raised: the reducer turns a sixth person ask into
+        // `AskLimit` (`limitedReason`), and what a held run's summary offers must be what `approve`/`answer` will find.
+        // A readback that fails, or finds no such wait, is not the raised reason in disguise: the summary then carries
+        // no wait, and a held run with none is read in `status`, which is true whatever the ticket recorded.
+        const recorded = yield* Effect.tryPromise(() => store.read(ticketId)).pipe(
+          Effect.map((events) => reduceTicket(events).waits.find((w) => w.waitId === waitId)?.reason),
+          Effect.orElseSucceed((): WaitReason | undefined => undefined),
+        )
         return {
           ok: 'held',
           ticketId,
           runId,
           headSha,
           step: stopped?.step ?? 'proposed',
-          summary: summaryOf(reason),
+          summary: summaryOf(recorded),
         } satisfies RunOnceResult
       }
 

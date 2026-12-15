@@ -14,6 +14,7 @@ import { root } from './cli.ts'
  * the staleness test red on every commit and the release diff noise.
  */
 import { COMMANDS, GROUPS, type Group } from './commands.ts'
+import { usageLines } from './help.ts'
 import { JSON_VERSION } from './output.ts'
 
 export type ManifestCommand = {
@@ -147,7 +148,7 @@ export function renderCliPage(manifest: Manifest): string {
         effectLine(c),
         '',
         '```text',
-        ...c.usage,
+        ...usageLines(c.usage),
         '```',
         '',
         '```sh',

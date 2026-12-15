@@ -36,7 +36,8 @@ import { eventStore, log, readThroughSnapshot, type EventStore } from '@lingtai/
 import { readProjectEffect } from '@lingtai/project'
 import { Effect } from 'effect'
 
-import { type ConductorNote, noteConductor } from './conductor-note.ts'
+import { asIssue, noProject } from './close.ts'
+import { type ConductorNote, withConductorNote } from './conductor-note.ts'
 import { VERBS, fromOutcome, logVerdict, refusal, type Answered } from './verdict.ts'
 
 export interface StartNewAttemptCommandOptions {
@@ -70,7 +71,7 @@ export function startNewAttemptVerdict(
   return Effect.gen(function* () {
     const project = yield* (deps.readProject ?? readProjectEffect)(options.project)
     if (!project) {
-      return refusal(1, 'no-project', `no project named "${options.project}" — run lingtai add <owner>/<repo> first`)
+      return noProject(options.project)
     }
 
     const append = Effect.gen(function* () {
@@ -118,9 +119,8 @@ export function startNewAttemptVerdict(
       })
       return fromOutcome(outcome)
     })
-    const answered: Answered = yield* append
-    if (answered.code === 0) yield* noteConductor(progress, deps.conductorNote)
-    return answered
+    const answered: Answered = asIssue(yield* append, options.issue)
+    return answered.code === 0 ? yield* withConductorNote(answered, deps.conductorNote) : answered
   })
 }
 
