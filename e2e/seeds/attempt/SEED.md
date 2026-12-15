@@ -4,7 +4,7 @@ description: One attempt on a ticket, as far as the sentence says — the last s
 needs: [ticket]
 params:
   project: the project's name, for example demo
-  ticket: the ticket's issue number, for example 201
+  ticket: the ticket's number, the one given to the ticket seed, for example 1
   until: the last step that ran and passed (admit, prepared, implement, build or review); the next step is left begun
   red: the step that went red instead of until (build or review); the attempt stops there
   evidence: the red step's evidence, exactly as written
@@ -13,8 +13,8 @@ params:
 
 Run this from this directory, once per attempt, with exactly one of `--until` and `--red`:
 
-    node make.ts --project demo --ticket 201 --until review
-    node make.ts --project demo --ticket 202 --red build --evidence "build failed: 3 tests"
+    node make.ts --project demo --ticket 1 --until review
+    node make.ts --project demo --ticket 2 --red build --evidence "build failed: 3 tests"
 
 Each step up to the last is a `StepStarted` and a `StepEnded` whose actions were accepted. With `--until`, the next
 step on the spine (`admit`, `prepared`, `implement`, `build`, `review`, `proposed`) is begun and not ended, so

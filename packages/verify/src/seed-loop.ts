@@ -33,6 +33,7 @@ Each turn, answer with the next single shell command to run, and done false; or,
 The command runs with sh in the seed's directory, which you may read and cannot write. You may write only under the run directory.
 The network reaches only the ports named below, over HTTP through a proxy. Your earlier commands, their exit codes and their output are given.
 The params are already chosen: use them, and do not choose others from the sentence.
+Write a param in a command as {param:<name>}, bare and outside any quotes: it is replaced with the param's value as one quoted shell word before the command runs, so never retype a value yourself.
 A command that exits non-zero is not the end: read its output and try again. Never print or invent credentials.`
 
 export const SEED_SCHEMA: JsonSchema = {
@@ -210,7 +211,12 @@ const asParams = (
 const paramsPrompt = (chain: readonly SeedEntry[], sentence: string): string =>
   [
     `You choose the params for a chain of seeds, from one sentence. A seed is instructions for making one kind of state; the seeds are listed parents first and each is run in that order with the params you choose here.`,
-    `Answer with an object keyed by seed name, each an object of the params that seed declares, every value a string. A param the sentence does not call for is left empty (""). Where a description says a param is used instead of another, they are alternatives: set the one the sentence calls for and leave the other empty; never set both, and never leave both empty when the sentence calls for one.`,
+    `Answer with an object keyed by seed name, each an object of the params that seed declares, every value a string.`,
+    [
+      `Give every param a value, and make one up when the sentence names none: a name like the description's example, a number like its example. A seed cannot make its state without them, so an empty one fails.`,
+      `Keep the chain consistent: a param that names a parent's state takes the value given to that parent — one with the same name as a parent's param takes that param's value, and one that names the parent seed itself takes the parent's identifier.`,
+      `Only two kinds of param may be left empty (""). One whose description says what happens when it is left out, when the sentence does not call for it. And one of two alternatives — a description that says it is used instead of another: set the one the sentence calls for and leave the other empty; never set both.`,
+    ].join(' '),
     ...chain.map((s) => {
       const params = Object.entries(s.params).map(([name, what]) => `  - ${name}: ${what}`)
       return `Seed: ${s.name} — ${s.description}\n${params.length === 0 ? '  (no params)' : `  Params:\n${params.join('\n')}`}`
@@ -432,11 +438,14 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
             }
             if (deps.signal.aborted) return yield* refuse('interrupted', seed)
 
-            deps.log(`[${tag(seed)}${turn}] $ ${answer.command}\n`)
+            // A param the model names is put in by Lingtai, quoted, as `taken-if:` has it: a model retyping a long value
+            // gets it wrong (1A.3: a 770-character evidence went in as 920), and the check then reads a different one.
+            const command = expand(answer.command, { ...deps.vars, params: paramsOf(seed) }, { quoteParams: true })
+            deps.log(`[${tag(seed)}${turn}] $ ${command}\n`)
             let output = ''
             let cut = false
             const ran = yield* deps
-              .shell(answer.command, {
+              .shell(command, {
                 cwd: seed.dir,
                 timeoutMs: Math.max(1, deadline - now()),
                 onOutput: (chunk) => {
@@ -454,7 +463,7 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
                 ? `\n[${tag(seed)}${turn}] killed at the timeout\n`
                 : `\n[${tag(seed)}${turn}] exit code ${ran.exitCode === null ? 'none (a signal)' : ran.exitCode}\n`,
             )
-            turns.push({ command: answer.command, exitCode: ran.exitCode, timedOut: ran.timedOut, output, cut })
+            turns.push({ command, exitCode: ran.exitCode, timedOut: ran.timedOut, output, cut })
           }
           return yield* didNotTake(`${SEED_MAX_TURNS} turns`, seed)
         })

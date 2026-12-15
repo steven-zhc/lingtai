@@ -9,6 +9,7 @@ import { shellQuote } from '../src/placeholders.ts'
 import { type ModelAnswer } from '../src/ports.ts'
 import {
   SEED_MAX_TURNS,
+  SEED_SYSTEM,
   chainOf,
   SEED_OUTPUT_TAIL,
   type SeedLoopDeps,
@@ -732,15 +733,60 @@ describe('a chain through the port', () => {
     expect(h.text()).toContain('params project: project is empty')
   })
 
-  it('the params prompt lets a param be left empty, and no longer demands every one', async () => {
+  it('the params prompt lets an alternative param be left empty', async () => {
     const h = chainHarness([{ command: 'make x' }, { done: true }], chainParams('shop'))
     await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
     const prompt = h.paramCalls[0]!.prompt
-    expect(prompt).not.toMatch(/choose a value for every param/i)
     expect(prompt).toMatch(/left empty/)
     expect(prompt).toContain('instead of another')
     expect(prompt).toMatch(/alternatives/)
     expect(prompt).toMatch(/set the one the sentence calls for/)
+  })
+
+  // 1A.3, 2026-12-15: "a param the sentence does not call for is left empty" left project="" on every seed,
+  // and the project seed's check ran `taken.ts --project ''`.
+  it('the params prompt makes up a value for a param the sentence does not name, and only lets an optional or alternative one be empty', async () => {
+    const h = chainHarness([{ command: 'make x' }, { done: true }], chainParams('shop'))
+    await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
+    const prompt = h.paramCalls[0]!.prompt
+    expect(prompt).toMatch(/give every param a value, and make one up when the sentence names none/i)
+    expect(prompt).not.toMatch(/a param the sentence does not call for is left empty/i)
+    expect(prompt).toMatch(/only two kinds of param may be left empty/i)
+    expect(prompt).toMatch(/left out/)
+  })
+
+  // 1A.3, 2026-12-15: the model retyped a 770-character evidence into its command as 920, and taken-if read 770.
+  it('a param the model writes as {param:x} in its command is put in by Lingtai, quoted, and the next turn sees what ran', async () => {
+    const long = 'abcdefghij'.repeat(60) + "it's"
+    const h = chainHarness(
+      [
+        { command: 'make --project {param:project}' },
+        { done: true },
+        { command: 'make --title {param:title}' },
+        { done: true },
+      ],
+      { project: { project: 'shop' }, ticket: { title: long } },
+    )
+    await Effect.runPromise(h.port('ticket', 's').pipe(Effect.result))
+    const quoted = shellQuote(long)
+    expect(h.sent.map((c) => c.command)).toContain(`make --title ${quoted}`)
+    expect(h.made.has(`--title ${quoted}`)).toBe(true)
+    expect(h.text()).toContain(`$ make --title ${quoted}`)
+    expect(h.text()).toContain('ticket: took')
+  })
+
+  it('the shell prompt tells the model to write a param as {param:<name>} rather than retype it', () => {
+    expect(SEED_SYSTEM).toMatch(/\{param:<name>\}, bare and outside any quotes/)
+    expect(SEED_SYSTEM).toMatch(/never retype a value yourself/)
+  })
+
+  it("the params prompt keeps the chain's shared values the same as the parent's", async () => {
+    const h = chainHarness([{ command: 'make x' }, { done: true }], chainParams('shop'))
+    await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
+    const prompt = h.paramCalls[0]!.prompt
+    expect(prompt).toMatch(/takes the value given to that parent/)
+    expect(prompt).toMatch(/same name as a parent's param takes that param's value/)
+    expect(prompt).toMatch(/names the parent seed itself takes the parent's identifier/)
   })
 
   it("a chain whose answer leaves until empty expands the check with --until '' and the other param as given", async () => {

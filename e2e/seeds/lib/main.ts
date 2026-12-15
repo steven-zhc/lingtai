@@ -1,10 +1,12 @@
 // What every seed command shares: LINGTAI_HOME is checked first, and only then is the store loaded, because
 // loading it opens the log under LINGTAI_HOME (unset, it falls back to the operator's own ~/.lingtai).
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+
 import { Effect } from 'effect'
 
-import { NeedsFirst, RECIPE, homeOf } from './seeds.ts'
+import { NeedsFirst, homeOf, recipeFor, toError, type SeedEnv } from './seeds.ts'
 
 /**
  * What one `make.ts` invocation was asked for, kept in a file of its own under `{home}/.seeds/` so `taken-if:` can
@@ -90,16 +92,56 @@ export async function main<T>(
   process.exit(0)
 }
 
-/** Writes `{home}/<project>/recipe.yml`. */
+/**
+ * Makes `{home}/<project>/repo`, a checkout with one commit on `main` and the personal branch `lingtai-base` beside
+ * it, and writes `{home}/<project>/recipe.yml` naming it as `repo.remote`. Both are inside the project's directory,
+ * which `e2e:reset` removes whole.
+ */
 export const recipeIn = (home: string) => (project: string) =>
   Effect.try({
     try: () => {
       const dir = join(home, project)
-      mkdirSync(dir, { recursive: true })
-      writeFileSync(join(dir, 'recipe.yml'), RECIPE)
+      const repo = join(dir, 'repo')
+      mkdirSync(repo, { recursive: true })
+      const who = { GIT_AUTHOR_NAME: 'seed', GIT_AUTHOR_EMAIL: 'seed@example.invalid' }
+      const env = { ...process.env, ...who, GIT_COMMITTER_NAME: 'seed', GIT_COMMITTER_EMAIL: 'seed@example.invalid' }
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe', env })
+      git('init', '--quiet', '--initial-branch=main')
+      git('commit', '--quiet', '--allow-empty', '-m', 'the project as it was registered')
+      git('branch', 'lingtai-base')
+      writeFileSync(join(dir, 'recipe.yml'), recipeFor(repo))
     },
-    catch: (e) => (e instanceof Error ? e : new Error(String(e))),
+    catch: toError,
   })
+
+/** The project's own ticket table, in the database the log is in (`processTicketSqlEffect`), as `ticketsFor` opens it. */
+export const ticketTable = (): Pick<SeedEnv, 'nextTicket' | 'openTicket'> => {
+  const tableOf = (project: string) =>
+    Effect.gen(function* () {
+      const { processTicketSqlEffect } = yield* Effect.promise(() => import('@lingtai/event-store'))
+      const { makeDbTickets } = yield* Effect.promise(() => import('@lingtai/conductor/db-tickets'))
+      return makeDbTickets(yield* processTicketSqlEffect(), project)
+    })
+  return {
+    nextTicket: (project) =>
+      tableOf(project).pipe(
+        Effect.flatMap((t) => t.listIssuesSince(new Date(0))),
+        Effect.map((all) => all.reduce((n, t) => Math.max(n, t.number), 0) + 1),
+      ),
+    openTicket: (project, ticket) =>
+      tableOf(project).pipe(
+        Effect.flatMap((t) => t.createIssue(ticket)),
+        Effect.map((t) => t.number),
+      ),
+  }
+}
+
+/** Everything a `make.ts` hands its seed. */
+export const seedEnv = (home: string, store: import('@lingtai/event-store').EventStore): SeedEnv => ({
+  store,
+  recipe: recipeIn(home),
+  ...ticketTable(),
+})
 
 /** A flag parse refusal: usage on stderr, exit 2. */
 export function usage(message: string, line: string): never {

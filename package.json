@@ -2,13 +2,9 @@
   "name": "lingtai",
   "version": "0.16.0",
   "private": true,
-  "type": "module",
   "description": "Event-sourced scheduler for autonomous code agents",
   "license": "Apache-2.0",
-  "packageManager": "pnpm@11.9.0",
-  "engines": {
-    "node": ">=26"
-  },
+  "type": "module",
   "scripts": {
     "build": "pnpm --filter @lingtai/release build",
     "binary": "pnpm --filter @lingtai/release binary",
@@ -23,6 +19,7 @@
     "lingtai": "node apps/cli/src/entry.ts",
     "e2e:init": "node e2e/env/init.ts",
     "e2e:reset": "node e2e/env/reset.ts",
+    "e2e:start": "node e2e/env/start.ts",
     "docs:cli": "node scripts/cli-doc.ts",
     "docs:zh": "node scripts/zh-status.ts",
     "images:upload": "node scripts/doc-images.ts upload",
@@ -46,5 +43,9 @@
     "playwright": "1.65.2",
     "typescript": "^5.9.3",
     "vitest": "^4.1.11"
-  }
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "packageManager": "pnpm@11.9.0"
 }

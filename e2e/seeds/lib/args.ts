@@ -54,7 +54,11 @@ export function argsOf(argv: readonly string[]): Parsed<{ project: string; merge
 /** A flag the runner filled in empty (a param the sentence left out) is not given. */
 const given = (v: string | undefined): string | undefined => (v === undefined || v === '' ? undefined : v)
 
-const parse = <T>(argv: readonly string[], names: readonly string[], then: (v: Record<string, string | undefined>) => Parsed<T>): Parsed<T> => {
+const parse = <T>(
+  argv: readonly string[],
+  names: readonly string[],
+  then: (v: Record<string, string | undefined>) => Parsed<T>,
+): Parsed<T> => {
   try {
     const { values } = parseArgs({
       args: [...argv],
@@ -73,7 +77,9 @@ const needNumber = (flag: string, v: string | undefined): string | { refused: st
 }
 
 /** `--project <name> --number <n> [--title <t>] [--kind <k>]`; an empty value is absent. */
-export function ticketArgs(argv: readonly string[]): Parsed<{ project: string; number: string; title?: string; kind?: string }> {
+export function ticketArgs(
+  argv: readonly string[],
+): Parsed<{ project: string; number: string; title?: string; kind?: string }> {
   return parse(argv, ['project', 'number', 'title', 'kind'], (v) => {
     if (v.project === undefined) return { refused: '--project <name> is required' }
     const number = needNumber('number', v.number)
