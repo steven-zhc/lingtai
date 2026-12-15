@@ -272,6 +272,8 @@ describe('seed write', () => {
     expect(r.agents).toHaveLength(2)
     expect(r.agents[1]!.cwd).toBe('/wt/seed.admins')
     expect(r.agents[1]!.prompt).toContain('did not take: no row')
+    // A try's lines print two columns in, drawn by output.ts (0121 §1).
+    expect(r.out).toContain('  did not take: no row')
     expect(r.agents[1]!.prompt).toContain('the port was closed')
     const pushes = r.gits.filter((g) => g.args[0] === 'push')
     expect(pushes[1]!.args.at(-1)).toBe('--force-with-lease=refs/heads/seed/admins:head1')
@@ -628,6 +630,8 @@ describe('seed merge', () => {
       expect(code).toBe(1)
       const said = r.err.join('\n')
       expect(said).toContain('git -C /wt/seed-merge.admins status')
+      expect(r.err).toContain('  git -C /wt/seed-merge.admins status')
+      expect(r.err).toContain('  git -C /wt/seed-merge.admins push origin HEAD:studio')
       expect(said).toContain('git -C /wt/seed-merge.admins push origin HEAD:studio')
       expect(r.gits.some((g) => g.args[0] === 'push')).toBe(false)
       expect(r.gits.some((g) => g.args[0] === 'update-ref')).toBe(false)
