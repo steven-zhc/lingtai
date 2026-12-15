@@ -59,14 +59,14 @@ function pad(text: string, to: number): string {
 }
 
 /** The ADR's symbols (0121 §2). ● is amber, and amber is for a person being waited on. */
-export const symbol = {
-  pass: (): string => paint.pass('✓'),
-  fail: (): string => paint.fail('✗'),
-  signal: (): string => paint.signal('●'),
-}
-
 /** The palette a rendering draws with: `paint` for stdout, `paintOn(process.stderr)` for a line written there. */
 export type Ink = { readonly [K in keyof typeof paint]: (text: string) => string }
+
+export const symbol = {
+  pass: (ink: Ink = paint): string => ink.pass('✓'),
+  fail: (ink: Ink = paint): string => ink.fail('✗'),
+  signal: (ink: Ink = paint): string => ink.signal('●'),
+}
 
 export function heading(title: string, ink: Ink = paint): string {
   return ink.accent(title)
