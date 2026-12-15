@@ -14,6 +14,25 @@ import { Effect } from 'effect'
 import { withConductorNote } from './conductor-note.ts'
 import { VERBS, logVerdict, refusal, type Answered } from './verdict.ts'
 
+/**
+ * What a person sees (0121 §5): the ticket as `#n`, never its stream id, and a command the
+ * outcome names as the closing `next:`. `ticketId` stays on the verdict, so `--json` keeps it.
+ */
+export function forAPerson(answered: Answered, of: { project: string; issue: number; ifHead?: string }): Answered {
+  const { verdict } = answered
+  const subject = `#${of.issue}`
+  const detail = verdict.detail
+  const rewritten = verdict.ticketId === undefined ? detail : detail.replaceAll(verdict.ticketId, subject)
+  const unscheduled = verdict.extra?.['unscheduled'] !== undefined
+  const next = unscheduled
+    ? `lingtai fix-refusal ${of.project} --issue ${of.issue}${of.ifHead === undefined ? '' : ` --if-head ${of.ifHead}`}`
+    : verdict.next
+  return {
+    ...answered,
+    verdict: { ...verdict, subject, detail: rewritten, ...(next === undefined ? {} : { next }) },
+  }
+}
+
 /** The SHA and ref are selected under the decision lock from the held run's log. */
 export function fixRefusalVerdict(
   options: { project: string; issue: number; ifHead?: string },
@@ -22,7 +41,7 @@ export function fixRefusalVerdict(
   return Effect.gen(function* () {
     const project = yield* readProjectEffect(options.project)
     if (!project) {
-      return refusal(1, 'no-project', `no project named "${options.project}"`)
+      return forAPerson(refusal(1, 'no-project', `no project named "${options.project}"`), options)
     }
     let client: IssueChannel & { refSha(ref: string): Promise<string | null> }
     if (project.owner === null) {
@@ -30,7 +49,7 @@ export function fixRefusalVerdict(
       client = (yield* ownerlessClientEffect(project, resolved.recipe)).client
     } else {
       if (!hasGitHubAuth()) {
-        return refusal(1, 'no-github-app', 'no GitHub App configured')
+        return forAPerson(refusal(1, 'no-github-app', 'no GitHub App configured'), options)
       }
       client = (yield* projectClientEffect(project)).client
     }
@@ -41,7 +60,7 @@ export function fixRefusalVerdict(
         item.lifecycle.status !== 'blocked' &&
         !(item.lifecycle.status === 'approved' && item.lifecycle.grantRef !== undefined)
       ) {
-        return refusal(1, 'not-waiting', `${ticketId} is not waiting on a fix decision`, { ticketId })
+        return refusal(1, 'not-waiting', `#${options.issue} is not waiting on a fix decision`, { ticketId })
       }
       const result = yield* resolveWaitEffect({
         ticketId,
@@ -57,19 +76,17 @@ export function fixRefusalVerdict(
       }
       if (result.unscheduled !== undefined) {
         // The wait is resolved but nothing was queued: not an acceptance.
-        return refusal(
-          1,
-          'unscheduled',
-          `the wait was resolved, but scheduling failed: ${result.unscheduled}; run it again to schedule it`,
-          { ticketId, extra: { unscheduled: result.unscheduled } },
-        )
+        return refusal(1, 'unscheduled', `the wait was resolved, but scheduling failed: ${result.unscheduled}`, {
+          ticketId,
+          extra: { unscheduled: result.unscheduled },
+        })
       }
       return {
         code: 0,
         verdict: { outcome: 'accepted', ticketId, detail: 'one more implementation round is granted' },
       } satisfies Answered
     })
-    const answered: Answered = yield* append
+    const answered: Answered = forAPerson(yield* append, options)
     return answered.code === 0 ? yield* withConductorNote(answered) : answered
   })
 }
