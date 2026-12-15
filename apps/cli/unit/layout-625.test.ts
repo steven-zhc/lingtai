@@ -263,12 +263,31 @@ describe('projection lag, laid out', () => {
     const lines = renderProjectionLag(lags)
     expect(lines).toEqual([
       'projections',
-      'NAME       AT       BEHIND  UPDATED',
-      'task_view  812/812  0       2026-10-25T01:02:03.000Z',
-      'spend      10/12    2       never',
+      '  NAME       AT       BEHIND  UPDATED',
+      '  task_view  812/812  0       2026-10-25T01:02:03.000Z',
+      '  spend      10/12    2       never',
     ])
     expect(lines.join('\n')).not.toContain(ESC)
     expect(renderProjectionLag([])).toEqual(['no projection has a checkpoint yet'])
+  })
+
+  it('counts the section indent against the terminal: a table that fits only unindented becomes key/value blocks', () => {
+    // The widest row is 51 columns; at 52 it fits bare but not two columns in.
+    const lines = renderProjectionLag(lags, { columns: 52 })
+    expect(lines[0]).toBe('projections')
+    expect(lines.slice(1).every((l) => l === '' || l.startsWith('  '))).toBe(true)
+    expect(lines.slice(1)).toEqual([
+      '  NAME     task_view',
+      '  AT       812/812',
+      '  BEHIND   0',
+      '  UPDATED  2026-10-25T01:02:03.000Z',
+      '',
+      '  NAME     spend',
+      '  AT       10/12',
+      '  BEHIND   2',
+      '  UPDATED  never',
+    ])
+    expect(lines.join('\n')).not.toContain(ESC)
   })
 
   it('--json writes the bigint seqs as decimal strings, and an empty log as an empty list', () => {
