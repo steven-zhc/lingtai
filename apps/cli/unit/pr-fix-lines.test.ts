@@ -9,7 +9,7 @@ import type { PrFixReads } from '@lingtai/project'
 import { recordPrNumber } from '@lingtai/project/test/pr-numbers'
 import type { Recipe } from '@lingtai/recipe'
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { stripColour } from '../src/output.ts'
 import { type PrWorld, prReport } from '../src/pr.ts'
@@ -177,5 +177,53 @@ describe('lingtai pr names the pr-fix tickets fixing the open PR', () => {
     const report = await run(await pr('merged'), counting)
     expect(plain(report.lines)).not.toContain('Fixing')
     expect(asked).toBe(0)
+  })
+})
+
+describe('lingtai pr draws plain mode as the same text without escapes (0121 §3)', () => {
+  const ESC = String.fromCharCode(27)
+  const saved = { ...process.env }
+  const setColour = (on: boolean) => {
+    for (const name of ['NO_COLOR', 'FORCE_COLOR', 'TERM']) delete process.env[name]
+    process.env[on ? 'FORCE_COLOR' : 'NO_COLOR'] = '1'
+  }
+  afterEach(() => {
+    for (const name of ['NO_COLOR', 'FORCE_COLOR', 'TERM']) {
+      if (saved[name] === undefined) delete process.env[name]
+      else process.env[name] = saved[name]
+    }
+  })
+  const draw = async (columns?: number) => {
+    const store = await pr('ci-red')
+    return Effect.runPromise(
+      prReport('p', world(store, reads([{ issue: '3', title: 'a fix', state: 'waiting' }])), { columns }),
+    )
+  }
+
+  it('has no escape in plain mode, and equals the coloured text with its escapes stripped', async () => {
+    setColour(true)
+    const coloured = await draw()
+    setColour(false)
+    const plainReport = await draw()
+    expect(coloured.lines.join('\n')).toContain(ESC)
+    expect(plainReport.lines.join('\n')).not.toContain(ESC)
+    expect(plainReport.lines).toEqual(coloured.lines.map(stripColour))
+    expect(plainReport.json).toEqual(coloured.json)
+  })
+
+  it('indents no deeper than two levels, and writes the glyphs 0121 §2 gives', async () => {
+    setColour(false)
+    const { lines } = await draw()
+    for (const line of lines) expect(/^ */.exec(line)?.[0].length ?? 0).toBeLessThanOrEqual(4)
+    expect(lines).toContain('  status  ● fixing #3 waits on you')
+    expect(lines.some((l) => l.includes('!'))).toBe(false)
+  })
+
+  it('draws a table as key/value blocks on a narrow terminal, and whole when redirected', async () => {
+    setColour(false)
+    const narrow = await draw(20)
+    const wide = await draw(undefined)
+    expect(narrow.lines.some((l) => /STATE +HEAD/.test(l))).toBe(false)
+    expect(wide.lines.some((l) => /STATE +HEAD/.test(l))).toBe(true)
   })
 })

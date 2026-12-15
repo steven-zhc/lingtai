@@ -52,7 +52,7 @@ import { Effect } from 'effect'
 
 import { heading, keyValues, renderNextColon, section, symbol, table } from './output.ts'
 import { livePrPorts } from './pr-ports.ts'
-import { type Answered, refusal } from './verdict.ts'
+import { type Answered, type Verdict, refusal } from './verdict.ts'
 
 /** The CI verdict as a value for the `ci` key, and the rows of the `Checks` section: failing checks, skipped ones, artifacts. */
 export function ciView(pr: PrState): { value: string; rows: string[][] } | null {
@@ -685,13 +685,30 @@ export const prSummaryVerdict = (
       return refusal(1, 'no-pr', `${project} has no PR open`, { subject: project })
     const n = latest.n
     const subject = `${project} ${prName(latest, prHostOf(recipe))}`
-    const said = (detail: string, extra: Record<string, unknown> = {}): Answered => ({
+    const said = (detail: string, extra: Record<string, unknown> = {}, block?: Verdict['block']): Answered => ({
       code: 0,
-      verdict: { outcome: 'accepted', subject, form: 'sentence', detail, extra: { project, n, ...extra } },
+      verdict: {
+        outcome: 'accepted',
+        subject,
+        form: 'sentence',
+        detail,
+        ...(block === undefined ? {} : { block }),
+        extra: { project, n, ...extra },
+      },
     })
     if (file === null) {
       const text = latest.summary?.text ?? null
-      return said(text === null ? 'no summary has been written yet' : text, { summary: text })
+      return said(
+        text === null ? 'no summary has been written yet' : text,
+        { summary: text },
+        text === null
+          ? undefined
+          : {
+              said: "the open PR's summary",
+              heading: 'Summary',
+              text,
+            },
+      )
     }
     const text = yield* Effect.tryPromise({ try: () => readFile(file, 'utf8'), catch: (e) => e as Error })
     // The boundary is taken before the edit is submitted: a daemon that pushes at once has acknowledged after it.
@@ -705,9 +722,11 @@ export const prSummaryVerdict = (
     // A remote that is not GitHub has nowhere to push: the description is printed for the person to put where it goes.
     if (prHostOf(recipe) === 'none') {
       const described = yield* world.describe(project, n)
-      return said(`summary replaced; the description is\n\n# ${described.title}\n\n${described.body}`, {
-        pushed: false,
-      })
+      return said(
+        `summary replaced; the description is\n\n# ${described.title}\n\n${described.body}`,
+        { pushed: false },
+        { said: 'summary replaced; the description is below', heading: described.title, text: described.body },
+      )
     }
     const until = world.now() + waitMs
     for (;;) {
