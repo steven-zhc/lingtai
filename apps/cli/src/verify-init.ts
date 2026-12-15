@@ -32,6 +32,7 @@ import { Cause, Effect } from 'effect'
 import { parse as parseYaml, stringify } from 'yaml'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
+import { keyValues, section, symbol } from './output.ts'
 import { chooseProject, registeredProjects } from './pr.ts'
 import { PromptRefused, askConfirm, interactivity } from './prompt.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
@@ -289,14 +290,15 @@ export const declares = (text: string, name: string): boolean | null => {
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
-const portsLine = (ports: Record<string, { port: number; tcp: boolean }>): string => {
+const portsValue = (ports: Record<string, { port: number; tcp: boolean }>): string => {
   const named = Object.entries(ports).map(([n, p]) => `${n}=${p.port}${p.tcp ? '/tcp' : ''}`)
-  return named.length === 0 ? 'ports: none' : `ports: ${named.join(' ')}`
+  return named.length === 0 ? 'none' : named.join(' ')
 }
 
 interface Tried {
   draft: VerifyEnvironment
-  lines: string[]
+  /** What the try found, as `[key, value]` for `keyValues`. */
+  facts: (readonly [string, string])[]
 }
 
 export function verifyInit(
@@ -306,6 +308,7 @@ export function verifyInit(
 ): Effect.Effect<number, unknown> {
   return Effect.scoped(
     Effect.gen(function* () {
+      const po = printOf(world).out
       // Before any money is spent: nobody to ask means nothing to draft for.
       const cannotAsk = parts.refusal()
       if (cannotAsk !== null) {
@@ -407,12 +410,15 @@ export function verifyInit(
               root: facts.root,
               signal: abort.signal,
             })
-            const lines = [`started: ready answered at ${running.base}`, portsLine(running.ports)]
+            const found: (readonly [string, string])[] = [
+              ['started', `ready answered at ${running.base}`],
+              ['ports', portsValue(running.ports)],
+            ]
             if (running.reset !== null) {
               yield* running.reset
-              lines.push('reset: ran once')
+              found.push(['reset', 'ran once'])
             }
-            return lines
+            return found
           }),
         ).pipe(Effect.result)
         if (abort.signal.aborted) return interrupted()
@@ -421,11 +427,11 @@ export function verifyInit(
           last = { step: f.step, tail: `${f.message}${f.tail === '' ? '' : `\n${f.tail}`}` }
           const pe = printOf(world).err
           world.err(
-            `try ${attempt}: ${f.step} ${pe.fail('failed')} — ${f.message}${f.tail === '' ? '' : `\n${pe.gutter(f.tail)}`}`,
+            `${symbol.fail(pe.ink)} try ${attempt}: ${f.step} ${pe.fail('failed')} — ${f.message}${f.tail === '' ? '' : `\n${pe.gutter(f.tail)}`}`,
           )
           continue
         }
-        tried = { draft, lines: result.success }
+        tried = { draft, facts: result.success }
       }
 
       if (tried === null) {
@@ -476,8 +482,8 @@ export function verifyInit(
           code === 0 ? seed.files : withNote(seed.files, code === 1 ? 'it did not take' : 'it could not be tried')
         seedLine =
           code === 0
-            ? `seed ${seedName}: took`
-            : `seed ${seedName}: ${code === 1 ? 'did not take' : 'could not be tried'} — it will be written with a note saying so`
+            ? `${symbol.pass(po.ink)} seed ${seedName} took`
+            : `${symbol.fail(po.ink)} seed ${seedName} ${code === 1 ? 'did not take' : 'could not be tried'} — it will be written with a note saying so`
       }
 
       if (abort.signal.aborted) return interrupted()
@@ -498,7 +504,7 @@ export function verifyInit(
         return spent(2)
       }
       world.log(shown)
-      for (const line of tried.lines) world.log(line)
+      world.log(section('tried', keyValues(tried.facts, po.ink), po.ink))
       world.log(seedLine)
       world.log(
         `Writing verify.environments.${name} turns nothing on by itself. Acceptance starts when you add \`verify: ${name}\` as an action under \`build:\` in the recipe.`,
@@ -543,7 +549,9 @@ export function verifyInit(
         world.log(shown)
         return spent(1)
       }
-      world.log(`wrote verify.environments.${name} to ${facts.recipePath}; the previous recipe is at ${backup}`)
+      world.log(
+        `${symbol.pass(po.ink)} wrote verify.environments.${name} to ${facts.recipePath}; the previous recipe is at ${backup}`,
+      )
 
       const written: string[] = []
       const left: string[] = []
@@ -555,7 +563,7 @@ export function verifyInit(
       yield* put(join(facts.root, SKILL_AT), skill)
       const exampleAt = join(facts.root, facts.example)
       yield* put(exampleAt, template.success)
-      for (const path of written) world.log(`wrote ${path}`)
+      for (const path of written) world.log(`${symbol.pass(po.ink)} wrote ${path}`)
       for (const path of left) world.log(`left alone, it exists: ${path}`)
       if (written.includes(exampleAt)) {
         world.log(
