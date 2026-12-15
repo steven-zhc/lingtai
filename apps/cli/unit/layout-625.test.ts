@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Runners } from '../src/cli.ts'
 import { envListJson, formatEnvList, renderEnvList } from '../src/env.ts'
 import { releaseCheck, rollback, uninstall, upgrade, type World } from '../src/install.ts'
+import { width } from '../src/output.ts'
 import { projectionLagJson, renderProjectionLag } from '../src/projection.ts'
 import { runCli } from '../test/cli.ts'
 
@@ -191,12 +192,12 @@ describe('env list, laid out', () => {
     const lines = renderEnvList(listing, 'p')
     expect(lines).toEqual([
       'env p',
-      'file  /h/.lingtai/env/p.env',
-      '2 name(s), values never shown',
+      '  file   /h/.lingtai/env/p.env',
+      '  names  2, values never shown',
       '',
-      'NAME         LAYER',
-      'API_KEY      project file',
-      'FROM_SECRET  project file — asks for a secret source (a "!" value), which is not built yet',
+      '  NAME         LAYER',
+      '  API_KEY      project file',
+      '  FROM_SECRET  project file — asks for a secret source (a "!" value), which is not built yet',
     ])
     expect(lines.join('\n')).not.toContain(ESC)
   })
@@ -204,7 +205,23 @@ describe('env list, laid out', () => {
   it('stays one line for a project with nothing, and keeps formatEnvList’s string form', () => {
     const empty: ProjectEnvListing = { file: '/h/p.env', names: [], deferred: [] }
     expect(renderEnvList(empty, 'p')).toEqual(['no names — nothing in /h/p.env'])
-    expect(formatEnvList(listing)).toContain('API_KEY')
+    expect(formatEnvList(listing, 'p')).toContain('API_KEY')
+  })
+
+  it('turns the table into indented key/value blocks on a narrow terminal', () => {
+    const lines = renderEnvList(
+      {
+        ...listing,
+        names: [{ name: 'API_KEY_WITH_A_LONG_NAME', layer: 'project file' }] as ProjectEnvListing['names'],
+        deferred: [],
+      },
+      'p',
+      { columns: 34 },
+    )
+    expect(lines.slice(0, 2)).toEqual(['env p', '  file   /h/.lingtai/env/p.env'])
+    expect(lines.slice(4).every((l) => l === '' || l.startsWith('  '))).toBe(true)
+    expect(lines.slice(4).join('\n')).not.toContain('NAME         LAYER')
+    for (const l of lines.slice(4)) expect(width(l)).toBeLessThanOrEqual(34)
   })
 
   it('--json carries names, layers and the deferred flag, and no field a value could be in', () => {
