@@ -19,6 +19,7 @@ import { paint } from '@lingtai/env/colour'
 import { Cause, Effect, type Scope } from 'effect'
 
 import type { Drained } from './install.ts'
+import { symbol } from './output.ts'
 
 export interface UpgradeDrain {
   by: string
@@ -74,10 +75,8 @@ const drainScoped = (how: UpgradeDrain): Effect.Effect<Drained, unknown, Scope.S
     const { by, reason, log } = how
     const theirs = (standing: { by: string; reason: string }): Drained => {
       log(
-        paint.fail(
-          `not upgrading: a shutdown asked by ${standing.by} — ${standing.reason} — is standing, ` +
-            'and starting a conductor (lingtai daemon) ends it. Nothing was asked to stop by this command',
-        ),
+        `${symbol.fail()} not upgrading: a shutdown asked by ${standing.by} — ${standing.reason} — is standing, ` +
+          'and starting a conductor (lingtai daemon) ends it. Nothing was asked to stop by this command',
       )
       return { ok: false, code: 1 }
     }
@@ -87,13 +86,12 @@ const drainScoped = (how: UpgradeDrain): Effect.Effect<Drained, unknown, Scope.S
 
     if ((yield* how.doctor) > 0 && !how.despiteDoctor) {
       log(
-        paint.fail(
-          own === null
+        `${symbol.fail()} ` +
+          (own === null
             ? 'not upgrading: lingtai doctor failed, and nothing was asked to stop. --despite-doctor upgrades anyway, once read'
             : `not upgrading: lingtai doctor failed, and nothing more was asked to stop — but the drain you asked for earlier ` +
-                `(${own.reason}) is still standing, and the next start ends it. ` +
-                '--despite-doctor upgrades anyway, once read',
-        ),
+              `(${own.reason}) is still standing, and the next start ends it. ` +
+              '--despite-doctor upgrades anyway, once read'),
       )
       return { ok: false, code: 1 }
     }
@@ -114,11 +112,11 @@ const drainScoped = (how: UpgradeDrain): Effect.Effect<Drained, unknown, Scope.S
     if (!asked.asked && asked.standing.by !== by) return theirs(asked.standing)
     if (!asked.asked)
       log(
-        paint.held(
+        paint.muted(
           `a drain you asked for is already standing (${asked.standing.reason}) — waiting on it; ${holder} reads it.`,
         ),
       )
-    log(paint.held(`draining ${holder} — ${yield* how.inFlight}.`))
+    log(paint.muted(`draining ${holder} — ${yield* how.inFlight}.`))
 
     // A start that lands during the wait ends the request too, and a drain nobody
     // is obeying is waited on for ever: so it is asked again whenever none stands.

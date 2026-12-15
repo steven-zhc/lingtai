@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type Runners } from '../src/cli.ts'
 import { envListJson, formatEnvList, renderEnvList } from '../src/env.ts'
-import { releaseCheck, rollback, uninstall, upgrade, type World } from '../src/install.ts'
+import { releaseCheck, rollback, shimStillRuns, uninstall, upgrade, upgradedClose, type World } from '../src/install.ts'
 import { width } from '../src/output.ts'
 import { projectionLagJson, renderProjectionLag } from '../src/projection.ts'
 import { runCli } from '../test/cli.ts'
@@ -397,5 +397,23 @@ describe('the install commands, laid out', () => {
       '✓ nothing is installed: there is no /nonexistent-625/home/.lingtai and no /nonexistent-625/bin/lingtai',
     ])
     expect(lines.join('\n')).not.toContain(ESC)
+  })
+})
+
+describe('lingtai upgrade closes in plain mode (#1799)', () => {
+  it('ends on a flush-left next: line, with no escape codes and no indented line', () => {
+    const lines = upgradedClose({ versions: '/home/.lingtai/versions' }, '1.0.0')
+    expect(lines.at(-1)).toBe('next: lingtai start')
+    expect(lines[0]).toContain('/home/.lingtai/versions/1.0.0 is kept: lingtai rollback returns to it')
+    for (const line of lines) {
+      expect(line.startsWith(' ')).toBe(false)
+      expect(line).not.toContain(ESC)
+    }
+  })
+
+  it('says the shim still runs the old version, plain and without a next:', () => {
+    const line = shimStillRuns('1.0.0')
+    expect(line).toBe('the shim still runs 1.0.0. lingtai upgrade again picks up where this stopped')
+    expect(line).not.toContain(ESC)
   })
 })
