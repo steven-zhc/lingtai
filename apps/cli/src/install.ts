@@ -659,13 +659,18 @@ export function rollback(options: { version?: string | undefined }, world: World
   if (!runs.ok) return refuse(world, `not rolling back: ${target} does not run — it said: ${runs.said || 'nothing'}`)
 
   pointShim(paths, target)
-  world.log(`${symbol.pass()} ${paint.pass(`${paths.shim} runs ${target} again (was ${shim})`)}`)
-  world.log(
-    paint.muted(
-      `a daemon started from ${shim} keeps running it — lingtai shutdown, then lingtai start, runs ${target}`,
-    ),
-  )
+  for (const line of rolledBack(paths.shim, shim, target)) world.log(line)
   return 0
+}
+
+/** The lines `rollback` closes on: the `✓`, one true sentence, then the closing `next:` (0121 §1). */
+export function rolledBack(shimPath: string, shim: string, target: string): string[] {
+  return [
+    `${symbol.pass()} ${paint.pass(`${shimPath} runs ${target} again (was ${shim})`)}`,
+    paint.muted(`a daemon started from ${shim} keeps running it until it is stopped and started again`),
+    '',
+    renderNextColon('lingtai shutdown, then lingtai start'),
+  ]
 }
 
 /**
