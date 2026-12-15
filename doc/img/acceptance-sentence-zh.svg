@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-labelledby="title description">
+<title id="title">一句话怎么变成一次运行</title>
+<desc id="description">票里一句人话写的用例,卖完的书排在书架最后、它的 sold out 标签是灰的,由用例智能体写成 cases.md 的四种行:given 交给种子造数据,do 在真实浏览器里操作,check 断言一个值、不对就是红,look 让模型看截图、只出一条观察不判红。每一步一张截图,结果是 Allure 报告和 trace.zip。</desc>
+<style>
+:root{--fg:#0f181c;--mute:#51636a;--line:#8aa0a6;--fill:rgba(11,106,112,.06);--acc:#0b6a70;--accf:rgba(11,106,112,.14);--bg:#fff;--warn:#a33029;--warnf:rgba(163,48,41,.08)}
+@media (prefers-color-scheme:dark){:root{--fg:#dde6e8;--mute:#93a7ad;--line:#5d757b;--fill:rgba(84,198,204,.07);--acc:#54c6cc;--accf:rgba(84,198,204,.16);--bg:#0f181c;--warn:#e8857c;--warnf:rgba(232,133,124,.10)}}
+text{font:13px ui-sans-serif,system-ui,-apple-system,"PingFang SC","Noto Sans CJK SC","Segoe UI",sans-serif;fill:var(--fg)}
+.s{font-size:11.5px;fill:var(--mute)}.h{font-weight:600}.m{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.c{text-anchor:middle}.lab{paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.box{fill:var(--fill);stroke:var(--line);stroke-width:1.2}
+.acc{fill:var(--accf);stroke:var(--acc);stroke-width:1.6}
+.no{fill:var(--warnf);stroke:var(--warn);stroke-width:1.2}
+.zone{fill:none;stroke:var(--line);stroke-width:1.2;stroke-dasharray:5 4}
+.ln{fill:none;stroke:var(--line);stroke-width:1.4}.lna{fill:none;stroke:var(--acc);stroke-width:1.6}.lnw{fill:none;stroke:var(--warn);stroke-width:1.4}
+.x{fill:none;stroke:var(--warn);stroke-width:2.2;stroke-linecap:round}
+.dash{stroke-dasharray:4 3}.tw{fill:var(--warn)}.ta{fill:var(--acc)}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
+<defs>
+<symbol id="i-ticket" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z"/><path d="M15 7v10" stroke-dasharray="2 2"/></g></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="8" width="15" height="11.5" rx="3"/><path d="M12 8V5"/><circle cx="12" cy="4" r="1"/><path d="M9.5 13v.5M14.5 13v.5M10 16.5h4"/></g></symbol>
+<symbol id="i-eyeoff" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 4l16 16"/></g></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.8"/></g></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></g></symbol>
+<symbol id="i-code" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></g></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></g></symbol>
+<symbol id="i-browser" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9h18M6 6.8h.01M8.5 6.8h.01"/></g></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16 9.5"/></g></symbol>
+<symbol id="i-wrench" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.1L3.5 17.2l3.3 3.3 5.8-5.8a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.4-.3-.3-2.4z"/></g></symbol>
+<symbol id="i-scale" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M7.5 20h9M5 7.5h14M5 7.5l-3 6.5h6zM19 7.5l-3 6.5h6z"/></g></symbol>
+<symbol id="i-sprout" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21v-9"/><path d="M12 12C12 8 9 5.5 4.5 5.5 4.5 9.5 7.5 12 12 12z"/><path d="M12 10c0-3.2 2.4-5.5 7-5.5 0 3.2-2.5 5.5-7 5.5z"/></g></symbol>
+<symbol id="i-cursor" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5l13.5 7-6 1.8-2.3 6z"/><path d="M13 13l5 5"/></g></symbol>
+<symbol id="i-target" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></g></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M7 16v-4M12 16V7M17 16v-7"/></g></symbol>
+<symbol id="i-db" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/></g></symbol>
+</defs>
+<rect class="acc" x="16" y="100" width="180" height="124" rx="8"/>
+<use href="#i-ticket" x="30" y="112" width="22" height="22" style="color:var(--acc)"/><text class="h" x="60" y="128">票里的一句话</text>
+<text class="s" x="30" y="156">卖完的书排在书架最后,</text>
+<text class="s" x="30" y="174">它的 sold out 标签</text>
+<text class="s" x="30" y="192">是灰的,不是红的</text>
+<path class="lna" marker-end="url(#a)" d="M196 164 H262"/>
+<use href="#i-bot" x="219" y="132" width="20" height="20" style="color:var(--acc)"/><text class="s c" x="229" y="186">用例</text><text class="s c" x="229" y="200">智能体</text>
+<rect class="zone" x="266" y="16" width="214" height="300" rx="10"/>
+<use href="#i-file" x="278" y="24" width="18" height="18" style="color:var(--fg)"/><text class="m h" x="302" y="38">cases.md</text>
+<rect class="box" x="280" y="52" width="186" height="52" rx="6"/>
+<text class="m h" x="294" y="74">given:</text><text class="s" x="294" y="93">页面需要什么数据</text>
+<rect class="box" x="280" y="116" width="186" height="52" rx="6"/>
+<text class="m h" x="294" y="138">do:</text><text class="s" x="294" y="157">在页面上做什么</text>
+<rect class="box" x="280" y="180" width="186" height="52" rx="6"/>
+<text class="m h" x="294" y="202">check:</text><text class="s" x="294" y="221">该是什么值</text>
+<rect class="box" x="280" y="244" width="186" height="52" rx="6"/>
+<text class="m h" x="294" y="266">look:</text><text class="s" x="294" y="285">看上去对不对</text>
+<path class="ln" marker-end="url(#a)" d="M466 78 H526"/>
+<rect class="acc" x="528" y="52" width="216" height="52" rx="6"/>
+<use href="#i-sprout" x="540" y="58" width="20" height="20" style="color:var(--acc)"/><text class="h" x="566" y="73">种子</text><text class="s" x="542" y="93">按一句话把数据造出来</text>
+<path class="ln" marker-end="url(#a)" d="M466 142 H526"/>
+<rect class="box" x="528" y="116" width="216" height="52" rx="6"/>
+<use href="#i-cursor" x="540" y="122" width="20" height="20" style="color:var(--fg)"/><text class="h" x="566" y="137">真实浏览器</text><text class="s" x="542" y="157">打开、点击、输入</text>
+<path class="ln" marker-end="url(#a)" d="M466 206 H526"/>
+<rect class="no" x="528" y="180" width="216" height="52" rx="6"/>
+<use href="#i-target" x="540" y="186" width="20" height="20" style="color:var(--warn)"/><text class="h" x="566" y="201">断言</text><text class="s" x="542" y="221">不对就是红,换来一个修复轮</text>
+<path class="ln dash" marker-end="url(#a)" d="M466 270 H526"/>
+<rect class="box" x="528" y="244" width="216" height="52" rx="6"/>
+<use href="#i-eye" x="540" y="250" width="20" height="20" style="color:var(--fg)"/><text class="h" x="566" y="265">模型看截图</text><text class="s" x="542" y="285">只出一条观察,不判红</text>
+<use href="#i-chart" x="192" y="337" width="18" height="18" style="color:var(--mute)"/><text class="s" x="216" y="351">每一步一张截图;结果是 Allure 报告和一个 trace.zip</text>
+</svg>

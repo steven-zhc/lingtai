@@ -36,7 +36,9 @@ supplies it as **seeds** (§12).
    relative with no `..` and must contain `{{issue}}`, refused at resolve
    otherwise (0105 §10); there is no `verify.cases`, and a `verify:` block that
    names one is refused by name, as `file:` at `design` is. `verify.example`, the
-   example the cases agent is shown, defaults to `e2e/example.md`;
+   example the cases agent is shown, defaults to `e2e/example.md`, one file for
+   the whole project; where it is not there the agent is shown the generic
+   example Lingtai ships, the same text `verify init` writes (§13);
    `verify.seeds`, the seed directory, defaults to `e2e/seeds` (§12), both
    relative with no `..`. The folder is the one home of the path (0104 §5):
    the cases agent writes the cases there at `implement`, the implementer may not
@@ -330,7 +332,8 @@ supplies it as **seeds** (§12).
     - `lingtai verify init` reads the project (`package.json`, compose files,
       `.env.example`, migrations, the README's running instructions), drafts
       `verify.environments`, starts it once until `ready` answers, and gives the
-      draft to a person to confirm; it writes one example seed and puts the
+      draft to a person to confirm; it writes one example seed, writes the
+      generic example at `verify.example` where nothing is there, and puts the
       `write-seed` skill in the project's `.claude/skills/`.
     - `lingtai seed run "<sentence>" [--name <seed>]` starts a fresh
       environment, chooses the lowest seed (or takes the one named), saying why,

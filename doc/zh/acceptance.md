@@ -1,63 +1,87 @@
 ---
 source: doc/acceptance.md
-blob: 3c13ecefbb6a3db4cec5ebfce3016bbd59afeecc
+blob: 800d2bd9955d9caae05daa4b1b064b02c10d14d3
 ---
 
 # 验收
 
-*一张票的用例如何在浏览器里被检查,以及某个用例变红时该怎么办*
+*写代码的智能体说它做完了。谁来说它做对了?*
 
-验收在改动落地之前,检查它是否做到了票里说一个人会看到的事。
+一个智能体的改动可以通过所有测试,却仍然没做到票要的东西。测试是它自己写的,测的是它做出来的,而不是票要求的。这像让考生自己出题、自己判卷,分数再高也说明不了什么。
 
-## 验收检查什么
+Lingtai 的验收只认一个标准:票。
 
-`feature` 票带有一个 `## Use cases` 小节:一个人在页面上做什么、看到什么。Lingtai 恰好检查这些,在真实的浏览器里、针对运行中的应用。怎么写见[票](tickets.md)。
+## 票说了算
 
-`bug` 类的票,或没有用例的票,是 `brief`。`brief` 票在修复轮之后仍然是红的,也会落地,PR 里会写 *acceptance not passed*。其余的票是 `spec`,红了就被拒绝。
+用例红了,有两种可能:代码错了,或者用例本身写错了。只要允许改用例,写代码的一方就总有办法把红改成绿。
 
-用例不是你写的。用例智能体在 `implement` 与实现智能体并行,只根据用例描述写出 `tickets/<n>/cases.md`。它看不到代码,用例在实现智能体最后一次提交之后才提交。所以不要在票里写 `given:`、`do:`、`check:`、`look:` 行:票里写了这些,就等于作者自己写了脚本,期望值来自作者,而不是推导出来的。
+实现智能体不能改用例。它认为某一步写错了,只能把这一步标为 `Disputed`,交给用例智能体回答。用例智能体可以坚持,也可以修改;但要改哪一行,就必须逐字引用票里的原话,引用对不上,这次修改就被拒绝。
 
-## 用例长什么样
+规格只能从票里来。代码永远不能反过来改写规格。
+
+## 出题的看不到答案
+
+在 `implement` 这一步,用例智能体和实现智能体同时开工。用例智能体只读票,看不到代码,把每个用例变成可以执行的步骤,写进 `tickets/<n>/cases.md`。期望值是从票里推导出来的,所以实现写错了,用例不会跟着一起错。
+
+![实现智能体和用例智能体都从票出发,中间隔着一堵墙;build 时在真实浏览器里拿用例对着代码跑。](img/acceptance-roles-zh.svg)
+
+## 用例用人话写在票里
+
+`feature` 票里有一节 `## Use cases`,写一个人在页面上做什么、看到什么,比如*"卖完的书排在书架最后,它的 sold out 标签是灰的,不是红的"*。不写选择器,不写断言,也不写 `given:`、`do:`、`check:`、`look:` 这样的行:推导这些是用例智能体的事。怎么写见[票](tickets.md)。
+
+## 走一遍
+
+票里写了上面那个用例。用例智能体写出:
 
 ```markdown
-## UC1: a closed PR sits in the last column beside the merged one, newest first
-- given: pr-history —— project "demo", PR 1 merged and PR 2 closed without merging
-- do: open /p/demo/pr
-- check: the title of the board's last column = "Merged"
-- check: the status pill on PR 2's card = "closed"
-- look: PR 2's card is told apart from PR 1's at a glance by a muted "closed" pill
+## UC1: a sold-out book sits last on the shelf, with a muted badge
+- given: book —— store "corner", "Dune" in stock and "Emma" sold out
+- do: open /shelf
+- check: the title of the last book on the shelf = "Emma"
+- check: the badge on Emma's card = "sold out"
+- look: Emma's card is told apart from Dune's at a glance by a muted "sold out" badge
 ```
 
-一个用例是一个标题加每步一行。`given:` 用[种子](seeds.md)造出页面需要的状态。`do:` 在页面上操作;`open /path at 390` 设定宽度并保持高度 720,默认是 1280×720。`check:` 断言一个值。`look:` 询问页面看上去是否对;它只被报告,不会让用例失败。
+一个用例就是一个标题,每一步占一行:
+
+- `given:` 用一句话说页面需要什么数据,由[种子](seeds.md)把它造出来。
+- `do:` 在页面上操作:打开、点击、输入。
+- `check:` 断言一个值,不对就是红。
+- `look:` 让模型看截图,判断页面看上去对不对。它只作为一条观察报告出来,不会让用例失败。
+
+![票里的一个用例,变成 cases.md 里的四种行:given、do、check、look。](img/acceptance-sentence-zh.svg)
+
+`build` 时 Lingtai 启动应用,在真实的浏览器里逐条运行。全绿,改动继续往下走。有红,就换来一个修复轮,修复者的简报里会引用失败的那一步。判红之前,Lingtai 会在全新的环境里再跑一次。
+
+## spec 与 brief
+
+| | `spec` | `brief` |
+|---|---|---|
+| 哪些票 | 有用例的 `feature` 票 | `bug` 票,或者没有用例的票 |
+| 修复轮之后还是红 | 拒绝,不能落地 | 照样落地,PR 里写 *acceptance not passed* |
+
+你给票打的标签优先于这条规则。
+
+环境起不来,或者缺少 Chromium,不算红:这时票交给人处理,不花修复轮。运行中途遇到暂停或者当天的花费上限,什么都没有判定,票回到队列。
+
+## 不经过流水线运行
+
+验收不必跟着流水线跑。`lingtai verify run <cases.md>` 直接运行一个用例文件:用 `--base <url>` 指向你自己启动的应用,或者用 `--env <name>` 启动配方里声明的环境。结果写成 Allure 格式,每一步一张截图,外加一个 `trace.zip`。
+
+手动运行时没有声明种子,所以 `given:` 行是 broken,`check: style` 步骤会被跳过。先用 `lingtai seed run "<一句话>"` 把数据造好,再运行不带 `given:` 的用例。
 
 ## 打开它
 
-三处,都在配方里。把 `verify: web` 写在 `build:` 的最后一个动作,放在 `run:` 检查之后,这样测试红了就省下用例的花费。把 `acceptance: claude-code` 写在 `implement:` 里 `agent:` 的旁边。在 `verify.environments` 下声明一个名为 `web` 的环境:怎么准备、怎么启动、怎么判断就绪。写法见 [`verify:`](plugins/verify.md) 和 [`acceptance:`](plugins/acceptance.md)。
+配方里三处:
 
-`lingtai verify init` 起草环境,只在你同意后才写入,并保留备份。`lingtai verify install` 提前下载 Chromium,第一次 pass 就不必等。
+- 在 `build:` 的最后一个动作写 `verify: web`,放在 `run:` 检查之后,这样单元测试红了就省下验收的花费;
+- 在 `implement:` 里 `agent:` 的旁边写 `acceptance: claude-code`;
+- 在 `verify.environments` 下声明名为 `web` 的环境:怎么准备、怎么启动、怎么判断就绪。
 
-## 自己运行一个用例
+`lingtai verify init` 会起草这个环境,你同意之后才写入,并留一份备份。`lingtai verify install` 提前下载 Chromium。写法见 [`verify:`](plugins/verify.md) 和 [`acceptance:`](plugins/acceptance.md)。
 
-`lingtai verify run <cases.md>` 不经过 pass 直接运行一个文件。用 `--base <url>` 指向你自己启动的应用,或用 `--env <name>` 启动配方里的环境,并在每种退出方式下停掉它。它在 `--out` 指定的目录下写 `allure-results/`,默认是新的临时目录:每个用例一个结果、每步一张截图、一个 `trace.zip`。它会打印 `npx allure serve <path>`。
-
-手动运行时,`look:` 步骤会执行,并花一次模型调用去读它的截图:答案被记为一条观察,不会让用例失败。`check: style` 步骤被跳过,`given:` 行则是 broken,因为这里没有声明种子。所以上面那个文件手动跑不会变绿。先用 `lingtai seed run "<sentence>"` 造出状态([种子](seeds.md)),再用 `--base` 指向应用,运行不带 `given:` 的用例。
-
-在 pass 里,证据、`environment.log` 和 `seeds.log` 在 `~/.lingtai/runs/<project>/<runId>/verify/` 下,保留三十天,任务页的尝试标签页有链接。
-
-## 用例变红时
-
-红会买下一个修复轮,修复者的简报会引用失败的那一步。在拒绝之前,红会在全新的环境里再运行一次,所以你可能看到两次运行。
-
-两个智能体都会再运行。修复者认为不对的步骤会被标为 `Disputed`,交给用例智能体回答,而它修改的行必须引用票,否则被拒绝。
-
-环境起不来,或者缺少 Chromium,不算红。它交给人,不买修复轮。运行中途遇到暂停或当天的上限,二者都不是:什么都没有被判定,票回到队列。
-
-## 花费
-
-每一次模型调用在被回答的那一刻就记为花费,`for: Acceptance`。用例智能体又是一次调用。手动运行会打印它的调用和花费,不追加任何事件,所以不出现在任何看板上。
-
-`verify:` 在[沙箱](safety.md)之外运行,所以带 `sandbox.required: true` 又指定了它的配方会被拒绝。限制见[检查与花费](checks-and-spend.md)。
+`verify:` 在[沙箱](safety.md)之外运行,所以配方写了 `sandbox.required: true` 又用到它,会被拒绝。证据和花费见[检查与花费](checks-and-spend.md)。
 
 ## 下一章
 
-[种子](seeds.md)
+用例里那句 `given:` 怎么变成真实的数据:[种子](seeds.md)。
