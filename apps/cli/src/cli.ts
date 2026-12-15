@@ -1450,7 +1450,12 @@ const clean = Command.make(
       Effect.gen(function* () {
         const { cleanEffect } = yield* lift(() => import('./clean.ts'))
         const home = process.env['LINGTAI_HOME'] ?? `${process.env['HOME'] ?? '.'}/.lingtai`
-        return yield* cleanEffect({ home, project: given(args.project), yes: args.yes })
+        return yield* cleanEffect({
+          home,
+          project: given(args.project),
+          yes: args.yes,
+          columns: process.stdout.columns,
+        })
       }),
     ),
 ).pipe(Command.withDescription(definitionOf('clean').task))

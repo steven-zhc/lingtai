@@ -5,12 +5,22 @@
 import { ticketStream } from '@lingtai/domain'
 import { aClaim, aLanding } from '@lingtai/domain/test/events'
 import { makeStream } from '@lingtai/domain/test/support'
+import { paint } from '@lingtai/env/colour'
 import type { EventStore } from '@lingtai/event-store'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { type CleanPort, cleanEffect, MIN_AGE_MS, SEED_RUN_WORKTREE, SEED_WORKTREE } from '../src/clean.ts'
+import {
+  type CleanPort,
+  type CleanRow,
+  cleanEffect,
+  MIN_AGE_MS,
+  renderClean,
+  SEED_RUN_WORKTREE,
+  SEED_WORKTREE,
+} from '../src/clean.ts'
+import { type Ink, stripColour, width } from '../src/output.ts'
 
 const HOME = '/h'
 const NOW = 1_000_000_000_000
@@ -112,7 +122,7 @@ describe('lingtai clean — worktrees', () => {
   it('lists but removes nothing without --yes, and says how', async () => {
     const r = await run(world(), await seeded(), false)
     expect(r.calls).toEqual([])
-    expect(r.out).toContain('remove    worktrees/lingtai/pass-done')
+    expect(r.out).toMatch(/remove\s+worktrees\/lingtai\/pass-done/)
     expect(r.out).toContain('lingtai clean --yes')
   })
 
@@ -218,5 +228,48 @@ describe('lingtai clean — a read that fails', () => {
     const b = await run(w, await seeded(), true, failingList)
     expect(fake.calls).toEqual([])
     expect(b.code).toBe(1)
+  })
+})
+
+describe('renderClean', () => {
+  const rows: CleanRow[] = [
+    { state: 'remove', path: 'worktrees/a', size: '1 KB', why: 'done' },
+    { state: 'unchecked', path: 'worktrees/日本語', size: '?', why: 'could not be checked: x' },
+    { state: 'failed', path: 'worktrees/c', size: '2 KB', why: 'boom' },
+    { state: 'keep', path: 'worktrees/d', size: '3 KB', why: 'uncommitted changes' },
+  ]
+  const plain = {
+    yes: false,
+    ink: { ...paint, ...Object.fromEntries(Object.keys(paint).map((k) => [k, (t: string) => t])) } as Ink,
+  }
+  const summary = { count: 1, size: '1 KB' }
+
+  it('indents only through under, and marks only unchecked and failed with ✗', () => {
+    const lines = renderClean(rows, summary, plain)
+    expect(lines[0]).toBe('clean')
+    expect(lines.at(-1)).toBe('next: lingtai clean --yes')
+    const marked = lines.filter((l) => l.includes('✗')).map((l) => l.trim().split(/\s+/)[1])
+    expect(marked).toEqual(['unchecked', 'failed'])
+    for (const l of lines.slice(1, -1)) expect(l.startsWith('  ')).toBe(true)
+    expect(lines.some((l) => /^\s+\S/.test(l) && !l.startsWith('  '))).toBe(false)
+  })
+
+  it('aligns a wide-character path by width', () => {
+    const lines = renderClean(rows, summary, plain)
+    const cols = lines
+      .filter((l) => /KB|\?/.test(l) && l.includes('worktrees'))
+      .map((l) => width(l.slice(0, l.search(/ {2}(\d+ KB|\?)/))))
+    expect(new Set(cols).size).toBe(1)
+  })
+
+  it('becomes key/value blocks on a narrow terminal', () => {
+    const lines = renderClean(rows, summary, { ...plain, columns: 20 })
+    expect(lines.some((l) => /^\s+STATE\s+remove$/.test(l))).toBe(true)
+  })
+
+  it('with no rows leaves the table out; colour off equals colour on stripped', () => {
+    expect(renderClean([], { count: 0, size: '0 KB' }, plain)).toEqual(['clean', '  removable  0 items, 0 KB'])
+    expect(renderClean(rows, summary, plain).join('\n')).not.toContain('\u001b')
+    expect(renderClean(rows, summary, { yes: false }).map(stripColour)).toEqual(renderClean(rows, summary, plain))
   })
 })
