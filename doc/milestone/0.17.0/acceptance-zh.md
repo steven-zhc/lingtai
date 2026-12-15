@@ -8,7 +8,9 @@
 
 **12-12、12-13 改了设计，已落地的**：#1752（cases agent 挪到 `implement`，和实现者同时起，看不到实现代码；`acceptance:` 写在 `design` 下按名字拒绝）、#1713（cases 提交前小模型检查每一步都是 runner 能做的）、#1714（红了以后修复 agent 和 cases agent 一起再跑，cases 只能引着票改）、#1751（`do: open /path at W×H`）、#1753（文档）、#1754（`seed show`）。
 
-**12-13 改了设计、还在做的**：种子一种数据一个，状态是参数，用 `needs:` 串起来（0132 §12–§13，PR #1756）。#1757（`needs` 和拒绝）、#1758（一条 `given:` 从顶上跑整条链）、#1759（灵台自己的种子换成 `project`、`ticket`、`attempt`、`pr-history`，删掉 `attempts-past-admit`）、#1760（write-seed 技能）、#1761（文档）。**第 1A 块等它们落地再走。**
+**12-13 改了设计、已落地的**：种子一种数据一个，状态是参数，用 `needs:` 串起来（0132 §12–§13，PR #1756）。#1757（`needs` 和拒绝）、#1758（一条 `given:` 从顶上跑整条链）、#1759（灵台自己的种子换成 `project`、`ticket`、`attempt`、`pr-history`，删掉 `attempts-past-admit`）、#1760（write-seed 技能）、#1761（文档）。
+
+**12-15 第 1A 块重新规划**：1A.3 连着失败三次，最后一次种子都 took 了，看板上却看不到那张票。原因不在流程，在种子造出来的状态和环境：见第 1A 块开头和记录。
 
 还没做、这次**不验**的：#1642（`check: style`）、#1725（`verify --branch` 另建 worktree）。
 
@@ -133,91 +135,124 @@ lt verify run tickets/<N>/cases.md --env web --project chapter-garden
 
 ---
 
-## 第 1A 块：种子（#1697–#1699、#1703–#1705、#1754、#1757–#1760），在 **Studio** 上用 lingtai
+## 第 1A 块：种子（#1697–#1699、#1703–#1705、#1754、#1757–#1760、#1808、#1815），在 **Studio** 上用 lingtai
 
-**等 #1757–#1760 落地再走。** 12-13 改了设计（0132 §12–§13）：一个种子只造**一种数据**（项目、票、attempt），这份数据处在什么状态是**参数**，不进名字。种子在 `SEED.md` 的开头用 `needs:` 写它要先有哪些种子的数据，比如 `attempt` 要 `ticket`、`ticket` 要 `project`。一条 `given: attempt <一句话>` 由代码顺着 `needs` 往上找到整条链，先用一次模型调用把整条链每个种子的参数一起定下来，再从顶上往下跑：每个种子先用自己的参数跑 `taken-if`，已经有了就跳过，没有才造。上一层的数据不存在时种子不替它造，直接说先跑哪个。
+种子的设计没变（0132 §12–§13）：一个种子只造**一种数据**（项目、票、attempt），这份数据处在什么状态是**参数**；`SEED.md` 开头用 `needs:` 写它要先有哪些种子的数据（`attempt` 要 `ticket`，`ticket` 要 `project`）。一条 `given: attempt <一句话>` 由代码顺着 `needs` 往上找到整条链，用一次模型调用把每个种子的参数一起定下，再从顶上往下跑：每个种子先用自己的参数跑 `taken-if`，已经有了就跳过，没有才造。上一层的数据不存在时种子不替它造，直接说先跑哪个。
 
-12-13 之前写的那个 `attempts-past-admit` 就是反例：它把“两个跑过 admit 的 attempt”整个场景写成了一个种子，自己又注册项目、又建票。#1759 删掉它，换成 `project`、`ticket`、`attempt`、`pr-history` 四个。
+**12-15 改了三件事**，都是 1A.3 跑出来的：
 
-`seed run` 不领票、不拿项目锁、不追加事件，所以在 Studio 上跑不会和 Foundry 抢任何东西，也可以和 Studio 的 daemon 同时跑。Studio 上注册了两个项目，命令都带 `--project lingtai`，在 `~/workspace/lingtai` 里用 `pnpm lingtai`。recipe 里配好了 `verify.environments.web`（起一个看板，`LINGTAI_HOME` 在 `{run:dir}/home`）。
+1. **种子造的是灵台自己会造的状态。** 以前 `project` 种子写的 recipe 说票存在项目自己的票表里（`tickets: db`），却没写 `repo.remote`；`ticket` 种子又按 GitHub 的方式直接往日志里写了一张 201 号票。这两样拼在一起是灵台永远造不出来的状态，看板的队列先说没有 `repo.remote`，补上以后又说 *source.tickets is db, but the log already has GitHub-numbered work items*。现在：
+   - `project` 按 `lingtai add --local` 的样子注册：项目有自己的 git 检出（`main` 和 `lingtai-base`），它就是 `repo.remote`；
+   - `ticket` 先在项目的票表里开票，再认领。票表**从 1 开始编号**，参数给的号不是下一个就拒绝，并说该用几号；
+   - `pr-history` 每个 PR 落地的票也在票表里开，不再写 101、102。
+2. **环境里有了投影的写入者。** 看板的列表读投影，投影只有拿着 conductor 锁的进程写（0100 §13）。环境以前只起看板，种子造的票只能直接敲地址看到，首页和项目页都是空的。现在 `start:` 是 `pnpm e2e:start`（`e2e/env/start.ts`）：看板，加一个 `lingtai daemon --no-conduct`，只写投影，不领票、不花钱，用的是这次运行自己的 `LINGTAI_HOME`。在页面上点一下追加的事件，它也会写进投影。两个进程任何一个退出，整组一起停。
+3. **长参数不再让模型重打一遍。** 模型的命令里写 `{param:<名字>}`，由灵台换成加好引号的值再执行（#1815 之后发现：770 个字符的证据被模型重打成 920 个，检查读到的是另一个值）。参数那次调用也改了：每个参数都要给值，句子没说的就编一个，只有“说了省略时怎样”的和二选一的另一个可以留空（#1815 落地后仍然留空了 `project`）。
+
+`seed run` 在自己的 worktree 里跑，这个 worktree 从 `steven-zhc/studio` **推上去的样子**切出来（#1808）：种子、`e2e:start` 都读那里的，不读你的检出。所以这些改动要先到 `steven-zhc/studio`，1A.3 才看得到。
+
+`seed run` 不领票、不拿项目锁、不往你的日志追加事件，可以和 Studio 的 daemon 同时跑。命令都带 `--project lingtai`，在 `~/workspace/lingtai` 里用 `pnpm lingtai`。
 
 ### 1A.1 准备
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
-| 1A.1.1 | #1757–#1760 都是 `lingtai:landed`；`git fetch origin steven-zhc/studio`，在一个 `steven-zhc/studio` 的检出里走下面几步（主检出跟的是 `main`，PR 合进去之前看不到新种子） | `ls e2e/seeds` 是 `lib`、`attempt`、`pr-history`、`project`、`ticket`，没有 `attempts-past-admit` |
-| 1A.1.2 | daemon 重启到包含这几张票的代码（`pnpm lingtai doctor` 不说落后） | `verify:` 跑的种子链是 daemon 里的代码，不重启就还是旧的一个种子一个场景 |
+| 1A.1.1 | 12-15 的改动在 `steven-zhc/studio` 上：`git fetch origin steven-zhc/studio`，然后 `git show origin/steven-zhc/studio:package.json \| grep e2e:start` | 有 `"e2e:start": "node e2e/env/start.ts"`；`git show origin/steven-zhc/studio:e2e/seeds/ticket/SEED.md` 里 `number` 说“numbered from 1” |
+| 1A.1.2 | 你跑 `pnpm lingtai` 的检出要有新的参数调用（`packages/verify/src/seed-loop.ts`）：在 `steven-zhc/studio` 的检出里走下面几步，或者等它合进 `main` 再 `git pull` | `grep -c "{param:<name>}" packages/verify/src/seed-loop.ts` 不是 0 |
+| 1A.1.3 | recipe 的环境：`grep -n "start:" ~/.lingtai/lingtai/recipe.yml`（12-15 已改，备份 `recipe.yml.bak-20261215-pre-e2e-start`） | `start: pnpm e2e:start`；`pnpm lingtai status lingtai` 不是 `INVALID` |
+| 1A.1.4 | daemon 跑的是新代码（`pnpm lingtai doctor` 不说落后） | 1A.5 里 `verify` 跑的种子链在 daemon 的代码里；1A.3 不需要 |
+
+> 1A.1.3 先于 1A.1.1 改了 recipe：改动到 `steven-zhc/studio` 之前，daemon 手上的票走到验收时，worktree 里没有 `e2e:start`，环境起不来。所以改动要尽快推上去。
 
 ### 1A.2 看种子：`seed list`、`seed show`（#1754、#1757）
 
 ```
 pnpm lingtai seed list --project lingtai
+pnpm lingtai seed show ticket --project lingtai
 pnpm lingtai seed show attempt --project lingtai
 ```
 
 应该看到：
-- `list`：四个种子，每个一行 `<名字> — <说明>`，下面是它的 `needs: …` 和参数；被拒的目录是一行 `refused <目录>: <原因>`；
-- `show attempt`：`needs: [ticket]`，dir、说明，参数有 `project`、`ticket`、`until`、`red`、`evidence`、`worktree`，正文最后一行是 `taken-if:`，里面用 `{param:project}` 这样的占位，不是只看“最后一条命令成没成”。
 
-想看拒绝：在一个 `seed/` 分支的 worktree 里（或者临时改一份检出）把某个种子的 `needs` 写成不存在的名字、或者两个种子互相 need，`seed list` 应该把它列为被拒，说清原因。**试完还原。**
+- `list`：四个种子，每个一行名字，下面是说明、`needs: …` 和每个参数一行；被拒的目录单独列出来，标 ✗，写着原因；
+- `show ticket`：`needs: [project]`；`number` 说票**从 1 开始、按开票顺序编号**，第一张是 1；
+- `show attempt`：`needs: [ticket]`，参数有 `project`、`ticket`、`until`、`red`、`evidence`、`worktree`；`red` 说是“代替 until”；正文最后一行是 `taken-if:`，里面用 `{param:project}` 这样的占位。
 
-### 1A.3 一句话跑一条链（#1697–#1699、#1703、#1704、#1758）
+想看拒绝：在一个临时检出里把某个种子的 `needs` 写成不存在的名字、或者两个种子互相 need，`seed list` 应该把它列为被拒，说清原因。**试完还原。**
+
+### 1A.3 一句话跑一条链，在看板上看到它（#1697–#1699、#1703、#1704、#1758、#1808、#1815）
 
 ```
 pnpm lingtai seed run "a team project whose ticket's attempt went red at build, with an evidence line of 600 characters and no spaces" --project lingtai
 ```
 
-它**不碰**你的数据：环境在 `{run:dir}` 里起，看板的 `LINGTAI_HOME` 是临时目录，不是 `~/.lingtai`。Ctrl+C 后整个临时目录删掉（加 `--keep` 才留下）。
+它**不碰**你的数据：环境在 `{run:dir}` 里起，`LINGTAI_HOME` 是临时目录，不是 `~/.lingtai`。Ctrl+C 后整个临时目录删掉（加 `--keep` 才留下）。
 
-应该看到：
-- 先说它选了哪个种子、为什么（这句应该选最低的 `attempt`），花一次小模型调用；
-- 打印整条链 `chain: project → ticket → attempt`，再给每个种子一行 `params <种子>: k="v", …`（一次模型调用定下所有参数）；
-- 从顶上往下，每个种子说 `<种子>: took` 还是 skipped；`seed run` 起的是全新的环境，所以三个都是 took，看不到 `skipped (taken)`；
-- 每条命令、输出尾巴、退出码都打印出来；
-- 给出一个地址，看板停在那里，打开能看到这个项目、这张票、这次 attempt，build 那行是红的，证据那行很长；你自己 `:17820` 上的看板不受影响；
-- Ctrl+C 之后环境停掉、临时目录删掉，最后打印这次花了多少钱；
-- 颜色同 1.1（#1726）。
+命令行里应该看到：
+
+- 先打印切出来的 worktree，再说选了哪个种子、为什么（应该是最低的 `attempt`），花一次小模型调用；
+- `chain: project → ticket → attempt`，然后每个种子一行 `params <种子>: k="v", …`：
+  - `project` 有名字（比如 `demo`），不是空的；
+  - `ticket` 的 `number` 是 `"1"`，`attempt` 的 `ticket` 也是 `"1"`；
+  - `red="build"`，`until=""`，两个不会同时有值；
+  - `evidence` 是一长串没有空格的字符。长度模型数不准（12-15 两次是 770 和 970），差多少记一笔，不算失败；
+- 环境起来时有两段输出：看板的 `Ready`，和 daemon 的 `daemon up — 4 projection(s)`、`projections only — no work will be taken and no question answered`；
+- 从顶上往下，每个种子 `took`（全新的环境，看不到 `skipped (taken)`）。attempt 那条命令里证据已经是加了引号的原值，不是模型重打的；
+- 每条命令、输出尾巴、退出码都打印出来；最后一行 `open: http://127.0.0.1:<端口>`。
+
+打开那个地址，应该看到（这一步 12-15 之前是空的）：
+
+| # | 页面 | 应该看到 |
+|---|---|---|
+| 1A.3.1 | 首页 | 有这个项目；Running 里是 `#1`，标题是参数里的那个 |
+| 1A.3.2 | `/p/<项目>/ticket` | Queued 是 0，**没有**红色的 *the queue could not be listed*；Running 里是 `#1 · feature` |
+| 1A.3.3 | 点进 #1 | build 那一行是红的，证据那一行很长（溢出就是 #1740 要修的样子）；admit 那一行是一条很长的 worktree 路径 |
+| 1A.3.4 | 你自己 `:17820` 上的看板 | 没有这个项目，不受影响 |
+
+Ctrl+C 之后环境停掉（看板和 daemon 一起）、worktree 和临时目录删掉，最后打印这次花了多少钱。颜色同 1.1（#1726）。
 
 再试几次：
-- 换一句只要项目的话（比如 "an empty team project"），看它选 `project`，链只有一个；
-- 一句要 PR 历史的话（"a team project that already has a merged PR"），看它选 `pr-history`，链是 `chain: project → pr-history`；
-- 指定名字（不调模型选种子）：`pnpm lingtai seed run "<一句话>" --name attempt --project lingtai`，没有“选种子”那一步，参数照样由一次模型调用定。
 
-**跳过**要在一个用例里有两条 `given:` 时才看得到：同一个项目上的第二个 attempt，`project` 和 `ticket` 应该是 skipped，只造新的 attempt；换一个项目名，三个都重新造。拿 1A.5 里 #1740 的 cases 看，或者自己写一个两条 `given:` 的 cases 文件用 `verify run` 跑（见下）。
+- 一句只要项目的话（"an empty team project"）：选 `project`，链只有一个；首页有这个项目，Running 是空的；
+- 一句要 PR 历史的话（"a team project that already has a merged PR"）：选 `pr-history`，链是 `chain: project → pr-history`；PR 页有一个 merged 的 PR，它落地的票号是 1；
+- 指定名字，不调模型选种子：`pnpm lingtai seed run "<一句话>" --name attempt --project lingtai`，没有“选种子”那一步，参数照样由一次模型调用定。
 
-可选：`pnpm lingtai verify run <cases 文件> --env web --project lingtai`，看带 `given:` 的用例是不是先跑种子链再跑页面，`seeds.log` 里有每条命令。
+**跳过**要在一个用例里有两条 `given:` 时才看得到：同一个项目上的第二个 attempt，`project` 应该是 skipped，第二张票是 `2`（票表给的下一个号），再造它的 attempt；换一个项目名，从 1 重新编号。拿 1A.5 里 #1740 的 cases 看，或者自己写一个两条 `given:` 的 cases 文件，用 `pnpm lingtai verify run <cases 文件> --env web --project lingtai` 跑，`seeds.log` 里有每条命令。
 
 ### 1A.4 让 agent 写种子（#1705、#1760，会花一次 agent 的钱）
 
-现在 write-seed 技能先找造**同一种数据**的种子，给它加参数；只有没人造的新**一种**数据才写新种子，并写好 `needs`。所以拿一句“已有种子换个状态”的话试：
+write-seed 技能先找造**同一种数据**的种子，给它加参数；只有没人造的新**一种**数据才写新种子，并写好 `needs`。所以拿一句“已有种子换个状态”的话试：
 
 ```
 pnpm lingtai seed write "an attempt that waits at proposed after a person approved it past two review findings" --project lingtai
 ```
 
 应该看到：
+
 - 在 `seed/<名字>` 分支、灵台自己的 worktree 里改，每轮写完都自己试一次，直到 took 或预算用完；
-- 改的是 `e2e/seeds/attempt/`（加一个参数，比如人批准过、带几条发现），**没有**新建种子目录；
+- 改的是 `e2e/seeds/attempt/`（加一个参数，比如人批准过、带几条发现），**没有**新建种子目录；新加的事件要是灵台自己会写的（和 12-15 的教训一样：不能拼出灵台造不出来的状态）；
 - 打印 diff、took / not taken、花费，分支推上去了；
 - `~/workspace/lingtai` 一个文件都没动；
-- 这时 `pnpm lingtai seed show attempt --project lingtai` 读的是你自己的检出，新参数还在 `seed/<名字>` 分支的 worktree 里，所以它**仍然只显示原来的参数**，这是对的；`seed merge` 合进 `steven-zhc/studio`、你的检出拿到之后才看得到。
+- 这时 `seed show attempt` 读的是你自己的检出，新参数还在 `seed/<名字>` 分支上，所以**仍然只显示原来的参数**，这是对的；`seed merge` 合进 `steven-zhc/studio`、你的检出拿到之后才看得到。
 
 然后二选一：
+
 - 要它：`pnpm lingtai seed merge <名字> --project lingtai`，合进 `steven-zhc/studio`，删掉分支和 worktree；
 - 不要：`pnpm lingtai seed drop <名字> --project lingtai`，分支和 worktree 都没了。
 
 ### 1A.5 #1740 用种子走一次
 
-#1740（attempt 卡片里步骤行溢出）在 design 被问住过，因为当时没有能造出带步骤行的 attempt 的种子。它被 #1751（`do: open … at W×H`）和 #1759 挡着，两张都落地后：
+#1740（attempt 卡片里步骤行溢出）在 design 被问住过，因为当时没有能造出带步骤行的 attempt 的种子。1A.3 过了、daemon 重启到新代码（1A.1.4）之后：
 
 ```
 pnpm lingtai start-new-attempt lingtai --issue 1740
 pnpm lingtai now lingtai --issue 1740
 ```
 
-`attempt` 种子造得出它要的样子：`--until review` 的一张等在 proposed，`--red build --evidence <600 个没有空格的字符>` 的一张 build 红了，`--worktree` 给 admit 行一个很长的路径。
+`attempt` 种子造得出它要的样子：`--until review` 的一张等在 proposed，`--red build --evidence <600 个没有空格的字符>` 的一张 build 红了，`--worktree` 给 admit 行一个很长的路径。两张票在同一个项目里，号是 1 和 2。
 
-应该看到：implement 时 cases agent 写的 cases 用 `given: attempt …` 引这个种子，窄窗口的用例写成 `do: open … at W×H`；build 时 `verify run` 起看板、跑种子链、截图，修之前步骤行溢出、修之后不溢出。
+应该看到：implement 时 cases agent 写的 cases 用 `given: attempt …` 引这个种子，窄窗口的用例写成 `do: open … at W×H`；build 时 `verify run` 起看板和只写投影的 daemon、跑种子链、截图，修之前步骤行溢出、修之后不溢出。
+
+> **不在这次验收里**：拿一个不是灵台的项目演示种子和验收。灵台验收灵台自己，读的人分不清哪个是被测的应用。12-15 选了 MDN 的 [express-locallibrary-tutorial](https://github.com/mdn/express-locallibrary-tutorial)（作者 → 书 → 馆藏副本，副本有借出、可借等状态；`npm run demo` 起一个内存里的 MongoDB 并填好示例数据），clone 在 `/Volumes/Forge/workspace/express-locallibrary-tutorial`，作为本地项目（`lingtai add --local`）用。0.17.0 之后做。
 
 ---
 
@@ -236,7 +271,7 @@ pnpm lingtai now lingtai --issue 1740
 
 ---
 
-## 第 3 块：PR 的 CI 红了，自动处理（#1609–#1611、#1632–#1637、#1730）
+## 第 3 块：PR 的 CI 红了，自动处理（#1609–#1611、#1632–#1637、#1730） — **通过**
 
 这一块要等真的有 PR 的 CI 变红才能看全，没法人为造一个。先确认两件能马上看的：
 
@@ -280,7 +315,7 @@ CI 一直不出必需的检查时：等到 `pr.ci.required` 的超时，PR 页�
 
 ---
 
-## 第 6 块：一次跑两张（#1709）
+## 第 6 块：一次跑两张（#1709） — **通过**
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
@@ -289,7 +324,7 @@ CI 一直不出必需的检查时：等到 `pr.ci.required` 的超时，PR 页�
 
 ---
 
-## 第 7 块：网站和文档的中文（#1427、#1660–#1670、#1625–#1627、#1707）
+## 第 7 块：网站和文档的中文（#1427、#1660–#1670、#1625–#1627、#1707） — **通过**
 
 ```
 cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
@@ -319,7 +354,7 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 
 ---
 
-## 第 9 块：每张票一个文件夹（#1722–#1724）
+## 第 9 块：每张票一个文件夹（#1722–#1724） — **通过**
 
 | # | 做什么 | 应该看到 |
 |---|---|---|
@@ -346,4 +381,12 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 旧 1.2 | 待定 | `seed write` 前两轮没 took，屏幕上什么都没说就进了下一轮：没 took 的原因只写进给 agent 的 notes（`apps/cli/src/seed-branch.ts:221`），不打印给人。**还没开票** |
 | Studio | 12-13 | 已开票 | 想看一个种子要什么参数，没有命令 → #1754 `seed show <name>`，已落地 |
 | Studio | 12-13 | 已修 | 看板说 recipe 无效：`acceptance:` 在 `design` 下，新代码只认 `implement`（#1752）。把 `cases` 挪到 `implement:`，备份 `recipe.yml.bak-20261213-cases-to-implement`。但 daemon 还是 #1752 之前起的，反过来拒绝新写法，12:44 起 lingtai 不接活；`lingtai shutdown` 后重启到 `11a752c` 恢复。教训写进了 1.4：先重启，再改 recipe |
+| Studio | 12-15 1A.3 | 已修 | 参数调用让模型“每个参数都给值”，`attempt` 的 `until` 和 `red` 都给了值，检查拒绝 → #1815（PR #1816）。合进去后改成“句子没说的留空”，`project` 也被留空了，`taken.ts --project ''` 失败。本地重写：每个参数都要值，只有说了省略时怎样的、和二选一的另一个可以空 |
+| Studio | 12-15 1A.3 | 已修 | 参数对了，attempt 还是没 took：_the red step's evidence is not the one asked for_。模型在命令里把 770 个字符的证据重打成了 920 个。改成命令里写 `{param:evidence}`，由灵台换成加引号的值 |
+| Studio | 12-15 1A.3 | 已修 | 三个种子都 took，打开地址首页什么都没有：环境里没有写投影的进程，`lingtai.db` 里只有 `events`，没有投影表。补上项目的 `repo.remote` 后，队列又报 `TicketSourceConflict`（票表模式的项目里出现了 GitHub 编号的票）。根本原因是种子拼出了灵台造不出来的状态，每个种子的检查只看“我写进去了”，没人看“灵台读得懂”。改：种子按 `add --local` 和票表造（票号从 1 开始），环境的 `start:` 换成 `pnpm e2e:start`（看板 + `daemon --no-conduct`），recipe 备份 `recipe.yml.bak-20261215-pre-e2e-start` |
+| Studio | 12-15 1A.3 | 待定 | 模型给的证据长度不准（要 600，两次给了 770、970）。模型数不了字符；可以加一种由灵台展开的参数写法（比如“重复 N 次”）。**还没开票** |
+| Studio | 第 3 块 | 通过 | 12-15 验过。真跑的一次：PR #1813 的 integration（postgres、sqlite）红了，灵台自动开了 pr-fix 票 #1814，落地后 PR 转绿 |
+| Studio | 第 6 块 | 通过 | 12-15 验过，并发开到 4，一次跑了 4 张（后来为了机器不卡又降回 2） |
+| Studio | 第 7 块 | 通过 | 12-15 验过 |
+| Studio | 第 9 块 | 通过 | 12-15 验过 |
 | | | | |
