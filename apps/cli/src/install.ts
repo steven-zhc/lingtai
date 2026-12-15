@@ -465,6 +465,16 @@ function refuse(world: Pick<World, 'log'>, line: string, code = 1): number {
   return code
 }
 
+/** The line after a drain that stopped the upgrade: plain, since the drain has already said why. */
+export const shimStillRuns = (pointed: string): string =>
+  `the shim still runs ${pointed}. lingtai upgrade again picks up where this stopped`
+
+/** The close of a successful upgrade: what is kept, then the one command to run (0121 §5). */
+export const upgradedClose = (paths: Pick<ReturnType<typeof installPaths>, 'versions'>, pointed: string): string[] => [
+  paint.muted(`${join(paths.versions, pointed)} is kept: lingtai rollback returns to it. Nothing was started`),
+  renderNextColon('lingtai start'),
+]
+
 /**
  * `lingtai upgrade`: the newest release, unpacked beside this one; the conductor
  * drained; then the shim moved.
@@ -532,18 +542,14 @@ export const upgrade = (
 
     const drained = yield* world.drain(`upgrading ${pointed} to ${release.version}`, options.despiteDoctor)
     if (!drained.ok) {
-      world.log(paint.held(`the shim still runs ${pointed}. lingtai upgrade again picks up where this stopped`))
+      world.log(shimStillRuns(pointed))
       return drained.code
     }
 
     pointShim(paths, release.version)
     yield* drained.after
     world.log(`${symbol.pass()} ${paint.pass(`${paths.shim} now runs ${release.version} (was ${pointed})`)}`)
-    world.log(
-      paint.muted(
-        `${join(paths.versions, pointed)} is kept: lingtai rollback returns to it. Nothing was started — lingtai start runs ${release.version}`,
-      ),
-    )
+    for (const line of upgradedClose(paths, pointed)) world.log(line)
     return 0
   })
 
