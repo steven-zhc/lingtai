@@ -1,58 +1,82 @@
 # Acceptance
 
-*How a ticket's use cases are checked in a browser, and what to do when one is red*
+*The agent that wrote the code says it is done. Who says it is right?*
 
-Acceptance checks that the change does what the ticket said a person would see, before it lands.
+An agent's change can pass every test and still miss what the ticket asked. It wrote those tests itself, so they check what it built, not what was asked. It is a student setting and marking their own exam: the score proves nothing.
 
-## What acceptance checks
+Lingtai's acceptance holds one standard: the ticket.
 
-A `feature` ticket carries a `## Use cases` section: what a person does on a page and what they see. Lingtai checks exactly that, in a real browser, against the running application. [Tickets](tickets.md) says how to write them.
+## The ticket decides
 
-A ticket of kind `bug`, or one with no use cases, is `brief`. A `brief` ticket that is still red after its fix rounds lands anyway, and the PR says *acceptance not passed*. Every other ticket is `spec`, and red refuses it.
+When a case goes red, either the code is wrong or the case is. If whoever writes the code may also change the cases, there is always a way to turn red into green.
 
-You do not write the cases. A cases agent writes `tickets/<n>/cases.md` at `implement`, beside the implementer, from the use cases alone. It never sees the code, and the cases are committed after the implementer's last commit. So keep `given:`, `do:`, `check:` and `look:` lines out of the ticket: a ticket that carries them has written the script itself, and the expected values come from its author instead of being derived.
+The implementer may not edit the cases. If it thinks a step is wrong, all it can do is mark the step `Disputed` and send it to the cases agent. The cases agent may keep the step or change it, but a line it changes must quote the ticket word for word; a quote that does not match is refused.
 
-## What a case looks like
+The spec comes only from the ticket. The code never rewrites it.
+
+## The one setting the test cannot see the answer
+
+At `implement`, the cases agent starts beside the implementer. It reads the ticket and never sees the code. It turns each use case into steps that can run, in `tickets/<n>/cases.md`. The expected values are derived from the ticket, so a wrong implementation does not make the cases wrong with it.
+
+![The implementer and the cases agent both start from the ticket, with a wall between them; at build the cases run against the code in a real browser.](img/acceptance-roles.svg)
+
+## Use cases are plain words in the ticket
+
+A `feature` ticket carries a `## Use cases` section: what a person does on a page and what they see, such as *a sold-out book sits last on the shelf, and its sold out badge is grey, not red*. No selectors, no assertions, and no `given:`, `do:`, `check:` or `look:` lines: deriving those is the cases agent's job. [Tickets](tickets.md) says how to write them.
+
+## A case, walked through
+
+From that use case, the cases agent writes:
 
 ```markdown
-## UC1: a closed PR sits in the last column beside the merged one, newest first
-- given: pr-history —— project "demo", PR 1 merged and PR 2 closed without merging
-- do: open /p/demo/pr
-- check: the title of the board's last column = "Merged"
-- check: the status pill on PR 2's card = "closed"
-- look: PR 2's card is told apart from PR 1's at a glance by a muted "closed" pill
+## UC1: a sold-out book sits last on the shelf, with a muted badge
+- given: book —— store "corner", "Dune" in stock and "Emma" sold out
+- do: open /shelf
+- check: the title of the last book on the shelf = "Emma"
+- check: the badge on Emma's card = "sold out"
+- look: Emma's card is told apart from Dune's at a glance by a muted "sold out" badge
 ```
 
-A case is one heading and one line per step. `given:` makes the state the page needs, with a [seed](seeds.md). `do:` acts on the page; `open /path at 390` sets the width and keeps the height at 720, and the default is 1280×720. `check:` asserts a value. `look:` asks whether the page reads right; it is reported and does not fail the case.
+A case is one heading and one line per step:
+
+- `given:` says in a sentence what data the page needs, and a [seed](seeds.md) makes it.
+- `do:` acts on the page: open it, click, type.
+- `check:` asserts a value; a wrong one is red.
+- `look:` has a model read the screenshot and say whether the page reads right. It is reported as an observation and never fails the case.
+
+![A use case in the ticket becomes four kinds of line in cases.md: given, do, check and look.](img/acceptance-sentence.svg)
+
+At `build` Lingtai starts the application and runs every step in a real browser. All green, and the change moves on. A red buys a fix round, and the fixer's brief quotes the failed step. Before it refuses, the red is run once more in a fresh environment.
+
+## spec and brief
+
+| | `spec` | `brief` |
+|---|---|---|
+| Which tickets | a `feature` ticket with use cases | a `bug` ticket, or one with no use cases |
+| Still red after the fix rounds | refused: it does not land | lands anyway, and the PR says *acceptance not passed* |
+
+A label you put on the ticket wins over this rule.
+
+An environment that will not start, or a missing Chromium, is not red: it goes to a person and buys no round. A pause or the day's ceiling mid-run judges nothing, and the ticket goes back to the queue.
+
+## Running it outside a pass
+
+`lingtai verify run <cases.md>` runs a file without a pass. Give it `--base <url>` for an app you started, or `--env <name>` to start the recipe's environment. It writes Allure results, a screenshot per step and a `trace.zip`.
+
+By hand no seed is declared, so a `given:` line is broken and `check: style` steps are skipped. Reach the state with `lingtai seed run "<sentence>"` first, then run cases that carry no `given:`.
 
 ## Turning it on
 
-Three pieces, all in the recipe. Write `verify: web` as the last action at `build:`, after the `run:` checks, so a red test saves the cases' cost. Write `acceptance: claude-code` beside the `agent:` at `implement:`. Declare an environment named `web` under `verify.environments`: how to set it up, start it and tell it is ready. The shapes are in [`verify:`](plugins/verify.md) and [`acceptance:`](plugins/acceptance.md).
+Three pieces, all in the recipe:
 
-`lingtai verify init` drafts the environment and writes it only on your yes, keeping a backup. `lingtai verify install` fetches Chromium ahead of time, so the first pass does not.
+- write `verify: web` as the last action at `build:`, after the `run:` checks, so a red unit test saves the cases' cost;
+- write `acceptance: claude-code` beside the `agent:` at `implement:`;
+- declare an environment named `web` under `verify.environments`: how to set it up, start it and tell it is ready.
 
-## Running a case yourself
+`lingtai verify init` drafts the environment and writes it only on your yes, keeping a backup. `lingtai verify install` fetches Chromium ahead of time. The shapes are in [`verify:`](plugins/verify.md) and [`acceptance:`](plugins/acceptance.md).
 
-`lingtai verify run <cases.md>` runs a file without a pass. Give it `--base <url>` for an app you started, or `--env <name>` to start the recipe's environment and stop it on every exit. It writes `allure-results/` under the directory `--out` names, a new temporary one by default: a result per use case, a screenshot per step, a `trace.zip`. It prints `npx allure serve <path>`.
-
-By hand, a `look:` step runs, and costs a model call to read its screenshot: the answer is recorded as an observation and never fails the case. `check: style` steps are skipped, and a `given:` line is broken, because no seed is declared there. So the file above will not go green by hand. Reach the state with `lingtai seed run "<sentence>"` ([Seeds](seeds.md)), then point `--base` at the app with cases that carry no `given:`.
-
-In a pass, the evidence, `environment.log` and `seeds.log` are under `~/.lingtai/runs/<project>/<runId>/verify/`, kept thirty days, and the task page's attempt tab links to them.
-
-## When a case is red
-
-A red buys a fix round, and the fixer's brief quotes the failed step. Before it refuses, the red is run once more in a fresh environment, which is why you may see two runs.
-
-Both agents run again. A step the fixer thinks is wrong is `Disputed` and goes to the cases agent, and a line it changes must quote the ticket or it is refused.
-
-An environment that will not start, or a missing Chromium, is not red. It goes to a person and buys no round. A pause or the day's ceiling met mid-run is neither: nothing was judged, and the ticket goes back to the queue.
-
-## What it costs
-
-Every model call is recorded as spend, `for: Acceptance`, the moment it is answered. The cases agent is one more call. A run by hand prints its calls and their spend, and appends no event, so it appears on no board.
-
-`verify:` runs outside [the sandbox](safety.md), so a recipe with `sandbox.required: true` that names it is refused. The limits are in [Checks and spend](checks-and-spend.md).
+`verify:` runs outside [the sandbox](safety.md), so a recipe with `sandbox.required: true` that names it is refused. Evidence and cost are in [Checks and spend](checks-and-spend.md).
 
 ## Next
 
-[Seeds](seeds.md)
+How a `given:` line becomes real data: [Seeds](seeds.md).
