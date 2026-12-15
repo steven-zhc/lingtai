@@ -121,9 +121,8 @@ describe('backlog listing', () => {
     const lines = renderBacklog(backlog()).join('\n').split('\n')
     expect(lines.join('\n')).not.toContain('\u001b')
     expect(lines[0]).toBe('lingtai')
-    expect(lines[1]).toBe(
-      '  0123456789ab  #49 the end point runs on every outcome  proposed:review  apps/cli/src/doctor.ts:1204',
-    )
+    expect(lines[1]).toBe('  0123456789ab')
+    expect(lines[3]).toMatch(/^ {4}ticket {6}#49 /)
     expect(lines).toContain('other')
     expect(lines).toContain('next: lingtai backlog accept <project> <key> --kind <kind>')
     expect(lines.join('\n')).not.toContain('accept one:')

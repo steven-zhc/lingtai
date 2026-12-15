@@ -117,7 +117,7 @@ describe('the listing is drawn by output.ts', () => {
     project: null,
     all: true,
     entries: [
-      { entry: ENTRY, title: 'the end point runs on every outcome' },
+      { entry: ENTRY, title: 'every outcome ends the run' },
       { entry: declined, title: null },
     ],
   }
@@ -130,17 +130,17 @@ describe('the listing is drawn by output.ts', () => {
       'lingtai',
       '  0123456789ab',
       '    the detail names three issues and nothing else',
-      '    ticket      #49 the end point runs on every outcome',
+      '    ticket      #49 every outcome ends the run',
       '    where       apps/cli/src/doctor.ts:1204',
       '    fails when  a reader has to open GitHub before the line means anything',
-      '    from        proposed:review in pass-1 at seq 9',
+      `    from        proposed:review in ${ENTRY.runId} at seq 9`,
       '',
       '  fedcba987654',
       '    the detail names three issues and nothing else',
       '    ticket      raised while working #49',
       '    where       apps/cli/src/doctor.ts:1204',
       '    fails when  a reader has to open GitHub before the line means anything',
-      '    from        proposed:review in pass-1 at seq 9',
+      `    from        proposed:review in ${ENTRY.runId} at seq 9`,
       '    decided     declined by human:sam: style only',
     ])
   })
@@ -157,7 +157,7 @@ describe('the listing is drawn by output.ts', () => {
     const out = renderBacklog(listing).join('\n')
     expect(out).toContain(ENTRY.key)
     const ESC = String.fromCharCode(27)
-    expect(out).toMatch(new RegExp(`${ESC}\\[[0-9;]*2[0-9;]*mpass-1${ESC}\\[`))
+    expect(out).toMatch(new RegExp(`${ESC}\\[[0-9;]*2[0-9;]*m${ENTRY.runId}${ESC}\\[`))
   })
 
   it('a refusal starts with ✗', async () => {
