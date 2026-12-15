@@ -8,9 +8,16 @@ import { SeedFilesError, STEP_TABLE } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { makeAcceptanceAction, casesTextOf, type SeedFilesPort, type WhoWrote } from '../src/acceptance-action.ts'
-import { NEEDS_INPUT, runActionPipelineEffect, type ActionContext } from '../src/action.ts'
+import {
+  makeAcceptanceAction,
+  casesAnsweredText,
+  casesTextOf,
+  type SeedFilesPort,
+  type WhoWrote,
+} from '../src/acceptance-action.ts'
+import { NEEDS_INPUT, redoParagraph, runActionPipelineEffect, type ActionContext } from '../src/action.ts'
 import { makeDraftAction, parseDraft, type AgentPortDeps } from '../src/agent-action.ts'
+import { answerSectionOf, applyEdits } from '../src/case-review.ts'
 import type { KeptAnswer } from '../src/file-action.ts'
 
 const ISSUE = { ref: '58', title: 'a title', body: 'the ticket body, in full' }
@@ -670,9 +677,10 @@ describe('the review after a red verify (#1714)', () => {
     who: WhoWrote = { _tag: 'ours' },
     checkRefusals = false,
     committed: { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null = null,
+    body: string = ISSUE_BODY,
   ) {
     const kept: { path: string; document: string; message?: string }[] = []
-    const agent: AgentPortDeps = { ...agentOver(runtime), issue: () => Effect.succeed({ ...ISSUE, body: ISSUE_BODY }) }
+    const agent: AgentPortDeps = { ...agentOver(runtime), issue: () => Effect.succeed({ ...ISSUE, body }) }
     const action = makeAcceptanceAction({ name: 'the cases' }, agent, {
       keep: (spec) => Effect.sync((): KeptAnswer => (kept.push(spec), { at: spec.path, head: HEAD })),
       whoWrote: () => Effect.succeed(who),
@@ -815,5 +823,80 @@ describe('the review after a red verify (#1714)', () => {
     expect(asked).toEqual([])
     expect(kept).toEqual([])
     expect(result.reviewed?.answer._tag).toBe('stand')
+  })
+
+  describe('a person answered a question about the cases (#1812)', () => {
+    const KEY = '7/wait-1'
+    const ANSWER = 'Drop the browser case that opens the site path, and keep the unit tests.'
+    const BODY = `${ISSUE_BODY}\n\n<!-- lingtai:answer ${KEY} -->\n${ANSWER}\n<!-- /lingtai:answer -->\n`
+    const answeredCtx = {
+      ...context,
+      round: 0,
+      redo: { why: 'answered', startedAt: 'a', head: 'b', answered: KEY, answeredCases: true },
+    } as unknown as ActionContext
+    const edit = (quote: string) => ({
+      answer: 'change',
+      why: '',
+      edits: [{ line: 5, now: 'check: the heading = "Hello"', quote }],
+    })
+
+    it('an edit quoting the answer is committed under its own subject, with a prompt that holds the answer', async () => {
+      const { runtime, asked } = reviewer(edit('Drop the browser case that opens the site path'))
+      const { action, kept } = over(runtime, { _tag: 'ours' }, false, null, BODY)
+      const result = await Effect.runPromise(action.run(answeredCtx))
+      expect(result.verdict).toBe('passed')
+      expect(result.head).toBe(HEAD)
+      expect(result.reviewed).toBeUndefined()
+      expect(kept[0]!.message?.split('\n')[0]).toBe(`test(acceptance): the cases for #58, answered ${KEY}`)
+      expect(asked[0]!.prompt).toContain(ANSWER)
+      expect(asked[0]!.prompt).toContain('A person answered')
+      expect(asked[0]!.prompt).not.toContain('You stopped')
+      expect(asked[0]!.prompt).not.toContain('fixer')
+    })
+
+    it('an edit quoting the body outside the answer is refused, and nothing is kept', async () => {
+      const { runtime } = reviewer(edit('The heading says Hello when the page opens.'))
+      const { action, kept } = over(runtime, { _tag: 'ours' }, false, null, BODY)
+      const result = await Effect.runPromise(action.run(answeredCtx))
+      expect(result.verdict).toBe('did-not-finish')
+      expect(result.evidence).toContain('not in the ticket')
+      expect(kept).toEqual([])
+    })
+
+    it('a stand is refused: the person is told the answer was not applied, and it is no pass', async () => {
+      const { runtime } = reviewer({ answer: 'stand', why: 'they are right', edits: [] })
+      const { action, kept } = over(runtime, { _tag: 'ours' }, false, null, BODY)
+      const result = await Effect.runPromise(action.run(answeredCtx))
+      expect(result.verdict).toBe('did-not-finish')
+      expect(result.evidence).toContain('the answer was not applied')
+      expect(result.reviewed).toBeUndefined()
+      expect(kept).toEqual([])
+    })
+
+    it('cases a person wrote stand, no agent is paid, and the person is told', async () => {
+      const { runtime, asked } = reviewer(edit('Drop the browser case'))
+      const { action, kept } = over(runtime, { _tag: 'a-person' }, false, null, BODY)
+      const result = await Effect.runPromise(action.run(answeredCtx))
+      expect(result.verdict).toBe('did-not-finish')
+      expect(result.evidence).toContain('a person wrote them, and they are the specification')
+      expect(asked).toEqual([])
+      expect(kept).toEqual([])
+    })
+
+    it('its helpers: the section is read between its markers, and only it is quoted', () => {
+      expect(answerSectionOf(BODY, KEY)).toBe(ANSWER)
+      expect(answerSectionOf(BODY, 'other')).toBeNull()
+      const edits = [{ line: 1, now: 'x', quote: 'Drop the browser case' }]
+      expect(applyEdits('a', edits, ANSWER).ok).toBe(true)
+      expect(applyEdits('a', edits, ISSUE_BODY).ok).toBe(false)
+      expect(casesAnsweredText({ ...ISSUE, body: BODY }, 'a', ANSWER)).toContain(ANSWER)
+    })
+
+    it('the paragraph an agent that did not ask is handed does not say it stopped to ask', () => {
+      const redo = { why: 'answered', startedAt: 'a', head: 'b', answered: KEY }
+      expect(redoParagraph(redo)).toContain('You stopped this step to ask a person')
+      expect(redoParagraph(redo, [], true)).not.toContain('stopped')
+      expect(redoParagraph(redo, [], true)).toContain('A person answered')
+    })
   })
 })

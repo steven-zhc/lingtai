@@ -113,6 +113,7 @@ import {
   grantCriterion,
   voidedLeaves,
   answerStepOf,
+  answerTargetsOf,
   rerunStepOf,
   standingFor,
   waivedActionsAt,
@@ -1750,6 +1751,16 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           releaseRerunsOf(yield* Effect.promise(() => store.read(ticketId)), options.continuing.runId) +
           personRerunsOf(waitsFromState(reduced), options.continuing.runId)
         const cutOff = cutOffPromptOf(runEvents)
+        // **Who acts on the answers** (#1812), read off the log's own `WaitResolved` and `WaitTriaged`. A mixed answer
+        // keeps today's route: the implementer and the cases agent in one visit.
+        const targets =
+          approvedWait.resolution._tag === 'AnswerQuestions'
+            ? answerTargetsOf(
+                reason,
+                reduced.waits.find((w) => w.waitId === approvedWaitId)?.triage.result,
+                approvedWait.resolution.answers,
+              )
+            : { cases: false, implement: true }
         // The call the stop cut off is the rerun step's own: another step's last call is not it.
         const cutOffFor = answering ? null : cutOff !== null && cutOff.for.step === step ? cutOff.for : null
         const recordedPrompt =
@@ -1760,6 +1771,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             ? {
                 key: `${ticketId}/${approvedWaitId}`,
                 accountReruns,
+                ...(targets.cases && !targets.implement ? { cases: true as const } : {}),
                 // Measured from where the asking step began, not from the saved head: commits it made before asking count (#1254).
                 startedAt: stepStartedAtOf(runEvents, step) ?? undefined,
               }

@@ -1083,7 +1083,13 @@ export interface AttemptOptions {
      * `accountReruns` is the number its dispatch suffix carries — but it replays no recorded prompt: the brief is built
      * fresh, from the body that now holds the answers.
      */
-    readonly answered?: { readonly key: string; readonly accountReruns: number; readonly startedAt?: string }
+    readonly answered?: {
+      readonly key: string
+      readonly accountReruns: number
+      readonly startedAt?: string
+      /** Every answer picked targets the cases (#1812): this visit runs the cases agent alone, and no implementer. */
+      readonly cases?: true
+    }
     /** A base merge an earlier lap made that no review has seen yet (#594): the section it is owed. */
     readonly landedOnBase?: {
       readonly paths: readonly string[]
@@ -2632,6 +2638,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                     startedAt: options.from.answered.startedAt ?? onSha,
                     head: onSha,
                     answered: options.from.answered.key,
+                    ...(options.from.answered.cases === true ? { answeredCases: true as const } : {}),
                   },
                 }
               : contextFor()
@@ -3331,6 +3338,16 @@ function runVisit(
         .filter(
           (action) =>
             !(spec.step === 'implement' && again !== null && again.verifyRed !== true && action.kind === 'acceptance'),
+        )
+        // **An answer that changes the cases runs the cases agent alone** (#1812): the implementer may not edit them.
+        .filter(
+          (action) =>
+            !(
+              spec.step === 'implement' &&
+              firstVisitOfFrom &&
+              options.from?.answered?.cases === true &&
+              action.kind !== 'acceptance'
+            ),
         )
       // Called here, inside the step's span, so the context it captures is this step's.
       // A routing judge is dispatched under `proposed` between visits and never drains what it was refused:

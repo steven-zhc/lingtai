@@ -242,6 +242,8 @@ describe('the cases commit of a fix round is Lingtai’s (#1714)', () => {
   it('one predicate: the plain, the round and the retired subject, and no other', () => {
     expect(isAcceptanceSubject('test(acceptance): the cases for #58', '58')).toBe(true)
     expect(isAcceptanceSubject(acceptanceRoundSubject('58', 3), '58')).toBe(true)
+    // A person's answer applied to the cases (#1812) is Lingtai's commit too, and not a round's.
+    expect(isAcceptanceSubject('test(acceptance): the cases for #58, answered 58/wait-1', '58')).toBe(true)
     expect(isAcceptanceSubject('test(acceptance): the script for #58', '58')).toBe(true)
     expect(isAcceptanceSubject('test(acceptance): the cases for #58, round', '58')).toBe(false)
     expect(isAcceptanceSubject('test(acceptance): the cases for #580, round 1', '58')).toBe(false)

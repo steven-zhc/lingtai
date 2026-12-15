@@ -50,7 +50,14 @@ import {
   NEEDS_INPUT,
 } from './action.ts'
 import { draftAnswer, spentOf, type AgentPortDeps, type ReviewIssue } from './agent-action.ts'
-import { applyEdits, casesReviewOf, casesRoundSubject, roundMessage } from './case-review.ts'
+import {
+  answerSectionOf,
+  applyEdits,
+  casesAnsweredSubject,
+  casesReviewOf,
+  casesRoundSubject,
+  roundMessage,
+} from './case-review.ts'
 import { boundedEvidence } from './command.ts'
 import type { KeptAnswer } from './file-action.ts'
 
@@ -465,6 +472,42 @@ ${printed.trim() === '' ? '(nothing)' : printed}
 ${disputed === null ? '' : `\n## The fixer's objection\n\nThe fixer changed no code and disputed these steps:\n\n${disputed}\n`}`
 }
 
+/**
+ * What the cases agent is handed when a person's answer changes the cases (#1812): the ticket, the cases as they stand
+ * and the answer, quoted between its markers. No step failed and there is no fixer: the answer binds, and the cases change
+ * to it. `stand` is not a reply here.
+ */
+export function casesAnsweredText(issue: ReviewIssue, current: string, section: string): string {
+  const numbered = current
+    .split('\n')
+    .map((l, i) => `${i + 1}: ${l}`)
+    .join('\n')
+  return `# #${issue.ref}: ${issue.title}
+
+A person answered a question about the acceptance cases for this ticket, and the answer changes them. **Change the cases
+to the answer.** The answer binds: it is the person's decision, and it is not yours to weigh.
+
+Answer \`{"answer": "change", "why": "", "edits": [...]}\`. Each edit is \`{"line": N, "now": "...", "quote": "..."}\`: line N
+of the cases as numbered below, what it is now (empty removes it; several lines are allowed), and **\`quote\`, a
+sentence of the person's answer below, copied word for word, which is why the line changes**. An edit whose quotation is
+not in the answer is refused, even if it is in the ticket, and one refused edit refuses them all. \`stand\` is not an
+answer here: the cases change to what was answered.
+
+## The person's answer
+
+<!-- the answer, as the ticket body holds it -->
+${section}
+
+## The ticket
+
+${BODY_SLOT}
+
+## The cases as they stand
+
+${numbered}
+`
+}
+
 const noRun = (why: string): RunOutcome => ({
   exitCode: null,
   turns: 0,
@@ -511,6 +554,8 @@ export function makeAcceptanceAction(
           }
         }
         const path = expanded.path
+        /** A person's answer that changes the cases is applied by this agent alone (#1812): the review's edit format, its own prompt. */
+        const answeredCases = context.redo?.answeredCases === true
 
         // **This round's change may already be on the branch**, committed by a run that stopped before its step ended
         // (#1714): it is recorded now, from the commit, whoever has committed cases since and whatever `whoWrote` says,
@@ -558,6 +603,18 @@ export function makeAcceptanceAction(
             evidence: `the cases for #${issue.ref} stand in round ${round}: ${why}`,
             findings: [],
             reviewed: { round, answer: { _tag: 'stand', why } },
+          }
+        }
+        // A person's answer cannot change a person's cases: they are the specification, and the person is told (#1812).
+        if (before._tag === 'a-person' && answeredCases) {
+          return {
+            verdict: 'did-not-finish',
+            evidence: `the answer was not applied to the cases for #${issue.ref}: a person wrote them, and they are the specification`,
+            findings: [],
+            environment: {
+              said: `the answer was not applied to the cases for #${issue.ref}`,
+              detail: 'a person wrote them, and they are the specification',
+            },
           }
         }
         if (before._tag === 'a-person') return keptAsItIs()
@@ -693,9 +750,39 @@ export function makeAcceptanceAction(
 
         // **After a red `verify:` this is the cases agent's review, not a first writing** (#1714): it answers *the
         // cases stand* or the lines it changes, each quoting the ticket, and only that.
-        if (context.again?.verifyRed === true) {
+        if (context.again?.verifyRed === true || answeredCases) {
           const round = context.round ?? 0
-          const stands = (why: string, spentHere?: ActionSpent): ActionResult => ({
+          const answerKey = context.redo?.answered ?? ''
+          const section = answeredCases ? answerSectionOf(issue.body, answerKey) : null
+          if (answeredCases && section === null) {
+            return {
+              verdict: 'did-not-finish',
+              evidence: `the answer was not applied to the cases for #${issue.ref}: its section (${answerKey}) is not in the ticket body`,
+              findings: [],
+            }
+          }
+          /** What an edit's quotation must be found in: the answer's section where a person's answer is applied. */
+          const quoted = section ?? issue.body
+          /** The prompt of the review, or of the answer (#1812), over the cases as they stand. */
+          const promptOf = (i: ReviewIssue, now: string): string =>
+            section !== null
+              ? casesAnsweredText(i, now, section)
+              : casesReviewText(i, now, context.again?.printed?.detail ?? '', context.disputed ?? null)
+          const stands = (why: string, spentHere?: ActionSpent): ActionResult =>
+            answeredCases
+              ? {
+                  // Not a pass and not a fixer's loop: the person is told the answer was not applied, and why (#1812).
+                  verdict: 'did-not-finish',
+                  evidence: `the answer was not applied to the cases for #${issue.ref}: ${why}`,
+                  findings: [],
+                  environment: {
+                    said: `the answer was not applied to the cases for #${issue.ref}`,
+                    detail: why,
+                  },
+                  ...(spentHere === undefined ? {} : { spent: spentHere }),
+                }
+              : standsInRound(why, spentHere)
+          const standsInRound = (why: string, spentHere?: ActionSpent): ActionResult => ({
             verdict: 'passed',
             evidence: `the cases for #${issue.ref} stand in round ${round}: ${why}`,
             findings: [],
@@ -708,9 +795,9 @@ export function makeAcceptanceAction(
             spentHere?: ActionSpent,
           ): ActionResult => ({
             verdict: 'passed',
-            evidence: `changed ${edits.length} line${edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them`,
+            evidence: `changed ${edits.length} line${edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} ${answeredCases ? `to the answer ${answerKey}` : `in round ${round}, each quoting the ticket`}, and committed them`,
             findings: [],
-            reviewed: { round, answer: { _tag: 'change', edits: [...edits] } },
+            ...(answeredCases ? {} : { reviewed: { round, answer: { _tag: 'change' as const, edits: [...edits] } } }),
             ...(spentHere === undefined ? {} : { spent: spentHere }),
             ...(head === undefined ? {} : { head }),
           })
@@ -730,7 +817,10 @@ export function makeAcceptanceAction(
               const kept = yield* deps.keep({
                 path,
                 document: text,
-                message: roundMessage(casesRoundSubject(issue.ref, round), edits),
+                message: roundMessage(
+                  answeredCases ? casesAnsweredSubject(issue.ref, answerKey) : casesRoundSubject(issue.ref, round),
+                  edits,
+                ),
               })
               if ('notKept' in kept) {
                 return {
@@ -752,13 +842,22 @@ export function makeAcceptanceAction(
           }
           /** An edit that leaves the file as it is changes nothing: it is neither committed nor reported as a change. */
           const leavesAsIs = (text: string): boolean => text.trimEnd() === current.trimEnd()
-          const reviewId = rerunId(`${context.runId}:${STEP}:${spec.name}:round:${round}`, context)
-          context.log?.note(STEP, `${reviewId} · reviewing the cases for #${issue.ref}`)
-          const reviewPrompt = composePrompt(
-            partsOf(issue, (i) =>
-              casesReviewText(i, current, context.again?.printed?.detail ?? '', context.disputed ?? null),
-            ),
+          /** Edits that change nothing: after an answer, the cases already say it (a restart after the commit), so it passes. */
+          const alreadyThere = (spentHere: ActionSpent): ActionResult =>
+            answeredCases
+              ? {
+                  verdict: 'passed',
+                  evidence: `the cases for #${issue.ref} already say the answer ${answerKey}, so nothing was committed`,
+                  findings: [],
+                  spent: spentHere,
+                }
+              : standsInRound('the change left the cases as they were', spentHere)
+          const reviewId = rerunId(
+            `${context.runId}:${STEP}:${spec.name}:${answeredCases ? 'answered' : `round:${round}`}`,
+            context,
           )
+          context.log?.note(STEP, `${reviewId} · reviewing the cases for #${issue.ref}`)
+          const reviewPrompt = composePrompt(partsOf(issue, (i) => promptOf(i, current)))
           if (context.prompted !== undefined) {
             const version = yield* runtimeVersionOfEffect(agent.runtime, context.env, context.cwd)
             yield* liftPromise(() =>
@@ -794,15 +893,27 @@ export function makeAcceptanceAction(
             // shape this does not read changed nothing, and the cases stand for the round.
             if (outcomeAnswer.verdict !== 'passed' && reviewed.failure !== null)
               return { ...outcomeAnswer, spent: spentHere }
-            return stands('the review answered in a shape that was not read', spentHere)
+            return stands(
+              answeredCases
+                ? 'the reply was not in a shape that was read'
+                : 'the review answered in a shape that was not read',
+              spentHere,
+            )
           }
           if (review._tag === 'stand')
-            return stands(review.why === '' ? 'no change is called for' : review.why, spentHere)
-          const applied = applyEdits(current, review.edits, issue.body)
+            return stands(
+              answeredCases
+                ? `the cases agent answered stand, which is not a reply to a person's answer${review.why === '' ? '' : `: ${review.why}`}`
+                : review.why === ''
+                  ? 'no change is called for'
+                  : review.why,
+              spentHere,
+            )
+          const applied = applyEdits(current, review.edits, quoted)
           if (!applied.ok) {
             return stands(`the change was refused, ${applied.refused}`, spentHere)
           }
-          if (leavesAsIs(applied.text)) return stands('the change left the cases as they were', spentHere)
+          if (leavesAsIs(applied.text)) return alreadyThere(spentHere)
           const seedsRead = yield* readSeeds(deps.seeds).pipe(
             Effect.provideService(SeedFiles, deps.seedFiles),
             Effect.map((r) => ({ ok: true as const, names: r.seeds.map((sd) => sd.name) })),
@@ -826,9 +937,7 @@ export function makeAcceptanceAction(
           if (refusedNow !== null) {
             // One send-back with the refusals quoted, as the first writing has: the edits are the agent's to redo.
             const retryPrompt = composePrompt([
-              ...partsOf(issue, (i) =>
-                casesReviewText(i, current, context.again?.printed?.detail ?? '', context.disputed ?? null),
-              ),
+              ...partsOf(issue, (i) => promptOf(i, current)),
               `\n## Your last answer was refused\n\nApplied to the cases it gave:\n\n${applied.text
                 .split('\n')
                 .map((l) => `    ${l}`)
@@ -873,10 +982,17 @@ export function makeAcceptanceAction(
             })
             if (again === null) return refusedTwice(refusalsText(refusedNow))
             if (again._tag === 'stand')
-              return stands(again.why === '' ? 'no change is called for' : again.why, spentHere)
-            const appliedAgain = applyEdits(current, again.edits, issue.body)
+              return stands(
+                answeredCases
+                  ? `the cases agent answered stand, which is not a reply to a person's answer${again.why === '' ? '' : `: ${again.why}`}`
+                  : again.why === ''
+                    ? 'no change is called for'
+                    : again.why,
+                spentHere,
+              )
+            const appliedAgain = applyEdits(current, again.edits, quoted)
             if (!appliedAgain.ok) return stands(`the change was refused, ${appliedAgain.refused}`, spentHere)
-            if (leavesAsIs(appliedAgain.text)) return stands('the change left the cases as they were', spentHere)
+            if (leavesAsIs(appliedAgain.text)) return alreadyThere(spentHere)
             const parsedAgain = parseAgainst(appliedAgain.text, seedsRead.names)
             if (!parsedAgain.ok) return refusedTwice(refusalsText(parsedAgain.refusals))
             const checkedAgain = yield* checkCases(
@@ -892,14 +1008,14 @@ export function makeAcceptanceAction(
         }
 
         const first = composePrompt([
-          ...(context.redo === undefined ? [] : [`${redoParagraph(context.redo)}\n\n`]),
+          ...(context.redo === undefined ? [] : [`${redoParagraph(context.redo, [], true)}\n\n`]),
           ...partsOf(issue, text),
         ])
         const composed = recordedOr(
           context,
           spec.name,
           first,
-          context.redo === undefined ? undefined : redoParagraph(context.redo),
+          context.redo === undefined ? undefined : redoParagraph(context.redo, [], true),
         )
         const one = yield* runOnce(draftId, composed, 'acceptance')
         // A question, a runtime that never started, or one that did not finish: the drafter's own answers.

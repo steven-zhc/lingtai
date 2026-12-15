@@ -132,6 +132,8 @@ export const acceptanceRoundSubject = (issue: string, round: number): string => 
 export const isAcceptanceSubject = (subject: string, issue: string): boolean =>
   subject === acceptanceSubject(issue) ||
   subject === retiredAcceptanceSubject(issue) ||
+  // A person's answer applied to the cases (#1812): its own subject, so a #1714 round never mistakes it for its own.
+  subject.startsWith(`${acceptanceSubject(issue)}, answered `) ||
   (subject.startsWith(`${acceptanceSubject(issue)}, round `) &&
     /^\d+$/.test(subject.slice(acceptanceSubject(issue).length + ', round '.length)))
 
