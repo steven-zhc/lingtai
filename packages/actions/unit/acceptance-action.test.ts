@@ -870,6 +870,31 @@ describe('the review after a red verify (#1714)', () => {
       expect(result.verdict).toBe('did-not-finish')
       expect(result.evidence).toContain('the answer was not applied')
       expect(result.reviewed).toBeUndefined()
+      // Told and never asked again: the refusal is marked so no `personAsks` is spent on it.
+      expect(result.environment?.answerRefused).toBe(true)
+      expect(kept).toEqual([])
+    })
+
+    it('an edit that leaves the cases as they are is no proof the answer was applied', async () => {
+      const { runtime } = reviewer({
+        answer: 'change',
+        why: '',
+        edits: [{ line: 5, now: 'check: the heading = "Hi"', quote: 'Drop the browser case' }],
+      })
+      const { action, kept } = over(runtime, { _tag: 'ours' }, false, null, BODY)
+      const result = await Effect.runPromise(action.run(answeredCtx))
+      expect(result.verdict).toBe('did-not-finish')
+      expect(result.environment?.answerRefused).toBe(true)
+      expect(kept).toEqual([])
+    })
+
+    it('the answer already committed by a run that stopped is recorded from that commit, and no agent is paid', async () => {
+      const { runtime, asked } = reviewer(edit('Drop the browser case'))
+      const committed = { edits: [{ line: 5, now: 'x', quote: 'Drop the browser case' }] }
+      const { action, kept } = over(runtime, { _tag: 'ours' }, false, committed, BODY)
+      const result = await Effect.runPromise(action.run(answeredCtx))
+      expect(result.verdict).toBe('passed')
+      expect(asked).toEqual([])
       expect(kept).toEqual([])
     })
 
@@ -879,6 +904,7 @@ describe('the review after a red verify (#1714)', () => {
       const result = await Effect.runPromise(action.run(answeredCtx))
       expect(result.verdict).toBe('did-not-finish')
       expect(result.evidence).toContain('a person wrote them, and they are the specification')
+      expect(result.environment?.answerRefused).toBe(true)
       expect(asked).toEqual([])
       expect(kept).toEqual([])
     })

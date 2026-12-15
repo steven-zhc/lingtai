@@ -14,7 +14,7 @@
  * exclude another's save between a check and a write without a lock, and the worktree has none; the ownership rule
  * is the history's (`whoWrote`), and this is the second look at the one place the history cannot see.
  */
-import { CASES_CHANGE_TRAILER, casesRoundSubject, type WhoWrote } from '@lingtai/actions'
+import { CASES_CHANGE_TRAILER, casesAnsweredSubject, casesRoundSubject, type WhoWrote } from '@lingtai/actions'
 import type { CaseEdit } from '@lingtai/domain'
 import { Effect, Result } from 'effect'
 
@@ -82,13 +82,13 @@ export function makeKeep(options: KeepPortOptions) {
 export type RoundChange = { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null
 
 export function makeRoundChange(git: GitHere, issue: string) {
-  return (path: string, round: number): Effect.Effect<RoundChange> =>
+  return (path: string, round: number, answered?: string): Effect.Effect<RoundChange> =>
     Effect.gen(function* () {
       // The whole history of the path, not its last commit: a person may have committed cases after the round did,
       // and the round's change is still in the branch and owed to the PR.
       const history = yield* git(['log', '--format=%H%x09%s', '--', path])
       if (Result.isFailure(history)) return { unreadable: `git log refused it: ${history.failure.detail}` }
-      const wanted = casesRoundSubject(issue, round)
+      const wanted = answered === undefined ? casesRoundSubject(issue, round) : casesAnsweredSubject(issue, answered)
       const sha = history.success
         .split('\n')
         .map((l) => l.split('\t'))

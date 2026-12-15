@@ -2822,7 +2822,7 @@ describe('the cases agent reviews the cases in a round a red verify bought (#171
   })
 
   /** The first visit of `implement` continuing a person's answer, asked in fix round 1 (#1812). */
-  async function answered(cases: boolean) {
+  async function answered(cases: boolean, implementToo = false) {
     const calls: string[] = []
     const fixer: Action = {
       name: 'write the change',
@@ -2858,7 +2858,12 @@ describe('the cases agent reviews the cases in a round a red verify bought (#171
         step: 'implement',
         waive: undefined,
         roundsSpent: 1,
-        answered: { key: '7/wait-1', accountReruns: 0, ...(cases ? { cases: true } : {}) },
+        answered: {
+          key: '7/wait-1',
+          accountReruns: 0,
+          ...(cases ? { cases: true } : {}),
+          ...(implementToo ? { implementToo: true } : {}),
+        },
       },
       ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
     } as unknown as AttemptOptions)
@@ -2876,6 +2881,10 @@ describe('the cases agent reviews the cases in a round a red verify bought (#171
 
   it('an answer that targets the cases runs the cases agent alone, and no fixer', async () => {
     expect(await answered(true)).toEqual(['cases again=null answered=7/wait-1 cases=true'])
+  })
+
+  it('a mixed answer runs the cases agent first and alone, then the implementer alone, never both at once', async () => {
+    expect(await answered(true, true)).toEqual(['cases again=null answered=7/wait-1 cases=true', 'fixer again=null'])
   })
 })
 

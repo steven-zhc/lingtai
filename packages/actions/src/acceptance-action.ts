@@ -90,7 +90,7 @@ export interface AcceptancePortDeps {
    * The change round `round` already committed at `path`, read off the commit (#1714): a process that stopped between
    * that commit and the step's `StepEnded` left it on the branch and nowhere in the log. Absent: nothing is read.
    */
-  roundChange?(path: string, round: number): Effect.Effect<RoundChangeAnswer>
+  roundChange?(path: string, round: number, answered?: string): Effect.Effect<RoundChangeAnswer>
   /** The text of the cases file in the worktree as it stands, or `null` where it cannot be read (#1714). */
   read(path: string): Effect.Effect<string | null>
   /**
@@ -130,7 +130,7 @@ export type RoundChangeAnswer = { readonly edits: readonly CaseEdit[] } | { read
 export interface AcceptanceActionDeps {
   keep(spec: { readonly path: string; readonly document: string; readonly message?: string }): Promise<KeptAnswer>
   whoWrote(path: string): Promise<WhoWrote>
-  roundChange?(path: string, round: number): Promise<RoundChangeAnswer>
+  roundChange?(path: string, round: number, answered?: string): Promise<RoundChangeAnswer>
   read(path: string): Promise<string | null>
   cases: () => Promise<string | null>
   example(): Promise<string | null>
@@ -148,7 +148,10 @@ export const acceptancePortDepsFrom = (deps: AcceptanceActionDeps): AcceptancePo
   whoWrote: (path) => liftPromise(() => deps.whoWrote(path)),
   ...(deps.roundChange === undefined
     ? {}
-    : { roundChange: (path: string, round: number) => liftPromise(() => deps.roundChange!(path, round)) }),
+    : {
+        roundChange: (path: string, round: number, answered?: string) =>
+          liftPromise(() => deps.roundChange!(path, round, answered)),
+      }),
   read: (path) => liftPromise(() => deps.read(path)),
   cases: () => liftPromise(() => deps.cases()),
   example: () => liftPromise(() => deps.example()),
@@ -581,6 +584,27 @@ export function makeAcceptanceAction(
             }
           }
         }
+        // **The answer may already be on the branch** (#1812): a run that stopped between its commit and the step's end
+        // left it there. It is recorded from that commit, and only from it: edits that leave the cases as they are are
+        // not proof the answer was applied.
+        if (answeredCases && deps.roundChange !== undefined) {
+          const answerKey = context.redo?.answered ?? ''
+          const already = yield* deps.roundChange(path, context.round ?? 0, answerKey)
+          if (already !== null && 'unreadable' in already) {
+            return {
+              verdict: 'did-not-finish',
+              evidence: `the change the answer ${answerKey} already committed at \`${path}\` could not be read: ${already.unreadable}`,
+              findings: [],
+            }
+          }
+          if (already !== null) {
+            return {
+              verdict: 'passed',
+              evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} to the answer ${answerKey}, and committed them`,
+              findings: [],
+            }
+          }
+        }
         const keptAsItIs = (): ActionResult => ({
           verdict: 'passed',
           evidence: `cases were already written at \`${path}\`, by a person — kept as it is, and no agent ran`,
@@ -614,6 +638,7 @@ export function makeAcceptanceAction(
             environment: {
               said: `the answer was not applied to the cases for #${issue.ref}`,
               detail: 'a person wrote them, and they are the specification',
+              answerRefused: true,
             },
           }
         }
@@ -759,6 +784,11 @@ export function makeAcceptanceAction(
               verdict: 'did-not-finish',
               evidence: `the answer was not applied to the cases for #${issue.ref}: its section (${answerKey}) is not in the ticket body`,
               findings: [],
+              environment: {
+                said: `the answer was not applied to the cases for #${issue.ref}`,
+                detail: `its section (${answerKey}) is not in the ticket body`,
+                answerRefused: true,
+              },
             }
           }
           /** What an edit's quotation must be found in: the answer's section where a person's answer is applied. */
@@ -778,6 +808,8 @@ export function makeAcceptanceAction(
                   environment: {
                     said: `the answer was not applied to the cases for #${issue.ref}`,
                     detail: why,
+                    // Told to the person and never asked again: no `personAsks` is spent on a refusal (#1812).
+                    answerRefused: true,
                   },
                   ...(spentHere === undefined ? {} : { spent: spentHere }),
                 }
@@ -842,16 +874,6 @@ export function makeAcceptanceAction(
           }
           /** An edit that leaves the file as it is changes nothing: it is neither committed nor reported as a change. */
           const leavesAsIs = (text: string): boolean => text.trimEnd() === current.trimEnd()
-          /** Edits that change nothing: after an answer, the cases already say it (a restart after the commit), so it passes. */
-          const alreadyThere = (spentHere: ActionSpent): ActionResult =>
-            answeredCases
-              ? {
-                  verdict: 'passed',
-                  evidence: `the cases for #${issue.ref} already say the answer ${answerKey}, so nothing was committed`,
-                  findings: [],
-                  spent: spentHere,
-                }
-              : standsInRound('the change left the cases as they were', spentHere)
           const reviewId = rerunId(
             `${context.runId}:${STEP}:${spec.name}:${answeredCases ? 'answered' : `round:${round}`}`,
             context,
@@ -913,7 +935,7 @@ export function makeAcceptanceAction(
           if (!applied.ok) {
             return stands(`the change was refused, ${applied.refused}`, spentHere)
           }
-          if (leavesAsIs(applied.text)) return alreadyThere(spentHere)
+          if (leavesAsIs(applied.text)) return stands('the change left the cases as they were', spentHere)
           const seedsRead = yield* readSeeds(deps.seeds).pipe(
             Effect.provideService(SeedFiles, deps.seedFiles),
             Effect.map((r) => ({ ok: true as const, names: r.seeds.map((sd) => sd.name) })),
@@ -977,6 +999,7 @@ export function makeAcceptanceAction(
               environment: {
                 said: `the cases agent could not change the cases for #${issue.ref}: the check refused them twice`,
                 detail: why,
+                ...(answeredCases ? { answerRefused: true as const } : {}),
               },
               spent: spentHere,
             })
@@ -992,7 +1015,7 @@ export function makeAcceptanceAction(
               )
             const appliedAgain = applyEdits(current, again.edits, quoted)
             if (!appliedAgain.ok) return stands(`the change was refused, ${appliedAgain.refused}`, spentHere)
-            if (leavesAsIs(appliedAgain.text)) return alreadyThere(spentHere)
+            if (leavesAsIs(appliedAgain.text)) return stands('the change left the cases as they were', spentHere)
             const parsedAgain = parseAgainst(appliedAgain.text, seedsRead.names)
             if (!parsedAgain.ok) return refusedTwice(refusalsText(parsedAgain.refusals))
             const checkedAgain = yield* checkCases(

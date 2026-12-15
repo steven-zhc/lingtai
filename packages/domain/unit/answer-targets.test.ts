@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { answerTargetsOf, type TriageResult, type WaitReason } from '../src/wait.ts'
+import {
+  allowedResolutions,
+  answerRefusedOf,
+  answerTargetsOf,
+  isPersonAsk,
+  type TriageResult,
+  type WaitReason,
+} from '../src/wait.ts'
 
 /** A triage result asking one question whose answers `a`, `b` and `c` carry the given targets (#1812). */
 const triaged = (targets: Record<string, 'cases' | 'implement' | undefined>, recommended = 'a'): TriageResult =>
@@ -51,5 +58,26 @@ describe('who acts on a wait’s answers (#1812)', () => {
   it('the wait’s own questions never carry a target', () => {
     const own = { _tag: 'AgentQuestion', step: 'implement', questions: [] } as unknown as WaitReason
     expect(answerTargetsOf(own, triaged(T), { '0': 'b' })).toEqual({ cases: false, implement: true })
+  })
+})
+
+describe('a refused answer is told and not asked again (#1812)', () => {
+  const refused = {
+    _tag: 'ProposedEscalated',
+    run: { runId: 'r' },
+    proposal: { _tag: 'EnvironmentFailed', from: 'implement', said: 'not applied', answerRefused: true },
+  } as unknown as WaitReason
+  const plain = {
+    ...refused,
+    proposal: { _tag: 'EnvironmentFailed', from: 'implement', said: 'not applied' },
+  } as unknown as WaitReason
+  it('spends no personAsks and offers no AnswerQuestions, though triage asked a question', () => {
+    expect(answerRefusedOf(refused)).toBe(true)
+    expect(isPersonAsk(refused, triaged(T))).toBe(false)
+    expect(allowedResolutions(refused, triaged(T))).not.toContain('AnswerQuestions')
+  })
+  it('an ordinary environment failure is unchanged', () => {
+    expect(isPersonAsk(plain, triaged(T))).toBe(true)
+    expect(allowedResolutions(plain, triaged(T))).toContain('AnswerQuestions')
   })
 })

@@ -1741,18 +1741,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // **An `AnswerQuestions` is a redo of the step that asked** (#1254, 0108 §12): the same re-cut on the saved head,
         // the same counters, no `stepRedos` spent — and no recorded prompt replayed, which would send the old body.
         const answering = approvedWait.resolution._tag === 'AnswerQuestions'
-        const step = answering
-          ? answerStepOf(reason, reduced.waits.find((w) => w.waitId === approvedWaitId)?.triage.result)
-          : rerunStepOf(reason)
-        if (step === null) return null
-        const head = releasedHeadOf(runEvents)
-        const spent = continuationSpentWithTriage(runState, reduced, options.continuing.runId, runEvents)
-        const accountReruns =
-          releaseRerunsOf(yield* Effect.promise(() => store.read(ticketId)), options.continuing.runId) +
-          personRerunsOf(waitsFromState(reduced), options.continuing.runId)
-        const cutOff = cutOffPromptOf(runEvents)
-        // **Who acts on the answers** (#1812), read off the log's own `WaitResolved` and `WaitTriaged`. A mixed answer
-        // keeps today's route: the implementer and the cases agent in one visit.
+        // **Who acts on the answers** (#1812), read off the log's own `WaitResolved` and `WaitTriaged`.
         const targets =
           approvedWait.resolution._tag === 'AnswerQuestions'
             ? answerTargetsOf(
@@ -1761,6 +1750,20 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 approvedWait.resolution.answers,
               )
             : { cases: false, implement: true }
+        // An answer that changes the cases continues `implement` whichever step asked: that is where the cases agent
+        // runs, and the steps after it (`build`, `verify`, `review`) follow as usual.
+        const step = answering
+          ? targets.cases
+            ? ('implement' as const)
+            : answerStepOf(reason, reduced.waits.find((w) => w.waitId === approvedWaitId)?.triage.result)
+          : rerunStepOf(reason)
+        if (step === null) return null
+        const head = releasedHeadOf(runEvents)
+        const spent = continuationSpentWithTriage(runState, reduced, options.continuing.runId, runEvents)
+        const accountReruns =
+          releaseRerunsOf(yield* Effect.promise(() => store.read(ticketId)), options.continuing.runId) +
+          personRerunsOf(waitsFromState(reduced), options.continuing.runId)
+        const cutOff = cutOffPromptOf(runEvents)
         // The call the stop cut off is the rerun step's own: another step's last call is not it.
         const cutOffFor = answering ? null : cutOff !== null && cutOff.for.step === step ? cutOff.for : null
         const recordedPrompt =
@@ -1771,7 +1774,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             ? {
                 key: `${ticketId}/${approvedWaitId}`,
                 accountReruns,
-                ...(targets.cases && !targets.implement ? { cases: true as const } : {}),
+                ...(targets.cases ? { cases: true as const } : {}),
+                ...(targets.cases && targets.implement ? { implementToo: true as const } : {}),
                 // Measured from where the asking step began, not from the saved head: commits it made before asking count (#1254).
                 startedAt: stepStartedAtOf(runEvents, step) ?? undefined,
               }

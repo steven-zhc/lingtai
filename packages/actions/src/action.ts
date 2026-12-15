@@ -167,6 +167,8 @@ interface ActionResultFields {
     detail?: string
     retries?: number
     repair?: string | null
+    /** A person's answer was refused (#1812): the person is told, and triage asks nothing of it. */
+    answerRefused?: true
   }
   /**
    * Set beside `verdict: 'never-ran'` where what stopped the action is **this project's** (a person's pause, the
@@ -567,6 +569,8 @@ export interface RedoNote {
   readonly answered?: string
   /** The answers all change the cases (#1812): the agent that gets this did not ask, and applies them alone. */
   readonly answeredCases?: true
+  /** The cases agent has applied the answers that were its own (#1812); this run is the implementer's, alone. */
+  readonly answeredAfterCases?: true
   /** The last 300 characters of a final message no outcome could be read from (#1398): quoted back with the block to end with. */
   readonly unread?: string
 }

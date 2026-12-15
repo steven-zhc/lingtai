@@ -651,6 +651,8 @@ export function isPersonAsk(reason: WaitReason, triage: TriageResult | null | un
   if (reason._tag === 'ProposedEscalated' && reason.proposal._tag === 'InputNeeded') return true
   // A fixer's dispute is a ruling and not a question (#1763): it spends no `personAsks`, as `triagedAsk` below says.
   if (fixerDisputeOf(reason) !== null) return false
+  // A refused answer is told to the person and not asked again (#1812): it spends no `personAsks`.
+  if (answerRefusedOf(reason)) return false
   return triageCauseOf(triage)?._tag === 'UndecidedQuestion'
 }
 
@@ -688,12 +690,23 @@ export function fixerDisputeOf(
   return { said: body.said, disputed: body.disputed }
 }
 
+/** Whether a wait is a person's answer that was refused and not applied (#1812): told, never asked again. */
+export function answerRefusedOf(reason: WaitReason): boolean {
+  return (
+    reason._tag === 'ProposedEscalated' &&
+    reason.proposal._tag === 'EnvironmentFailed' &&
+    reason.proposal.answerRefused === true
+  )
+}
+
 /** The `UndecidedQuestion` triage answered a wait with, where it did and asked something (#1254). A limit wait asks nothing. */
 function triagedAsk(reason: WaitReason, triage: TriageResult | null | undefined): { questions: number } | null {
   if (reason._tag === 'AskLimit' || reason._tag === 'OwnQuestion') return null
   // A fixer's dispute is not a question (#1763, 0108 §22): its `Approve` and `FixRefusal` already ask whether the findings
   // stand, and triage only explains. So it stays the row it was, and spends no `personAsks`.
   if (fixerDisputeOf(reason) !== null) return null
+  // Nor is a person's answer that was refused (#1812): they are told, and there is nothing to ask again.
+  if (answerRefusedOf(reason)) return null
   const cause = triageCauseOf(triage)
   if (cause === null || cause._tag !== 'UndecidedQuestion' || cause.questions.length === 0) return null
   return { questions: cause.questions.length }

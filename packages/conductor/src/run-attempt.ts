@@ -1087,8 +1087,10 @@ export interface AttemptOptions {
       readonly key: string
       readonly accountReruns: number
       readonly startedAt?: string
-      /** Every answer picked targets the cases (#1812): this visit runs the cases agent alone, and no implementer. */
+      /** An answer picked targets the cases (#1812): this visit runs the cases agent alone, and no implementer. */
       readonly cases?: true
+      /** The other answers picked are the implementer's (#1812): it runs as the visit after the cases agent's, never beside it. */
+      readonly implementToo?: true
     }
     /** A base merge an earlier lap made that no review has seen yet (#594): the section it is owed. */
     readonly landedOnBase?: {
@@ -2409,6 +2411,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         }
       })
 
+    // **A mixed answer is two visits of `implement`** (#1812): the cases agent's, alone, then the implementer's.
+    let implementersTurn = options.from?.answered?.cases === true && options.from.answered.implementToo === true
+    let afterCases = false
     let grantedConflictMerged = false
     let baseFirstAsked = false
     let baseRedMerged = false
@@ -2610,38 +2615,52 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       const accountRerun = options.from?.redo
       // An answer continuation's count is carried like an account rerun's, so an automatic redo of the step keeps its suffix distinct (#1254).
       const accountRerunsSpent = accountRerun?.accountReruns ?? options.from?.answered?.accountReruns ?? 0
+      const implementersVisit = afterCases && at === 'implement' && options.from?.answered !== undefined
+      afterCases = false
       const visitContext: ActionContext =
         rerun !== null
           ? { ...rerun.context, rerun: stepRedosSpent + landingRetriesSpent + accountRerunsSpent }
-          : accountRerun !== undefined && at === options.from?.step && !steps.some((visit) => visit.step === at)
+          : implementersVisit
             ? {
                 ...contextFor(),
-                round: accountRerun.for.round,
-                rerun: stepRedosSpent + landingRetriesSpent + accountRerun.accountReruns,
-                recorded: { name: accountRerun.for.name, prompt: accountRerun.prompt },
-                // The re-cut is already done: the worktree stands at `onSha`, the saved head (#1246).
+                rerun: stepRedosSpent + landingRetriesSpent + options.from!.answered!.accountReruns,
                 redo: {
-                  why: accountRerun.why,
-                  startedAt: accountRerun.startedAt ?? onSha,
+                  why: 'answered',
+                  startedAt: options.from!.answered!.startedAt ?? onSha,
                   head: onSha,
-                  ...(accountRerun.unread === undefined ? {} : { unread: accountRerun.unread }),
+                  answered: options.from!.answered!.key,
+                  answeredAfterCases: true as const,
                 },
               }
-            : options.from?.answered !== undefined &&
-                at === options.from.step &&
-                !steps.some((visit) => visit.step === at)
+            : accountRerun !== undefined && at === options.from?.step && !steps.some((visit) => visit.step === at)
               ? {
                   ...contextFor(),
-                  rerun: stepRedosSpent + landingRetriesSpent + options.from.answered.accountReruns,
+                  round: accountRerun.for.round,
+                  rerun: stepRedosSpent + landingRetriesSpent + accountRerun.accountReruns,
+                  recorded: { name: accountRerun.for.name, prompt: accountRerun.prompt },
+                  // The re-cut is already done: the worktree stands at `onSha`, the saved head (#1246).
                   redo: {
-                    why: 'answered',
-                    startedAt: options.from.answered.startedAt ?? onSha,
+                    why: accountRerun.why,
+                    startedAt: accountRerun.startedAt ?? onSha,
                     head: onSha,
-                    answered: options.from.answered.key,
-                    ...(options.from.answered.cases === true ? { answeredCases: true as const } : {}),
+                    ...(accountRerun.unread === undefined ? {} : { unread: accountRerun.unread }),
                   },
                 }
-              : contextFor()
+              : options.from?.answered !== undefined &&
+                  at === options.from.step &&
+                  !steps.some((visit) => visit.step === at)
+                ? {
+                    ...contextFor(),
+                    rerun: stepRedosSpent + landingRetriesSpent + options.from.answered.accountReruns,
+                    redo: {
+                      why: 'answered',
+                      startedAt: options.from.answered.startedAt ?? onSha,
+                      head: onSha,
+                      answered: options.from.answered.key,
+                      ...(options.from.answered.cases === true ? { answeredCases: true as const } : {}),
+                    },
+                  }
+                : contextFor()
       const visitedBefore: readonly StepReached[] = rerun === null ? [...steps] : rerun.reached
       rerun = null
       /**
@@ -2838,6 +2857,18 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           }
         }
         break
+      }
+
+      // **The cases agent's visit is done: the implementer's is next** (#1812), on the same step and never beside it.
+      if (
+        at === 'implement' &&
+        implementersTurn &&
+        ending.ending === 'passed' &&
+        (next === null || next._tag === 'Advance')
+      ) {
+        implementersTurn = false
+        afterCases = true
+        continue
       }
 
       if (next === null) {
@@ -3340,13 +3371,21 @@ function runVisit(
             !(spec.step === 'implement' && again !== null && again.verifyRed !== true && action.kind === 'acceptance'),
         )
         // **An answer that changes the cases runs the cases agent alone** (#1812): the implementer may not edit them.
+        // And where the answers are mixed, the implementer's visit after it runs without the cases agent.
         .filter(
           (action) =>
             !(
               spec.step === 'implement' &&
-              firstVisitOfFrom &&
-              options.from?.answered?.cases === true &&
+              reaching.context.redo?.answeredCases === true &&
               action.kind !== 'acceptance'
+            ),
+        )
+        .filter(
+          (action) =>
+            !(
+              spec.step === 'implement' &&
+              reaching.context.redo?.answeredAfterCases === true &&
+              action.kind === 'acceptance'
             ),
         )
       // Called here, inside the step's span, so the context it captures is this step's.
