@@ -7,7 +7,7 @@ import { CONTROL_STREAM, localDay } from '@lingtai/domain'
 import { RAISE_REFUSALS } from '@lingtai/domain'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { ceilingRaise, parseUsd } from '../src/ceiling-raise.ts'
 
@@ -29,6 +29,16 @@ const healthy = {
   rows: () => Effect.succeed([]),
   ceiling: () => 25 as number | undefined,
 }
+
+let savedNoColor: string | undefined
+beforeEach(() => {
+  savedNoColor = process.env['NO_COLOR']
+  process.env['NO_COLOR'] = '1'
+})
+afterEach(() => {
+  if (savedNoColor === undefined) delete process.env['NO_COLOR']
+  else process.env['NO_COLOR'] = savedNoColor
+})
 
 describe('ceilingRaise', () => {
   it('refuses, and appends nothing, when the spend cannot be read', async () => {
@@ -107,8 +117,10 @@ describe('ceilingRaise', () => {
     const code = await Effect.runPromise(ceilingRaise({ ...healthy, toUsd: 40, by: 'human:steven', store, log }))
     expect(code).toBe(0)
     expect(lines).toEqual([
-      "today's ceiling raised to $40.00 by human:steven — until midnight; the configuration still says $25.00",
+      '✓ ceiling raised',
+      "  today's ceiling raised to $40.00 by human:steven — until midnight; the configuration still says $25.00",
     ])
+    expect(lines.join('\n')).not.toContain('\x1b')
     expect((await store.read(CONTROL_STREAM)).map((e) => e.type)).toEqual(['DayCeilingReached', 'DayCeilingLifted'])
   })
 
@@ -126,7 +138,7 @@ describe('ceilingRaise', () => {
       }),
     )
     expect(code).toBe(1)
-    expect(lines[0]).toBe(RAISE_REFUSALS['no-ceiling'])
+    expect(lines).toEqual(['✗ ceiling not raised (no-ceiling)', `  ${RAISE_REFUSALS['no-ceiling']}`])
     expect(await store.read(CONTROL_STREAM)).toEqual([])
   })
 
