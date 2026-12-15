@@ -842,7 +842,7 @@ const liveRunners: Runners = {
     Effect.gen(function* () {
       const { uninstall } = yield* lift(() => import('./install.ts'))
       const { liveWorld } = yield* lift(() => import('./world.ts'))
-      return yield* uninstall(request, liveWorld(import.meta.filename))
+      return yield* uninstall({ ...request, columns: process.stdout.columns }, liveWorld(import.meta.filename))
     }),
 }
 
