@@ -35,6 +35,24 @@ using them in a terminal.
    is one fact. A command that has nothing to say says so in one line and
    exits 0.
 
+   **Facts that repeat but are not one row each are a list of things.** Where
+   each thing has a name, a sentence and a few facts of its own (the seeds, the
+   environments, a finding), it is drawn as: the name in `accent` on its own
+   line; the sentence under it, plain; its facts as an aligned key/value block
+   with the keys `muted`; a blank line before the next thing. A thing that was
+   refused or failed is the same block with `✗` before its name and the reason
+   as its first fact. One thing alone (`seed show`) is the same block with the
+   name as the heading; a long text the thing carries (a file's body) comes
+   last, under a heading of its own, and is printed as it is.
+
+   **Indentation has two levels and no third.** A section's lines are indented
+   two columns under its heading; a thing's facts in a list are indented two
+   more, four in all. A deeper structure is flattened into more facts or more
+   things, never indented again. Every command builds these through
+   `apps/cli/src/output.ts` (`heading`, `section`, `keyValues`, `table` and the
+   list of things), and no command writes its own leading spaces or paints its
+   own colour.
+
    **`doctor`'s default view, and the report `init` shows after setup, is the
    exception: a flat list of what to fix, with no sections.** The heading is
    followed by a counts line (`N to fix · W warnings · K passed · …`, or
@@ -88,6 +106,11 @@ using them in a terminal.
    | (none) | `held`   | held by a person                 |
    | (none) | `accent` | headings and running things      |
    | (none) | `muted`  | ids, clocks, hashes, and the area tag on a thing to fix |
+
+   **Bold is for two things only**: `fail`, which carries it in `colour.ts`,
+   and the one heading line that opens a command's output. Nothing else is
+   bold; a thing that needs to stand out takes its meaning's colour or a line
+   of its own.
 
    **A label is a word drawn as a badge**: the word, padded by one space each
    side, on a background. The backgrounds are the existing hues and no others,
@@ -159,8 +182,12 @@ using them in a terminal.
    usage error, or a handler that threw. Whatever such a command writes along
    the way (the projector's warnings, the line `approve` prints as it
    resolves) goes to stderr under `--json`. The text form is one verdict line,
-   `✗ not approved (<reason>)` on a refusal, and `next:` only where the
-   refusal names a command. **An approval says its outcome**, naming the
+   `✗ not approved (<reason>)` on a refusal; a detail the verdict carries is
+   the lines of a section under it, two columns in, drawn by `output.ts`; and a
+   command the outcome names to run is the closing `next:`, flush left, never
+   inside the detail's prose. A person is shown the ticket as `#n`, never its
+   stream id, and a note the command adds (no conductor is running) comes
+   after the verdict line, never before it. **An approval says its outcome**, naming the
    ticket `#n`: `✓ #n approved — landed on <base> in <sha7>` when a conductor
    holding the lock lands it within 60 seconds, `— <holder> is continuing it;
    lingtai status says when it lands` when it has not by then, and `— it
@@ -252,6 +279,12 @@ shutdown`'s withdrawal — never runs; a library's own `SIGINT` listener
 
 ## Not built yet
 
+- A unit test holds every command to `output.ts`: a command module that writes
+  a line with its own leading spaces or its own escape code fails it. Until it
+  exists, `seed list` and `seed show` are known to build their lines by hand,
+  and the other commands have not been checked.
+- The opening heading is drawn by `heading()`, which every section heading
+  shares, so it is not yet bold.
 - A plain `init` on a `gh` machine that already has projects still prints the
   old sections and doctor's output (it closes on the numbered block like every
   other path, but draws no card).

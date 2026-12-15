@@ -1,77 +1,82 @@
 # Seeds
 
-*How a `given:` line gets the data it needs: what a seed is, how to write one, and how to try it*
+*The data a test needs, made from one sentence*
 
-A case's `given:` line names a state that does not exist yet. A seed is what makes it.
+The hardest part of an end-to-end test is often not the test but the data before it. A page in a [case](acceptance.md) that shows *an order that was refunded* needs a store, a book and that order in the database first, all agreeing with each other.
 
-## What a seed is
+The usual answers are code: fixtures, factories, an SQL dump. They change with the application, nobody keeps them up, and reading them does not tell you what they make.
 
-A seed is a folder with a `SEED.md`. A model reads its body and runs the commands it asks for, one at a time, in a sandboxed shell, until the application is in the state the `given:` line describes. The [acceptance chapter](acceptance.md) says where `given:` sits in a case.
+Lingtai describes the data in plain words.
 
-**One seed per kind of data, and a new state is a new param.** A seed that makes a project takes the project's name. It is not a seed per project.
+## One kind of data, one seed
 
-## A SEED.md, line by line
-
-This is the `project` seed, as shipped under `e2e/seeds/`:
+A seed is a folder with a `SEED.md`. It says three things: which kind of data it makes, how to make it, and how to tell it was made.
 
 ```markdown
 ---
-name: project
-description: A registered team project with no PRs.
+name: store
+description: A bookstore with its name and no books yet.
 needs: []
 params:
-  project: the project's name, for example demo
+  store: the store's name, for example corner
 ---
 
-Run this from this directory, once, with the project's name:
+Run this from this directory, once, with the store's name:
 
-    node make.ts --project demo
+    node make.ts --store corner
 
-It registers the project and writes its recipe under `LINGTAI_HOME`. A refusal exits 2 with a usage line; read it
-and run again with the flag it names. Seeds are not idempotent: a project that already exists is not made twice.
+It creates the store through the app's admin API. A refusal exits 2 with a usage line; read it
+and run again with the flag it names. Seeds are not idempotent: a store that already exists is not made twice.
 
-taken-if: node taken.ts --project {param:project}
+taken-if: node taken.ts --store {param:store}
 ```
 
-The front matter has four keys. `name` is the folder's name. `description` is what a model reads to choose between seeds. `params` names what varies, each with a sentence saying what it is. `needs` lists the seeds that must run first.
+- `description` is one sentence. It is what Lingtai reads to choose this seed among all of them.
+- `params` names what varies, each with a sentence. **A new state is a new param, not a new seed**: the seed that makes a store takes the store's name; there is no seed per store.
+- The body is what a model follows, one command at a time, in a sandboxed shell. It can run any command, so the factories, scripts and APIs your project already has are used as they are: a seed puts them in order, it does not replace them.
+- The last line, `taken-if:`, is a command that exits 0 when the data is there.
 
-The body is what the model follows. The last line says how Lingtai knows the seed took: `taken-if: <command>` takes it on exit 0, and `taken-when: <what a page shows>` has the model look at the page in the browser and answer YES or NO. With neither line, the seed is taken when the model says done and its last command exited 0. Only `taken-if:` is used by the shipped seeds.
+## Seeds linked together are the data model
 
-## Why taken-if names its params
+`needs:` lists the seeds that must run first: `book` needs `store`, and `order` needs `book`. All the seeds together are the application's data model, and one that runs.
 
-**Seeds are not idempotent.** Running `make.ts` for `demo` twice fails, so Lingtai asks first.
+![A given line names the seed order; needs links store, book and order into the data model, and each seed makes only its own data, from the top down.](img/seeds-chain.svg)
 
-`taken-if:` runs before the seed and after it. Before: taken means the seed is skipped. After: not taken means it did not take.
-
-Take two `given:` lines, one for project `demo` and then one for project `shop`. The check for `shop` answers *not taken*, so the seed runs. A check that ignored the param, such as *is any project registered?*, would answer *taken* on `demo`'s leftovers, and the second line would be skipped for a state that does not exist.
-
-So the check names its params, as `{param:project}` does above. A seed with params whose `taken-if:` names none of them always runs and is checked only after, because a check that does not say which state cannot say whether this one exists. A seed with no params is pre-checked like any other.
-
-## needs, and the chain
-
-`ticket` needs `project`, and `attempt` needs `ticket`. A `given:` line names the lowest seed, `attempt`, and Lingtai runs the chain from the top. One model call chooses every seed's params first, and the chain is printed before anything runs:
+A case says:
 
 ```
-chain: project → ticket → attempt
+given: order —— a store whose book has an order that was refunded
 ```
 
-Every seed named in `needs` must end in `taken-if:`: a parent that ends in `taken-when:` or in nothing is refused before anything runs, since its state has to be checked without a model. Each seed is then taken or skipped on its own check. A seed never makes its parent's data. `ticket`'s body says it "exits 2 naming `project` when the project is not registered: the project is never made here."
+Lingtai finds the lowest seed, `order`, and follows `needs` up to the top. One model call chooses every seed's params first, and the chain is printed before anything runs:
 
-## Writing one
+```
+chain: store → book → order
+```
 
-By hand, or with `lingtai seed write "<sentence>"`. An agent writes it with the `write-seed` skill on a branch `seed/<name>`, and Lingtai tries it after each turn. Then `lingtai seed merge <name>` merges the branch, or `lingtai seed drop <name>` removes it.
+Then each seed, from the top down, runs its own check: taken, and it is skipped; not taken, and it is made. A seed never makes its parent's data. When `book` finds no store, it exits 2 naming `store`; the store is never made there.
 
-Before writing, look. `lingtai seed list` prints every seed with its params, and `lingtai seed show <name>` prints one. If a seed already makes that data, add a param to it. The commands are in [the CLI guide](cli.md#lingtai-seed).
+## Why the check names its params
 
-## Trying one
+**Seeds are not idempotent.** Running `make.ts` for `corner` twice fails, so Lingtai asks *is it there already?* before making it, and *is it there now?* after.
 
-`lingtai seed run "<sentence>"` starts a fresh environment, runs the chain, and says took or skipped for each seed. It leaves the application running at that state until Ctrl+C, so you can open it. `--name <seed>` names the seed and skips the model call that chooses one. Every command and its whole output is in `seeds.log`. The environment is the one in [`verify:`](plugins/verify.md).
+The check must ask about this one state. Make store `corner`, then store `harbor`. A check that asked *is there any store?* would answer yes for `harbor` because of `corner`, and `harbor` would be skipped for a state that does not exist. So `taken-if:` names its params, as `{param:store}` does above. A seed with params whose check names none of them always runs, and is checked only after.
+
+A seed that another one needs must end in `taken-if:`, since its state has to be checked without a model. A seed nothing needs may end in `taken-when:` instead: what the page should show, which a model looks at and answers yes or no.
+
+## Write one, try one
+
+Look before writing. `lingtai seed list` prints every seed with its params, and `lingtai seed show <name>` prints one. If a seed already makes that kind of data, give it a param.
+
+Write it by hand, or with `lingtai seed write "<sentence>"`: an agent writes it on a branch `seed/<name>`, and Lingtai tries it after each turn. `lingtai seed merge <name>` merges it, and `lingtai seed drop <name>` throws it away.
+
+`lingtai seed run "<sentence>"` runs without a pass. It starts a fresh environment, runs the chain, says made or skipped for each seed, and leaves the application at that state until Ctrl+C. Open it in a browser, or point `lingtai verify run` at it. `--name <seed>` names the seed and skips the model call that chooses one. Every command and its whole output is in `seeds.log`. The environment is the one in [`verify:`](plugins/verify.md).
 
 ## When a seed does not take
 
-In a case it is red, and it buys a fix round like any other red. In `lingtai seed run` the application stays up so you can look, and the exit is 1 after you stop it.
+In a case, a seed that does not take is red, and it buys a fix round like any other red. In `lingtai seed run` the application stays up so you can look, and the exit is 1 after you stop it.
 
-Seeds run in the sandbox, which [Safety](safety.md) describes.
+Seeds run in the sandbox, which [Safety](safety.md) describes. Every option is in [the CLI guide](cli.md#lingtai-seed).
 
 ## Next
 

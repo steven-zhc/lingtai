@@ -210,7 +210,7 @@ describe('checks-and-spend is chapter 8, what is checked and what is spent', () 
 })
 
 describe('acceptance is chapter 9, how use cases are checked', () => {
-  it('stays between 600 and 800 words, in six sections and a Next, and keeps its links', async () => {
+  it('stays between 600 and 800 words, in seven sections and a Next, and keeps its links', async () => {
     const body = await readFile(path.join(docRoot, 'acceptance.md'), 'utf8')
     const words = proseOf(body)
     expect(words).toBeGreaterThanOrEqual(600)
@@ -220,12 +220,13 @@ describe('acceptance is chapter 9, how use cases are checked', () => {
         .filter((h) => h.depth === 2)
         .map((h) => h.text),
     ).toEqual([
-      'What acceptance checks',
-      'What a case looks like',
+      'The ticket decides',
+      'The one setting the test cannot see the answer',
+      'Use cases are plain words in the ticket',
+      'A case, walked through',
+      'spec and brief',
+      'Running it outside a pass',
       'Turning it on',
-      'Running a case yourself',
-      'When a case is red',
-      'What it costs',
       'Next',
     ])
     for (const link of [
@@ -242,7 +243,7 @@ describe('acceptance is chapter 9, how use cases are checked', () => {
 })
 
 describe('seeds is chapter 10, how a given: line gets its data', () => {
-  it('stays between 600 and 800 words, in seven sections and a Next, and keeps its links', async () => {
+  it('stays between 600 and 800 words, in five sections and a Next, and keeps its links', async () => {
     const body = await readFile(path.join(docRoot, 'seeds.md'), 'utf8')
     const words = proseOf(body)
     expect(words).toBeGreaterThanOrEqual(600)
@@ -252,12 +253,10 @@ describe('seeds is chapter 10, how a given: line gets its data', () => {
         .filter((h) => h.depth === 2)
         .map((h) => h.text),
     ).toEqual([
-      'What a seed is',
-      'A SEED.md, line by line',
-      'Why taken-if names its params',
-      'needs, and the chain',
-      'Writing one',
-      'Trying one',
+      'One kind of data, one seed',
+      'Seeds linked together are the data model',
+      'Why the check names its params',
+      'Write one, try one',
       'When a seed does not take',
       'Next',
     ])
@@ -273,10 +272,14 @@ describe('seeds is chapter 10, how a given: line gets its data', () => {
     }
   })
 
-  it('shows the project seed exactly as it is on disk, so the page follows the file', async () => {
-    const seed = await readFile(path.join(docRoot, '..', 'e2e', 'seeds', 'project', 'SEED.md'), 'utf8')
-    const body = await readFile(path.join(docRoot, 'seeds.md'), 'utf8')
-    expect(body).toContain('```markdown\n' + seed.trimEnd() + '\n```')
+  it("shows an app's own seed, not Lingtai's, whose check names its param", async () => {
+    // The example is a bookstore on purpose: Lingtai's own project/ticket/attempt
+    // read as the tool, not as the application under test.
+    for (const file of ['seeds.md', 'zh/seeds.md']) {
+      const body = await readFile(path.join(docRoot, file), 'utf8')
+      expect(body).toMatch(/```markdown\n---\nname: store\n[\s\S]*?taken-if: .*\{param:store\}\n```/)
+      expect(body).toContain('chain: store → book → order')
+    }
   })
 })
 
