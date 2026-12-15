@@ -166,7 +166,7 @@ describe('lingtai board start', () => {
     const w = world({ holder: `board on ${PORT} pid 41 on mac` })
     expect(await w.go('start')).toBe(1)
     expect(w.err[0]).toBe(`✗ a board is already on ${PORT} — ${URL}`)
-    expect(w.err.join('\n')).toContain(`held by board on ${PORT} pid 41 on mac`)
+    expect(w.err.join('\n')).toContain(`held by  board on ${PORT} pid 41 on mac`)
     expect(w.err.join('\n')).toContain('board.port in ~/.lingtai/config.yml')
     expect(w.err.join('\n')).not.toMatch(/EADDRINUSE/)
   })
@@ -299,6 +299,10 @@ describe('lingtai board stop', () => {
     expect(await w.go('stop')).toBe(1)
     expect(w.signalled).toEqual([])
     expect(w.err.join('\n')).toContain('launchctl print exited 112')
+    // One sentence is one line (0121 §4), and the mark opens it.
+    expect(w.err).toHaveLength(1)
+    expect(w.err[0]).toMatch(/^✗ /)
+    expect(w.err[0]).toMatch(/racing for the port$/)
   })
 
   it('says a board that ignored SIGTERM still holds the lock, and the blunt way out', async () => {
