@@ -99,8 +99,9 @@ describe('lingtai token copilot', () => {
   it('without a terminal prints the steps, then refuses, and opens nothing', async () => {
     const x = world({ interactive: false })
     expect(await go(x.w)).toBe(1)
-    expect(x.logs[0]).toContain(STEPS.lines[0]!)
-    expect(x.logs.at(-1)).toContain('needs a terminal')
+    expect(x.logs[0]).toContain('token copilot')
+    expect(x.logs[2]).toContain(STEPS.lines[0]!)
+    expect(x.logs.at(-1)).toContain('✗ this needs a terminal')
     expect(x.opened).toEqual([])
     expect(x.asked).toEqual([])
   })

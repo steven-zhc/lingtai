@@ -9,6 +9,7 @@ import { codexAuthEffect } from '@lingtai/agent/auth'
 import { Effect } from 'effect'
 
 import { printCredentialSteps } from './credential-steps.ts'
+import { heading, keyValues, renderNextColon, symbol, under } from './output.ts'
 import type { QuestionWorld } from './question.ts'
 
 /** How `codex login` ended: its code, or that there is no `codex` to run. */
@@ -35,22 +36,30 @@ const firstLine = (detail: string): string => detail.split('\n')[0]?.trim() || '
 
 const NOT_INSTALLED = '`codex` is not installed here'
 
+const signedIn = (world: Pick<CodexTokenWorld, 'log'>, detail: string): void => {
+  world.log(`${symbol.pass()} signed in`)
+  for (const line of under(keyValues([['status', firstLine(detail)]]))) world.log(line)
+}
+
 /** `lingtai token codex`. Exit code 0 signed in, 1 not. */
 export const codexTokenCommand = (world: CodexTokenWorld): Effect.Effect<0 | 1, unknown> =>
   Effect.gen(function* () {
+    world.log(heading('token codex'))
+    world.log('')
     if (!world.interactive) {
       printCredentialSteps(world, 'codex')
-      world.log('this needs a terminal — run `codex login` yourself')
+      world.log(`${symbol.fail()} this needs a terminal`)
+      world.log(renderNextColon('codex login'))
       return 1 as const
     }
     const before = yield* world.status()
     if (before.state === 'not-installed') {
       printCredentialSteps(world, 'codex')
-      world.log(NOT_INSTALLED)
+      world.log(`${symbol.fail()} ${NOT_INSTALLED}`)
       return 1 as const
     }
     if (before.state === 'signed-in') {
-      world.log(`signed in — ${firstLine(before.detail)}`)
+      signedIn(world, before.detail)
       const again = yield* Effect.tryPromise(() =>
         world.ask('', { message: 'sign in again? (no / yes)', defaultValue: 'no', choices: ['no', 'yes'] }),
       )
@@ -65,22 +74,22 @@ export const codexLoginFlow = (world: CodexTokenWorld): Effect.Effect<0 | 1, unk
     printCredentialSteps(world, 'codex')
     const ended = yield* Effect.tryPromise(() => world.login())
     if ('missing' in ended) {
-      world.log(NOT_INSTALLED)
+      world.log(`${symbol.fail()} ${NOT_INSTALLED}`)
       return 1 as const
     }
     if (ended.signal !== undefined && world.interrupted !== undefined) return yield* Effect.fail(world.interrupted())
     const after = yield* world.status()
     if (ended.code !== 0) {
       world.log(
-        `not signed in — \`codex login\` did not finish (${ended.code === null ? 'ended by a signal' : `exit ${ended.code}`})`,
+        `${symbol.fail()} not signed in — \`codex login\` did not finish (${ended.code === null ? 'ended by a signal' : `exit ${ended.code}`})`,
       )
       return 1 as const
     }
     if (after.state === 'signed-in') {
-      world.log(`signed in — ${firstLine(after.detail)}`)
+      signedIn(world, after.detail)
       return 0 as const
     }
-    world.log(`not signed in — ${firstLine(after.detail)}`)
+    world.log(`${symbol.fail()} not signed in — ${firstLine(after.detail)}`)
     return 1 as const
   })
 
