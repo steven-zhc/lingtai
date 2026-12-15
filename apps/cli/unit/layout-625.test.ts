@@ -452,6 +452,13 @@ describe('lingtai uninstall layout in plain mode (#1801)', () => {
     expect(lines[2]).toBe('  COMMAND  node /a/very/long/command/line')
   })
 
+  it('counts the two indented columns when it decides the table is too wide', () => {
+    const wide = runningRefusal([{ pid: 1, command: '1234567' }], 12)
+    expect(wide[1]).toBe('  PID      1')
+    const fits = runningRefusal([{ pid: 1, command: '1234567' }], 14)
+    expect(fits[1]).toBe('  PID  COMMAND')
+  })
+
   it('refuses a lock holder with the same close', () => {
     const lines = lockHolderRefusal('steven@host pid 777', '/h/.lingtai')
     expect(lines[0]).toBe(

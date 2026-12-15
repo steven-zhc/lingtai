@@ -431,7 +431,7 @@ describe('lingtai uninstall', () => {
     await installOld()
     const w = world({ running: () => [{ pid: 4242, command: 'node /x/.local/bin/lingtai start' }] })
     expect(await uninstall({ yes: true, nothingConducts: false }, w)).toBe(1)
-    expect(lines.join('\n')).toContain('pid 4242')
+    expect(lines.join('\n')).toContain('4242')
     expect(existsSync(join(home, '.lingtai'))).toBe(true)
   })
 

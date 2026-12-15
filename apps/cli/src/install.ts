@@ -487,7 +487,7 @@ export const runningRefusal = (
     table(
       ['PID', 'COMMAND'],
       running.map((p) => [paint.muted(String(p.pid)), p.command]),
-      { columns },
+      { columns: columns === undefined ? undefined : columns - 2 },
     ),
   ),
   paint.muted(STOPS_A_DAEMON),
