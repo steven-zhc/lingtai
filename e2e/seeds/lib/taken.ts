@@ -3,13 +3,13 @@
 // that data is absent. It never asks whether a command finished: the log is the only witness.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { Effect } from 'effect'
 
 import type { EventStore } from '@lingtai/event-store'
 import { listPrs, readDraft, readProjectEffect } from '@lingtai/project'
+import { Effect } from 'effect'
 
-import { expectedSteps, type Shape } from './attempt.ts'
 import type { AttemptArgs } from './args.ts'
+import { expectedSteps, type Shape } from './attempt.ts'
 import { main, usage } from './main.ts'
 import { readClaim, toError } from './seeds.ts'
 
@@ -23,7 +23,8 @@ const fail = (message: string) => Effect.fail(new Error(message))
 
 const registered = (project: string, env: TakenEnv) =>
   Effect.gen(function* () {
-    if ((yield* readProjectEffect(project, env.store)) === null) return yield* fail(`project ${project} is not registered`)
+    if ((yield* readProjectEffect(project, env.store)) === null)
+      return yield* fail(`project ${project} is not registered`)
   })
 
 /** The project is registered and has its recipe.yml. */
@@ -41,7 +42,9 @@ export const ticketTaken = (a: { project: string; number: string; title?: string
     const claim = yield* readClaim(a.project, a.number, env.store)
     if (claim === null) return yield* fail(`ticket ${a.project}#${a.number} has no TicketClaimed`)
     if (a.title !== undefined && claim.title !== a.title) {
-      return yield* fail(`ticket ${a.project}#${a.number} is titled ${JSON.stringify(claim.title)}, wanted ${JSON.stringify(a.title)}`)
+      return yield* fail(
+        `ticket ${a.project}#${a.number} is titled ${JSON.stringify(claim.title)}, wanted ${JSON.stringify(a.title)}`,
+      )
     }
     return [`ticket ${a.project}#${a.number}: ${claim.runId}`]
   })
@@ -118,4 +121,3 @@ export async function takenBy<A>(
     ),
   )
 }
-

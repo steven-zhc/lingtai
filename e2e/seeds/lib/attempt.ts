@@ -19,12 +19,27 @@ const HEAD = '1'.repeat(40)
 
 /** A worktree path long enough to overflow any column that names it, built under the environment's own home. */
 export const longWorktree = (home: string, project: string, issue: string): string =>
-  join(home, 'worktrees', project, `agent-${issue}`, 'a-deeply-nested-checkout-directory', 'that-keeps-going', 'and-going', 'until-it-is-long')
+  join(
+    home,
+    'worktrees',
+    project,
+    `agent-${issue}`,
+    'a-deeply-nested-checkout-directory',
+    'that-keeps-going',
+    'and-going',
+    'until-it-is-long',
+  )
 
 export const DEFAULT_RED_EVIDENCE = 'the step went red'
 
 type Action = Record<string, unknown>
-const act = (yields: string, plugin: string, name: string, evidence: string, result: Record<string, unknown>): Action => ({
+const act = (
+  yields: string,
+  plugin: string,
+  name: string,
+  evidence: string,
+  result: Record<string, unknown>,
+): Action => ({
   plugin,
   name,
   onSha: HEAD,
@@ -35,7 +50,11 @@ const act = (yields: string, plugin: string, name: string, evidence: string, res
 const accepted = { _tag: 'Completed', assessment: { verdict: 'accepted', findings: [] } }
 const refusedResult = { _tag: 'Completed', assessment: { verdict: 'refused', findings: [] } }
 
-const ev = <T extends EventType>(type: T, data: unknown) => ({ type, actor: 'conductor', data: parsePayload(type, data) })
+const ev = <T extends EventType>(type: T, data: unknown) => ({
+  type,
+  actor: 'conductor',
+  data: parsePayload(type, data),
+})
 
 const actionsOf = (name: Step, worktree: string, red: { evidence: string } | null): Action[] => {
   switch (name) {

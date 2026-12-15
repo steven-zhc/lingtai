@@ -14,7 +14,8 @@ Run this from this directory, once, with the project's name and the number of ev
     node make.ts --project demo --merged 1 --closed 2
 
 Repeat a flag for each PR (`--merged 1 --merged 3`). A refusal exits 2 with a usage line; read it and run
-again with the flag it names. It exits 2 naming `project` when the project is not registered: the project is
+again with the flag it names. Each PR lands one ticket of its own, opened in the project's ticket table after
+any the ticket seed made. It exits 2 naming `project` when the project is not registered: the project is
 never made here.
 
 taken-if: node taken.ts --project {param:project} --merged {param:merged} --closed {param:closed}
