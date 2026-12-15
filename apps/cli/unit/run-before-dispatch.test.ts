@@ -15,7 +15,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { WaitReason } from '@lingtai/domain/wait'
+import { limitedReason, PERSON_ASKS, type WaitReason } from '@lingtai/domain/wait'
 import { repoRoot } from '@lingtai/env'
 import { paintOn } from '@lingtai/env/colour'
 import { resolveRecipe, type ResolvedRecipe } from '@lingtai/recipe'
@@ -191,8 +191,24 @@ describe('heldLines', () => {
     expect(lines.join('\n')).not.toContain(ESC)
   })
 
-  it('never advertises approve for a crash: approval is refused there, so it closes on status', () => {
+  it('never advertises approve for a crash with nothing standing: approval is refused there, so it closes on status', () => {
     const lines = heldLines('lingtai', 42, { ...held, summary: { wait: crashed } }, plain)
+    expect(lines.at(-1)).toBe('next: lingtai status lingtai')
+  })
+
+  it('closes on approve for a crash that stands in for an approvable wait', () => {
+    const standing: WaitReason = {
+      ...crashed,
+      standing: { waitId: 'w-1', reason: signoff },
+    } as unknown as WaitReason
+    const lines = heldLines('lingtai', 42, { ...held, summary: { wait: standing } }, plain)
+    expect(lines.at(-1)).toBe('next: lingtai approve lingtai --issue 42')
+  })
+
+  it('closes on status for the sixth person ask, which the ticket records as AskLimit and offers no answer for', () => {
+    const limited = limitedReason(asked, null, PERSON_ASKS)
+    expect(limited._tag).toBe('AskLimit')
+    const lines = heldLines('lingtai', 42, { ...held, summary: { wait: limited } }, plain)
     expect(lines.at(-1)).toBe('next: lingtai status lingtai')
   })
 

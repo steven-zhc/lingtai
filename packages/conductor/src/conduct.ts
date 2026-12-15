@@ -7491,13 +7491,19 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           yield* standDownAccount({ of: 'mid-run', step: reason.step }, walled, reason.detail)
         }
         log(`held at ${headSha.slice(0, 7) || 'the base'} — ${question}`)
+        // The wait as the ticket recorded it, not as it was raised: the reducer turns a sixth person ask into
+        // `AskLimit` (`limitedReason`), and what a held run's summary offers must be what `approve`/`answer` will find.
+        const recorded = yield* Effect.tryPromise(() => store.read(ticketId)).pipe(
+          Effect.map((events) => reduceTicket(events).waits.find((w) => w.waitId === waitId)?.reason ?? reason),
+          Effect.orElseSucceed(() => reason),
+        )
         return {
           ok: 'held',
           ticketId,
           runId,
           headSha,
           step: stopped?.step ?? 'proposed',
-          summary: summaryOf(reason),
+          summary: summaryOf(recorded),
         } satisfies RunOnceResult
       }
 

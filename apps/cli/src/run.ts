@@ -235,8 +235,10 @@ const stillPaused = (store: EventStore | undefined): Effect.Effect<string | null
  * that moves it on — which depends on what the ticket is waiting for. A wait
  * that offers `Approve` is finished by `approve` and not a re-run, because a
  * re-run starts a new run with a new diff (`approve.ts`); one that asked
- * questions is `answer`; a crash, an exhausted budget or an empty result
- * offers neither, and `status` is where the wait and its own remedy are read.
+ * questions is `answer`; a wait that offers neither — an exhausted budget, an
+ * empty result, a sixth person ask recorded as `AskLimit`, or a crash with no
+ * standing wait behind it — is read in `status`. A crash that carries a standing
+ * wait offers what that wait offers. The wait is the one the ticket recorded.
  */
 export function heldLines(
   project: string,
