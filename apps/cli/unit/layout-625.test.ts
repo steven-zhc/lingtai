@@ -10,7 +10,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type Runners } from '../src/cli.ts'
 import { envListJson, formatEnvList, renderEnvList } from '../src/env.ts'
-import { releaseCheck, rollback, shimStillRuns, uninstall, upgrade, upgradedClose, type World } from '../src/install.ts'
+import {
+  leftBehind,
+  lockHolderRefusal,
+  releaseCheck,
+  rollback,
+  runningRefusal,
+  shimStillRuns,
+  uninstall,
+  upgrade,
+  upgradedClose,
+  type World,
+} from '../src/install.ts'
 import { width } from '../src/output.ts'
 import { projectionLagJson, renderProjectionLag } from '../src/projection.ts'
 import { runCli } from '../test/cli.ts'
@@ -415,5 +426,73 @@ describe('lingtai upgrade closes in plain mode (#1799)', () => {
     const line = shimStillRuns('1.0.0')
     expect(line).toBe('the shim still runs 1.0.0. lingtai upgrade again picks up where this stopped')
     expect(line).not.toContain(ESC)
+  })
+})
+
+describe('lingtai uninstall layout in plain mode (#1801)', () => {
+  const plain = (lines: string[]): void => {
+    for (const line of lines) expect(line).not.toContain(ESC)
+  }
+
+  it('refuses a running process with a table, one muted line and a closing next:', () => {
+    const lines = runningRefusal([{ pid: 4242, command: 'node /x/.local/bin/lingtai start' }], 120)
+    expect(lines).toEqual([
+      '✗ not uninstalling — these are running from what would be removed:',
+      '  PID   COMMAND',
+      '  4242  node /x/.local/bin/lingtai start',
+      'it stops a daemon after its attempt; run lingtai uninstall again after it',
+      'next: lingtai shutdown',
+    ])
+    plain(lines)
+  })
+
+  it('falls back to key/value blocks when the table is too wide', () => {
+    const lines = runningRefusal([{ pid: 1, command: 'node /a/very/long/command/line' }], 10)
+    expect(lines[1]).toBe('  PID      1')
+    expect(lines[2]).toBe('  COMMAND  node /a/very/long/command/line')
+  })
+
+  it('refuses a lock holder with the same close', () => {
+    const lines = lockHolderRefusal('steven@host pid 777', '/h/.lingtai')
+    expect(lines[0]).toBe(
+      '✗ not uninstalling — steven@host pid 777 holds the conductor lock, and its worktrees, recipe and run logs are under /h/.lingtai',
+    )
+    expect(lines.at(-1)).toBe('next: lingtai shutdown')
+    plain(lines)
+  })
+
+  it('lists what is left as one key/value block', () => {
+    const lines = leftBehind(
+      {
+        slug: 'lingtai-steven',
+        owner: 'steven',
+        organisation: false,
+        installations: 1,
+        repositories: 2,
+        key: { path: '/h/.lingtai/key.pem' },
+      } as never,
+      false,
+      { kind: 'file', path: '/h/.lingtai/log.db', alsoElsewhere: true } as never,
+      '/h/.lingtai',
+    )
+    expect(lines.join('\n')).toBe(
+      [
+        'left behind',
+        '  app        lingtai-steven — still installed on 2 repositories (1 installation)',
+        '  remove at  https://github.com/settings/apps/lingtai-steven',
+        '  key        gone and cannot be recovered — if you reinstall, create a new App',
+        '  log        /h/.lingtai/log.db — removed, cannot be recovered',
+        '  database   the Postgres database this machine reads is untouched, and its tables are yours to drop',
+      ].join('\n'),
+    )
+    plain(lines)
+  })
+
+  it('never shows an App that could not be asked as none', () => {
+    const text = leftBehind({ unread: 'offline' }, false, { kind: 'none' } as never, '/h').join('\n')
+    expect(text).toContain('could not be asked (offline)')
+    expect(text).toContain('https://github.com/settings/apps')
+    expect(text).not.toContain('none configured')
+    expect(leftBehind(null, false, { kind: 'none' } as never, '/h').join('\n')).toContain('none configured here')
   })
 })
