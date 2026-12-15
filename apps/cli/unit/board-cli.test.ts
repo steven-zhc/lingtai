@@ -127,6 +127,7 @@ describe('renderBoardStatus', () => {
       `  supervisor  launchd keeps it (${PATH})`,
       `  port        17820, set in ${WHERE}`,
     ])
+    expect(renderBoardStatus(status()).join('\n')).not.toContain('\x1b')
   })
 
   it('says each fact’s other branches', () => {

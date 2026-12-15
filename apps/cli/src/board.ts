@@ -6,11 +6,12 @@ import { pathToFileURL } from 'node:url'
 import { constants, Script } from 'node:vm'
 
 import { boardHost, boardOrigin, boardPort, boardReachHost, machineOtlpEndpoint, repoRoot } from '@lingtai/env'
+import { paintOn } from '@lingtai/env/colour'
 import type { FileLocker, HeldLock } from '@lingtai/env/lock'
 import { Cause, Effect, Option } from 'effect'
 
 import { lift } from './exit.ts'
-import { symbol, keyValues, heading } from './output.ts'
+import { symbol, keyValues, section } from './output.ts'
 import { BOARD_JOB, BOARD_WAIT_MS, UNLOAD_WAIT_MS, type Exec, type Keeper } from './service.ts'
 
 /**
@@ -555,15 +556,15 @@ export function renderBoardStatus(s: BoardStatus): string[] {
       : s.supervisor.kept
         ? `${s.supervisor.platform} keeps it (${s.supervisor.path})`
         : "none keeps it — a board here is a terminal's"
-  return [
-    heading(`board on ${s.port}`),
-    ...keyValues([
+  return section(
+    `board on ${s.port}`,
+    keyValues([
       ['serving', serving],
       ['answering', answering],
       ['supervisor', supervisor],
       ['port', `${s.port}, set in ${s.portSetIn}`],
-    ]).map((line) => `  ${line}`),
-  ]
+    ]),
+  ).split('\n')
 }
 
 /** `board status --json`: a fact that could not be read is `{ unread }` in its own key, never an error document. */
@@ -613,7 +614,12 @@ export const boardCommand = (command: BoardCommand, world: BoardWorld): Effect.E
           // The sentence the ticket asked for, and the holder beside it: a second
           // board on this machine is the ordinary case, not a bare EADDRINUSE.
           error(`a board is already on ${command.port} — ${url}`)
-          error(`  held by ${taken.holder ?? 'a holder that has not named itself'}`)
+          error(
+            keyValues(
+              [['held by', taken.holder ?? 'a holder that has not named itself']],
+              paintOn(process.stderr),
+            )[0] ?? '',
+          )
           sayWhereThePortIsSet()
           return 1
         }
@@ -749,9 +755,8 @@ export const boardCommand = (command: BoardCommand, world: BoardWorld): Effect.E
         const kept = world.keeper(command.port)
         if ('unread' in kept) {
           error(
-            `${kept.unread}. Nothing was signalled: a board the supervisor keeps comes back in thirty seconds, and a`,
+            `${kept.unread}. Nothing was signalled: a board the supervisor keeps comes back in thirty seconds, and a signal sent without knowing that leaves two of them racing for the port`,
           )
-          error('signal sent without knowing that leaves two of them racing for the port')
           return 1
         }
         if (kept.kept) return yield* throughSupervisor(kept, 'stop')
