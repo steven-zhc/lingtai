@@ -38,7 +38,13 @@ const NOT_INSTALLED = '`codex` is not installed here'
 
 const signedIn = (world: Pick<CodexTokenWorld, 'log'>, detail: string): void => {
   world.log(`${symbol.pass()} signed in`)
-  for (const line of under(keyValues([['status', firstLine(detail)]]))) world.log(line)
+  for (const line of under(
+    keyValues([
+      ['status', firstLine(detail)],
+      ['kept in', "Codex's own home: $CODEX_HOME, else ~/.codex — Lingtai stores nothing"],
+    ]),
+  ))
+    world.log(line)
 }
 
 /** `lingtai token codex`. Exit code 0 signed in, 1 not. */

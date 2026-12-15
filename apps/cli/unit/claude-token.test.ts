@@ -1,6 +1,6 @@
 import { RUNTIME_SANDBOX_FACTS } from '@lingtai/agent/sandbox-facts'
 import { Effect } from 'effect'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   claudeTokenCommand,
@@ -151,6 +151,13 @@ describe('claude setup-token spawner', () => {
 })
 
 describe('lingtai token claude', () => {
+  beforeEach(() => {
+    vi.stubEnv('NO_COLOR', '1')
+    vi.stubEnv('FORCE_COLOR', '')
+    vi.stubEnv('TERM', 'xterm-256color')
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
   it('keep changes nothing, and a set token is never shown', async () => {
     const x = world({ file: `claude:\n  oauth_token: ${FAKE}\n`, choice: 'keep' })
     expect(await go(claudeTokenCommand(x.w))).toBe(0)
@@ -230,14 +237,18 @@ describe('lingtai token claude', () => {
 })
 
 describe('the layout of lingtai token claude (0121)', () => {
-  const saved = { NO_COLOR: process.env['NO_COLOR'], FORCE_COLOR: process.env['FORCE_COLOR'] }
-  afterEach(() => {
-    for (const k of Object.keys(saved) as (keyof typeof saved)[]) {
-      const v = saved[k]
-      if (v === undefined) delete process.env[k]
-      else process.env[k] = v
-    }
-  })
+  afterEach(() => vi.unstubAllEnvs())
+  /** Colour decided by the test, never by the terminal this runs in. */
+  const plainMode = () => {
+    vi.stubEnv('NO_COLOR', '1')
+    vi.stubEnv('FORCE_COLOR', '')
+    vi.stubEnv('TERM', 'xterm-256color')
+  }
+  const colourMode = () => {
+    vi.stubEnv('NO_COLOR', '')
+    vi.stubEnv('FORCE_COLOR', '1')
+    vi.stubEnv('TERM', 'xterm-256color')
+  }
   const run = async () => {
     const x = world({ file: `claude:\n  oauth_token: ${FAKE}\n`, choice: 'replace', pasted: FAKE })
     await go(claudeTokenCommand(x.w))
@@ -246,7 +257,7 @@ describe('the layout of lingtai token claude (0121)', () => {
   }
 
   it('opens with the heading, says where the credential is, and ✓ saved with its file two columns in', async () => {
-    process.env['NO_COLOR'] = '1'
+    plainMode()
     const text = await run()
     const lines = text.split('\n')
     expect(lines[0]).toBe('token claude')
@@ -256,7 +267,7 @@ describe('the layout of lingtai token claude (0121)', () => {
   })
 
   it('refuses an unreadable file with ✗', async () => {
-    process.env['NO_COLOR'] = '1'
+    plainMode()
     const x = world({ file: 'a: [\n' })
     expect(await go(claudeTokenCommand(x.w))).toBe(1)
     expect(x.logs[0]).toBe('token claude')
@@ -264,12 +275,10 @@ describe('the layout of lingtai token claude (0121)', () => {
   })
 
   it('plain mode has no escape codes; coloured mode strips to the same text', async () => {
-    process.env['NO_COLOR'] = '1'
-    delete process.env['FORCE_COLOR']
+    plainMode()
     const plain = await run()
     expect(plain).not.toContain('\u001b')
-    delete process.env['NO_COLOR']
-    process.env['FORCE_COLOR'] = '1'
+    colourMode()
     const coloured = await run()
     expect(coloured).toContain('\u001b')
     expect(stripColour(coloured)).toBe(plain)

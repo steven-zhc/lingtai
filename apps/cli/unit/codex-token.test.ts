@@ -1,6 +1,6 @@
 import { RUNTIME_SANDBOX_FACTS } from '@lingtai/agent/sandbox-facts'
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type CodexLoginRun, type CodexStatus, type CodexTokenWorld, codexTokenCommand } from '../src/codex-token.ts'
 
@@ -37,13 +37,22 @@ const go = (w: CodexTokenWorld) => Effect.runPromise(codexTokenCommand(w))
 const at = (t: string[], part: string) => t.findIndex((l) => l.includes(part))
 
 describe('lingtai token codex', () => {
+  // Plain text is what these assert; the terminal this runs in must not decide it.
+  beforeEach(() => {
+    vi.stubEnv('NO_COLOR', '1')
+    vi.stubEnv('FORCE_COLOR', '')
+    vi.stubEnv('TERM', 'xterm-256color')
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
   it('prints the steps, runs codex login, and says signed in when the status reads so', async () => {
     const x = world({ statuses: [out, inn] })
     expect(await go(x.w)).toBe(0)
     expect(at(x.transcript, FIRST)).toBeLessThan(x.transcript.indexOf('login'))
     expect(x.transcript[0]).toBe('log:token codex')
-    expect(x.transcript.at(-2)).toBe('log:✓ signed in')
-    expect(x.transcript.at(-1)).toBe('log:  status  Logged in using ChatGPT')
+    expect(x.transcript.at(-3)).toBe('log:✓ signed in')
+    expect(x.transcript).toContain('log:  status   Logged in using ChatGPT')
+    expect(x.transcript.at(-1)).toMatch(/^log: {2}kept in {2}.*CODEX_HOME/)
   })
 
   it('says not signed in, whatever codex login exited with, when the status does not agree', async () => {
@@ -74,6 +83,7 @@ describe('lingtai token codex', () => {
     const no = world({ statuses: [inn] })
     expect(await go(no.w)).toBe(0)
     expect(no.calls.login).toBe(0)
+    expect(no.transcript.join('\n')).toContain('kept in')
     expect(at(no.transcript, 'sign in again?')).toBeGreaterThanOrEqual(0)
     const yes = world({ statuses: [inn, inn], again: 'yes' })
     expect(await go(yes.w)).toBe(0)
