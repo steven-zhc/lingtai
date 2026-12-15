@@ -15,7 +15,8 @@
  * (resolved by the compiler's symbol, so two `lines` in two functions are two bindings) to its initializer
  * and its `push`/`unshift` arguments; a `for…of` variable and a `.forEach((x) => …)` parameter to the array
  * they walk; `.map` to what its callback returns; `.join`, `.filter`, `.slice`, `.concat`, `.sort`, `.reverse`
- * to their receiver; array literals and their spreads. Anything else (`.length`, `.trimStart()`, a call into
+ * to their receiver (a `join` makes each element a line only between newlines); array literals and their
+ * spreads. Anything else (`.length`, `.trimStart()`, a call into
  * another file, a regex) is not followed, so a literal that is never printed is never flagged. A render
  * function returning `string[]` to another file is not followed either: that function's own ticket holds it.
  */
@@ -114,10 +115,24 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
   collectPushes(sf)
 
   const seen = new Set<string>()
-  /** Follow `node` as something that is printed. `atStart`: what it holds begins a line. */
-  const flow = (node: ts.Expression, atStart: boolean): void => {
+  /** Whether a piece of text ends a line, so what is written after it begins the next one. */
+  const endsLine = (node: ts.Expression): boolean => {
     const e = unwrap(node)
-    const memo = `${e.getStart(sf)}:${e.end}:${atStart}`
+    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return e.text.endsWith('\n')
+    if (ts.isTemplateExpression(e)) {
+      const last = e.templateSpans[e.templateSpans.length - 1]
+      return last !== undefined && last.literal.text.endsWith('\n')
+    }
+    return false
+  }
+
+  /**
+   * Follow `node` as something that is printed. `atStart`: what it holds begins a line. `lines`: each element
+   * of an array it holds is a line of its own (false for `.join('')`, whose elements run together).
+   */
+  const flow = (node: ts.Expression, atStart: boolean, lines = true): void => {
+    const e = unwrap(node)
+    const memo = `${e.getStart(sf)}:${e.end}:${atStart}:${lines}`
     if (seen.has(memo)) return
     seen.add(memo)
 
@@ -131,12 +146,12 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
       const part = (t: string): void => {
         if (hasEscape(t)) record(e, 'escape')
         else if (start ? startsIndented(t) : /\n /.test(t)) record(e, 'indent')
-        if (t !== '') start = false
+        if (t !== '') start = t.endsWith('\n')
       }
       part(e.head.text)
       for (const span of e.templateSpans) {
         flow(span.expression, start)
-        start = false
+        start = endsLine(span.expression)
         part(span.literal.text)
       }
       return
@@ -150,7 +165,7 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
       const k = e.operatorToken.kind
       if (k === ts.SyntaxKind.PlusToken) {
         flow(e.left, atStart)
-        flow(e.right, false)
+        flow(e.right, endsLine(e.left))
       } else if (
         k === ts.SyntaxKind.BarBarToken ||
         k === ts.SyntaxKind.QuestionQuestionToken ||
@@ -162,7 +177,9 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
       return
     }
     if (ts.isArrayLiteralExpression(e)) {
-      for (const el of e.elements) flow(ts.isSpreadElement(el) ? el.expression : el, true)
+      e.elements.forEach((el, i) =>
+        flow(ts.isSpreadElement(el) ? el.expression : el, lines || (i === 0 && atStart), lines),
+      )
       return
     }
     if (ts.isCallExpression(e)) {
@@ -171,22 +188,26 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
       const method = e.expression.name.text
       if (method === 'map' && e.arguments[0]) return returned(e.arguments[0])
       if (PASS_THROUGH.has(method)) {
-        flow(e.expression.expression, true)
-        // the separator and the pieces of `concat` are lines too
+        let elementsAreLines = true
         if (method === 'join') {
           const sep = e.arguments[0] && unwrap(e.arguments[0])
-          if (sep && (ts.isStringLiteral(sep) || ts.isNoSubstitutionTemplateLiteral(sep)) && /\n /.test(sep.text)) {
-            record(sep, 'indent')
-          }
+          const literal = sep && (ts.isStringLiteral(sep) || ts.isNoSubstitutionTemplateLiteral(sep)) ? sep : undefined
+          if (literal && hasEscape(literal.text)) record(literal, 'escape')
+          else if (literal && /\n /.test(literal.text)) record(literal, 'indent')
+          // only a newline between them makes each element a line of its own
+          elementsAreLines = literal?.text.includes('\n') ?? false
         }
-        if (method === 'concat') for (const a of e.arguments) flow(a, true)
+        // a string receiver is not known to start a line: `'  x'.slice(2)` prints `x`
+        flow(e.expression.expression, false, elementsAreLines)
+        // `concat`'s arguments are more of the same array, or text appended to a string
+        if (method === 'concat') for (const a of e.arguments) flow(a, false, elementsAreLines)
       }
       return
     }
     if (ts.isIdentifier(e)) {
       const d = declarationOf(e)
       if (!d) return
-      for (const p of pushed.get(d) ?? []) flow(ts.isSpreadElement(p) ? p.expression : p, true)
+      for (const p of pushed.get(d) ?? []) flow(ts.isSpreadElement(p) ? p.expression : p, lines, lines)
       if (ts.isVariableDeclaration(d)) {
         const list = d.parent
         if (
@@ -196,7 +217,7 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
         ) {
           return flow(list.parent.expression, true)
         }
-        if (ts.isIdentifier(d.name) && d.initializer) flow(d.initializer, atStart)
+        if (ts.isIdentifier(d.name) && d.initializer) flow(d.initializer, atStart, lines)
         return
       }
       // `arr.forEach((x) => …)`: x is one element of arr
@@ -208,7 +229,7 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
           ts.isCallExpression(call) &&
           call.arguments[0] === fn &&
           ts.isPropertyAccessExpression(call.expression) &&
-          call.expression.name.text === 'forEach'
+          (call.expression.name.text === 'forEach' || call.expression.name.text === 'map')
         ) {
           flow(call.expression.expression, true)
         }
@@ -311,6 +332,11 @@ describe('the detector, on fixed source', () => {
     ["const lines = []; lines.push('  x'); log(lines.join('\\n'))", 'indent'],
     ['lines.map((l) => `  ${l}`).forEach(log)', 'indent'],
     ["const indent = '  '; log(`${indent}x`)", 'indent'],
+    // the review of the third attempt
+    ["['  name'].map((name) => `${name}: ${count}`).forEach(log)", 'indent'],
+    ["log(['a', 'b'].join('\\x1b[31m'))", 'escape'],
+    ["log('heading\\n' + '  value')", 'indent'],
+    ["log(`heading\\n${'  value'}`)", 'indent'],
     ["['a'].forEach((l) => { log(l); }); const x = ['  b']; x.forEach((l) => world.err(l))", 'indent'],
   ] as const)('hits %s', (source, clause) => {
     expect(hits(source)).toContain(clause)
@@ -332,6 +358,11 @@ describe('the detector, on fixed source', () => {
     "const args = ['  input']; args.forEach(() => log('done'))",
     "log('  x'.trimStart())",
     "const l = ['  b']; for (const s of l) log('done')",
+    "log('  value'.slice(2))",
+    "log(['name:', ' value'].join(''))",
+    "log('a'.concat('  b'))",
+    // a call is not followed, in this file or another: the function that builds the lines is held by its own ticket
+    "function render() { return ['  x'] } render().forEach(log)",
   ])('passes %s', (source) => {
     expect(hits(source)).toEqual([])
   })
