@@ -53,7 +53,7 @@ import { Cause, Effect } from 'effect'
 
 import workspace from '../../../package.json' with { type: 'json' }
 import { lift } from './exit.ts'
-import { heading, renderNextColon, symbol } from './output.ts'
+import { heading, keyValues, renderNextColon, section, symbol, table, under } from './output.ts'
 import { platformName, versionFacts } from './version.ts'
 
 export const INSTALL_COMMANDS = ['upgrade', 'rollback', 'uninstall'] as const
@@ -475,6 +475,85 @@ export const upgradedClose = (paths: Pick<ReturnType<typeof installPaths>, 'vers
   renderNextColon('lingtai start'),
 ]
 
+const STOPS_A_DAEMON = 'it stops a daemon after its attempt; run lingtai uninstall again after it'
+
+/** The refusal when something runs from what would be removed: the sentence, the processes as a table, then the one command (0121 §5). */
+export const runningRefusal = (
+  running: readonly { pid: number | string; command: string }[],
+  columns?: number,
+): string[] => [
+  `${symbol.fail()} not uninstalling — these are running from what would be removed:`,
+  ...under(
+    table(
+      ['PID', 'COMMAND'],
+      running.map((p) => [paint.muted(String(p.pid)), p.command]),
+      { columns: columns === undefined ? undefined : columns - 2 },
+    ),
+  ),
+  paint.muted(STOPS_A_DAEMON),
+  renderNextColon('lingtai shutdown'),
+]
+
+/** The refusal when a daemon holds the conductor lock. */
+export const lockHolderRefusal = (holder: string, home: string): string[] => [
+  `${symbol.fail()} not uninstalling — ${holder} holds the conductor lock, and its worktrees, recipe and run logs are under ${home}`,
+  paint.muted(STOPS_A_DAEMON),
+  renderNextColon('lingtai shutdown'),
+]
+
+type AppLeft = AppFacts | null | { unread: string }
+type LogWhere = ReturnType<World['logWhere']>
+
+/** What is left after the removal, as one key/value block: the App, its key, the log. `keyKept` is read before the removal. */
+export const leftBehind = (app: AppLeft, keyKept: boolean, where: LogWhere, home: string): string[] => {
+  const pairs: [string, string][] = []
+  if (app === null) {
+    pairs.push(['app', 'none configured here'])
+  } else if ('unread' in app) {
+    pairs.push(['app', `could not be asked (${app.unread}) — it may still exist and be installed on your repositories`])
+    pairs.push(['remove at', 'https://github.com/settings/apps'])
+  } else {
+    pairs.push([
+      'app',
+      `${app.slug} — still installed on ${app.repositories} ${app.repositories === 1 ? 'repository' : 'repositories'} ` +
+        `(${app.installations} ${app.installations === 1 ? 'installation' : 'installations'})`,
+    ])
+    pairs.push([
+      'remove at',
+      app.organisation
+        ? `https://github.com/organizations/${app.owner}/settings/apps/${app.slug}`
+        : `https://github.com/settings/apps/${app.slug}`,
+    ])
+    pairs.push([
+      'key',
+      'path' in app.key
+        ? keyKept
+          ? `${app.key.path} — was not under ${home} and is still there`
+          : 'gone and cannot be recovered — if you reinstall, create a new App'
+        : keyKept
+          ? `in ${app.key.variable}${app.key.files.length > 0 ? ` in ${app.key.files.join(', ')}` : ' in your environment'}, which nothing here removed`
+          : `was in ${app.key.variable} in ${app.key.files.join(', ')}, which is gone — unless your shell exports ${app.key.variable} too, if you reinstall, create a new App`,
+    ])
+  }
+  if (where.kind === 'elsewhere') {
+    // `where.named` and not `LINGTAI_DATABASE_URL`: on a machine whose URL was
+    // only in the `config.yml` the `rmSync` just took, that variable was never
+    // set, and a line naming it would point at nothing (#214).
+    pairs.push(['log', `${where.named} — not under ~/.lingtai, untouched; its tables are yours to drop`])
+  } else if (where.kind === 'file') {
+    pairs.push(['log', `${where.path} — removed, cannot be recovered`])
+    // Never *the log is not under ~/.lingtai*: one was, and it is gone. What
+    // survives is a different log rather than the same one elsewhere (0055 §3).
+    if (where.alsoElsewhere) {
+      pairs.push([
+        'database',
+        'the Postgres database this machine reads is untouched, and its tables are yours to drop',
+      ])
+    }
+  }
+  return [section('left behind', keyValues(pairs))]
+}
+
 /**
  * `lingtai upgrade`: the newest release, unpacked beside this one; the conductor
  * drained; then the shim moved.
@@ -603,7 +682,7 @@ export function rolledBack(shimPath: string, shim: string, target: string): stri
  * goes, and after that nothing can ask GitHub anything as the App.
  */
 export const uninstall = (
-  options: { yes: boolean; nothingConducts: boolean },
+  options: { yes: boolean; nothingConducts: boolean; columns?: number | undefined },
   world: World,
 ): Effect.Effect<number, unknown> =>
   Effect.gen(function* () {
@@ -629,9 +708,7 @@ export const uninstall = (
     // anything under the home by command line or working directory, are looked for.
     const running = world.running([paths.home + sep, paths.shim])
     if (running.length > 0) {
-      world.log(`${symbol.fail()} ${paint.fail('not uninstalling — these are running from what would be removed:')}`)
-      for (const p of running) world.log(paint.fail(`  · pid ${p.pid}  ${p.command}`))
-      world.log(paint.muted('lingtai shutdown stops a daemon after its attempt; then lingtai uninstall again'))
+      for (const line of runningRefusal(running, options.columns)) world.log(line)
       return 1
     }
     // A daemon from a checkout is none of those, and its agents' worktrees,
@@ -657,12 +734,7 @@ export const uninstall = (
       holder = null
     } else holder = asked.value
     if (holder !== null) {
-      world.log(
-        `${symbol.fail()} ${paint.fail(
-          `not uninstalling — ${holder} holds the conductor lock, and its worktrees, recipe and run logs are under ${paths.home}`,
-        )}`,
-      )
-      world.log(paint.muted('lingtai shutdown stops a daemon after its attempt; then lingtai uninstall again'))
+      for (const line of lockHolderRefusal(holder, paths.home)) world.log(line)
       return 1
     }
     // Whether the log this copy reads survives the removal — read before
@@ -684,13 +756,11 @@ export const uninstall = (
     // never held (#214).
     if (where.kind === 'file') {
       world.log(
-        paint.fail(
-          where.alsoElsewhere
-            ? `The event log ${where.path} is under ${paths.home} and the removal takes it: this machine reads a ` +
-                `Postgres database now, and every event in that file was recorded before it did. ${SQLITE_MACHINE}`
-            : `The event log is ${where.path}, which is under ${paths.home}: removing it destroys every event this ` +
-                `machine recorded, and it cannot be recovered. ${SQLITE_MACHINE}`,
-        ),
+        where.alsoElsewhere
+          ? `The event log ${where.path} is under ${paths.home} and the removal takes it: this machine reads a ` +
+              `Postgres database now, and every event in that file was recorded before it did. ${SQLITE_MACHINE}`
+          : `The event log is ${where.path}, which is under ${paths.home}: removing it destroys every event this ` +
+              `machine recorded, and it cannot be recovered. ${SQLITE_MACHINE}`,
       )
     }
     if (!options.yes && !(yield* world.ask(`Remove ${what}? This cannot be undone. [y/N] `))) {
@@ -706,65 +776,8 @@ export const uninstall = (
 
     rmSync(paths.home, { recursive: true, force: true })
     if (ownShim) unlinkSync(paths.shim)
-    world.log(`${symbol.pass()} ${paint.pass(`Removed ${what}.`)}`)
-
-    if (app === null) {
-      world.log('No GitHub App was configured here, so none is left behind.')
-    } else if ('unread' in app) {
-      world.log(
-        paint.signal(
-          `A GitHub App may still exist and be installed on your repositories — it could not be asked (${app.unread}). ` +
-            `Look for it at https://github.com/settings/apps and remove it there.`,
-        ),
-      )
-    } else {
-      const key =
-        'path' in app.key
-          ? keyKept
-            ? `Its private key at ${app.key.path} was not under ${paths.home} and is still there.`
-            : 'Its private key is gone and cannot be recovered — if you reinstall, create a new App.'
-          : keyKept
-            ? `Its private key is in ${app.key.variable}${app.key.files.length > 0 ? ` in ${app.key.files.join(', ')}` : ' in your environment'}, which nothing here removed.`
-            : `Its private key was in ${app.key.variable} in ${app.key.files.join(', ')}, which is gone — unless your shell exports ${app.key.variable} too, if you reinstall, create a new App.`
-      world.log(
-        paint.signal(
-          `The GitHub App ${app.slug} still exists and is still installed on ${app.repositories} ` +
-            `${app.repositories === 1 ? 'repository' : 'repositories'} (${app.installations} ` +
-            `${app.installations === 1 ? 'installation' : 'installations'}).`,
-        ),
-      )
-      world.log(key)
-      world.log(
-        `Remove it: ${
-          app.organisation
-            ? `https://github.com/organizations/${app.owner}/settings/apps/${app.slug}`
-            : `https://github.com/settings/apps/${app.slug}`
-        }`,
-      )
-    }
-    if (where.kind === 'elsewhere') {
-      // `where.named` and not `LINGTAI_DATABASE_URL`: on a machine whose URL was
-      // only in the `config.yml` the `rmSync` above just took, that variable was
-      // never set, and a line naming it would point at nothing after destroying
-      // the one local record of the real answer (#214).
-      world.log(
-        `The log is not under ~/.lingtai: the database ${where.named} is untouched, and its tables are yours to drop.`,
-      )
-    } else if (where.kind === 'file') {
-      world.log(
-        paint.fail(
-          where.alsoElsewhere
-            ? `The SQLite log at ${where.path} went with it, and cannot be recovered.`
-            : `The event log at ${where.path} went with it, and cannot be recovered.`,
-        ),
-      )
-      // Never *the log is not under ~/.lingtai*: one was, and it is gone. What
-      // survives is the database this machine reads now, and it is a different
-      // log rather than the same one somewhere else (0055 §3).
-      if (where.alsoElsewhere) {
-        world.log('The Postgres database this machine reads is untouched, and its tables are yours to drop.')
-      }
-    }
+    world.log(`${symbol.pass()} Removed ${what}.`)
+    for (const line of leftBehind(app, keyKept, where, paths.home)) world.log(line)
     return 0
   })
 
