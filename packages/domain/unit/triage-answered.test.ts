@@ -136,7 +136,10 @@ describe('actionFor — 0108 §6, a row at a time', () => {
   })
 
   it('UndecidedQuestion → askPerson(unclear) while personAsks are left, else askPerson(limit)', () => {
-    const undecided: Cause = { _tag: 'UndecidedQuestion', questions: [question] }
+    const undecided: Cause = {
+      _tag: 'UndecidedQuestion',
+      questions: [{ ...question, answers: question.answers.map((a) => ({ ...a, target: null })) }],
+    }
     expect(actionFor(undecided, 'other', FRESH)).toEqual({ _tag: 'askPerson', why: { _tag: 'unclear' } })
     expect(actionFor(undecided, 'other', SPENT)).toEqual(limit('personAsks'))
   })
