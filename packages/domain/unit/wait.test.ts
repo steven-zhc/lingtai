@@ -627,7 +627,10 @@ describe('allowedResolutions', () => {
       const crashed = parseReason({ _tag: 'AgentCrashed', run, step: 'build', cause: 'crash', detail: 'x' })
       const triaged: TriageResult = {
         _tag: 'TriageAnswered',
-        cause: { _tag: 'UndecidedQuestion', questions: [question] },
+        cause: {
+          _tag: 'UndecidedQuestion',
+          questions: [{ ...question, answers: question.answers.map((a) => ({ ...a, target: null })) }],
+        },
         summary: 's',
         want: null,
       }
@@ -647,7 +650,10 @@ describe('allowedResolutions', () => {
     it('answerStepOf: the step that asked, and implement where the wait names a step that reads no body', () => {
       const triaged: TriageResult = {
         _tag: 'TriageAnswered',
-        cause: { _tag: 'UndecidedQuestion', questions: [question] },
+        cause: {
+          _tag: 'UndecidedQuestion',
+          questions: [{ ...question, answers: question.answers.map((a) => ({ ...a, target: null })) }],
+        },
         summary: 's',
         want: null,
       }

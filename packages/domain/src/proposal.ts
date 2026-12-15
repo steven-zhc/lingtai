@@ -291,6 +291,8 @@ const EnvironmentFailedProposal = z.object({
   detail: z.string().optional(),
   retries: z.number().int().nonnegative().optional(),
   repair: z.string().nullable().optional(),
+  /** A person's answer that was refused, not applied (#1812): no question is asked of it, and no `personAsks` spent. */
+  answerRefused: z.literal(true).optional(),
 })
 type EnvironmentFailedProposal = z.infer<typeof EnvironmentFailedProposal>
 

@@ -156,6 +156,8 @@ export const EnvironmentFailed = z.object({
   detail: z.string().optional(),
   retries: z.number().int().nonnegative().optional(),
   repair: z.string().nullable().optional(),
+  /** A person's answer that was refused, not applied (#1812): it is told and never asked again, so it spends no `personAsks`. */
+  answerRefused: z.literal(true).optional(),
 })
 export type EnvironmentFailed = z.infer<typeof EnvironmentFailed>
 
@@ -362,6 +364,7 @@ export const StepOutcome = z.object({
       detail: z.string().optional(),
       retries: z.number().int().nonnegative().optional(),
       repair: z.string().nullable().optional(),
+      answerRefused: z.literal(true).optional(),
     })
     .optional(),
 })
