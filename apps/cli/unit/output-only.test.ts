@@ -14,7 +14,7 @@
  * one file: literals; template parts and their `${}` expressions; `?:`, `||`, `??`, `&&` and `+`; a binding
  * (resolved by the compiler's symbol, so two `lines` in two functions are two bindings) to its initializer
  * and its `push`/`unshift` arguments; a `for…of` variable and a `.forEach((x) => …)` parameter to the array
- * they walk; `.map` to what its callback returns; `.join`, `.filter`, `.slice`, `.concat`, `.sort`, `.reverse`
+ * they walk; `.map` to what its callback returns; `.join`, `.concat`, `.sort`, `.reverse`
  * to their receiver (a `join` makes each element a line only between newlines); array literals and their
  * spreads. Anything else (`.length`, `.trimStart()`, a call into
  * another file, a regex) is not followed, so a literal that is never printed is never flagged. A render
@@ -37,7 +37,7 @@ interface Hit {
 const SINK_NAMES = new Set(['log', 'err', 'error'])
 const NOT_A_SINK_RECEIVER = new Set(['Effect', 'Console', 'Logger'])
 /** Methods whose result is the receiver's lines, so what the receiver holds is what is printed. */
-const PASS_THROUGH = new Set(['join', 'filter', 'slice', 'concat', 'sort', 'reverse', 'toSorted', 'toReversed'])
+const PASS_THROUGH = new Set(['join', 'concat', 'sort', 'reverse', 'toSorted', 'toReversed'])
 
 const FIX: Record<Clause, string> = {
   indent:
@@ -115,6 +115,8 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
   collectPushes(sf)
 
   const seen = new Set<string>()
+  /** Where a `.map` callback's output sits, keyed on its first parameter. */
+  const paramCtx = new Map<ts.Declaration, { atStart: boolean; lines: boolean }>()
   /** Whether a piece of text ends a line, so what is written after it begins the next one. */
   const endsLine = (node: ts.Expression): boolean => {
     const e = unwrap(node)
@@ -132,7 +134,8 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
    */
   const flow = (node: ts.Expression, atStart: boolean, lines = true): void => {
     const e = unwrap(node)
-    const memo = `${e.getStart(sf)}:${e.end}:${atStart}:${lines}`
+    const ctx = ts.isIdentifier(e) ? paramCtx.get(declarationOf(e) as ts.Declaration) : undefined
+    const memo = `${e.getStart(sf)}:${e.end}:${atStart}:${lines}:${ctx?.atStart}:${ctx?.lines}`
     if (seen.has(memo)) return
     seen.add(memo)
 
@@ -150,29 +153,30 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
       }
       part(e.head.text)
       for (const span of e.templateSpans) {
-        flow(span.expression, start)
+        // an array interpolated into text is joined by commas, never one element a line
+        flow(span.expression, start, false)
         start = endsLine(span.expression)
         part(span.literal.text)
       }
       return
     }
     if (ts.isConditionalExpression(e)) {
-      flow(e.whenTrue, atStart)
-      flow(e.whenFalse, atStart)
+      flow(e.whenTrue, atStart, lines)
+      flow(e.whenFalse, atStart, lines)
       return
     }
     if (ts.isBinaryExpression(e)) {
       const k = e.operatorToken.kind
       if (k === ts.SyntaxKind.PlusToken) {
-        flow(e.left, atStart)
-        flow(e.right, endsLine(e.left))
+        flow(e.left, atStart, false)
+        flow(e.right, endsLine(e.left), false)
       } else if (
         k === ts.SyntaxKind.BarBarToken ||
         k === ts.SyntaxKind.QuestionQuestionToken ||
         k === ts.SyntaxKind.AmpersandAmpersandToken
       ) {
-        flow(e.left, atStart)
-        flow(e.right, atStart)
+        flow(e.left, atStart, lines)
+        flow(e.right, atStart, lines)
       }
       return
     }
@@ -186,7 +190,7 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
       if (isFromCharCodeEscape(e)) return record(e, 'escape')
       if (!ts.isPropertyAccessExpression(e.expression)) return
       const method = e.expression.name.text
-      if (method === 'map' && e.arguments[0]) return returned(e.arguments[0])
+      if (method === 'map' && e.arguments[0]) return returned(e.arguments[0], atStart, lines)
       if (PASS_THROUGH.has(method)) {
         let elementsAreLines = true
         if (method === 'join') {
@@ -197,8 +201,8 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
           // only a newline between them makes each element a line of its own
           elementsAreLines = literal?.text.includes('\n') ?? false
         }
-        // a string receiver is not known to start a line: `'  x'.slice(2)` prints `x`
-        flow(e.expression.expression, false, elementsAreLines)
+        // what the receiver holds first is what comes out first
+        flow(e.expression.expression, atStart, elementsAreLines)
         // `concat`'s arguments are more of the same array, or text appended to a string
         if (method === 'concat') for (const a of e.arguments) flow(a, false, elementsAreLines)
       }
@@ -215,7 +219,7 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
           ts.isForOfStatement(list.parent) &&
           list.parent.initializer === list
         ) {
-          return flow(list.parent.expression, true)
+          return elementsOf(d, list.parent.expression, atStart)
         }
         if (ts.isIdentifier(d.name) && d.initializer) flow(d.initializer, atStart, lines)
         return
@@ -231,20 +235,30 @@ export function scan(text: string, fileName = 'x.ts'): Hit[] {
           ts.isPropertyAccessExpression(call.expression) &&
           (call.expression.name.text === 'forEach' || call.expression.name.text === 'map')
         ) {
-          flow(call.expression.expression, true)
+          elementsOf(d, call.expression.expression, atStart)
         }
       }
     }
   }
 
-  /** What a `.map` callback returns is what the mapped lines become. */
-  const returned = (fn: ts.Expression): void => {
+  /** `x` is one element of `array`, reached where `atStart` says; a `.map` callback's x sits where its output does. */
+  const elementsOf = (x: ts.Declaration, array: ts.Expression, atStart: boolean): void => {
+    if (!atStart) return flow(array, false, false)
+    const c = paramCtx.get(x) ?? { atStart: true, lines: true }
+    flow(array, c.atStart, c.lines)
+  }
+
+  /** What a `.map` callback returns is what the mapped lines become: they start a line only where the output's do. */
+  const returned = (fn: ts.Expression, atStart: boolean, lines: boolean): void => {
     const f = unwrap(fn)
     if (!ts.isArrowFunction(f) && !ts.isFunctionExpression(f)) return
-    if (!ts.isBlock(f.body)) return flow(f.body, true)
+    const first = f.parameters[0]
+    if (first) paramCtx.set(first, { atStart, lines })
+    const elementStart = lines || atStart
+    if (!ts.isBlock(f.body)) return flow(f.body, elementStart)
     const visit = (n: ts.Node): void => {
       if (ts.isFunctionLike(n) && n !== f) return
-      if (ts.isReturnStatement(n) && n.expression) flow(n.expression, true)
+      if (ts.isReturnStatement(n) && n.expression) flow(n.expression, elementStart)
       ts.forEachChild(n, visit)
     }
     visit(f.body)
@@ -335,6 +349,10 @@ describe('the detector, on fixed source', () => {
     // the review of the third attempt
     ["['  name'].map((name) => `${name}: ${count}`).forEach(log)", 'indent'],
     ["log(['a', 'b'].join('\\x1b[31m'))", 'escape'],
+    ["log(['  x'].join(''))", 'indent'],
+    ["log(['  x'].map(x => x).join(''))", 'indent'],
+    ["log(cond ? ['  x'].join('') : 'z')", 'indent'],
+    ["log(ok && ['  x'].join(''))", 'indent'],
     ["log('heading\\n' + '  value')", 'indent'],
     ["log(`heading\\n${'  value'}`)", 'indent'],
     ["['a'].forEach((l) => { log(l); }); const x = ['  b']; x.forEach((l) => world.err(l))", 'indent'],
@@ -360,6 +378,14 @@ describe('the detector, on fixed source', () => {
     "const l = ['  b']; for (const s of l) log('done')",
     "log('  value'.slice(2))",
     "log(['name:', ' value'].join(''))",
+    "log(['key:', ' value'].map(x => x).join(''))",
+    "log(cond ? ['key:', ' value'].join('') : 'z')",
+    "log(ok && ['key:', ' value'].join(''))",
+    "['key:', ' value'].forEach((x) => log(`k${x}`))",
+    "log(['key:', ' value'].map((x) => `${x}!`).join(''))",
+    "['  omitted', 'fine'].slice(1).forEach(log)",
+    "['  omitted', 'fine'].filter((x) => x === 'fine').forEach(log)",
+    "['\\u001b[1momitted', 'fine'].slice(1).forEach(log)",
     "log('a'.concat('  b'))",
     // a call is not followed, in this file or another: the function that builds the lines is held by its own ticket
     "function render() { return ['  x'] } render().forEach(log)",
