@@ -732,6 +732,43 @@ describe('a chain through the port', () => {
     expect(h.text()).toContain('params project: project is empty')
   })
 
+  it('the params prompt lets a param be left empty, and no longer demands every one', async () => {
+    const h = chainHarness([{ command: 'make x' }, { done: true }], chainParams('shop'))
+    await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
+    const prompt = h.paramCalls[0]!.prompt
+    expect(prompt).not.toMatch(/choose a value for every param/i)
+    expect(prompt).toMatch(/left empty/)
+    expect(prompt).toContain('instead of another')
+    expect(prompt).toMatch(/alternatives/)
+    expect(prompt).toMatch(/set the one the sentence calls for/)
+  })
+
+  it("a chain whose answer leaves until empty expands the check with --until '' and the other param as given", async () => {
+    const seeds = chainSeeds()
+    seeds[2] = {
+      ...seeds[2]!,
+      params: { until: 'the step it reached', red: 'the step that went red instead of until' },
+      taken: { kind: 'if', command: 'taken --until {param:until} --red {param:red}' },
+    }
+    const h = chainHarness(
+      [
+        { command: "make --project 'shop'" },
+        { done: true },
+        { command: "make --title 't'" },
+        { done: true },
+        { done: true },
+      ],
+      {
+        project: { project: 'shop' },
+        ticket: { title: 't' },
+        attempt: { red: 'build' },
+      },
+    )
+    h.deps.seeds = Effect.succeed({ seeds, refused: [] })
+    await Effect.runPromise(makeSeedPort(h.deps)('attempt', 's').pipe(Effect.result))
+    expect(h.sent.map((c) => c.command)).toContain("taken --until '' --red 'build'")
+  })
+
   it('the named seed is pre-checked too when it ends in taken-if: made already, it is skipped and never run', async () => {
     const h = chainHarness([{ command: 'make x' }], { project: { project: 'shop' } }, new Set(["--project 'shop'"]))
     const r = await Effect.runPromise(h.port('project', 's').pipe(Effect.result))
