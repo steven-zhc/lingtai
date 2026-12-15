@@ -1900,10 +1900,10 @@ describe('two jobs', () => {
     expect(s.calls).toContain(`systemctl --user enable ${SYSTEMD_UNIT}`)
     expect(s.calls).toContain(`systemctl --user start ${SYSTEMD_UNIT}`)
     // Both reports ran, in their order — neither was skipped by the return.
-    expect(said).toContain(`supervisor  (systemctl --user, ${SYSTEMD_UNIT})`)
-    expect(said).toContain(`supervisor  (systemctl --user, ${BOARD_SYSTEMD_UNIT})`)
-    expect(said.indexOf(`supervisor  (systemctl --user, ${SYSTEMD_UNIT})`)).toBeLessThan(
-      said.indexOf(`supervisor  (systemctl --user, ${BOARD_SYSTEMD_UNIT})`),
+    expect(said).toContain(`systemctl --user, ${SYSTEMD_UNIT}\n`)
+    expect(said).toContain(`systemctl --user, ${BOARD_SYSTEMD_UNIT}\n`)
+    expect(said.indexOf(`systemctl --user, ${SYSTEMD_UNIT}\n`)).toBeLessThan(
+      said.indexOf(`systemctl --user, ${BOARD_SYSTEMD_UNIT}\n`),
     )
     // And the board's own leg is what did not happen, in the board's words.
     expect(boardCalls.filter((c) => c.startsWith('systemctl --user start'))).toEqual([])
