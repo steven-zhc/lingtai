@@ -263,12 +263,31 @@ describe('projection lag, laid out', () => {
     const lines = renderProjectionLag(lags)
     expect(lines).toEqual([
       'projections',
-      'NAME       AT       BEHIND  UPDATED',
-      'task_view  812/812  0       2026-10-25T01:02:03.000Z',
-      'spend      10/12    2       never',
+      '  NAME       AT       BEHIND  UPDATED',
+      '  task_view  812/812  0       2026-10-25T01:02:03.000Z',
+      '  spend      10/12    2       never',
     ])
     expect(lines.join('\n')).not.toContain(ESC)
     expect(renderProjectionLag([])).toEqual(['no projection has a checkpoint yet'])
+  })
+
+  it('counts the section indent against the terminal: a table that fits only unindented becomes key/value blocks', () => {
+    // The widest row is 51 columns; at 52 it fits bare but not two columns in.
+    const lines = renderProjectionLag(lags, { columns: 52 })
+    expect(lines[0]).toBe('projections')
+    expect(lines.slice(1).every((l) => l === '' || l.startsWith('  '))).toBe(true)
+    expect(lines.slice(1)).toEqual([
+      '  NAME     task_view',
+      '  AT       812/812',
+      '  BEHIND   0',
+      '  UPDATED  2026-10-25T01:02:03.000Z',
+      '',
+      '  NAME     spend',
+      '  AT       10/12',
+      '  BEHIND   2',
+      '  UPDATED  never',
+    ])
+    expect(lines.join('\n')).not.toContain(ESC)
   })
 
   it('--json writes the bigint seqs as decimal strings, and an empty log as an empty list', () => {
@@ -408,6 +427,19 @@ describe('the install commands, laid out', () => {
       '✓ nothing is installed: there is no /nonexistent-625/home/.lingtai and no /nonexistent-625/bin/lingtai',
     ])
     expect(lines.join('\n')).not.toContain(ESC)
+  })
+})
+
+describe('rolledBack (#1800)', () => {
+  it('closes on next: with no indent and no escape codes', async () => {
+    const { rolledBack } = await import('../src/install.ts')
+    const lines = rolledBack('/h/bin/shim', '1.2.0', '1.1.0')
+    expect(lines.at(-1)).toBe('next: lingtai shutdown, then lingtai start')
+    for (const l of lines) {
+      expect(l.startsWith(' ')).toBe(false)
+      expect(l).not.toContain('\x1b')
+    }
+    expect(lines.slice(0, -1).some((l) => l.includes('lingtai '))).toBe(false)
   })
 })
 
