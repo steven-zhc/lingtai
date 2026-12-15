@@ -177,8 +177,8 @@ export function renderNextLine(command: string): string {
 }
 
 /** The closing `next:` of a command that is not `init`/`add`/`doctor`: flush left, the command in accent (0121 §5). */
-export function renderNextColon(command: string): string {
-  return `next: ${paint.accent(command)}`
+export function renderNextColon(command: string, ink: Ink = paint): string {
+  return `next: ${ink.accent(command)}`
 }
 
 /** A true line with nothing to do (0121 §2): the `NOTE` badge, `muted` and flush left, then the sentence. */
