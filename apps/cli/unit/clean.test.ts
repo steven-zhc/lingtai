@@ -205,6 +205,8 @@ describe('lingtai clean — a read that fails', () => {
     const r = await run(w, await seeded(), true, failing)
     expect(r.code).toBe(1)
     expect(r.out).toContain('could not be checked')
+    expect(r.out).toMatch(/unchecked\s+worktrees\/lingtai\s/)
+    expect(r.out).not.toContain('../')
   })
 
   it('keeps everything and exits 1 when the log cannot be read', async () => {
@@ -265,6 +267,20 @@ describe('renderClean', () => {
   it('becomes key/value blocks on a narrow terminal', () => {
     const lines = renderClean(rows, summary, { ...plain, columns: 20 })
     expect(lines.some((l) => /^\s+STATE\s+remove$/.test(l))).toBe(true)
+  })
+
+  it('counts the two columns under() adds: no line is wider than the terminal', () => {
+    const one = [{ state: 'remove', path: 'worktrees/a', size: '1 KB', why: 'done' }] as CleanRow[]
+    for (const columns of [32, 33, 40, 60]) {
+      const lines = renderClean(one, summary, { ...plain, columns })
+      for (const l of lines) expect(width(l)).toBeLessThanOrEqual(columns)
+    }
+    expect(renderClean(one, summary, { ...plain, columns: 32 }).some((l) => /^\s+STATE\s+remove$/.test(l))).toBe(true)
+  })
+
+  it('draws the closing line through the injected ink', () => {
+    const ink = { ...plain.ink, accent: (t: string) => `<${t}>` } as Ink
+    expect(renderClean(rows, summary, { yes: false, ink }).at(-1)).toBe('next: <lingtai clean --yes>')
   })
 
   it('with no rows leaves the table out; colour off equals colour on stripped', () => {

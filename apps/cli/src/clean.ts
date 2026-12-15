@@ -392,10 +392,15 @@ export function renderClean(
   return [
     heading('clean', ink),
     ...(cells.length > 0
-      ? under(table(['STATE', 'PATH', 'SIZE', 'WHY'], cells, { columns: options.columns, ink }))
+      ? under(
+          table(['STATE', 'PATH', 'SIZE', 'WHY'], cells, {
+            columns: options.columns === undefined ? undefined : options.columns - 2,
+            ink,
+          }),
+        )
       : []),
     ...under(keyValues([[options.yes ? 'removed' : 'removable', total]], ink)),
-    ...(!options.yes && summary.count > 0 ? [renderNextColon('lingtai clean --yes')] : []),
+    ...(!options.yes && summary.count > 0 ? [renderNextColon('lingtai clean --yes', ink)] : []),
   ]
 }
 
@@ -412,7 +417,7 @@ export const cleanEffect = (options: CleanOptions) =>
       failed = true
       rows.push({
         state: 'unchecked',
-        path: relative(home, dir),
+        path: dir,
         size: sizeWord(null),
         why: 'could not be checked: the directory could not be read',
       })
