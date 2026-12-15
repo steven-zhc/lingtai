@@ -92,6 +92,7 @@ export const VERBS = {
   'pr rounds': { accepted: 'rounds given', refused: 'no rounds given' },
   'pr back': { accepted: 'taken back', refused: 'not taken back' },
   'pr summary': { accepted: 'summary', refused: 'summary not replaced' },
+  'ceiling raise': { accepted: 'ceiling raised', refused: 'ceiling not raised' },
 } as const
 
 /** A refusal the CLI itself made, before the conductor was asked. */
