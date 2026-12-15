@@ -45,8 +45,8 @@ const triaged: TriageResult = {
         id: 'q1',
         text: 'Should the finding stand for this ticket?',
         answers: [
-          { id: 'a', text: 'out of scope' },
-          { id: 'b', text: 'in scope' },
+          { id: 'a', text: 'out of scope', target: null },
+          { id: 'b', text: 'in scope', target: null },
         ],
         recommended: 'a',
       },

@@ -1178,7 +1178,7 @@ const LineFix = z.strictObject({
 
 /**
  * Who acts on a picked answer (#1812): `cases` is the cases agent changing `tickets/<n>/cases.md` to it, `implement`
- * the implementer, as ever. Absent means `implement`. Only triage's own `UndecidedQuestion` carries it; the shared
+ * the implementer, as ever. Absent or `null` means `implement`. Only triage's own `UndecidedQuestion` carries it; the shared
  * `TriageQuestion` does not, so the implementer's own questions can never route around *not the implementer's to edit*.
  */
 export const AnswerTarget = z.enum(['cases', 'implement'])
@@ -1194,7 +1194,9 @@ const TargetedQuestion = z
         z.strictObject({
           id: z.string().max(TRIAGE_TEXT_MAX),
           text: z.string().max(TRIAGE_TEXT_MAX),
-          target: AnswerTarget.optional(),
+          // `null` where nobody named one, and a row logged before this field existed reads as `null` too: the strict
+          // schema a runtime is handed wants every key required, and the log must still parse.
+          target: AnswerTarget.nullable().default(null),
         }),
       )
       .max(TRIAGE_ANSWERS_MAX),

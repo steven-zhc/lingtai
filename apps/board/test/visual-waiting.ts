@@ -324,7 +324,13 @@ export const CASES = {
   'no-triage': { fixture: 'agentquestion', result: null, status: 'NotDeclared' },
   questions: {
     fixture: 'agentquestion',
-    result: advised({ _tag: 'UndecidedQuestion', questions: [question] }, 'The next pass needs an approach decision.'),
+    result: advised(
+      {
+        _tag: 'UndecidedQuestion',
+        questions: [{ ...question, answers: question.answers.map((a) => ({ ...a, target: null })) }],
+      },
+      'The next pass needs an approach decision.',
+    ),
   },
   'fixable-lines': {
     fixture: 'fixable-preview',
