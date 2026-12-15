@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { coloured, paint } from '@lingtai/env/colour'
+import { coloured } from '@lingtai/env/colour'
 import type { SnapshotWriter } from '@lingtai/event-store/snapshot-writer'
 import { Console, Effect } from 'effect'
 /**
