@@ -31,7 +31,7 @@ import type { Recipe, ResolvedRecipe } from '@lingtai/recipe'
 import { queueOf, ticketSourceOf } from '@lingtai/recipe/settings'
 import { Cause, Effect } from 'effect'
 
-import { heading, jsonDocument, jsonErrorDocument, symbol, table } from './output.ts'
+import { jsonDocument, jsonErrorDocument, section, symbol, table } from './output.ts'
 
 /**
  * A failure of any kind — typed or defect — settled into the sentence a person
@@ -212,8 +212,8 @@ const findDbRecipe = (
   })
 
 /** A refusal is a failure, so it carries the ✗ (0121 §2). */
-function refuse(log: (line: string) => void, why: TicketRefusal): void {
-  log(`${symbol.fail()} ${why.message}`)
+function refuse(log: (line: string) => void, why: TicketRefusal | string): void {
+  log(`${symbol.fail()} ${typeof why === 'string' ? why : why.message}`)
 }
 
 const pickProject = (
@@ -333,7 +333,9 @@ export function renderTicketList(listing: TicketListing, options: { columns?: nu
     const tags = [...(t.state === 'closed' ? ['closed'] : []), ...blocked, ...others].map((s) => `[${s}]`).join(' ')
     return [`#${t.number}`, t.kind ?? '—', oneLine(t.title) + (tags ? `  ${tags}` : '')]
   })
-  return [heading(project), ...table(['ID', 'KIND', 'TITLE'], rows, options)]
+  // The table is drawn inside a section, which indents it two columns: the width it may take is the terminal's less those.
+  const columns = options.columns === undefined ? undefined : Math.max(0, options.columns - 2)
+  return section(project, table(['ID', 'KIND', 'TITLE'], rows, { columns })).split('\n')
 }
 
 /** The `--json` body: the full title, every label, and the kind or `null` (0121 §4, §5). */
@@ -394,7 +396,7 @@ export const ticketClose = (
     const tickets = yield* ticketsFor(name)
     const got = yield* attempt(tickets.getIssue(options.issue))
     if (!got.ok) {
-      log(got.why)
+      refuse(log, got.why)
       return 1
     }
     const ticket = got.value
@@ -686,24 +688,24 @@ const newFromFlags = (
     if (options.title === undefined) {
       const stray =
         options.label !== undefined ? '--label' : options.blockedBy !== undefined ? '--blocked-by' : '--body'
-      log(`${stray} needs --title; without it the editor opens and these flags would be dropped`)
+      refuse(log, `${stray} needs --title; without it the editor opens and these flags would be dropped`)
       return 1
     }
     const title = options.title.trim()
     if (title === '') {
-      log('a ticket needs a title')
+      refuse(log, 'a ticket needs a title')
       return 1
     }
     const labels = splitLabels(options.label ?? '')
     const unreadable = titleAndLabelsRoundTrip({ title, labels: labels.map((name) => ({ name })) })
     if (unreadable !== null) {
-      log(`${unreadable} — ticket edit could not read it back`)
+      refuse(log, `${unreadable} — ticket edit could not read it back`)
       return 1
     }
 
     const blockers = splitBlockers(options.blockedBy ?? '')
     if (!blockers.ok) {
-      log(blockers.why)
+      refuse(log, blockers.why)
       return 1
     }
 
@@ -717,7 +719,7 @@ const newFromFlags = (
     let body = options.body ?? ''
     if (options.body === '-') {
       if (stdin.isTTY) {
-        log('--body - reads stdin — pipe the body in')
+        refuse(log, '--body - reads stdin — pipe the body in')
         return 1
       }
       const read = yield* Effect.tryPromise({ try: () => readAll(stdin), catch: (err) => err }).pipe(
@@ -725,7 +727,7 @@ const newFromFlags = (
         Effect.catch((err) => Effect.succeed({ ok: false as const, why: (err as Error).message })),
       )
       if (!read.ok) {
-        log(`could not read the body from stdin (--body -) — ${read.why}`)
+        refuse(log, `could not read the body from stdin (--body -) — ${read.why}`)
         return 1
       }
       body = read.t
@@ -733,25 +735,25 @@ const newFromFlags = (
 
     const opened = yield* attempt(ticketsFor(name))
     if (!opened.ok) {
-      log(opened.why)
+      refuse(log, opened.why)
       return 1
     }
     const tickets = opened.value
     const missing = yield* firstMissing(tickets, blockers.numbers)
     if (missing !== null) {
-      log(missing)
+      refuse(log, missing)
       return 1
     }
     const made = yield* attempt(tickets.createIssue({ title, body: body.trimEnd(), labels }))
     if (!made.ok) {
-      log(made.why)
+      refuse(log, made.why)
       return 1
     }
     const created = made.value
     log(`${symbol.pass()} created #${created.number}  ${created.title}`)
     const linked = yield* linkAll(tickets, created.number, blockers.numbers)
     if (linked !== null) {
-      log(`${linked.why} — ${linkState(created.number, blockers.numbers, linked.landed)}`)
+      refuse(log, `${linked.why} — ${linkState(created.number, blockers.numbers, linked.landed)}`)
       return 1
     }
     if (kindOf(created, kinds) === null) {
@@ -787,7 +789,7 @@ const newFromEditor = (
 
     const command = editorCommand(env)
     if (!command) {
-      log('no editor to open — set $VISUAL or $EDITOR')
+      refuse(log, 'no editor to open — set $VISUAL or $EDITOR')
       return 1
     }
 
@@ -808,14 +810,14 @@ const newFromEditor = (
 
     const opened = yield* attempt(edit(command, rendered, `${name}-new`))
     if (!opened.ok) {
-      log(opened.why)
+      refuse(log, opened.why)
       return 1
     }
     const edited = opened.value
 
     const after = parseTicketForm(edited.text)
     if (!after.ok) {
-      log(`${after.why} — your text is kept at ${edited.path}`)
+      refuse(log, `${after.why} — your text is kept at ${edited.path}`)
       return 1
     }
     if (formsEqual(empty, after.form)) {
@@ -827,33 +829,34 @@ const newFromEditor = (
       return 0
     }
     if (after.form.title === '') {
-      log(`a ticket needs a title — your text is kept at ${edited.path}`)
+      refuse(log, `a ticket needs a title — your text is kept at ${edited.path}`)
       return 1
     }
 
     const store = yield* attempt(ticketsFor(name))
     if (!store.ok) {
-      log(`${store.why} — your text is kept at ${edited.path}`)
+      refuse(log, `${store.why} — your text is kept at ${edited.path}`)
       return 1
     }
     const tickets = store.value
     const missing = yield* firstMissing(tickets, after.form.blockedBy)
     if (missing !== null) {
-      log(`${missing} — your text is kept at ${edited.path}`)
+      refuse(log, `${missing} — your text is kept at ${edited.path}`)
       return 1
     }
     const made = yield* attempt(
       tickets.createIssue({ title: after.form.title, body: after.form.body, labels: after.form.labels }),
     )
     if (!made.ok) {
-      log(`${made.why} — your text is kept at ${edited.path}`)
+      refuse(log, `${made.why} — your text is kept at ${edited.path}`)
       return 1
     }
     const created = made.value
     log(`${symbol.pass()} created #${created.number}  ${created.title}`)
     const linked = yield* linkAll(tickets, created.number, after.form.blockedBy)
     if (linked !== null) {
-      log(
+      refuse(
+        log,
         `${linked.why} — ${linkState(created.number, after.form.blockedBy, linked.landed)}; your text is kept at ${edited.path}`,
       )
       return 1
@@ -884,7 +887,7 @@ export const ticketEdit = (
 
     const command = editorCommand(env)
     if (!command) {
-      log('no editor to open — set $VISUAL or $EDITOR')
+      refuse(log, 'no editor to open — set $VISUAL or $EDITOR')
       return 1
     }
 
@@ -898,20 +901,20 @@ export const ticketEdit = (
     const tickets = yield* ticketsFor(name)
     const got = yield* attempt(tickets.getIssue(options.issue))
     if (!got.ok) {
-      log(got.why)
+      refuse(log, got.why)
       return 1
     }
     const ticket = got.value
 
     const roundTripIssue = titleAndLabelsRoundTrip(ticket)
     if (roundTripIssue) {
-      log(`#${ticket.number} — ${roundTripIssue}, so lingtai ticket edit refuses to open it`)
+      refuse(log, `#${ticket.number} — ${roundTripIssue}, so lingtai ticket edit refuses to open it`)
       return 1
     }
 
     const links = yield* attempt(tickets.listBlockedBy(options.issue))
     if (!links.ok) {
-      log(links.why)
+      refuse(log, links.why)
       return 1
     }
     const original = formFromTicket(
@@ -922,14 +925,14 @@ export const ticketEdit = (
 
     const opened = yield* attempt(edit(command, rendered, `${name}-${ticket.number}`))
     if (!opened.ok) {
-      log(opened.why)
+      refuse(log, opened.why)
       return 1
     }
     const edited = opened.value
 
     const after = parseTicketForm(edited.text)
     if (!after.ok) {
-      log(`${after.why} — your text is kept at ${edited.path}`)
+      refuse(log, `${after.why} — your text is kept at ${edited.path}`)
       return 1
     }
     if (formsEqual(original, after.form)) {
@@ -938,7 +941,7 @@ export const ticketEdit = (
       return 0
     }
     if (after.form.title === '') {
-      log(`a ticket needs a title — your text is kept at ${edited.path}`)
+      refuse(log, `a ticket needs a title — your text is kept at ${edited.path}`)
       return 1
     }
 
@@ -949,12 +952,12 @@ export const ticketEdit = (
     const toAdd = after.form.blockedBy.filter((n) => !had.has(n))
     const toRemove = original.blockedBy.filter((n) => !wanted.has(n))
     if (toAdd.includes(ticket.number)) {
-      log(`#${ticket.number} cannot block itself — your text is kept at ${edited.path}`)
+      refuse(log, `#${ticket.number} cannot block itself — your text is kept at ${edited.path}`)
       return 1
     }
     const missing = yield* firstMissing(tickets, toAdd)
     if (missing !== null) {
-      log(`${missing} — your text is kept at ${edited.path}`)
+      refuse(log, `${missing} — your text is kept at ${edited.path}`)
       return 1
     }
 
@@ -983,7 +986,7 @@ export const ticketEdit = (
         }),
       )
       if (!written.ok) {
-        log(`${written.why} — your text is kept at ${edited.path}`)
+        refuse(log, `${written.why} — your text is kept at ${edited.path}`)
         return 1
       }
     }
@@ -1006,7 +1009,8 @@ export const ticketEdit = (
     const landed = [...changed, ...(moved.length > 0 ? [`blocked by ${moved.join(' ')}`] : [])]
     if (refused !== null) {
       const said = landed.length > 0 ? `updated #${ticket.number} — ${landed.join(', ')}` : 'nothing written'
-      log(
+      refuse(
+        log,
         `${said}; refused blocked by ${refused.verb}#${refused.n}: ${refused.why} — your text is kept at ${edited.path}`,
       )
       return 1
