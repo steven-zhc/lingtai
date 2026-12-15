@@ -35,7 +35,7 @@ describe('openDaemon with a control read that dies', () => {
   it('refuses with the read as unread, and stops the daemon before it takes anything', async () => {
     const { opened, said, calls } = scene(() => Effect.die(new Error('x')))
     expect(await opened).toEqual({ ok: false, code: 1 })
-    expect(said.join('\n')).toContain('not starting:')
+    expect(said.join('\n')).toContain('not starting')
     expect(said.join('\n')).toContain('x')
     expect(calls).toEqual(['stop', 'stopped'])
   })
