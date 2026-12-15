@@ -739,6 +739,8 @@ describe('a chain through the port', () => {
     expect(prompt).not.toMatch(/choose a value for every param/i)
     expect(prompt).toMatch(/left empty/)
     expect(prompt).toContain('instead of another')
+    expect(prompt).toMatch(/alternatives/)
+    expect(prompt).toMatch(/set the one the sentence calls for/)
   })
 
   it("a chain whose answer leaves until empty expands the check with --until '' and the other param as given", async () => {
