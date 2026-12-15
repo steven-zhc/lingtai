@@ -36,7 +36,7 @@ import { modeOf, type ResolvedRecipe } from '@lingtai/recipe'
 import { Cause, Effect } from 'effect'
 
 import { noteConductor } from './conductor-note.ts'
-import { heading, symbol } from './output.ts'
+import { heading, symbol, under } from './output.ts'
 
 export interface EndReplayOptions {
   /** Narrows to one project; every affected one otherwise. */
@@ -44,6 +44,19 @@ export interface EndReplayOptions {
   /** Narrows to one issue. Only meaningful with a project. */
   issue?: number
 }
+
+/** One item line, two columns in under the heading (0121 §1). */
+const item1 = (line: string): string => under([line])[0]!
+
+export const noAppLine = (): string =>
+  `${symbol.fail()} no GitHub App configured — write github: in ~/.lingtai/config.yml (the /setup/github-app page on the board writes it), see doc/decisions/0114-a-github-app-not-a-token.md`
+export const skippedLine = (ticketId: string, project: string): string =>
+  item1(`${symbol.fail()} ${ticketId}: no project named "${project}" is onboarded — skipped`)
+export const replayedLine = (project: string, issue: number, outcome: string, ref: string): string =>
+  item1(`${symbol.pass()} ${project}#${issue}: end resolved for ${outcome} from the recipe at ${ref}`)
+export const notReplayedLine = (project: string, issue: number, why: string): string =>
+  item1(`${symbol.fail()} ${project}#${issue}: not replayed — ${why}`)
+export const countLine = (replayed: number): string => item1(`${replayed} replayed`)
 
 export const endReplay = (options: EndReplayOptions = {}, log = console.log): Effect.Effect<number, unknown> =>
   Effect.gen(function* () {
@@ -58,9 +71,7 @@ export const endReplay = (options: EndReplayOptions = {}, log = console.log): Ef
       return 0
     }
     if (!hasGitHubAuth()) {
-      log(
-        'no GitHub App configured — write github: in ~/.lingtai/config.yml (the /setup/github-app page on the board writes it), see doc/decisions/0114-a-github-app-not-a-token.md',
-      )
+      log(noAppLine())
       return 1
     }
 
@@ -89,7 +100,7 @@ export const endReplay = (options: EndReplayOptions = {}, log = console.log): Ef
       for (const item of found) {
         const project = yield* readProjectEffect(item.project)
         if (!project?.owner) {
-          log(`${symbol.fail()} ${item.ticketId}: no project named "${item.project}" is onboarded — skipped`)
+          log(skippedLine(item.ticketId, item.project))
           continue
         }
         // Named and carried on, for a defect as much as a typed failure: one
@@ -134,15 +145,13 @@ export const endReplay = (options: EndReplayOptions = {}, log = console.log): Ef
         })
         if (done.ok) {
           replayed += 1
-          log(
-            `${symbol.pass()} ${item.project}#${item.issue}: end resolved for ${item.outcome} from the recipe at ${done.resolved.ref}`,
-          )
+          log(replayedLine(item.project, item.issue, item.outcome, done.resolved.ref))
         } else {
-          log(`${symbol.fail()} ${item.project}#${item.issue}: not replayed — ${done.why}`)
+          log(notReplayedLine(item.project, item.issue, done.why))
         }
       }
 
-      log(`${replayed} replayed`)
+      log(countLine(replayed))
       return 0
     })
     const code = yield* replay
