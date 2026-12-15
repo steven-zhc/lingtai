@@ -55,6 +55,7 @@ import { ratesSettled } from '@lingtai/conductor/rate-snapshot'
 import { lockedEffect, makeGuard, readControlEffect } from '@lingtai/daemon'
 import { accountWords, type ControlState, type ProjectState } from '@lingtai/domain'
 import { githubClientAuth, hasGitHubAuth, repoRoot, stateDir } from '@lingtai/env'
+import { paint } from '@lingtai/env/colour'
 import { eventStore, log as theLog, type EventStore } from '@lingtai/event-store'
 import { createGitHubClient, githubRetryLog, type CreateClientOptions, type GitHubClient } from '@lingtai/github'
 import { listPrs, readProject } from '@lingtai/project'
@@ -75,7 +76,7 @@ import { ConductorLock, ConductorLockLive, type ConductorBusy, type LockUnreadab
 import { stillOwed } from './continuing.ts'
 import { ceilingPort, type DayCeilingPorts } from './day-ceiling.ts'
 import { recovering } from './exit.ts'
-import { symbol } from './output.ts'
+import { keyValues, renderNextColon, symbol, type Ink } from './output.ts'
 import { livePrPorts } from './pr-ports.ts'
 import { Projector, ProjectorLive } from './projector.ts'
 import { startRates } from './rates.ts'
@@ -228,7 +229,25 @@ const stillPaused = (store: EventStore | undefined): Effect.Effect<string | null
  * order it is printed in is asserted straight off `run.ts`'s own source, the
  * way `unit/run-pause.test.ts` already reads `lingtai.ts`'s.
  */
-export function statedBeforeDispatch(recipe: Recipe): string[] {
+/**
+ * What a held run says: the fact, what did not happen, and the one command
+ * that finishes it. `approve` and not a re-run, because a re-run starts a new
+ * run with a new diff (`approve.ts`).
+ */
+export function heldLines(
+  project: string,
+  issue: number | undefined,
+  result: { headSha: string; ticketId: string },
+  ink: Ink = paint,
+): string[] {
+  return [
+    `${symbol.signal(ink)} held at ${result.headSha.slice(0, 7)} — ${result.ticketId} is waiting on you`,
+    'nothing was merged.',
+    renderNextColon(`lingtai approve ${project} --issue ${issue}`, ink),
+  ]
+}
+
+export function statedBeforeDispatch(recipe: Recipe, ink: Ink = paint): string[] {
   const runtimes = new Set<string>([recipe.runtime.agent])
   for (const step of dispatchingSteps(recipe)) {
     for (const action of recipe.steps[step]) {
@@ -238,8 +257,16 @@ export function statedBeforeDispatch(recipe: Recipe): string[] {
   }
   const named = [...runtimes]
   const lines = [
-    `runtime: ${named.join(', ')} — lingtai holds no key of its own, so this attempt spends on whatever account ` +
-      `${named.length === 1 ? 'that runtime is' : 'those runtimes are'} signed in to on this machine`,
+    ...keyValues(
+      [
+        [
+          'runtime',
+          `${named.join(', ')} — lingtai holds no key of its own, so this attempt spends on whatever account ` +
+            `${named.length === 1 ? 'that runtime is' : 'those runtimes are'} signed in to on this machine`,
+        ],
+      ],
+      ink,
+    ),
     `an attempt ${attemptCeiling({
       ...ceilingOf(recipe).attempt,
       ...ceilingOf(recipe).ticket,
@@ -773,8 +800,7 @@ export function run(
       if (result.ok === 'held') {
         // Exit 0: holding is what was asked for, and a non-zero code here would
         // teach a person to ignore it.
-        log(`${symbol.signal()} held at ${result.headSha.slice(0, 7)} — ${result.ticketId} is waiting on you`)
-        log(`nothing was merged. Re-run without --no-merge to merge it.`)
+        for (const line of heldLines(options.project, options.issue, result)) log(line)
         return 0
       }
       // Every stage that can refuse names itself, so "why did nothing happen" has
