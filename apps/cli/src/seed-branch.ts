@@ -19,6 +19,7 @@ import { posix } from 'node:path'
 import type { EnvironmentFailed } from '@lingtai/verify/environment'
 import { Effect, Scope } from 'effect'
 
+import { under } from './output.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 import { type Spend, spendLine } from './verify.ts'
 
@@ -662,7 +663,7 @@ export function seedNew(
             world.err(`the seed could not be tried: ${messageOf(tried.failure)}`)
             return 2
           }
-          for (const line of tried.success.lines) world.log(`  ${line}`)
+          for (const line of under(tried.success.lines)) world.log(line)
           lastLog = tried.success.seedsLog
           // `verifySeed` tallies its model calls through `tallyAll`, so what they cost is already in the bound.
           if (tried.success.exhausted !== undefined && tried.success.code > 1 && !abort.signal.aborted) {
@@ -991,9 +992,12 @@ export function seedMerge(
           const left = resolved ? yield* session.git(['status', '--porcelain', '-uall'], { cwd: mergePath }) : null
           if (!resolved || left === null || left.code !== 0 || left.stdout.trim() !== '') {
             world.err('the conflict is not resolved. The merge is left unfinished; to finish it by hand:')
-            world.err(`  git -C ${mergePath} status`)
-            world.err(`  git -C ${mergePath} commit        (after resolving and adding the files)`)
-            world.err(`  git -C ${mergePath} push origin HEAD:${facts.target}`)
+            for (const line of under([
+              `git -C ${mergePath} status`,
+              `git -C ${mergePath} commit        (after resolving and adding the files)`,
+              `git -C ${mergePath} push origin HEAD:${facts.target}`,
+            ]))
+              world.err(line)
             return abort.signal.aborted ? 130 : 1
           }
           resolvedByAgent = true
