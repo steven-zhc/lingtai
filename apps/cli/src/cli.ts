@@ -1575,12 +1575,10 @@ function serviceVerb(verb: keyof typeof SERVICE_DONE) {
           )
         else if (code === 0 && unconfirmed && !boardHad)
           console.log(
-            paint.muted(
-              `${verb}: the supervisor already had a conductor process, so it was not started or confirmed — the board was started`,
-            ),
+            `${verb}: the supervisor already had a conductor process, so it was not started or confirmed — the board was started`,
           )
         else if (code === 0 && unconfirmed)
-          console.log(paint.muted(`${verb}: the supervisor already had a process, so nothing was started or confirmed`))
+          console.log(`${verb}: the supervisor already had a process, so nothing was started or confirmed`)
         else if (code === 0) console.log(`${symbol.pass()} ${SERVICE_DONE[verb]}`)
         else if (code === SHUTDOWN_BOARD_ONLY || code === START_BOARD_ONLY)
           console.log(`${symbol.fail()} ${verb} — the conductor did, the board did not`)
