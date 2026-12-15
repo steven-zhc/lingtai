@@ -246,3 +246,28 @@ describe('the note', () => {
     expect(verdictJson(v)).not.toHaveProperty('note')
   })
 })
+
+describe('a verdict carrying a block (pr summary)', () => {
+  const v: Verdict = {
+    outcome: 'accepted',
+    subject: 'p PR #5',
+    form: 'sentence',
+    detail: 'line one\n  indented two',
+    block: { said: "the open PR's summary", heading: 'Summary', text: 'line one\n  indented two' },
+  }
+
+  it('draws the line, then the heading, then the text flush left as it is', () => {
+    expect(renderVerdict('summary', v)).toEqual([
+      "✓ p PR #5 summary — the open PR's summary",
+      'Summary',
+      'line one',
+      '  indented two',
+    ])
+  })
+
+  it('leaves the full text in the document and no block', () => {
+    const json = verdictJson(v)
+    expect(json['detail']).toBe('line one\n  indented two')
+    expect(Object.keys(json)).not.toContain('block')
+  })
+})
