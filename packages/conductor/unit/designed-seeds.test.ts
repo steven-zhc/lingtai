@@ -6,13 +6,13 @@ const ended = (step: string, actions: unknown[]) => ({
   type: 'StepEnded',
   data: { runId: 'r', outcome: { step, round: 1, actions } },
 })
-const drafted = (document: string, plugin = 'file') => ({
+const drafted = (document: string, plugin = 'file', locator: string | null = 'tickets/7/design.md') => ({
   plugin,
   name: 'the note',
   onSha: 'a'.repeat(40),
   evidence: 'e',
   yields: 'design',
-  result: { _tag: 'Drafted', design: { document, locator: 'tickets/7/design.md' } },
+  result: { _tag: 'Drafted', design: locator === null ? { document } : { document, locator } },
 })
 
 describe('seedsOfDesignNote (#1828)', () => {
@@ -65,6 +65,26 @@ describe('designedSeedsIn (#1828)', () => {
   it('a later design with no list replaces an earlier one', () => {
     expect(
       designedSeedsIn([ended('design', [drafted('---\nseeds: [a]\n---\n')]), ended('design', [drafted('plain')])]),
+    ).toEqual([])
+  })
+  it('an agent draft nobody kept, with no locator, authorises nothing', () => {
+    const draft = drafted('---\nseeds: [ticket]\n---\nnote', 'agent', null)
+    expect(designedSeedsIn([ended('design', [draft])])).toEqual([])
+    // Nor does it displace a note that was kept.
+    expect(designedSeedsIn([ended('design', [drafted('---\nseeds: [a]\n---\n')]), ended('design', [draft])])).toEqual([
+      'a',
+    ])
+  })
+  it('an agent draft followed by the file that kept it reads the kept list', () => {
+    const doc = '---\nseeds: [ticket]\n---\nnote'
+    expect(designedSeedsIn([ended('design', [drafted(doc, 'agent', null), drafted(doc)])])).toEqual(['ticket'])
+  })
+  it('a file that kept nothing (an empty document) replaces an earlier list', () => {
+    expect(
+      designedSeedsIn([
+        ended('design', [drafted('---\nseeds: [a]\n---\n')]),
+        ended('design', [drafted('', 'file', null)]),
+      ]),
     ).toEqual([])
   })
   it('reads nothing from another step, from the acceptance agent, or from no design', () => {

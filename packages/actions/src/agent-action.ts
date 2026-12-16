@@ -161,10 +161,10 @@ const readOf = (got: string | DiffRead): DiffRead =>
  * change (#1828, 0132 §7). `named` is empty where the design named none; the whole value is `null` where the
  * attempt has no verify block.
  */
-export interface DesignedSeeds {
-  readonly dir: string
-  readonly named: readonly string[]
-}
+export type DesignedSeeds =
+  | { readonly dir: string; readonly named: readonly string[] }
+  /** The attempt's verify block or stream could not be read: the list is unknown, which is not an empty one. */
+  | { readonly unreadable: true }
 
 export interface AgentActionDeps {
   runtime: Runtime
@@ -765,6 +765,11 @@ export function buildReviewPrompt(
  */
 function seedsReviewBlock(seeds: DesignedSeeds | null | undefined): string {
   if (seeds === null || seeds === undefined) return ''
+  if ('unreadable' in seeds) {
+    return `
+The seeds the design named could not be read just now, so which seed changes the ticket calls for is unknown. Do not report a seed change as blocking on that ground alone; say in your answer that the list could not be read.
+`
+  }
   const where = `\`${seeds.dir}\``
   return seeds.named.length === 0
     ? `
@@ -1616,6 +1621,13 @@ export function designPromptParts(
  */
 function seedsDesignBlock(seeds: DesignedSeeds | null | undefined): string {
   if (seeds === null || seeds === undefined) return ''
+  if ('unreadable' in seeds) {
+    return `
+**Seeds.** The acceptance seeds directory could not be read just now, and the agent that does the work may not
+change the seeds. If this ticket changes or adds a seed directory, the note opens with a frontmatter block
+\`seeds: [<dir>, …]\` naming each one by its bare directory name, and such a note is never empty.
+`
+  }
   const where = `\`${seeds.dir}\``
   return `
 **Seeds.** The directories under ${where} are the acceptance seeds, and the agent that does the work may not

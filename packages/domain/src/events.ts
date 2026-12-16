@@ -1628,7 +1628,7 @@ export function declinedReasonIn(events: readonly { readonly type: string; reado
 /**
  * The design note `design` last kept, from the **last** `StepEnded` among a stream's events whose outcome is the
  * `design` step's and holds a drafted design (#1828): the document exactly as it was committed, since `file:` returns
- * it beside the locator. A `design` that only asked drafted nothing, so the earlier note stands; one that drafts again
+ * it beside the locator. A draft with no locator was never kept and is skipped. A `design` that only asked drafted nothing, so the earlier note stands; one that drafts again
  * replaces it. `null` where there is none, and a worktree edit to the note appends nothing and moves nothing.
  */
 export function designDocumentIn(events: readonly { readonly type: string; readonly data: unknown }[]): string | null {
@@ -1638,7 +1638,9 @@ export function designDocumentIn(events: readonly { readonly type: string; reado
     const parsed = StepEnded.safeParse(e.data)
     if (!parsed.success || parsed.data.outcome.step !== 'design') continue
     const design = designOf(parsed.data.outcome)
-    if (design !== null) latest = design.document
+    // Kept means a locator: the drafting agent's own answer carries none, and only `file:` commits the note, so a
+    // draft nobody kept is no authority (#1828). A `file:` that kept nothing answers `''` and replaces the list.
+    if (design !== null && (design.locator !== undefined || design.document === '')) latest = design.document
   }
   return latest
 }

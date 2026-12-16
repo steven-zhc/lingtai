@@ -2651,14 +2651,17 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         })
       /**
        * The seeds directory this attempt began under and the directories its design named (#1828), for the design
-       * prompt (`dir`) and the review prompt (`named`). `null` where there is no verify block or it is unreadable;
-       * a stream that cannot be read names none.
+       * prompt (`dir`) and the review prompt (`named`). `null` where there is no verify block; a block or
+       * stream that cannot be read is `{ unreadable: true }`, which the prompts say.
        */
       const designedSeeds = Effect.gen(function* () {
         const verify = yield* attemptVerifyOf
-        if (verify === null || verify === 'unreadable') return null
+        if (verify === null) return null
+        // A read that fails is said so, never an empty list or an absent block (#1828).
+        if (verify === 'unreadable') return { unreadable: true as const }
         const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
-        return { dir: verify.seeds, named: Result.isFailure(read) ? [] : designedSeedsIn(read.success) }
+        if (Result.isFailure(read)) return { unreadable: true as const }
+        return { dir: verify.seeds, named: designedSeedsIn(read.success) }
       })
       const gitAskedEffect = (args: string[]) => Effect.result(gitHere(args))
       /**
