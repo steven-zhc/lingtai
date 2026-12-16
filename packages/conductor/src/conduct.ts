@@ -4277,7 +4277,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 // A seed that did not take names its log and nothing else: the parameters it was tried with and what its
                 // commands printed are in the file, so the file is read and its end is what the judge is given.
                 const named = /^seeds\.log: (.+)$/m.exec(l.message)
-                const log = named === null ? null : yield* readSeedLog(named[1]!.trim()).pipe(Effect.result)
+                const log = named === null ? null : yield* readSeedLog(named[1]!.trim(), l.step).pipe(Effect.result)
                 return {
                   line: l.stepLine,
                   useCase: l.useCase,
