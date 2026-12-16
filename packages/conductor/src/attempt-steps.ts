@@ -439,6 +439,19 @@ type Arrival = Omit<Judging, 'offering'> & {
 export type Judged =
   | {
       /**
+       * **The cause a runtime judge at `acceptance-red` answered for each failed line** (0108 §25, #1825) — the system
+       * routes from it (`linesReply`), never the judge. `why` is what the judge cost, as every other answer's is.
+       */
+      readonly lines: readonly {
+        readonly line: number
+        readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+        readonly why: string
+      }[]
+      readonly named: string
+      readonly why: string
+    }
+  | {
+      /**
        * **The cause a runtime judge at `findings` answered** (0108 §6) — the system acts on it, from `actionFor`,
        * never the judge. `why` is the judge's `summary` and what it cost.
        */

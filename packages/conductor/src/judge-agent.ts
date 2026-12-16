@@ -452,6 +452,28 @@ function readRoute(
   return { skip: pathOf(parsed.error.issues[0]?.path, 'next') }
 }
 
+/** The lines a judge at `acceptance-red` was shown: what its answer is held to. */
+export const linesOf = (material: AcceptanceMaterial): readonly number[] => material.lines.map((l) => l.line)
+
+/**
+ * The translations of a `cases.steps.json`, read as the file is written (`@lingtai/verify`'s `writeSteps`): an array of
+ * `{ sentence, step }`. A file that is absent or is not that reads as none, because a translation that cannot be read
+ * is shown to the judge as such and never stops it (#1825). The conductor does not depend on `@lingtai/verify`.
+ */
+export function translationsOf(text: string | null): readonly { readonly sentence: string; readonly step: string }[] {
+  if (text === null) return []
+  try {
+    const json: unknown = JSON.parse(text)
+    if (!Array.isArray(json)) return []
+    return json.flatMap((e: unknown) => {
+      const { sentence, step } = (e ?? {}) as { sentence?: unknown; step?: unknown }
+      return typeof sentence === 'string' && typeof step === 'string' ? [{ sentence, step }] : []
+    })
+  } catch {
+    return []
+  }
+}
+
 /** One failed line's owner, as a judge at `acceptance-red` answers it (#1825, 0108 §25). */
 export type LineCause = 'code' | 'cases' | 'tooling' | 'flaky'
 export interface LineAnswer {

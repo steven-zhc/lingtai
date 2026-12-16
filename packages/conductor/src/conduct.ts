@@ -103,7 +103,7 @@ import {
   type ProjectState,
 } from '@lingtai/domain'
 import { casesCheckOf, stepsPathBeside, withCasesCheck, type CasesCheck } from '@lingtai/domain'
-import { ANSWER_SCHEMAS } from '@lingtai/domain'
+import { ANSWER_SCHEMAS, readEvidenceOfRed } from '@lingtai/domain'
 import { estimateRow } from '@lingtai/domain/rate-card'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
@@ -317,6 +317,7 @@ import {
   type Brief,
   type Claimed,
   type Judged,
+  type AcceptanceMaterial,
   type Judging,
   type AttemptPorts,
   type Worked,
@@ -351,7 +352,11 @@ import {
   chosenIn,
   judgePrompt,
   judgePromptParts,
+  lineCausesOffered,
+  linesIn,
+  linesOf,
   reaskSection,
+  translationsOf,
   unreadSentence,
   type Unread,
 } from './judge-agent.ts'
@@ -3955,7 +3960,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     ? {
                         // A schema sent to a runtime is held by `ANSWER_SCHEMAS` (domain `answer-schemas.ts`); add new ones there.
                         outputSchema:
-                          on.when === 'findings' ? JUDGE_ANSWER_JSON_SCHEMA : judgeRouteJsonSchemaFor(on.offering),
+                          on.when === 'findings'
+                            ? JUDGE_ANSWER_JSON_SCHEMA
+                            : on.acceptance !== undefined
+                              ? ANSWER_SCHEMAS.linesJudge(lineCausesOffered(on.offering))
+                              : judgeRouteJsonSchemaFor(on.offering),
                       }
                     : {}),
                   settingsPath: settings.success,
@@ -4006,7 +4015,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // Why an outcome could not be read, or null where it was read (a refusal is read) or failed some other way.
           const unreadOf = (o: { text: string | null; structured?: unknown }): Unread | null => {
             const r =
-              on.when === 'findings' ? causeIn(o.text, o.structured) : chosenIn(o.text, on.offering, o.structured)
+              on.when === 'findings'
+                ? causeIn(o.text, o.structured)
+                : on.acceptance !== undefined
+                  ? linesIn(o.text, o.structured, linesOf(on.acceptance), lineCausesOffered(on.offering))
+                  : chosenIn(o.text, on.offering, o.structured)
             return 'unreadable' in r ? r.unreadable : null
           }
           const unreadReason = (o: {
@@ -4110,6 +4123,31 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               },
             }
           }
+          if (on.acceptance !== undefined) {
+            // 0108 §25: one cause for each failed line; the route is the system's (`linesReply`).
+            const read = linesIn(
+              outcome.text,
+              outcome.structured,
+              linesOf(on.acceptance),
+              lineCausesOffered(on.offering),
+            )
+            if ('lines' in read) {
+              return {
+                lines: read.lines,
+                named,
+                why: `the "${named}" judge: read ${read.lines.length} failed line${read.lines.length === 1 ? '' : 's'} (${spent})`,
+              }
+            }
+            markFailed()
+            return {
+              unreadable: {
+                named,
+                raw:
+                  `the "${named}" judge's answer was not readable as one cause for each failed line: ${unreadSentence(read.unreadable)}${both(unreadSentence(read.unreadable))} ` +
+                  `(${spent}):\n${bothShown()}`,
+              },
+            }
+          }
           const chose = chosenIn(outcome.text, on.offering, outcome.structured)
           if ('unreadable' in chose) {
             // `#462`: a judge's own unreadable answer is `Judged.unreadable`
@@ -4163,8 +4201,60 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         const declared = judgeDeclaredAt(recipe.steps.proposed, on.when)
         if (declared === null) return Effect.succeed({ noJudge: true })
         if ('built' in declared) return Effect.succeed(declared)
-        return askTheAgent(declared, on)
+        if (on.when !== 'acceptance-red') return askTheAgent(declared, on)
+        // 0108 §25: the judge is paid every acceptance red, so it is given the failed lines, the body and the diff.
+        // A red whose text names no line is answered as `red` is, with no judge asked (it could not name one).
+        return Effect.flatMap(acceptanceMaterialOf(on.evidence), (material) =>
+          material === null
+            ? Effect.succeed({ noJudge: true } as const)
+            : askTheAgent(declared, { ...on, acceptance: material }),
+        )
       }
+
+      /**
+       * **What a judge at `acceptance-red` reads** (#1825): the failed lines of the refusal text, each with the step its
+       * sentence was translated to, the ticket's body and the diff of the change — never a passing line and never the
+       * cases file. A translation that cannot be read or has no entry for a sentence is shown as such; it never stops
+       * the judge. `null` where the text names no failed line.
+       */
+      const acceptanceMaterialOf = (evidence: string): Effect.Effect<AcceptanceMaterial | null> =>
+        Effect.gen(function* () {
+          const red = readEvidenceOfRed(evidence).filter(
+            (l, i, all) => all.findIndex((o) => o.stepLine === l.stepLine) === i,
+          )
+          if (red.length === 0) return null
+          const root = worktree?.path ?? null
+          const verify = yield* attemptVerifyOf
+          const where =
+            verify === null || verify === 'unreadable'
+              ? null
+              : thePathForThisTicket(verify.cases, String(options.issue))
+          const text =
+            where === null || 'escapes' in where || root === null
+              ? null
+              : yield* Effect.tryPromise(() => readFile(join(root, stepsPathBeside(where.path)), 'utf8')).pipe(
+                  Effect.orElseSucceed(() => null),
+                )
+          const entries = translationsOf(text)
+          const squash = (s: string): string => s.replace(/\s+/g, ' ').trim()
+          const translated = (step: string): string | null =>
+            entries.find((e) => squash(e.sentence) !== '' && squash(step).includes(squash(e.sentence)))?.step ?? null
+          const exclude = yield* reviewExclusion
+          const start = yield* changeStart()
+          const diff = yield* diffBetween(start, exclude)
+          return {
+            lines: red.map((l) => ({
+              line: l.stepLine,
+              useCase: l.useCase,
+              step: l.step,
+              translation: translated(l.step),
+              message: l.message,
+              screenshot: l.screenshot,
+            })),
+            body: (yield* issue()).body,
+            diff: diff.text,
+          }
+        })
 
       /** `end` — the work item's own stream, read this late on purpose. */
       const readEnd = (stream: string) => Effect.promise(() => store.read(stream))

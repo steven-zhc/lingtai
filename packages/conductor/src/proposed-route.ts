@@ -43,6 +43,7 @@ import type { BuiltInJudge, JudgeWhen } from '@lingtai/recipe'
 import { Effect } from 'effect'
 
 import type { Judged, Judging } from './attempt-steps.ts'
+import type { LineAnswer } from './judge-agent.ts'
 import type { Ceiling, Destination, StepRouted } from './run-attempt.ts'
 
 export { decideRoute, routeNext }
@@ -167,6 +168,8 @@ export function replyFor(
 
     if ('cause' in answer) return asked(causeReply(answer, offer, bounds ?? boundsFromOffer(offer)))
 
+    if ('lines' in answer) return asked(linesReply(answer, offer, bounds ?? boundsFromOffer(offer)))
+
     if ('next' in answer) return asked(toReply(answer.next, offer, answer.why))
 
     // The recipe's own declaration for this direction, or — where it declared
@@ -259,6 +262,51 @@ function causeReply(
     default:
       return person(`${action._tag} is not an action a judge's cause can buy`)
   }
+}
+
+/**
+ * **A judge's cause for each failed line of a red acceptance, taken to a candidate** (#1825, 0108 §25), in this order:
+ *
+ * 1. a `tooling` line anywhere goes to a person, with every line's cause and reason — until the ticket that files them
+ *    lands, since a fix round would end red on that line anyway, one `refusalFixes` poorer;
+ * 2. a `code` or `cases` line goes to `fix-lines`, whose round `run-attempt` splits by owner. `flaky` lines in such an
+ *    answer go to neither agent: the round's own `build` is their rerun, and it spends no rerun;
+ * 3. every line `flaky` goes to `rerun-cases`.
+ *
+ * The candidate carries `lines`; the decision stays `decideRoute`'s.
+ */
+function linesReply(
+  answer: { readonly lines: readonly LineAnswer[]; readonly why: string },
+  offer: RouteOffer,
+  bounds: Readonly<Record<CauseBound, CauseCounter>>,
+): JudgeReply {
+  const { lines } = answer
+  const said = lines.map((l) => `line ${l.line} ${l.cause}: ${l.why}`).join('; ')
+  const reply = (candidate: string, why: string): JudgeReply => ({
+    _tag: 'Selected',
+    candidate,
+    why,
+    lines: [...lines],
+  })
+  const person = (why: string): JudgeReply => reply('hand-to-person', `${why} — ${said} (${answer.why})`)
+  if (lines.some((l) => l.cause === 'tooling')) {
+    return person('a line is a tooling fault, which neither agent may change and a person is asked about')
+  }
+  if (lines.some((l) => l.cause === 'code' || l.cause === 'cases')) {
+    if (!offer.available.some((c) => c.id === 'fix-lines')) {
+      const spent = `${bounds.refusalFixes.used} of ${bounds.refusalFixes.allowed} used`
+      return person(`\`fix-lines\` is not on offer for this arrival (\`refusalFixes\` ${spent})`)
+    }
+    const owners = [...new Set(lines.filter((l) => l.cause !== 'flaky').map((l) => l.cause))].join(' and ')
+    return reply(
+      'fix-lines',
+      `the lines are ${owners}'s; a fix was bought, ${bounds.refusalFixes.used + 1} of ${bounds.refusalFixes.allowed} used — ${said} (${answer.why})`,
+    )
+  }
+  if (!offer.available.some((c) => c.id === 'rerun-cases')) {
+    return person('every line is flaky and `rerun-cases` is not on offer')
+  }
+  return reply('rerun-cases', `every line is flaky, so the cases run again once — ${said} (${answer.why})`)
 }
 
 /**
