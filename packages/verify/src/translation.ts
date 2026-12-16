@@ -29,7 +29,22 @@ export interface StepEntry {
 
 const WORD = /[\p{L}\p{N}]/u
 /** What closes a quote that opens with the key. */
-const CLOSER: Readonly<Record<string, string>> = { '"': '"', '\u201c': '\u201d', '\u2018': '\u2019', "'": "'" }
+const CLOSER: Readonly<Record<string, string>> = {
+  '`': '`',
+  '"': '"',
+  '\u201c': '\u201d',
+  '\u2018': '\u2019',
+  "'": "'",
+}
+
+/** The next `closer` from `from` that a backslash has not escaped (`\"` does not end a span), or -1. */
+const closeAt = (text: string, closer: string, from: number): number => {
+  for (let k = from; k < text.length; k++) {
+    if (text[k] === '\\') k++
+    else if (text[k] === closer) return k
+  }
+  return -1
+}
 
 /**
  * The sentence after its bullet is dropped and whitespace is collapsed; the hint word stays in it. **Whitespace inside
@@ -44,11 +59,17 @@ export const normalSentence = (body: string): string => {
   let plain = ''
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!
+    // A backslash makes the next character plain text: an escaped quote opens nothing.
+    if (ch === '\\' && i + 1 < text.length) {
+      plain += ch + text[i + 1]!
+      i++
+      continue
+    }
     const closer = CLOSER[ch]
     if (closer !== undefined && ((ch !== "'" && ch !== '\u2018') || i === 0 || !WORD.test(text[i - 1]!))) {
-      let j = text.indexOf(closer, i + 1)
+      let j = closeAt(text, closer, i + 1)
       while ((ch === "'" || ch === '\u2018') && j >= 0 && j + 1 < text.length && WORD.test(text[j + 1]!))
-        j = text.indexOf(closer, j + 1)
+        j = closeAt(text, closer, j + 1)
       if (j < 0) return (out + plain.replace(/\s+/g, ' ') + text.slice(i)).trim()
       out += plain.replace(/\s+/g, ' ') + text.slice(i, j + 1)
       plain = ''

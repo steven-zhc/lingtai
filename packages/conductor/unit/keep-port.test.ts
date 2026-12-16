@@ -515,3 +515,28 @@ describe('the change a round already committed (#1714)', () => {
     }
   })
 })
+
+describe('the put back after the history moved (#1820)', () => {
+  it('a save made while git was resetting is kept: the path is read again before its restore', async () => {
+    const heads = ['a'.repeat(40), 'b'.repeat(40)]
+    const argv: string[][] = []
+    let text = 'cases\n'
+    const git: GitHere = (args) => {
+      argv.push(args)
+      if (args[0] === 'rev-parse') return Effect.succeed(Result.succeed(`${heads.shift() ?? 'b'.repeat(40)}\n`))
+      if (args[0] === 'reset') text = 'a person saved this\n'
+      return Effect.succeed(args[0] === 'diff' ? Result.fail({ detail: 'differs' }) : Result.succeed(''))
+    }
+    const keep = makeKeep({
+      git,
+      write: (_p, t) =>
+        Effect.sync(() => ((text = t), Result.succeed(undefined) as Result.Result<void, { detail: string }>)),
+      read: () => Effect.sync(() => text),
+      message: 'm',
+      guardDirty: true,
+    })
+    await Effect.runPromise(keep({ path: PATH, document: 'x', over: 'cases\n' }))
+    expect(argv.some((a) => a[0] === 'reset')).toBe(true)
+    expect(argv.some((a) => a[0] === 'restore')).toBe(false)
+  })
+})

@@ -84,8 +84,9 @@ export function makeKeep(options: KeepPortOptions) {
       const moved = `the history moved while \`${spec.path}\` was being written, so nothing was committed`
       const was = before === null ? '' : before.success.trim()
       const wrote = (f: { document: string }) => (f.document.endsWith('\n') ? f.document : `${f.document}\n`)
-      // Puts back to the head the paths this keep wrote, and only those still holding exactly what it wrote: a path a
-      // person has saved since is theirs and is left. The index and the worktree are taken from `HEAD` as it is when
+      // Puts back to the head the paths this keep wrote, and only those still holding exactly what it wrote, checked
+      // again just before each restore: a path a person has saved since is theirs and is left, unless the save lands in
+      // the instant between that last check and the restore. The index and the worktree are taken from `HEAD` as it is when
       // git runs, never from a sha observed earlier, so a commit made meanwhile is not staged away.
       const putBack = Effect.gen(function* () {
         const mine: string[] = []
@@ -93,7 +94,15 @@ export function makeKeep(options: KeepPortOptions) {
           if (options.read !== undefined && (yield* options.read(f.path)) === wrote(f)) mine.push(f.path)
         if (mine.length === 0) return
         yield* git(['reset', '-q', 'HEAD', '--', ...mine])
-        for (const path of mine) yield* git(['restore', '--source=HEAD', '--worktree', '--', path])
+        // Each path is read again after the reset, immediately before its restore, so a save made while git was
+        // resetting is seen and kept. What remains is the instant between that read and the restore, which no process
+        // can close without a lock the worktree does not have.
+        for (const path of mine) {
+          const f = files.find((x) => x.path === path)!
+          if ((yield* options.read!(path)) === wrote(f)) {
+            yield* git(['restore', '--source=HEAD', '--worktree', '--', path])
+          }
+        }
       })
       const nonce = before === null ? null : randomUUID()
       for (const f of files) {

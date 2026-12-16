@@ -873,8 +873,15 @@ export function makeAcceptanceAction(
         const stepsPath = stepsPathOf(path)
         /** The translation already committed beside the cases; absent or unreadable is none, and is translated again. */
         let stepsSeen: string | null = null
+        let stepsRead = false
+        // **Read once, before any decision is made over it**: every later call answers from that read. The baseline a keep
+        // compares against must be what the entries were made over; a read taken after the review's answer would adopt a
+        // person's intervening correction as that baseline and write over it (#1820).
         const existingSteps = Effect.gen(function* () {
-          stepsSeen = yield* deps.read(stepsPath)
+          if (!stepsRead) {
+            stepsSeen = yield* deps.read(stepsPath)
+            stepsRead = true
+          }
           const read = readSteps(stepsSeen)
           return read.ok ? read.entries : []
         })

@@ -83,6 +83,13 @@ describe('parseSentences', () => {
     expect(normalSentence('Type  \u2018don\u2019t  panic\u2019   now')).toBe('Type \u2018don\u2019t  panic\u2019 now')
     // A curly opener after a word is an apostrophe too.
     expect(normalSentence('it said x\u2018y   z')).toBe('it said x\u2018y z')
+    // A curly opener after a word is an apostrophe: it opens no span.
+    expect(normalSentence('it said x\u2018y   z')).toBe('it said x\u2018y z')
+    // Markdown backticks quote a literal, and an escaped quote does not close a span.
+    expect(sentenceHash('Type `a b` into the search field.')).not.toBe(
+      sentenceHash('Type `a  b` into the search field.'),
+    )
+    expect(sentenceHash('Type "say \\"a b\\"" now.')).not.toBe(sentenceHash('Type "say \\"a  b\\"" now.'))
     // An open quote keeps the rest as written.
     expect(normalSentence('Type  "a  b   c')).toBe('Type "a  b   c')
   })
