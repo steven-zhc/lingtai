@@ -1,6 +1,6 @@
 # 0132 — A ticket is accepted by cases written from it at `implement` by an agent beside the implementer, run in a real browser at `build`, and judged by code
 
-**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params 2026-12-16 · partly built (0.17.0). The discussion is
+**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params 2026-12-16, a seed the design names is the implementer's to change 2026-12-16 · partly built (0.17.0). The discussion is
 [design/zh/e2e-acceptance.md](../design/zh/e2e-acceptance.md), §十二 and §十三
 for the environment, the seeds and one ticket end to end; the measurements are
 [experiment 018](../experiments/018-would-an-acceptance-agent-have-caught-it.md)
@@ -78,7 +78,7 @@ supplies it as **seeds** (§12).
 3. **Three rules keep the implementer from passing its own exam.** The expected
    values are in the cases, written by an agent that is not the implementer and
    never sees its code, and the implementer cannot change them, nor anything
-   under `verify.seeds` (§7). The model is never shown the
+   under `verify.seeds` except a seed the ticket's design names (§7). The model is never shown the
    expected value. A value the model reads must be found in the element it names,
    or it was not read. There is no agent mode for `do:` and `check:`: the model is
    asked one step at a time and cannot take a detour.
@@ -142,8 +142,20 @@ supplies it as **seeds** (§12).
        which do not exist yet in its first run, so it builds to the ticket rather
        than to the cases. A change to the cases file, or to anything under
        `verify.seeds`, is `AgentFailed` (0108 §21), in the first run and in every
-       fix round. The paths are the ones the attempt's own recipe named, so a
+       fix round, with one exception below. The paths are the ones the attempt's own recipe named, so a
        recipe edited mid-attempt does not move them.
+     - **A seed the ticket changes is the implementer's to change.** A ticket
+       may be about a seed: a param made optional, a command fixed, a seed
+       added. `design` reads the ticket and decides whether it is; where it is,
+       the design note opens with a frontmatter line naming each directory
+       under `verify.seeds` the ticket changes or adds, `seeds: [pr-history,
+       ticket]`. The check passes a change inside a named directory and still
+       makes any other change under `verify.seeds` `AgentFailed`: the model
+       decides which seeds, and a rule holds the implementer to its list. The
+       list is the one `design` committed, recorded on the attempt's stream,
+       so the implementer editing the note changes nothing; no `design` step,
+       no note, or a note without the line names none. The cases are never on
+       the list.
      - **The cases agent** is given the ticket's body, the design note
        (`<ticket folder>/design.md`, when `design` wrote one), the example (§1)
        and the frontmatter of every `SEED.md` under `verify.seeds`. It does not
@@ -184,7 +196,9 @@ supplies it as **seeds** (§12).
      answer `no-cases` and say why.
    - **`review`:** the cases file is left out of the reviewed diff, in the first
      review, the re-review delta and the since-merge diff, and the prompt says it
-     exists and is not the reviewer's. The review does not read the cases: a
+     exists and is not the reviewer's. A change to a seed the design named
+     stays in the diff, and the prompt names the list: a seed change the ticket
+     does not call for is a blocking finding. The review does not read the cases: a
      finding on a file `implement` may not change can only end in a dispute. The
      path is the attempt's own, and where there is none (no block, an unreadable
      one, a path that escapes) the diff is whole and the prompt says nothing. The
@@ -435,4 +449,6 @@ once a project's page needs one; refusing to claim a `spec` ticket that has no u
 needs 0.18's drafting page); the cases agent writing a missing seed itself;
 snapshot seeds; replaying `seeds.log` without a model; steps for a CLI; phones.
 Decided 2026-12-16 and not built: `name?:` and `one-of:` in a seed's params (§12),
-which the params call still reads from the descriptions' wording.
+which the params call still reads from the descriptions' wording. Decided
+2026-12-16 and not built: the design note's `seeds:` list and the check that
+lets the implementer change the seeds it names (§7).
