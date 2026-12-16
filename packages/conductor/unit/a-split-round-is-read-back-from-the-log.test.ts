@@ -6,7 +6,7 @@
 import { Action, StepOutcome, type Envelope } from '@lingtai/domain'
 import { describe, expect, it } from 'vitest'
 
-import { continuationSpent, lineRoundOf, lineRoundResumedAt } from '../src/conduct.ts'
+import { continuationSpent, flakyOwedOf, lineRoundOf, lineRoundResumedAt } from '../src/conduct.ts'
 
 const build = (output: string): Envelope =>
   ({
@@ -81,5 +81,19 @@ describe('a rerun of the cut-off step carries the split round, whoever asked for
   it('is nothing for another step, or where no round was split', () => {
     expect(lineRoundResumedAt('review', events, 'r')).toEqual({})
     expect(lineRoundResumedAt('implement', [build('x'), started()], 'r')).toEqual({})
+  })
+})
+
+describe('a flaky line is still owed across repeated questions (#1825)', () => {
+  const flaky = { role: 'code', lines: [{ line: 3, cause: 'flaky', why: 'times out' }] }
+  const buildStarted = { type: 'StepStarted', data: { runId: 'r', step: 'build', round: 1 } } as unknown as Envelope
+
+  it('is read past the answered continuations, which carry no lineRound of their own', () => {
+    expect(flakyOwedOf([build('x'), started(flaky), started(), started()])).toBe(true)
+  })
+
+  it('is not owed once the build has begun, nor for a round with no flaky line', () => {
+    expect(flakyOwedOf([build('x'), started(flaky), buildStarted, started()])).toBe(false)
+    expect(flakyOwedOf([build('x'), started({ role: 'code', lines }), started()])).toBe(false)
   })
 })

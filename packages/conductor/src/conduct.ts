@@ -950,6 +950,22 @@ export function lineRoundOf(events: Parameters<typeof stepOutcomesOf>[0], runId:
 }
 
 /**
+ * **A split round's `flaky` line still owed its one run** (#1825, 0108 §25): the latest split visit's judge answer holds a
+ * `flaky` line and no `build` has begun since. A fixer that asked a question and was answered began a visit of its own,
+ * with no `lineRound`, so the answer is read past it: a second question must not forget what the first one carried.
+ */
+export function flakyOwedOf(events: readonly Envelope[]): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.type !== 'StepStarted') continue
+    const d = event.data as PayloadOf<'StepStarted'>
+    if (d.step === 'build') return false
+    if (d.step === 'implement' && d.lineRound !== undefined) return d.lineRound.lines.some((l) => l.cause === 'flaky')
+  }
+  return false
+}
+
+/**
  * **What a rerun of the cut-off step carries of a split round** (#1825): the round's owners where the step is `implement`
  * and the log reads one back, nothing otherwise. A release and a person's `RedoStep` resume the same cut-off visit, so both
  * ask here: a continuation that left it out ran the next environment as an ordinary round.
@@ -1824,10 +1840,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 ...(targets.cases ? { cases: true as const } : {}),
                 ...(targets.cases && targets.implement ? { implementToo: true as const } : {}),
                 // A split round's `flaky` line is owed its one run after the fixer's answer too (0108 §25): the flag is not on the log.
-                ...(step === 'implement' &&
-                lineRoundOf(runEvents, options.continuing.runId)?.lines.some((l) => l.cause === 'flaky') === true
-                  ? { flakyOwed: true as const }
-                  : {}),
+                ...(step === 'implement' && flakyOwedOf(runEvents) ? { flakyOwed: true as const } : {}),
                 // Measured from where the asking step began, not from the saved head: commits it made before asking count (#1254).
                 startedAt: stepStartedAtOf(runEvents, step) ?? undefined,
               }
