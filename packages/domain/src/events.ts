@@ -1106,11 +1106,27 @@ export const SandboxPolicyValue = z.object({
 })
 
 /**
+ * Loopback for one sandboxed command (#1819): open with the TCP ports denied (those listening when it was wrapped), or
+ * closed with a fixed sentence saying why. Kept out of `SandboxPolicyValue`, which `resolvedPolicy` computes without
+ * reading any port.
+ */
+export const SandboxLoopback = z.discriminatedUnion('open', [
+  z.object({ open: z.literal(true), denied: z.array(z.number().int()) }),
+  z.object({ open: z.literal(false), why: z.string() }),
+])
+
+/**
  * Which sandbox boundary one invocation ran under. Mirrors the recipe's `sandboxDecision` and not `Tier`, whose
  * `sandboxed` means something else (0007). A reader that finds none for an invocation reads it as *unknown*.
  */
 export const SandboxBoundary = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('sandboxed'), srtVersion: z.string(), policy: SandboxPolicyValue }),
+  z.object({
+    kind: z.literal('sandboxed'),
+    srtVersion: z.string(),
+    policy: SandboxPolicyValue,
+    /** Whether this command could reach its own local services (#1819); absent in a record from before it. */
+    loopback: SandboxLoopback.optional(),
+  }),
   z.object({
     kind: z.literal('unsandboxed'),
     reason: z.enum(['off by choice', 'degraded', 'runtime cannot']),
