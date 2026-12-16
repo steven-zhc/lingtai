@@ -56,7 +56,7 @@ supplies it as **seeds** (§12).
    | `do: open /path` | code: navigation, no model | the page does not load |
    | `do: open /path at <W>×<H>` | code: sets the window to W×H, then navigates, no model; `at <W>` alone keeps the height at 720 | the page does not load |
    | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot; Playwright acts | no element matches |
-   | `check: <description> <op> <expected>` | the model returns a value and the element it read it from; code checks the value is in that element's `textContent`, whitespace aside (or is the page's address), then compares with `=`, `contains`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
+   | `check: <a sentence>` | written as one plain sentence about what the page shows (`the line of "Upcoming Copy" does not say Overdue`), with no operator; §7 translates it once into a description, an operator and an expected value, committed under it. At run time the model returns a value and the element it read it from, given the description only; code checks the value is in that element's `textContent`, whitespace aside (or is the page's address), then compares with `=`, `contains`, `does not contain`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
    | `check: style <property> of <description> = <value>` | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
    | `look: <question>` | the model answers YES, NO or INVALID with a reason, from a screenshot | never, until §9 says otherwise |
 
@@ -154,7 +154,12 @@ supplies it as **seeds** (§12).
    - **The cases are checked before they are committed.** Lingtai parses the
      answer, then gives it to a small model (`verify.checkModel`, Haiku by
      default) with §2's table: every step must be one the runner can do, and
-     nothing the table lacks (§2) may be written into a `do:` in words. A refusal
+     nothing the table lacks (§2) may be written into a `do:` in words. The same
+     call translates each `check:` sentence into its description, operator and
+     expected value, which are committed under the sentence, so a check runs the
+     same way on every build and a person reads both. The writer never sees an
+     operator; one the runner cannot read a value for (a sentence about how the
+     page looks) is refused with `look:` as the form that does it. A refusal
      goes back to the cases agent with the steps named, once; a second refusal is
      an environment failure (§6), a person's, and buys no fix round, since a case
      the runner cannot do says nothing about the code. Once both agents have
