@@ -31,6 +31,14 @@ const failedAt = (what: string): string =>
   what.replace(/\\(?=[nru\\\r\n\u2028\u2029])|[\r\n\u2028\u2029]/g, (m) => (m === '\\' ? '\\\\' : ESCAPED[m]!))
 const readFailedAt = (what: string): string => what.replace(/\\(\\|n|r|u2028|u2029)/g, (_, e: string) => UNESCAPED[e]!)
 
+/**
+ * The sentence that says a text writes step names as escapes. Evidence recorded before the escapes had its names with
+ * whitespace collapsed and every backslash literal, so `readEvidenceOfRed` decodes only a text that carries this
+ * sentence: a literal `\u2028` in an old record stays as it was written and is never turned into a separator.
+ */
+const ESCAPES_NOTE =
+  "A step's name above writes a line break as `\\n`, `\\r`, `\\u2028` or `\\u2029`, and a backslash before one of those as `\\\\`."
+
 /** One block per failed use case, the fixer's brief (`outputHalf` quotes it whole). */
 export function evidenceOfRed(
   casesPath: string,
@@ -67,6 +75,7 @@ export function evidenceOfRed(
         : []),
     ...blocks,
     '',
+    ESCAPES_NOTE,
     `The cases (${casesPath}) are the ticket's and are not to be changed. A step you believe is wrong is answered ` +
       'with `Disputed`, naming its line.',
     ...(red.some((u) => u.steps.some((st) => st.name.trim().startsWith('given:') && st.status === 'failed'))
@@ -135,6 +144,7 @@ const SHOT = /^ {2}screenshot: (.*)$/
 /** The failing lines in a text `evidenceOfRed` wrote, in order; nothing for any other text. */
 export function readEvidenceOfRed(text: string): RedLine[] {
   const lines = text.split('\n')
+  const escaped = lines.includes(ESCAPES_NOTE)
   const out: RedLine[] = []
   for (let i = 0; i < lines.length; i++) {
     const head = HEAD.exec(lines[i]!)
@@ -150,7 +160,7 @@ export function readEvidenceOfRed(text: string): RedLine[] {
       useCase: uc[1]!,
       useCaseLine: Number(uc[2]),
       stepLine: Number(head[2]),
-      step: readFailedAt(head[3]!),
+      step: escaped ? readFailedAt(head[3]!) : head[3]!,
       message: [head[4]!, ...lines.slice(i + 1, j)].join('\n'),
       screenshot: shot === null ? null : shot[1]!,
     })

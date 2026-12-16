@@ -123,6 +123,19 @@ describe('the refusal text and its reader', () => {
     expect(readEvidenceOfRed(text).map((l) => l.step)).toEqual(names)
   })
 
+  it('reads a text recorded before the escapes as it was written, a literal escape staying literal', () => {
+    // What the writer before the escapes left in the log: whitespace collapsed, backslashes untouched, no note.
+    const old = [
+      'x.uc:5  Type "a\\u2028b"  — no',
+      '  use case: A (line 3)',
+      'x.uc:6  Type "c\\nd"  — no',
+      '  use case: A (line 3)',
+      '',
+      "The cases (x.uc) are the ticket's and are not to be changed.",
+    ].join('\n')
+    expect(readEvidenceOfRed(old).map((l) => l.step)).toEqual(['Type "a\\u2028b"', 'Type "c\\nd"'])
+  })
+
   it('reads nothing from a text that is not one', () => {
     expect(readEvidenceOfRed('the build failed: exit 1')).toEqual([])
   })
