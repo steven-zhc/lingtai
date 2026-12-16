@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs'
+
+import { generateSandboxProfile } from '@anthropic-ai/sandbox-runtime/dist/sandbox/macos-sandbox-utils.js'
 import { SandboxBoundaryRecorded, SandboxConnectionsRefused, SandboxPolicyValue } from '@lingtai/domain'
 /** #1146. Every test hands in a fake `Srt`, a fake `SandboxFs` and a `HostFacts` of strings: no srt, no process, no disk. */
 import { Deferred, Effect, Exit, Fiber, Layer, type Scope } from 'effect'
@@ -60,6 +63,9 @@ interface Fake {
   /** What `realPath` answers per path (#1741); a path not in it resolves to itself, one in `unresolvable` fails. */
   real: Record<string, string>
   unresolvable: string[]
+  /** What `listeningTcpPorts` answers (#1819): ports, or `'fail'`. Empty by default, so loopback stays closed. */
+  listening: readonly number[] | 'fail'
+  listenReads: number
 }
 
 const fake = (): Fake => {
@@ -77,6 +83,8 @@ const fake = (): Fake => {
     failViolations: false,
     real: {},
     unresolvable: [],
+    listening: [],
+    listenReads: 0,
     srt: undefined as never,
   }
   const log = <A>(name: string, a: A) => Effect.sync(() => (f.calls.push(name), a))
@@ -120,6 +128,12 @@ const layerFor = (f: Fake, host: HostFacts) =>
           ensureDir: (p: string) => Effect.sync(() => (f.calls.push('mkdir'), f.dirs.push(p))),
           realPath: (p: string) =>
             f.unresolvable.includes(p) ? Effect.fail(new Error('EACCES')) : Effect.succeed(f.real[p] ?? p),
+          listeningTcpPorts: Effect.suspend(() => {
+            f.listenReads += 1
+            return f.listening === 'fail'
+              ? Effect.fail(new Error('/tmp/secret lsof boom'))
+              : Effect.succeed(f.listening)
+          }),
         }),
       ),
     ),
@@ -705,6 +719,93 @@ describe('refused connections (#1156)', () => {
 
   it('pins the srt version package.json pins', () => {
     expect(pkg.dependencies['@anthropic-ai/sandbox-runtime']).toBe(SRT_VERSION)
+  })
+
+  it('carries a patch for exactly the srt version it pins (#1819)', () => {
+    const root = new URL('../../../', import.meta.url)
+    const patchFile = `patches/@anthropic-ai__sandbox-runtime@${SRT_VERSION}.patch`
+    const workspace = readFileSync(new URL('pnpm-workspace.yaml', root), 'utf8')
+    const name = `@anthropic-ai/sandbox-runtime@${SRT_VERSION}`
+    expect(
+      workspace.includes(`'${name}': ${patchFile}`),
+      `SRT_VERSION is ${SRT_VERSION}: pnpm-workspace.yaml's patchedDependencies must name ${name} -> ${patchFile}; ` +
+        `redo the patch for the new version (pnpm patch ${name}) or the loopback rules are lost`,
+    ).toBe(true)
+    expect(existsSync(new URL(patchFile, root)), `${patchFile} does not exist, but SRT_VERSION is ${SRT_VERSION}`).toBe(
+      true,
+    )
+  })
+})
+
+describe('loopback (#1819)', () => {
+  const darwin = hostFor('darwin')
+
+  it('hands srt the listening ports and says loopback is open', async () => {
+    const f = fake()
+    f.listening = [5432, 17820, 40001]
+    const w = await run(f, darwin, (s) => s.wrap(inputFor(darwin)))
+    expect(f.wraps[0]!.config.network).toEqual({ loopback: { denyPorts: [5432, 17820, 40001] } })
+    expect(w.loopback).toEqual({ open: true, denied: [5432, 17820, 40001] })
+    expect(f.calls.indexOf('register')).toBeLessThan(f.calls.indexOf('wrap'))
+  })
+
+  it.each([
+    ['a failing read', 'fail' as const],
+    ['an empty list', [] as number[]],
+  ])('leaves loopback closed on %s, with a fixed sentence', async (_n, listening) => {
+    const f = fake()
+    f.listening = listening
+    const w = await run(f, darwin, (s) => s.wrap(inputFor(darwin)))
+    expect('network' in f.wraps[0]!.config).toBe(false)
+    expect(w.loopback?.open).toBe(false)
+    expect(JSON.stringify(w.loopback)).not.toContain('/tmp/secret')
+    expect(w.loopback).toMatchObject({ why: expect.stringContaining('loopback stays closed') })
+  })
+
+  it('never reads the ports on linux', async () => {
+    const f = fake()
+    f.listening = [5432]
+    const linux = hostFor('linux')
+    const w = await run(f, linux, (s) => s.wrap(inputFor(linux)))
+    expect(f.listenReads).toBe(0)
+    expect('network' in f.wraps[0]!.config).toBe(false)
+    expect(w.loopback).toBeUndefined()
+  })
+
+  it('leaves the policy fingerprint and the resolved policy alone', async () => {
+    const f = fake()
+    f.listening = [5432]
+    const a = await run(f, darwin, (s) => Effect.succeed(s.fingerprintOf(inputFor(darwin))))
+    f.listening = [5432, 9999]
+    const b = await run(f, darwin, (s) => Effect.succeed(s.fingerprintOf(inputFor(darwin))))
+    expect(a).toBe(b)
+    expect(f.listenReads).toBe(0)
+  })
+
+  it('writes a deny per port after every allow, none for the proxy ports, and nothing without the key', () => {
+    const base = {
+      readConfig: undefined,
+      libraryDenyEntries: [],
+      writeConfig: undefined,
+      httpProxyPort: 40001,
+      socksProxyPort: 40002,
+      needsNetworkRestriction: true,
+      logTag: 'tag',
+    }
+    const profile = generateSandboxProfile({ ...base, loopbackDenyPorts: [17820, 40001, 5432, 17820] })
+    expect(profile).toContain('(allow network-bind (local ip "*:*"))')
+    expect(profile).toContain('(allow network-inbound (local ip "*:*"))')
+    expect(profile).toContain('(allow network-outbound (remote ip "localhost:*"))')
+    expect(profile).toContain('(deny network-outbound (remote ip "localhost:17820"))')
+    expect(profile).toContain('(deny network-outbound (remote ip "localhost:5432"))')
+    expect(profile).not.toContain('(deny network-outbound (remote ip "localhost:40001"))')
+    expect(profile).not.toContain('(deny network-outbound (remote ip "localhost:40002"))')
+    expect(profile.split('(deny network-outbound (remote ip "localhost:17820"))').length).toBe(2)
+    const lines = profile.split('\n')
+    const lastAllow = lines.map((l, i) => (l.startsWith('(allow network') ? i : -1)).reduce((a, b) => Math.max(a, b))
+    const firstDeny = lines.findIndex((l) => l.startsWith('(deny network-outbound'))
+    expect(firstDeny).toBeGreaterThan(lastAllow)
+    expect(generateSandboxProfile(base)).not.toContain('"*:*"')
   })
 })
 

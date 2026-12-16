@@ -5,6 +5,7 @@
  * srt keeps one instance per process, so this is a module-level object's methods behind Effects.
  * No `async` function and no `Effect.run*` here: the ratchet holds this package at 0 and 0.
  */
+import { execFile } from 'node:child_process'
 import { mkdir, realpath } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 
@@ -74,10 +75,42 @@ const realPathOf = (path: string): Effect.Effect<string, unknown> =>
     }),
   )
 
+/** The ports in `lsof -Fn` output: `n*:5432`, `n127.0.0.1:17820`, `n[::1]:8080`. Unique, ascending. */
+export const parseListeningPorts = (out: string): readonly number[] => {
+  const ports = new Set<number>()
+  for (const line of out.split('\n')) {
+    const m = /^n.*:(\d{1,5})$/.exec(line.trim())
+    if (m?.[1] !== undefined) {
+      const port = Number(m[1])
+      if (port >= 1 && port <= 65535) ports.add(port)
+    }
+  }
+  return [...ports].sort((a, b) => a - b)
+}
+
+/** `lsof` exits 1 when nothing matches: that is an empty answer, not a failure. */
+const listeningTcpPortsOf: Effect.Effect<readonly number[], unknown> = Effect.tryPromise({
+  try: () =>
+    new Promise<string>((resolve, reject) => {
+      execFile(
+        'lsof',
+        ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fn'],
+        { timeout: 5000, maxBuffer: 4 * 1024 * 1024 },
+        (error, stdout) => {
+          const code = (error as { code?: unknown } | null)?.code
+          if (error === null || code === 1) resolve(stdout)
+          else reject(error)
+        },
+      )
+    }),
+  catch: raw,
+}).pipe(Effect.map(parseListeningPorts))
+
 export const SandboxFsLive = Layer.succeed(SandboxFs, {
   ensureDir: (path: string) =>
     Effect.tryPromise({ try: () => mkdir(path, { recursive: true }), catch: raw }).pipe(Effect.asVoid),
   realPath: realPathOf,
+  listeningTcpPorts: listeningTcpPortsOf,
 })
 
 /** Everything, from the process outward. S4–S6 provide this at their host's edge. */

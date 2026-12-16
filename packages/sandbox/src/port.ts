@@ -69,6 +69,11 @@ export interface SandboxFsPort {
    * Fails only when no ancestor resolves; the caller keeps the path as named then.
    */
   realPath(path: string): Effect.Effect<string, unknown>
+  /**
+   * The TCP ports listening on this machine now, from outside the sandbox (#1819). Read once per wrapped command,
+   * never at `initialize`. Fails when the listing cannot be made; an empty list is the caller's to distrust.
+   */
+  listeningTcpPorts: Effect.Effect<readonly number[], unknown>
 }
 
 export class SandboxFs extends Context.Service<SandboxFs, SandboxFsPort>()('@lingtai/sandbox/SandboxFs') {}
