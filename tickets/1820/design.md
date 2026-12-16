@@ -84,3 +84,7 @@ So a `‘` written after a letter opens a span. I ran the function body against 
 ## Nothing here contradicts an ADR
 
 0132 §7 says the hand run's entry *"is written back to the file, so the next run is the same run"*. It says nothing about concurrent saves, so the accepted exception is a statement about this implementation, not an amendment to 0132.
+
+## The keep's rollback has one accepted instant (decided 2026-12-16)
+
+`putBack` in `packages/conductor/src/keep-port.ts` reads each path it wrote, resets, reads it again, and only then runs `git restore`. A save made during the reset is seen by the second read and kept. **A person's save in the instant between that last read and the `git restore` can be lost, and the caller is only told the history moved.** The operator accepts this for every check-then-write in this ticket (`placeSteps`, this rollback, and the others): no lock, no rename workaround. A review finding that is only this window is not a blocker.
