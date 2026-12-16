@@ -5,7 +5,7 @@
  * are values. A read that fails is `null` to the verdict, and a `null` is red — never *not flaky*.
  */
 import type { FlakyPort, VerifyFlakyAnswer, VerifyFlakyAsk } from '@lingtai/actions'
-import { flakyClaim, flakyVerdict } from '@lingtai/domain'
+import { flakyClaim, flakyVerdict, stepsPathBeside } from '@lingtai/domain'
 import { failingTestsOf } from '@lingtai/domain'
 import { Effect, Result } from 'effect'
 
@@ -53,8 +53,12 @@ export function verifyFlakyPortOf(
     Effect.gen(function* () {
       const diffPaths = yield* orNull(reads.diffPaths())
       if (diffPaths === null) return { passed: false as const, why: 'the diff could not be read' }
-      if (diffPaths.some((p) => p === ask.casesPath || p.endsWith(`/${ask.casesPath}`))) {
-        return { passed: false as const, why: `${ask.casesPath} is in this diff` }
+      // The translation beside the cases defines the executable test as the cases do (0132 §2): either in the diff is a
+      // test this ticket changed.
+      for (const owned of [ask.casesPath, stepsPathBeside(ask.casesPath)]) {
+        if (diffPaths.some((p) => p === owned || p.endsWith(`/${owned}`))) {
+          return { passed: false as const, why: `${owned} is in this diff` }
+        }
       }
       const command = `verify: ${ask.environment}`
       const findings = []

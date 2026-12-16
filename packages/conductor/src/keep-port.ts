@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 /**
  * **The git a `file:` or an `acceptance:` at `design` needs to keep one path** — `conduct.ts`'s `keep`,
  * lifted out for `kept-run-port.ts`'s reason (#303): a closure inside a two-thousand-line function is a place no
@@ -13,9 +15,19 @@
  * read of `git status --ignored` just before the write, so cases under a gitignored directory counts as changes too. **It narrows the window and does not close it** — no process can
  * exclude another's save between a check and a write without a lock, and the worktree has none; the ownership rule
  * is the history's (`whoWrote`), and this is the second look at the one place the history cannot see.
+ *
+ * **A path that names what it was made `over` is compared at the write itself** (#1820): the dirty check cannot see a
+ * commit made after the text was read, which leaves the path clean and different, so the text is read once more
+ * after the check and just before the writes, and any difference is refused. A commit made after that read is found by
+ * the history instead: HEAD is taken before the reads, and a HEAD that has moved by the add, or a commit whose parent
+ * is not that HEAD, is undone (the ref moves back only while it is still ours) and refused, so the person's commit
+ * is never the one overwritten. What is left is a save to the file itself, which git cannot see.
+ * The history is checked on both sides of the writes: HEAD is taken before the reads, and a HEAD that has moved by the
+ * add, or a commit whose parent is not that HEAD, is undone and refused — so a commit made after the last read is
+ * never the one that is overwritten.
  */
 import { CASES_CHANGE_TRAILER, casesAnsweredSubject, casesRoundSubject, type WhoWrote } from '@lingtai/actions'
-import type { CaseEdit } from '@lingtai/domain'
+import { stepsPathBeside, type CaseEdit } from '@lingtai/domain'
 import { Effect, Result } from 'effect'
 
 import type { GitHere } from './kept-run-port.ts'
@@ -31,6 +43,8 @@ export interface KeepPortOptions {
   message: string
   /** Refuse a path that has uncommitted changes (an `acceptance:`'s keep). */
   guardDirty?: boolean
+  /** Reads a path of the worktree as it is now (`null`: no file). Needed by a keep that names what it was `over`. */
+  read?: (path: string) => Effect.Effect<string | null>
 }
 
 export function makeKeep(options: KeepPortOptions) {
@@ -40,30 +54,108 @@ export function makeKeep(options: KeepPortOptions) {
     readonly document: string
     /** A subject for this call alone (#1714: the round's own); the options' otherwise. */
     readonly message?: string
+    /** Files kept in the same commit under the same subject: the translation beside the cases (0132 §2). */
+    readonly also?: readonly { readonly path: string; readonly document: string; readonly over?: string | null }[]
+    /**
+     * The text the document was made over (`null`: no file), here and on each of `also`. A path that names it is written
+     * only where it still holds exactly that, read after the dirty check and just before the writes: a save, or a
+     * commit that leaves the path clean for `guardDirty`, made since is refused (#1820). Without it the keep writes.
+     */
+    readonly over?: string | null
   }): Effect.Effect<KeepAnswer> =>
     Effect.gen(function* () {
+      const files = [{ path: spec.path, document: spec.document, over: spec.over }, ...(spec.also ?? [])]
+      const paths = files.map((f) => f.path)
       if (options.guardDirty === true) {
         // `--untracked-files=all` is spelled out: `status.showUntrackedFiles=no` in the user's config would otherwise
         // hide an existing ignored cases, and `makeWhoWrote` calls an untracked path `nobody` too.
-        const status = yield* git(['status', '--porcelain', '--ignored', '--untracked-files=all', '--', spec.path])
+        const status = yield* git(['status', '--porcelain', '--ignored', '--untracked-files=all', '--', ...paths])
         if (Result.isFailure(status)) return { notKept: `git status refused it: ${status.failure.detail}` }
         if (status.success.trim() !== '') {
           return { notKept: `\`${spec.path}\` has changes that are not committed, and they are somebody's` }
         }
       }
-      const written = yield* options.write(
-        spec.path,
-        spec.document.endsWith('\n') ? spec.document : `${spec.document}\n`,
-      )
-      if (Result.isFailure(written)) return { notKept: written.failure.detail }
+      const compares = files.some((f) => f.over !== undefined)
+      // The history is taken before the texts are read: a commit made after any read below moves it, and is found again
+      // before the add and once more on the commit's own parent, so no commit between the read and the write goes unseen.
+      const before = compares ? yield* git(['rev-parse', 'HEAD']) : null
+      if (before !== null && Result.isFailure(before))
+        return { notKept: `git rev-parse refused it: ${before.failure.detail}` }
+      const moved = `the history moved while \`${spec.path}\` was being written, so nothing was committed`
+      const was = before === null ? '' : before.success.trim()
+      const wrote = (f: { document: string }) => (f.document.endsWith('\n') ? f.document : `${f.document}\n`)
+      // Puts back to the head the paths this keep wrote, and only those still holding exactly what it wrote, checked
+      // again just before each restore: a path a person has saved since is theirs and is left, unless the save lands in
+      // the instant between that last check and the restore. The index and the worktree are taken from `HEAD` as it is when
+      // git runs, never from a sha observed earlier, so a commit made meanwhile is not staged away.
+      const putBack = Effect.gen(function* () {
+        const mine: string[] = []
+        for (const f of files)
+          if (options.read !== undefined && (yield* options.read(f.path)) === wrote(f)) mine.push(f.path)
+        if (mine.length === 0) return
+        yield* git(['reset', '-q', 'HEAD', '--', ...mine])
+        // Each path is read again after the reset, immediately before its restore, so a save made while git was
+        // resetting is seen and kept. What remains is the instant between that read and the restore, which no process
+        // can close without a lock the worktree does not have.
+        for (const path of mine) {
+          const f = files.find((x) => x.path === path)!
+          if ((yield* options.read!(path)) === wrote(f)) {
+            yield* git(['restore', '--source=HEAD', '--worktree', '--', path])
+          }
+        }
+      })
+      const nonce = before === null ? null : randomUUID()
+      for (const f of files) {
+        if (f.over === undefined) continue
+        if (options.read === undefined) return { notKept: `\`${f.path}\` cannot be compared: this keep has no reader` }
+        if ((yield* options.read(f.path)) !== f.over) {
+          return { notKept: `\`${f.path}\` was changed since the entries were made over it, so nothing was written` }
+        }
+      }
+      for (const f of files) {
+        const written = yield* options.write(f.path, wrote(f))
+        if (Result.isFailure(written)) return { notKept: written.failure.detail }
+      }
 
-      const added = yield* git(['add', '-f', '--', spec.path])
+      if (before !== null) {
+        const now = yield* git(['rev-parse', 'HEAD'])
+        if (Result.isFailure(now) || now.success.trim() !== was) {
+          yield* putBack
+          return { notKept: moved }
+        }
+      }
+      const added = yield* git(['add', '-f', '--', ...paths])
       if (Result.isFailure(added)) return { notKept: `git add refused it: ${added.failure.detail}` }
       // `--quiet` implies `--exit-code`: a failure here is *a difference to commit*, the ordinary branch.
-      const staged = yield* git(['diff', '--cached', '--quiet', '--', spec.path])
+      const staged = yield* git(['diff', '--cached', '--quiet', '--', ...paths])
       if (Result.isFailure(staged)) {
-        const committed = yield* git(['commit', '-m', spec.message ?? options.message, '--only', '--', spec.path])
+        const committed = yield* git([
+          'commit',
+          '-m',
+          spec.message ?? options.message,
+          ...(nonce === null ? [] : ['-m', `lingtai-keep: ${nonce}`]),
+          '--only',
+          '--',
+          ...paths,
+        ])
         if (Result.isFailure(committed)) return { notKept: `git commit refused it: ${committed.failure.detail}` }
+        if (before !== null) {
+          // A commit that landed before ours sits under it, and ours then has the stale text on top. HEAD is read once,
+          // and what it names is only undone where its own message carries this keep's nonce: a commit a person
+          // made on top of ours is theirs, and is never removed. The undo is a compare-and-swap on the ref.
+          const ours = yield* git(['rev-parse', 'HEAD'])
+          if (Result.isFailure(ours)) return { notKept: moved }
+          const sha = ours.success.trim()
+          const parent = yield* git(['rev-parse', `${sha}^`])
+          if (Result.isFailure(parent) || parent.success.trim() !== was) {
+            const said = yield* git(['log', '-1', '--format=%B', sha])
+            if (Result.isSuccess(said) && Result.isSuccess(parent) && said.success.includes(`lingtai-keep: ${nonce}`)) {
+              const undone = yield* git(['update-ref', 'HEAD', parent.success.trim(), sha])
+              if (Result.isSuccess(undone)) yield* putBack
+            }
+            return { notKept: moved }
+          }
+        }
       }
       const head = yield* git(['rev-parse', 'HEAD'])
       return Result.isFailure(head) ? { at: spec.path } : { at: spec.path, head: head.success.trim() }
@@ -84,9 +176,9 @@ export type RoundChange = { readonly edits: readonly CaseEdit[] } | { readonly u
 export function makeRoundChange(git: GitHere, issue: string) {
   return (path: string, round: number, answered?: string): Effect.Effect<RoundChange> =>
     Effect.gen(function* () {
-      // The whole history of the path, not its last commit: a person may have committed cases after the round did,
+      // The whole history of the path and of the translation beside it (a round may change that alone), not its last commit: a person may have committed cases after the round did,
       // and the round's change is still in the branch and owed to the PR.
-      const history = yield* git(['log', '--format=%H%x09%s', '--', path])
+      const history = yield* git(['log', '--format=%H%x09%s', '--', path, stepsPathBeside(path)])
       if (Result.isFailure(history)) return { unreadable: `git log refused it: ${history.failure.detail}` }
       const wanted = answered === undefined ? casesRoundSubject(issue, round) : casesAnsweredSubject(issue, answered)
       const sha = history.success
@@ -215,7 +307,10 @@ export function changedFilesBesidesOurs(
       const subject = yield* git(['log', '-1', '--format=%s', sha])
       if (Result.isFailure(subject) || !isAcceptanceSubject(subject.success.trim(), issue)) continue
       const changed = yield* git(['diff-tree', '--no-commit-id', '--name-only', '--no-renames', '-r', sha])
-      if (Result.isFailure(changed) || changed.success.trim() !== casesPath) continue
+      // Lingtai's commit holds the cases and, beside them, the translation: any non-empty subset of the two.
+      const ours = new Set([casesPath, stepsPathBeside(casesPath)])
+      const names = Result.isFailure(changed) ? [] : changed.success.split('\n').filter((n) => n.trim() !== '')
+      if (names.length === 0 || names.some((n) => !ours.has(n.trim()))) continue
       const before = yield* git(['diff', '--name-only', '--no-renames', `${since}...${parent}`])
       if (Result.isFailure(before)) return before
       const after = yield* git(['diff', '--name-only', '--no-renames', `${sha}...HEAD`])

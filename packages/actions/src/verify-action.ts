@@ -23,7 +23,7 @@ import { type AcceptanceNotPassed, evidenceOfRed } from '@lingtai/domain'
  *   red on the base by design — `baseIsRed` answers *not a run: action in the recipe* for a `verify:`.
  */
 import { thePathForThisTicket, type VerifyEnvironment } from '@lingtai/recipe'
-import { parseCases, type UseCase } from '@lingtai/verify'
+import { parseSentences, readSteps, resolve, stepsPathOf, type UseCase } from '@lingtai/verify'
 import { Cause, Effect } from 'effect'
 
 import { type ActionContext, type ActionPort, type ActionResult, type ActionSpent, liftPromise } from './action.ts'
@@ -262,7 +262,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           } satisfies ActionResult
         }
 
-        const parsed = parseCases(read.text)
+        const parsed = parseSentences(read.text)
         if (!parsed.ok) {
           const quoted = parsed.refusals
             .map((r) => `${path}${r.line === null ? '' : `:${r.line}`}  ${r.text}  — ${r.reason}`)
@@ -279,12 +279,34 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           )
         }
 
+        // The translation beside the cases (0132 §2). Absent is no entries; a file that cannot be read or parsed takes
+        // the same branch as cases that do not parse. `build` never translates and never writes.
+        const stepsPath = stepsPathOf(path)
+        const stepsRead = yield* deps.readCases(stepsPath)
+        const steps =
+          stepsRead._tag === 'Unreadable'
+            ? { ok: false as const, reason: stepsRead.said }
+            : readSteps(stepsRead._tag === 'Text' ? stepsRead.text : null)
+        if (!steps.ok) {
+          return landed(
+            {
+              verdict: 'failed',
+              evidence:
+                `${stepsPath}  — unreadable: ${steps.reason}\n\nThe translation (${stepsPath}) is Lingtai's and is not ` +
+                'to be changed by the implementer.',
+              findings: [],
+            },
+            [],
+          )
+        }
+        const useCases = resolve(parsed.useCases, steps.entries)
+
         const spent = (at: { useCase: string; line: number }, receipt: ActionSpent): Effect.Effect<void> =>
           context.spentAt?.(at, receipt) ?? Effect.void
         const runOnce = (attempt: 1 | 2) =>
           deps.run({
             environment: spec.environment,
-            useCases: parsed.useCases,
+            useCases,
             casesPath: path,
             attempt,
             round: context.round ?? 0,

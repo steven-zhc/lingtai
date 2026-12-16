@@ -135,7 +135,7 @@ describe('parseCases', () => {
   it('refuses a check with no operator, listing the four', () => {
     const [r] = refusalsOf('## a\ncheck: the title is x')
     expect(r).toMatchObject({ line: 2 })
-    expect(r!.reason).toContain('=, contains, matches, count =')
+    expect(r!.reason).toContain('=, contains, does not contain, matches, count =')
   })
 
   it('takes a quoted value whole, even holding an operator', () => {

@@ -132,3 +132,16 @@ describe('a diff that leaves one path out (#1712)', () => {
     expect(markerOf({ ...DIFF_A, exclude: 'e2e/tickets/1.md' }, 5)).toContain('without e2e/tickets/1.md')
   })
 })
+
+describe('diffPathspec with the translation file (#1820)', () => {
+  it('a string is the pathspec it always was, and a list leaves out each path', () => {
+    expect(diffPathspec('a.md')).toEqual(['--', '.', ':(exclude,literal)a.md'])
+    expect(diffPathspec(['a.md', 'a.json'])).toEqual(['--', '.', ':(exclude,literal)a.md', ':(exclude,literal)a.json'])
+    expect(diffPathspec(undefined)).toEqual([])
+    expect(diffPathspec([])).toEqual([])
+  })
+  it('a ref recorded with a string and one recorded with a list both parse', () => {
+    expect(PromptRef.safeParse({ ...DIFF_A, exclude: 'a.md' }).success).toBe(true)
+    expect(PromptRef.safeParse({ ...DIFF_A, exclude: ['a.md', 'b.json'] }).success).toBe(true)
+  })
+})

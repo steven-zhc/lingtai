@@ -101,3 +101,15 @@ describe('casesCheckOf, the seeds directory (#1701)', () => {
     })
   })
 })
+
+describe('casesCheckOf, the translation beside the cases (#1820)', () => {
+  it('a change to cases.steps.json is as much the cases as cases.md is', () => {
+    expect(casesCheckOf(CASES, SEEDS, ['src/a.ts', 'tickets/7/cases.steps.json'])).toEqual({
+      _tag: 'Touched',
+      path: 'tickets/7/cases.steps.json',
+    })
+  })
+  it('another ticket’s translation is not this one’s', () => {
+    expect(casesCheckOf(CASES, SEEDS, ['tickets/70/cases.steps.json'])).toEqual({ _tag: 'Untouched' })
+  })
+})

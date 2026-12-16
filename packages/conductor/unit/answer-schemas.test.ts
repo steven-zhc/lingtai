@@ -3,7 +3,7 @@
  * parser accepts a sample the schema allows. The record is typed over `ANSWER_SCHEMAS`'s keys, so a schema added to
  * the table with no sample and parser here fails `pnpm typecheck`.
  */
-import { casesCheckOf, casesReviewOf, parseFindings } from '@lingtai/actions'
+import { casesReviewOf, parseFindings, translationOf as readTranslation } from '@lingtai/actions'
 import { ANSWER_SCHEMAS, ReviewAnswer } from '@lingtai/domain'
 import { strictShapeViolations } from '@lingtai/domain/test/strict-shape'
 import { unwrapTriageEnvelope } from '@lingtai/domain/wait'
@@ -65,13 +65,18 @@ const cases = {
   casesCheck: {
     schemas: () => [ANSWER_SCHEMAS.casesCheck()],
     check: () => {
-      expect(casesCheckOf({ refused: [{ line: 4, why: 'a window size' }] }, new Set([4]))).toEqual([
-        { line: 4, why: 'a window size' },
-      ])
-      expect(casesCheckOf({ refused: [] }, new Set([4]))).toEqual([])
-      expect(casesCheckOf({ refused: [{ line: 2, why: 'x' }] }, new Set([4]))).toBeNull()
-      expect(casesCheckOf({ refused: [{ line: 4, why: 'x', rewrite: 'y' }] }, new Set([4]))).toBeNull()
-      expect(casesCheckOf({ refused: [], note: 'z' }, new Set([4]))).toBeNull()
+      const lines = new Set([4, 5])
+      expect(
+        readTranslation(
+          { refused: [{ line: 4, why: 'a window size' }], steps: [{ line: 5, step: 'do: open /x' }] },
+          lines,
+          [4, 5],
+        ),
+      ).toEqual({ refused: [{ line: 4, why: 'a window size' }], steps: [{ line: 5, step: 'do: open /x' }] })
+      expect(readTranslation({ refused: [], steps: [] }, lines, [])).toEqual({ refused: [], steps: [] })
+      expect(readTranslation({ refused: [{ line: 2, why: 'x' }], steps: [] }, lines, [4])).toBeNull()
+      expect(readTranslation({ refused: [{ line: 4, why: 'x', rewrite: 'y' }], steps: [] }, lines, [4])).toBeNull()
+      expect(readTranslation({ refused: [], steps: [], note: 'z' }, lines, [])).toBeNull()
     },
   },
   casesReview: {

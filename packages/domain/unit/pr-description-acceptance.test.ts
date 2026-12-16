@@ -220,3 +220,33 @@ describe('the cases a fix round changed (#1714)', () => {
     expect(prDescription(pr(null)).body).not.toContain('Acceptance cases changed')
   })
 })
+
+describe('a PR body shows each sentence beside its translation (0132 §8)', () => {
+  const ticket = (translated: unknown) =>
+    ({ ticket: '1820', title: 'sentences', open: true, translated }) as DescribedPr['tickets'][number]
+
+  it('lists every sentence with the step it was translated to', () => {
+    const { body } = prDescription(
+      pr([
+        ticket([
+          {
+            sentence: 'the Upcoming line does not say Overdue',
+            step: 'check: the line of "X" does not contain "Overdue"',
+          },
+          { sentence: 'open the board', step: 'do: open /board' },
+        ]),
+      ]),
+    )
+    expect(body).toContain('**Acceptance cases: each sentence and what it was translated to**')
+    expect(body).toContain(
+      '  - the Upcoming line does not say Overdue → `check: the line of "X" does not contain "Overdue"`',
+    )
+    expect(body).toContain('  - open the board → `do: open /board`')
+  })
+
+  it('has no section where nothing was translated, and says so where the record could not be read', () => {
+    expect(prDescription(pr([ticket(null)])).body).not.toContain('translated to')
+    expect(prDescription(pr([ticket([])])).body).not.toContain('translated to')
+    expect(prDescription(pr([ticket('unread')])).body).toContain('its translated cases could not be read')
+  })
+})

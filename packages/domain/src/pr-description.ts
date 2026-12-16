@@ -6,7 +6,7 @@
  * listed here. Nothing about the body is stored: it is written when the PR is opened and when `lingtai pr` prints it.
  */
 
-import type { AcceptanceNotPassed, CaseEdit } from './action.ts'
+import type { AcceptanceNotPassed, CaseEdit, TranslatedStep } from './action.ts'
 import { hostIsReachable, verifyFileHref } from './verify-files.ts'
 
 /** One ticket the PR holds, with the fact read for it: `open` is null where it could not be read. */
@@ -25,6 +25,11 @@ export interface DescribedTicket {
    * behind each; null or empty where none were, `'unread'` where the log could not be read.
    */
   readonly amended?: readonly { readonly round: number; readonly edits: readonly CaseEdit[] }[] | null | 'unread'
+  /**
+   * Each sentence of its acceptance cases beside the step it was translated to, as last committed (0132 §8): what a
+   * person reads to catch a mistranslation. Null or empty where none was recorded, `'unread'` where the log could not be.
+   */
+  readonly translated?: readonly TranslatedStep[] | null | 'unread'
 }
 
 export interface DescribedPr {
@@ -112,6 +117,24 @@ const casesChangedSection: PrSection = (pr) => {
   return ['**Acceptance cases changed in fix rounds**', ...blocks].join('\n')
 }
 
+/** **Each sentence beside its translation** (0132 §8): a mistranslated case is a wrong test, and only a person sees it here. */
+const translationsSection: PrSection = (pr) => {
+  const flagged = pr.tickets.filter((t) => t.translated === 'unread' || (t.translated ?? []).length > 0)
+  if (flagged.length === 0) return null
+  const code = (text: string): string => {
+    const one = text.replace(/\s*\n\s*/g, ' ')
+    return one.includes('`') ? `\`\` ${one} \`\`` : `\`${one}\``
+  }
+  const blocks = flagged.flatMap((t) => {
+    const all = t.translated
+    if (all === 'unread' || all === null || all === undefined) {
+      return [`- ${label(t, pr)} — its translated cases could not be read`]
+    }
+    return [`- ${label(t, pr)}`, ...all.map((s) => `  - ${s.sentence.replace(/\s*\n\s*/g, ' ')} → ${code(s.step)}`)]
+  })
+  return ['**Acceptance cases: each sentence and what it was translated to**', ...blocks].join('\n')
+}
+
 const ticketsSection: PrSection = (pr) => {
   if (pr.tickets.length === 0) return null
   const summarised = hasSummary(pr)
@@ -142,6 +165,7 @@ const footerSection: PrSection = (pr) =>
 export const GENERATED_SECTIONS: readonly PrSection[] = [
   acceptanceSection,
   casesChangedSection,
+  translationsSection,
   ticketsSection,
   footerSection,
 ]

@@ -20,9 +20,15 @@ import {
   exitCodeOf,
   fsResultWriter,
   fsStash,
-  parseCases,
+  STEP_MODEL,
+  parseSentences,
   prepareResultsDir,
+  readSteps,
+  resolve as resolveSteps,
   runCases,
+  settleWriteBack,
+  stepsPathOf,
+  translateMissing,
 } from '@lingtai/verify'
 import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
 import { launchBrowser } from '@lingtai/verify/playwright'
@@ -31,6 +37,7 @@ import { Cause, Effect, Exit, Scope } from 'effect'
 import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { renderNextColon, symbol, table } from './output.ts'
 import { chooseProject, registeredProjects } from './pr.ts'
+import { placeSteps } from './steps-file.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 
 export interface VerifyOptions {
@@ -363,9 +370,24 @@ export function verifyRun(
         world.err(`cannot read ${options.cases}: ${messageOf(text.failure)}`)
         return 2
       }
-      const parsed = parseCases(text.success)
+      const parsed = parseSentences(text.success)
       if (!parsed.ok) {
         for (const r of parsed.refusals) world.err(`${options.cases}:${r.line ?? 0}: ${r.reason}`)
+        return 2
+      }
+      // The translation beside the cases (0132 §2). An absent file is no entries; one that cannot be read is
+      // never overwritten.
+      const stepsPath = stepsPathOf(options.cases)
+      const stepsText = yield* Effect.tryPromise({ try: () => readFile(stepsPath, 'utf8'), catch: (e) => e }).pipe(
+        Effect.result,
+      )
+      if (stepsText._tag === 'Failure' && (stepsText.failure as NodeJS.ErrnoException).code !== 'ENOENT') {
+        world.err(`cannot read ${stepsPath}: ${messageOf(stepsText.failure)}`)
+        return 2
+      }
+      const stepsRead = readSteps(stepsText._tag === 'Success' ? stepsText.success : null)
+      if (!stepsRead.ok) {
+        world.err(`cannot read ${stepsPath}: ${stepsRead.reason}`)
         return 2
       }
 
@@ -449,13 +471,78 @@ export function verifyRun(
 
       const byModel = new Map<string, { calls: number; usd: number; unpriced: number }>()
       const latencies: number[] = []
-      const summary = yield* runCases(parsed.useCases, {
+      const model = runtimeModel(runtime, where, runnableEnv({}), {
+        runtime: lookRuntime,
+        where: lookWhere,
+        results: realResults,
+      })
+      // A sentence with no entry is translated once, in one call over the file, and written back: the next run
+      // reads it. Entries are added and never pruned; the file is a person's.
+      let writeFailed = false
+      const translated = yield* translateMissing(
+        { model, modelName: STEP_MODEL, signal: abort.signal },
+        text.success,
+        parsed.useCases,
+        stepsRead.entries,
+      )
+      let entries = translated.entries
+      if (translated.calls > 0) {
+        const m = byModel.get(STEP_MODEL) ?? { calls: 0, usd: 0, unpriced: 0 }
+        m.calls += translated.calls
+        if (translated.costUsd === null) m.unpriced += translated.calls
+        else m.usd += translated.costUsd
+        byModel.set(STEP_MODEL, m)
+        // Two hand runs at once take turns on a lock file made with `wx`; inside it the file is read as it is now,
+        // the translations are laid over it, and the result is put in its place. An editor's save does not take the
+        // lock, so the file is taken aside for an instant by rename, what was taken is compared with what the merge
+        // was made over, and a difference is somebody's save that is put back and merged over. A failed save leaves
+        // the person's file where it was. A save is preserved unless an editor writes through a descriptor it opened
+        // before the rename: that save goes with the file taken aside, and is accepted (see `steps-file.ts`).
+        const lockPath = `${stepsPath}.lock`
+        const tmp = `${stepsPath}.${stamp}.tmp`
+        const saved = yield* Effect.gen(function* () {
+          let held = false
+          for (let attempt = 0; attempt < 50 && !held; attempt++) {
+            held = yield* Effect.tryPromise({
+              try: () => writeFile(lockPath, `${process.pid}\n`, { flag: 'wx' }),
+              catch: (e) => e,
+            }).pipe(
+              Effect.as(true),
+              Effect.catch((e) =>
+                (e as NodeJS.ErrnoException).code === 'EEXIST'
+                  ? Effect.sleep('100 millis').pipe(Effect.as(false))
+                  : Effect.fail(e),
+              ),
+            )
+          }
+          if (!held)
+            return yield* Effect.fail(new Error(`${lockPath} is held by another run; remove it if none is running`))
+          return yield* placeSteps({
+            stepsPath,
+            tmp,
+            aside: `${stepsPath}.${stamp}.aside`,
+            merge: (current) => settleWriteBack(parsed.useCases, stepsRead.entries, current, translated.entries),
+          }).pipe(
+            Effect.ensuring(
+              Effect.tryPromise({ try: () => rm(tmp, { force: true }), catch: (e) => e }).pipe(
+                Effect.ignore,
+                Effect.andThen(
+                  Effect.tryPromise({ try: () => rm(lockPath, { force: true }), catch: (e) => e }).pipe(Effect.ignore),
+                ),
+              ),
+            ),
+          )
+        }).pipe(Effect.result)
+        if (saved._tag === 'Failure') {
+          // The translation is not kept, so the next run pays for it again and `build` still lacks it: not a pass.
+          world.err(`cannot write ${stepsPath}: ${messageOf(saved.failure)}`)
+          writeFailed = true
+        } else entries = saved.success
+        for (const r of translated.refused) world.err(`${options.cases}:${r.line}: not translated: ${r.why}`)
+      }
+      const summary = yield* runCases(resolveSteps(parsed.useCases, entries), {
         browser: browser.success,
-        model: runtimeModel(runtime, where, runnableEnv({}), {
-          runtime: lookRuntime,
-          where: lookWhere,
-          results: realResults,
-        }),
+        model,
         spent: (r) =>
           Effect.sync(() => {
             const m = byModel.get(r.model) ?? { calls: 0, usd: 0, unpriced: 0 }
@@ -508,7 +595,7 @@ export function verifyRun(
       world.log(po.closing(spendLine(byModel, latencies), true))
       world.log(po.closing(`results: ${path}`))
       world.log(renderNextColon(`npx allure serve ${path}`, po.ink))
-      if (gone !== null) return 2
+      if (gone !== null || writeFailed) return 2
       return exitCodeOf(summary)
     }),
   )

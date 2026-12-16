@@ -88,7 +88,8 @@ describe('an attempt recorded before ticket:', () => {
     await attempt(WITH_BLOCK(REVIEWED), { at: 'a'.repeat(40), implementerCommits: true, gitArgs })
     const diffs = gitArgs.filter((a) => a[0] === 'diff' && DIFF_FLAGS.every((f) => a.includes(f)))
     expect(diffs.length).toBeGreaterThan(0)
-    for (const argv of diffs) expect(argv.slice(-3)).toEqual(diffPathspec('tickets/7/cases.md'))
+    for (const argv of diffs)
+      expect(argv.slice(-4)).toEqual(diffPathspec(['tickets/7/cases.md', 'tickets/7/cases.steps.json']))
     expect(gitArgs.filter((a) => a[0] === 'ls-tree')).toEqual([])
   })
 

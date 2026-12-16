@@ -1,0 +1,501 @@
+/**
+ * Every step of the cases is a sentence (ADR 0132 §1); a sentence is translated once into a step the runner can run
+ * and the result is kept in `cases.steps.json` beside the cases, each entry carrying its sentence's hash (§2).
+ *
+ * Pure but for `translateMissing`, which is an Effect over a model port and a write port. `resolve` has neither: the
+ * `build` path can neither translate nor write (0132 §7).
+ */
+import { createHash, randomUUID } from 'node:crypto'
+
+import { Effect } from 'effect'
+
+import { type SentenceUseCase, type Parsed, type Step, type UseCase, parseSentences, parseStep } from './cases.ts'
+import type { JsonSchema, Model } from './ports.ts'
+
+export const STEPS_FILE = 'cases.steps.json'
+
+/** Where the translation of the cases at `casesPath` lives: the same folder. */
+export const stepsPathOf = (casesPath: string): string => {
+  const slash = casesPath.lastIndexOf('/')
+  return slash < 0 ? STEPS_FILE : `${casesPath.slice(0, slash + 1)}${STEPS_FILE}`
+}
+
+/** One sentence and its translation. `step` is a line in one of §2's forms, kept as text so `parseStep` reads it. */
+export interface StepEntry {
+  readonly hash: string
+  readonly sentence: string
+  readonly step: string
+}
+
+const WORD = /[\p{L}\p{N}]/u
+/** What closes a quote that opens with the key. */
+const CLOSER: Readonly<Record<string, string>> = {
+  '`': '`',
+  '"': '"',
+  '\u201c': '\u201d',
+  '\u2018': '\u2019',
+  "'": "'",
+}
+
+/** The next `closer` from `from` that a backslash has not escaped (`\"` does not end a span), or -1. */
+const closeAt = (text: string, closer: string, from: number): number => {
+  for (let k = from; k < text.length; k++) {
+    if (text[k] === '\\') k++
+    else if (text[k] === closer) return k
+  }
+  return -1
+}
+
+/**
+ * The sentence after its bullet is dropped and whitespace is collapsed; the hint word stays in it. **Whitespace inside
+ * a quoted span is kept exactly**, whichever quotes it is in (`"…"`, `'…'`, `“…”`, `‘…’`): it is text a step types or
+ * compares, so `"a b"` and `"a  b"` are two inputs and must not share a hash (and so a translation). A `'` or `‘`
+ * opens a span only where no word comes before it and closes it only where no word follows, so an apostrophe
+ * (`it's`, `users'`, `don’t`) is not a quote. A quote left open keeps the rest of the sentence as written.
+ */
+export const normalSentence = (body: string): string => {
+  const text = body.trim().replace(/^-\s+/, '')
+  let out = ''
+  let plain = ''
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!
+    if (ch === '\\' && i + 1 < text.length) {
+      const q = text[i + 1]!
+      if (CLOSER[q] !== undefined && q !== "'" && q !== '‘') {
+        // An escaped quote still marks quoted text: it runs to the next copy of the same escape, or to the end, as written.
+        // The closer is an escape of the same depth as the opener (one backslash): a quote behind three backslashes is
+        // a nested escape inside the span and does not end it.
+        let j = -1
+        for (let k = i + 2; k < text.length;) {
+          if (text[k] !== '\\') {
+            k++
+            continue
+          }
+          let m = 1
+          while (text[k + m] === '\\') m++
+          if (m === 1 && text[k + 1] === CLOSER[q]) {
+            j = k
+            break
+          }
+          k += m + (text[k + m] === CLOSER[q] ? 1 : 0)
+        }
+        if (j < 0) return (out + plain.replace(/\s+/g, ' ') + text.slice(i)).trim()
+        out += plain.replace(/\s+/g, ' ') + text.slice(i, j + 2)
+        plain = ''
+        i = j + 1
+        continue
+      }
+      // Any other escaped character is plain text.
+      plain += ch + q
+      i++
+      continue
+    }
+    if (ch === '`') {
+      // A run of n backticks opens a span that only a run of exactly n backticks closes (`` a b `` is one span).
+      let n = 1
+      while (text[i + n] === '`') n++
+      let end = -1
+      for (let k = i + n; k < text.length;) {
+        if (text[k] !== '`') {
+          k++
+          continue
+        }
+        let m = 1
+        while (text[k + m] === '`') m++
+        if (m === n) {
+          end = k + m - 1
+          break
+        }
+        k += m
+      }
+      if (end < 0) return (out + plain.replace(/\s+/g, ' ') + text.slice(i)).trim()
+      out += plain.replace(/\s+/g, ' ') + text.slice(i, end + 1)
+      plain = ''
+      i = end
+      continue
+    }
+    const closer = CLOSER[ch]
+    if (closer !== undefined && ((ch !== "'" && ch !== '\u2018') || i === 0 || !WORD.test(text[i - 1]!))) {
+      let j = closeAt(text, closer, i + 1)
+      while ((ch === "'" || ch === '\u2018') && j >= 0 && j + 1 < text.length && WORD.test(text[j + 1]!))
+        j = closeAt(text, closer, j + 1)
+      if (j < 0) return (out + plain.replace(/\s+/g, ' ') + text.slice(i)).trim()
+      out += plain.replace(/\s+/g, ' ') + text.slice(i, j + 1)
+      plain = ''
+      i = j
+      continue
+    }
+    plain += ch
+  }
+  return (out + plain.replace(/\s+/g, ' ')).trim()
+}
+
+export const sentenceHash = (body: string): string => createHash('sha256').update(normalSentence(body)).digest('hex')
+
+export type StepsRead =
+  | { readonly ok: true; readonly entries: StepEntry[] }
+  | { readonly ok: false; readonly reason: string }
+
+/** `null` is an absent file: no entries, not a failure. */
+export function readSteps(text: string | null): StepsRead {
+  if (text === null) return { ok: true, entries: [] }
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch (e) {
+    return { ok: false, reason: `not JSON: ${(e as Error).message}` }
+  }
+  if (!Array.isArray(json)) return { ok: false, reason: 'the file is not an array of entries' }
+  const entries: StepEntry[] = []
+  for (const [i, e] of json.entries()) {
+    if (typeof e !== 'object' || e === null || Array.isArray(e))
+      return { ok: false, reason: `entry ${i} is not an object` }
+    const { hash, sentence, step } = e as Record<string, unknown>
+    if (typeof hash !== 'string' || typeof sentence !== 'string' || typeof step !== 'string') {
+      return { ok: false, reason: `entry ${i} needs a string hash, sentence and step` }
+    }
+    entries.push({ hash, sentence, step })
+  }
+  return { ok: true, entries }
+}
+
+/** The file's text: two-space JSON and a trailing newline, so a round's diff stays readable. */
+export const writeSteps = (entries: readonly StepEntry[]): string => `${JSON.stringify(entries, null, 2)}\n`
+
+/** An entry's line read through `parseStep`: the same reasons a person gets for a hand-written line. */
+export function entryStep(entry: StepEntry, line: number): Parsed {
+  const m = /^(do|check|look):\s*([\s\S]*)$/.exec(entry.step.trim())
+  if (!m) return { reason: 'a translation starts with do:, check: or look:' }
+  const parsed = parseStep(line, m[1]!, m[2]!.trim())
+  if (!('step' in parsed)) return parsed
+  return { step: { ...parsed.step, sentence: entry.sentence } as Step }
+}
+
+/**
+ * The runnable cases: each sentence becomes its entry's step, or an `untranslated` step where it has no entry that
+ * parses. No model and no file: this is what `build` runs.
+ */
+export function resolve(useCases: readonly SentenceUseCase[], entries: readonly StepEntry[]): UseCase[] {
+  const byHash = new Map(entries.map((e) => [e.hash, e]))
+  return useCases.map((uc) => ({
+    name: uc.name,
+    line: uc.line,
+    steps: uc.steps.map((s): Step => {
+      if (s.kind === 'given') return s
+      const entry = byHash.get(sentenceHash(s.sentence))
+      if (entry === undefined) return { kind: 'untranslated', line: s.line, sentence: s.sentence }
+      const parsed = entryStep(entry, s.line)
+      if ('step' in parsed) return parsed.step
+      return { kind: 'untranslated', line: s.line, sentence: s.sentence, why: parsed.reason }
+    }),
+  }))
+}
+
+/** Each distinct sentence that has no entry which parses, with the first line it is on. */
+export function untranslatedOf(
+  useCases: readonly SentenceUseCase[],
+  entries: readonly StepEntry[],
+): { line: number; sentence: string; hash: string }[] {
+  const seen = new Set<string>()
+  const out: { line: number; sentence: string; hash: string }[] = []
+  for (const uc of resolve(useCases, entries).flatMap((u) => u.steps)) {
+    if (uc.kind !== 'untranslated') continue
+    const hash = sentenceHash(uc.sentence)
+    if (seen.has(hash)) continue
+    seen.add(hash)
+    out.push({ line: uc.line, sentence: uc.sentence, hash })
+  }
+  return out
+}
+
+/**
+ * `existing` with `added` laid over it, in the order the sentences first appear. `prune` drops an entry no sentence
+ * carries any more (the form check's commit); without it such entries stay, after the rest (a person's file).
+ */
+export function mergeEntries(
+  useCases: readonly SentenceUseCase[],
+  existing: readonly StepEntry[],
+  added: readonly StepEntry[],
+  prune: boolean,
+): StepEntry[] {
+  const map = new Map(existing.map((e) => [e.hash, e]))
+  for (const e of added) map.set(e.hash, e)
+  const out: StepEntry[] = []
+  const placed = new Set<string>()
+  for (const uc of useCases) {
+    for (const s of uc.steps) {
+      if (s.kind === 'given') continue
+      const hash = sentenceHash(s.sentence)
+      const entry = map.get(hash)
+      if (entry === undefined || placed.has(hash)) continue
+      placed.add(hash)
+      out.push(entry)
+    }
+  }
+  if (!prune) for (const e of map.values()) if (!placed.has(e.hash)) out.push(e)
+  return out
+}
+
+/**
+ * The entries of a steps file that the cases text carries a sentence for, in the order the sentences appear: what the
+ * runner would run, with the orphans a `verify run` leaves behind (an entry whose sentence was edited away) left out.
+ * `null` where either text cannot be read.
+ */
+export function currentEntries(casesText: string, stepsText: string): StepEntry[] | null {
+  const cases = parseSentences(casesText)
+  const read = readSteps(stepsText)
+  if (!cases.ok || !read.ok) return null
+  return mergeEntries(cases.useCases, read.entries, [], true)
+}
+
+/** Two entries that say the same thing: the same hash, sentence and step. Content, never how many there are. */
+export const sameEntry = (a: StepEntry, b: StepEntry): boolean =>
+  a.hash === b.hash && a.sentence === b.sentence && a.step === b.step
+
+/**
+ * What `verify run` writes once it has translated: what it added or repaired (the entries of `translated` that
+ * differ from `snapshot`, which it read before the model call) laid over `current`, the file as it is now. A hash
+ * a person changed since `snapshot` keeps their entry, and every entry they added or edited stays. Nothing pruned.
+ */
+export function settleWriteBack(
+  useCases: readonly SentenceUseCase[],
+  snapshot: readonly StepEntry[],
+  current: readonly StepEntry[],
+  translated: readonly StepEntry[],
+): StepEntry[] {
+  const was = new Map(snapshot.map((e) => [e.hash, e]))
+  const now = new Map(current.map((e) => [e.hash, e]))
+  const added = translated.filter((e) => {
+    const before = was.get(e.hash)
+    if (before !== undefined && sameEntry(before, e)) return false
+    const there = now.get(e.hash)
+    // Somebody wrote this hash's entry since the snapshot: theirs stands.
+    return there === undefined || (before !== undefined && sameEntry(before, there))
+  })
+  return added.length === 0 ? [...current] : mergeEntries(useCases, current, added, false)
+}
+
+export const TRANSLATION_SCHEMA: JsonSchema = {
+  type: 'object',
+  properties: {
+    refused: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { line: { type: 'integer' }, why: { type: 'string' } },
+        required: ['line', 'why'],
+        additionalProperties: false,
+      },
+    },
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { line: { type: 'integer' }, step: { type: 'string' } },
+        required: ['line', 'step'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['refused', 'steps'],
+  additionalProperties: false,
+}
+
+export type Translation = {
+  readonly refused: { readonly line: number; readonly why: string }[]
+  readonly steps: { readonly line: number; readonly step: string }[]
+}
+
+/**
+ * The translator's answer, validated here and not trusted to the schema: every line named is a step line, every
+ * requested line is refused or translated and never both, a translation that does not parse (or that hands the
+ * comparison to the model) is a refusal of its line, and a requested line with neither answer is refused. `null`:
+ * the answer cannot be read at all.
+ */
+export function readTranslation(
+  structured: unknown,
+  stepLines: ReadonlySet<number>,
+  requested: readonly number[],
+  sentenceAt: ReadonlyMap<number, string> = new Map(),
+): Translation | null {
+  if (typeof structured !== 'object' || structured === null) return null
+  const { refused, steps, ...rest } = structured as { refused?: unknown; steps?: unknown }
+  if (Object.keys(rest).length > 0 || !Array.isArray(refused) || !Array.isArray(steps)) return null
+  const refusedOut = new Map<number, string>()
+  for (const r of refused) {
+    if (typeof r !== 'object' || r === null || Array.isArray(r)) return null
+    const { line, why, ...more } = r as { line?: unknown; why?: unknown }
+    if (Object.keys(more).length > 0) return null
+    if (typeof line !== 'number' || !stepLines.has(line)) return null
+    if (typeof why !== 'string' || why.trim() === '') return null
+    refusedOut.set(line, why.trim())
+  }
+  const stepsOut = new Map<number, string>()
+  for (const s of steps) {
+    if (typeof s !== 'object' || s === null || Array.isArray(s)) return null
+    const { line, step, ...more } = s as { line?: unknown; step?: unknown }
+    if (Object.keys(more).length > 0) return null
+    if (typeof line !== 'number' || !stepLines.has(line)) return null
+    if (typeof step !== 'string' || step.trim() === '') return null
+    if (refusedOut.has(line) || stepsOut.has(line)) return null
+    stepsOut.set(line, step.trim())
+  }
+  const wanted = new Set(requested)
+  const refusedFinal: { line: number; why: string }[] = []
+  const stepsFinal: { line: number; step: string }[] = []
+  for (const line of [...wanted].sort((a, b) => a - b)) {
+    const why = refusedOut.get(line)
+    if (why !== undefined) {
+      refusedFinal.push({ line, why })
+      continue
+    }
+    const step = stepsOut.get(line)
+    if (step === undefined) {
+      refusedFinal.push({ line, why: 'no translation was given' })
+      continue
+    }
+    const bad = badTranslation(line, step, sentenceAt.get(line))
+    if (bad !== null) refusedFinal.push({ line, why: bad })
+    else stepsFinal.push({ line, step })
+  }
+  return { refused: refusedFinal, steps: stepsFinal }
+}
+
+/**
+ * Whether the sentence itself carries `word` as the text on the page: quoted (`says "Yes"`), or written as a label, a
+ * capitalised `Yes`/`No` that is not the sentence's first word (`The confirmation button says Yes.`). A lowercase
+ * `no` in running prose (`there is no error`) is English and not the page's text.
+ */
+const sentenceCarries = (sentence: string, word: string): boolean => {
+  const quoted = new RegExp(`["\u201c\u201d'\u2018\u2019]${word}["\u201c\u201d'\u2018\u2019]`, 'i')
+  if (quoted.test(sentence)) return true
+  const label = word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+  const rest = sentence
+    .trim()
+    .replace(/^-\s+/, '')
+    .replace(/^(?:do|check|look|given)\b:?\s*/i, '')
+  const at = new RegExp(`(?<![\\p{L}\\p{N}])${label}(?![\\p{L}\\p{N}])`, 'gu')
+  for (const m of rest.matchAll(at)) if (m.index > 0) return true
+  return false
+}
+
+/**
+ * Why a translated line is not accepted, or `null`: it parses, and it leaves the comparison to code. A yes/no expected
+ * value is the model comparing, unless the sentence itself carries that word as the page's literal text.
+ */
+function badTranslation(line: number, text: string, sentence: string | undefined): string | null {
+  const m = /^(do|check|look):\s*([\s\S]*)$/.exec(text)
+  if (!m) return 'a translation starts with do:, check: or look:'
+  const parsed = parseStep(line, m[1]!, m[2]!.trim())
+  if (!('step' in parsed)) return parsed.reason
+  const step = parsed.step
+  if (step.kind === 'check' && step.op !== 'count =' && /^(yes|no)$/i.test(step.expected)) {
+    if (sentence !== undefined && sentenceCarries(sentence, step.expected)) return null
+    return `the expected value is a yes/no, which makes the model the comparer: name what to read, and compare it with contains, does not contain or =`
+  }
+  return null
+}
+
+const RULES = `A step is one of these forms:
+- \`do: open /path\` or \`do: open /path at <W>×<H>\`: navigate to a path on the application.
+- \`do: <instruction>\`: ONE action on ONE element of the page (a click, typing into a field, choosing an option).
+- \`check: <description> <op> <expected>\`: \`<op>\` is \`=\`, \`contains\`, \`does not contain\`, \`matches\` or \`count =\`.
+- \`look: <question>\`: a question about how the page looks, answered yes or no from a screenshot.
+
+Rules:
+- The description of a \`check:\` names WHAT TO READ (an element, a line, an address), never the comparison or the answer.
+  A yes/no inside the description, or \`= "yes"\`, is wrong, unless the sentence itself quotes that word as the text
+  on the page ("the button says "Yes"" is \`check: the confirmation button = "Yes"\`). "The line of X does not say Overdue" is
+  \`check: the line of "X" does not contain "Overdue"\`.
+- A sentence about how the page LOOKS (colour, layout, whether something is muted) is a \`look:\`. A use case made only of
+  \`look:\` steps is fine.
+- A sentence about something off the page (an email, a command line, a file) cannot be a step: refuse its line, and say why.
+- Translate nothing but the lines you are asked for. Do not rewrite a sentence.`
+
+/** What the form check is asked: translate the requested lines, refuse what cannot be one step. */
+export const translationPrompt = (
+  numbered: string,
+  requested: readonly number[],
+  notes: ReadonlyMap<number, string> = new Map(),
+): string => `You translate acceptance cases. Each step of the cases below is a plain sentence; a runner runs only the forms below.
+
+${RULES}
+
+Translate lines ${requested.join(', ')} (numbered as in the file).${[...notes].map(([l, n]) => `\nLine ${l} was translated before and is mistranslated: ${n}`).join('')}
+Answer {"refused": [{"line": N, "why": "..."}], "steps": [{"line": N, "step": "check: ..."}]}: every requested line in exactly one of the two.
+
+${numbered}
+`
+
+export interface TranslateDeps {
+  readonly model: Model
+  readonly modelName: string
+  readonly signal: AbortSignal
+}
+
+export interface Translated {
+  readonly entries: StepEntry[]
+  readonly refused: { line: number; sentence: string; why: string }[]
+  readonly calls: number
+  readonly costUsd: number | null
+}
+
+/**
+ * The `verify run` write-back: one model call over the whole file, translating only the sentences that have no entry.
+ * Returns the merged entries (nothing pruned); the caller writes them. No sentence missing: no call.
+ */
+export function translateMissing(
+  deps: TranslateDeps,
+  text: string,
+  useCases: readonly SentenceUseCase[],
+  existing: readonly StepEntry[],
+): Effect.Effect<Translated> {
+  return Effect.gen(function* () {
+    const missing = untranslatedOf(useCases, existing)
+    if (missing.length === 0) return { entries: [...existing], refused: [], calls: 0, costUsd: null }
+    const numbered = text
+      .split(/\r?\n/)
+      .map((l, i) => `${i + 1}: ${l}`)
+      .join('\n')
+    const stepLines = new Set(useCases.flatMap((u) => u.steps.filter((s) => s.kind === 'sentence').map((s) => s.line)))
+    const lineOf = new Map(
+      useCases.flatMap((u) => u.steps.flatMap((s) => (s.kind === 'sentence' ? [[s.line, s.sentence] as const] : []))),
+    )
+    // Every line carrying a missing sentence is asked, so a repeated sentence is translated by one answer.
+    const hashes = new Set(missing.map((m) => m.hash))
+    const requested = [...stepLines].filter((l) => hashes.has(sentenceHash(lineOf.get(l)!)))
+    const got = yield* deps.model.ask({
+      prompt: translationPrompt(numbered, requested),
+      schema: TRANSLATION_SCHEMA,
+      model: deps.modelName,
+      signal: deps.signal,
+      callId: `translate-${randomUUID()}`,
+    })
+    const read = got.answer === null ? null : readTranslation(got.answer, stepLines, requested, lineOf)
+    if (read === null) {
+      const why = got.failure ?? 'the answer could not be read'
+      return {
+        entries: [...existing],
+        refused: missing.map((m) => ({ line: m.line, sentence: m.sentence, why })),
+        calls: 1,
+        costUsd: got.costUsd,
+      }
+    }
+    const added: StepEntry[] = read.steps.map((s) => ({
+      hash: sentenceHash(lineOf.get(s.line)!),
+      sentence: lineOf.get(s.line)!,
+      step: s.step,
+    }))
+    // A sentence repeated on two lines needs one of its lines translated.
+    const have = new Set(added.map((a) => a.hash))
+    const refused = read.refused
+      .filter((r) => !have.has(sentenceHash(lineOf.get(r.line)!)))
+      .map((r) => ({ line: r.line, sentence: lineOf.get(r.line)!, why: r.why }))
+    return {
+      entries: mergeEntries(useCases, existing, added, false),
+      refused,
+      calls: 1,
+      costUsd: got.costUsd,
+    }
+  })
+}

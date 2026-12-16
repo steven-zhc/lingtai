@@ -59,7 +59,17 @@ function runtimeOf(seen: Seen, casesText: string, holdUp: Promise<void>, casesAn
       Effect.promise((): Promise<unknown> => {
         seen.prompts.push({ id: request.runId, cwd: request.cwd, prompt: request.prompt })
         if (request.runId.endsWith(':implement:cases:check')) {
-          return Promise.resolve({ ...done, text: null, structured: { refused: [] } })
+          return Promise.resolve({
+            ...done,
+            text: null,
+            structured: {
+              refused: [],
+              steps: [
+                { line: 4, step: 'do: open /x' },
+                { line: 5, step: 'check: the heading = "Hi"' },
+              ],
+            },
+          })
         }
         if (request.runId.includes(':implement:cases')) {
           seen.trace.push('cases agent started')
@@ -94,6 +104,7 @@ const attempt = async (casesText: string, recipe = RECIPE_WITH_BOTH) => {
   const tree: FakeTree = { at: 'a'.repeat(40), implementerCommits: true, gitArgs: [] }
   const ports = fakePorts([], store, false, tree)
   const git = ports.repo.git
+  let beforeCommit = tree.at
   const withCommits = {
     ...ports,
     repo: {
@@ -101,8 +112,11 @@ const attempt = async (casesText: string, recipe = RECIPE_WITH_BOTH) => {
       git: (args: readonly string[]) => {
         // A staged difference, so the keep commits; the commit is recorded in the order the run made it.
         if (args[0] === 'diff' && args.includes('--cached')) return Effect.fail(ports.repo.git(['__refuse__']) as never)
+        // The keep names the commit's parent: the head it started from, which the fixture's one answer cannot say.
+        if (args[0] === 'rev-parse' && args[1]?.endsWith('^')) return Effect.succeed(beforeCommit)
         if (args[0] === 'commit') {
           seen.trace.push(`commit ${args[2]}`)
+          beforeCommit = tree.at
           tree.at = 'd'.repeat(40)
         }
         return git(args as never)

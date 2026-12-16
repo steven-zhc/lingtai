@@ -150,7 +150,7 @@ export interface DiffRead {
   readonly from: string | null
   readonly to: string | null
   /** The path the read left out (#1712): the attempt's acceptance cases, which are not the reviewer's. */
-  readonly excluded?: string
+  readonly excluded?: string | readonly string[]
 }
 
 const readOf = (got: string | DiffRead): DiffRead =>
@@ -493,10 +493,11 @@ export interface ReviewDelta {
   /** For `since: 'merge'`: the paths both sides changed, which stay open for new findings. */
   readonly overlap?: readonly string[]
   /** The path the delta's read left out (#1712). */
-  readonly excluded?: string
+  readonly excluded?: string | readonly string[]
 }
 
-const excludeOf = (excluded: string | undefined) => (excluded === undefined ? {} : { exclude: excluded })
+const excludeOf = (excluded: string | readonly string[] | undefined) =>
+  excluded === undefined ? {} : { exclude: typeof excluded === 'string' ? excluded : [...excluded] }
 
 function deltaParts(delta: ReviewDelta, limitBytes: number): PromptPart[] {
   const clip = delta.text.length > limitBytes
@@ -724,7 +725,7 @@ export function buildReviewPrompt(
   recheck: readonly ActionFinding[] = [],
   landed = '',
   delta?: ReviewDelta,
-  excluded?: string,
+  excluded?: string | readonly string[],
 ): string {
   return composePrompt(
     reviewPromptParts(
@@ -753,7 +754,7 @@ export function reviewPromptParts(
     readonly text: string
     readonly from?: string | null
     readonly to?: string | null
-    readonly excluded?: string
+    readonly excluded?: string | readonly string[]
   },
   limitBytes: number,
   recheck: readonly ActionFinding[] = [],
@@ -797,7 +798,12 @@ ${
   diff.excluded === undefined
     ? ''
     : `
-The acceptance cases for this ticket, \`${diff.excluded}\`, were written separately from the ticket. They are not in the diff below and they are not yours to review.
+The acceptance cases for this ticket, ${[diff.excluded]
+        .flat()
+        .map((p) => `\`${p}\``)
+        .join(
+          ' and ',
+        )}, were written separately from the ticket. They are not in the diff below and they are not yours to review.
 `
 }
 \`\`\`diff
