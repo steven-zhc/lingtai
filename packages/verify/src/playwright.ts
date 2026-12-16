@@ -33,7 +33,7 @@ export interface ElementFacts {
   readonly type: string
   readonly value: string
   readonly checked: boolean
-  /** The text of each selected option of a `<select>`. */
+  /** What each selected option of a `<select>` shows: its `label` attribute if it has one, else its text. */
   readonly selected: readonly string[]
   readonly text: string
 }
@@ -49,14 +49,14 @@ const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts>
         type?: unknown
         value?: unknown
         checked?: unknown
-        selectedOptions?: ArrayLike<{ text: string }>
+        selectedOptions?: ArrayLike<{ label: string }>
       }
       return {
         tag: el.tagName.toLowerCase(),
         type: typeof e.type === 'string' ? e.type : '',
         value: typeof e.value === 'string' ? e.value : '',
         checked: e.checked === true,
-        selected: el.tagName === 'SELECT' ? Array.from(e.selectedOptions ?? []).map((o) => o.text) : [],
+        selected: el.tagName === 'SELECT' ? Array.from(e.selectedOptions ?? []).map((o) => o.label) : [],
         text: el.textContent ?? '',
       }
     },
