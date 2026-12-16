@@ -415,8 +415,6 @@ supplies it as **seeds** (§12).
 ## Not built yet
 
 A cache of located elements; the export (§11); `runs-on: docker`, reading the
-project's compose file; `look:` as a gate; steps for a key, a hover, a scroll,
-a second tab and an upload, each added once a ticket shows it is needed and the
-runner can do it without a model choosing the action; refusing to claim a `spec` ticket that has no use cases (it
+project's compose file; `look:` as a gate; refusing to claim a `spec` ticket that has no use cases (it
 needs 0.18's drafting page); the cases agent writing a missing seed itself;
 snapshot seeds; replaying `seeds.log` without a model; steps for a CLI; phones.

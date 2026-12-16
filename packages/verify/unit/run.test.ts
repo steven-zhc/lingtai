@@ -10,6 +10,7 @@ import {
   type ModelAnswer,
   type Page,
   PageError,
+  FileMissing,
   type Stash,
   LOOK_MODEL,
   STEP_MODEL,
@@ -93,6 +94,7 @@ function run(
     seed?: Parameters<typeof runCases>[1]['seed']
     pages?: Page[]
     stash?: Stash
+    file?: Parameters<typeof runCases>[1]['file']
     /** Aborts the run while the model call is in flight. */
     abortOnAsk?: boolean
   },
@@ -108,6 +110,7 @@ function run(
     model,
     ...(o.seed === undefined ? {} : { seed: o.seed }),
     spent: (r: unknown) => Effect.sync(() => void receipts.push(r)),
+    ...(o.file === undefined ? {} : { file: o.file }),
     stash: o.stash ?? okStash,
     write: (r: UseCaseOutcome) => Effect.sync(() => void written.push(r)),
     base: 'http://x',
@@ -538,6 +541,76 @@ describe('do:', () => {
       answers: [answer({ ref: 'e99', action: 'click', reason: '' })],
     })
     expect(r.receipts).toHaveLength(1)
+  })
+  describe('the page-level actions', () => {
+    const one = (a: unknown, o: Parameters<typeof run>[1] = {}) =>
+      run('## a\n- do: whatever', { ...o, answers: [answer(a)] })
+    it('a scroll with no element scrolls the page, one viewport down when it says nothing', async () => {
+      const r = await one({ ref: null, action: 'scroll', value: 'down', reason: '' })
+      expect(r.log).toEqual(['act scroll null down'])
+      expect(r.summary.results[0]!.status).toBe('passed')
+    })
+    it('a scroll to something that is not down, up, top or bottom fails and names it', async () => {
+      const r = await one({ ref: null, action: 'scroll', value: 'sideways', reason: '' })
+      expect(r.log).toEqual([])
+      expect(r.summary.results[0]!.steps[0]!.message).toContain('"sideways"')
+    })
+    it('a scroll to an element scrolls it into view', async () => {
+      const r = await one({ ref: 'e2', action: 'scroll', value: '', reason: '' })
+      expect(r.log).toEqual(['act scroll e2 '])
+    })
+    it('a key with no element is pressed on the page', async () => {
+      const r = await one({ ref: null, action: 'press', value: 'Control+K', reason: '' })
+      expect(r.log).toEqual(['act press null Control+K'])
+      expect(r.summary.results[0]!.status).toBe('passed')
+    })
+    it('a tab switch has no element', async () => {
+      const r = await one({ ref: 'e2', action: 'tab', value: '', reason: '' })
+      expect(r.log).toEqual(['act tab null '])
+    })
+    it('a click with no element is still no element', async () => {
+      const r = await one({ ref: null, action: 'click', value: '', reason: 'nothing there' })
+      expect(r.log).toEqual([])
+      expect(r.summary.results[0]!.steps[0]!.message).toBe('no element: nothing there')
+    })
+    it('an upload clicks the element with the path the port resolved', async () => {
+      const r = await one(
+        { ref: 'e3', action: 'upload', value: 'report.csv', reason: '' },
+        { file: (n) => Effect.succeed(`/seeds/files/${n}`) },
+      )
+      expect(r.log).toEqual(['act upload e3 /seeds/files/report.csv'])
+      expect(r.summary.results[0]!.status).toBe('passed')
+    })
+    it('an upload of a file that is not there fails the step by name', async () => {
+      const r = await one(
+        { ref: 'e3', action: 'upload', value: 'gone.csv', reason: '' },
+        { file: (n) => Effect.fail(new FileMissing({ message: `${n}: no such file in files/` })) },
+      )
+      expect(r.log).toEqual([])
+      expect(r.summary.results[0]!.steps[0]).toMatchObject({ status: 'failed' })
+      expect(r.summary.results[0]!.steps[0]!.message).toContain('gone.csv')
+    })
+    it('an upload whose file cannot be read is broken', async () => {
+      const r = await one(
+        { ref: 'e3', action: 'upload', value: 'a.csv', reason: '' },
+        { file: () => Effect.fail(new PageError({ message: 'EIO' })) },
+      )
+      expect(r.summary.results[0]!.steps[0]).toMatchObject({ status: 'broken' })
+    })
+    it.each(['../x', 'a/b', 'a\\b', '..', '.'])('an upload of %s fails without asking the port', async (name) => {
+      let asked = false
+      const r = await one(
+        { ref: 'e3', action: 'upload', value: name, reason: '' },
+        { file: (n) => Effect.sync(() => ((asked = true), n)) },
+      )
+      expect(asked).toBe(false)
+      expect(r.log).toEqual([])
+      expect(r.summary.results[0]!.steps[0]).toMatchObject({ status: 'failed' })
+    })
+    it('an upload with no seeds fails saying so', async () => {
+      const r = await one({ ref: 'e3', action: 'upload', value: 'a.csv', reason: '' })
+      expect(r.summary.results[0]!.steps[0]!.message).toBe('nothing can be uploaded: no verify.seeds')
+    })
   })
   it('style is skipped and does not change the result', async () => {
     const r = await run('## a\n- do: open /x\n- check: style color of the title = "red"', {})
