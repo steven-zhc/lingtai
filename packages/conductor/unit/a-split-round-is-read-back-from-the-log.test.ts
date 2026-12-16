@@ -6,7 +6,7 @@
 import { Action, StepOutcome, type Envelope } from '@lingtai/domain'
 import { describe, expect, it } from 'vitest'
 
-import { continuationSpent, lineRoundOf } from '../src/conduct.ts'
+import { continuationSpent, lineRoundOf, lineRoundResumedAt } from '../src/conduct.ts'
 
 const build = (output: string): Envelope =>
   ({
@@ -66,5 +66,20 @@ describe('the flaky rerun an attempt has taken is carried into its continuation 
   it('reads it off the StepRedone alone, whether or not the route was appended', () => {
     const run = { implementRound: 1, casesReruns: 1, stepRedos: 1 } as Parameters<typeof continuationSpent>[0]
     expect(continuationSpent(run).casesReruns).toBe(1)
+  })
+})
+
+describe('a rerun of the cut-off step carries the split round, whoever asked for it (#1825)', () => {
+  const events = [build('cases/1.md:12  a  — b'), started({ role: 'cases', lines })]
+
+  it('is the round where the step is `implement`', () => {
+    expect(lineRoundResumedAt('implement', events, 'r')).toEqual({
+      lineRound: { role: 'cases', lines, output: 'cases/1.md:12  a  — b' },
+    })
+  })
+
+  it('is nothing for another step, or where no round was split', () => {
+    expect(lineRoundResumedAt('review', events, 'r')).toEqual({})
+    expect(lineRoundResumedAt('implement', [build('x'), started()], 'r')).toEqual({})
   })
 })

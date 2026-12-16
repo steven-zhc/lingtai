@@ -950,6 +950,20 @@ export function lineRoundOf(events: Parameters<typeof stepOutcomesOf>[0], runId:
 }
 
 /**
+ * **What a rerun of the cut-off step carries of a split round** (#1825): the round's owners where the step is `implement`
+ * and the log reads one back, nothing otherwise. A release and a person's `RedoStep` resume the same cut-off visit, so both
+ * ask here: a continuation that left it out ran the next environment as an ordinary round.
+ */
+export function lineRoundResumedAt(
+  step: string,
+  events: Parameters<typeof stepOutcomesOf>[0],
+  runId: string,
+): { lineRound?: ResumedLineRound } {
+  const round = step === 'implement' ? lineRoundOf(events, runId) : null
+  return round === null ? {} : { lineRound: round }
+}
+
+/**
  * **A person's approval of review findings, and the head it was on** (#1279): a continuation answers one
  * (`approvedNow`), or follows the system's own merges onto one no agent commit has come after. A retry, a grant
  * or an answer is neither. A declared `human:` at `proposed` asks a `SignoffRequired`, and its approval counts too.
@@ -1751,9 +1765,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                       ? { verifyRed: true as const }
                       : {}),
                     // #1825: a round a judge split by line keeps its owners, and the order the cases agent is first in.
-                    ...(cutOffFor.step === 'implement' && lineRoundOf(releasedEvents, releasedFrom.runId) !== null
-                      ? { lineRound: lineRoundOf(releasedEvents, releasedFrom.runId)! }
-                      : {}),
+                    ...lineRoundResumedAt(cutOffFor.step, releasedEvents, releasedFrom.runId),
                   }
                 : { for: null, prompt: null, accountReruns },
           },
@@ -1862,6 +1874,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     accountReruns,
                     why: 'a person asked to redo it',
                     startedAt: stepStartedAtOf(runEvents, cutOffFor.step) ?? undefined,
+                    // #1825: a split round a person's redo resumes keeps its owners, as a released one does.
+                    ...lineRoundResumedAt(cutOffFor.step, runEvents, options.continuing.runId),
                   }
                 : { for: null, prompt: null, accountReruns },
           },
