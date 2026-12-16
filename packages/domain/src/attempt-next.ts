@@ -246,7 +246,7 @@ function fellShortAs(step: Step, action: Action, run: AttemptRef): NextOfResult 
 function verdictFellShort(step: Step, action: OfYields<'verdict'>, run: AttemptRef): NextOfResult {
   switch (action.result._tag) {
     case 'Completed':
-      return verdictRefusedAs(step, action.name, action.evidence, action.result.assessment.findings)
+      return verdictRefusedAs(step, action.name, action.plugin, action.evidence, action.result.assessment.findings)
     case 'NeverStarted':
       return requeuedNeverStarted(action.result.scope)
     case 'AnswerUnreadable':
@@ -451,6 +451,7 @@ function sandboxRefusedOr(outcome: StepOutcome, answer: NextOfResult): NextOfRes
   const proposal = answer.proposal
   if (
     proposal._tag !== 'BuildRed' &&
+    proposal._tag !== 'AcceptanceRed' &&
     proposal._tag !== 'VerifyRed' &&
     proposal._tag !== 'SetupRefused' &&
     proposal._tag !== 'CheckRefused'
@@ -477,12 +478,22 @@ function sandboxRefusedOr(outcome: StepOutcome, answer: NextOfResult): NextOfRes
 }
 
 /** A refusing `verdict`, by step (0120 §2's table). No `default` — `claim`, `end` cannot carry one, and `admit`, `design`, `implement` never legally run a `verdict`. */
-function verdictRefusedAs(step: Step, actionName: string, evidence: string, findings: Finding[]): NextOfResult {
+function verdictRefusedAs(
+  step: Step,
+  actionName: string,
+  plugin: string,
+  evidence: string,
+  findings: Finding[],
+): NextOfResult {
   switch (step) {
     case 'prepared':
       return setupRefused(step, evidence)
     case 'build':
-      return { _tag: 'Propose', proposal: { _tag: 'BuildRed', output: evidence } }
+      // A build stopped by its `verify:` is the acceptance cases red (0108 §18, #1824), not a red `run:` check.
+      return {
+        _tag: 'Propose',
+        proposal: { _tag: plugin === 'verify' ? 'AcceptanceRed' : 'BuildRed', output: evidence },
+      }
     case 'review': {
       // `fix.ts:375`'s `actionable`: a finding without a failure scenario is an opinion.
       const actionable = findings.some((f) => f.failureScenario.trim() !== '')

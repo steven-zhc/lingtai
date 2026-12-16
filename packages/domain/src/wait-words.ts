@@ -259,6 +259,13 @@ function escalatedColumns(
       const question = why(reasonText !== '' ? reasonText : proposal.output)
       return judgement(question, run, because._tag === 'BaseRed' ? because.evidence : proposal.output)
     }
+    case 'AcceptanceRed': {
+      // Its own words (#1824): the ticket's acceptance cases were red, not the build's checks.
+      const question = why(
+        reasonText !== '' ? reasonText : `The ticket's acceptance cases were red. ${proposal.output}`,
+      )
+      return judgement(question, run, because._tag === 'BaseRed' ? because.evidence : proposal.output)
+    }
     // `conflict` and `verify-failed` are also `RefusalReason`s, and the same
     // function `MergeRefused` reads below must answer them the same way here
     // — the owner sentence and the move, which a plain `judgement()` cannot

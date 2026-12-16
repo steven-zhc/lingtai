@@ -428,6 +428,12 @@ describe('allowedResolutions', () => {
       expect(allowedResolutions(reason)).toEqual(['StartNewAttempt', 'Close'])
     })
 
+    it('AcceptanceRed: the same resolutions as BuildRed (#1824)', () => {
+      expect(allowedResolutions(parseProposed({ _tag: 'AcceptanceRed', output: 'case 2 failed' }))).toEqual(
+        allowedResolutions(parseProposed({ _tag: 'BuildRed', output: 'case 2 failed' })),
+      )
+    })
+
     it('SetupRefused: Requeue, Close', () => {
       const reason = parseProposed({ _tag: 'SetupRefused', from: 'prepared', output: 'no network' })
       expect(allowedResolutions(reason)).toEqual(['StartNewAttempt', 'Close'])

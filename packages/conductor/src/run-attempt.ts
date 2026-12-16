@@ -103,6 +103,7 @@ import { FAILED } from '@lingtai/actions/spans'
  */
 import {
   decidingAction,
+  stoppedByVerify,
   decideRoute,
   disputedOf,
   nextOf,
@@ -3193,11 +3194,7 @@ function sentBackTo(step: Step, reached: readonly StepReached[]): SentBack | nul
   // #1714: a round bought by a red `verify:` — the `build` visit's deciding action is the `verify` plugin, which
   // runs after the `run:` checks, so a red `run:` stops `build` before it. The cases agent reviews the cases in it.
   const verifyRed =
-    step === 'implement' &&
-    arrived !== undefined &&
-    arrived.step === 'build' &&
-    arrived.outcome !== undefined &&
-    decidingAction(arrived.outcome)?.plugin === 'verify'
+    step === 'implement' && arrived !== undefined && arrived.outcome !== undefined && stoppedByVerify(arrived.outcome)
   return {
     why: route.why,
     asked,

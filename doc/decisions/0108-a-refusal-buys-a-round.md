@@ -780,8 +780,9 @@ What changes:
   finds the fixer right sends the wait to a person rather than voiding the
   findings itself.
 - **A red acceptance judged line by line (§25), decided 2026-12-16.** The
-  `acceptance-red` reason (today a red `verify:` is `red` with a `verifyRed`
-  flag), the judge and its four causes, the cases agent before the
+  `acceptance-red` reason is built (#1824: a build stopped by its `verify:`
+  proposes it, and with no judge declared it is answered as `red`); not built:
+  the judge and its four causes, the cases agent before the
   implementer, `flaky` once, the held `bug` ticket and its search for an open
   one, *blocked by tooling* on the case and in the PR, and
   `implementer-disagrees` and `cases-disagrees`.

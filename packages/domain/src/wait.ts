@@ -413,6 +413,7 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
         case 'ReviewEmpty':
           return ['Approve', 'StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         case 'BuildRed':
+        case 'AcceptanceRed':
         case 'VerifyRed':
           return ['StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         case 'MergeConflict':
@@ -557,6 +558,10 @@ export function grantCriterion(
       return text(proposal.output) === null
         ? null
         : { printed: { step: 'build', detail: proposal.output }, findings: [] }
+    case 'AcceptanceRed':
+      return text(proposal.output) === null
+        ? null
+        : { printed: { step: 'build', detail: `acceptance cases red: ${proposal.output}` }, findings: [] }
     case 'VerifyRed':
       return text(proposal.output) === null
         ? null
@@ -821,6 +826,7 @@ export function rerunStepOf(reason: WaitReason): Step | null {
     case 'ProposedEscalated':
       switch (reason.proposal._tag) {
         case 'BuildRed':
+        case 'AcceptanceRed':
           return 'build'
         case 'CheckRefused':
           return fromOf(reason.proposal) === 'proposed' ? 'proposed' : null
@@ -901,6 +907,7 @@ export function continuationOf(
           }
         }
         case 'BuildRed':
+        case 'AcceptanceRed':
         case 'InputNeeded':
         case 'MergeConflict':
         case 'VerifyRed':
