@@ -262,7 +262,7 @@ pnpm lingtai now lingtai --issue 1740
 
 应用是 MDN 的 [express-locallibrary-tutorial](https://github.com/mdn/express-locallibrary-tutorial)（CC0，Node 24 + Express 5 + Pug + MongoDB）：作者 → 书 → 馆藏副本（`BookInstance`），副本有状态 `Available` / `Maintenance` / `Loaned` / `Reserved` 和归还日期（`models/bookinstance.js`）。`npm run demo` 起一个内存里的 MongoDB，用 `populatedb.js` 填好示例数据（7 本书、11 个副本、5 个可借），不用装 MongoDB。
 
-它作为**本地项目**注册（`lingtai add --local`，0104 §15）：检出自己就是 remote，票在灵台的票表里（`source.tickets: db`），不需要 GitHub。**team 模式**：灵台只往检出里的 `lingtai-base` 分支落地，你的 `main` 和工作区它不碰；`lingtai-base` 进 `main` 走你提交的 PR（本地项目的 PR 是一个推好的分支加一段打印出来的说明）。**不要选 solo**：solo 落地到检出里正检出着的 `main`，git 拒绝往检出着的分支推（2026-12-15 Claude 试走时踩到，`add` 没拦）。
+它作为**本地项目**注册（`lingtai add --local`，0104 §15）：检出自己就是 remote，票在灵台的票表里（`source.tickets: db`），不需要 GitHub。**team 模式**：灵台只往检出里的 `lingtai-base` 分支落地，你的 `main` 和工作区它不碰；`lingtai-base` 进 `main` 走你提交的 PR（本地项目的 PR 是一个推好的分支加一段打印出来的说明）。**落地分支用默认的 `lingtai-base`，不要改成你正检出着的分支**（比如 `--land main`）：git 拒绝往一个普通仓库正检出着的分支推送，`seed merge` 和票的落地都会停下（2026-12-15 Claude 试走时传了 `--land main` 踩到，`add` 没拦）。solo 和 team 都默认落地 `lingtai-base`，区别只是 `lingtai-base` 进 `main` 是你自己合（solo）还是走 PR（team）；这里用 team，多走一段 PR。
 
 所以本块里有两个分支要分清：你检出的 `main`（你自己的提交，比如 `verify init` 写的文件），和 `lingtai-base`（种子、票的落地）。`seed write`、`seed run` 和票都从 `lingtai-base` 切；`seed list`、`seed show` 读的是**当前检出**。
 
