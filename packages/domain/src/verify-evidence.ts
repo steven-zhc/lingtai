@@ -19,10 +19,17 @@ export interface RedUseCase {
 }
 
 /**
- * A step's name on one line: **only the line breaks go**, because a sentence keeps the whitespace inside its quotes
- * (`"a b"` and `"a  b"` are two inputs, and two translations), and the name is what is matched to a translation.
+ * A step's name on one line **without losing any of it** (#1825): a sentence keeps its whitespace and its line breaks
+ * inside quotes (`"a b"` and `"a  b"` are two inputs, and `"a\u2028b"` a third), and the name is what is matched to a
+ * translation, so a break is written as an escape (`\n`, `\r`, `\u2028`, `\u2029`) rather than turned into a space, and
+ * `readEvidenceOfRed` turns it back. A backslash is doubled only where it could be read as the start of one — before `n`,
+ * `r`, `u`, another backslash or a break — so a sentence's own `\"` is written as it is.
  */
-const failedAt = (what: string): string => what.replace(/[\r\n\u2028\u2029]+/g, ' ').trim()
+const ESCAPED: Readonly<Record<string, string>> = { '\n': '\\n', '\r': '\\r', '\u2028': '\\u2028', '\u2029': '\\u2029' }
+const UNESCAPED: Readonly<Record<string, string>> = { n: '\n', r: '\r', u2028: '\u2028', u2029: '\u2029', '\\': '\\' }
+const failedAt = (what: string): string =>
+  what.replace(/\\(?=[nru\\\r\n\u2028\u2029])|[\r\n\u2028\u2029]/g, (m) => (m === '\\' ? '\\\\' : ESCAPED[m]!))
+const readFailedAt = (what: string): string => what.replace(/\\(\\|n|r|u2028|u2029)/g, (_, e: string) => UNESCAPED[e]!)
 
 /** One block per failed use case, the fixer's brief (`outputHalf` quotes it whole). */
 export function evidenceOfRed(
@@ -143,7 +150,7 @@ export function readEvidenceOfRed(text: string): RedLine[] {
       useCase: uc[1]!,
       useCaseLine: Number(uc[2]),
       stepLine: Number(head[2]),
-      step: head[3]!,
+      step: readFailedAt(head[3]!),
       message: [head[4]!, ...lines.slice(i + 1, j)].join('\n'),
       screenshot: shot === null ? null : shot[1]!,
     })
