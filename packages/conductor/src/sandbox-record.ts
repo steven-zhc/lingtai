@@ -129,7 +129,7 @@ export const recordingWrap = (
         actor: 'conductor',
         data: parsePayload('SandboxBoundaryRecorded', {
           ...keysOf(keys, wrapped.commandId),
-          boundary: { kind: 'sandboxed', srtVersion: policy.srtVersion, policy },
+          boundary: { kind: 'sandboxed', srtVersion: policy.srtVersion, policy, loopback: wrapped.loopback },
         }),
       },
     ])

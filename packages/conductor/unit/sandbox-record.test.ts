@@ -106,6 +106,30 @@ describe('recordingWrap', () => {
     expect(bad.rows.map((r) => r.type)).toEqual(['SandboxBoundaryRecorded', 'SandboxConnectionsRefused'])
   })
 
+  it("carries the wrap's loopback on the boundary, and none when the wrap had none (#1819)", async () => {
+    const withLoopback = (loopback: unknown): SandboxApi => {
+      const base = fakeApi({ kind: 'entries', entries: [], complete: true })
+      return {
+        ...base,
+        wrap: (i: WrapInput) => Effect.map(base.wrap(i), (w) => ({ ...w, loopback }) as never),
+      }
+    }
+    const boundaryFor = async (api: SandboxApi) => {
+      const s = sink()
+      await Effect.runPromise(Effect.scoped(recordingWrap(api, input, keys, s.appends)))
+      return (s.rows[0]!.data as Record<string, any>)['boundary']
+    }
+    expect(await boundaryFor(withLoopback({ open: true, denied: [5432, 17820] }))).toMatchObject({
+      loopback: { open: true, denied: [5432, 17820] },
+    })
+    expect(
+      await boundaryFor(withLoopback({ open: false, why: 'the listening ports could not be read' })),
+    ).toMatchObject({
+      loopback: { open: false, why: 'the listening ports could not be read' },
+    })
+    expect((await boundaryFor(withLoopback(undefined)))['loopback']).toBeUndefined()
+  })
+
   it('a wrap that fails appends nothing', async () => {
     const s = sink()
     const api: SandboxApi = { ...fakeApi('store'), wrap: () => Effect.fail({ _tag: 'SandboxUnavailable' } as never) }

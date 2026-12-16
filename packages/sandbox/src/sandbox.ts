@@ -59,7 +59,17 @@ export interface Wrapped {
    * `unreadable` rather than guess. Only `refusedConnections` uses it.
    */
   readonly violationsBefore?: number | undefined
+  /**
+   * Whether this command may reach its own local services (#1819), and the ports it was denied. `open: false` carries
+   * a fixed sentence: the listing failed or came back empty, and the profile is the one without loopback. Absent on a
+   * host that is not darwin, where nothing was asked.
+   */
+  readonly loopback?: LoopbackState | undefined
 }
+
+export type LoopbackState =
+  | { readonly open: true; readonly denied: readonly number[] }
+  | { readonly open: false; readonly why: string }
 
 export interface SandboxApi {
   readonly hostCanSandbox: Effect.Effect<void, SandboxUnavailable>
@@ -183,7 +193,32 @@ export const makeSandbox = Effect.gen(function* () {
           ),
         { concurrency: 8 },
       )
-      const config = { ...custom, filesystem: withRealPaths(custom.filesystem, new Map(resolved)) }
+
+      // Loopback opens only with a list of what must stay closed, read now (#1819), and only when that list is whole.
+      // srt's own proxies are listening by here, so a listing that does not show every one of them left sockets out
+      // (or saw nothing) and is a failure too. The proxy ports are then taken out: `denied` is what the profile
+      // denies, never the scan as it came. Not in `customConfigFor`: the fingerprint hashes it.
+      const loopback: LoopbackState | undefined =
+        host.platform === 'darwin'
+          ? yield* Effect.all([fs.listeningTcpPorts, srt.proxyPorts]).pipe(
+              Effect.map(([ports, proxies]): LoopbackState => {
+                const seen = new Set(ports)
+                return proxies.length > 0 && proxies.every((p) => seen.has(p))
+                  ? { open: true, denied: ports.filter((p) => !proxies.includes(p)) }
+                  : { open: false, why: 'the listing of ports was not complete, so loopback stays closed' }
+              }),
+              // A fixed text, never the caught message: it can carry a temp path.
+              Effect.orElseSucceed((): LoopbackState => ({
+                open: false,
+                why: 'the listening ports could not be read, so loopback stays closed',
+              })),
+            )
+          : undefined
+      const config = {
+        ...custom,
+        filesystem: withRealPaths(custom.filesystem, new Map(resolved)),
+        ...(loopback?.open === true ? { network: { loopback: { denyPorts: loopback.denied } } } : {}),
+      }
 
       // Only a wrap that succeeded owes a cleanup: srt undoes its own count when one throws.
       const wrapped = yield* Effect.acquireRelease(
@@ -198,6 +233,7 @@ export const makeSandbox = Effect.gen(function* () {
         env: { ...input.env, ...policyVariables(host, input.project) },
         commandId,
         violationsBefore,
+        loopback,
       } satisfies Wrapped
     })
 

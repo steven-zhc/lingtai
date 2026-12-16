@@ -1,0 +1,103 @@
+diff --git a/dist/sandbox/macos-sandbox-utils.d.ts b/dist/sandbox/macos-sandbox-utils.d.ts
+index 8af5e03041b27d060b0027278fb0567745b06f2f..a65a979e0bfd6a2d2db964d53473af582501adb5 100644
+--- a/dist/sandbox/macos-sandbox-utils.d.ts
++++ b/dist/sandbox/macos-sandbox-utils.d.ts
+@@ -23,6 +23,8 @@ export interface MacOSSandboxParams {
+     allowUnixSockets?: string[];
+     allowAllUnixSockets?: boolean;
+     allowLocalBinding?: boolean;
++    /** lingtai patch (#1819): TCP ports to deny on loopback, with loopback otherwise open. Absent leaves the profile unchanged. */
++    loopbackDenyPorts?: readonly number[];
+     allowMachLookup?: string[];
+     readConfig: FsReadRestrictionConfig | undefined;
+     writeConfig: FsWriteRestrictionConfig | undefined;
+@@ -98,6 +100,8 @@ export type PathEntry = {
+      */
+     anchor?: string;
+ };
++/** lingtai patch (#1819): exported so a unit test can read the profile text. */
++export declare function generateSandboxProfile(params: Record<string, unknown>): string;
+ /**
+  * Wrap command with macOS sandbox
+  */
+diff --git a/dist/sandbox/macos-sandbox-utils.js b/dist/sandbox/macos-sandbox-utils.js
+index 0e598b612d84d24b09ec2ab0d7ccc9b009c9457b..18caded81cb302142730d6e5d868758637be44d0 100644
+--- a/dist/sandbox/macos-sandbox-utils.js
++++ b/dist/sandbox/macos-sandbox-utils.js
+@@ -750,7 +750,7 @@ function generateWriteRules(config, logTag, allowGitConfig, writeRoots) {
+ /**
+  * Generate complete sandbox profile
+  */
+-function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, httpProxyPort, socksProxyPort, needsNetworkRestriction, allowUnixSockets, allowAllUnixSockets, allowLocalBinding, allowMachLookup, allowPty, allowGitConfig = false, enableWeakerNetworkIsolation = false, allowAppleEvents = false, logTag, }) {
++export function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, httpProxyPort, socksProxyPort, needsNetworkRestriction, allowUnixSockets, allowAllUnixSockets, allowLocalBinding, loopbackDenyPorts, allowMachLookup, allowPty, allowGitConfig = false, enableWeakerNetworkIsolation = false, allowAppleEvents = false, logTag, }) {
+     const profile = [
+         '(version 1)',
+         `(deny default (with message "${logTag}"))`,
+@@ -948,7 +948,7 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+         // "localhost:*") matches connect() to 127.0.0.1 and ::1 but not
+         // ::ffff:127.0.0.1; runtimes that connect to loopback via dual-stack
+         // sockets need to use AF_INET (see JAVA_TOOL_OPTIONS injection below).
+-        if (allowLocalBinding) {
++        if (allowLocalBinding || loopbackDenyPorts !== undefined) {
+             profile.push('(allow network-bind (local ip "*:*"))');
+             profile.push('(allow network-inbound (local ip "*:*"))');
+             profile.push('(allow network-outbound (remote ip "localhost:*"))');
+@@ -991,6 +991,29 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+             profile.push(`(allow network-inbound (local ip "localhost:${socksProxyPort}"))`);
+             profile.push(`(allow network-outbound (remote ip "localhost:${socksProxyPort}"))`);
+         }
++        // lingtai patch (#1819): per-command loopback. `loopbackDenyPorts` is the
++        // TCP ports that were listening when this profile was generated; the three
++        // loopback allows above are emitted for it, and each port is denied here,
++        // AFTER every allow, because the later SBPL rule wins. One deny per port
++        // covers 127.0.0.1 and ::1 alike. Undefined leaves the profile exactly as
++        // it was.
++        //   - A service that starts after the command is reachable (accepted).
++        //   - A service bound on 0.0.0.0 is reachable from the LAN while it runs
++        //     (accepted): a bind filter cannot tell 127.0.0.1 from the any-address.
++        //   - The proxy ports are left out here whatever the caller hands in:
++        //     denying them cuts the run off the network.
++        //   - `lsof` as an ordinary user may not list another user's sockets;
++        //     those ports are not denied.
++        // Upstream request: sandbox-runtime network.loopback.denyPorts (see the PR).
++        if (loopbackDenyPorts !== undefined) {
++            const own = new Set([httpProxyPort, socksProxyPort]);
++            const ports = [...new Set(loopbackDenyPorts)]
++                .filter((p) => Number.isInteger(p) && p >= 1 && p <= 65535 && !own.has(p))
++                .sort((a, b) => a - b);
++            for (const port of ports) {
++                profile.push(`(deny network-outbound (remote ip "localhost:${port}"))`);
++            }
++        }
+     }
+     profile.push('');
+     const writeRoots = writeRootEntries(writeConfig);
+@@ -1044,7 +1067,7 @@ function escapePath(pathStr) {
+  * Wrap command with macOS sandbox
+  */
+ export function wrapCommandWithSandboxMacOS(params) {
+-    const { command, commandId, needsNetworkRestriction, httpProxyPort, socksProxyPort, proxyAuthToken, caCertPath, javaAgentJarPath, allowUnixSockets, allowAllUnixSockets, allowLocalBinding, allowMachLookup, readConfig, writeConfig, unsetEnvVars, setEnvVars, maskedFileBinds, degradeToDenyPaths, allowPty, allowGitConfig = false, gitSafeDirectories, enableWeakerNetworkIsolation = false, allowAppleEvents = false, binShell, } = params;
++    const { command, commandId, needsNetworkRestriction, httpProxyPort, socksProxyPort, proxyAuthToken, caCertPath, javaAgentJarPath, allowUnixSockets, allowAllUnixSockets, allowLocalBinding, loopbackDenyPorts, allowMachLookup, readConfig, writeConfig, unsetEnvVars, setEnvVars, maskedFileBinds, degradeToDenyPaths, allowPty, allowGitConfig = false, gitSafeDirectories, enableWeakerNetworkIsolation = false, allowAppleEvents = false, binShell, } = params;
+     // SBPL cannot redirect a read to different bytes, so whole-file masking
+     // degrades to read-deny on macOS: the sandboxed process gets EPERM
+     // instead of the sentinel. The DYLD interposer (a later step) lifts
+@@ -1096,6 +1119,7 @@ export function wrapCommandWithSandboxMacOS(params) {
+         allowUnixSockets,
+         allowAllUnixSockets,
+         allowLocalBinding,
++        loopbackDenyPorts,
+         allowMachLookup,
+         allowPty,
+         allowGitConfig,
+diff --git a/dist/sandbox/sandbox-manager.js b/dist/sandbox/sandbox-manager.js
+index 447428a7413eec88c0712197d6b5fb27903ee352..d0bc73e5e6a92823ca7b17f5beb12d92bcd2b33c 100644
+--- a/dist/sandbox/sandbox-manager.js
++++ b/dist/sandbox/sandbox-manager.js
+@@ -2211,6 +2211,7 @@ async function wrapWithSandboxOnce(walkEnded, restarts, command, binShell, custo
+                 allowUnixSockets: getAllowUnixSockets(),
+                 allowAllUnixSockets: getAllowAllUnixSockets(),
+                 allowLocalBinding: getAllowLocalBinding(),
++                loopbackDenyPorts: customConfig?.network?.loopback?.denyPorts,
+                 allowMachLookup: getAllowMachLookup(),
+                 ignoreViolations: getIgnoreViolations(),
+                 allowPty,
