@@ -1,0 +1,82 @@
+[
+  {
+    "hash": "2d14940884e1a96da593b986b21374c3844f929962f3422ee10f3402e8b14c79",
+    "sentence": "Open /p/demo/pr in a window 600×400.",
+    "step": "do: open /p/demo/pr at 600×400"
+  },
+  {
+    "hash": "514437786925eec3842029387fff053e8f936a60f0d1c55ba2c9092ccb111f9b",
+    "sentence": "Look at the PR page: does its last column run past the bottom of the window, so that its last card is cut off or out of sight?",
+    "step": "look: Does the last column of the PR page run past the bottom of the window, so that its last card is cut off or out of sight?"
+  },
+  {
+    "hash": "fd0deb9ae3dfe08046f0cec0156a43e95c98b16a0c63ee3a37fdce1b8b0fb747",
+    "sentence": "do: Scroll the last column to its end.",
+    "step": "do: Scroll the last column to its end."
+  },
+  {
+    "hash": "718d4c2b4aa97e92e94a75316a68714a69fab7d22f660ab0cbf2f23564365e20",
+    "sentence": "Check that the last card in that column is visible in the window.",
+    "step": "look: Is the last card in that column visible in the window?"
+  },
+  {
+    "hash": "76bb7eb7df040babc1d955de7c2037026f7a993d894926e10a5c9c3db14236ab",
+    "sentence": "Open /p/demo/pr.",
+    "step": "do: open /p/demo/pr"
+  },
+  {
+    "hash": "66046ca9664256ad4ab61309c40df1e7e56e1afa3e3643c152dbae483ffa504e",
+    "sentence": "Check that the page shows no search box.",
+    "step": "check: the search boxes on the page count = 0"
+  },
+  {
+    "hash": "846734c5b250d9927efa160192e502ec909ac034696f5e6782c53e15e6ebed0c",
+    "sentence": "do: Press Control+K.",
+    "step": "do: Press Control+K."
+  },
+  {
+    "hash": "d03fee49619b0dd3cb251644d9f06a989c97089a25d066989595140d7674299a",
+    "sentence": "Check that the page shows a search box.",
+    "step": "check: the search boxes on the page count = 1"
+  },
+  {
+    "hash": "0c5ec9e3a928b1bae62ed103343d6fc3a0ca0d0c8b07e5260a333fcfe32e440e",
+    "sentence": "do: Hover over the search button in the page header.",
+    "step": "do: Hover over the search button in the page header."
+  },
+  {
+    "hash": "f0c4f12339dae1273d82d8724e812c0bbb267e428243c1cf75c7bd7034d1340c",
+    "sentence": "Look at the search button: does it look different from before the pointer was over it, for example highlighted or with a hint beside it?",
+    "step": "look: Does the search button look different from before the pointer was over it, for example highlighted or with a hint beside it?"
+  },
+  {
+    "hash": "7d578932209d7ecc02280fedb4e293cd03848fd84068e2992b816a36baabe0ac",
+    "sentence": "Open /p/demo/ticket/1.",
+    "step": "do: open /p/demo/ticket/1"
+  },
+  {
+    "hash": "f32e700567c643687e4a5f96d52e0ac7a4a3a9eda56388283591d696c310d099",
+    "sentence": "do: Click the ticket link on the task page.",
+    "step": "do: Click the ticket link on the task page."
+  },
+  {
+    "hash": "84331c96cfdd1e9cd7c6381e8777e7b562811ecea2d359a0e1c7104fdf4a5000",
+    "sentence": "Check that the address of the page is the ticket's own URL, the one the link points to, and not an address under /p/demo.",
+    "step": "check: the address of the page does not contain \"/p/demo\""
+  },
+  {
+    "hash": "95e5724a9be827149eadf9017ac8e2183fd8dc113075b992d38190dc90a0c774",
+    "sentence": "do: Click the search button in the page header.",
+    "step": "do: Click the search button in the page header."
+  },
+  {
+    "hash": "d53eff3fa017f0ae371a8066e5389b5a9159ce20ce0c8861ed7b6138bd1bdf72",
+    "sentence": "do: Type \"demo\" into the search field.",
+    "step": "do: Type \"demo\" into the search field."
+  },
+  {
+    "hash": "4cb9b1054ff66950a44c92220615fa1e955001a2832bcae2d6badf352414d3e8",
+    "sentence": "Check that the search field shows \"demo\".",
+    "step": "check: the search field = \"demo\""
+  }
+]
