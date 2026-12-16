@@ -54,6 +54,7 @@ import {
   stepStartedAtOf,
   continuableRelease,
   lineRoundStartedOf,
+  flakyOwedOf,
   pendingRedoOf,
   cutOffPromptOf,
   expandPrompt,
@@ -947,22 +948,6 @@ export function lineRoundOf(events: Parameters<typeof stepOutcomesOf>[0], runId:
   return next._tag === 'Propose' && next.proposal._tag === 'AcceptanceRed'
     ? { role: round.role, lines: round.lines, output: next.proposal.output }
     : null
-}
-
-/**
- * **A split round's `flaky` line still owed its one run** (#1825, 0108 §25): the latest split visit's judge answer holds a
- * `flaky` line and no `build` has begun since. A fixer that asked a question and was answered began a visit of its own,
- * with no `lineRound`, so the answer is read past it: a second question must not forget what the first one carried.
- */
-export function flakyOwedOf(events: readonly Envelope[]): boolean {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i]!
-    if (event.type !== 'StepStarted') continue
-    const d = event.data as PayloadOf<'StepStarted'>
-    if (d.step === 'build') return false
-    if (d.step === 'implement' && d.lineRound !== undefined) return d.lineRound.lines.some((l) => l.cause === 'flaky')
-  }
-  return false
 }
 
 /**

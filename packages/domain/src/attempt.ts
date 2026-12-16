@@ -902,6 +902,22 @@ export function lineRoundStartedOf(
 }
 
 /**
+ * **A split round's `flaky` line still owed its one run** (#1825, 0108 §25): the latest split visit's judge answer holds a
+ * `flaky` line and no `build` has begun since. A fixer that asked a question and was answered began a visit of its own,
+ * with no `lineRound`, so the answer is read past it: a second question must not forget what the first one carried.
+ */
+export function flakyOwedOf(runEvents: readonly Envelope[]): boolean {
+  for (let i = runEvents.length - 1; i >= 0; i--) {
+    const event = runEvents[i]!
+    if (event.type !== 'StepStarted') continue
+    const d = event.data as PayloadOf<'StepStarted'>
+    if (d.step === 'build') return false
+    if (d.step === 'implement' && d.lineRound !== undefined) return d.lineRound.lines.some((l) => l.cause === 'flaky')
+  }
+  return false
+}
+
+/**
  * The sha `step` began at on its latest arrival in this attempt (#1246): the last `StepStarted` that names one.
  * A redo writes the value it was handed, so every redo of one arrival reads the same sha; a fix round's arrival
  * is a new head and writes its own. Null where no row carries it (an attempt begun before the field).

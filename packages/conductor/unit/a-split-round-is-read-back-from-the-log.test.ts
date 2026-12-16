@@ -3,10 +3,10 @@
  * judge's answer is on the cut-off visit's own `StepStarted` and the refusal it read is the `build`'s `StepEnded`, so
  * neither depends on the route's best-effort append, and the cases agent's first place survives the stop.
  */
-import { Action, StepOutcome, type Envelope } from '@lingtai/domain'
+import { Action, StepOutcome, flakyOwedOf, type Envelope } from '@lingtai/domain'
 import { describe, expect, it } from 'vitest'
 
-import { continuationSpent, flakyOwedOf, lineRoundOf, lineRoundResumedAt } from '../src/conduct.ts'
+import { continuationSpent, lineRoundOf, lineRoundResumedAt } from '../src/conduct.ts'
 
 const build = (output: string): Envelope =>
   ({
