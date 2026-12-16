@@ -146,7 +146,7 @@ lt verify run tickets/<N>/cases.md --env web --project chapter-garden
    - `ticket` 先在项目的票表里开票，再认领。票表**从 1 开始编号**，参数给的号不是下一个就拒绝，并说该用几号；
    - `pr-history` 每个 PR 落地的票也在票表里开，不再写 101、102。
 2. **环境里有了投影的写入者。** 看板的列表读投影，投影只有拿着 conductor 锁的进程写（0100 §13）。环境以前只起看板，种子造的票只能直接敲地址看到，首页和项目页都是空的。现在 `start:` 是 `pnpm e2e:start`（`e2e/env/start.ts`）：看板，加一个 `lingtai daemon --no-conduct`，只写投影，不领票、不花钱，用的是这次运行自己的 `LINGTAI_HOME`。在页面上点一下追加的事件，它也会写进投影。两个进程任何一个退出，整组一起停。
-3. **长参数不再让模型重打一遍。** 模型的命令里写 `{param:<名字>}`，由灵台换成加好引号的值再执行（#1815 之后发现：770 个字符的证据被模型重打成 920 个，检查读到的是另一个值）。参数那次调用也改了：每个参数都要给值，句子没说的就编一个，只有“说了省略时怎样”的和二选一的另一个可以留空（#1815 落地后仍然留空了 `project`）。
+3. **长参数不再让模型重打一遍，参数是环境变量。** 每个参数都是同名的环境变量，命令里写 `"$名字"`，灵台不改写命令（#1815 之后发现：770 个字符的证据被模型重打成 920 个，检查读到的是另一个值；12-15 LocalLibrary 又发现：灵台替换 `{param:x}` 时加的引号，写种子的 agent 每次都再套一层）。读种子时只看代码块和 `taken-if:`，写成 `{param:x}` 或把 `$x` 放进单引号的直接拒绝并说该怎么写。参数那次调用也改了：每个参数都要给值，句子没说的就编一个，只有“说了省略时怎样”的和二选一的另一个可以留空（#1815 落地后仍然留空了 `project`）。
 
 `seed run` 在自己的 worktree 里跑，这个 worktree 从 `steven-zhc/studio` **推上去的样子**切出来（#1808）：种子、`e2e:start` 都读那里的，不读你的检出。所以这些改动要先到 `steven-zhc/studio`，1A.3 才看得到。
 
@@ -157,7 +157,7 @@ lt verify run tickets/<N>/cases.md --env web --project chapter-garden
 | # | 做什么 | 应该看到 |
 |---|---|---|
 | 1A.1.1 | 12-15 的改动在 `steven-zhc/studio` 上：`git fetch origin steven-zhc/studio`，然后 `git show origin/steven-zhc/studio:package.json \| grep e2e:start` | 有 `"e2e:start": "node e2e/env/start.ts"`；`git show origin/steven-zhc/studio:e2e/seeds/ticket/SEED.md` 里 `number` 说“numbered from 1” |
-| 1A.1.2 | 你跑 `pnpm lingtai` 的检出要有新的参数调用（`packages/verify/src/seed-loop.ts`）：在 `steven-zhc/studio` 的检出里走下面几步，或者等它合进 `main` 再 `git pull` | `grep -c "{param:<name>}" packages/verify/src/seed-loop.ts` 不是 0 |
+| 1A.1.2 | 你跑 `pnpm lingtai` 的检出要有新的参数调用（`packages/verify/src/seed-loop.ts`）：在 `steven-zhc/studio` 的检出里走下面几步，或者等它合进 `main` 再 `git pull` | `grep -c 'write "\$name"' packages/verify/src/seed-loop.ts` 不是 0 |
 | 1A.1.3 | recipe 的环境：`grep -n "start:" ~/.lingtai/lingtai/recipe.yml`（12-15 已改，备份 `recipe.yml.bak-20261215-pre-e2e-start`） | `start: pnpm e2e:start`；`pnpm lingtai status lingtai` 不是 `INVALID` |
 | 1A.1.4 | daemon 跑的是新代码（`pnpm lingtai doctor` 不说落后） | 1A.5 里 `verify` 跑的种子链在 daemon 的代码里；1A.3 不需要 |
 
@@ -175,7 +175,7 @@ pnpm lingtai seed show attempt --project lingtai
 
 - `list`：四个种子，每个一行名字，下面是说明、`needs: …` 和每个参数一行；被拒的目录单独列出来，标 ✗，写着原因；
 - `show ticket`：`needs: [project]`；`number` 说票**从 1 开始、按开票顺序编号**，第一张是 1；
-- `show attempt`：`needs: [ticket]`，参数有 `project`、`ticket`、`until`、`red`、`evidence`、`worktree`；`red` 说是“代替 until”；正文最后一行是 `taken-if:`，里面用 `{param:project}` 这样的占位。
+- `show attempt`：`needs: [ticket]`，参数有 `project`、`ticket`、`until`、`red`、`evidence`、`worktree`；`red` 说是“代替 until”；正文最后一行是 `taken-if:`，里面用 `"$project"` 这样的环境变量。
 
 想看拒绝：在一个临时检出里把某个种子的 `needs` 写成不存在的名字、或者两个种子互相 need，`seed list` 应该把它列为被拒，说清原因。**试完还原。**
 
@@ -253,6 +253,179 @@ pnpm lingtai now lingtai --issue 1740
 应该看到：implement 时 cases agent 写的 cases 用 `given: attempt …` 引这个种子，窄窗口的用例写成 `do: open … at W×H`；build 时 `verify run` 起看板和只写投影的 daemon、跑种子链、截图，修之前步骤行溢出、修之后不溢出。
 
 > **不在这次验收里**：拿一个不是灵台的项目演示种子和验收。灵台验收灵台自己，读的人分不清哪个是被测的应用。12-15 选了 MDN 的 [express-locallibrary-tutorial](https://github.com/mdn/express-locallibrary-tutorial)（作者 → 书 → 馆藏副本，副本有借出、可借等状态；`npm run demo` 起一个内存里的 MongoDB 并填好示例数据），clone 在 `/Volumes/Forge/workspace/express-locallibrary-tutorial`，作为本地项目（`lingtai add --local`）用。0.17.0 之后做。
+
+---
+
+## 第 1B 块：在 Studio 上拿 LocalLibrary 从头走一遍（第 1 块 + 第 1A 块）
+
+第 1 块在 chapter-garden 上走，它没有数据，所以不写种子；第 1A 块在灵台自己身上走，被测的应用和测它的工具是同一个，读的人分不清。这一块换一个真的、小的应用，把两块连起来走一次：注册项目 → 起草环境 → 写种子 → 接上验收 → 开一张带用例的票 → 看它从 admit 走到落地，cases 里用种子造数据。
+
+应用是 MDN 的 [express-locallibrary-tutorial](https://github.com/mdn/express-locallibrary-tutorial)（CC0，Node 24 + Express 5 + Pug + MongoDB）：作者 → 书 → 馆藏副本（`BookInstance`），副本有状态 `Available` / `Maintenance` / `Loaned` / `Reserved` 和归还日期（`models/bookinstance.js`）。`npm run demo` 起一个内存里的 MongoDB，用 `populatedb.js` 填好示例数据（7 本书、11 个副本、5 个可借），不用装 MongoDB。
+
+它作为**本地项目**注册（`lingtai add --local`，0104 §15）：检出自己就是 remote，票在灵台的票表里（`source.tickets: db`），不需要 GitHub。**team 模式**：灵台只往检出里的 `lingtai-base` 分支落地，你的 `main` 和工作区它不碰；`lingtai-base` 进 `main` 走你提交的 PR（本地项目的 PR 是一个推好的分支加一段打印出来的说明）。**不要选 solo**：solo 落地到检出里正检出着的 `main`，git 拒绝往检出着的分支推（2026-12-15 Claude 试走时踩到，`add` 没拦）。
+
+所以本块里有两个分支要分清：你检出的 `main`（你自己的提交，比如 `verify init` 写的文件），和 `lingtai-base`（种子、票的落地）。`seed write`、`seed run` 和票都从 `lingtai-base` 切；`seed list`、`seed show` 读的是**当前检出**。
+
+下面的命令里 `lt` 是 `node /Volumes/Forge/workspace/lingtai/apps/cli/src/entry.ts`：`verify` 和 `seed` 在**当前目录**的 git 根里起应用，`pnpm lingtai` 会先切到灵台的目录，起错应用。fish 里先跑一次 `alias lt 'node /Volumes/Forge/workspace/lingtai/apps/cli/src/entry.ts'`。项目名是目录名，下面是 `locallibrary`。
+
+### 1B.1 准备
+
+| # | 做什么 | 应该看到 |
+|---|---|---|
+| 1B.1.1 | `git clone https://github.com/mdn/express-locallibrary-tutorial /Volumes/Forge/workspace/locallibrary && cd /Volumes/Forge/workspace/locallibrary && npm ci` | 装完没有报错 |
+| 1B.1.2 | `PORT=3100 npm run demo`，打开 http://localhost:3100/catalog，看完 Ctrl+C | 首页统计 7 本书、11 个副本、5 个可借；副本列表里每个副本有状态，借出和维修的带 *Due:* 日期 |
+| 1B.1.3 | `pnpm lingtai doctor`（在灵台目录） | daemon 不落后，跑的代码包含 `b54947753`（12-15 的种子修改和本地项目的 `start-new-attempt`） |
+
+示例数据每次启动都一样，只有两样会变：没写归还日期的副本取**启动当天**（`Date.now`），网址里的 ID 每次随机。所以用例不能写死日期和详情页网址，要点链接进去。
+
+### 1B.2 注册项目
+
+```
+pnpm lingtai add --local /Volumes/Forge/workspace/locallibrary
+```
+
+向导里回答：票只能在票表（本地项目只有 `db`），模式 **team**（默认），个人分支用默认的 `lingtai-base`，准备工作区 `npm ci`，build 检查 `npm test`，试构建 **yes**。不想答向导的话，同样的回答是 `--tickets db --mode team --install "npm ci" --build "npm test" --check-build yes --defaults`。
+
+应该看到：
+- 试构建在一个临时 worktree 里跑 `npm ci` 和 `npm test`，通过（测试自己用内存 MongoDB），十秒左右；
+- 最后打印项目卡片：步骤、检查、落地到 `lingtai-base`。卡片的下一步只写 board / ticket new / start，**没提 `verify init`**：已知，#1817；
+- `pnpm lingtai status locallibrary` 有这个项目，Queued 是 0；
+- `~/.lingtai/locallibrary/recipe.yml` 里 `repo.remote` 是这个检出，`source.tickets: db`，`mode: team`，`branch.main: main`，`branch.personal: lingtai-base`；
+- 检出里有 `lingtai-base` 分支（`git branch`），从 `main` 建；没有的话记一条发现，先 `git branch lingtai-base main` 再往下走。
+
+### 1B.3 起草环境：`verify init`
+
+```
+cd /Volumes/Forge/workspace/locallibrary
+lt verify init --name web --project locallibrary
+```
+
+应该看到（同 1.1）：agent 只读仓库，起草 `verify.environments.web`，灵台真的起一次直到 `ready` 应答，打印草稿和每次尝试，问 yes / no。回答 **yes**。
+
+- 草稿：`start` 是 `node demo.js` 或 `npm run demo`，`env` 里 `PORT: "{port:web}"`，`ready` 是 `/catalog`，`setup: npm ci`。第一稿就应该起来；
+- **没有 `reset`，这是对的**：每个用例之前，有 `reset` 跑 `reset`，没有就把整个环境重启一遍（`apps/cli/src/verify.ts:229-232`），内存 MongoDB 跟着重来，每个用例都从示例数据开始；
+- **示例种子**：按数据种类起名（比如 `genre`，不是环境名 `web`），用应用自己的表单接口造数据（`curl` 发 `POST /catalog/genre/create`），不碰 MongoDB，所以内存库地址随机也没关系；命令里参数写成 `"$name"`（双引号里的环境变量），**第一次就 took**。种子只能用 `curl` 经沙箱的代理访问应用；种子里 `node` 自己发请求会被沙箱拒绝（`EPERM`）；
+- 写了四个文件，都没提交：recipe（另存一份 `recipe.yml.<时间>.bak`）、`e2e/seeds/<名字>/SEED.md`、`.claude/skills/write-seed/SKILL.md`、`e2e/example.md`。
+
+提交，然后让 `lingtai-base` 跟上（它还没落地过东西，是快进）：
+
+```
+git check-ignore -v .claude/skills/write-seed/SKILL.md   # 有输出就是被全局 gitignore 忽略了，下面要 -f
+git add e2e && git add -f .claude/skills/write-seed/SKILL.md
+git commit -m "verify init: the web environment, its example seed, the write-seed skill and the cases example"
+git push . main:lingtai-base
+```
+
+`seed write` 从 `lingtai-base` 切 worktree，不推这一步的话，那边没有技能和环境，种子写不了。`verify init` 写进你的检出、种子却从 `lingtai-base` 读，这一步得手动接上：记一条发现。
+
+### 1B.4 写种子：`seed write`（每个大约 $0.2）
+
+这个应用的数据一种一个种子：`author`、`book`（needs author）、`bookinstance`（needs book），状态和归还日期是 `bookinstance` 的参数。**先写上游，再写下游**：种子的 `needs` 必须指向已经有的种子。先写下游的话，`seed write` 第一轮就停，说 `bookinstance needs book, which has no seed yet — write that one first`，这是对的，不是失败。
+
+```
+lt seed write "an author with a given first and family name" --project locallibrary
+lt seed merge author --project locallibrary
+lt seed write "a book with a given title by a given author" --project locallibrary
+lt seed merge book --project locallibrary
+lt seed write "a copy of a book that is on loan and due back on a given date" --project locallibrary
+lt seed merge bookinstance --project locallibrary
+```
+
+每个 `seed write` 应该看到：
+- 在 `seed/<名字>` 分支、灵台自己的 worktree 里写，`cut from lingtai-base`，每轮自己试一次 `seed run`，一般第一轮就 took；没 took 的轮，下一轮前打印 `sent back: <原因>`，同一个原因连着两次就停；
+- `SEED.md` 的 `needs` 指向上游（`book` 写 `needs: [author]`），名字、书名、日期是参数，不是名字的一部分；
+- 造数据用应用自己的表单接口（`curl` 发 `POST /catalog/<种类>/create`），下游先在列表页上查到上游的 id，查不到就 `exit 2` 并说是哪个上游没有；
+- 试跑时的链：`chain: author → book`、`chain: author → book → bookinstance`，每一环 took。
+
+`seed merge` 应该：`merged seed/<名字> into lingtai-base and removed the branch and its worktrees`。种子在 `lingtai-base` 上，不在你检出的 `main` 上，所以看它们用：
+
+```
+git ls-tree -r --name-only lingtai-base e2e/seeds
+lt seed run "a copy of The Name of the Wind by Patrick Rothfuss on loan, due back 2027-01-15" --project locallibrary
+```
+
+`seed run` 应该：从 `lingtai-base` 切 worktree 起一个全新的应用；链是 `chain: author → book → bookinstance`；示例数据里没有这位作者和这本书，所以三环都 took（不是 skipped）；最后给一个地址，打开 `/catalog/bookinstances` 能看到这本书的一个副本 *Loaned*，*Due: Jan 15, 2027*。看完 Ctrl+C。
+
+`lt seed list --project locallibrary` 在你的检出（`main`）上跑时**列不出**这几个种子，它读的是当前检出：已知，记一条发现。
+
+### 1B.5 接上验收
+
+备份 `~/.lingtai/locallibrary/recipe.yml`，`steps:` 下：
+
+```yaml
+  design:
+    - name: shape it
+      agent: claude-code
+      prompt: ""
+    - name: keep the note
+      ticket: tickets/{{issue}}
+  implement:
+    - name: write the change
+      agent: claude-code
+      prompt: ""
+    - name: cases
+      acceptance: claude-code
+  build:
+    - name: test
+      run: npm test
+    - name: acceptance
+      verify: web
+```
+
+（`implement` 和 `build` 是原来就有的，各加最后一项。）`pnpm lingtai status locallibrary` 不是 `INVALID`。daemon 读 recipe 用不着重启。
+
+### 1B.6 开一张票，看它走完（会花一张票的钱，试走时两次 attempt 一共约 $1）
+
+票的正文存成一个文件，比如 `/tmp/ticket.md`：
+
+```markdown
+| | |
+|---|---|
+| **Problem** | The copy list (`/catalog/bookinstances`) shows copies in database order, so a copy that should have come back weeks ago looks the same as one due next month. |
+| **Want** | Copies on loan come first, earliest due date first; a copy past its due date is red and says *Overdue*. |
+| **Fix** | Sort in the list's controller (on loan before the rest, then by `due_back`), and mark an overdue copy in the list's view. |
+| **Watch out** | "Overdue" is decided against today's date when the page is rendered, never a date written into the code. |
+
+## Use cases
+
+### An overdue copy is first, red, and says Overdue
+With two copies of one book on loan, one due back next week and one that was due last month, the copy list shows the one due last month first. Its line is red and says *Overdue*; the one due next week is below it, not red, and does not say *Overdue*.
+
+### A copy that is not on loan shows no due date
+A copy that is *Available* is listed after the copies on loan, is not red, and shows no due date.
+```
+
+```
+lt ticket new --project locallibrary --title "The copy list puts loaned copies first by due date and marks the overdue ones" --label feature --body - < /tmp/ticket.md
+pnpm lingtai now locallibrary --issue 1
+```
+
+`now` 之后一两分钟内 daemon 取票。按 1.5 的表看（admit 打 `spec`、design、implement 时 cases agent 同时起、build 时在浏览器里跑、review、落地）。和 chapter-garden 不同的地方：
+
+| # | 时候 | 应该看到 |
+|---|---|---|
+| 1B.6.1 | 第一次 implement | **cases agent 答 `missing-seed`**：第二个用例要一个 *Available* 的副本，1B.4 的 `bookinstance` 只造借出的。票停下等人（`waiting for you: … start-new-attempt`），这是设计的路，不是失败 |
+| 1B.6.2 | 补种子 | `lt seed write "a copy of a book that is available to borrow" --project locallibrary`：agent 不新建种子，而是给 `bookinstance` 加一个 `status` 参数（一种数据一个种子），took；`lt seed merge bookinstance --project locallibrary` |
+| 1B.6.3 | 再来一次 | `pnpm lingtai start-new-attempt locallibrary --issue 1 --into-body "The bookinstance seed now takes a status param, so an available copy can be made."`，再 `pnpm lingtai now locallibrary --issue 1`。打印 `✓ new attempt queued`（12-15 之前本地项目在这里报 `no owner recorded`） |
+| 1B.6.4 | implement | 写代码的 agent **跑不了 `npm test`**：测试要起内存 MongoDB 监听本地端口，agent 的沙箱不让（`listen EPERM`），它会说没跑测试就提交。已知，记一条发现；`build` 的 `npm test` 在沙箱外跑 |
+| 1B.6.5 | implement | `tickets/1/cases.md` 里有 `given: bookinstance` 行，日期是远离今天的固定日期（比如 2020 年过期、2099 年到期）或相对今天的，不是写死今天。**试走时停在这里**：用例里有“不显示 *Overdue*”，cases 的写法没有“不包含”，agent 写成 `… = "no"`，格式检查两次都拒，票等人。要等“不包含”的写法定下来（12-15 待决） |
+| 1B.6.6 | build | `verify run` 起应用、跑种子链、再跑页面；`seeds.log` 里每个种子 took 或 skipped；失败的话截图里能看出是数据没造出来还是页面不对 |
+| 1B.6.7 | 落地 | `git log --oneline lingtai-base` 有这次的合并提交；`git ls-tree -r --name-only lingtai-base tickets/1` 有 `TICKET.md`、`design.md`、`cases.md`。你的 `main` 不动 |
+
+为什么停、在哪一步停，看任务页 `/p/locallibrary/ticket/1`：run 日志里 cases 只写 `failed`，原因只在任务页上。
+
+### 1B.7 手工跑那张票的 cases
+
+`lingtai-base` 不能检出在你的检出里（检出着的话灵台落地会停下），所以开一个分离的 worktree：
+
+```
+cd /Volumes/Forge/workspace/locallibrary
+git worktree add --detach ../locallibrary-base lingtai-base
+cd ../locallibrary-base && npm ci
+lt verify run tickets/1/cases.md --env web --project locallibrary
+```
+
+同 1.6：起全新的应用，每个用例从干净的环境开始，先跑种子链再跑页面，退出码 0。`npm run demo` 打开副本列表，过期的标红。看完 `cd .. && git -C locallibrary worktree remove ../locallibrary-base`。
 
 ---
 
