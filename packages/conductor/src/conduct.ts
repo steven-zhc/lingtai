@@ -53,6 +53,7 @@ import {
   releasesOf,
   stepStartedAtOf,
   continuableRelease,
+  lineRoundStartedOf,
   pendingRedoOf,
   cutOffPromptOf,
   expandPrompt,
@@ -408,6 +409,7 @@ import {
   sandboxOutcomeOf,
   type InvocationAppends,
 } from './sandbox-record.ts'
+import { readSeedLog } from './seed-log.ts'
 import { smokeWhere as smokeWhereOf } from './smoke-where.ts'
 import { stepsResolved } from './steps-resolved.ts'
 import {
@@ -936,11 +938,8 @@ export function lastEndedBuiltByVerify(events: Parameters<typeof stepOutcomesOf>
  * Null where the visit was not a split round's, or the refusal cannot be read back.
  */
 export function lineRoundOf(events: Parameters<typeof stepOutcomesOf>[0], runId: string): ResumedLineRound | null {
-  const started = [...events]
-    .reverse()
-    .find((e) => e.type === 'StepStarted' && (e.data as PayloadOf<'StepStarted'>).step === 'implement')
-  const round = started === undefined ? undefined : (started.data as PayloadOf<'StepStarted'>).lineRound
-  if (round === undefined) return null
+  const round = lineRoundStartedOf(events)
+  if (round === null) return null
   const built = stepOutcomesOf(events).filter((o) => o.step === 'build')
   const last = built.at(-1)
   if (last === undefined) return null
@@ -4244,9 +4243,6 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         )
       }
 
-      /** How much of a seed's log a judge is given: its end, where the seed that did not take stopped. */
-      const SEED_LOG_TAIL = 8_000
-
       /**
        * **What a judge at `acceptance-red` reads** (#1825): the failed lines of the refusal text, each with the step its
        * sentence was translated to, the ticket's body and the diff of the change — never a passing line and never the
@@ -4281,12 +4277,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 // A seed that did not take names its log and nothing else: the parameters it was tried with and what its
                 // commands printed are in the file, so the file is read and its end is what the judge is given.
                 const named = /^seeds\.log: (.+)$/m.exec(l.message)
-                const log =
-                  named === null
-                    ? null
-                    : yield* Effect.tryPromise({ try: () => readFile(named[1]!.trim(), 'utf8'), catch: String }).pipe(
-                        Effect.result,
-                      )
+                const log = named === null ? null : yield* readSeedLog(named[1]!.trim()).pipe(Effect.result)
                 return {
                   line: l.stepLine,
                   useCase: l.useCase,
@@ -4294,7 +4285,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   translation: translationFor(entries, l.step),
                   message: l.message,
                   screenshot: l.screenshot,
-                  seedLog: log !== null && Result.isSuccess(log) ? log.success.slice(-SEED_LOG_TAIL) : null,
+                  seedLog: log !== null && Result.isSuccess(log) ? log.success : null,
                   seedLogUnread: log !== null && Result.isFailure(log) ? log.failure : null,
                 }
               }),

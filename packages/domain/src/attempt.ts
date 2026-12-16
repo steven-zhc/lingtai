@@ -881,6 +881,23 @@ export function pendingRedoOf(
 }
 
 /**
+ * **The judge's split of the fix round whose visit began last** (#1825, 0108 §25): the `lineRound` on the latest
+ * `StepStarted` of `implement`, which is the cut-off visit where a stop interrupted it. Null where that visit was not
+ * a split round's, or no `implement` began.
+ */
+export function lineRoundStartedOf(
+  runEvents: readonly Envelope[],
+): NonNullable<PayloadOf<'StepStarted'>['lineRound']> | null {
+  for (let i = runEvents.length - 1; i >= 0; i--) {
+    const event = runEvents[i]!
+    if (event.type !== 'StepStarted') continue
+    const d = event.data as PayloadOf<'StepStarted'>
+    if (d.step === 'implement') return d.lineRound ?? null
+  }
+  return null
+}
+
+/**
  * The sha `step` began at on its latest arrival in this attempt (#1246): the last `StepStarted` that names one.
  * A redo writes the value it was handed, so every redo of one arrival reads the same sha; a fix round's arrival
  * is a new head and writes its own. Null where no row carries it (an attempt begun before the field).
