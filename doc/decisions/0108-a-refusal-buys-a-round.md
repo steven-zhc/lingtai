@@ -781,9 +781,13 @@ What changes:
   findings itself.
 - **A red acceptance judged line by line (§25), decided 2026-12-16.** The
   `acceptance-red` reason is built (#1824: a build stopped by its `verify:`
-  proposes it, and with no judge declared it is answered as `red`); not built:
-  the judge and its four causes, the cases agent before the
-  implementer, `flaky` once, the held `bug` ticket and its search for an open
+  proposes it, and with no judge declared it is answered as `red`). Built
+  (#1825): the judge and its four causes, each failed line answered, the cases
+  agent before the implementer on one round, and `flaky` as a `build` run once
+  more (`rerun-cases`, once an attempt); a `tooling` line goes to a person with
+  the judge's reason until the next ticket. A round cut off by an account
+  limit resumes as a red `verify:` round does, with both agents and the whole
+  red, and not on the judge's split. Not built: the held `bug` ticket and its search for an open
   one, *blocked by tooling* on the case and in the PR, and
   `implementer-disagrees` and `cases-disagrees`.
 - **`backlog:` does not set the bar.** The plugin is declared in
