@@ -725,7 +725,7 @@ describe('a given: line is run by the loop (#1698)', () => {
       status: 'failed',
       message: expect.stringContaining('the seed did not take'),
     })
-    expect(stepsOf(answer)[0]!.message).toMatch(/seeds\.log: .*seeds\.log$/)
+    expect(stepsOf(answer)[0]!.message).toMatch(/seeds\.log: .*seeds\.log\nseed invocation: 1$/)
   })
 
   it('without verify.seeds in the request a given: is still broken, no seed declared', async () => {
