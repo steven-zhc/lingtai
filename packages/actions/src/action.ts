@@ -589,8 +589,9 @@ export interface ActionContext {
   lineRound?: { readonly role: 'code' | 'cases'; readonly again: SentBack }
   /**
    * **The run a judge asked for as a flake** (#1825, 0108 §25): the acceptance runs once in a fresh environment and its
-   * answer is the verdict. A red is not run again, and a green is a pass: a judge is asked about a third run, and a
-   * fourth would be one nobody asked for.
+   * answer is the verdict. A red is not run again, and a green is a pass: a judge is asked about one more run, and
+   * another would be one nobody asked for. **Set for every build that is that run** — the redo a `rerun-cases` route makes
+   * and the build a split round with a `flaky` line makes after its fix — so no route buys a pair where one was owed.
    */
   acceptanceOnce?: true
   /**

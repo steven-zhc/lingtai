@@ -741,6 +741,10 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
             ...(next.conflict !== undefined
               ? { conflictRounds: Math.max(state.conflictRounds ?? 0, next.conflict) }
               : {}),
+            // #1825: a split round with a `flaky` line makes its own `build` that line's one rerun (0108 §25).
+            ...(d.reply._tag === 'Selected' && d.reply.lines?.some((l) => l.cause === 'flaky') === true
+              ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
+              : {}),
             route: d,
           }
         : { ...state, ...settled, ...at, route: d }

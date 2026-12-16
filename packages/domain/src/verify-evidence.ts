@@ -29,8 +29,12 @@ export function evidenceOfRed(
   casesPath: string,
   red: readonly RedUseCase[],
   twice: boolean,
-  /** The run a judge asked for after two red ones (#1825, 0108 §25): the header says it is the third, not the second. */
-  third = false,
+  /**
+   * The run a judge asked for as a flake (#1825, 0108 §25). It follows either two red runs or a red then a green one that
+   * was not let through, and an action does not know which, so the header says what it does know: the run was asked for,
+   * and was red. The runs before it are the judge's to have read already.
+   */
+  asked = false,
 ): string {
   const blocks = red.map((useCase) => {
     const failing = useCase.steps.filter((s) => s.status === 'failed' || s.status === 'broken')
@@ -49,10 +53,8 @@ export function evidenceOfRed(
     return lines.join('\n')
   })
   return [
-    ...(third
-      ? [
-          'The cases were red on both runs, and a judge asked for them to run once more as a flake; they were red again. This is the third run.',
-        ]
+    ...(asked
+      ? ['A judge asked for the cases to run once more as a flake; this run was red, and no further run is offered.']
       : twice
         ? ['The cases were red on both runs; this is the second.']
         : []),

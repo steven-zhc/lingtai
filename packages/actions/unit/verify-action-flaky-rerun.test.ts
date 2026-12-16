@@ -49,12 +49,13 @@ const red: VerifyRunAnswer = { _tag: 'Read', useCases: [useCase('failed')] }
 const green: VerifyRunAnswer = { _tag: 'Read', useCases: [useCase('passed')] }
 
 describe('the run a judge asked for as a flake (#1825)', () => {
-  it('a red third run is the verdict: one run, no second, and the evidence says it is the third', async () => {
+  it('a red run asked for is the verdict: one run, no second, and the evidence claims nothing of the runs before it', async () => {
     const { action, ran } = build([red, red])
     const result = await Effect.runPromise(action.run(context({ acceptanceOnce: true })))
     expect(ran).toHaveLength(1)
     expect(result.verdict).toBe('failed')
-    expect(result.evidence).toContain('third run')
+    expect(result.evidence).toContain('asked for the cases to run once more')
+    expect(result.evidence).not.toMatch(/both runs|third|second/)
     expect(result.evidence).toContain('cases/1825'.slice(0, 0) + 'it was shut')
   })
 

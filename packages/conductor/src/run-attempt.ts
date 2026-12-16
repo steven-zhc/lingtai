@@ -1562,6 +1562,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
     let baseMergesSpent = options.from?.baseMergesSpent ?? 0
     let stepRedosSpent = options.from?.stepRedosSpent ?? 0
     let casesRerunsSpent = options.from?.casesRerunsSpent ?? 0
+    /** A split round with a `flaky` line makes its `build` the one run that line is owed (#1825): set by the route, until that build is recorded. */
+    let acceptanceOnceNext = false
     let landingRetriesSpent = options.from?.landingRetriesSpent ?? 0
     // What this pass's rule landed again, for the sentence a hold says once the retries are spent (#1221).
     const landedAgainThisPass = { times: 0, minutes: 0 }
@@ -1776,6 +1778,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       fixRoundsLeft: fixRoundsLeft({ refusalFixes: roundLimit }, { rounds: roundsSpent - personRounds }),
       conflictRound: conflictRoundsSpent,
       recheck,
+      ...(acceptanceOnceNext ? { acceptanceOnce: true as const } : {}),
       ...(landedOnBase === null ? {} : { landedOnBase }),
       ...(conflictMerge === null ? {} : { conflictMerge }),
       ...(mergedOnto === null ? {} : { mergedOnto }),
@@ -1793,6 +1796,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      */
     const record = (visit: StepReached): StepReached => {
       steps.push(visit)
+      if (visit.step === 'build') acceptanceOnceNext = false
       if (visit.ending.head !== undefined) onSha = visit.ending.head
       resolveApproval()
       return visit
@@ -2423,6 +2427,12 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             lineVisitNow = null
             if (offer.proposal._tag === 'AcceptanceRed' && reply._tag === 'Selected' && reply.lines !== undefined) {
               lineVisits = visitsOfLines(offer.proposal.output, reply.lines, sentBackTo('implement', steps))
+              // A `flaky` line is owed one more run and no agent: the round's own `build` is it, and it is the last, so
+              // it is run once and a red goes back to a judge that is not offered another (0108 §25).
+              if (reply.lines.some((l) => l.cause === 'flaky')) {
+                casesRerunsSpent = Math.max(casesRerunsSpent, 1)
+                acceptanceOnceNext = true
+              }
             }
             at = next.to
             return true
