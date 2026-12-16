@@ -363,7 +363,16 @@ supplies it as **seeds** (§12).
       `verify.environments`, starts it once until `ready` answers, and gives the
       draft to a person to confirm; it writes one example seed, writes the
       generic example at `verify.example` where nothing is there, and puts the
-      `write-seed` skill in the project's `.claude/skills/`.
+      `write-seed` skill in the project's `.claude/skills/`. It works in a
+      worktree cut from `branch.personal` (`main` in a solo project) and the
+      agent reads that worktree, never the checkout. On the person's yes the
+      three files are committed in one commit and pushed to that branch with
+      `seed merge`'s lease, each added by path with `git add -f` because
+      `.claude/` is ignored on many machines; a file already on the branch is
+      left alone and said; and only then is the recipe written, so a refused
+      landing leaves the recipe as it was. Nothing is written to the person's
+      checkout, and a landing branch checked out there is refused first. One
+      `verify init` per project runs at a time.
     - `lingtai seed run "<sentence>" [--name <seed>]` starts a fresh
       environment, chooses the lowest seed (or takes the one named), saying why,
       prints its chain (`project → ticket → attempt`), runs it saying of each
@@ -378,10 +387,12 @@ supplies it as **seeds** (§12).
       into `branch.personal`, or `main` in a solo project, so attempts started
       after it see the seed. Neither touches the person's checkout.
     - `lingtai seed drop <name>` removes the worktree and branch of a seed not
-      wanted. `lingtai seed list` prints the seeds the checkout has, each name
-      and description with its `needs` and params under it, and each directory
-      that was refused with the reason; `lingtai seed show <name>` prints one
-      seed whole.
+      wanted. `lingtai seed list` prints the seeds that branch has as pushed, each
+      name and description with its `needs` and params under it, and each
+      directory that was refused with the reason; `lingtai seed show <name>`
+      prints one seed whole. Both read a worktree cut as `seed run` cuts its
+      own, and neither touches the person's checkout; `--here` reads the
+      current checkout instead.
     - The skill orders where a seed should get its state: the application's API,
       then its CLI or its framework's seeding, then SQL, then a copied directory.
 

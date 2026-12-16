@@ -11,7 +11,7 @@ import { Effect } from 'effect'
 import { afterAll, describe, expect, it } from 'vitest'
 
 import type { GitAnswer, SeedFacts, SeedSession } from '../src/seed-branch.ts'
-import { seedRun } from '../src/seed-run.ts'
+import { seedListAt, seedRun, seedShowAt } from '../src/seed-run.ts'
 import type { SeedParts, VerifySeedOptions } from '../src/verify-seed.ts'
 
 const logs = mkdtempSync(join(tmpdir(), 'seed-run-'))
@@ -299,5 +299,69 @@ describe('--here', () => {
     expect(r.opened()).toBe(0)
     expect(seenRoot).toBe('/here')
     expect(r.out.some((l) => l.includes('(--here)'))).toBe(true)
+  })
+})
+
+describe('seed list and seed show read the landing branch (#1818)', () => {
+  const listed = (r: ReturnType<typeof rig>, json: boolean) =>
+    Effect.runPromise(seedListAt({ project: null, json }, r.world, r.branch, r.parts('ok'), r.recipeAt))
+
+  it('without --here reads the worktree cut from the target, and removes it', async () => {
+    const r = rig()
+    const roots: string[] = []
+    const code = await Effect.runPromise(
+      seedListAt({ project: null }, r.world, r.branch, r.parts('ok'), (p, root) => {
+        roots.push(root)
+        return r.recipeAt(p, root)
+      }),
+    )
+    expect(code).toBe(0)
+    expect(roots).toEqual(['/wt/seed-run.s1'])
+    expect(r.gits).toContainEqual(['worktree', 'add', '--force', '--detach', '/wt/seed-run.s1', 'abcdef1234567890'])
+    expect(r.out.join('\n')).toContain('a seed')
+    expect(r.err.join('\n')).toContain('studio at abcdef123456, as pushed')
+    expect(r.events).toContain('remove /wt/seed-run.s1')
+    expect(r.events).not.toContain('prepare')
+  })
+
+  it('under --json stdout is the one document and stderr is empty', async () => {
+    const r = rig()
+    expect(await listed(r, true)).toBe(0)
+    expect(r.out).toHaveLength(1)
+    expect(JSON.parse(r.out[0]!)).toMatchObject({ command: 'seed list' })
+    expect(r.err).toEqual([])
+    expect(r.events).toContain('remove /wt/seed-run.s1')
+  })
+
+  it('a cut that fails is an error document with seeds-unreadable under --json, nothing on stderr', async () => {
+    const r = rig({ fetchFails: true })
+    expect(await listed(r, true)).toBe(2)
+    expect(r.out).toHaveLength(1)
+    expect(JSON.parse(r.out[0]!)).toMatchObject({ command: 'seed list' })
+    expect(r.out[0]).toContain('seeds-unreadable')
+    expect(r.out[0]).toContain('network down')
+    expect(r.err).toEqual([])
+  })
+
+  it('a cut that fails is said on stderr without --json, and exits 2', async () => {
+    const r = rig({ fetchFails: true })
+    expect(await listed(r, false)).toBe(2)
+    expect(r.out).toEqual([])
+    expect(r.err.join('\n')).toContain('network down')
+  })
+
+  it('seed show reads the cut worktree too', async () => {
+    const r = rig()
+    const roots: string[] = []
+    const code = await Effect.runPromise(
+      seedShowAt({ project: null, name: 'a', json: true }, r.world, r.branch, r.parts('ok'), (p, root) => {
+        roots.push(root)
+        return r.recipeAt(p, root)
+      }),
+    )
+    expect(code).toBe(0)
+    expect(roots).toEqual(['/wt/seed-run.s1'])
+    expect(r.out).toHaveLength(1)
+    expect(r.err).toEqual([])
   })
 })
