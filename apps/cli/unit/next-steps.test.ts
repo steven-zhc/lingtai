@@ -28,21 +28,64 @@ describe('the steps each path closes on (0121 §1, #756)', () => {
     ])
   })
   it('add, tickets in the db', () => {
-    expect(addSteps({ project: 'p', tickets: 'db', kinds: ['bug'], slug: null }).map((s) => s.command)).toEqual([
-      'lingtai board',
-      'lingtai ticket new --project p',
-      'lingtai start',
-    ])
+    expect(
+      addSteps({ project: 'p', tickets: 'db', kinds: ['bug'], slug: null, verify: { declared: true } }).map(
+        (s) => s.command,
+      ),
+    ).toEqual(['lingtai board', 'lingtai ticket new --project p', 'lingtai start'])
   })
   it('add, tickets on github: gh issue create with the first kind, never ticket new', () => {
-    const steps = addSteps({ project: 'w', tickets: 'github', kinds: ['bug', 'feature'], slug: 'acme/w' })
+    const steps = addSteps({
+      project: 'w',
+      tickets: 'github',
+      kinds: ['bug', 'feature'],
+      slug: 'acme/w',
+      verify: { declared: true },
+    })
     expect(steps.map((s) => s.command)).toEqual(['gh issue create -R acme/w --label bug', 'lingtai start'])
     expect(steps[0]!.for).toContain('with a kind label')
   })
   it('add, tickets on github with no kinds: no --label', () => {
-    expect(addSteps({ project: 'w', tickets: 'github', kinds: [], slug: 'acme/w' })[0]!.command).toBe(
-      'gh issue create -R acme/w',
-    )
+    expect(
+      addSteps({ project: 'w', tickets: 'github', kinds: [], slug: 'acme/w', verify: { declared: true } })[0]!.command,
+    ).toBe('gh issue create -R acme/w')
+  })
+  it('add, no environment, local: a cd step between board and ticket', () => {
+    const steps = addSteps({
+      project: 'p',
+      tickets: 'db',
+      kinds: ['bug'],
+      slug: null,
+      verify: { declared: false, checkout: '/abs/my app' },
+    })
+    expect(steps.map((s) => s.command)).toEqual([
+      'lingtai board',
+      "cd '/abs/my app' && lingtai verify init --project p",
+      'lingtai ticket new --project p',
+      'lingtai start',
+    ])
+  })
+  it('add, no environment, github: first, names the repository, no cd', () => {
+    const steps = addSteps({
+      project: 'w',
+      tickets: 'github',
+      kinds: [],
+      slug: 'acme/w',
+      verify: { declared: false, slug: 'acme/w' },
+    })
+    expect(steps[0]!.command).toBe('lingtai verify init --project w')
+    expect(steps[0]!.for).toContain('acme/w')
+  })
+  it('add, no environment, github with no slug: no path invented', () => {
+    const steps = addSteps({
+      project: 'w',
+      tickets: 'github',
+      kinds: [],
+      slug: null,
+      verify: { declared: false, slug: null },
+    })
+    expect(steps[0]!.command).toBe('lingtai verify init --project w')
+    expect(steps[0]!.for).toContain("the project's checkout")
   })
   it('here: an unregistered repository names add --local with the absolute path', () => {
     expect(hereSteps({ kind: 'unregistered', toplevel: '/abs/clone' })).toEqual({
@@ -72,18 +115,24 @@ describe('the steps each path closes on (0121 §1, #756)', () => {
     expect(hereSteps({ kind: 'unregistered', toplevel: '/work/My Projects/widgets' }).steps[0]!.command).toBe(
       "lingtai add --local '/work/My Projects/widgets'",
     )
-    expect(addSteps({ project: 'w', tickets: 'github', kinds: ['tech debt'], slug: 'acme/w' })[0]!.command).toBe(
-      "gh issue create -R acme/w --label 'tech debt'",
-    )
-    expect(addSteps({ project: 'my p', tickets: 'db', kinds: [], slug: null })[1]!.command).toBe(
-      "lingtai ticket new --project 'my p'",
-    )
+    expect(
+      addSteps({
+        project: 'w',
+        tickets: 'github',
+        kinds: ['tech debt'],
+        slug: 'acme/w',
+        verify: { declared: true },
+      })[0]!.command,
+    ).toBe("gh issue create -R acme/w --label 'tech debt'")
+    expect(
+      addSteps({ project: 'my p', tickets: 'db', kinds: [], slug: null, verify: { declared: true } })[1]!.command,
+    ).toBe("lingtai ticket new --project 'my p'")
   })
 })
 
 describe("the first ticket takes the queue's own rule and the repository's form (#1518)", () => {
   const base = { project: 'w', tickets: 'github', kinds: ['bug', 'feature'], slug: 'acme/w' } as const
-  const command = (extra: object) => addSteps({ ...base, ...extra })[0]!.command
+  const command = (extra: object) => addSteps({ ...base, verify: { declared: true }, ...extra })[0]!.command
   const mine = { take: 'mine', login: 'sam' } as const
 
   it("team mode (always mine): the recipe's login", () => {
@@ -105,7 +154,7 @@ describe("the first ticket takes the queue's own rule and the repository's form 
   })
   it('one form: opens it by file, assigned, quoted so & does not background it', () => {
     const forms = { kind: 'one', file: 'new-joke.yml', name: 'New joke' } as const
-    const [step] = addSteps({ ...base, takes: mine, forms })
+    const [step] = addSteps({ ...base, verify: { declared: true }, takes: mine, forms })
     expect(step!.command).toBe("open 'https://github.com/acme/w/issues/new?template=new-joke.yml&assignees=sam'")
     expect(step!.for).toContain('"New joke"')
     expect(step!.command).not.toContain('--label')
@@ -119,11 +168,13 @@ describe("the first ticket takes the queue's own rule and the repository's form 
   })
   it('several forms: the chooser, and who to assign when it is mine', () => {
     const forms = { kind: 'several' } as const
-    expect(addSteps({ ...base, takes: mine, forms })[0]).toEqual({
+    expect(addSteps({ ...base, verify: { declared: true }, takes: mine, forms })[0]).toEqual({
       command: 'open https://github.com/acme/w/issues/new/choose',
       for: 'its first ticket, from one of its forms, then assign it to sam',
     })
-    expect(addSteps({ ...base, forms })[0]!.for).toBe('its first ticket, from one of its forms')
+    expect(addSteps({ ...base, verify: { declared: true }, forms })[0]!.for).toBe(
+      'its first ticket, from one of its forms',
+    )
   })
   it('team with no login and a form falls back to the gh line', () => {
     expect(command({ takes: { take: 'mine', login: null }, forms: { kind: 'several' } })).toBe(
@@ -136,9 +187,10 @@ describe("the first ticket takes the queue's own rule and the repository's form 
     )
   })
   it('local tickets are untouched', () => {
-    expect(addSteps({ project: 'p', tickets: 'db', kinds: [], slug: null, takes: mine })[1]!.command).toBe(
-      'lingtai ticket new --project p',
-    )
+    expect(
+      addSteps({ project: 'p', tickets: 'db', kinds: [], slug: null, takes: mine, verify: { declared: true } })[1]!
+        .command,
+    ).toBe('lingtai ticket new --project p')
   })
 })
 
@@ -162,7 +214,7 @@ describe('firstTicketStep, the one builder behind the NEXT block and the card ro
     const db = { project: 'p', tickets: 'db' as const, kinds: [], slug: null }
     expect(firstTicketStep(db)!.command).toBe('lingtai ticket new --project p')
     expect(nextRow(firstTicketStep(db))).toEqual({ next: 'lingtai ticket new --project p' })
-    expect(addSteps(db)[0]!.command).toBe('lingtai board')
+    expect(addSteps({ ...db, verify: { declared: true } })[0]!.command).toBe('lingtai board')
   })
   it('is null, and the row absent, with the slug unknown', () => {
     expect(firstTicketStep({ ...base, slug: null })).toBeNull()
