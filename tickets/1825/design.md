@@ -55,7 +55,7 @@ Per 0108 §25, *"`tooling` needs its evidence… An answer of `tooling` without 
 
 The log copy is what makes a restart mid-round work. `conduct.ts:1717-1720` already rebuilds `verifyRed` for a cut-off fixer from the log (`lastEndedBuiltByVerify`). The continuation rebuilds the line split from the `lineRound` the cut-off visit's own `StepStarted` recorded (the judge's whole answer and whose visit it was). That event is durable before the agent is dispatched, whatever became of the route's own append, so the route is not what it reads.
 
-**Which half was cut off** is read from whether an `implement` `StepEnded` passed after that route. If none did, it is the cases agent's half (or the only half). If one did, it is the implementer's half.
+**Which half was cut off** is the `lineRound.role` on the cut-off visit's own `StepStarted` (`lineRoundOf`, `conduct.ts`): `cases` resumes the cases agent and then the implementer on its own lines, `code` resumes the implementer alone. A `StepEnded` is not what says it, because the cut-off visit's own ending is recorded before the release. A resumed round whose lines include a `flaky` one sets the one-run flag again, since the cut-off visit comes before the round's `build`.
 
 ### 5. From lines to a candidate (`linesReply`, `proposed-route.ts`)
 
@@ -64,7 +64,7 @@ In this order:
 1. **Any `tooling` line goes to `hand-to-person`**, whatever the other lines say. The `why` lists every line with its cause and the judge's sentence. This is the interim the ticket sets until the next ticket lands. It does not contradict 0108 §25: the *Not built yet* list (`0108:782-788`) still names *"the held `bug` ticket"*. A fix round first would end red on the tooling line anyway, one `refusalFixes` poorer.
 2. **Any `code` or `cases` line goes to `fix-lines`**, through the same availability and `counted` wording `causeReply` uses (`proposed-route.ts:229-245`). If `fix-lines` is not on offer, it goes to a person with the spent bound.
    - **`flaky` lines in a mixed answer go to neither agent.** They are dropped from the round's briefs. The round's own `build` is their rerun.
-   - **Such a round spends no flaky rerun.**
+   - **Such a round does spend the attempt's one flaky run**: its own `build` is that run (§6), so it counts in `casesReruns` and a red after it is asked again without `flaky` on offer.
 3. **All lines `flaky` goes to `rerun-cases`.**
 
 The candidate carries `lines`. The decision itself stays `decideRoute`'s (`routing.ts:142`).
@@ -97,7 +97,9 @@ A fixer's `Disputed` in such a round goes where it goes today (`fixer-disagrees`
 ## Edges the ticket leaves to the design
 
 - **Restart mid-judge, two passes at once, drain:** nothing new, as the ticket says. The route is appended only after the answer is read (0108 §6 (3)).
-- **Restart mid-round:** §4. The split and the half are both read from the log, never from memory.
+- **Restart mid-round:** §4. The split and the half are both read from the log, never from memory, and a `flaky` line in the resumed split keeps its `build` the one run.
+- **A seed given more than once:** every use case that repeats a seed and its sentence writes the same `=== given:` header to `seeds.log`, so a part is named by its `seed invocation: <n>` line, which the not-taken message repeats under its `seeds.log:` line. A message without it has no part, and the judge is told so rather than given the last one.
+- **A step name with line breaks or backslashes:** `evidenceOfRed` writes `\n`, `\r`, `\u2028`, `\u2029` as escapes (a backslash that could start one is doubled) and `readEvidenceOfRed` reads them back, so a translation is matched to the sentence the runner hashed and never to one with spaces where its breaks were.
 - **Restart during the flaky wait:** `redoStep` appends `StepRedone` before it sleeps (`run-attempt.ts:1897`), so the once-per-attempt count is already durable.
 - **A seed whose log shows the environment down:** already `EnvironmentFailed`, never `AcceptanceRed` (`verify-action.ts:18-21`: *"every failure that is not a judged red is an environment failure"*). The judge never sees it, and nothing here changes that.
 - **Cost to later tickets:** the prompt tests should assert what the prompt contains (each failed line's number, sentence, translation and evidence, the body and the diff) and what it leaves out (a passing line). They must not snapshot the prose, or every wording edit turns them red.
