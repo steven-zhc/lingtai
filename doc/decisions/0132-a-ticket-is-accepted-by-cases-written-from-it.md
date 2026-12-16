@@ -1,6 +1,6 @@
 # 0132 — A ticket is accepted by cases written from it at `implement` by an agent beside the implementer, run in a real browser at `build`, and judged by code
 
-**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13 · partly built (0.17.0). The discussion is
+**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params and a field's value read by a check 2026-12-16 · partly built (0.17.0). The discussion is
 [design/zh/e2e-acceptance.md](../design/zh/e2e-acceptance.md), §十二 and §十三
 for the environment, the seeds and one ticket end to end; the measurements are
 [experiment 018](../experiments/018-would-an-acceptance-agent-have-caught-it.md)
@@ -61,7 +61,7 @@ supplies it as **seeds** (§12).
    | `do: open /path` | code: navigation, no model | the page does not load |
    | `do: open /path at <W>×<H>` | code: sets the window to W×H, then navigates, no model; `at <W>` alone keeps the height at 720 | the page does not load |
    | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot and one action — a click, a fill, a key, a hover, a scroll, or a switch to a tab the page opened; Playwright acts | no element matches |
-   | `check: <description> <op> <expected>`, from a sentence about a value on the page (`the line of "Upcoming Copy" does not say Overdue`) | the model returns a value and the element it read it from, given the description only; code checks the value is in that element's `textContent`, whitespace aside (or is the page's address), then compares with `=`, `contains`, `does not contain`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
+   | `check: <description> <op> <expected>`, from a sentence about a value on the page (`the line of "Upcoming Copy" does not say Overdue`) | the model returns a value and the element it read it from, given the description only; code checks the value is in what that element shows, whitespace aside (or is the page's address): a text field's or text area's value, the text of a select's chosen option, `checked` or `not checked` for a checkbox or radio button, and any other element's `textContent`, then compares with `=`, `contains`, `does not contain`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
    | `check: style <property> of <description> = <value>` | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
    | `look: <question>`, from a sentence only a screenshot can answer (how the page looks) | the model answers YES, NO or INVALID with a reason, from a screenshot | never, until §9 says otherwise |
 
@@ -195,8 +195,11 @@ supplies it as **seeds** (§12).
      reason, or for a seed that did not take, the seed's log and the rule that
      the seed cannot change. It is not run on the base (0108 §13): cases written
      for a ticket are red there by design.
-   - **Red: both agents run again, each on its own files.** Every fix round
-     after a red `verify:` runs the fixer and the cases agent together.
+   - **Red: both agents run again, each on its own files.** A red `verify:` is
+     `acceptance-red`, and where the recipe declares a judge for it, the judge
+     says which failed line is whose and which agent runs
+     ([0108](0108-a-refusal-buys-a-round.md) §25). Where it declares none, every
+     fix round after a red `verify:` runs the fixer and the cases agent together.
      - The fixer is given what it is given today and changes the code. A step
        it believes is wrong it answers with `Disputed`, naming the line; that is
        no longer a person's at once but is handed to the cases agent.
@@ -289,13 +292,25 @@ supplies it as **seeds** (§12).
         project: the project's name
         ticket: the ticket's number
         until: the last step that ran and passed, for example review
-        red: the step that went red, for example build; instead of until
-        evidence: the red step's evidence, as written
-        worktree: the worktree path on the admit row
+        red: the step that went red, for example build
+        evidence?: the red step's evidence, as written
+        worktree?: the worktree path on the admit row
+      one-of: [until, red]
       ```
 
       A new state is a new param on the seed that makes that data; only a new
       kind of data is a new seed.
+    - **A param may be optional, and two may be alternatives.** A param written
+      `name?:` is optional; `one-of:` names params of which exactly one is
+      given, and each of them is optional. Every other param is required, and
+      the params call (Composing, below) gives it a value, making one up like
+      the description's example when the sentence names none. An optional param
+      the sentence does not call for, or one the sentence says there is none of
+      (*none closed*), is left empty (`""`), never given a stand-in such as
+      `none`, `0` or `n/a`; of a `one-of`, the one the sentence calls for is set
+      and the others are left empty. The seed's commands read an empty value as
+      not given. Which params are optional is read from the frontmatter, never
+      from a description's wording.
     - **Needs.** `needs` names, by seed name, the seeds whose data must exist
       first; absent, it needs nothing. A `needs` that names no seed, or a cycle,
       refuses the seed when it is read, with the reason, as a malformed
@@ -419,3 +434,6 @@ project's compose file; `look:` as a gate; a step that uploads a file, added
 once a project's page needs one; refusing to claim a `spec` ticket that has no use cases (it
 needs 0.18's drafting page); the cases agent writing a missing seed itself;
 snapshot seeds; replaying `seeds.log` without a model; steps for a CLI; phones.
+Decided 2026-12-16 and not built: `name?:` and `one-of:` in a seed's params (§12),
+which the params call still reads from the descriptions' wording; and a `check:` reading
+what a form field shows (§2), where it still reads `textContent` only.
