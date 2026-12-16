@@ -2481,6 +2481,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           owed.findIndex((v) => v.role === resumedLines.role),
         ),
       )
+      // The route set the one-run flag in the process that stopped, and it is not on the log: a `flaky` line is what says the
+      // round's `build` is owed it still (the cut-off visit comes before that `build`), so the process that resumes sets it again.
+      acceptanceOnceNext = resumedLines.lines.some((l) => l.cause === 'flaky')
     }
     let afterCases = false
     let grantedConflictMerged = false
