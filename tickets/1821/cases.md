@@ -1,7 +1,7 @@
 # Acceptance cases
 
 ## UC1: A person scrolls a column to its end and sees the last card
-- given: pr-history —— project demo with a dozen merged PRs, numbered 1 2 3 4 5 6 7 8 9 10 11 12, and none closed.
+- given: pr-history —— project demo with a dozen merged PRs, numbered 1 2 3 4 5 6 7 8 9 10 11 12.
 - Open /p/demo/pr in a window 600×400.
 - Look at the PR page: does its last column run past the bottom of the window, so that its last card is cut off or out of sight?
 - do: Scroll the last column to its end.
