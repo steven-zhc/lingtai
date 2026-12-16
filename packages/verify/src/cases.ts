@@ -3,6 +3,7 @@
  * errors. A malformed line is a `Refusal` naming its line number; every one is collected.
  */
 
+import { ACTION_WORDS, PAGE_ACTIONS } from './ports.ts'
 import { SEED_NAME } from './seed-name.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
@@ -114,6 +115,9 @@ function sentenceAfter(text: string): string {
   return t
 }
 
+/** The actions a `do:` step has, in the words the agents read: derived from `PAGE_ACTIONS`, so the table cannot drift from the runner. */
+export const doActions = (): string => PAGE_ACTIONS.map((a) => ACTION_WORDS[a]).join(', ')
+
 /**
  * The step forms the runner does today (0132 §2): what the cases check (#1713) holds every step to. A new form is a
  * row here and a case in `parseStep`, in one change.
@@ -122,7 +126,7 @@ export const STEP_TABLE = [
   "- `given: <seed> —— <sentence>`: a seed the project has, set up before the case's first `do:`.",
   '- `do: open /path`: navigates to a path on the application.',
   '- `do: open /path at <W>×<H>` or `at <W>`: navigates to a path with the window at that size, each side 200–7680. No other page setting (a viewport in words, a device) can be set.',
-  '- `do: <instruction>`: ONE action on ONE element of the page, such as a click, typing into a field or choosing an option. Not a key chord, scroll, hover, second tab, upload, shell command, or reading source.',
+  `- \`do: <instruction>\`: ONE action on ONE element of the page, or on the page itself: ${doActions()}. Not a shell command, reading source, or drag and drop.`,
   '- `check: <description> <op> <expected>`: reads a value that is on the page; `<op>` is `=`, `contains`, `does not contain`, `matches` or `count =`.',
   '- `check: style <property> of <description> = <value>`: a computed style of one element on the page.',
   '- `look: <question>`: a question about the screen, answered YES or NO from a screenshot.',

@@ -16,6 +16,8 @@ export class PageError extends Data.TaggedError('PageError')<{ readonly message:
 export class SeedFailed extends Data.TaggedError('SeedFailed')<{ readonly message: string }> {}
 /** A seed that was tried and did not make its state (#1699): red, where `SeedFailed` is the environment's or a person's. */
 export class SeedNotTaken extends Data.TaggedError('SeedNotTaken')<{ readonly message: string }> {}
+/** The upload's file is not there: the step fails by name, where any other read error is the run's. */
+export class FileMissing extends Data.TaggedError('FileMissing')<{ readonly message: string }> {}
 export class WriteFailed extends Data.TaggedError('WriteFailed')<{ readonly message: string }> {}
 
 /** What one model call gave back. `answer` is null when nothing usable came; `failure` says why. */
@@ -98,7 +100,20 @@ export type Spent = (receipt: {
 /** Writes bytes into the results directory under their final name, before the use case ends (`look:` needs the file on disk for the call). */
 export type Stash = (bytes: Uint8Array, ext: string) => Effect.Effect<{ source: string; path: string }, WriteFailed>
 
-export type PageAction = 'click' | 'fill' | 'press' | 'hover'
+/** The one list of what a `do:` step can do: the schema's enum, the answer's check, the step table and the translation's rules all read it. */
+export const PAGE_ACTIONS = ['click', 'fill', 'press', 'hover', 'scroll', 'upload', 'tab'] as const
+export type PageAction = (typeof PAGE_ACTIONS)[number]
+
+/** What an agent reads for each action; a `Record`, so an action without a phrase does not typecheck. */
+export const ACTION_WORDS: Record<PageAction, string> = {
+  click: 'a click',
+  fill: 'typing into a field',
+  press: 'a key or a key chord such as Control+K',
+  hover: 'a hover',
+  scroll: 'a scroll of the page or of an element',
+  upload: "an upload of a file from the seeds' files/ folder",
+  tab: 'a switch to a tab the page opened',
+}
 
 /** One page, as narrow as the runner's rules need: readiness lives inside `goto` and `act`. */
 export interface Page {
@@ -109,7 +124,8 @@ export interface Page {
   url(): string
   /** The element's `textContent` (not `innerText`: CSS `text-transform` changes that) and its `href`. */
   textContent(ref: string): Effect.Effect<{ text: string; href: string }, PageError>
-  act(ref: string, action: PageAction, value: string): Effect.Effect<void, PageError>
+  /** A null `ref` is the page itself: a scroll of it, or a key pressed on it; a `tab` never has one. */
+  act(ref: string | null, action: PageAction, value: string): Effect.Effect<void, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
   /** Adds cookies to this page's context; one with the same name, domain and path replaces the earlier. */
   addCookies(cookies: readonly Cookie[]): Effect.Effect<void, PageError>

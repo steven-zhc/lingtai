@@ -14,6 +14,9 @@ import {
   type ModelAnswer,
   type Page,
   type PageAction,
+  PAGE_ACTIONS,
+  type PageError,
+  type FileMissing,
   type Seed,
   type Spent,
   type Stash,
@@ -33,14 +36,23 @@ import {
 export const ACT_SYSTEM = `You operate a web page for an acceptance test, one step at a time.
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
 Answer with the single element the instruction means and the action to perform on it.
-If no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.`
+If no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.
+Exceptions, where ref null is an answer and not a missing element:
+- scroll: ref null scrolls the page, and value is down, up, top or bottom (empty means down, one viewport); a ref scrolls that element into view.
+- press: value is a Playwright key such as Enter or Control+K (empty means Enter); ref null presses it on the page, a ref presses it on that element.
+- tab: moves to the tab the page opened; ref is null.
+- upload: ref is the element that opens the file chooser, and value is the file's name, with no directory.`
 
 export const ACT_SCHEMA: JsonSchema = {
   type: 'object',
   properties: {
     ref: { type: ['string', 'null'] },
-    action: { enum: ['click', 'fill', 'press', 'hover'] },
-    value: { type: 'string', description: 'text to fill or key to press; empty otherwise' },
+    action: { enum: [...PAGE_ACTIONS] },
+    value: {
+      type: 'string',
+      description:
+        'text to fill; a Playwright key for press (empty is Enter); down, up, top or bottom for a page scroll (empty is down); a file name for upload; empty otherwise',
+    },
     reason: { type: 'string' },
   },
   required: ['ref', 'action', 'reason'],
@@ -79,6 +91,11 @@ export interface RunDeps {
   /** Absent: a `given:` is broken, *no seed declared*. */
   seed?: Seed
   spent: Spent
+  /**
+   * An upload's file: the absolute path of `name` inside `<verify.seeds>/files/`, and nothing else. Absent (no
+   * `verify.seeds`), nothing can be uploaded.
+   */
+  file?: (name: string) => Effect.Effect<string, PageError | FileMissing>
   /** Puts a `look:`'s screenshot on disk, in the results directory, before the model is asked to read it. */
   stash: Stash
   write: ResultWriter
@@ -142,6 +159,17 @@ export function stepName(step: Step): string {
   }
 }
 
+/** A file name the runner hands the port: one name in `files/`, never a path. Null when it is fine, else why not. */
+export function badFileName(name: string): string | null {
+  if (name === '' || name === '.' || name === '..' || /[\\/]/.test(name))
+    return `${JSON.stringify(name)} is not a file name in files/`
+  return null
+}
+
+/** The actions where a null `ref` is an answer rather than *no element*. */
+const NULL_REF: readonly PageAction[] = ['scroll', 'press', 'tab']
+const SCROLLS = ['', 'down', 'up', 'top', 'bottom']
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 type Act = { ref: string | null; action: PageAction; value: string; reason: string }
@@ -155,10 +183,10 @@ function asAct(a: unknown): Act | null {
   const value = a['value']
   const reason = a['reason']
   if (ref !== null && typeof ref !== 'string') return null
-  if (action !== 'click' && action !== 'fill' && action !== 'press' && action !== 'hover') return null
+  if (typeof action !== 'string' || !(PAGE_ACTIONS as readonly string[]).includes(action)) return null
   if (value !== undefined && typeof value !== 'string') return null
   if (typeof reason !== 'string') return null
-  return { ref: ref === '' ? null : ref, action, value: value ?? '', reason }
+  return { ref: ref === '' ? null : ref, action: action as PageAction, value: value ?? '', reason }
 }
 
 /** A `look:` answer: anything outside the schema is not a verdict. */
@@ -446,11 +474,34 @@ function runSteps(
             if (tries < 2) continue
             return fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
           }
-          if (act.ref === null) return fail(`no element: ${act.reason}`)
-          if (!inSnapshot(snapshot.success, act.ref)) return fail(`ref ${act.ref} is not in the snapshot`)
-          return yield* page.act(act.ref, act.action, act.value).pipe(
+          if (act.action === 'tab') {
+            return yield* page.act(null, 'tab', '').pipe(
+              Effect.map(() => ok),
+              Effect.catch((e) => Effect.succeed(fail(`tab: ${e.message}`))),
+            )
+          }
+          if (act.ref === null && !NULL_REF.includes(act.action)) return fail(`no element: ${act.reason}`)
+          if (act.ref !== null && !inSnapshot(snapshot.success, act.ref))
+            return fail(`ref ${act.ref} is not in the snapshot`)
+          let value = act.value
+          if (act.action === 'scroll' && act.ref === null) {
+            if (!SCROLLS.includes(value)) return fail(`scroll: ${JSON.stringify(value)} is not down, up, top or bottom`)
+          }
+          if (act.action === 'upload') {
+            const bad = badFileName(value)
+            if (bad !== null) return fail(`upload: ${bad}`)
+            if (deps.file === undefined) return fail('nothing can be uploaded: no verify.seeds')
+            const found = yield* deps.file(value).pipe(Effect.result)
+            if (found._tag === 'Failure')
+              return found.failure._tag === 'FileMissing'
+                ? fail(`upload: ${found.failure.message}`)
+                : broken(found.failure.message)
+            value = found.success
+          }
+          const where = act.ref ?? 'the page'
+          return yield* page.act(act.ref, act.action, value).pipe(
             Effect.map(() => ok),
-            Effect.catch((e) => Effect.succeed(fail(`${act.action} on ${act.ref}: ${e.message}`))),
+            Effect.catch((e) => Effect.succeed(fail(`${act.action} on ${where}: ${e.message}`))),
           )
         }
       })

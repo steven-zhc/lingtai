@@ -13,6 +13,7 @@ import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
 import { type Browser, type Page, PageError } from './ports.ts'
+import { currentTab, newestOther } from './tabs.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
 type Pw = typeof import('playwright-core')
@@ -41,9 +42,16 @@ const settle = (page: PwPage): Effect.Effect<void, PageError> =>
     }
   })
 
-function adapt(page: PwPage): Page {
-  const locate = (ref: string) => (page as unknown as Ref).getByRef(ref)
-  const click = (ref: string): Effect.Effect<void, PageError> =>
+function adapt(first: PwPage): Page {
+  // The page steps act on: the case's own until a `tab` moves to one the page opened, and back to it on an `open`
+  // or when the tab closes itself (`tabs.ts`).
+  let current = first
+  const here = (): PwPage => {
+    current = currentTab(first, current)
+    return current
+  }
+  const locate = (page: PwPage, ref: string) => (page as unknown as Ref).getByRef(ref)
+  const click = (page: PwPage, ref: string): Effect.Effect<void, PageError> =>
     Effect.gen(function* () {
       // A Next.js Link fetches `?_rsc=` first and moves the address once the route is there.
       const before = page.url()
@@ -52,7 +60,7 @@ function adapt(page: PwPage): Page {
         if (req.url().includes('_rsc=')) rsc = true
       }
       yield* Effect.sync(() => page.on('request', seen))
-      yield* pw(() => locate(ref).click()).pipe(
+      yield* pw(() => locate(page, ref).click()).pipe(
         Effect.andThen(pw(() => page.waitForTimeout(1000))),
         Effect.ensuring(Effect.sync(() => page.off('request', seen))),
       )
@@ -60,30 +68,85 @@ function adapt(page: PwPage): Page {
         yield* pw(() => page.waitForURL((u) => u.href !== before, { timeout: 90_000 })).pipe(Effect.ignore)
       }
     })
+  // A `target=_blank` click's popup event can arrive after the click's own wait, so none yet is waited for, briefly.
+  const switchTab = (page: PwPage): Effect.Effect<PwPage, PageError> =>
+    Effect.gen(function* () {
+      const context = first.context()
+      let next = newestOther(context.pages(), page)
+      if (next === null) {
+        next = yield* pw(() => context.waitForEvent('page', { timeout: 3000 })).pipe(
+          Effect.orElseSucceed((): PwPage | null => null),
+        )
+      }
+      if (next === null) return yield* Effect.fail(new PageError({ message: 'no tab was opened' }))
+      const opened = next
+      yield* pw(() => opened.waitForLoadState('load')).pipe(Effect.ignore)
+      current = opened
+      yield* settle(opened)
+      return opened
+    })
+  const scrollPage = (page: PwPage, value: string): Effect.Effect<void, PageError> => {
+    const to: Record<string, string> = {
+      '': 'window.scrollBy(0, window.innerHeight)',
+      down: 'window.scrollBy(0, window.innerHeight)',
+      up: 'window.scrollBy(0, -window.innerHeight)',
+      top: 'window.scrollTo(0, 0)',
+      bottom: 'window.scrollTo(0, document.documentElement.scrollHeight)',
+    }
+    const script = to[value]
+    return script === undefined
+      ? Effect.fail(new PageError({ message: `${JSON.stringify(value)} is not down, up, top or bottom` }))
+      : pw(() => page.evaluate(script)).pipe(Effect.asVoid)
+  }
   return {
-    goto: (url) => pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 })).pipe(Effect.andThen(settle(page))),
-    setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
-    snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),
-    url: () => page.url(),
+    goto: (url) => {
+      current = first
+      return pw(() => first.goto(url, { waitUntil: 'load', timeout: 120_000 })).pipe(Effect.andThen(settle(first)))
+    },
+    setViewport: (width, height) => {
+      current = first
+      return pw(() => first.setViewportSize({ width, height }))
+    },
+    snapshot: () => pw(() => here().ariaSnapshot({ mode: 'ai' } as never)),
+    url: () => here().url(),
     textContent: (ref) =>
       Effect.gen(function* () {
-        const loc = locate(ref)
+        const loc = locate(here(), ref)
         const text = yield* pw(() => loc.textContent({ timeout: 2000 }))
         const href = yield* pw(() => loc.getAttribute('href', { timeout: 2000 })).pipe(Effect.orElseSucceed(() => null))
         return { text: norm(text ?? ''), href: href ?? '' }
       }),
     act: (ref, action, value) =>
       Effect.gen(function* () {
-        if (action === 'fill') yield* pw(() => locate(ref).fill(value))
-        else if (action === 'press') yield* pw(() => locate(ref).press(value === '' ? 'Enter' : value))
-        else if (action === 'hover') yield* pw(() => locate(ref).hover())
-        else yield* click(ref)
+        const page = here()
+        if (action === 'tab') {
+          yield* switchTab(page)
+          return
+        }
+        if (action === 'scroll') {
+          yield* ref === null ? scrollPage(page, value) : pw(() => locate(page, ref).scrollIntoViewIfNeeded())
+        } else if (action === 'press' && ref === null) {
+          yield* pw(() => page.keyboard.press(value === '' ? 'Enter' : value))
+        } else {
+          if (ref === null) return yield* Effect.fail(new PageError({ message: `${action} needs an element` }))
+          if (action === 'fill') yield* pw(() => locate(page, ref).fill(value))
+          else if (action === 'press') yield* pw(() => locate(page, ref).press(value === '' ? 'Enter' : value))
+          else if (action === 'hover') yield* pw(() => locate(page, ref).hover())
+          else if (action === 'upload') {
+            // The chooser opens whether `ref` is the `<input type=file>` or a button or label in front of a hidden one.
+            yield* pw(() =>
+              Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), locate(page, ref).click()]).then(
+                ([chooser]) => chooser.setFiles(value),
+              ),
+            )
+          } else yield* click(page, ref)
+        }
         yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
         yield* settle(page)
       }),
-    screenshot: () => pw(() => page.screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
+    screenshot: () => pw(() => here().screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
     // The case's own context: the next case's starts empty.
-    addCookies: (cookies) => pw(() => page.context().addCookies(cookies.map((c) => ({ ...c })))),
+    addCookies: (cookies) => pw(() => first.context().addCookies(cookies.map((c) => ({ ...c })))),
   }
 }
 

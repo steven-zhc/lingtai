@@ -38,6 +38,7 @@ import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { renderNextColon, symbol, table } from './output.ts'
 import { chooseProject, registeredProjects } from './pr.ts'
 import { placeSteps } from './steps-file.ts'
+import { uploadFilePort } from './upload-file.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 
 export interface VerifyOptions {
@@ -540,7 +541,12 @@ export function verifyRun(
         } else entries = saved.success
         for (const r of translated.refused) world.err(`${options.cases}:${r.line}: not translated: ${r.why}`)
       }
+      // Only the machine's recipe says where the seeds are; a run against `--base` has none to upload from.
+      const facts = options.env !== null && environment === undefined ? yield* recipeOf(options.project) : null
       const summary = yield* runCases(resolveSteps(parsed.useCases, entries), {
+        ...(facts === null || typeof facts === 'string'
+          ? {}
+          : { file: uploadFilePort(resolve(facts.root, facts.seeds)) }),
         browser: browser.success,
         model,
         spent: (r) =>

@@ -57,6 +57,7 @@ import { Cause, Effect, Exit, Scope } from 'effect'
 import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { seedPortOver } from './seed-port.ts'
 import { type SeedShellContext, diskSeedFiles, makeSeedShell, sandboxHere } from './seed-shell.ts'
+import { uploadFilePort } from './upload-file.ts'
 import { runtimeModel } from './verify.ts'
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
@@ -552,6 +553,7 @@ export const makeVerifyMachine =
           model: watched,
           spent: spentOf,
           ...(seed === undefined ? {} : { seed }),
+          ...(seedsPath === undefined ? {} : { file: uploadFilePort(resolve(root, seedsPath)) }),
           stash: fsStash(realResults),
           write,
           base: environment.base,
