@@ -306,21 +306,25 @@ describe('a translation is the entry of the failed sentence itself (#1825)', () 
     expect(translationFor(entries, 'Then Click Save')).toBeNull()
   })
 
-  it('reads a seed step by the sentence it carries, and collapses the whitespace the evidence collapses', () => {
-    expect(translationFor([{ sentence: 'a  user   exists', step: 'seed: user' }], 'given: user a user exists')).toBe(
+  it('reads a seed step by the sentence it carries', () => {
+    expect(translationFor([{ sentence: 'a user exists', step: 'seed: user' }], 'given: user a user exists')).toBe(
       'seed: user',
     )
   })
 
-  it('shows neither of two entries it cannot tell apart', () => {
-    expect(
-      translationFor(
-        [
-          { sentence: 'type "a b"', step: 'do: type "a b"' },
-          { sentence: 'type "a  b"', step: 'do: type "a  b"' },
-        ],
-        'type "a b"',
-      ),
-    ).toBeNull()
+  it('does not hand a sentence the translation of the one it differs from only inside its quotes', () => {
+    const one = [{ sentence: 'Type "a b"', step: 'do: type "a b"' }]
+    expect(translationFor(one, 'Type "a  b"')).toBeNull()
+    expect(translationFor(one, 'given: user Type "a  b"')).toBeNull()
+    expect(translationFor(one, 'Type "a b"')).toBe('do: type "a b"')
+  })
+
+  it('shows the entry of each of two sentences that differ only inside their quotes', () => {
+    const both = [
+      { sentence: 'type "a b"', step: 'do: type "a b"' },
+      { sentence: 'type "a  b"', step: 'do: type "a  b"' },
+    ]
+    expect(translationFor(both, 'type "a b"')).toBe('do: type "a b"')
+    expect(translationFor(both, 'type "a  b"')).toBe('do: type "a  b"')
   })
 })

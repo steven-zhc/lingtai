@@ -487,19 +487,18 @@ export function translationsOf(text: string | null): readonly { readonly sentenc
 /**
  * **The translation of the failed step, where its sentence is one the file holds and only then** (#1825): the step's
  * name is its sentence (or `given: <seed> <sentence>`, which the runner names a seed's step), so it is the sentence
- * itself that is compared, whitespace collapsed as the evidence collapses it. A sentence that merely *contains* another
- * (`Click Save` in `Click Save as new`) is another sentence with its own translation. Two entries that read alike once
- * collapsed are two sentences that cannot be told apart here, and neither is shown.
+ * itself that is compared, **exactly**: the runner hashes a sentence with the whitespace inside its quotes kept, so
+ * `"a b"` and `"a  b"` are two sentences, and the evidence keeps that whitespace (`evidenceOfRed` breaks only lines). A
+ * sentence that merely *contains* another (`Click Save` in `Click Save as new`) is another sentence with its own
+ * translation. A name the evidence had to change is no sentence the file holds, and nothing is shown for it.
  */
 export function translationFor(
   entries: readonly { readonly sentence: string; readonly step: string }[],
   step: string,
 ): string | null {
-  const squash = (s: string): string => s.replace(/\s+/g, ' ').trim()
-  const named = squash(step)
-  const given = /^given: \S+ (.*)$/s.exec(named)
-  const wanted = new Set([named, ...(given === null ? [] : [given[1]!])])
-  const found = entries.filter((e) => squash(e.sentence) !== '' && wanted.has(squash(e.sentence)))
+  const given = /^given: \S+ (.*)$/s.exec(step)
+  const wanted = new Set([step, ...(given === null ? [] : [given[1]!])])
+  const found = entries.filter((e) => e.sentence !== '' && wanted.has(e.sentence))
   const steps = new Set(found.map((e) => e.step))
   return steps.size === 1 ? found[0]!.step : null
 }

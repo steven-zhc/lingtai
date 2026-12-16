@@ -19,7 +19,7 @@ describe('the refusal text and its reader', () => {
           name: 'The page says merged',
           line: 3,
           message: null,
-          steps: [step(5, 'check:  the title\n = "Merged"', 'got "Open", want = "Merged"', '/a/b.png')],
+          steps: [step(5, 'check: the title\n= "Merged"', 'got "Open", want = "Merged"', '/a/b.png')],
         },
         { name: 'It opens', line: 9, message: 'the browser died', steps: [] },
       ],
@@ -91,6 +91,15 @@ describe('the refusal text and its reader', () => {
       ['A', 5, 'got "Open\nDraft", want = "Merged"'],
       ['B', 9, 'it\ndied'],
     ])
+  })
+
+  it('keeps the whitespace inside a quoted span, which a translation is matched by (#1825)', () => {
+    const text = evidenceOfRed(
+      'x.uc',
+      [{ name: 'A', line: 3, message: null, steps: [step(5, 'Type "a  b"', 'no')] }],
+      false,
+    )
+    expect(readEvidenceOfRed(text).map((l) => l.step)).toEqual(['Type "a  b"'])
   })
 
   it('reads nothing from a text that is not one', () => {

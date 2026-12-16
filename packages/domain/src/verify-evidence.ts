@@ -18,7 +18,11 @@ export interface RedUseCase {
   }[]
 }
 
-const failedAt = (what: string): string => what.replace(/\s+/g, ' ').trim()
+/**
+ * A step's name on one line: **only the line breaks go**, because a sentence keeps the whitespace inside its quotes
+ * (`"a b"` and `"a  b"` are two inputs, and two translations), and the name is what is matched to a translation.
+ */
+const failedAt = (what: string): string => what.replace(/[\r\n\u2028\u2029]+/g, ' ').trim()
 
 /** One block per failed use case, the fixer's brief (`outputHalf` quotes it whole). */
 export function evidenceOfRed(
