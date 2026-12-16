@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { rerunId, type Action, type ActionContext, type ActionFinding, type ActionResult } from '@lingtai/actions'
-import { BOUNDS, STEPS, type ImplementOutcome, type PortFailure, type Step } from '@lingtai/domain'
+import { BOUNDS, evidenceOfRed, STEPS, type ImplementOutcome, type PortFailure, type Step } from '@lingtai/domain'
 import { StepMap, type StepAction } from '@lingtai/recipe'
 /**
  * The pass, read against the decision rather than against a diff.
@@ -25,6 +25,7 @@ import { Effect, Fiber } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
+import type { Judging } from '../src/attempt-steps.ts'
 import type { TerminalOutcome } from '../src/end-step.ts'
 import {
   NEEDS_INPUT,
@@ -4932,5 +4933,140 @@ describe('an implementer that found the work already on the base (#1251, 0108 §
       from: { step: 'implement', alreadyDone: { baseSha: BASE, bodyVersion: 4, items } } as never,
     })
     expect(seen[0]!.alreadyDone).toBeUndefined()
+  })
+})
+
+// ------------------------------------------------- a red acceptance a judge read by line (#1825) ----
+
+describe('a red acceptance a judge read by line goes to its owners (#1825)', () => {
+  const RED = evidenceOfRed(
+    'cases/1.md',
+    [
+      {
+        name: 'A closed PR',
+        line: 10,
+        message: null,
+        steps: [
+          {
+            line: 12,
+            name: 'check: the column is Merged',
+            status: 'failed',
+            message: 'it said Open',
+            screenshot: null,
+          },
+          { line: 15, name: 'look: the pill is muted', status: 'failed', message: 'it was red', screenshot: null },
+        ],
+      },
+    ],
+    true,
+  )
+  const AFTER_CASES = 'ca5e5c0'
+  type LineAnswer = { line: number; cause: 'code' | 'cases' | 'tooling' | 'flaky'; why: string }
+
+  /** A pass whose `build` is red by its `verify:` for the first `reds` runs; each judge answer comes off `answers`. */
+  async function walk(answers: LineAnswer[][], reds = 1) {
+    const calls: string[] = []
+    const asked: Judging[] = []
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async (ctx) => (
+        calls.push(
+          `fixer round ${ctx.round ?? 0} on=${ctx.onSha === AFTER_CASES ? 'after-cases' : 'start'} sees=${[12, 15].filter((n) => ctx.again?.printed?.detail.includes(`:${n}  `)).join(',')}`,
+        ),
+        { ...PASSED, head: COMMITTED }
+      ),
+    }
+    const cases: Action = {
+      name: 'the cases',
+      kind: 'acceptance',
+      yields: 'design',
+      run: async (ctx) => (
+        calls.push(
+          `cases round ${ctx.round ?? 0} verifyRed=${ctx.again?.verifyRed === true} sees=${[12, 15].filter((n) => ctx.again?.printed?.detail.includes(`:${n}  `)).join(',')}`,
+        ),
+        ctx.round === 0 ? { ...PASSED } : { ...PASSED, head: AFTER_CASES }
+      ),
+    }
+    let builds = 0
+    const check: Action = {
+      name: 'the check',
+      kind: 'verify',
+      yields: 'verdict',
+      run: async () => (
+        calls.push('build'),
+        builds++ < reds ? { verdict: 'failed', evidence: RED, findings: [] } : PASSED
+      ),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit, seen } = events()
+    const result = await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer, cases] : step === 'build' ? [check] : base(step, actions),
+      headNow: async () => AFTER_CASES,
+      resetToHead: async () => ({ head: 'reset-head' }),
+      stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+      judge: async (on: Judging) => (
+        asked.push(on),
+        { lines: answers[asked.length - 1] ?? answers.at(-1)!, named: 'test', why: 'judged' }
+      ),
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    return { calls, asked, seen, result }
+  }
+  const at = (n: number, cause: LineAnswer['cause']): LineAnswer => ({ line: n, cause, why: `why ${n}` })
+  const round1 = (calls: string[]) => calls.filter((c) => c.includes('round 1'))
+
+  it('code lines alone run the implementer, told those lines, and never the cases agent', async () => {
+    const { calls } = await walk([[at(12, 'code'), at(15, 'code')]])
+    expect(round1(calls)).toEqual(['fixer round 1 on=start sees=12,15'])
+  })
+
+  it('cases lines alone run the cases agent alone, reviewing, and no implementer', async () => {
+    const { calls } = await walk([[at(12, 'cases'), at(15, 'cases')]])
+    expect(round1(calls)).toEqual(['cases round 1 verifyRed=true sees=12,15'])
+  })
+
+  it('both run the cases agent first and then the implementer, each on its own lines, in one round', async () => {
+    const { calls, result } = await walk([[at(12, 'cases'), at(15, 'code')]])
+    expect(round1(calls)).toEqual(['cases round 1 verifyRed=true sees=12', 'fixer round 1 on=after-cases sees=15'])
+    // One round for the pair: a single fix route, and the build ran again after both.
+    expect(result.routes.filter((r) => r.chose === 'implement')).toHaveLength(1)
+    expect(calls.at(-1)).toBe('build')
+  })
+
+  it('a flaky line beside a code line is left to the next build, and the implementer is told only the code line', async () => {
+    const { calls } = await walk([[at(12, 'flaky'), at(15, 'code')]])
+    expect(round1(calls)).toEqual(['fixer round 1 on=start sees=15'])
+  })
+
+  it('all flaky runs the build again with no agent and no round spent, and says why', async () => {
+    const { calls, seen, result } = await walk([[at(12, 'flaky'), at(15, 'flaky')]])
+    expect(calls.filter((c) => c === 'build')).toHaveLength(2)
+    expect(calls.filter((c) => c.includes('round 1'))).toEqual([])
+    const redone = seen.filter((e) => e.type === 'StepRedone')
+    expect(redone).toHaveLength(1)
+    expect(redone[0]!.data).toMatchObject({ step: 'build', cause: 'acceptance-flaky' })
+    expect(result.routes[0]).toMatchObject({ chose: 'build', reply: { candidate: 'rerun-cases' } })
+  })
+
+  it('a second red after the rerun is asked again without `flaky` on offer', async () => {
+    const { asked, calls } = await walk(
+      [
+        [at(12, 'flaky'), at(15, 'flaky')],
+        [at(12, 'code'), at(15, 'code')],
+      ],
+      2,
+    )
+    expect(asked).toHaveLength(2)
+    expect(asked[0]!.offering).toContain('build')
+    expect(asked[1]!.offering).not.toContain('build')
+    expect(round1(calls)).toEqual(['fixer round 1 on=start sees=12,15'])
   })
 })
