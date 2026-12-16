@@ -22,7 +22,7 @@
  */
 import { z } from 'zod'
 
-import { StepOutcome, WaitId, declinedReasonOf, designOf } from './action.ts'
+import { StepOutcome, WaitId, declinedReasonOf } from './action.ts'
 import { RequeueCause } from './attempt-next.ts'
 import { PromptRefEntry } from './prompt-ref.ts'
 import { StoredJudgeWhen } from './proposal.ts'
@@ -1637,10 +1637,15 @@ export function designDocumentIn(events: readonly { readonly type: string; reado
     if (e.type !== 'StepEnded') continue
     const parsed = StepEnded.safeParse(e.data)
     if (!parsed.success || parsed.data.outcome.step !== 'design') continue
-    const design = designOf(parsed.data.outcome)
-    // Kept means a locator: the drafting agent's own answer carries none, and only `file:` commits the note, so a
-    // draft nobody kept is no authority (#1828). A `file:` that kept nothing answers `''` and replaces the list.
-    if (design !== null && (design.locator !== undefined || design.document === '')) latest = design.document
+    // Every drafted design in the step is weighed on its own, so a later draft nobody kept cannot hide a note an
+    // earlier action in the same step did keep: provenance is judged before the last is taken, not after.
+    for (const action of parsed.data.outcome.actions) {
+      if (action.plugin === 'acceptance' || action.yields !== 'design' || action.result._tag !== 'Drafted') continue
+      const design = action.result.design
+      // Kept means a locator: the drafting agent's own answer carries none, and only `file:` commits the note, so a
+      // draft nobody kept is no authority (#1828). A `file:` that kept nothing answers `''` and replaces the list.
+      if (design.locator !== undefined || design.document === '') latest = design.document
+    }
   }
   return latest
 }

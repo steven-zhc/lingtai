@@ -79,6 +79,14 @@ describe('designedSeedsIn (#1828)', () => {
     const doc = '---\nseeds: [ticket]\n---\nnote'
     expect(designedSeedsIn([ended('design', [drafted(doc, 'agent', null), drafted(doc)])])).toEqual(['ticket'])
   })
+  it('a later draft nobody kept, in the same step, does not hide the note an earlier action kept', () => {
+    const kept = drafted('---\nseeds: [pr-history]\n---\nnote')
+    const unkept = drafted('---\nseeds: [ticket]\n---\nnote', 'agent', null)
+    const earlier = ended('design', [drafted('---\nseeds: [ticket]\n---\n')])
+    expect(designedSeedsIn([earlier, ended('design', [drafted('x', 'agent', null), kept, unkept])])).toEqual([
+      'pr-history',
+    ])
+  })
   it('a file that kept nothing (an empty document) replaces an earlier list', () => {
     expect(
       designedSeedsIn([
