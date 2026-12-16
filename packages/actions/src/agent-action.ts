@@ -156,6 +156,16 @@ export interface DiffRead {
 const readOf = (got: string | DiffRead): DiffRead =>
   typeof got === 'string' ? { text: got, from: null, to: null } : got
 
+/**
+ * The seeds directory an attempt began under and the directories in it that `design` named as the ticket's to
+ * change (#1828, 0132 §7). `named` is empty where the design named none; the whole value is `null` where the
+ * attempt has no verify block.
+ */
+export interface DesignedSeeds {
+  readonly dir: string
+  readonly named: readonly string[]
+}
+
 export interface AgentActionDeps {
   runtime: Runtime
   /** The ticket, exactly as the implementer received it. Fetched lazily so a
@@ -181,6 +191,8 @@ export interface AgentActionDeps {
     conflicted?: readonly string[]
     branchSha?: string
   }) => Promise<LandedPath[]>
+  /** The seeds the design named (#1828): the design prompt asks for the list and the review prompt names it. */
+  designedSeeds?: () => Promise<DesignedSeeds | null>
   /**
    * Puts the development worktree back at `onSha`, clean, if the reviewer left
    * it otherwise (`#587`). Supplied by the caller for `diff`'s reason: git is
@@ -236,6 +248,7 @@ export interface AgentPortDeps {
     conflicted?: readonly string[]
     branchSha?: string
   }): Effect.Effect<LandedPath[]>
+  designedSeeds?(): Effect.Effect<DesignedSeeds | null>
   restore(onSha: string): Effect.Effect<RestoreAnswer>
   settingsPath: string
   sandboxFor?: AgentActionDeps['sandboxFor'] | undefined
@@ -262,6 +275,10 @@ export const agentPortDepsFrom = (deps: AgentActionDeps): AgentPortDeps => {
       deps.landed === undefined
         ? undefined
         : (moved) => liftPromise(() => (deps.landed as NonNullable<AgentActionDeps['landed']>)(moved)),
+    designedSeeds:
+      deps.designedSeeds === undefined
+        ? undefined
+        : () => liftPromise(() => (deps.designedSeeds as NonNullable<AgentActionDeps['designedSeeds']>)()),
     restore: (onSha) => liftPromise(() => deps.restore(onSha)),
     get settingsPath() {
       return deps.settingsPath
@@ -726,6 +743,7 @@ export function buildReviewPrompt(
   landed = '',
   delta?: ReviewDelta,
   excluded?: string | readonly string[],
+  seeds?: DesignedSeeds | null,
 ): string {
   return composePrompt(
     reviewPromptParts(
@@ -736,8 +754,25 @@ export function buildReviewPrompt(
       recheck,
       landed,
       delta,
+      seeds,
     ),
   ).handed
+}
+
+/**
+ * What the reviewer is told about the seeds (#1828): the directories under `verify.seeds` that the design named as
+ * this ticket's to change, and that any other change there is blocking. Nothing where the attempt has no seeds.
+ */
+function seedsReviewBlock(seeds: DesignedSeeds | null | undefined): string {
+  if (seeds === null || seeds === undefined) return ''
+  const where = `\`${seeds.dir}\``
+  return seeds.named.length === 0
+    ? `
+The design named no seed under ${where} as this ticket's to change. A change under ${where} is one the ticket does not call for, and it is a blocking finding.
+`
+    : `
+The design named these seeds under ${where} as this ticket's to change: ${seeds.named.map((n) => `\`${n}\``).join(', ')}. A change under ${where} that the ticket does not call for is a blocking finding.
+`
 }
 
 /**
@@ -760,6 +795,7 @@ export function reviewPromptParts(
   recheck: readonly ActionFinding[] = [],
   landed = '',
   delta?: ReviewDelta,
+  seeds?: DesignedSeeds | null,
 ): PromptPart[] {
   const clip = clippedAt(diff.text, limitBytes)
   const clipped = clip ? `${diff.text.slice(0, limitBytes)}\n\n[diff truncated at ${limitBytes} bytes]` : diff.text
@@ -805,7 +841,7 @@ The acceptance cases for this ticket, ${[diff.excluded]
           ' and ',
         )}, were written separately from the ticket. They are not in the diff below and they are not yours to review.
 `
-}
+}${seedsReviewBlock(seeds)}
 \`\`\`diff
 `,
     diffPart,
@@ -1000,6 +1036,8 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
         // is the base and the diff is empty by definition — and an empty diff is passed unread just below.
         // The branch is taken before the diff is asked for, so evidence is never accepted for want of one.
         const check = context.alreadyDone
+        // The seeds the design named (#1828), asked each time so a `design` continued since is the one read.
+        const seeds = deps.designedSeeds === undefined ? null : yield* deps.designedSeeds()
         // No start: the port answers the merge-base with the base, wherever
         // anybody's base merge has put it (#937).
         const read = check === undefined ? readOf(yield* deps.diff()) : readOf('')
@@ -1157,7 +1195,16 @@ export function makeAgentAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
                     spec.name,
                     composePrompt(
                       check === undefined
-                        ? reviewPromptParts(spec, issue, read, deps.limits.diffBytes, recheck, landedBlock, delta)
+                        ? reviewPromptParts(
+                            spec,
+                            issue,
+                            read,
+                            deps.limits.diffBytes,
+                            recheck,
+                            landedBlock,
+                            delta,
+                            seeds,
+                          )
                         : alreadyDonePromptParts(spec, check),
                     ),
                   )
@@ -1534,8 +1581,8 @@ function reviewAnswer(
  * and `createDraftAction` takes the agent at its word, which is `parseFindings`'s
  * own rule about severity read the other way round (0031 §1).
  */
-export function buildDesignPrompt(spec: AgentActionSpec, issue: ReviewIssue): string {
-  return composePrompt(designPromptParts(spec, issue)).handed
+export function buildDesignPrompt(spec: AgentActionSpec, issue: ReviewIssue, seeds?: DesignedSeeds | null): string {
+  return composePrompt(designPromptParts(spec, issue, seeds)).handed
 }
 
 const BODY_SLOT = '\u0000body\u0000'
@@ -1548,9 +1595,13 @@ const BODY_SLOT = '\u0000body\u0000'
  * is written once with a slot where the body goes and split at it, and a prompt
  * that cannot be split that way (a NUL in the recipe's own words) is one plain part.
  */
-export function designPromptParts(spec: AgentActionSpec, issue: ReviewIssue): PromptPart[] {
-  const pieces = designText(spec, { ...issue, body: BODY_SLOT }).split(BODY_SLOT)
-  if (pieces.length !== 2) return [designText(spec, issue)]
+export function designPromptParts(
+  spec: AgentActionSpec,
+  issue: ReviewIssue,
+  seeds?: DesignedSeeds | null,
+): PromptPart[] {
+  const pieces = designText(spec, { ...issue, body: BODY_SLOT }, seeds).split(BODY_SLOT)
+  if (pieces.length !== 2) return [designText(spec, issue, seeds)]
   const body: PromptPart =
     issue.bodyAt === undefined
       ? issue.body
@@ -1558,7 +1609,31 @@ export function designPromptParts(spec: AgentActionSpec, issue: ReviewIssue): Pr
   return [pieces[0]!, body, pieces[1]!]
 }
 
-function designText(spec: AgentActionSpec, issue: ReviewIssue): string {
+/**
+ * The seeds paragraph of the design prompt (#1828). It also says the frontmatter alone is a complete answer, since
+ * *reply with nothing* would otherwise drop the list from a ticket whose shape is obvious. Nothing where the
+ * attempt has no seeds directory.
+ */
+function seedsDesignBlock(seeds: DesignedSeeds | null | undefined): string {
+  if (seeds === null || seeds === undefined) return ''
+  const where = `\`${seeds.dir}\``
+  return `
+**Seeds.** The directories under ${where} are the acceptance seeds, and the agent that does the work may not
+change them. If this ticket changes or adds a directory under ${where}, the note opens with a frontmatter block
+naming each one by its bare directory name, so the agent is allowed exactly those:
+
+\`\`\`
+---
+seeds: [pr-history, ticket]
+---
+\`\`\`
+
+Such a note is never empty: the frontmatter alone is a complete answer, and it is the exception to replying with
+nothing. A ticket that changes no seed has no such block.
+`
+}
+
+function designText(spec: AgentActionSpec, issue: ReviewIssue, seeds?: DesignedSeeds | null): string {
   return `You are writing the design note for a change nobody has written yet. You
 have the ticket and the worktree it will be made in, and nothing has been
 committed. What you write is handed to the agent that does the work, beside the
@@ -1580,7 +1655,7 @@ ticket — the agent reading this has the ticket too.
 whose shape is obvious from the ticket does not need a design, and a document
 written anyway is a paragraph the implementing agent will work from instead of
 from the issue. If this is one of those, reply with nothing at all.
-
+${seedsDesignBlock(seeds)}
 ${ASKING_BLOCK}
 
 Read whatever you need to in this worktree. **Do not change it**: do not edit a
@@ -1801,6 +1876,7 @@ export function makeDraftAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
     run: (context: ActionContext): Effect.Effect<ActionResult> =>
       Effect.gen(function* () {
         const issue = yield* deps.issue()
+        const seeds = deps.designedSeeds === undefined ? null : yield* deps.designedSeeds()
         // **Not** `context.runId`, for the reviewer's reason one function up: the
         // session id is derived from it, so reusing it would resume the
         // implementer's session — and here it would resume a session that has not
@@ -1816,7 +1892,7 @@ export function makeDraftAction(spec: AgentActionSpec, deps: AgentPortDeps): Act
           composePrompt([
             // First, ahead of the brief's long parts (#1404); `withRedoParagraph` puts a recorded one there too.
             ...(context.redo === undefined ? [] : [`${redoParagraph(context.redo)}\n\n`]),
-            ...designPromptParts(spec, issue),
+            ...designPromptParts(spec, issue, seeds),
           ]),
           context.redo === undefined ? undefined : redoParagraph(context.redo),
         )

@@ -354,6 +354,7 @@ function dispatchDeps(
     diffSinceMerge: base.diffSinceMerge,
     restore: base.restore,
     landed: base.landed,
+    designedSeeds: base.designedSeeds,
     get settingsPath() {
       return base.settingsPath
     },

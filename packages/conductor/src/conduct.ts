@@ -135,6 +135,7 @@ import {
   withoutRetiredKeys,
 } from '@lingtai/recipe'
 
+import { designedSeedsIn } from './designed-seeds.js'
 import { buildTicketFile, parseTicketFileAnswer, type TicketFileAnswer, type TicketFacts } from './ticket-file.ts'
 
 /** The model that writes a landing's `TICKET.md` summary (#1724): its own constant, since no recipe key names it. */
@@ -2645,8 +2646,20 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             recorded,
           )
           if (Result.isFailure(listed)) return { _tag: 'Unreadable' } as CasesCheck
-          return casesCheckOf(where.path, verify.seeds, listed.success.split('\n'))
+          // Read fresh from this attempt's stream, never memoised: a `design` continued later is the latest (#1828).
+          return casesCheckOf(where.path, verify.seeds, listed.success.split('\n'), designedSeedsIn(read.success))
         })
+      /**
+       * The seeds directory this attempt began under and the directories its design named (#1828), for the design
+       * prompt (`dir`) and the review prompt (`named`). `null` where there is no verify block or it is unreadable;
+       * a stream that cannot be read names none.
+       */
+      const designedSeeds = Effect.gen(function* () {
+        const verify = yield* attemptVerifyOf
+        if (verify === null || verify === 'unreadable') return null
+        const read = yield* Effect.result(Effect.tryPromise(() => store.read(runId)))
+        return { dir: verify.seeds, named: Result.isFailure(read) ? [] : designedSeedsIn(read.success) }
+      })
       const gitAskedEffect = (args: string[]) => Effect.result(gitHere(args))
       /**
        * …for a command that writes the mirror's refs or worktree metadata,
@@ -5240,6 +5253,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             Effect.flatMap(reviewExclusion, (exclude) => diffSinceMerge(reviewed, base, exclude)),
           // `landedOnBaseRead`: a read that cannot be made is text, not a dead review.
           landed: landedOnBaseRead,
+          designedSeeds: () => designedSeeds,
           restore: restoreReview,
           // A getter, because `admit` is what writes it: `createAgentAction` and
           // `createDraftAction` read `deps.settingsPath` when the action *runs*,

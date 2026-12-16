@@ -22,7 +22,7 @@
  */
 import { z } from 'zod'
 
-import { StepOutcome, WaitId, declinedReasonOf } from './action.ts'
+import { StepOutcome, WaitId, declinedReasonOf, designOf } from './action.ts'
 import { RequeueCause } from './attempt-next.ts'
 import { PromptRefEntry } from './prompt-ref.ts'
 import { StoredJudgeWhen } from './proposal.ts'
@@ -1623,6 +1623,24 @@ export function declinedReasonIn(events: readonly { readonly type: string; reado
   if (last === undefined) return null
   const parsed = StepEnded.safeParse(last)
   return parsed.success ? declinedReasonOf(parsed.data.outcome) : null
+}
+
+/**
+ * The design note `design` last kept, from the **last** `StepEnded` among a stream's events whose outcome is the
+ * `design` step's and holds a drafted design (#1828): the document exactly as it was committed, since `file:` returns
+ * it beside the locator. A `design` that only asked drafted nothing, so the earlier note stands; one that drafts again
+ * replaces it. `null` where there is none, and a worktree edit to the note appends nothing and moves nothing.
+ */
+export function designDocumentIn(events: readonly { readonly type: string; readonly data: unknown }[]): string | null {
+  let latest: string | null = null
+  for (const e of events) {
+    if (e.type !== 'StepEnded') continue
+    const parsed = StepEnded.safeParse(e.data)
+    if (!parsed.success || parsed.data.outcome.step !== 'design') continue
+    const design = designOf(parsed.data.outcome)
+    if (design !== null) latest = design.document
+  }
+  return latest
 }
 
 // --------------------------------------------------------------- backlog ----
