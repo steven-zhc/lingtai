@@ -694,7 +694,8 @@ fixes the actions, their bounds and the endings that router works inside.
       Lines of both `code` and `cases` run the cases agent first and alone,
       then the implementer alone, as a mixed answer does (0132 §7). Every round
       spends `refusalFixes`; there is no new bound. `flaky` is offered once per
-      attempt: red again, the judge must choose among the other three. A seed
+      attempt, and its run is one run whichever way it was bought: red again, the
+      judge must choose among the other three. A seed
       whose log shows the environment itself down (the database not answering)
       is not a line's at all but `environment` (§18).
     - **`tooling` needs its evidence.** It is the one cause that lets a red
@@ -786,8 +787,12 @@ What changes:
   agent before the implementer on one round, and `flaky` as a `build` run once
   more (`rerun-cases`, once an attempt); a `tooling` line goes to a person with
   the judge's reason until the next ticket. A round cut off by an account
-  limit resumes as a red `verify:` round does, with both agents and the whole
-  red, and not on the judge's split. Not built: the held `bug` ticket and its search for an open
+  limit resumes on the judge's split: the visit's own `StepStarted` records the
+  answer and whose visit it was, so the cut-off visit runs again with its own
+  lines and the implementer's follows the cases agent's, and nothing else runs
+  twice. A `flaky` line in a split answer is that round's `build` run once
+  (`acceptanceOnce`), and spends the attempt's one flaky run as `rerun-cases`
+  does. Not built: the held `bug` ticket and its search for an open
   one, *blocked by tooling* on the case and in the PR, and
   `implementer-disagrees` and `cases-disagrees`.
 - **`backlog:` does not set the bar.** The plugin is declared in

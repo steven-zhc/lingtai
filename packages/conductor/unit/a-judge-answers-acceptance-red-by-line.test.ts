@@ -264,7 +264,9 @@ describe('what the judge is told of the runs is what the acceptance wrote (#1825
 
   it('reads a run asked for as asked for, and the second as the second', () => {
     expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, true))).toContain('this is the second')
-    expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, true, true))).toContain('asked for the cases to run once more')
+    expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, true, true))).toContain(
+      'asked for the cases to run once more',
+    )
     expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, true, true))).not.toMatch(/both runs|third/)
     expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, false))).toBe('')
   })

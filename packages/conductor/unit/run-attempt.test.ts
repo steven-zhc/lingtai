@@ -5173,4 +5173,49 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
     expect(asked[1]!.offering).not.toContain('build')
     expect(round1(calls)).toEqual(['fixer round 1 on=start sees=12,15'])
   })
+
+  it("a flaky line beside a code line makes the round's build the one run, and a red after it is asked without `flaky`", async () => {
+    const onces: (boolean | undefined)[] = []
+    const asked: Judging[] = []
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async () => ({ ...PASSED, head: COMMITTED }),
+    }
+    const check: Action = {
+      name: 'the check',
+      kind: 'verify',
+      yields: 'verdict',
+      run: async (ctx) => (onces.push(ctx.acceptanceOnce), { verdict: 'failed', evidence: RED, findings: [] }),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit } = events()
+    await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer] : step === 'build' ? [check] : base(step, actions),
+      headNow: async () => AFTER_CASES,
+      resetToHead: async () => ({ head: 'reset-head' }),
+      stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+      judge: async (on: Judging) => (
+        asked.push(on),
+        {
+          lines: asked.length === 1 ? [at(12, 'flaky'), at(15, 'code')] : [at(12, 'tooling'), at(15, 'tooling')],
+          named: 'test',
+          why: 'judged',
+        }
+      ),
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    expect(onces[0]).toBeUndefined()
+    expect(onces[1]).toBe(true)
+    expect(asked).toHaveLength(2)
+    expect(asked[0]!.offering).toContain('build')
+    expect(asked[1]!.offering).not.toContain('build')
+  })
 })

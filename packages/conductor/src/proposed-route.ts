@@ -270,7 +270,7 @@ function causeReply(
  * 1. a `tooling` line anywhere goes to a person, with every line's cause and reason — until the ticket that files them
  *    lands, since a fix round would end red on that line anyway, one `refusalFixes` poorer;
  * 2. a `code` or `cases` line goes to `fix-lines`, whose round `run-attempt` splits by owner. `flaky` lines in such an
- *    answer go to neither agent: the round's own `build` is their rerun, and it spends no rerun;
+ *    answer go to neither agent: the round's own `build` is their rerun, and it is run once (`acceptanceOnce`) and spends the attempt's one;
  * 3. every line `flaky` goes to `rerun-cases`.
  *
  * The candidate carries `lines`; the decision stays `decideRoute`'s.

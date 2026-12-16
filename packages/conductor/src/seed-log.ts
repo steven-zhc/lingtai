@@ -23,7 +23,7 @@ export function seedPartOf(log: string, step: string): string | null {
   const header = (part: string): string => part.split('\n', 1)[0]!.slice(GIVEN.length)
   const own = parts.filter((p) => header(p) === seed || header(p).startsWith(`${seed} `))
   const exact = own.filter((p) => header(p) === `${seed} ${sentence}`.trimEnd())
-  return (exact.at(-1) ?? own.at(-1)) ?? null
+  return exact.at(-1) ?? own.at(-1) ?? null
 }
 
 /**

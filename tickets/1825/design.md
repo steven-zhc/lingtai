@@ -53,7 +53,7 @@ Per 0108 §25, *"`tooling` needs its evidence… An answer of `tooling` without 
 
 `Selected.cause` holds the `findings` judge's cause today (`routing.ts:101-104`). `lines` sits beside it, optional, so old rows parse unchanged.
 
-The log copy is what makes a restart mid-round work. `conduct.ts:1717-1720` already rebuilds `verifyRed` for a cut-off fixer from the log (`lastEndedBuiltByVerify`). The continuation must rebuild the line split the same way, from the last route's `reply.lines`.
+The log copy is what makes a restart mid-round work. `conduct.ts:1717-1720` already rebuilds `verifyRed` for a cut-off fixer from the log (`lastEndedBuiltByVerify`). The continuation rebuilds the line split from the `lineRound` the cut-off visit's own `StepStarted` recorded (the judge's whole answer and whose visit it was). That event is durable before the agent is dispatched, whatever became of the route's own append, so the route is not what it reads.
 
 **Which half was cut off** is read from whether an `implement` `StepEnded` passed after that route. If none did, it is the cases agent's half (or the only half). If one did, it is the implementer's half.
 
@@ -78,7 +78,7 @@ The candidate carries `lines`. The decision itself stays `decideRoute`'s (`routi
   - The `RerunStep` arm at `run-attempt.ts:2329-2352` gets a `build` branch for `said`/`why`/`cause`. Today it knows only `prepared` and *"answer could not be read"*.
 - **The prompt follows the offer.** The prompt offers `flaky` only when `rerun-cases` is on the offer. After a flaky rerun that is red again, the judge is shown three causes, so a `flaky` answer is outside the offer and unreadable (§3). That is the ticket's *"without `flaky` on offer"* with no second rule.
 - **The no-judge path is unchanged.** `same-worktree` picks `implement` wherever it is offered (`judge.ts:444`), so the extra candidate leaves the no-judge path as #1824 left it. Pin this with a test.
-- **The whole `build` is redone.** `redoStep` runs every action (`run-attempt.ts:1864`: *"No action of the step is skipped, whatever its kind"*). So the `run:` checks run again, and `verify:` keeps its own §17 rule: red runs a second fresh environment (`verify-action.ts:13`). A red third run therefore costs a fourth. This design keeps that rather than threading a "don't rerun" flag into `@lingtai/actions`. The ticket chose `redoStep`, and 0108 §17 is a rule about every red.
+- **The whole `build` is redone.** `redoStep` runs every action (`run-attempt.ts:1864`: *"No action of the step is skipped, whatever its kind"*). So the `run:` checks run again, and `verify:` keeps its own §17 rule: red runs a second fresh environment (`verify-action.ts:13`). A red third run would therefore cost a fourth, and the ticket allows one extra run, so `ActionContext.acceptanceOnce` tells `verify:` that this build is that run: a red is the verdict and goes back to the judge, and a green passes. The flag is set on the redo a `rerun-cases` route makes and on the build after a split round that has a `flaky` line; both spend the attempt's one flaky run (`casesReruns`). Its header says only that a judge asked for the run and that it was red, because the action cannot know which two runs came before it.
 
 ### 7. The round: generalize #1812's two visits, don't copy them
 
