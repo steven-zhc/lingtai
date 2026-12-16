@@ -36,9 +36,9 @@ export const ACT_SYSTEM = `You operate a web page for an acceptance test, one st
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
 Answer with the single element the instruction means and the action to perform on it.
 If no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.
-Actions: click, fill (value is the text), hover, press (value is the key or chord in Playwright syntax, such as Enter or ControlOrMeta+K), scroll, tab.
+Actions: click, fill (value is the text), hover, press (value is the key or chord in Playwright syntax, such as Enter; write ControlOrMeta for Control, Command or Meta, so the chord is the same on every host: ControlOrMeta+K), scroll, tab.
 A press goes to the page when ref is null. A scroll's value is up, down, left or right: it scrolls the element you name, or the page when ref is null, all the way to that side; with an empty value it brings the element you name into view.
-For tab, answer ref null and an empty value: it moves to the newest tab the page opened.
+For tab, answer ref null and an empty value: it moves to the newest tab the page opened. A click that opens a tab already moves there.
 Every other action needs an element; there, ref null means nothing matches.`
 
 export const ACT_SCHEMA: JsonSchema = {

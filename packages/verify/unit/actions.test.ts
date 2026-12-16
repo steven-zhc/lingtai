@@ -184,4 +184,19 @@ describe('tabs', () => {
     tabs.switchToNewest()
     expect(tabs.current()).toBe(first)
   })
+
+  it('a tab opened is taken once, so the step that opened it moves the case there', () => {
+    const tabs = makeTabs(tab('first'))
+    expect(tabs.takeOpened()).toBe(false)
+    tabs.opened(tab('a'))
+    expect(tabs.takeOpened()).toBe(true)
+    expect(tabs.takeOpened()).toBe(false)
+  })
+
+  it('an open forgets a tab not yet taken', async () => {
+    const tabs = makeTabs(tab('first'))
+    tabs.opened(tab('a'))
+    await tabs.reset()
+    expect(tabs.takeOpened()).toBe(false)
+  })
 })

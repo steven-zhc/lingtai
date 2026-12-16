@@ -135,6 +135,8 @@ function adapt(first: PwPage): Page {
         else if (action === 'fill') yield* pw(() => locate(ref).fill(value))
         else if (action === 'hover') yield* pw(() => locate(ref).hover())
         else yield* click(ref)
+        // A click that opened a tab (a `target=_blank` link) carries the case into it: the next steps act there.
+        if (action !== 'tab' && tabs.takeOpened()) yield* switchTab()
         yield* pw(() => cur().waitForLoadState('load')).pipe(Effect.ignore)
         yield* settle(cur())
       }),
