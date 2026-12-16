@@ -823,9 +823,9 @@ describe('the review after a red verify (#1714)', () => {
   it("a translation saved while the round's change was being checked is not written over", async () => {
     const { runtime } = reviewer(change('The heading says  Hello\nwhen the page opens.'))
     let reads = 0
-    // The translation is read for the review's prompt and for the entries; a later read finds it saved.
+    // The translation is read once, before the review; the read before the keep finds it saved.
     const { action, kept } = over(runtime, { _tag: 'ours' }, false, null, ISSUE_BODY, () =>
-      reads++ < 2 ? '[]\n' : '[ ]\n',
+      reads++ < 1 ? '[]\n' : '[ ]\n',
     )
     const result = await Effect.runPromise(action.run(reviewing))
     expect(result.verdict).toBe('did-not-finish')
