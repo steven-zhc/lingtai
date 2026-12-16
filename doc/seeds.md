@@ -28,11 +28,12 @@ Run this from this directory, once, with the store's name:
 It creates the store through the app's admin API. A refusal exits 2 with a usage line; read it
 and run again with the flag it names. Seeds are not idempotent: a store that already exists is not made twice.
 
-taken-if: node taken.ts --store {param:store}
+taken-if: node taken.ts --store "$store"
 ```
 
 - `description` is one sentence. It is what Lingtai reads to choose this seed among all of them.
 - `params` names what varies, each with a sentence. **A new state is a new param, not a new seed**: the seed that makes a store takes the store's name; there is no seed per store.
+- Each param is an environment variable of its own name, so a command reads it as any shell script would: `"$store"`, in double quotes. Lingtai never rewrites a command, and refuses `$store` inside single quotes, where the shell would not expand it.
 - The body is what a model follows, one command at a time, in a sandboxed shell. It can run any command, so the factories, scripts and APIs your project already has are used as they are: a seed puts them in order, it does not replace them.
 - The last line, `taken-if:`, is a command that exits 0 when the data is there.
 
@@ -60,7 +61,7 @@ Then each seed, from the top down, runs its own check: taken, and it is skipped;
 
 **Seeds are not idempotent.** Running `make.ts` for `corner` twice fails, so Lingtai asks *is it there already?* before making it, and *is it there now?* after.
 
-The check must ask about this one state. Make store `corner`, then store `harbor`. A check that asked *is there any store?* would answer yes for `harbor` because of `corner`, and `harbor` would be skipped for a state that does not exist. So `taken-if:` names its params, as `{param:store}` does above. A seed with params whose check names none of them always runs, and is checked only after.
+The check must ask about this one state. Make store `corner`, then store `harbor`. A check that asked *is there any store?* would answer yes for `harbor` because of `corner`, and `harbor` would be skipped for a state that does not exist. So `taken-if:` names its params, as `"$store"` does above. A seed with params whose check names none of them always runs, and is checked only after.
 
 A seed that another one needs must end in `taken-if:`, since its state has to be checked without a model. A seed nothing needs may end in `taken-when:` instead: what the page should show, which a model looks at and answers yes or no.
 

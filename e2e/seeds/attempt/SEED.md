@@ -26,4 +26,4 @@ given. Why events are appended: no conductor function records a step on its own,
 one; the payloads are checked by `parsePayload` before they are written. Seeds are not idempotent: a ticket whose
 attempt exists fails at the append.
 
-taken-if: node taken.ts --project {param:project} --ticket {param:ticket} --until {param:until} --red {param:red} --evidence {param:evidence} --worktree {param:worktree}
+taken-if: node taken.ts --project "$project" --ticket "$ticket" --until "$until" --red "$red" --evidence "$evidence" --worktree "$worktree"

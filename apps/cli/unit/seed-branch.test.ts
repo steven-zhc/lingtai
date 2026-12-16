@@ -158,7 +158,12 @@ describe('the write-seed skill', () => {
     expect(SKILL).toContain('needs:')
     expect(SKILL).toContain('exits 2')
     // the pre-check
-    expect(SKILL).toContain('{param:')
+    expect(SKILL).toContain('taken-if: node taken.ts --order "$order"')
+    // params are environment variables, and a seed never rests on data that happens to be there
+    expect(SKILL).toContain('Params are environment variables')
+    expect(SKILL).toContain('Never inside single quotes')
+    expect(SKILL).toContain('Never rest on data that happens to be there')
+    expect(SKILL).toContain('If the parent seed does not exist yet, still declare it')
     // 6 cookies
     expect(SKILL).toContain('{run:dir}/cookies.txt')
     expect(SKILL).toContain('-c')
@@ -408,6 +413,34 @@ describe('seed write', () => {
     })
     await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, refused.world, parts(refused)))
     expect(refused.agents[1]!.prompt).toContain('the seed admins is refused: no taken line')
+  })
+
+  // LocalLibrary, 2026-12-15: 27 rounds went by with nothing on screen but their numbers, each sent back the same way.
+  it('says what each round is sent back with, and stops when a round would be sent back with what the last one was', async () => {
+    const r = rig({
+      git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
+      seeds: { names: [], refused: [{ name: 'admins', reason: 'no taken line' }] },
+    })
+    const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
+    expect(code).toBe(1)
+    expect(r.agents).toHaveLength(2)
+    expect(r.out.join('\n')).toContain('  sent back: the seed admins is refused: no taken line')
+  })
+
+  it('stops at once when the seed needs a parent that has no seed yet, and says to write that one first', async () => {
+    const r = rig({
+      git: (args) => (args[0] === 'status' ? ok(wrote) : undefined),
+      seeds: {
+        names: [],
+        refused: [{ name: 'admins', reason: 'needs names "user", which is no seed under verify.seeds' }],
+      },
+    })
+    const code = await Effect.runPromise(seedNew({ sentence: 's', project: null, env: null }, r.world, parts(r)))
+    expect(code).toBe(1)
+    expect(r.agents).toHaveLength(1)
+    expect(r.err.join('\n')).toContain(
+      'admins needs user, which has no seed yet — write that one first (lingtai seed write "<a user>"), then this one again',
+    )
   })
 
   it('sees what the agent committed itself, and a rename that leaves the seed’s directory', async () => {

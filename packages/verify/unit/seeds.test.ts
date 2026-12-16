@@ -254,17 +254,41 @@ describe('needs', () => {
   })
 })
 
-describe('{param:<name>} in a seed', () => {
-  const seedWith = (body: string) =>
-    parseSeedMd('s/a', `---\nname: a\ndescription: d\nparams:\n  project: the project\n---\n${body}`)
-  it('is accepted in the body and in taken-if when the seed declares it', () => {
-    expect(seedWith('make {param:project}\ntaken-if: node taken.ts {param:project}\n')).toMatchObject({ name: 'a' })
-  })
-  it('refuses an undeclared param, in the body or in taken-if, with the reason', () => {
-    expect(seedWith('make {param:nope}\n')).toEqual({
-      dir: 's/a',
-      reason: "{param:nope} names a param that the seed's `params` does not declare",
+describe('params in a seed (environment variables, LocalLibrary 2026-12-15)', () => {
+  const seedWith = (body: string, params = '  project: the project\n') =>
+    parseSeedMd('s/a', `---\nname: a\ndescription: d\nparams:\n${params}---\n${body}`)
+  it('accepts "$name" in a fenced command and in taken-if', () => {
+    expect(seedWith('```sh\nmake "$project"\n```\ntaken-if: node taken.ts --project "$project"\n')).toMatchObject({
+      name: 'a',
     })
-    expect(seedWith('make\ntaken-if: node taken.ts {param:nope}\n')).toHaveProperty('reason')
+  })
+  it('refuses a param name that cannot be an environment variable, saying what it may be', () => {
+    expect(seedWith('make\n', '  due-back: the date\n')).toEqual({
+      dir: 's/a',
+      reason: expect.stringMatching(/^params\.due-back is not a param name: lower-case letters, digits and "_"/),
+    })
+    expect(seedWith('make\n', '  Book: the title\n')).toHaveProperty('reason')
+  })
+  it('refuses {param:x} in a command or in taken-if, and says to write "$x"', () => {
+    expect(seedWith('```sh\nmake {param:project}\n```\n')).toEqual({
+      dir: 's/a',
+      reason:
+        '{param:project} is in a command: params are not written into the text, they are set as environment variables — write "$project"',
+    })
+    expect(seedWith('make\ntaken-if: node taken.ts {param:project}\n')).toHaveProperty('reason')
+  })
+  it('reads only what runs: prose may mention {param:…} and quote $project as it likes', () => {
+    expect(
+      seedWith(
+        'Each `{param:…}` used to be replaced; now write \'$project\' in double quotes.\n\ntaken-if: test -n "$project"\n',
+      ),
+    ).toMatchObject({ name: 'a' })
+  })
+  it('refuses $name inside single quotes in a command, where the shell would not expand it', () => {
+    expect(seedWith("```sh\ngrep -qF '>$project</a>' page.html\n```\n")).toEqual({
+      dir: 's/a',
+      reason: '$project is inside single quotes, where the shell does not expand it: write "$project"',
+    })
+    expect(seedWith("taken-if: grep -qF '${project}' page.html\n")).toHaveProperty('reason')
   })
 })

@@ -17,6 +17,7 @@ import { Effect } from 'effect'
 import { parseCookies } from './cookies.ts'
 import { expand } from './placeholders.ts'
 import { type Cookie, type JsonSchema, type Model, type Seed, type Spent, SeedFailed, SeedNotTaken } from './ports.ts'
+import { namesAParam } from './seed-lint.ts'
 import type { RefusedSeed, Seed as SeedEntry } from './seeds.ts'
 
 export const SEED_MAX_TURNS = 20
@@ -33,14 +34,18 @@ Each turn, answer with the next single shell command to run, and done false; or,
 The command runs with sh in the seed's directory, which you may read and cannot write. You may write only under the run directory.
 The network reaches only the ports named below, over HTTP through a proxy. Your earlier commands, their exit codes and their output are given.
 The params are already chosen: use them, and do not choose others from the sentence.
-Write a param in a command as {param:<name>}, bare and outside any quotes: it is replaced with the param's value as one quoted shell word before the command runs, so never retype a value yourself.
-A command that exits non-zero is not the end: read its output and try again. Never print or invent credentials.`
+Every param is an environment variable of its own name in each command: write "$name", in double quotes, never inside single quotes and never retyping its value.
+A command that exits non-zero is not the end: read its output and try again. Never print or invent credentials.
+When this seed's own instructions cannot be carried out with these params (something they rest on does not exist, say), answer done false, an empty command, and a note saying why: that ends the line, and the note is what the seed's author reads. Never stop because the seed does not make the whole state of the sentence: when it is one link of a chain, the seeds after it make the rest.`
 
 export const SEED_SCHEMA: JsonSchema = {
   type: 'object',
   properties: {
     done: { type: 'boolean', description: 'true when the state exists and nothing more needs running' },
-    command: { type: 'string', description: 'the next shell command; empty when done' },
+    command: {
+      type: 'string',
+      description: 'the next shell command; empty when done, or when the state cannot be made',
+    },
     note: { type: 'string', description: 'one line: what this command does, or, when done, what state now exists' },
   },
   required: ['done', 'command', 'note'],
@@ -49,7 +54,13 @@ export const SEED_SCHEMA: JsonSchema = {
 /** What the host's shell says about one command. A shell that could not be run at all fails with why. */
 export type SeedShell = (
   command: string,
-  options: { cwd: string; timeoutMs: number; onOutput: (chunk: string) => void },
+  options: {
+    cwd: string
+    timeoutMs: number
+    onOutput: (chunk: string) => void
+    /** The seed's params, each set as an environment variable of its own name before `command` runs. */
+    params?: Readonly<Record<string, string>>
+  },
 ) => Effect.Effect<{ exitCode: number | null; timedOut: boolean }, SeedFailed>
 
 export interface SeedLoopDeps {
@@ -97,17 +108,26 @@ export const seedPrompt = (
   sentence: string,
   vars: SeedLoopDeps['vars'] & { params?: Readonly<Record<string, string>> },
   turns: readonly Turn[],
+  /** The seeds this one is made for, when it is a parent in a chain: it makes its own part and nothing more. */
+  dependents: readonly string[] = [],
 ): string => {
   const params = Object.entries(vars.params ?? {}).map(([name, value]) => `- ${name}: ${value}`)
   const ports = Object.entries(vars.ports).map(([name, port]) => `- ${name}: ${port}`)
   const parts = [
     SEED_SYSTEM,
     `Seed: ${seed.name} — ${seed.description}`,
-    ...(params.length === 0 ? [] : [`Params chosen:\n${params.join('\n')}`]),
+    ...(params.length === 0
+      ? []
+      : [`Params chosen, each the environment variable of its name in every command:\n${params.join('\n')}`]),
     `Run directory (the only place you may write): ${vars.dir}`,
     `Ports (HTTP, through the proxy):\n${ports.length === 0 ? '(none)' : ports.join('\n')}`,
     `The seed's instructions:\n${expand(seed.body, vars).trim()}`,
     `The state this test needs (for context; the params above are already chosen from it): ${expand(sentence, vars)}`,
+    ...(dependents.length === 0
+      ? []
+      : [
+          `This seed is one link of a chain: make only what its own instructions make, with the params above, and say done. ${dependents.join(', ')} ${dependents.length === 1 ? 'runs' : 'run'} after it and ${dependents.length === 1 ? 'makes' : 'make'} the rest of the state.`,
+        ]),
   ]
   turns.forEach((t, i) => {
     const exit = t.timedOut
@@ -154,7 +174,9 @@ export type SeedEvent =
   | { kind: 'params'; seed: string; params: Record<string, string> }
   | { kind: 'skipped' | 'took'; seed: string }
 
-const PARAM_NAMED = /\{param:[^{}]*\}/
+/** A `taken-when:` is prose a model reads, so its params are said beside it rather than written into it. */
+const withParams = (description: string, params: Readonly<Record<string, string>>): string =>
+  Object.keys(params).length === 0 ? description : `${description} (params: ${paramsText(params)})`
 
 const paramsText = (params: Readonly<Record<string, string>>): string => {
   const pairs = Object.entries(params).map(([k, v]) => `${k}=${JSON.stringify(v)}`)
@@ -327,21 +349,18 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         deps.report?.({ kind: 'params', seed: seed.name, params: paramsOf(seed) })
       }
 
-      // `taken-if:` with the seed's params, quoted: the shell reads a model's value as one word. The result is
-      // the shell's, and what it means is the caller's.
+      // `taken-if:` as written, with the seed's params in its environment. The result is the shell's, and what it
+      // means is the caller's.
       const takenIf = (seed: SeedEntry, label: string) =>
         Effect.gen(function* () {
-          const command = expand(
-            seed.taken?.kind === 'if' ? seed.taken.command : '',
-            { ...deps.vars, params: paramsOf(seed) },
-            { quoteParams: true },
-          )
+          const command = expand(seed.taken?.kind === 'if' ? seed.taken.command : '', deps.vars)
           deps.log(`[${label}] $ ${command}\n`)
           let output = ''
           const ran = yield* deps
             .shell(command, {
               cwd: seed.dir,
               timeoutMs: Math.max(1, deadline - now()),
+              params: paramsOf(seed),
               onOutput: (chunk) => {
                 deps.log(chunk)
                 output = (output + chunk).slice(-4 * SEED_OUTPUT_TAIL)
@@ -376,7 +395,13 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
 
             const t1 = now()
             const answered = yield* deps.model.ask({
-              prompt: seedPrompt(seed, sentence, vars, turns),
+              prompt: seedPrompt(
+                seed,
+                sentence,
+                vars,
+                turns,
+                seed === lowest ? [] : chain.slice(chain.indexOf(seed) + 1).map((s) => s.name),
+              ),
               schema: SEED_SCHEMA,
               model: deps.seedModel,
               signal: deps.signal,
@@ -434,13 +459,19 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
               return { usd }
             }
             if (answer.command.trim() === '') {
-              return yield* didNotTake('the model proposed an empty command and did not say done', seed)
+              const why = answer.note.trim()
+              return yield* didNotTake(
+                why === ''
+                  ? 'the model proposed an empty command and did not say done'
+                  : `the model could not make the state: ${why}`,
+                seed,
+              )
             }
             if (deps.signal.aborted) return yield* refuse('interrupted', seed)
 
-            // A param the model names is put in by Lingtai, quoted, as `taken-if:` has it: a model retyping a long value
-            // gets it wrong (1A.3: a 770-character evidence went in as 920), and the check then reads a different one.
-            const command = expand(answer.command, { ...deps.vars, params: paramsOf(seed) }, { quoteParams: true })
+            // The command as the model wrote it: its params are in its environment, so a model never retypes a long
+            // value (1A.3: a 770-character evidence went in as 920, and the check then read a different one).
+            const command = answer.command
             deps.log(`[${tag(seed)}${turn}] $ ${command}\n`)
             let output = ''
             let cut = false
@@ -448,6 +479,7 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
               .shell(command, {
                 cwd: seed.dir,
                 timeoutMs: Math.max(1, deadline - now()),
+                params: paramsOf(seed),
                 onOutput: (chunk) => {
                   deps.log(chunk)
                   output += chunk
@@ -476,7 +508,7 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         // a check that names one: otherwise it would answer for whatever an earlier line made, so its seed runs.
         if (
           seed.taken?.kind === 'if' &&
-          (Object.keys(seed.params).length === 0 || PARAM_NAMED.test(seed.taken.command))
+          (Object.keys(seed.params).length === 0 || namesAParam(seed.taken.command, Object.keys(seed.params)))
         ) {
           // Already made with these params? Then it is skipped: a seed is not idempotent, and running it again would fail.
           if (now() >= deadline) return yield* didNotTake(deps.timeout.label, seed)
@@ -524,7 +556,7 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         takenWhen:
           lowest.taken?.kind === 'when'
             ? {
-                description: expand(lowest.taken.description, { ...deps.vars, params: paramsOf(lowest) }),
+                description: withParams(expand(lowest.taken.description, deps.vars), paramsOf(lowest)),
                 deadline,
                 usd: lowestUsd,
                 maxUsd: SEED_MAX_USD,

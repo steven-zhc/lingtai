@@ -19,4 +19,4 @@ the ticket's stream. A number that is not the one the table gives next is refuse
 never made here. A refusal at the flags exits 2 with a usage line. Seeds are not idempotent: a ticket that is
 already claimed is not claimed twice.
 
-taken-if: node taken.ts --project {param:project} --number {param:number} --title {param:title}
+taken-if: node taken.ts --project "$project" --number "$number" --title "$title"

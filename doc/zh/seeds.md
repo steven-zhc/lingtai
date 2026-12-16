@@ -33,7 +33,7 @@ Run this from this directory, once, with the store's name:
 It creates the store through the app's admin API. A refusal exits 2 with a usage line; read it
 and run again with the flag it names. Seeds are not idempotent: a store that already exists is not made twice.
 
-taken-if: node taken.ts --store {param:store}
+taken-if: node taken.ts --store "$store"
 ```
 
 - `description` 是一句话说明。Lingtai 用它从所有种子里挑出合适的那个。
@@ -65,7 +65,7 @@ chain: store → book → order
 
 **种子不是幂等的。** 对 `corner` 把 `make.ts` 跑两遍会失败,所以 Lingtai 在造之前先问一句"已经有了吗",造之后再问一句"现在有了吗"。
 
-检查必须问的是这一个状态。设想先造书店 `corner`,再造书店 `harbor`。如果检查只问"有没有任何书店",轮到 `harbor` 时它会因为 `corner` 回答"有了",于是 `harbor` 就被跳过了。所以 `taken-if:` 要写出它的参数,像上面的 `{param:store}`。带参数的种子,如果检查一个参数都没写,就总是运行,只在运行之后检查。
+检查必须问的是这一个状态。设想先造书店 `corner`,再造书店 `harbor`。如果检查只问"有没有任何书店",轮到 `harbor` 时它会因为 `corner` 回答"有了",于是 `harbor` 就被跳过了。所以 `taken-if:` 要写出它的参数,像上面的 `"$store"`。带参数的种子,如果检查一个参数都没写,就总是运行,只在运行之后检查。
 
 被别的种子在 `needs:` 里依赖的种子,必须用 `taken-if:` 结尾,因为它的状态得不靠模型就能检查。不被依赖的种子也可以用 `taken-when:`,写页面上该看到什么,由模型看页面回答是或否。
 
