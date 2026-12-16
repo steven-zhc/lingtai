@@ -5206,6 +5206,46 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
     expect(onces[0]).toBe(true)
   })
 
+  it('a split round with a flaky line whose fixer asked a question is continued with its build still the one run (#1825)', async () => {
+    const onces: (boolean | undefined)[] = []
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async () => ({ ...PASSED, head: COMMITTED }),
+    }
+    const check: Action = {
+      name: 'the check',
+      kind: 'verify',
+      yields: 'verdict',
+      run: async (ctx) => (onces.push(ctx.acceptanceOnce), { verdict: 'failed', evidence: RED, findings: [] }),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit } = events()
+    await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer] : step === 'build' ? [check] : base(step, actions),
+      headNow: async () => AFTER_CASES,
+      resetToHead: async () => ({ head: 'reset-head' }),
+      stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+      judge: async () => ({ lines: [at(12, 'tooling'), at(15, 'tooling')], named: 'test', why: 'judged' }),
+      from: {
+        step: 'implement',
+        waive: undefined,
+        roundsSpent: 1,
+        casesRerunsSpent: 1,
+        answered: { key: 'T/w1', accountReruns: 0, flakyOwed: true },
+      },
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    expect(onces[0]).toBe(true)
+  })
+
   it('a second red after the rerun is asked again without `flaky` on offer', async () => {
     const { asked, calls } = await walk(
       [

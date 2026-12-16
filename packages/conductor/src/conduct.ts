@@ -1823,6 +1823,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 accountReruns,
                 ...(targets.cases ? { cases: true as const } : {}),
                 ...(targets.cases && targets.implement ? { implementToo: true as const } : {}),
+                // A split round's `flaky` line is owed its one run after the fixer's answer too (0108 §25): the flag is not on the log.
+                ...(step === 'implement' &&
+                lineRoundOf(runEvents, options.continuing.runId)?.lines.some((l) => l.cause === 'flaky') === true
+                  ? { flakyOwed: true as const }
+                  : {}),
                 // Measured from where the asking step began, not from the saved head: commits it made before asking count (#1254).
                 startedAt: stepStartedAtOf(runEvents, step) ?? undefined,
               }

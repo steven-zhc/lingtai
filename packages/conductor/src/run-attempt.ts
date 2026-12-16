@@ -1105,6 +1105,8 @@ export interface AttemptOptions {
       readonly cases?: true
       /** The other answers picked are the implementer's (#1812): it runs as the visit after the cases agent's, never beside it. */
       readonly implementToo?: true
+      /** The round it resumes was a split one with a `flaky` line (#1825): its `build` is the one run, and a red returns to the judge. */
+      readonly flakyOwed?: true
     }
     /** A base merge an earlier lap made that no review has seen yet (#594): the section it is owed. */
     readonly landedOnBase?: {
@@ -2485,6 +2487,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       // round's `build` is owed it still (the cut-off visit comes before that `build`), so the process that resumes sets it again.
       acceptanceOnceNext = resumedLines.lines.some((l) => l.cause === 'flaky')
     }
+    if (options.from?.answered?.flakyOwed === true) acceptanceOnceNext = true
     let afterCases = false
     let grantedConflictMerged = false
     let baseFirstAsked = false
