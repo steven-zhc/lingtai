@@ -95,6 +95,22 @@ describe('parseSentences', () => {
       sentenceHash('Type ``a  b`` into the search field.'),
     )
     expect(sentenceHash('Type \\"a b\\" into the field.')).not.toBe(sentenceHash('Type \\"a  b\\" into the field.'))
+    // Nested escaped quotes: the inner triple-backslash quote does not close the outer one.
+    const nested = (inner: string) => String.raw`Type \"say \\\"${inner}\\\"\" into the search field.`
+    expect(sentenceHash(nested('a b'))).not.toBe(sentenceHash(nested('a  b')))
+    expect(normalSentence(nested('a  b'))).toBe(nested('a  b'))
+    const one = sentences(`## a\n- ${nested('a b')}`)
+    const entries = [entry(nested('a b'), 'do: type "say a b" into the search field')]
+    expect(untranslatedOf(one, entries)).toEqual([])
+    const edited = sentences(`## a\n- ${nested('a  b')}`)
+    expect(untranslatedOf(edited, entries).map((m) => m.sentence)).toEqual([nested('a  b')])
+    expect((resolve(edited, entries)[0]!.steps[0] as { kind: string }).kind).toBe('untranslated')
+    // A backticked literal edited from one space to two is another sentence too.
+    const tick = (s: string) => `Type \`${s}\` into the search field.`
+    const ticked = [entry(tick('a b'), 'do: type "a b" into the search field')]
+    const tickEdited = sentences(`## a\n- ${tick('a  b')}`)
+    expect(untranslatedOf(tickEdited, ticked).map((m) => m.sentence)).toEqual([tick('a  b')])
+    expect((resolve(tickEdited, ticked)[0]!.steps[0] as { kind: string }).kind).toBe('untranslated')
     // An open quote keeps the rest as written.
     expect(normalSentence('Type  "a  b   c')).toBe('Type "a  b   c')
   })

@@ -63,7 +63,22 @@ export const normalSentence = (body: string): string => {
       const q = text[i + 1]!
       if (CLOSER[q] !== undefined && q !== "'" && q !== '‘') {
         // An escaped quote still marks quoted text: it runs to the next copy of the same escape, or to the end, as written.
-        const j = text.indexOf(`\\${CLOSER[q]}`, i + 2)
+        // The closer is an escape of the same depth as the opener (one backslash): a quote behind three backslashes is
+        // a nested escape inside the span and does not end it.
+        let j = -1
+        for (let k = i + 2; k < text.length;) {
+          if (text[k] !== '\\') {
+            k++
+            continue
+          }
+          let m = 1
+          while (text[k + m] === '\\') m++
+          if (m === 1 && text[k + 1] === CLOSER[q]) {
+            j = k
+            break
+          }
+          k += m + (text[k + m] === CLOSER[q] ? 1 : 0)
+        }
         if (j < 0) return (out + plain.replace(/\s+/g, ' ') + text.slice(i)).trim()
         out += plain.replace(/\s+/g, ' ') + text.slice(i, j + 2)
         plain = ''
