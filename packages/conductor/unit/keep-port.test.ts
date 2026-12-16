@@ -47,6 +47,17 @@ describe('keeping the cases', () => {
     expect(kept).toEqual({ at: PATH, head: 'c'.repeat(40) })
   })
 
+  it('keeps the translation in the same commit as the cases, under one subject', async () => {
+    const { git, argv } = fakeGit({ diff: Result.fail({ detail: 'differs' }) })
+    const STEPS = 'tickets/58/cases.steps.json'
+    const keep = makeKeep({ git, write, message: acceptanceSubject('58') })
+    await Effect.runPromise(keep({ path: PATH, document: 'x', also: [{ path: STEPS, document: '[]\n' }] }))
+    expect(argv.find((a) => a[0] === 'add')).toEqual(['add', '-f', '--', PATH, STEPS])
+    expect(argv.filter((a) => a[0] === 'commit')).toEqual([
+      ['commit', '-m', 'test(acceptance): the cases for #58', '--only', '--', PATH, STEPS],
+    ])
+  })
+
   it('makes no commit when the file is what was already committed', async () => {
     const { git, argv } = fakeGit()
     const kept = await Effect.runPromise(makeKeep({ git, write, message: 'm' })({ path: PATH, document: 'x' }))
@@ -84,6 +95,162 @@ describe('keeping the cases', () => {
     expect('notKept' in kept).toBe(true)
     expect(wrote).toBe(false)
     expect(argv.map((a) => a[0])).toEqual(['status'])
+  })
+
+  it('a translation committed after it was read leaves the path clean and is not written over', async () => {
+    // The status answers clean (the correction is committed); only the text read at the write tells it from the one the entries were made over.
+    const { git } = fakeGit({ diff: Result.fail({ detail: 'differs' }) })
+    const STEPS = 'tickets/58/cases.steps.json'
+    const wrote: string[] = []
+    const keep = makeKeep({
+      git,
+      write: (path) =>
+        Effect.sync(() => (wrote.push(path), Result.succeed(undefined) as Result.Result<void, { detail: string }>)),
+      read: (path) => Effect.succeed(path === STEPS ? '[{"corrected":true}]\n' : 'cases\n'),
+      message: 'm',
+      guardDirty: true,
+    })
+    const kept = await Effect.runPromise(
+      keep({
+        path: PATH,
+        document: 'x',
+        over: 'cases\n',
+        also: [{ path: STEPS, document: '[]\n', over: '[{"stale":true}]\n' }],
+      }),
+    )
+    expect('notKept' in kept && kept.notKept).toContain(STEPS)
+    expect(wrote).toEqual([])
+  })
+
+  it('cases committed by a person after they were read are not written over either', async () => {
+    const { git } = fakeGit({ diff: Result.fail({ detail: 'differs' }) })
+    const wrote: string[] = []
+    const keep = makeKeep({
+      git,
+      write: (path) =>
+        Effect.sync(() => (wrote.push(path), Result.succeed(undefined) as Result.Result<void, { detail: string }>)),
+      read: () => Effect.succeed('a person wrote this\n'),
+      message: 'm',
+      guardDirty: true,
+    })
+    const kept = await Effect.runPromise(keep({ path: PATH, document: 'x', over: 'cases as read\n' }))
+    expect('notKept' in kept).toBe(true)
+    expect(wrote).toEqual([])
+  })
+
+  /** A worktree file store: what a write puts there is what a later read sees. */
+  const store = (initial: string) => {
+    let text = initial
+    return {
+      write: (_p: string, t: string) =>
+        Effect.sync(() => ((text = t), Result.succeed(undefined) as Result.Result<void, { detail: string }>)),
+      read: () => Effect.sync(() => text),
+      save: (t: string) => void (text = t),
+    }
+  }
+
+  it('a commit made after the last read, before the add, is not written over; a path it left is put back', async () => {
+    const heads = ['a'.repeat(40), 'b'.repeat(40)]
+    const argv: string[][] = []
+    const git: GitHere = (args) => {
+      argv.push(args)
+      if (args[0] === 'rev-parse') return Effect.succeed(Result.succeed(`${heads.shift() ?? 'b'.repeat(40)}\n`))
+      return Effect.succeed(args[0] === 'diff' ? Result.fail({ detail: 'differs' }) : Result.succeed(''))
+    }
+    const fs = store('cases\n')
+    const keep = makeKeep({ git, write: fs.write, read: fs.read, message: 'm', guardDirty: true })
+    const kept = await Effect.runPromise(keep({ path: PATH, document: 'x', over: 'cases\n' }))
+    expect('notKept' in kept && kept.notKept).toContain('history moved')
+    expect(argv.some((a) => a[0] === 'commit' || a[0] === 'add')).toBe(false)
+    // Taken from HEAD as git sees it, never from a sha observed earlier.
+    expect(argv).toContainEqual(['reset', '-q', 'HEAD', '--', PATH])
+    expect(argv).toContainEqual(['restore', '--source=HEAD', '--worktree', '--', PATH])
+  })
+
+  it('a save made after the keep wrote is not erased by the put back', async () => {
+    const heads = ['a'.repeat(40), 'b'.repeat(40)]
+    const argv: string[][] = []
+    const fs = store('cases\n')
+    const git: GitHere = (args) => {
+      argv.push(args)
+      if (args[0] === 'rev-parse') {
+        fs.save('a person saved this\n')
+        return Effect.succeed(Result.succeed(`${heads.shift() ?? 'b'.repeat(40)}\n`))
+      }
+      return Effect.succeed(Result.succeed(''))
+    }
+    const keep = makeKeep({ git, write: fs.write, read: fs.read, message: 'm', guardDirty: true })
+    await Effect.runPromise(keep({ path: PATH, document: 'x', over: 'cases\n' }))
+    expect(argv.some((a) => a[0] === 'reset' || a[0] === 'restore')).toBe(false)
+  })
+
+  it('a commit that lands between the add and ours is undone by compare-and-swap, and nothing is kept', async () => {
+    const A = 'a'.repeat(40)
+    const OURS = 'd'.repeat(40)
+    const PERSONS = 'b'.repeat(40)
+    const argv: string[][] = []
+    const fs = store('cases\n')
+    let nonce = ''
+    const git: GitHere = (args) => {
+      argv.push(args)
+      const asked = args.join(' ')
+      if (args[0] === 'commit') nonce = args[4]!
+      if (asked === 'rev-parse HEAD')
+        return Effect.succeed(Result.succeed(`${argv.filter((x) => x.join(' ') === asked).length < 3 ? A : OURS}\n`))
+      if (asked === `rev-parse ${OURS}^`) return Effect.succeed(Result.succeed(`${PERSONS}\n`))
+      if (args[0] === 'log') return Effect.succeed(Result.succeed(`m\n\n${nonce}\n`))
+      return Effect.succeed(args[0] === 'diff' ? Result.fail({ detail: 'differs' }) : Result.succeed(''))
+    }
+    const keep = makeKeep({ git, write: fs.write, read: fs.read, message: 'm', guardDirty: true })
+    const kept = await Effect.runPromise(keep({ path: PATH, document: 'x', over: 'cases\n' }))
+    expect('notKept' in kept && kept.notKept).toContain('history moved')
+    expect(argv).toContainEqual(['update-ref', 'HEAD', PERSONS, OURS])
+    expect(argv).toContainEqual(['reset', '-q', 'HEAD', '--', PATH])
+  })
+
+  it('a person’s commit on top of ours is never undone', async () => {
+    const A = 'a'.repeat(40)
+    const K = 'd'.repeat(40)
+    const P = 'e'.repeat(40)
+    const argv: string[][] = []
+    const fs = store('cases\n')
+    const git: GitHere = (args) => {
+      argv.push(args)
+      const asked = args.join(' ')
+      if (asked === 'rev-parse HEAD')
+        return Effect.succeed(Result.succeed(`${argv.filter((x) => x.join(' ') === asked).length < 3 ? A : P}\n`))
+      if (asked === `rev-parse ${P}^`) return Effect.succeed(Result.succeed(`${K}\n`))
+      if (args[0] === 'log') return Effect.succeed(Result.succeed('a correction by a person\n'))
+      return Effect.succeed(args[0] === 'diff' ? Result.fail({ detail: 'differs' }) : Result.succeed(''))
+    }
+    const keep = makeKeep({ git, write: fs.write, read: fs.read, message: 'm', guardDirty: true })
+    const kept = await Effect.runPromise(keep({ path: PATH, document: 'x', over: 'cases\n' }))
+    expect('notKept' in kept).toBe(true)
+    expect(argv.some((a) => a[0] === 'update-ref' || a[0] === 'reset' || a[0] === 'restore')).toBe(false)
+  })
+
+  it('keeps when the history did not move', async () => {
+    const { git, argv } = fakeGit({ diff: Result.fail({ detail: 'differs' }) })
+    const keep = makeKeep({ git, write, read: () => Effect.succeed('cases\n'), message: 'm', guardDirty: true })
+    const kept = await Effect.runPromise(keep({ path: PATH, document: 'x', over: 'cases\n' }))
+    expect('head' in kept).toBe(true)
+    expect(argv.some((a) => a[0] === 'update-ref')).toBe(false)
+  })
+
+  it('writes where every file still holds what the document was made over, absent included', async () => {
+    const { git } = fakeGit({ diff: Result.fail({ detail: 'differs' }) })
+    const STEPS = 'tickets/58/cases.steps.json'
+    const keep = makeKeep({
+      git,
+      write,
+      read: (path) => Effect.succeed(path === STEPS ? null : 'cases\n'),
+      message: 'm',
+      guardDirty: true,
+    })
+    const kept = await Effect.runPromise(
+      keep({ path: PATH, document: 'x', over: 'cases\n', also: [{ path: STEPS, document: '[]\n', over: null }] }),
+    )
+    expect('head' in kept).toBe(true)
   })
 
   it('a refused commit is not kept', async () => {
@@ -215,6 +382,12 @@ describe('the files changed since a step started, beside Lingtai’s own cases c
     expect(await run(['kkk'])).toEqual(Result.succeed('src/a.ts\nsrc/b.ts'))
   })
 
+  it('leaves out a Lingtai commit of the cases and their translation, and one of the translation alone', async () => {
+    const STEPS = 'tickets/58/cases.steps.json'
+    expect(await run(['kkk'], { changed: `${CASES}\n${STEPS}` })).toEqual(Result.succeed('src/a.ts\nsrc/b.ts'))
+    expect(await run(['kkk'], { changed: STEPS })).toEqual(Result.succeed('src/a.ts\nsrc/b.ts'))
+  })
+
   it('does not exempt a commit that carries the subject but is not the recorded one', async () => {
     expect(await run([], {})).toEqual(Result.succeed('the whole range'))
   })
@@ -308,6 +481,16 @@ describe('the change a round already committed (#1714)', () => {
   it("reads the lines off the round's own commit, and answers no head: the commit is history, not the tip", async () => {
     const found = await Effect.runPromise(makeRoundChange(gitOver([round2]), '58')(PATH, 2))
     expect(found).toEqual({ edits })
+  })
+
+  it("looks for the round's commit in the history of the translation beside the cases too", async () => {
+    const asked: string[][] = []
+    const git: GitHere = (args) => {
+      asked.push([...args])
+      return gitOver([round2])(args)
+    }
+    await Effect.runPromise(makeRoundChange(git, '58')(PATH, 2))
+    expect(asked[0]).toContain('tickets/58/cases.steps.json')
   })
 
   it("finds the round's commit under a person's later commit at the path", async () => {

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { integrationStream, prDescription, prStream, reducePr, ticketStream } from '@lingtai/domain'
 import { createMemoryEventStore } from '@lingtai/event-store/memory'
 import type { EventStore } from '@lingtai/event-store/store'
@@ -369,6 +371,121 @@ describe('push and open', () => {
     expect(w.posts).toEqual([])
     const described = await Effect.runPromise(describePr(ports(store, w, elsewhere), 'lingtai', 1))
     expect(described.title).toBe('ticket 1')
+  })
+
+  /** The PR head as git shows it: a file by path, or nothing where there is none. */
+  const headWith =
+    (base: PrPorts, files: Record<string, string>, asked: string[][] = []): PrPorts['git'] =>
+    (project, args) => {
+      asked.push([...args])
+      if (args[0] === 'ls-tree') {
+        const path = args.at(-1)!
+        return Effect.succeed({ code: 0, stdout: path in files ? `${path}\n` : '', stderr: '' })
+      }
+      if (args[0] === 'show') {
+        const text = files[args[1]!.slice(args[1]!.indexOf(':') + 1)]
+        return Effect.succeed(
+          text === undefined ? { code: 128, stdout: '', stderr: 'no' } : { code: 0, stdout: text, stderr: '' },
+        )
+      }
+      return base.git(project, args)
+    }
+  const entryOf = (sentence: string, step: string) => ({
+    hash: createHash('sha256').update(sentence).digest('hex'),
+    sentence,
+    step,
+  })
+  const loggedA = (casesAt?: string) =>
+    ((_p: string, tickets: readonly string[]) =>
+      Effect.succeed(
+        tickets.map((ticket) => ({
+          ticket,
+          open: true,
+          spend: 0,
+          translated: [{ sentence: 'The line says A.', step: 'check: the line contains "A"' }],
+          ...(casesAt === undefined ? {} : { casesAt }),
+        })),
+      )) satisfies PrPorts['facts']
+
+  it('describes the translation committed at the PR head, not the one a visit last logged (0132 §8)', async () => {
+    const store = await frozen()
+    const w = aWorld()
+    const base = ports(store, w, elsewhere)
+    const asked: string[][] = []
+    // The log recorded translation A at an `implement` visit; a person then ran `verify run` and committed B.
+    const files = {
+      'tickets/1/cases.md': '## u\n- The line says B.\n',
+      'tickets/1/cases.steps.json': JSON.stringify([entryOf('The line says B.', 'check: the line contains "B"')]),
+    }
+    const described = await Effect.runPromise(
+      describePr({ ...base, facts: loggedA(), git: headWith(base, files, asked) }, 'lingtai', 1),
+    )
+    expect(described.body).toContain('The line says B.')
+    expect(described.body).not.toContain('The line says A.')
+    expect(asked.some((a) => a[0] === 'show' && a[1]!.endsWith(':tickets/1/cases.steps.json'))).toBe(true)
+  })
+
+  it('describes only the sentences the committed cases carry, not an orphan the file still holds', async () => {
+    const store = await frozen()
+    const base = ports(store, aWorld(), elsewhere)
+    // `verify run` added B and never pruned A: both are in the file, and the cases at that commit say only B.
+    const files = {
+      'tickets/1/cases.md': '## u\n- The line says B.\n',
+      'tickets/1/cases.steps.json': JSON.stringify([
+        entryOf('The line says A.', 'check: the line contains "A"'),
+        entryOf('The line says B.', 'check: the line contains "B"'),
+      ]),
+    }
+    const described = await Effect.runPromise(
+      describePr({ ...base, facts: loggedA(), git: headWith(base, files) }, 'lingtai', 1),
+    )
+    expect(described.body).toContain('The line says B.')
+    expect(described.body).not.toContain('The line says A.')
+  })
+
+  it('says its translation could not be read where the committed cases cannot be parsed', async () => {
+    const store = await frozen()
+    const base = ports(store, aWorld(), elsewhere)
+    const files = {
+      'tickets/1/cases.md': '- a step outside a use case\n',
+      'tickets/1/cases.steps.json': JSON.stringify([entryOf('The line says B.', 'check: the line contains "B"')]),
+    }
+    const described = await Effect.runPromise(
+      describePr({ ...base, facts: loggedA(), git: headWith(base, files) }, 'lingtai', 1),
+    )
+    expect(described.body).toContain('its translated cases could not be read')
+  })
+
+  it('reads the folder the ticket’s pass recorded, not the one the recipe names today', async () => {
+    const store = await frozen()
+    const base = ports(store, aWorld(), elsewhere)
+    const asked: string[][] = []
+    // The pass recorded `acceptance/{{issue}}`; the recipe now says `tickets/{{issue}}` and that folder holds another file.
+    const files = {
+      'acceptance/1/cases.md': '## u\n- The line says B.\n',
+      'acceptance/1/cases.steps.json': JSON.stringify([entryOf('The line says B.', 'check: the line contains "B"')]),
+      'tickets/1/cases.md': '## u\n- Something unrelated.\n',
+      'tickets/1/cases.steps.json': JSON.stringify([entryOf('Something unrelated.', 'do: click "x"')]),
+    }
+    const described = await Effect.runPromise(
+      describePr(
+        { ...base, facts: loggedA('acceptance/{{issue}}/cases.md'), git: headWith(base, files, asked) },
+        'lingtai',
+        1,
+      ),
+    )
+    expect(described.body).toContain('The line says B.')
+    expect(described.body).not.toContain('Something unrelated.')
+    expect(asked.some((a) => a[0] === 'show' && a[1]!.includes('tickets/1/'))).toBe(false)
+  })
+
+  it('describes no translation where the PR head has no cases.steps.json, whatever the log recorded', async () => {
+    const store = await frozen()
+    const base = ports(store, aWorld(), elsewhere)
+    const described = await Effect.runPromise(
+      describePr({ ...base, facts: loggedA(), git: headWith(base, {}) }, 'lingtai', 1),
+    )
+    expect(described.body).not.toContain('The line says A.')
   })
 
   it('a pass reaching the lane on the PR branch while the push holds it waits behind the PR', async () => {

@@ -1,5 +1,5 @@
 import { runtimeVersionOfEffect, type RunOutcome } from '@lingtai/agent'
-import { ANSWER_SCHEMAS, composePrompt, type CaseEdit, type PromptPart } from '@lingtai/domain'
+import { ANSWER_SCHEMAS, composePrompt, type CaseEdit, type PromptPart, type TranslatedStep } from '@lingtai/domain'
 /**
  * The `acceptance:` action: **an agent writes the ticket's acceptance cases from its body, and it is committed
  * alone** (0132 §7, #1646).
@@ -11,7 +11,7 @@ import { ANSWER_SCHEMAS, composePrompt, type CaseEdit, type PromptPart } from '@
  * - **It never returns a `document` or a `locator`.** `designFrom` takes the last result that carries one, so a
  *   document here would replace the design note `implement` is briefed with. Its commit is its `head`, which is
  *   where the step's head then is.
- * - **The agent answers text and the action writes the file.** The reply is the cases; they are parsed (`parseCases`)
+ * - **The agent answers text and the action writes the file.** The reply is the cases; they are parsed (`parseSentences`)
  *   before anything is on disk, and only cases that parse are committed. Cases that do not are sent back once
  *   with the parser's refusals quoted, in a session of its own (`makeDraftAction`'s reason for a distinct id); still
  *   unparsable, it is `AnswerUnreadable`, which at `design` buys no round (`design` is not a `REFUSING_STEPS`).
@@ -27,14 +27,23 @@ import { ANSWER_SCHEMAS, composePrompt, type CaseEdit, type PromptPart } from '@
  */
 import { thePathForThisTicket } from '@lingtai/recipe'
 import {
-  parseCases,
+  currentEntries,
+  mergeEntries,
+  parseSentences,
   readSeeds,
+  readSteps,
+  readTranslation,
   SeedFiles,
-  STEP_TABLE,
-  type ParseResult,
+  sentenceHash,
+  stepsPathOf,
+  translationPrompt,
+  untranslatedOf,
+  writeSteps,
   type Refusal,
   type SeedFilesError,
-  type UseCase,
+  type SentenceParse,
+  type SentenceUseCase,
+  type StepEntry,
 } from '@lingtai/verify'
 import { Cause, Effect } from 'effect'
 
@@ -56,7 +65,9 @@ import {
   casesAnsweredSubject,
   casesReviewOf,
   casesRoundSubject,
+  quoteInBody,
   roundMessage,
+  type Mistranslated,
 } from './case-review.ts'
 import { boundedEvidence } from './command.ts'
 import type { KeptAnswer } from './file-action.ts'
@@ -84,6 +95,17 @@ export interface AcceptancePortDeps {
     readonly document: string
     /** The commit's subject, where it is not the plain one: a fix round's (#1714). */
     readonly message?: string
+    /** Files kept in the same commit: the translation beside the cases (0132 §2). */
+    /**
+     * The text the document was made over (`null`: no file). The keep writes only where the file still holds it,
+     * read at the write itself, so a save or a commit made since is refused rather than written over (#1820).
+     */
+    readonly over?: string | null
+    readonly also?: readonly {
+      readonly path: string
+      readonly document: string
+      readonly over?: string | null
+    }[]
   }): Effect.Effect<KeptAnswer>
   whoWrote(path: string): Effect.Effect<WhoWrote>
   /**
@@ -128,7 +150,21 @@ export type RoundChangeAnswer = { readonly edits: readonly CaseEdit[] } | { read
 
 /** `AcceptancePortDeps` with promises, as every other kind's deps are handed to `actionPortDepsFrom`. */
 export interface AcceptanceActionDeps {
-  keep(spec: { readonly path: string; readonly document: string; readonly message?: string }): Promise<KeptAnswer>
+  keep(spec: {
+    readonly path: string
+    readonly document: string
+    readonly message?: string
+    /**
+     * The text the document was made over (`null`: no file). The keep writes only where the file still holds it,
+     * read at the write itself, so a save or a commit made since is refused rather than written over (#1820).
+     */
+    readonly over?: string | null
+    readonly also?: readonly {
+      readonly path: string
+      readonly document: string
+      readonly over?: string | null
+    }[]
+  }): Promise<KeptAnswer>
   whoWrote(path: string): Promise<WhoWrote>
   roundChange?(path: string, round: number, answered?: string): Promise<RoundChangeAnswer>
   read(path: string): Promise<string | null>
@@ -247,7 +283,10 @@ One use case for each thing the ticket's "Use cases" section describes, or, wher
 
 ${seedsSection(seeds)}
 
-Take the routes for the \`do: open /path\` lines from the ticket and the design note, and invent none they do not name.
+Write every step as one plain sentence in a \`- \` list item (only \`given:\` keeps its word): complete and unambiguous, the
+way a person would say it, naming what the page shows or does not show. You do not choose how a step is run: Lingtai
+translates each sentence into a runnable step, an action, a value compared by code or a question about the screen.
+Take the routes for the pages you open from the ticket and the design note, and invent none they do not name.
 **Derive each expected value from the ticket**, never from an implementation: you have none to read, and a value
 copied from the code the author is writing would only prove the code agrees with itself.
 
@@ -298,11 +337,11 @@ const missingTestData = (description: string, ref: string | number): string =>
   `missing test data: ${description}. Add a seed (\`lingtai seed write "…"\`, then \`lingtai seed merge <name>\`) and run \`lingtai requeue #${ref}\`.`
 
 /**
- * \`parseCases\`, and every \`given:\` held to the seeds the project has (#1700). A \`missing-seed\` fence anywhere in
+ * \`parseSentences\`, and every \`given:\` held to the seeds the project has (#1700). A \`missing-seed\` fence anywhere in
  * the answer is refused too: the parser skips lines it does not know, so the cases would be committed with it.
  */
-export function parseAgainst(cases: string, names: readonly string[]): ParseResult {
-  const parsed = parseCases(cases)
+export function parseAgainst(cases: string, names: readonly string[]): SentenceParse {
+  const parsed = parseSentences(cases)
   const refusals: Refusal[] = parsed.ok ? [] : [...parsed.refusals]
   cases.split('\n').forEach((l, i) => {
     if (/^\s*```missing-seed/.test(l)) {
@@ -396,52 +435,33 @@ function sumSpent(first: ActionSpent, second: ActionSpent | undefined): ActionSp
 }
 
 /**
- * The cases check's answer (#1713), validated here and not trusted to the schema: `{ refused: [{ line, why }] }`
- * where every `line` is a step line of the cases. Anything else is `null`, which is *check skipped* — a model that
- * names a heading or a blank line has misread the file, and a misreading must not block.
+ * The form check's prompt (#1713, 0132 §2): it translates the requested sentences and refuses the ones that are not one
+ * step, in the one call. `translationPrompt` is `@lingtai/verify`'s, so `lingtai verify run` asks the same.
  */
-export function casesCheckOf(
-  structured: unknown,
-  stepLines: ReadonlySet<number>,
-): { readonly line: number; readonly why: string }[] | null {
-  if (typeof structured !== 'object' || structured === null) return null
-  const refused = (structured as { refused?: unknown }).refused
-  if (!Array.isArray(refused)) return null
-  if (Object.keys(structured).some((k) => k !== 'refused')) return null
-  const out: { line: number; why: string }[] = []
-  for (const r of refused) {
-    if (typeof r !== 'object' || r === null || Array.isArray(r)) return null
-    if (Object.keys(r).some((k) => k !== 'line' && k !== 'why')) return null
-    const { line, why } = r as { line?: unknown; why?: unknown }
-    if (typeof line !== 'number' || !Number.isInteger(line) || !stepLines.has(line)) return null
-    if (typeof why !== 'string' || why.trim() === '') return null
-    out.push({ line, why: why.trim() })
-  }
-  return out
-}
+export const casesCheckPrompt = translationPrompt
 
-/** What the small model is asked: form, not truth. */
-export const casesCheckPrompt = (numbered: string): string =>
-  `You check acceptance cases for FORM only. A runner executes each step; it can do only these forms:
-
-${STEP_TABLE}
-
-For every step line below, decide whether the runner can do it as written. Name a line when its \`do:\` is not one action on
-one element of the page (a window size, key chord, scroll, hover, second tab, upload, shell command, reading source), when
-a \`check:\` reads something that is not on the page, or when a \`look:\` is not a question about the screen. Nothing the
-table lacks may be written into a \`do:\` in words. For each, say in \`why\` which form would do it, or that there is none.
-
-Do NOT judge whether an expected value is right, do not add or remove steps, and do not rewrite anything. Only name lines.
-Lines are numbered as in the file. Answer \`{"refused": []}\` when every step is one the runner can do.
-
-${numbered}
-`
+/** The form check's answer, validated (`@lingtai/verify`'s reader, which `lingtai verify run` shares). */
+export const translationOf = readTranslation
 
 /**
  * What the cases agent is handed after a red `verify:` (#1714): the ticket, the cases as they stand, what `verify:`
  * printed (the failing steps, the model's reason, the screenshot's path) and the fixer's objection. Never the diff.
  */
-export function casesReviewText(issue: ReviewIssue, current: string, printed: string, disputed: string | null): string {
+export function casesReviewText(
+  issue: ReviewIssue,
+  current: string,
+  printed: string,
+  disputed: string | null,
+  entries: readonly StepEntry[] = [],
+): string {
+  const byHash = new Map(entries.map((e) => [e.hash, e]))
+  const translations = current
+    .split('\n')
+    .flatMap((l, i) => {
+      const e = byHash.get(sentenceHash(l))
+      return e === undefined ? [] : [`${i + 1}: ${e.step}`]
+    })
+    .join('\n')
   const numbered = current
     .split('\n')
     .map((l, i) => `${i + 1}: ${l}`)
@@ -451,15 +471,20 @@ export function casesReviewText(issue: ReviewIssue, current: string, printed: st
 You wrote the acceptance cases for this ticket from its body below. A step of them just failed when the runner ran
 the built change, and the fixer is changing the code. **Your question is only whether the cases are wrong.**
 
-Answer \`{"answer": "stand", "why": "...", "edits": []}\` when the cases are right and the code is what is wrong. This is
+Answer \`{"answer": "stand", "why": "...", "edits": [], "mistranslated": []}\` when the cases are right and the code is what is wrong. This is
 the usual answer. A failing step is a fault in the code until the ticket itself says otherwise.
 
-Answer \`{"answer": "change", "why": "", "edits": [...]}\` when a step asks for something the ticket does not say, or
+Answer \`{"answer": "change", "why": "", "edits": [...], "mistranslated": []}\` when a step asks for something the ticket does not say, or
 something the runner cannot do. Each edit is \`{"line": N, "now": "...", "quote": "..."}\`: line N of the cases as
 numbered below, what it is now (empty removes it; several lines are allowed), and **\`quote\`, a sentence of the ticket
 body, copied word for word, which is why the line changes**. An edit whose quotation is not in the ticket is
 refused, and one refused edit refuses them all. Never change a line to describe what was built: the ticket is the only
 reason a case changes.
+
+Answer \`{"answer": "retranslate", "why": "...", "edits": [], "mistranslated": [...]}\` when a sentence is right and **the step
+it was translated to is wrong** (below: the runner runs those steps, not the sentences). Each is \`{"line": N, "why": "...",
+"quote": "..."}\`: the line, what is wrong with its step, and \`quote\`, the sentence of the ticket body, copied word for
+word, that the step fails to carry. The sentence is left as it is and is translated again, told why.
 
 ## The ticket
 
@@ -468,6 +493,10 @@ ${BODY_SLOT}
 ## The cases as they stand
 
 ${numbered}
+
+## How each sentence was translated
+
+${translations === '' ? '(none)' : translations}
 
 ## What \`verify:\` printed
 
@@ -490,7 +519,7 @@ export function casesAnsweredText(issue: ReviewIssue, current: string, section: 
 A person answered a question about the acceptance cases for this ticket, and the answer changes them. **Change the cases
 to the answer.** The answer binds: it is the person's decision, and it is not yours to weigh.
 
-Answer \`{"answer": "change", "why": "", "edits": [...]}\`. Each edit is \`{"line": N, "now": "...", "quote": "..."}\`: line N
+Answer \`{"answer": "change", "why": "", "edits": [...], "mistranslated": []}\`. Each edit is \`{"line": N, "now": "...", "quote": "..."}\`: line N
 of the cases as numbered below, what it is now (empty removes it; several lines are allowed), and **\`quote\`, a
 sentence of the person's answer below, copied word for word, which is why the line changes**. An edit whose quotation is
 not in the answer is refused, even if it is in the ticket, and one refused edit refuses them all. \`stand\` is not an
@@ -510,6 +539,10 @@ ${BODY_SLOT}
 ${numbered}
 `
 }
+
+/** The committed translation as the log records it, for the PR body. */
+const translatedOf = (entries: readonly StepEntry[]): TranslatedStep[] =>
+  entries.map((e) => ({ sentence: e.sentence, step: e.step }))
 
 const noRun = (why: string): RunOutcome => ({
   exitCode: null,
@@ -560,6 +593,24 @@ export function makeAcceptanceAction(
         /** A person's answer that changes the cases is applied by this agent alone (#1812): the review's edit format, its own prompt. */
         const answeredCases = context.redo?.answeredCases === true
 
+        /**
+         * What the branch holds as the translation now, for a recovered commit to record. An empty translation is
+         * recorded as empty (the round removed every sentence), and a file that cannot be read is not recorded as
+         * anything: every commit writes the file, so a missing or unreadable one is a failed read, and the earlier
+         * visit's translation must not stand for it.
+         */
+        const committedTranslation = Effect.gen(function* () {
+          const text = yield* deps.read(stepsPathOf(path))
+          if (text === null) return { unreadable: 'the file could not be read' } as const
+          const read = readSteps(text)
+          if (!read.ok) return { unreadable: read.reason } as const
+          // Only the sentences the cases carry: an entry left in the file for one edited away is not what runs.
+          const casesText = yield* deps.read(path)
+          if (casesText === null) return { unreadable: 'the cases could not be read' } as const
+          const current = currentEntries(casesText, text)
+          if (current === null) return { unreadable: 'the cases could not be parsed' } as const
+          return { translated: translatedOf(current) } as const
+        })
         // **This round's change may already be on the branch**, committed by a run that stopped before its step ended
         // (#1714): it is recorded now, from the commit, whoever has committed cases since and whatever `whoWrote` says,
         // rather than reviewed again over the cases it changed or dropped from the PR.
@@ -574,11 +625,20 @@ export function makeAcceptanceAction(
             }
           }
           if (already !== null) {
+            const kept = yield* committedTranslation
+            if ('unreadable' in kept) {
+              return {
+                verdict: 'did-not-finish',
+                evidence: `the translation this round already committed beside \`${path}\` could not be read, so it was not recorded: ${kept.unreadable}`,
+                findings: [],
+              }
+            }
             return {
               verdict: 'passed',
               evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} in round ${round}, each quoting the ticket, and committed them`,
               findings: [],
               reviewed: { round, answer: { _tag: 'change', edits: [...already.edits] } },
+              translated: kept.translated,
               // No `head`: the round's commit is history, and a fixer resumed after it has committed on top. The
               // step's head is the worktree's, which `headFrom` reads off the later actions.
             }
@@ -598,10 +658,19 @@ export function makeAcceptanceAction(
             }
           }
           if (already !== null) {
+            const kept = yield* committedTranslation
+            if ('unreadable' in kept) {
+              return {
+                verdict: 'did-not-finish',
+                evidence: `the translation the answer ${answerKey} already committed beside \`${path}\` could not be read, so it was not recorded: ${kept.unreadable}`,
+                findings: [],
+              }
+            }
             return {
               verdict: 'passed',
               evidence: `changed ${already.edits.length} line${already.edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} to the answer ${answerKey}, and committed them`,
               findings: [],
+              translated: kept.translated,
             }
           }
         }
@@ -714,10 +783,26 @@ export function makeAcceptanceAction(
             }
           })
 
-        // One small-model check of form (#1713). Interrupts propagate; every other failure is a skip.
-        const checkCases = (id: string, text: string, useCases: readonly UseCase[]) =>
+        // One small-model call (#1713, 0132 §2): it refuses the lines that are not one step and **translates** the
+        // requested ones, and the translation is what is committed beside the cases. Interrupts propagate. **Any other
+        // failure is `ok: false` and no longer a skip**: cases committed with no translation would fail every step at
+        // `build`, a fix round that cannot fix anything.
+        const checkCases = (
+          id: string,
+          text: string,
+          useCases: readonly SentenceUseCase[],
+          requested: readonly number[],
+          notes: ReadonlyMap<number, string> = new Map(),
+        ) =>
           Effect.gen(function* () {
-            const stepLines = new Set(useCases.flatMap((u) => u.steps.map((st) => st.line)))
+            const sentenceAt = new Map(
+              useCases.flatMap((u) =>
+                u.steps.flatMap((st) => (st.kind === 'sentence' ? [[st.line, st.sentence]] : [])),
+              ),
+            )
+            const stepLines = new Set(sentenceAt.keys())
+            const none = { ok: true as const, refused: null, added: [] as StepEntry[], spent: null }
+            if (requested.length === 0) return none
             const numbered = text
               .split(/\r?\n/)
               .map((l, i) => `${i + 1}: ${l}`)
@@ -727,7 +812,7 @@ export function makeAcceptanceAction(
                 ...(context.signal === undefined ? {} : { signal: context.signal }),
                 runId: id,
                 cwd,
-                prompt: casesCheckPrompt(numbered),
+                prompt: casesCheckPrompt(numbered, requested, notes),
                 model: deps.checkModel,
                 settingsPath: agent.settingsPath,
                 // The check keeps the runtime's tools, so it runs in the same containment the cases agent does.
@@ -752,26 +837,69 @@ export function makeAcceptanceAction(
               )
             const spentHere = spentOf(outcome, agent.runtime)
             if (outcome.failure !== null) {
-              return { refused: null, skip: `${outcome.failure.kind}: ${outcome.failure.detail}`, spent: spentHere }
+              return {
+                ok: false as const,
+                why: `${outcome.failure.kind}: ${outcome.failure.detail}`,
+                spent: spentHere,
+              }
             }
-            const refused = casesCheckOf(outcome.structured, stepLines)
-            if (refused === null) {
-              return { refused: null, skip: 'the answer was not one the check reads', spent: spentHere }
+            const read = readTranslation(outcome.structured, stepLines, requested, sentenceAt)
+            if (read === null) {
+              return { ok: false as const, why: 'the answer was not one the check reads', spent: spentHere }
             }
             const lines = text.split(/\r?\n/)
+            const added = read.steps.map((t): StepEntry => ({
+              hash: sentenceHash(sentenceAt.get(t.line)!),
+              sentence: sentenceAt.get(t.line)!,
+              step: t.step,
+            }))
             return {
+              ok: true as const,
               refused:
-                refused.length === 0
+                read.refused.length === 0
                   ? null
-                  : refused.map((r): Refusal => ({
+                  : read.refused.map((r): Refusal => ({
                       line: r.line,
                       text: (lines[r.line - 1] ?? '').trim(),
                       reason: r.why,
                     })),
-              skip: null,
-              spent: spentHere,
+              added,
+              spent: spentHere as ActionSpent | null,
             }
           })
+        /** Every sentence line of the cases: what a first writing asks the check to translate. */
+        const allSentenceLines = (useCases: readonly SentenceUseCase[]): number[] =>
+          useCases.flatMap((u) => u.steps.flatMap((st) => (st.kind === 'sentence' ? [st.line] : [])))
+        const stepsPath = stepsPathOf(path)
+        /** The translation already committed beside the cases; absent or unreadable is none, and is translated again. */
+        let stepsSeen: string | null = null
+        const existingSteps = Effect.gen(function* () {
+          stepsSeen = yield* deps.read(stepsPath)
+          const read = readSteps(stepsSeen)
+          return read.ok ? read.entries : []
+        })
+        /**
+         * Whether the translation file is no longer what the entries about to be written were made over. Every keep
+         * writes that whole file, so a save made to it since (a person's correction, committed or not) is lost by
+         * writing; ownership of the cases alone does not say so (#1820). This is the early refusal, before the keep is
+         * asked; the keep itself compares again at its write (`over`), which is where the window is narrowest.
+         */
+        const stepsMoved = Effect.gen(function* () {
+          return (yield* deps.read(stepsPath)) !== stepsSeen
+        })
+        const stepsMovedResult = (spentHere: ActionSpent): ActionResult => ({
+          verdict: 'did-not-finish',
+          evidence: `\`${stepsPath}\` was changed while the cases were being checked, so nothing was written over it; run again`,
+          findings: [],
+          spent: spentHere,
+        })
+        const addSpent = (a: ActionSpent, b: ActionSpent | null): ActionSpent => (b === null ? a : sumSpent(a, b))
+        const notFinished = (why: string, spentHere: ActionSpent): ActionResult => ({
+          verdict: 'did-not-finish',
+          evidence: `the cases for #${issue.ref} were not committed: the form check could not translate them (${why})`,
+          findings: [],
+          spent: spentHere,
+        })
 
         // **After a red `verify:` this is the cases agent's review, not a first writing** (#1714): it answers *the
         // cases stand* or the lines it changes, each quoting the ticket, and only that.
@@ -794,10 +922,10 @@ export function makeAcceptanceAction(
           /** What an edit's quotation must be found in: the answer's section where a person's answer is applied. */
           const quoted = section ?? issue.body
           /** The prompt of the review, or of the answer (#1812), over the cases as they stand. */
-          const promptOf = (i: ReviewIssue, now: string): string =>
+          const promptOf = (i: ReviewIssue, now: string, translated: readonly StepEntry[]): string =>
             section !== null
               ? casesAnsweredText(i, now, section)
-              : casesReviewText(i, now, context.again?.printed?.detail ?? '', context.disputed ?? null)
+              : casesReviewText(i, now, context.again?.printed?.detail ?? '', context.disputed ?? null, translated)
           const stands = (why: string, spentHere?: ActionSpent): ActionResult =>
             answeredCases
               ? {
@@ -824,17 +952,24 @@ export function makeAcceptanceAction(
           const changed = (
             edits: readonly CaseEdit[],
             head: string | undefined,
+            entries: readonly StepEntry[],
             spentHere?: ActionSpent,
           ): ActionResult => ({
             verdict: 'passed',
             evidence: `changed ${edits.length} line${edits.length === 1 ? '' : 's'} of the cases for #${issue.ref} ${answeredCases ? `to the answer ${answerKey}` : `in round ${round}, each quoting the ticket`}, and committed them`,
             findings: [],
             ...(answeredCases ? {} : { reviewed: { round, answer: { _tag: 'change' as const, edits: [...edits] } } }),
+            translated: translatedOf(entries),
             ...(spentHere === undefined ? {} : { spent: spentHere }),
             ...(head === undefined ? {} : { head }),
           })
           /** Commits the changed cases alone under the round's subject, where nobody else has written them meanwhile. */
-          const keepEdits = (text: string, edits: readonly CaseEdit[], spentHere: ActionSpent) =>
+          const keepEdits = (
+            text: string,
+            edits: readonly CaseEdit[],
+            spentHere: ActionSpent,
+            entries: readonly StepEntry[],
+          ) =>
             Effect.gen(function* () {
               const after = yield* deps.whoWrote(path)
               if (after._tag === 'unreadable') {
@@ -846,9 +981,12 @@ export function makeAcceptanceAction(
                 } satisfies ActionResult
               }
               if (after._tag === 'a-person') return stands('a person committed cases meanwhile', spentHere)
+              if (yield* stepsMoved) return stepsMovedResult(spentHere)
               const kept = yield* deps.keep({
                 path,
                 document: text,
+                over: current,
+                also: [{ path: stepsPath, document: writeSteps(entries), over: stepsSeen }],
                 message: roundMessage(
                   answeredCases ? casesAnsweredSubject(issue.ref, answerKey) : casesRoundSubject(issue.ref, round),
                   edits,
@@ -862,7 +1000,7 @@ export function makeAcceptanceAction(
                   spent: spentHere,
                 } satisfies ActionResult
               }
-              return changed(edits, kept.head, spentHere)
+              return changed(edits, kept.head, entries, spentHere)
             })
           const current = yield* deps.read(path)
           if (current === null) {
@@ -874,12 +1012,87 @@ export function makeAcceptanceAction(
           }
           /** An edit that leaves the file as it is changes nothing: it is neither committed nor reported as a change. */
           const leavesAsIs = (text: string): boolean => text.trimEnd() === current.trimEnd()
+          const readSeedNames = readSeeds(deps.seeds).pipe(
+            Effect.provideService(SeedFiles, deps.seedFiles),
+            Effect.map((r) => ({ ok: true as const, names: r.seeds.map((sd) => sd.name) })),
+            Effect.catch((e) => Effect.succeed({ ok: false as const, said: e.message })),
+          )
+          /**
+           * The sentences are right and their translations are wrong: those entries are dropped and the lines are
+           * translated again, told why, and the translation alone is committed (the cases are not touched).
+           */
+          const retranslate = (lines: readonly Mistranslated[], spentHere: ActionSpent, id: string) =>
+            Effect.gen(function* () {
+              if (answeredCases) {
+                return stands(
+                  "the cases agent answered retranslate, which is not a reply to a person's answer",
+                  spentHere,
+                )
+              }
+              const names = yield* readSeedNames
+              if (!names.ok) {
+                return {
+                  verdict: 'did-not-finish',
+                  evidence: `the seeds under \`${deps.seeds}\` could not be read (${names.said}), so the translations were not checked`,
+                  findings: [],
+                  spent: spentHere,
+                } satisfies ActionResult
+              }
+              const now = parseAgainst(current, names.names)
+              if (!now.ok)
+                return stands(`the cases as they stand do not parse: ${refusalsText(now.refusals)}`, spentHere)
+              const sentenceAt = new Map(
+                now.useCases.flatMap((u) =>
+                  u.steps.flatMap((st) => (st.kind === 'sentence' ? [[st.line, st.sentence] as const] : [])),
+                ),
+              )
+              for (const m of lines) {
+                if (!sentenceAt.has(m.line)) return stands(`line ${m.line} is not a sentence of the cases`, spentHere)
+                if (!quoteInBody(quoted, m.quote)) {
+                  return stands(
+                    `the change to line ${m.line} quotes a sentence that is not in the ticket: "${m.quote}"`,
+                    spentHere,
+                  )
+                }
+              }
+              const before = yield* existingSteps
+              const hashes = new Set(lines.map((m) => sentenceHash(sentenceAt.get(m.line)!)))
+              const requested = [...sentenceAt]
+                .filter(([, sentence]) => hashes.has(sentenceHash(sentence)))
+                .map(([l]) => l)
+              const c = yield* checkCases(
+                rerunId(`${id}:check`, context),
+                current,
+                now.useCases,
+                requested,
+                new Map(lines.map((m) => [m.line, m.why])),
+              )
+              spentHere = addSpent(spentHere, c.spent)
+              if (!c.ok) return notFinished(c.why, spentHere)
+              if (c.refused !== null) return notFinished(refusalsText(c.refused), spentHere)
+              const next = mergeEntries(
+                now.useCases,
+                before.filter((e) => !hashes.has(e.hash)),
+                c.added,
+                true,
+              )
+              if (writeSteps(next) === writeSteps(mergeEntries(now.useCases, before, [], true))) {
+                return stands('the translation came out as it was', spentHere)
+              }
+              const edits = lines.map((m): CaseEdit => ({
+                line: m.line,
+                now: current.split('\n')[m.line - 1] ?? '',
+                quote: m.quote,
+              }))
+              return yield* keepEdits(current, edits, spentHere, next)
+            })
           const reviewId = rerunId(
             `${context.runId}:${STEP}:${spec.name}:${answeredCases ? 'answered' : `round:${round}`}`,
             context,
           )
           context.log?.note(STEP, `${reviewId} · reviewing the cases for #${issue.ref}`)
-          const reviewPrompt = composePrompt(partsOf(issue, (i) => promptOf(i, current)))
+          const translatedNow = yield* existingSteps
+          const reviewPrompt = composePrompt(partsOf(issue, (i) => promptOf(i, current, translatedNow)))
           if (context.prompted !== undefined) {
             const version = yield* runtimeVersionOfEffect(agent.runtime, context.env, context.cwd)
             yield* liftPromise(() =>
@@ -922,6 +1135,7 @@ export function makeAcceptanceAction(
               spentHere,
             )
           }
+          if (review._tag === 'retranslate') return yield* retranslate(review.lines, spentHere, reviewId)
           if (review._tag === 'stand')
             return stands(
               answeredCases
@@ -936,11 +1150,7 @@ export function makeAcceptanceAction(
             return stands(`the change was refused, ${applied.refused}`, spentHere)
           }
           if (leavesAsIs(applied.text)) return stands('the change left the cases as they were', spentHere)
-          const seedsRead = yield* readSeeds(deps.seeds).pipe(
-            Effect.provideService(SeedFiles, deps.seedFiles),
-            Effect.map((r) => ({ ok: true as const, names: r.seeds.map((sd) => sd.name) })),
-            Effect.catch((e) => Effect.succeed({ ok: false as const, said: e.message })),
-          )
+          const seedsRead = yield* readSeedNames
           if (!seedsRead.ok) {
             return {
               verdict: 'did-not-finish',
@@ -951,15 +1161,24 @@ export function makeAcceptanceAction(
           }
           const parsedNow = parseAgainst(applied.text, seedsRead.names)
           let refusedNow: readonly Refusal[] | null = parsedNow.ok ? null : parsedNow.refusals
+          let entriesNow: StepEntry[] = []
           if (parsedNow.ok) {
-            const c = yield* checkCases(rerunId(`${reviewId}:check`, context), applied.text, parsedNow.useCases)
-            spentHere = sumSpent(spentHere, c.spent)
+            const existing = yield* existingSteps
+            const c = yield* checkCases(
+              rerunId(`${reviewId}:check`, context),
+              applied.text,
+              parsedNow.useCases,
+              untranslatedOf(parsedNow.useCases, existing).map((u) => u.line),
+            )
+            spentHere = addSpent(spentHere, c.spent)
+            if (!c.ok) return notFinished(c.why, spentHere)
             refusedNow = c.refused
+            entriesNow = mergeEntries(parsedNow.useCases, existing, c.added, true)
           }
           if (refusedNow !== null) {
             // One send-back with the refusals quoted, as the first writing has: the edits are the agent's to redo.
             const retryPrompt = composePrompt([
-              ...partsOf(issue, (i) => promptOf(i, current)),
+              ...partsOf(issue, (i) => promptOf(i, current, translatedNow)),
               `\n## Your last answer was refused\n\nApplied to the cases it gave:\n\n${applied.text
                 .split('\n')
                 .map((l) => `    ${l}`)
@@ -1004,6 +1223,7 @@ export function makeAcceptanceAction(
               spent: spentHere,
             })
             if (again === null) return refusedTwice(refusalsText(refusedNow))
+            if (again._tag === 'retranslate') return yield* retranslate(again.lines, spentHere, retryId)
             if (again._tag === 'stand')
               return stands(
                 answeredCases
@@ -1018,16 +1238,24 @@ export function makeAcceptanceAction(
             if (leavesAsIs(appliedAgain.text)) return stands('the change left the cases as they were', spentHere)
             const parsedAgain = parseAgainst(appliedAgain.text, seedsRead.names)
             if (!parsedAgain.ok) return refusedTwice(refusalsText(parsedAgain.refusals))
+            const existingAgain = yield* existingSteps
             const checkedAgain = yield* checkCases(
               rerunId(`${retryId}:check`, context),
               appliedAgain.text,
               parsedAgain.useCases,
+              untranslatedOf(parsedAgain.useCases, existingAgain).map((u) => u.line),
             )
-            spentHere = sumSpent(spentHere, checkedAgain.spent)
+            spentHere = addSpent(spentHere, checkedAgain.spent)
+            if (!checkedAgain.ok) return notFinished(checkedAgain.why, spentHere)
             if (checkedAgain.refused !== null) return refusedTwice(refusalsText(checkedAgain.refused))
-            return yield* keepEdits(appliedAgain.text, again.edits, spentHere)
+            return yield* keepEdits(
+              appliedAgain.text,
+              again.edits,
+              spentHere,
+              mergeEntries(parsedAgain.useCases, existingAgain, checkedAgain.added, true),
+            )
           }
-          return yield* keepEdits(applied.text, review.edits, spentHere)
+          return yield* keepEdits(applied.text, review.edits, spentHere, entriesNow)
         }
 
         const first = composePrompt([
@@ -1087,7 +1315,10 @@ export function makeAcceptanceAction(
               : parseAgainst(cases, names)
         let spent = one.spent
         let useCaseCount = parsed.ok ? parsed.useCases.length : 0
-        let skipped: string | null = null
+        let entries: StepEntry[] = []
+        // What is on the branch already is kept for every sentence the new cases do not ask the check about; the first
+        // writing asks about every sentence, so its translation of one replaces the entry the branch holds for it.
+        const existingFirst = yield* existingSteps
 
         let problem: { kind: 'parse' | 'check'; refusals: readonly Refusal[] } | null = parsed.ok
           ? null
@@ -1097,10 +1328,12 @@ export function makeAcceptanceAction(
             rerunId(`${context.runId}:${STEP}:${spec.name}:check`, context),
             cases,
             parsed.useCases,
+            allSentenceLines(parsed.useCases),
           )
-          spent = sumSpent(spent, c.spent)
+          spent = addSpent(spent, c.spent)
+          if (!c.ok) return notFinished(c.why, spent)
           if (c.refused !== null) problem = { kind: 'check', refusals: c.refused }
-          else skipped = c.skip
+          else entries = mergeEntries(parsed.useCases, existingFirst, c.added, true)
         }
         let sentBack: readonly Refusal[] = []
         if (problem !== null) {
@@ -1149,8 +1382,10 @@ export function makeAcceptanceAction(
             rerunId(`${context.runId}:${STEP}:${spec.name}:check:again`, context),
             cases,
             parsed.useCases,
+            allSentenceLines(parsed.useCases),
           )
-          spent = sumSpent(spent, c.spent)
+          spent = addSpent(spent, c.spent)
+          if (!c.ok) return notFinished(c.why, spent)
           if (c.refused !== null) {
             return {
               verdict: 'failed',
@@ -1162,7 +1397,7 @@ export function makeAcceptanceAction(
               spent,
             }
           }
-          skipped = c.skip
+          entries = mergeEntries(parsed.useCases, existingFirst, c.added, true)
           if (problem.kind === 'check') sentBack = problem.refusals
         }
 
@@ -1177,7 +1412,9 @@ export function makeAcceptanceAction(
           }
         }
         const turn = yield* Effect.gen(function* () {
-          // The agent took minutes: a person may have committed cases meanwhile.
+          // The agent took minutes: a person may have committed cases meanwhile. The text is read before the history
+          // is asked, so a commit between the two is a difference the keep finds at its write.
+          const casesSeen = yield* deps.read(path)
           const after = yield* deps.whoWrote(path)
           if (after._tag === 'unreadable') {
             return {
@@ -1191,7 +1428,16 @@ export function makeAcceptanceAction(
             } as const
           }
           if (after._tag === 'a-person') return { _tag: 'stop', result: { ...keptAsItIs(), spent } } as const
-          return { _tag: 'kept', kept: yield* deps.keep({ path, document: cases }) } as const
+          if (yield* stepsMoved) return { _tag: 'stop', result: stepsMovedResult(spent) } as const
+          return {
+            _tag: 'kept',
+            kept: yield* deps.keep({
+              path,
+              document: cases,
+              over: casesSeen,
+              also: [{ path: stepsPath, document: writeSteps(entries), over: stepsSeen }],
+            }),
+          } as const
         })
         if (turn._tag === 'stop') return turn.result
         const kept = turn.kept
@@ -1209,9 +1455,10 @@ export function makeAcceptanceAction(
             sentBack.length === 0
               ? ''
               : `; the check sent back line${sentBack.length === 1 ? '' : 's'} ${sentBack.map((r) => r.line).join(', ')} and the agent rewrote them`
-          }${skipped === null ? '' : `; check skipped: ${skipped}`}`,
+          }`,
           findings: [],
           spent,
+          translated: translatedOf(entries),
           ...(kept.head === undefined ? {} : { head: kept.head }),
         }
       }),

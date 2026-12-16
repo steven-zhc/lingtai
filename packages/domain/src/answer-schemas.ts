@@ -20,7 +20,10 @@ export const TICKET_FILE_ANSWER_JSON_SCHEMA = {
   additionalProperties: false,
 } as const
 
-/** What the cases check answers (#1713): the step lines the runner cannot do, and why; empty means the cases pass. */
+/**
+ * What the form check answers (#1713, 0132 §2): the sentences it refuses and why, and the step each of the others is
+ * translated into. Every requested line is in exactly one of the two.
+ */
 export const CASES_CHECK_ANSWER_JSON_SCHEMA = {
   type: 'object',
   properties: {
@@ -33,19 +36,28 @@ export const CASES_CHECK_ANSWER_JSON_SCHEMA = {
         additionalProperties: false,
       },
     },
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { line: { type: 'integer' }, step: { type: 'string' } },
+        required: ['line', 'step'],
+        additionalProperties: false,
+      },
+    },
   },
-  required: ['refused'],
+  required: ['refused', 'steps'],
   additionalProperties: false,
 } as const
 
 /**
  * What the cases agent answers in a fix round after a red `verify:` (#1714): *the cases stand*, or the lines it
- * changes, each quoting the ticket. One flat object, since a runtime's forced tool call takes an object at the root.
+ * changes, each quoting the ticket, or the lines whose translation is wrong. One flat object, since a runtime's forced tool call takes an object at the root.
  */
 export const CASES_REVIEW_ANSWER_JSON_SCHEMA = {
   type: 'object',
   properties: {
-    answer: { type: 'string', enum: ['stand', 'change'] },
+    answer: { type: 'string', enum: ['stand', 'change', 'retranslate'] },
     why: { type: 'string' },
     edits: {
       type: 'array',
@@ -56,8 +68,19 @@ export const CASES_REVIEW_ANSWER_JSON_SCHEMA = {
         additionalProperties: false,
       },
     },
+    // `retranslate`: the sentence is right and its translation is wrong. Each names the line, what is wrong with the
+    // step it was translated to, and the sentence of the ticket the step fails to carry.
+    mistranslated: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { line: { type: 'integer' }, why: { type: 'string' }, quote: { type: 'string' } },
+        required: ['line', 'why', 'quote'],
+        additionalProperties: false,
+      },
+    },
   },
-  required: ['answer', 'why', 'edits'],
+  required: ['answer', 'why', 'edits', 'mistranslated'],
   additionalProperties: false,
 } as const
 

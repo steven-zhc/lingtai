@@ -22,6 +22,10 @@ describe('the cases’ red then green (0108 §17, #1648)', () => {
   it('is red when the cases are in this diff', async () => {
     expect(await answer([ask.casesPath])).toMatchObject({ passed: false })
   })
+  it('is red when only the translation beside the cases is in this diff', async () => {
+    // cases.md is already on base; the ticket adds or corrects cases.steps.json, which is what the runner runs.
+    expect(await answer(['tickets/1648/cases.steps.json'])).toMatchObject({ passed: false })
+  })
   it('is red when the diff could not be read', async () => {
     expect(await answer(null)).toMatchObject({ passed: false })
   })

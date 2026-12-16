@@ -71,7 +71,7 @@ export {
   makeAcceptanceAction,
   acceptancePortDepsFrom,
   casesTextOf,
-  casesCheckOf,
+  translationOf,
   type AcceptanceActionDeps,
   type AcceptancePortDeps,
   type ListedSeed,
@@ -186,5 +186,5 @@ export {
   type SubscriberPort,
   type SubscriberPortOptions,
 } from './subscriber.ts'
-export { SeedFilesError } from '@lingtai/verify'
+export { SeedFilesError, currentEntries } from '@lingtai/verify'
 export * from './case-review.ts'

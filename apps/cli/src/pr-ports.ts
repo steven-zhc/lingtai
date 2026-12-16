@@ -26,15 +26,17 @@ import {
   type CaseEdit,
   type DescribedTicket,
   reviewedCasesOf,
+  translatedCasesOf,
   StepEnded,
   ticketStream,
+  recordedCasesOf,
 } from '@lingtai/domain'
 import { boardHost, boardUrl, githubClientAuth, stateDir } from '@lingtai/env'
 import type { EventStore } from '@lingtai/event-store/store'
 import { createGitHubClient, makeGitHub } from '@lingtai/github'
 import { loadProjectsEffect, readProjectStateEffect } from '@lingtai/project'
 import { readSpendEffect } from '@lingtai/projector'
-import { invocationDecision, remoteOf } from '@lingtai/recipe'
+import { casesPathOf, invocationDecision, remoteOf } from '@lingtai/recipe'
 import {
   RepoFailed,
   checkedOutAt,
@@ -146,6 +148,8 @@ export function livePrPorts(
   ): Effect.Effect<{
     readonly acceptance: readonly AcceptanceNotPassed[] | null | 'unread'
     readonly amended: DescribedTicket['amended']
+    readonly translated: DescribedTicket['translated']
+    readonly casesAt: string | null
   }> =>
     Effect.gen(function* () {
       const claims = yield* Effect.tryPromise({ try: () => store.read(ticketStream(project, ticket)), catch: asError })
@@ -154,26 +158,40 @@ export function livePrPorts(
         .map((e) => (e.data as { runId?: string }).runId)
         .filter((id): id is string => typeof id === 'string')
         .at(-1)
-      if (runId === undefined) return { acceptance: null, amended: null }
+      if (runId === undefined) return { acceptance: null, amended: null, translated: null, casesAt: null }
       const events = yield* Effect.tryPromise({ try: () => store.read(runId), catch: asError })
+      // Where the pass's cases were, as it recorded them and as `build` reads them; a recipe edited since moves nothing.
+      const recorded = recordedCasesOf(events)
+      const casesAt = recorded === null ? null : 'cases' in recorded ? recorded.cases : casesPathOf(recorded.recipe)
       let found: AcceptanceNotPassed[] | null = null
       // #1714: every fix round's changed cases, read off the `implement` visits; a visit that cannot be read is
       // listed as unread and never taken as no change.
       const amended: { round: number; edits: readonly CaseEdit[] }[] = []
+      // The last translation a visit recorded is the one the branch holds (each commit writes the whole file).
+      let translated: DescribedTicket['translated'] = null
       for (const e of events) {
         if (e.type !== 'StepEnded') continue
         const ended = StepEnded.safeParse(e.data)
-        if (!ended.success) return { acceptance: 'unread' as const, amended: 'unread' as const }
+        if (!ended.success)
+          return { acceptance: 'unread' as const, amended: 'unread' as const, translated: 'unread' as const, casesAt }
         if (ended.data.outcome.step === 'build') found = acceptanceNotPassedOf(ended.data.outcome)
         if (ended.data.outcome.step === 'implement') {
+          translated = translatedCasesOf(ended.data.outcome) ?? translated
           const reviewed = reviewedCasesOf(ended.data.outcome)
           if (reviewed !== null && reviewed.answer._tag === 'change') {
             amended.push({ round: reviewed.round, edits: reviewed.answer.edits })
           }
         }
       }
-      return { acceptance: found, amended: amended.length === 0 ? null : amended }
-    }).pipe(Effect.orElseSucceed(() => ({ acceptance: 'unread' as const, amended: 'unread' as const })))
+      return { acceptance: found, amended: amended.length === 0 ? null : amended, translated, casesAt }
+    }).pipe(
+      Effect.orElseSucceed(() => ({
+        acceptance: 'unread' as const,
+        amended: 'unread' as const,
+        translated: 'unread' as const,
+        casesAt: null,
+      })),
+    )
   /**
    * The `pr:` agent (#1318): **no tools**, as a discussion's is — an empty directory and a settings file that denies
    * everything (`prepare`), a runtime built with `tools: 'none'`, and nothing but what it needs to authenticate. Without
@@ -385,8 +403,8 @@ export function livePrPorts(
               rows === null || rows.length === 0 || rows.some((r) => r.costUsd === null)
                 ? null
                 : rows.reduce((sum, r) => sum + (r.costUsd ?? 0), 0)
-            const { acceptance, amended } = yield* acceptanceOf(project, ticket)
-            return { ticket, open, spend, acceptance, amended }
+            const { acceptance, amended, translated, casesAt } = yield* acceptanceOf(project, ticket)
+            return { ticket, open, spend, acceptance, amended, translated, casesAt }
           }),
         )
       }),

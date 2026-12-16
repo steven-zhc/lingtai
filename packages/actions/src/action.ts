@@ -52,6 +52,7 @@ import type {
   PortFailure,
   ImplementOutcome,
   ReviewedCases,
+  TranslatedStep,
   RuntimeId,
   TriageQuestion,
 } from '@lingtai/domain'
@@ -316,6 +317,8 @@ interface ActionResultFields {
    * lines it changed and the sentence of the ticket behind each. Set only by the review mode of `acceptance:`.
    */
   reviewed?: ReviewedCases
+  /** **The translation committed beside the cases**, sentence by step, as `cases.steps.json` holds it (0132 §2). */
+  translated?: readonly TranslatedStep[]
   /**
    * **Where it kept that document** — absent where it kept it nowhere, which is
    * every action today (`#297`, 0066 §3).
@@ -936,6 +939,8 @@ export interface PipelineResult {
     declined?: { reason: string }
     /** What the cases agent answered in a verify round. `ActionResult.reviewed`. */
     reviewed?: ReviewedCases
+    /** The translation it committed beside the cases. `ActionResult.translated`. */
+    translated?: readonly TranslatedStep[]
     /** Where it kept that document, where it kept it. `ActionResult.locator`. */
     locator?: string
     /** How an agent action was cut off, where one was. `ActionResult.interrupted`. */
@@ -1451,6 +1456,7 @@ export function runActionPipelineEffect(options: PortPipelineOptions): Effect.Ef
           ...(result.unreadable === undefined ? {} : { unreadable: result.unreadable }),
           ...(result.declined === undefined ? {} : { declined: result.declined }),
           ...(result.reviewed === undefined ? {} : { reviewed: result.reviewed }),
+          ...(result.translated === undefined ? {} : { translated: result.translated }),
           ...(result.diffTooLarge === undefined ? {} : { diffTooLarge: result.diffTooLarge }),
           // Spread for `head`'s reason a third time, and here *absent* is the whole
           // value: a reviewer that did not classify its refusal and one that said

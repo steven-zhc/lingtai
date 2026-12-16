@@ -4,12 +4,13 @@
  */
 import type { RunOutcome, RunRequest, Runtime } from '@lingtai/agent'
 import type { CaseEdit } from '@lingtai/domain'
-import { SeedFilesError, STEP_TABLE } from '@lingtai/verify'
+import { SeedFilesError, sentenceHash } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import {
   makeAcceptanceAction,
+  type AcceptancePortDeps,
   casesAnsweredText,
   casesTextOf,
   type SeedFilesPort,
@@ -22,7 +23,7 @@ import type { KeptAnswer } from '../src/file-action.ts'
 
 const ISSUE = { ref: '58', title: 'a title', body: 'the ticket body, in full' }
 const GOOD = ['# 58: a title', '', '## it shows', 'do: open /x', 'check: the heading = "Hi"', ''].join('\n')
-const BAD = ['# 58: a title', '', '## it shows', 'check: this has no operator', ''].join('\n')
+const BAD = ['# 58: a title', '', '## it shows', ''].join('\n')
 const HEAD = 'b'.repeat(40)
 
 const outcome = (text: string | null, turns = 5, costUsd: number | null = 0.5): RunOutcome => ({
@@ -37,6 +38,16 @@ const outcome = (text: string | null, turns = 5, costUsd: number | null = 0.5): 
 
 /** A check answer as the runtime reports a forced tool call. */
 const checkAnswer = (structured: unknown): RunOutcome => ({ ...outcome(null, 1, 0.01), structured })
+
+/** The form check's default answer: every requested line translated (0132 §2), none refused. */
+const translateAll = (prompt: string) => ({
+  refused: [],
+  steps: (/Translate lines ([\d, ]+)/.exec(prompt)?.[1] ?? '')
+    .split(',')
+    .map((n) => Number(n.trim()))
+    .filter((n) => n > 0)
+    .map((line) => ({ line, step: 'do: open /x' })),
+})
 
 /**
  * Replies by request: a schema request is the cases check (#1713) and takes the next of `checkReplies`, defaulting to
@@ -62,7 +73,7 @@ function runtimeReplying(
     run: (request) => {
       if (request.outputSchema !== undefined) {
         checks.push(request)
-        return Effect.succeed(checkReplies[checks.length - 1] ?? checkAnswer({ refused: [] }))
+        return Effect.succeed(checkReplies[checks.length - 1] ?? checkAnswer(translateAll(request.prompt)))
       }
       seen.push(request)
       return Effect.succeed(replies[seen.length - 1] ?? outcome(null))
@@ -104,7 +115,7 @@ function build(
   template: () => Effect.Effect<string, Error> = () => Effect.succeed('THE TEMPLATE'),
 ) {
   let asked = 0
-  const kept: { path: string; document: string }[] = []
+  const kept: Parameters<AcceptancePortDeps['keep']>[0][] = []
   const action = makeAcceptanceAction({ name: 'the cases' }, agentOver(runtime), {
     keep: (spec) =>
       Effect.sync((): KeptAnswer => {
@@ -270,7 +281,8 @@ describe('the acceptance action', () => {
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
     expect(result.verdict).toBe('passed')
-    expect(kept).toEqual([{ path: 'tickets/58/cases.md', document: GOOD.trim() }])
+    expect(kept).toHaveLength(1)
+    expect(kept[0]).toMatchObject({ path: 'tickets/58/cases.md', document: GOOD.trim() })
     expect(result.head).toBe(HEAD)
     // Either of these would replace the design `implement` is briefed with (`designFrom`).
     expect(result.document).toBeUndefined()
@@ -295,7 +307,7 @@ describe('the acceptance action', () => {
     expect(result.verdict).toBe('passed')
     expect(runtime.seen).toHaveLength(2)
     expect(runtime.seen[1]!.runId).not.toBe(runtime.seen[0]!.runId)
-    expect(runtime.seen[1]!.prompt).toContain('check needs one of')
+    expect(runtime.seen[1]!.prompt).toContain('has no step')
     expect(kept).toHaveLength(1)
     // Both answers and the check of the one that parsed: 5 + 7 + 1 turns.
     expect(result.spent).toMatchObject({ turns: 13, durationMs: 3000 })
@@ -375,6 +387,51 @@ describe('the acceptance action', () => {
     expect(result.verdict).toBe('passed')
     expect(result.evidence).toContain('cases were already written')
     expect(kept).toEqual([])
+  })
+
+  it('a translation saved while the first writing was checked is not written over', async () => {
+    let reads = 0
+    const runtime = runtimeReplying(outcome(GOOD))
+    const kept: unknown[] = []
+    const action = makeAcceptanceAction({ name: 'the cases' }, agentOver(runtime), {
+      keep: (spec) => Effect.sync((): KeptAnswer => (kept.push(spec), { at: spec.path, head: HEAD })),
+      whoWrote: () => Effect.succeed({ _tag: 'nobody' }),
+      read: (path) => Effect.succeed(path.endsWith('.steps.json') ? (reads++ < 1 ? '[]\n' : '[ ]\n') : GOOD),
+      brief: null,
+      seeds: 'e2e/seeds',
+      seedFiles: noSeeds,
+      checkModel: 'haiku',
+      workdir: () => Effect.succeed('/tmp/cases-dir'),
+      cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
+      example: () => Effect.succeed('## an example\ndo: open /\n'),
+      template: () => Effect.succeed('THE TEMPLATE'),
+    })
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.evidence).toContain('was changed while the cases were being checked')
+    expect(kept).toEqual([])
+  })
+
+  it('the keep is told what each file was made over, so it can refuse a save made after the last look', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    const kept: { over?: string | null; also?: readonly { over?: string | null }[] }[] = []
+    const action = makeAcceptanceAction({ name: 'the cases' }, agentOver(runtime), {
+      keep: (spec) => Effect.sync((): KeptAnswer => (kept.push(spec), { at: spec.path, head: HEAD })),
+      whoWrote: () => Effect.succeed({ _tag: 'nobody' }),
+      read: (path) => Effect.succeed(path.endsWith('.steps.json') ? '[]\n' : GOOD),
+      brief: null,
+      seeds: 'e2e/seeds',
+      seedFiles: noSeeds,
+      checkModel: 'haiku',
+      workdir: () => Effect.succeed('/tmp/cases-dir'),
+      cases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
+      example: () => Effect.succeed('## an example\ndo: open /\n'),
+      template: () => Effect.succeed('THE TEMPLATE'),
+    })
+    await Effect.runPromise(action.run(context))
+    expect(kept).toHaveLength(1)
+    expect(kept[0]!.over).toBe(GOOD)
+    expect(kept[0]!.also![0]!.over).toBe('[]\n')
   })
 
   it('a keep that was refused does not finish', async () => {
@@ -547,15 +604,19 @@ describe('the cases check (#1713)', () => {
     expect(asked).toContain(runtime.checks[0]!.runId)
   })
 
-  it('an answer with a property the schema forbids is a skip, twice over', async () => {
-    const extra = checkAnswer({ refused: [{ line: 4, why: 'unsupported', rewrite: 'do: open /' }] })
+  /** A form check that refuses line 4 and translates the check on line 5. */
+  const refuseFour = (why: string) =>
+    checkAnswer({ refused: [{ line: 4, why }], steps: [{ line: 5, step: 'check: the heading = "Hi"' }] })
+
+  it('an answer with a property the schema forbids is not a skip: nothing is committed', async () => {
+    const extra = checkAnswer({ refused: [{ line: 4, why: 'unsupported', rewrite: 'do: open /' }], steps: [] })
     const runtime = runtimeReplying(outcome(GOOD))
     runtime.checkReplies.push(extra)
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
-    expect(result.verdict).toBe('passed')
-    expect(result.evidence).toContain('check skipped')
-    expect(kept).toHaveLength(1)
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.evidence).toContain('the form check could not translate them')
+    expect(kept).toEqual([])
     expect(runtime.seen).toHaveLength(1)
   })
 
@@ -565,33 +626,83 @@ describe('the cases check (#1713)', () => {
 
   it('a refusal names line and reason, goes back once, and the second answer is committed', async () => {
     const runtime = runtimeReplying(outcome(WINDOW), outcome(GOOD))
-    runtime.checkReplies.push(
-      checkAnswer({ refused: [{ line: 4, why: 'a window size: there is no form that does it' }] }),
-    )
+    runtime.checkReplies.push(refuseFour('a window size: there is no form that does it'))
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
     expect(runtime.seen).toHaveLength(2)
     expect(runtime.seen[1]!.prompt).toContain('The runner cannot do these steps:')
     expect(runtime.seen[1]!.prompt).toContain('line 4: a window size: there is no form that does it')
     expect(runtime.seen[1]!.prompt).toContain('`do: scroll to the footer`')
-    expect(kept).toEqual([{ path: 'tickets/58/cases.md', document: GOOD.trim() }])
+    expect(kept).toHaveLength(1)
+    expect(kept[0]).toMatchObject({ path: 'tickets/58/cases.md', document: GOOD.trim() })
     expect(result.verdict).toBe('passed')
     expect(result.evidence).toContain('sent back line 4')
     expect(runtime.checks).toHaveLength(2)
     expect(runtime.checks.every((c) => c.model === 'haiku')).toBe(true)
   })
 
-  it('the check is given the step table and the lines numbered as the file is', async () => {
+  it('commits the translation beside the cases, one entry per sentence, in one keep', async () => {
+    const runtime = runtimeReplying(outcome(GOOD))
+    runtime.checkReplies.push(
+      checkAnswer({
+        refused: [],
+        steps: [
+          { line: 4, step: 'do: open /x' },
+          { line: 5, step: 'check: the heading does not contain "Bye"' },
+        ],
+      }),
+    )
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(result.verdict).toBe('passed')
+    // The same pairs reach the log, and so the PR body.
+    expect(result.translated).toEqual([
+      { sentence: 'do: open /x', step: 'do: open /x' },
+      { sentence: 'check: the heading = "Hi"', step: 'check: the heading does not contain "Bye"' },
+    ])
+    expect(kept).toHaveLength(1)
+    expect(kept[0]!.also).toHaveLength(1)
+    expect(kept[0]!.also![0]!.path).toBe('tickets/58/cases.steps.json')
+    const entries = JSON.parse(kept[0]!.also![0]!.document) as { sentence: string; step: string; hash: string }[]
+    expect(entries.map((e) => [e.sentence, e.step])).toEqual([
+      ['do: open /x', 'do: open /x'],
+      ['check: the heading = "Hi"', 'check: the heading does not contain "Bye"'],
+    ])
+    expect(entries.every((e) => /^[0-9a-f]{64}$/.test(e.hash))).toBe(true)
+  })
+
+  it('a translation that hands the comparison to the model is a refusal of that line', async () => {
+    const runtime = runtimeReplying(outcome(GOOD), outcome(GOOD))
+    runtime.checkReplies.push(
+      checkAnswer({
+        refused: [],
+        steps: [
+          { line: 4, step: 'do: open /x' },
+          { line: 5, step: 'check: the heading contains the word "Hi" = "no"' },
+        ],
+      }),
+    )
+    const { action, kept } = build(runtime)
+    const result = await Effect.runPromise(action.run(context))
+    expect(runtime.seen).toHaveLength(2)
+    expect(runtime.seen[1]!.prompt).toContain('line 5:')
+    expect(runtime.seen[1]!.prompt).toContain('yes/no')
+    expect(result.verdict).toBe('passed')
+    expect(kept).toHaveLength(1)
+  })
+
+  it('the check is given the rules and the lines numbered as the file is, and asked for each sentence', async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     const { action } = build(runtime)
     await Effect.runPromise(action.run(context))
-    expect(runtime.checks[0]!.prompt).toContain(STEP_TABLE)
+    expect(runtime.checks[0]!.prompt).toContain('does not contain')
+    expect(runtime.checks[0]!.prompt).toContain('Translate lines 4, 5')
     expect(runtime.checks[0]!.prompt).toContain('4: do: open /x')
   })
 
   it('two refusals fail the action with the lines named, as unreadable (no fix round)', async () => {
     const runtime = runtimeReplying(outcome(WINDOW), outcome(WINDOW))
-    const refusal = checkAnswer({ refused: [{ line: 4, why: 'a window size' }] })
+    const refusal = refuseFour('a window size')
     runtime.checkReplies.push(refusal, refusal)
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
@@ -603,30 +714,30 @@ describe('the cases check (#1713)', () => {
     expect(runtime.seen).toHaveLength(2)
   })
 
-  it('a check that errors keeps the parsed cases and says it was skipped', async () => {
+  it('a check that errors is no skip: nothing is committed, and the reason is said', async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     runtime.checkReplies.push({ ...outcome(null), failure: { kind: 'timeout', detail: 'took too long' } })
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
-    expect(result.verdict).toBe('passed')
-    expect(result.evidence).toContain('check skipped: timeout: took too long')
-    expect(kept).toHaveLength(1)
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.evidence).toContain('timeout: took too long')
+    expect(kept).toEqual([])
     expect(runtime.seen).toHaveLength(1)
   })
 
-  it('an answer naming a line that is not a step is a skip, not a refusal', async () => {
+  it('an answer naming a line that is not a step cannot be read, and commits nothing', async () => {
     const runtime = runtimeReplying(outcome(GOOD))
-    runtime.checkReplies.push(checkAnswer({ refused: [{ line: 1, why: 'the heading' }] }))
+    runtime.checkReplies.push(checkAnswer({ refused: [{ line: 1, why: 'the heading' }], steps: [] }))
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
-    expect(result.evidence).toContain('check skipped')
-    expect(kept).toHaveLength(1)
+    expect(result.verdict).toBe('did-not-finish')
+    expect(kept).toEqual([])
     expect(runtime.seen).toHaveLength(1)
   })
 
   it('an unparseable first answer then a refused second one fails without a third run', async () => {
     const runtime = runtimeReplying(outcome(BAD), outcome(WINDOW))
-    runtime.checkReplies.push(checkAnswer({ refused: [{ line: 4, why: 'a window size' }] }))
+    runtime.checkReplies.push(refuseFour('a window size'))
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
     expect(result.unreadable).toBe(true)
@@ -652,6 +763,7 @@ describe('the review after a red verify (#1714)', () => {
   /** A runtime whose review requests (`answer` in the schema) take `answers` in turn; the check passes. */
   function reviewer(...answers: unknown[]) {
     const asked: RunRequest[] = []
+    const checked: RunRequest[] = []
     const runtime: Runtime = {
       capabilities: {
         id: 'claude-code',
@@ -666,10 +778,11 @@ describe('the review after a red verify (#1714)', () => {
           asked.push(request)
           return Effect.succeed(checkAnswer(answers[asked.length - 1]))
         }
-        return Effect.succeed(checkAnswer({ refused: [] }))
+        checked.push(request)
+        return Effect.succeed(checkAnswer(translateAll(request.prompt)))
       },
     }
-    return { runtime, asked }
+    return { runtime, asked, checked }
   }
 
   function over(
@@ -678,14 +791,17 @@ describe('the review after a red verify (#1714)', () => {
     checkRefusals = false,
     committed: { readonly edits: readonly CaseEdit[] } | { readonly unreadable: string } | null = null,
     body: string = ISSUE_BODY,
+    /** What the branch holds in the translation file: `null` is a read that failed. */
+    steps: string | null | (() => string | null) = '[]\n',
   ) {
-    const kept: { path: string; document: string; message?: string }[] = []
+    const kept: { path: string; document: string; message?: string; also?: readonly { path: string }[] }[] = []
     const agent: AgentPortDeps = { ...agentOver(runtime), issue: () => Effect.succeed({ ...ISSUE, body }) }
     const action = makeAcceptanceAction({ name: 'the cases' }, agent, {
       keep: (spec) => Effect.sync((): KeptAnswer => (kept.push(spec), { at: spec.path, head: HEAD })),
       whoWrote: () => Effect.succeed(who),
       roundChange: () => Effect.succeed(committed),
-      read: () => Effect.succeed(GOOD),
+      read: (path) =>
+        Effect.succeed(path.endsWith('.steps.json') ? (typeof steps === 'function' ? steps() : steps) : GOOD),
       brief: null,
       seeds: 'e2e/seeds',
       seedFiles: noSeeds,
@@ -702,6 +818,19 @@ describe('the review after a red verify (#1714)', () => {
     answer: 'change',
     why: '',
     edits: [{ line: 5, now: 'check: the heading = "Hello"', quote }],
+  })
+
+  it("a translation saved while the round's change was being checked is not written over", async () => {
+    const { runtime } = reviewer(change('The heading says  Hello\nwhen the page opens.'))
+    let reads = 0
+    // The translation is read for the review's prompt and for the entries; a later read finds it saved.
+    const { action, kept } = over(runtime, { _tag: 'ours' }, false, null, ISSUE_BODY, () =>
+      reads++ < 2 ? '[]\n' : '[ ]\n',
+    )
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(result.verdict).toBe('did-not-finish')
+    expect(result.evidence).toContain('was changed while the cases were being checked')
+    expect(kept).toEqual([])
   })
 
   it('a change quoting a sentence found in the body is committed under the round subject', async () => {
@@ -733,6 +862,48 @@ describe('the review after a red verify (#1714)', () => {
     expect(result.head).toBeUndefined()
     expect(result.reviewed?.answer._tag).toBe('stand')
     expect(result.evidence).toContain('not in the ticket')
+  })
+
+  it('a retranslate keeps the sentence, translates it again told why, and commits the translation alone', async () => {
+    const { runtime, asked, checked } = reviewer({
+      answer: 'retranslate',
+      why: '',
+      edits: [],
+      mistranslated: [{ line: 5, why: 'it reads with contains', quote: 'The heading says Hello when the page opens.' }],
+    })
+    const { action, kept } = over(runtime)
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(asked[0]!.prompt).toContain('retranslate')
+    expect(checked).toHaveLength(1)
+    expect(checked[0]!.prompt).toContain('Translate lines 5')
+    expect(checked[0]!.prompt).toContain('Line 5 was translated before and is mistranslated: it reads with contains')
+    expect(result.verdict).toBe('passed')
+    expect(result.head).toBe(HEAD)
+    expect(kept).toHaveLength(1)
+    // The cases are as they were; the translation is what changed.
+    expect(kept[0]!.document).toBe(GOOD)
+    expect(kept[0]!.also?.[0]?.path).toBe('tickets/58/cases.steps.json')
+    expect(kept[0]!.message).toContain('lingtai-cases-change: [{"line":5,')
+    expect(result.reviewed).toEqual({
+      round: 1,
+      answer: { _tag: 'change', edits: [expect.objectContaining({ line: 5, now: GOOD.split('\n')[4] })] },
+    })
+    // What was committed is recorded, for the PR body.
+    expect(result.translated).toEqual(expect.arrayContaining([{ sentence: GOOD.split('\n')[4], step: 'do: open /x' }]))
+  })
+
+  it('a retranslate quoting a sentence that is not in the ticket changes nothing', async () => {
+    const { runtime, checked } = reviewer({
+      answer: 'retranslate',
+      why: '',
+      edits: [],
+      mistranslated: [{ line: 5, why: 'wrong', quote: 'The heading says Goodbye.' }],
+    })
+    const { action, kept } = over(runtime)
+    const result = await Effect.runPromise(action.run(reviewing))
+    expect(checked).toEqual([])
+    expect(kept).toEqual([])
+    expect(result.reviewed?.answer._tag).toBe('stand')
   })
 
   it('a change with an empty quotation is refused', async () => {
@@ -794,6 +965,38 @@ describe('the review after a red verify (#1714)', () => {
     expect(result.verdict).toBe('did-not-finish')
     expect(result.evidence).toContain('git log refused it: locked')
     expect(result.reviewed).toBeUndefined()
+  })
+
+  describe('a recovered commit records the translation the branch holds, whatever it holds', () => {
+    const edits = [{ line: 5, now: 'check: the heading = "Hello"', quote: 'The heading says Hello' }]
+    const entry = { hash: sentenceHash('do: open /x'), sentence: 'do: open /x', step: 'do: open /x' }
+    // Left in the file by a run for a sentence the cases no longer carry: not what runs, so not recorded.
+    const orphan = { hash: 'h-gone', sentence: 'Open /gone.', step: 'do: open /gone' }
+
+    it('a translation of nothing is recorded as nothing, so an earlier visit’s translation does not stand', async () => {
+      const { runtime } = reviewer()
+      const { action } = over(runtime, { _tag: 'ours' }, false, { edits }, ISSUE_BODY, '[]\n')
+      const result = await Effect.runPromise(action.run(reviewing))
+      expect(result.verdict).toBe('passed')
+      expect(result.translated).toEqual([])
+    })
+
+    it('a translation the commit holds is recorded as it is', async () => {
+      const { runtime } = reviewer()
+      const { action } = over(runtime, { _tag: 'ours' }, false, { edits }, ISSUE_BODY, JSON.stringify([orphan, entry]))
+      const result = await Effect.runPromise(action.run(reviewing))
+      expect(result.translated).toEqual([{ sentence: entry.sentence, step: entry.step }])
+    })
+
+    it('a translation that cannot be read is not passed over: the round does not finish', async () => {
+      const { runtime } = reviewer()
+      for (const steps of [null, 'not json']) {
+        const { action } = over(runtime, { _tag: 'ours' }, false, { edits }, ISSUE_BODY, steps)
+        const result = await Effect.runPromise(action.run(reviewing))
+        expect(result.verdict).toBe('did-not-finish')
+        expect(result.translated).toBeUndefined()
+      }
+    })
   })
 
   it("a person's later commit does not hide the change the round already committed: it is recorded, with no agent run", async () => {

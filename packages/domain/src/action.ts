@@ -247,6 +247,10 @@ export const CaseEdit = z.object({
 })
 export type CaseEdit = z.infer<typeof CaseEdit>
 
+/** One sentence of the cases and the step it was translated to, as committed in `cases.steps.json` (0132 §2). */
+export const TranslatedStep = z.object({ sentence: z.string(), step: z.string() })
+export type TranslatedStep = z.infer<typeof TranslatedStep>
+
 /** What the cases agent answered in fix round `round` (#1714). */
 export const ReviewedCases = z.object({
   round: z.number().int().min(0),
@@ -271,6 +275,9 @@ const DesignAction = ActionBase.extend({
       // The cases agent's answer in a fix round bought by a red `verify:` (#1714): the cases stand, or these lines
       // changed, each quoting the ticket. Absent on every other run of the action.
       reviewed: ReviewedCases.optional(),
+      // The translation the run committed beside the cases, in full (0132 §2): what the PR body shows beside each
+      // sentence. Set where the run kept the cases or their translation; the last one recorded is the branch's.
+      translated: z.array(TranslatedStep).optional(),
     }),
     // `questions`: what was asked in triage's shape (#1253); `question` is its text. Absent on a row written before.
     z.object({
@@ -530,6 +537,15 @@ export function reviewedCasesOf(outcome: StepOutcome): ReviewedCases | null {
   for (const action of outcome.actions) {
     if (action.plugin === 'acceptance' && action.result._tag === 'Drafted' && action.result.reviewed !== undefined)
       return action.result.reviewed
+  }
+  return null
+}
+
+/** The sentence/translation pairs the acceptance action committed in this step, or `null` where it committed none. */
+export function translatedCasesOf(outcome: StepOutcome): readonly TranslatedStep[] | null {
+  for (const action of outcome.actions) {
+    if (action.plugin === 'acceptance' && action.result._tag === 'Drafted' && action.result.translated !== undefined)
+      return action.result.translated
   }
   return null
 }

@@ -102,7 +102,7 @@ import {
   type ImplementOutcome,
   type ProjectState,
 } from '@lingtai/domain'
-import { casesCheckOf, withCasesCheck, type CasesCheck } from '@lingtai/domain'
+import { casesCheckOf, stepsPathBeside, withCasesCheck, type CasesCheck } from '@lingtai/domain'
 import { ANSWER_SCHEMAS } from '@lingtai/domain'
 import { estimateRow } from '@lingtai/domain/rate-card'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
@@ -2662,10 +2662,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * (`attemptVerifyOf`, never today's recipe). No block, an unreadable one, or a path that escapes
        * leaves nothing out, so the review reads the whole diff, as it did before.
        */
-      const reviewExclusion: Effect.Effect<string | undefined> = Effect.map(attemptVerifyOf, (verify) => {
+      const reviewExclusion: Effect.Effect<readonly string[] | undefined> = Effect.map(attemptVerifyOf, (verify) => {
         if (verify === null || verify === 'unreadable') return undefined
         const where = thePathForThisTicket(verify.cases, String(options.issue))
-        return 'escapes' in where ? undefined : where.path
+        return 'escapes' in where ? undefined : [where.path, stepsPathBeside(where.path)]
       })
 
       /**
@@ -2676,7 +2676,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * cannot be resolved the diff still runs as it always did and carries no shas,
        * so its prompt writes it out.
        */
-      const diffBetween = (from: string, exclude?: string): Effect.Effect<DiffRead> => {
+      const diffBetween = (from: string, exclude?: string | readonly string[]): Effect.Effect<DiffRead> => {
         const tail = diffPathspec(exclude)
         const left = exclude === undefined ? {} : { excluded: exclude }
         const shaOf = (rev: string): Effect.Effect<string | null> =>
@@ -2700,7 +2700,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * loose objects and moves no ref, so it needs no mirror lock. Two dots, since a
        * tree has no merge base. Any failure is a defect the review reads as a full review.
        */
-      const diffSinceMerge = (reviewed: string, base: string, exclude?: string): Effect.Effect<DiffRead> =>
+      const diffSinceMerge = (
+        reviewed: string,
+        base: string,
+        exclude?: string | readonly string[],
+      ): Effect.Effect<DiffRead> =>
         Effect.gen(function* () {
           const version = yield* Effect.orDie(gitHere(['--version']))
           const m = /git version (\d+)\.(\d+)/.exec(version)
@@ -5056,6 +5060,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         write: writeInWorktree,
         message: acceptanceSubject(String(options.issue)),
         guardDirty: true,
+        read: (path) => readExampleIn(cwd, path),
       })
       /**
        * The cases commit is also the attempt's head (#1752): it lands after the implementer's, so without a record

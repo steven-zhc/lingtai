@@ -301,11 +301,43 @@ export function unquoteGitPath(line: string): string {
  * seeds directory puts a path under it in the list. The cases file is judged by equality; a seed is judged by
  * normalised segments, so `e2e/seeds-old/x` is not under `e2e/seeds` (#1701). The cases verdict wins.
  */
+/**
+ * **Where a pass's cases were, as the pass itself recorded it** (#1722): the first `AcceptanceModeDecided` that carries a
+ * `verify` block (its `cases`, `{{issue}}` unexpanded) or `StepsResolved` (the recipe the attempt began under, from which
+ * the caller reads its `ticket:` folder), whichever came first on the pass's stream. `null` where the pass recorded
+ * neither, and the live recipe is then the attempt's. A recipe edited since moves nothing.
+ */
+export const recordedCasesOf = (
+  events: readonly { readonly type: string; readonly data: unknown }[],
+): { readonly cases: string } | { readonly recipe: unknown } | null => {
+  const first = events.find(
+    (e) =>
+      e.type === 'StepsResolved' ||
+      (e.type === 'AcceptanceModeDecided' && (e.data as { verify?: unknown } | null)?.verify !== undefined),
+  )
+  if (first === undefined) return null
+  if (first.type === 'AcceptanceModeDecided') {
+    const cases = (first.data as { verify: { cases?: unknown } }).verify.cases
+    return typeof cases === 'string' ? { cases } : null
+  }
+  const recipe = (first.data as { recipe?: Record<string, unknown> } | null)?.recipe
+  return recipe === undefined || recipe.verify === undefined ? null : { recipe }
+}
+
+/** The translation file beside the cases (0132 §2): the same folder, `cases.steps.json`. */
+export const stepsPathBeside = (casesPath: string): string => {
+  const slash = casesPath.lastIndexOf('/')
+  return slash < 0 ? 'cases.steps.json' : `${casesPath.slice(0, slash + 1)}cases.steps.json`
+}
+
 export function casesCheckOf(casesPath: string, seedsDir: string, changed: readonly string[]): CasesCheck {
   const want = normalPath(casesPath)
   const dir = normalPath(seedsDir)
   const paths = changed.map((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))))
   if (paths.some((p) => p === want)) return { _tag: 'Touched', path: want }
+  // The translation is the cases' too: the implementer's change to it is the same failure (0132 §7).
+  const steps = normalPath(stepsPathBeside(casesPath))
+  if (paths.some((p) => p === steps)) return { _tag: 'Touched', path: steps }
   // A seeds root of `.` normalises to '' and holds every path, so the root is judged apart from `dir + '/'`.
   const seed = paths.find((p) => p !== '' && (dir === '' || p === dir || p.startsWith(dir + '/')))
   return seed === undefined ? { _tag: 'Untouched' } : { _tag: 'SeedTouched', path: seed }

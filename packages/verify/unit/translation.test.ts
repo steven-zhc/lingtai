@@ -1,0 +1,349 @@
+import { Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import {
+  type Browser,
+  type Model,
+  type ModelAnswer,
+  type Page,
+  type Stash,
+  type StepEntry,
+  type UseCaseOutcome,
+  compare,
+  currentEntries,
+  normalSentence,
+  parseSentences,
+  readSteps,
+  readTranslation,
+  resolve,
+  runCases,
+  sentenceHash,
+  settleWriteBack,
+  stepsPathOf,
+  translateMissing,
+  untranslatedOf,
+  writeSteps,
+} from '../src/index.ts'
+
+const sentences = (text: string) => {
+  const r = parseSentences(text)
+  if (!r.ok) throw new Error(`bad cases: ${JSON.stringify(r.refusals)}`)
+  return r.useCases
+}
+
+const entry = (sentence: string, step: string): StepEntry => ({ hash: sentenceHash(sentence), sentence, step })
+
+describe('does not contain', () => {
+  it('passes on text without the value and fails on text with it', () => {
+    expect(compare('does not contain', 'Due next week', 'Overdue')).toBe(true)
+    expect(compare('does not contain', 'Overdue by 3 days', 'Overdue')).toBe(false)
+  })
+})
+
+describe('parseSentences', () => {
+  it('takes every bullet of a use case as a step, keeps given: parsed, leaves prose alone', () => {
+    const r = sentences(
+      '# t\nsome prose\n## a\nmore prose\n- given: s —— a thing\n- open the board\n- check: the line does not say Overdue\nlook: it is muted',
+    )
+    expect(r[0]!.steps.map((s) => s.kind)).toEqual(['given', 'sentence', 'sentence', 'sentence'])
+  })
+  it('hashes the body with whitespace collapsed and the hint word kept', () => {
+    expect(sentenceHash('- check:  the  line')).toBe(sentenceHash('check: the line'))
+    expect(sentenceHash('check: the line')).not.toBe(sentenceHash('look: the line'))
+    expect(sentenceHash('  - check: the line')).toBe(sentenceHash('check: the line'))
+  })
+  it('keeps whitespace inside quotes: an edited input is another sentence, with no translation yet', () => {
+    const one = 'Type "a b" into the search field.'
+    const two = 'Type "a  b" into the search field.'
+    expect(sentenceHash(one)).not.toBe(sentenceHash(two))
+    expect(normalSentence('- Type  "a  b"   into the field.')).toBe('Type "a  b" into the field.')
+    const done = sentences(`## a\n- ${one}`)
+    const entries = [entry(one, 'do: type "a b" into the search field')]
+    expect(untranslatedOf(done, entries)).toEqual([])
+    const edited = sentences(`## a\n- ${two}`)
+    expect(untranslatedOf(edited, entries).map((m) => m.sentence)).toEqual([two])
+    expect((resolve(edited, entries)[0]!.steps[0] as { kind: string }).kind).toBe('untranslated')
+  })
+  it('keeps whitespace inside single, curly and curly-single quotes too, and leaves an apostrophe alone', () => {
+    for (const [a, b] of [
+      ["Type 'a b' into the field.", "Type 'a  b' into the field."],
+      ['Type \u201ca b\u201d into the field.', 'Type \u201ca  b\u201d into the field.'],
+      ['Type \u2018a b\u2019 into the field.', 'Type \u2018a  b\u2019 into the field.'],
+      ['Type "it\'s  here" into the field.', 'Type "it\'s here" into the field.'],
+    ] as const)
+      expect(sentenceHash(a)).not.toBe(sentenceHash(b))
+    // An apostrophe opens nothing: the spaces around it are still collapsed.
+    expect(sentenceHash("The user's   list")).toBe(sentenceHash("The user's list"))
+    expect(sentenceHash("The users'   list shows 'a  b'")).toBe(sentenceHash("The users' list  shows 'a  b'"))
+    expect(normalSentence("Type  'a  b'   then   'c'")).toBe("Type 'a  b' then 'c'")
+    // A curly apostrophe inside a curly-single span does not close it: what follows is still quoted text.
+    expect(sentenceHash('Type \u2018don\u2019t panic\u2019 into the field.')).not.toBe(
+      sentenceHash('Type \u2018don\u2019t  panic\u2019 into the field.'),
+    )
+    expect(normalSentence('Type  \u2018don\u2019t  panic\u2019   now')).toBe('Type \u2018don\u2019t  panic\u2019 now')
+    // A curly opener after a word is an apostrophe too.
+    expect(normalSentence('it said x\u2018y   z')).toBe('it said x\u2018y z')
+    // An open quote keeps the rest as written.
+    expect(normalSentence('Type  "a  b   c')).toBe('Type "a  b   c')
+  })
+})
+
+describe('the steps file', () => {
+  it('sits beside the cases, round-trips, and says why it is unreadable', () => {
+    expect(stepsPathOf('tickets/7/cases.md')).toBe('tickets/7/cases.steps.json')
+    const entries = [entry('open it', 'do: open /x')]
+    expect(readSteps(writeSteps(entries))).toEqual({ ok: true, entries })
+    expect(readSteps(null)).toEqual({ ok: true, entries: [] })
+    expect(readSteps('{')).toMatchObject({ ok: false })
+    expect(readSteps('[{"hash":1}]')).toMatchObject({ ok: false })
+  })
+})
+
+describe('resolve', () => {
+  const uc = sentences('## a\n- open the board\n- the Upcoming line does not say Overdue')
+  it('turns an entry into its step, and a sentence with none into an untranslated step', () => {
+    const steps = resolve(uc, [entry('open the board', 'do: open /board')])[0]!.steps
+    expect(steps[0]).toMatchObject({ kind: 'open', path: '/board', sentence: 'open the board' })
+    expect(steps[1]).toEqual({ kind: 'untranslated', line: 3, sentence: 'the Upcoming line does not say Overdue' })
+  })
+  it('an entry that does not parse is untranslated, with the parser’s reason', () => {
+    const steps = resolve(uc, [entry('open the board', 'do: open /board at 50')])[0]!.steps
+    expect(steps[0]).toMatchObject({ kind: 'untranslated' })
+    expect((steps[0] as { why?: string }).why).toMatch(/open/)
+  })
+})
+
+describe('readTranslation', () => {
+  const lines = new Set([2, 3])
+  it('refuses a yes/no comparison written the model-compares way', () => {
+    const r = readTranslation(
+      {
+        refused: [],
+        steps: [{ line: 2, step: 'check: the line of "Upcoming Copy" contains the word "Overdue" = "no"' }],
+      },
+      lines,
+      [2],
+    )
+    expect(r?.steps).toEqual([])
+    expect(r?.refused[0]?.line).toBe(2)
+  })
+  it('keeps a yes/no expected value where the sentence quotes that word as the page text', () => {
+    const step = 'check: the confirmation button = "Yes"'
+    const at = new Map([[2, 'The confirmation button says "Yes".']])
+    expect(readTranslation({ refused: [], steps: [{ line: 2, step }] }, lines, [2], at)?.steps).toEqual([
+      { line: 2, step },
+    ])
+    // The model-compares form stays refused: the sentence never quotes "no".
+    const bad = 'check: the line of "Upcoming Copy" contains the word "Overdue" = "no"'
+    const said = new Map([[2, 'The line of "Upcoming Copy" does not say "Overdue".']])
+    expect(readTranslation({ refused: [], steps: [{ line: 2, step: bad }] }, lines, [2], said)?.steps).toEqual([])
+  })
+  it('keeps a yes/no expected value where the sentence says that word as a label, and refuses prose', () => {
+    const step = 'check: the confirmation button = "Yes"'
+    const plain = new Map([[2, 'The confirmation button says Yes.']])
+    expect(readTranslation({ refused: [], steps: [{ line: 2, step }] }, lines, [2], plain)?.steps).toEqual([
+      { line: 2, step },
+    ])
+    const single = new Map([[2, "The confirmation button says 'Yes'."]])
+    expect(readTranslation({ refused: [], steps: [{ line: 2, step }] }, lines, [2], single)?.steps).toHaveLength(1)
+    // `no` in running prose and a sentence that never says the word stay refused.
+    const no = 'check: the error banner = "no"'
+    for (const said of ['There is no error banner.', 'No error banner is shown.', 'The error banner is not shown.'])
+      expect(
+        readTranslation({ refused: [], steps: [{ line: 2, step: no }] }, lines, [2], new Map([[2, said]]))?.steps,
+      ).toEqual([])
+    expect(
+      readTranslation({ refused: [], steps: [{ line: 2, step }] }, lines, [2], new Map([[2, 'The button is on.']]))
+        ?.steps,
+    ).toEqual([])
+  })
+  it('keeps a does not contain translation', () => {
+    const step = 'check: the line of "Upcoming Copy" does not contain "Overdue"'
+    expect(readTranslation({ refused: [], steps: [{ line: 2, step }] }, lines, [2])?.steps).toEqual([{ line: 2, step }])
+  })
+  it('refuses a line it did not answer, and an unparsable one, and rejects a line that is not a step', () => {
+    const r = readTranslation({ refused: [], steps: [{ line: 3, step: 'check: x' }] }, lines, [2, 3])
+    expect(r?.refused.map((x) => x.line)).toEqual([2, 3])
+    expect(readTranslation({ refused: [], steps: [{ line: 9, step: 'do: x' }] }, lines, [2])).toBeNull()
+    expect(
+      readTranslation({ refused: [{ line: 2, why: 'w' }], steps: [{ line: 2, step: 'do: x' }] }, lines, [2]),
+    ).toBeNull()
+  })
+})
+
+const okStash: Stash = () => Effect.succeed({ source: 's.png', path: '/r/s.png' })
+const SNAP = '- line "Due next week" [ref=e1]'
+
+function runResolved(cases: string, entries: StepEntry[], answers: ModelAnswer[]) {
+  const prompts: string[] = []
+  const written: UseCaseOutcome[] = []
+  const model: Model = {
+    ask: (q) => {
+      prompts.push(q.prompt)
+      return Effect.succeed(answers.shift() ?? { answer: null, costUsd: null, failure: 'none' })
+    },
+  }
+  const page: Page = {
+    goto: () => Effect.void,
+    setViewport: () => Effect.void,
+    snapshot: () => Effect.succeed(SNAP),
+    url: () => 'http://x/b',
+    textContent: () => Effect.succeed({ text: 'Due next week', href: '' }),
+    act: () => Effect.void,
+    screenshot: () => Effect.succeed(new Uint8Array([1])),
+    addCookies: () => Effect.void,
+  }
+  const browser: Browser = {
+    useCase: (_n, body) =>
+      body(page).pipe(Effect.map((value) => ({ value, trace: new Uint8Array([9]), traceError: null }))),
+  }
+  return Effect.runPromise(
+    runCases(resolve(sentences(cases), entries), {
+      browser,
+      model,
+      spent: () => Effect.void,
+      stash: okStash,
+      write: (r: UseCaseOutcome) => Effect.sync(() => void written.push(r)),
+      base: 'http://x',
+      signal: new AbortController().signal,
+      runStamp: 't',
+    }),
+  ).then((summary) => ({ summary, prompts, written }))
+}
+
+describe('the run-time prompt for a compared value', () => {
+  it('holds the entry’s description and neither the sentence nor the expected value', async () => {
+    const sentence = 'the line of Upcoming Copy does not say ZQX'
+    const e = entry(sentence, 'check: the line of "Upcoming Copy" does not contain "QQV"')
+    const r = await runResolved(
+      `## a\n- ${sentence}`,
+      [e],
+      [{ answer: { found: true, value: 'Due next week', ref: 'e1', reason: '' }, costUsd: 0, failure: null }],
+    )
+    expect(r.prompts).toHaveLength(1)
+    expect(r.prompts[0]).toContain('the line of "Upcoming Copy"')
+    expect(r.prompts[0]).not.toContain('ZQX')
+    expect(r.prompts[0]).not.toContain('QQV')
+    expect(r.summary.results[0]!.status).toBe('passed')
+    expect(r.summary.results[0]!.steps[0]!.name).toBe(sentence)
+  })
+  it('a does not contain check whose element is not found fails; it does not take the count = 0 exemption', async () => {
+    const e = entry('no overdue', 'check: the line of "X" does not contain "Overdue"')
+    const r = await runResolved(
+      '## a\n- no overdue',
+      [e],
+      [
+        { answer: { found: false, value: '', ref: null, reason: 'no such line' }, costUsd: 0, failure: null },
+        { answer: { found: false, value: '', ref: null, reason: 'no such line' }, costUsd: 0, failure: null },
+      ],
+    )
+    expect(r.summary.results[0]!.steps[0]!.status).toBe('failed')
+    expect(r.summary.results[0]!.steps[0]!.message).toMatch(/not found/)
+  })
+})
+
+describe('a sentence with no entry at run time', () => {
+  it('fails its step naming the sentence, ends the use case, and asks no model', async () => {
+    const r = await runResolved('## a\n- open the board\n- the line is muted', [], [])
+    const steps = r.summary.results[0]!.steps
+    expect(steps[0]!.status).toBe('failed')
+    expect(steps[0]!.message).toContain('open the board')
+    expect(steps[1]!.status).toBe('skipped')
+    expect(r.prompts).toEqual([])
+  })
+})
+
+describe('translateMissing', () => {
+  it('translates once, and the next read of the file finds every entry', async () => {
+    const text = '## a\n- open the board\n- the Upcoming line does not say Overdue\n'
+    const uc = sentences(text)
+    let calls = 0
+    const model: Model = {
+      ask: () => {
+        calls++
+        return Effect.succeed({
+          answer: {
+            refused: [],
+            steps: [
+              { line: 2, step: 'do: open /board' },
+              { line: 3, step: 'check: the line of "Upcoming Copy" does not contain "Overdue"' },
+            ],
+          },
+          costUsd: 0.01,
+          failure: null,
+        })
+      },
+    }
+    const deps = { model, modelName: 'haiku', signal: new AbortController().signal }
+    let file: string | null = null
+    const once = async () => {
+      const read = readSteps(file)
+      if (!read.ok) throw new Error('unreadable')
+      const done = await Effect.runPromise(translateMissing(deps, text, uc, read.entries))
+      if (done.calls > 0) file = writeSteps(done.entries)
+      return done
+    }
+    const first = await once()
+    expect(first.calls).toBe(1)
+    expect(first.entries).toHaveLength(2)
+    const second = await once()
+    expect(second.calls).toBe(0)
+    expect(calls).toBe(1)
+    const read = readSteps(file)
+    expect(read.ok && untranslatedOf(uc, read.entries)).toEqual([])
+  })
+  it('a refusal leaves no entry, so that sentence stays untranslated', async () => {
+    const text = '## a\n- email the owner\n'
+    const uc = sentences(text)
+    const model: Model = {
+      ask: () =>
+        Effect.succeed({
+          answer: { refused: [{ line: 2, why: 'off the page' }], steps: [] },
+          costUsd: 0,
+          failure: null,
+        }),
+    }
+    const done = await Effect.runPromise(
+      translateMissing({ model, modelName: 'haiku', signal: new AbortController().signal }, text, uc, []),
+    )
+    expect(done.entries).toEqual([])
+    expect(done.refused).toEqual([{ line: 2, sentence: 'email the owner', why: 'off the page' }])
+  })
+})
+
+describe('settleWriteBack', () => {
+  const uc = sentences('## a\n- open the board\n- the line says Overdue\n')
+  const open = entry('open the board', 'do: open /board')
+  const line = entry('the line says Overdue', 'check: the line of "X" contains "Overdue"')
+
+  it('keeps what a person corrected while the run waited, and adds what the run translated', () => {
+    const corrected = { ...open, step: 'do: open /board at 800×600' }
+    const out = settleWriteBack(uc, [open], [corrected], [open, line])
+    expect(out).toEqual([corrected, line])
+  })
+  it('repairs an entry in place though the count does not change', () => {
+    const bad = { ...line, step: 'do: open /board at 50' }
+    const out = settleWriteBack(uc, [open, bad], [open, bad], [open, line])
+    expect(out).toEqual([open, line])
+  })
+  it('lays an addition over the file as it is now, and writes nothing when there is none', () => {
+    const theirs = entry('something they wrote', 'do: open /x')
+    expect(settleWriteBack(uc, [open], [open, theirs], [open, line])).toEqual([open, line, theirs])
+    expect(settleWriteBack(uc, [open], [open, theirs], [open])).toEqual([open, theirs])
+  })
+  it('lets a person’s entry for the same new sentence stand', () => {
+    const theirs = { ...line, step: 'check: the line of "Y" contains "Overdue"' }
+    expect(settleWriteBack(uc, [open], [open, theirs], [open, line])).toEqual([open, theirs])
+  })
+})
+
+describe('currentEntries', () => {
+  it('leaves out an entry whose sentence is no longer in the cases, and orders by the cases', () => {
+    const a = entry('The line says A.', 'check: the line contains "A"')
+    const b = entry('The line says B.', 'check: the line contains "B"')
+    const text = JSON.stringify([a, b])
+    expect(currentEntries('## u\n- The line says B.\n', text)).toEqual([b])
+    expect(currentEntries('## u\n- The line says B.\n- The line says A.\n', text)).toEqual([b, a])
+    expect(currentEntries('## u\n- The line says B.\n', 'not json')).toBeNull()
+  })
+})

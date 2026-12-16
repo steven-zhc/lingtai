@@ -1,4 +1,25 @@
-export { parseCases, STEP_TABLE } from './cases.ts'
+export { parseCases, parseSentences, parseStep, STEP_TABLE } from './cases.ts'
+export type { SentenceParse, SentenceStep, SentenceUseCase } from './cases.ts'
+export {
+  STEPS_FILE,
+  TRANSLATION_SCHEMA,
+  currentEntries,
+  entryStep,
+  mergeEntries,
+  normalSentence,
+  readSteps,
+  readTranslation,
+  resolve,
+  sameEntry,
+  sentenceHash,
+  settleWriteBack,
+  stepsPathOf,
+  translateMissing,
+  translationPrompt,
+  untranslatedOf,
+  writeSteps,
+} from './translation.ts'
+export type { StepEntry, StepsRead, Translated, TranslateDeps, Translation } from './translation.ts'
 export { DEFAULT_VIEWPORT } from './window.ts'
 export type { Refusal, Step, UseCase, ParseResult, CheckOp } from './cases.ts'
 export { PageError, SeedFailed, SeedNotTaken, WriteFailed, STEP_MODEL, LOOK_MODEL } from './ports.ts'

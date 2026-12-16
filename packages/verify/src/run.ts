@@ -112,6 +112,8 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
       return a === norm(expected)
     case 'contains':
       return a.includes(norm(expected))
+    case 'does not contain':
+      return !a.includes(norm(expected))
     case 'matches':
       return new RegExp(expected).test(a)
     case 'count =':
@@ -121,6 +123,9 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
 
 /** The step as its line reads, for Allure's step name. */
 export function stepName(step: Step): string {
+  // A translated step is named by the sentence it came from; the model never sees it (0132 §3).
+  if (step.kind === 'untranslated') return step.sentence
+  if (step.kind !== 'given' && step.sentence !== undefined) return step.sentence
   switch (step.kind) {
     case 'given':
       return `given: ${step.seed} ${step.sentence}`.trim()
@@ -415,6 +420,12 @@ function runSteps(
           case 'look':
             // Taken by the loop below, which owns this step's one screenshot.
             return ok
+          case 'untranslated':
+            return fail(
+              step.why === undefined
+                ? `no translation for: ${step.sentence}; run \`lingtai verify run\` by hand to make one`
+                : `the translation of: ${step.sentence} is unusable: ${step.why}`,
+            )
         }
       })
 
@@ -588,7 +599,10 @@ function runSteps(
         stop,
       })
       // A failed `do:` or `given:` and any broken step end the use case; a failed `check:` does not.
-      if (final.status === 'broken' || (final.status === 'failed' && (step.kind === 'do' || step.kind === 'given'))) {
+      if (
+        final.status === 'broken' ||
+        (final.status === 'failed' && (step.kind === 'do' || step.kind === 'given' || step.kind === 'untranslated'))
+      ) {
         halted = true
       }
     }
