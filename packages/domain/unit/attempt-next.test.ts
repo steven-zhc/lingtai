@@ -82,7 +82,7 @@ describe('nextOf: §2 Proposal table', () => {
     expect(
       stoppedByVerify(outcome('build', [action('verdict', { _tag: 'Waived', waitId: 'w1' }, { plugin: 'verify' })])),
     ).toBe(true)
-    expect(stoppedByVerify(outcome('build', [action('verdict', { _tag: 'NotDone' })]))).toBe(false)
+    expect(stoppedByVerify(outcome('build', [action('verdict', { _tag: 'Waived', waitId: 'w1' })]))).toBe(false)
   })
 
   it('build, a refused verify with a refused host: SandboxRefused, not AcceptanceRed (#1824)', () => {
