@@ -602,6 +602,8 @@ export function verifyInit(
         return spent(0)
       }
 
+      if (abort.signal.aborted) return interrupted()
+
       // --- write: the backup, the files on the landing branch, then the recipe, stopping at the first refusal ------
       const text = yield* Effect.try({
         try: () =>
@@ -630,6 +632,27 @@ export function verifyInit(
       yield* put(exampleRel, template.success)
       for (const path of written) world.log(`${symbol.pass(po.ink)} wrote ${join(facts.root, path)}`)
       for (const path of left) world.log(`left alone, it exists on ${target}: ${path}`)
+
+      // Whether anything is to be committed or not, the landing branch is read now: a worktree that was cut a while ago
+      // says what the branch had then, and "every file is already there" is a claim about the branch as it is.
+      const now = yield* remoteSha(session, target).pipe(Effect.result)
+      if (now._tag === 'Failure') {
+        world.err(
+          `${messageOf(now.failure)} — nothing was pushed, and the recipe was not written (the backup ${backup} stays)`,
+        )
+        return spent(2)
+      }
+      if (now.success !== cut) {
+        world.err(
+          `${target} moved to ${now.success?.slice(0, 12) ?? 'nothing'} since the worktree was cut (it was ${cut.slice(0, 12)}) — nothing was pushed, and the recipe was not written (the backup ${backup} stays); run it again`,
+        )
+        return spent(2)
+      }
+      // Ctrl+C while that read was pending: nothing has been pushed yet, and nothing will be.
+      if (abort.signal.aborted) {
+        world.log(`interrupted; nothing was pushed and the recipe was not written (the backup ${backup} stays)`)
+        return spent(130)
+      }
 
       let landedAt: string | null = null
       if (written.length === 0) {
@@ -662,19 +685,6 @@ export function verifyInit(
           return spent(2)
         }
         const sha = head.success.stdout.trim()
-        const now = yield* remoteSha(session, target).pipe(Effect.result)
-        if (now._tag === 'Failure') {
-          world.err(
-            `${messageOf(now.failure)} — nothing was pushed, and the recipe was not written (the backup ${backup} stays)`,
-          )
-          return spent(2)
-        }
-        if (now.success !== cut) {
-          world.err(
-            `${target} moved to ${now.success?.slice(0, 12) ?? 'nothing'} since the worktree was cut (it was ${cut.slice(0, 12)}) — nothing was pushed, and the recipe was not written (the backup ${backup} stays); run it again`,
-          )
-          return spent(2)
-        }
         const ref = `refs/heads/${target}`
         const push = yield* session
           .git(['push', 'origin', `HEAD:${ref}`, `--force-with-lease=${ref}:${cut}`], { cwd: worktree, remote: true })
@@ -683,12 +693,15 @@ export function verifyInit(
         if (abort.signal.aborted) {
           // A push git completed is on the branch whatever the abort says, and there is no log to answer: ask the remote.
           const after = yield* remoteSha(session, target).pipe(Effect.orElseSucceed(() => undefined))
+          const done = pushed || after === sha
           world.log(
-            after === sha
-              ? `interrupted; the files are on ${target} at ${sha.slice(0, 12)} and the recipe was not written (the backup ${backup} stays)`
-              : after === undefined
-                ? `interrupted; whether the files reached ${target} could not be read, and the recipe was not written`
-                : 'interrupted; nothing was pushed and nothing else was written',
+            done
+              ? `interrupted; the files were pushed to ${target} at ${sha.slice(0, 12)}${after === sha || after === undefined ? '' : ` (it has moved on to ${after?.slice(0, 12) ?? 'nothing'} since)`} and the recipe was not written (the backup ${backup} stays)`
+              : after === cut
+                ? 'interrupted; nothing was pushed and nothing else was written'
+                : after === undefined
+                  ? `interrupted; whether the files reached ${target} could not be read, and the recipe was not written (the backup ${backup} stays)`
+                  : `interrupted; ${target} is not at ${cut.slice(0, 12)} any more, so whether the files reached it could not be settled, and the recipe was not written (the backup ${backup} stays)`,
           )
           return spent(130)
         }

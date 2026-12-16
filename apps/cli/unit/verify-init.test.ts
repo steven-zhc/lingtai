@@ -118,6 +118,10 @@ const harness = (
     prepareFails?: string
     /** Ctrl+C is pressed while the push runs. */
     abortDuringPush?: AbortController
+    /** Ctrl+C is pressed while the first read of the landing branch is pending. */
+    abortDuringRead?: AbortController
+    /** What the branch reads after the push: a descendant a daemon pushed meanwhile. */
+    remoteAfterPush?: string
   } = {},
 ) => {
   const w: World = {
@@ -152,12 +156,16 @@ const harness = (
         if (args[0] === 'rev-parse' && args[1] === '--verify')
           return over.noTarget === true ? no(128, `fatal: not a valid ref ${args[2]}`) : ok(`${CUT}\n`)
         if (args[0] === 'rev-parse' && args[1] === 'HEAD') return ok(`${LANDED}\n`)
-        if (args[0] === 'ls-remote') return ok(`${remoteNow}\trefs/heads/${TARGET}\n`)
+        if (args[0] === 'ls-remote') {
+          const seen = remoteNow
+          over.abortDuringRead?.abort()
+          return ok(`${seen}\trefs/heads/${TARGET}\n`)
+        }
         if (args[0] === 'push') {
           w.order.push('push')
           over.abortDuringPush?.abort()
           const answered = over.push ?? ok()
-          if (answered.code === 0) remoteNow = LANDED
+          if (answered.code === 0) remoteNow = over.remoteAfterPush ?? LANDED
           return answered
         }
         return ok()
@@ -237,7 +245,9 @@ const harness = (
         return { ok: true } as const
       }),
     now: () => ISO,
-    ...(over.abortDuringPush === undefined ? {} : { abort: over.abortDuringPush }),
+    ...(over.abortDuringPush === undefined && over.abortDuringRead === undefined
+      ? {}
+      : { abort: (over.abortDuringPush ?? over.abortDuringRead)! }),
   }
   const run = (name = 'web') =>
     Effect.runPromise(
@@ -680,7 +690,7 @@ describe('the files land on the landing branch (#1818)', () => {
     expect(await run()).toBe(130)
     expect(w.order).not.toContain('changeRecipe')
     expect(w.out.join('\n')).toContain(
-      `the files are on ${TARGET} at ${LANDED.slice(0, 12)} and the recipe was not written`,
+      `the files were pushed to ${TARGET} at ${LANDED.slice(0, 12)} and the recipe was not written`,
     )
     expect(w.removed).toEqual(['/repo'])
   })
@@ -743,5 +753,42 @@ describe('what stops it before anything is spent (#1818)', () => {
     expect(w.asked.every((a) => a.root === '/repo')).toBe(true)
     expect(w.claims[0]).toBe('verify-init')
     expect(w.claims.some((c) => c.startsWith('verify-init.'))).toBe(true)
+  })
+})
+
+describe('the landing branch is read before anything is written to it (#1818)', () => {
+  const allThere = { [seedPath]: 'mine', [skillPath]: 'my skill', '/repo/e2e/example.md': 'MINE' }
+
+  it('every file in the worktree but the branch moved: refused, no recipe, no claim that the branch has them', async () => {
+    const { w, run } = harness({ files: allThere, remote: 'a1b2c3d4e5f60000' })
+    expect(await run()).toBe(2)
+    expect(w.changed).toHaveLength(0)
+    expect(w.files.get(RECIPE_PATH_AT)).toBe(RECIPE)
+    expect(w.err.join('\n')).toContain(`${TARGET} moved to a1b2c3d4e5f6`)
+    expect(w.out.join('\n')).not.toContain('already had every file')
+  })
+
+  it('Ctrl+C while the read before the push is pending: nothing is pushed', async () => {
+    const abort = new AbortController()
+    const { w, run } = harness({ abortDuringRead: abort })
+    expect(await run()).toBe(130)
+    expect(pushes(w)).toHaveLength(0)
+    expect(w.changed).toHaveLength(0)
+    expect(w.out.join('\n')).toContain('interrupted; nothing was pushed')
+  })
+
+  it('Ctrl+C on the read when every file is already there: the recipe is not written', async () => {
+    const { w, run } = harness({ files: allThere, abortDuringRead: new AbortController() })
+    expect(await run()).toBe(130)
+    expect(w.changed).toHaveLength(0)
+  })
+
+  it('a descendant pushed after our push does not make the push undone', async () => {
+    const { w, run } = harness({ abortDuringPush: new AbortController(), remoteAfterPush: 'dec0de00000000001111' })
+    expect(await run()).toBe(130)
+    const said = w.out.join('\n')
+    expect(said).toContain(`the files were pushed to ${TARGET} at ${LANDED.slice(0, 12)}`)
+    expect(said).toContain('moved on to dec0de000000')
+    expect(said).not.toContain('nothing was pushed')
   })
 })
