@@ -77,7 +77,13 @@ export function startNewAttemptVerdict(
     const append = Effect.gen(function* () {
       const by = options.by ?? `human:${userInfo().username}`
       if (options.intoBody !== undefined) {
-        const { client } = deps.client ? { client: deps.client } : yield* projectClientEffect(project)
+        // A project with no owner keeps its tickets in Lingtai's own table, never on GitHub: the body is
+        // written there (LocalLibrary, 2026-12-15, refused "no owner recorded").
+        const client =
+          deps.client ??
+          (project.owner === null
+            ? (yield* ownerlessClientEffect(project, (yield* currentRecipeEffect(project)).recipe)).client
+            : (yield* projectClientEffect(project)).client)
         const ticketId = ticketStream(options.project, options.issue)
         const item = yield* readThroughSnapshot(deps.store ?? eventStore, ticketReducer, ticketId, 'all', {
           snapshots: deps.store === undefined ? log.snapshots : undefined,
