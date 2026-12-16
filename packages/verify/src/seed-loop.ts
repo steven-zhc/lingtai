@@ -16,7 +16,7 @@ import { Effect } from 'effect'
 
 import { parseCookies } from './cookies.ts'
 import { expand } from './placeholders.ts'
-import { type Cookie, type JsonSchema, type Model, type Seed, type Spent, SeedFailed, SeedNotTaken } from './ports.ts'
+import { INVOCATION, type Cookie, type JsonSchema, type Model, type Seed, type Spent, SeedFailed, SeedNotTaken } from './ports.ts'
 import { namesAParam } from './seed-lint.ts'
 import type { RefusedSeed, Seed as SeedEntry } from './seeds.ts'
 
@@ -283,13 +283,13 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
         const who = seed === undefined ? '' : whose(seed)
         return new SeedNotTaken({
           message: say(
-            `the seed did not take: ${who === '' ? '' : `${who}: `}${why}${deps.logPath === undefined ? '' : `\nseeds.log: ${deps.logPath}`}`,
+            `the seed did not take: ${who === '' ? '' : `${who}: `}${why}${deps.logPath === undefined ? '' : `\nseeds.log: ${deps.logPath}\n${INVOCATION}${n}`}`,
           ),
         })
       }
 
       const read = yield* load
-      deps.log(`\n=== given: ${name} ${expand(sentence, deps.vars)}\n`)
+      deps.log(`\n=== given: ${name} ${expand(sentence, deps.vars)}\n${INVOCATION}${n}\n`)
       if (deps.tcp) deps.log(`${TCP_SENTENCE}\n`)
       if ('failed' in read) return yield* refuse(`the seeds could not be read: ${read.failed}`)
       const named = read.seeds.find((s) => s.name === name)
@@ -563,6 +563,7 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
                 timeoutLabel: deps.timeout.label,
                 now,
                 logPath: deps.logPath ?? null,
+                invocation: n,
                 took: () => {
                   deps.log(`${lowest.name}: took\n`)
                   deps.report?.({ kind: 'took', seed: lowest.name })

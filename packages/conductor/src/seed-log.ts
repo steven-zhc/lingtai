@@ -5,25 +5,27 @@ import { Effect } from 'effect'
 /** How much of a seed's own part of the log a judge is given: its end, where the seed that did not take stopped (#1825). */
 export const SEED_LOG_TAIL = 8_000
 
-const GIVEN = '=== given: '
+/** The line a not-taken message and a part of the log both carry; `@lingtai/verify`'s `INVOCATION` says it first (#1825). */
+export const INVOCATION = 'seed invocation: '
+
+/** Which `given:` of the log a not-taken message names, or null where it names none. */
+export const invocationIn = (message: string): number | null => {
+  const m = new RegExp(`^${INVOCATION}(\\d+)$`, 'm').exec(message)
+  return m === null ? null : Number(m[1])
+}
 
 /**
- * **The part of `seeds.log` that is one seed's** (#1825): the file is the whole run's, and each `given:` writes its own
- * `=== given: <seed> <sentence>` header and everything after it up to the next. The seed a step names is the one read:
- * the last part headed by that seed and that sentence, else the last headed by that seed, so a later seed's output —
- * a passing one's included — is never what a judge is given for an earlier one's failure. `null` where the file has none.
+ * **The part of `seeds.log` that is one `given:`'s** (#1825): the file is the whole run's, and each `given:` writes its
+ * own `=== given: <seed> <sentence>` header, the line `seed invocation: <n>` and everything after it up to the next.
+ * The part read is the one the failure names by `n` and no other: the same seed and sentence are asked again by every use
+ * case that repeats them, so neither is an identity, and a later call's output — a passing one's included — is never
+ * what a judge is given for an earlier one's failure. `null` where no part carries that number.
  */
-export function seedPartOf(log: string, step: string): string | null {
-  const named = /^given: (\S+) ?(.*)$/s.exec(step)
-  if (named === null) return null
-  const [, seed, sentence] = named
+export function seedPartOf(log: string, invocation: number): string | null {
   const starts: number[] = []
   for (const m of log.matchAll(/^=== given: /gm)) starts.push(m.index)
   const parts = starts.map((at, i) => log.slice(at, starts[i + 1] ?? log.length))
-  const header = (part: string): string => part.split('\n', 1)[0]!.slice(GIVEN.length)
-  const own = parts.filter((p) => header(p) === seed || header(p).startsWith(`${seed} `))
-  const exact = own.filter((p) => header(p) === `${seed} ${sentence}`.trimEnd())
-  return exact.at(-1) ?? own.at(-1) ?? null
+  return parts.find((p) => p.split('\n', 2)[1] === `${INVOCATION}${invocation}`) ?? null
 }
 
 /**
@@ -33,15 +35,15 @@ export function seedPartOf(log: string, step: string): string | null {
  * answered late. Fails with the reason the file could not be read, or that it holds no part for the seed, which the judge
  * is then told in its place.
  */
-export const readSeedLog = (path: string, step: string): Effect.Effect<string, string> =>
+export const readSeedLog = (path: string, invocation: number): Effect.Effect<string, string> =>
   Effect.tryPromise({
     try: () => readFile(path, 'utf8'),
     catch: (error) => (error instanceof Error ? error.message : String(error)),
   }).pipe(
     Effect.flatMap((text) => {
-      const part = seedPartOf(text, step)
+      const part = seedPartOf(text, invocation)
       return part === null
-        ? Effect.fail(`${path} holds no part for the step \`${step}\``)
+        ? Effect.fail(`${path} holds no part for given #${invocation}`)
         : Effect.succeed(part.slice(-SEED_LOG_TAIL))
     }),
   )
