@@ -54,6 +54,27 @@ export function evidenceOfRed(casesPath: string, red: readonly RedUseCase[], twi
   ].join('\n')
 }
 
+/**
+ * `text` with the failing lines not in `keep` taken out — each one's head, its `use case:` line and its screenshot — and
+ * everything else kept (#1825): the header and the paragraphs after the blocks are the brief's, not a line's. A judge
+ * that split a red by line has each owner shown its own lines and not the other's.
+ */
+export function keepEvidenceLines(text: string, keep: ReadonlySet<number>): string {
+  const lines = text.split('\n')
+  const drop = new Set<number>()
+  for (let i = 0; i < lines.length; i++) {
+    const head = HEAD.exec(lines[i]!)
+    if (head === null) continue
+    let j = i + 1
+    while (j < lines.length && !USE_CASE.test(lines[j]!)) j++
+    if (USE_CASE.exec(lines[j] ?? '') === null) continue
+    const end = SHOT.test(lines[j + 1] ?? '') ? j + 1 : j
+    if (!keep.has(Number(head[2]))) for (let k = i; k <= end; k++) drop.add(k)
+    i = end
+  }
+  return lines.filter((_, k) => !drop.has(k)).join('\n')
+}
+
 /** One failing line of `evidenceOfRed`'s text, read back. */
 export interface RedLine {
   readonly useCase: string

@@ -882,6 +882,7 @@ export const continuationSpent = (run: AttemptState) => ({
   conflictRounds: run.conflictRounds ?? 0,
   stepRedos: run.stepRedos ?? 0,
   landingRetries: run.landingRetries ?? 0,
+  casesReruns: run.casesReruns ?? 0,
 })
 
 /**
@@ -1604,6 +1605,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             baseMergesSpent: spent.baseMerges,
             conflictRoundsSpent: spent.conflictRounds,
             stepRedosSpent: spent.stepRedos,
+            casesRerunsSpent: spent.casesReruns,
             landingRetriesSpent: spent.landingRetries,
             diffBaseSha: diffBaseShaOf(releasedEvents),
             landedOnBase: landedOnBaseOf(releasedEvents),
@@ -1685,6 +1687,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           baseMergesSpent: spent.baseMerges,
           conflictRoundsSpent: spent.conflictRounds,
           stepRedosSpent: spent.stepRedos,
+          casesRerunsSpent: spent.casesReruns,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(releasedEvents),
           landedOnBase: landedOnBaseOf(releasedEvents),
@@ -1801,6 +1804,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           baseMergesSpent: spent.baseMerges,
           conflictRoundsSpent: spent.conflictRounds,
           stepRedosSpent: spent.stepRedos,
+          casesRerunsSpent: spent.casesReruns,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(runEvents),
           landedOnBase: landedOnBaseOf(runEvents),
@@ -1945,6 +1949,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         baseMergesSpent: spentNow.baseMerges,
         conflictRoundsSpent: spentNow.conflictRounds,
         stepRedosSpent: spentNow.stepRedos,
+        casesRerunsSpent: spentNow.casesReruns,
         landingRetriesSpent: spentNow.landingRetries,
         // An earlier person's grant does not cap a triage round: `byTriage` follows the recipe's `refusalFixes`.
         ...(priorGrant && grantedBy !== 'triage' ? { roundLimit: lapRound } : {}),
@@ -6861,6 +6866,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 baseMergesSpent: continuation.baseMergesSpent,
                 conflictRoundsSpent: continuation.conflictRoundsSpent,
                 stepRedosSpent: continuation.stepRedosSpent,
+                casesRerunsSpent: continuation.casesRerunsSpent,
                 landingRetriesSpent: continuation.landingRetriesSpent,
                 ...(continuation.baseRed !== undefined ? { baseRed: continuation.baseRed } : {}),
                 ...(continuation.landedOnBase !== null ? { landedOnBase: continuation.landedOnBase } : {}),
