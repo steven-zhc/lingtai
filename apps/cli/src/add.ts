@@ -303,6 +303,7 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
       kinds: result.card.kinds,
       slug: null,
       takes: result.card.takes,
+      verify: verifyFact(result.recipe, { checkout: result.remote }),
     }
     const first = firstTicketStep(source)
     // The recipe is written and the project registered: offer each missing credential before the card says what is left.
@@ -333,6 +334,14 @@ export const addFlowEffect = Effect.fn('add.addFlow')(function* (
   }
   return 0
 })
+
+/** Declared means at least one `verify.environments` entry, the test the recipe's own refusal uses. */
+function verifyFact(
+  recipe: Recipe,
+  where: { checkout: string } | { slug: string | null },
+): Parameters<typeof addSteps>[0]['verify'] {
+  return Object.keys(recipe.verify?.environments ?? {}).length > 0 ? { declared: true } : { declared: false, ...where }
+}
 
 /** Which command is drawing the card, and what only it knows (`init`'s config is new, and its store may have left things). */
 export interface GithubProjectEntry {
@@ -574,6 +583,7 @@ const drawGithubCard = Effect.fn('add.githubCard')(function* (
     slug: `${owner}/${repo}`,
     takes: recipeCard.takes,
     forms,
+    verify: verifyFact(read.ok.recipe, { slug: `${owner}/${repo}` }),
   }
   const left = [...(entry.leftBehind ?? []), ...(asked.leftBehind ?? [])]
   // The recipe is written and the project registered: offer each missing credential before the card says what is left.

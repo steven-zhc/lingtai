@@ -204,7 +204,7 @@ describe('addFlow at a TTY asks the project and recipe questions, and nothing be
     expect(rows.find((l) => l.includes('ready — doctor: all 27 passed'))).toBeDefined()
     expect(rows.find((l) => /^(added|Before registering)/.test(l))).toBeUndefined()
     // The last thing printed is the block's last line.
-    expect(rows.at(-1)).toBe('3 lingtai start — takes it, if nothing is taking work already')
+    expect(rows.at(-1)).toBe('4 lingtai start — takes it, if nothing is taking work already')
     expect(rows.find((l) => l.startsWith('[next] 1 lingtai board'))).toBeDefined()
   })
 })

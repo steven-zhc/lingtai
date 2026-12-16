@@ -83,18 +83,41 @@ export function githubInitSteps(setupUrl?: string): NextStep[] {
   return setupUrl === undefined ? [add] : [{ command: `open ${setupUrl}`, for: 'install the App on a repository' }, add]
 }
 
+/** Where `lingtai verify init` would be run, or that the recipe already declares an environment. */
+export type VerifyFact =
+  | { declared: true }
+  | { declared: false; checkout: string }
+  | { declared: false; slug: string | null }
+
+/** The step that drafts the acceptance environment; `null` when the recipe already declares one. It asks yes/no, so it is not unattended. */
+function verifyStep(project: string, verify: VerifyFact): NextStep | null {
+  if (verify.declared) return null
+  const command = `lingtai verify init --project ${shellWord(project)}`
+  if ('checkout' in verify) {
+    return {
+      command: `cd ${shellWord(verify.checkout)} && ${command}`,
+      for: 'the environment acceptance runs the app in, in another terminal — asks before it writes',
+    }
+  }
+  const where = verify.slug === null ? "the project's checkout" : `a checkout of ${verify.slug}`
+  return { command, for: `in ${where} — the environment acceptance runs the app in; asks before it writes` }
+}
+
 /** `add`: the first ticket, then taking it. `slug` is unknown when the recipe's tickets are on GitHub and no owner is recorded. */
-export function addSteps(source: TicketSource & { tickets: 'db' | 'github' }): NextStep[] {
+export function addSteps(source: TicketSource & { tickets: 'db' | 'github'; verify: VerifyFact }): NextStep[] {
+  const verify = verifyStep(source.project, source.verify)
+  const extra = verify === null ? [] : [verify]
   if (source.tickets === 'db') {
     const ticket = firstTicketStep(source, 'its first ticket, in another terminal')
     return [
       { command: 'lingtai board', for: 'the board, leave it running' },
+      ...extra,
       ...(ticket === null ? [] : [ticket]),
       { command: 'lingtai start', for: START_MAYBE },
     ]
   }
   const ticket = firstTicketStep(source)
-  return [...(ticket === null ? [] : [ticket]), { command: 'lingtai start', for: START_MAYBE }]
+  return [...extra, ...(ticket === null ? [] : [ticket]), { command: 'lingtai start', for: START_MAYBE }]
 }
 
 /** Where `init` was run, on a machine that already has projects. */
