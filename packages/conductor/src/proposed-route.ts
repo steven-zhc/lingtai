@@ -104,6 +104,8 @@ export function destinationOf(candidate: Candidate | ExcludedCandidate, proposal
       return 'review'
     case 'rerun-setup':
       return 'prepared'
+    case 'rerun-cases':
+      return 'build'
     case 'ask-again':
       return proposal._tag === 'AnswerUnreadable' ? proposal.from : 'review'
     case 'restart':

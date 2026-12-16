@@ -259,6 +259,8 @@ export interface AttemptState {
   stepRedos?: number
   /** The landings again after origin refused one (`LandAgain` routes, #1221); apart from `stepRedos`; absent reads as 0. */
   landingRetries?: number
+  /** The `rerun-cases` routes this attempt took (`RerunStep` of `build`, #1825): once per attempt; absent reads as 0. */
+  casesReruns?: number
 
   version: number
   lastSeq: bigint | null
@@ -709,7 +711,14 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         }
       }
       if (next._tag === 'RerunStep') {
-        return { ...state, ...settled, ...at, stepRedos: Math.max(state.stepRedos ?? 0, next.retry), route: d }
+        return {
+          ...state,
+          ...settled,
+          ...at,
+          stepRedos: Math.max(state.stepRedos ?? 0, next.retry),
+          ...(next.step === 'build' ? { casesReruns: (state.casesReruns ?? 0) + 1 } : {}),
+          route: d,
+        }
       }
       if (next._tag === 'MergeBaseBranch') {
         return { ...state, ...settled, ...at, baseMerges: Math.max(state.baseMerges ?? 0, next.merge), route: d }

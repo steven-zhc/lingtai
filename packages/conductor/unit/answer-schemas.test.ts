@@ -9,7 +9,7 @@ import { strictShapeViolations } from '@lingtai/domain/test/strict-shape'
 import { unwrapTriageEnvelope } from '@lingtai/domain/wait'
 import { describe, expect, it } from 'vitest'
 
-import { causeIn, chosenIn } from '../src/judge-agent.ts'
+import { causeIn, chosenIn, linesIn } from '../src/judge-agent.ts'
 import { parseTicketFileAnswer } from '../src/ticket-file.ts'
 import { parseTriage } from '../src/triage.ts'
 
@@ -60,6 +60,18 @@ const cases = {
         why: 'the seam',
       })
       expect(chosenIn(null, ['claim'], { next: 'claim', why: 'only one' })).toEqual({ next: 'claim', why: 'only one' })
+    },
+  },
+  linesJudge: {
+    schemas: () => [
+      ANSWER_SCHEMAS.linesJudge(['code', 'cases', 'tooling', 'flaky']),
+      ANSWER_SCHEMAS.linesJudge(['code', 'cases', 'tooling']),
+    ],
+    check: () => {
+      const causes = ['code', 'cases', 'tooling'] as const
+      expect(linesIn(null, { lines: [{ line: 4, cause: 'code', why: 'the route 500s' }] }, [4], causes)).toEqual({
+        lines: [{ line: 4, cause: 'code', why: 'the route 500s' }],
+      })
     },
   },
   casesCheck: {

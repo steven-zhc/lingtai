@@ -1887,7 +1887,9 @@ export const StepRedone = z.object({
   /** Set where `said` is the tail of a message no outcome could be read from (#1398): only such a redo quotes it again after a stop. */
   unread: z.boolean().optional(),
   /** Why the step was redone (#1480). Rows written before #1480 have no `cause`, and say nothing about it. */
-  cause: z.enum(['transient', 'crash', 'agent-did-not-finish', 'registry-5xx', 'answer-unreadable']).optional(),
+  cause: z
+    .enum(['transient', 'crash', 'agent-did-not-finish', 'registry-5xx', 'answer-unreadable', 'acceptance-flaky'])
+    .optional(),
 })
 
 /**

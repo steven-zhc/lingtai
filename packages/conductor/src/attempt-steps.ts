@@ -367,6 +367,31 @@ export interface Judging {
    * reaches them and the evidence still matches the `StepEnded` that stored it.
    */
   readonly questions: readonly TriageQuestion[]
+  /**
+   * What a judge at `acceptance-red` reads (#1825, 0108 §25): the failed lines with their evidence, the body and the
+   * diff. **Never set by the body** — `conduct.ts`'s `judge` fills it, because reading the translation and the diff is
+   * IO — so the key set the arrival is held to stays what it was. Never the passing lines and never the cases file.
+   */
+  readonly acceptance?: AcceptanceMaterial
+}
+
+/** One failed line as the acceptance judge is shown it. */
+export interface AcceptanceLine {
+  /** The line in the cases file: the number the judge names. */
+  readonly line: number
+  readonly useCase: string
+  /** The sentence of the cases. */
+  readonly step: string
+  /** What the sentence was translated into, or null where it could not be read or has no entry. */
+  readonly translation: string | null
+  readonly message: string
+  readonly screenshot: string | null
+}
+
+export interface AcceptanceMaterial {
+  readonly lines: readonly AcceptanceLine[]
+  readonly body: string
+  readonly diff: string
 }
 
 /**
