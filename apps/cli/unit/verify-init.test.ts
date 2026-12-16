@@ -120,6 +120,8 @@ const harness = (
     abortDuringPush?: AbortController
     /** Ctrl+C is pressed while the first read of the landing branch is pending. */
     abortDuringRead?: AbortController
+    /** Ctrl+C is pressed while the read of the commit just made is pending. */
+    abortDuringHead?: AbortController
     /** What the branch reads after the push: a descendant a daemon pushed meanwhile. */
     remoteAfterPush?: string
   } = {},
@@ -155,7 +157,10 @@ const harness = (
         w.gits.push({ args, where })
         if (args[0] === 'rev-parse' && args[1] === '--verify')
           return over.noTarget === true ? no(128, `fatal: not a valid ref ${args[2]}`) : ok(`${CUT}\n`)
-        if (args[0] === 'rev-parse' && args[1] === 'HEAD') return ok(`${LANDED}\n`)
+        if (args[0] === 'rev-parse' && args[1] === 'HEAD') {
+          over.abortDuringHead?.abort()
+          return ok(`${LANDED}\n`)
+        }
         if (args[0] === 'ls-remote') {
           const seen = remoteNow
           over.abortDuringRead?.abort()
@@ -245,9 +250,9 @@ const harness = (
         return { ok: true } as const
       }),
     now: () => ISO,
-    ...(over.abortDuringPush === undefined && over.abortDuringRead === undefined
+    ...(over.abortDuringPush === undefined && over.abortDuringRead === undefined && over.abortDuringHead === undefined
       ? {}
-      : { abort: (over.abortDuringPush ?? over.abortDuringRead)! }),
+      : { abort: (over.abortDuringPush ?? over.abortDuringRead ?? over.abortDuringHead)! }),
   }
   const run = (name = 'web') =>
     Effect.runPromise(
@@ -771,6 +776,14 @@ describe('the landing branch is read before anything is written to it (#1818)', 
   it('Ctrl+C while the read before the push is pending: nothing is pushed', async () => {
     const abort = new AbortController()
     const { w, run } = harness({ abortDuringRead: abort })
+    expect(await run()).toBe(130)
+    expect(pushes(w)).toHaveLength(0)
+    expect(w.changed).toHaveLength(0)
+    expect(w.out.join('\n')).toContain('interrupted; nothing was pushed')
+  })
+
+  it('Ctrl+C while the read of the commit just made is pending: nothing is pushed', async () => {
+    const { w, run } = harness({ abortDuringHead: new AbortController() })
     expect(await run()).toBe(130)
     expect(pushes(w)).toHaveLength(0)
     expect(w.changed).toHaveLength(0)

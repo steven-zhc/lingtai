@@ -685,6 +685,11 @@ export function verifyInit(
           return spent(2)
         }
         const sha = head.success.stdout.trim()
+        // Ctrl+C during the staging, the commit or that read: the commit is local and harmless, and the push is not made.
+        if (abort.signal.aborted) {
+          world.log(`interrupted; nothing was pushed and the recipe was not written (the backup ${backup} stays)`)
+          return spent(130)
+        }
         const ref = `refs/heads/${target}`
         const push = yield* session
           .git(['push', 'origin', `HEAD:${ref}`, `--force-with-lease=${ref}:${cut}`], { cwd: worktree, remote: true })
