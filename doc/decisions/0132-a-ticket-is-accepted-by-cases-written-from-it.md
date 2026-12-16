@@ -163,10 +163,9 @@ supplies it as **seeds** (§12).
      compares, or a question for a screenshot. A keyword on the line is a hint it
      weighs, not a rule. The translation is written to
      `<ticket folder>/cases.steps.json`, each entry with its sentence's hash, so
-     a step runs the same way on every build. On a `spec` ticket every use case
-     needs at least one sentence translated to a compared value, since a `look:`
-     decides nothing (§9); one with none is refused like a step the runner
-     cannot do. A refusal
+     a step runs the same way on every build. A use case of nothing but `look:`
+     steps is allowed: it walks the flow and leaves a screenshot per step for a
+     person to judge on the board. A refusal
      goes back to the cases agent with the steps named, once; a second refusal is
      an environment failure (§6), a person's, and buys no fix round, since a case
      the runner cannot do says nothing about the code. Once both agents have
