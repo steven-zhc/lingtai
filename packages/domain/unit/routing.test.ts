@@ -8,7 +8,7 @@
  */
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
-import type { Spent } from '../src/attempt-next.ts'
+import { spentAfter, type Spent } from '../src/attempt-next.ts'
 import { BOUNDS, BUILT_IN_FOR, offerFor } from '../src/failure/respond.ts'
 import { judgeWhenOfTag, type Proposal } from '../src/proposal.ts'
 import type { ExcludedCandidate } from '../src/route.ts'
@@ -157,17 +157,34 @@ describe('offerFor: zero spent', () => {
     })
   })
 
-  it('AcceptanceRed buys the same fix-lines round as BuildRed, and answers as `red` does (#1824)', () => {
+  it('AcceptanceRed buys the same fix-lines round as BuildRed, and may run the build again once (#1824, #1825)', () => {
     expect(offerFor(acceptanceRed, policy, zero)).toEqual({
       proposal: acceptanceRed,
       available: [
         { id: 'fix-lines', next: { _tag: 'FixRefusal', to: 'implement', round: 1 } },
+        { id: 'rerun-cases', next: { _tag: 'RerunStep', step: 'build', retry: 1 } },
         { id: 'hand-to-person', next: { _tag: 'HandToPerson' } },
       ],
       unavailable: [],
     })
     expect(judgeWhenOfTag('AcceptanceRed')).toBe('acceptance-red')
     expect(BUILT_IN_FOR['acceptance-red']).toBe('same-worktree')
+  })
+
+  it('rerun-cases is offered once an attempt, and never when the step redos are spent (#1825)', () => {
+    const ids = (spent: Spent) => offerFor(acceptanceRed, policy, spent).available.map((c) => c.id)
+    // Taken once: the second red is not offered it, though a step redo is left.
+    expect(ids({ ...zero, stepRedos: 1, casesReruns: 1 })).toEqual(['fix-lines', 'hand-to-person'])
+    // Step redos spent by other reruns.
+    expect(ids({ ...zero, stepRedos: BOUNDS.stepRedos })).toEqual(['fix-lines', 'hand-to-person'])
+    // A route taken folds into the count that makes the second offer absent.
+    const taken = offerFor(acceptanceRed, policy, zero).available.find((c) => c.id === 'rerun-cases')!
+    expect(taken.next).toEqual({ _tag: 'RerunStep', step: 'build', retry: 1 })
+    const after = spentAfter(zero, { _tag: 'RerunStep', step: 'build', retry: 1 })
+    expect(after).toMatchObject({ stepRedos: 1, casesReruns: 1 })
+    expect(ids(after)).toEqual(['fix-lines', 'hand-to-person'])
+    // And a rerun of another step does not count as one.
+    expect(spentAfter(zero, { _tag: 'RerunStep', step: 'prepared', retry: 1 }).casesReruns).toBeUndefined()
   })
 
   it('BuildRed with empty output: fix-lines is unavailable{NoCriterion}', () => {

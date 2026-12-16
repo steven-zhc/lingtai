@@ -4228,18 +4228,17 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             (l, i, all) => all.findIndex((o) => o.stepLine === l.stepLine) === i,
           )
           if (red.length === 0) return null
-          const root = worktree?.path ?? null
           const verify = yield* attemptVerifyOf
           const where =
             verify === null || verify === 'unreadable'
               ? null
               : thePathForThisTicket(verify.cases, String(options.issue))
-          const text =
-            where === null || 'escapes' in where || root === null
+          // The cases agent commits the translation beside the cases, so it is read from the head and not the disk.
+          const shown =
+            where === null || 'escapes' in where
               ? null
-              : yield* Effect.tryPromise(() => readFile(join(root, stepsPathBeside(where.path)), 'utf8')).pipe(
-                  Effect.orElseSucceed(() => null),
-                )
+              : yield* gitAskedEffect(['show', `HEAD:${stepsPathBeside(where.path)}`])
+          const text = shown === null || Result.isFailure(shown) ? null : shown.success
           const entries = translationsOf(text)
           const squash = (s: string): string => s.replace(/\s+/g, ' ').trim()
           const translated = (step: string): string | null =>
