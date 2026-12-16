@@ -727,6 +727,7 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
       // question is answered by `askPerson` within `personAsks` and no judge is paid a round for it (#1254).
       break
     case 'BuildRed':
+    case 'AcceptanceRed':
       round('fix-lines', 'implement', proposal.output.trim() !== '')
       break
     case 'EnvironmentFailed':
@@ -914,6 +915,8 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
 export const BUILT_IN_FOR: Record<JudgeWhen, BuiltInJudge | null> = {
   red: 'same-worktree',
   'verify-failed': 'same-worktree',
+  // A declared judge, line by line (0108 §25); where none is declared, as `red` (#1824).
+  'acceptance-red': 'same-worktree',
   conflict: null,
   'needs-input': null,
   findings: null,

@@ -7,7 +7,7 @@ import { type AcceptanceNotPassed, evidenceOfRed } from '@lingtai/domain'
  * worktree), parses it, and asks a port to run it in the environment the recipe declares. What comes back is the
  * use cases, read off the results the run left; this file turns them into a verdict.
  *
- * - **Green passes.** Red is `failed`, which at `build` is `BuildRed` and buys a fix round. The evidence is the
+ * - **Green passes.** Red is `failed`, which at `build` is `AcceptanceRed` and buys a fix round. The evidence is the
  *   fixer's brief (`outputHalf` quotes it whole), so each failed use case names its line, the step as written,
  *   the model's reason and the screenshot's path.
  * - **A red runs once more, in a fresh environment** (0108 §17). Red twice refuses. Red then green passes **only when

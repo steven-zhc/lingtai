@@ -1329,6 +1329,7 @@ describe('doc/reference.md', () => {
       'thirteen',
       'fourteen',
       'fifteen',
+      'sixteen',
     ] as const
     // `sandbox-refused` and `environment` have no built-in and no judge either: a recipe naming one is refused
     // (#1157, #1648).

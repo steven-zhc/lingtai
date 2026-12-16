@@ -90,7 +90,7 @@ import {
   reduceTicket,
   reviewSummaryOf,
   stepOutcomesOf,
-  decidingAction,
+  stoppedByVerify,
   waitsFromState,
   personAsksFromState,
   ticketStream,
@@ -917,7 +917,7 @@ export function lastEndedBuiltByVerify(events: Parameters<typeof stepOutcomesOf>
   const ended = stepOutcomesOf(events).filter((o) => o.step !== 'proposed')
   while (ended.at(-1)?.step === 'implement') ended.pop()
   const last = ended.at(-1)
-  return last !== undefined && last.step === 'build' && decidingAction(last)?.plugin === 'verify'
+  return last !== undefined && stoppedByVerify(last)
 }
 
 /**

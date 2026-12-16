@@ -9,8 +9,8 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import type { Spent } from '../src/attempt-next.ts'
-import { BOUNDS, offerFor } from '../src/failure/respond.ts'
-import type { Proposal } from '../src/proposal.ts'
+import { BOUNDS, BUILT_IN_FOR, offerFor } from '../src/failure/respond.ts'
+import { judgeWhenOfTag, type Proposal } from '../src/proposal.ts'
 import type { ExcludedCandidate } from '../src/route.ts'
 import {
   type Candidate,
@@ -47,6 +47,7 @@ const inputNeededImplement: Proposal = {
   said: 'rename to X or Y?',
 }
 const buildRed: Proposal = { _tag: 'BuildRed', output: 'pnpm test failed' }
+const acceptanceRed: Proposal = { _tag: 'AcceptanceRed', output: 'case 2 failed' }
 const buildRedEmpty: Proposal = { _tag: 'BuildRed', output: '' }
 const reviewFindings: Proposal = { _tag: 'ReviewFindings', findings: [finding()] }
 const reviewFindingsNoCriterion: Proposal = {
@@ -154,6 +155,19 @@ describe('offerFor: zero spent', () => {
       ],
       unavailable: [],
     })
+  })
+
+  it('AcceptanceRed buys the same fix-lines round as BuildRed, and answers as `red` does (#1824)', () => {
+    expect(offerFor(acceptanceRed, policy, zero)).toEqual({
+      proposal: acceptanceRed,
+      available: [
+        { id: 'fix-lines', next: { _tag: 'FixRefusal', to: 'implement', round: 1 } },
+        { id: 'hand-to-person', next: { _tag: 'HandToPerson' } },
+      ],
+      unavailable: [],
+    })
+    expect(judgeWhenOfTag('AcceptanceRed')).toBe('acceptance-red')
+    expect(BUILT_IN_FOR['acceptance-red']).toBe('same-worktree')
   })
 
   it('BuildRed with empty output: fix-lines is unavailable{NoCriterion}', () => {

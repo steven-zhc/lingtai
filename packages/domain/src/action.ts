@@ -476,6 +476,14 @@ export function decidingAction(outcome: StepOutcome): Action | null {
   return index === -1 ? null : outcome.actions[index]!
 }
 
+/**
+ * Whether a `build` was stopped by its `verify:` — the acceptance cases, not a `run:` check (#1714, #1824).
+ * Read off the step outcome so a log written before `AcceptanceRed` existed (a `BuildRed` for the same stop) agrees.
+ */
+export function stoppedByVerify(outcome: StepOutcome): boolean {
+  return outcome.step === 'build' && decidingAction(outcome)?.plugin === 'verify'
+}
+
 function lastDecidingIndex(actions: Action[]): number {
   for (let i = actions.length - 1; i >= 0; i--) {
     if (actions[i]!.result._tag !== 'NotReached') return i

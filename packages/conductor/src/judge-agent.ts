@@ -161,10 +161,12 @@ disagrees, or says the code is fine, without showing it — is the reviewer's
 to win: choose \`implement\`. If you cannot tell, choose \`waiting\`.`,
 }
 
-/** Total on purpose: a fifteenth reason does not compile until somebody writes what it is asked. */
+/** Total on purpose: a sixteenth reason does not compile until somebody writes what it is asked. */
 const WHEN_ROWS: Record<JudgeWhen, WhenRow> = {
   red: REFUSED_ROW,
   'verify-failed': REFUSED_ROW,
+  // The generic row until 0108 §25's line-by-line one lands (#1824's next ticket); nothing declares a judge here yet.
+  'acceptance-red': REFUSED_ROW,
   conflict: REFUSED_ROW,
   'needs-input': REFUSED_ROW,
   findings: REFUSED_ROW,
