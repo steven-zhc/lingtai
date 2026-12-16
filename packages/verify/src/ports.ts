@@ -98,7 +98,25 @@ export type Spent = (receipt: {
 /** Writes bytes into the results directory under their final name, before the use case ends (`look:` needs the file on disk for the call). */
 export type Stash = (bytes: Uint8Array, ext: string) => Effect.Effect<{ source: string; path: string }, WriteFailed>
 
-export type PageAction = 'click' | 'fill' | 'press' | 'hover'
+/**
+ * Every action the runner carries out on a page, and the words the agents and the translation are told it by. This is
+ * the one list: `ACT_SCHEMA`'s enum, `asAct`, `STEP_TABLE` and the translation's rules all derive from it, so a new
+ * action is one entry here and its words, and the two "lists exactly" tests fail until both are written.
+ */
+export const PAGE_ACTIONS = ['click', 'fill', 'press', 'hover', 'scroll', 'tab'] as const
+export type PageAction = (typeof PAGE_ACTIONS)[number]
+
+export const ACTION_WORDS: Record<PageAction, string> = {
+  click: 'a click',
+  fill: 'typing into a field',
+  press: 'a key or key chord',
+  hover: 'a hover',
+  scroll: 'a scroll',
+  tab: 'a move to the tab the page opened',
+}
+
+/** The actions that may name no element: a key goes to the page, a scroll moves the page, a tab switch names none. */
+export const ACTIONS_WITHOUT_ELEMENT: readonly PageAction[] = ['press', 'scroll', 'tab']
 
 /** One page, as narrow as the runner's rules need: readiness lives inside `goto` and `act`. */
 export interface Page {
@@ -109,7 +127,11 @@ export interface Page {
   url(): string
   /** The element's `textContent` (not `innerText`: CSS `text-transform` changes that) and its `href`. */
   textContent(ref: string): Effect.Effect<{ text: string; href: string }, PageError>
-  act(ref: string, action: PageAction, value: string): Effect.Effect<void, PageError>
+  /**
+   * `ref` is null for the page itself (`press`, `scroll`) and for `tab`, which moves to the newest tab the page
+   * opened since the last `goto` and fails when none was.
+   */
+  act(ref: string | null, action: PageAction, value: string): Effect.Effect<void, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
   /** Adds cookies to this page's context; one with the same name, domain and path replaces the earlier. */
   addCookies(cookies: readonly Cookie[]): Effect.Effect<void, PageError>

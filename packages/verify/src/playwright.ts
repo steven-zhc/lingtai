@@ -13,6 +13,7 @@ import { Effect, Semaphore } from 'effect'
 import type { Browser as PwBrowser, BrowserContext, Page as PwPage } from 'playwright-core'
 
 import { type Browser, type Page, PageError } from './ports.ts'
+import { makeTabs } from './tabs.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
 type Pw = typeof import('playwright-core')
@@ -41,11 +42,55 @@ const settle = (page: PwPage): Effect.Effect<void, PageError> =>
     }
   })
 
-function adapt(page: PwPage): Page {
-  const locate = (ref: string) => (page as unknown as Ref).getByRef(ref)
+const DIRECTIONS = ['up', 'down', 'left', 'right'] as const
+
+/** Scrolls one scrollable thing to its end on one side, as page source (this package has no DOM types). The direction is one of `DIRECTIONS`. */
+const scrollToEnd = (direction: (typeof DIRECTIONS)[number]): string => {
+  const set =
+    direction === 'down'
+      ? 't.scrollTop = t.scrollHeight'
+      : direction === 'up'
+        ? 't.scrollTop = 0'
+        : direction === 'right'
+          ? 't.scrollLeft = t.scrollWidth'
+          : 't.scrollLeft = 0'
+  return `(el) => { const t = el ?? document.scrollingElement; if (t) { ${set} } }`
+}
+
+function adapt(first: PwPage): Page {
+  // The tab the case is in: the first page, or the newest one it opened after a `tab` step.
+  const tabs = makeTabs(first)
+  first.context().on('page', (p) => tabs.opened(p))
+  const cur = (): PwPage => tabs.current()
+  const locate = (ref: string) => (cur() as unknown as Ref).getByRef(ref)
+  const scroll = (ref: string | null, value: string): Effect.Effect<void, PageError> =>
+    Effect.gen(function* () {
+      const direction = value.trim().toLowerCase()
+      if (direction === '') {
+        if (ref === null) return yield* Effect.fail(pageError('scroll names neither an element nor a direction'))
+        return yield* pw(() => locate(ref).scrollIntoViewIfNeeded())
+      }
+      const side = DIRECTIONS.find((d) => d === direction)
+      if (side === undefined)
+        return yield* Effect.fail(pageError(`scroll direction ${value} is not up, down, left or right`))
+      if (ref === null) yield* pw(() => cur().evaluate(scrollToEnd(side))).pipe(Effect.asVoid)
+      else yield* pw(() => locate(ref).evaluate(scrollToEnd(side)))
+    })
+  const switchTab = (): Effect.Effect<void, PageError> =>
+    Effect.gen(function* () {
+      const moved = tabs.switchToNewest()
+      if (moved === null) return yield* Effect.fail(pageError('no tab was opened since the last open'))
+      if (moved.from === moved.to) return
+      // A popup starts at the context's size; the window size an `open` set holds until the next `open`.
+      const size = moved.from.viewportSize()
+      if (size !== null) yield* pw(() => moved.to.setViewportSize(size)).pipe(Effect.ignore)
+      yield* pw(() => moved.to.waitForLoadState('load')).pipe(Effect.ignore)
+      yield* pw(() => moved.to.bringToFront()).pipe(Effect.ignore)
+    })
   const click = (ref: string): Effect.Effect<void, PageError> =>
     Effect.gen(function* () {
       // A Next.js Link fetches `?_rsc=` first and moves the address once the route is there.
+      const page = cur()
       const before = page.url()
       let rsc = false
       const seen = (req: { url(): string }) => {
@@ -61,10 +106,16 @@ function adapt(page: PwPage): Page {
       }
     })
   return {
-    goto: (url) => pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 })).pipe(Effect.andThen(settle(page))),
-    setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
-    snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),
-    url: () => page.url(),
+    goto: (url) =>
+      Effect.gen(function* () {
+        // An `open` leaves every tab the page opened: the case is in one tab again, as at its start.
+        const page = yield* Effect.promise(() => tabs.reset())
+        yield* pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 }))
+        yield* settle(page)
+      }),
+    setViewport: (width, height) => pw(() => cur().setViewportSize({ width, height })),
+    snapshot: () => pw(() => cur().ariaSnapshot({ mode: 'ai' } as never)),
+    url: () => cur().url(),
     textContent: (ref) =>
       Effect.gen(function* () {
         const loc = locate(ref)
@@ -74,16 +125,22 @@ function adapt(page: PwPage): Page {
       }),
     act: (ref, action, value) =>
       Effect.gen(function* () {
-        if (action === 'fill') yield* pw(() => locate(ref).fill(value))
-        else if (action === 'press') yield* pw(() => locate(ref).press(value === '' ? 'Enter' : value))
+        const noElement = pageError('this action needs an element')
+        if (action === 'tab') yield* switchTab()
+        else if (action === 'scroll') yield* scroll(ref, value)
+        else if (action === 'press') {
+          const key = value === '' ? 'Enter' : value
+          yield* pw(() => (ref === null ? cur().keyboard.press(key) : locate(ref).press(key)))
+        } else if (ref === null) return yield* Effect.fail(noElement)
+        else if (action === 'fill') yield* pw(() => locate(ref).fill(value))
         else if (action === 'hover') yield* pw(() => locate(ref).hover())
         else yield* click(ref)
-        yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
-        yield* settle(page)
+        yield* pw(() => cur().waitForLoadState('load')).pipe(Effect.ignore)
+        yield* settle(cur())
       }),
-    screenshot: () => pw(() => page.screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
+    screenshot: () => pw(() => cur().screenshot()).pipe(Effect.map((b) => new Uint8Array(b))),
     // The case's own context: the next case's starts empty.
-    addCookies: (cookies) => pw(() => page.context().addCookies(cookies.map((c) => ({ ...c })))),
+    addCookies: (cookies) => pw(() => first.context().addCookies(cookies.map((c) => ({ ...c })))),
   }
 }
 

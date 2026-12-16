@@ -20,6 +20,8 @@ import {
   LOOK_MODEL,
   STEP_MODEL,
   type WriteFailed,
+  ACTIONS_WITHOUT_ELEMENT,
+  PAGE_ACTIONS,
 } from './ports.ts'
 import {
   type LookOutcome,
@@ -33,13 +35,17 @@ import {
 export const ACT_SYSTEM = `You operate a web page for an acceptance test, one step at a time.
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
 Answer with the single element the instruction means and the action to perform on it.
-If no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.`
+If no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.
+Actions: click, fill (value is the text), hover, press (value is the key or chord in Playwright syntax, such as Enter or ControlOrMeta+K), scroll, tab.
+A press goes to the page when ref is null. A scroll's value is up, down, left or right: it scrolls the element you name, or the page when ref is null, all the way to that side; with an empty value it brings the element you name into view.
+For tab, answer ref null and an empty value: it moves to the newest tab the page opened.
+Every other action needs an element; there, ref null means nothing matches.`
 
 export const ACT_SCHEMA: JsonSchema = {
   type: 'object',
   properties: {
     ref: { type: ['string', 'null'] },
-    action: { enum: ['click', 'fill', 'press', 'hover'] },
+    action: { enum: [...PAGE_ACTIONS] },
     value: { type: 'string', description: 'text to fill or key to press; empty otherwise' },
     reason: { type: 'string' },
   },
@@ -155,10 +161,10 @@ function asAct(a: unknown): Act | null {
   const value = a['value']
   const reason = a['reason']
   if (ref !== null && typeof ref !== 'string') return null
-  if (action !== 'click' && action !== 'fill' && action !== 'press' && action !== 'hover') return null
+  if (typeof action !== 'string' || !(PAGE_ACTIONS as readonly string[]).includes(action)) return null
   if (value !== undefined && typeof value !== 'string') return null
   if (typeof reason !== 'string') return null
-  return { ref: ref === '' ? null : ref, action, value: value ?? '', reason }
+  return { ref: ref === '' ? null : ref, action: action as PageAction, value: value ?? '', reason }
 }
 
 /** A `look:` answer: anything outside the schema is not a verdict. */
@@ -446,11 +452,14 @@ function runSteps(
             if (tries < 2) continue
             return fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
           }
-          if (act.ref === null) return fail(`no element: ${act.reason}`)
-          if (!inSnapshot(snapshot.success, act.ref)) return fail(`ref ${act.ref} is not in the snapshot`)
-          return yield* page.act(act.ref, act.action, act.value).pipe(
+          const ref = act.action === 'tab' ? null : act.ref
+          if (ref === null && !ACTIONS_WITHOUT_ELEMENT.includes(act.action)) return fail(`no element: ${act.reason}`)
+          if (ref === null && act.action === 'scroll' && act.value.trim() === '')
+            return fail('scroll names neither an element nor a direction (up, down, left or right)')
+          if (ref !== null && !inSnapshot(snapshot.success, ref)) return fail(`ref ${ref} is not in the snapshot`)
+          return yield* page.act(ref, act.action, act.value).pipe(
             Effect.map(() => ok),
-            Effect.catch((e) => Effect.succeed(fail(`${act.action} on ${act.ref}: ${e.message}`))),
+            Effect.catch((e) => Effect.succeed(fail(`${act.action} on ${ref ?? 'the page'}: ${e.message}`))),
           )
         }
       })

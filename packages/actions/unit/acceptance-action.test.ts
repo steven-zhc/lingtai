@@ -620,9 +620,7 @@ describe('the cases check (#1713)', () => {
     expect(runtime.seen).toHaveLength(1)
   })
 
-  const WINDOW = ['# 58: a title', '', '## it shows', 'do: scroll to the footer', 'check: the heading = "Hi"', ''].join(
-    '\n',
-  )
+  const WINDOW = ['# 58: a title', '', '## it shows', 'do: upload the logo', 'check: the heading = "Hi"', ''].join('\n')
 
   it('a refusal names line and reason, goes back once, and the second answer is committed', async () => {
     const runtime = runtimeReplying(outcome(WINDOW), outcome(GOOD))
@@ -632,7 +630,7 @@ describe('the cases check (#1713)', () => {
     expect(runtime.seen).toHaveLength(2)
     expect(runtime.seen[1]!.prompt).toContain('The runner cannot do these steps:')
     expect(runtime.seen[1]!.prompt).toContain('line 4: a window size: there is no form that does it')
-    expect(runtime.seen[1]!.prompt).toContain('`do: scroll to the footer`')
+    expect(runtime.seen[1]!.prompt).toContain('`do: upload the logo`')
     expect(kept).toHaveLength(1)
     expect(kept[0]).toMatchObject({ path: 'tickets/58/cases.md', document: GOOD.trim() })
     expect(result.verdict).toBe('passed')

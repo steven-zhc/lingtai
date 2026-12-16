@@ -9,7 +9,15 @@ import { createHash, randomUUID } from 'node:crypto'
 
 import { Effect } from 'effect'
 
-import { type SentenceUseCase, type Parsed, type Step, type UseCase, parseSentences, parseStep } from './cases.ts'
+import {
+  type SentenceUseCase,
+  type Parsed,
+  type Step,
+  type UseCase,
+  actionWords,
+  parseSentences,
+  parseStep,
+} from './cases.ts'
 import type { JsonSchema, Model } from './ports.ts'
 
 export const STEPS_FILE = 'cases.steps.json'
@@ -398,7 +406,7 @@ function badTranslation(line: number, text: string, sentence: string | undefined
 
 const RULES = `A step is one of these forms:
 - \`do: open /path\` or \`do: open /path at <W>×<H>\`: navigate to a path on the application.
-- \`do: <instruction>\`: ONE action on ONE element of the page (a click, typing into a field, choosing an option).
+- \`do: <instruction>\`: ONE action on ONE element of the page (${actionWords()}).
 - \`check: <description> <op> <expected>\`: \`<op>\` is \`=\`, \`contains\`, \`does not contain\`, \`matches\` or \`count =\`.
 - \`look: <question>\`: a question about how the page looks, answered yes or no from a screenshot.
 
@@ -410,6 +418,7 @@ Rules:
 - A sentence about how the page LOOKS (colour, layout, whether something is muted) is a \`look:\`. A use case made only of
   \`look:\` steps is fine.
 - A sentence about something off the page (an email, a command line, a file) cannot be a step: refuse its line, and say why.
+- A sentence that uploads a file cannot be a step yet: refuse its line, and say that an upload is not built yet.
 - Translate nothing but the lines you are asked for. Do not rewrite a sentence.`
 
 /** What the form check is asked: translate the requested lines, refuse what cannot be one step. */
