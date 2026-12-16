@@ -213,7 +213,7 @@ export const attemptReducer: Reducer<AttemptState> = {
   // 14: a `CheckDone` route folds as any other route and an `AlreadyDone` outcome reads (#1251); the fixture now holds `TicketSatisfied`'s catalogue.
   // 15: `StepsResolved`'s recorded recipe folds into `resolved.judges` (#1546); a version-14 snapshot holds no judges.
   // 16: the fixture now holds `FindingsVoided` (#1763); the fold is as it was.
-  // 17: a `rerun-cases` route folds into `casesReruns` (#1825); a version-16 snapshot was cut by a reducer that ignored it.
+  // 17: a `rerun-cases` route and a `StepRedone` of cause `acceptance-flaky` fold into `casesReruns` (#1825); a version-16 snapshot was cut by a reducer that ignored both.
   version: 17,
   initial: emptyAttempt,
   reduceEvent: reduceAttemptEvent,

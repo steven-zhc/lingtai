@@ -5,15 +5,23 @@
  *
  * The prompt is asserted on what it contains and leaves out, never on its prose, so a wording edit turns nothing red.
  */
-import { evidenceOfRed, offerFor, Proposal, type RouteOffer } from '@lingtai/domain'
+import { evidenceHeaderOf, evidenceOfRed, offerFor, Proposal, type RouteOffer } from '@lingtai/domain'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { AcceptanceMaterial, Judged, Judging } from '../src/attempt-steps.ts'
-import { judgePrompt, lineCausesOffered, linesIn, translationsOf, unreadSentence } from '../src/judge-agent.ts'
+import {
+  judgePrompt,
+  lineCausesOffered,
+  linesIn,
+  translationFor,
+  translationsOf,
+  unreadSentence,
+} from '../src/judge-agent.ts'
 import { causeBoundsFor, replyFor } from '../src/proposed-route.ts'
 
 const material: AcceptanceMaterial = {
+  header: 'The cases were red on both runs; this is the second.',
   lines: [
     {
       line: 12,
@@ -22,6 +30,8 @@ const material: AcceptanceMaterial = {
       translation: 'check: text "Merged" in [data-col=last]',
       message: 'the column said Open',
       screenshot: 'shots/12.png',
+      seedLog: null,
+      seedLogUnread: null,
     },
     {
       line: 15,
@@ -30,6 +40,8 @@ const material: AcceptanceMaterial = {
       translation: null,
       message: 'timed out after 5000 ms',
       screenshot: null,
+      seedLog: null,
+      seedLogUnread: null,
     },
   ],
   body: 'THE-TICKET-BODY the closed card opens its page',
@@ -224,5 +236,91 @@ describe('each cause goes to its owner (#1825)', () => {
     expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'fix-lines' })
     const none = Effect.runSync(replyFor(offer, { findings: [], evidence: output }, undefined))
     expect(none).toMatchObject({ _tag: 'Selected', candidate: 'fix-lines' })
+  })
+})
+
+describe('what the judge is told of the runs is what the acceptance wrote (#1825)', () => {
+  const red = [
+    {
+      name: 'A closed PR',
+      line: 10,
+      message: null,
+      steps: [{ line: 12, name: 'check: x', status: 'failed', message: 'm', screenshot: null }],
+    },
+  ]
+  const refusedAfterGreen = [
+    'red then green; not let through because the cases changed in this diff (0108 §17).',
+    'The first run:',
+    evidenceOfRed('cases/1.md', red, false),
+  ].join('\n')
+
+  it('keeps the header of a red-then-green refusal and never says the cases were red both times', () => {
+    const header = evidenceHeaderOf(refusedAfterGreen)
+    expect(header).toContain('red then green')
+    const prompt = judgePrompt(judging(['implement', 'build', 'waiting'], { ...material, header }))
+    expect(prompt).toContain('red then green')
+    expect(prompt).not.toMatch(/red both times|ran twice/)
+  })
+
+  it('reads the third run as the third, and the second as the second', () => {
+    expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, true))).toContain('this is the second')
+    expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, true, true))).toContain('This is the third run')
+    expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, false))).toBe('')
+  })
+
+  it('holds a seed that did not take as its log and not as the log path alone', () => {
+    const seeded = {
+      ...material,
+      lines: [
+        {
+          ...material.lines[0]!,
+          message: 'the seed did not take: gave up\nseeds.log: /tmp/r/seeds.log',
+          seedLog: '=== given: login admin\n$ psql -c "select 1"\nERROR: no such table SEED-LOG-LINE',
+        },
+      ],
+    }
+    const prompt = judgePrompt(judging(['implement', 'waiting'], seeded))
+    expect(prompt).toContain('SEED-LOG-LINE')
+    expect(prompt).toContain('given: login admin')
+  })
+
+  it('says why a seed log could not be read rather than leaving the path to stand for it', () => {
+    const lost = { ...material, lines: [{ ...material.lines[0]!, seedLogUnread: 'ENOENT' }] }
+    expect(judgePrompt(judging(['implement', 'waiting'], lost))).toContain('ENOENT')
+  })
+})
+
+describe('a translation is the entry of the failed sentence itself (#1825)', () => {
+  const entries = [
+    { sentence: 'Click Save', step: 'do: click Save' },
+    { sentence: 'Click Save as new', step: 'do: click Save as new' },
+  ]
+
+  it('is the entry of that sentence, not of one it is a part of', () => {
+    expect(translationFor(entries, 'Click Save as new')).toBe('do: click Save as new')
+    expect(translationFor(entries, 'Click Save')).toBe('do: click Save')
+  })
+
+  it('is none for a sentence with no entry of its own, even where one is inside it', () => {
+    expect(translationFor(entries.slice(0, 1), 'Click Save as new')).toBeNull()
+    expect(translationFor(entries, 'Then Click Save')).toBeNull()
+  })
+
+  it('reads a seed step by the sentence it carries, and collapses the whitespace the evidence collapses', () => {
+    expect(translationFor([{ sentence: 'a  user   exists', step: 'seed: user' }], 'given: user a user exists')).toBe(
+      'seed: user',
+    )
+  })
+
+  it('shows neither of two entries it cannot tell apart', () => {
+    expect(
+      translationFor(
+        [
+          { sentence: 'type "a b"', step: 'do: type "a b"' },
+          { sentence: 'type "a  b"', step: 'do: type "a  b"' },
+        ],
+        'type "a b"',
+      ),
+    ).toBeNull()
   })
 })

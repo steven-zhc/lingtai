@@ -588,6 +588,12 @@ export interface ActionContext {
    */
   lineRound?: { readonly role: 'code' | 'cases'; readonly again: SentBack }
   /**
+   * **The run a judge asked for as a flake** (#1825, 0108 §25): the acceptance runs once in a fresh environment and its
+   * answer is the verdict. A red is not run again, and a green is a pass: a judge is asked about a third run, and a
+   * fourth would be one nobody asked for.
+   */
+  acceptanceOnce?: true
+  /**
    * The head a person approved reviewing **clipped** (#892). The review action
    * skips its size stop only when this equals `onSha`, so a fix round's new head
    * is measured again. A fact about this run of the pipeline, as `recheck` is.

@@ -264,18 +264,28 @@ const BODY_CUT = 12_000
 const DIFF_CUT = 40_000
 const cut = (text: string, at: number): string => (text.length > at ? `${text.slice(0, at)}\n(cut)` : text)
 
+/** What a seed that did not take printed, in the line's own words, or why it could not be read. */
+function seedLogOf(l: AcceptanceMaterial['lines'][number]): string {
+  if (l.seedLog !== null) return `\nSeed log (\`seeds.log\`, the end of it):\n\`\`\`\n${l.seedLog}\n\`\`\``
+  return l.seedLogUnread === null ? '' : `\nSeed log: not read — ${l.seedLogUnread}`
+}
+
 /** The prompt at `acceptance-red` (0108 §25): the failed lines only, the body and the diff, and a cause for each line. */
 function linesText(on: Judging, material: AcceptanceMaterial): string {
   const causes = lineCausesOffered(on.offering)
   const lines = material.lines
     .map(
       (l) =>
-        `### Line ${l.line}\n\nUse case: ${l.useCase}\n\nSentence: ${l.step}\n\nTranslated to: ${l.translation === null ? '(the translation could not be read for this sentence)' : l.translation}\n\nEvidence: ${l.message}${l.screenshot === null ? '' : `\nScreenshot: ${l.screenshot}`}`,
+        `### Line ${l.line}\n\nUse case: ${l.useCase}\n\nSentence: ${l.step}\n\nTranslated to: ${l.translation === null ? '(the translation could not be read for this sentence)' : l.translation}\n\nEvidence: ${l.message}${seedLogOf(l)}${l.screenshot === null ? '' : `\nScreenshot (an image, not shown to you; what the model saw in it is in the evidence): ${l.screenshot}`}`,
     )
     .join('\n\n')
   return `# Why the acceptance did not pass
 
-The acceptance of one ticket ran twice in fresh environments and was red both times. You say, for each failed line, whose it is; what is done about it is not yours to choose.
+The acceptance of one ticket did not pass. What the runs did is below, as the acceptance wrote it. You say, for each failed line, whose it is; what is done about it is not yours to choose.
+
+## The runs
+
+${material.header === '' ? '(the refusal says nothing of the runs before its failed lines)' : cut(material.header, BODY_CUT)}
 
 ## The ticket
 
@@ -472,6 +482,26 @@ export function translationsOf(text: string | null): readonly { readonly sentenc
   } catch {
     return []
   }
+}
+
+/**
+ * **The translation of the failed step, where its sentence is one the file holds and only then** (#1825): the step's
+ * name is its sentence (or `given: <seed> <sentence>`, which the runner names a seed's step), so it is the sentence
+ * itself that is compared, whitespace collapsed as the evidence collapses it. A sentence that merely *contains* another
+ * (`Click Save` in `Click Save as new`) is another sentence with its own translation. Two entries that read alike once
+ * collapsed are two sentences that cannot be told apart here, and neither is shown.
+ */
+export function translationFor(
+  entries: readonly { readonly sentence: string; readonly step: string }[],
+  step: string,
+): string | null {
+  const squash = (s: string): string => s.replace(/\s+/g, ' ').trim()
+  const named = squash(step)
+  const given = /^given: \S+ (.*)$/s.exec(named)
+  const wanted = new Set([named, ...(given === null ? [] : [given[1]!])])
+  const found = entries.filter((e) => squash(e.sentence) !== '' && wanted.has(squash(e.sentence)))
+  const steps = new Set(found.map((e) => e.step))
+  return steps.size === 1 ? found[0]!.step : null
 }
 
 /** One failed line's owner, as a judge at `acceptance-red` answers it (#1825, 0108 §25). */

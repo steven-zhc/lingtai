@@ -644,7 +644,7 @@ export function spentAfter(spent: Spent, next: AttemptNext): Spent {
       return { ...spent, landingRetries: next.retry }
     case 'RerunStep':
       return next.step === 'build'
-        ? { ...spent, stepRedos: next.retry, casesReruns: (spent.casesReruns ?? 0) + 1 }
+        ? { ...spent, stepRedos: next.retry, casesReruns: Math.max(spent.casesReruns ?? 0, 1) }
         : { ...spent, stepRedos: next.retry }
     case 'Requeued':
       return next.cause._tag === 'NewAttempt' ? { ...spent, rounds: 0, newAttempts: next.cause.newAttempt } : spent

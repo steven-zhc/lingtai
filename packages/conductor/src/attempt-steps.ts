@@ -386,9 +386,21 @@ export interface AcceptanceLine {
   readonly translation: string | null
   readonly message: string
   readonly screenshot: string | null
+  /**
+   * Where the seed's own log is read in: what a seed that did not take printed, with the parameters and commands it tried.
+   * The message names the file (`seeds.log: <path>`) and a path is not evidence; null where the line is not a seed's, or
+   * the file could not be read (then `seedLogUnread` says why).
+   */
+  readonly seedLog: string | null
+  readonly seedLogUnread: string | null
 }
 
 export interface AcceptanceMaterial {
+  /**
+   * What the refusal said before its first failed line, as the action wrote it: which run this is, or that a second run
+   * was green and why that was still refused. The runs' history is this text and never a sentence written here.
+   */
+  readonly header: string
   readonly lines: readonly AcceptanceLine[]
   readonly body: string
   readonly diff: string

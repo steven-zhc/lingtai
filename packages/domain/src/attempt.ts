@@ -673,7 +673,15 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
     case 'StepRerunInPlace': {
       const d = event.data as PayloadOf<'StepRedone'>
       // The cut-off's failure is not the attempt's: the rerun is the run now, so a recovery reads as one.
-      return { ...state, ...at, failure: null, stepRedos: Math.max(state.stepRedos ?? 0, d.rerun) }
+      return {
+        ...state,
+        ...at,
+        failure: null,
+        stepRedos: Math.max(state.stepRedos ?? 0, d.rerun),
+        // #1825: a flaky rerun is spent where its `StepRedone` is durable, not where its best-effort route is written,
+        // so a continuation whose route append failed still has it. Idempotent, as `stepRedos` is: a replay cannot double it.
+        ...(d.cause === 'acceptance-flaky' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
+      }
     }
 
     case 'StepStarted': {
@@ -716,7 +724,7 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
           ...settled,
           ...at,
           stepRedos: Math.max(state.stepRedos ?? 0, next.retry),
-          ...(next.step === 'build' ? { casesReruns: (state.casesReruns ?? 0) + 1 } : {}),
+          ...(next.step === 'build' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
           route: d,
         }
       }

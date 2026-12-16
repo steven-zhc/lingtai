@@ -1445,6 +1445,20 @@ export const StepStarted = z.object({
    * automatic or triage round, and optional so a payload written before it existed still parses.
    */
   grant: z.string().optional(),
+  /**
+   * **A visit of a fix round a judge split by line** (#1825, 0108 §25): whose visit it is — the implementer's for the code's
+   * lines or the cases agent's for the cases' — and the judge's whole answer, line by line. Written on the visit's own
+   * `StepStarted`, which is durable before the agent is dispatched, so a continuation after an account limit knows the round
+   * was split, whose visit was cut off and whose visit is still owed, whatever happened to the route's own append.
+   */
+  lineRound: z
+    .object({
+      role: z.enum(['code', 'cases']),
+      lines: z.array(
+        z.object({ line: z.number().int(), cause: z.enum(['code', 'cases', 'tooling', 'flaky']), why: z.string() }),
+      ),
+    })
+    .optional(),
 })
 
 /**

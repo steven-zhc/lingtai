@@ -90,6 +90,7 @@ import {
   reduceTicket,
   reviewSummaryOf,
   stepOutcomesOf,
+  nextOf,
   stoppedByVerify,
   waitsFromState,
   personAsksFromState,
@@ -103,7 +104,7 @@ import {
   type ProjectState,
 } from '@lingtai/domain'
 import { casesCheckOf, stepsPathBeside, withCasesCheck, type CasesCheck } from '@lingtai/domain'
-import { ANSWER_SCHEMAS, readEvidenceOfRed } from '@lingtai/domain'
+import { ANSWER_SCHEMAS, evidenceHeaderOf, readEvidenceOfRed } from '@lingtai/domain'
 import { estimateRow } from '@lingtai/domain/rate-card'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
@@ -356,6 +357,7 @@ import {
   linesIn,
   linesOf,
   reaskSection,
+  translationFor,
   translationsOf,
   unreadSentence,
   type Unread,
@@ -392,6 +394,7 @@ import {
   claimStepEffect,
   outcomeOf,
   runAttemptEffect,
+  type ResumedLineRound,
   type RouteTaken,
 } from './run-attempt.ts'
 import { RUN_LOG_END, claudeConfigDirFor, runLogEnd, runLogPath } from './run-log.ts'
@@ -924,6 +927,27 @@ export function lastEndedBuiltByVerify(events: Parameters<typeof stepOutcomesOf>
   while (ended.at(-1)?.step === 'implement') ended.pop()
   const last = ended.at(-1)
   return last !== undefined && stoppedByVerify(last)
+}
+
+/**
+ * **A fix round a judge split by line, the visit of it a stop cut off** (#1825, 0108 §25): the judge's answer the cut-off
+ * visit's own `StepStarted` recorded, and the refusal that answer was about, read off the `build` before it as the router
+ * read it. Both are on the log before the fixer was dispatched, so a continuation does not depend on the route's own append.
+ * Null where the visit was not a split round's, or the refusal cannot be read back.
+ */
+export function lineRoundOf(events: Parameters<typeof stepOutcomesOf>[0], runId: string): ResumedLineRound | null {
+  const started = [...events]
+    .reverse()
+    .find((e) => e.type === 'StepStarted' && (e.data as PayloadOf<'StepStarted'>).step === 'implement')
+  const round = started === undefined ? undefined : (started.data as PayloadOf<'StepStarted'>).lineRound
+  if (round === undefined) return null
+  const built = stepOutcomesOf(events).filter((o) => o.step === 'build')
+  const last = built.at(-1)
+  if (last === undefined) return null
+  const next = nextOf(last, { runId })
+  return next._tag === 'Propose' && next.proposal._tag === 'AcceptanceRed'
+    ? { role: round.role, lines: round.lines, output: next.proposal.output }
+    : null
 }
 
 /**
@@ -1726,6 +1750,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     // a `build` whose deciding action was `verify`; the cut-off fixer has not ended.
                     ...(cutOffFor.step === 'implement' && lastEndedBuiltByVerify(releasedEvents)
                       ? { verifyRed: true as const }
+                      : {}),
+                    // #1825: a round a judge split by line keeps its owners, and the order the cases agent is first in.
+                    ...(cutOffFor.step === 'implement' && lineRoundOf(releasedEvents, releasedFrom.runId) !== null
+                      ? { lineRound: lineRoundOf(releasedEvents, releasedFrom.runId)! }
                       : {}),
                   }
                 : { for: null, prompt: null, accountReruns },
@@ -4216,6 +4244,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         )
       }
 
+      /** How much of a seed's log a judge is given: its end, where the seed that did not take stopped. */
+      const SEED_LOG_TAIL = 8_000
+
       /**
        * **What a judge at `acceptance-red` reads** (#1825): the failed lines of the refusal text, each with the step its
        * sentence was translated to, the ticket's body and the diff of the change — never a passing line and never the
@@ -4240,21 +4271,34 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               : yield* gitAskedEffect(['show', `HEAD:${stepsPathBeside(where.path)}`])
           const text = shown === null || Result.isFailure(shown) ? null : shown.success
           const entries = translationsOf(text)
-          const squash = (s: string): string => s.replace(/\s+/g, ' ').trim()
-          const translated = (step: string): string | null =>
-            entries.find((e) => squash(e.sentence) !== '' && squash(step).includes(squash(e.sentence)))?.step ?? null
           const exclude = yield* reviewExclusion
           const start = yield* changeStart()
           const diff = yield* diffBetween(start, exclude)
           return {
-            lines: red.map((l) => ({
-              line: l.stepLine,
-              useCase: l.useCase,
-              step: l.step,
-              translation: translated(l.step),
-              message: l.message,
-              screenshot: l.screenshot,
-            })),
+            header: evidenceHeaderOf(evidence),
+            lines: yield* Effect.forEach(red, (l) =>
+              Effect.gen(function* () {
+                // A seed that did not take names its log and nothing else: the parameters it was tried with and what its
+                // commands printed are in the file, so the file is read and its end is what the judge is given.
+                const named = /^seeds\.log: (.+)$/m.exec(l.message)
+                const log =
+                  named === null
+                    ? null
+                    : yield* Effect.tryPromise({ try: () => readFile(named[1]!.trim(), 'utf8'), catch: String }).pipe(
+                        Effect.result,
+                      )
+                return {
+                  line: l.stepLine,
+                  useCase: l.useCase,
+                  step: l.step,
+                  translation: translationFor(entries, l.step),
+                  message: l.message,
+                  screenshot: l.screenshot,
+                  seedLog: log !== null && Result.isSuccess(log) ? log.success.slice(-SEED_LOG_TAIL) : null,
+                  seedLogUnread: log !== null && Result.isFailure(log) ? log.failure : null,
+                }
+              }),
+            ),
             body: (yield* issue()).body,
             diff: diff.text,
           }
@@ -6911,6 +6955,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                           : {}),
                         ...('verifyRed' in continuation.released.rerun && continuation.released.rerun.verifyRed === true
                           ? { verifyRed: true as const }
+                          : {}),
+                        ...('lineRound' in continuation.released.rerun &&
+                        continuation.released.rerun.lineRound !== undefined
+                          ? { lineRound: continuation.released.rerun.lineRound }
                           : {}),
                       },
                     }

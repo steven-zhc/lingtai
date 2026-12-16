@@ -1085,6 +1085,11 @@ export interface AttemptOptions {
       readonly unread?: string
       /** The round it resumes was bought by a red `verify:` (#1714), so the cases agent still reviews the cases. */
       readonly verifyRed?: true
+      /**
+       * The round it resumes was split by a judge, line by line (#1825): the judge's answer and the refusal it read, from
+       * the cut-off visit's `StepStarted` and the `build` before it. The cut-off visit is `role`'s.
+       */
+      readonly lineRound?: ResumedLineRound
     }
     /**
      * **The first visit of `step` continues what a person answered** (#1254, 0108 §22): the step asked, the answers are in
@@ -1942,6 +1947,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           context: {
             ...handed,
             rerun: redo.retry,
+            // #1825: the run a judge asked for as a flake is one run, never the pair a first arrival makes.
+            ...(redo.cause === 'acceptance-flaky' ? { acceptanceOnce: true as const } : {}),
             redo: {
               why: redo.why,
               startedAt: earlier?.startedAt ?? redo.visit.startedAt ?? redo.visit.context.onSha,
@@ -2344,7 +2351,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // `prepared`'s own visit, or this one's context when nothing recorded it: the step is run whole.
             const visit = (lastVisit as typeof lastVisit) ?? { context: contextFor(), reached: [...steps] }
             // #1825: a judge read a red acceptance as flaky; the build runs again, no agent and no round spent.
-            if (next.step === 'build') casesRerunsSpent += 1
+            if (next.step === 'build') casesRerunsSpent = Math.max(casesRerunsSpent, 1)
             return yield* redoStep({
               step: next.step,
               visit,
@@ -2445,9 +2452,26 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * cases agent's first where the cases have lines, then the implementer's — each with the brief that lists only its own
      * lines. Set by the round's route and read off nothing else, so it is empty on every other round.
      */
-    let lineVisits: { readonly role: 'code' | 'cases'; readonly again: SentBack }[] = []
+    let lineVisits: LineVisit[] = []
     /** The visit of the split round that is running now, so a redo of it (which has no routing visit) is the same visit. */
-    let lineVisitNow: { readonly role: 'code' | 'cases'; readonly again: SentBack } | null = null
+    let lineVisitNow: LineVisit | null = null
+    // **A split round a stop cut off, taken up again** (#1825): the round's visits are rebuilt from the judge's answer the
+    // cut-off visit's own `StepStarted` recorded, and the first owed is the one that was cut off — the cases agent's
+    // before the implementer's, as in the process that stopped, and no implementer where the cases had the lines alone.
+    const resumedLines = options.from?.redo?.lineRound
+    if (resumedLines !== undefined) {
+      const owed = visitsOfLines(resumedLines.output, resumedLines.lines, {
+        why: 'a fixing run an account limit cut off, run again',
+        asked: null,
+        printed: null,
+      })
+      lineVisits = owed.slice(
+        Math.max(
+          0,
+          owed.findIndex((v) => v.role === resumedLines.role),
+        ),
+      )
+    }
     let afterCases = false
     let grantedConflictMerged = false
     let baseFirstAsked = false
@@ -2702,7 +2726,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       // **The visit of a round a judge split by line** (#1825): the next one owed, or the one a redo repeats. The
       // implementer's visit after the cases agent's begins where the cases agent left the tree, and so its receipt is
       // measured from there (#1812's reason, which holds unchanged).
-      const lineVisit: { readonly role: 'code' | 'cases'; readonly again: SentBack } | null =
+      const lineVisit: LineVisit | null =
         at !== 'implement' ? null : rerun !== null ? lineVisitNow : (lineVisits.shift() ?? null)
       lineVisitNow = lineVisit
       const afterTheCasesAgent = lineVisit !== null && lineVisit.role === 'code' && steps.at(-1)?.step === 'implement'
@@ -2776,6 +2800,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               !visitedBefore.some((v) => v.step === 'implement')
                 ? { grant: options.from.grantWait }
                 : {}),
+              ...(lineVisit === null ? {} : { lineRound: { role: lineVisit.role, lines: [...lineVisit.lines] } }),
             },
           })
         }),
@@ -3221,6 +3246,28 @@ function designOn(reached: readonly StepReached[]): TheDesign {
  * line is the cases', and the implementer's where any is the code's. Each is sent back with the refusal's text cut to its
  * own lines and the judge's reason for each; a `flaky` line goes to neither (the round's own `build` is its rerun).
  */
+/** A split round a stop cut off (#1825): the cut-off visit's owner, the judge's whole answer and the refusal it read. */
+export interface ResumedLineRound {
+  readonly role: 'code' | 'cases'
+  readonly lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[]
+  readonly output: string
+}
+
+/** One visit of a split round: whose it is, the brief it is sent with, and the judge's whole answer it came from. */
+interface LineVisit {
+  readonly role: 'code' | 'cases'
+  readonly again: SentBack
+  readonly lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[]
+}
+
 function visitsOfLines(
   output: string,
   lines: readonly {
@@ -3229,9 +3276,9 @@ function visitsOfLines(
     readonly why: string
   }[],
   base: SentBack | null,
-): { readonly role: 'code' | 'cases'; readonly again: SentBack }[] {
+): LineVisit[] {
   if (base === null) return []
-  const brief = (role: 'code' | 'cases', own: typeof lines): { role: 'code' | 'cases'; again: SentBack } => {
+  const brief = (role: 'code' | 'cases', own: typeof lines): LineVisit => {
     const kept = keepEvidenceLines(output, new Set(own.map((l) => l.line)))
     const lead =
       role === 'code'
@@ -3241,6 +3288,7 @@ function visitsOfLines(
     const { verifyRed: _verifyRed, ...rest } = base
     return {
       role,
+      lines,
       again: {
         ...rest,
         printed: { ...(base.printed ?? { step: 'build' as const }), detail },

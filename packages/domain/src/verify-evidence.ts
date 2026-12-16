@@ -21,7 +21,13 @@ export interface RedUseCase {
 const failedAt = (what: string): string => what.replace(/\s+/g, ' ').trim()
 
 /** One block per failed use case, the fixer's brief (`outputHalf` quotes it whole). */
-export function evidenceOfRed(casesPath: string, red: readonly RedUseCase[], twice: boolean): string {
+export function evidenceOfRed(
+  casesPath: string,
+  red: readonly RedUseCase[],
+  twice: boolean,
+  /** The run a judge asked for after two red ones (#1825, 0108 §25): the header says it is the third, not the second. */
+  third = false,
+): string {
   const blocks = red.map((useCase) => {
     const failing = useCase.steps.filter((s) => s.status === 'failed' || s.status === 'broken')
     const lines = (failing.length === 0 ? [null] : failing).map((step) => {
@@ -39,7 +45,13 @@ export function evidenceOfRed(casesPath: string, red: readonly RedUseCase[], twi
     return lines.join('\n')
   })
   return [
-    ...(twice ? ['The cases were red on both runs; this is the second.'] : []),
+    ...(third
+      ? [
+          'The cases were red on both runs, and a judge asked for them to run once more as a flake; they were red again. This is the third run.',
+        ]
+      : twice
+        ? ['The cases were red on both runs; this is the second.']
+        : []),
     ...blocks,
     '',
     `The cases (${casesPath}) are the ticket's and are not to be changed. A step you believe is wrong is answered ` +
@@ -73,6 +85,23 @@ export function keepEvidenceLines(text: string, keep: ReadonlySet<number>): stri
     i = end
   }
   return lines.filter((_, k) => !drop.has(k)).join('\n')
+}
+
+/**
+ * What `evidenceOfRed`'s text says before its first failing line (#1825): which run this is, or that a second run was
+ * green and why it was still refused. It is the history of the runs, in the words the action wrote, so a reader of the
+ * failing lines is never told a history the text does not hold. Empty where the text opens with a failing line.
+ */
+export function evidenceHeaderOf(text: string): string {
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    if (HEAD.exec(lines[i]!) === null) continue
+    let j = i + 1
+    while (j < lines.length && !USE_CASE.test(lines[j]!)) j++
+    if (USE_CASE.exec(lines[j] ?? '') === null) continue
+    return lines.slice(0, i).join('\n').trim()
+  }
+  return ''
 }
 
 /** One failing line of `evidenceOfRed`'s text, read back. */

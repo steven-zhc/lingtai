@@ -5056,6 +5056,110 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
     expect(result.routes[0]).toMatchObject({ chose: 'build', reply: { candidate: 'rerun-cases' } })
   })
 
+  it("every visit of a split round records its owner and the judge's whole answer on its StepStarted", async () => {
+    const { seen } = await walk([[at(12, 'cases'), at(15, 'code')]])
+    const rounds = seen
+      .filter((e) => e.type === 'StepStarted')
+      .map((e) => e.data as { step: string; lineRound?: { role: string; lines: unknown[] } })
+      .filter((d) => d.step === 'implement' && d.lineRound !== undefined)
+    expect(rounds.map((d) => d.lineRound!.role)).toEqual(['cases', 'code'])
+    expect(rounds[0]!.lineRound!.lines).toHaveLength(2)
+  })
+
+  it('the run a judge asked for as a flake is handed the one-run flag, and only that run', async () => {
+    const seenOnce: (boolean | undefined)[] = []
+    const check: Action = {
+      name: 'the check',
+      kind: 'verify',
+      yields: 'verdict',
+      run: async (ctx) => (
+        seenOnce.push(ctx.acceptanceOnce),
+        seenOnce.length < 3 ? { verdict: 'failed', evidence: RED, findings: [] } : PASSED
+      ),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit } = events()
+    await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'build' ? [check] : base(step, actions),
+      headNow: async () => AFTER_CASES,
+      resetToHead: async () => ({ head: 'reset-head' }),
+      stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+      judge: async () => ({ lines: [at(12, 'flaky'), at(15, 'flaky')], named: 'test', why: 'judged' }),
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    expect(seenOnce[0]).toBeUndefined()
+    expect(seenOnce[1]).toBe(true)
+  })
+
+  /** A split round a stop cut off, continued as `lineRoundOf` hands it over: the cut-off visit is `role`'s. */
+  async function resumedRound(role: 'code' | 'cases', lines: LineAnswer[]) {
+    const calls: string[] = []
+    const sees = (ctx: ActionContext) =>
+      [12, 15].filter((n) => ctx.again?.printed?.detail.includes(`:${n}  `)).join(',')
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async (ctx) => (calls.push(`fixer sees=${sees(ctx)}`), { ...PASSED, head: COMMITTED }),
+    }
+    const cases: Action = {
+      name: 'the cases',
+      kind: 'acceptance',
+      yields: 'design',
+      run: async (ctx) => (calls.push(`cases sees=${sees(ctx)}`), { ...PASSED, head: AFTER_CASES }),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit } = events()
+    await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer, cases] : base(step, actions),
+      headNow: async () => AFTER_CASES,
+      from: {
+        step: 'implement',
+        waive: undefined,
+        roundsSpent: 1,
+        redo: {
+          for: { step: 'implement', name: 'write the change', round: 1 },
+          prompt: null,
+          accountReruns: 1,
+          why: "the account's limit cut it off",
+          ...(role === 'cases' ? { verifyRed: true } : {}),
+          lineRound: { role, lines, output: RED },
+        },
+      },
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    return calls.slice(0, 2)
+  }
+
+  it('a cases-only round an account limit cut off is resumed with the cases agent alone, and no implementer', async () => {
+    const calls = await resumedRound('cases', [at(12, 'cases'), at(15, 'cases')])
+    expect(calls[0]).toBe('cases sees=12,15')
+    expect(calls).not.toContain('fixer sees=12,15')
+    expect(calls.filter((c) => c.startsWith('fixer'))).toEqual([])
+  })
+
+  it('a mixed round cut off in the cases agent keeps its order: the cases agent, then the implementer on its own line', async () => {
+    expect(await resumedRound('cases', [at(12, 'cases'), at(15, 'code')])).toEqual(['cases sees=12', 'fixer sees=15'])
+  })
+
+  it('a mixed round cut off in the implementer resumes the implementer alone, on the code lines', async () => {
+    const calls = await resumedRound('code', [at(12, 'cases'), at(15, 'code')])
+    expect(calls[0]).toBe('fixer sees=15')
+    expect(calls.filter((c) => c.startsWith('cases'))).toEqual([])
+  })
+
   it('a second red after the rerun is asked again without `flaky` on offer', async () => {
     const { asked, calls } = await walk(
       [
