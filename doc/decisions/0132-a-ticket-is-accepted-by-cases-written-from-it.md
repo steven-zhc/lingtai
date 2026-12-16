@@ -60,7 +60,7 @@ supplies it as **seeds** (§12).
    | `given: <seed> —— <sentence>` | a model with one tool, a shell in that seed's directory (§12), told the seed's `SEED.md` body and the sentence | the seed does not take (§12) |
    | `do: open /path` | code: navigation, no model | the page does not load |
    | `do: open /path at <W>×<H>` | code: sets the window to W×H, then navigates, no model; `at <W>` alone keeps the height at 720 | the page does not load |
-   | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot and one action — a click, a fill, a key, a hover, a scroll, an upload, or a switch to a tab the page opened; Playwright acts | no element matches |
+   | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot and one action — a click, a fill, a key, a hover, a scroll, or a switch to a tab the page opened; Playwright acts | no element matches |
    | `check: <description> <op> <expected>`, from a sentence about a value on the page (`the line of "Upcoming Copy" does not say Overdue`) | the model returns a value and the element it read it from, given the description only; code checks the value is in that element's `textContent`, whitespace aside (or is the page's address), then compares with `=`, `contains`, `does not contain`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
    | `check: style <property> of <description> = <value>` | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
    | `look: <question>`, from a sentence only a screenshot can answer (how the page looks) | the model answers YES, NO or INVALID with a reason, from a screenshot | never, until §9 says otherwise |
@@ -415,8 +415,7 @@ supplies it as **seeds** (§12).
 ## Not built yet
 
 A cache of located elements; the export (§11); `runs-on: docker`, reading the
-project's compose file; `look:` as a gate; steps for a key, a hover, a scroll,
-a second tab and an upload, each added once a ticket shows it is needed and the
-runner can do it without a model choosing the action; refusing to claim a `spec` ticket that has no use cases (it
+project's compose file; `look:` as a gate; a step that uploads a file, added
+once a project's page needs one; refusing to claim a `spec` ticket that has no use cases (it
 needs 0.18's drafting page); the cases agent writing a missing seed itself;
 snapshot seeds; replaying `seeds.log` without a model; steps for a CLI; phones.
