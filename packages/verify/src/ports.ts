@@ -107,8 +107,13 @@ export interface Page {
   setViewport(width: number, height: number): Effect.Effect<void, PageError>
   snapshot(): Effect.Effect<string, PageError>
   url(): string
-  /** The element's `textContent` (not `innerText`: CSS `text-transform` changes that) and its `href`. */
-  textContent(ref: string): Effect.Effect<{ text: string; href: string }, PageError>
+  /**
+   * What the element shows, by its kind, and its `href`: a text-like `<input>` or a `<textarea>` its value; a `<select>` the
+   * text of its chosen option (a multiple select's, joined by `, `); a checkbox or radio `checked` or `not checked`, with
+   * `state` true (a state is compared whole, not searched); anything else its `textContent` (not `innerText`: CSS
+   * `text-transform` changes that).
+   */
+  shown(ref: string): Effect.Effect<{ text: string; href: string; state: boolean }, PageError>
   act(ref: string, action: PageAction, value: string): Effect.Effect<void, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
   /** Adds cookies to this page's context; one with the same name, domain and path replaces the earlier. */

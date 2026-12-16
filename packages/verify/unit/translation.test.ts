@@ -24,6 +24,7 @@ import {
   untranslatedOf,
   writeSteps,
 } from '../src/index.ts'
+import { RULES } from '../src/translation.ts'
 
 const sentences = (text: string) => {
   const r = parseSentences(text)
@@ -216,7 +217,7 @@ function runResolved(cases: string, entries: StepEntry[], answers: ModelAnswer[]
     setViewport: () => Effect.void,
     snapshot: () => Effect.succeed(SNAP),
     url: () => 'http://x/b',
-    textContent: () => Effect.succeed({ text: 'Due next week', href: '' }),
+    shown: () => Effect.succeed({ text: 'Due next week', href: '', state: false }),
     act: () => Effect.void,
     screenshot: () => Effect.succeed(new Uint8Array([1])),
     addCookies: () => Effect.void,
@@ -373,5 +374,11 @@ describe('currentEntries', () => {
     expect(currentEntries('## u\n- The line says B.\n', text)).toEqual([b])
     expect(currentEntries('## u\n- The line says B.\n- The line says A.\n', text)).toEqual([b, a])
     expect(currentEntries('## u\n- The line says B.\n', 'not json')).toBeNull()
+  })
+})
+
+describe('the translation rules', () => {
+  it('say a checkbox or radio button is read as checked or not checked', () => {
+    expect(RULES).toContain('`checked` or `not checked`')
   })
 })

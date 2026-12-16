@@ -21,11 +21,12 @@ import {
   parseCases,
   runCases,
 } from '../src/index.ts'
+import { EXTRACT_SYSTEM } from '../src/run.ts'
 
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
 
 interface PageOpts {
-  elements?: Record<string, { text: string; href?: string }>
+  elements?: Record<string, { text: string; href?: string; state?: boolean }>
   url?: string
   gotoFails?: string
 }
@@ -41,11 +42,11 @@ function fakePage(opts: PageOpts = {}) {
     setViewport: (w, h) => Effect.sync(() => void log.push(`viewport ${w}×${h}`)),
     snapshot: () => Effect.succeed(SNAP),
     url: () => opts.url ?? 'http://x/p/demo/pr',
-    textContent: (ref) => {
+    shown: (ref) => {
       const el = opts.elements?.[ref]
       return el === undefined
         ? Effect.fail(new PageError({ message: 'no such element' }))
-        : Effect.succeed({ text: el.text, href: el.href ?? '' })
+        : Effect.succeed({ text: el.text, href: el.href ?? '', state: el.state ?? false })
     },
     act: (ref, action, value) => {
       log.push(`act ${action} ${ref} ${value}`)
@@ -808,5 +809,41 @@ describe('between cases (#1696)', () => {
       ),
     )
     expect(summary.end).toBe('unreachable')
+  })
+})
+
+describe('check: on a form field', () => {
+  const eq = (v: string) => `## a\n- do: open /x\n- check: the field = "${v}"`
+  const read = (value: string) => {
+    const a = answer({ found: true, value, ref: 'e1', reason: '' })
+    return [a, a]
+  }
+  it('passes on a field value, a chosen option and a ticked box', async () => {
+    for (const [text, state] of [
+      ['demo search', false],
+      ['Blue', false],
+      ['checked', true],
+    ] as const) {
+      const r = await run(eq(text), { page: { elements: { e1: { text, state } } }, answers: read(text) })
+      expect(r.summary.results[0]!.status).toBe('passed')
+    }
+  })
+  it('a field still satisfies contains on a part of its value', async () => {
+    const r = await run('## a\n- do: open /x\n- check: the field contains "demo"', {
+      page: { elements: { e1: { text: 'demo search' } } },
+      answers: read('demo'),
+    })
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('a state is matched whole: checked is not in not checked', async () => {
+    const el = { e1: { text: 'not checked', state: true } }
+    const bad = await run(eq('checked'), { page: { elements: el }, answers: read('checked') })
+    expect(bad.summary.results[0]!.steps[1]!.status).toBe('failed')
+    expect(bad.summary.results[0]!.steps[1]!.message).toMatch(/^provenance:/)
+    const good = await run(eq('not checked'), { page: { elements: el }, answers: read('not checked') })
+    expect(good.summary.results[0]!.status).toBe('passed')
+  })
+  it('the extract prompt names a checkbox or radio button as checked or not checked', () => {
+    expect(EXTRACT_SYSTEM).toContain('`checked` or `not checked` for a checkbox or radio button')
   })
 })
