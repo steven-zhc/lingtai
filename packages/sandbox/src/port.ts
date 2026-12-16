@@ -53,6 +53,11 @@ export interface SrtPort {
   /** `getTotalCount()`: every violation ever added to the store, evicted or not. Shared by every command. */
   violationTotal: Effect.Effect<number, unknown>
   cleanupAfterCommand: Effect.Effect<void, unknown>
+  /**
+   * The ports srt's own proxies listen on (#1819): the HTTP and the SOCKS one, whichever are up. Loopback is denied
+   * for every other listening port and never for these, so what is recorded as denied is what the profile denies.
+   */
+  proxyPorts: Effect.Effect<readonly number[], unknown>
   reset: Effect.Effect<void, unknown>
 }
 
@@ -70,8 +75,10 @@ export interface SandboxFsPort {
    */
   realPath(path: string): Effect.Effect<string, unknown>
   /**
-   * The TCP ports listening on this machine now, from outside the sandbox (#1819). Read once per wrapped command,
-   * never at `initialize`. Fails when the listing cannot be made; an empty list is the caller's to distrust.
+   * The TCP ports listening on this machine now, whoever owns them, from outside the sandbox (#1819). Read once per
+   * wrapped command, never at `initialize`. Fails when the listing cannot be made; a listing that leaves out another
+   * user's sockets is not an answer, so the live reader uses one that reads every socket. An empty list is the
+   * caller's to distrust.
    */
   listeningTcpPorts: Effect.Effect<readonly number[], unknown>
 }

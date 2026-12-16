@@ -66,6 +66,8 @@ interface Fake {
   /** What `listeningTcpPorts` answers (#1819): ports, or `'fail'`. Empty by default, so loopback stays closed. */
   listening: readonly number[] | 'fail'
   listenReads: number
+  /** What `proxyPorts` answers (#1819): srt's own proxies, which are in every real listing. */
+  proxies: readonly number[]
 }
 
 const fake = (): Fake => {
@@ -85,6 +87,7 @@ const fake = (): Fake => {
     unresolvable: [],
     listening: [],
     listenReads: 0,
+    proxies: [40001, 40002],
     srt: undefined as never,
   }
   const log = <A>(name: string, a: A) => Effect.sync(() => (f.calls.push(name), a))
@@ -113,6 +116,7 @@ const fake = (): Fake => {
       f.failViolations ? Effect.fail(new Error('/tmp/secret boom')) : Effect.sync(() => f.violations[id] ?? []),
     violationTotal: Effect.sync(() => (f.total.length > 1 ? f.total.shift()! : f.total[0]!)),
     cleanupAfterCommand: log('cleanup', undefined).pipe(Effect.asVoid),
+    proxyPorts: Effect.sync(() => f.proxies),
     reset: log('reset', undefined).pipe(Effect.asVoid),
   }
   return f
@@ -740,21 +744,31 @@ describe('refused connections (#1156)', () => {
 describe('loopback (#1819)', () => {
   const darwin = hostFor('darwin')
 
-  it('hands srt the listening ports and says loopback is open', async () => {
+  it("denies the listening ports but srt's own proxies, and records exactly those", async () => {
     const f = fake()
-    f.listening = [5432, 17820, 40001]
+    f.listening = [5432, 40001, 40002]
     const w = await run(f, darwin, (s) => s.wrap(inputFor(darwin)))
-    expect(f.wraps[0]!.config.network).toEqual({ loopback: { denyPorts: [5432, 17820, 40001] } })
-    expect(w.loopback).toEqual({ open: true, denied: [5432, 17820, 40001] })
+    expect(f.wraps[0]!.config.network).toEqual({ loopback: { denyPorts: [5432] } })
+    expect(w.loopback).toEqual({ open: true, denied: [5432] })
     expect(f.calls.indexOf('register')).toBeLessThan(f.calls.indexOf('wrap'))
   })
 
+  it('opens loopback with nothing to deny when only the proxies are listening', async () => {
+    const f = fake()
+    f.listening = [40001, 40002]
+    const w = await run(f, darwin, (s) => s.wrap(inputFor(darwin)))
+    expect(w.loopback).toEqual({ open: true, denied: [] })
+  })
+
   it.each([
-    ['a failing read', 'fail' as const],
-    ['an empty list', [] as number[]],
-  ])('leaves loopback closed on %s, with a fixed sentence', async (_n, listening) => {
+    ['a failing read', 'fail' as const, [40001, 40002]],
+    ['an empty list', [] as number[], [40001, 40002]],
+    ["a listing that leaves out a proxy, as another user's sockets would be", [5432, 40001], [40001, 40002]],
+    ['no proxy to check the listing against', [5432], [] as number[]],
+  ])('leaves loopback closed on %s, with a fixed sentence', async (_n, listening, proxies) => {
     const f = fake()
     f.listening = listening
+    f.proxies = proxies
     const w = await run(f, darwin, (s) => s.wrap(inputFor(darwin)))
     expect('network' in f.wraps[0]!.config).toBe(false)
     expect(w.loopback?.open).toBe(false)

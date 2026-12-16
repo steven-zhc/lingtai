@@ -194,17 +194,19 @@ export const makeSandbox = Effect.gen(function* () {
         { concurrency: 8 },
       )
 
-      // Loopback opens only with a list of what must stay closed, read now (#1819). srt's own proxies are listening
-      // by here, so an empty list means the read saw nothing, not that nothing is there: it is a failure too. The
-      // proxy ports are in the list and the srt patch drops them. Not in `customConfigFor`: the fingerprint hashes it.
+      // Loopback opens only with a list of what must stay closed, read now (#1819), and only when that list is whole.
+      // srt's own proxies are listening by here, so a listing that does not show every one of them left sockets out
+      // (or saw nothing) and is a failure too. The proxy ports are then taken out: `denied` is what the profile
+      // denies, never the scan as it came. Not in `customConfigFor`: the fingerprint hashes it.
       const loopback: LoopbackState | undefined =
         host.platform === 'darwin'
-          ? yield* fs.listeningTcpPorts.pipe(
-              Effect.map((ports): LoopbackState =>
-                ports.length > 0
-                  ? { open: true, denied: ports }
-                  : { open: false, why: 'no listening port could be read, so loopback stays closed' },
-              ),
+          ? yield* Effect.all([fs.listeningTcpPorts, srt.proxyPorts]).pipe(
+              Effect.map(([ports, proxies]): LoopbackState => {
+                const seen = new Set(ports)
+                return proxies.length > 0 && proxies.every((p) => seen.has(p))
+                  ? { open: true, denied: ports.filter((p) => !proxies.includes(p)) }
+                  : { open: false, why: 'the listing of ports was not complete, so loopback stays closed' }
+              }),
               // A fixed text, never the caught message: it can carry a temp path.
               Effect.orElseSucceed((): LoopbackState => ({
                 open: false,
