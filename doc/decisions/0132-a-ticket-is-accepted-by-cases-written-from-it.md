@@ -175,8 +175,10 @@ supplies it as **seeds** (§12).
      says so: the implementer may not change either, and review leaves both out.
      The PR's body shows each sentence beside its translation.
    - **A sentence whose hash has no entry** (edited by hand, or a file written
-     before this) is translated when `verify run` reaches it, and the entry is
-     written back to the file, so the next run is the same run.
+     before this) is translated when a person's `verify run` reaches it, and
+     the entry is written back to the file, so the next run is the same run. At
+     `build` it fails its step by name: `build` never translates and never
+     writes into the attempt's worktree.
    - **No seed fits:** on a `spec` ticket the attempt stops at `implement` for a
      person, the board saying which state is missing; a `brief` ticket may
      answer `no-cases` and say why.
