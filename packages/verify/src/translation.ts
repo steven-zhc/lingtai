@@ -59,10 +59,44 @@ export const normalSentence = (body: string): string => {
   let plain = ''
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!
-    // A backslash makes the next character plain text: an escaped quote opens nothing.
     if (ch === '\\' && i + 1 < text.length) {
-      plain += ch + text[i + 1]!
+      const q = text[i + 1]!
+      if (CLOSER[q] !== undefined && q !== "'" && q !== '‘') {
+        // An escaped quote still marks quoted text: it runs to the next copy of the same escape, or to the end, as written.
+        const j = text.indexOf(`\\${CLOSER[q]}`, i + 2)
+        if (j < 0) return (out + plain.replace(/\s+/g, ' ') + text.slice(i)).trim()
+        out += plain.replace(/\s+/g, ' ') + text.slice(i, j + 2)
+        plain = ''
+        i = j + 1
+        continue
+      }
+      // Any other escaped character is plain text.
+      plain += ch + q
       i++
+      continue
+    }
+    if (ch === '`') {
+      // A run of n backticks opens a span that only a run of exactly n backticks closes (`` a b `` is one span).
+      let n = 1
+      while (text[i + n] === '`') n++
+      let end = -1
+      for (let k = i + n; k < text.length;) {
+        if (text[k] !== '`') {
+          k++
+          continue
+        }
+        let m = 1
+        while (text[k + m] === '`') m++
+        if (m === n) {
+          end = k + m - 1
+          break
+        }
+        k += m
+      }
+      if (end < 0) return (out + plain.replace(/\s+/g, ' ') + text.slice(i)).trim()
+      out += plain.replace(/\s+/g, ' ') + text.slice(i, end + 1)
+      plain = ''
+      i = end
       continue
     }
     const closer = CLOSER[ch]

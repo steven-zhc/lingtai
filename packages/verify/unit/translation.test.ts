@@ -90,6 +90,11 @@ describe('parseSentences', () => {
       sentenceHash('Type `a  b` into the search field.'),
     )
     expect(sentenceHash('Type "say \\"a b\\"" now.')).not.toBe(sentenceHash('Type "say \\"a  b\\"" now.'))
+    // A double-backtick span is one span, and escaped quotes mark quoted text too.
+    expect(sentenceHash('Type ``a b`` into the search field.')).not.toBe(
+      sentenceHash('Type ``a  b`` into the search field.'),
+    )
+    expect(sentenceHash('Type \\"a b\\" into the field.')).not.toBe(sentenceHash('Type \\"a  b\\" into the field.'))
     // An open quote keeps the rest as written.
     expect(normalSentence('Type  "a  b   c')).toBe('Type "a  b   c')
   })
