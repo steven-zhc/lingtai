@@ -396,7 +396,7 @@ function badTranslation(line: number, text: string, sentence: string | undefined
   return null
 }
 
-const RULES = `A step is one of these forms:
+export const RULES = `A step is one of these forms:
 - \`do: open /path\` or \`do: open /path at <W>×<H>\`: navigate to a path on the application.
 - \`do: <instruction>\`: ONE action on ONE element of the page (a click, typing into a field, choosing an option).
 - \`check: <description> <op> <expected>\`: \`<op>\` is \`=\`, \`contains\`, \`does not contain\`, \`matches\` or \`count =\`.
@@ -407,6 +407,8 @@ Rules:
   A yes/no inside the description, or \`= "yes"\`, is wrong, unless the sentence itself quotes that word as the text
   on the page ("the button says "Yes"" is \`check: the confirmation button = "Yes"\`). "The line of X does not say Overdue" is
   \`check: the line of "X" does not contain "Overdue"\`.
+- A ticked or unticked checkbox or radio button is read as \`checked\` or \`not checked\`: "the remember-me box is ticked" is
+  \`check: the remember-me box = checked\`.
 - A sentence about how the page LOOKS (colour, layout, whether something is muted) is a \`look:\`. A use case made only of
   \`look:\` steps is fine.
 - A sentence about something off the page (an email, a command line, a file) cannot be a step: refuse its line, and say why.

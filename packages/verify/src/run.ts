@@ -49,7 +49,7 @@ export const ACT_SCHEMA: JsonSchema = {
 export const EXTRACT_SYSTEM = `You read values off a web page for an acceptance test.
 You get a description of one thing on the page and an accessibility snapshot where elements carry [ref=eN].
 When the description asks for the page's address, return it with ref "url".
-Return the value exactly as the page shows it (its visible text, verbatim; for a link target, the URL), and the ref of the element you read it from.
+Return the value exactly as the page shows it (its visible text, verbatim; for a link target, the URL; for a form field, its value: a text field's text, a select's chosen option, and \`checked\` or \`not checked\` for a checkbox or radio button), and the ref of the element you read it from.
 For a list ("in order", "top to bottom"), return the items joined by ", " and the ref of the element that contains them all.
 If the thing described is not on the page, answer found false. Do not invent or normalise text.`
 
@@ -496,7 +496,7 @@ function runSteps(
               last = fail(`ref ${read.ref} is not in the snapshot`)
               continue
             }
-            const el = yield* page.textContent(read.ref).pipe(Effect.result)
+            const el = yield* page.shown(read.ref).pipe(Effect.result)
             if (el._tag === 'Failure') {
               last = fail(`ref ${read.ref}: ${el.failure.message}`)
               continue
@@ -509,9 +509,11 @@ function runSteps(
             const strip = (t: string) => t.replace(/\s+/g, '')
             const bare = strip(text)
             const parts = value.split(', ').map(strip)
-            const inElement =
-              (parts.every((p) => p !== '') && partsInOrder(bare, parts)) ||
-              (el.success.href !== '' && el.success.href === value)
+            // A state (`checked`, `not checked`) is matched whole: `checked` is inside `notchecked`.
+            const inElement = el.success.state
+              ? strip(value) === bare
+              : (parts.every((p) => p !== '') && partsInOrder(bare, parts)) ||
+                (el.success.href !== '' && el.success.href === value)
             if (!inElement) {
               last = failReading(
                 `provenance: "${read.value}" is not in ${read.ref}'s text "${text.slice(0, 200)}"`,

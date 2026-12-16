@@ -27,6 +27,52 @@ const pw = <A>(f: () => Promise<A>): Effect.Effect<A, PageError> => Effect.tryPr
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim()
 
+/** What the browser says about one element; `shownOf` picks from it. */
+export interface ElementFacts {
+  readonly tag: string
+  readonly type: string
+  readonly value: string
+  readonly checked: boolean
+  /** What each selected option of a `<select>` shows: its `label` attribute if it has one, else its text. */
+  readonly selected: readonly string[]
+  readonly text: string
+}
+
+const TEXT_INPUTS = new Set(['text', 'search', 'email', 'number', 'url', 'tel', 'password'])
+
+/** The one call that touches the browser for a read; self-contained, because Playwright serialises it. */
+const elementFacts = (loc: ReturnType<PwPage['locator']>): Promise<ElementFacts> =>
+  loc.evaluate(
+    (el) => {
+      // No DOM lib here: the element is typed by the fields read.
+      const e = el as unknown as {
+        type?: unknown
+        value?: unknown
+        checked?: unknown
+        selectedOptions?: ArrayLike<{ label: string }>
+      }
+      return {
+        tag: el.tagName.toLowerCase(),
+        type: typeof e.type === 'string' ? e.type : '',
+        value: typeof e.value === 'string' ? e.value : '',
+        checked: e.checked === true,
+        selected: el.tagName === 'SELECT' ? Array.from(e.selectedOptions ?? []).map((o) => o.label) : [],
+        text: el.textContent ?? '',
+      }
+    },
+    undefined,
+    { timeout: 2000 },
+  )
+
+/** What an element shows, by its kind; `state` says the text is a state, to be matched whole. */
+export function shownOf(f: ElementFacts): { text: string; state: boolean } {
+  if (f.tag === 'textarea' || (f.tag === 'input' && TEXT_INPUTS.has(f.type))) return { text: f.value, state: false }
+  if (f.tag === 'select') return { text: f.selected.join(', '), state: false }
+  if (f.tag === 'input' && (f.type === 'checkbox' || f.type === 'radio'))
+    return { text: f.checked ? 'checked' : 'not checked', state: true }
+  return { text: f.text, state: false }
+}
+
 type Ref = { getByRef(ref: string): ReturnType<PwPage['locator']> }
 
 /** `load`, then until two snapshots agree, at most 10 s. Never `networkidle`: the board's SSE never idles. */
@@ -65,12 +111,13 @@ function adapt(page: PwPage): Page {
     setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
     snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),
     url: () => page.url(),
-    textContent: (ref) =>
+    shown: (ref) =>
       Effect.gen(function* () {
         const loc = locate(ref)
-        const text = yield* pw(() => loc.textContent({ timeout: 2000 }))
+        const facts = yield* pw(() => elementFacts(loc))
         const href = yield* pw(() => loc.getAttribute('href', { timeout: 2000 })).pipe(Effect.orElseSucceed(() => null))
-        return { text: norm(text ?? ''), href: href ?? '' }
+        const { text, state } = shownOf(facts)
+        return { text: norm(text), href: href ?? '', state }
       }),
     act: (ref, action, value) =>
       Effect.gen(function* () {
