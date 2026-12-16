@@ -43,22 +43,27 @@ supplies it as **seeds** (§12).
    relative with no `..`. The folder is the one home of the path (0104 §5):
    the cases agent writes the cases there at `implement`, the implementer may not
    change them, `build` reads them. Markdown, one `## `
-   heading per use case, each line one step beginning with `given:`, `do:`,
-   `check:` or `look:`. Pages only, in Playwright's bundled Chromium; a phone app
+   heading per use case, each line one step written as a plain sentence. Only
+   `given: <seed> —— <sentence>` needs its word, because it names a seed; on any
+   other line `do:`, `check:` or `expect:` is a hint and may be left out. Beside
+   it is `<folder>/cases.steps.json`, the translation (§7): what the runner runs,
+   one entry per sentence with the sentence's hash. Pages only, in Playwright's bundled Chromium; a phone app
    has an interface and no implementation. The file is called the cases, never a
    script: it describes, and a script is what a seed runs.
 
 2. **Each kind of step has one owner, and the model never decides a result.**
+   The table is what the translation (§7) produces; a person or the cases agent
+   writes sentences, never these forms.
 
    | Step | Who | Red when |
    |---|---|---|
    | `given: <seed> —— <sentence>` | a model with one tool, a shell in that seed's directory (§12), told the seed's `SEED.md` body and the sentence | the seed does not take (§12) |
    | `do: open /path` | code: navigation, no model | the page does not load |
    | `do: open /path at <W>×<H>` | code: sets the window to W×H, then navigates, no model; `at <W>` alone keeps the height at 720 | the page does not load |
-   | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot; Playwright acts | no element matches |
-   | `check: <a sentence>` | written as one plain sentence about what the page shows (`the line of "Upcoming Copy" does not say Overdue`), with no operator; §7 translates it once into a description, an operator and an expected value, committed under it. At run time the model returns a value and the element it read it from, given the description only; code checks the value is in that element's `textContent`, whitespace aside (or is the page's address), then compares with `=`, `contains`, `does not contain`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
+   | `do: <instruction>` | the model picks one element from an AI-mode aria snapshot and one action — a click, a fill, a key, a hover, a scroll, an upload, or a switch to a tab the page opened; Playwright acts | no element matches |
+   | `check: <description> <op> <expected>`, from a sentence about a value on the page (`the line of "Upcoming Copy" does not say Overdue`) | the model returns a value and the element it read it from, given the description only; code checks the value is in that element's `textContent`, whitespace aside (or is the page's address), then compares with `=`, `contains`, `does not contain`, `matches` or `count =`. `count = 0` passes when the model finds nothing, and the step says what it looked for | the comparison fails |
    | `check: style <property> of <description> = <value>` | the model returns the element; code reads `getComputedStyle`, resolving `var(--x)` on the same page. `overflow … = none` compares the element's box with its container's | the comparison fails |
-   | `look: <question>` | the model answers YES, NO or INVALID with a reason, from a screenshot | never, until §9 says otherwise |
+   | `look: <question>`, from a sentence only a screenshot can answer (how the page looks) | the model answers YES, NO or INVALID with a reason, from a screenshot | never, until §9 says otherwise |
 
    A case may have several `given:` lines; they run in order, before its first
    `do:`.
@@ -66,10 +71,9 @@ supplies it as **seeds** (§12).
    Every case starts in a 1280×720 window. A size set on an `open` holds until
    the next `open` or the end of the case; an `open` without one keeps the size
    it finds. A size is set only on an `open`, because a resize under a loaded
-   page is a different event from a page loaded at that size. A step the table
-   does not have (a key, a hover, a scroll, a second tab, an upload, a command
-   line) is not written as a `do:` in words: the runner cannot do it, and the
-   check in §7 refuses it.
+   page is a different event from a page loaded at that size. A sentence about
+   something off the page (an email, a command line, another application) has no
+   translation: the runner cannot do it, and §7 refuses it.
 
 3. **Three rules keep the implementer from passing its own exam.** The expected
    values are in the cases, written by an agent that is not the implementer and
@@ -154,17 +158,26 @@ supplies it as **seeds** (§12).
    - **The cases are checked before they are committed.** Lingtai parses the
      answer, then gives it to a small model (`verify.checkModel`, Haiku by
      default) with §2's table: every step must be one the runner can do, and
-     nothing the table lacks (§2) may be written into a `do:` in words. The same
-     call translates each `check:` sentence into its description, operator and
-     expected value, which are committed under the sentence, so a check runs the
-     same way on every build and a person reads both. The writer never sees an
-     operator; one the runner cannot read a value for (a sentence about how the
-     page looks) is refused with `look:` as the form that does it. A refusal
+     nothing off the page (§2) may be written as a step. The same call
+     translates each sentence into one of §2's forms: an action, a value code
+     compares, or a question for a screenshot. A keyword on the line is a hint it
+     weighs, not a rule. The translation is written to
+     `<ticket folder>/cases.steps.json`, each entry with its sentence's hash, so
+     a step runs the same way on every build. On a `spec` ticket every use case
+     needs at least one sentence translated to a compared value, since a `look:`
+     decides nothing (§9); one with none is refused like a step the runner
+     cannot do. A refusal
      goes back to the cases agent with the steps named, once; a second refusal is
      an environment failure (§6), a person's, and buys no fix round, since a case
      the runner cannot do says nothing about the code. Once both agents have
-     finished and the check has passed, Lingtai commits the cases alone at
-     `<ticket folder>/cases.md` as `test(acceptance): the cases for #<n>`.
+     finished and the check has passed, Lingtai commits the cases and their
+     translation alone, `<ticket folder>/cases.md` and `cases.steps.json`, as
+     `test(acceptance): the cases for #<n>`. Both are the cases wherever this ADR
+     says so: the implementer may not change either, and review leaves both out.
+     The PR's body shows each sentence beside its translation.
+   - **A sentence whose hash has no entry** (edited by hand, or a file written
+     before this) is translated when `verify run` reaches it, and the entry is
+     written back to the file, so the next run is the same run.
    - **No seed fits:** on a `spec` ticket the attempt stops at `implement` for a
      person, the board saying which state is missing; a `brief` ticket may
      answer `no-cases` and say why.
@@ -186,11 +199,14 @@ supplies it as **seeds** (§12).
      - The fixer is given what it is given today and changes the code. A step
        it believes is wrong it answers with `Disputed`, naming the line; that is
        no longer a person's at once but is handed to the cases agent.
-     - The cases agent is given the failing step, its screenshot and the
-       model's reason, the fixer's `Disputed` if there is one, and the ticket's
-       body. It answers one of two things: *the cases stand*, or *line N
-       changes, because the ticket says …*, quoting the ticket. A change without
-       a quotation is refused. A changed file is checked as above and committed
+     - The cases agent is given the failing step's sentence and its
+       translation, its screenshot and the model's reason, the fixer's
+       `Disputed` if there is one, and the ticket's body. It answers one of
+       three things: *the cases stand*, *line N changes, because the ticket says
+       …*, quoting the ticket, or *line N is mistranslated*, saying how, which
+       translates that sentence again and changes nothing else. A change without
+       a quotation is refused. A changed line is translated again, an unchanged
+       one keeps its entry, and a changed file is checked as above and committed
        alone as `test(acceptance): the cases for #<n>, round <k>`, and the PR's
        body lists every round's changed lines and the quotation behind each,
        because a cases agent that has seen a screenshot of the implementation
@@ -221,7 +237,8 @@ supplies it as **seeds** (§12).
      the fix rounds lands anyway, and the PR's body says *acceptance not passed*,
      with the use cases and their screenshots.
 
-9. **`look:` is observed before it decides.** Each `look:` appends
+9. **`look:` is observed before it decides.** A `look:` is what the
+   translation (§7) makes of a sentence only a screenshot can answer. Each one appends
    `AcceptanceLooked` to the pass's stream — the cases, the use case, the step,
    the verdict, the reason, the screenshot's path and `mode: observe`. After
    twenty tickets with a `look:`, its NO answers are compared with what people
