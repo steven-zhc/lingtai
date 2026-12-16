@@ -156,8 +156,10 @@ const PENDING = 'seed-pending.'
 /** A `seed run`'s own worktree. `seed-run-kept.` (`--keep`) is a different namespace on purpose: nothing sweeps it. */
 const RUN = 'seed-run.'
 export const RUN_KEPT = 'seed-run-kept.'
-/** What the next `seed write` or `seed run` removes when no live command holds it. */
-const SWEPT: readonly string[] = [PENDING, RUN]
+/** A `verify init`'s own worktree (#1818): removed when the command ends, and by the next sweep if it was killed. */
+export const VERIFY_INIT = 'verify-init.'
+/** What the next `seed write`, `seed run` or `verify init` removes when no live command holds it. */
+const SWEPT: readonly string[] = [PENDING, RUN, VERIFY_INIT]
 
 /** The paths `git status --porcelain -z -uall` names, each with its two-letter status. */
 export const changedPaths = (porcelainZ: string): { status: string; path: string }[] => {
@@ -283,7 +285,7 @@ const claimAll = (session: SeedSession, ids: readonly string[]): Effect.Effect<v
   })
 
 /** A remote branch's sha: null when it is absent, an error when it could not be read (never taken as absent). */
-const remoteSha = (session: SeedSession, branch: string): Effect.Effect<string | null, Error> =>
+export const remoteSha = (session: SeedSession, branch: string): Effect.Effect<string | null, Error> =>
   Effect.gen(function* () {
     const a = yield* session.git(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], { remote: true })
     if (a.code !== 0) return yield* Effect.fail(failedWith(`could not read ${branch} on origin`, a))
@@ -342,8 +344,10 @@ const reclaimPending = (session: SeedSession, world: SeedWorld): Effect.Effect<v
       ).pipe(Effect.result)
       if (reclaimed._tag === 'Failure')
         world.err(`an abandoned worktree ${path} could not be removed: ${messageOf(reclaimed.failure)}`)
-      else if (reclaimed.success)
-        world.log(`worktree: removed ${path}, left by a seed ${id.startsWith(RUN) ? 'run' : 'write'} that is gone`)
+      else if (reclaimed.success) {
+        const by = id.startsWith(RUN) ? 'a seed run' : id.startsWith(VERIFY_INIT) ? 'a verify init' : 'a seed write'
+        world.log(`worktree: removed ${path}, left by ${by} that is gone`)
+      }
     }
   })
 

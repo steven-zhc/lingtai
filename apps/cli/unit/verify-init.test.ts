@@ -9,6 +9,7 @@ import { EnvironmentFailed } from '@lingtai/verify/environment'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import type { GitAnswer, GitWhere, SeedSession } from '../src/seed-branch.ts'
 import {
   type AgentAsk,
   type InitFacts,
@@ -42,9 +43,8 @@ runtime:
   agent: claude-code
 `
 const RECIPE_PATH_AT = '/home/.lingtai/o/recipe.yml'
-const FACTS: InitFacts = {
+const FACTS: Omit<InitFacts, 'root'> = {
   project: 'o',
-  root: '/repo',
   recipePath: RECIPE_PATH_AT,
   seeds: 'e2e/seeds',
   example: 'e2e/example.md',
@@ -58,6 +58,12 @@ const SEED = {
 }
 const ISO = '2026-12-07T10:00:00.000Z'
 const BACKUP = `${RECIPE_PATH_AT}.${ISO}.bak`
+const TARGET = 'lingtai-base'
+const CUT = 'c0ffee000000111122223333'
+const LANDED = 'beef00000000111122223333'
+
+const ok = (stdout = ''): GitAnswer => ({ code: 0, stdout, stderr: '' })
+const no = (code = 1, stderr = ''): GitAnswer => ({ code, stdout: '', stderr })
 
 const answer = (a: unknown) => ({ answer: a, costUsd: 0.01, failure: null })
 const failed = (step: string, tail: string) =>
@@ -72,6 +78,15 @@ interface World {
   /** What exists, by path: the recipe, and every file a create made. */
   files: Map<string, string>
   changed: { text: string; expected: string }[]
+  /** Every git the branch session was asked, with where. */
+  gits: { args: string[]; where: GitWhere | undefined }[]
+  /** The ids the session was asked to claim, in order. */
+  claims: string[]
+  /** The worktrees removed, and the roots made ready. */
+  removed: string[]
+  prepared: string[]
+  /** Everything that matters for order: agent turns, prepare, push, changeRecipe. */
+  order: string[]
 }
 
 const harness = (
@@ -89,9 +104,94 @@ const harness = (
     refusal?: string | null
     example?: string
     exampleText?: Effect.Effect<string, unknown>
+    /** The landing branch is checked out at this path in a local remote. */
+    checkedOut?: string
+    /** The landing branch is missing: the cut cannot read it. */
+    noTarget?: boolean
+    /** Ids another command holds. */
+    held?: string[]
+    /** The landing branch is at this sha when asked (the cut was CUT). */
+    remote?: string
+    /** The push answers this. */
+    push?: GitAnswer
+    /** `prepare` fails with this. */
+    prepareFails?: string
+    /** Ctrl+C is pressed while the push runs. */
+    abortDuringPush?: AbortController
+    /** Ctrl+C is pressed while the first read of the landing branch is pending. */
+    abortDuringRead?: AbortController
+    /** Ctrl+C is pressed while the read of the commit just made is pending. */
+    abortDuringHead?: AbortController
+    /** What the branch reads after the push: a descendant a daemon pushed meanwhile. */
+    remoteAfterPush?: string
   } = {},
 ) => {
-  const w: World = { out: [], err: [], asked: [], confirms: [], started: [], files: new Map(), changed: [] }
+  const w: World = {
+    out: [],
+    err: [],
+    asked: [],
+    confirms: [],
+    started: [],
+    files: new Map(),
+    changed: [],
+    gits: [],
+    claims: [],
+    removed: [],
+    prepared: [],
+    order: [],
+  }
+  let remoteNow = over.remote ?? CUT
+  const session = {
+    facts: {
+      project: 'o',
+      seeds: 'e2e/seeds',
+      target: TARGET,
+      limits: { wallMs: 60_000 },
+      runtime: 'claude-code',
+      worktreeOf: () => '/repo',
+      worktreesDir: '/wt',
+    },
+    fetch: Effect.void,
+    git: (args: string[], where?: GitWhere) =>
+      Effect.sync(() => {
+        w.gits.push({ args, where })
+        if (args[0] === 'rev-parse' && args[1] === '--verify')
+          return over.noTarget === true ? no(128, `fatal: not a valid ref ${args[2]}`) : ok(`${CUT}\n`)
+        if (args[0] === 'rev-parse' && args[1] === 'HEAD') {
+          over.abortDuringHead?.abort()
+          return ok(`${LANDED}\n`)
+        }
+        if (args[0] === 'ls-remote') {
+          const seen = remoteNow
+          over.abortDuringRead?.abort()
+          return ok(`${seen}\trefs/heads/${TARGET}\n`)
+        }
+        if (args[0] === 'push') {
+          w.order.push('push')
+          over.abortDuringPush?.abort()
+          const answered = over.push ?? ok()
+          if (answered.code === 0) remoteNow = over.remoteAfterPush ?? LANDED
+          return answered
+        }
+        return ok()
+      }),
+    checkedOut: () => Effect.succeed(over.checkedOut ?? null),
+    remove: (path: string) => Effect.sync(() => void w.removed.push(path)),
+    list: () => Effect.succeed([]),
+    claim: (id: string) =>
+      Effect.sync(() => {
+        w.claims.push(id)
+        return over.held?.includes(id) !== true
+      }),
+    stamp: () => 's1',
+    prepare: () =>
+      Effect.suspend(() => {
+        w.prepared.push('/repo')
+        w.order.push('prepare')
+        return over.prepareFails === undefined ? Effect.void : Effect.fail(failed('prepared', over.prepareFails))
+      }),
+  } as unknown as SeedSession
+  const branch = { open: () => Effect.succeed(session) }
   const recipe = over.recipe === undefined ? RECIPE : over.recipe
   if (recipe !== null) w.files.set(RECIPE_PATH_AT, recipe)
   for (const [p, t] of Object.entries(over.files ?? {})) w.files.set(p, t)
@@ -107,6 +207,7 @@ const harness = (
     agent: (ask) =>
       Effect.sync(() => {
         w.asked.push(ask)
+        w.order.push(ask.runId.endsWith('-seed') ? 'seed' : 'draft')
         if (ask.runId.endsWith('-seed')) return answer(over.seed === undefined ? SEED : over.seed)
         return answer(drafts.length > 1 ? drafts.shift() : drafts[0])
       }),
@@ -141,6 +242,7 @@ const harness = (
       }),
     changeRecipe: (_project, input) =>
       Effect.sync(() => {
+        w.order.push('changeRecipe')
         w.changed.push(input)
         const held = w.files.get(RECIPE_PATH_AT)
         if (held !== input.expected) return { ok: false, reason: 'stale', message: 'changed on disk since' } as const
@@ -148,12 +250,22 @@ const harness = (
         return { ok: true } as const
       }),
     now: () => ISO,
+    ...(over.abortDuringPush === undefined && over.abortDuringRead === undefined && over.abortDuringHead === undefined
+      ? {}
+      : { abort: (over.abortDuringPush ?? over.abortDuringRead ?? over.abortDuringHead)! }),
   }
   const run = (name = 'web') =>
     Effect.runPromise(
-      verifyInit({ project: null, name }, { log: (l) => void w.out.push(l), err: (l) => void w.err.push(l) }, parts),
+      Effect.scoped(
+        verifyInit(
+          { project: null, name },
+          { log: (l) => void w.out.push(l), err: (l) => void w.err.push(l) },
+          parts,
+          branch,
+        ),
+      ),
     )
-  return { w, run }
+  return { w, run, branch }
 }
 
 const seedPath = '/repo/e2e/seeds/empty/SEED.md'
@@ -182,7 +294,7 @@ describe('the generic example (#1770)', () => {
     const { w, run } = harness({ files: { '/repo/e2e/example.md': 'MINE' } })
     expect(await run()).toBe(0)
     expect(w.files.get('/repo/e2e/example.md')).toBe('MINE')
-    expect(w.out).toContain('left alone, it exists: /repo/e2e/example.md')
+    expect(w.out).toContain(`left alone, it exists on ${TARGET}: e2e/example.md`)
     expect(w.out.join('\n')).not.toContain(said)
   })
 
@@ -219,7 +331,8 @@ describe('a draft that starts', () => {
     expect(w.files.get(skillPath)).toBe('THE SKILL')
     expect(shown).toContain(`✓ wrote ${seedPath}`)
     expect(shown).toContain(`✓ wrote ${skillPath}`)
-    expect(shown).toContain('commit them yourself')
+    expect(shown).not.toContain('commit them yourself')
+    expect(shown).toContain(`landed on ${TARGET} at ${LANDED.slice(0, 12)}`)
     expect(w.out.at(-1)).toMatch(/2 agent calls \$0\.0200/)
   })
 
@@ -308,8 +421,9 @@ describe('what is already there', () => {
     expect(w.err.join('\n')).toContain('the recipe changed since the draft was shown')
     expect(w.err.join('\n')).toContain(BACKUP)
     expect(w.files.get(RECIPE_PATH_AT)).toBe(`${RECIPE}# edited meanwhile\n`)
-    expect(w.files.has(seedPath)).toBe(false)
-    expect(w.files.has(skillPath)).toBe(false)
+    // The files landed first and the recipe second: they are on the branch, harmless, and said so.
+    expect(w.files.has(seedPath)).toBe(true)
+    expect(w.err.join('\n')).toContain(`the files are on ${TARGET} and name no environment, so they are harmless`)
     expect(w.out.join('\n')).toContain('the draft, for copying')
   })
 
@@ -328,8 +442,8 @@ describe('what is already there', () => {
     expect(w.files.get(seedPath)).toBe('mine')
     expect(w.files.get(skillPath)).toBe('my skill')
     const shown = w.out.join('\n')
-    expect(shown).toContain(`left alone, it exists: ${seedPath}`)
-    expect(shown).toContain(`left alone, it exists: ${skillPath}`)
+    expect(shown).toContain(`left alone, it exists on ${TARGET}: e2e/seeds/empty/SEED.md`)
+    expect(shown).toContain(`left alone, it exists on ${TARGET}: ${SKILL_AT}`)
   })
 })
 
@@ -426,6 +540,7 @@ describe('Ctrl+C', () => {
         { project: null, name: 'web' },
         { log: (l) => void w.out.push(l), err: (l) => void w.err.push(l) },
         parts,
+        h.branch,
       ),
     )
     expect(code).toBe(130)
@@ -467,11 +582,226 @@ describe('Ctrl+C', () => {
         { project: null, name: 'web' },
         { log: (l) => void h.w.out.push(l), err: (l) => void h.w.err.push(l) },
         parts,
+        h.branch,
       ),
     )
     expect(code).toBe(130)
     expect(tried).toBe(0)
     expect(asked.every((a) => a.signal === abort.signal)).toBe(true)
     expect(h.w.files.size).toBe(1)
+  })
+})
+
+const pushes = (w: World) => w.gits.filter((g) => g.args[0] === 'push')
+const commits = (w: World) => w.gits.filter((g) => g.args[0] === 'commit')
+const adds = (w: World) => w.gits.filter((g) => g.args[0] === 'add')
+
+describe('the files land on the landing branch (#1818)', () => {
+  it('on yes: one forced add of exactly the created paths, one commit, a push with the lease, in the worktree', async () => {
+    const { w, run } = harness()
+    expect(await run()).toBe(0)
+    expect(adds(w)).toHaveLength(1)
+    expect(adds(w)[0]!.args).toEqual(['add', '-f', '--', 'e2e/seeds/empty/SEED.md', SKILL_AT, 'e2e/example.md'])
+    expect(adds(w)[0]!.where).toEqual({ cwd: '/repo' })
+    expect(commits(w)).toHaveLength(1)
+    expect(commits(w)[0]!.args.at(-1)).toBe(
+      `verify: web's example seed empty, the write-seed skill and the cases example`,
+    )
+    expect(commits(w)[0]!.where).toEqual({ cwd: '/repo' })
+    expect(pushes(w)).toHaveLength(1)
+    expect(pushes(w)[0]!.args).toEqual([
+      'push',
+      'origin',
+      `HEAD:refs/heads/${TARGET}`,
+      `--force-with-lease=refs/heads/${TARGET}:${CUT}`,
+    ])
+    expect(pushes(w)[0]!.where).toEqual({ cwd: '/repo', remote: true })
+    // Nothing is ever added with -A, and no git runs without a cwd that is the worktree except the mirror's own.
+    expect(w.gits.some((g) => g.args.includes('-A'))).toBe(false)
+    expect(w.out.join('\n')).toContain(`landed on ${TARGET} at ${LANDED.slice(0, 12)}; your checkout was not touched`)
+    expect(w.out.join('\n')).toContain('the agent read lingtai-base as pushed')
+    expect(w.removed).toEqual(['/repo'])
+  })
+
+  it('the files land first and the recipe second', async () => {
+    const { w, run } = harness()
+    await run()
+    expect(w.order.slice(-2)).toEqual(['push', 'changeRecipe'])
+  })
+
+  it('a refused push writes no recipe and says the backup stays', async () => {
+    const { w, run } = harness({ push: no(1, 'rejected: stale info') })
+    expect(await run()).toBe(2)
+    expect(w.order).not.toContain('changeRecipe')
+    expect(w.changed).toHaveLength(0)
+    expect(w.files.get(RECIPE_PATH_AT)).toBe(RECIPE)
+    expect(w.files.has(BACKUP)).toBe(true)
+    expect(w.err.join('\n')).toContain(`${TARGET} could not be pushed: rejected: stale info`)
+    expect(w.err.join('\n')).toContain(`the backup ${BACKUP} stays`)
+    expect(w.removed).toEqual(['/repo'])
+  })
+
+  it('a landing branch that moved during the run is named, nothing is pushed and the recipe is untouched', async () => {
+    const { w, run } = harness({ remote: 'a1b2c3d4e5f60000' })
+    expect(await run()).toBe(2)
+    expect(pushes(w)).toHaveLength(0)
+    expect(w.changed).toHaveLength(0)
+    expect(w.err.join('\n')).toContain(`${TARGET} moved to a1b2c3d4e5f6`)
+    expect(w.err.join('\n')).toContain('run it again')
+  })
+
+  it('every file already on the branch: nothing to commit or push, and the recipe is still written', async () => {
+    const { w, run } = harness({
+      files: { [seedPath]: 'mine', [skillPath]: 'my skill', '/repo/e2e/example.md': 'MINE' },
+    })
+    expect(await run()).toBe(0)
+    expect(commits(w)).toHaveLength(0)
+    expect(pushes(w)).toHaveLength(0)
+    expect(w.out.join('\n')).toContain(`nothing to land: every file is already on ${TARGET}`)
+    expect(w.changed).toHaveLength(1)
+  })
+
+  it('the rest land when one file is already there', async () => {
+    const { w, run } = harness({ files: { [skillPath]: 'my skill' } })
+    expect(await run()).toBe(0)
+    expect(adds(w)[0]!.args.slice(3)).toEqual(['e2e/seeds/empty/SEED.md', 'e2e/example.md'])
+  })
+
+  it('no: nothing is committed, pushed or written, and the worktree is removed', async () => {
+    const { w, run } = harness({ answers: [false] })
+    expect(await run()).toBe(0)
+    expect(commits(w)).toHaveLength(0)
+    expect(adds(w)).toHaveLength(0)
+    expect(pushes(w)).toHaveLength(0)
+    expect(w.order).not.toContain('changeRecipe')
+    expect(w.removed).toEqual(['/repo'])
+    expect(w.confirms[0]).toContain(`land the files on ${TARGET}`)
+  })
+
+  it('Ctrl+C before the yes: nothing is committed or pushed and the worktree is removed', async () => {
+    const abort = new AbortController()
+    const { w, run } = harness({ abortDuringPush: abort })
+    // Pressed before anyone is asked: the worktree is cut and the finalizer removes it.
+    abort.abort()
+    expect(await run()).toBe(130)
+    expect(commits(w)).toHaveLength(0)
+    expect(pushes(w)).toHaveLength(0)
+    expect(w.order).not.toContain('changeRecipe')
+    expect(w.removed).toEqual(['/repo'])
+  })
+
+  it('Ctrl+C during the push reads the branch again and says which happened', async () => {
+    const { w, run } = harness({ abortDuringPush: new AbortController() })
+    expect(await run()).toBe(130)
+    expect(w.order).not.toContain('changeRecipe')
+    expect(w.out.join('\n')).toContain(
+      `the files were pushed to ${TARGET} at ${LANDED.slice(0, 12)} and the recipe was not written`,
+    )
+    expect(w.removed).toEqual(['/repo'])
+  })
+})
+
+describe('what stops it before anything is spent (#1818)', () => {
+  const spentNothing = (w: World) => {
+    expect(w.asked).toHaveLength(0)
+    expect(w.started).toHaveLength(0)
+    expect(commits(w)).toHaveLength(0)
+    expect(pushes(w)).toHaveLength(0)
+    expect(w.changed).toHaveLength(0)
+  }
+
+  it('a missing landing branch is refused by name, and the worktree is not left', async () => {
+    const { w, run } = harness({ noTarget: true })
+    expect(await run()).toBe(2)
+    expect(w.err.join('\n')).toContain(`cannot read ${TARGET}`)
+    expect(w.err.join('\n')).toContain('nothing was written')
+    spentNothing(w)
+  })
+
+  it('a landing branch checked out in the project’s own checkout is refused with seed merge’s sentence', async () => {
+    const { w, run } = harness({ checkedOut: '/home/me/shop' })
+    expect(await run()).toBe(2)
+    expect(w.err).toContain(
+      `${TARGET} is checked out at /home/me/shop, so a push to it would be refused — nothing was written`,
+    )
+    spentNothing(w)
+  })
+
+  it('a second verify init for the project is refused by name', async () => {
+    const { w, run } = harness({ held: ['verify-init'] })
+    expect(await run()).toBe(2)
+    expect(w.err.join('\n')).toContain('another `verify init` for o is running — nothing was done')
+    spentNothing(w)
+    expect(w.removed).toEqual([])
+  })
+
+  it('prepare runs once, before the first draft turn', async () => {
+    const { w, run } = harness({ starts: [failed('ready', 'x'), null] })
+    await run()
+    expect(w.prepared).toHaveLength(1)
+    expect(w.order[0]).toBe('prepare')
+    expect(w.order.indexOf('prepare')).toBeLessThan(w.order.indexOf('draft'))
+  })
+
+  it('a prepare that fails spends nothing and is not a try', async () => {
+    const { w, run } = harness({ prepareFails: 'pnpm install failed' })
+    expect(await run()).toBe(2)
+    expect(w.err.join('\n')).toContain('the worktree could not be made ready')
+    expect(w.err.join('\n')).toContain('nothing was written')
+    spentNothing(w)
+    expect(w.removed).toEqual(['/repo'])
+  })
+
+  it('the checkout is never the root the agent reads', async () => {
+    const { w, run } = harness()
+    await run()
+    expect(w.asked.every((a) => a.root === '/repo')).toBe(true)
+    expect(w.claims[0]).toBe('verify-init')
+    expect(w.claims.some((c) => c.startsWith('verify-init.'))).toBe(true)
+  })
+})
+
+describe('the landing branch is read before anything is written to it (#1818)', () => {
+  const allThere = { [seedPath]: 'mine', [skillPath]: 'my skill', '/repo/e2e/example.md': 'MINE' }
+
+  it('every file in the worktree but the branch moved: refused, no recipe, no claim that the branch has them', async () => {
+    const { w, run } = harness({ files: allThere, remote: 'a1b2c3d4e5f60000' })
+    expect(await run()).toBe(2)
+    expect(w.changed).toHaveLength(0)
+    expect(w.files.get(RECIPE_PATH_AT)).toBe(RECIPE)
+    expect(w.err.join('\n')).toContain(`${TARGET} moved to a1b2c3d4e5f6`)
+    expect(w.out.join('\n')).not.toContain('already had every file')
+  })
+
+  it('Ctrl+C while the read before the push is pending: nothing is pushed', async () => {
+    const abort = new AbortController()
+    const { w, run } = harness({ abortDuringRead: abort })
+    expect(await run()).toBe(130)
+    expect(pushes(w)).toHaveLength(0)
+    expect(w.changed).toHaveLength(0)
+    expect(w.out.join('\n')).toContain('interrupted; nothing was pushed')
+  })
+
+  it('Ctrl+C while the read of the commit just made is pending: nothing is pushed', async () => {
+    const { w, run } = harness({ abortDuringHead: new AbortController() })
+    expect(await run()).toBe(130)
+    expect(pushes(w)).toHaveLength(0)
+    expect(w.changed).toHaveLength(0)
+    expect(w.out.join('\n')).toContain('interrupted; nothing was pushed')
+  })
+
+  it('Ctrl+C on the read when every file is already there: the recipe is not written', async () => {
+    const { w, run } = harness({ files: allThere, abortDuringRead: new AbortController() })
+    expect(await run()).toBe(130)
+    expect(w.changed).toHaveLength(0)
+  })
+
+  it('a descendant pushed after our push does not make the push undone', async () => {
+    const { w, run } = harness({ abortDuringPush: new AbortController(), remoteAfterPush: 'dec0de00000000001111' })
+    expect(await run()).toBe(130)
+    const said = w.out.join('\n')
+    expect(said).toContain(`the files were pushed to ${TARGET} at ${LANDED.slice(0, 12)}`)
+    expect(said).toContain('moved on to dec0de000000')
+    expect(said).not.toContain('nothing was pushed')
   })
 })

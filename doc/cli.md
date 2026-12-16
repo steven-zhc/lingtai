@@ -396,14 +396,18 @@ lingtai verify install
   when installed, 2 when the download fails.
 
 lingtai verify init [--name <env>] [--project <p>]
-  Has an agent that can read the repository and nothing else draft
-  verify.environments.<env> (default web), starts the draft until every ready
-  answers (a failure goes back for a revised draft, three tries at most),
-  tries one example seed on it, and shows the draft, the tries and the ports.
-  Only your yes writes: a backup recipe.yml.<time>.bak, the recipe, then the
-  seed and the write-seed skill into the repository, uncommitted and never
-  over an existing file. A recipe that changed since the draft was shown is
-  refused. It asks, so it needs a terminal.
+  Works in a worktree of its own cut from the base branch of the project as
+  pushed, never your checkout. Has an agent that can read that worktree and
+  nothing else draft verify.environments.<env> (default web), starts the draft
+  until every ready answers (a failure goes back for a revised draft, three
+  tries at most), tries one example seed on it, and shows the draft, the tries
+  and the ports. Only your yes writes: a backup recipe.yml.<time>.bak; then
+  the example seed, the write-seed skill and the cases example, never over an
+  existing file, in one commit pushed to the base branch (nothing in your
+  checkout changes; the branch must not be the one checked out there); and
+  only then the recipe. A landing that is refused leaves the recipe as it was.
+  A recipe that changed since the draft was shown is refused. It asks, so it
+  needs a terminal.
 
 lingtai verify run <cases> --base <url> [--out <dir>]
 lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
@@ -469,7 +473,8 @@ lingtai seed run "<sentence>" [--name <seed>] [--env <name>] [--keep] [--here]
   removed at the end; --keep leaves it with the environment and prints its
   path. --here runs in the current checkout instead, for a person already in a
   worktree of their own or trying a seed not yet pushed. `seed list` and `seed
-  show` still read the current checkout.
+  show` read the base branch as pushed in the same way, and take --here for
+  the current checkout.
 
 lingtai seed write "<sentence>" [--env <name>] [--project <p>]
   Has an agent write a seed with the write-seed skill, on a branch seed/<name>
@@ -489,10 +494,11 @@ lingtai seed merge <name> [--project <p>]
 lingtai seed drop <name> [--project <p>]
   Removes the worktree and the branch seed/<name> of a seed not wanted.
 
-lingtai seed list [--project <p>] [--json] [--no-color]
-  Prints the seeds this checkout has, read as `seed run` reads them (the
-  recipe's verify.seeds under the top level of the current directory's
-  checkout): the seeds directory as the heading, then each seed as its name in
+lingtai seed list [--project <p>] [--here] [--json] [--no-color]
+  Prints the seeds the base branch has as pushed, read as `seed run` reads
+  them (the recipe's verify.seeds in a worktree cut from it and removed at the
+  end; --here reads the top level of the current directory's checkout
+  instead): the seeds directory as the heading, then each seed as its name in
   colour, its description under it and a block of facts — its needs, then one
   line per param — with a blank line between seeds; a directory that was
   refused follows as a thing of its own, marked ✗, with the reason as its
@@ -503,7 +509,7 @@ lingtai seed list [--project <p>] [--json] [--no-color]
   were read (none prints `no seeds`), 2 when the recipe or the seeds could not
   be read.
 
-lingtai seed show <name> [--project <p>] [--json] [--no-color]
+lingtai seed show <name> [--project <p>] [--here] [--json] [--no-color]
   Prints one seed, read as `seed list` reads it: its name as the heading, its
   description under it, then as facts its dir (relative to the checkout),
   needs (`none` when it has none), each param under its own name (`params

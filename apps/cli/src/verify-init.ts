@@ -1,14 +1,16 @@
 /**
- * `lingtai verify init [--name <env>] [--project <p>]` (#1706, ADR 0132 §13): a person's command, run from a
- * checkout. An agent that can read the repository and nothing else drafts `verify.environments.<name>`; Lingtai starts
- * the draft until `ready` answers (the step and output tail of a failure go back for a revised draft, three tries at
- * most); one more turn drafts an example seed, tried with `verifySeed`; the draft and what happened are shown, and
- * only a person's yes writes anything.
+ * `lingtai verify init [--name <env>] [--project <p>]` (#1706, ADR 0132 §13): a person's command. It works in a worktree
+ * of its own, cut from the landing branch the way `seed write` cuts its own (#1818): never the person's checkout. An agent
+ * that can read that worktree and nothing else drafts `verify.environments.<name>`; Lingtai starts the draft until `ready`
+ * answers (the step and output tail of a failure go back for a revised draft, three tries at most); one more turn drafts an
+ * example seed, tried with `verifySeed`; the draft and what happened are shown, and only a person's yes writes anything.
  *
  * **What is written, and in what order**, each step only if the one before it allowed it: a backup of the recipe the
- * draft was shown against (`recipe.yml.<ISO>.bak`, created exclusively), the recipe itself through `changeRecipe`'s
- * `{ text, expected }` form, and only after that the seed and the skill in the repository, each created exclusively.
- * The recipe's guarantee is the board recipe editor's and no stronger: this command adds no lock and no
+ * draft was shown against (`recipe.yml.<ISO>.bak`, created exclusively); the example seed, the skill and the cases example
+ * in the worktree, each created exclusively, committed in one commit and pushed to the landing branch with the lease
+ * `seed merge` uses; and only then the recipe itself, through `changeRecipe`'s `{ text, expected }` form. A landing that is
+ * refused leaves the recipe as it was; a recipe that is refused after the landing leaves files on the branch that name no
+ * environment. The recipe's guarantee is the board recipe editor's and no stronger: this command adds no lock and no
  * compare-and-swap (Out of scope of #1706).
  *
  * It is not a pass: it takes no conductor lock, appends no event, and prints what it spent as `verify run` does.
@@ -16,7 +18,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir, userInfo } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 
 import { createRuntime } from '@lingtai/agent'
 import { runnableEnv } from '@lingtai/agent-env'
@@ -28,13 +30,21 @@ import { parseDuration } from '@lingtai/recipe/duration'
 import { ceilingOf, verifyOf } from '@lingtai/recipe/settings'
 import type { JsonSchema } from '@lingtai/verify'
 import { type EnvironmentFailed, startEnvironment } from '@lingtai/verify/environment'
-import { Cause, Effect } from 'effect'
+import { Cause, Effect, type Scope } from 'effect'
 import { parse as parseYaml, stringify } from 'yaml'
 
 import { chatDir, prepare, readerSettings } from './discuss.ts'
 import { keyValues, section, symbol } from './output.ts'
 import { chooseProject, registeredProjects } from './pr.ts'
 import { PromptRefused, askConfirm, interactivity } from './prompt.ts'
+import {
+  VERIFY_INIT,
+  cutWorktree,
+  remoteSha,
+  removeWorktree,
+  type SeedBranchParts,
+  type SeedSession,
+} from './seed-branch.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 import { type SeedParts, liveWorld as seedLiveWorld, realSeedParts, verifySeed } from './verify-seed.ts'
 import { type Spend, spendLine } from './verify.ts'
@@ -63,7 +73,7 @@ export const SKILL_AT = '.claude/skills/write-seed/SKILL.md'
 
 export interface InitFacts {
   project: string
-  /** `git rev-parse --show-toplevel`. */
+  /** The worktree cut from the landing branch: everything is read and written there, never in the person's checkout. */
   root: string
   /** `~/.lingtai/<project>/recipe.yml`. */
   recipePath: string
@@ -105,7 +115,7 @@ export type Changed = { ok: true } | { ok: false; reason: string; message: strin
 export interface InitParts {
   /** Why nobody can be asked, or null. Checked before any money is spent. */
   readonly refusal: () => string | null
-  readonly facts: (project: string | null) => Effect.Effect<InitFacts | string>
+  readonly facts: (project: string | null) => Effect.Effect<Omit<InitFacts, 'root'> | string>
   /** The repository as the brief shows it: the file list and the text of what tells how it runs. */
   readonly survey: (root: string) => Effect.Effect<string, unknown>
   readonly skillText: Effect.Effect<string, unknown>
@@ -290,6 +300,11 @@ export const declares = (text: string, name: string): boolean | null => {
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
+const landedWhat = (seed: boolean, seedName: string): string =>
+  seed
+    ? `example seed ${seedName}, the write-seed skill and the cases example`
+    : 'write-seed skill and the cases example'
+
 const portsValue = (ports: Record<string, { port: number; tcp: boolean }>): string => {
   const named = Object.entries(ports).map(([n, p]) => `${n}=${p.port}${p.tcp ? '/tcp' : ''}`)
   return named.length === 0 ? 'none' : named.join(' ')
@@ -305,6 +320,7 @@ export function verifyInit(
   options: VerifyInitOptions,
   world: InitWorld = liveWorld,
   parts: InitParts = realInitParts,
+  branch: SeedBranchParts,
 ): Effect.Effect<number, unknown> {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -315,12 +331,23 @@ export function verifyInit(
         world.err(cannotAsk)
         return 2
       }
-      const facts = yield* parts.facts(options.project)
-      if (typeof facts === 'string') {
-        world.err(facts)
+      const opened = yield* branch.open(options.project).pipe(Effect.result)
+      if (opened._tag === 'Failure') {
+        world.err(`cannot read the recipe: ${messageOf(opened.failure)}`)
+        return 2
+      }
+      if (typeof opened.success === 'string') {
+        world.err(opened.success)
+        return 2
+      }
+      const session: SeedSession = opened.success
+      const base = yield* parts.facts(options.project)
+      if (typeof base === 'string') {
+        world.err(base)
         return 2
       }
       const name = options.name
+      const target = session.facts.target
 
       const byModel: Spend = new Map()
       const latencies: number[] = []
@@ -364,6 +391,56 @@ export function verifyInit(
       const interrupted = (): number => {
         world.log('interrupted; nothing was written')
         return spent(130)
+      }
+
+      // One `verify init` per project at a time, by name. The id has no dot and no worktree behind it, so the sweep of
+      // abandoned worktrees never looks at it; it is released with the scope.
+      if (!(yield* session.claim('verify-init'))) {
+        world.err(`another \`verify init\` for ${base.project} is running — nothing was done`)
+        return 2
+      }
+      // A local project whose checkout has the landing branch out refuses the push at the end: said before any money is spent.
+      const where = yield* session.checkedOut(target).pipe(Effect.result)
+      if (where._tag === 'Failure') {
+        world.err(`cannot tell whether ${target} is checked out: ${messageOf(where.failure)} — nothing was written`)
+        return 2
+      }
+      if (where.success !== null) {
+        world.err(
+          `${target} is checked out at ${where.success}, so a push to it would be refused — nothing was written`,
+        )
+        return 2
+      }
+      // Registered right after the claim and before the worktree exists, so whatever interrupts the cut still removes it.
+      const removeOnExit = (path: string): Effect.Effect<void, never, Scope.Scope> =>
+        Effect.addFinalizer(() =>
+          removeWorktree(session, path).pipe(
+            Effect.catch((e) =>
+              Effect.sync(() => world.err(`✗ the worktree ${path} could not be removed: ${messageOf(e)}`)),
+            ),
+          ),
+        )
+      const made = yield* cutWorktree(session, world, VERIFY_INIT, removeOnExit).pipe(Effect.result)
+      if (made._tag === 'Failure') {
+        world.err(`✗ the worktree could not be made: ${messageOf(made.failure)}; nothing was written`)
+        yield* session.git(['worktree', 'prune'], { write: true }).pipe(Effect.ignore)
+        return 2
+      }
+      const { path: worktree, cut } = made.success
+      const facts: InitFacts = { ...base, root: worktree }
+      world.log(`worktree: ${worktree}`)
+      world.log(`cut from ${target} at ${cut.slice(0, 12)}`)
+      if (abort.signal.aborted) return interrupted()
+
+      // A fresh worktree has no dependencies: made ready as every ticket's is, once, so a draft that reaches `ready`
+      // here is one that will reach it for a ticket. Nothing has been spent, and this is not a try.
+      if (session.prepare !== undefined) {
+        const readied = yield* session.prepare(worktree, abort.signal, world.log).pipe(Effect.result)
+        if (abort.signal.aborted) return interrupted()
+        if (readied._tag === 'Failure') {
+          world.err(`the worktree could not be made ready: ${messageOf(readied.failure)}; nothing was written`)
+          return 2
+        }
       }
 
       const survey = yield* parts.survey(facts.root)
@@ -510,7 +587,9 @@ export function verifyInit(
         `Writing verify.environments.${name} turns nothing on by itself. Acceptance starts when you add \`verify: ${name}\` as an action under \`build:\` in the recipe.`,
       )
 
-      const yes = yield* parts.confirm(`Write verify.environments.${name} to ${facts.recipePath}?`)
+      const yes = yield* parts.confirm(
+        `Write verify.environments.${name} to ${facts.recipePath} and land the files on ${target}?`,
+      )
       if (!yes) {
         world.log('nothing was written; the draft above is for copying')
         return spent(0)
@@ -523,7 +602,9 @@ export function verifyInit(
         return spent(0)
       }
 
-      // --- write: the backup, the recipe, then the repository, stopping at the first refusal -----------------
+      if (abort.signal.aborted) return interrupted()
+
+      // --- write: the backup, the files on the landing branch, then the recipe, stopping at the first refusal ------
       const text = yield* Effect.try({
         try: () =>
           editedText(expected, [{ path: ['verify', 'environments', name], value: tried.draft }], facts.recipePath),
@@ -538,13 +619,129 @@ export function verifyInit(
         world.err(`${backup} already exists and a backup is never replaced; nothing was written`)
         return spent(1)
       }
+
+      const written: string[] = []
+      const left: string[] = []
+      const put = (rel: string, body: string): Effect.Effect<void, unknown> =>
+        parts.create(join(facts.root, rel), body).pipe(Effect.map((made) => void (made ? written : left).push(rel)))
+      if (seedFiles !== null) {
+        for (const f of seedFiles) yield* put(relative(facts.root, join(facts.root, seedsAt, seedName, f.path)), f.text)
+      }
+      yield* put(SKILL_AT, skill)
+      const exampleRel = relative(facts.root, join(facts.root, facts.example))
+      yield* put(exampleRel, template.success)
+      for (const path of written) world.log(`${symbol.pass(po.ink)} wrote ${join(facts.root, path)}`)
+      for (const path of left) world.log(`left alone, it exists on ${target}: ${path}`)
+
+      // Whether anything is to be committed or not, the landing branch is read now: a worktree that was cut a while ago
+      // says what the branch had then, and "every file is already there" is a claim about the branch as it is.
+      const now = yield* remoteSha(session, target).pipe(Effect.result)
+      if (now._tag === 'Failure') {
+        world.err(
+          `${messageOf(now.failure)} — nothing was pushed, and the recipe was not written (the backup ${backup} stays)`,
+        )
+        return spent(2)
+      }
+      if (now.success !== cut) {
+        world.err(
+          `${target} moved to ${now.success?.slice(0, 12) ?? 'nothing'} since the worktree was cut (it was ${cut.slice(0, 12)}) — nothing was pushed, and the recipe was not written (the backup ${backup} stays); run it again`,
+        )
+        return spent(2)
+      }
+      // Ctrl+C while that read was pending: nothing has been pushed yet, and nothing will be.
+      if (abort.signal.aborted) {
+        world.log(`interrupted; nothing was pushed and the recipe was not written (the backup ${backup} stays)`)
+        return spent(130)
+      }
+
+      let landedAt: string | null = null
+      if (written.length === 0) {
+        world.log(`nothing to land: every file is already on ${target}`)
+      } else {
+        // Only the paths Lingtai wrote, forced: the skill is under `.claude/`, which many machines ignore globally, and a
+        // plain add would leave it out. Never `-A`: that would stage whatever else the worktree holds.
+        const git = (what: string, args: string[], remote = false) =>
+          session.git(args, { cwd: worktree, ...(remote ? { remote: true } : {}) }).pipe(
+            Effect.map((a) =>
+              a.code === 0 ? null : `${what}: ${(a.stderr || a.stdout).trim() || `git exited ${a.code}`}`,
+            ),
+            Effect.catch((e) => Effect.succeed(`${what}: ${messageOf(e)}`)),
+          )
+        const refusedStep =
+          (yield* git('git add', ['add', '-f', '--', ...written])) ??
+          (yield* git('git commit', [
+            'commit',
+            '-q',
+            '-m',
+            `verify: ${name}'s ${landedWhat(seedFiles !== null, seedName)}`,
+          ]))
+        if (refusedStep !== null) {
+          world.err(`${refusedStep}; nothing was pushed, and the recipe was not written (the backup ${backup} stays)`)
+          return spent(2)
+        }
+        const head = yield* session.git(['rev-parse', 'HEAD'], { cwd: worktree }).pipe(Effect.result)
+        if (head._tag === 'Failure' || head.success.code !== 0) {
+          world.err(`cannot read the commit just made; nothing was pushed, and the recipe was not written`)
+          return spent(2)
+        }
+        const sha = head.success.stdout.trim()
+        // Ctrl+C during the staging, the commit or that read: the commit is local and harmless, and the push is not made.
+        if (abort.signal.aborted) {
+          world.log(`interrupted; nothing was pushed and the recipe was not written (the backup ${backup} stays)`)
+          return spent(130)
+        }
+        const ref = `refs/heads/${target}`
+        const push = yield* session
+          .git(['push', 'origin', `HEAD:${ref}`, `--force-with-lease=${ref}:${cut}`], { cwd: worktree, remote: true })
+          .pipe(Effect.result)
+        const pushed = push._tag === 'Success' && push.success.code === 0
+        if (abort.signal.aborted) {
+          // A push git completed is on the branch whatever the abort says, and there is no log to answer: ask the remote.
+          const after = yield* remoteSha(session, target).pipe(Effect.orElseSucceed(() => undefined))
+          const done = pushed || after === sha
+          world.log(
+            done
+              ? `interrupted; the files were pushed to ${target} at ${sha.slice(0, 12)}${after === sha || after === undefined ? '' : ` (it has moved on to ${after?.slice(0, 12) ?? 'nothing'} since)`} and the recipe was not written (the backup ${backup} stays)`
+              : after === cut
+                ? 'interrupted; nothing was pushed and nothing else was written'
+                : after === undefined
+                  ? `interrupted; whether the files reached ${target} could not be read, and the recipe was not written (the backup ${backup} stays)`
+                  : `interrupted; ${target} is not at ${cut.slice(0, 12)} any more, so whether the files reached it could not be settled, and the recipe was not written (the backup ${backup} stays)`,
+          )
+          return spent(130)
+        }
+        if (!pushed) {
+          const why =
+            push._tag === 'Failure'
+              ? messageOf(push.failure)
+              : (push.success.stderr || push.success.stdout).trim() || `git exited ${push.success.code}`
+          world.err(
+            `${target} could not be pushed: ${why} — the recipe was not written (the backup ${backup} stays); running it again is safe`,
+          )
+          return spent(2)
+        }
+        landedAt = sha
+        world.log(`${symbol.pass(po.ink)} landed on ${target} at ${sha.slice(0, 12)}`)
+      }
+
+      if (written.includes(exampleRel)) {
+        world.log(
+          `${facts.example} is the example the acceptance agent follows when it writes cases: editing it changes how cases are written, and it may be left as it is`,
+        )
+      }
+
       const changed = yield* parts.changeRecipe(facts.project, { text: text.success, expected })
       if (!changed.ok) {
         world.err(
           changed.reason === 'stale'
-            ? `the recipe changed since the draft was shown, so nothing was written (the backup ${backup} stays): ${changed.message}`
+            ? `the recipe changed since the draft was shown, so it was not written (the backup ${backup} stays): ${changed.message}`
             : `the recipe was not written (the backup ${backup} stays): ${changed.reason} — ${changed.message}`,
         )
+        if (landedAt !== null) {
+          world.err(
+            `the files are on ${target} and name no environment, so they are harmless; the draft follows for copying`,
+          )
+        }
         world.log('the draft, for copying:')
         world.log(shown)
         return spent(1)
@@ -552,25 +749,14 @@ export function verifyInit(
       world.log(
         `${symbol.pass(po.ink)} wrote verify.environments.${name} to ${facts.recipePath}; the previous recipe is at ${backup}`,
       )
-
-      const written: string[] = []
-      const left: string[] = []
-      const put = (path: string, body: string): Effect.Effect<void, unknown> =>
-        parts.create(path, body).pipe(Effect.map((made) => void (made ? written : left).push(path)))
-      if (seedFiles !== null) {
-        for (const f of seedFiles) yield* put(join(facts.root, seedsAt, seedName, f.path), f.text)
-      }
-      yield* put(join(facts.root, SKILL_AT), skill)
-      const exampleAt = join(facts.root, facts.example)
-      yield* put(exampleAt, template.success)
-      for (const path of written) world.log(`${symbol.pass(po.ink)} wrote ${path}`)
-      for (const path of left) world.log(`left alone, it exists: ${path}`)
-      if (written.includes(exampleAt)) {
-        world.log(
-          `${facts.example} is the example the acceptance agent follows when it writes cases: editing it changes how cases are written, and it may be left as it is`,
-        )
-      }
-      world.log('these are in the working tree, uncommitted — commit them yourself')
+      world.log(
+        landedAt === null
+          ? `nothing was written to your checkout; ${target} already had every file`
+          : `landed on ${target} at ${landedAt.slice(0, 12)}; your checkout was not touched`,
+      )
+      world.log(
+        `the agent read ${target} as pushed, not what is uncommitted in your checkout: a change you have not pushed there was not in what it saw`,
+      )
       return spent(0)
     }),
   )
@@ -681,13 +867,12 @@ export const realInitParts: InitParts = {
       const run = ceilingOf(recipe).run
       return {
         project: chosen.project,
-        root: execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim(),
         recipePath: recipePath(chosen.project, stateDir()),
         seeds: verify.seeds,
         example: verify.example,
         seedModel: verify.seedModel,
         limits: { wallMs: parseDuration(run.wall), ...(run.usd === undefined ? {} : { usd: run.usd }) },
-      } satisfies InitFacts
+      } satisfies Omit<InitFacts, 'root'>
     }).pipe(Effect.catch((e) => Effect.succeed(`cannot read the recipe: ${messageOf(e)}`))),
   survey: surveyOf,
   skillText: io(() => readFile(resolve(repoRoot(), WRITE_SEED_SKILL), 'utf8')),

@@ -654,8 +654,13 @@ export interface Runners {
   verifyInit: (options: { project: string | null; name: string }) => Effect.Effect<number, unknown>
   verifyInstall: () => Effect.Effect<number, unknown>
   seedWrite: (options: SeedNewOptions) => Effect.Effect<number, unknown>
-  seedList: (options: { project: string | null; json: boolean }) => Effect.Effect<number, unknown>
-  seedShow: (options: { name: string; project: string | null; json: boolean }) => Effect.Effect<number, unknown>
+  seedList: (options: { project: string | null; json: boolean; here: boolean }) => Effect.Effect<number, unknown>
+  seedShow: (options: {
+    name: string
+    project: string | null
+    json: boolean
+    here: boolean
+  }) => Effect.Effect<number, unknown>
   seedMerge: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
   seedDrop: (options: { name: string; project: string | null }) => Effect.Effect<number, unknown>
 }
@@ -674,13 +679,23 @@ const liveRunners: Runners = {
     }),
   seedList: (options) =>
     Effect.gen(function* () {
-      const { seedListing } = yield* lift(() => import('./verify-seed.ts'))
-      return yield* seedListing(options)
+      if (options.here) {
+        const { seedListing } = yield* lift(() => import('./verify-seed.ts'))
+        return yield* seedListing(options)
+      }
+      const { seedListAt } = yield* lift(() => import('./seed-run.ts'))
+      const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
+      return yield* seedListAt(options, undefined, liveSeedBranchParts)
     }),
   seedShow: (options) =>
     Effect.gen(function* () {
-      const { seedShow } = yield* lift(() => import('./verify-seed.ts'))
-      return yield* seedShow(options)
+      if (options.here) {
+        const { seedShow } = yield* lift(() => import('./verify-seed.ts'))
+        return yield* seedShow(options)
+      }
+      const { seedShowAt } = yield* lift(() => import('./seed-run.ts'))
+      const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
+      return yield* seedShowAt(options, undefined, liveSeedBranchParts)
     }),
   verifyInstall: () =>
     Effect.gen(function* () {
@@ -690,7 +705,8 @@ const liveRunners: Runners = {
   verifyInit: (options) =>
     Effect.gen(function* () {
       const { verifyInit } = yield* lift(() => import('./verify-init.ts'))
-      return yield* verifyInit(options)
+      const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
+      return yield* verifyInit(options, undefined, undefined, liveSeedBranchParts)
     }),
   seedWrite: (options) =>
     Effect.gen(function* () {
@@ -1739,7 +1755,13 @@ const seedRunCommand = Command.make(
 
 const seedShowCommand = Command.make(
   'show',
-  { name: Argument.String('name'), project: seedProject, json, noColor },
+  {
+    name: Argument.String('name'),
+    project: seedProject,
+    json,
+    here: Flag.Boolean('here').pipe(Flag.withDefault(false)),
+    noColor,
+  },
   (args) =>
     daemonHandler(
       args,
@@ -1748,18 +1770,31 @@ const seedShowCommand = Command.make(
           name: args.name,
           project: args.project._tag === 'Some' ? args.project.value : null,
           json: args.json,
+          here: args.here,
         }),
       args.json ? 'seed show' : undefined,
     ),
 )
 
-const seedListCommand = Command.make('list', { project: seedProject, json, noColor }, (args) =>
-  daemonHandler(
-    args,
-    () => runners.seedList({ project: args.project._tag === 'Some' ? args.project.value : null, json: args.json }),
-    args.json ? 'seed list' : undefined,
+const seedListCommand = Command.make(
+  'list',
+  { project: seedProject, json, here: Flag.Boolean('here').pipe(Flag.withDefault(false)), noColor },
+  (args) =>
+    daemonHandler(
+      args,
+      () =>
+        runners.seedList({
+          project: args.project._tag === 'Some' ? args.project.value : null,
+          json: args.json,
+          here: args.here,
+        }),
+      args.json ? 'seed list' : undefined,
+    ),
+).pipe(
+  Command.withDescription(
+    'print the seeds the base branch has as pushed (--here: this checkout), each with its params, and the directories refused',
   ),
-).pipe(Command.withDescription('print the seeds this checkout has, each with its params, and the directories refused'))
+)
 
 const seedCommand = Command.make('seed', {}, () =>
   Effect.suspend(() => {
