@@ -80,7 +80,13 @@ export interface Tickets {
   listIssuesSince(since: Date): Promise<Ticket[]>
   /** Rejects when no ticket carries this number. */
   getIssue(number: number, signal?: AbortSignal): Promise<Ticket>
-  createIssue(input: { title: string; body: string; labels: readonly string[] }): Promise<Ticket>
+  createIssue(input: {
+    title: string
+    body: string
+    labels: readonly string[]
+    /** Who it is assigned to (#1826); a store that has no assignees (`db`) ignores it. */
+    assignees?: readonly string[]
+  }): Promise<Ticket>
   comment(issue: number, body: string): Promise<{ id: number }>
   /** Replaces one comment's whole body; rejects when the tracker has no such comment (#750). */
   editComment(issue: number, commentId: number, body: string): Promise<void>
