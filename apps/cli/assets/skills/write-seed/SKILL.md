@@ -18,7 +18,12 @@ scenario (`two-orders-one-refunded`); a scenario is a state of one kind, and a s
   - `name`: the directory's name, exactly.
   - `description`: what state it makes and when to use it, in a sentence a person choosing between seeds can read.
   - `params`: each one a name and free text saying what it is. A param is how one seed serves many states. A name is
-    lower-case letters, digits and `_` (`due_back`, not `due-back`): it becomes an environment variable.
+    lower-case letters, digits and `_` (`due_back`, not `due-back`): it becomes an environment variable. A param is
+    **required** unless its name ends in `?` (`closed?:`): the params call then leaves it empty when the sentence does
+    not call for it, never `none`, `0` or `n/a`, so the seed's command reads an empty value as not given. A description
+    saying "left out, …" does not make a param optional. For alternatives write `one-of: [until, red]` beside `params`
+    (a list of lists for several groups): each member is optional and at most one is set; the seed's command refuses
+    the case where it needs one and none is set.
   - `needs`: the seeds whose data this one rests on, a list of seed names: `needs: [user]`. Write `needs: []` when it
     rests on nothing.
 - A body, written for the model that runs it: what to do, in order, with the commands in fenced code blocks.

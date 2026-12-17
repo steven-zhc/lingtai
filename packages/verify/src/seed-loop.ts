@@ -234,6 +234,12 @@ const asParams = (
       if (typeof value !== 'string') return { why: `${seed.name}.${key} is not a string` }
       chosen[key] = value
     }
+    for (const group of seed.oneOf) {
+      const set = group.filter((m) => (chosen[m] ?? '') !== '')
+      if (set.length > 1) {
+        return { why: `${seed.name}: set exactly one of ${group.join(', ')}, not both (it set ${set.join(' and ')})` }
+      }
+    }
     // A declared param left out is empty, and said so when the seed runs.
     for (const declared of Object.keys(seed.params)) chosen[declared] ??= ''
     params.set(seed.name, chosen)
@@ -246,13 +252,16 @@ const paramsPrompt = (chain: readonly SeedEntry[], sentence: string): string =>
     `You choose the params for a chain of seeds, from one sentence. A seed is instructions for making one kind of state; the seeds are listed parents first and each is run in that order with the params you choose here.`,
     `Answer with an object keyed by seed name, each an object of the params that seed declares, every value a string.`,
     [
-      `Give every param a value, and make one up when the sentence names none: a name like the description's example, a number like its example. A seed cannot make its state without them, so an empty one fails.`,
+      `Give every required param a value, and make one up when the sentence names none: a name like the description's example, a number like its example. A seed cannot make its state without them, so an empty one fails.`,
       `Keep the chain consistent: a param that names a parent's state takes the value given to that parent — one with the same name as a parent's param takes that param's value, and one that names the parent seed itself takes the parent's identifier.`,
-      `Only two kinds of param may be left empty (""). One whose description says what happens when it is left out, when the sentence does not call for it. And one of two alternatives — a description that says it is used instead of another: set the one the sentence calls for and leave the other empty; never set both.`,
+      `An optional param the sentence does not call for, or says there is none of, is "" — never a word that stands for nothing, such as none, 0 or n/a. Of each one-of group set exactly the one the sentence calls for and leave the others "".`,
     ].join(' '),
     ...chain.map((s) => {
-      const params = Object.entries(s.params).map(([name, what]) => `  - ${name}: ${what}`)
-      return `Seed: ${s.name} — ${s.description}\n${params.length === 0 ? '  (no params)' : `  Params:\n${params.join('\n')}`}`
+      const params = Object.entries(s.params).map(
+        ([name, what]) => `  - ${name}${s.optional.includes(name) ? ' (optional)' : ''}: ${what}`,
+      )
+      const groups = s.oneOf.map((g) => `  One of: ${g.join(', ')}`)
+      return `Seed: ${s.name} — ${s.description}\n${params.length === 0 ? '  (no params)' : `  Params:\n${[...params, ...groups].join('\n')}`}`
     }),
     `The sentence: ${sentence}`,
   ].join('\n\n')

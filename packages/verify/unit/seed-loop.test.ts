@@ -21,6 +21,8 @@ const seed: SeedEntry = {
   name: 'prHistory',
   description: 'a project with merged PRs',
   params: { count: 'how many PRs' },
+  optional: [],
+  oneOf: [],
   needs: [],
   body: 'Write {run:dir}/state.json, then POST to http://127.0.0.1:{port:web}/seed.',
   dir: '/repo/e2e/seeds/prHistory',
@@ -181,6 +183,43 @@ describe('a given: line through the loop', () => {
     h.deps.model.ask = () => Effect.succeed({ answer: { wrong: 1 }, costUsd: 0.01, failure: null })
     const r = await outcome(h)
     expect((r as { failure: Error }).failure.message).toContain('outside the schema')
+  })
+})
+
+describe('optional params and one-of groups', () => {
+  const alt: SeedEntry = {
+    ...seed,
+    params: { until: 'a commit', red: 'a test', note: 'a note' },
+    optional: ['until', 'red', 'note'],
+    oneOf: [['until', 'red']],
+  }
+  const run = (answer: unknown) => {
+    const h = harness([{ done: true }], [], {}, Effect.succeed({ seeds: [alt], refused: [] }), answer)
+    return { h, r: outcome(h) }
+  }
+
+  it('the prompt marks optional params and the group, and drops the description clause', async () => {
+    const { h, r } = run({ prHistory: { until: 'abc' } })
+    await r
+    const prompt = h.paramCalls[0]!.prompt
+    expect(prompt).toContain('- until (optional):')
+    expect(prompt).toContain('One of: until, red')
+    expect(prompt).not.toContain('instead of another')
+    expect(prompt).not.toContain('says what happens when it is left out')
+  })
+
+  it('an answer setting both of a group is outside the schema, naming them', async () => {
+    const { r } = run({ prHistory: { until: 'abc', red: 'x' } })
+    const out = (await r) as { failure: Error }
+    expect(out.failure.message).toContain('outside the schema')
+    expect(out.failure.message).toContain('until, red')
+  })
+
+  it('an answer setting neither passes, with both empty', async () => {
+    const { h, r } = run({ prHistory: {} })
+    const out = (await r) as { failure?: Error }
+    expect(out.failure).toBeUndefined()
+    expect(h.log.join('')).toContain('until is empty')
   })
 })
 
@@ -544,6 +583,8 @@ const chainSeeds = (): SeedEntry[] => [
     name: 'project',
     description: 'a project',
     params: { project: 'the project name' },
+    optional: [],
+    oneOf: [],
     needs: [],
     body: 'make --project "$project"',
     dir: '/repo/e2e/seeds/project',
@@ -553,6 +594,8 @@ const chainSeeds = (): SeedEntry[] => [
     name: 'ticket',
     description: 'a ticket',
     params: { title: 'the title' },
+    optional: [],
+    oneOf: [],
     needs: ['project'],
     body: 'make --title "$title"',
     dir: '/repo/e2e/seeds/ticket',
@@ -562,6 +605,8 @@ const chainSeeds = (): SeedEntry[] => [
     name: 'attempt',
     description: 'an attempt',
     params: {},
+    optional: [],
+    oneOf: [],
     needs: ['ticket'],
     body: 'make attempt',
     dir: '/repo/e2e/seeds/attempt',
@@ -771,26 +816,16 @@ describe('a chain through the port', () => {
     expect(h.text()).toContain('params project: project is empty')
   })
 
-  it('the params prompt lets an alternative param be left empty', async () => {
-    const h = chainHarness([{ command: 'make x' }, { done: true }], chainParams('shop'))
-    await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
-    const prompt = h.paramCalls[0]!.prompt
-    expect(prompt).toMatch(/left empty/)
-    expect(prompt).toContain('instead of another')
-    expect(prompt).toMatch(/alternatives/)
-    expect(prompt).toMatch(/set the one the sentence calls for/)
-  })
-
   // 1A.3, 2026-12-15: "a param the sentence does not call for is left empty" left project="" on every seed,
   // and the project seed's check ran `taken.ts --project ''`.
-  it('the params prompt makes up a value for a param the sentence does not name, and only lets an optional or alternative one be empty', async () => {
+  it('the params prompt makes up a value for a required param, and leaves an optional one empty rather than none', async () => {
     const h = chainHarness([{ command: 'make x' }, { done: true }], chainParams('shop'))
     await Effect.runPromise(h.port('attempt', 's').pipe(Effect.result))
     const prompt = h.paramCalls[0]!.prompt
-    expect(prompt).toMatch(/give every param a value, and make one up when the sentence names none/i)
+    expect(prompt).toMatch(/give every required param a value, and make one up when the sentence names none/i)
     expect(prompt).not.toMatch(/a param the sentence does not call for is left empty/i)
-    expect(prompt).toMatch(/only two kinds of param may be left empty/i)
-    expect(prompt).toMatch(/left out/)
+    expect(prompt).not.toMatch(/only two kinds of param may be left empty/i)
+    expect(prompt).toMatch(/never a word that stands for nothing/)
   })
 
   // 1A.3, 2026-12-15: the model retyped a 770-character evidence into its command as 920, and taken-if read 770.
