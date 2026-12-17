@@ -5239,7 +5239,58 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
         waive: undefined,
         roundsSpent: 1,
         casesRerunsSpent: 1,
-        answered: { key: 'T/w1', accountReruns: 0, flakyOwed: true },
+        flakyOwed: true,
+        answered: { key: 'T/w1', accountReruns: 0 },
+      },
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    expect(onces[0]).toBe(true)
+  })
+
+  it.each([
+    ["the account's limit cut it off", 'account release'],
+    ['a person asked to redo it', 'RedoStep'],
+  ])('an answered fixer visit resumed by %s keeps the flaky line its one run (#1830, %s)', async (why) => {
+    const onces: (boolean | undefined)[] = []
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async () => ({ ...PASSED, head: COMMITTED }),
+    }
+    const check: Action = {
+      name: 'the check',
+      kind: 'verify',
+      yields: 'verdict',
+      run: async (ctx) => (onces.push(ctx.acceptanceOnce), { verdict: 'failed', evidence: RED, findings: [] }),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit } = events()
+    await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer] : step === 'build' ? [check] : base(step, actions),
+      headNow: async () => AFTER_CASES,
+      resetToHead: async () => ({ head: 'reset-head' }),
+      stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+      judge: async () => ({ lines: [at(12, 'tooling'), at(15, 'tooling')], named: 'test', why: 'judged' }),
+      from: {
+        step: 'implement',
+        waive: undefined,
+        roundsSpent: 1,
+        casesRerunsSpent: 1,
+        // The answered visit carries no `lineRound`, so the redo has none to restore it from.
+        flakyOwed: true,
+        redo: {
+          for: { step: 'implement', name: 'write the change', round: 1 },
+          prompt: null,
+          accountReruns: 1,
+          why,
+        },
       },
       ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
     } as unknown as AttemptOptions)
