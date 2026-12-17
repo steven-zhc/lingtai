@@ -17,6 +17,7 @@ import {
   type Seed,
   type Spent,
   type Stash,
+  INVOCATION,
   LOOK_MODEL,
   STEP_MODEL,
   type WriteFailed,
@@ -358,7 +359,10 @@ function runSteps(
               return broken(`the seed's cookies could not be loaded: ${added.failure.message}`)
             if (takenWhen !== null) {
               // The check is the seed's own: its deadline and dollars bind it, and a failure points at seeds.log.
-              const where = takenWhen.logPath === null ? '' : `\nseeds.log: ${takenWhen.logPath}`
+              const where =
+                takenWhen.logPath === null
+                  ? ''
+                  : `\nseeds.log: ${takenWhen.logPath}\n${INVOCATION}${takenWhen.invocation}`
               const notTaken = (why: string) => fail(`the seed did not take: ${why}${where}`)
               if (takenWhen.now() >= takenWhen.deadline) return notTaken(takenWhen.timeoutLabel)
               const open = uc.steps.slice(uc.steps.indexOf(step) + 1).find((x) => x.kind === 'open')

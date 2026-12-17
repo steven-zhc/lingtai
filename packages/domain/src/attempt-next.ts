@@ -137,7 +137,7 @@ export type CheckDone = z.infer<typeof CheckDone>
  */
 export const RerunStep = z.object({
   _tag: z.literal('RerunStep'),
-  step: z.enum(['prepared', 'design', 'review', 'proposed', 'merge']),
+  step: z.enum(['prepared', 'design', 'build', 'review', 'proposed', 'merge']),
   retry: z.number().int(),
 })
 export type RerunStep = z.infer<typeof RerunStep>
@@ -171,6 +171,8 @@ export type Spent = {
   stepRedos?: number
   /** Landings again (`LandAgain` routes), against `landingRetries`; never spends a step redo. */
   landingRetries?: number
+  /** The `rerun-cases` routes taken (`RerunStep` of `build`, #1825): once per attempt, and also a `stepRedos`. */
+  casesReruns?: number
 }
 
 type NextOfResult = Extract<AttemptNext, { _tag: 'Advance' | 'Propose' | 'WaitOnPerson' | 'Requeued' | 'Landed' }>
@@ -641,7 +643,9 @@ export function spentAfter(spent: Spent, next: AttemptNext): Spent {
     case 'LandAgain':
       return { ...spent, landingRetries: next.retry }
     case 'RerunStep':
-      return { ...spent, stepRedos: next.retry }
+      return next.step === 'build'
+        ? { ...spent, stepRedos: next.retry, casesReruns: Math.max(spent.casesReruns ?? 0, 1) }
+        : { ...spent, stepRedos: next.retry }
     case 'Requeued':
       return next.cause._tag === 'NewAttempt' ? { ...spent, rounds: 0, newAttempts: next.cause.newAttempt } : spent
     case 'Advance':

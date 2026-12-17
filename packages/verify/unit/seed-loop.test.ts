@@ -406,6 +406,28 @@ describe('a /tcp port', () => {
   })
 })
 
+describe('a repeated given: is told from its earlier call by the number in the log and the message (#1825)', () => {
+  it('writes each call its own number under its header, and the failed one names its own', async () => {
+    const h = harness([{ command: 'x', cost: 0.6 }, { done: true }], [{ output: 'first' }], { logPath: '/r/seeds.log' })
+    const first = await outcome(h, 'prHistory', 'one merged PR')
+    const second = await outcome(h, 'prHistory', 'one merged PR')
+    expect((first as { failure: Error }).failure.message).toMatch(/\nseed invocation: [0-9a-f-]{36}-1$/)
+    expect(second._tag).toBe('Success')
+    const text = h.text()
+    expect(text).toMatch(/=== given: prHistory one merged PR\nseed invocation: [0-9a-f-]{36}-1\n/)
+    expect(text).toMatch(/=== given: prHistory one merged PR\nseed invocation: [0-9a-f-]{36}-2\n/)
+  })
+
+  it("names a recreated port's first call differently from the first port's, over the same log", async () => {
+    const a = harness([{ done: true }], [], { logPath: '/r/seeds.log' })
+    const b = harness([{ command: 'x', cost: 0.6 }, { done: true }], [{ output: 'first' }], { logPath: '/r/seeds.log' })
+    await outcome(a, 'prHistory', 'one merged PR')
+    const failed = await outcome(b, 'prHistory', 'one merged PR')
+    const named = /seed invocation: (\S+)$/m.exec((failed as { failure: Error }).failure.message)![1]!
+    expect(a.text()).not.toContain(named)
+  })
+})
+
 describe('taken-if:, cookies and which failures are red (#1699)', () => {
   const withTaken = (taken: SeedEntry['taken']) =>
     Effect.succeed({ seeds: [{ ...seed, taken }], refused: [] }) as SeedLoopDeps['seeds']
@@ -448,7 +470,7 @@ describe('taken-if:, cookies and which failures are red (#1699)', () => {
     const message = (r as { failure: Error }).failure.message
     expect(message).toContain('exited 1')
     expect(message).toContain('no such row')
-    expect(message).toMatch(/\nseeds\.log: \/results\/seeds\.log$/)
+    expect(message).toMatch(/\nseeds\.log: \/results\/seeds\.log\nseed invocation: [0-9a-f-]{36}-1$/)
   })
 
   it('taken-if: killed at the timeout is red', async () => {

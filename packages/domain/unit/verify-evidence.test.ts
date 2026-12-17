@@ -19,7 +19,7 @@ describe('the refusal text and its reader', () => {
           name: 'The page says merged',
           line: 3,
           message: null,
-          steps: [step(5, 'check:  the title\n = "Merged"', 'got "Open", want = "Merged"', '/a/b.png')],
+          steps: [step(5, 'check: the title\n= "Merged"', 'got "Open", want = "Merged"', '/a/b.png')],
         },
         { name: 'It opens', line: 9, message: 'the browser died', steps: [] },
       ],
@@ -30,7 +30,7 @@ describe('the refusal text and its reader', () => {
         useCase: 'The page says merged',
         useCaseLine: 3,
         stepLine: 5,
-        step: 'check: the title = "Merged"',
+        step: 'check: the title\n= "Merged"',
         message: 'got "Open", want = "Merged"',
         screenshot: '/a/b.png',
       },
@@ -91,6 +91,49 @@ describe('the refusal text and its reader', () => {
       ['A', 5, 'got "Open\nDraft", want = "Merged"'],
       ['B', 9, 'it\ndied'],
     ])
+  })
+
+  it('keeps the whitespace inside a quoted span, which a translation is matched by (#1825)', () => {
+    const text = evidenceOfRed(
+      'x.uc',
+      [{ name: 'A', line: 3, message: null, steps: [step(5, 'Type "a  b"', 'no')] }],
+      false,
+    )
+    expect(readEvidenceOfRed(text).map((l) => l.step)).toEqual(['Type "a  b"'])
+  })
+
+  it('gives back every name it was given, line breaks and backslashes included (#1825)', () => {
+    const names = [
+      'Type "a\u2028b"',
+      'Type "a\u2029b"',
+      'Type "a\rb"',
+      'Type "a\r\nb"',
+      'Type "a\nb"',
+      'Type "a\\nb"',
+      'Type "a\\\nb"',
+      'Type "\\u2028"',
+      'Type "\\\\"',
+      'Click \\"Save\\"',
+    ]
+    const text = evidenceOfRed(
+      'x.uc',
+      [{ name: 'A', line: 3, message: null, steps: names.map((n, i) => step(5 + i, n, 'no')) }],
+      false,
+    )
+    expect(readEvidenceOfRed(text).map((l) => l.step)).toEqual(names)
+  })
+
+  it('reads a text recorded before the escapes as it was written, a literal escape staying literal', () => {
+    // What the writer before the escapes left in the log: whitespace collapsed, backslashes untouched, no note.
+    const old = [
+      'x.uc:5  Type "a\\u2028b"  — no',
+      '  use case: A (line 3)',
+      'x.uc:6  Type "c\\nd"  — no',
+      '  use case: A (line 3)',
+      '',
+      "The cases (x.uc) are the ticket's and are not to be changed.",
+    ].join('\n')
+    expect(readEvidenceOfRed(old).map((l) => l.step)).toEqual(['Type "a\\u2028b"', 'Type "c\\nd"'])
   })
 
   it('reads nothing from a text that is not one', () => {

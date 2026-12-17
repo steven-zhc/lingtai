@@ -18,10 +18,39 @@ export interface RedUseCase {
   }[]
 }
 
-const failedAt = (what: string): string => what.replace(/\s+/g, ' ').trim()
+/**
+ * A step's name on one line **without losing any of it** (#1825): a sentence keeps its whitespace and its line breaks
+ * inside quotes (`"a b"` and `"a  b"` are two inputs, and `"a\u2028b"` a third), and the name is what is matched to a
+ * translation, so a break is written as an escape (`\n`, `\r`, `\u2028`, `\u2029`) rather than turned into a space, and
+ * `readEvidenceOfRed` turns it back. A backslash is doubled only where it could be read as the start of one — before `n`,
+ * `r`, `u`, another backslash or a break — so a sentence's own `\"` is written as it is.
+ */
+const ESCAPED: Readonly<Record<string, string>> = { '\n': '\\n', '\r': '\\r', '\u2028': '\\u2028', '\u2029': '\\u2029' }
+const UNESCAPED: Readonly<Record<string, string>> = { n: '\n', r: '\r', u2028: '\u2028', u2029: '\u2029', '\\': '\\' }
+const failedAt = (what: string): string =>
+  what.replace(/\\(?=[nru\\\r\n\u2028\u2029])|[\r\n\u2028\u2029]/g, (m) => (m === '\\' ? '\\\\' : ESCAPED[m]!))
+const readFailedAt = (what: string): string => what.replace(/\\(\\|n|r|u2028|u2029)/g, (_, e: string) => UNESCAPED[e]!)
+
+/**
+ * The sentence that says a text writes step names as escapes. Evidence recorded before the escapes had its names with
+ * whitespace collapsed and every backslash literal, so `readEvidenceOfRed` decodes only a text that carries this
+ * sentence: a literal `\u2028` in an old record stays as it was written and is never turned into a separator.
+ */
+const ESCAPES_NOTE =
+  "A step's name above writes a line break as `\\n`, `\\r`, `\\u2028` or `\\u2029`, and a backslash before one of those as `\\\\`."
 
 /** One block per failed use case, the fixer's brief (`outputHalf` quotes it whole). */
-export function evidenceOfRed(casesPath: string, red: readonly RedUseCase[], twice: boolean): string {
+export function evidenceOfRed(
+  casesPath: string,
+  red: readonly RedUseCase[],
+  twice: boolean,
+  /**
+   * The run a judge asked for as a flake (#1825, 0108 §25). It follows either two red runs or a red then a green one that
+   * was not let through, and an action does not know which, so the header says what it does know: the run was asked for,
+   * and was red. The runs before it are the judge's to have read already.
+   */
+  asked = false,
+): string {
   const blocks = red.map((useCase) => {
     const failing = useCase.steps.filter((s) => s.status === 'failed' || s.status === 'broken')
     const lines = (failing.length === 0 ? [null] : failing).map((step) => {
@@ -39,9 +68,14 @@ export function evidenceOfRed(casesPath: string, red: readonly RedUseCase[], twi
     return lines.join('\n')
   })
   return [
-    ...(twice ? ['The cases were red on both runs; this is the second.'] : []),
+    ...(asked
+      ? ['A judge asked for the cases to run once more as a flake; this run was red, and no further run is offered.']
+      : twice
+        ? ['The cases were red on both runs; this is the second.']
+        : []),
     ...blocks,
     '',
+    ESCAPES_NOTE,
     `The cases (${casesPath}) are the ticket's and are not to be changed. A step you believe is wrong is answered ` +
       'with `Disputed`, naming its line.',
     ...(red.some((u) => u.steps.some((st) => st.name.trim().startsWith('given:') && st.status === 'failed'))
@@ -52,6 +86,44 @@ export function evidenceOfRed(casesPath: string, red: readonly RedUseCase[], twi
         ]
       : []),
   ].join('\n')
+}
+
+/**
+ * `text` with the failing lines not in `keep` taken out — each one's head, its `use case:` line and its screenshot — and
+ * everything else kept (#1825): the header and the paragraphs after the blocks are the brief's, not a line's. A judge
+ * that split a red by line has each owner shown its own lines and not the other's.
+ */
+export function keepEvidenceLines(text: string, keep: ReadonlySet<number>): string {
+  const lines = text.split('\n')
+  const drop = new Set<number>()
+  for (let i = 0; i < lines.length; i++) {
+    const head = HEAD.exec(lines[i]!)
+    if (head === null) continue
+    let j = i + 1
+    while (j < lines.length && !USE_CASE.test(lines[j]!)) j++
+    if (USE_CASE.exec(lines[j] ?? '') === null) continue
+    const end = SHOT.test(lines[j + 1] ?? '') ? j + 1 : j
+    if (!keep.has(Number(head[2]))) for (let k = i; k <= end; k++) drop.add(k)
+    i = end
+  }
+  return lines.filter((_, k) => !drop.has(k)).join('\n')
+}
+
+/**
+ * What `evidenceOfRed`'s text says before its first failing line (#1825): which run this is, or that a second run was
+ * green and why it was still refused. It is the history of the runs, in the words the action wrote, so a reader of the
+ * failing lines is never told a history the text does not hold. Empty where the text opens with a failing line.
+ */
+export function evidenceHeaderOf(text: string): string {
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    if (HEAD.exec(lines[i]!) === null) continue
+    let j = i + 1
+    while (j < lines.length && !USE_CASE.test(lines[j]!)) j++
+    if (USE_CASE.exec(lines[j] ?? '') === null) continue
+    return lines.slice(0, i).join('\n').trim()
+  }
+  return ''
 }
 
 /** One failing line of `evidenceOfRed`'s text, read back. */
@@ -72,6 +144,7 @@ const SHOT = /^ {2}screenshot: (.*)$/
 /** The failing lines in a text `evidenceOfRed` wrote, in order; nothing for any other text. */
 export function readEvidenceOfRed(text: string): RedLine[] {
   const lines = text.split('\n')
+  const escaped = lines.includes(ESCAPES_NOTE)
   const out: RedLine[] = []
   for (let i = 0; i < lines.length; i++) {
     const head = HEAD.exec(lines[i]!)
@@ -87,7 +160,7 @@ export function readEvidenceOfRed(text: string): RedLine[] {
       useCase: uc[1]!,
       useCaseLine: Number(uc[2]),
       stepLine: Number(head[2]),
-      step: head[3]!,
+      step: escaped ? readFailedAt(head[3]!) : head[3]!,
       message: [head[4]!, ...lines.slice(i + 1, j)].join('\n'),
       screenshot: shot === null ? null : shot[1]!,
     })

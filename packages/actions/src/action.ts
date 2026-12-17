@@ -581,6 +581,20 @@ export interface RedoNote {
 export interface ActionContext {
   runId: string
   /**
+   * **A fix round a judge split by line** (#1825, 0108 §25): whose visit this is — the implementer's for the code's lines or
+   * the cases agent's for the cases' — and the brief it was sent back with, which lists only that owner's lines. A round
+   * with this set is never read off the visit list: the implementer's visit after the cases agent's has no routing visit
+   * before it.
+   */
+  lineRound?: { readonly role: 'code' | 'cases'; readonly again: SentBack }
+  /**
+   * **The run a judge asked for as a flake** (#1825, 0108 §25): the acceptance runs once in a fresh environment and its
+   * answer is the verdict. A red is not run again, and a green is a pass: a judge is asked about one more run, and
+   * another would be one nobody asked for. **Set for every build that is that run** — the redo a `rerun-cases` route makes
+   * and the build a split round with a `flaky` line makes after its fix — so no route buys a pair where one was owed.
+   */
+  acceptanceOnce?: true
+  /**
    * The head a person approved reviewing **clipped** (#892). The review action
    * skips its size stop only when this equals `onSha`, so a fix round's new head
    * is measured again. A fact about this run of the pipeline, as `recheck` is.

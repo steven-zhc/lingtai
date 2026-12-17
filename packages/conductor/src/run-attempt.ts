@@ -126,11 +126,17 @@ import {
   type StepOutcome,
   type WaitId,
 } from '@lingtai/domain'
-import { needsAPerson } from '@lingtai/domain'
+import { keepEvidenceLines, needsAPerson } from '@lingtai/domain'
 import type { CeilingReached, PortFailure, RuntimeId, TriageQuestion } from '@lingtai/domain'
 
 /** Which kind of redo a `StepRedone` is (#1480): the same five values as the event's `cause`. */
-type StepRedoneCause = 'transient' | 'crash' | 'agent-did-not-finish' | 'registry-5xx' | 'answer-unreadable'
+type StepRedoneCause =
+  | 'transient'
+  | 'crash'
+  | 'agent-did-not-finish'
+  | 'registry-5xx'
+  | 'answer-unreadable'
+  | 'acceptance-flaky'
 import type { AttemptRef } from '@lingtai/domain/wait'
 import { kindOfAction, type Recipe, type StepAction } from '@lingtai/recipe'
 import { Cause, type Context, Duration, Effect, Exit } from 'effect'
@@ -1057,6 +1063,8 @@ export interface AttemptOptions {
     readonly conflictRoundsSpent?: number
     /** The reruns in place the attempt's stream already holds (0108 §8, #1201): per attempt, so a continuation keeps it. */
     readonly stepRedosSpent?: number
+    /** The `rerun-cases` routes the stream already holds (#1825): once per attempt, so a continuation keeps it. */
+    readonly casesRerunsSpent?: number
     /** The landings again the stream already holds (#1221, #1239): apart from `stepRedosSpent`, and never in a dispatch id. */
     readonly landingRetriesSpent?: number
     /**
@@ -1077,6 +1085,11 @@ export interface AttemptOptions {
       readonly unread?: string
       /** The round it resumes was bought by a red `verify:` (#1714), so the cases agent still reviews the cases. */
       readonly verifyRed?: true
+      /**
+       * The round it resumes was split by a judge, line by line (#1825): the judge's answer and the refusal it read, from
+       * the cut-off visit's `StepStarted` and the `build` before it. The cut-off visit is `role`'s.
+       */
+      readonly lineRound?: ResumedLineRound
     }
     /**
      * **The first visit of `step` continues what a person answered** (#1254, 0108 §22): the step asked, the answers are in
@@ -1092,6 +1105,8 @@ export interface AttemptOptions {
       readonly cases?: true
       /** The other answers picked are the implementer's (#1812): it runs as the visit after the cases agent's, never beside it. */
       readonly implementToo?: true
+      /** The round it resumes was a split one with a `flaky` line (#1825): its `build` is the one run, and a red returns to the judge. */
+      readonly flakyOwed?: true
     }
     /** A base merge an earlier lap made that no review has seen yet (#594): the section it is owed. */
     readonly landedOnBase?: {
@@ -1548,6 +1563,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      */
     let baseMergesSpent = options.from?.baseMergesSpent ?? 0
     let stepRedosSpent = options.from?.stepRedosSpent ?? 0
+    let casesRerunsSpent = options.from?.casesRerunsSpent ?? 0
+    /** A split round with a `flaky` line makes its `build` the one run that line is owed (#1825): set by the route, until that build is recorded. */
+    let acceptanceOnceNext = false
     let landingRetriesSpent = options.from?.landingRetriesSpent ?? 0
     // What this pass's rule landed again, for the sentence a hold says once the retries are spent (#1221).
     const landedAgainThisPass = { times: 0, minutes: 0 }
@@ -1762,6 +1780,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       fixRoundsLeft: fixRoundsLeft({ refusalFixes: roundLimit }, { rounds: roundsSpent - personRounds }),
       conflictRound: conflictRoundsSpent,
       recheck,
+      ...(acceptanceOnceNext ? { acceptanceOnce: true as const } : {}),
       ...(landedOnBase === null ? {} : { landedOnBase }),
       ...(conflictMerge === null ? {} : { conflictMerge }),
       ...(mergedOnto === null ? {} : { mergedOnto }),
@@ -1779,6 +1798,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      */
     const record = (visit: StepReached): StepReached => {
       steps.push(visit)
+      if (visit.step === 'build') acceptanceOnceNext = false
       if (visit.ending.head !== undefined) onSha = visit.ending.head
       resolveApproval()
       return visit
@@ -1933,6 +1953,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           context: {
             ...handed,
             rerun: redo.retry,
+            // #1825: the run a judge asked for as a flake is one run, never the pair a first arrival makes.
+            ...(redo.cause === 'acceptance-flaky' ? { acceptanceOnce: true as const } : {}),
             redo: {
               why: redo.why,
               startedAt: earlier?.startedAt ?? redo.visit.startedAt ?? redo.visit.context.onSha,
@@ -1987,6 +2009,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           conflictRounds: conflictRoundsSpent,
           stepRedos: stepRedosSpent,
           landingRetries: landingRetriesSpent,
+          casesReruns: casesRerunsSpent,
         }
         const offer = offerFor(proposal, policy, spentNow)
         // **Before the judge** (#744): a declared judge at `red` would otherwise be paid first and
@@ -2333,12 +2356,14 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // rounds or the review's head. The route itself goes in the end-of-walk batch.
             // `prepared`'s own visit, or this one's context when nothing recorded it: the step is run whole.
             const visit = (lastVisit as typeof lastVisit) ?? { context: contextFor(), reached: [...steps] }
+            // #1825: a judge read a red acceptance as flaky; the build runs again, no agent and no round spent.
+            if (next.step === 'build') casesRerunsSpent = Math.max(casesRerunsSpent, 1)
             return yield* redoStep({
               step: next.step,
               visit,
               retry: next.retry,
               said:
-                offer.proposal._tag === 'SetupRefused'
+                offer.proposal._tag === 'SetupRefused' || offer.proposal._tag === 'AcceptanceRed'
                   ? offer.proposal.output
                   : offer.proposal._tag === 'AnswerUnreadable'
                     ? offer.proposal.raw
@@ -2346,8 +2371,15 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               why:
                 next.step === 'prepared'
                   ? 'the registry answered with a 5xx'
-                  : `the ${next.step} answer could not be read`,
-              cause: next.step === 'prepared' ? 'registry-5xx' : 'answer-unreadable',
+                  : next.step === 'build'
+                    ? 'a judge read the red acceptance as flaky'
+                    : `the ${next.step} answer could not be read`,
+              cause:
+                next.step === 'prepared'
+                  ? 'registry-5xx'
+                  : next.step === 'build'
+                    ? 'acceptance-flaky'
+                    : 'answer-unreadable',
               wait: rerunWait,
             })
           }
@@ -2391,6 +2423,19 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // A conflict round has its own counter and leaves `rounds` where it was (#653).
             if (next.conflict === undefined) roundsSpent = next.round + personRounds
             else conflictRoundsSpent = next.conflict
+            // **A judge that read the red line by line splits the round by owner** (#1825): one `refusalFixes` for the
+            // round, both visits included. Nothing else sets it, so any other round clears it.
+            lineVisits = []
+            lineVisitNow = null
+            if (offer.proposal._tag === 'AcceptanceRed' && reply._tag === 'Selected' && reply.lines !== undefined) {
+              lineVisits = visitsOfLines(offer.proposal.output, reply.lines, sentBackTo('implement', steps))
+              // A `flaky` line is owed one more run and no agent: the round's own `build` is it, and it is the last, so
+              // it is run once and a red goes back to a judge that is not offered another (0108 §25).
+              if (reply.lines.some((l) => l.cause === 'flaky')) {
+                casesRerunsSpent = Math.max(casesRerunsSpent, 1)
+                acceptanceOnceNext = true
+              }
+            }
             at = next.to
             return true
           case 'Requeued':
@@ -2414,6 +2459,35 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
 
     // **A mixed answer is two visits of `implement`** (#1812): the cases agent's, alone, then the implementer's.
     let implementersTurn = options.from?.answered?.cases === true && options.from.answered.implementToo === true
+    /**
+     * **A fix round a judge split by line** (#1825, 0108 §25): the visits of `implement` still owed to it, in order — the
+     * cases agent's first where the cases have lines, then the implementer's — each with the brief that lists only its own
+     * lines. Set by the round's route and read off nothing else, so it is empty on every other round.
+     */
+    let lineVisits: LineVisit[] = []
+    /** The visit of the split round that is running now, so a redo of it (which has no routing visit) is the same visit. */
+    let lineVisitNow: LineVisit | null = null
+    // **A split round a stop cut off, taken up again** (#1825): the round's visits are rebuilt from the judge's answer the
+    // cut-off visit's own `StepStarted` recorded, and the first owed is the one that was cut off — the cases agent's
+    // before the implementer's, as in the process that stopped, and no implementer where the cases had the lines alone.
+    const resumedLines = options.from?.redo?.lineRound
+    if (resumedLines !== undefined) {
+      const owed = visitsOfLines(resumedLines.output, resumedLines.lines, {
+        why: 'a fixing run an account limit cut off, run again',
+        asked: null,
+        printed: null,
+      })
+      lineVisits = owed.slice(
+        Math.max(
+          0,
+          owed.findIndex((v) => v.role === resumedLines.role),
+        ),
+      )
+      // The route set the one-run flag in the process that stopped, and it is not on the log: a `flaky` line is what says the
+      // round's `build` is owed it still (the cut-off visit comes before that `build`), so the process that resumes sets it again.
+      acceptanceOnceNext = resumedLines.lines.some((l) => l.cause === 'flaky')
+    }
+    if (options.from?.answered?.flakyOwed === true) acceptanceOnceNext = true
     let afterCases = false
     let grantedConflictMerged = false
     let baseFirstAsked = false
@@ -2621,7 +2695,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       // **The implementer's visit begins where the cases agent left the tree** (#1812): measured from the asking step's
       // start, the cases agent's commit would satisfy the implementer's receipt and be taken for its work.
       const implementersStart = implementersVisit && options.headNow ? yield* options.headNow() : null
-      const visitContext: ActionContext =
+      const baseVisitContext: ActionContext =
         rerun !== null
           ? { ...rerun.context, rerun: stepRedosSpent + landingRetriesSpent + accountRerunsSpent }
           : implementersVisit
@@ -2665,6 +2739,22 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                     },
                   }
                 : contextFor()
+      // **The visit of a round a judge split by line** (#1825): the next one owed, or the one a redo repeats. The
+      // implementer's visit after the cases agent's begins where the cases agent left the tree, and so its receipt is
+      // measured from there (#1812's reason, which holds unchanged).
+      const lineVisit: LineVisit | null =
+        at !== 'implement' ? null : rerun !== null ? lineVisitNow : (lineVisits.shift() ?? null)
+      lineVisitNow = lineVisit
+      const afterTheCasesAgent = lineVisit !== null && lineVisit.role === 'code' && steps.at(-1)?.step === 'implement'
+      const lineStart = afterTheCasesAgent && options.headNow ? yield* options.headNow() : null
+      const visitContext: ActionContext =
+        lineVisit === null
+          ? baseVisitContext
+          : {
+              ...baseVisitContext,
+              ...(lineStart === null ? {} : { onSha: lineStart }),
+              lineRound: lineVisit,
+            }
       const visitedBefore: readonly StepReached[] = rerun === null ? [...steps] : rerun.reached
       rerun = null
       /**
@@ -2726,6 +2816,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
               !visitedBefore.some((v) => v.step === 'implement')
                 ? { grant: options.from.grantWait }
                 : {}),
+              ...(lineVisit === null ? {} : { lineRound: { role: lineVisit.role, lines: [...lineVisit.lines] } }),
             },
           })
         }),
@@ -2872,6 +2963,15 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       ) {
         implementersTurn = false
         afterCases = true
+        continue
+      }
+      // **The same hand-off for a round a judge split** (#1825): the implementer's visit follows the cases agent's.
+      if (
+        at === 'implement' &&
+        lineVisits.length > 0 &&
+        ending.ending === 'passed' &&
+        (next === null || next._tag === 'Advance')
+      ) {
         continue
       }
 
@@ -3157,6 +3257,66 @@ function designOn(reached: readonly StepReached[]): TheDesign {
  *
  * `bodiesFor`'s until `#266`, and here for `designOn`'s reason.
  */
+/**
+ * **The visits owed to a fix round a judge split by line** (#1825, 0108 §25), in order: the cases agent's where any
+ * line is the cases', and the implementer's where any is the code's. Each is sent back with the refusal's text cut to its
+ * own lines and the judge's reason for each; a `flaky` line goes to neither (the round's own `build` is its rerun).
+ */
+/** A split round a stop cut off (#1825): the cut-off visit's owner, the judge's whole answer and the refusal it read. */
+export interface ResumedLineRound {
+  readonly role: 'code' | 'cases'
+  readonly lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[]
+  readonly output: string
+}
+
+/** One visit of a split round: whose it is, the brief it is sent with, and the judge's whole answer it came from. */
+interface LineVisit {
+  readonly role: 'code' | 'cases'
+  readonly again: SentBack
+  readonly lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[]
+}
+
+function visitsOfLines(
+  output: string,
+  lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[],
+  base: SentBack | null,
+): LineVisit[] {
+  if (base === null) return []
+  const brief = (role: 'code' | 'cases', own: typeof lines): LineVisit => {
+    const kept = keepEvidenceLines(output, new Set(own.map((l) => l.line)))
+    const lead =
+      role === 'code'
+        ? "A judge read each of these failed lines as the code's, and the cases as right: change the code, not the cases."
+        : "A judge read each of these failed lines as the cases' fault: review the cases, and what each sentence was translated to, first."
+    const detail = `${kept}\n\n${lead} Its reasons:\n${own.map((l) => `- line ${l.line}: ${l.why}`).join('\n')}`
+    const { verifyRed: _verifyRed, ...rest } = base
+    return {
+      role,
+      lines,
+      again: {
+        ...rest,
+        printed: { ...(base.printed ?? { step: 'build' as const }), detail },
+        ...(role === 'cases' ? { verifyRed: true as const } : {}),
+      },
+    }
+  }
+  const cases = lines.filter((l) => l.cause === 'cases')
+  const code = lines.filter((l) => l.cause === 'code')
+  return [...(cases.length > 0 ? [brief('cases', cases)] : []), ...(code.length > 0 ? [brief('code', code)] : [])]
+}
+
 function sentBackTo(step: Step, reached: readonly StepReached[]): SentBack | null {
   const judged = reached.at(-1)
   if (judged === undefined || judged.step !== 'proposed') return null
@@ -3336,26 +3496,28 @@ function runVisit(
       const readClippedKept = firstVisitOfFrom ? options.from?.readClipped?.kept : undefined
       /** Why this step is run a second time, if it is: a fix round, or a first run an account limit cut off. */
       const again =
-        spec.step === 'implement' &&
-        options.from?.step === 'implement' &&
-        !reached.some((visit) => visit.step === 'implement') &&
-        options.from.grant
-          ? options.from.grant
-          : // An account-resumed fixer is a fix round, not a first implementation (#1205): its dispatch
-            // id and its spend are the round's.
-            spec.step === 'implement' &&
-              firstVisitOfFrom &&
-              options.from?.redo !== undefined &&
-              options.from.redo.for.round > 0
-            ? {
-                why: 'a fixing run an account limit cut off, run again',
-                asked: null,
-                printed: null,
-                // #1714: a round a red `verify:` bought still owes the cases agent's review, and this process has
-                // no visit list to read that off, so the continuation carried it.
-                ...(options.from.redo.verifyRed === true ? { verifyRed: true as const } : {}),
-              }
-            : sentBackTo(spec.step, reached)
+        spec.step === 'implement' && reaching.context.lineRound !== undefined
+          ? reaching.context.lineRound.again
+          : spec.step === 'implement' &&
+              options.from?.step === 'implement' &&
+              !reached.some((visit) => visit.step === 'implement') &&
+              options.from.grant
+            ? options.from.grant
+            : // An account-resumed fixer is a fix round, not a first implementation (#1205): its dispatch
+              // id and its spend are the round's.
+              spec.step === 'implement' &&
+                firstVisitOfFrom &&
+                options.from?.redo !== undefined &&
+                options.from.redo.for.round > 0
+              ? {
+                  why: 'a fixing run an account limit cut off, run again',
+                  asked: null,
+                  printed: null,
+                  // #1714: a round a red `verify:` bought still owes the cases agent's review, and this process has
+                  // no visit list to read that off, so the continuation carried it.
+                  ...(options.from.redo.verifyRed === true ? { verifyRed: true as const } : {}),
+                }
+              : sentBackTo(spec.step, reached)
       /**
        * **The cases agent does not run in a fix round** (#1752): an `implement` with `again` set is the round, and
        * the cases it would write were written, or refused, by the first run. A redo of the first `implement` has no
@@ -3386,6 +3548,16 @@ function runVisit(
               spec.step === 'implement' &&
               reaching.context.redo?.answeredAfterCases === true &&
               action.kind === 'acceptance'
+            ),
+        )
+        // **A round a judge split by line** (#1825): the cases agent's visit runs the cases agent alone, and the
+        // implementer's runs without it (the first filter above already drops it where `verifyRed` is not set).
+        .filter(
+          (action) =>
+            !(
+              spec.step === 'implement' &&
+              reaching.context.lineRound?.role === 'cases' &&
+              action.kind !== 'acceptance'
             ),
         )
       // Called here, inside the step's span, so the context it captures is this step's.
