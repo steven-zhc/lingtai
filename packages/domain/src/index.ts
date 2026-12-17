@@ -1,4 +1,5 @@
 export * from './action.ts'
+export * from './blocked-line.ts'
 export * from './failure/index.ts'
 export * from './envelope.ts'
 export * from './events.ts'

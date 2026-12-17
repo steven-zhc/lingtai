@@ -24,6 +24,7 @@ import { z } from 'zod'
 
 import { StepOutcome, WaitId, declinedReasonOf } from './action.ts'
 import { RequeueCause } from './attempt-next.ts'
+import { BlockedLine } from './blocked-line.ts'
 import { PromptRefEntry } from './prompt-ref.ts'
 import { StoredJudgeWhen } from './proposal.ts'
 import { StoredProposal, copiedFieldsOf } from './proposal.ts'
@@ -1455,7 +1456,22 @@ export const StepStarted = z.object({
     .object({
       role: z.enum(['code', 'cases']),
       lines: z.array(
-        z.object({ line: z.number().int(), cause: z.enum(['code', 'cases', 'tooling', 'flaky']), why: z.string() }),
+        z.object({
+          line: z.number().int(),
+          cause: z.enum(['code', 'cases', 'tooling', 'flaky']),
+          why: z.string(),
+          /** What was filed for a `tooling` line (#1826); a visit's brief never lists it, but the round is the judge's whole answer. */
+          blocked: BlockedLine.optional(),
+          /** The evidence of a `tooling` line (#1826); optional so a round written before it still parses. */
+          tooling: z
+            .object({
+              part: z.enum(['seed', 'translation', 'runner']),
+              quote: z.string(),
+              read: z.string(),
+              expected: z.string(),
+            })
+            .optional(),
+        }),
       ),
     })
     .optional(),
@@ -1925,9 +1941,30 @@ export const StepRedone = z.object({
   askedAgain: z.boolean().optional(),
   /** Set where `said` is the tail of a message no outcome could be read from (#1398): only such a redo quotes it again after a stop. */
   unread: z.boolean().optional(),
+  /**
+   * Set on an `acceptance-blocked` redo (#1826): this one's number among the attempt's blocked reruns, which have a bound of their
+   * own, owed by progress. It is spent here, where the redo is durable, and not only on the route that is appended
+   * after the pass, so a stop between the two cannot give the allowance back. The reducer takes the larger.
+   */
+  blocked: z.number().int().positive().optional(),
+  /**
+   * The lines held as blocked when the redo was recorded (#1826), on every redo that has any, whatever its cause: a flaky
+   * rerun carries them as well as a blocked one, since the run it buys passes them too. They are written here for the same
+   * reason `blocked` is: this row is durable and the route batch is best-effort, so a continuation that read only the route
+   * would hold the ordinal with no lines and be owed no rerun. The reducer merges them into the attempt's own.
+   */
+  blockedLines: z.array(BlockedLine).optional(),
   /** Why the step was redone (#1480). Rows written before #1480 have no `cause`, and say nothing about it. */
   cause: z
-    .enum(['transient', 'crash', 'agent-did-not-finish', 'registry-5xx', 'answer-unreadable', 'acceptance-flaky'])
+    .enum([
+      'transient',
+      'crash',
+      'agent-did-not-finish',
+      'registry-5xx',
+      'answer-unreadable',
+      'acceptance-flaky',
+      'acceptance-blocked',
+    ])
     .optional(),
 })
 

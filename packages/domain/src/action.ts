@@ -17,6 +17,7 @@
  */
 import { z } from 'zod'
 
+import { BlockedLine } from './blocked-line.ts'
 import { ImplementOutcome } from './implement-outcome.ts'
 import { TriageQuestion } from './triage.ts'
 import { Finding, RefusalReason, Step } from './vocabulary.ts'
@@ -37,7 +38,7 @@ export const AcceptanceNotPassed = z.object({
   /** The `verify.environments` name it ran in: a ticket may carry several `verify` actions, one flag each. */
   environment: z.string(),
   /** `no-script` is the word a row written before #1715 carries for `no-cases`: read, never written. */
-  why: z.enum(['red', 'no-cases', 'no-script']),
+  why: z.enum(['red', 'no-cases', 'no-script', 'blocked']),
   /** Absent on a row written before #1715, which called it `scriptPath`. */
   casesPath: z.string().optional(),
   reason: z.string().nullable(),
@@ -47,6 +48,8 @@ export const AcceptanceNotPassed = z.object({
       line: z.number().int().nonnegative(),
       status: z.enum(['passed', 'failed', 'broken', 'skipped']),
       screenshot: z.string().nullable(),
+      /** The lines of it a judge read as the tooling's and the attempt went on with (#1826); absent on a row written before it. */
+      blocked: z.array(BlockedLine).optional(),
     }),
   ),
 })

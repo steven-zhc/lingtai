@@ -14,6 +14,7 @@
 import { z } from 'zod'
 
 import { emptyAttempt, reduceAttemptEvent, type AttemptState } from './attempt.ts'
+import { BlockedLine } from './blocked-line.ts'
 import {
   Finding,
   Invocation,
@@ -146,6 +147,10 @@ const StoredRun = z.strictObject({
   landingRetries: z.number().int().optional(),
   /** #1825; absent until a `rerun-cases` route is reduced, read as 0. */
   casesReruns: z.number().int().optional(),
+  /** #1826; absent until a `rerun-blocked` route is reduced, read as 0. */
+  blockedReruns: z.number().int().optional(),
+  /** #1826; absent until a route that blocked a tooling line is reduced, read as none. */
+  blockedLines: z.array(BlockedLine).optional(),
 })
 
 /** Thrown for a stored state that is not a `AttemptState` of today's shape. */
@@ -214,7 +219,11 @@ export const attemptReducer: Reducer<AttemptState> = {
   // 15: `StepsResolved`'s recorded recipe folds into `resolved.judges` (#1546); a version-14 snapshot holds no judges.
   // 16: the fixture now holds `FindingsVoided` (#1763); the fold is as it was.
   // 17: a `rerun-cases` route, a `fix-lines` route with a `flaky` line and a `StepRedone` of cause `acceptance-flaky` fold into `casesReruns` (#1825); a version-16 snapshot was cut by a reducer that ignored them.
-  version: 17,
+  // 18: a route that blocked a tooling line folds into `blockedLines` (#1826); a version-17 snapshot was cut by a reducer that ignored them.
+  // 19: a `StepRedone` of cause `acceptance-blocked` folds its own `blocked` ordinal into `blockedReruns` (#1826); a version-18 snapshot was cut by a reducer that took it from the best-effort route alone.
+  // 20: a `StepRedone` of cause `acceptance-blocked` also folds the lines it was recorded with into `blockedLines` (#1826); a version-19 snapshot of a stopped blocked rerun holds the ordinal and none of them.
+  // 21: a blocked rerun no longer counts into `stepRedos`, and every `StepRedone` folds the lines it was recorded with into `blockedLines` (#1826); a version-20 snapshot was cut by a reducer that did neither.
+  version: 21,
   initial: emptyAttempt,
   reduceEvent: reduceAttemptEvent,
   encode: encodeRun,

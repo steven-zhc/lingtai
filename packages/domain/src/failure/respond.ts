@@ -739,6 +739,25 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
           next: { _tag: 'RerunStep', step: 'build', retry: (spent.stepRedos ?? 0) + 1 },
         })
       }
+      // #1826: where every red line is one a ticket was filed for, the build runs again to pass them. Its own candidate and
+      // not `rerun-cases`, because that one is the attempt's single flaky run and a tooling line is not a flake, and not a
+      // step redo, so neither a flaky run nor a crash or registry retry already spent stops an attempt whose red lines are all
+      // blocked. **It is bounded by progress and never by a count:** a recipe may name any number of `verify` environments,
+      // and each one's tooling failure is a line filed and a rerun to pass it, so a constant would stop an attempt whose
+      // every line was filed successfully. A rerun is owed while the lines held (`blockedHeld`) are at least the reruns already
+      // taken, so each rerun has to have been bought by a line newly filed; one whose filing added nothing (the same line again,
+      // red as ever) is the last, and the next red is a person's. The lines are finite, so it ends.
+      if (proposal.output.trim() !== '' && (spent.blockedReruns ?? 0) <= (spent.blockedHeld ?? 0)) {
+        available.push({
+          id: 'rerun-blocked',
+          next: {
+            _tag: 'RerunStep',
+            step: 'build',
+            retry: (spent.stepRedos ?? 0) + 1,
+            blocked: (spent.blockedReruns ?? 0) + 1,
+          },
+        })
+      }
       break
     case 'EnvironmentFailed':
       // Nothing is offered, as for `SandboxRefused`: the environment is the operator's to fix, and no diff can

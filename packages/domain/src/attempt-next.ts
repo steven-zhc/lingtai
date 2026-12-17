@@ -139,6 +139,12 @@ export const RerunStep = z.object({
   _tag: z.literal('RerunStep'),
   step: z.enum(['prepared', 'design', 'build', 'review', 'proposed', 'merge']),
   retry: z.number().int(),
+  /**
+   * `rerun-blocked` (#1826): the build run again because every red line is one a ticket was filed for, so that it passes
+   * them. It is the `blocked`th of its kind (owed by progress, `Spent.blockedHeld`; it spends no `stepRedos` and keeps its own ordinal in `blockedReruns`) and **never the attempt's one flaky run** (`casesReruns`): a tooling line
+   * is not a flake, and filing one must not leave a later `flaky` answer with nothing to run.
+   */
+  blocked: z.number().int().optional(),
 })
 export type RerunStep = z.infer<typeof RerunStep>
 
@@ -173,6 +179,10 @@ export type Spent = {
   landingRetries?: number
   /** The `rerun-cases` routes taken (`RerunStep` of `build`, #1825): once per attempt, and also a `stepRedos`. */
   casesReruns?: number
+  /** The `rerun-blocked` routes taken (#1826): a rerun is owed while `blockedHeld` is at least this. */
+  blockedReruns?: number
+  /** The distinct failed lines held as blocked by tooling (#1826): what each blocked rerun has to have been bought by. */
+  blockedHeld?: number
 }
 
 type NextOfResult = Extract<AttemptNext, { _tag: 'Advance' | 'Propose' | 'WaitOnPerson' | 'Requeued' | 'Landed' }>
@@ -643,6 +653,9 @@ export function spentAfter(spent: Spent, next: AttemptNext): Spent {
     case 'LandAgain':
       return { ...spent, landingRetries: next.retry }
     case 'RerunStep':
+      if (next.step === 'build' && next.blocked !== undefined) {
+        return { ...spent, blockedReruns: next.blocked }
+      }
       return next.step === 'build'
         ? { ...spent, stepRedos: next.retry, casesReruns: Math.max(spent.casesReruns ?? 0, 1) }
         : { ...spent, stepRedos: next.retry }
