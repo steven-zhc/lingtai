@@ -136,12 +136,12 @@ const answeringUnread =
       ),
     )
 
-/** Unchanged from `scripts/launchd.sh`, so the agent it installed is the one this replaces. */
-export const LAUNCHD_LABEL = 'ai.nextloom.lingtai.daemon'
+/** The label is Lingtai's own; a plist left under an earlier name is not looked for (#1733). */
+export const LAUNCHD_LABEL = 'lingtai.daemon'
 export const SYSTEMD_UNIT = 'lingtai.service'
 
 /** The board's, beside it (#187). A second job, never a second definition of the first. */
-export const BOARD_LAUNCHD_LABEL = 'ai.nextloom.lingtai.board'
+export const BOARD_LAUNCHD_LABEL = 'lingtai.board'
 export const BOARD_SYSTEMD_UNIT = 'lingtai-board.service'
 
 export type ServicePlatform = 'launchd' | 'systemd'
