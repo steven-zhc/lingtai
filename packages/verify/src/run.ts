@@ -122,6 +122,8 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
   switch (op) {
     case '=':
       return a === norm(expected)
+    case '!=':
+      return a !== norm(expected)
     case 'contains':
       return a.includes(norm(expected))
     case 'does not contain':
@@ -134,10 +136,22 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
 }
 
 /** The step as its line reads, for Allure's step name. */
+/**
+ * What names a step's model calls within its use case: its line, and for one part of a sentence translated into several
+ * steps (#1834) the part too, because the parts share a line and a runtime session id is derived from the call id.
+ */
+const callLine = (step: Step): string | number =>
+  'part' in step && step.part !== undefined ? `${step.line}.${step.part.index}` : step.line
+
 export function stepName(step: Step): string {
   // A translated step is named by the sentence it came from; the model never sees it (0132 §3).
   if (step.kind === 'untranslated') return step.sentence
-  if (step.kind !== 'given' && step.sentence !== undefined) return step.sentence
+  if (step.kind !== 'given' && step.sentence !== undefined) {
+    // Each part of a sentence translated into several steps is named apart, so a red says which part failed.
+    return step.part === undefined
+      ? step.sentence
+      : `${step.sentence} — part ${step.part.index} of ${step.part.of}: ${step.part.text}`
+  }
   switch (step.kind) {
     case 'given':
       return `given: ${step.seed} ${step.sentence}`.trim()
@@ -148,7 +162,7 @@ export function stepName(step: Step): string {
     case 'check':
       return `check: ${step.description} ${step.op} ${step.op === 'matches' ? step.expected : JSON.stringify(step.expected)}`
     case 'style':
-      return `check: style ${step.property} of ${step.description} = ${JSON.stringify(step.expected)}`
+      return `check: style ${step.property} of ${step.description} ${step.op ?? '='} ${JSON.stringify(step.expected)}`
     case 'look':
       return `look: ${step.question}`
   }
@@ -273,8 +287,12 @@ function runSteps(
         return answer
       })
 
-    const ask = (prompt: string, schema: JsonSchema, line: number, tries: number): Effect.Effect<ModelAnswer> =>
-      call(prompt, schema, `${line}:${tries}`, STEP_MODEL)
+    const ask = (
+      prompt: string,
+      schema: JsonSchema,
+      line: string | number,
+      tries: number,
+    ): Effect.Effect<ModelAnswer> => call(prompt, schema, `${line}:${tries}`, STEP_MODEL)
 
     /**
      * One screenshot of its own, on disk before the call, and one YES/NO question about it: what `look:` and a
@@ -332,7 +350,7 @@ function runSteps(
           },
         })
         const none = { path: null, source: null }
-        const taken = yield* shoot(`${step.line}:look`, step.question)
+        const taken = yield* shoot(`${callLine(step)}:look`, step.question)
         if ('failed' in taken) return invalid(taken.failed, taken.screenshot, taken.where ?? none, null)
         const { where, got } = taken
         if (deps.signal.aborted) return { done: broken('interrupted'), screenshot: null }
@@ -381,7 +399,7 @@ function runSteps(
               const went = yield* page.goto(url).pipe(Effect.result)
               if (went._tag === 'Failure') return broken(`taken-when: ${went.failure.message}`)
               state.reached = true
-              const asked = yield* shoot(`${step.line}:taken`, takenWhen.description)
+              const asked = yield* shoot(`${callLine(step)}:taken`, takenWhen.description)
               if ('failed' in asked) return broken(`taken-when: ${asked.failed}`)
               if (deps.signal.aborted) return broken('interrupted')
               const judged = asLook(asked.got.answer)
@@ -427,7 +445,7 @@ function runSteps(
             )
           }
           case 'do':
-            return yield* doInstruction(step.line, step.instruction)
+            return yield* doInstruction(callLine(step), step.instruction)
           case 'check':
             return yield* checkValue(step)
           case 'style':
@@ -444,7 +462,7 @@ function runSteps(
         }
       })
 
-    const doInstruction = (line: number, instruction: string): Effect.Effect<Done> =>
+    const doInstruction = (line: string | number, instruction: string): Effect.Effect<Done> =>
       Effect.gen(function* () {
         // A move to a tab the page opened names no element, and the snapshot lists no tab to ask the model about: the runner
         // carries it out itself, so no answer of the model's can turn it into `no element`.
@@ -494,7 +512,7 @@ function runSteps(
           const got = yield* ask(
             `${EXTRACT_SYSTEM}\n\nDescribe: ${step.description}\n\nPage address: ${page.url()}\n\nSnapshot:\n${snapshot.success}`,
             EXTRACT_SCHEMA,
-            step.line,
+            callLine(step),
             tries,
           )
           const read = asRead(got.answer)
