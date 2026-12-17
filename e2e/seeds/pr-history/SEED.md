@@ -4,8 +4,8 @@ description: PRs that ended, numbered as the sentence says, each opened on the h
 needs: [project]
 params:
   project: the project's name, for example demo
-  merged: the numbers of the PRs that merged, separated by spaces
-  closed: the numbers of the PRs closed without merging, separated by spaces
+  merged?: the numbers of the PRs that merged, separated by spaces
+  closed?: the numbers of the PRs closed without merging, separated by spaces
 ---
 
 Run this from this directory, once, with the project's name and the number of every PR that ended. For
