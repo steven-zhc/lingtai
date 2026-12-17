@@ -45,6 +45,50 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
     expect(body.indexOf('Acceptance not passed')).toBeLessThan(body.indexOf('Closes #5'))
   })
 
+  it('a ticket that passed with blocked lines lists each, with its ticket or as a Lingtai issue (#1826)', () => {
+    const base = {
+      part: 'seed',
+      quote: 'taken-if refused',
+      useCase: 'A card opens',
+      caseKey: 'k1',
+      stepIndex: 0,
+      environment: 'web',
+      url: null,
+    } as const
+    const { body } = prDescription(
+      pr([
+        {
+          ticket: '5',
+          title: 'Five',
+          open: true,
+          acceptance: [
+            {
+              environment: 'web',
+              why: 'blocked',
+              casesPath: 'tickets/5/cases.md',
+              reason: null,
+              useCases: [
+                {
+                  name: 'A card opens',
+                  line: 3,
+                  status: 'failed',
+                  screenshot: null,
+                  blocked: [
+                    { ...base, line: 4, sentence: 'open it', ticket: '1830', lingtaiIssue: false },
+                    { ...base, line: 6, sentence: 'see it', part: 'runner', ticket: null, lingtaiIssue: true },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ]),
+    )
+    expect(body).toContain('#5 — acceptance passed with lines blocked by tooling')
+    expect(body).toContain('line 4 blocked by tooling — #1830')
+    expect(body).toContain('a Lingtai issue: runner, "taken-if refused"')
+  })
+
   it('no cases are listed with their reason, or say none was given', () => {
     const flagged = (reason: string | null) =>
       prDescription(

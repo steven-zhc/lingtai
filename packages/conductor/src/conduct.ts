@@ -106,7 +106,7 @@ import {
   type ProjectState,
 } from '@lingtai/domain'
 import { casesCheckOf, stepsPathBeside, withCasesCheck, type CasesCheck } from '@lingtai/domain'
-import { ANSWER_SCHEMAS, evidenceHeaderOf, readEvidenceOfRed } from '@lingtai/domain'
+import { ANSWER_SCHEMAS, environmentOfEvidence, evidenceHeaderOf, readEvidenceOfRed } from '@lingtai/domain'
 import { estimateRow } from '@lingtai/domain/rate-card'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
@@ -432,6 +432,7 @@ import {
   satisfyTicketEffect,
   type SplitChildBrief,
 } from './ticket/commands.ts'
+import { fileTooling } from './tooling-filing.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
 import { readExampleIn, readCasesIn, readTemplate, seedFilesIn } from './verify-cases.ts'
 
@@ -890,6 +891,9 @@ export const continuationSpent = (run: AttemptState) => ({
   stepRedos: run.stepRedos ?? 0,
   landingRetries: run.landingRetries ?? 0,
   casesReruns: run.casesReruns ?? 0,
+  blockedReruns: run.blockedReruns ?? 0,
+  /** The tooling lines the attempt filed and blocked (#1826): a continuation passes them in `build` as the attempt did. */
+  blockedLines: run.blockedLines ?? [],
 })
 
 /**
@@ -1647,6 +1651,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             conflictRoundsSpent: spent.conflictRounds,
             stepRedosSpent: spent.stepRedos,
             casesRerunsSpent: spent.casesReruns,
+            blockedRerunsSpent: spent.blockedReruns,
+            blockedLines: spent.blockedLines,
             landingRetriesSpent: spent.landingRetries,
             diffBaseSha: diffBaseShaOf(releasedEvents),
             landedOnBase: landedOnBaseOf(releasedEvents),
@@ -1731,6 +1737,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictRoundsSpent: spent.conflictRounds,
           stepRedosSpent: spent.stepRedos,
           casesRerunsSpent: spent.casesReruns,
+          blockedRerunsSpent: spent.blockedReruns,
+          blockedLines: spent.blockedLines,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(releasedEvents),
           landedOnBase: landedOnBaseOf(releasedEvents),
@@ -1852,6 +1860,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictRoundsSpent: spent.conflictRounds,
           stepRedosSpent: spent.stepRedos,
           casesRerunsSpent: spent.casesReruns,
+          blockedRerunsSpent: spent.blockedReruns,
+          blockedLines: spent.blockedLines,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(runEvents),
           landedOnBase: landedOnBaseOf(runEvents),
@@ -2000,6 +2010,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         conflictRoundsSpent: spentNow.conflictRounds,
         stepRedosSpent: spentNow.stepRedos,
         casesRerunsSpent: spentNow.casesReruns,
+        blockedRerunsSpent: spentNow.blockedReruns,
+        blockedLines: spentNow.blockedLines,
         landingRetriesSpent: spentNow.landingRetries,
         // An earlier person's grant does not cap a triage round: `byTriage` follows the recipe's `refusalFixes`.
         ...(priorGrant && grantedBy !== 'triage' ? { roundLimit: lapRound } : {}),
@@ -4088,7 +4100,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               on.when === 'findings'
                 ? causeIn(o.text, o.structured)
                 : on.acceptance !== undefined
-                  ? linesIn(o.text, o.structured, linesOf(on.acceptance), lineCausesOffered(on.offering))
+                  ? linesIn(
+                      o.text,
+                      o.structured,
+                      linesOf(on.acceptance),
+                      lineCausesOffered(on.offering),
+                      on.acceptance.lines,
+                    )
                   : chosenIn(o.text, on.offering, o.structured)
             return 'unreadable' in r ? r.unreadable : null
           }
@@ -4200,6 +4218,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               outcome.structured,
               linesOf(on.acceptance),
               lineCausesOffered(on.offering),
+              on.acceptance.lines,
             )
             if ('lines' in read) {
               return {
@@ -4277,9 +4296,53 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         return Effect.flatMap(acceptanceMaterialOf(on.evidence), (material) =>
           material === null
             ? Effect.succeed({ noJudge: true } as const)
-            : askTheAgent(declared, { ...on, acceptance: material }),
+            : askTheAgent(declared, { ...on, acceptance: material }).pipe(
+                Effect.flatMap((judged) =>
+                  'lines' in judged ? fileToolingLines(judged, material) : Effect.succeed(judged),
+                ),
+              ),
         )
       }
+
+      /**
+       * **A `tooling` line is filed before it is routed** (#1826, 0108 §25): each is a held bug ticket, or a comment on the open
+       * one for the same failure, and the line then carries where it was filed. A filing that fails — after the port's own
+       * retries — leaves the line as it was, with no `blocked`, and the route sends that arrival to a person with the evidence.
+       */
+      const fileToolingLines = (
+        judged: Extract<Judged, { lines: unknown }>,
+        material: AcceptanceMaterial,
+      ): Effect.Effect<Judged> =>
+        Effect.gen(function* () {
+          const repository = options.client.owner === null ? null : `${options.client.owner}/${options.client.repo}`
+          const lines = yield* Effect.forEach(judged.lines, (l) =>
+            Effect.gen(function* () {
+              const shown = material.lines.find((m) => m.line === l.line)
+              if (l.cause !== 'tooling' || l.tooling === undefined || shown === undefined) return l
+              const filed = yield* Effect.result(
+                fileTooling(
+                  { tickets: options.client, recipe, repository, attempt: String(options.issue) },
+                  {
+                    line: l.line,
+                    sentence: shown.step,
+                    translation: shown.translation,
+                    useCase: shown.useCase,
+                    caseKey: shown.caseKey,
+                    stepIndex: shown.stepIndex,
+                    environment: material.environment ?? '',
+                    ...l.tooling,
+                  },
+                ),
+              )
+              if (Result.isFailure(filed)) {
+                runLog.note('judge', `line ${l.line}: filing the tooling failure failed — ${filed.failure.message}`)
+                return l
+              }
+              return { ...l, blocked: filed.success }
+            }),
+          )
+          return { ...judged, lines }
+        })
 
       /**
        * **What a judge at `acceptance-red` reads** (#1825): the failed lines of the refusal text, each with the step its
@@ -4310,6 +4373,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const diff = yield* diffBetween(start, exclude)
           return {
             header: evidenceHeaderOf(evidence),
+            environment: environmentOfEvidence(evidence),
             lines: yield* Effect.forEach(red, (l) =>
               Effect.gen(function* () {
                 // A seed that did not take names its log and nothing else: the parameters it was tried with and what its
@@ -4325,6 +4389,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 return {
                   line: l.stepLine,
                   useCase: l.useCase,
+                  caseKey: l.caseKey ?? '',
+                  stepIndex: l.stepIndex ?? -1,
                   step: l.step,
                   translation: translationFor(entries, l.step),
                   message: l.message,
@@ -6946,6 +7012,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 conflictRoundsSpent: continuation.conflictRoundsSpent,
                 stepRedosSpent: continuation.stepRedosSpent,
                 casesRerunsSpent: continuation.casesRerunsSpent,
+                blockedRerunsSpent: continuation.blockedRerunsSpent,
+                ...(continuation.blockedLines.length === 0 ? {} : { blockedLines: continuation.blockedLines }),
                 landingRetriesSpent: continuation.landingRetriesSpent,
                 ...(continuation.baseRed !== undefined ? { baseRed: continuation.baseRed } : {}),
                 ...(continuation.landedOnBase !== null ? { landedOnBase: continuation.landedOnBase } : {}),

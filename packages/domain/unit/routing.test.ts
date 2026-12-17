@@ -163,6 +163,7 @@ describe('offerFor: zero spent', () => {
       available: [
         { id: 'fix-lines', next: { _tag: 'FixRefusal', to: 'implement', round: 1 } },
         { id: 'rerun-cases', next: { _tag: 'RerunStep', step: 'build', retry: 1 } },
+        { id: 'rerun-blocked', next: { _tag: 'RerunStep', step: 'build', retry: 1, blocked: 1 } },
         { id: 'hand-to-person', next: { _tag: 'HandToPerson' } },
       ],
       unavailable: [],
@@ -174,15 +175,24 @@ describe('offerFor: zero spent', () => {
   it('rerun-cases is offered once an attempt, and never when the step redos are spent (#1825)', () => {
     const ids = (spent: Spent) => offerFor(acceptanceRed, policy, spent).available.map((c) => c.id)
     // Taken once: the second red is not offered it, though a step redo is left.
-    expect(ids({ ...zero, stepRedos: 1, casesReruns: 1 })).toEqual(['fix-lines', 'hand-to-person'])
-    // Step redos spent by other reruns.
-    expect(ids({ ...zero, stepRedos: BOUNDS.stepRedos })).toEqual(['fix-lines', 'hand-to-person'])
+    // `rerun-blocked` is the build again for lines a ticket holds (#1826): it is no flake, and `stepRedos` does not bound it.
+    expect(ids({ ...zero, stepRedos: 1, casesReruns: 1 })).toEqual(['fix-lines', 'rerun-blocked', 'hand-to-person'])
+    // Step redos spent by other reruns take the flaky run's offer away (it is bounded by `stepRedos`, as a crash's redo is) and
+    // leave the blocked one's, which `stepRedos` does not bound.
+    expect(ids({ ...zero, stepRedos: BOUNDS.stepRedos })).toEqual(['fix-lines', 'rerun-blocked', 'hand-to-person'])
+    // A blocked rerun is bought by a line newly filed (#1826): one that filed nothing new is the last, however few were taken.
+    expect(ids({ ...zero, blockedReruns: 1 })).toEqual(['fix-lines', 'rerun-cases', 'hand-to-person'])
+    expect(ids({ ...zero, blockedReruns: 2, blockedHeld: 1 })).toEqual(['fix-lines', 'rerun-cases', 'hand-to-person'])
+    // ...and as many as there are environments with a filed line are offered, with no constant in the way.
+    for (const n of [1, 8, 9, 40]) {
+      expect(ids({ ...zero, blockedReruns: n, blockedHeld: n })).toContain('rerun-blocked')
+    }
     // A route taken folds into the count that makes the second offer absent.
     const taken = offerFor(acceptanceRed, policy, zero).available.find((c) => c.id === 'rerun-cases')!
     expect(taken.next).toEqual({ _tag: 'RerunStep', step: 'build', retry: 1 })
     const after = spentAfter(zero, { _tag: 'RerunStep', step: 'build', retry: 1 })
     expect(after).toMatchObject({ stepRedos: 1, casesReruns: 1 })
-    expect(ids(after)).toEqual(['fix-lines', 'hand-to-person'])
+    expect(ids(after)).toEqual(['fix-lines', 'rerun-blocked', 'hand-to-person'])
     // And a rerun of another step does not count as one.
     expect(spentAfter(zero, { _tag: 'RerunStep', step: 'prepared', retry: 1 }).casesReruns).toBeUndefined()
   })

@@ -8,6 +8,8 @@
 export interface RedUseCase {
   readonly name: string
   readonly line: number
+  /** `caseKeysOf` of it among every case of its run: given, so a twin's key is not lost by listing only the red ones. */
+  readonly caseKey?: string
   readonly message: string | null
   readonly steps: readonly {
     readonly line: number
@@ -16,6 +18,62 @@ export interface RedUseCase {
     readonly message: string | null
     readonly screenshot: string | null
   }[]
+}
+
+/**
+ * **What a use case is, apart from where it stands in the file** (#1826): a hash of its title and every step's sentence, in
+ * order, passed ones too. A line number is a place and a cases round moves it — deleting one use case slides the next
+ * onto its line — so a blocked line is held to this and never to a position. Two use cases with the same title and
+ * different steps have different keys. Two that agree in every word have the same hash, which is not yet an identity: the
+ * run's own cases are keyed by `caseKeysOf`, which tells them apart.
+ */
+export function caseKeyOf(useCase: {
+  readonly name: string
+  readonly steps: readonly { readonly name: string }[]
+}): string {
+  // cyrb53: two 32-bit lanes folded to 53 bits; not a secret, only stable across processes and short in the evidence.
+  const text = JSON.stringify([useCase.name, useCase.steps.map((s) => s.name)])
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
+
+/**
+ * **A key for each use case of a run that is its own** (#1826): `caseKeyOf` for a case whose words no other case of the run
+ * shares, and `caseKeyOf.n/total` for the nth, counted in file order, of the `total` cases that agree in every word (the
+ * use case's line orders them and is not part of the key). Two executions of the same words are two cases, and a ticket
+ * filed for one is not the other's. **Which twin it is can only be said by where it stands, so the key also says how many
+ * there were**: deleting one of two twins leaves the survivor a lone case with the bare hash, which no key filed for a
+ * twin of two is, and a cases round that changes one twin's words does the same. A survivor is never mistaken for the
+ * twin that went; it is judged, and filed, again.
+ */
+export function caseKeysOf(
+  useCases: readonly {
+    readonly name: string
+    readonly line: number
+    readonly steps: readonly { readonly name: string }[]
+  }[],
+): string[] {
+  const hashes = useCases.map(caseKeyOf)
+  const order = useCases.map((_, i) => i).sort((a, b) => useCases[a]!.line - useCases[b]!.line || a - b)
+  const total = new Map<string, number>()
+  for (const h of hashes) total.set(h, (total.get(h) ?? 0) + 1)
+  const seen = new Map<string, number>()
+  const keys: string[] = []
+  for (const i of order) {
+    const h = hashes[i]!
+    const n = seen.get(h) ?? 0
+    seen.set(h, n + 1)
+    keys[i] = total.get(h) === 1 ? h : `${h}.${n}/${total.get(h)}`
+  }
+  return keys
 }
 
 /**
@@ -39,6 +97,14 @@ const readFailedAt = (what: string): string => what.replace(/\\(\\|n|r|u2028|u20
 const ESCAPES_NOTE =
   "A step's name above writes a line break as `\\n`, `\\r`, `\\u2028` or `\\u2029`, and a backslash before one of those as `\\\\`."
 
+const ENVIRONMENT_PREFIX = 'Acceptance environment: '
+
+/** The environment `evidenceOfRed` said the cases ran in, or null where the text does not say (#1826). */
+export function environmentOfEvidence(text: string): string | null {
+  const line = text.split('\n').find((l) => l.startsWith(ENVIRONMENT_PREFIX))
+  return line === undefined ? null : line.slice(ENVIRONMENT_PREFIX.length).trim()
+}
+
 /** One block per failed use case, the fixer's brief (`outputHalf` quotes it whole). */
 export function evidenceOfRed(
   casesPath: string,
@@ -50,6 +116,8 @@ export function evidenceOfRed(
    * and was red. The runs before it are the judge's to have read already.
    */
   asked = false,
+  /** The `verify.environments` name the cases ran in (#1826): said in the header so a blocked line is held to it. */
+  environment?: string,
 ): string {
   const blocks = red.map((useCase) => {
     const failing = useCase.steps.filter((s) => s.status === 'failed' || s.status === 'broken')
@@ -61,13 +129,16 @@ export function evidenceOfRed(
       const shot = step?.screenshot ?? null
       return [
         head,
-        `  use case: ${useCase.name} (line ${useCase.line})`,
+        `  use case: ${useCase.name} (line ${useCase.line}) [case ${useCase.caseKey ?? caseKeyOf(useCase)}${
+          step === null ? '' : ` step ${useCase.steps.indexOf(step)}`
+        }]`,
         ...(shot === null ? [] : [`  screenshot: ${shot}`]),
       ].join('\n')
     })
     return lines.join('\n')
   })
   return [
+    ...(environment === undefined ? [] : [`${ENVIRONMENT_PREFIX}${environment}`]),
     ...(asked
       ? ['A judge asked for the cases to run once more as a flake; this run was red, and no further run is offered.']
       : twice
@@ -130,6 +201,10 @@ export function evidenceHeaderOf(text: string): string {
 export interface RedLine {
   readonly useCase: string
   readonly useCaseLine: number
+  /** `caseKeysOf` of the use case, or null in a text written before it was said. */
+  readonly caseKey: string | null
+  /** The failing step's place among the case's steps, or null where the text does not say (no failing step, or an older text). */
+  readonly stepIndex: number | null
   /** The failing step's line and text; `step` is the use case's own name where no step failed. */
   readonly stepLine: number
   readonly step: string
@@ -138,7 +213,7 @@ export interface RedLine {
 }
 
 const HEAD = /^(.+?):(\d+) {2}(.*?) {2}— (.*)$/
-const USE_CASE = /^ {2}use case: (.*) \(line (\d+)\)$/
+const USE_CASE = /^ {2}use case: (.*) \(line (\d+)\)(?: \[case ([0-9a-z]+(?:\.\d+\/\d+)?)(?: step (\d+))?\])?$/
 const SHOT = /^ {2}screenshot: (.*)$/
 
 /** The failing lines in a text `evidenceOfRed` wrote, in order; nothing for any other text. */
@@ -159,6 +234,8 @@ export function readEvidenceOfRed(text: string): RedLine[] {
     out.push({
       useCase: uc[1]!,
       useCaseLine: Number(uc[2]),
+      caseKey: uc[3] ?? null,
+      stepIndex: uc[4] === undefined ? null : Number(uc[4]),
       stepLine: Number(head[2]),
       step: escaped ? readFailedAt(head[3]!) : head[3]!,
       message: [head[4]!, ...lines.slice(i + 1, j)].join('\n'),

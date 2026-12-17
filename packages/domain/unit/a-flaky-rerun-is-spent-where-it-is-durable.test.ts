@@ -53,3 +53,45 @@ describe('a flaky rerun is spent where its StepRedone is, and not only where its
     expect(offered([])).toContain('rerun-cases')
   })
 })
+
+describe('a blocked rerun is spent where its StepRedone is, and not only where its route is (#1826)', () => {
+  const blockedRedo = (n: number) =>
+    makeStream('attempt-r1')('StepRedone', {
+      runId: 'r1',
+      step: 'build',
+      rerun: n,
+      said: 'x',
+      waitMs: 0,
+      cause: 'acceptance-blocked',
+      blocked: n,
+    })
+  const eight = Array.from({ length: 8 }, (_, i) => blockedRedo(i + 1))
+  const ids = (events: Parameters<typeof reduceAttempt>[0], held: number) => {
+    const run = reduceAttempt(events)
+    return offerFor(red, policy, {
+      rounds: 0,
+      newAttempts: 0,
+      stepRedos: run.stepRedos ?? 0,
+      casesReruns: run.casesReruns ?? 0,
+      blockedReruns: run.blockedReruns ?? 0,
+      blockedHeld: held,
+    }).available.map((c) => c.id)
+  }
+
+  it('eight StepRedone rows alone, with no route ever appended, leave the count at eight', () => {
+    expect(reduceAttempt(eight)).toMatchObject({ stepRedos: 8, blockedReruns: 8 })
+    expect(reduceAttempt(eight).casesReruns).toBeUndefined()
+  })
+
+  it('a continuation that has the eight and none of the lines the lost routes held is offered no ninth', () => {
+    expect(ids(eight, 0)).not.toContain('rerun-blocked')
+  })
+
+  it('the same rows beside eight held lines still owe the ninth: each was bought by a filed line', () => {
+    expect(ids(eight, 8)).toContain('rerun-blocked')
+  })
+
+  it('a replayed row is not counted twice', () => {
+    expect(reduceAttempt([blockedRedo(1), blockedRedo(1)]).blockedReruns).toBe(1)
+  })
+})

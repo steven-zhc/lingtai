@@ -126,8 +126,8 @@ import {
   type StepOutcome,
   type WaitId,
 } from '@lingtai/domain'
-import { keepEvidenceLines, needsAPerson } from '@lingtai/domain'
-import type { CeilingReached, PortFailure, RuntimeId, TriageQuestion } from '@lingtai/domain'
+import { keepEvidenceLines, mergeBlocked, needsAPerson } from '@lingtai/domain'
+import type { BlockedLine, CeilingReached, PortFailure, RuntimeId, TriageQuestion } from '@lingtai/domain'
 
 /** Which kind of redo a `StepRedone` is (#1480): the same five values as the event's `cause`. */
 type StepRedoneCause =
@@ -137,6 +137,7 @@ type StepRedoneCause =
   | 'registry-5xx'
   | 'answer-unreadable'
   | 'acceptance-flaky'
+  | 'acceptance-blocked'
 import type { AttemptRef } from '@lingtai/domain/wait'
 import { kindOfAction, type Recipe, type StepAction } from '@lingtai/recipe'
 import { Cause, type Context, Duration, Effect, Exit } from 'effect'
@@ -1067,6 +1068,10 @@ export interface AttemptOptions {
     readonly stepRedosSpent?: number
     /** The `rerun-cases` routes the stream already holds (#1825): once per attempt, so a continuation keeps it. */
     readonly casesRerunsSpent?: number
+    /** The `rerun-blocked` reruns the stream already holds (#1826), its `StepRedone` rows and its routes alike: owed against the lines held, apart from `stepRedos`, so a continuation keeps the count. */
+    readonly blockedRerunsSpent?: number
+    /** The tooling lines the stream already holds as filed and blocked (#1826): a continuation passes them in `build` as the attempt did. */
+    readonly blockedLines?: readonly BlockedLine[]
     /** The landings again the stream already holds (#1221, #1239): apart from `stepRedosSpent`, and never in a dispatch id. */
     readonly landingRetriesSpent?: number
     /**
@@ -1564,8 +1569,16 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
     let baseMergesSpent = options.from?.baseMergesSpent ?? 0
     let stepRedosSpent = options.from?.stepRedosSpent ?? 0
     let casesRerunsSpent = options.from?.casesRerunsSpent ?? 0
+    let blockedRerunsSpent = options.from?.blockedRerunsSpent ?? 0
     /** A split round with a `flaky` line makes its `build` the one run that line is owed (#1825): set by the route, until that build is recorded. */
     let acceptanceOnceNext = false
+    /**
+     * **The failed lines a judge read as the tooling's and a ticket was filed for** (#1826, 0108 §25): each is on the route
+     * that took it (`Selected.lines`), and every `build` after it passes them as blocked, matched by environment, use case, the case's own words and
+     * sentence — never by line number. A new attempt starts with none; a continuation after a stop is handed the ones its stream holds
+     * (`AttemptState.blockedLines`), as it is the visits and the spent reruns.
+     */
+    let blockedLines: readonly BlockedLine[] = options.from?.blockedLines ?? []
     let landingRetriesSpent = options.from?.landingRetriesSpent ?? 0
     // What this pass's rule landed again, for the sentence a hold says once the retries are spent (#1221).
     const landedAgainThisPass = { times: 0, minutes: 0 }
@@ -1592,6 +1605,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       wait: Duration.Input,
       cause: StepRedoneCause,
       unread = false,
+      blocked?: number,
     ) =>
       options.emit({
         type: 'StepRedone',
@@ -1602,6 +1616,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           said,
           waitMs: Duration.toMillis(Duration.fromInputUnsafe(wait)),
           ...(unread ? { unread: true } : {}),
+          ...(blocked === undefined ? {} : { blocked, blockedLines: [...blockedLines] }),
           cause,
         },
       })
@@ -1781,6 +1796,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       conflictRound: conflictRoundsSpent,
       recheck,
       ...(acceptanceOnceNext ? { acceptanceOnce: true as const } : {}),
+      ...(blockedLines.length === 0 ? {} : { blocked: blockedLines }),
       ...(landedOnBase === null ? {} : { landedOnBase }),
       ...(conflictMerge === null ? {} : { conflictMerge }),
       ...(mergedOnto === null ? {} : { mergedOnto }),
@@ -1897,6 +1913,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       /** Which kind of redo this is (#1480); the board words it. */
       readonly cause: StepRedoneCause
       readonly wait: Duration.Input
+      /** A blocked rerun's own number (#1826): written on its `StepRedone`, so the allowance it spends is durable. */
+      readonly blocked?: number
     }): Effect.Effect<boolean> =>
       Effect.gen(function* () {
         stepRedosSpent = redo.retry
@@ -1917,7 +1935,15 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         // leave a head to continue from writes no `StepRedone`: a stop during the wait would release with no cause.
         const saved = redo.unread !== undefined && options.saveHead !== undefined ? yield* options.saveHead() : null
         if (saved !== null) return cannot(`its head could not be saved before the wait — ${saved.failed}`)
-        yield* emitStepRedone(redo.step, redo.retry, redo.said, redo.wait, redo.cause, redo.unread !== undefined)
+        yield* emitStepRedone(
+          redo.step,
+          redo.retry,
+          redo.said,
+          redo.wait,
+          redo.cause,
+          redo.unread !== undefined,
+          redo.blocked,
+        )
         if (Duration.toMillis(Duration.fromInputUnsafe(redo.wait)) > 0) yield* Effect.sleep(redo.wait)
         const reset =
           options.resetToHead === undefined
@@ -1954,7 +1980,10 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             ...handed,
             rerun: redo.retry,
             // #1825: the run a judge asked for as a flake is one run, never the pair a first arrival makes.
-            ...(redo.cause === 'acceptance-flaky' ? { acceptanceOnce: true as const } : {}),
+            ...(redo.cause === 'acceptance-flaky' || redo.cause === 'acceptance-blocked'
+              ? { acceptanceOnce: true as const }
+              : {}),
+            ...(blockedLines.length === 0 ? {} : { blocked: blockedLines }),
             redo: {
               why: redo.why,
               startedAt: earlier?.startedAt ?? redo.visit.startedAt ?? redo.visit.context.onSha,
@@ -2010,6 +2039,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           stepRedos: stepRedosSpent,
           landingRetries: landingRetriesSpent,
           casesReruns: casesRerunsSpent,
+          blockedReruns: blockedRerunsSpent,
+          blockedHeld: blockedLines.length,
         }
         const offer = offerFor(proposal, policy, spentNow)
         // **Before the judge** (#744): a declared judge at `red` would otherwise be paid first and
@@ -2172,6 +2203,12 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         const decision = decideRoute(offer, reply)
         const routed = routedVisit(offer, reply, decision)
         const next = routeNext(offer, reply, decision, { runId: options.context.runId })
+        if (offer.proposal._tag === 'AcceptanceRed' && reply._tag === 'Selected' && decision._tag === 'Selected') {
+          const fresh = (reply.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
+          if (fresh.length > 0) {
+            blockedLines = mergeBlocked(blockedLines, fresh)
+          }
+        }
 
         // **The third mover of `onSha`** (#593), after `admit` and `implement`: the
         // system merges the base in, here and not in a step, and the visit that
@@ -2357,7 +2394,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // `prepared`'s own visit, or this one's context when nothing recorded it: the step is run whole.
             const visit = (lastVisit as typeof lastVisit) ?? { context: contextFor(), reached: [...steps] }
             // #1825: a judge read a red acceptance as flaky; the build runs again, no agent and no round spent.
-            if (next.step === 'build') casesRerunsSpent = Math.max(casesRerunsSpent, 1)
+            if (next.step === 'build' && next.blocked !== undefined)
+              blockedRerunsSpent = Math.max(blockedRerunsSpent, next.blocked)
+            else if (next.step === 'build') casesRerunsSpent = Math.max(casesRerunsSpent, 1)
             return yield* redoStep({
               step: next.step,
               visit,
@@ -2372,15 +2411,20 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                 next.step === 'prepared'
                   ? 'the registry answered with a 5xx'
                   : next.step === 'build'
-                    ? 'a judge read the red acceptance as flaky'
+                    ? next.blocked !== undefined
+                      ? 'every red line is blocked by tooling'
+                      : 'a judge read the red acceptance as flaky'
                     : `the ${next.step} answer could not be read`,
               cause:
                 next.step === 'prepared'
                   ? 'registry-5xx'
                   : next.step === 'build'
-                    ? 'acceptance-flaky'
+                    ? next.blocked !== undefined
+                      ? 'acceptance-blocked'
+                      : 'acceptance-flaky'
                     : 'answer-unreadable',
               wait: rerunWait,
+              ...(next.step === 'build' && next.blocked !== undefined ? { blocked: next.blocked } : {}),
             })
           }
           case 'FixRefusal':

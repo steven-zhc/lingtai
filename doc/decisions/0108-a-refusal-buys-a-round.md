@@ -793,16 +793,43 @@ What changes:
   proposes it, and with no judge declared it is answered as `red`). Built
   (#1825): the judge and its four causes, each failed line answered, the cases
   agent before the implementer on one round, and `flaky` as a `build` run once
-  more (`rerun-cases`, once an attempt); a `tooling` line goes to a person with
-  the judge's reason until the next ticket. A round cut off by an account
+  more (`rerun-cases`, once an attempt). A round cut off by an account
   limit resumes on the judge's split: the visit's own `StepStarted` records the
   answer and whose visit it was, so the cut-off visit runs again with its own
   lines and the implementer's follows the cases agent's, and nothing else runs
   twice. A `flaky` line in a split answer is that round's `build` run once
   (`acceptanceOnce`), and spends the attempt's one flaky run as `rerun-cases`
-  does. Not built: the held `bug` ticket and its search for an open
-  one, *blocked by tooling* on the case and in the PR, and
-  `implementer-disagrees` and `cases-disagrees`.
+  does. Built (#1826): a `tooling` answer carries `tooling: { part, quote,
+  read, expected }`, and `linesIn` refuses one whose quote is not in the output of
+  the part it blames — the seed's log for a `seed`, the translated step for the
+  `translation`, the failure message for the `runner` — or whose line it was not
+  shown. Each is filed (`tooling-filing.ts`): every open `bug` ticket is read, and
+  one about the same failure (this implementation's body marker, or a body that holds the same quote,
+  whitespace collapsed, and whose `Tooling part:` row — failing that, whose sentence about the quote, failing that the one part
+  the body names — is the same part; whoever filed it and however old) is commented on, otherwise one held `bug` is opened, assigned as
+  `source.assignee` says. The GitHub port repeats reads and nothing else, so the
+  filing tries the whole of search-then-write three times itself: a create that
+  landed and lost its answer is found by its marker and commented on, never opened
+  twice. Where the project is not Lingtai and the part is the translation or the
+  runner, nothing is opened and the record says *a Lingtai issue*. The line is
+  *blocked*: a `BlockedLine` names its environment, use case, the case itself (`caseKey`, a
+  hash of the title and every step's sentence) and sentence, and every
+  `build` after passes a red step that is exactly that (`ActionContext.blocked`;
+  never the sentence alone, since the same words may fail in another use case, environment or
+  case, and never a line number, which a cases round moves and a same-titled case can slide
+  onto: a case whose words changed is red and judged again, a case that only moved stays blocked).
+  `verify` passes a red whose every failing step is blocked, with an `acceptance` of
+  `why: 'blocked'` that the PR lists. Every line blocked is `rerun-blocked`: the build
+  once more, owed by progress and not by a count — a rerun is on offer while the lines held are at
+  least the blocked reruns taken, so each was bought by a line newly filed and any number of
+  `verify` environments can be filed — apart from `stepRedos`, and never spending the attempt's one flaky run
+  (`rerun-cases`), which blocked and `flaky` lines together still take. A filing
+  that fails after its tries leaves the line unblocked and the answer goes to a
+  person. The blocked set is the attempt's: it is folded off the routes and the split
+  round's own visit (`AttemptState.blockedLines`), so a continuation after a stop
+  passes them in its first build. A blocked rerun is spent on its own `StepRedone` (`blocked`, its ordinal), which is on the log
+  before the wait, and not only on the route that is appended after the pass. Not built: the task page's own drawing of blocked
+  lines, and `implementer-disagrees` and `cases-disagrees`.
 - **`backlog:` does not set the bar.** The plugin is declared in
   `packages/recipe/src/recipe.ts`, but the `minor` bar is still a literal in
   `verdictFor` and in the backlog reduce. Wiring it means handing one value to

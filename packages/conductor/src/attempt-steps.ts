@@ -125,7 +125,7 @@
  * the ending happened, and neither does this file's failure to resolve them.
  */
 import type { ActionContext, ActionFinding, InterruptedCause, TheDesign } from '@lingtai/actions'
-import type { Envelope, ImplementOutcome, RuntimeId, ToAppend, TriageQuestion } from '@lingtai/domain'
+import type { BlockedLine, Envelope, ImplementOutcome, RuntimeId, ToAppend, TriageQuestion } from '@lingtai/domain'
 import type { Cause as TriageCause } from '@lingtai/domain/wait'
 import type { BuiltInJudge, JudgeWhen } from '@lingtai/recipe'
 // Type-only, and the shape is imported rather than redeclared for the reason
@@ -380,6 +380,10 @@ export interface AcceptanceLine {
   /** The line in the cases file: the number the judge names. */
   readonly line: number
   readonly useCase: string
+  /** `caseKeyOf` of the use case, as the refusal said it: what makes it this case and not a same-titled one; empty where it did not say. */
+  readonly caseKey: string
+  /** The failing step's place among the case's steps, as the refusal said it; -1 where it did not. */
+  readonly stepIndex: number
   /** The sentence of the cases. */
   readonly step: string
   /** What the sentence was translated into, or null where it could not be read or has no entry. */
@@ -401,6 +405,8 @@ export interface AcceptanceMaterial {
    * was green and why that was still refused. The runs' history is this text and never a sentence written here.
    */
   readonly header: string
+  /** The `verify.environments` name the red ran in, as the refusal said it; null where it did not (#1826). */
+  readonly environment: string | null
   readonly lines: readonly AcceptanceLine[]
   readonly body: string
   readonly diff: string
@@ -458,6 +464,15 @@ export type Judged =
         readonly line: number
         readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
         readonly why: string
+        /** A `tooling` line's evidence, held to what the judge was shown (#1826). */
+        readonly tooling?: {
+          readonly part: 'seed' | 'translation' | 'runner'
+          readonly quote: string
+          readonly read: string
+          readonly expected: string
+        }
+        /** Where a `tooling` line was filed and the sentence it blocks; absent where the filing failed (#1826). */
+        readonly blocked?: BlockedLine
       }[]
       readonly named: string
       readonly why: string

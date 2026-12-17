@@ -69,7 +69,7 @@ const cases = {
     ],
     check: () => {
       const causes = ['code', 'cases', 'tooling'] as const
-      expect(linesIn(null, { lines: [{ line: 4, cause: 'code', why: 'the route 500s' }] }, [4], causes)).toEqual({
+      expect(linesIn(null, { lines: [{ line: 4, cause: 'code', why: 'the route 500s' }] }, [4], causes, [])).toEqual({
         lines: [{ line: 4, cause: 'code', why: 'the route 500s' }],
       })
     },

@@ -936,6 +936,10 @@ const REDONE_CAUSES: Readonly<Record<string, { readonly what: (step: string) => 
     what: (step) => `the judge read a red acceptance as flaky, so ${step} runs again`,
     quotes: false,
   },
+  'acceptance-blocked': {
+    what: (step) => `every red line is blocked by tooling, so ${step} runs again with them passed`,
+    quotes: false,
+  },
 }
 
 /** `StepRedone`'s line, and the same for the `StepRerunInPlace` rows written under its retired name (#1241). */

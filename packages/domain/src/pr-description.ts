@@ -7,6 +7,7 @@
  */
 
 import type { AcceptanceNotPassed, CaseEdit, TranslatedStep } from './action.ts'
+import { blockedWords } from './blocked-line.ts'
 import { hostIsReachable, verifyFileHref } from './verify-files.ts'
 
 /** One ticket the PR holds, with the fact read for it: `open` is null where it could not be read. */
@@ -82,13 +83,15 @@ const acceptanceSection: PrSection = (pr) => {
       .map((a) => {
         const env = all.length > 1 ? ` (${a.environment})` : ''
         const head =
-          a.why !== 'red'
-            ? `${label(t, pr)}${env} — no acceptance cases: ${a.reason ?? 'no reason is recorded'}`
-            : `${label(t, pr)}${env} — acceptance not passed`
-        const lines = a.useCases.map(
-          (u) =>
-            `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot, pr.board)}`}`,
-        )
+          a.why === 'blocked'
+            ? `${label(t, pr)}${env} — acceptance passed with lines blocked by tooling`
+            : a.why !== 'red'
+              ? `${label(t, pr)}${env} — no acceptance cases: ${a.reason ?? 'no reason is recorded'}`
+              : `${label(t, pr)}${env} — acceptance not passed`
+        const lines = a.useCases.flatMap((u) => [
+          `  - ${u.name} (line ${u.line}): ${u.status}${u.screenshot === null ? '' : ` — ${shotOf(u.screenshot, pr.board)}`}`,
+          ...(u.blocked ?? []).map((b) => `    - ${blockedWords(b)}`),
+        ])
         return [`- ${head}`, ...lines].join('\n')
       })
       .join('\n')

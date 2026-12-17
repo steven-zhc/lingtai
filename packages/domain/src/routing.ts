@@ -22,6 +22,7 @@ import { z } from 'zod'
 
 import type { StepOutcome } from './action.ts'
 import { CheckDone, FixRound, LandAgain, MergeBase, RequeueCause, RerunStep, type AttemptNext } from './attempt-next.ts'
+import { BlockedLine } from './blocked-line.ts'
 import { copiedFieldsOf, Proposal, StoredProposal } from './proposal.ts'
 import { CandidateId, ExcludedCandidate, RouteEscalation } from './route.ts'
 import { AttemptRef, RecordedCause } from './wait.ts'
@@ -103,7 +104,24 @@ const Selected = z.object({
   cause: RecordedCause.optional(),
   /** What a judge at `acceptance-red` answered for each failed line (#1825, 0108 §25); absent on any other pick and on a route written before it. */
   lines: z
-    .array(z.object({ line: z.number().int(), cause: z.enum(['code', 'cases', 'tooling', 'flaky']), why: z.string() }))
+    .array(
+      z.object({
+        line: z.number().int(),
+        cause: z.enum(['code', 'cases', 'tooling', 'flaky']),
+        why: z.string(),
+        /** What was filed for a `tooling` line and the sentence it blocks (#1826); absent where nothing was, and then a person is asked. */
+        blocked: BlockedLine.optional(),
+        /** The evidence of a `tooling` line (#1826); absent on any other cause and on a route written before it. */
+        tooling: z
+          .object({
+            part: z.enum(['seed', 'translation', 'runner']),
+            quote: z.string(),
+            read: z.string(),
+            expected: z.string(),
+          })
+          .optional(),
+      }),
+    )
     .optional(),
   /** True when a judge the recipe declared gave this answer (#1546); absent on a rule's pick, a default built-in's, and a route written before it. */
   judged: z.literal(true).optional(),

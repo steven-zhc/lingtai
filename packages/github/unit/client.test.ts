@@ -120,6 +120,26 @@ describe('listOpenIssues', () => {
     expect(issues[1]!.dependencies).toEqual({ blockedBy: 0, totalBlockedBy: 0 })
   })
 
+  it('reads every page, past the eleventh, so a search over it is a search over every open issue (#1826)', async () => {
+    const pr = (n: number) => raw({ number: n, pull_request: {} })
+    const pages = (page: number): Record<string, unknown>[] =>
+      page <= 11
+        ? Array.from({ length: 100 }, (_, i) => (page === 11 && i === 0 ? raw({ number: 5000 }) : pr(page * 1000 + i)))
+        : [raw({ number: 5001 })]
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (String(url).includes('/access_tokens')) {
+        return new Response(
+          JSON.stringify({ token: 'ghs_x', expires_at: new Date(Date.now() + 3_600_000).toISOString() }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        )
+      }
+      const page = Number(new URL(String(url)).searchParams.get('page') ?? '1')
+      return new Response(JSON.stringify(pages(page)), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const issues = await (await client()).listOpenIssues()
+    expect(issues.map((i) => i.number)).toEqual([5000, 5001])
+  })
+
   it('refuses a summary that is not two numbers rather than repairing it', async () => {
     stub([raw({ number: 126, issue_dependencies_summary: { blocking: 0, total_blocking: 0 } })])
 
