@@ -123,19 +123,19 @@ const partsNamedIn = (text: string): Set<string> =>
 /**
  * The parts named in the sentence each occurrence of `quote` stands in (`said` and `quote` already collapsed): the body's own
  * words about *whose* output this is, and nothing else it happens to mention. A sentence ends at a full stop, `!` or `?`
- * (a closing quote or bracket after it belongs to it) followed by a space, and the quote's own punctuation is not a boundary.
+ * (a closing quote — straight or typographic, or a backtick — or bracket after it belongs to it) followed by a space, and the quote's own punctuation is not a boundary.
  */
 const partsNamedBesideQuote = (said: string, quote: string): Set<string> => {
   const named = new Set<string>()
   for (let from = said.indexOf(quote); from !== -1; from = said.indexOf(quote, from + quote.length)) {
     const before = said.slice(0, from)
     const after = said.slice(from + quote.length)
-    const start = [...before.matchAll(/[.!?]["')\]]*\s/g)].at(-1)
+    const start = [...before.matchAll(/[.!?]["'’”`»)\]]*\s/g)].at(-1)
     // A quote that itself ends in a full stop, `!` or `?` ends the sentence there when what follows its closing quote or
     // bracket begins a new one (a capital, or nothing): its punctuation was taken out with it, so the sentence is read to
     // there and not on into the next. Followed by a lower-case word, it is the quote's own and the sentence goes on.
-    const closed = /[.!?]$/.test(quote) ? /^["')\]]*(?:\s+(?=[^a-z\s])|\s*$)/.exec(after) : null
-    const end = closed === null ? /[.!?]["')\]]*(?:\s|$)/.exec(after) : null
+    const closed = /[.!?]$/.test(quote) ? /^["'’”`»)\]]*(?:\s+(?=[^a-z\s])|\s*$)/.exec(after) : null
+    const end = closed === null ? /[.!?]["'’”`»)\]]*(?:\s|$)/.exec(after) : null
     const tail =
       closed !== null
         ? after.slice(0, closed[0].length)

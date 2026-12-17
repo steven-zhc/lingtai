@@ -147,6 +147,25 @@ describe('filing a tooling line (#1826)', () => {
     expect(again.created).toHaveLength(0)
     expect(blockedAgain.ticket).toBe(String(first.number))
     expect(again.tickets.commentBodies(first.number)).toHaveLength(1)
+    // the same for every delimiter a body is written in: typographic quotes, a backtick span, single quotes, brackets
+    for (const [open, close] of [
+      ['“', '”'],
+      ['`', '`'],
+      ['‘', '’'],
+      ['(', ')'],
+      ['«', '»'],
+    ] as const) {
+      const written = `The seed refused with ${open}${stopped}${close} The runner only relays the refusal; fix the seed.`
+      expect(isSameFailure(written, { part: 'seed', quote: stopped }), written).toBe(true)
+      expect(isSameFailure(written, { part: 'runner', quote: stopped }), written).toBe(false)
+      const styled = setup()
+      const existing = await styled.tickets.createIssue({ title: 'seed refuses', body: written, labels: ['bug'] })
+      styled.created.length = 0
+      const filed = await run(fileTooling(styled.options(), line({ part: 'seed', quote: stopped })))
+      expect(styled.created, written).toHaveLength(0)
+      expect(filed.ticket).toBe(String(existing.number))
+      expect(styled.tickets.commentBodies(existing.number)).toHaveLength(1)
+    }
     // a sentence naming none falls back to the one part the body names
     expect(isSameFailure(`Error: "${quote}". Seen in the seed log.`, { part: 'seed', quote })).toBe(true)
     expect(isSameFailure(`Error: "${quote}". Seen in the seed and runner logs.`, { part: 'seed', quote })).toBe(false)

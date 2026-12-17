@@ -46,10 +46,13 @@ export function caseKeyOf(useCase: {
 }
 
 /**
- * **A key for each use case of a run that is its own** (#1826): `caseKeyOf` for the first of the cases that agree in every
- * word, and `caseKeyOf.n` for the nth after it, counted in file order (the use case's line orders them and is not part of the
- * key). Two executions of the same words are two cases, and a ticket filed for one is not the other's; deleting one of them
- * is the cases round that made the survivor look like the first, and its words were not changed by it.
+ * **A key for each use case of a run that is its own** (#1826): `caseKeyOf` for a case whose words no other case of the run
+ * shares, and `caseKeyOf.n/total` for the nth, counted in file order, of the `total` cases that agree in every word (the
+ * use case's line orders them and is not part of the key). Two executions of the same words are two cases, and a ticket
+ * filed for one is not the other's. **Which twin it is can only be said by where it stands, so the key also says how many
+ * there were**: deleting one of two twins leaves the survivor a lone case with the bare hash, which no key filed for a
+ * twin of two is, and a cases round that changes one twin's words does the same. A survivor is never mistaken for the
+ * twin that went; it is judged, and filed, again.
  */
 export function caseKeysOf(
   useCases: readonly {
@@ -60,12 +63,15 @@ export function caseKeysOf(
 ): string[] {
   const hashes = useCases.map(caseKeyOf)
   const order = useCases.map((_, i) => i).sort((a, b) => useCases[a]!.line - useCases[b]!.line || a - b)
+  const total = new Map<string, number>()
+  for (const h of hashes) total.set(h, (total.get(h) ?? 0) + 1)
   const seen = new Map<string, number>()
   const keys: string[] = []
   for (const i of order) {
-    const n = seen.get(hashes[i]!) ?? 0
-    seen.set(hashes[i]!, n + 1)
-    keys[i] = n === 0 ? hashes[i]! : `${hashes[i]!}.${n}`
+    const h = hashes[i]!
+    const n = seen.get(h) ?? 0
+    seen.set(h, n + 1)
+    keys[i] = total.get(h) === 1 ? h : `${h}.${n}/${total.get(h)}`
   }
   return keys
 }
@@ -207,7 +213,7 @@ export interface RedLine {
 }
 
 const HEAD = /^(.+?):(\d+) {2}(.*?) {2}— (.*)$/
-const USE_CASE = /^ {2}use case: (.*) \(line (\d+)\)(?: \[case ([0-9a-z]+(?:\.\d+)?)(?: step (\d+))?\])?$/
+const USE_CASE = /^ {2}use case: (.*) \(line (\d+)\)(?: \[case ([0-9a-z]+(?:\.\d+\/\d+)?)(?: step (\d+))?\])?$/
 const SHOT = /^ {2}screenshot: (.*)$/
 
 /** The failing lines in a text `evidenceOfRed` wrote, in order; nothing for any other text. */

@@ -200,7 +200,7 @@ describe('a blocked line (#1826)', () => {
       steps: [step(line + 1, 'open the board', 'failed'), step(line + 2, 'see "x"', 'passed')],
     })
     // filed for the first of the two: the second one's key is its own
-    const forFirst = blocked('open the board', { ticket: '1830' })
+    const forFirst = blocked('open the board', { ticket: '1830', caseKey: `${caseKeyOf(THE_CASE)}.0/2` })
     const both = await Effect.runPromise(
       build({ _tag: 'Read', useCases: [twin(3), twin(9)] }).action.run(context({ blocked: [forFirst] })),
     )
@@ -210,8 +210,19 @@ describe('a blocked line (#1826)', () => {
       build({ _tag: 'Read', useCases: [twin(9), twin(3)] }).action.run(context({ blocked: [forFirst] })),
     )
     expect(reversed.verdict).toBe('failed')
+    // the first was deleted, or its words changed: the survivor is a lone case and the exemption filed for a twin is not its
+    const survivor = await Effect.runPromise(
+      build({ _tag: 'Read', useCases: [twin(9)] }).action.run(context({ blocked: [forFirst] })),
+    )
+    expect(survivor.verdict).toBe('failed')
+    const survivorOfSecond = await Effect.runPromise(
+      build({ _tag: 'Read', useCases: [twin(3)] }).action.run(
+        context({ blocked: [blocked('open the board', { caseKey: `${caseKeyOf(THE_CASE)}.1/2` })] }),
+      ),
+    )
+    expect(survivorOfSecond.verdict).toBe('failed')
     // each filed: both pass, each with its own ticket, and neither's record replaces the other's
-    const forSecond = blocked('open the board', { line: 10, ticket: '1831', caseKey: `${forFirst.caseKey}.1` })
+    const forSecond = blocked('open the board', { line: 10, ticket: '1831', caseKey: `${caseKeyOf(THE_CASE)}.1/2` })
     const each = await Effect.runPromise(
       build({ _tag: 'Read', useCases: [twin(3), twin(9)] }).action.run(context({ blocked: [forFirst, forSecond] })),
     )
