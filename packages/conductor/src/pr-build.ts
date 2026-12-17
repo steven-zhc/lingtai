@@ -2,8 +2,8 @@
  * The recipe's `build` at one commit, outside any attempt (#1312): what a PR's `build` step and its merge back ask.
  *
  * One `baseCheckQuestion` per `run:` action at `build`, in order, stopping at the first red — the question a pass
- * asks of its base, built one way, under the pass's own sandbox decision. It never throws: a recipe whose environment
- * is refused, a sandbox the host cannot provide, or a check that could not run is `unknown`, which is never green.
+ * asks of its base, built one way, on the host (0127 §15). It never throws: a recipe whose environment is refused or a
+ * check that could not run is `unknown`, which is never green.
  * A recipe with no `run:` at `build` passes on the merge alone, as a pass does when `build` declares nothing.
  */
 import { productionPatterns } from '@lingtai/agent-env'
@@ -16,7 +16,6 @@ import { baseCheckFor, baseCheckQuestion } from './base-check.ts'
 import { buildRunsOf } from './base-red.ts'
 import { AgentHost, Repo } from './ports.ts'
 import type { PrBuildAnswer } from './pr.ts'
-import { type SandboxService, decidePassSandbox } from './sandbox-decision.ts'
 
 export interface BuildAtOptions {
   readonly store: EventStore
@@ -28,7 +27,6 @@ export interface BuildAtOptions {
   /** Where the answers are recorded (`int-{project}-{base}`): the PR branch, never `branch.personal` (see `PrPorts.build`). */
   readonly base: string
   readonly checkId: string
-  readonly sandbox: SandboxService | undefined
   readonly token: TokenSource | undefined
 }
 
@@ -38,7 +36,6 @@ export const buildAt = (options: BuildAtOptions): Effect.Effect<PrBuildAnswer, n
     const runs = buildRunsOf(recipe)
     if (runs.length === 0) return { kind: 'green' } as PrBuildAnswer
 
-    const passSandbox = yield* decidePassSandbox(recipe.sandbox, options.sandbox)
     const host = yield* AgentHost
     const asked = yield* Effect.result(
       host.resolveEnv({
@@ -65,7 +62,6 @@ export const buildAt = (options: BuildAtOptions): Effect.Effect<PrBuildAnswer, n
           action: run.name,
           env,
           home,
-          sandbox: passSandbox,
           checkId: options.checkId,
           signal: abort.signal,
           token: options.token,

@@ -133,13 +133,14 @@ describe('the verify block', () => {
     expect(braced).toContain('LINGTAI_HOME')
   })
 
-  it('allows an env key that starts with LINGTAI_ — a one-off value for the application', async () => {
-    const r = await resolve(
+  it('refuses an env key that starts with LINGTAI_, by name (0127 §15)', async () => {
+    const msg = await refusal(
       withVerify(
         environments().replace('      run: ai', '      run: ai\n      env:\n        LINGTAI_HOME: "{run:dir}/home"'),
       ),
     )
-    expect(r.recipe.verify?.environments?.web?.env).toEqual({ LINGTAI_HOME: '{run:dir}/home' })
+    expect(msg).toContain('env.LINGTAI_HOME')
+    expect(msg).toContain("one of Lingtai's own names")
   })
 
   it('refuses a timeout that is not a duration', async () => {

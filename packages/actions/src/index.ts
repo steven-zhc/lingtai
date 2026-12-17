@@ -32,15 +32,11 @@ export {
   EVIDENCE_BYTES,
   EVIDENCE_LINES,
   tail,
-  wrapRefusal,
   type CommandRunner,
   type FlakyAnswer,
   type FlakyAsk,
   type FlakyPort,
   type ProcessActionSpec,
-  type RunSandbox,
-  type OperatorProfile,
-  type SandboxWrapError,
 } from './process-action.ts'
 export {
   buildDesignPrompt,

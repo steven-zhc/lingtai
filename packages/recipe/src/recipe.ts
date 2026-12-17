@@ -1554,11 +1554,9 @@ export const backlogPlugin = definePlugin('backlog', {
  * not work is not a refusal** — it goes to a person and buys no round (`environment`, 0108 §18).
  *
  * **Not a `run:`, on purpose.** A refused `run:` is rerun on the base to see whether the base was red too
- * (`baseIsRed`), and cases are red on the base by design. And it runs **outside the sandbox**: the
- * environment was listening before its command started, and a sandboxed command may not connect to a service
- * that was (#1819: it may start and reach its own local services, never one already listening) — which is why
- * `sandbox.required: true` refuses it at resolve (the environment's `setup` and `start` are the project's own
- * code).
+ * (`baseIsRed`), and cases are red on the base by design. And it runs **outside the sandbox**, as every
+ * `run:` does (0127 §15): the environment's `setup`, `start` and `reset` are the project's own code, and
+ * `sandbox.required: true` promises only that no *agent* runs unsandboxed.
  *
  * `replay: 'safe'`: each run writes only into a results directory and a `{tmp}` of its own (0108 §23).
  */
@@ -3704,15 +3702,6 @@ export const Recipe = z
                 (declared.length === 0
                   ? 'no `verify.environments`'
                   : `only ${declared.map((n) => `\`${n}\``).join(', ')} under \`verify.environments\``),
-            )
-          }
-          if (recipe.sandbox?.enabled && recipe.sandbox.required) {
-            // The environment's `setup` and `start` are the project's own code and run outside the sandbox (srt
-            // never sets `allowLocalBinding`), and `required` is a promise that no work runs unsandboxed.
-            refuse(
-              `steps.${step}'s "${action.name}" names \`verify: ${action.verify}\` — it starts the environment ` +
-                'outside the sandbox, which `sandbox.required: true` forbids — set `sandbox.required: false` ' +
-                '(0132, *Not built yet*)',
             )
           }
         }
