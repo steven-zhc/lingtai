@@ -6969,7 +6969,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   ? { reviewedHeadFindings: continuation.reviewedHeadFindings }
                   : {}),
                 ...(continuation.alreadyDone !== null ? { alreadyDone: continuation.alreadyDone } : {}),
-                ...(continuation.flakyOwed ? { flakyOwed: true as const } : {}),
+                // `satisfies boolean` is the guard: a return site that leaves the field out types it `boolean | undefined`
+                // in the inferred union, and this line then fails to compile rather than dropping the flag (#1830).
+                ...((continuation.flakyOwed satisfies boolean) ? { flakyOwed: true as const } : {}),
                 ...('answered' in continuation && continuation.answered !== undefined
                   ? { answered: continuation.answered }
                   : {}),
