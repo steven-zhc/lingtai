@@ -256,7 +256,7 @@ export function unclearText(o: Extract<ImplementOutcome, { _tag: 'Unclear' }>): 
 export type CasesCheck =
   | { readonly _tag: 'Untouched' }
   | { readonly _tag: 'Touched'; readonly path: string }
-  | { readonly _tag: 'SeedTouched'; readonly path: string }
+  | { readonly _tag: 'SeedTouched'; readonly path: string; readonly named: readonly string[] }
   | { readonly _tag: 'Unreadable' }
 
 const normalPath = (p: string): string =>
@@ -330,7 +330,23 @@ export const stepsPathBeside = (casesPath: string): string => {
   return slash < 0 ? 'cases.steps.json' : `${casesPath.slice(0, slash + 1)}cases.steps.json`
 }
 
-export function casesCheckOf(casesPath: string, seedsDir: string, changed: readonly string[]): CasesCheck {
+/**
+ * A seed name the design may list is one plain directory name: not empty, not `.` or `..`, no separator. Anything
+ * else is recorded as written and matches nothing, so `seeds: [.]` cannot pass every seed (#1828).
+ */
+const plainSeedName = (n: string): boolean => n !== '' && n !== '.' && n !== '..' && !/[/\\]/.test(n)
+
+/**
+ * `named` is the list `design` committed (#1828, 0132 §7): a path inside `<seedsDir>/<name>/` for a listed name is
+ * the implementer's to change, compared by whole segment so `<name>-old/x` is not. The cases and their translation
+ * are judged first and the list never reaches them.
+ */
+export function casesCheckOf(
+  casesPath: string,
+  seedsDir: string,
+  changed: readonly string[],
+  named: readonly string[] = [],
+): CasesCheck {
   const want = normalPath(casesPath)
   const dir = normalPath(seedsDir)
   const paths = changed.map((line) => normalPath(unquoteGitPath(line.replace(/[\r\n]+$/, ''))))
@@ -339,8 +355,14 @@ export function casesCheckOf(casesPath: string, seedsDir: string, changed: reado
   const steps = normalPath(stepsPathBeside(casesPath))
   if (paths.some((p) => p === steps)) return { _tag: 'Touched', path: steps }
   // A seeds root of `.` normalises to '' and holds every path, so the root is judged apart from `dir + '/'`.
-  const seed = paths.find((p) => p !== '' && (dir === '' || p === dir || p.startsWith(dir + '/')))
-  return seed === undefined ? { _tag: 'Untouched' } : { _tag: 'SeedTouched', path: seed }
+  const listed = named.filter(plainSeedName).map((n) => (dir === '' ? n : dir + '/' + n))
+  const seed = paths.find(
+    (p) =>
+      p !== '' &&
+      (dir === '' || p === dir || p.startsWith(dir + '/')) &&
+      !listed.some((l) => p === l || p.startsWith(l + '/')),
+  )
+  return seed === undefined ? { _tag: 'Untouched' } : { _tag: 'SeedTouched', path: seed, named }
 }
 
 /**
@@ -360,7 +382,11 @@ export function withCasesCheck(outcome: ImplementOutcome, check: CasesCheck): Im
     case 'SeedTouched':
       return {
         _tag: 'AgentFailed',
-        why: `the commits change the seed ${check.path} under verify.seeds, which is not the implementer's to edit; revert it. If the seed itself is wrong, declare Disputed naming the seed.`,
+        why: `the commits change the seed ${check.path} under verify.seeds, which is not the implementer's to edit${
+          check.named.length === 0
+            ? ''
+            : `; the seeds this ticket's design names are ${check.named.map((n) => `\`${n}\``).join(', ')}, and any other is not the implementer's to edit`
+        }; revert it. If the seed itself is wrong, declare Disputed naming the seed.`,
       }
     case 'Unreadable':
       return {

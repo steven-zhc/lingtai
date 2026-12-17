@@ -1,6 +1,6 @@
 # 0108 — Failure and recovery: a rule answers first, a judge or triage names the cause and the system acts on it, and a person is the floor
 
-**Status** accepted · 2026-10-01 · amended 2026-11-13 · amended 2026-12-06: a flaky red need not have failed on the base before (§17) · amended 2026-11-18: a red base is the project's, lifted by a commit and fixed by one ticket Lingtai opens · rewritten 2026-11-17: nine named actions with one bound each, committed work kept on the branch, a step redone whole from its head, implement's five outcomes, a judge or triage answers a cause and the system acts on it, and a person only for a spent bound, an unclear requirement or a broken environment · amended 2026-11-30: Lingtai's own IO is retried by its port, by the kind of failure, within a bound (§24) · amended 2026-12-16: a red acceptance is judged line by line, as the code's, the cases', the tooling's or a flake (§25)
+**Status** accepted · 2026-10-01 · amended 2026-11-13 · amended 2026-12-06: a flaky red need not have failed on the base before (§17) · amended 2026-11-18: a red base is the project's, lifted by a commit and fixed by one ticket Lingtai opens · rewritten 2026-11-17: nine named actions with one bound each, committed work kept on the branch, a step redone whole from its head, implement's five outcomes, a judge or triage answers a cause and the system acts on it, and a person only for a spent bound, an unclear requirement or a broken environment · amended 2026-11-30: Lingtai's own IO is retried by its port, by the kind of failure, within a bound (§24) · amended 2026-12-16: a red acceptance is judged line by line, as the code's, the cases', the tooling's or a flake (§25); a seed the ticket's design names may be changed by the implementer (§21)
 
 A failure is answered in three layers. A **rule** answers what is mechanical or
 transient, costs nothing and runs no agent. What a rule cannot answer is a
@@ -546,7 +546,12 @@ fixes the actions, their bounds and the endings that router works inside.
       `AgentFailed`, `AlreadyDone` with a moved head is `Implemented`, and any
       outcome whose commits change the ticket's acceptance script
       (at `verify.scripts`, [0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) §7)
-      is `AgentFailed` — in the first run and in every fix round.
+      is `AgentFailed` — in the first run and in every fix round. So is a
+      change under `verify.seeds`, except to a seed the ticket's design note
+      names as one this ticket changes
+      ([0132](0132-a-ticket-is-accepted-by-cases-written-from-it.md) §7): a
+      ticket about a seed is work on that seed, and the rule keeps the
+      implementer from passing its own exam, not from doing the ticket.
     - **`AlreadyDone` is checked, not taken on trust.** It skips `build` and
       `merge`, having nothing to land, but not `review`: the reviewer is given
       the ticket's `## Done when` as written, the agent's per-item evidence and
@@ -753,6 +758,9 @@ that resumes at the cut-off action (#1201), WIP carried as a diff to the next
 attempt (#1170), triage that only advises, and a split a person approves.
 What changes:
 
+- **A seed the design names (§21).** The implementer's change under
+  `verify.seeds` is `AgentFailed` whatever the ticket asks; the design note's
+  list and the check reading it are not built.
 - **Names and bounds (§8).** `ticketSplits` and `triageRetries`;
   `personAsks` counting `implement`'s `Unclear` and triage's questions too, not
   only `design`'s. (Built: the grouped `limits`, the refusal of the old names,
