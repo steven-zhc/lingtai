@@ -407,13 +407,18 @@ export function verifyRun(
       const readSteps_ = (path: string) =>
         Effect.tryPromise({ try: () => readFile(path, 'utf8'), catch: (e) => e }).pipe(Effect.result)
       let stepsText = yield* readSteps_(stepsPath)
+      // What the write-back's merge may treat as the checkout file's contents before the model call: nothing, when
+      // the entries came from the worktree's copy, since the file the merge reads and writes is the checkout's.
+      let fromCheckout = true
       // Written back to the checkout, never the worktree (it is removed): a checkout with none reads the base's copy.
       if (
         stepsText._tag === 'Failure' &&
         (stepsText.failure as NodeJS.ErrnoException).code === 'ENOENT' &&
         place.stepsFallback !== undefined
-      )
+      ) {
         stepsText = yield* readSteps_(place.stepsFallback)
+        fromCheckout = false
+      }
       if (stepsText._tag === 'Failure' && (stepsText.failure as NodeJS.ErrnoException).code !== 'ENOENT') {
         world.err(`cannot read ${stepsPath}: ${messageOf(stepsText.failure)}`)
         return 2
@@ -561,7 +566,8 @@ export function verifyRun(
             stepsPath,
             tmp,
             aside: `${stepsPath}.${stamp}.aside`,
-            merge: (current) => settleWriteBack(parsed.useCases, stepsRead.entries, current, translated.entries),
+            merge: (current) =>
+              settleWriteBack(parsed.useCases, fromCheckout ? stepsRead.entries : [], current, translated.entries),
           }).pipe(
             Effect.ensuring(
               Effect.tryPromise({ try: () => rm(tmp, { force: true }), catch: (e) => e }).pipe(

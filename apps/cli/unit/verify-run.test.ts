@@ -4,7 +4,7 @@
  * is the order of the cut, the removal and the refusals before it.
  */
 import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { GitAnswer, SeedFacts, SeedSession } from '../src/seed-branch.ts'
 import { type VerifyRunParts, verifyRunInWorktree } from '../src/verify-run.ts'
@@ -21,7 +21,15 @@ const facts: SeedFacts = {
 }
 const ok = (stdout = ''): GitAnswer => ({ code: 0, stdout, stderr: '' })
 
-const rig = (over: { exists?: boolean; root?: string; hangAdd?: boolean; prepare?: 'ok' | 'fail' } = {}) => {
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+const listening = (): number[] => SIGNALS.map((s) => process.listenerCount(s))
+
+const rig = (
+  over: { exists?: boolean; root?: string; hangAdd?: boolean; prepare?: 'ok' | 'fail'; live?: boolean } = {},
+) => {
+  // What the process listens to at the instant of the cut and of the claim: the signals must be taken before either.
+  const atCut: number[][] = []
+  const atClaim: number[][] = []
   const events: string[] = []
   const gits: string[][] = []
   const out: string[] = []
@@ -32,10 +40,13 @@ const rig = (over: { exists?: boolean; root?: string; hangAdd?: boolean; prepare
     fetch: Effect.void,
     git: (args) =>
       over.hangAdd === true && args[0] === 'worktree' && args[1] === 'add'
-        ? Effect.sync(() => void events.push('cut')).pipe(Effect.flatMap(() => Effect.never))
+        ? Effect.sync(() => void (events.push('cut'), atCut.push(listening()))).pipe(Effect.flatMap(() => Effect.never))
         : Effect.sync(() => {
             gits.push(args)
-            if (args[0] === 'worktree' && args[1] === 'add') events.push('cut')
+            if (args[0] === 'worktree' && args[1] === 'add') {
+              events.push('cut')
+              atCut.push(listening())
+            }
             if (args[0] === 'rev-parse') return ok('abcdef1234567890\n')
             return ok()
           }),
@@ -46,6 +57,7 @@ const rig = (over: { exists?: boolean; root?: string; hangAdd?: boolean; prepare
     claim: (id) =>
       Effect.gen(function* () {
         events.push(`claim ${id}`)
+        atClaim.push(listening())
         yield* Effect.addFinalizer(() => Effect.sync(() => void events.push(`release ${id}`)))
         return true
       }),
@@ -65,10 +77,11 @@ const rig = (over: { exists?: boolean; root?: string; hangAdd?: boolean; prepare
         return over.exists !== false
       }),
     cwd: () => '/repo/sub',
-    abort,
+    // A live run has no abort of its own: the command takes the process's signals itself.
+    ...(over.live === true ? {} : { abort }),
   }
   const world = { log: (l: string) => void out.push(l), err: (l: string) => void out.push(l) }
-  return { events, gits, out, abort, branch: { open: () => Effect.succeed(session) }, parts, world }
+  return { events, gits, out, abort, atCut, atClaim, branch: { open: () => Effect.succeed(session) }, parts, world }
 }
 
 const options = (over: Partial<VerifyOptions> = {}): VerifyOptions => ({
@@ -127,6 +140,36 @@ describe('verify run --env in a worktree of its own', () => {
     const code = await Effect.runPromise(verifyRunInWorktree(options(), r.world, r.branch, r.parts, refusing))
     expect(code).toBe(130)
     expect(r.events).toContain('remove /wt/verify-run.s1')
+  })
+
+  it('takes SIGINT, SIGTERM and SIGHUP before the claim and the cut, and gives them back', async () => {
+    const before = listening()
+    const r = rig({ live: true, exists: false })
+    await Effect.runPromise(verifyRunInWorktree(options(), r.world, r.branch, r.parts, refusing))
+    expect(r.atClaim).toHaveLength(1)
+    expect(r.atCut).toHaveLength(1)
+    for (const seen of [r.atClaim[0], r.atCut[0]]) expect(seen).toEqual(before.map((n) => n + 1))
+    expect(listening()).toEqual(before)
+  })
+
+  it('a real SIGINT while the worktree is being cut removes it and exits 130', async () => {
+    const handlers: (() => void)[] = []
+    const on = vi.spyOn(process, 'on').mockImplementation(((event: string, fn: () => void) => {
+      if (event === 'SIGINT') handlers.push(fn)
+      return process
+    }) as never)
+    const off = vi.spyOn(process, 'off').mockImplementation((() => process) as never)
+    try {
+      const r = rig({ live: true, hangAdd: true })
+      setTimeout(() => handlers.forEach((h) => h()), 20)
+      const code = await Effect.runPromise(verifyRunInWorktree(options(), r.world, r.branch, r.parts, refusing))
+      expect(handlers).toHaveLength(1)
+      expect(code).toBe(130)
+      expect(r.events).toContain('remove /wt/verify-run.s1')
+    } finally {
+      on.mockRestore()
+      off.mockRestore()
+    }
   })
 
   it('--keep uses the namespace nothing sweeps', async () => {
