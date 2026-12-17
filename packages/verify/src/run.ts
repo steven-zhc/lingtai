@@ -446,6 +446,14 @@ function runSteps(
 
     const doInstruction = (line: number, instruction: string): Effect.Effect<Done> =>
       Effect.gen(function* () {
+        // A move to a tab the page opened names no element, and the snapshot lists no tab to ask the model about: the runner
+        // carries it out itself, so no answer of the model's can turn it into `no element`.
+        if (asksForOpenedTab(instruction)) {
+          return yield* page.act(null, 'tab', '').pipe(
+            Effect.map(() => ok),
+            Effect.catch((e) => Effect.succeed(fail(`tab: ${e.message}`))),
+          )
+        }
         for (let tries = 1; ; tries++) {
           const snapshot = yield* page.snapshot().pipe(Effect.result)
           if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)

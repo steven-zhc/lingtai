@@ -565,11 +565,12 @@ describe('do:', () => {
     })
     expect(r.log).toEqual(['act press e1 ControlOrMeta+K', 'act hover e2 '])
   })
-  it('a null-ref click answer to a tab switch is carried out as the tab action', async () => {
+  it('a tab switch is carried out as the tab action whatever the model would answer, and never asks it', async () => {
     const r = await run('## a\n- do: switch to the tab the page opened', {
       answers: [answer({ ref: null, action: 'click', reason: 'no tab in the snapshot' })],
     })
     expect(r.log).toEqual(['act tab null '])
+    expect(r.asks).toHaveLength(0)
     expect(r.summary.results[0]!.status).toBe('passed')
   })
   it('a null ref on a click still fails no element', async () => {
