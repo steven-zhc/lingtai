@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { Effect } from 'effect'
 
 import { type SentenceUseCase, type Parsed, type Step, type UseCase, parseSentences, parseStep } from './cases.ts'
-import type { JsonSchema, Model } from './ports.ts'
+import { type JsonSchema, type Model, UPLOAD_REFUSAL, actionList } from './ports.ts'
 
 export const STEPS_FILE = 'cases.steps.json'
 
@@ -398,7 +398,7 @@ function badTranslation(line: number, text: string, sentence: string | undefined
 
 export const RULES = `A step is one of these forms:
 - \`do: open /path\` or \`do: open /path at <W>×<H>\`: navigate to a path on the application.
-- \`do: <instruction>\`: ONE action on ONE element of the page (a click, typing into a field, choosing an option).
+- \`do: <instruction>\`: ONE action on ONE element of the page (${actionList()}, choosing an option). ${UPLOAD_REFUSAL}
 - \`check: <description> <op> <expected>\`: \`<op>\` is \`=\`, \`contains\`, \`does not contain\`, \`matches\` or \`count =\`.
 - \`look: <question>\`: a question about how the page looks, answered yes or no from a screenshot.
 

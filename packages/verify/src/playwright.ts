@@ -87,7 +87,22 @@ const settle = (page: PwPage): Effect.Effect<void, PageError> =>
     }
   })
 
-function adapt(page: PwPage): Page {
+/**
+ * The tab a `tab` step moves to: the newest page still open, the case's first one not counted. `pages` lists open pages in
+ * the order they were created, so a closed one is already gone. Null when the page opened none.
+ */
+export function newestOpened<P>(pages: readonly P[], first: P): P | null {
+  const others = pages.filter((p) => p !== first)
+  return others.length === 0 ? null : (others[others.length - 1] ?? null)
+}
+
+/**
+ * `current` is the page every method reads: the case's first page until a `tab` step, and again after an `open`. It dies
+ * with the adapter, which `useCase` builds per case. Only a `tab` step moves it; a click that opens a tab leaves it where it
+ * was. Known limit: a tab the page opens has the context's size, not the one an earlier `open … at` gave the first page.
+ */
+function adapt(first: PwPage): Page {
+  let page = first
   const locate = (ref: string) => (page as unknown as Ref).getByRef(ref)
   const click = (ref: string): Effect.Effect<void, PageError> =>
     Effect.gen(function* () {
@@ -107,7 +122,13 @@ function adapt(page: PwPage): Page {
       }
     })
   return {
-    goto: (url) => pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 })).pipe(Effect.andThen(settle(page))),
+    goto: (url) =>
+      Effect.sync(() => {
+        page = first
+      }).pipe(
+        Effect.andThen(pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 }))),
+        Effect.andThen(settle(page)),
+      ),
     setViewport: (width, height) => pw(() => page.setViewportSize({ width, height })),
     snapshot: () => pw(() => page.ariaSnapshot({ mode: 'ai' } as never)),
     url: () => page.url(),
@@ -121,6 +142,21 @@ function adapt(page: PwPage): Page {
       }),
     act: (ref, action, value) =>
       Effect.gen(function* () {
+        if (action === 'tab') {
+          const opened = newestOpened(page.context().pages(), first)
+          if (opened === null) return yield* Effect.fail(new PageError({ message: 'no tab was opened by the page' }))
+          page = opened
+          yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
+          return yield* settle(page)
+        }
+        if (action === 'scroll') {
+          if (ref === null) {
+            const dy = value === 'up' ? -1 : 1
+            yield* pw(() => page.evaluate(`window.scrollBy(0, ${dy} * window.innerHeight)`))
+          } else yield* pw(() => locate(ref).scrollIntoViewIfNeeded())
+          return yield* settle(page)
+        }
+        if (ref === null) return yield* Effect.fail(new PageError({ message: `${action} needs an element` }))
         if (action === 'fill') yield* pw(() => locate(ref).fill(value))
         else if (action === 'press') yield* pw(() => locate(ref).press(value === '' ? 'Enter' : value))
         else if (action === 'hover') yield* pw(() => locate(ref).hover())

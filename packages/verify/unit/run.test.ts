@@ -29,6 +29,7 @@ interface PageOpts {
   elements?: Record<string, { text: string; href?: string; state?: boolean }>
   url?: string
   gotoFails?: string
+  actFails?: string
 }
 
 function fakePage(opts: PageOpts = {}) {
@@ -50,7 +51,7 @@ function fakePage(opts: PageOpts = {}) {
     },
     act: (ref, action, value) => {
       log.push(`act ${action} ${ref} ${value}`)
-      return Effect.void
+      return opts.actFails === undefined ? Effect.void : Effect.fail(new PageError({ message: opts.actFails }))
     },
     screenshot: () => Effect.succeed(new Uint8Array([1])),
     addCookies: (c) => Effect.sync(() => void cookies.push(c)),
@@ -519,6 +520,51 @@ describe('do:', () => {
     const r = await run('## a\n- do: click the card', { answers: [answer({ ref: 'e2', action: 'click', reason: '' })] })
     expect(r.log).toEqual(['act click e2 '])
     expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('scrolls the element the model named', async () => {
+    const r = await run('## a\n- do: scroll to the last card', {
+      answers: [answer({ ref: 'e2', action: 'scroll', reason: '' })],
+    })
+    expect(r.log).toEqual(['act scroll e2 '])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('scrolls the page when the model named no element', async () => {
+    const r = await run('## a\n- do: scroll down', {
+      answers: [answer({ ref: null, action: 'scroll', value: 'down', reason: '' })],
+    })
+    expect(r.log).toEqual(['act scroll null down'])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('moves to a tab with no ref, and ignores a ref the model gave', async () => {
+    const r = await run('## a\n- do: go to the new tab\n- do: go to the new tab', {
+      answers: [answer({ ref: null, action: 'tab', reason: '' }), answer({ ref: 'e2', action: 'tab', reason: '' })],
+    })
+    expect(r.log).toEqual(['act tab null ', 'act tab null '])
+    expect(r.summary.results[0]!.status).toBe('passed')
+  })
+  it('a tab step that finds no tab fails with the page error', async () => {
+    const r = await run('## a\n- do: go to the new tab', {
+      page: { actFails: 'no tab was opened by the page' },
+      answers: [answer({ ref: null, action: 'tab', reason: '' })],
+    })
+    expect(r.summary.results[0]!.steps[0]!.status).toBe('failed')
+    expect(r.summary.results[0]!.steps[0]!.message).toBe('tab: no tab was opened by the page')
+  })
+  it('presses a key and hovers through the port', async () => {
+    const r = await run('## a\n- do: press the chord\n- do: hover the card', {
+      answers: [
+        answer({ ref: 'e1', action: 'press', value: 'ControlOrMeta+K', reason: '' }),
+        answer({ ref: 'e2', action: 'hover', reason: '' }),
+      ],
+    })
+    expect(r.log).toEqual(['act press e1 ControlOrMeta+K', 'act hover e2 '])
+  })
+  it('a null ref on a click still fails no element', async () => {
+    const r = await run('## a\n- do: click the card', {
+      answers: [answer({ ref: null, action: 'click', reason: 'nothing matches' })],
+    })
+    expect(r.log).toEqual([])
+    expect(r.summary.results[0]!.steps[0]!.message).toBe('no element: nothing matches')
   })
   it('a failed do skips the rest of its use case and the next use case still runs', async () => {
     const r = await run(cases, { answers: [answer({ ref: 'e99', action: 'click', reason: '' })] })

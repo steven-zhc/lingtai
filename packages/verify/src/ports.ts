@@ -108,7 +108,25 @@ export type Spent = (receipt: {
 /** Writes bytes into the results directory under their final name, before the use case ends (`look:` needs the file on disk for the call). */
 export type Stash = (bytes: Uint8Array, ext: string) => Effect.Effect<{ source: string; path: string }, WriteFailed>
 
-export type PageAction = 'click' | 'fill' | 'press' | 'hover'
+/** Every action the runner carries out; the schema, the guard and the agents' texts all read this one list. */
+export const PAGE_ACTIONS = ['click', 'fill', 'press', 'hover', 'scroll', 'tab'] as const
+export type PageAction = (typeof PAGE_ACTIONS)[number]
+
+/** What each action is called to a model. A `Record`, so an action added without words does not compile. */
+export const ACTION_WORDS: Record<PageAction, string> = {
+  click: 'a click',
+  fill: 'typing into a field',
+  press: "a key or key chord in Playwright's names (`Enter`, `ControlOrMeta+K`)",
+  hover: 'a hover',
+  scroll: 'a scroll, to an element or of the page',
+  tab: 'moving to a tab the page opened',
+}
+
+/** The `do:` sentence's list of actions, rendered from `ACTION_WORDS` in `PAGE_ACTIONS` order. */
+export const actionList = (): string => PAGE_ACTIONS.map((a) => ACTION_WORDS[a]).join(', ')
+
+/** An upload is refused by name, not by an enum entry (ADR 0132 *Not built yet*). */
+export const UPLOAD_REFUSAL = 'Uploading a file is not built yet: refuse the line, and say so.'
 
 /** One page, as narrow as the runner's rules need: readiness lives inside `goto` and `act`. */
 export interface Page {
@@ -124,7 +142,11 @@ export interface Page {
    * `text-transform` changes that).
    */
   shown(ref: string): Effect.Effect<{ text: string; href: string; state: boolean }, PageError>
-  act(ref: string, action: PageAction, value: string): Effect.Effect<void, PageError>
+  /**
+   * `ref` is null only for `tab` (never names an element) and for a page `scroll`; the runner fails the other actions
+   * before the call. `scroll` with a ref scrolls it into view; `tab` moves to the newest tab the page opened.
+   */
+  act(ref: string | null, action: PageAction, value: string): Effect.Effect<void, PageError>
   screenshot(): Effect.Effect<Uint8Array, PageError>
   /** Adds cookies to this page's context; one with the same name, domain and path replaces the earlier. */
   addCookies(cookies: readonly Cookie[]): Effect.Effect<void, PageError>
