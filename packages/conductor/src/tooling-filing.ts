@@ -10,7 +10,7 @@
  *    one is opened. The listing is not windowed by age and a body is not required to carry a marker: neither is part of
  *    *the same failure*. A closed ticket matches nothing: the failure came back. Two attempts filing one failure at once may
  *    open two tickets; that is accepted and not locked.
- * 2. **Otherwise open one** — `bug` (or the recipe's first kind), `lingtai:hold`, assigned as the recipe says — with the
+ * 2. **Otherwise open one** — `bug`, whatever kinds the queue takes, and `lingtai:hold`, assigned as the recipe says — with the
  *    house four-row body and the evidence under it.
  * 3. **Where it is Lingtai's, and the project is not Lingtai, nothing is opened.** The translation and the runner are
  *    Lingtai's own; their bug is reported to Lingtai, and this project's ticket tracker is not the place. The line is
@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto'
 
 import { type BlockedLine } from '@lingtai/domain'
 import type { Recipe } from '@lingtai/recipe'
-import { assigneeTakenFor, kindsOf } from '@lingtai/recipe/settings'
+import { assigneeTakenFor } from '@lingtai/recipe/settings'
 import { Effect } from 'effect'
 
 import { asFailure } from './port-face.ts'
@@ -57,7 +57,7 @@ export interface ToolingLine {
   readonly sentence: string
   readonly translation: string | null
   readonly useCase: string
-  /** `caseKeysOf` of the use case: the case itself and which of its identical twins, not where it stands. */
+  /** `caseKeysOf` of the use case: the case itself by its words, not where it stands; cases that agree in every word share it. */
   readonly caseKey: string
   /** Which step of the case failed (`BlockedLine.stepIndex`), -1 where the refusal did not say. */
   readonly stepIndex: number
@@ -192,8 +192,9 @@ export const fileTooling = (options: FileToolingOptions, l: ToolingLine): Effect
   }
   const lift = <A>(f: () => Promise<A>): Effect.Effect<A, Error> =>
     Effect.tryPromise({ try: () => f(), catch: asFailure })
-  const kinds = kindsOf(options.recipe)
-  const kind = kinds.includes('bug') ? 'bug' : (kinds[0] ?? 'bug')
+  // **Always `bug`**: what kind a tooling fault is does not depend on which kinds this project's queue takes, so a queue that
+  // excludes `bug` neither hides an open bug from the search nor gets another kind opened in its place.
+  const kind = 'bug'
   const marker = keyMarker(toolingKey(l.part, l.quote))
 
   /** The oldest open ticket of the kind that is about this failure. A body that cannot be read fails the search: it is not "no match". */

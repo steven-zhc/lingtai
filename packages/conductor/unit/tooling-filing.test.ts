@@ -230,6 +230,22 @@ describe('filing a tooling line (#1826)', () => {
     expect(tickets.commentBodies(1)[0]).toContain('#1821')
   })
 
+  it('files and searches `bug` whatever kinds the queue takes (#1826)', async () => {
+    const { tickets, created, options } = setup()
+    const only = { ...recipe, source: { ...recipe.source, kinds: ['feature'] } } as unknown as Recipe
+    const old = await tickets.createIssue({
+      title: 'x',
+      body: 'the seed said: taken-if: refused closed="none"',
+      labels: ['bug'],
+    })
+    created.length = 0
+    expect(await run(fileTooling({ ...options(), recipe: only }, line()))).toMatchObject({ ticket: String(old.number) })
+    expect(created).toHaveLength(0)
+    const fresh = setup()
+    await run(fileTooling({ ...fresh.options(), recipe: only }, line()))
+    expect(fresh.created[0]).toMatchObject({ labels: ['bug', 'lingtai:hold'] })
+  })
+
   it('opens a new ticket when the one that matches is closed, or is another failure', async () => {
     const { tickets, created, options } = setup()
     await run(fileTooling(options(), line()))

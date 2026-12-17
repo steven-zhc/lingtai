@@ -222,7 +222,8 @@ export const attemptReducer: Reducer<AttemptState> = {
   // 18: a route that blocked a tooling line folds into `blockedLines` (#1826); a version-17 snapshot was cut by a reducer that ignored them.
   // 19: a `StepRedone` of cause `acceptance-blocked` folds its own `blocked` ordinal into `blockedReruns` (#1826); a version-18 snapshot was cut by a reducer that took it from the best-effort route alone.
   // 20: a `StepRedone` of cause `acceptance-blocked` also folds the lines it was recorded with into `blockedLines` (#1826); a version-19 snapshot of a stopped blocked rerun holds the ordinal and none of them.
-  version: 20,
+  // 21: a blocked rerun no longer counts into `stepRedos`, and every `StepRedone` folds the lines it was recorded with into `blockedLines` (#1826); a version-20 snapshot was cut by a reducer that did neither.
+  version: 21,
   initial: emptyAttempt,
   reduceEvent: reduceAttemptEvent,
   encode: encodeRun,

@@ -685,20 +685,20 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         ...state,
         ...at,
         failure: null,
-        stepRedos: Math.max(state.stepRedos ?? 0, d.rerun),
+        // A blocked rerun's `rerun` is its own ordinal and spends no step redo (#1826).
+        ...(d.cause === 'acceptance-blocked' ? {} : { stepRedos: Math.max(state.stepRedos ?? 0, d.rerun) }),
         // #1825: a flaky rerun is spent where its `StepRedone` is durable, not where its best-effort route is written,
         // so a continuation whose route append failed still has it. Idempotent, as `stepRedos` is: a replay cannot double it.
         ...(d.cause === 'acceptance-flaky' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
         // #1826, the same for a blocked rerun: its own ordinal, so a stop before the route append keeps it spent.
         // And the lines it was bought by, which the same row holds: an ordinal restored without them would be owed nothing.
         ...(d.cause === 'acceptance-blocked' && d.blocked !== undefined
-          ? {
-              blockedReruns: Math.max(state.blockedReruns ?? 0, d.blocked),
-              ...(d.blockedLines === undefined || d.blockedLines.length === 0
-                ? {}
-                : { blockedLines: mergeBlocked(state.blockedLines ?? [], d.blockedLines) }),
-            }
+          ? { blockedReruns: Math.max(state.blockedReruns ?? 0, d.blocked) }
           : {}),
+        // The lines held are on every redo's row, whichever route it was (#1826): a flaky rerun's too.
+        ...(d.blockedLines === undefined || d.blockedLines.length === 0
+          ? {}
+          : { blockedLines: mergeBlocked(state.blockedLines ?? [], d.blockedLines) }),
       }
     }
 
@@ -752,7 +752,9 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
           ...state,
           ...settled,
           ...at,
-          stepRedos: Math.max(state.stepRedos ?? 0, next.retry),
+          ...(next.step === 'build' && next.blocked !== undefined
+            ? {}
+            : { stepRedos: Math.max(state.stepRedos ?? 0, next.retry) }),
           ...(next.step === 'build' && next.blocked !== undefined
             ? { blockedReruns: Math.max(state.blockedReruns ?? 0, next.blocked) }
             : next.step === 'build'

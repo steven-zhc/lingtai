@@ -78,8 +78,11 @@ describe('a blocked rerun is spent where its StepRedone is, and not only where i
     }).available.map((c) => c.id)
   }
 
-  it('eight StepRedone rows alone, with no route ever appended, leave the count at eight', () => {
-    expect(reduceAttempt(eight)).toMatchObject({ stepRedos: 8, blockedReruns: 8 })
+  it('eight StepRedone rows alone, with no route ever appended, leave the count at eight and spend no step redo', () => {
+    expect(reduceAttempt(eight)).toMatchObject({ blockedReruns: 8 })
+    expect(reduceAttempt(eight).stepRedos).toBeUndefined()
+    // so a later transient failure is still offered the flaky rerun (#1826)
+    expect(ids(eight, 8)).toContain('rerun-cases')
     expect(reduceAttempt(eight).casesReruns).toBeUndefined()
   })
 

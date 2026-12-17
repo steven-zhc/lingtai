@@ -46,7 +46,7 @@ function build(answer: VerifyRunAnswer) {
     issue: '1826',
     flaky: () => Effect.succeed({ passed: true, findings: [] }),
   }
-  return { action: makeVerifyAction({ name: 'verify', environment: 'web' }, deps), ran }
+  return { action: makeVerifyAction({ name: 'verify', environment: 'web' }, deps), ran, deps }
 }
 
 /** The case `read(step(4, 'open the board', 'failed'), step(5, 'see "x"', 'passed'))` is, unless the test says another. */
@@ -238,6 +238,23 @@ describe('a blocked line (#1826)', () => {
       Effect.runPromise(build({ _tag: 'Read', useCases: [twice] }).action.run(context({ blocked: [held] })))
     expect((await run(first)).verdict).toBe('failed')
     expect((await run(second)).verdict).toBe('passed')
+  })
+
+  it('judges a product failure beside a blocked line without the blocked one, and records it on a landed brief (#1826)', async () => {
+    const mixed = useCase([step(4, 'open the board', 'failed'), step(5, 'see "x"', 'failed')])
+    const held = context({ blocked: [blocked('open the board')] })
+    const { action } = build({ _tag: 'Read', useCases: [mixed] })
+    const refused = await Effect.runPromise(action.run(held))
+    expect(refused.verdict).toBe('failed')
+    expect(refused.evidence).toContain('see "x"')
+    expect(refused.evidence).not.toContain('open the board')
+    const brief = build({ _tag: 'Read', useCases: [mixed] })
+    const landed = await Effect.runPromise(
+      makeVerifyAction({ name: 'verify', environment: 'web' }, { ...brief.deps, brief: true }).run(
+        context({ blocked: [blocked('open the board')], fixRoundsLeft: 0 }),
+      ),
+    )
+    expect(landed.acceptance).toMatchObject({ why: 'red', useCases: [{ blocked: [{ ticket: '1830' }] }] })
   })
 
   it('changes nothing when nothing is blocked', async () => {

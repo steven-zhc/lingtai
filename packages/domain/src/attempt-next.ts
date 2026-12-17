@@ -654,7 +654,7 @@ export function spentAfter(spent: Spent, next: AttemptNext): Spent {
       return { ...spent, landingRetries: next.retry }
     case 'RerunStep':
       if (next.step === 'build' && next.blocked !== undefined) {
-        return { ...spent, stepRedos: next.retry, blockedReruns: next.blocked }
+        return { ...spent, blockedReruns: next.blocked }
       }
       return next.step === 'build'
         ? { ...spent, stepRedos: next.retry, casesReruns: Math.max(spent.casesReruns ?? 0, 1) }

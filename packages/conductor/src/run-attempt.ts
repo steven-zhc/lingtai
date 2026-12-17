@@ -1616,7 +1616,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           said,
           waitMs: Duration.toMillis(Duration.fromInputUnsafe(wait)),
           ...(unread ? { unread: true } : {}),
-          ...(blocked === undefined ? {} : { blocked, blockedLines: [...blockedLines] }),
+          ...(blocked === undefined ? {} : { blocked }),
+          // Every redo carries the lines held (#1826): a flaky rerun's row is as durable as a blocked one's, and a stop before the route batch must not lose them.
+          ...(blockedLines.length === 0 ? {} : { blockedLines: [...blockedLines] }),
           cause,
         },
       })
@@ -1917,7 +1919,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       readonly blocked?: number
     }): Effect.Effect<boolean> =>
       Effect.gen(function* () {
-        stepRedosSpent = redo.retry
+        // A blocked rerun is owed by the lines held and spends no step redo (#1826): it must not shrink what a later flaky run is offered.
+        if (redo.blocked === undefined) stepRedosSpent = redo.retry
         const cannot = (detail: string): boolean => {
           const ending: StepDidNotFinish = {
             ending: 'did-not-finish',
@@ -1937,7 +1940,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         if (saved !== null) return cannot(`its head could not be saved before the wait — ${saved.failed}`)
         yield* emitStepRedone(
           redo.step,
-          redo.retry,
+          redo.blocked ?? redo.retry,
           redo.said,
           redo.wait,
           redo.cause,
@@ -1978,7 +1981,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           reached: redo.visit.reached,
           context: {
             ...handed,
-            rerun: redo.retry,
+            // A blocked rerun's number is past every step redo's, so its dispatch is its own and counts nowhere else (#1826).
+            rerun: redo.blocked === undefined ? redo.retry : BOUNDS.stepRedos + redo.blocked,
             // #1825: the run a judge asked for as a flake is one run, never the pair a first arrival makes.
             ...(redo.cause === 'acceptance-flaky' || redo.cause === 'acceptance-blocked'
               ? { acceptanceOnce: true as const }

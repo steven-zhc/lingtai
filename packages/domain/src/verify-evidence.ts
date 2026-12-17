@@ -8,7 +8,7 @@
 export interface RedUseCase {
   readonly name: string
   readonly line: number
-  /** `caseKeysOf` of it among every case of its run: given, so a twin's key is not lost by listing only the red ones. */
+  /** `caseKeysOf` of it among every case of its run: given, so the key is the run's own and not recomputed from the red ones. */
   readonly caseKey?: string
   readonly message: string | null
   readonly steps: readonly {
@@ -24,8 +24,8 @@ export interface RedUseCase {
  * **What a use case is, apart from where it stands in the file** (#1826): a hash of its title and every step's sentence, in
  * order, passed ones too. A line number is a place and a cases round moves it — deleting one use case slides the next
  * onto its line — so a blocked line is held to this and never to a position. Two use cases with the same title and
- * different steps have different keys. Two that agree in every word have the same hash, which is not yet an identity: the
- * run's own cases are keyed by `caseKeysOf`, which tells them apart.
+ * different steps have different keys. Two that agree in every word have the same key, and are one case:
+ * nothing in the words tells them apart, so a ticket filed for one covers the other.
  */
 export function caseKeyOf(useCase: {
   readonly name: string

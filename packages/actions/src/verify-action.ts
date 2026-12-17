@@ -234,42 +234,52 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         }
         const path = placed.path
 
-        // A `brief` ticket (0132 §8) with no fix round left lands: what would be a red is a pass that says so (#1658).
-        // An absent count means some are left, and an unknown mode is `spec`: neither is ever a pass.
-        const lands = deps.brief === true && context.fixRoundsLeft === 0
-        const landed = (failed: ActionResult, useCases: readonly VerifyUseCaseRead[]): ActionResult =>
-          lands
-            ? {
-                verdict: 'passed',
-                evidence: `acceptance not passed\n${failed.evidence}`,
-                findings: [],
-                acceptance: notPassed(spec.environment, 'red', path, null, useCases),
-              }
-            : failed
-
-        // **A red whose every failing step is a sentence a ticket was filed for is not a red** (#1826, 0108 §25): the line is
-        // the tooling's, a person is told in the PR, and the rest of the acceptance is what is judged. A use case that
-        // failed with no failing step to name, or with one that is not blocked, keeps the whole run red.
-        const blockedPass = (useCases: readonly VerifyUseCaseRead[]): ActionResult | null => {
+        // **A failing step that is a sentence a ticket was filed for is not a red** (#1826, 0108 §25): the line is the tooling's
+        // and a person is told in the PR. Each failed use case is split: the blocked failing steps are recorded and the rest
+        // is what is judged. A use case that failed with no failing step to name stays red whole, and one whose every
+        // failing step is blocked is not red at all. The blocked steps of a use case that is still red are marked `skipped`,
+        // so the evidence the judge and the implementer read never offers a line a ticket already holds.
+        const splitOf = (useCases: readonly VerifyUseCaseRead[]) => {
           const blocked = context.blocked ?? []
-          if (blocked.length === 0 || !useCases.some((u) => u.status === 'failed')) return null
           // Keyed by the use case's place in the run, never its title: two use cases may share one.
           const hits = new Map<number, BlockedLine[]>()
           const keys = caseKeysOf(useCases)
+          const red: (VerifyUseCaseRead & { caseKey: string })[] = []
           for (const [i, u] of useCases.entries()) {
             if (u.status !== 'failed') continue
             const failing = u.steps.filter((st) => st.status === 'failed')
             const named = failing.map((st) =>
-              isBlocked(st.name, blocked, {
-                environment: spec.environment,
-                useCase: u.name,
-                caseKey: keys[i]!,
-                stepIndex: u.steps.indexOf(st),
-              }),
+              blocked.length === 0
+                ? undefined
+                : isBlocked(st.name, blocked, {
+                    environment: spec.environment,
+                    useCase: u.name,
+                    caseKey: keys[i]!,
+                    stepIndex: u.steps.indexOf(st),
+                  }),
             )
-            if (failing.length === 0 || named.some((n) => n === undefined)) return null
-            hits.set(i, named as BlockedLine[])
+            const held = failing.flatMap((st, k) => (named[k] === undefined ? [] : [st]))
+            if (failing.length > 0 && held.length === failing.length) {
+              hits.set(i, named as BlockedLine[])
+              continue
+            }
+            if (held.length > 0)
+              hits.set(
+                i,
+                named.filter((n): n is BlockedLine => n !== undefined),
+              )
+            red.push({
+              ...u,
+              steps: u.steps.map((st) => (held.includes(st) ? { ...st, status: 'skipped' as const } : st)),
+              caseKey: keys[i]!,
+            })
           }
+          return { hits, red }
+        }
+        const blockedPass = (
+          useCases: readonly VerifyUseCaseRead[],
+          hits: ReadonlyMap<number, readonly BlockedLine[]>,
+        ): ActionResult => {
           const said = [...hits.values()].flat().map(blockedWords)
           return {
             verdict: 'passed',
@@ -281,6 +291,20 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             acceptance: notPassed(spec.environment, 'blocked', path, null, useCases, hits),
           }
         }
+
+        // A `brief` ticket (0132 §8) with no fix round left lands: what would be a red is a pass that says so (#1658).
+        // An absent count means some are left, and an unknown mode is `spec`: neither is ever a pass.
+        const lands = deps.brief === true && context.fixRoundsLeft === 0
+        const landed = (failed: ActionResult, useCases: readonly VerifyUseCaseRead[]): ActionResult =>
+          lands
+            ? {
+                verdict: 'passed',
+                evidence: `acceptance not passed\n${failed.evidence}`,
+                findings: [],
+                // The lines a ticket holds go with it, so the PR lists them beside the red it landed with (#1826).
+                acceptance: notPassed(spec.environment, 'red', path, null, useCases, splitOf(useCases).hits),
+              }
+            : failed
 
         const read = yield* deps.readCases(path)
         if (read._tag === 'Unreadable')
@@ -392,18 +416,15 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         if (first._tag === 'EnvironmentFailed') return environmentFailure(first.said)
         // Any use case broken is the environment's, never the diff's: the whole action is an environment failure.
         const brokenOf = (useCases: readonly VerifyUseCaseRead[]) => useCases.filter((u) => u.status === 'broken')
-        // Each carries its key among the whole run's cases, so a twin of the same words is not mistaken for another's.
-        const redOf = (useCases: readonly VerifyUseCaseRead[]) => {
-          const keys = caseKeysOf(useCases)
-          return useCases.flatMap((u, i) => (u.status === 'failed' ? [{ ...u, caseKey: keys[i]! }] : []))
-        }
         const brokenFirst = brokenOf(first.useCases)
         if (brokenFirst.length > 0) return environmentFailure(brokenSaid(brokenFirst))
-        const redFirst = redOf(first.useCases)
-        if (redFirst.length === 0) return passed(path, first.useCases, [])
-        // Blocked is decided on the first red: a second run would only repeat a line a ticket already holds.
-        const blockedFirst = blockedPass(first.useCases)
-        if (blockedFirst !== null) return blockedFirst
+        const splitFirst = splitOf(first.useCases)
+        const redFirst = splitFirst.red
+        if (redFirst.length === 0) {
+          if (splitFirst.hits.size === 0) return passed(path, first.useCases, [])
+          // Blocked is decided on the first red: a second run would only repeat a line a ticket already holds.
+          return blockedPass(first.useCases, splitFirst.hits)
+        }
         // The run a judge asked for as a flake is the third and the last (#1825, 0108 §25): a red is said as it is and
         // goes back to the judge, who is not offered another.
         if (context.acceptanceOnce === true) {
@@ -421,7 +442,8 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         if (second._tag === 'EnvironmentFailed') return environmentFailure(second.said)
         const brokenSecond = brokenOf(second.useCases)
         if (brokenSecond.length > 0) return environmentFailure(brokenSaid(brokenSecond))
-        const redSecond = redOf(second.useCases)
+        const splitSecond = splitOf(second.useCases)
+        const redSecond = splitSecond.red
         if (redSecond.length > 0) {
           return landed(
             {
@@ -452,7 +474,13 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
             first.useCases,
           )
         }
-        return passed(path, second.useCases, answer.findings)
+        const letThrough = passed(path, second.useCases, answer.findings)
+        return splitSecond.hits.size === 0
+          ? letThrough
+          : {
+              ...letThrough,
+              acceptance: notPassed(spec.environment, 'blocked', path, null, second.useCases, splitSecond.hits),
+            }
       })
 
       // Never a throw, and never a verdict the action did not judge: whatever is left is an environment failure.
