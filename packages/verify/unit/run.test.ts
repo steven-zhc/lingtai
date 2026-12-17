@@ -21,7 +21,7 @@ import {
   parseCases,
   runCases,
 } from '../src/index.ts'
-import { EXTRACT_SYSTEM } from '../src/run.ts'
+import { ACT_SYSTEM, EXTRACT_SYSTEM } from '../src/run.ts'
 
 const SNAP = '- heading "Merged" [ref=e1]\n- link "PR 2" [ref=e2]\n- link "PR 1" [ref=e3]'
 
@@ -511,6 +511,12 @@ describe('evidence', () => {
     expect(written[0]!.steps.map((s) => s.status)).toEqual(['broken', 'skipped'])
     // The trace the browser saved on the way out is kept with the interrupted result.
     expect(written[0]!.trace).not.toBeNull()
+  })
+})
+
+describe('ACT_SYSTEM', () => {
+  it('tells the model a tab step is the tab action with no ref, whatever the snapshot shows', () => {
+    expect(ACT_SYSTEM).toContain('answer action `tab` and ref null whatever the snapshot shows')
   })
 })
 
