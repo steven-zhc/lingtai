@@ -151,6 +151,8 @@ const StoredRun = z.strictObject({
   blockedReruns: z.number().int().optional(),
   /** #1826; absent until a route that blocked a tooling line is reduced, read as none. */
   blockedLines: z.array(BlockedLine).optional(),
+  /** #1827; the keys of the lines a judge has ruled on a second time, absent until a dispute's route is reduced. */
+  reRuled: z.array(z.string()).optional(),
 })
 
 /** Thrown for a stored state that is not a `AttemptState` of today's shape. */
@@ -223,7 +225,8 @@ export const attemptReducer: Reducer<AttemptState> = {
   // 19: a `StepRedone` of cause `acceptance-blocked` folds its own `blocked` ordinal into `blockedReruns` (#1826); a version-18 snapshot was cut by a reducer that took it from the best-effort route alone.
   // 20: a `StepRedone` of cause `acceptance-blocked` also folds the lines it was recorded with into `blockedLines` (#1826); a version-19 snapshot of a stopped blocked rerun holds the ordinal and none of them.
   // 21: a blocked rerun no longer counts into `stepRedos`, and every `StepRedone` folds the lines it was recorded with into `blockedLines` (#1826); a version-20 snapshot was cut by a reducer that did neither.
-  version: 21,
+  // 22: a route whose proposal is `ImplementerDisagrees` or `CasesDisagrees` and a `StepStarted` whose `lineRound` names `ruled` fold their lines' keys into `reRuled` (#1827); a version-21 snapshot was cut by a reducer that did not keep them.
+  version: 22,
   initial: emptyAttempt,
   reduceEvent: reduceAttemptEvent,
   encode: encodeRun,

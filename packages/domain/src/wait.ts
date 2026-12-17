@@ -414,6 +414,9 @@ function tableResolutions(reason: WaitReason): Resolution['_tag'][] {
           return ['Approve', 'StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         case 'BuildRed':
         case 'AcceptanceRed':
+        // #1827: an agent disputed its line twice, so a person decides; nothing is merged over a red acceptance.
+        case 'ImplementerDisagrees':
+        case 'CasesDisagrees':
         case 'VerifyRed':
           return ['StartNewAttempt', 'EditBodyAndStartNewAttempt', 'Close']
         case 'MergeConflict':
@@ -562,6 +565,17 @@ export function grantCriterion(
       return text(proposal.output) === null
         ? null
         : { printed: { step: 'build', detail: `acceptance cases red: ${proposal.output}` }, findings: [] }
+    case 'ImplementerDisagrees':
+    case 'CasesDisagrees':
+      return text(proposal.output) === null
+        ? null
+        : {
+            printed: {
+              step: 'build',
+              detail: `acceptance cases red: ${proposal.output}\n\n${proposal._tag === 'CasesDisagrees' ? 'The cases agent' : 'The implementer'} disputed ${proposal.lines.length === 1 ? 'this line' : 'these lines'}: ${proposal.objection}`,
+            },
+            findings: [],
+          }
     case 'VerifyRed':
       return text(proposal.output) === null
         ? null
@@ -908,6 +922,8 @@ export function continuationOf(
         }
         case 'BuildRed':
         case 'AcceptanceRed':
+        case 'ImplementerDisagrees':
+        case 'CasesDisagrees':
         case 'InputNeeded':
         case 'MergeConflict':
         case 'VerifyRed':

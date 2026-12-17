@@ -373,6 +373,20 @@ export interface Judging {
    * IO — so the key set the arrival is held to stays what it was. Never the passing lines and never the cases file.
    */
   readonly acceptance?: AcceptanceMaterial
+  /**
+   * **An agent disputing a line a judge gave it** (#1827, 0108 §25): who it was, what the judge ruled the first time for each
+   * disputed line, and what the agent said. Set only for `implementer-disagrees` and `cases-disagrees`, which the judge declared
+   * at `acceptance-red` rules once more.
+   */
+  readonly dispute?: {
+    readonly by: 'implementer' | 'cases-agent'
+    readonly lines: readonly {
+      readonly line: number
+      readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+      readonly why: string
+    }[]
+    readonly objection: string
+  }
 }
 
 /** One failed line as the acceptance judge is shown it. */

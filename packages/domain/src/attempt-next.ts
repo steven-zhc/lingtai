@@ -23,6 +23,7 @@ import { z } from 'zod'
 import { Action, cleared, decidingAction, Integration, reviewedCasesOf, StepOutcome } from './action.ts'
 import { disputedText, unclearText } from './implement-outcome.ts'
 import { mergeRefusalProposal, Proposal } from './proposal.ts'
+import { readEvidenceOfRed, redLineKey } from './verify-evidence.ts'
 import { Finding, Step, STEPS } from './vocabulary.ts'
 import { AttemptRef, WaitReason } from './wait.ts'
 
@@ -183,6 +184,12 @@ export type Spent = {
   blockedReruns?: number
   /** The distinct failed lines held as blocked by tooling (#1826): what each blocked rerun has to have been bought by. */
   blockedHeld?: number
+  /**
+   * The keys of the lines a judge has ruled on a second time this attempt (#1827, 0108 §25): the union of the `lines` on
+   * every route whose proposal is an agent disputing its line, and of the `ruled` on every `StepStarted` of a visit it split.
+   * A line is its use case and its sentence and not its number, because the cases agent's edits renumber. Absent is none.
+   */
+  reRuled?: readonly string[]
 }
 
 type NextOfResult = Extract<AttemptNext, { _tag: 'Advance' | 'Propose' | 'WaitOnPerson' | 'Requeued' | 'Landed' }>
@@ -229,6 +236,67 @@ export function nextOf(outcome: StepOutcome, run: AttemptRef): NextOfResult {
   }
 
   return { _tag: 'Advance', to: STEPS[STEPS.indexOf(step) + 1]! }
+}
+
+/**
+ * **A visit of a fix round a judge split by line, as the log records it** (#1825, 0108 §25): whose visit it is, the judge's
+ * whole answer, and the red text that answer was about. `role` and `lines` are `StepStarted.lineRound`, durable before the
+ * agent was dispatched; `output` is the `AcceptanceRed`'s.
+ */
+export type SplitVisit = {
+  readonly role: 'code' | 'cases'
+  readonly lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[]
+  readonly output: string
+}
+
+/**
+ * **An agent given a line of a red acceptance disputes that it is its own** (#1827, 0108 §18, §25), read off the visit that
+ * ended and the role the log says it had: the implementer's `Disputed`, or the cases agent's own `stand`. Null for anything
+ * else — including a `stand` a person's cases, an unreadable reply or a refused change recorded, which no agent said.
+ */
+export function disputeOf(outcome: StepOutcome, visit: SplitVisit | null): Proposal | null {
+  if (visit === null || outcome.step !== 'implement') return null
+  const own = visit.lines.filter((l) => l.cause === visit.role)
+  if (own.length === 0) return null
+  const objection =
+    visit.role === 'code'
+      ? disputedOf(outcome)
+      : (() => {
+          const answer = reviewedCasesOf(outcome)?.answer
+          return answer?._tag === 'stand' && answer.disputed === true ? answer.why : null
+        })()
+  if (objection === null) return null
+  const read = readEvidenceOfRed(visit.output)
+  const lines = own.map((l) => {
+    const red = read.find((r) => r.stepLine === l.line)
+    return {
+      line: l.line,
+      cause: l.cause,
+      why: l.why,
+      sentence: red?.step ?? red?.useCase ?? '',
+      key: redLineKey(red, l.line),
+    }
+  })
+  return {
+    _tag: visit.role === 'code' ? 'ImplementerDisagrees' : 'CasesDisagrees',
+    output: visit.output,
+    lines,
+    objection,
+  }
+}
+
+/**
+ * `nextOf` for a visit that may be a split round's: the dispute where an agent disputed its line, and otherwise whatever
+ * `nextOf` answers. Run where `nextOf` is run, with the visit's role read from the log and never from memory, so a restart
+ * between the visit's `StepEnded` and the route's append proposes the same thing.
+ */
+export function nextOfIn(outcome: StepOutcome, run: AttemptRef, visit: SplitVisit | null): NextOfResult {
+  const dispute = disputeOf(outcome, visit)
+  return dispute === null ? nextOf(outcome, run) : { _tag: 'Propose', proposal: dispute }
 }
 
 /** One `Action` narrowed to a single `yields`, the way each helper below takes it. */

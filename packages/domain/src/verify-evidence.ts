@@ -201,6 +201,19 @@ const HEAD = /^(.+?):(\d+) {2}(.*?) {2}— (.*)$/
 const USE_CASE = /^ {2}use case: (.*) \(line (\d+)\)(?: \[case ([0-9a-z]+(?:\.\d+\/\d+)?)(?: step (\d+))?\])?$/
 const SHOT = /^ {2}screenshot: (.*)$/
 
+/**
+ * **What a dispute is counted against** (#1827, decided by the operator 2026-12-17): the use case a failing line is under
+ * and its own sentence, **never its line number**. Two identical lines in one use case are one claim and share one second
+ * ruling; one sentence under two use cases is two keys. A number is how a line is *found* (`stepLine`, which the judge's
+ * answer and `acceptanceMaterialOf` still go by), and it is not who the line is: the cases agent's edits renumber a line, and
+ * a count kept by number would hand one line's spent ruling to its neighbour, or buy a renumbered line another. Only where
+ * the text does not read back to a `RedLine` is the line named by its number, `line N`, since nothing else is known of it.
+ */
+export function redLineKey(red: RedLine | undefined, line: number): string {
+  if (red === undefined) return `line ${line}`
+  return `${red.useCase}\n${red.step}`
+}
+
 /** The failing lines in a text `evidenceOfRed` wrote, in order; nothing for any other text. */
 export function readEvidenceOfRed(text: string): RedLine[] {
   const lines = text.split('\n')

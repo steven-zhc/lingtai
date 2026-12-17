@@ -919,7 +919,10 @@ describe('the review after a red verify (#1714)', () => {
     const { action, kept } = over(runtime)
     const result = await Effect.runPromise(action.run({ ...reviewing, disputed: 'line 5 is wrong' } as ActionContext))
     expect(kept).toEqual([])
-    expect(result.reviewed).toEqual({ round: 1, answer: { _tag: 'stand', why: 'the ticket says Hello' } })
+    expect(result.reviewed).toEqual({
+      round: 1,
+      answer: { _tag: 'stand', why: 'the ticket says Hello', disputed: true },
+    })
     expect(asked[0]!.prompt).toContain('line 5 is wrong')
   })
 

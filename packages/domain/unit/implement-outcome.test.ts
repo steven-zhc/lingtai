@@ -274,6 +274,22 @@ describe('nextOf an implement that declared', () => {
     const next = nextOf(outcomeOf({ head: null, question: null, outcome: { _tag: 'AgentFailed', why: 'w' } }), run)
     expect(next).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'AgentCrashed', step: 'implement' } })
   })
+  it('a Disputed in a visit of lines names an acceptance-file line, and not a finding ordinal (#1827)', () => {
+    const declared = (index: number): Declared => ({ _tag: 'Disputed', findings: [{ index, why: 'not mine' }] })
+    const decide = (index: number) =>
+      decideImplementOutcome({
+        declared: declared(index),
+        endedAbnormally: false,
+        startedAt: 'a',
+        head: 'b',
+        findingsOffered: 1,
+        linesOffered: [12],
+      })
+    expect(decide(12)).toEqual({ _tag: 'Disputed', findings: [{ index: 12, why: 'not mine' }] })
+    // Ordinal 1 is not a line it was shown.
+    expect(decide(1)).toEqual({ _tag: 'AgentFailed', why: 'Disputed names line 1, which was not offered' })
+  })
+
   it('Disputed proposes FixerDisagrees with the why lines', () => {
     const next = nextOf(
       outcomeOf({

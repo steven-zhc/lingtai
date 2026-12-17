@@ -88,6 +88,8 @@ const KIND_OF_PROPOSAL: Readonly<Record<string, ProblemKind>> = {
   AcceptanceRed: 'build',
   VerifyRed: 'build',
   FixerDisagrees: 'disputed',
+  ImplementerDisagrees: 'disputed',
+  CasesDisagrees: 'disputed',
   DiffTooLarge: 'too-big',
   InputNeeded: 'asked',
   SetupRefused: 'setup',

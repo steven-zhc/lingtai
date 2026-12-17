@@ -269,6 +269,8 @@ export interface AttemptState {
    * one: a continuation after a stop is handed them, as it is the visits and the spent reruns. Absent reads as none.
    */
   blockedLines?: BlockedLine[]
+  /** The keys of the lines a judge ruled on a second time (a route whose proposal is an agent disputing its line, or a `StepStarted` of a visit that ruling split, #1827); absent is none. */
+  reRuled?: readonly string[]
 
   version: number
   lastSeq: bigint | null
@@ -706,11 +708,14 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
       const d = event.data as PayloadOf<'StepStarted'>
       // #1826: a split round's visit carries the judge's whole answer, filings included, and is durable where the route's own
       // append is best-effort: the lines it blocked are the attempt's even if that route never reached the log.
+      // #1827: and the lines a second ruling was about (`ruled`), for the same reason, so the count survives a lost route.
       const filed = (d.lineRound?.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
+      const ruledHere = d.lineRound?.ruled ?? []
       return {
         ...state,
         ...at,
         ...(filed.length === 0 ? {} : { blockedLines: mergeBlocked(state.blockedLines ?? [], filed) }),
+        ...(ruledHere.length === 0 ? {} : { reRuled: [...new Set([...(state.reRuled ?? []), ...ruledHere])] }),
         step: { step: d.step, round: d.round, since: event.at },
         implementRound: d.step === 'implement' ? Math.max(state.implementRound, d.round) : state.implementRound,
       }
@@ -725,6 +730,13 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
       // The move needs no proposal, so a route whose evidence is on a `StepEnded`
       // before a snapshot is still replayed (#932).
       const next = routeMove(d.offer, d.reply, d.decision)
+      // #1827: a route for an agent disputing its line is that line's second ruling, whatever it chose. The count is read off the
+      // routes, so a continuation after a stop has it from the log and not from the process that stopped.
+      const proposed = d.offer.proposal
+      const ruled: { reRuled?: readonly string[] } =
+        proposed._tag === 'ImplementerDisagrees' || proposed._tag === 'CasesDisagrees'
+          ? { reRuled: [...new Set([...(state.reRuled ?? []), ...proposed.lines.map((l) => l.key)])] }
+          : {}
       // A route follows whatever judged it, and a judge runs between step visits: it gets no `StepEnded` of its own,
       // so its wrapped invocation is over when the route is recorded (#1161).
       const ended =
@@ -743,6 +755,7 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
           ...state,
           ...settled,
           ...at,
+          ...ruled,
           landingRetries: Math.max(state.landingRetries ?? 0, next.retry),
           route: d,
         }
@@ -752,6 +765,7 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
           ...state,
           ...settled,
           ...at,
+          ...ruled,
           ...(next.step === 'build' && next.blocked !== undefined
             ? {}
             : { stepRedos: Math.max(state.stepRedos ?? 0, next.retry) }),
@@ -764,13 +778,21 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         }
       }
       if (next._tag === 'MergeBaseBranch') {
-        return { ...state, ...settled, ...at, baseMerges: Math.max(state.baseMerges ?? 0, next.merge), route: d }
+        return {
+          ...state,
+          ...settled,
+          ...at,
+          ...ruled,
+          baseMerges: Math.max(state.baseMerges ?? 0, next.merge),
+          route: d,
+        }
       }
       return next._tag === 'FixRefusal'
         ? {
             ...state,
             ...settled,
             ...at,
+            ...ruled,
             implementRound: Math.max(state.implementRound, next.round),
             roundsOpened: [...state.roundsOpened, next.round],
             ...(next.conflict !== undefined
@@ -782,7 +804,7 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
               : {}),
             route: d,
           }
-        : { ...state, ...settled, ...at, route: d }
+        : { ...state, ...settled, ...at, ...ruled, route: d }
     }
 
     case 'SandboxBoundaryRecorded': {

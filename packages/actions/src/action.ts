@@ -587,7 +587,12 @@ export interface ActionContext {
    * with this set is never read off the visit list: the implementer's visit after the cases agent's has no routing visit
    * before it.
    */
-  lineRound?: { readonly role: 'code' | 'cases'; readonly again: SentBack }
+  lineRound?: {
+    readonly role: 'code' | 'cases'
+    readonly again: SentBack
+    /** The acceptance-file lines of this visit (#1827): what a `Disputed` may name in a visit of the implementer's. */
+    readonly lines?: readonly { readonly line: number }[]
+  }
   /**
    * **The run a judge asked for as a flake** (#1825, 0108 §25): the acceptance runs once in a fresh environment and its
    * answer is the verdict. A red is not run again, and a green is a pass: a judge is asked about one more run, and

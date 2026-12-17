@@ -5558,3 +5558,162 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
     expect(asked[1]!.offering).not.toContain('build')
   })
 })
+
+// ------------------------------------------ an agent disputing a line a judge gave it (#1827) ----
+
+describe('an agent that disputes the line a judge gave it is ruled on once more, and then a person decides (#1827)', () => {
+  const RED = evidenceOfRed(
+    'cases/1.md',
+    [
+      {
+        name: 'A closed PR',
+        line: 10,
+        message: null,
+        steps: [
+          {
+            line: 12,
+            name: 'check: the column is Merged',
+            status: 'failed',
+            message: 'it said Open',
+            screenshot: null,
+          },
+        ],
+      },
+    ],
+    true,
+  )
+  type LineAnswer = { line: number; cause: 'code' | 'cases' | 'tooling' | 'flaky'; why: string }
+  const at = (n: number, cause: LineAnswer['cause']): LineAnswer => ({ line: n, cause, why: `why ${n}` })
+  const SENTENCE = 'check: the column is Merged'
+
+  /** The pass: a red `verify:` once, the judge's answers in order, and each agent's visits as the test says. */
+  async function walk(answers: LineAnswer[][], who: { cases?: 'stand' | 'change'; fixer: 'dispute' | 'fix' }) {
+    const calls: string[] = []
+    const asked: Judging[] = []
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async (ctx) => {
+        calls.push(`fixer round ${ctx.round ?? 0} ${who.fixer}`)
+        // The first dispatch, before anything is red, writes the change as it is asked.
+        return who.fixer === 'dispute' && (ctx.round ?? 0) > 0
+          ? {
+              verdict: 'did-not-finish',
+              evidence: 'it said so',
+              findings: [],
+              declared: { _tag: 'Disputed', findings: [{ index: 1, why: 'the page is not mine to change' }] },
+            }
+          : { ...PASSED, head: COMMITTED }
+      },
+    }
+    const cases: Action = {
+      name: 'the cases',
+      kind: 'acceptance',
+      yields: 'design',
+      run: async (ctx) => {
+        calls.push(`cases round ${ctx.round ?? 0}`)
+        return ctx.round === 0 || who.cases === undefined
+          ? { ...PASSED }
+          : {
+              ...PASSED,
+              reviewed: {
+                round: ctx.round ?? 1,
+                answer: { _tag: 'stand', why: 'the ticket says Merged', disputed: true },
+              },
+            }
+      },
+    }
+    let builds = 0
+    const check: Action = {
+      name: 'the check',
+      kind: 'verify',
+      yields: 'verdict',
+      run: async () => (
+        calls.push('build'),
+        builds++ < 1 ? { verdict: 'failed', evidence: RED, findings: [] } : PASSED
+      ),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit, seen } = events()
+    const result = await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer, cases] : step === 'build' ? [check] : base(step, actions),
+      headNow: async () => COMMITTED,
+      resetToHead: async () => ({ head: 'reset-head' }),
+      stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+      judge: async (on: Judging) => (
+        asked.push(on),
+        { lines: answers[asked.length - 1] ?? answers.at(-1)!, named: 'test', why: 'judged' }
+      ),
+      ceilings: { refusalFixes: 3, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    return { calls, asked, seen, result }
+  }
+
+  it('the implementer disputes, the judge keeps `code` and the implementer disputes again: a person, and one ruling paid', async () => {
+    const { calls, asked, result } = await walk([[at(12, 'code')], [at(12, 'code')]], { fixer: 'dispute' })
+    // The first judge at `acceptance-red`; the re-ruling is the one after it, and nothing is asked a third time.
+    expect(asked.map((on) => on.when)).toEqual(['acceptance-red', 'implementer-disagrees'])
+    expect(calls.filter((c) => c.startsWith('fixer') && !c.includes('round 0'))).toEqual([
+      'fixer round 1 dispute',
+      'fixer round 2 dispute',
+    ])
+    expect(result.end).toMatchObject({
+      _tag: 'WaitOnPerson',
+      reason: {
+        _tag: 'ProposedEscalated',
+        proposal: {
+          _tag: 'ImplementerDisagrees',
+          lines: [{ line: 12, cause: 'code', sentence: SENTENCE }],
+          objection: 'finding 1: the page is not mine to change',
+        },
+      },
+    })
+    // The second ruling saw the first one, the objection and only the disputed line.
+    const second = asked[1]!
+    expect(second.dispute).toMatchObject({
+      by: 'implementer',
+      lines: [{ line: 12, cause: 'code', why: 'why 12' }],
+      objection: 'finding 1: the page is not mine to change',
+    })
+    // Nothing in the offer a re-ruling is given holds the build run again: `flaky` is not on the table.
+    expect(second.offering).not.toContain('build')
+    // Neither dispute was routed past a person after the second.
+    expect(result.routes.filter((r) => r.offer.proposal._tag === 'ImplementerDisagrees')).toHaveLength(2)
+  })
+
+  it('the cases agent disputes, the judge moves the line to `code` and the implementer disputes: a person, with no third ruling', async () => {
+    const { calls, asked, result } = await walk([[at(12, 'cases')], [at(12, 'code')]], {
+      cases: 'stand',
+      fixer: 'dispute',
+    })
+    expect(asked.map((on) => on.when)).toEqual(['acceptance-red', 'cases-disagrees'])
+    expect(asked[1]!.dispute).toMatchObject({ by: 'cases-agent', objection: 'the ticket says Merged' })
+    // The cases agent's visit, then the re-ruled line's implementer; the build never ran again in between.
+    expect(calls.filter((c) => c.includes('round 1') || c.includes('round 2'))).toEqual([
+      'cases round 1',
+      'fixer round 2 dispute',
+    ])
+    expect(result.end).toMatchObject({
+      _tag: 'WaitOnPerson',
+      reason: { _tag: 'ProposedEscalated', proposal: { _tag: 'ImplementerDisagrees' } },
+    })
+  })
+
+  it('a dispute ends the round at that visit: the owed visits are dropped and build does not run', async () => {
+    const { calls } = await walk([[at(12, 'cases')]], { cases: 'stand', fixer: 'fix' })
+    expect(calls.filter((c) => c === 'build')).toHaveLength(1)
+  })
+
+  it('a stand that is no agent objecting (the cases were not disputed) goes on to build as before', async () => {
+    const { calls, asked } = await walk([[at(12, 'cases')]], { fixer: 'fix' })
+    expect(asked.map((on) => on.when)).toEqual(['acceptance-red'])
+    expect(calls.at(-1)).toBe('build')
+  })
+})

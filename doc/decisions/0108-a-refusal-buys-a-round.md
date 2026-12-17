@@ -726,7 +726,14 @@ fixes the actions, their bounds and the endings that router works inside.
       and why; the reason is `implementer-disagrees` or `cases-disagrees`,
       after the agent that said it. The same judge rules once more with that
       objection before it; a second ruling the agent still disputes is a
-      person's (`askPerson(unclear)`).
+      person's (`askPerson(unclear)`). The judge is the one declared at
+      `acceptance-red`, and a recipe may not declare one for either reason; a
+      line is ruled a second time once an attempt, and where any disputed line
+      already was, nothing is offered and no judge is paid. A dispute ends the
+      split round at that visit: the visits still owed are dropped and `build`
+      does not run, and the lines that visit never ran come back in the next
+      red. A line is its sentence and not its number, because the cases
+      agent's edits renumber.
 
 ## Consequences
 
@@ -829,7 +836,12 @@ What changes:
   round's own visit (`AttemptState.blockedLines`), so a continuation after a stop
   passes them in its first build. A blocked rerun is spent on its own `StepRedone` (`blocked`, its ordinal), which is on the log
   before the wait, and not only on the route that is appended after the pass. Not built: the task page's own drawing of blocked
-  lines, and `implementer-disagrees` and `cases-disagrees`.
+  lines.
+  An agent that disputes its line is `implementer-disagrees` or
+  `cases-disagrees`, read from the visit's role on its own `StepStarted` and,
+  for the cases agent, from its own `stand`; the judge declared at
+  `acceptance-red` rules the failed lines once more with the objection, and a line
+  disputed again — its use case and its sentence, never its line number — is a person's.
 - **`backlog:` does not set the bar.** The plugin is declared in
   `packages/recipe/src/recipe.ts`, but the `minor` bar is still a literal in
   `verdictFor` and in the backlog reduce. Wiring it means handing one value to

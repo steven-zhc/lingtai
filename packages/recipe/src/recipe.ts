@@ -1281,6 +1281,13 @@ const NamedJudgeWhen = z
           'redone by rule, so no judge is asked about it',
       })
     }
+    // #1827: the same judge rules once more, so a second entry could make "the same judge" a different one.
+    if (name === 'implementer-disagrees' || name === 'cases-disagrees') {
+      ctx.addIssue({
+        code: 'custom',
+        message: `"${name}" is answered by the judge declared at acceptance-red (0108 §25), so a recipe does not declare one for it`,
+      })
+    }
   })
   .pipe(JudgeWhen)
 

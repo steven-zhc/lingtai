@@ -865,6 +865,18 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
       restart(false)
       break
     }
+    case 'ImplementerDisagrees':
+    case 'CasesDisagrees': {
+      // #1827, 0108 §25: an agent disputed a line a judge read by line, and the same judge rules once more with the
+      // objection. Once per line per attempt, and decided here and not in the judge: where any disputed line was already
+      // ruled a second time, nothing is offered, so no judge is paid whatever it would have said. A dispute that mixes
+      // lines new and old is a person's for the whole of it. A line is its use case and sentence (`key`), which the cases agent's edits keep.
+      // `rerun-cases` is never offered: the second ruling may name another owner, `tooling` or the same cause, not `flaky`.
+      const ruled = new Set(spent.reRuled ?? [])
+      const fresh = proposal.lines.length > 0 && proposal.lines.every((l) => !ruled.has(l.key))
+      if (fresh) round('fix-lines', 'implement', proposal.output.trim() !== '')
+      break
+    }
     case 'MergeRefused': {
       // #1221, 0108 §15: origin not answering is a rule's to answer, by landing
       // again from the same head. Free, and offered only while the attempt has
@@ -953,6 +965,9 @@ export const BUILT_IN_FOR: Record<JudgeWhen, BuiltInJudge | null> = {
   'check-refused': null,
   'answer-unreadable': null,
   'fixer-disagrees': null,
+  // The judge declared at `acceptance-red` rules once more (#1827); where none is declared, a person.
+  'implementer-disagrees': null,
+  'cases-disagrees': null,
   'merge-refused': null,
   'budget-exhausted': null,
   // Allowing a host or installing the sandbox is the operator's (#1157).
