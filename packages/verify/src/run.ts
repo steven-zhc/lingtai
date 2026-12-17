@@ -122,6 +122,8 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
   switch (op) {
     case '=':
       return a === norm(expected)
+    case '!=':
+      return a !== norm(expected)
     case 'contains':
       return a.includes(norm(expected))
     case 'does not contain':
@@ -137,7 +139,12 @@ export function compare(op: CheckOp, actual: string, expected: string): boolean 
 export function stepName(step: Step): string {
   // A translated step is named by the sentence it came from; the model never sees it (0132 §3).
   if (step.kind === 'untranslated') return step.sentence
-  if (step.kind !== 'given' && step.sentence !== undefined) return step.sentence
+  if (step.kind !== 'given' && step.sentence !== undefined) {
+    // Each part of a sentence translated into several steps is named apart, so a red says which part failed.
+    return step.part === undefined
+      ? step.sentence
+      : `${step.sentence} — part ${step.part.index} of ${step.part.of}: ${step.part.text}`
+  }
   switch (step.kind) {
     case 'given':
       return `given: ${step.seed} ${step.sentence}`.trim()
@@ -148,7 +155,7 @@ export function stepName(step: Step): string {
     case 'check':
       return `check: ${step.description} ${step.op} ${step.op === 'matches' ? step.expected : JSON.stringify(step.expected)}`
     case 'style':
-      return `check: style ${step.property} of ${step.description} = ${JSON.stringify(step.expected)}`
+      return `check: style ${step.property} of ${step.description} ${step.op ?? '='} ${JSON.stringify(step.expected)}`
     case 'look':
       return `look: ${step.question}`
   }

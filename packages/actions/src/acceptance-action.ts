@@ -32,7 +32,9 @@ import {
   parseSentences,
   readSeeds,
   readSteps,
+  entriesOf,
   readTranslation,
+  stepsOf,
   SeedFiles,
   sentenceHash,
   stepsPathOf,
@@ -459,7 +461,7 @@ export function casesReviewText(
     .split('\n')
     .flatMap((l, i) => {
       const e = byHash.get(sentenceHash(l))
-      return e === undefined ? [] : [`${i + 1}: ${e.step}`]
+      return e === undefined ? [] : stepsOf(e).map((t) => `${i + 1}: ${t}`)
     })
     .join('\n')
   const numbered = current
@@ -542,7 +544,7 @@ ${numbered}
 
 /** The committed translation as the log records it, for the PR body. */
 const translatedOf = (entries: readonly StepEntry[]): TranslatedStep[] =>
-  entries.map((e) => ({ sentence: e.sentence, step: e.step }))
+  entries.flatMap((e) => stepsOf(e).map((step) => ({ sentence: e.sentence, step })))
 
 const noRun = (why: string): RunOutcome => ({
   exitCode: null,
@@ -844,15 +846,16 @@ export function makeAcceptanceAction(
               }
             }
             const read = readTranslation(outcome.structured, stepLines, requested, sentenceAt)
-            if (read === null) {
-              return { ok: false as const, why: 'the answer was not one the check reads', spent: spentHere }
-            }
             const lines = text.split(/\r?\n/)
-            const added = read.steps.map((t): StepEntry => ({
-              hash: sentenceHash(sentenceAt.get(t.line)!),
-              sentence: sentenceAt.get(t.line)!,
-              step: t.step,
-            }))
+            if (read === null) {
+              const asked = requested.map((n) => `line ${n}: ${(lines[n - 1] ?? '').trim()}`).join('; ')
+              return {
+                ok: false as const,
+                why: `the answer was not one the check reads (lines asked: ${asked})`,
+                spent: spentHere,
+              }
+            }
+            const added = entriesOf(read, sentenceAt)
             return {
               ok: true as const,
               refused:

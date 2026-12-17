@@ -9,7 +9,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { type StepEntry, mergeEntries, parseSentences, sentenceHash, writeSteps } from '@lingtai/verify'
+import { type StepEntry, mergeEntries, parseSentences, sentenceHash, stepsOf, writeSteps } from '@lingtai/verify'
 import { Effect } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -59,7 +59,7 @@ describe('placeSteps', () => {
       saved = true
       await writeFile(path, writeSteps([fixed]))
     }, [b])
-    expect(out.map((e) => e.step)).toEqual([fixed.step, b.step])
+    expect(out.map((e) => stepsOf(e))).toEqual([stepsOf(fixed), stepsOf(b)])
     expect(await readFile(path, 'utf8')).toBe(writeSteps([fixed, b]))
     expect((await readdir(dir)).filter((f) => f.endsWith('.aside'))).toEqual([])
   })
