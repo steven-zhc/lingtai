@@ -39,6 +39,14 @@ const readFailedAt = (what: string): string => what.replace(/\\(\\|n|r|u2028|u20
 const ESCAPES_NOTE =
   "A step's name above writes a line break as `\\n`, `\\r`, `\\u2028` or `\\u2029`, and a backslash before one of those as `\\\\`."
 
+const ENVIRONMENT_PREFIX = 'Acceptance environment: '
+
+/** The environment `evidenceOfRed` said the cases ran in, or null where the text does not say (#1826). */
+export function environmentOfEvidence(text: string): string | null {
+  const line = text.split('\n').find((l) => l.startsWith(ENVIRONMENT_PREFIX))
+  return line === undefined ? null : line.slice(ENVIRONMENT_PREFIX.length).trim()
+}
+
 /** One block per failed use case, the fixer's brief (`outputHalf` quotes it whole). */
 export function evidenceOfRed(
   casesPath: string,
@@ -50,6 +58,8 @@ export function evidenceOfRed(
    * and was red. The runs before it are the judge's to have read already.
    */
   asked = false,
+  /** The `verify.environments` name the cases ran in (#1826): said in the header so a blocked line is held to it. */
+  environment?: string,
 ): string {
   const blocks = red.map((useCase) => {
     const failing = useCase.steps.filter((s) => s.status === 'failed' || s.status === 'broken')
@@ -68,6 +78,7 @@ export function evidenceOfRed(
     return lines.join('\n')
   })
   return [
+    ...(environment === undefined ? [] : [`${ENVIRONMENT_PREFIX}${environment}`]),
     ...(asked
       ? ['A judge asked for the cases to run once more as a flake; this run was red, and no further run is offered.']
       : twice

@@ -52,6 +52,7 @@ const blocked = (sentence: string, over: Partial<BlockedLine> = {}): BlockedLine
   line: 4,
   sentence,
   useCase: 'a',
+  environment: 'web',
   part: 'seed',
   quote: 'taken-if refused',
   ticket: '1830',
@@ -99,6 +100,39 @@ describe('a blocked line (#1826)', () => {
     expect(
       (await Effect.runPromise(longer.action.run(context({ blocked: [blocked('open the board')] })))).verdict,
     ).toBe('failed')
+  })
+
+  it('is red for the same sentence in another use case, or another environment (#1826)', async () => {
+    const elsewhere = build(read(step(4, 'open the board', 'failed')))
+    const other = (over: Partial<BlockedLine>) => context({ blocked: [blocked('open the board', over)] })
+    expect((await Effect.runPromise(elsewhere.action.run(other({ useCase: 'b' })))).verdict).toBe('failed')
+    expect((await Effect.runPromise(elsewhere.action.run(other({ environment: 'ios' })))).verdict).toBe('failed')
+    expect((await Effect.runPromise(elsewhere.action.run(other({})))).verdict).toBe('passed')
+  })
+
+  it('keeps two use cases that share a title apart: each names its own ticket, and a line that is not its own is red (#1826)', async () => {
+    const twin = (line: number, sentence: string): VerifyUseCaseRead => ({
+      name: 'a',
+      line,
+      status: 'failed',
+      message: null,
+      steps: [step(line + 1, sentence, 'failed')],
+    })
+    const both = (blockedLines: BlockedLine[], second = 'see "x"') =>
+      build({ _tag: 'Read', useCases: [twin(3, 'open the board'), twin(9, second)] }).action.run(
+        context({ blocked: blockedLines }),
+      )
+    const result = await Effect.runPromise(
+      both([
+        blocked('open the board', { line: 4, ticket: '1830' }),
+        blocked('see "x"', { line: 10, ticket: '1831' }),
+      ]),
+    )
+    expect(result.verdict).toBe('passed')
+    expect(result.acceptance?.useCases.map((u) => u.blocked?.map((b) => b.ticket))).toEqual([['1830'], ['1831']])
+    // the second twin fails on the first one's blocked sentence, on a line nobody filed: a product regression
+    const regression = await Effect.runPromise(both([blocked('open the board', { line: 4 })], 'open the board'))
+    expect(regression.verdict).toBe('failed')
   })
 
   it('changes nothing when nothing is blocked', async () => {

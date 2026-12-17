@@ -18,6 +18,7 @@ import { z } from 'zod'
  * invalidate anything; a new head simply has no verdicts yet.
  */
 import { isReached, reviewSummaryOf, type Reached, type StepOutcome } from './action.ts'
+import { type BlockedLine, mergeBlocked } from './blocked-line.ts'
 import type { Envelope } from './envelope.ts'
 import type { Invocation, PayloadOf, RunFailureKind, RuntimeId, Severity, SpentFor } from './events.ts'
 import { unclearText } from './implement-outcome.ts'
@@ -261,6 +262,11 @@ export interface AttemptState {
   landingRetries?: number
   /** The `rerun-cases` routes this attempt took (`RerunStep` of `build`, #1825): once per attempt; absent reads as 0. */
   casesReruns?: number
+  /**
+   * The failed lines a judge read as the tooling's and a ticket was filed for (#1826, 0108 §25), from every route that named
+   * one: a continuation after a stop is handed them, as it is the visits and the spent reruns. Absent reads as none.
+   */
+  blockedLines?: BlockedLine[]
 
   version: number
   lastSeq: bigint | null
@@ -705,10 +711,16 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
       const next = routeMove(d.offer, d.reply, d.decision)
       // A route follows whatever judged it, and a judge runs between step visits: it gets no `StepEnded` of its own,
       // so its wrapped invocation is over when the route is recorded (#1161).
-      const settled =
+      const ended =
         state.sandbox?.some((i) => !i.ended) === true
           ? { sandbox: state.sandbox.map((i) => (i.ended ? i : { ...i, ended: true })) }
           : {}
+      // #1826: the lines a taken route filed and blocked are the attempt's from here on, so a continuation has them.
+      const filed =
+        d.decision._tag === 'Selected' && d.reply._tag === 'Selected'
+          ? (d.reply.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
+          : []
+      const settled = filed.length === 0 ? ended : { ...ended, blockedLines: mergeBlocked(state.blockedLines ?? [], filed) }
       if (next._tag === 'LandAgain') {
         return {
           ...state,
@@ -724,7 +736,9 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
           ...settled,
           ...at,
           stepRedos: Math.max(state.stepRedos ?? 0, next.retry),
-          ...(next.step === 'build' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
+          ...(next.step === 'build' && next.blocked !== true
+            ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
+            : {}),
           route: d,
         }
       }

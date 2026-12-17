@@ -46,7 +46,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
   })
 
   it('a ticket that passed with blocked lines lists each, with its ticket or as a Lingtai issue (#1826)', () => {
-    const base = { part: 'seed', quote: 'taken-if refused', useCase: 'A card opens', url: null } as const
+    const base = { part: 'seed', quote: 'taken-if refused', useCase: 'A card opens', environment: 'web', url: null } as const
     const { body } = prDescription(
       pr([
         {

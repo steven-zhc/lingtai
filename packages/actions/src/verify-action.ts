@@ -245,14 +245,23 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         // failed with no failing step to name, or with one that is not blocked, keeps the whole run red.
         const blockedPass = (useCases: readonly VerifyUseCaseRead[]): ActionResult | null => {
           const blocked = context.blocked ?? []
-          const red = useCases.filter((u) => u.status === 'failed')
-          if (blocked.length === 0 || red.length === 0) return null
-          const hits = new Map<string, BlockedLine[]>()
-          for (const u of red) {
+          if (blocked.length === 0 || !useCases.some((u) => u.status === 'failed')) return null
+          // Keyed by the use case's place in the run, never its title: two use cases may share one.
+          const hits = new Map<number, BlockedLine[]>()
+          for (const [i, u] of useCases.entries()) {
+            if (u.status !== 'failed') continue
             const failing = u.steps.filter((st) => st.status === 'failed')
-            const named = failing.map((st) => isBlocked(st.name, blocked))
+            const sharedTitle = useCases.some((o, j) => j !== i && o.name === u.name)
+            const named = failing.map((st) =>
+              isBlocked(st.name, blocked, {
+                environment: spec.environment,
+                useCase: u.name,
+                line: st.line,
+                sharedTitle,
+              }),
+            )
             if (failing.length === 0 || named.some((n) => n === undefined)) return null
-            hits.set(u.name, named as BlockedLine[])
+            hits.set(i, named as BlockedLine[])
           }
           const said = [...hits.values()].flat().map(blockedWords)
           return {
@@ -388,7 +397,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         // goes back to the judge, who is not offered another.
         if (context.acceptanceOnce === true) {
           return landed(
-            { verdict: 'failed', evidence: evidenceOfRed(path, redFirst, true, true), findings: [] },
+            { verdict: 'failed', evidence: evidenceOfRed(path, redFirst, true, true, spec.environment), findings: [] },
             first.useCases,
           )
         }
@@ -404,7 +413,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         const redSecond = redOf(second.useCases)
         if (redSecond.length > 0) {
           return landed(
-            { verdict: 'failed', evidence: evidenceOfRed(path, redSecond, true), findings: [] },
+            { verdict: 'failed', evidence: evidenceOfRed(path, redSecond, true, false, spec.environment), findings: [] },
             second.useCases,
           )
         }
@@ -421,7 +430,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               evidence: [
                 `red then green; not let through because ${answer.why} (0108 §17).`,
                 'The first run:',
-                evidenceOfRed(path, redFirst, false),
+                evidenceOfRed(path, redFirst, false, false, spec.environment),
               ].join('\n'),
               findings: [],
             },
@@ -457,20 +466,20 @@ function notPassed(
   casesPath: string,
   reason: string | null,
   useCases: readonly VerifyUseCaseRead[],
-  blocked: ReadonlyMap<string, readonly BlockedLine[]> = new Map(),
+  blocked: ReadonlyMap<number, readonly BlockedLine[]> = new Map(),
 ): AcceptanceNotPassed {
   return {
     environment,
     why,
     casesPath,
     reason,
-    useCases: useCases.map((u) => ({
+    useCases: useCases.map((u, i) => ({
       name: u.name,
       line: u.line,
       status: u.status,
       // The first screenshot a step of it took: the one a reader opens to see it.
       screenshot: u.steps.find((step) => step.screenshot !== null)?.screenshot ?? null,
-      ...(blocked.has(u.name) ? { blocked: [...blocked.get(u.name)!] } : {}),
+      ...(blocked.has(i) ? { blocked: [...blocked.get(i)!] } : {}),
     })),
   }
 }

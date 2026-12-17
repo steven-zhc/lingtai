@@ -139,6 +139,12 @@ export const RerunStep = z.object({
   _tag: z.literal('RerunStep'),
   step: z.enum(['prepared', 'design', 'build', 'review', 'proposed', 'merge']),
   retry: z.number().int(),
+  /**
+   * `rerun-blocked` (#1826): the build run again because every red line is one a ticket was filed for, so that it passes
+   * them. It spends a `stepRedos` like any rerun and **never the attempt's one flaky run** (`casesReruns`): a tooling line
+   * is not a flake, and filing one must not leave a later `flaky` answer with nothing to run.
+   */
+  blocked: z.literal(true).optional(),
 })
 export type RerunStep = z.infer<typeof RerunStep>
 
@@ -643,7 +649,7 @@ export function spentAfter(spent: Spent, next: AttemptNext): Spent {
     case 'LandAgain':
       return { ...spent, landingRetries: next.retry }
     case 'RerunStep':
-      return next.step === 'build'
+      return next.step === 'build' && next.blocked !== true
         ? { ...spent, stepRedos: next.retry, casesReruns: Math.max(spent.casesReruns ?? 0, 1) }
         : { ...spent, stepRedos: next.retry }
     case 'Requeued':

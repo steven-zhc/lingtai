@@ -1943,7 +1943,7 @@ export const StepRedone = z.object({
   unread: z.boolean().optional(),
   /** Why the step was redone (#1480). Rows written before #1480 have no `cause`, and say nothing about it. */
   cause: z
-    .enum(['transient', 'crash', 'agent-did-not-finish', 'registry-5xx', 'answer-unreadable', 'acceptance-flaky'])
+    .enum(['transient', 'crash', 'agent-did-not-finish', 'registry-5xx', 'answer-unreadable', 'acceptance-flaky', 'acceptance-blocked'])
     .optional(),
 })
 

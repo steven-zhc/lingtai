@@ -739,6 +739,15 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
           next: { _tag: 'RerunStep', step: 'build', retry: (spent.stepRedos ?? 0) + 1 },
         })
       }
+      // #1826: where every red line is one a ticket was filed for, the build runs again to pass them. Its own candidate and
+      // not `rerun-cases`, because that one is the attempt's single flaky run and a tooling line is not a flake: it is bounded
+      // by `stepRedos` alone, so a flaky run already spent does not stop an attempt whose red lines are all blocked.
+      if (proposal.output.trim() !== '' && (spent.stepRedos ?? 0) < BOUNDS.stepRedos) {
+        available.push({
+          id: 'rerun-blocked',
+          next: { _tag: 'RerunStep', step: 'build', retry: (spent.stepRedos ?? 0) + 1, blocked: true },
+        })
+      }
       break
     case 'EnvironmentFailed':
       // Nothing is offered, as for `SandboxRefused`: the environment is the operator's to fix, and no diff can
