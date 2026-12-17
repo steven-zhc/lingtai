@@ -57,6 +57,14 @@ export type Seed = (
   SeedFailed | SeedNotTaken
 >
 
+/**
+ * The line that names which `given:` a part of `seeds.log` is, and which the not-taken message repeats under its
+ * `seeds.log:` line: the same seed and sentence are asked again by every use case that repeats them, so the header is no
+ * identity, and a port's own count is none either — a recreated port restarts it at 1 over the same log — so the
+ * identity is `<port id>-<count>`, the port's random id and its count. A reader of the log is given the part this number names and no other (#1825).
+ */
+export const INVOCATION = 'seed invocation: '
+
 /** A `taken-when:` check and the seed's limits it is held to: the deadline and the spend are the seed's, not the check's own. */
 export interface TakenWhen {
   description: string
@@ -71,6 +79,8 @@ export interface TakenWhen {
   now: () => number
   /** Where `seeds.log` is, for a failure's message to point at. */
   logPath: string | null
+  /** Which `given:` of `seeds.log` this is (the seed loop's own count), so the failure's message names its part. */
+  invocation: string
   /** Called by the runner once the check passed: the seed's `took` line in `seeds.log`, and its report. */
   took?: () => void
 }

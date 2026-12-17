@@ -932,6 +932,10 @@ const REDONE_CAUSES: Readonly<Record<string, { readonly what: (step: string) => 
   'agent-did-not-finish': { what: (step) => `the ${step} agent did not finish`, quotes: false },
   'registry-5xx': { what: () => 'the registry answered with a 5xx', quotes: true },
   'answer-unreadable': { what: (step) => `the ${step} answer could not be read`, quotes: false },
+  'acceptance-flaky': {
+    what: (step) => `the judge read a red acceptance as flaky, so ${step} runs again`,
+    quotes: false,
+  },
 }
 
 /** `StepRedone`'s line, and the same for the `StepRerunInPlace` rows written under its retired name (#1241). */

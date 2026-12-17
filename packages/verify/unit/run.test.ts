@@ -195,6 +195,7 @@ describe('given: cookies and taken-when: (#1699)', () => {
             timeoutLabel: '10m',
             now: over.now ?? (() => 0),
             logPath: '/r/seeds.log',
+            invocation: 'port-4',
           },
   })
 
@@ -274,7 +275,7 @@ describe('given: cookies and taken-when: (#1699)', () => {
 
   it('taken-when: a NO names seeds.log', async () => {
     const r = await taken(answer({ verdict: 'NO', reason: 'login form' }))
-    expect(r.summary.results[0]!.steps[0]!.message).toMatch(/\nseeds\.log: \/r\/seeds\.log$/)
+    expect(r.summary.results[0]!.steps[0]!.message).toMatch(/\nseeds\.log: \/r\/seeds\.log\nseed invocation: port-4$/)
   })
 
   it('taken-when: NO is red, with the reason', async () => {

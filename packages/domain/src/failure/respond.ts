@@ -727,8 +727,18 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
       // question is answered by `askPerson` within `personAsks` and no judge is paid a round for it (#1254).
       break
     case 'BuildRed':
+      round('fix-lines', 'implement', proposal.output.trim() !== '')
+      break
     case 'AcceptanceRed':
       round('fix-lines', 'implement', proposal.output.trim() !== '')
+      // #1825, 0108 §25: a red a judge reads as flaky runs the build again, once an attempt, from `stepRedos`.
+      // Absent, never `unavailable`, as `rerun-setup` is: a spent retry is not a refusal to explain.
+      if ((spent.casesReruns ?? 0) < 1 && (spent.stepRedos ?? 0) < BOUNDS.stepRedos) {
+        available.push({
+          id: 'rerun-cases',
+          next: { _tag: 'RerunStep', step: 'build', retry: (spent.stepRedos ?? 0) + 1 },
+        })
+      }
       break
     case 'EnvironmentFailed':
       // Nothing is offered, as for `SandboxRefused`: the environment is the operator's to fix, and no diff can

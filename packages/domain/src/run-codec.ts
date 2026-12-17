@@ -144,6 +144,8 @@ const StoredRun = z.strictObject({
   conflictRounds: z.number().int().optional(),
   stepRedos: z.number().int().optional(),
   landingRetries: z.number().int().optional(),
+  /** #1825; absent until a `rerun-cases` route is reduced, read as 0. */
+  casesReruns: z.number().int().optional(),
 })
 
 /** Thrown for a stored state that is not a `AttemptState` of today's shape. */
@@ -211,7 +213,8 @@ export const attemptReducer: Reducer<AttemptState> = {
   // 14: a `CheckDone` route folds as any other route and an `AlreadyDone` outcome reads (#1251); the fixture now holds `TicketSatisfied`'s catalogue.
   // 15: `StepsResolved`'s recorded recipe folds into `resolved.judges` (#1546); a version-14 snapshot holds no judges.
   // 16: the fixture now holds `FindingsVoided` (#1763); the fold is as it was.
-  version: 16,
+  // 17: a `rerun-cases` route, a `fix-lines` route with a `flaky` line and a `StepRedone` of cause `acceptance-flaky` fold into `casesReruns` (#1825); a version-16 snapshot was cut by a reducer that ignored them.
+  version: 17,
   initial: emptyAttempt,
   reduceEvent: reduceAttemptEvent,
   encode: encodeRun,

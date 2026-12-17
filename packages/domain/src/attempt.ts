@@ -259,6 +259,8 @@ export interface AttemptState {
   stepRedos?: number
   /** The landings again after origin refused one (`LandAgain` routes, #1221); apart from `stepRedos`; absent reads as 0. */
   landingRetries?: number
+  /** The `rerun-cases` routes this attempt took (`RerunStep` of `build`, #1825): once per attempt; absent reads as 0. */
+  casesReruns?: number
 
   version: number
   lastSeq: bigint | null
@@ -671,7 +673,15 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
     case 'StepRerunInPlace': {
       const d = event.data as PayloadOf<'StepRedone'>
       // The cut-off's failure is not the attempt's: the rerun is the run now, so a recovery reads as one.
-      return { ...state, ...at, failure: null, stepRedos: Math.max(state.stepRedos ?? 0, d.rerun) }
+      return {
+        ...state,
+        ...at,
+        failure: null,
+        stepRedos: Math.max(state.stepRedos ?? 0, d.rerun),
+        // #1825: a flaky rerun is spent where its `StepRedone` is durable, not where its best-effort route is written,
+        // so a continuation whose route append failed still has it. Idempotent, as `stepRedos` is: a replay cannot double it.
+        ...(d.cause === 'acceptance-flaky' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
+      }
     }
 
     case 'StepStarted': {
@@ -709,7 +719,14 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         }
       }
       if (next._tag === 'RerunStep') {
-        return { ...state, ...settled, ...at, stepRedos: Math.max(state.stepRedos ?? 0, next.retry), route: d }
+        return {
+          ...state,
+          ...settled,
+          ...at,
+          stepRedos: Math.max(state.stepRedos ?? 0, next.retry),
+          ...(next.step === 'build' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
+          route: d,
+        }
       }
       if (next._tag === 'MergeBaseBranch') {
         return { ...state, ...settled, ...at, baseMerges: Math.max(state.baseMerges ?? 0, next.merge), route: d }
@@ -723,6 +740,10 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
             roundsOpened: [...state.roundsOpened, next.round],
             ...(next.conflict !== undefined
               ? { conflictRounds: Math.max(state.conflictRounds ?? 0, next.conflict) }
+              : {}),
+            // #1825: a split round with a `flaky` line makes its own `build` that line's one rerun (0108 §25).
+            ...(d.reply._tag === 'Selected' && d.reply.lines?.some((l) => l.cause === 'flaky') === true
+              ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
               : {}),
             route: d,
           }
@@ -861,6 +882,39 @@ export function pendingRedoOf(
     return d.step === 'design' || d.step === 'implement' || d.step === 'review' ? { step: d.step, said: d.said } : null
   }
   return null
+}
+
+/**
+ * **The judge's split of the fix round whose visit began last** (#1825, 0108 §25): the `lineRound` on the latest
+ * `StepStarted` of `implement`, which is the cut-off visit where a stop interrupted it. Null where that visit was not
+ * a split round's, or no `implement` began.
+ */
+export function lineRoundStartedOf(
+  runEvents: readonly Envelope[],
+): NonNullable<PayloadOf<'StepStarted'>['lineRound']> | null {
+  for (let i = runEvents.length - 1; i >= 0; i--) {
+    const event = runEvents[i]!
+    if (event.type !== 'StepStarted') continue
+    const d = event.data as PayloadOf<'StepStarted'>
+    if (d.step === 'implement') return d.lineRound ?? null
+  }
+  return null
+}
+
+/**
+ * **A split round's `flaky` line still owed its one run** (#1825, 0108 §25): the latest split visit's judge answer holds a
+ * `flaky` line and no `build` has begun since. A fixer that asked a question and was answered began a visit of its own,
+ * with no `lineRound`, so the answer is read past it: a second question must not forget what the first one carried.
+ */
+export function flakyOwedOf(runEvents: readonly Envelope[]): boolean {
+  for (let i = runEvents.length - 1; i >= 0; i--) {
+    const event = runEvents[i]!
+    if (event.type !== 'StepStarted') continue
+    const d = event.data as PayloadOf<'StepStarted'>
+    if (d.step === 'build') return false
+    if (d.step === 'implement' && d.lineRound !== undefined) return d.lineRound.lines.some((l) => l.cause === 'flaky')
+  }
+  return false
 }
 
 /**

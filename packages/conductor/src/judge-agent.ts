@@ -34,7 +34,7 @@ import type { ActionFinding } from '@lingtai/actions'
 import { askedText, cutProse, type JudgeWhen, STEPS, TRIAGE_TEXT_MAX, triageQuestionsOf } from '@lingtai/domain'
 import { JUDGE_CAUSES, JudgeAnswer, judgeRouteFor, type Cause } from '@lingtai/domain/wait'
 
-import type { Judging } from './attempt-steps.ts'
+import type { AcceptanceMaterial, Judging } from './attempt-steps.ts'
 import { jsonCandidates } from './read-step.ts'
 import type { RecordPart } from './record-prompt.ts'
 import type { Destination } from './run-attempt.ts'
@@ -161,12 +161,24 @@ disagrees, or says the code is fine, without showing it — is the reviewer's
 to win: choose \`implement\`. If you cannot tell, choose \`waiting\`.`,
 }
 
+/**
+ * 0108 §25: a red acceptance is answered line by line, and what each cause means is this row's `weigh`. Its `arrived`
+ * is only the generic reading, for an arrival `conduct.ts` had no failed lines for; the line-by-line prompt is `linesText`.
+ */
+const ACCEPTANCE_RED_ROW: WhenRow = {
+  arrived: REFUSED_ROW.arrived,
+  weigh: `Each failed line has one owner, and the owner is who fixes it:
+
+- \`code\` — the sentence is right and its translation carries it, and the product does not do it. The implementer owns it.
+- \`cases\` — the sentence, or the step it was translated to, is wrong or asks for something the ticket does not. The cases agent owns it.
+- \`tooling\` — neither agent may change what failed: a seed under \`verify.seeds\` that refused or answered wrongly, the runner, or the translation step. Its \`why\` must name the evidence — the seed's refusal, or the runner or translation step — and what you read; a \`tooling\` line without that is not read.`,
+}
+
 /** Total on purpose: a sixteenth reason does not compile until somebody writes what it is asked. */
 const WHEN_ROWS: Record<JudgeWhen, WhenRow> = {
   red: REFUSED_ROW,
   'verify-failed': REFUSED_ROW,
-  // The generic row until 0108 §25's line-by-line one lands (#1824's next ticket); nothing declares a judge here yet.
-  'acceptance-red': REFUSED_ROW,
+  'acceptance-red': ACCEPTANCE_RED_ROW,
   conflict: REFUSED_ROW,
   'needs-input': REFUSED_ROW,
   findings: REFUSED_ROW,
@@ -232,8 +244,91 @@ Answer with exactly one of those. A \`fixes\` entry names \`path\` (or null wher
 carries two to four answers. Every text field is at most ${TRIAGE_TEXT_MAX} characters and prose over it is cut; an \`id\`, \`path\` or \`recommended\` over it is not read. An answer that is not one cause is not read: you are asked once more, with your answer and why it could not be read, and a second answer that is not read goes to a person.`
 }
 
+/** What a cause of one failed line means (#1825): the owner, and why it is that owner's. */
+const LINE_CAUSE_MEANS: Record<LineCause, string> = {
+  code: 'the sentence is right and its translation carries it; the product does not do it — the implementer fixes it, told the cases were judged right',
+  cases: 'the sentence, or the step it was translated to, is wrong — the cases agent reads it first',
+  tooling:
+    "a seed, the runner or the translation step failed, which neither agent may change — your `why` must name the seed's refusal or the runner or translation step, and what you read",
+  flaky:
+    'a timeout, or a service that answered late, with nothing in the evidence that says the line is wrong — the cases run once more with no agent and no round spent',
+}
+
+/** The causes a judge may answer for a line: `flaky` only where the offer holds the build run again. */
+export function lineCausesOffered(offering: readonly Destination[]): readonly LineCause[] {
+  return offering.includes('build') ? ['code', 'cases', 'tooling', 'flaky'] : ['code', 'cases', 'tooling']
+}
+
+/** What is in the fence: the cut keeps one huge diff from being the whole of what a judge is paid to read. */
+const BODY_CUT = 12_000
+const DIFF_CUT = 40_000
+const cut = (text: string, at: number): string => (text.length > at ? `${text.slice(0, at)}\n(cut)` : text)
+
+/** What a seed that did not take printed, in the line's own words, or why it could not be read. */
+function seedLogOf(l: AcceptanceMaterial['lines'][number]): string {
+  if (l.seedLog !== null) return `\nSeed log (\`seeds.log\`, the end of it):\n\`\`\`\n${l.seedLog}\n\`\`\``
+  return l.seedLogUnread === null ? '' : `\nSeed log: not read — ${l.seedLogUnread}`
+}
+
+/** The prompt at `acceptance-red` (0108 §25): the failed lines only, the body and the diff, and a cause for each line. */
+function linesText(on: Judging, material: AcceptanceMaterial): string {
+  const causes = lineCausesOffered(on.offering)
+  const lines = material.lines
+    .map(
+      (l) =>
+        `### Line ${l.line}\n\nUse case: ${l.useCase}\n\nSentence: ${l.step}\n\nTranslated to: ${l.translation === null ? '(the translation could not be read for this sentence)' : l.translation}\n\nEvidence: ${l.message}${seedLogOf(l)}${l.screenshot === null ? '' : `\nScreenshot (an image, not shown to you; what the model saw in it is in the evidence): ${l.screenshot}`}`,
+    )
+    .join('\n\n')
+  return `# Why the acceptance did not pass
+
+The acceptance of one ticket did not pass. What the runs did is below, as the acceptance wrote it. You say, for each failed line, whose it is; what is done about it is not yours to choose.
+
+## The runs
+
+${material.header === '' ? '(the refusal says nothing of the runs before its failed lines)' : cut(material.header, BODY_CUT)}
+
+## The ticket
+
+${cut(material.body, BODY_CUT)}
+
+## The diff
+
+\`\`\`diff
+${cut(material.diff, DIFF_CUT)}
+\`\`\`
+
+## The failed lines
+
+Only the lines that failed are shown. A line that passed is not, and is not yours to answer.
+
+${lines}
+
+## The causes you may answer
+
+${causes.map((c) => `- \`${c}\` — ${LINE_CAUSE_MEANS[c]}`).join('\n')}
+
+Any other cause is not read.
+
+## What to weigh
+
+${WHEN_ROWS[on.when].weigh}
+
+Read only what is above. You have no worktree and nothing to run; this is a judgement about what has already been said, not a fresh investigation.
+
+## Answer
+
+One JSON object, and nothing else that could be read as one:
+
+\`\`\`json
+{"lines": [{"line": <number>, "cause": "<${causes.join('|')}>", "why": "<one sentence>"}]}
+\`\`\`
+
+Answer **every** failed line, once: ${material.lines.map((l) => l.line).join(', ')}. A line left out, a line named twice, a line that is not one of those, a cause outside the list, or an empty \`why\` is an answer that is not read: you are asked once more, with your answer and why it could not be read, and a second answer that is not read goes to a person.`
+}
+
 function judgeText(on: Judging, evidence: string): string {
   if (on.when === 'findings') return causeText(on, evidence)
+  if (on.when === 'acceptance-red' && on.acceptance !== undefined) return linesText(on, on.acceptance)
   const row = WHEN_ROWS[on.when]
   const offered = on.offering
     .map((to) => `- \`${to}\` — ${row.means?.[to] ?? MEANS[to] ?? `run the \`${to}\` step again`}`)
@@ -365,6 +460,122 @@ function readRoute(
   const next = (value as { next?: unknown }).next
   if (isDestination(next) && !offering.includes(next)) return { refused: next, why: filled.why }
   return { skip: pathOf(parsed.error.issues[0]?.path, 'next') }
+}
+
+/** The lines a judge at `acceptance-red` was shown: what its answer is held to. */
+export const linesOf = (material: AcceptanceMaterial): readonly number[] => material.lines.map((l) => l.line)
+
+/**
+ * The translations of a `cases.steps.json`, read as the file is written (`@lingtai/verify`'s `writeSteps`): an array of
+ * `{ sentence, step }`. A file that is absent or is not that reads as none, because a translation that cannot be read
+ * is shown to the judge as such and never stops it (#1825). The conductor does not depend on `@lingtai/verify`.
+ */
+export function translationsOf(text: string | null): readonly { readonly sentence: string; readonly step: string }[] {
+  if (text === null) return []
+  try {
+    const json: unknown = JSON.parse(text)
+    if (!Array.isArray(json)) return []
+    return json.flatMap((e: unknown) => {
+      const { sentence, step } = (e ?? {}) as { sentence?: unknown; step?: unknown }
+      return typeof sentence === 'string' && typeof step === 'string' ? [{ sentence, step }] : []
+    })
+  } catch {
+    return []
+  }
+}
+
+/**
+ * **The translation of the failed step, where its sentence is one the file holds and only then** (#1825): the step's
+ * name is its sentence (or `given: <seed> <sentence>`, which the runner names a seed's step), so it is the sentence
+ * itself that is compared, **exactly**: the runner hashes a sentence with the whitespace inside its quotes kept, so
+ * `"a b"` and `"a  b"` are two sentences, and the evidence keeps that whitespace (`evidenceOfRed` breaks only lines). A
+ * sentence that merely *contains* another (`Click Save` in `Click Save as new`) is another sentence with its own
+ * translation. A name the evidence had to change is no sentence the file holds, and nothing is shown for it.
+ */
+export function translationFor(
+  entries: readonly { readonly sentence: string; readonly step: string }[],
+  step: string,
+): string | null {
+  const given = /^given: \S+ (.*)$/s.exec(step)
+  const wanted = new Set([step, ...(given === null ? [] : [given[1]!])])
+  const found = entries.filter((e) => e.sentence !== '' && wanted.has(e.sentence))
+  const steps = new Set(found.map((e) => e.step))
+  return steps.size === 1 ? found[0]!.step : null
+}
+
+/** One failed line's owner, as a judge at `acceptance-red` answers it (#1825, 0108 §25). */
+export type LineCause = 'code' | 'cases' | 'tooling' | 'flaky'
+export interface LineAnswer {
+  readonly line: number
+  readonly cause: LineCause
+  readonly why: string
+}
+
+/**
+ * **The answer of a judge at `acceptance-red`, held to the lines it was shown** (#1825): `{ lines }` where there is one
+ * entry for each failed line, once, each with a cause that was offered and a reason; otherwise `{ unreadable }` saying
+ * which line and which fault, so the second ask can name it (#1674). **Nothing is defaulted and nothing is refused:** a
+ * cause outside the offer, a line the answer leaves out and a line it names twice are all unreadable, and a person is
+ * what follows the second.
+ */
+export function linesIn(
+  text: string | null,
+  structured: unknown,
+  lines: readonly number[],
+  causes: readonly LineCause[],
+): { readonly lines: readonly LineAnswer[] } | { readonly unreadable: Unread } {
+  const candidates: unknown[] = []
+  if (structured !== undefined) candidates.push(structured)
+  else {
+    if (!text) return { unreadable: EMPTY }
+    for (const c of [...jsonCandidates(text), ...balancedObjects(text)]) {
+      try {
+        candidates.push(JSON.parse(c.trim()))
+      } catch {
+        // not one
+      }
+    }
+  }
+  const answers: { key: string; fault: string | null; read: LineAnswer[] }[] = []
+  for (const raw of candidates) {
+    const value = (raw ?? null) as { lines?: unknown } | null
+    if (value === null || typeof value !== 'object' || !Array.isArray(value.lines)) continue
+    answers.push({ key: JSON.stringify(value.lines), ...readLines(value.lines, lines, causes) })
+  }
+  if (answers.length === 0) {
+    return { unreadable: (text ? notJson(text) : null) ?? { kind: 'shape', path: 'lines' } }
+  }
+  if (new Set(answers.map((a) => a.key)).size !== 1) return { unreadable: { kind: 'not-one-answer' } }
+  const one = answers[0]!
+  return one.fault === null ? { lines: one.read } : { unreadable: { kind: 'lines', fault: one.fault } }
+}
+
+function readLines(
+  raw: readonly unknown[],
+  lines: readonly number[],
+  causes: readonly LineCause[],
+): { fault: string | null; read: LineAnswer[] } {
+  const read: LineAnswer[] = []
+  const seen = new Set<number>()
+  const bad = (fault: string) => ({ fault, read: [] })
+  for (const [i, entry] of raw.entries()) {
+    const e = (entry ?? null) as { line?: unknown; cause?: unknown; why?: unknown } | null
+    if (e === null || typeof e !== 'object' || !Number.isInteger(e.line) || typeof e.cause !== 'string') {
+      return bad(`entry ${i} is not a line with a cause`)
+    }
+    const line = e.line as number
+    if (!lines.includes(line)) return bad(`line ${line} is not one of the failed lines (${lines.join(', ')})`)
+    if (seen.has(line)) return bad(`line ${line} is answered more than once`)
+    seen.add(line)
+    if (!(causes as readonly string[]).includes(e.cause)) {
+      return bad(`line ${line}'s cause \`${e.cause}\` is not one of ${causes.map((c) => `\`${c}\``).join(', ')}`)
+    }
+    if (typeof e.why !== 'string' || e.why.trim() === '') return bad(`line ${line} has no reason`)
+    read.push({ line, cause: e.cause as LineCause, why: e.why.trim().slice(0, TRIAGE_TEXT_MAX) })
+  }
+  const missing = lines.filter((l) => !seen.has(l))
+  if (missing.length > 0) return bad(`${missing.length === 1 ? 'line' : 'lines'} ${missing.join(', ')} not answered`)
+  return { fault: null, read }
 }
 
 const CAUSE_TAGS = [
@@ -502,6 +713,8 @@ export type Unread =
   | { readonly kind: 'not-json'; readonly detail: string }
   | { readonly kind: 'not-one-answer' }
   | { readonly kind: 'shape'; readonly path: string }
+  /** An `acceptance-red` answer that is JSON of the right shape and still not one cause per failed line (#1825). */
+  | { readonly kind: 'lines'; readonly fault: string }
 
 const EMPTY: Unread = { kind: 'not-json', detail: 'the answer was empty' }
 
@@ -514,6 +727,8 @@ export function unreadSentence(u: Unread): string {
       return 'it held more than one different cause, so it was not one answer'
     case 'shape':
       return `it did not fit the answer's shape at \`${u.path}\``
+    case 'lines':
+      return `it was not one cause for each failed line: ${u.fault}`
   }
 }
 
