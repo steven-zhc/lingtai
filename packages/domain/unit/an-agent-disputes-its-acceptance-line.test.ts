@@ -67,7 +67,7 @@ describe('who disputes an acceptance line', () => {
           cause: 'code',
           why: 'the sentence is right and the product does not do it',
           sentence: 'the page says Hello',
-          key: 'Greeting\nthe page says Hello\n3',
+          key: 'Greeting\nthe page says Hello',
         },
       ],
     })
@@ -141,7 +141,7 @@ describe('who disputes an acceptance line', () => {
     expect(keys[0]).not.toBe(keys[1])
   })
 
-  it('two use cases that share a heading and a sentence, or one case that repeats a check, are told apart too', () => {
+  it('one use case and sentence at two line numbers is one key, however many lines it stands on (the operator, 2026-12-17)', () => {
     const same = [
       'cases.md:3  check: no error is shown  — saw an error',
       '  use case: Saving (line 1)',
@@ -158,10 +158,11 @@ describe('who disputes an acceptance line', () => {
       })
       return p !== null && 'lines' in p ? p.lines[0]!.key : null
     })
-    expect(new Set(keys).size).toBe(3)
+    expect(keys[0]).not.toBeNull()
+    expect(new Set(keys).size).toBe(1)
   })
 
-  it('a line keeps its key when its identical twin stops failing, and the twin does not take it', () => {
+  it('a line keeps its key when its twin stops failing or the cases agent renumbers it', () => {
     const keyIn = (output: string, line: number) => {
       const p = disputeOf(implementing([disputed]), {
         role: 'code',
@@ -173,10 +174,11 @@ describe('who disputes an acceptance line', () => {
     const head = (line: number, uc: number) =>
       [`cases.md:${line}  check: no error is shown  — saw an error`, `  use case: Saving (line ${uc})`].join('\n')
     const both = [head(3, 1), head(9, 7)].join('\n')
-    // The first run fails both; the next fails only the second, which is now alone in its text.
+    // The twin stops failing, or the lines above are deleted or inserted: the line is still its use case and its sentence.
     expect(keyIn(head(9, 7), 9)).toBe(keyIn(both, 9))
     expect(keyIn(head(3, 1), 3)).toBe(keyIn(both, 3))
-    expect(keyIn(head(9, 7), 9)).not.toBe(keyIn(head(3, 1), 3))
+    expect(keyIn(head(3, 1), 3)).toBe(keyIn(head(9, 7), 9))
+    expect(keyIn(head(15, 13), 15)).toBe(keyIn(both, 3))
   })
 
   it('a dispute of a round at another step is not read as one', () => {
