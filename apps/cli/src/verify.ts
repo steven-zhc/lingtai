@@ -54,6 +54,18 @@ export interface VerifyOptions {
   seed: string | null
   /** The directory the results directory goes into; null is a new one under the system temp. */
   out: string | null
+  /** `--env` in the current checkout instead of a worktree of its own (#1829). */
+  here?: boolean
+}
+
+/** Where `verifyRun` reads and writes when the cases are read from somewhere other than `options.cases` (#1829). */
+export interface RunPlace {
+  /** The cases file to read: in the worktree, where `options.cases` names the person's own path. */
+  casesPath?: string
+  /** The worktree's copy of the translation, read when the checkout has none; the write-back is always the checkout's. */
+  stepsFallback?: string
+  /** The command's own abort, whose signals the caller already took: no listener of our own. */
+  abort?: AbortController
 }
 
 export interface VerifyWorld {
@@ -65,7 +77,7 @@ export interface VerifyWorld {
   columns?: number
 }
 
-const liveWorld: VerifyWorld = {
+export const liveWorld: VerifyWorld = {
   log: (l) => console.log(l),
   err: (l) => console.error(l),
   print: livePrint(),
@@ -206,9 +218,9 @@ export const recipeOf = (project: string | null, at?: string): Effect.Effect<Rec
  * The machine's recipe for `--env`: the project, its `verify.environments.<name>`, and where it runs. A string is
  * the refusal to print.
  */
-export const environmentFromRecipe = (options: VerifyOptions): Effect.Effect<EnvironmentPort | string> =>
+export const environmentFromRecipe = (options: VerifyOptions, at?: string): Effect.Effect<EnvironmentPort | string> =>
   Effect.gen(function* () {
-    const facts = yield* recipeOf(options.project)
+    const facts = yield* recipeOf(options.project, at)
     if (typeof facts === 'string') return facts
     const spec = facts.environments[options.env ?? '']
     if (spec === undefined) {
@@ -250,7 +262,14 @@ export interface EnteredEnvironment {
  */
 export const enterEnvironment = (
   port: EnvironmentPort,
-  run: { signal: AbortSignal; died: (failure: EnvironmentFailed) => void; outDir: string; world: VerifyWorld },
+  run: {
+    signal: AbortSignal
+    died: (failure: EnvironmentFailed) => void
+    outDir: string
+    world: VerifyWorld
+    /** Set under `--here`: said after a start that failed. */
+    here?: boolean
+  },
 ): Effect.Effect<EnteredEnvironment | number, never, Scope.Scope> =>
   Effect.gen(function* () {
     const envLog: string[] = []
@@ -289,6 +308,10 @@ export const enterEnvironment = (
       run.world.err(`${p.fail('environment failure')}: ${f.step} — ${f.message}`)
       if (f.tail !== '') run.world.err(p.gutter(f.tail))
       run.world.err(p.closing(`the whole log: ${join(run.outDir, 'environment.log')}`, true))
+      if (run.here === true)
+        run.world.err(
+          'it ran in the current checkout because of --here; without the flag `verify run --env` uses a worktree of its own',
+        )
       return f.interrupted ? 130 : 2
     }
     let current = started.success
@@ -334,6 +357,8 @@ export function verifyRun(
   world: VerifyWorld = liveWorld,
   /** The environment port; absent, `--env` reads the machine's recipe. A test gives a fake that records its stop. */
   environment?: EnvironmentPort,
+  /** Where the cases are read from and who owns the signals: the worktree path of #1829. */
+  place: RunPlace = {},
 ): Effect.Effect<number, unknown> {
   return Effect.scoped(
     Effect.gen(function* () {
@@ -349,8 +374,8 @@ export function verifyRun(
         world.err('--seed is gone: a seed is a directory under verify.seeds with a SEED.md')
         return 2
       }
-      if (options.env === null && (options.project !== null || options.keep)) {
-        world.err('--project and --keep are for --env')
+      if (options.env === null && (options.project !== null || options.keep || options.here === true)) {
+        world.err('--project, --keep and --here are for --env')
         return 2
       }
       let port: EnvironmentPort | null = null
@@ -363,9 +388,10 @@ export function verifyRun(
         port = found
       }
 
-      const text = yield* Effect.tryPromise({ try: () => readFile(options.cases, 'utf8'), catch: (e) => e }).pipe(
-        Effect.result,
-      )
+      const text = yield* Effect.tryPromise({
+        try: () => readFile(place.casesPath ?? options.cases, 'utf8'),
+        catch: (e) => e,
+      }).pipe(Effect.result)
       if (text._tag === 'Failure') {
         world.err(`cannot read ${options.cases}: ${messageOf(text.failure)}`)
         return 2
@@ -378,9 +404,16 @@ export function verifyRun(
       // The translation beside the cases (0132 §2). An absent file is no entries; one that cannot be read is
       // never overwritten.
       const stepsPath = stepsPathOf(options.cases)
-      const stepsText = yield* Effect.tryPromise({ try: () => readFile(stepsPath, 'utf8'), catch: (e) => e }).pipe(
-        Effect.result,
+      const readSteps_ = (path: string) =>
+        Effect.tryPromise({ try: () => readFile(path, 'utf8'), catch: (e) => e }).pipe(Effect.result)
+      let stepsText = yield* readSteps_(stepsPath)
+      // Written back to the checkout, never the worktree (it is removed): a checkout with none reads the base's copy.
+      if (
+        stepsText._tag === 'Failure' &&
+        (stepsText.failure as NodeJS.ErrnoException).code === 'ENOENT' &&
+        place.stepsFallback !== undefined
       )
+        stepsText = yield* readSteps_(place.stepsFallback)
       if (stepsText._tag === 'Failure' && (stepsText.failure as NodeJS.ErrnoException).code !== 'ENOENT') {
         world.err(`cannot read ${stepsPath}: ${messageOf(stepsText.failure)}`)
         return 2
@@ -403,19 +436,20 @@ export function verifyRun(
       // Ctrl+C: `entry.ts` does not interrupt the fiber, so a listener of our own aborts the run, which
       // closes its use case, its context (saving the trace) and the browser through this scope. Installed before
       // the environment starts: before this point Ctrl+C takes Node's default and a detached group outlives it.
-      const abort = new AbortController()
+      const abort = place.abort ?? new AbortController()
       // SIGTERM and SIGHUP too: Node's default for them ends the process without closing this scope.
       const onSignal = (): void => abort.abort()
       const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
-      yield* Effect.acquireRelease(
-        Effect.sync(() => {
-          for (const s of signals) process.on(s, onSignal)
-        }),
-        () =>
+      if (place.abort === undefined)
+        yield* Effect.acquireRelease(
           Effect.sync(() => {
-            for (const s of signals) process.off(s, onSignal)
+            for (const s of signals) process.on(s, onSignal)
           }),
-      )
+          () =>
+            Effect.sync(() => {
+              for (const s of signals) process.off(s, onSignal)
+            }),
+        )
       let died: EnvironmentFailed | null = null
       const onDied = (failure: EnvironmentFailed): void => {
         died = failure
@@ -431,7 +465,13 @@ export function verifyRun(
       let base = options.base ?? ''
       let between: ((next: number) => Effect.Effect<{ base: string }, EnvironmentFailed>) | undefined
       if (port !== null) {
-        const started = yield* enterEnvironment(port, { signal: abort.signal, died: onDied, outDir, world })
+        const started = yield* enterEnvironment(port, {
+          signal: abort.signal,
+          died: onDied,
+          outDir,
+          world,
+          here: options.here === true,
+        })
         if (typeof started === 'number') return started
         base = started.base
         between = (next) => started.between(next).pipe(Effect.tap((now) => Effect.sync(() => void (base = now.base))))

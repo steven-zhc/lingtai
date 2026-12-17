@@ -668,8 +668,9 @@ export interface Runners {
 const liveRunners: Runners = {
   verify: (options) =>
     Effect.gen(function* () {
-      const { verifyRun } = yield* lift(() => import('./verify.ts'))
-      return yield* verifyRun(options)
+      const { verifyRunInWorktree } = yield* lift(() => import('./verify-run.ts'))
+      const { liveSeedBranchParts } = yield* lift(() => import('./seed-branch-live.ts'))
+      return yield* verifyRunInWorktree(options, undefined, liveSeedBranchParts)
     }),
   seedRun: (options) =>
     Effect.gen(function* () {
@@ -1643,6 +1644,7 @@ const verifyRunCommand = Command.make(
     env: Flag.String('env').pipe(Flag.optional),
     project: Flag.String('project').pipe(Flag.optional),
     keep: Flag.Boolean('keep').pipe(Flag.withDefault(false)),
+    here: Flag.Boolean('here').pipe(Flag.withDefault(false)),
     seed: Flag.String('seed').pipe(Flag.optional),
     out: Flag.String('out').pipe(Flag.optional),
     noColor,
@@ -1656,6 +1658,7 @@ const verifyRunCommand = Command.make(
           env: args.env._tag === 'Some' ? args.env.value : null,
           project: args.project._tag === 'Some' ? args.project.value : null,
           keep: args.keep,
+          here: args.here,
           seed: args.seed._tag === 'Some' ? args.seed.value : null,
           out: args.out._tag === 'Some' ? args.out.value : null,
         })
