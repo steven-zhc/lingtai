@@ -19,6 +19,7 @@ import {
   type Stash,
   INVOCATION,
   LOOK_MODEL,
+  PAGE_ACTIONS,
   STEP_MODEL,
   type WriteFailed,
 } from './ports.ts'
@@ -34,13 +35,23 @@ import {
 export const ACT_SYSTEM = `You operate a web page for an acceptance test, one step at a time.
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
 Answer with the single element the instruction means and the action to perform on it.
-If no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.`
+FIRST: if the instruction is to switch, go or move to a tab (or window, or popup) the page opened, answer action \`tab\` and ref null, and nothing else. This is the answer even though the snapshot shows no tab: it lists the current tab only and never a tab list, so its having none says nothing. The runner finds the tab itself and fails the step, saying so, when none opened. Never answer ref null with another action for such an instruction.
+For a click, fill, press or hover: if no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.
+For a scroll, answer the element to bring into view, or ref null to scroll the page (value \`up\`, else down). A scroll that names no element scrolls the page, so name the element whenever the instruction does.`
+
+/** An instruction to move to a tab (or window, or popup) the page opened: a verb of moving, then the tab. */
+export const asksForOpenedTab = (instruction: string): boolean =>
+  /\b(switch|go|move|change|navigate)\b.*\b(tab|window|popup|pop-up)\b/i.test(instruction) &&
+  /\b(opened|new|other|second|newest|latest)\b/i.test(instruction)
 
 export const ACT_SCHEMA: JsonSchema = {
   type: 'object',
   properties: {
     ref: { type: ['string', 'null'] },
-    action: { enum: ['click', 'fill', 'press', 'hover'] },
+    action: {
+      enum: [...PAGE_ACTIONS],
+      description: 'tab: move to the tab the page opened (ref null); scroll: ref null scrolls the page',
+    },
     value: { type: 'string', description: 'text to fill or key to press; empty otherwise' },
     reason: { type: 'string' },
   },
@@ -156,10 +167,10 @@ function asAct(a: unknown): Act | null {
   const value = a['value']
   const reason = a['reason']
   if (ref !== null && typeof ref !== 'string') return null
-  if (action !== 'click' && action !== 'fill' && action !== 'press' && action !== 'hover') return null
+  if (typeof action !== 'string' || !(PAGE_ACTIONS as readonly string[]).includes(action)) return null
   if (value !== undefined && typeof value !== 'string') return null
   if (typeof reason !== 'string') return null
-  return { ref: ref === '' ? null : ref, action, value: value ?? '', reason }
+  return { ref: ref === '' ? null : ref, action: action as PageAction, value: value ?? '', reason }
 }
 
 /** A `look:` answer: anything outside the schema is not a verdict. */
@@ -435,6 +446,14 @@ function runSteps(
 
     const doInstruction = (line: number, instruction: string): Effect.Effect<Done> =>
       Effect.gen(function* () {
+        // A move to a tab the page opened names no element, and the snapshot lists no tab to ask the model about: the runner
+        // carries it out itself, so no answer of the model's can turn it into `no element`.
+        if (asksForOpenedTab(instruction)) {
+          return yield* page.act(null, 'tab', '').pipe(
+            Effect.map(() => ok),
+            Effect.catch((e) => Effect.succeed(fail(`tab: ${e.message}`))),
+          )
+        }
         for (let tries = 1; ; tries++) {
           const snapshot = yield* page.snapshot().pipe(Effect.result)
           if (snapshot._tag === 'Failure') return broken(snapshot.failure.message)
@@ -444,17 +463,23 @@ function runSteps(
             line,
             tries,
           )
-          const act = asAct(got.answer)
+          let act = asAct(got.answer)
           if (act === null) {
             // Only an answer that never came is asked again; a ref the model named is not.
             if (tries < 2) continue
             return fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
           }
-          if (act.ref === null) return fail(`no element: ${act.reason}`)
-          if (!inSnapshot(snapshot.success, act.ref)) return fail(`ref ${act.ref} is not in the snapshot`)
-          return yield* page.act(act.ref, act.action, act.value).pipe(
+          // The model keeps answering a click with no ref for a tab switch, because the snapshot lists no tab. Where it found no
+          // element and the instruction asks to move to a tab the page opened, the step is the `tab` action.
+          if (act.ref === null && act.action !== 'tab' && act.action !== 'scroll' && asksForOpenedTab(instruction)) {
+            act = { ...act, action: 'tab' }
+          }
+          const ref = act.action === 'tab' ? null : act.ref
+          if (ref === null && act.action !== 'tab' && act.action !== 'scroll') return fail(`no element: ${act.reason}`)
+          if (ref !== null && !inSnapshot(snapshot.success, ref)) return fail(`ref ${ref} is not in the snapshot`)
+          return yield* page.act(ref, act.action, act.value).pipe(
             Effect.map(() => ok),
-            Effect.catch((e) => Effect.succeed(fail(`${act.action} on ${act.ref}: ${e.message}`))),
+            Effect.catch((e) => Effect.succeed(fail(`${act.action}${ref === null ? '' : ` on ${ref}`}: ${e.message}`))),
           )
         }
       })

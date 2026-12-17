@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { type ElementFacts, shownOf } from '../src/playwright.ts'
+import { type ElementFacts, newestOpened, shownOf } from '../src/playwright.ts'
 
 const facts = (f: Partial<ElementFacts>): ElementFacts => ({
   tag: 'div',
@@ -31,5 +31,17 @@ describe('shownOf', () => {
     expect(shownOf(facts({}))).toEqual({ text: 'page text', state: false })
     expect(shownOf(facts({ tag: 'input', type: 'submit', value: 'Go', text: '' })).text).toBe('')
     expect(shownOf(facts({ tag: 'div', text: 'edit me' })).text).toBe('edit me')
+  })
+})
+
+describe('newestOpened', () => {
+  it('is null when the page opened nothing', () => {
+    expect(newestOpened(['first'], 'first')).toBeNull()
+  })
+  it('is the later of two opened tabs, the first page not counted', () => {
+    expect(newestOpened(['first', 'a', 'b'], 'first')).toBe('b')
+  })
+  it('does not count a closed tab, which pages() no longer lists', () => {
+    expect(newestOpened(['first', 'a'], 'first')).toBe('a')
   })
 })

@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
+import { STEP_TABLE } from '../src/cases.ts'
 import {
   type Browser,
   type Model,
@@ -24,6 +25,8 @@ import {
   untranslatedOf,
   writeSteps,
 } from '../src/index.ts'
+import { ACTION_WORDS, PAGE_ACTIONS, UPLOAD_REFUSAL } from '../src/ports.ts'
+import { ACT_SCHEMA } from '../src/run.ts'
 import { RULES } from '../src/translation.ts'
 
 const sentences = (text: string) => {
@@ -375,6 +378,23 @@ describe('currentEntries', () => {
     expect(currentEntries('## u\n- The line says B.\n- The line says A.\n', text)).toEqual([b, a])
     expect(currentEntries('## u\n- The line says B.\n', 'not json')).toBeNull()
   })
+})
+
+describe('the actions the agents are told', () => {
+  const doLine = (text: string) => text.split('\n').find((l) => l.includes('`do: <instruction>`')) ?? ''
+  for (const [name, text] of [
+    ['STEP_TABLE', STEP_TABLE],
+    ['RULES', RULES],
+  ] as const) {
+    it(`${name}'s do: line lists exactly the schema's actions, and refuses an upload by name`, () => {
+      const line = doLine(text)
+      const actions = (ACT_SCHEMA['properties'] as { action: { enum: string[] } }).action.enum
+      expect(actions).toEqual([...PAGE_ACTIONS])
+      for (const a of PAGE_ACTIONS) expect(line).toContain(ACTION_WORDS[a])
+      expect(line).toContain(UPLOAD_REFUSAL)
+      expect(line).not.toMatch(/not (a )?(key|hover|scroll|second tab)/i)
+    })
+  }
 })
 
 describe('the translation rules', () => {
