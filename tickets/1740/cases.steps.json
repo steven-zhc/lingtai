@@ -1,0 +1,57 @@
+[
+  {
+    "hash": "57ddf9b9c166278d06c12d872f66662ad272fb3f4578d4cb281df3ca800fd8b1",
+    "sentence": "Open /p/demo/ticket/1 in a window 1857×900.",
+    "step": "do: open /p/demo/ticket/1 at 1857×900"
+  },
+  {
+    "hash": "6ea357987ad0cb04f01e76ed41bfe17d7b90c4ff532c9c9d3255b51844367275",
+    "sentence": "Check that the attempt card's step rows, including admit, prepared, design, implement, build and review, all end at or before the card's right edge.",
+    "step": "look: do the attempt card's step rows, including admit, prepared, design, implement, build and review, all end at or before the card's right edge?"
+  },
+  {
+    "hash": "9383d259329b008cddce2bce13057fe2a13c464f88f49c08dc7797d571e17cdd",
+    "sentence": "Check that the line \"claim passed with nothing to say\" ends at or before the attempt card's right edge.",
+    "step": "look: does the line \"claim passed with nothing to say\" end at or before the attempt card's right edge?"
+  },
+  {
+    "hash": "91f0acf3ee1fd2980294149faefdcf4674d349c73e4487f4d4beb7211435619d",
+    "sentence": "Check that nothing inside the attempt card reaches the right-hand column beside it or the edge of the page.",
+    "step": "look: does everything inside the attempt card stay clear of the right-hand column beside it and the edge of the page?"
+  },
+  {
+    "hash": "06e88cc7306981df5e42f585ed5349ef6693ab8d4bd2f6f2f8178965e7be5a04",
+    "sentence": "Look at the screenshot: do the one-line step summaries end in an ellipsis instead of running past the card?",
+    "step": "look: do the one-line step summaries end in an ellipsis instead of running past the card?"
+  },
+  {
+    "hash": "b39121385c508f33cd2ed889ea5394304ce26e19f6051f8e727e92b4bc796970",
+    "sentence": "Click the build step row to open it.",
+    "step": "do: click the build step row"
+  },
+  {
+    "hash": "4eaf0c5d520320912d462d0b8591dbe9d2773ba855da638d1bb2ea85c0d35e3c",
+    "sentence": "Check that the opened evidence box is no wider than the attempt card and ends at or before the card's right edge.",
+    "step": "look: is the opened evidence box no wider than the attempt card, ending at or before the card's right edge?"
+  },
+  {
+    "hash": "d2de788c36048e49148a2a845fa4b4597a9ca1e5afff944ff9c680a0bc08b20b",
+    "sentence": "Check that the evidence box scrolls sideways, so its content is wider than the box itself.",
+    "step": "look: does the evidence box scroll sideways, with its content wider than the box itself?"
+  },
+  {
+    "hash": "89ad6de9d8eeef6e523b1a5e50dcaef689e893e9b3e6b97d125fa69f1660017e",
+    "sentence": "Scroll the evidence box sideways to its end.",
+    "step": "do: scroll the evidence box sideways to its end"
+  },
+  {
+    "hash": "6dedd374e6d1ef83811a11cf346235a49fdc315a16f00606151982536d71fd9c",
+    "sentence": "Check that the end of the evidence line, \"column 56 while compiling the module graph\", is visible in the box.",
+    "step": "look: In the opened build row, after scrolling sideways to the end, is the end of the line, \"column 56 while compiling the module graph\", visible?"
+  },
+  {
+    "hash": "6040ef1fd8e04baa6aa23bf8c1cff236d075e511a0db5979a2e28a3c76174dfd",
+    "sentence": "Look at the screenshot: is the whole card still in view, with no part of the evidence clipped by the card's edge?",
+    "step": "look: is the whole card still in view, with no part of the evidence clipped by the card's edge?"
+  }
+]
