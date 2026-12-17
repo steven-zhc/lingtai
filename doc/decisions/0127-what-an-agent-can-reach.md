@@ -98,7 +98,9 @@ true.
 13. **The `sandbox` block's rules.**
     - `enabled` defaults to true inside a present block; an absent block is
       off.
-    - `required` says whether the project may run without the sandbox.
+    - `required` says whether the project's agents may run without the
+      sandbox. It says nothing about `run:` commands or the verify
+      environment, which always run outside it (§15).
     - `network.allow`, `write` and `deny` are add-only: they extend the policy
       and never remove from it.
     - A `write` that is, lies inside, or contains a protected path is refused
@@ -117,17 +119,24 @@ true.
       *A required sandbox the host cannot provide*); `required: false` runs
       unsandboxed and says so.
 
-14. **A refusal the sandbox caused goes to a person.** A step whose run failed
-    with a refused connection, not counting §17's list, refuses with
+14. **A refusal the sandbox caused goes to a person.** A step whose agent run
+    failed with a refused connection, not counting §17's list, refuses with
     `sandbox-refused`, which only a person answers: no fix round, and a
     declared judge for it is refused at resolve. A host that loses the sandbox
     mid-attempt under `required: true` fails the attempt with no fix round;
     under `required: false` later runs go ahead unsandboxed, each marked.
 
-15. **What is wrapped.** Claude Code, Codex and every `run:` at every step
-    `runPlugin` serves, and the base check. Not wrapped: a subscriber, which
-    runs in the daemon's own directory, and the merge lane's own `git`. A base
-    check's answer is keyed by the boundary it ran under.
+15. **What is wrapped.** Only agents: Claude Code, Codex, and every model
+    Lingtai runs with tools, a seed's shell included. Not wrapped: every
+    `run:` at every step `runPlugin` serves, the base check, a verify
+    environment's `setup`, `start` and `reset`, a subscriber, and the merge
+    lane's own `git`. These are the project's own commands, and they must be
+    able to do what the project's tests do on a developer's machine, such as
+    start a database on a local port. Each one gets `PATH`, `HOME`, `TMPDIR`,
+    `LANG`, `USER` and `LOGNAME`, plus the names it declared, read from the
+    project's file. It never gets the conductor's environment, a `LINGTAI_*`
+    name or a runtime credential, and a declared `LINGTAI_*` name is refused
+    at resolve. A base check's answer is keyed by the boundary it ran under.
 
 16. **The operator's own denies carry over.** `sandbox.filesystem.denyRead` in
     `~/.claude/settings.json` goes on the deny lists of every sandboxed Claude
@@ -137,11 +146,10 @@ true.
     not JSON, or holding an entry that is not an absolute path refuses the run,
     and so does an entry that is, lies inside or contains the worktree, the
     mirror, the run's directory or a path it must read. The operator's Codex
-    permission profile goes on the lists of every run in the same way, a
-    `run:` command's included. Settings Lingtai cannot read refuse the run; an
-    unreadable Codex profile refuses a run only of a project that names Codex at
-    some step, and otherwise the run goes ahead without those denies and its log
-    says so (a `run:` command's too, in the action's log).
+    permission profile goes on the lists of every agent run in the same way.
+    Settings Lingtai cannot read refuse the run; an unreadable Codex profile
+    refuses a run only of a project that names Codex at some step, and
+    otherwise the run goes ahead without those denies and its log says so.
 
 17. **Known telemetry hosts** are a built-in list, refused like any other host,
     recorded on the run and left out of what a person is shown and of §14's
@@ -162,6 +170,10 @@ true.
       project's allowlist and nothing more.
     - On Linux every Unix socket is reachable.
     - On macOS only the hook-socket directory is, under both temp spellings.
+    - A `run:` command, the base check and a verify environment run on the
+      host as the operator. They can read what §12 denies an agent,
+      `config.yml` included. Their environment holds no Lingtai secret (§15),
+      but their file access is not contained.
 
 ---
 *Replaces the tier of [0106](0106-a-role-keeps-its-powers-across-runtimes.md) §4.*
