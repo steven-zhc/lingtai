@@ -12,6 +12,7 @@ const filed = (n: number, over: Partial<BlockedLine> = {}): BlockedLine => ({
   line: n,
   sentence: `sentence ${n}`,
   useCase: 'uc',
+  caseKey: 'k15',
   environment: 'web',
   part: 'seed',
   quote: 'refused',
@@ -41,23 +42,27 @@ describe('blockedLines on the attempt (#1826)', () => {
     expect(state.blockedLines).toEqual([filed(15)])
   })
 
-  it('are laid over, never duplicated, by the same environment, use case, line and sentence', () => {
-    const held = [filed(15), filed(16)]
+  it('are laid over, never duplicated, by the same environment, use case, case and sentence', () => {
+    const held = [filed(15), filed(16, { caseKey: 'k16' })]
     const merged = mergeBlocked(held, [filed(15, { ticket: '1831' })])
-    expect(mergeBlocked([filed(15)], [filed(15, { line: 40, ticket: '1832' })])).toHaveLength(2)
-    expect(merged.map((b) => [b.line, b.ticket])).toEqual([
-      [16, '1830'],
-      [15, '1831'],
+    // a line filed again from another place in the file is still the same line
+    expect(mergeBlocked([filed(15)], [filed(15, { line: 40, ticket: '1832' })])).toEqual([
+      filed(15, { line: 40, ticket: '1832' }),
     ])
-    // the same words in another use case or environment are another line
+    expect(merged.map((b) => [b.sentence, b.ticket])).toEqual([
+      ['sentence 16', '1830'],
+      ['sentence 15', '1831'],
+    ])
+    // the same words in another use case, environment or case are another line
     expect(blockedKey(filed(15))).not.toBe(blockedKey(filed(15, { useCase: 'other' })))
     expect(blockedKey(filed(15))).not.toBe(blockedKey(filed(15, { environment: 'ios' })))
+    expect(blockedKey(filed(15))).not.toBe(blockedKey(filed(15, { caseKey: 'other' })))
     expect(mergeBlocked(held, [filed(15, { useCase: 'other' })])).toHaveLength(3)
   })
 })
 
 describe('what a blocked line matches (#1826)', () => {
-  const scope = { environment: 'web', useCase: 'uc', line: 15 }
+  const scope = { environment: 'web', useCase: 'uc', caseKey: 'k15' }
   it('is the same environment, use case and exact sentence', () => {
     expect(isBlocked('sentence 15', [filed(15)], scope)).toBeDefined()
     expect(isBlocked('given: users sentence 15', [filed(15)], scope)).toBeDefined()
@@ -65,18 +70,21 @@ describe('what a blocked line matches (#1826)', () => {
     expect(isBlocked('sentence 15', [filed(15)], { ...scope, useCase: 'b' })).toBeUndefined()
     expect(isBlocked('sentence 15', [filed(15)], { ...scope, environment: 'ios' })).toBeUndefined()
   })
-  it('needs the line too, whether or not another use case shares the title', () => {
+  it('needs the case itself, never where it stands: a same-titled case slid onto its line is not it', () => {
     expect(isBlocked('sentence 15', [filed(15)], scope)).toBeDefined()
-    expect(isBlocked('sentence 15', [filed(15)], { ...scope, line: 40 })).toBeUndefined()
+    expect(isBlocked('sentence 15', [filed(15)], { ...scope, caseKey: 'another case, same title' })).toBeUndefined()
+    // an old record that never said its case matches nothing
+    expect(isBlocked('sentence 15', [filed(15, { caseKey: '' })], { ...scope, caseKey: '' })).toBeUndefined()
   })
-  it('keeps two lines that share environment, title and sentence apart, each with its own ticket', () => {
-    const a = filed(15, { ticket: '1830' })
-    const b = filed(40, { ticket: '1831' })
+  it('keeps two same-titled cases that share a sentence apart, each with its own ticket', () => {
+    const a = filed(15, { ticket: '1830', caseKey: 'a' })
+    const b = filed(40, { ticket: '1831', caseKey: 'b', sentence: 'sentence 15' })
     const held = mergeBlocked([a], [b])
     expect(held).toHaveLength(2)
-    expect(isBlocked('sentence 15', held, { ...scope, line: 15 })?.ticket).toBe('1830')
-    // the other line's own words, in a use case the same title: a product failure on a line nobody filed
-    expect(isBlocked('sentence 15', held, { ...scope, line: 27 })).toBeUndefined()
+    expect(isBlocked('sentence 15', held, { ...scope, caseKey: 'a' })?.ticket).toBe('1830')
+    expect(isBlocked('sentence 15', held, { ...scope, caseKey: 'b' })?.ticket).toBe('1831')
+    // a third, same-titled case nobody filed: a product failure
+    expect(isBlocked('sentence 15', held, { ...scope, caseKey: 'c' })).toBeUndefined()
   })
 })
 

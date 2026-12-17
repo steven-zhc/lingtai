@@ -19,6 +19,30 @@ export interface RedUseCase {
 }
 
 /**
+ * **What a use case is, apart from where it stands in the file** (#1826): a hash of its title and every step's sentence, in
+ * order, passed ones too. A line number is a place and a cases round moves it — deleting one use case slides the next
+ * onto its line — so a blocked line is held to this and never to a position. Two use cases with the same title and
+ * different steps have different keys; two that agree in every word are one case and have one.
+ */
+export function caseKeyOf(useCase: {
+  readonly name: string
+  readonly steps: readonly { readonly name: string }[]
+}): string {
+  // cyrb53: two 32-bit lanes folded to 53 bits; not a secret, only stable across processes and short in the evidence.
+  const text = JSON.stringify([useCase.name, useCase.steps.map((s) => s.name)])
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+}
+
+/**
  * A step's name on one line **without losing any of it** (#1825): a sentence keeps its whitespace and its line breaks
  * inside quotes (`"a b"` and `"a  b"` are two inputs, and `"a\u2028b"` a third), and the name is what is matched to a
  * translation, so a break is written as an escape (`\n`, `\r`, `\u2028`, `\u2029`) rather than turned into a space, and
@@ -71,7 +95,7 @@ export function evidenceOfRed(
       const shot = step?.screenshot ?? null
       return [
         head,
-        `  use case: ${useCase.name} (line ${useCase.line})`,
+        `  use case: ${useCase.name} (line ${useCase.line}) [case ${caseKeyOf(useCase)}]`,
         ...(shot === null ? [] : [`  screenshot: ${shot}`]),
       ].join('\n')
     })
@@ -141,6 +165,8 @@ export function evidenceHeaderOf(text: string): string {
 export interface RedLine {
   readonly useCase: string
   readonly useCaseLine: number
+  /** `caseKeyOf` of the use case, or null in a text written before it was said. */
+  readonly caseKey: string | null
   /** The failing step's line and text; `step` is the use case's own name where no step failed. */
   readonly stepLine: number
   readonly step: string
@@ -149,7 +175,7 @@ export interface RedLine {
 }
 
 const HEAD = /^(.+?):(\d+) {2}(.*?) {2}— (.*)$/
-const USE_CASE = /^ {2}use case: (.*) \(line (\d+)\)$/
+const USE_CASE = /^ {2}use case: (.*) \(line (\d+)\)(?: \[case ([0-9a-z]+)\])?$/
 const SHOT = /^ {2}screenshot: (.*)$/
 
 /** The failing lines in a text `evidenceOfRed` wrote, in order; nothing for any other text. */
@@ -170,6 +196,7 @@ export function readEvidenceOfRed(text: string): RedLine[] {
     out.push({
       useCase: uc[1]!,
       useCaseLine: Number(uc[2]),
+      caseKey: uc[3] ?? null,
       stepLine: Number(head[2]),
       step: escaped ? readFailedAt(head[3]!) : head[3]!,
       message: [head[4]!, ...lines.slice(i + 1, j)].join('\n'),

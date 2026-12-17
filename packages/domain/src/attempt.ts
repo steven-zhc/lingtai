@@ -262,7 +262,7 @@ export interface AttemptState {
   landingRetries?: number
   /** The `rerun-cases` routes this attempt took (`RerunStep` of `build`, #1825): once per attempt; absent reads as 0. */
   casesReruns?: number
-  /** The `rerun-blocked` routes this attempt took (#1826): against `BOUNDS.blockedReruns`; absent reads as 0. */
+  /** The `rerun-blocked` routes this attempt took (#1826): spent against the lines held, never a count; absent reads as 0. */
   blockedReruns?: number
   /**
    * The failed lines a judge read as the tooling's and a ticket was filed for (#1826, 0108 §25), from every route that named
@@ -689,6 +689,10 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         // #1825: a flaky rerun is spent where its `StepRedone` is durable, not where its best-effort route is written,
         // so a continuation whose route append failed still has it. Idempotent, as `stepRedos` is: a replay cannot double it.
         ...(d.cause === 'acceptance-flaky' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
+        // #1826, the same for a blocked rerun: its own ordinal, so a stop before the route append keeps it spent.
+        ...(d.cause === 'acceptance-blocked' && d.blocked !== undefined
+          ? { blockedReruns: Math.max(state.blockedReruns ?? 0, d.blocked) }
+          : {}),
       }
     }
 

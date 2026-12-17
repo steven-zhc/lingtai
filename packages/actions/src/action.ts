@@ -598,7 +598,7 @@ export interface ActionContext {
   /**
    * **The failed lines of this attempt's acceptance a judge read as the tooling's and a ticket was filed for** (#1826,
    * 0108 §25): a red use case whose every failing step is one of these sentences is not a red, and `verify` passes with an
-   * `acceptance` record that names each. Matched by sentence, never by line number: a cases round can move lines.
+   * `acceptance` record that names each. Matched by environment, use case, the case's own words and the sentence — never by line number: a cases round moves lines, and a same-titled case can slide onto a line a blocked one left.
    */
   blocked?: readonly BlockedLine[]
   /**

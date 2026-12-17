@@ -141,7 +141,7 @@ export const RerunStep = z.object({
   retry: z.number().int(),
   /**
    * `rerun-blocked` (#1826): the build run again because every red line is one a ticket was filed for, so that it passes
-   * them. It is the `blocked`th of its kind (bounded by `BOUNDS.blockedReruns`, never by `stepRedos`, which it still counts into for its dispatch id) and **never the attempt's one flaky run** (`casesReruns`): a tooling line
+   * them. It is the `blocked`th of its kind (owed by progress, `Spent.blockedHeld`, never bounded by `stepRedos`, which it still counts into for its dispatch id) and **never the attempt's one flaky run** (`casesReruns`): a tooling line
    * is not a flake, and filing one must not leave a later `flaky` answer with nothing to run.
    */
   blocked: z.number().int().optional(),
@@ -179,8 +179,10 @@ export type Spent = {
   landingRetries?: number
   /** The `rerun-cases` routes taken (`RerunStep` of `build`, #1825): once per attempt, and also a `stepRedos`. */
   casesReruns?: number
-  /** The `rerun-blocked` routes taken (#1826), against `blockedReruns`. */
+  /** The `rerun-blocked` routes taken (#1826): a rerun is owed while `blockedHeld` is at least this. */
   blockedReruns?: number
+  /** The distinct failed lines held as blocked by tooling (#1826): what each blocked rerun has to have been bought by. */
+  blockedHeld?: number
 }
 
 type NextOfResult = Extract<AttemptNext, { _tag: 'Advance' | 'Propose' | 'WaitOnPerson' | 'Requeued' | 'Landed' }>

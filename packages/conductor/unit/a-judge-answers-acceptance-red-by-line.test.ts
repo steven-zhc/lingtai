@@ -27,6 +27,7 @@ const material: AcceptanceMaterial = {
     {
       line: 12,
       useCase: 'A closed PR sits in the last column',
+      caseKey: 'kpr',
       step: 'check: the last column is Merged',
       translation: 'check: text "Merged" in [data-col=last]',
       message: 'the column said Open',
@@ -37,6 +38,7 @@ const material: AcceptanceMaterial = {
     {
       line: 15,
       useCase: 'A closed PR sits in the last column',
+      caseKey: 'kpr',
       step: 'look: the pill is muted',
       translation: null,
       message: 'timed out after 5000 ms',
@@ -106,6 +108,7 @@ describe('linesIn holds an answer to the lines it was shown (#1825)', () => {
     {
       line: 15,
       useCase: 'uc',
+      caseKey: 'kuc',
       step: 'given: users exist',
       translation: 'do: seed users',
       message: 'seed refused',
@@ -281,6 +284,7 @@ describe('each cause goes to its owner (#1825)', () => {
     line: n,
     sentence: `sentence ${n}`,
     useCase: 'uc',
+    caseKey: 'kuc',
     environment: 'web',
     part: 'seed',
     quote: 'refused',
@@ -304,8 +308,20 @@ describe('each cause goes to its owner (#1825)', () => {
     expect(route(lines, spentWith({ casesReruns: 1 }))).toMatchObject({ candidate: 'rerun-blocked' })
     // crashes and registry retries spent, and it still lands (#1826)
     expect(route(lines, spentWith({ stepRedos: 3 }))).toMatchObject({ candidate: 'rerun-blocked' })
-    // but a rerun is bounded by its own count, so lines that come back red again are a person's in the end
-    expect(route(lines, spentWith({ blockedReruns: 8 }))).toMatchObject({ candidate: 'hand-to-person' })
+    // a rerun is bought by a line newly filed, so lines that come back red again without one are a person's in the end
+    expect(route(lines, spentWith({ blockedReruns: 2, blockedHeld: 1 }))).toMatchObject({
+      candidate: 'hand-to-person',
+    })
+  })
+
+  it('every one of many environments can be filed and rerun: no constant stops a ticket whose lines were all filed (#1826)', () => {
+    // The one flaky run went with an earlier fix round; then nine `verify` environments fail on the tooling only, each filed
+    // and each a rerun. The ninth rerun has eight filed lines behind it and is on offer.
+    const lines = [blockedLine(12)]
+    for (const n of [1, 8, 9, 30]) {
+      const reply = route(lines, spentWith({ casesReruns: 1, stepRedos: 1, blockedReruns: n, blockedHeld: n }))
+      expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'rerun-blocked', lines })
+    }
   })
 
   it('blocked and flaky lines are the flaky run, once (#1826)', () => {

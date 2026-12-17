@@ -175,15 +175,18 @@ describe('offerFor: zero spent', () => {
   it('rerun-cases is offered once an attempt, and never when the step redos are spent (#1825)', () => {
     const ids = (spent: Spent) => offerFor(acceptanceRed, policy, spent).available.map((c) => c.id)
     // Taken once: the second red is not offered it, though a step redo is left.
-    // `rerun-blocked` is the build again for lines a ticket holds (#1826): it is no flake and is bounded by `stepRedos` alone.
+    // `rerun-blocked` is the build again for lines a ticket holds (#1826): it is no flake, and `stepRedos` does not bound it.
     expect(ids({ ...zero, stepRedos: 1, casesReruns: 1 })).toEqual(['fix-lines', 'rerun-blocked', 'hand-to-person'])
-    // Step redos spent by other reruns spend neither the flaky run's offer nor, being a crash's, the blocked one's.
+    // Step redos spent by other reruns take the flaky run's offer away (it is bounded by `stepRedos`, as a crash's redo is) and
+    // leave the blocked one's, which `stepRedos` does not bound.
     expect(ids({ ...zero, stepRedos: BOUNDS.stepRedos })).toEqual(['fix-lines', 'rerun-blocked', 'hand-to-person'])
-    expect(ids({ ...zero, blockedReruns: BOUNDS.blockedReruns })).toEqual([
-      'fix-lines',
-      'rerun-cases',
-      'hand-to-person',
-    ])
+    // A blocked rerun is bought by a line newly filed (#1826): one that filed nothing new is the last, however few were taken.
+    expect(ids({ ...zero, blockedReruns: 1 })).toEqual(['fix-lines', 'rerun-cases', 'hand-to-person'])
+    expect(ids({ ...zero, blockedReruns: 2, blockedHeld: 1 })).toEqual(['fix-lines', 'rerun-cases', 'hand-to-person'])
+    // ...and as many as there are environments with a filed line are offered, with no constant in the way.
+    for (const n of [1, 8, 9, 40]) {
+      expect(ids({ ...zero, blockedReruns: n, blockedHeld: n })).toContain('rerun-blocked')
+    }
     // A route taken folds into the count that makes the second offer absent.
     const taken = offerFor(acceptanceRed, policy, zero).available.find((c) => c.id === 'rerun-cases')!
     expect(taken.next).toEqual({ _tag: 'RerunStep', step: 'build', retry: 1 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { evidenceOfRed, readEvidenceOfRed } from '../src/verify-evidence.ts'
+import { caseKeyOf, evidenceOfRed, readEvidenceOfRed } from '../src/verify-evidence.ts'
 
 const step = (line: number, name: string, message: string | null, screenshot: string | null = null) => ({
   line,
@@ -12,23 +12,19 @@ const step = (line: number, name: string, message: string | null, screenshot: st
 
 describe('the refusal text and its reader', () => {
   it('reads back every failing line evidenceOfRed wrote, with its use case, line, message and screenshot', () => {
-    const text = evidenceOfRed(
-      'x.uc',
-      [
-        {
-          name: 'The page says merged',
-          line: 3,
-          message: null,
-          steps: [step(5, 'check: the title\n= "Merged"', 'got "Open", want = "Merged"', '/a/b.png')],
-        },
-        { name: 'It opens', line: 9, message: 'the browser died', steps: [] },
-      ],
-      true,
-    )
+    const merged = {
+      name: 'The page says merged',
+      line: 3,
+      message: null,
+      steps: [step(5, 'check: the title\n= "Merged"', 'got "Open", want = "Merged"', '/a/b.png')],
+    }
+    const opens = { name: 'It opens', line: 9, message: 'the browser died', steps: [] }
+    const text = evidenceOfRed('x.uc', [merged, opens], true)
     expect(readEvidenceOfRed(text)).toEqual([
       {
         useCase: 'The page says merged',
         useCaseLine: 3,
+        caseKey: caseKeyOf(merged),
         stepLine: 5,
         step: 'check: the title\n= "Merged"',
         message: 'got "Open", want = "Merged"',
@@ -37,6 +33,7 @@ describe('the refusal text and its reader', () => {
       {
         useCase: 'It opens',
         useCaseLine: 9,
+        caseKey: caseKeyOf(opens),
         stepLine: 9,
         step: 'It opens',
         message: 'the browser died',
@@ -47,11 +44,13 @@ describe('the refusal text and its reader', () => {
 
   it('a failed given: carries the seed, the output, the log path, and the sentence about the seed (#1699)', () => {
     const message = 'the seed did not take: taken-if: test -f x exited 1\nno such file\nseeds.log: /r/seeds.log'
-    const text = evidenceOfRed(
-      'x.uc',
-      [{ name: 'A signed-in page', line: 3, message: null, steps: [step(4, 'given: account —— a user', message)] }],
-      false,
-    )
+    const signedIn = {
+      name: 'A signed-in page',
+      line: 3,
+      message: null,
+      steps: [step(4, 'given: account —— a user', message)],
+    }
+    const text = evidenceOfRed('x.uc', [signedIn], false)
     expect(text).toContain('given: account')
     expect(text).toContain('seeds.log: /r/seeds.log')
     expect(text.match(/is not the implementer's to change/g)).toHaveLength(1)
@@ -59,6 +58,7 @@ describe('the refusal text and its reader', () => {
       {
         useCase: 'A signed-in page',
         useCaseLine: 3,
+        caseKey: caseKeyOf(signedIn),
         stepLine: 4,
         step: 'given: account —— a user',
         message,
@@ -71,6 +71,25 @@ describe('the refusal text and its reader', () => {
       false,
     )
     expect(plain).not.toContain('implementer')
+  })
+
+  it('names a case by its words and never by where it stands (#1826)', () => {
+    const at = (line: number, ...names: string[]) => ({
+      name: 'A card',
+      line,
+      message: null,
+      steps: names.map((n, i) => step(line + 1 + i, n, null)),
+    })
+    // moving a case does not change it; changing a sentence, or the title, does
+    expect(caseKeyOf(at(3, 'open', 'see'))).toBe(caseKeyOf(at(40, 'open', 'see')))
+    expect(caseKeyOf(at(3, 'open', 'see'))).not.toBe(caseKeyOf(at(3, 'open', 'see more')))
+    expect(caseKeyOf(at(3, 'open', 'see'))).not.toBe(caseKeyOf({ ...at(3, 'open', 'see'), name: 'Another card' }))
+    // the key is in the text, and a text written without one reads as null
+    const text = evidenceOfRed('x.uc', [{ ...at(3, 'open', 'see'), steps: [step(4, 'open', 'no')] }], false)
+    expect(readEvidenceOfRed(text)[0]!.caseKey).toBe(
+      caseKeyOf({ ...at(3, 'open', 'see'), steps: [step(4, 'open', 'no')] }),
+    )
+    expect(readEvidenceOfRed(text.replace(/ \[case [0-9a-z]+\]/, ''))[0]!.caseKey).toBeNull()
   })
 
   it('reads a message that runs over several lines, and the lines after it', () => {

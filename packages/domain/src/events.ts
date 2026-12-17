@@ -1941,6 +1941,12 @@ export const StepRedone = z.object({
   askedAgain: z.boolean().optional(),
   /** Set where `said` is the tail of a message no outcome could be read from (#1398): only such a redo quotes it again after a stop. */
   unread: z.boolean().optional(),
+  /**
+   * Set on an `acceptance-blocked` redo (#1826): this one's number among the attempt's blocked reruns, which have a bound of their
+   * own, owed by progress. It is spent here, where the redo is durable, and not only on the route that is appended
+   * after the pass, so a stop between the two cannot give the allowance back. The reducer takes the larger.
+   */
+  blocked: z.number().int().positive().optional(),
   /** Why the step was redone (#1480). Rows written before #1480 have no `cause`, and say nothing about it. */
   cause: z
     .enum([

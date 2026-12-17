@@ -380,6 +380,8 @@ export interface AcceptanceLine {
   /** The line in the cases file: the number the judge names. */
   readonly line: number
   readonly useCase: string
+  /** `caseKeyOf` of the use case, as the refusal said it: what makes it this case and not a same-titled one; empty where it did not say. */
+  readonly caseKey: string
   /** The sentence of the cases. */
   readonly step: string
   /** What the sentence was translated into, or null where it could not be read or has no entry. */

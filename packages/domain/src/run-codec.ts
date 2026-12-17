@@ -220,7 +220,8 @@ export const attemptReducer: Reducer<AttemptState> = {
   // 16: the fixture now holds `FindingsVoided` (#1763); the fold is as it was.
   // 17: a `rerun-cases` route, a `fix-lines` route with a `flaky` line and a `StepRedone` of cause `acceptance-flaky` fold into `casesReruns` (#1825); a version-16 snapshot was cut by a reducer that ignored them.
   // 18: a route that blocked a tooling line folds into `blockedLines` (#1826); a version-17 snapshot was cut by a reducer that ignored them.
-  version: 18,
+  // 19: a `StepRedone` of cause `acceptance-blocked` folds its own `blocked` ordinal into `blockedReruns` (#1826); a version-18 snapshot was cut by a reducer that took it from the best-effort route alone.
+  version: 19,
   initial: emptyAttempt,
   reduceEvent: reduceAttemptEvent,
   encode: encodeRun,

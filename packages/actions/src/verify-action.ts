@@ -1,4 +1,11 @@
-import { type AcceptanceNotPassed, type BlockedLine, blockedWords, evidenceOfRed, isBlocked } from '@lingtai/domain'
+import {
+  type AcceptanceNotPassed,
+  type BlockedLine,
+  blockedWords,
+  caseKeyOf,
+  evidenceOfRed,
+  isBlocked,
+} from '@lingtai/domain'
 /**
  * The `verify:` action: **the ticket's acceptance cases, run in a named environment, as a verdict at `build`**
  * (0132, #1648).
@@ -255,7 +262,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               isBlocked(st.name, blocked, {
                 environment: spec.environment,
                 useCase: u.name,
-                line: st.line,
+                caseKey: caseKeyOf(u),
               }),
             )
             if (failing.length === 0 || named.some((n) => n === undefined)) return null

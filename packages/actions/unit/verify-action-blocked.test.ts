@@ -1,8 +1,9 @@
 /**
  * **A red whose every failing step is a blocked sentence passes, and says so** (#1826, 0108 §25): the line is the tooling's
- * and a ticket holds it; any other red keeps the run red. Matched by sentence, never by line number.
+ * and a ticket holds it; any other red keeps the run red. Matched by environment, use case, the case's own words and the
+ * sentence — never by line number, which a cases round moves and which a same-titled case can slide onto.
  */
-import type { BlockedLine } from '@lingtai/domain'
+import { type BlockedLine, caseKeyOf } from '@lingtai/domain'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -48,10 +49,13 @@ function build(answer: VerifyRunAnswer) {
   return { action: makeVerifyAction({ name: 'verify', environment: 'web' }, deps), ran }
 }
 
+/** The case `read(step(4, 'open the board', 'failed'), step(5, 'see "x"', 'passed'))` is, unless the test says another. */
+const THE_CASE = { name: 'a', steps: [{ name: 'open the board' }, { name: 'see "x"' }] }
 const blocked = (sentence: string, over: Partial<BlockedLine> = {}): BlockedLine => ({
   line: 4,
   sentence,
   useCase: 'a',
+  caseKey: caseKeyOf(THE_CASE),
   environment: 'web',
   part: 'seed',
   quote: 'taken-if refused',
@@ -79,11 +83,19 @@ describe('a blocked line (#1826)', () => {
   })
 
   it("matches a seed's step by its sentence, and a blocked sentence for a project that is not Lingtai's by its words", async () => {
-    const { action } = build(read(step(4, 'given: users open the board', 'failed')))
+    const { action } = build(read(step(4, 'given: users open the board', 'failed'), step(5, 'see "x"', 'passed')))
     const result = await Effect.runPromise(
       action.run(
         context({
-          blocked: [blocked('open the board', { ticket: null, lingtaiIssue: true, part: 'runner', quote: 'q' })],
+          blocked: [
+            blocked('open the board', {
+              ticket: null,
+              lingtaiIssue: true,
+              part: 'runner',
+              quote: 'q',
+              caseKey: caseKeyOf({ name: 'a', steps: [{ name: 'given: users open the board' }, { name: 'see "x"' }] }),
+            }),
+          ],
         }),
       ),
     )
@@ -96,40 +108,86 @@ describe('a blocked line (#1826)', () => {
     expect((await Effect.runPromise(mixed.action.run(context({ blocked: [blocked('open the board')] })))).verdict).toBe(
       'failed',
     )
-    const longer = build(read(step(4, 'open the board now', 'failed')))
+    const longer = build(read(step(4, 'open the board now', 'failed'), step(5, 'see "x"', 'passed')))
     expect(
-      (await Effect.runPromise(longer.action.run(context({ blocked: [blocked('open the board')] })))).verdict,
+      (
+        await Effect.runPromise(
+          longer.action.run(
+            context({
+              blocked: [
+                blocked('open the board', {
+                  caseKey: caseKeyOf({ name: 'a', steps: [{ name: 'open the board now' }, { name: 'see "x"' }] }),
+                }),
+              ],
+            }),
+          ),
+        )
+      ).verdict,
     ).toBe('failed')
   })
 
   it('is red for the same sentence in another use case, or another environment (#1826)', async () => {
-    const elsewhere = build(read(step(4, 'open the board', 'failed')))
+    const elsewhere = build(read(step(4, 'open the board', 'failed'), step(5, 'see "x"', 'passed')))
     const other = (over: Partial<BlockedLine>) => context({ blocked: [blocked('open the board', over)] })
     expect((await Effect.runPromise(elsewhere.action.run(other({ useCase: 'b' })))).verdict).toBe('failed')
     expect((await Effect.runPromise(elsewhere.action.run(other({ environment: 'ios' })))).verdict).toBe('failed')
     expect((await Effect.runPromise(elsewhere.action.run(other({})))).verdict).toBe('passed')
   })
 
-  it('keeps two use cases that share a title apart: each names its own ticket, and a line that is not its own is red (#1826)', async () => {
-    const twin = (line: number, sentence: string): VerifyUseCaseRead => ({
+  it('keeps two use cases that share a title apart: each names its own ticket (#1826)', async () => {
+    const twin = (line: number, steps: string[]): VerifyUseCaseRead => ({
       name: 'a',
       line,
       status: 'failed',
       message: null,
-      steps: [step(line + 1, sentence, 'failed')],
+      steps: steps.map((name, i) => step(line + 1 + i, name, i === 0 ? 'failed' : 'passed')),
     })
-    const both = (blockedLines: BlockedLine[], second = 'see "x"') =>
-      build({ _tag: 'Read', useCases: [twin(3, 'open the board'), twin(9, second)] }).action.run(
-        context({ blocked: blockedLines }),
-      )
+    const first = twin(3, ['open the board', 'see "x"'])
+    const second = twin(9, ['see "y"', 'see "z"'])
     const result = await Effect.runPromise(
-      both([blocked('open the board', { line: 4, ticket: '1830' }), blocked('see "x"', { line: 10, ticket: '1831' })]),
+      build({ _tag: 'Read', useCases: [first, second] }).action.run(
+        context({
+          blocked: [
+            blocked('open the board', { ticket: '1830', caseKey: caseKeyOf(first) }),
+            blocked('see "y"', { line: 10, ticket: '1831', caseKey: caseKeyOf(second) }),
+          ],
+        }),
+      ),
     )
     expect(result.verdict).toBe('passed')
     expect(result.acceptance?.useCases.map((u) => u.blocked?.map((b) => b.ticket))).toEqual([['1830'], ['1831']])
-    // the second twin fails on the first one's blocked sentence, on a line nobody filed: a product regression
-    const regression = await Effect.runPromise(both([blocked('open the board', { line: 4 })], 'open the board'))
-    expect(regression.verdict).toBe('failed')
+  })
+
+  it("is red for a same-titled case that took a deleted case's place, whatever line it now stands on (#1826)", async () => {
+    // A (blocked, ticket #1830) stood on line 3 and has been deleted. B, the same title and the same sentence, used to
+    // stand on line 9 and now stands on line 3: the line A's exemption was filed on.
+    const a = { name: 'a', steps: [{ name: 'open the board' }, { name: 'see "x"' }] }
+    const moved: VerifyUseCaseRead = {
+      name: 'a',
+      line: 3,
+      status: 'failed',
+      message: null,
+      steps: [step(4, 'open the board', 'failed'), step(5, 'see "y"', 'passed')],
+    }
+    const held = blocked('open the board', { line: 4, ticket: '1830', caseKey: caseKeyOf(a) })
+    const result = await Effect.runPromise(
+      build({ _tag: 'Read', useCases: [moved] }).action.run(context({ blocked: [held] })),
+    )
+    expect(result.verdict).toBe('failed')
+  })
+
+  it('still passes the blocked case after it moved to another line: a position decides nothing (#1826)', async () => {
+    const moved: VerifyUseCaseRead = {
+      name: 'a',
+      line: 11,
+      status: 'failed',
+      message: null,
+      steps: [step(12, 'open the board', 'failed'), step(13, 'see "x"', 'passed')],
+    }
+    const result = await Effect.runPromise(
+      build({ _tag: 'Read', useCases: [moved] }).action.run(context({ blocked: [blocked('open the board')] })),
+    )
+    expect(result.verdict).toBe('passed')
   })
 
   it('changes nothing when nothing is blocked', async () => {

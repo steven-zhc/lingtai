@@ -26,6 +26,7 @@ const line = (over: Partial<ToolingLine> = {}): ToolingLine => ({
   sentence: 'open the board with closed="none"',
   translation: 'do: open /board?closed=none',
   useCase: 'A board with nothing closed',
+  caseKey: 'kboard',
   environment: 'web',
   part: 'seed',
   quote: 'taken-if: refused closed="none"',

@@ -1605,6 +1605,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       wait: Duration.Input,
       cause: StepRedoneCause,
       unread = false,
+      blocked?: number,
     ) =>
       options.emit({
         type: 'StepRedone',
@@ -1615,6 +1616,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           said,
           waitMs: Duration.toMillis(Duration.fromInputUnsafe(wait)),
           ...(unread ? { unread: true } : {}),
+          ...(blocked === undefined ? {} : { blocked }),
           cause,
         },
       })
@@ -1911,6 +1913,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       /** Which kind of redo this is (#1480); the board words it. */
       readonly cause: StepRedoneCause
       readonly wait: Duration.Input
+      /** A blocked rerun's own number (#1826): written on its `StepRedone`, so the allowance it spends is durable. */
+      readonly blocked?: number
     }): Effect.Effect<boolean> =>
       Effect.gen(function* () {
         stepRedosSpent = redo.retry
@@ -1931,7 +1935,15 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         // leave a head to continue from writes no `StepRedone`: a stop during the wait would release with no cause.
         const saved = redo.unread !== undefined && options.saveHead !== undefined ? yield* options.saveHead() : null
         if (saved !== null) return cannot(`its head could not be saved before the wait — ${saved.failed}`)
-        yield* emitStepRedone(redo.step, redo.retry, redo.said, redo.wait, redo.cause, redo.unread !== undefined)
+        yield* emitStepRedone(
+          redo.step,
+          redo.retry,
+          redo.said,
+          redo.wait,
+          redo.cause,
+          redo.unread !== undefined,
+          redo.blocked,
+        )
         if (Duration.toMillis(Duration.fromInputUnsafe(redo.wait)) > 0) yield* Effect.sleep(redo.wait)
         const reset =
           options.resetToHead === undefined
@@ -2028,6 +2040,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           landingRetries: landingRetriesSpent,
           casesReruns: casesRerunsSpent,
           blockedReruns: blockedRerunsSpent,
+          blockedHeld: blockedLines.length,
         }
         const offer = offerFor(proposal, policy, spentNow)
         // **Before the judge** (#744): a declared judge at `red` would otherwise be paid first and
@@ -2411,6 +2424,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                       : 'acceptance-flaky'
                     : 'answer-unreadable',
               wait: rerunWait,
+              ...(next.step === 'build' && next.blocked !== undefined ? { blocked: next.blocked } : {}),
             })
           }
           case 'FixRefusal':

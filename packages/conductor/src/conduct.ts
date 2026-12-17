@@ -4322,6 +4322,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     sentence: shown.step,
                     translation: shown.translation,
                     useCase: shown.useCase,
+                    caseKey: shown.caseKey,
                     environment: material.environment ?? '',
                     ...l.tooling,
                   },
@@ -4382,6 +4383,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 return {
                   line: l.stepLine,
                   useCase: l.useCase,
+                  caseKey: l.caseKey ?? '',
                   step: l.step,
                   translation: translationFor(entries, l.step),
                   message: l.message,

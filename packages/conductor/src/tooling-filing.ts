@@ -57,6 +57,8 @@ export interface ToolingLine {
   readonly sentence: string
   readonly translation: string | null
   readonly useCase: string
+  /** `caseKeyOf` of the use case: the case itself, not where it stands. */
+  readonly caseKey: string
   /** The `verify.environments` name the line failed in. */
   readonly environment: string
   readonly part: 'seed' | 'translation' | 'runner'
@@ -139,6 +141,7 @@ export const fileTooling = (options: FileToolingOptions, l: ToolingLine): Effect
     line: l.line,
     sentence: l.sentence,
     useCase: l.useCase,
+    caseKey: l.caseKey,
     environment: l.environment,
     part: l.part,
     quote: l.quote,
