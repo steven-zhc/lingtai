@@ -2,8 +2,29 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { rerunId, type Action, type ActionContext, type ActionFinding, type ActionResult } from '@lingtai/actions'
-import { BOUNDS, evidenceOfRed, STEPS, type ImplementOutcome, type PortFailure, type Step } from '@lingtai/domain'
+import {
+  makeVerifyAction,
+  rerunId,
+  type Action,
+  type ActionContext,
+  type ActionFinding,
+  type ActionResult,
+  type VerifyPortDeps,
+  type VerifyRunAnswer,
+  type VerifyRunSpec,
+} from '@lingtai/actions'
+import {
+  Action as ActionRecord,
+  BOUNDS,
+  evidenceOfRed,
+  flakyOwedOf,
+  STEPS,
+  StepOutcome,
+  type Envelope,
+  type ImplementOutcome,
+  type PortFailure,
+  type Step,
+} from '@lingtai/domain'
 import { StepMap, type StepAction } from '@lingtai/recipe'
 /**
  * The pass, read against the decision rather than against a diff.
@@ -26,6 +47,7 @@ import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 
 import type { Judging } from '../src/attempt-steps.ts'
+import { lineRoundResumedAt } from '../src/conduct.ts'
 import type { TerminalOutcome } from '../src/end-step.ts'
 import {
   NEEDS_INPUT,
@@ -5239,11 +5261,145 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
         waive: undefined,
         roundsSpent: 1,
         casesRerunsSpent: 1,
-        answered: { key: 'T/w1', accountReruns: 0, flakyOwed: true },
+        flakyOwed: true,
+        answered: { key: 'T/w1', accountReruns: 0 },
       },
       ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
     } as unknown as AttemptOptions)
     expect(onces[0]).toBe(true)
+  })
+
+  /**
+   * The whole sequence of #1830 as the real verification ladder sees it: acceptance red twice, the judge answered
+   * `flaky`, the fixer asked a question and was answered (a visit with no `lineRound`), then a stop and a resume. What
+   * the resume is handed is read off that log by the same two reads `conduct.ts` makes at its sites, and the build that
+   * follows is `makeVerifyAction` itself over a machine that is always red and counts its environments.
+   */
+  describe('an answered fixer visit that a stop then resumes keeps the flaky line its one run (#1830)', () => {
+    const lines = [at(12, 'flaky'), at(15, 'code')]
+    const visit = (lineRound?: unknown): Envelope =>
+      ({
+        type: 'StepStarted',
+        data: { runId: 'r', step: 'implement', round: 1, ...(lineRound ? { lineRound } : {}) },
+      }) as unknown as Envelope
+    const refused = {
+      type: 'StepEnded',
+      data: {
+        runId: 'r',
+        outcome: StepOutcome.parse({
+          step: 'build',
+          round: 0,
+          actions: [
+            ActionRecord.parse({
+              plugin: 'verify',
+              name: 'acceptance',
+              onSha: 'sha',
+              evidence: RED,
+              yields: 'verdict',
+              result: { _tag: 'Completed', assessment: { verdict: 'refused', findings: [] } },
+            }),
+          ],
+        }),
+      },
+    } as unknown as Envelope
+    // [the refused build, the split visit with a flaky line, the visit the answer began: it carries no `lineRound`]
+    const log = [refused, visit({ role: 'code', lines }), visit()]
+
+    const red: VerifyRunAnswer = {
+      _tag: 'Read',
+      useCases: [
+        {
+          name: 'a',
+          line: 3,
+          status: 'failed',
+          message: null,
+          steps: [{ line: 4, name: 'open the board', status: 'failed', message: 'it was shut', screenshot: null }],
+        },
+      ],
+    }
+
+    async function resumed(why: string, restored: boolean) {
+      const ran: VerifyRunSpec[] = []
+      const asked: { offering: Judging['offering']; ran: number }[] = []
+      const deps: VerifyPortDeps = {
+        readCases: (path) =>
+          Effect.succeed(
+            path.endsWith('cases.steps.json')
+              ? { _tag: 'Absent' }
+              : { _tag: 'Text', text: '# t\n\n## a\n- open the board\n' },
+          ),
+        run: (spec) => (ran.push(spec), Effect.succeed(red)),
+        brief: false,
+        attemptCases: () => Effect.succeed('tickets/{{issue}}/cases.md'),
+        issue: '1830',
+        flaky: () => Effect.succeed({ passed: true, findings: [] }),
+      }
+      const verify = makeVerifyAction({ name: 'verify', environment: 'web' }, deps)
+      const check: Action = {
+        name: 'the check',
+        kind: 'verify',
+        yields: 'verdict',
+        run: (ctx) => Effect.runPromise(verify.run(ctx)),
+      }
+      const fixer: Action = {
+        name: 'write the change',
+        kind: 'agent',
+        yields: 'commit',
+        run: async () => ({ ...PASSED, head: COMMITTED }),
+      }
+      const { bodies } = watching()
+      const { actionsAt: base } = watchingActions()
+      const { emit } = events()
+      await runAttempt({
+        recipe: recipeWith({}),
+        context,
+        emit,
+        bodies,
+        actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+          step === 'implement' ? [fixer] : step === 'build' ? [check] : base(step, actions),
+        headNow: async () => AFTER_CASES,
+        resetToHead: async () => ({ head: 'reset-head' }),
+        stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+        judge: async (on: Judging) => (
+          asked.push({ offering: on.offering, ran: ran.length }),
+          { lines: [at(12, 'code'), at(15, 'code')], named: 'test', why: 'judged' }
+        ),
+        from: {
+          step: 'implement',
+          waive: undefined,
+          roundsSpent: 1,
+          casesRerunsSpent: 1,
+          ...(restored && flakyOwedOf(log) ? { flakyOwed: true as const } : {}),
+          redo: {
+            for: { step: 'implement', name: 'write the change', round: 1 },
+            prompt: null,
+            accountReruns: 1,
+            why,
+            // What the release and RedoStep read: nothing, for the visit the answer began has no `lineRound`.
+            ...lineRoundResumedAt('implement', log, 'r'),
+          },
+        },
+        ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+      } as unknown as AttemptOptions)
+      return asked
+    }
+
+    it.each([
+      ["the account's limit cut it off", 'account release'],
+      ['a person asked to redo it', 'RedoStep'],
+    ])(
+      'resumed by %s the third red goes back to the judge, with one environment and no `flaky` on offer (%s)',
+      async (why) => {
+        const asked = await resumed(why, true)
+        expect(asked[0]!.ran).toBe(1)
+        expect(asked[0]!.offering).not.toContain('build')
+      },
+    )
+
+    it('resumed with nothing restored it is the ladder again, two environments: what the bug did', async () => {
+      const asked = await resumed("the account's limit cut it off", false)
+      expect(asked[0]!.ran).toBe(2)
+    })
   })
 
   it('a second red after the rerun is asked again without `flaky` on offer', async () => {

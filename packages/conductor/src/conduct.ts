@@ -1637,6 +1637,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             readClipped: undefined,
             roundLimit: undefined,
             onSha: 'at' in head ? head.at : '',
+            // It resumes at `build`, which is the one run an owed `flaky` line is already inside of.
+            flakyOwed: false,
             // Its own dispatch ids: two continuations of one run for a red base must not share them.
             resumedWaitId: `base-red:${releases}` as WaitId,
             roundsSpent: spent.rounds,
@@ -1720,6 +1722,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           readClipped: undefined,
           roundLimit: undefined,
           onSha: 'at' in head ? head.at : '',
+          // Read off the log whatever the cut-off call was: an answered visit carries no `lineRound` (#1830).
+          flakyOwed: cause.step === 'implement' && flakyOwedOf(releasedEvents),
           resumedWaitId: `${cause._tag === 'AccountLimit' ? 'account-limit' : 'redo-pending'}:${releases}` as WaitId,
           roundsSpent: spent.rounds,
           personRounds: spent.personRounds,
@@ -1825,8 +1829,6 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 accountReruns,
                 ...(targets.cases ? { cases: true as const } : {}),
                 ...(targets.cases && targets.implement ? { implementToo: true as const } : {}),
-                // A split round's `flaky` line is owed its one run after the fixer's answer too (0108 §25): the flag is not on the log.
-                ...(step === 'implement' && flakyOwedOf(runEvents) ? { flakyOwed: true as const } : {}),
                 // Measured from where the asking step began, not from the saved head: commits it made before asking count (#1254).
                 startedAt: stepStartedAtOf(runEvents, step) ?? undefined,
               }
@@ -1841,6 +1843,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           readClipped: undefined,
           roundLimit: undefined,
           onSha: 'at' in head ? head.at : approvedOnSha,
+          // A split round's `flaky` line is owed its one run on every resume (0108 §25, #1830): the flag is not on the log.
+          flakyOwed: step === 'implement' && flakyOwedOf(runEvents),
           resumedWaitId: approvedWaitId,
           roundsSpent: spent.rounds,
           personRounds: spent.personRounds,
@@ -1983,6 +1987,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         // The wait this continuation resumes: a fresh UUID per wait, so it is
         // what tells one continuation's judge from the next one's (#580).
         resumedWaitId: approvedWaitId,
+        flakyOwed: next.step === 'implement' && flakyOwedOf(runEvents),
         ...(granted ? { grantRef: reduced.lifecycle.grantRef } : {}),
         // Only a granted lap: it is one round long, so this reaches the round
         // the person paid for, on the advice of the wait they granted it on (#643).
@@ -6964,6 +6969,9 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   ? { reviewedHeadFindings: continuation.reviewedHeadFindings }
                   : {}),
                 ...(continuation.alreadyDone !== null ? { alreadyDone: continuation.alreadyDone } : {}),
+                // `satisfies boolean` is the guard: a return site that leaves the field out types it `boolean | undefined`
+                // in the inferred union, and this line then fails to compile rather than dropping the flag (#1830).
+                ...((continuation.flakyOwed satisfies boolean) ? { flakyOwed: true as const } : {}),
                 ...('answered' in continuation && continuation.answered !== undefined
                   ? { answered: continuation.answered }
                   : {}),

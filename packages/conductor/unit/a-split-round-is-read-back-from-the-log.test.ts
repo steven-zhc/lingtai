@@ -92,6 +92,12 @@ describe('a flaky line is still owed across repeated questions (#1825)', () => {
     expect(flakyOwedOf([build('x'), started(flaky), started(), started()])).toBe(true)
   })
 
+  it('is owed where the release and RedoStep read the log, though they restore no split visit (#1830)', () => {
+    const log = [build('x'), started(flaky), started()]
+    expect(flakyOwedOf(log)).toBe(true)
+    expect(lineRoundResumedAt('implement', log, 'r')).toEqual({})
+  })
+
   it('is not owed once the build has begun, nor for a round with no flaky line', () => {
     expect(flakyOwedOf([build('x'), started(flaky), buildStarted, started()])).toBe(false)
     expect(flakyOwedOf([build('x'), started({ role: 'code', lines }), started()])).toBe(false)
