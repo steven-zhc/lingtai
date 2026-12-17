@@ -259,7 +259,7 @@ export type SplitVisit = {
  * `stand` (its whole visit). Null for anything else — including a `stand` a person's cases, an unreadable reply or a refused
  * change recorded, which no agent said.
  */
-export function disputeOf(outcome: StepOutcome, visit: SplitVisit | null): Proposal | null {
+export function disputeOf(outcome: StepOutcome, visit: SplitVisit | null, plainOutput = ''): Proposal | null {
   if (outcome.step !== 'implement') return null
   // No split visit: the round was bought plainly (no judge declared at `acceptance-red`, or one that named no line), so the
   // lines are unknown and the dispute goes to a person under its own reason. It is read where `nextOf` reads the same
@@ -270,7 +270,7 @@ export function disputeOf(outcome: StepOutcome, visit: SplitVisit | null): Propo
     if (reviewed === null || said === null || reviewed.answer._tag === 'change') return null
     return {
       _tag: 'ImplementerDisagrees',
-      output: '',
+      output: plainOutput,
       lines: [],
       objection: `${said}; the cases agent answered: ${reviewed.answer.why}`,
     }
@@ -316,8 +316,13 @@ export function disputeOf(outcome: StepOutcome, visit: SplitVisit | null): Propo
  * `nextOf` answers. Run where `nextOf` is run, with the visit's role read from the log and never from memory, so a restart
  * between the visit's `StepEnded` and the route's append proposes the same thing.
  */
-export function nextOfIn(outcome: StepOutcome, run: AttemptRef, visit: SplitVisit | null): NextOfResult {
-  const dispute = disputeOf(outcome, visit)
+export function nextOfIn(
+  outcome: StepOutcome,
+  run: AttemptRef,
+  visit: SplitVisit | null,
+  plainOutput = '',
+): NextOfResult {
+  const dispute = disputeOf(outcome, visit, plainOutput)
   return dispute === null ? nextOf(outcome, run) : { _tag: 'Propose', proposal: dispute }
 }
 

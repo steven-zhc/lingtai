@@ -567,7 +567,8 @@ export function grantCriterion(
         : { printed: { step: 'build', detail: `acceptance cases red: ${proposal.output}` }, findings: [] }
     case 'ImplementerDisagrees':
     case 'CasesDisagrees':
-      return text(proposal.output) === null
+      // A plain round's dispute may carry no output (a restart lost it, or an old event): the objection is then the criterion.
+      return text(proposal.output) === null && text(proposal.objection) === null
         ? null
         : {
             printed: {

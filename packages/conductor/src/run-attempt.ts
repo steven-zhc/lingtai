@@ -2496,6 +2496,15 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // round, both visits included. Nothing else sets it, so any other round clears it.
             lineVisits = []
             lineVisitNow = null
+            // A plain round (no judge, or one that named no line) keeps the red it was bought for, so an agent's dispute of
+            // it is still a fix round a person may grant (#1827): `grantCriterion` has no criterion for an empty output.
+            plainRedOutput =
+              (offer.proposal._tag === 'AcceptanceRed' ||
+                offer.proposal._tag === 'ImplementerDisagrees' ||
+                offer.proposal._tag === 'CasesDisagrees') &&
+              !(reply._tag === 'Selected' && reply.lines !== undefined)
+                ? offer.proposal.output
+                : ''
             if (
               (offer.proposal._tag === 'AcceptanceRed' ||
                 offer.proposal._tag === 'ImplementerDisagrees' ||
@@ -2547,6 +2556,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * lines. Set by the round's route and read off nothing else, so it is empty on every other round.
      */
     let lineVisits: LineVisit[] = []
+    /** The acceptance red a plain (unsplit) fix round was bought for; empty on any other round or after a restart. */
+    let plainRedOutput = ''
     /** The visit of the split round that is running now, so a redo of it (which has no routing visit) is the same visit. */
     let lineVisitNow: LineVisit | null = null
     // **A split round a stop cut off, taken up again** (#1825): the round's visits are rebuilt from the judge's answer the
@@ -2982,6 +2993,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             outcome,
             { runId: options.context.runId },
             lineVisit === null ? null : { role: lineVisit.role, lines: lineVisit.lines, output: lineVisit.output },
+            plainRedOutput,
           )
         } catch (error) {
           // Any `ImpossibleOutcomeError` that still escapes takes `end` with it

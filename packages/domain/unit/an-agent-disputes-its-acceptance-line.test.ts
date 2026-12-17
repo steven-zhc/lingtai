@@ -10,6 +10,7 @@ import { disputeOf, nextOf, nextOfIn, type SplitVisit } from '../src/attempt-nex
 import { offerFor } from '../src/failure/respond.ts'
 import { judgeWhenOfTag, Proposal } from '../src/proposal.ts'
 import { redLineKey, ruledKeysOf } from '../src/verify-evidence.ts'
+import { grantCriterion } from '../src/wait.ts'
 
 const run = { runId: 'pass-1827' }
 const policy = { refusalFixes: 3, newAttempts: 1, conflictResolutions: 3 }
@@ -149,6 +150,21 @@ describe('who disputes an acceptance line', () => {
     expect(offerFor(proposal!, policy, { rounds: 1, newAttempts: 0 }).available.map((c) => c.id)).toEqual([
       'hand-to-person',
     ])
+  })
+
+  it('with no split visit, the dispute keeps the red it was bought for, so a person may still grant a fix round on it', () => {
+    const o = implementing([disputed, cases({ _tag: 'stand', why: 'the ticket says Hello' })])
+    const next = nextOfIn(o, run, null, RED)
+    expect(next).toMatchObject({ _tag: 'Propose', proposal: { _tag: 'ImplementerDisagrees', output: RED } })
+    const proposal = next._tag === 'Propose' ? next.proposal : null
+    const criterion = grantCriterion({ _tag: 'ProposedEscalated', proposal } as never)
+    expect(criterion).not.toBeNull()
+    expect(criterion!.printed.detail).toContain(RED)
+    // A restart that lost the output still has the objection as the criterion.
+    const lost = nextOfIn(o, run, null)
+    expect(
+      grantCriterion({ _tag: 'ProposedEscalated', proposal: lost._tag === 'Propose' ? lost.proposal : null } as never),
+    ).not.toBeNull()
   })
 
   it('with no split visit, a cases agent that changed the cases is no dispute', () => {
