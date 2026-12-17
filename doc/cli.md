@@ -534,6 +534,15 @@ lingtai seed show <name> [--project <p>] [--here] [--json] [--no-color]
   seeds, is an `error` document (codes `unknown-seed`, `refused-seed`,
   `recipe`, `seeds-unreadable`) on stdout and exit 2, with nothing on stderr.
   Starts no environment, calls no model, takes no lock and appends no event.
+
+Optional params and alternatives: a param is required unless its name ends in
+`?` in the SEED.md (`closed?:`), and `one-of: [a, b]` makes the members
+alternatives, of which at most one is set. The params call leaves an optional
+param empty rather than writing `none`, `0` or `n/a`. A seed written before
+this carries no `?`, so every param of it is now required, and a description
+saying `left out, …` no longer makes it optional: mark the param `name?:`
+where leaving it out is meant. `seed list` and `seed show` print an optional
+param with its `?`.
 ```
 
 ```sh
