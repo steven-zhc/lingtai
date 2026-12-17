@@ -105,7 +105,8 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
   const oneOf: string[][] = []
   const grouped = map['one-of']
   if (grouped !== undefined && grouped !== null) {
-    const lists: unknown[] = Array.isArray(grouped) && grouped.every((g) => Array.isArray(g)) ? grouped : [grouped]
+    const lists: unknown[] =
+      Array.isArray(grouped) && grouped.length > 0 && grouped.every((g) => Array.isArray(g)) ? grouped : [grouped]
     const seen = new Set<string>()
     for (const list of lists) {
       if (!Array.isArray(list) || list.length < 2) {

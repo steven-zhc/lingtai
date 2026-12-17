@@ -215,6 +215,36 @@ describe('optional params and one-of groups', () => {
     expect(out.failure.message).toContain('until, red')
   })
 
+  it('an answer setting both is asked for again once, told which, and a corrected one passes', async () => {
+    const h = harness([{ done: true }], [], {}, Effect.succeed({ seeds: [alt], refused: [] }))
+    const answers = [{ prHistory: { until: 'review', red: 'build' } }, { prHistory: { until: 'review' } }]
+    const prompts: string[] = []
+    const turns = h.deps.model.ask
+    h.deps.model.ask = (q) => {
+      if (!q.callId.endsWith(':params')) return turns(q)
+      prompts.push(q.prompt)
+      return Effect.succeed({ answer: answers[prompts.length - 1], costUsd: 0.01, failure: null })
+    }
+    const out = (await outcome(h)) as { failure?: Error }
+    expect(out.failure).toBeUndefined()
+    expect(prompts).toHaveLength(2)
+    expect(prompts[1]).toContain('until, red')
+  })
+
+  it('a one-of member named like an inherited property is not set by the others', async () => {
+    const inherited: SeedEntry = {
+      ...alt,
+      params: { constructor: 'x', red: 'y' },
+      optional: ['constructor', 'red'],
+      oneOf: [['constructor', 'red']],
+    }
+    const h = harness([{ done: true }], [], {}, Effect.succeed({ seeds: [inherited], refused: [] }), {
+      prHistory: { red: 'build' },
+    })
+    const out = (await outcome(h)) as { failure?: Error }
+    expect(out.failure).toBeUndefined()
+  })
+
   it('an answer setting neither passes, with both empty', async () => {
     const { h, r } = run({ prHistory: {} })
     const out = (await r) as { failure?: Error }

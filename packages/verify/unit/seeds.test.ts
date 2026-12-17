@@ -126,6 +126,7 @@ describe('optional params and one-of', () => {
 
   it('refuses the malformed cases', () => {
     expect(why(front('  a: 1\n  b: 2', 'one-of: [a]\n'))).toContain('at least two')
+    expect(why(front('  a: 1\n  b: 2', 'one-of: []\n'))).toContain('at least two')
     expect(why(front('  a: 1\n  b: 2', 'one-of: [a, z]\n'))).toContain('"z"')
     expect(why(front('  a: 1\n  b: 2\n  c: 3', 'one-of: [[a, b], [b, c]]\n'))).toContain('more than once')
     expect(why(front('  a: 1\n  a?: 2'))).toContain('twice')
