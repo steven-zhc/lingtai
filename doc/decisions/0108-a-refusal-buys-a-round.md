@@ -793,16 +793,30 @@ What changes:
   proposes it, and with no judge declared it is answered as `red`). Built
   (#1825): the judge and its four causes, each failed line answered, the cases
   agent before the implementer on one round, and `flaky` as a `build` run once
-  more (`rerun-cases`, once an attempt); a `tooling` line goes to a person with
-  the judge's reason until the next ticket. A round cut off by an account
+  more (`rerun-cases`, once an attempt). A round cut off by an account
   limit resumes on the judge's split: the visit's own `StepStarted` records the
   answer and whose visit it was, so the cut-off visit runs again with its own
   lines and the implementer's follows the cases agent's, and nothing else runs
   twice. A `flaky` line in a split answer is that round's `build` run once
   (`acceptanceOnce`), and spends the attempt's one flaky run as `rerun-cases`
-  does. Not built: the held `bug` ticket and its search for an open
-  one, *blocked by tooling* on the case and in the PR, and
-  `implementer-disagrees` and `cases-disagrees`.
+  does. Built (#1826): a `tooling` answer carries `tooling: { part, quote,
+  read, expected }`, and `linesIn` refuses one whose quote is not in the line's
+  evidence, seed log or translation (a `seed` needs a seed log). Each is filed
+  (`tooling-filing.ts`): an open `bug` ticket carrying the same key (`part`
+  and the quote, whitespace collapsed, as a body marker) is commented on,
+  otherwise one held `bug` is opened, assigned as `source.assignee` says; where
+  the project is not Lingtai and the part is the translation or the runner,
+  nothing is opened and the record says *a Lingtai issue*. The line is
+  *blocked*: `Selected.lines[].blocked` names its sentence and ticket, and
+  every `build` after passes it (`ActionContext.blocked`, matched by sentence,
+  since a cases round moves lines). `verify` passes a red whose every failing
+  step is blocked, with an `acceptance` of `why: 'blocked'` that the PR lists.
+  Every line blocked or flaky is `rerun-cases` (the build once more, spending
+  the attempt's one rerun); a filing that fails leaves the line unblocked and
+  the answer goes to a person. Not built: the task page's own drawing of
+  blocked lines, a blocked set that survives a continuation after a stop (the
+  line is judged and found again), and `implementer-disagrees` and
+  `cases-disagrees`.
 - **`backlog:` does not set the bar.** The plugin is declared in
   `packages/recipe/src/recipe.ts`, but the `minor` bar is still a literal in
   `verdictFor` and in the backlog reduce. Wiring it means handing one value to

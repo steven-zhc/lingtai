@@ -3,7 +3,15 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { rerunId, type Action, type ActionContext, type ActionFinding, type ActionResult } from '@lingtai/actions'
-import { BOUNDS, evidenceOfRed, STEPS, type ImplementOutcome, type PortFailure, type Step } from '@lingtai/domain'
+import {
+  BOUNDS,
+  evidenceOfRed,
+  STEPS,
+  type BlockedLine,
+  type ImplementOutcome,
+  type PortFailure,
+  type Step,
+} from '@lingtai/domain'
 import { StepMap, type StepAction } from '@lingtai/recipe'
 /**
  * The pass, read against the decision rather than against a diff.
@@ -4961,7 +4969,12 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
     true,
   )
   const AFTER_CASES = 'ca5e5c0'
-  type LineAnswer = { line: number; cause: 'code' | 'cases' | 'tooling' | 'flaky'; why: string }
+  type LineAnswer = {
+    line: number
+    cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    why: string
+    blocked?: BlockedLine
+  }
 
   /** A pass whose `build` is red by its `verify:` for the first `reds` runs; each judge answer comes off `answers`. */
   async function walk(answers: LineAnswer[][], reds = 1) {
@@ -4990,12 +5003,14 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
       ),
     }
     let builds = 0
+    const blockedAt: (readonly BlockedLine[] | undefined)[] = []
     const check: Action = {
       name: 'the check',
       kind: 'verify',
       yields: 'verdict',
-      run: async () => (
+      run: async (ctx) => (
         calls.push('build'),
+        blockedAt.push(ctx.blocked),
         builds++ < reds ? { verdict: 'failed', evidence: RED, findings: [] } : PASSED
       ),
     }
@@ -5018,10 +5033,38 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
       ),
       ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
     } as unknown as AttemptOptions)
-    return { calls, asked, seen, result }
+    return { calls, asked, seen, result, blockedAt }
   }
   const at = (n: number, cause: LineAnswer['cause']): LineAnswer => ({ line: n, cause, why: `why ${n}` })
   const round1 = (calls: string[]) => calls.filter((c) => c.includes('round 1'))
+  const blockedBy = (n: number): LineAnswer => ({
+    ...at(n, 'tooling'),
+    blocked: {
+      line: n,
+      sentence: `sentence ${n}`,
+      useCase: 'uc',
+      part: 'seed',
+      quote: 'refused',
+      ticket: '1830',
+      url: null,
+      lingtaiIssue: false,
+    },
+  })
+
+  it('every line blocked runs the build again with the blocked lines on its context, as the one run, and no agent (#1826)', async () => {
+    const { calls, blockedAt, result } = await walk([[blockedBy(12), blockedBy(15)]])
+    expect(calls.filter((c) => c === 'build')).toHaveLength(2)
+    expect(calls.filter((c) => c.includes('round 1'))).toEqual([])
+    expect(blockedAt[0]).toBeUndefined()
+    expect(blockedAt[1]?.map((b) => b.sentence)).toEqual(['sentence 12', 'sentence 15'])
+    expect(result.routes[0]).toMatchObject({ reply: { candidate: 'rerun-cases' } })
+  })
+
+  it("a blocked line beside a code line is left out of the implementer's brief and stays blocked for the next build (#1826)", async () => {
+    const { calls, blockedAt } = await walk([[at(12, 'code'), blockedBy(15)]])
+    expect(round1(calls)).toEqual(['fixer round 1 on=start sees=12'])
+    expect(blockedAt[1]?.map((b) => b.sentence)).toEqual(['sentence 15'])
+  })
 
   it('code lines alone run the implementer, told those lines, and never the cases agent', async () => {
     const { calls } = await walk([[at(12, 'code'), at(15, 'code')]])
