@@ -7,17 +7,21 @@ import { UPLOAD_REFUSAL, actionList } from './ports.ts'
 import { SEED_NAME } from './seed-name.ts'
 import { DEFAULT_VIEWPORT } from './window.ts'
 
-export type CheckOp = '=' | 'contains' | 'does not contain' | 'matches' | 'count ='
+export type CheckOp = '=' | '!=' | 'contains' | 'does not contain' | 'matches' | 'count ='
 
 /** The sentence a translated step came from: it names the step in the report and never reaches a model (0132 §3). */
-type From = { sentence?: string }
+type From = {
+  sentence?: string
+  /** Which part of its sentence this is, where the sentence was translated into several steps (#1834). */
+  part?: { index: number; of: number; text: string }
+}
 
 export type Step =
   | { kind: 'given'; line: number; seed: string; sentence: string }
   | ({ kind: 'open'; line: number; path: string; viewport?: { width: number; height: number } } & From)
   | ({ kind: 'do'; line: number; instruction: string } & From)
   | ({ kind: 'check'; line: number; description: string; op: CheckOp; expected: string } & From)
-  | ({ kind: 'style'; line: number; property: string; description: string; expected: string } & From)
+  | ({ kind: 'style'; line: number; property: string; description: string; expected: string; op?: '=' | '!=' } & From)
   | ({ kind: 'look'; line: number; question: string } & From)
   /** A sentence with no (readable) entry in `cases.steps.json`: the runner fails it, naming the sentence. */
   | { kind: 'untranslated'; line: number; sentence: string; why?: string }
@@ -41,7 +45,7 @@ function findOperator(text: string): { op: CheckOp; start: number; end: number }
     outside.push(!inQuote && text[i] !== '"')
   }
   let found: { op: CheckOp; start: number; end: number } | null = null
-  const re = /(?<=\s)(=|does not contain|contains|matches)(?=\s)/g
+  const re = /(?<=\s)(!=|=|does not contain|contains|matches)(?=\s)/g
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (!outside[m.index]) continue
     let op = m[1] as CheckOp
@@ -67,7 +71,7 @@ function expectedValue(raw: string): { value: string } | { reason: string } {
   return { value: v }
 }
 
-const OPERATORS_SENTENCE = 'check needs one of =, contains, does not contain, matches, count ='
+const OPERATORS_SENTENCE = 'check needs one of =, !=, contains, does not contain, matches, count ='
 
 function parseCheck(line: number, rest: string): Parsed {
   const style = /^style ([a-z-]+) of (.*)$/.exec(rest)
@@ -76,8 +80,8 @@ function parseCheck(line: number, rest: string): Parsed {
   const before = rest.slice(0, found.start).trim()
   const exp = expectedValue(rest.slice(found.end))
   if (style) {
-    if (found.op !== '=') {
-      return { reason: `a style check takes "=" only: style <property> of <description> = <value>` }
+    if (found.op !== '=' && found.op !== '!=') {
+      return { reason: `a style check takes "=" or "!=" only: style <property> of <description> = <value>` }
     }
     const description = rest
       .slice(0, found.start)
@@ -86,7 +90,14 @@ function parseCheck(line: number, rest: string): Parsed {
     if (description === '') return { reason: 'a style check needs a description after "of"' }
     if ('reason' in exp) return { reason: exp.reason }
     return {
-      step: { kind: 'style', line, property: style[1]!, description, expected: exp.value },
+      step: {
+        kind: 'style',
+        line,
+        property: style[1]!,
+        description,
+        expected: exp.value,
+        ...(found.op === '!=' ? { op: '!=' as const } : {}),
+      },
     }
   }
   if (before === '') return { reason: 'the check has no description before its operator' }
@@ -124,8 +135,8 @@ export const STEP_TABLE = [
   '- `do: open /path`: navigates to a path on the application.',
   '- `do: open /path at <W>×<H>` or `at <W>`: navigates to a path with the window at that size, each side 200–7680. No other page setting (a viewport in words, a device) can be set.',
   `- \`do: <instruction>\`: ONE action on ONE element of the page, such as ${actionList()}, or choosing an option. ${UPLOAD_REFUSAL} Not a shell command or reading source.`,
-  '- `check: <description> <op> <expected>`: reads a value that is on the page; `<op>` is `=`, `contains`, `does not contain`, `matches` or `count =`.',
-  '- `check: style <property> of <description> = <value>`: a computed style of one element on the page.',
+  '- `check: <description> <op> <expected>`: reads a value that is on the page; `<op>` is `=`, `!=`, `contains`, `does not contain`, `matches` or `count =`.',
+  '- `check: style <property> of <description> = <value>` (or `!=`): a computed style of one element on the page.',
   '- `look: <question>`: a question about the screen, answered YES or NO from a screenshot.',
 ].join('\n')
 

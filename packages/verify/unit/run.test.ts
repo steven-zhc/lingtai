@@ -97,6 +97,8 @@ function run(
     stash?: Stash
     /** Aborts the run while the model call is in flight. */
     abortOnAsk?: boolean
+    /** Use cases already resolved, in place of parsing `cases`. */
+    resolved?: UseCase[]
   },
 ) {
   const written: UseCaseOutcome[] = []
@@ -116,7 +118,7 @@ function run(
     signal: ctl.signal,
     runStamp: 't',
   }
-  return Effect.runPromise(runCases(useCases(cases), deps)).then((summary) => ({
+  return Effect.runPromise(runCases(o.resolved ?? useCases(cases), deps)).then((summary) => ({
     summary,
     written,
     receipts,
@@ -696,6 +698,19 @@ describe('look:', () => {
   it('a NO as the only judged step still leaves cases of open and look passed', async () => {
     const r = await run(cases, { answers: [judged('NO')] })
     expect(r.summary.results.map((u) => u.status)).toEqual(['passed'])
+  })
+  it('the parts of one sentence ask under call ids of their own, so a runtime session id is never reused (#1834)', async () => {
+    const base = useCases('## a\n- do: open /x\n- look: q')[0]!
+    const look = base.steps[1]!
+    const part = (index: number) =>
+      ({ ...look, sentence: 'one sentence', part: { index, of: 3, text: `look: q${index}` } }) as typeof look
+    const r = await run('', {
+      resolved: [{ ...base, steps: [base.steps[0]!, part(1), part(2), part(3)] }],
+      answers: [judged('YES'), judged('YES'), judged('YES')],
+    })
+    const ids = r.asks.map((a) => a.callId)
+    expect(ids).toHaveLength(3)
+    expect(new Set(ids).size).toBe(3)
   })
   it('asks the look model with read set to the stashed path, and takes one screenshot of its own', async () => {
     const r = await run(cases, { answers: [judged('YES')] })

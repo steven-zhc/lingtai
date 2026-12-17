@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
  *
  * The git side is a port, so the freeze is tested against a fake that answers by exit code, as git does.
  */
-import { currentEntries } from '@lingtai/actions'
+import { currentEntries, stepsOf } from '@lingtai/actions'
 import {
   type CiCheck,
   type CiFailure,
@@ -482,7 +482,9 @@ const committedTranslation = (
     if (cases === null) return null
     const current = currentEntries(cases, steps)
     if (current === null) return 'unread' as const
-    return current.length === 0 ? null : current.map((e) => ({ sentence: e.sentence, step: e.step }))
+    return current.length === 0
+      ? null
+      : current.flatMap((e) => stepsOf(e).map((step) => ({ sentence: e.sentence, step })))
   }).pipe(Effect.orElseSucceed(() => 'unread' as const))
 
 /**

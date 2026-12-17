@@ -182,5 +182,5 @@ export {
   type SubscriberPort,
   type SubscriberPortOptions,
 } from './subscriber.ts'
-export { SeedFilesError, currentEntries } from '@lingtai/verify'
+export { SeedFilesError, currentEntries, stepsOf } from '@lingtai/verify'
 export * from './case-review.ts'
