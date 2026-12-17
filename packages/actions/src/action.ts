@@ -49,6 +49,7 @@ import type {
 import { disputedText, needsAPerson, portFailureOf } from '@lingtai/domain'
 import type {
   AcceptanceNotPassed,
+  BlockedLine,
   PortFailure,
   ImplementOutcome,
   ReviewedCases,
@@ -594,6 +595,12 @@ export interface ActionContext {
    * and the build a split round with a `flaky` line makes after its fix — so no route buys a pair where one was owed.
    */
   acceptanceOnce?: true
+  /**
+   * **The failed lines of this attempt's acceptance a judge read as the tooling's and a ticket was filed for** (#1826,
+   * 0108 §25): a red use case whose every failing step is one of these sentences is not a red, and `verify` passes with an
+   * `acceptance` record that names each. Matched by sentence, never by line number: a cases round can move lines.
+   */
+  blocked?: readonly BlockedLine[]
   /**
    * The head a person approved reviewing **clipped** (#892). The review action
    * skips its size stop only when this equals `onSha`, so a fix round's new head

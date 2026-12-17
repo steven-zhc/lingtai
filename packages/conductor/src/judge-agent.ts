@@ -31,7 +31,15 @@ import type { ActionFinding } from '@lingtai/actions'
  * count, so there is no number here for a prompt to leak and no arithmetic for
  * one to argue with. A judge cannot widen what it cannot see.
  */
-import { askedText, cutProse, type JudgeWhen, STEPS, TRIAGE_TEXT_MAX, triageQuestionsOf } from '@lingtai/domain'
+import {
+  askedText,
+  type BlockedLine,
+  cutProse,
+  type JudgeWhen,
+  STEPS,
+  TRIAGE_TEXT_MAX,
+  triageQuestionsOf,
+} from '@lingtai/domain'
 import { JUDGE_CAUSES, JudgeAnswer, judgeRouteFor, type Cause } from '@lingtai/domain/wait'
 
 import type { AcceptanceLine, AcceptanceMaterial, Judging } from './attempt-steps.ts'
@@ -521,6 +529,8 @@ export interface LineAnswer {
   readonly why: string
   /** Present on a `tooling` line and only there: the evidence `readLines` held to the material the judge was shown. */
   readonly tooling?: ToolingEvidence
+  /** Set by the filing, never by the judge: where a `tooling` line was filed and the sentence it now blocks (#1826). */
+  readonly blocked?: BlockedLine
 }
 
 const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()

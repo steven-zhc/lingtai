@@ -97,7 +97,7 @@ describe('the prompt at acceptance-red (#1825)', () => {
 describe('linesIn holds an answer to the lines it was shown (#1825)', () => {
   const three = ['code', 'cases', 'tooling'] as const
   const four = ['code', 'cases', 'tooling', 'flaky'] as const
-  const answer = (...lines: { line: number; cause: string; why: string }[]) => ({ lines })
+  const answer = (...lines: { line: number; cause: string; why: string; tooling?: unknown }[]) => ({ lines })
   const ok = { line: 12, cause: 'code', why: 'the column is never built' }
   const evidence = { part: 'seed', quote: 'no such table: users', read: 'the users table', expected: 'it to exist' }
   const ok2 = { line: 15, cause: 'tooling', why: 'the seed refused: no such table', tooling: evidence }

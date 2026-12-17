@@ -24,6 +24,7 @@ import { z } from 'zod'
 
 import { StepOutcome, WaitId, declinedReasonOf } from './action.ts'
 import { RequeueCause } from './attempt-next.ts'
+import { BlockedLine } from './blocked-line.ts'
 import { PromptRefEntry } from './prompt-ref.ts'
 import { StoredJudgeWhen } from './proposal.ts'
 import { StoredProposal, copiedFieldsOf } from './proposal.ts'
@@ -1459,6 +1460,8 @@ export const StepStarted = z.object({
           line: z.number().int(),
           cause: z.enum(['code', 'cases', 'tooling', 'flaky']),
           why: z.string(),
+          /** What was filed for a `tooling` line (#1826); a visit's brief never lists it, but the round is the judge's whole answer. */
+          blocked: BlockedLine.optional(),
           /** The evidence of a `tooling` line (#1826); optional so a round written before it still parses. */
           tooling: z
             .object({

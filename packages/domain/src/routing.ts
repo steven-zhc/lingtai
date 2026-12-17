@@ -22,6 +22,7 @@ import { z } from 'zod'
 
 import type { StepOutcome } from './action.ts'
 import { CheckDone, FixRound, LandAgain, MergeBase, RequeueCause, RerunStep, type AttemptNext } from './attempt-next.ts'
+import { BlockedLine } from './blocked-line.ts'
 import { copiedFieldsOf, Proposal, StoredProposal } from './proposal.ts'
 import { CandidateId, ExcludedCandidate, RouteEscalation } from './route.ts'
 import { AttemptRef, RecordedCause } from './wait.ts'
@@ -108,6 +109,8 @@ const Selected = z.object({
         line: z.number().int(),
         cause: z.enum(['code', 'cases', 'tooling', 'flaky']),
         why: z.string(),
+        /** What was filed for a `tooling` line and the sentence it blocks (#1826); absent where nothing was, and then a person is asked. */
+        blocked: BlockedLine.optional(),
         /** The evidence of a `tooling` line (#1826); absent on any other cause and on a route written before it. */
         tooling: z
           .object({

@@ -1,4 +1,4 @@
-import { type AcceptanceNotPassed, evidenceOfRed } from '@lingtai/domain'
+import { type AcceptanceNotPassed, type BlockedLine, blockedWords, evidenceOfRed, isBlocked } from '@lingtai/domain'
 /**
  * The `verify:` action: **the ticket's acceptance cases, run in a named environment, as a verdict at `build`**
  * (0132, #1648).
@@ -240,6 +240,32 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               }
             : failed
 
+        // **A red whose every failing step is a sentence a ticket was filed for is not a red** (#1826, 0108 §25): the line is
+        // the tooling's, a person is told in the PR, and the rest of the acceptance is what is judged. A use case that
+        // failed with no failing step to name, or with one that is not blocked, keeps the whole run red.
+        const blockedPass = (useCases: readonly VerifyUseCaseRead[]): ActionResult | null => {
+          const blocked = context.blocked ?? []
+          const red = useCases.filter((u) => u.status === 'failed')
+          if (blocked.length === 0 || red.length === 0) return null
+          const hits = new Map<string, BlockedLine[]>()
+          for (const u of red) {
+            const failing = u.steps.filter((st) => st.status === 'failed')
+            const named = failing.map((st) => isBlocked(st.name, blocked))
+            if (failing.length === 0 || named.some((n) => n === undefined)) return null
+            hits.set(u.name, named as BlockedLine[])
+          }
+          const said = [...hits.values()].flat().map(blockedWords)
+          return {
+            verdict: 'passed',
+            evidence: [
+              `acceptance passed with ${said.length === 1 ? 'a line' : 'lines'} blocked by tooling`,
+              ...said.map((w) => `- ${w}`),
+            ].join('\n'),
+            findings: [],
+            acceptance: notPassed(spec.environment, 'blocked', path, null, useCases, hits),
+          }
+        }
+
         const read = yield* deps.readCases(path)
         if (read._tag === 'Unreadable')
           return environmentFailure(`the cases at ${path} could not be read: ${read.said}`)
@@ -355,6 +381,9 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         if (brokenFirst.length > 0) return environmentFailure(brokenSaid(brokenFirst))
         const redFirst = redOf(first.useCases)
         if (redFirst.length === 0) return passed(path, first.useCases, [])
+        // Blocked is decided on the first red: a second run would only repeat a line a ticket already holds.
+        const blockedFirst = blockedPass(first.useCases)
+        if (blockedFirst !== null) return blockedFirst
         // The run a judge asked for as a flake is the third and the last (#1825, 0108 §25): a red is said as it is and
         // goes back to the judge, who is not offered another.
         if (context.acceptanceOnce === true) {
@@ -428,6 +457,7 @@ function notPassed(
   casesPath: string,
   reason: string | null,
   useCases: readonly VerifyUseCaseRead[],
+  blocked: ReadonlyMap<string, readonly BlockedLine[]> = new Map(),
 ): AcceptanceNotPassed {
   return {
     environment,
@@ -440,6 +470,7 @@ function notPassed(
       status: u.status,
       // The first screenshot a step of it took: the one a reader opens to see it.
       screenshot: u.steps.find((step) => step.screenshot !== null)?.screenshot ?? null,
+      ...(blocked.has(u.name) ? { blocked: [...blocked.get(u.name)!] } : {}),
     })),
   }
 }
