@@ -690,8 +690,14 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         // so a continuation whose route append failed still has it. Idempotent, as `stepRedos` is: a replay cannot double it.
         ...(d.cause === 'acceptance-flaky' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
         // #1826, the same for a blocked rerun: its own ordinal, so a stop before the route append keeps it spent.
+        // And the lines it was bought by, which the same row holds: an ordinal restored without them would be owed nothing.
         ...(d.cause === 'acceptance-blocked' && d.blocked !== undefined
-          ? { blockedReruns: Math.max(state.blockedReruns ?? 0, d.blocked) }
+          ? {
+              blockedReruns: Math.max(state.blockedReruns ?? 0, d.blocked),
+              ...(d.blockedLines === undefined || d.blockedLines.length === 0
+                ? {}
+                : { blockedLines: mergeBlocked(state.blockedLines ?? [], d.blockedLines) }),
+            }
           : {}),
       }
     }

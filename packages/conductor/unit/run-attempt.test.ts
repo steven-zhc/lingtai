@@ -5044,6 +5044,7 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
       sentence: `sentence ${n}`,
       useCase: 'uc',
       caseKey: 'kuc',
+      stepIndex: 0,
       environment: 'web',
       part: 'seed',
       quote: 'refused',

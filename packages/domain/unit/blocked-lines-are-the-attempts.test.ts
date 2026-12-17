@@ -13,6 +13,7 @@ const filed = (n: number, over: Partial<BlockedLine> = {}): BlockedLine => ({
   sentence: `sentence ${n}`,
   useCase: 'uc',
   caseKey: 'k15',
+  stepIndex: 0,
   environment: 'web',
   part: 'seed',
   quote: 'refused',
@@ -58,11 +59,13 @@ describe('blockedLines on the attempt (#1826)', () => {
     expect(blockedKey(filed(15))).not.toBe(blockedKey(filed(15, { environment: 'ios' })))
     expect(blockedKey(filed(15))).not.toBe(blockedKey(filed(15, { caseKey: 'other' })))
     expect(mergeBlocked(held, [filed(15, { useCase: 'other' })])).toHaveLength(3)
+    // and the same sentence at another step of the same case
+    expect(blockedKey(filed(15))).not.toBe(blockedKey(filed(15, { stepIndex: 3 })))
   })
 })
 
 describe('what a blocked line matches (#1826)', () => {
-  const scope = { environment: 'web', useCase: 'uc', caseKey: 'k15' }
+  const scope = { environment: 'web', useCase: 'uc', caseKey: 'k15', stepIndex: 0 }
   it('is the same environment, use case and exact sentence', () => {
     expect(isBlocked('sentence 15', [filed(15)], scope)).toBeDefined()
     expect(isBlocked('given: users sentence 15', [filed(15)], scope)).toBeDefined()
@@ -85,6 +88,39 @@ describe('what a blocked line matches (#1826)', () => {
     expect(isBlocked('sentence 15', held, { ...scope, caseKey: 'b' })?.ticket).toBe('1831')
     // a third, same-titled case nobody filed: a product failure
     expect(isBlocked('sentence 15', held, { ...scope, caseKey: 'c' })).toBeUndefined()
+  })
+  it('keeps two cases that agree in every word apart, and the same sentence twice in one case', () => {
+    const a = filed(15, { ticket: '1830', caseKey: 'same' })
+    const b = filed(40, { ticket: '1831', caseKey: 'same.1', sentence: 'sentence 15' })
+    const held = mergeBlocked([a], [b])
+    expect(held.map((x) => x.ticket)).toEqual(['1830', '1831'])
+    expect(isBlocked('sentence 15', held, { ...scope, caseKey: 'same' })?.ticket).toBe('1830')
+    expect(isBlocked('sentence 15', held, { ...scope, caseKey: 'same.1' })?.ticket).toBe('1831')
+    expect(isBlocked('sentence 15', [a], { ...scope, caseKey: 'same.1' })).toBeUndefined()
+    // the first "see saved" blocked is not the second
+    expect(isBlocked('sentence 15', [a], { ...scope, caseKey: 'same', stepIndex: 2 })).toBeUndefined()
+    // a record that never said its step matches nothing
+    expect(isBlocked('sentence 15', [filed(15, { stepIndex: -1 })], { ...scope, stepIndex: -1 })).toBeUndefined()
+  })
+})
+
+describe('a blocked rerun is held by its own durable row (#1826)', () => {
+  it('restores the lines it was bought by with its ordinal, with no route on the log', () => {
+    const e = makeStream('pass-01JX')
+    const state = reduceAttempt([
+      e('StepRedone', {
+        runId: 'pass-01JX',
+        step: 'build',
+        rerun: 1,
+        said: 'red',
+        waitMs: 0,
+        cause: 'acceptance-blocked',
+        blocked: 1,
+        blockedLines: [filed(15)],
+      }),
+    ])
+    expect(state.blockedReruns).toBe(1)
+    expect(state.blockedLines).toEqual([filed(15)])
   })
 })
 

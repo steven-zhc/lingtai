@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { caseKeyOf, evidenceOfRed, readEvidenceOfRed } from '../src/verify-evidence.ts'
+import { caseKeyOf, caseKeysOf, evidenceOfRed, readEvidenceOfRed } from '../src/verify-evidence.ts'
 
 const step = (line: number, name: string, message: string | null, screenshot: string | null = null) => ({
   line,
@@ -25,6 +25,7 @@ describe('the refusal text and its reader', () => {
         useCase: 'The page says merged',
         useCaseLine: 3,
         caseKey: caseKeyOf(merged),
+        stepIndex: 0,
         stepLine: 5,
         step: 'check: the title\n= "Merged"',
         message: 'got "Open", want = "Merged"',
@@ -34,6 +35,7 @@ describe('the refusal text and its reader', () => {
         useCase: 'It opens',
         useCaseLine: 9,
         caseKey: caseKeyOf(opens),
+        stepIndex: null,
         stepLine: 9,
         step: 'It opens',
         message: 'the browser died',
@@ -59,6 +61,7 @@ describe('the refusal text and its reader', () => {
         useCase: 'A signed-in page',
         useCaseLine: 3,
         caseKey: caseKeyOf(signedIn),
+        stepIndex: 0,
         stepLine: 4,
         step: 'given: account —— a user',
         message,
@@ -89,7 +92,28 @@ describe('the refusal text and its reader', () => {
     expect(readEvidenceOfRed(text)[0]!.caseKey).toBe(
       caseKeyOf({ ...at(3, 'open', 'see'), steps: [step(4, 'open', 'no')] }),
     )
-    expect(readEvidenceOfRed(text.replace(/ \[case [0-9a-z]+\]/, ''))[0]!.caseKey).toBeNull()
+    expect(readEvidenceOfRed(text.replace(/ \[case [0-9a-z.]+(?: step \d+)?\]/, ''))[0]!.caseKey).toBeNull()
+  })
+
+  it('tells apart two cases that agree in every word, and the same sentence twice in one case (#1826)', () => {
+    const at = (line: number, ...names: string[]) => ({
+      name: 'A card',
+      line,
+      message: null,
+      steps: names.map((n, i) =>
+        i === names.length - 1 ? step(line + 1 + i, n, 'no') : { ...step(line + 1 + i, n, null), status: 'passed' },
+      ),
+    })
+    const first = at(3, 'open', 'see saved')
+    const second = at(9, 'open', 'see saved')
+    // the first by position in the file is the hash, the next is its own, whatever order the run listed them in
+    expect(caseKeysOf([first, second])).toEqual([caseKeyOf(first), `${caseKeyOf(first)}.1`])
+    expect(caseKeysOf([second, first])).toEqual([`${caseKeyOf(first)}.1`, caseKeyOf(first)])
+    // a case of other words has its own hash and takes no ordinal
+    expect(caseKeysOf([first, at(20, 'open', 'see other')])[1]).toBe(caseKeyOf(at(20, 'open', 'see other')))
+    // the key and the failing step's place are written, though only the second is listed, and read back
+    const text = evidenceOfRed('x.uc', [{ ...second, caseKey: caseKeysOf([first, second])[1]! }], false)
+    expect(readEvidenceOfRed(text).map((l) => [l.caseKey, l.stepIndex])).toEqual([[`${caseKeyOf(first)}.1`, 1]])
   })
 
   it('reads a message that runs over several lines, and the lines after it', () => {

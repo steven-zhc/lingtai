@@ -4,10 +4,12 @@ import { z } from 'zod'
  * **A failed line of the acceptance a judge read as the tooling's** (#1826, 0108 §25): the line was filed, and the attempt goes
  * on with it blocked. A sentence is not an identity — the same words can be a product regression in another use case or
  * another environment — so a blocked line is the use case it failed in, the `verify.environments` name it ran in, **the
- * case itself** (`caseKey`, `caseKeyOf`: a hash of its title and every step's sentence) and the sentence together
- * (`blockedKey`). **A position is never part of it**: a title is the cases' own text and two use cases may share one, and a
- * line number is where a case stands today — deleting one use case slides a same-titled neighbour onto its line, and the
- * neighbour's product failure would be passed with the first one's ticket. A cases round that changes the case's words
+ * case itself** (`caseKey`, `caseKeysOf`: a hash of its title and every step's sentence, and which of the cases that agree
+ * in every word it is), **which step of it** (`stepIndex`: the same sentence twice in one case is two steps) and the
+ * sentence together (`blockedKey`). **A line number is never part of it**: a title is the cases' own text and two use cases
+ * may share one, and a line number is where a case stands today — deleting one use case slides a same-titled neighbour
+ * onto its line, and the neighbour's product failure would be passed with the first one's ticket. Content alone is not an
+ * occurrence either: two cases that agree in every word are two executions, and a ticket filed for one is not the other's. A cases round that changes the case's words
  * makes it red again and it is judged and filed again, which costs a comment, where the other way costs a product
  * regression let through. `line` is kept to say where the step was when it was filed (the PR and the page read it) and
  * decides nothing. `ticket` is the held `bug` ticket's number (`url` where the tracker has one); `lingtaiIssue` is true
@@ -18,8 +20,10 @@ export const BlockedLine = z.object({
   line: z.number().int(),
   sentence: z.string(),
   useCase: z.string(),
-  /** `caseKeyOf` of the use case: what makes it this case and not a same-titled one. */
+  /** `caseKeysOf` of the use case: what makes it this case and not a same-titled, or an identical, one. */
   caseKey: z.string(),
+  /** Which step of the case failed, counted from 0 among all its steps; -1 where the refusal did not say, which matches nothing. */
+  stepIndex: z.number().int().default(-1),
   /** The `verify.environments` name the line failed in; empty where the refusal did not say. */
   environment: z.string(),
   part: z.enum(['seed', 'translation', 'runner']),
@@ -37,8 +41,9 @@ export const sentenceOfStep = (step: string): readonly string[] => {
 }
 
 /** What makes two blocked lines one: the environment, the use case, the case's own words and the sentence. Never a position, never the sentence alone. */
-export const blockedKey = (b: Pick<BlockedLine, 'environment' | 'useCase' | 'caseKey' | 'sentence'>): string =>
-  JSON.stringify([b.environment, b.useCase, b.caseKey, b.sentence])
+export const blockedKey = (
+  b: Pick<BlockedLine, 'environment' | 'useCase' | 'caseKey' | 'stepIndex' | 'sentence'>,
+): string => JSON.stringify([b.environment, b.useCase, b.caseKey, b.stepIndex, b.sentence])
 
 /** `fresh` laid over `held`: a line filed again replaces the one it names, and every other stays. */
 export const mergeBlocked = (held: readonly BlockedLine[], fresh: readonly BlockedLine[]): BlockedLine[] => {
@@ -46,16 +51,17 @@ export const mergeBlocked = (held: readonly BlockedLine[], fresh: readonly Block
   return [...held.filter((b) => !keys.has(blockedKey(b))), ...fresh]
 }
 
-/** Where a failing step stands, for `isBlocked`: the run's environment and its use case, by title and by `caseKeyOf`. */
+/** Where a failing step stands, for `isBlocked`: the run's environment, its use case by title and by `caseKeysOf`, and the step's place in it. */
 export interface BlockedScope {
   readonly environment: string
   readonly useCase: string
   readonly caseKey: string
+  readonly stepIndex: number
 }
 
 /**
- * The blocked line `step` is, or undefined: the same environment, the same case (title and words) and the exact
- * sentence (never by containment, never by line number).
+ * The blocked line `step` is, or undefined: the same environment, the same case (title, words and which of its identical
+ * twins), the same step of it and the exact sentence (never by containment, never by line number).
  */
 export const isBlocked = (
   step: string,
@@ -69,6 +75,8 @@ export const isBlocked = (
       b.useCase === scope.useCase &&
       b.caseKey !== '' &&
       b.caseKey === scope.caseKey &&
+      b.stepIndex >= 0 &&
+      b.stepIndex === scope.stepIndex &&
       sentenceOfStep(step).includes(b.sentence),
   )
 

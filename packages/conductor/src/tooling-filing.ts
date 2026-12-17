@@ -57,8 +57,10 @@ export interface ToolingLine {
   readonly sentence: string
   readonly translation: string | null
   readonly useCase: string
-  /** `caseKeyOf` of the use case: the case itself, not where it stands. */
+  /** `caseKeysOf` of the use case: the case itself and which of its identical twins, not where it stands. */
   readonly caseKey: string
+  /** Which step of the case failed (`BlockedLine.stepIndex`), -1 where the refusal did not say. */
+  readonly stepIndex: number
   /** The `verify.environments` name the line failed in. */
   readonly environment: string
   readonly part: 'seed' | 'translation' | 'runner'
@@ -135,7 +137,11 @@ const partsNamedBesideQuote = (said: string, quote: string): Set<string> => {
     const closed = /[.!?]$/.test(quote) ? /^["')\]]*(?:\s+(?=[^a-z\s])|\s*$)/.exec(after) : null
     const end = closed === null ? /[.!?]["')\]]*(?:\s|$)/.exec(after) : null
     const tail =
-      closed !== null ? after.slice(0, closed[0].length) : end === null ? after : after.slice(0, end.index + end[0].length)
+      closed !== null
+        ? after.slice(0, closed[0].length)
+        : end === null
+          ? after
+          : after.slice(0, end.index + end[0].length)
     // Without the quote itself: the tooling's own words say "seed" and "runner" about anything, and are not the body's blame.
     const sentence = `${start === undefined ? before : before.slice(start.index + start[0].length)} ${tail}`
     for (const p of partsNamedIn(sentence)) named.add(p)
@@ -176,6 +182,7 @@ export const fileTooling = (options: FileToolingOptions, l: ToolingLine): Effect
     sentence: l.sentence,
     useCase: l.useCase,
     caseKey: l.caseKey,
+    stepIndex: l.stepIndex,
     environment: l.environment,
     part: l.part,
     quote: l.quote,

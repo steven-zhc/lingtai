@@ -56,6 +56,7 @@ const blocked = (sentence: string, over: Partial<BlockedLine> = {}): BlockedLine
   sentence,
   useCase: 'a',
   caseKey: caseKeyOf(THE_CASE),
+  stepIndex: 0,
   environment: 'web',
   part: 'seed',
   quote: 'taken-if refused',
@@ -188,6 +189,51 @@ describe('a blocked line (#1826)', () => {
       build({ _tag: 'Read', useCases: [moved] }).action.run(context({ blocked: [blocked('open the board')] })),
     )
     expect(result.verdict).toBe('passed')
+  })
+
+  it('is red for a case that agrees with a blocked one in every word: it is another execution (#1826)', async () => {
+    const twin = (line: number): VerifyUseCaseRead => ({
+      name: 'a',
+      line,
+      status: 'failed',
+      message: null,
+      steps: [step(line + 1, 'open the board', 'failed'), step(line + 2, 'see "x"', 'passed')],
+    })
+    // filed for the first of the two: the second one's key is its own
+    const forFirst = blocked('open the board', { ticket: '1830' })
+    const both = await Effect.runPromise(
+      build({ _tag: 'Read', useCases: [twin(3), twin(9)] }).action.run(context({ blocked: [forFirst] })),
+    )
+    expect(both.verdict).toBe('failed')
+    // the first alone is blocked, and the second one, listed first by its position in the run, is not
+    const reversed = await Effect.runPromise(
+      build({ _tag: 'Read', useCases: [twin(9), twin(3)] }).action.run(context({ blocked: [forFirst] })),
+    )
+    expect(reversed.verdict).toBe('failed')
+    // each filed: both pass, each with its own ticket, and neither's record replaces the other's
+    const forSecond = blocked('open the board', { line: 10, ticket: '1831', caseKey: `${forFirst.caseKey}.1` })
+    const each = await Effect.runPromise(
+      build({ _tag: 'Read', useCases: [twin(3), twin(9)] }).action.run(context({ blocked: [forFirst, forSecond] })),
+    )
+    expect(each.verdict).toBe('passed')
+    expect(each.acceptance?.useCases.map((u) => u.blocked?.map((b) => b.ticket))).toEqual([['1830'], ['1831']])
+  })
+
+  it('is red for the same sentence at another step of the case (#1826)', async () => {
+    const twice: VerifyUseCaseRead = {
+      name: 'a',
+      line: 3,
+      status: 'failed',
+      message: null,
+      steps: [step(4, 'see "saved"', 'passed'), step(5, 'edit', 'passed'), step(6, 'see "saved"', 'failed')],
+    }
+    const caseKey = caseKeyOf(twice)
+    const first = blocked('see "saved"', { caseKey, stepIndex: 0 })
+    const second = blocked('see "saved"', { caseKey, stepIndex: 2 })
+    const run = (held: BlockedLine) =>
+      Effect.runPromise(build({ _tag: 'Read', useCases: [twice] }).action.run(context({ blocked: [held] })))
+    expect((await run(first)).verdict).toBe('failed')
+    expect((await run(second)).verdict).toBe('passed')
   })
 
   it('changes nothing when nothing is blocked', async () => {

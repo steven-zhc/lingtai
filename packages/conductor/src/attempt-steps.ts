@@ -382,6 +382,8 @@ export interface AcceptanceLine {
   readonly useCase: string
   /** `caseKeyOf` of the use case, as the refusal said it: what makes it this case and not a same-titled one; empty where it did not say. */
   readonly caseKey: string
+  /** The failing step's place among the case's steps, as the refusal said it; -1 where it did not. */
+  readonly stepIndex: number
   /** The sentence of the cases. */
   readonly step: string
   /** What the sentence was translated into, or null where it could not be read or has no entry. */

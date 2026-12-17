@@ -1947,6 +1947,13 @@ export const StepRedone = z.object({
    * after the pass, so a stop between the two cannot give the allowance back. The reducer takes the larger.
    */
   blocked: z.number().int().positive().optional(),
+  /**
+   * Set with `blocked` (#1826): the lines held as blocked when the redo was recorded, which are what the rerun passes and what
+   * its allowance was bought by. They are written here for the same reason the ordinal is: this row is durable and the route
+   * batch is best-effort, so a continuation that read only the route would hold the ordinal with no lines and be owed no
+   * rerun. The reducer merges them into the attempt's own.
+   */
+  blockedLines: z.array(BlockedLine).optional(),
   /** Why the step was redone (#1480). Rows written before #1480 have no `cause`, and say nothing about it. */
   cause: z
     .enum([

@@ -1616,7 +1616,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           said,
           waitMs: Duration.toMillis(Duration.fromInputUnsafe(wait)),
           ...(unread ? { unread: true } : {}),
-          ...(blocked === undefined ? {} : { blocked }),
+          ...(blocked === undefined ? {} : { blocked, blockedLines: [...blockedLines] }),
           cause,
         },
       })

@@ -51,6 +51,7 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
       quote: 'taken-if refused',
       useCase: 'A card opens',
       caseKey: 'k1',
+      stepIndex: 0,
       environment: 'web',
       url: null,
     } as const

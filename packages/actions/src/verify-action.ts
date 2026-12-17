@@ -2,7 +2,7 @@ import {
   type AcceptanceNotPassed,
   type BlockedLine,
   blockedWords,
-  caseKeyOf,
+  caseKeysOf,
   evidenceOfRed,
   isBlocked,
 } from '@lingtai/domain'
@@ -255,6 +255,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           if (blocked.length === 0 || !useCases.some((u) => u.status === 'failed')) return null
           // Keyed by the use case's place in the run, never its title: two use cases may share one.
           const hits = new Map<number, BlockedLine[]>()
+          const keys = caseKeysOf(useCases)
           for (const [i, u] of useCases.entries()) {
             if (u.status !== 'failed') continue
             const failing = u.steps.filter((st) => st.status === 'failed')
@@ -262,7 +263,8 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               isBlocked(st.name, blocked, {
                 environment: spec.environment,
                 useCase: u.name,
-                caseKey: caseKeyOf(u),
+                caseKey: keys[i]!,
+                stepIndex: u.steps.indexOf(st),
               }),
             )
             if (failing.length === 0 || named.some((n) => n === undefined)) return null
@@ -390,7 +392,11 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         if (first._tag === 'EnvironmentFailed') return environmentFailure(first.said)
         // Any use case broken is the environment's, never the diff's: the whole action is an environment failure.
         const brokenOf = (useCases: readonly VerifyUseCaseRead[]) => useCases.filter((u) => u.status === 'broken')
-        const redOf = (useCases: readonly VerifyUseCaseRead[]) => useCases.filter((u) => u.status === 'failed')
+        // Each carries its key among the whole run's cases, so a twin of the same words is not mistaken for another's.
+        const redOf = (useCases: readonly VerifyUseCaseRead[]) => {
+          const keys = caseKeysOf(useCases)
+          return useCases.flatMap((u, i) => (u.status === 'failed' ? [{ ...u, caseKey: keys[i]! }] : []))
+        }
         const brokenFirst = brokenOf(first.useCases)
         if (brokenFirst.length > 0) return environmentFailure(brokenSaid(brokenFirst))
         const redFirst = redOf(first.useCases)
