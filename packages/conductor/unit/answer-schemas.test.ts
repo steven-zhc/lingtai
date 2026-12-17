@@ -86,7 +86,10 @@ const cases = {
         ),
       ).toEqual({ refused: [{ line: 4, why: 'a window size' }], steps: [{ line: 5, step: 'do: open /x' }] })
       expect(readTranslation({ refused: [], steps: [] }, lines, [])).toEqual({ refused: [], steps: [] })
-      expect(readTranslation({ refused: [{ line: 2, why: 'x' }], steps: [] }, lines, [4])).toBeNull()
+      expect(readTranslation({ refused: [{ line: 2, why: 'x' }], steps: [] }, lines, [4])).toEqual({
+        refused: [{ line: 4, why: 'no translation was given' }],
+        steps: [],
+      })
       expect(readTranslation({ refused: [{ line: 4, why: 'x', rewrite: 'y' }], steps: [] }, lines, [4])).toBeNull()
       expect(readTranslation({ refused: [], steps: [], note: 'z' }, lines, [])).toBeNull()
     },

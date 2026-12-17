@@ -12,6 +12,9 @@ import {
   type UseCaseOutcome,
   compare,
   currentEntries,
+  entriesOf,
+  parseStep,
+  sameEntry,
   normalSentence,
   parseSentences,
   readSteps,
@@ -26,7 +29,7 @@ import {
   writeSteps,
 } from '../src/index.ts'
 import { ACTION_WORDS, PAGE_ACTIONS, UPLOAD_REFUSAL } from '../src/ports.ts'
-import { ACT_SCHEMA } from '../src/run.ts'
+import { ACT_SCHEMA, stepName } from '../src/run.ts'
 import { RULES } from '../src/translation.ts'
 
 const sentences = (text: string) => {
@@ -196,10 +199,15 @@ describe('readTranslation', () => {
   it('refuses a line it did not answer, and an unparsable one, and rejects a line that is not a step', () => {
     const r = readTranslation({ refused: [], steps: [{ line: 3, step: 'check: x' }] }, lines, [2, 3])
     expect(r?.refused.map((x) => x.line)).toEqual([2, 3])
-    expect(readTranslation({ refused: [], steps: [{ line: 9, step: 'do: x' }] }, lines, [2])).toBeNull()
+    // A line nobody asked about is ignored; the requested one is refused for having no answer.
+    expect(readTranslation({ refused: [], steps: [{ line: 9, step: 'do: x' }] }, lines, [2])).toEqual({
+      refused: [{ line: 2, why: 'no translation was given' }],
+      steps: [],
+    })
+    // A line given both a step and a refusal is refused, keeping the model's why.
     expect(
       readTranslation({ refused: [{ line: 2, why: 'w' }], steps: [{ line: 2, step: 'do: x' }] }, lines, [2]),
-    ).toBeNull()
+    ).toEqual({ refused: [{ line: 2, why: 'w' }], steps: [] })
   })
 })
 
@@ -400,5 +408,184 @@ describe('the actions the agents are told', () => {
 describe('the translation rules', () => {
   it('say a checkbox or radio button is read as checked or not checked', () => {
     expect(RULES).toContain('`checked` or `not checked`')
+  })
+})
+
+describe('a sentence that says several things (#1834)', () => {
+  const SPLIT = 'the line is not red and does not say Overdue'
+  const cases = `## a\n- open the board\n- ${SPLIT}`
+  const parts = ['look: is the line red?', 'check: the line of "X" does not contain "Overdue"']
+  const split = (): StepEntry => ({ hash: sentenceHash(SPLIT), sentence: SPLIT, steps: parts })
+
+  it('readTranslation keeps several steps for one line, in order, and does not return null', () => {
+    const answer = {
+      refused: [],
+      steps: [
+        { line: 3, step: parts[0] },
+        { line: 3, step: parts[1] },
+      ],
+    }
+    expect(readTranslation(answer, new Set([3]), [3])).toEqual({
+      refused: [],
+      steps: [
+        { line: 3, step: parts[0] },
+        { line: 3, step: parts[1] },
+      ],
+    })
+  })
+
+  it('refuses the whole line when one part is bad, naming the part', () => {
+    const r = readTranslation(
+      {
+        refused: [],
+        steps: [
+          { line: 3, step: parts[1] },
+          { line: 3, step: 'say: hi' },
+        ],
+      },
+      new Set([3]),
+      [3],
+    )
+    expect(r?.steps).toEqual([])
+    expect(r?.refused).toEqual([{ line: 3, why: expect.stringMatching(/^part 2 of 2: /) }])
+  })
+
+  it('refuses an empty step and a line with both a step and a refusal, naming the line', () => {
+    expect(readTranslation({ refused: [], steps: [{ line: 3, step: ' ' }] }, new Set([3]), [3])?.refused).toEqual([
+      { line: 3, why: 'an empty translation' },
+    ])
+  })
+
+  it('still returns null for an answer that is not the schema’s shape', () => {
+    expect(readTranslation('x', new Set([3]), [3])).toBeNull()
+    expect(readTranslation({ refused: [], steps: [{ line: '3', step: 'do: x' }] }, new Set([3]), [3])).toBeNull()
+    expect(readTranslation({ refused: [], steps: [{ line: 3, step: 'do: x', more: 1 }] }, new Set([3]), [3])).toBeNull()
+  })
+
+  it('round-trips through writeSteps and readSteps, and a one-step entry keeps its old shape byte for byte', () => {
+    const one = entry('open the board', 'do: open /board')
+    const text = writeSteps([one, split()])
+    expect(text).toBe(
+      `${JSON.stringify([one, { hash: sentenceHash(SPLIT), sentence: SPLIT, steps: parts }], null, 2)}\n`,
+    )
+    expect(readSteps(text)).toEqual({ ok: true, entries: [one, split()] })
+    expect(writeSteps([one])).toBe(`${JSON.stringify([one], null, 2)}\n`)
+    expect(text).not.toContain('\\n')
+  })
+
+  it('a split entry has no string step, so the old reader’s rule refuses it', () => {
+    const [e] = JSON.parse(writeSteps([split()])) as Record<string, unknown>[]
+    expect(typeof e!.step).not.toBe('string')
+  })
+
+  it('readSteps refuses an entry with both shapes, an empty list, or a non-string part; steps: [x] is one step', () => {
+    const h = { hash: 'h', sentence: 's' }
+    expect(readSteps(JSON.stringify([{ ...h, step: 'do: x', steps: ['do: x'] }]))).toMatchObject({ ok: false })
+    expect(readSteps(JSON.stringify([{ ...h, steps: [] }]))).toMatchObject({ ok: false })
+    expect(readSteps(JSON.stringify([{ ...h, steps: ['do: x', 1] }]))).toMatchObject({ ok: false })
+    expect(readSteps(JSON.stringify([{ ...h, steps: ['do: open /x'] }]))).toEqual({
+      ok: true,
+      entries: [{ ...h, steps: ['do: open /x'] }],
+    })
+  })
+
+  it('resolve expands it into one runnable step per part, each knowing its part', () => {
+    const steps = resolve(sentences(cases), [entry('open the board', 'do: open /board'), split()])[0]!.steps
+    expect(steps).toHaveLength(3)
+    expect(steps[1]).toMatchObject({ kind: 'look', sentence: SPLIT, part: { index: 1, of: 2 } })
+    expect(steps[2]).toMatchObject({ kind: 'check', op: 'does not contain', part: { index: 2, of: 2 } })
+    expect(stepName(steps[1]!)).not.toBe(stepName(steps[2]!))
+    expect(stepName(steps[2]!)).toBe(`${SPLIT} — part 2 of 2: ${parts[1]}`)
+  })
+
+  it('an unparsable part makes the whole sentence untranslated, naming the part', () => {
+    const bad: StepEntry = { ...split(), steps: [parts[0]!, 'check: no operator here'] }
+    const steps = resolve(sentences(cases), [bad])[0]!.steps
+    expect(steps[1]).toMatchObject({ kind: 'untranslated', sentence: SPLIT })
+    expect((steps[1] as { why?: string }).why).toMatch(/^part 2 of 2: /)
+    expect(untranslatedOf(sentences(cases), [bad]).map((u) => u.sentence)).toContain(SPLIT)
+  })
+
+  it('sameEntry compares the list, and steps: [x] equals step: x', () => {
+    const h = { hash: 'h', sentence: 's' }
+    expect(sameEntry({ ...h, steps: ['do: x'] }, { ...h, step: 'do: x' })).toBe(true)
+    expect(sameEntry(split(), { ...split(), steps: [parts[1]!, parts[0]!] })).toBe(false)
+    expect(sameEntry(split(), { ...split(), steps: [parts[0]!] })).toBe(false)
+  })
+
+  it('entriesOf groups the parts of a line into one entry, and writes one part as the old shape', () => {
+    const at = new Map([
+      [3, SPLIT],
+      [2, 'open the board'],
+    ])
+    const read = readTranslation(
+      {
+        refused: [],
+        steps: [
+          { line: 2, step: 'do: open /board' },
+          { line: 3, step: parts[0] },
+          { line: 3, step: parts[1] },
+        ],
+      },
+      new Set([2, 3]),
+      [2, 3],
+      at,
+    )!
+    expect(entriesOf(read, at)).toEqual([entry('open the board', 'do: open /board'), split()])
+  })
+
+  it('translateMissing writes a split sentence as one entry with its parts', async () => {
+    const model: Model = {
+      ask: () =>
+        Effect.succeed({
+          answer: {
+            refused: [],
+            steps: [
+              { line: 2, step: 'do: open /board' },
+              { line: 3, step: parts[0] },
+              { line: 3, step: parts[1] },
+            ],
+          },
+          costUsd: 0.01,
+          failure: null,
+        }),
+    }
+    const out = await Effect.runPromise(
+      translateMissing({ model, modelName: 'm', signal: new AbortController().signal }, cases, sentences(cases), []),
+    )
+    expect(out.entries).toEqual([entry('open the board', 'do: open /board'), split()])
+    expect(out.refused).toEqual([])
+  })
+
+  it('RULES tells the model to split on "and", repeat the line, and write a negation as does not contain or !=', () => {
+    expect(RULES).toContain('"and"')
+    expect(RULES).toContain('same `line`')
+    expect(RULES).toContain('!=')
+    expect(RULES).toContain('does not contain')
+    expect(RULES).toContain('Never split a `look:`')
+  })
+})
+
+describe('!= (#1834)', () => {
+  it('compare passes on different text and fails on equal text', () => {
+    expect(compare('!=', 'Due next week', 'Overdue')).toBe(true)
+    expect(compare('!=', 'Overdue', 'Overdue')).toBe(false)
+    expect(compare('!=', '  Over   due ', 'Over due')).toBe(false)
+  })
+
+  it('a check and a style check parse with !=, and an expected value holding = is the value', () => {
+    expect(parseStep(1, 'check', 'the badge != "Overdue"')).toEqual({
+      step: { kind: 'check', line: 1, description: 'the badge', op: '!=', expected: 'Overdue' },
+    })
+    expect(parseStep(1, 'check', 'the field != "a = b"')).toMatchObject({
+      step: { op: '!=', expected: 'a = b' },
+    })
+    expect(parseStep(1, 'check', 'style color of the badge != "red"')).toMatchObject({
+      step: { kind: 'style', property: 'color', description: 'the badge', expected: 'red', op: '!=' },
+    })
+    expect(parseStep(1, 'check', 'style color of the badge = "red"')).toMatchObject({
+      step: { kind: 'style', expected: 'red' },
+    })
+    expect(parseStep(1, 'check', 'style color of the badge contains "red"')).toHaveProperty('reason')
   })
 })

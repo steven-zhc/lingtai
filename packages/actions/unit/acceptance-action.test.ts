@@ -725,14 +725,14 @@ describe('the cases check (#1713)', () => {
     expect(runtime.seen).toHaveLength(1)
   })
 
-  it('an answer naming a line that is not a step cannot be read, and commits nothing', async () => {
+  it('an answer naming a line that is not a step is ignored, and commits nothing', async () => {
     const runtime = runtimeReplying(outcome(GOOD))
     runtime.checkReplies.push(checkAnswer({ refused: [{ line: 1, why: 'the heading' }], steps: [] }))
     const { action, kept } = build(runtime)
     const result = await Effect.runPromise(action.run(context))
-    expect(result.verdict).toBe('did-not-finish')
+    expect(result.verdict).toBe('failed')
     expect(kept).toEqual([])
-    expect(runtime.seen).toHaveLength(1)
+    expect(runtime.seen).toHaveLength(2)
   })
 
   it('an unparseable first answer then a refused second one fails without a third run', async () => {
