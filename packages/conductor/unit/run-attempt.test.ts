@@ -5559,6 +5559,160 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
   })
 })
 
+describe('a second ruling answers every failed line, and what it files is blocked (#1827)', () => {
+  const RED2 = evidenceOfRed(
+    'cases/1.md',
+    [
+      {
+        name: 'A closed PR',
+        line: 10,
+        message: null,
+        steps: [
+          {
+            line: 12,
+            name: 'check: the column is Merged',
+            status: 'failed',
+            message: 'it said Open',
+            screenshot: null,
+          },
+          { line: 15, name: 'look: the pill is muted', status: 'failed', message: 'it was red', screenshot: null },
+        ],
+      },
+    ],
+    true,
+  )
+  type Answer = {
+    line: number
+    cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    why: string
+    blocked?: BlockedLine
+  }
+  const at = (n: number, cause: Answer['cause']): Answer => ({ line: n, cause, why: `why ${n}` })
+  const filed = (n: number): Answer => ({
+    ...at(n, 'tooling'),
+    blocked: {
+      line: n,
+      sentence: `sentence ${n}`,
+      useCase: 'A closed PR',
+      caseKey: 'kuc',
+      stepIndex: 0,
+      environment: 'web',
+      part: 'seed',
+      quote: 'refused',
+      ticket: '1830',
+      url: null,
+      lingtaiIssue: false,
+    },
+  })
+
+  /** The cases agent disputes its first visit and changes its second; the implementer disputes the lines it is told to. */
+  async function walk(answers: Answer[][], implementerDisputes: number[]) {
+    const asked: Judging[] = []
+    const blockedAt: (readonly BlockedLine[] | undefined)[] = []
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async (ctx) =>
+        implementerDisputes.length > 0 && (ctx.round ?? 0) > 0
+          ? {
+              verdict: 'did-not-finish',
+              evidence: 'it said so',
+              findings: [],
+              declared: {
+                _tag: 'Disputed',
+                findings: implementerDisputes.map((index) => ({ index, why: 'not mine' })),
+              },
+            }
+          : { ...PASSED, head: COMMITTED },
+    }
+    const cases: Action = {
+      name: 'the cases',
+      kind: 'acceptance',
+      yields: 'design',
+      run: async (ctx) =>
+        ctx.round === 0
+          ? { ...PASSED }
+          : {
+              ...PASSED,
+              reviewed: {
+                round: ctx.round ?? 1,
+                answer:
+                  ctx.round === 1
+                    ? { _tag: 'stand', why: 'the ticket says Merged', disputed: true }
+                    : { _tag: 'change', edits: [] },
+              },
+            },
+    }
+    let builds = 0
+    const check: Action = {
+      name: 'the check',
+      kind: 'verify',
+      yields: 'verdict',
+      run: async (ctx) => (
+        blockedAt.push(ctx.blocked),
+        builds++ < 1 ? { verdict: 'failed', evidence: RED2, findings: [] } : PASSED
+      ),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit } = events()
+    const result = await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer, cases] : step === 'build' ? [check] : base(step, actions),
+      headNow: async () => COMMITTED,
+      resetToHead: async () => ({ head: 'reset-head' }),
+      stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+      judge: async (on: Judging) => (
+        asked.push(on),
+        { lines: answers[asked.length - 1] ?? answers.at(-1)!, named: 'test', why: 'judged' }
+      ),
+      ceilings: { refusalFixes: 6, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    return { asked, result, blockedAt }
+  }
+
+  it('the second ruling re-rules both lines, so a later dispute of the other one is a person, not a third ruling', async () => {
+    // A is the cases', B the code's. The cases agent disputes A; the judge rules on both again; the cases agent then
+    // changes A and the implementer disputes B alone. B was ruled twice, though nobody disputed it before.
+    const { asked, result } = await walk([[at(12, 'cases'), at(15, 'code')]], [15])
+    expect(asked.map((on) => on.when)).toEqual(['acceptance-red', 'cases-disagrees'])
+    expect(result.end).toMatchObject({
+      _tag: 'WaitOnPerson',
+      reason: {
+        _tag: 'ProposedEscalated',
+        proposal: { _tag: 'ImplementerDisagrees', lines: [{ line: 15 }] },
+      },
+    })
+  })
+
+  it('a line the implementer does not name is not disputed: only its own is on the proposal', async () => {
+    const { result } = await walk([[at(12, 'code'), at(15, 'code')]], [15])
+    expect(result.end).toMatchObject({
+      reason: { proposal: { _tag: 'ImplementerDisagrees', lines: [{ line: 15 }] } },
+    })
+    const lines = (result.end as { reason?: { proposal?: { lines?: unknown[] } } }).reason?.proposal?.lines
+    expect(lines).toHaveLength(1)
+  })
+
+  it('a line the second ruling files as tooling is blocked in the live build, as the reducer holds it', async () => {
+    const { asked, blockedAt } = await walk(
+      [
+        [at(12, 'cases'), at(15, 'code')],
+        [filed(12), at(15, 'code')],
+      ],
+      [],
+    )
+    expect(asked.map((on) => on.when)).toEqual(['acceptance-red', 'cases-disagrees'])
+    expect(blockedAt[0]).toBeUndefined()
+    expect(blockedAt[1]?.map((b) => b.sentence)).toEqual(['sentence 12'])
+  })
+})
+
 // ------------------------------------------ an agent disputing a line a judge gave it (#1827) ----
 
 describe('an agent that disputes the line a judge gave it is ruled on once more, and then a person decides (#1827)', () => {
@@ -5602,7 +5756,7 @@ describe('an agent that disputes the line a judge gave it is ruled on once more,
               verdict: 'did-not-finish',
               evidence: 'it said so',
               findings: [],
-              declared: { _tag: 'Disputed', findings: [{ index: 1, why: 'the page is not mine to change' }] },
+              declared: { _tag: 'Disputed', findings: [{ index: 12, why: 'the page is not mine to change' }] },
             }
           : { ...PASSED, head: COMMITTED }
       },
@@ -5671,16 +5825,16 @@ describe('an agent that disputes the line a judge gave it is ruled on once more,
         proposal: {
           _tag: 'ImplementerDisagrees',
           lines: [{ line: 12, cause: 'code', sentence: SENTENCE }],
-          objection: 'finding 1: the page is not mine to change',
+          objection: 'line 12: the page is not mine to change',
         },
       },
     })
-    // The second ruling saw the first one, the objection and only the disputed line.
+    // The second ruling saw the first one and the objection, beside every failed line.
     const second = asked[1]!
     expect(second.dispute).toMatchObject({
       by: 'implementer',
       lines: [{ line: 12, cause: 'code', why: 'why 12' }],
-      objection: 'finding 1: the page is not mine to change',
+      objection: 'line 12: the page is not mine to change',
     })
     // Nothing in the offer a re-ruling is given holds the build run again: `flaky` is not on the table.
     expect(second.offering).not.toContain('build')

@@ -1,7 +1,7 @@
 /**
  * **An agent that disputes the line a judge gave it is answered by the same judge, once more** (#1827, 0108 §25): the
- * prompt holds the disputed lines only, the judge's first ruling and the objection; the count of lines ruled twice is
- * read off the log and survives a snapshot; and a line already ruled twice is never offered to a judge, whatever it
+ * prompt holds every failed line, with the disputed lines' first ruling and the objection beside them; the count of lines
+ * ruled twice (every line the second ruling answered) is read off the log and survives a snapshot; and a line already ruled twice is never offered to a judge, whatever it
  * would have said.
  */
 import {
@@ -24,6 +24,8 @@ import { replyFor } from '../src/proposed-route.ts'
 
 const policy = { refusalFixes: 3, newAttempts: 1, conflictResolutions: 3 }
 const OUTPUT = 'cases/1.md:12  the column is Merged  — it said Open\n  use case: A closed PR (line 10)'
+
+const RED_KEY = 'A closed PR\nthe column is Merged'
 
 const dispute = (tag: 'ImplementerDisagrees' | 'CasesDisagrees', sentence = 'the column is Merged') =>
   Proposal.parse({
@@ -178,8 +180,10 @@ describe('the lines ruled twice are read off the log, and survive a snapshot (#1
       routed(event, dispute('CasesDisagrees', 'another sentence'), { rounds: 2, newAttempts: 0 }),
       routed(event, dispute('ImplementerDisagrees'), { rounds: 3, newAttempts: 0 }),
     ])
-    expect(run.reRuled).toEqual(['the column is Merged', 'another sentence'])
-    expect(continuationSpent(run).reRuled).toEqual(['the column is Merged', 'another sentence'])
+    // Every failed line of the red the second judge answered is spent, and the disputed lines' own keys with them.
+    const spent = [RED_KEY, 'the column is Merged', 'another sentence']
+    expect(run.reRuled).toEqual(spent)
+    expect(continuationSpent(run).reRuled).toEqual(spent)
   })
 
   it('is kept from the visit that was started when the route that ruled it was never appended', () => {
@@ -233,6 +237,6 @@ describe('the lines ruled twice are read off the log, and survive a snapshot (#1
     const event = makeStream('pass-1827')
     const run = reduceAttempt([routed(event, dispute('ImplementerDisagrees'), { rounds: 1, newAttempts: 0 })])
     expect(attemptReducer.version).toBe(22)
-    expect(attemptReducer.decode(attemptReducer.encode(run)).reRuled).toEqual(['the column is Merged'])
+    expect(attemptReducer.decode(attemptReducer.encode(run)).reRuled).toEqual([RED_KEY, 'the column is Merged'])
   })
 })

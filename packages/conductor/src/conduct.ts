@@ -6652,7 +6652,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   findingsOffered: offered,
                   // #1827: an implementer's visit of a split round is shown acceptance-file lines, and names them as such.
                   ...(brief.context.lineRound?.role === 'code' && brief.context.lineRound.lines !== undefined
-                    ? { linesOffered: brief.context.lineRound.lines.map((l) => l.line) }
+                    ? {
+                        linesOffered: brief.context.lineRound.lines
+                          .filter((l) => l.cause === 'code')
+                          .map((l) => l.line),
+                      }
                     : {}),
                 })
               : null

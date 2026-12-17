@@ -214,6 +214,16 @@ export function redLineKey(red: RedLine | undefined, line: number): string {
   return `${red.useCase}\n${red.step}`
 }
 
+/**
+ * **Every line a second ruling answered, by key** (#1827): the judge answers every failed line of the red it is shown and not
+ * only the disputed ones, so all of them have had their second ruling, and a later dispute of any of them is a person's.
+ * The disputed lines' own keys are added for a line the text does not read back to.
+ */
+export function ruledKeysOf(output: string, disputed: readonly { readonly key: string }[]): string[] {
+  const failed = readEvidenceOfRed(output).map((r) => redLineKey(r, r.stepLine))
+  return [...new Set([...failed, ...disputed.map((l) => l.key)])]
+}
+
 /** The failing lines in a text `evidenceOfRed` wrote, in order; nothing for any other text. */
 export function readEvidenceOfRed(text: string): RedLine[] {
   const lines = text.split('\n')

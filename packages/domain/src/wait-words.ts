@@ -648,7 +648,7 @@ function disputeText(proposal: {
   const which = proposal.lines
     .map((l) => (l.sentence === '' ? `line ${l.line}` : `line ${l.line} (${l.sentence})`))
     .join('; ')
-  return `${who} disputed ${which}: ${proposal.objection}`
+  return `${who} disputed ${which === '' ? 'the red acceptance' : which}: ${proposal.objection}`
 }
 
 function withCases(said: string, cases: string | undefined): string {

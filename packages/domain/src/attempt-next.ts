@@ -255,16 +255,38 @@ export type SplitVisit = {
 
 /**
  * **An agent given a line of a red acceptance disputes that it is its own** (#1827, 0108 §18, §25), read off the visit that
- * ended and the role the log says it had: the implementer's `Disputed`, or the cases agent's own `stand`. Null for anything
- * else — including a `stand` a person's cases, an unreadable reply or a refused change recorded, which no agent said.
+ * ended and the role the log says it had: the implementer's `Disputed` (only the lines it names), or the cases agent's own
+ * `stand` (its whole visit). Null for anything else — including a `stand` a person's cases, an unreadable reply or a refused
+ * change recorded, which no agent said.
  */
 export function disputeOf(outcome: StepOutcome, visit: SplitVisit | null): Proposal | null {
-  if (visit === null || outcome.step !== 'implement') return null
-  const own = visit.lines.filter((l) => l.cause === visit.role)
+  if (outcome.step !== 'implement') return null
+  // No split visit: the round was bought plainly (no judge declared at `acceptance-red`, or one that named no line), so the
+  // lines are unknown and the dispute goes to a person under its own reason. It is read where `nextOf` reads the same
+  // `Disputed` after a cases review, whose answer is the cases agent standing.
+  if (visit === null) {
+    const reviewed = reviewedCasesOf(outcome)
+    const said = disputedOf(outcome)
+    if (reviewed === null || said === null || reviewed.answer._tag === 'change') return null
+    return {
+      _tag: 'ImplementerDisagrees',
+      output: '',
+      lines: [],
+      objection: `${said}; the cases agent answered: ${reviewed.answer.why}`,
+    }
+  }
+  // The lines an agent disputes are the ones it named (the implementer's `Disputed` indexes, which are acceptance-file line
+  // numbers on a visit of a split round) among the ones it was given; the cases agent's `stand` answers its whole visit.
+  const named = visit.role === 'code' ? disputedLinesOf(outcome) : null
+  const own = visit.lines.filter(
+    (l) => l.cause === visit.role && (named === null || named.some((n) => n.index === l.line)),
+  )
   if (own.length === 0) return null
   const objection =
     visit.role === 'code'
-      ? disputedOf(outcome)
+      ? named === null
+        ? null
+        : named.map((n) => `line ${n.index}: ${n.why}`).join('\n')
       : (() => {
           const answer = reviewedCasesOf(outcome)?.answer
           return answer?._tag === 'stand' && answer.disputed === true ? answer.why : null
@@ -687,6 +709,20 @@ export function disputedFindingsOf(findings: readonly { why: string; finding?: F
 } {
   const named = findings.flatMap((f) => (f.finding === undefined ? [] : [{ finding: f.finding, why: f.why }]))
   return findings.length > 0 && named.length === findings.length ? { disputed: named } : {}
+}
+
+/** The entries of the agent's `Disputed` (#1827), each with the number it named; `null` where it declared otherwise. */
+export function disputedLinesOf(outcome: StepOutcome): readonly { index: number; why: string }[] | null {
+  for (const action of outcome.actions) {
+    if (
+      action.yields === 'commit' &&
+      action.plugin === 'agent' &&
+      action.result._tag === 'Completed' &&
+      action.result.outcome?._tag === 'Disputed'
+    )
+      return action.result.outcome.findings
+  }
+  return null
 }
 
 /** What the agent said when it declared `Disputed` (#1250), finding by finding; `null` where it declared otherwise. */

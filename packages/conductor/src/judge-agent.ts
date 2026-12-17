@@ -184,7 +184,8 @@ const ACCEPTANCE_RED_ROW: WhenRow = {
 
 /**
  * 0108 §25, #1827: an agent given a line disputed it, and the judge that assigned it rules once more. Its `arrived` is only the
- * generic reading; the prompt is `linesText`'s, cut down to the disputed lines, with the first ruling and the objection.
+ * generic reading; the prompt is `linesText`'s, with **every** failed line (the judge answers the whole set again, and a line
+ * the dispute did not name is still owed its round), plus a section holding the disputed lines' first ruling and the objection.
  */
 const DISPUTE_ROW: WhenRow = {
   arrived: REFUSED_ROW.arrived,

@@ -590,8 +590,11 @@ export interface ActionContext {
   lineRound?: {
     readonly role: 'code' | 'cases'
     readonly again: SentBack
-    /** The acceptance-file lines of this visit (#1827): what a `Disputed` may name in a visit of the implementer's. */
-    readonly lines?: readonly { readonly line: number }[]
+    /**
+     * The judge's whole answer (#1827), every owner's lines: a `Disputed` in the implementer's visit may name only those whose
+     * `cause` is `code`, by their acceptance-file `line`.
+     */
+    readonly lines?: readonly { readonly line: number; readonly cause: 'code' | 'cases' | 'tooling' | 'flaky' }[]
   }
   /**
    * **The run a judge asked for as a flake** (#1825, 0108 §25): the acceptance runs once in a fresh environment and its

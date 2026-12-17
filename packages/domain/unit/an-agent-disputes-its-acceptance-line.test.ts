@@ -9,6 +9,7 @@ import { Action, StepOutcome } from '../src/action.ts'
 import { disputeOf, nextOf, nextOfIn, type SplitVisit } from '../src/attempt-next.ts'
 import { offerFor } from '../src/failure/respond.ts'
 import { judgeWhenOfTag, Proposal } from '../src/proposal.ts'
+import { redLineKey, ruledKeysOf } from '../src/verify-evidence.ts'
 
 const run = { runId: 'pass-1827' }
 const policy = { refusalFixes: 3, newAttempts: 1, conflictResolutions: 3 }
@@ -32,18 +33,21 @@ const visit = (role: 'code' | 'cases', lines: readonly (3 | 7)[]): SplitVisit =>
 })
 
 const base = { onSha: 'sha-1', evidence: '' }
-const disputed = Action.parse({
-  ...base,
-  plugin: 'agent',
-  name: 'write the change',
-  yields: 'commit',
-  result: {
-    _tag: 'Completed',
-    head: null,
-    question: null,
-    outcome: { _tag: 'Disputed', findings: [{ index: 1, why: 'the page is not mine to change' }] },
-  },
-})
+/** The implementer's `Disputed`, naming the acceptance-file lines it disputes (a visit of a split round offers those). */
+const disputing = (...indexes: number[]) =>
+  Action.parse({
+    ...base,
+    plugin: 'agent',
+    name: 'write the change',
+    yields: 'commit',
+    result: {
+      _tag: 'Completed',
+      head: null,
+      question: null,
+      outcome: { _tag: 'Disputed', findings: indexes.map((index) => ({ index, why: `line ${index} is not mine` })) },
+    },
+  })
+const disputed = disputing(3)
 const cases = (answer: unknown) =>
   Action.parse({
     ...base,
@@ -60,7 +64,7 @@ describe('who disputes an acceptance line', () => {
     expect(proposal).toEqual({
       _tag: 'ImplementerDisagrees',
       output: RED,
-      objection: 'finding 1: the page is not mine to change',
+      objection: 'line 3: line 3 is not mine',
       lines: [
         {
           line: 3,
@@ -72,6 +76,23 @@ describe('who disputes an acceptance line', () => {
       ],
     })
     expect(Proposal.safeParse(proposal).success).toBe(true)
+  })
+
+  it('only the lines the implementer names are disputed: 3 and 7 given, 3 disputed, and 7 stays unspent', () => {
+    const proposal = disputeOf(implementing([disputing(3)]), visit('code', [3, 7]))
+    expect(proposal).toMatchObject({
+      _tag: 'ImplementerDisagrees',
+      objection: 'line 3: line 3 is not mine',
+      lines: [{ line: 3, key: 'Greeting\nthe page says Hello' }],
+    })
+    expect(proposal !== null && 'lines' in proposal ? proposal.lines : []).toHaveLength(1)
+    // Naming both disputes both, and naming only 7 disputes 7.
+    expect(disputeOf(implementing([disputing(3, 7)]), visit('code', [3, 7]))).toMatchObject({
+      lines: [{ line: 3 }, { line: 7 }],
+    })
+    expect(disputeOf(implementing([disputing(7)]), visit('code', [3, 7]))).toMatchObject({ lines: [{ line: 7 }] })
+    // A number that is none of the visit's own lines disputes nothing.
+    expect(disputeOf(implementing([disputing(1)]), visit('code', [3, 7]))).toBeNull()
   })
 
   it("only the visit's own lines are disputed: the other owner's stay with the judge's first ruling", () => {
@@ -116,6 +137,25 @@ describe('who disputes an acceptance line', () => {
     expect(disputeOf(implementing([cases({ _tag: 'stand', why: 'x', disputed: true })]), visit('code', [3]))).toBeNull()
   })
 
+  it('with no split visit, an implementer disputing an acceptance red the cases agent stood by is ImplementerDisagrees, and a person answers it', () => {
+    const o = implementing([disputed, cases({ _tag: 'stand', why: 'the ticket says Hello' })])
+    const next = nextOfIn(o, run, null)
+    expect(next).toMatchObject({ _tag: 'Propose', proposal: { _tag: 'ImplementerDisagrees', lines: [] } })
+    const proposal = next._tag === 'Propose' ? next.proposal : null
+    expect(proposal).not.toBeNull()
+    expect(Proposal.safeParse(proposal).success).toBe(true)
+    expect(judgeWhenOfTag('ImplementerDisagrees')).toBe('implementer-disagrees')
+    // Nothing to rule on a second time: the offer is a person's, and no judge is paid.
+    expect(offerFor(proposal!, policy, { rounds: 1, newAttempts: 0 }).available.map((c) => c.id)).toEqual([
+      'hand-to-person',
+    ])
+  })
+
+  it('with no split visit, a cases agent that changed the cases is no dispute', () => {
+    const change = cases({ _tag: 'change', edits: [{ line: 7, now: 'the total is 11', quote: 'the total is 11' }] })
+    expect(disputeOf(implementing([disputed, change]), null)).toBeNull()
+  })
+
   it('a Disputed outside a split round is still FixerDisagrees', () => {
     const o = implementing([disputed])
     expect(nextOfIn(o, run, null)).toEqual(nextOf(o, run))
@@ -130,7 +170,7 @@ describe('who disputes an acceptance line', () => {
       '  use case: Deleting (line 7)',
     ].join('\n')
     const keys = ([3, 9] as const).map((line) => {
-      const p = disputeOf(implementing([disputed]), {
+      const p = disputeOf(implementing([disputing(line)]), {
         role: 'code',
         output: twice,
         lines: [{ line, cause: 'code', why: 'w' }],
@@ -151,7 +191,7 @@ describe('who disputes an acceptance line', () => {
       '  use case: Saving (line 7)',
     ].join('\n')
     const keys = ([3, 5, 9] as const).map((line) => {
-      const p = disputeOf(implementing([disputed]), {
+      const p = disputeOf(implementing([disputing(line)]), {
         role: 'code',
         output: same,
         lines: [{ line, cause: 'code', why: 'w' }],
@@ -164,7 +204,7 @@ describe('who disputes an acceptance line', () => {
 
   it('a line keeps its key when its twin stops failing or the cases agent renumbers it', () => {
     const keyIn = (output: string, line: number) => {
-      const p = disputeOf(implementing([disputed]), {
+      const p = disputeOf(implementing([disputing(line)]), {
         role: 'code',
         output,
         lines: [{ line, cause: 'code', why: 'w' }],
@@ -189,6 +229,35 @@ describe('who disputes an acceptance line', () => {
   it('each is answered under its own reason, and by a person where no judge is declared', () => {
     expect(judgeWhenOfTag('ImplementerDisagrees')).toBe('implementer-disagrees')
     expect(judgeWhenOfTag('CasesDisagrees')).toBe('cases-disagrees')
+  })
+})
+
+describe('a second ruling answers every failed line, so every failed line is spent by it (#1827)', () => {
+  it('counts every line of the red it was about, and the disputed lines own keys', () => {
+    expect(ruledKeysOf(RED, [])).toEqual(['Greeting\nthe page says Hello', 'Totals\nthe total is 12'])
+    expect(ruledKeysOf(RED, [{ key: 'line 40' }])).toEqual([
+      'Greeting\nthe page says Hello',
+      'Totals\nthe total is 12',
+      'line 40',
+    ])
+  })
+
+  it("a dispute of line 3 spends line 7 too: a later dispute of line 7 is a person's", () => {
+    const first = disputeOf(implementing([disputing(3)]), visit('code', [3, 7]))
+    if (first?._tag !== 'ImplementerDisagrees') throw new Error('expected a dispute')
+    const keys = ruledKeysOf(first.output, first.lines)
+    expect(keys).toContain('Totals\nthe total is 12')
+    const later = disputeOf(implementing([cases({ _tag: 'stand', why: 'x', disputed: true })]), visit('cases', [7]))!
+    expect(offerFor(later, policy, { rounds: 1, newAttempts: 0, reRuled: keys }).available.map((c) => c.id)).toEqual([
+      'hand-to-person',
+    ])
+  })
+
+  it('redLineKey is a use case and a sentence: the same at two numbers is one, the same sentence in two use cases is two', () => {
+    const at = (line: number, useCase: string) => ({ useCase, step: 'check: it is shown', stepLine: line }) as never
+    expect(redLineKey(at(3, 'Saving'), 3)).toBe(redLineKey(at(9, 'Saving'), 9))
+    expect(redLineKey(at(3, 'Saving'), 3)).not.toBe(redLineKey(at(3, 'Deleting'), 3))
+    expect(redLineKey(undefined, 12)).toBe('line 12')
   })
 })
 

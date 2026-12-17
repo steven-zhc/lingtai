@@ -107,6 +107,7 @@ import {
   decideRoute,
   disputedOf,
   nextOfIn,
+  ruledKeysOf,
   fixRoundsLeft,
   offerFor,
   redoAgentFailed,
@@ -2056,7 +2057,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         const offer = offerFor(proposal, policy, spentNow)
         // The route this offer becomes is the lines' second ruling, whatever it chooses (#1827): counted as the reducer counts it.
         if (proposal._tag === 'ImplementerDisagrees' || proposal._tag === 'CasesDisagrees') {
-          reRuledSpent = [...new Set([...reRuledSpent, ...proposal.lines.map((l) => l.key)])]
+          reRuledSpent = [...new Set([...reRuledSpent, ...ruledKeysOf(proposal.output, proposal.lines)])]
         }
         // **Before the judge** (#744): a declared judge at `red` would otherwise be paid first and
         // then overruled. Only when a round is on offer — without one the pass goes to a person anyway.
@@ -2221,7 +2222,13 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         const decision = decideRoute(offer, reply)
         const routed = routedVisit(offer, reply, decision)
         const next = routeNext(offer, reply, decision, { runId: options.context.runId })
-        if (offer.proposal._tag === 'AcceptanceRed' && reply._tag === 'Selected' && decision._tag === 'Selected') {
+        if (
+          (offer.proposal._tag === 'AcceptanceRed' ||
+            offer.proposal._tag === 'ImplementerDisagrees' ||
+            offer.proposal._tag === 'CasesDisagrees') &&
+          reply._tag === 'Selected' &&
+          decision._tag === 'Selected'
+        ) {
           const fresh = (reply.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
           if (fresh.length > 0) {
             blockedLines = mergeBlocked(blockedLines, fresh)
@@ -2502,7 +2509,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                 sentBackTo('implement', steps),
                 // #1827: a judge ruled a second time with the objection in front of it; the agents are told so, and the
                 // lines are recorded on each visit's `StepStarted`, which is durable where the route's own append may not be.
-                offer.proposal._tag === 'AcceptanceRed' ? [] : offer.proposal.lines.map((l) => l.key),
+                offer.proposal._tag === 'AcceptanceRed' ? [] : ruledKeysOf(offer.proposal.output, offer.proposal.lines),
               )
               // A `flaky` line is owed one more run and no agent: the round's own `build` is it, and it is the last, so
               // it is run once and a red goes back to a judge that is not offered another (0108 §25).

@@ -23,6 +23,7 @@ import type { Envelope } from './envelope.ts'
 import type { Invocation, PayloadOf, RunFailureKind, RuntimeId, Severity, SpentFor } from './events.ts'
 import { unclearText } from './implement-outcome.ts'
 import { routeMove, type StoredRoute } from './routing.ts'
+import { ruledKeysOf } from './verify-evidence.ts'
 import { STEPS, type Finding, type Step } from './vocabulary.ts'
 
 /**
@@ -735,7 +736,7 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
       const proposed = d.offer.proposal
       const ruled: { reRuled?: readonly string[] } =
         proposed._tag === 'ImplementerDisagrees' || proposed._tag === 'CasesDisagrees'
-          ? { reRuled: [...new Set([...(state.reRuled ?? []), ...proposed.lines.map((l) => l.key)])] }
+          ? { reRuled: [...new Set([...(state.reRuled ?? []), ...ruledKeysOf(proposed.output, proposed.lines)])] }
           : {}
       // A route follows whatever judged it, and a judge runs between step visits: it gets no `StepEnded` of its own,
       // so its wrapped invocation is over when the route is recorded (#1161).
