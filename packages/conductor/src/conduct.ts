@@ -138,7 +138,7 @@ import {
   withoutRetiredKeys,
 } from '@lingtai/recipe'
 
-import { designedSeedsIn } from './designed-seeds.js'
+import { designedSeedsIn } from './designed-seeds.ts'
 import { buildTicketFile, parseTicketFileAnswer, type TicketFileAnswer, type TicketFacts } from './ticket-file.ts'
 
 /** The model that writes a landing's `TICKET.md` summary (#1724): its own constant, since no recipe key names it. */
