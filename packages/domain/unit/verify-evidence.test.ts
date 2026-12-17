@@ -95,7 +95,7 @@ describe('the refusal text and its reader', () => {
     expect(readEvidenceOfRed(text.replace(/ \[case [0-9a-z./]+(?: step \d+)?\]/, ''))[0]!.caseKey).toBeNull()
   })
 
-  it('tells apart two cases that agree in every word, and the same sentence twice in one case (#1826)', () => {
+  it('keys a case by its words alone, and tells the same sentence twice in one case by step (#1826)', () => {
     const at = (line: number, ...names: string[]) => ({
       name: 'A card',
       line,
@@ -106,18 +106,16 @@ describe('the refusal text and its reader', () => {
     })
     const first = at(3, 'open', 'see saved')
     const second = at(9, 'open', 'see saved')
-    // each is the nth of the two, by position in the file whatever order the run listed them in
-    expect(caseKeysOf([first, second])).toEqual([`${caseKeyOf(first)}.0/2`, `${caseKeyOf(first)}.1/2`])
-    expect(caseKeysOf([second, first])).toEqual([`${caseKeyOf(first)}.1/2`, `${caseKeyOf(first)}.0/2`])
-    // a twin that is deleted, or whose words are changed, leaves the survivor a lone case: no key a twin held is its own
+    // two cases that agree in every word have one key, in whatever order and wherever they stand: no position is identity
+    expect(caseKeysOf([first, second])).toEqual([caseKeyOf(first), caseKeyOf(first)])
+    expect(caseKeysOf([second, first])).toEqual([caseKeyOf(first), caseKeyOf(first)])
+    // deleting a twin changes nobody's key
     expect(caseKeysOf([second])).toEqual([caseKeyOf(first)])
-    expect(caseKeysOf([second])[0]).not.toBe(caseKeysOf([first, second])[0])
-    expect(caseKeysOf([second])[0]).not.toBe(caseKeysOf([first, second])[1])
     // a case of other words has its own hash and takes no ordinal
     expect(caseKeysOf([first, at(20, 'open', 'see other')])[1]).toBe(caseKeyOf(at(20, 'open', 'see other')))
     // the key and the failing step's place are written, though only the second is listed, and read back
     const text = evidenceOfRed('x.uc', [{ ...second, caseKey: caseKeysOf([first, second])[1]! }], false)
-    expect(readEvidenceOfRed(text).map((l) => [l.caseKey, l.stepIndex])).toEqual([[`${caseKeyOf(first)}.1/2`, 1]])
+    expect(readEvidenceOfRed(text).map((l) => [l.caseKey, l.stepIndex])).toEqual([[caseKeyOf(first), 1]])
   })
 
   it('reads a message that runs over several lines, and the lines after it', () => {

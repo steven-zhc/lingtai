@@ -46,13 +46,10 @@ export function caseKeyOf(useCase: {
 }
 
 /**
- * **A key for each use case of a run that is its own** (#1826): `caseKeyOf` for a case whose words no other case of the run
- * shares, and `caseKeyOf.n/total` for the nth, counted in file order, of the `total` cases that agree in every word (the
- * use case's line orders them and is not part of the key). Two executions of the same words are two cases, and a ticket
- * filed for one is not the other's. **Which twin it is can only be said by where it stands, so the key also says how many
- * there were**: deleting one of two twins leaves the survivor a lone case with the bare hash, which no key filed for a
- * twin of two is, and a cases round that changes one twin's words does the same. A survivor is never mistaken for the
- * twin that went; it is judged, and filed, again.
+ * **A key for each use case of a run** (#1826): `caseKeyOf` of each, in the order given. Two use cases that agree in every
+ * word, step for step, are one case here: a failure of one is the other's, because nothing in the words tells them apart.
+ * **No position is part of it**, since a position is where a case stands today: a cases round that deletes or moves a
+ * twin would hand its identity to whichever case came to stand there. The line number orders nothing and decides nothing.
  */
 export function caseKeysOf(
   useCases: readonly {
@@ -61,19 +58,7 @@ export function caseKeysOf(
     readonly steps: readonly { readonly name: string }[]
   }[],
 ): string[] {
-  const hashes = useCases.map(caseKeyOf)
-  const order = useCases.map((_, i) => i).sort((a, b) => useCases[a]!.line - useCases[b]!.line || a - b)
-  const total = new Map<string, number>()
-  for (const h of hashes) total.set(h, (total.get(h) ?? 0) + 1)
-  const seen = new Map<string, number>()
-  const keys: string[] = []
-  for (const i of order) {
-    const h = hashes[i]!
-    const n = seen.get(h) ?? 0
-    seen.set(h, n + 1)
-    keys[i] = total.get(h) === 1 ? h : `${h}.${n}/${total.get(h)}`
-  }
-  return keys
+  return useCases.map(caseKeyOf)
 }
 
 /**

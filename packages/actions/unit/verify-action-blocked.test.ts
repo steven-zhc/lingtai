@@ -191,7 +191,7 @@ describe('a blocked line (#1826)', () => {
     expect(result.verdict).toBe('passed')
   })
 
-  it('is red for a case that agrees with a blocked one in every word: it is another execution (#1826)', async () => {
+  it('is one case with its twin and moves with no position: identity is the words (#1826)', async () => {
     const twin = (line: number): VerifyUseCaseRead => ({
       name: 'a',
       line,
@@ -199,35 +199,28 @@ describe('a blocked line (#1826)', () => {
       message: null,
       steps: [step(line + 1, 'open the board', 'failed'), step(line + 2, 'see "x"', 'passed')],
     })
-    // filed for the first of the two: the second one's key is its own
-    const forFirst = blocked('open the board', { ticket: '1830', caseKey: `${caseKeyOf(THE_CASE)}.0/2` })
+    // filed for one of two cases that agree in every word: both are that case
+    const forFirst = blocked('open the board', { ticket: '1830', caseKey: caseKeyOf(THE_CASE) })
     const both = await Effect.runPromise(
       build({ _tag: 'Read', useCases: [twin(3), twin(9)] }).action.run(context({ blocked: [forFirst] })),
     )
-    expect(both.verdict).toBe('failed')
-    // the first alone is blocked, and the second one, listed first by its position in the run, is not
+    expect(both.verdict).toBe('passed')
+    // a case that agrees in every word is the same case: where it stands, and what became of its twin, decide nothing
     const reversed = await Effect.runPromise(
       build({ _tag: 'Read', useCases: [twin(9), twin(3)] }).action.run(context({ blocked: [forFirst] })),
     )
-    expect(reversed.verdict).toBe('failed')
-    // the first was deleted, or its words changed: the survivor is a lone case and the exemption filed for a twin is not its
+    expect(reversed.verdict).toBe('passed')
     const survivor = await Effect.runPromise(
       build({ _tag: 'Read', useCases: [twin(9)] }).action.run(context({ blocked: [forFirst] })),
     )
-    expect(survivor.verdict).toBe('failed')
-    const survivorOfSecond = await Effect.runPromise(
-      build({ _tag: 'Read', useCases: [twin(3)] }).action.run(
-        context({ blocked: [blocked('open the board', { caseKey: `${caseKeyOf(THE_CASE)}.1/2` })] }),
+    expect(survivor.verdict).toBe('passed')
+    // a case whose words changed is another case, and a tooling failure filed for the old words passes nothing of it
+    const changed = await Effect.runPromise(
+      build({ _tag: 'Read', useCases: [{ ...twin(9), name: 'another title' }] }).action.run(
+        context({ blocked: [forFirst] }),
       ),
     )
-    expect(survivorOfSecond.verdict).toBe('failed')
-    // each filed: both pass, each with its own ticket, and neither's record replaces the other's
-    const forSecond = blocked('open the board', { line: 10, ticket: '1831', caseKey: `${caseKeyOf(THE_CASE)}.1/2` })
-    const each = await Effect.runPromise(
-      build({ _tag: 'Read', useCases: [twin(3), twin(9)] }).action.run(context({ blocked: [forFirst, forSecond] })),
-    )
-    expect(each.verdict).toBe('passed')
-    expect(each.acceptance?.useCases.map((u) => u.blocked?.map((b) => b.ticket))).toEqual([['1830'], ['1831']])
+    expect(changed.verdict).toBe('failed')
   })
 
   it('is red for the same sentence at another step of the case (#1826)', async () => {
