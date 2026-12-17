@@ -429,6 +429,48 @@ lt verify run tickets/1/cases.md --env web --project locallibrary
 
 ---
 
+## 第 1C 块：验收红了以后的新流程，拿三张留着的票试（#1825–#1830），在 **Studio** 上用 lingtai
+
+12-16 定的：单元测试红了按规则处理；验收（e2e）红了，由 AI 判官逐行判成**代码**、**用例**、**工具**或**偶发**四种（0108、0132）。判给工具的，自动开一张 hold 的 bug 票，attempt 照常落地（#1826）。agent 不认判给自己的那一行，判官再裁一次；第二次还不认才交给人（#1827）。design 的 `seeds:` 里点了名的种子，implementer 可以改（#1828）。
+
+#1823、#1740、#1821 三张票是**故意留着**等这一块的，之前不要对它们 `start-new-attempt` 或 `redo-step`。
+
+### 1C.1 准备
+
+1. #1825–#1830、#1733、#1734 都已落地到 `steven-zhc/studio`（`lingtai status lingtai` 里没有它们在跑或排队）。
+2. 重启 daemon 到新代码（不要在 Claude 的 shell 里用 `lingtai restart`）：`pnpm lingtai shutdown "picking up #1825–#1830"`，等 `pgrep -f 'lingtai (start|daemon)'` 没有输出，再用 `nohup` 在它自己的进程组里 `pnpm lingtai start`。**先重启，再改 recipe**（见 1.4）。
+3. 两个 recipe 的 `proposed:` 都加上判官：`/Volumes/Forge/lingtai/lingtai/recipe.yml` 和 LocalLibrary 的 recipe，先各备份一份：
+   ```yaml
+   proposed:
+     - judge: claude-code
+       model: claude-sonnet-5-5
+       when: acceptance-red
+   ```
+4. `lingtai status` 不报 recipe 无效，队列列得出来。
+
+### 1C.2 按这个顺序试，一张落地或停下了再开下一张
+
+| 步骤 | 票 | 试的是什么 | 应该看到 |
+|---|---|---|---|
+| 1C.2.1 | #1823（种子的参数可选 `name?:` / 二选一 `one-of:`） | #1828：票本身就是改种子的 | design 的 `design.md` 写了 `seeds: [pr-history, ticket, attempt]`；implementer 改这三个种子不再被拒（上次就是因为改了 `verify.seeds` 下的文件判 `AgentFailed`）；review 的 diff 里种子改动还在 |
+| 1C.2.2 | #1740（attempt 卡片里步骤行溢出） | 判官逐行判红（#1825），种子造数据（同 1A.5） | cases 用 `given: attempt …` 引种子；红了的话 `/p/lingtai/ticket/1740` 上每一行有判官的归类；判给工具的自动开出一张 hold 的 bug 票，attempt 继续走 |
+| 1C.2.3 | #1821（`do:` 能滚动、能跟进新开的标签页） | agent 不认判给自己的行（#1827） | 上次 implementer 修了 4 行里的 2 行，另 2 行说是用例错了。这次判官先判；agent 不认，判官再裁一次；第二次还不认才到“等你处理”。新标签页的修复要在真浏览器里过 |
+
+每张开始：
+
+```
+pnpm lingtai start-new-attempt lingtai --issue <n>
+pnpm lingtai now lingtai --issue <n>
+```
+
+看到的不一样，记下步骤号、票号和任务页上的原话，写进本文末的记录。
+
+### 1C.3 然后从头再走第 1B 块
+
+三张都过了以后，LocalLibrary 从 1B.1 重新走一遍，重点看 1B.3、1B.6、1B.7：这次验收红了有判官，不该再停在等人。走完，`steven-zhc/studio` 向 `main` 提 PR。
+
+---
+
 ## 第 2 块：任务页重做（#1652–#1656）
 
 打开 1.5 那张票的任务页（在 http://127.0.0.1:17820/p/chapter-garden/ 里），或者 `github-weekly-rank` 的 #1。
