@@ -47,7 +47,7 @@
   {
     "hash": "6dedd374e6d1ef83811a11cf346235a49fdc315a16f00606151982536d71fd9c",
     "sentence": "Check that the end of the evidence line, \"column 56 while compiling the module graph\", is visible in the box.",
-    "step": "check: the evidence box contains \"column 56 while compiling the module graph\""
+    "step": "look: In the opened build row, after scrolling sideways to the end, is the end of the line, \"column 56 while compiling the module graph\", visible?"
   },
   {
     "hash": "6040ef1fd8e04baa6aa23bf8c1cff236d075e511a0db5979a2e28a3c76174dfd",
