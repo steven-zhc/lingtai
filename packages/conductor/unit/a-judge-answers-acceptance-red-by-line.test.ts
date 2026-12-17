@@ -1,0 +1,333 @@
+/**
+ * **A judge at `acceptance-red` answers a cause for each failed line, and the route takes it** (#1825, 0108 §25): the
+ * prompt holds what the judge reads and nothing it must not, `linesIn` holds the answer to the lines it was shown,
+ * and `replyFor` takes the lines to a candidate against offers built by the real `offerFor`.
+ *
+ * The prompt is asserted on what it contains and leaves out, never on its prose, so a wording edit turns nothing red.
+ */
+import { evidenceHeaderOf, evidenceOfRed, offerFor, Proposal, type RouteOffer } from '@lingtai/domain'
+import { Effect } from 'effect'
+import { describe, expect, it } from 'vitest'
+
+import type { AcceptanceMaterial, Judged, Judging } from '../src/attempt-steps.ts'
+import {
+  judgePrompt,
+  lineCausesOffered,
+  linesIn,
+  translationFor,
+  translationsOf,
+  unreadSentence,
+} from '../src/judge-agent.ts'
+import { causeBoundsFor, replyFor } from '../src/proposed-route.ts'
+
+const material: AcceptanceMaterial = {
+  header: 'The cases were red on both runs; this is the second.',
+  lines: [
+    {
+      line: 12,
+      useCase: 'A closed PR sits in the last column',
+      step: 'check: the last column is Merged',
+      translation: 'check: text "Merged" in [data-col=last]',
+      message: 'the column said Open',
+      screenshot: 'shots/12.png',
+      seedLog: null,
+      seedLogUnread: null,
+    },
+    {
+      line: 15,
+      useCase: 'A closed PR sits in the last column',
+      step: 'look: the pill is muted',
+      translation: null,
+      message: 'timed out after 5000 ms',
+      screenshot: null,
+      seedLog: null,
+      seedLogUnread: null,
+    },
+  ],
+  body: 'THE-TICKET-BODY the closed card opens its page',
+  diff: 'diff --git a/board.tsx b/board.tsx\n+THE-DIFF-LINE',
+}
+
+const judging = (offering: Judging['offering'], acceptance: AcceptanceMaterial | undefined = material): Judging => ({
+  when: 'acceptance-red',
+  offering,
+  findings: [],
+  evidence: 'PASSING-LINE-SENTENCE must never be shown',
+  questions: [],
+  ...(acceptance === undefined ? {} : { acceptance }),
+})
+
+describe('the prompt at acceptance-red (#1825)', () => {
+  const prompt = judgePrompt(judging(['implement', 'build', 'waiting']))
+
+  it('holds each failed line: its number, sentence, translation and evidence', () => {
+    for (const l of material.lines) {
+      expect(prompt).toContain(String(l.line))
+      expect(prompt).toContain(l.step)
+      expect(prompt).toContain(l.message)
+      if (l.translation !== null) expect(prompt).toContain(l.translation)
+      if (l.screenshot !== null) expect(prompt).toContain(l.screenshot)
+    }
+  })
+
+  it('holds the ticket body and the diff, and nothing of the step output that is not a failed line', () => {
+    expect(prompt).toContain('THE-TICKET-BODY')
+    expect(prompt).toContain('THE-DIFF-LINE')
+    expect(prompt).not.toContain('PASSING-LINE-SENTENCE')
+  })
+
+  it('offers `flaky` only where the build run again is on offer', () => {
+    expect(prompt).toContain('flaky')
+    expect(judgePrompt(judging(['implement', 'waiting']))).not.toContain('flaky')
+    expect(lineCausesOffered(['implement', 'waiting'])).toEqual(['code', 'cases', 'tooling'])
+    expect(lineCausesOffered(['implement', 'build', 'waiting'])).toEqual(['code', 'cases', 'tooling', 'flaky'])
+  })
+
+  it('says what a line the translation could not be read for is, and does not stop', () => {
+    expect(judgePrompt(judging(['implement', 'waiting']))).toContain('could not be read')
+  })
+
+  it('is the generic prompt where nothing was gathered, since there is no line to name', () => {
+    expect(judgePrompt({ ...judging(['implement', 'waiting']), acceptance: undefined })).not.toContain(
+      'THE-TICKET-BODY',
+    )
+  })
+})
+
+describe('linesIn holds an answer to the lines it was shown (#1825)', () => {
+  const three = ['code', 'cases', 'tooling'] as const
+  const four = ['code', 'cases', 'tooling', 'flaky'] as const
+  const answer = (...lines: { line: number; cause: string; why: string }[]) => ({ lines })
+  const ok = { line: 12, cause: 'code', why: 'the column is never built' }
+  const ok2 = { line: 15, cause: 'tooling', why: 'the seed refused: no such table' }
+
+  it('reads one cause and one reason for each line, structured or in text', () => {
+    expect(linesIn(null, answer(ok, ok2), [12, 15], three)).toEqual({ lines: [ok, ok2] })
+    expect(
+      linesIn(`my reasoning\n\`\`\`json\n${JSON.stringify(answer(ok, ok2))}\n\`\`\``, undefined, [12, 15], three),
+    ).toEqual({
+      lines: [ok, ok2],
+    })
+  })
+
+  it.each([
+    ['a line the answer leaves out', answer(ok), 'not answered'],
+    ['a line named twice', answer(ok, ok, ok2), 'more than once'],
+    [
+      'a line that was not shown',
+      answer(ok, ok2, { line: 99, cause: 'code', why: 'x' }),
+      'not one of the failed lines',
+    ],
+    ['a cause outside the offer', answer(ok, { line: 15, cause: 'environment', why: 'x' }), 'is not one of'],
+    ['an empty reason', answer(ok, { line: 15, cause: 'cases', why: '  ' }), 'no reason'],
+  ])('is unreadable, never defaulted or refused: %s', (_name, given, said) => {
+    const read = linesIn(null, given, [12, 15], three)
+    expect(read).toMatchObject({ unreadable: { kind: 'lines' } })
+    expect(unreadSentence((read as { unreadable: Parameters<typeof unreadSentence>[0] }).unreadable)).toContain(said)
+  })
+
+  it('is unreadable on `flaky` when it was not offered, and readable when it was', () => {
+    const flaky = answer({ line: 12, cause: 'flaky', why: 'a timeout' })
+    expect(linesIn(null, flaky, [12], three)).toMatchObject({ unreadable: { kind: 'lines' } })
+    expect(linesIn(null, flaky, [12], four)).toEqual({ lines: [{ line: 12, cause: 'flaky', why: 'a timeout' }] })
+  })
+
+  it('is not one answer where the text holds two different ones', () => {
+    const text = `${JSON.stringify(answer(ok))}\nthen, on reflection\n${JSON.stringify(answer({ ...ok, cause: 'cases' }))}`
+    expect(linesIn(text, undefined, [12], three)).toEqual({ unreadable: { kind: 'not-one-answer' } })
+  })
+
+  it('is unreadable where there is no text and no structure', () => {
+    expect(linesIn(null, undefined, [12], three)).toMatchObject({ unreadable: { kind: 'not-json' } })
+    expect(linesIn('no braces', undefined, [12], three)).toMatchObject({ unreadable: { kind: 'not-json' } })
+  })
+})
+
+describe('the translations file is read as written, and an unreadable one is none', () => {
+  it('reads sentence and step pairs, and drops what is not one', () => {
+    expect(translationsOf(JSON.stringify([{ hash: 'h', sentence: 's', step: 'do: x' }, { nope: 1 }]))).toEqual([
+      { sentence: 's', step: 'do: x' },
+    ])
+    expect(translationsOf(null)).toEqual([])
+    expect(translationsOf('not json')).toEqual([])
+    expect(translationsOf('{"a":1}')).toEqual([])
+  })
+})
+
+// The refusal text the real writer made, so the lines the route is given are the ones `readEvidenceOfRed` finds.
+const output = evidenceOfRed(
+  'cases/1.md',
+  [
+    {
+      name: 'A closed PR',
+      line: 10,
+      message: null,
+      steps: [
+        { line: 12, name: 'check: a', status: 'failed', message: 'one', screenshot: null },
+        { line: 15, name: 'check: b', status: 'failed', message: 'two', screenshot: null },
+      ],
+    },
+  ],
+  true,
+)
+const acceptanceRed = Proposal.parse({ _tag: 'AcceptanceRed', output })
+
+describe('each cause goes to its owner (#1825)', () => {
+  const policy = { refusalFixes: 3, newAttempts: 1, conflictResolutions: 2 }
+  const spentWith = (extra: object = {}) => ({
+    rounds: 0,
+    newAttempts: 0,
+    baseMerges: 0,
+    conflictRounds: 0,
+    stepRedos: 0,
+    landingRetries: 0,
+    ...extra,
+  })
+
+  function route(
+    lines: { line: number; cause: 'code' | 'cases' | 'tooling' | 'flaky'; why: string }[],
+    spent = spentWith(),
+  ) {
+    const offer: RouteOffer = offerFor(acceptanceRed, policy, spent)
+    const judge = (_on: Judging): Effect.Effect<Judged> =>
+      Effect.succeed({ lines, named: 'claude-code', why: 'it said so' })
+    return Effect.runSync(replyFor(offer, { findings: [], evidence: output }, judge, causeBoundsFor(policy, spent, 0)))
+  }
+  const line = (n: number, cause: 'code' | 'cases' | 'tooling' | 'flaky') => ({ line: n, cause, why: `why ${n}` })
+
+  it.each([
+    ['code only', [line(12, 'code'), line(15, 'code')]],
+    ['cases only', [line(12, 'cases'), line(15, 'cases')]],
+    ['both, the cases first', [line(12, 'cases'), line(15, 'code')]],
+    ['a flaky line beside a code line', [line(12, 'flaky'), line(15, 'code')]],
+  ])('%s buys one fix round, with the lines on the reply', (_name, lines) => {
+    expect(route(lines)).toMatchObject({ _tag: 'Selected', candidate: 'fix-lines', judged: true, lines })
+  })
+
+  it('a tooling line anywhere goes to a person with every line, whatever the others say', () => {
+    const lines = [line(12, 'code'), line(15, 'tooling')]
+    const reply = route(lines)
+    expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'hand-to-person', lines })
+    expect((reply as { why: string }).why).toContain('why 12')
+    expect((reply as { why: string }).why).toContain('why 15')
+  })
+
+  it('every line flaky runs the cases again', () => {
+    expect(route([line(12, 'flaky'), line(15, 'flaky')])).toMatchObject({ _tag: 'Selected', candidate: 'rerun-cases' })
+  })
+
+  it('every line flaky goes to a person once the cases have been run again', () => {
+    const reply = route([line(12, 'flaky'), line(15, 'flaky')], spentWith({ stepRedos: 1, casesReruns: 1 }))
+    expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'hand-to-person' })
+  })
+
+  it('a code line goes to a person naming the spent bound where no fix is left', () => {
+    const reply = route([line(12, 'code'), line(15, 'code')], spentWith({ rounds: 3 }))
+    expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'hand-to-person' })
+    expect((reply as { why: string }).why).toContain('3 of 3')
+  })
+
+  it('with no judge declared the route is the fix round and no rerun, as it was (#1824)', () => {
+    const spent = spentWith()
+    const offer = offerFor(acceptanceRed, policy, spent)
+    const reply = Effect.runSync(
+      replyFor(offer, { findings: [], evidence: output }, () => Effect.succeed({ built: 'same-worktree', named: 'x' })),
+    )
+    expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'fix-lines' })
+    const none = Effect.runSync(replyFor(offer, { findings: [], evidence: output }, undefined))
+    expect(none).toMatchObject({ _tag: 'Selected', candidate: 'fix-lines' })
+  })
+})
+
+describe('what the judge is told of the runs is what the acceptance wrote (#1825)', () => {
+  const red = [
+    {
+      name: 'A closed PR',
+      line: 10,
+      message: null,
+      steps: [{ line: 12, name: 'check: x', status: 'failed', message: 'm', screenshot: null }],
+    },
+  ]
+  const refusedAfterGreen = [
+    'red then green; not let through because the cases changed in this diff (0108 §17).',
+    'The first run:',
+    evidenceOfRed('cases/1.md', red, false),
+  ].join('\n')
+
+  it('keeps the header of a red-then-green refusal and never says the cases were red both times', () => {
+    const header = evidenceHeaderOf(refusedAfterGreen)
+    expect(header).toContain('red then green')
+    const prompt = judgePrompt(judging(['implement', 'build', 'waiting'], { ...material, header }))
+    expect(prompt).toContain('red then green')
+    expect(prompt).not.toMatch(/red both times|ran twice/)
+  })
+
+  it('reads a run asked for as asked for, and the second as the second', () => {
+    expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, true))).toContain('this is the second')
+    expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, true, true))).toContain(
+      'asked for the cases to run once more',
+    )
+    expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, true, true))).not.toMatch(/both runs|third/)
+    expect(evidenceHeaderOf(evidenceOfRed('cases/1.md', red, false))).toBe('')
+  })
+
+  it('holds a seed that did not take as its log and not as the log path alone', () => {
+    const seeded = {
+      ...material,
+      lines: [
+        {
+          ...material.lines[0]!,
+          message: 'the seed did not take: gave up\nseeds.log: /tmp/r/seeds.log',
+          seedLog: '=== given: login admin\n$ psql -c "select 1"\nERROR: no such table SEED-LOG-LINE',
+        },
+      ],
+    }
+    const prompt = judgePrompt(judging(['implement', 'waiting'], seeded))
+    expect(prompt).toContain('SEED-LOG-LINE')
+    expect(prompt).toContain('given: login admin')
+  })
+
+  it('says why a seed log could not be read rather than leaving the path to stand for it', () => {
+    const lost = { ...material, lines: [{ ...material.lines[0]!, seedLogUnread: 'ENOENT' }] }
+    expect(judgePrompt(judging(['implement', 'waiting'], lost))).toContain('ENOENT')
+  })
+})
+
+describe('a translation is the entry of the failed sentence itself (#1825)', () => {
+  const entries = [
+    { sentence: 'Click Save', step: 'do: click Save' },
+    { sentence: 'Click Save as new', step: 'do: click Save as new' },
+  ]
+
+  it('is the entry of that sentence, not of one it is a part of', () => {
+    expect(translationFor(entries, 'Click Save as new')).toBe('do: click Save as new')
+    expect(translationFor(entries, 'Click Save')).toBe('do: click Save')
+  })
+
+  it('is none for a sentence with no entry of its own, even where one is inside it', () => {
+    expect(translationFor(entries.slice(0, 1), 'Click Save as new')).toBeNull()
+    expect(translationFor(entries, 'Then Click Save')).toBeNull()
+  })
+
+  it('reads a seed step by the sentence it carries', () => {
+    expect(translationFor([{ sentence: 'a user exists', step: 'seed: user' }], 'given: user a user exists')).toBe(
+      'seed: user',
+    )
+  })
+
+  it('does not hand a sentence the translation of the one it differs from only inside its quotes', () => {
+    const one = [{ sentence: 'Type "a b"', step: 'do: type "a b"' }]
+    expect(translationFor(one, 'Type "a  b"')).toBeNull()
+    expect(translationFor(one, 'given: user Type "a  b"')).toBeNull()
+    expect(translationFor(one, 'Type "a b"')).toBe('do: type "a b"')
+  })
+
+  it('shows the entry of each of two sentences that differ only inside their quotes', () => {
+    const both = [
+      { sentence: 'type "a b"', step: 'do: type "a b"' },
+      { sentence: 'type "a  b"', step: 'do: type "a  b"' },
+    ]
+    expect(translationFor(both, 'type "a b"')).toBe('do: type "a b"')
+    expect(translationFor(both, 'type "a  b"')).toBe('do: type "a  b"')
+  })
+})

@@ -158,8 +158,11 @@ const RUN = 'seed-run.'
 export const RUN_KEPT = 'seed-run-kept.'
 /** A `verify init`'s own worktree (#1818): removed when the command ends, and by the next sweep if it was killed. */
 export const VERIFY_INIT = 'verify-init.'
-/** What the next `seed write`, `seed run` or `verify init` removes when no live command holds it. */
-const SWEPT: readonly string[] = [PENDING, RUN, VERIFY_INIT]
+/** What the next `seed write`, `seed run`, `verify init` or `verify run` removes when no live command holds it. */
+/** A `verify run --env`'s own worktree (#1829); `verify-run-kept.` (`--keep`) is a namespace nothing sweeps, as with `seed run`. */
+export const VERIFY_RUN = 'verify-run.'
+export const VERIFY_RUN_KEPT = 'verify-run-kept.'
+const SWEPT: readonly string[] = [PENDING, RUN, VERIFY_INIT, VERIFY_RUN]
 
 /** The paths `git status --porcelain -z -uall` names, each with its two-letter status. */
 export const changedPaths = (porcelainZ: string): { status: string; path: string }[] => {
@@ -345,7 +348,13 @@ const reclaimPending = (session: SeedSession, world: SeedWorld): Effect.Effect<v
       if (reclaimed._tag === 'Failure')
         world.err(`an abandoned worktree ${path} could not be removed: ${messageOf(reclaimed.failure)}`)
       else if (reclaimed.success) {
-        const by = id.startsWith(RUN) ? 'a seed run' : id.startsWith(VERIFY_INIT) ? 'a verify init' : 'a seed write'
+        const by = id.startsWith(RUN)
+          ? 'a seed run'
+          : id.startsWith(VERIFY_INIT)
+            ? 'a verify init'
+            : id.startsWith(VERIFY_RUN)
+              ? 'a verify run'
+              : 'a seed write'
         world.log(`worktree: removed ${path}, left by ${by} that is gone`)
       }
     }

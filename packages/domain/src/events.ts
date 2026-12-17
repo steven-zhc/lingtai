@@ -1445,6 +1445,20 @@ export const StepStarted = z.object({
    * automatic or triage round, and optional so a payload written before it existed still parses.
    */
   grant: z.string().optional(),
+  /**
+   * **A visit of a fix round a judge split by line** (#1825, 0108 §25): whose visit it is — the implementer's for the code's
+   * lines or the cases agent's for the cases' — and the judge's whole answer, line by line. Written on the visit's own
+   * `StepStarted`, which is durable before the agent is dispatched, so a continuation after an account limit knows the round
+   * was split, whose visit was cut off and whose visit is still owed, whatever happened to the route's own append.
+   */
+  lineRound: z
+    .object({
+      role: z.enum(['code', 'cases']),
+      lines: z.array(
+        z.object({ line: z.number().int(), cause: z.enum(['code', 'cases', 'tooling', 'flaky']), why: z.string() }),
+      ),
+    })
+    .optional(),
 })
 
 /**
@@ -1912,7 +1926,9 @@ export const StepRedone = z.object({
   /** Set where `said` is the tail of a message no outcome could be read from (#1398): only such a redo quotes it again after a stop. */
   unread: z.boolean().optional(),
   /** Why the step was redone (#1480). Rows written before #1480 have no `cause`, and say nothing about it. */
-  cause: z.enum(['transient', 'crash', 'agent-did-not-finish', 'registry-5xx', 'answer-unreadable']).optional(),
+  cause: z
+    .enum(['transient', 'crash', 'agent-did-not-finish', 'registry-5xx', 'answer-unreadable', 'acceptance-flaky'])
+    .optional(),
 })
 
 /**

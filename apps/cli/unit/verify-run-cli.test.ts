@@ -44,7 +44,7 @@ describe('lingtai verify run', () => {
       (await capture(['verify', 'run', 's.md', '--base', 'http://x', '--keep=false'], { verify: r.run })).code,
     ]
     expect(codes).toEqual([0, 0, 0, 0])
-    const base = { cases: 's.md', base: null, env: null, project: null, seed: null, out: null }
+    const base = { cases: 's.md', base: null, env: null, project: null, here: false, seed: null, out: null }
     expect(r.seen).toEqual([
       { ...base, base: 'http://x', keep: false },
       { ...base, env: 'web', keep: false },
@@ -56,6 +56,6 @@ describe('lingtai verify run', () => {
   it('still refuses --keep with --base, exit 2', async () => {
     const a = await capture(['verify', 'run', '/nonexistent.md', '--base', 'http://x', '--keep'])
     expect(a.code).toBe(2)
-    expect(a.err).toContain('--project and --keep are for --env')
+    expect(a.err).toContain('--project, --keep and --here are for --env')
   })
 })

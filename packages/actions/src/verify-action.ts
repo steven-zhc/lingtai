@@ -355,6 +355,14 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         if (brokenFirst.length > 0) return environmentFailure(brokenSaid(brokenFirst))
         const redFirst = redOf(first.useCases)
         if (redFirst.length === 0) return passed(path, first.useCases, [])
+        // The run a judge asked for as a flake is the third and the last (#1825, 0108 §25): a red is said as it is and
+        // goes back to the judge, who is not offered another.
+        if (context.acceptanceOnce === true) {
+          return landed(
+            { verdict: 'failed', evidence: evidenceOfRed(path, redFirst, true, true), findings: [] },
+            first.useCases,
+          )
+        }
 
         // A red is run twice (0108 §17): the whole port again, a fresh environment and a fresh results directory.
         const second = yield* runOnce(2)

@@ -84,7 +84,31 @@ export const CASES_REVIEW_ANSWER_JSON_SCHEMA = {
   additionalProperties: false,
 } as const
 
+/** What a judge at `acceptance-red` answers (#1825, 0108 §25): one object per failed line. The set of lines is not expressible here, so `linesIn` is still the last check. */
+export const linesJudgeJsonSchemaFor = (causes: readonly string[]) =>
+  ({
+    type: 'object',
+    properties: {
+      lines: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            line: { type: 'integer' },
+            cause: { type: 'string', enum: [...causes] },
+            why: { type: 'string' },
+          },
+          required: ['line', 'cause', 'why'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['lines'],
+    additionalProperties: false,
+  }) as const
+
 export const ANSWER_SCHEMAS = {
+  linesJudge: (causes: readonly string[]) => linesJudgeJsonSchemaFor(causes),
   casesReview: () => CASES_REVIEW_ANSWER_JSON_SCHEMA,
   casesCheck: () => CASES_CHECK_ANSWER_JSON_SCHEMA,
   ticketFile: () => TICKET_FILE_ANSWER_JSON_SCHEMA,

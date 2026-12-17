@@ -53,6 +53,8 @@ import {
   releasesOf,
   stepStartedAtOf,
   continuableRelease,
+  lineRoundStartedOf,
+  flakyOwedOf,
   pendingRedoOf,
   cutOffPromptOf,
   expandPrompt,
@@ -90,6 +92,7 @@ import {
   reduceTicket,
   reviewSummaryOf,
   stepOutcomesOf,
+  nextOf,
   stoppedByVerify,
   waitsFromState,
   personAsksFromState,
@@ -103,7 +106,7 @@ import {
   type ProjectState,
 } from '@lingtai/domain'
 import { casesCheckOf, stepsPathBeside, withCasesCheck, type CasesCheck } from '@lingtai/domain'
-import { ANSWER_SCHEMAS } from '@lingtai/domain'
+import { ANSWER_SCHEMAS, evidenceHeaderOf, readEvidenceOfRed } from '@lingtai/domain'
 import { estimateRow } from '@lingtai/domain/rate-card'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
@@ -318,6 +321,7 @@ import {
   type Brief,
   type Claimed,
   type Judged,
+  type AcceptanceMaterial,
   type Judging,
   type AttemptPorts,
   type Worked,
@@ -352,7 +356,12 @@ import {
   chosenIn,
   judgePrompt,
   judgePromptParts,
+  lineCausesOffered,
+  linesIn,
+  linesOf,
   reaskSection,
+  translationFor,
+  translationsOf,
   unreadSentence,
   type Unread,
 } from './judge-agent.ts'
@@ -388,6 +397,7 @@ import {
   claimStepEffect,
   outcomeOf,
   runAttemptEffect,
+  type ResumedLineRound,
   type RouteTaken,
 } from './run-attempt.ts'
 import { RUN_LOG_END, claudeConfigDirFor, runLogEnd, runLogPath } from './run-log.ts'
@@ -401,6 +411,7 @@ import {
   sandboxOutcomeOf,
   type InvocationAppends,
 } from './sandbox-record.ts'
+import { invocationIn, readSeedLog } from './seed-log.ts'
 import { smokeWhere as smokeWhereOf } from './smoke-where.ts'
 import { stepsResolved } from './steps-resolved.ts'
 import {
@@ -878,6 +889,7 @@ export const continuationSpent = (run: AttemptState) => ({
   conflictRounds: run.conflictRounds ?? 0,
   stepRedos: run.stepRedos ?? 0,
   landingRetries: run.landingRetries ?? 0,
+  casesReruns: run.casesReruns ?? 0,
 })
 
 /**
@@ -919,6 +931,38 @@ export function lastEndedBuiltByVerify(events: Parameters<typeof stepOutcomesOf>
   while (ended.at(-1)?.step === 'implement') ended.pop()
   const last = ended.at(-1)
   return last !== undefined && stoppedByVerify(last)
+}
+
+/**
+ * **A fix round a judge split by line, the visit of it a stop cut off** (#1825, 0108 §25): the judge's answer the cut-off
+ * visit's own `StepStarted` recorded, and the refusal that answer was about, read off the `build` before it as the router
+ * read it. Both are on the log before the fixer was dispatched, so a continuation does not depend on the route's own append.
+ * Null where the visit was not a split round's, or the refusal cannot be read back.
+ */
+export function lineRoundOf(events: Parameters<typeof stepOutcomesOf>[0], runId: string): ResumedLineRound | null {
+  const round = lineRoundStartedOf(events)
+  if (round === null) return null
+  const built = stepOutcomesOf(events).filter((o) => o.step === 'build')
+  const last = built.at(-1)
+  if (last === undefined) return null
+  const next = nextOf(last, { runId })
+  return next._tag === 'Propose' && next.proposal._tag === 'AcceptanceRed'
+    ? { role: round.role, lines: round.lines, output: next.proposal.output }
+    : null
+}
+
+/**
+ * **What a rerun of the cut-off step carries of a split round** (#1825): the round's owners where the step is `implement`
+ * and the log reads one back, nothing otherwise. A release and a person's `RedoStep` resume the same cut-off visit, so both
+ * ask here: a continuation that left it out ran the next environment as an ordinary round.
+ */
+export function lineRoundResumedAt(
+  step: string,
+  events: Parameters<typeof stepOutcomesOf>[0],
+  runId: string,
+): { lineRound?: ResumedLineRound } {
+  const round = step === 'implement' ? lineRoundOf(events, runId) : null
+  return round === null ? {} : { lineRound: round }
 }
 
 /**
@@ -1600,6 +1644,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             baseMergesSpent: spent.baseMerges,
             conflictRoundsSpent: spent.conflictRounds,
             stepRedosSpent: spent.stepRedos,
+            casesRerunsSpent: spent.casesReruns,
             landingRetriesSpent: spent.landingRetries,
             diffBaseSha: diffBaseShaOf(releasedEvents),
             landedOnBase: landedOnBaseOf(releasedEvents),
@@ -1681,6 +1726,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           baseMergesSpent: spent.baseMerges,
           conflictRoundsSpent: spent.conflictRounds,
           stepRedosSpent: spent.stepRedos,
+          casesRerunsSpent: spent.casesReruns,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(releasedEvents),
           landedOnBase: landedOnBaseOf(releasedEvents),
@@ -1720,6 +1766,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     ...(cutOffFor.step === 'implement' && lastEndedBuiltByVerify(releasedEvents)
                       ? { verifyRed: true as const }
                       : {}),
+                    // #1825: a round a judge split by line keeps its owners, and the order the cases agent is first in.
+                    ...lineRoundResumedAt(cutOffFor.step, releasedEvents, releasedFrom.runId),
                   }
                 : { for: null, prompt: null, accountReruns },
           },
@@ -1777,6 +1825,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 accountReruns,
                 ...(targets.cases ? { cases: true as const } : {}),
                 ...(targets.cases && targets.implement ? { implementToo: true as const } : {}),
+                // A split round's `flaky` line is owed its one run after the fixer's answer too (0108 §25): the flag is not on the log.
+                ...(step === 'implement' && flakyOwedOf(runEvents) ? { flakyOwed: true as const } : {}),
                 // Measured from where the asking step began, not from the saved head: commits it made before asking count (#1254).
                 startedAt: stepStartedAtOf(runEvents, step) ?? undefined,
               }
@@ -1797,6 +1847,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           baseMergesSpent: spent.baseMerges,
           conflictRoundsSpent: spent.conflictRounds,
           stepRedosSpent: spent.stepRedos,
+          casesRerunsSpent: spent.casesReruns,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(runEvents),
           landedOnBase: landedOnBaseOf(runEvents),
@@ -1827,6 +1878,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     accountReruns,
                     why: 'a person asked to redo it',
                     startedAt: stepStartedAtOf(runEvents, cutOffFor.step) ?? undefined,
+                    // #1825: a split round a person's redo resumes keeps its owners, as a released one does.
+                    ...lineRoundResumedAt(cutOffFor.step, runEvents, options.continuing.runId),
                   }
                 : { for: null, prompt: null, accountReruns },
           },
@@ -1941,6 +1994,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         baseMergesSpent: spentNow.baseMerges,
         conflictRoundsSpent: spentNow.conflictRounds,
         stepRedosSpent: spentNow.stepRedos,
+        casesRerunsSpent: spentNow.casesReruns,
         landingRetriesSpent: spentNow.landingRetries,
         // An earlier person's grant does not cap a triage round: `byTriage` follows the recipe's `refusalFixes`.
         ...(priorGrant && grantedBy !== 'triage' ? { roundLimit: lapRound } : {}),
@@ -3971,7 +4025,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     ? {
                         // A schema sent to a runtime is held by `ANSWER_SCHEMAS` (domain `answer-schemas.ts`); add new ones there.
                         outputSchema:
-                          on.when === 'findings' ? JUDGE_ANSWER_JSON_SCHEMA : judgeRouteJsonSchemaFor(on.offering),
+                          on.when === 'findings'
+                            ? JUDGE_ANSWER_JSON_SCHEMA
+                            : on.acceptance !== undefined
+                              ? ANSWER_SCHEMAS.linesJudge(lineCausesOffered(on.offering))
+                              : judgeRouteJsonSchemaFor(on.offering),
                       }
                     : {}),
                   settingsPath: settings.success,
@@ -4022,7 +4080,11 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           // Why an outcome could not be read, or null where it was read (a refusal is read) or failed some other way.
           const unreadOf = (o: { text: string | null; structured?: unknown }): Unread | null => {
             const r =
-              on.when === 'findings' ? causeIn(o.text, o.structured) : chosenIn(o.text, on.offering, o.structured)
+              on.when === 'findings'
+                ? causeIn(o.text, o.structured)
+                : on.acceptance !== undefined
+                  ? linesIn(o.text, o.structured, linesOf(on.acceptance), lineCausesOffered(on.offering))
+                  : chosenIn(o.text, on.offering, o.structured)
             return 'unreadable' in r ? r.unreadable : null
           }
           const unreadReason = (o: {
@@ -4126,6 +4188,31 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               },
             }
           }
+          if (on.acceptance !== undefined) {
+            // 0108 §25: one cause for each failed line; the route is the system's (`linesReply`).
+            const read = linesIn(
+              outcome.text,
+              outcome.structured,
+              linesOf(on.acceptance),
+              lineCausesOffered(on.offering),
+            )
+            if ('lines' in read) {
+              return {
+                lines: read.lines,
+                named,
+                why: `the "${named}" judge: read ${read.lines.length} failed line${read.lines.length === 1 ? '' : 's'} (${spent})`,
+              }
+            }
+            markFailed()
+            return {
+              unreadable: {
+                named,
+                raw:
+                  `the "${named}" judge's answer was not readable as one cause for each failed line: ${unreadSentence(read.unreadable)}${both(unreadSentence(read.unreadable))} ` +
+                  `(${spent}):\n${bothShown()}`,
+              },
+            }
+          }
           const chose = chosenIn(outcome.text, on.offering, outcome.structured)
           if ('unreadable' in chose) {
             // `#462`: a judge's own unreadable answer is `Judged.unreadable`
@@ -4179,8 +4266,73 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         const declared = judgeDeclaredAt(recipe.steps.proposed, on.when)
         if (declared === null) return Effect.succeed({ noJudge: true })
         if ('built' in declared) return Effect.succeed(declared)
-        return askTheAgent(declared, on)
+        if (on.when !== 'acceptance-red') return askTheAgent(declared, on)
+        // 0108 §25: the judge is paid every acceptance red, so it is given the failed lines, the body and the diff.
+        // A red whose text names no line is answered as `red` is, with no judge asked (it could not name one).
+        return Effect.flatMap(acceptanceMaterialOf(on.evidence), (material) =>
+          material === null
+            ? Effect.succeed({ noJudge: true } as const)
+            : askTheAgent(declared, { ...on, acceptance: material }),
+        )
       }
+
+      /**
+       * **What a judge at `acceptance-red` reads** (#1825): the failed lines of the refusal text, each with the step its
+       * sentence was translated to, the ticket's body and the diff of the change — never a passing line and never the
+       * cases file. A translation that cannot be read or has no entry for a sentence is shown as such; it never stops
+       * the judge. `null` where the text names no failed line.
+       */
+      const acceptanceMaterialOf = (evidence: string): Effect.Effect<AcceptanceMaterial | null> =>
+        Effect.gen(function* () {
+          const red = readEvidenceOfRed(evidence).filter(
+            (l, i, all) => all.findIndex((o) => o.stepLine === l.stepLine) === i,
+          )
+          if (red.length === 0) return null
+          const verify = yield* attemptVerifyOf
+          const where =
+            verify === null || verify === 'unreadable'
+              ? null
+              : thePathForThisTicket(verify.cases, String(options.issue))
+          // The cases agent commits the translation beside the cases, so it is read from the head and not the disk.
+          const shown =
+            where === null || 'escapes' in where
+              ? null
+              : yield* gitAskedEffect(['show', `HEAD:${stepsPathBeside(where.path)}`])
+          const text = shown === null || Result.isFailure(shown) ? null : shown.success
+          const entries = translationsOf(text)
+          const exclude = yield* reviewExclusion
+          const start = yield* changeStart()
+          const diff = yield* diffBetween(start, exclude)
+          return {
+            header: evidenceHeaderOf(evidence),
+            lines: yield* Effect.forEach(red, (l) =>
+              Effect.gen(function* () {
+                // A seed that did not take names its log and nothing else: the parameters it was tried with and what its
+                // commands printed are in the file, so the file is read and its end is what the judge is given.
+                const named = /^seeds\.log: (.+)$/m.exec(l.message)
+                const invocation = invocationIn(l.message)
+                const log =
+                  named === null
+                    ? null
+                    : invocation === null
+                      ? yield* Effect.result(Effect.fail('the message names the file and not which given: it is'))
+                      : yield* readSeedLog(named[1]!.trim(), invocation).pipe(Effect.result)
+                return {
+                  line: l.stepLine,
+                  useCase: l.useCase,
+                  step: l.step,
+                  translation: translationFor(entries, l.step),
+                  message: l.message,
+                  screenshot: l.screenshot,
+                  seedLog: log !== null && Result.isSuccess(log) ? log.success : null,
+                  seedLogUnread: log !== null && Result.isFailure(log) ? log.failure : null,
+                }
+              }),
+            ),
+            body: (yield* issue()).body,
+            diff: diff.text,
+          }
+        })
 
       /** `end` — the work item's own stream, read this late on purpose. */
       const readEnd = (stream: string) => Effect.promise(() => store.read(stream))
@@ -6788,6 +6940,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 baseMergesSpent: continuation.baseMergesSpent,
                 conflictRoundsSpent: continuation.conflictRoundsSpent,
                 stepRedosSpent: continuation.stepRedosSpent,
+                casesRerunsSpent: continuation.casesRerunsSpent,
                 landingRetriesSpent: continuation.landingRetriesSpent,
                 ...(continuation.baseRed !== undefined ? { baseRed: continuation.baseRed } : {}),
                 ...(continuation.landedOnBase !== null ? { landedOnBase: continuation.landedOnBase } : {}),
@@ -6833,6 +6986,10 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                           : {}),
                         ...('verifyRed' in continuation.released.rerun && continuation.released.rerun.verifyRed === true
                           ? { verifyRed: true as const }
+                          : {}),
+                        ...('lineRound' in continuation.released.rerun &&
+                        continuation.released.rerun.lineRound !== undefined
+                          ? { lineRound: continuation.released.rerun.lineRound }
                           : {}),
                       },
                     }
