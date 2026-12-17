@@ -1467,8 +1467,8 @@ not be read beside the board it could not find.
 | | macOS | Linux |
 |---|---|---|
 | supervisor | launchd, `launchctl` | systemd **user** manager, `systemctl --user` |
-| the conductor | `~/Library/LaunchAgents/ai.nextloom.lingtai.daemon.plist` | `~/.config/systemd/user/lingtai.service` |
-| the board | `~/Library/LaunchAgents/ai.nextloom.lingtai.board.plist` | `~/.config/systemd/user/lingtai-board.service` |
+| the conductor | `~/Library/LaunchAgents/lingtai.daemon.plist` | `~/.config/systemd/user/lingtai.service` |
+| the board | `~/Library/LaunchAgents/lingtai.board.plist` | `~/.config/systemd/user/lingtai-board.service` |
 | always up | `KeepAlive` | `Restart=always` |
 | crash-loop spacing | `ThrottleInterval` 30 | `RestartSec=30`, `StartLimitIntervalSec=0` |
 | logs | `$LINGTAI_HOME/logs/daemon.log`, `board.log` and the `.err` beside each | the same four files |

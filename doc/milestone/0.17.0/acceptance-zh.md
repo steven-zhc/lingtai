@@ -548,7 +548,7 @@ cd ~/workspace/lingtai && pnpm --filter @lingtai/site dev
 | Studio | 旧 1.2 | 已不在 | `verify --help` 里的 “A `given:` line is broken here (no seed declared)”：12-13 的 `main` 上已经没有这句 |
 | Studio | 第 9 块 | 待处理 | #1724、#1726、#1727、#1729、#1730、#1731 的设计笔记还在 `doc/design/<n>.md`，不在 `tickets/<n>/design.md`：它们的 design 是在 0.17.0 合进 main 之前的 daemon 上跑的。要一张小票把这 6 个文件搬过去 |
 | Studio | 12-09 | 已修 | daemon 换到 0.17.0 后 recipe 判无效（`file:` 已删），队列列不出来；改成 `ticket: tickets/{{issue}}`，备份 `recipe.yml.bak-20261209-pre-ticket-folder` |
-| Studio | 12-09 | 已开票 | launchd 服务名带 Nextloom（`ai.nextloom.lingtai.daemon`）→ #1733（改名 + doctor 提示旧 plist）、#1734（文档），都 hold |
+| Studio | 12-09 | 已开票 | launchd 服务名带 Nextloom → #1733（改名 + doctor 提示旧 plist）、#1734（文档），都 hold |
 | Studio | 12-09 | 已做 | `chapter-garden` 在 Studio 上暂停，改由 Foundry 领票 |
 | Studio | 旧 1.2 | 改设计 | `seed write` 那句话 took 了，但 agent 是往 `attempts-past-admit` 的 `SEED.md` 里加了 4 行：一个种子一个场景，项目、票、attempt 全在里面，别的状态复用不了。→ 0132 §12–§13 改成一种数据一个种子、状态是参数、`needs` 串链（PR #1756），票 #1757–#1761。这个种子已经合进 `main`，由 #1759 删掉 |
 | Studio | 旧 1.2 | 待定 | `seed write` 前两轮没 took，屏幕上什么都没说就进了下一轮：没 took 的原因只写进给 agent 的 notes（`apps/cli/src/seed-branch.ts:221`），不打印给人。**还没开票** |
