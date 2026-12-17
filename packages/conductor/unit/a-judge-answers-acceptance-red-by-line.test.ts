@@ -22,6 +22,7 @@ import { causeBoundsFor, replyFor } from '../src/proposed-route.ts'
 
 const material: AcceptanceMaterial = {
   header: 'The cases were red on both runs; this is the second.',
+  environment: 'web',
   lines: [
     {
       line: 12,
@@ -116,9 +117,15 @@ describe('linesIn holds an answer to the lines it was shown (#1825)', () => {
   ]
 
   it('reads one cause and one reason for each line, structured or in text', () => {
-    expect(linesIn(null, answer(ok, ok2), [12, 15], three)).toEqual({ lines: [ok, ok2] })
+    expect(linesIn(null, answer(ok, ok2), [12, 15], three, shown())).toEqual({ lines: [ok, ok2] })
     expect(
-      linesIn(`my reasoning\n\`\`\`json\n${JSON.stringify(answer(ok, ok2))}\n\`\`\``, undefined, [12, 15], three),
+      linesIn(
+        `my reasoning\n\`\`\`json\n${JSON.stringify(answer(ok, ok2))}\n\`\`\``,
+        undefined,
+        [12, 15],
+        three,
+        shown(),
+      ),
     ).toEqual({
       lines: [ok, ok2],
     })
@@ -135,7 +142,7 @@ describe('linesIn holds an answer to the lines it was shown (#1825)', () => {
     ['a cause outside the offer', answer(ok, { line: 15, cause: 'environment', why: 'x' }), 'is not one of'],
     ['an empty reason', answer(ok, { line: 15, cause: 'cases', why: '  ' }), 'no reason'],
   ])('is unreadable, never defaulted or refused: %s', (_name, given, said) => {
-    const read = linesIn(null, given, [12, 15], three)
+    const read = linesIn(null, given, [12, 15], three, shown())
     expect(read).toMatchObject({ unreadable: { kind: 'lines' } })
     expect(unreadSentence((read as { unreadable: Parameters<typeof unreadSentence>[0] }).unreadable)).toContain(said)
   })
@@ -149,9 +156,34 @@ describe('linesIn holds an answer to the lines it was shown (#1825)', () => {
     expect(bad({ ...evidence, quote: 'a different refusal' }).unreadable).toMatchObject({ kind: 'lines' })
     expect(bad({ ...evidence, part: 'toaster' }).unreadable).toMatchObject({ kind: 'lines' })
     expect(bad(evidence, shown({ seedLog: null })).unreadable).toMatchObject({ kind: 'lines' })
+    // a line the judge was not shown has nothing to be held to, and is not let through
+    expect(bad(evidence, []).unreadable).toMatchObject({ kind: 'lines' })
   })
 
-  it('reads a tooling line whose quote is in the evidence it was shown, whitespace collapsed (#1826)', () => {
+  it('holds a quote to the source of the part it blames, and to no other (#1826)', () => {
+    const blame = (part: string, quote: string, over: Partial<AcceptanceLine> = {}) =>
+      linesIn(
+        null,
+        answer(ok, { line: 15, cause: 'tooling', why: 'x', tooling: { ...evidence, part, quote } }),
+        [12, 15],
+        three,
+        shown(over),
+      )
+    // the seed refused (its log is there), but the judge quotes only the translation: not the seed's words
+    expect(blame('seed', 'do: seed users')).toMatchObject({ unreadable: { kind: 'lines' } })
+    expect(blame('seed', 'seed refused')).toMatchObject({ unreadable: { kind: 'lines' } })
+    expect(blame('seed', 'no such table: users')).toMatchObject({ lines: [ok, { tooling: { part: 'seed' } }] })
+    // the translation is blamed with the seed's log, or the runner with the translation
+    expect(blame('translation', 'no such table: users')).toMatchObject({ unreadable: { kind: 'lines' } })
+    expect(blame('translation', 'do: seed users')).toMatchObject({ lines: [ok, { tooling: { part: 'translation' } }] })
+    expect(blame('translation', 'do: seed users', { translation: null })).toMatchObject({
+      unreadable: { kind: 'lines' },
+    })
+    expect(blame('runner', 'do: seed users')).toMatchObject({ unreadable: { kind: 'lines' } })
+    expect(blame('runner', 'seed refused')).toMatchObject({ lines: [ok, { tooling: { part: 'runner' } }] })
+  })
+
+  it('reads a tooling line whose quote is in the part it blames, whitespace collapsed (#1826)', () => {
     expect(linesIn(null, answer(ok, ok2), [12, 15], three, shown())).toEqual({ lines: [ok, ok2] })
     const inMessage = { ...evidence, part: 'runner', quote: 'seed refused' }
     expect(
@@ -161,18 +193,18 @@ describe('linesIn holds an answer to the lines it was shown (#1825)', () => {
 
   it('is unreadable on `flaky` when it was not offered, and readable when it was', () => {
     const flaky = answer({ line: 12, cause: 'flaky', why: 'a timeout' })
-    expect(linesIn(null, flaky, [12], three)).toMatchObject({ unreadable: { kind: 'lines' } })
-    expect(linesIn(null, flaky, [12], four)).toEqual({ lines: [{ line: 12, cause: 'flaky', why: 'a timeout' }] })
+    expect(linesIn(null, flaky, [12], three, [])).toMatchObject({ unreadable: { kind: 'lines' } })
+    expect(linesIn(null, flaky, [12], four, [])).toEqual({ lines: [{ line: 12, cause: 'flaky', why: 'a timeout' }] })
   })
 
   it('is not one answer where the text holds two different ones', () => {
     const text = `${JSON.stringify(answer(ok))}\nthen, on reflection\n${JSON.stringify(answer({ ...ok, cause: 'cases' }))}`
-    expect(linesIn(text, undefined, [12], three)).toEqual({ unreadable: { kind: 'not-one-answer' } })
+    expect(linesIn(text, undefined, [12], three, [])).toEqual({ unreadable: { kind: 'not-one-answer' } })
   })
 
   it('is unreadable where there is no text and no structure', () => {
-    expect(linesIn(null, undefined, [12], three)).toMatchObject({ unreadable: { kind: 'not-json' } })
-    expect(linesIn('no braces', undefined, [12], three)).toMatchObject({ unreadable: { kind: 'not-json' } })
+    expect(linesIn(null, undefined, [12], three, [])).toMatchObject({ unreadable: { kind: 'not-json' } })
+    expect(linesIn('no braces', undefined, [12], three, [])).toMatchObject({ unreadable: { kind: 'not-json' } })
   })
 })
 
@@ -249,6 +281,7 @@ describe('each cause goes to its owner (#1825)', () => {
     line: n,
     sentence: `sentence ${n}`,
     useCase: 'uc',
+    environment: 'web',
     part: 'seed',
     quote: 'refused',
     ticket: '1830',
@@ -262,12 +295,20 @@ describe('each cause goes to its owner (#1825)', () => {
     expect(route(lines)).toMatchObject({ _tag: 'Selected', candidate: 'fix-lines', lines })
   })
 
-  it('every line blocked, or blocked and flaky, runs the build again with them passed, once (#1826)', () => {
+  it('every line blocked runs the build again with them passed, and never spends the flaky run (#1826)', () => {
     const lines = [blockedLine(12), blockedLine(15)]
     const reply = route(lines)
-    expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'rerun-cases', lines })
+    expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'rerun-blocked', lines })
     expect((reply as { why: string }).why).toContain('blocked by tooling')
-    expect(route([blockedLine(12), line(15, 'flaky')])).toMatchObject({ candidate: 'rerun-cases' })
+    // the one flaky run already went with an earlier fix round: blocked lines still land
+    expect(route(lines, spentWith({ casesReruns: 1 }))).toMatchObject({ candidate: 'rerun-blocked' })
+    // but a rerun is bounded by `stepRedos`, so lines that come back red again are a person's in the end
+    expect(route(lines, spentWith({ stepRedos: 3 }))).toMatchObject({ candidate: 'hand-to-person' })
+  })
+
+  it('blocked and flaky lines are the flaky run, once (#1826)', () => {
+    const lines = [blockedLine(12), line(15, 'flaky')]
+    expect(route(lines)).toMatchObject({ candidate: 'rerun-cases' })
     expect(route(lines, spentWith({ stepRedos: 1, casesReruns: 1 }))).toMatchObject({ candidate: 'hand-to-person' })
   })
 

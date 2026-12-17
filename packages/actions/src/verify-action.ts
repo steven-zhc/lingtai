@@ -413,7 +413,11 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         const redSecond = redOf(second.useCases)
         if (redSecond.length > 0) {
           return landed(
-            { verdict: 'failed', evidence: evidenceOfRed(path, redSecond, true, false, spec.environment), findings: [] },
+            {
+              verdict: 'failed',
+              evidence: evidenceOfRed(path, redSecond, true, false, spec.environment),
+              findings: [],
+            },
             second.useCases,
           )
         }

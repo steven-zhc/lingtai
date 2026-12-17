@@ -800,23 +800,31 @@ What changes:
   twice. A `flaky` line in a split answer is that round's `build` run once
   (`acceptanceOnce`), and spends the attempt's one flaky run as `rerun-cases`
   does. Built (#1826): a `tooling` answer carries `tooling: { part, quote,
-  read, expected }`, and `linesIn` refuses one whose quote is not in the line's
-  evidence, seed log or translation (a `seed` needs a seed log). Each is filed
-  (`tooling-filing.ts`): an open `bug` ticket carrying the same key (`part`
-  and the quote, whitespace collapsed, as a body marker) is commented on,
-  otherwise one held `bug` is opened, assigned as `source.assignee` says; where
-  the project is not Lingtai and the part is the translation or the runner,
-  nothing is opened and the record says *a Lingtai issue*. The line is
-  *blocked*: `Selected.lines[].blocked` names its sentence and ticket, and
-  every `build` after passes it (`ActionContext.blocked`, matched by sentence,
-  since a cases round moves lines). `verify` passes a red whose every failing
-  step is blocked, with an `acceptance` of `why: 'blocked'` that the PR lists.
-  Every line blocked or flaky is `rerun-cases` (the build once more, spending
-  the attempt's one rerun); a filing that fails leaves the line unblocked and
-  the answer goes to a person. Not built: the task page's own drawing of
-  blocked lines, a blocked set that survives a continuation after a stop (the
-  line is judged and found again), and `implementer-disagrees` and
-  `cases-disagrees`.
+  read, expected }`, and `linesIn` refuses one whose quote is not in the output of
+  the part it blames — the seed's log for a `seed`, the translated step for the
+  `translation`, the failure message for the `runner` — or whose line it was not
+  shown. Each is filed (`tooling-filing.ts`): every open `bug` ticket is read, and
+  one about the same failure (this implementation's body marker, or a body naming
+  the same part and holding the same quote, whitespace collapsed, whoever filed it
+  and however old) is commented on, otherwise one held `bug` is opened, assigned as
+  `source.assignee` says. The GitHub port repeats reads and nothing else, so the
+  filing tries the whole of search-then-write three times itself: a create that
+  landed and lost its answer is found by its marker and commented on, never opened
+  twice. Where the project is not Lingtai and the part is the translation or the
+  runner, nothing is opened and the record says *a Lingtai issue*. The line is
+  *blocked*: a `BlockedLine` names its environment, use case and sentence, and every
+  `build` after passes a red step that is exactly that (`ActionContext.blocked`;
+  never the sentence alone, since the same words may fail in another use case or
+  environment, and the line number tells apart two use cases that share a title).
+  `verify` passes a red whose every failing step is blocked, with an `acceptance` of
+  `why: 'blocked'` that the PR lists. Every line blocked is `rerun-blocked`: the build
+  once more, bounded by `stepRedos` and never spending the attempt's one flaky run
+  (`rerun-cases`), which blocked and `flaky` lines together still take. A filing
+  that fails after its tries leaves the line unblocked and the answer goes to a
+  person. The blocked set is the attempt's: it is folded off the routes and the split
+  round's own visit (`AttemptState.blockedLines`), so a continuation after a stop
+  passes them in its first build. Not built: the task page's own drawing of blocked
+  lines, and `implementer-disagrees` and `cases-disagrees`.
 - **`backlog:` does not set the bar.** The plugin is declared in
   `packages/recipe/src/recipe.ts`, but the `minor` bar is still a literal in
   `verdictFor` and in the backlog reduce. Wiring it means handing one value to

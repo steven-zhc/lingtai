@@ -5043,6 +5043,7 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
       line: n,
       sentence: `sentence ${n}`,
       useCase: 'uc',
+      environment: 'web',
       part: 'seed',
       quote: 'refused',
       ticket: '1830',
@@ -5057,7 +5058,65 @@ describe('a red acceptance a judge read by line goes to its owners (#1825)', () 
     expect(calls.filter((c) => c.includes('round 1'))).toEqual([])
     expect(blockedAt[0]).toBeUndefined()
     expect(blockedAt[1]?.map((b) => b.sentence)).toEqual(['sentence 12', 'sentence 15'])
-    expect(result.routes[0]).toMatchObject({ reply: { candidate: 'rerun-cases' } })
+    expect(result.routes[0]).toMatchObject({ reply: { candidate: 'rerun-blocked' } })
+  })
+
+  it('a flaky run already spent by an earlier answer does not stop a later answer whose every line is blocked (#1826)', async () => {
+    // code + flaky: the fix round's own build is the flaky run, so `casesReruns` is spent; the red that remains is tooling's
+    const { calls, result, blockedAt } = await walk([[at(12, 'code'), at(15, 'flaky')], [blockedBy(12)]], 2)
+    expect(calls.filter((c) => c === 'build')).toHaveLength(3)
+    expect(result.routes.map((r) => (r.reply as { candidate?: string }).candidate)).toEqual([
+      'fix-lines',
+      'rerun-blocked',
+    ])
+    expect(blockedAt[2]?.map((b) => b.sentence)).toEqual(['sentence 12'])
+  })
+
+  it('a continuation is handed the blocked lines its stream holds, and its first build passes them (#1826)', async () => {
+    const seen: (readonly BlockedLine[] | undefined)[] = []
+    const fixer: Action = {
+      name: 'write the change',
+      kind: 'agent',
+      yields: 'commit',
+      run: async () => ({ ...PASSED, head: COMMITTED }),
+    }
+    const check: Action = {
+      name: 'the check',
+      kind: 'verify',
+      yields: 'verdict',
+      run: async (ctx) => (seen.push(ctx.blocked), PASSED),
+    }
+    const { bodies } = watching()
+    const { actionsAt: base } = watchingActions()
+    const { emit } = events()
+    await runAttempt({
+      recipe: recipeWith({}),
+      context,
+      emit,
+      bodies,
+      actionsAt: (step: Step, actions: Parameters<typeof base>[1]) =>
+        step === 'implement' ? [fixer] : step === 'build' ? [check] : base(step, actions),
+      headNow: async () => AFTER_CASES,
+      resetToHead: async () => ({ head: 'reset-head' }),
+      stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+      judge: async () => ({ lines: [at(12, 'code')], named: 'test', why: 'judged' }),
+      from: {
+        step: 'implement',
+        waive: undefined,
+        roundsSpent: 1,
+        casesRerunsSpent: 1,
+        blockedLines: [blockedBy(15).blocked!],
+        redo: {
+          for: { step: 'implement', name: 'write the change', round: 1 },
+          prompt: null,
+          accountReruns: 1,
+          why: "the account's limit cut it off",
+          lineRound: { role: 'code', lines: [at(12, 'code'), blockedBy(15)], output: RED },
+        },
+      },
+      ceilings: { refusalFixes: 2, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
+    } as unknown as AttemptOptions)
+    expect(seen[0]?.map((b) => b.sentence)).toEqual(['sentence 15'])
   })
 
   it("a blocked line beside a code line is left out of the implementer's brief and stays blocked for the next build (#1826)", async () => {

@@ -19,6 +19,7 @@ const line = (over: Partial<ToolingLine> = {}): ToolingLine => ({
   sentence: 'open the board with closed="none"',
   translation: 'do: open /board?closed=none',
   useCase: 'A board with nothing closed',
+  environment: 'web',
   part: 'seed',
   quote: 'taken-if: refused closed="none"',
   read: 'closed="none" as a missing value',
@@ -41,7 +42,7 @@ function setup() {
     recipe,
     repository: over.repository === undefined ? 'acme/shop' : over.repository,
     attempt: '1821',
-    now: new Date('2026-12-16T01:00:00Z'),
+    retryWaitMs: 0,
   })
   return { tickets, created, options }
 }
@@ -49,6 +50,68 @@ function setup() {
 const run = <A>(e: Effect.Effect<A, Error>) => Effect.runPromise(e)
 
 describe('filing a tooling line (#1826)', () => {
+  it('comments on an open bug somebody filed by hand, with no marker, long ago, naming the same part and quote', async () => {
+    const { tickets, created, options } = setup()
+    const old = await tickets.createIssue({
+      title: 'seed refuses closed="none"',
+      body: 'The seed said: taken-if:   refused closed="none"\nThis is a seed bug.',
+      labels: ['bug'],
+    })
+    created.length = 0
+    const blocked = await run(fileTooling(options(), line()))
+    expect(created).toHaveLength(0)
+    expect(blocked).toMatchObject({ ticket: String(old.number), environment: 'web' })
+    expect(tickets.commentBodies(old.number)).toHaveLength(1)
+  })
+
+  it('does not match an open bug that names another part, another quote, or has no bug label', async () => {
+    const { tickets, created, options } = setup()
+    await tickets.createIssue({ title: 'a', body: 'the runner said: taken-if: refused closed="none"', labels: ['bug'] })
+    await tickets.createIssue({ title: 'b', body: 'the seed said: something else', labels: ['bug'] })
+    await tickets.createIssue({
+      title: 'c',
+      body: 'the seed said: taken-if: refused closed="none"',
+      labels: ['feature'],
+    })
+    created.length = 0
+    await run(fileTooling(options(), line()))
+    expect(created).toHaveLength(1)
+  })
+
+  it('retries a create that met a 503, and opens one ticket', async () => {
+    const { tickets, created, options } = setup()
+    let calls = 0
+    const flaky: Tickets = {
+      ...tickets,
+      createIssue: (input) => {
+        calls++
+        return calls === 1 ? Promise.reject(new Error('503')) : tickets.createIssue(input)
+      },
+    }
+    const blocked = await run(fileTooling(options({ tickets: flaky }), line()))
+    expect(calls).toBe(2)
+    expect(blocked).toMatchObject({ ticket: '1' })
+    expect(await tickets.listIssuesSince(new Date(0))).toHaveLength(1)
+    void created
+  })
+
+  it('a create that landed and whose answer was lost is found on the retry, never opened twice', async () => {
+    const { tickets, options } = setup()
+    let calls = 0
+    const lost: Tickets = {
+      ...tickets,
+      createIssue: async (input) => {
+        calls++
+        await tickets.createIssue(input)
+        throw new Error('503 after the write')
+      },
+    }
+    const blocked = await run(fileTooling(options({ tickets: lost }), line()))
+    expect(calls).toBe(1)
+    expect(blocked).toMatchObject({ ticket: '1' })
+    expect(await tickets.listIssuesSince(new Date(0))).toHaveLength(1)
+  })
+
   it('opens one held bug, assigned, carrying the evidence and the key, where nothing is open', async () => {
     const { tickets, created, options } = setup()
     const blocked = await run(fileTooling(options(), line()))
@@ -111,11 +174,14 @@ describe('filing a tooling line (#1826)', () => {
     const { tickets, options } = setup()
     const searching: Tickets = {
       ...tickets,
-      listIssuesSince: () => Promise.reject(new Error('GitHub is down')),
+      listOpenIssues: () => Promise.reject(new Error('GitHub is down')),
     }
     await expect(run(fileTooling(options({ tickets: searching }), line()))).rejects.toThrow(/GitHub is down/)
+    const unreadable: Tickets = { ...tickets, getIssue: () => Promise.reject(new Error('GitHub is down')) }
+    await tickets.createIssue({ title: 'x', body: 'y', labels: ['bug'] })
+    await expect(run(fileTooling(options({ tickets: unreadable }), line()))).rejects.toThrow(/GitHub is down/)
     const creating: Tickets = { ...tickets, createIssue: () => Promise.reject(new Error('422')) }
     await expect(run(fileTooling(options({ tickets: creating }), line()))).rejects.toThrow(/422/)
-    expect(await tickets.listIssuesSince(new Date(0))).toHaveLength(0)
+    expect(await tickets.listIssuesSince(new Date(0))).toHaveLength(1)
   })
 })

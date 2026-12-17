@@ -610,7 +610,8 @@ function toolingOf(raw: unknown, shown: AcceptanceLine | undefined): ToolingEvid
   if (shown === undefined) return 'it is not a line the judge was shown, so there is no evidence to quote'
   const named = part as ToolingEvidence['part']
   const source = SOURCE_OF[named](shown)
-  if (source === null || source.trim() === '') return `it names the ${part}, and the line has no ${SOURCE_NAME[named]} to quote`
+  if (source === null || source.trim() === '')
+    return `it names the ${part}, and the line has no ${SOURCE_NAME[named]} to quote`
   if (!collapse(source).includes(collapse(quote))) return `its tooling \`quote\` is not in ${SOURCE_NAME[named]}`
   return {
     part: part as ToolingEvidence['part'],

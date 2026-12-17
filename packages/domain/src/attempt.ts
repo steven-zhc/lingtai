@@ -692,9 +692,13 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
 
     case 'StepStarted': {
       const d = event.data as PayloadOf<'StepStarted'>
+      // #1826: a split round's visit carries the judge's whole answer, filings included, and is durable where the route's own
+      // append is best-effort: the lines it blocked are the attempt's even if that route never reached the log.
+      const filed = (d.lineRound?.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
       return {
         ...state,
         ...at,
+        ...(filed.length === 0 ? {} : { blockedLines: mergeBlocked(state.blockedLines ?? [], filed) }),
         step: { step: d.step, round: d.round, since: event.at },
         implementRound: d.step === 'implement' ? Math.max(state.implementRound, d.round) : state.implementRound,
       }
@@ -720,7 +724,8 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         d.decision._tag === 'Selected' && d.reply._tag === 'Selected'
           ? (d.reply.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
           : []
-      const settled = filed.length === 0 ? ended : { ...ended, blockedLines: mergeBlocked(state.blockedLines ?? [], filed) }
+      const settled =
+        filed.length === 0 ? ended : { ...ended, blockedLines: mergeBlocked(state.blockedLines ?? [], filed) }
       if (next._tag === 'LandAgain') {
         return {
           ...state,

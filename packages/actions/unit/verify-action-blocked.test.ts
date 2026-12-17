@@ -123,10 +123,7 @@ describe('a blocked line (#1826)', () => {
         context({ blocked: blockedLines }),
       )
     const result = await Effect.runPromise(
-      both([
-        blocked('open the board', { line: 4, ticket: '1830' }),
-        blocked('see "x"', { line: 10, ticket: '1831' }),
-      ]),
+      both([blocked('open the board', { line: 4, ticket: '1830' }), blocked('see "x"', { line: 10, ticket: '1831' })]),
     )
     expect(result.verdict).toBe('passed')
     expect(result.acceptance?.useCases.map((u) => u.blocked?.map((b) => b.ticket))).toEqual([['1830'], ['1831']])

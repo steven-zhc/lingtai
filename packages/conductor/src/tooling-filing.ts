@@ -181,7 +181,9 @@ export const fileTooling = (options: FileToolingOptions, l: ToolingLine): Effect
   const wait = options.retryWaitMs ?? RETRY_WAIT_MS
   const tries = (left: number): Effect.Effect<BlockedLine, Error> =>
     attemptOnce.pipe(
-      Effect.catch((error) => (left <= 1 ? Effect.fail(error) : Effect.sleep(wait).pipe(Effect.andThen(tries(left - 1))))),
+      Effect.catch((error) =>
+        left <= 1 ? Effect.fail(error) : Effect.sleep(wait).pipe(Effect.andThen(tries(left - 1))),
+      ),
     )
   return tries(TRIES)
 }

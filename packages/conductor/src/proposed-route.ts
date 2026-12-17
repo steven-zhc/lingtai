@@ -152,7 +152,9 @@ export function replyFor(
     const when = whenOf(offer.proposal)
     // Not `rerun-blocked`: it is what a by-line answer of blocked lines becomes, not a place a judge may send an attempt, and
     // `build` among the destinations is what offers a judge the `flaky` cause (`lineCausesOffered`).
-    const offering = offer.available.filter((c) => c.id !== 'rerun-blocked').map((c) => destinationOf(c, offer.proposal))
+    const offering = offer.available
+      .filter((c) => c.id !== 'rerun-blocked')
+      .map((c) => destinationOf(c, offer.proposal))
     const on: Judging = {
       when,
       offering,

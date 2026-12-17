@@ -52,7 +52,11 @@ export interface BlockedScope {
  * The blocked line `step` is, or undefined: the same environment, the same use case and the exact sentence (never by
  * containment). Where another use case in the run shares the title, the line must be the same too.
  */
-export const isBlocked = (step: string, blocked: readonly BlockedLine[], scope: BlockedScope): BlockedLine | undefined =>
+export const isBlocked = (
+  step: string,
+  blocked: readonly BlockedLine[],
+  scope: BlockedScope,
+): BlockedLine | undefined =>
   blocked.find(
     (b) =>
       b.sentence !== '' &&
