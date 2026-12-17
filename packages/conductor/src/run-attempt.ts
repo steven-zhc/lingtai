@@ -127,7 +127,7 @@ import {
   type WaitId,
 } from '@lingtai/domain'
 import { keepEvidenceLines, needsAPerson } from '@lingtai/domain'
-import type { CeilingReached, PortFailure, RuntimeId, TriageQuestion } from '@lingtai/domain'
+import type { BlockedLine, CeilingReached, PortFailure, RuntimeId, TriageQuestion } from '@lingtai/domain'
 
 /** Which kind of redo a `StepRedone` is (#1480): the same five values as the event's `cause`. */
 type StepRedoneCause =
@@ -1566,6 +1566,12 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
     let casesRerunsSpent = options.from?.casesRerunsSpent ?? 0
     /** A split round with a `flaky` line makes its `build` the one run that line is owed (#1825): set by the route, until that build is recorded. */
     let acceptanceOnceNext = false
+    /**
+     * **The failed lines a judge read as the tooling's and a ticket was filed for** (#1826, 0108 §25): each is on the route
+     * that took it (`Selected.lines`), and every `build` after it passes them as blocked, matched by sentence. A new attempt
+     * starts with none, and so does a continuation after a stop: a line that is red again is judged again and found again.
+     */
+    let blockedLines: readonly BlockedLine[] = []
     let landingRetriesSpent = options.from?.landingRetriesSpent ?? 0
     // What this pass's rule landed again, for the sentence a hold says once the retries are spent (#1221).
     const landedAgainThisPass = { times: 0, minutes: 0 }
@@ -1781,6 +1787,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       conflictRound: conflictRoundsSpent,
       recheck,
       ...(acceptanceOnceNext ? { acceptanceOnce: true as const } : {}),
+      ...(blockedLines.length === 0 ? {} : { blocked: blockedLines }),
       ...(landedOnBase === null ? {} : { landedOnBase }),
       ...(conflictMerge === null ? {} : { conflictMerge }),
       ...(mergedOnto === null ? {} : { mergedOnto }),
@@ -1955,6 +1962,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             rerun: redo.retry,
             // #1825: the run a judge asked for as a flake is one run, never the pair a first arrival makes.
             ...(redo.cause === 'acceptance-flaky' ? { acceptanceOnce: true as const } : {}),
+            ...(blockedLines.length === 0 ? {} : { blocked: blockedLines }),
             redo: {
               why: redo.why,
               startedAt: earlier?.startedAt ?? redo.visit.startedAt ?? redo.visit.context.onSha,
@@ -2172,6 +2180,12 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         const decision = decideRoute(offer, reply)
         const routed = routedVisit(offer, reply, decision)
         const next = routeNext(offer, reply, decision, { runId: options.context.runId })
+        if (offer.proposal._tag === 'AcceptanceRed' && reply._tag === 'Selected' && decision._tag === 'Selected') {
+          const fresh = (reply.lines ?? []).flatMap((l) => (l.blocked === undefined ? [] : [l.blocked]))
+          if (fresh.length > 0) {
+            blockedLines = [...blockedLines.filter((b) => !fresh.some((f) => f.sentence === b.sentence)), ...fresh]
+          }
+        }
 
         // **The third mover of `onSha`** (#593), after `admit` and `implement`: the
         // system merges the base in, here and not in a step, and the visit that

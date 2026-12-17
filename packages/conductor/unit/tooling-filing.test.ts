@@ -19,7 +19,6 @@ const line = (over: Partial<ToolingLine> = {}): ToolingLine => ({
   sentence: 'open the board with closed="none"',
   translation: 'do: open /board?closed=none',
   useCase: 'A board with nothing closed',
-  environment: 'web',
   part: 'seed',
   quote: 'taken-if: refused closed="none"',
   read: 'closed="none" as a missing value',

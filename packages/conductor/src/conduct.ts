@@ -432,6 +432,7 @@ import {
   satisfyTicketEffect,
   type SplitChildBrief,
 } from './ticket/commands.ts'
+import { fileTooling } from './tooling-filing.ts'
 import { outcomeFormNote, withUnreadTail } from './unread-tail.ts'
 import { readExampleIn, readCasesIn, readTemplate, seedFilesIn } from './verify-cases.ts'
 
@@ -4279,9 +4280,50 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         return Effect.flatMap(acceptanceMaterialOf(on.evidence), (material) =>
           material === null
             ? Effect.succeed({ noJudge: true } as const)
-            : askTheAgent(declared, { ...on, acceptance: material }),
+            : askTheAgent(declared, { ...on, acceptance: material }).pipe(
+                Effect.flatMap((judged) =>
+                  'lines' in judged ? fileToolingLines(judged, material) : Effect.succeed(judged),
+                ),
+              ),
         )
       }
+
+      /**
+       * **A `tooling` line is filed before it is routed** (#1826, 0108 §25): each is a held bug ticket, or a comment on the open
+       * one for the same failure, and the line then carries where it was filed. A filing that fails — after the port's own
+       * retries — leaves the line as it was, with no `blocked`, and the route sends that arrival to a person with the evidence.
+       */
+      const fileToolingLines = (
+        judged: Extract<Judged, { lines: unknown }>,
+        material: AcceptanceMaterial,
+      ): Effect.Effect<Judged> =>
+        Effect.gen(function* () {
+          const repository = options.client.owner === null ? null : `${options.client.owner}/${options.client.repo}`
+          const lines = yield* Effect.forEach(judged.lines, (l) =>
+            Effect.gen(function* () {
+              const shown = material.lines.find((m) => m.line === l.line)
+              if (l.cause !== 'tooling' || l.tooling === undefined || shown === undefined) return l
+              const filed = yield* Effect.result(
+                fileTooling(
+                  { tickets: options.client, recipe, repository, attempt: String(options.issue), now: new Date() },
+                  {
+                    line: l.line,
+                    sentence: shown.step,
+                    translation: shown.translation,
+                    useCase: shown.useCase,
+                    ...l.tooling,
+                  },
+                ),
+              )
+              if (Result.isFailure(filed)) {
+                runLog.note('judge', `line ${l.line}: filing the tooling failure failed — ${filed.failure.message}`)
+                return l
+              }
+              return { ...l, blocked: filed.success }
+            }),
+          )
+          return { ...judged, lines }
+        })
 
       /**
        * **What a judge at `acceptance-red` reads** (#1825): the failed lines of the refusal text, each with the step its

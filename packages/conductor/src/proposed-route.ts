@@ -267,11 +267,15 @@ function causeReply(
 /**
  * **A judge's cause for each failed line of a red acceptance, taken to a candidate** (#1825, 0108 §25), in this order:
  *
- * 1. a `tooling` line anywhere goes to a person, with every line's cause and reason — until the ticket that files them
- *    lands, since a fix round would end red on that line anyway, one `refusalFixes` poorer;
- * 2. a `code` or `cases` line goes to `fix-lines`, whose round `run-attempt` splits by owner. `flaky` lines in such an
- *    answer go to neither agent: the round's own `build` is their rerun, and it is run once (`acceptanceOnce`) and spends the attempt's one;
- * 3. every line `flaky` goes to `rerun-cases`.
+ * 1. a `tooling` line that was not filed (`blocked` is absent: the filing failed) goes to a person, with every line's
+ *    cause and reason — a fix round would end red on that line anyway, one `refusalFixes` poorer. A filed one is *blocked*
+ *    (#1826): it is the tooling's, a ticket holds it, and the attempt goes on without it;
+ * 2. a `code` or `cases` line goes to `fix-lines`, whose round `run-attempt` splits by owner and leaves the blocked lines
+ *    out of its briefs; the round's `build` passes them as blocked. `flaky` lines in such an answer go to neither agent: the
+ *    round's own `build` is their rerun, and it is run once (`acceptanceOnce`) and spends the attempt's one;
+ * 3. every line `flaky` or blocked goes to `rerun-cases`: the build is run once more with the blocked lines passed, which is
+ *    how an attempt whose every red line is the tooling's lands. It spends the attempt's one rerun, so where that is gone
+ *    it is a person.
  *
  * The candidate carries `lines`; the decision stays `decideRoute`'s.
  */
@@ -289,8 +293,10 @@ function linesReply(
     lines: [...lines],
   })
   const person = (why: string): JudgeReply => reply('hand-to-person', `${why} — ${said} (${answer.why})`)
-  if (lines.some((l) => l.cause === 'tooling')) {
-    return person('a line is a tooling fault, which neither agent may change and a person is asked about')
+  if (lines.some((l) => l.cause === 'tooling' && l.blocked === undefined)) {
+    return person(
+      'a line is a tooling fault, which neither agent may change, and it could not be filed, so a person is asked about it',
+    )
   }
   if (lines.some((l) => l.cause === 'code' || l.cause === 'cases')) {
     if (!offer.available.some((c) => c.id === 'fix-lines')) {
@@ -303,10 +309,15 @@ function linesReply(
       `the lines are ${owners}'s; a fix was bought, ${bounds.refusalFixes.used + 1} of ${bounds.refusalFixes.allowed} used — ${said} (${answer.why})`,
     )
   }
+  const blocked = lines.some((l) => l.cause === 'tooling')
+  const every = blocked ? 'every line is flaky or blocked by tooling' : 'every line is flaky'
   if (!offer.available.some((c) => c.id === 'rerun-cases')) {
-    return person('every line is flaky and `rerun-cases` is not on offer')
+    return person(`${every} and \`rerun-cases\` is not on offer`)
   }
-  return reply('rerun-cases', `every line is flaky, so the cases run again once — ${said} (${answer.why})`)
+  return reply(
+    'rerun-cases',
+    `${every}, so the cases run again once${blocked ? ' with the blocked lines passed' : ''} — ${said} (${answer.why})`,
+  )
 }
 
 /**

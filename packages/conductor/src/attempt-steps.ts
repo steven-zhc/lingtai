@@ -125,7 +125,7 @@
  * the ending happened, and neither does this file's failure to resolve them.
  */
 import type { ActionContext, ActionFinding, InterruptedCause, TheDesign } from '@lingtai/actions'
-import type { Envelope, ImplementOutcome, RuntimeId, ToAppend, TriageQuestion } from '@lingtai/domain'
+import type { BlockedLine, Envelope, ImplementOutcome, RuntimeId, ToAppend, TriageQuestion } from '@lingtai/domain'
 import type { Cause as TriageCause } from '@lingtai/domain/wait'
 import type { BuiltInJudge, JudgeWhen } from '@lingtai/recipe'
 // Type-only, and the shape is imported rather than redeclared for the reason
@@ -458,6 +458,15 @@ export type Judged =
         readonly line: number
         readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
         readonly why: string
+        /** A `tooling` line's evidence, held to what the judge was shown (#1826). */
+        readonly tooling?: {
+          readonly part: 'seed' | 'translation' | 'runner'
+          readonly quote: string
+          readonly read: string
+          readonly expected: string
+        }
+        /** Where a `tooling` line was filed and the sentence it blocks; absent where the filing failed (#1826). */
+        readonly blocked?: BlockedLine
       }[]
       readonly named: string
       readonly why: string

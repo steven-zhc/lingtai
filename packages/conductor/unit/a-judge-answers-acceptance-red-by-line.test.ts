@@ -5,7 +5,7 @@
  *
  * The prompt is asserted on what it contains and leaves out, never on its prose, so a wording edit turns nothing red.
  */
-import { evidenceHeaderOf, evidenceOfRed, offerFor, Proposal, type RouteOffer } from '@lingtai/domain'
+import { type BlockedLine, evidenceHeaderOf, evidenceOfRed, offerFor, Proposal, type RouteOffer } from '@lingtai/domain'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
@@ -218,7 +218,7 @@ describe('each cause goes to its owner (#1825)', () => {
   })
 
   function route(
-    lines: { line: number; cause: 'code' | 'cases' | 'tooling' | 'flaky'; why: string }[],
+    lines: { line: number; cause: 'code' | 'cases' | 'tooling' | 'flaky'; why: string; blocked?: BlockedLine }[],
     spent = spentWith(),
   ) {
     const offer: RouteOffer = offerFor(acceptanceRed, policy, spent)
@@ -243,6 +243,37 @@ describe('each cause goes to its owner (#1825)', () => {
     expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'hand-to-person', lines })
     expect((reply as { why: string }).why).toContain('why 12')
     expect((reply as { why: string }).why).toContain('why 15')
+  })
+
+  const filed = (n: number): BlockedLine => ({
+    line: n,
+    sentence: `sentence ${n}`,
+    useCase: 'uc',
+    part: 'seed',
+    quote: 'refused',
+    ticket: '1830',
+    url: null,
+    lingtaiIssue: false,
+  })
+  const blockedLine = (n: number) => ({ ...line(n, 'tooling'), blocked: filed(n) })
+
+  it('a tooling line that was filed is blocked: the code line is fixed and the blocked one stays on the reply (#1826)', () => {
+    const lines = [line(12, 'code'), blockedLine(15)]
+    expect(route(lines)).toMatchObject({ _tag: 'Selected', candidate: 'fix-lines', lines })
+  })
+
+  it('every line blocked, or blocked and flaky, runs the build again with them passed, once (#1826)', () => {
+    const lines = [blockedLine(12), blockedLine(15)]
+    const reply = route(lines)
+    expect(reply).toMatchObject({ _tag: 'Selected', candidate: 'rerun-cases', lines })
+    expect((reply as { why: string }).why).toContain('blocked by tooling')
+    expect(route([blockedLine(12), line(15, 'flaky')])).toMatchObject({ candidate: 'rerun-cases' })
+    expect(route(lines, spentWith({ stepRedos: 1, casesReruns: 1 }))).toMatchObject({ candidate: 'hand-to-person' })
+  })
+
+  it('a tooling line that could not be filed is a person, with every line, even where the others are blocked (#1826)', () => {
+    const lines = [blockedLine(12), line(15, 'tooling')]
+    expect(route(lines)).toMatchObject({ _tag: 'Selected', candidate: 'hand-to-person', lines })
   })
 
   it('every line flaky runs the cases again', () => {

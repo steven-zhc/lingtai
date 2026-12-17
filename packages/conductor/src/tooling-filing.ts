@@ -50,7 +50,6 @@ export interface ToolingLine {
   readonly sentence: string
   readonly translation: string | null
   readonly useCase: string
-  readonly environment: string
   readonly part: 'seed' | 'translation' | 'runner'
   readonly quote: string
   readonly read: string
@@ -58,7 +57,7 @@ export interface ToolingLine {
 }
 
 const evidenceRows = (l: ToolingLine, attempt: string): string[] => [
-  `- Sentence (line ${l.line} of use case "${l.useCase}", environment \`${l.environment}\`): ${l.sentence}`,
+  `- Sentence (line ${l.line} of use case "${l.useCase}"): ${l.sentence}`,
   `- Translated to: ${l.translation ?? '(the translation could not be read)'}`,
   `- Tooling part: \`${l.part}\``,
   `- The tooling said: \`${l.quote}\``,
