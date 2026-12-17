@@ -35,15 +35,18 @@ import {
 export const ACT_SYSTEM = `You operate a web page for an acceptance test, one step at a time.
 You get one instruction and an accessibility snapshot of the page, where elements carry [ref=eN].
 Answer with the single element the instruction means and the action to perform on it.
+FIRST: if the instruction is to switch, go or move to a tab (or window, or popup) the page opened, answer action \`tab\` and ref null, and nothing else. This is the answer even though the snapshot shows no tab: it lists the current tab only and never a tab list, so its having none says nothing. The runner finds the tab itself and fails the step, saying so, when none opened. Never answer ref null with another action for such an instruction.
 For a click, fill, press or hover: if no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.
-If the instruction is to switch or move to a tab (or window) the page opened, answer action \`tab\` and ref null whatever the snapshot shows: the snapshot lists the current tab only and never a tab list, and the runner finds the tab itself and fails the step when none opened.
 For a scroll, answer the element to bring into view, or ref null to scroll the page (value \`up\`, else down). A scroll that names no element scrolls the page, so name the element whenever the instruction does.`
 
 export const ACT_SCHEMA: JsonSchema = {
   type: 'object',
   properties: {
     ref: { type: ['string', 'null'] },
-    action: { enum: [...PAGE_ACTIONS] },
+    action: {
+      enum: [...PAGE_ACTIONS],
+      description: 'tab: move to the tab the page opened (ref null); scroll: ref null scrolls the page',
+    },
     value: { type: 'string', description: 'text to fill or key to press; empty otherwise' },
     reason: { type: 'string' },
   },

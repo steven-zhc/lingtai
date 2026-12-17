@@ -516,7 +516,7 @@ describe('evidence', () => {
 
 describe('ACT_SYSTEM', () => {
   it('tells the model a tab step is the tab action with no ref, whatever the snapshot shows', () => {
-    expect(ACT_SYSTEM).toContain('answer action `tab` and ref null whatever the snapshot shows')
+    expect(ACT_SYSTEM).toContain('answer action `tab` and ref null, and nothing else')
   })
 })
 
