@@ -8,11 +8,10 @@ import type { SandboxApi, WrapInput, RefusedRead } from '@lingtai/sandbox'
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import { makeRunSandbox } from '../src/sandbox-decision.ts'
 import {
   boundaryOfDecision,
   observedKindOf,
-  observedKindOfDecision,
+  recordRunBoundary,
   recordUnwrapped,
   recordingWrap,
 } from '../src/sandbox-record.ts'
@@ -167,36 +166,34 @@ describe('boundaries that are not wrapped', () => {
   })
 })
 
-describe('a run: command', () => {
-  it('is wrapped through makeRunSandbox and keyed by step and action, without a runtime', async () => {
+describe('recordRunBoundary (0127 §15)', () => {
+  const keys = { step: 'build' as const, action: 'test', runId: null }
+  const boundaryOf = async (decision: Parameters<typeof recordRunBoundary>[0]) => {
     const s = sink()
-    const run = makeRunSandbox(fakeApi('store'), {
-      project: 'p',
-      mirror: '/m',
-      cache: '/c',
-      additions: {},
-      codexNamed: false,
-      appends: s.appends,
-      readCodexPermissions: () => ({ kind: 'none' }) as never,
-    })
-    const action = makeProcessAction({
-      name: 'unit',
-      run: 'pnpm test',
-      env: {},
-      step: 'build',
-      sandbox: run,
-      command: () => {
-        s.log.push('spawn')
-        return Effect.succeed({ ok: true, evidence: '', timedOut: false, durationMs: 0, exitCode: 0 })
-      },
-    })
-    await Effect.runPromise(action.run({ cwd: '/w', env: {}, log: undefined } as never))
-    expect(s.log).toEqual(['before', 'spawn', 'after'])
-    expect(s.rows[0]!.data).toMatchObject({ step: 'build', action: 'unit', runId: null })
-    expect((s.rows[0]!.data as Record<string, unknown>)['runtime']).toBeUndefined()
+    await Effect.runPromise(recordRunBoundary(decision, keys, s.appends.before))
+    expect(s.rows.map((r) => r.type)).toEqual(['SandboxBoundaryRecorded'])
+    return (s.rows[0]!.data as { boundary: { kind: string; reason?: string } }).boundary
+  }
+
+  it.each([
+    ['sandboxed', { kind: 'sandboxed', project_additions: { network: [], write: [], deny: [] } }],
+    ['refused', { kind: 'refused', why: 'no bwrap' }],
+  ] as const)('records unsandboxed under a %s decision, and says nothing of the project', async (_n, decision) => {
+    const boundary = await boundaryOf(decision as never)
+    expect(boundary).toMatchObject({ kind: 'unsandboxed', reason: 'runtime cannot' })
+    expect(observedKindOf(boundary)).toBeNull()
   })
 
-  it('an unwrapped one records its boundary before it spawns', async () => {
+  it('keeps the decision’s own boundary when it is already unsandboxed', async () => {
+    expect(await boundaryOf({ kind: 'unsandboxed', reason: 'degraded', why: 'no bwrap' })).toMatchObject({
+      kind: 'unsandboxed',
+      reason: 'degraded',
+    })
+  })
+})
+
+describe('a run: command', () => {
+  it('records its boundary before it spawns', async () => {
     const s = sink()
     const action = makeProcessAction({
       name: 'unit',
@@ -220,13 +217,6 @@ describe('observedKindOf (#1180)', () => {
     expect(observedKindOf({ kind: 'unsandboxed', reason: 'degraded' })).toBe('degraded')
     expect(observedKindOf({ kind: 'unsandboxed', reason: 'off by choice' })).toBe('off by choice')
     expect(observedKindOf({ kind: 'refused' })).toBeNull()
-  })
-
-  it('reads a decision the base check ran under', () => {
-    const off = { kind: 'unsandboxed', reason: 'off by choice' } as const
-    expect(observedKindOfDecision(off, false)).toBe('off by choice')
-    expect(observedKindOfDecision(off, true)).toBe('sandboxed')
-    expect(observedKindOfDecision({ kind: 'refused', why: 'x' }, false)).toBeNull()
   })
 })
 

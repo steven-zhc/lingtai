@@ -143,6 +143,15 @@ describe('the verify block', () => {
     expect(msg).toContain("one of Lingtai's own names")
   })
 
+  it('resolves a `verify:` action under `sandbox.required: true`: only agents run inside the sandbox (0127 §13)', async () => {
+    const text = withVerify(environments())
+      .replace('steps:\n  proposed:', 'steps:\n  build:\n    - name: cases\n      verify: web\n  proposed:')
+      .replace('runtime:', 'sandbox:\n  enabled: true\n  required: true\nruntime:')
+    const r = await resolve(text)
+    expect(r.recipe.steps.build.map((a) => a.name)).toContain('cases')
+    expect(r.recipe.sandbox).toMatchObject({ enabled: true, required: true })
+  })
+
   it('refuses a timeout that is not a duration', async () => {
     expect(
       await refusal(withVerify(environments().replace('      run: ai', '      run: ai\n      timeout: soon'))),
