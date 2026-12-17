@@ -39,6 +39,11 @@ FIRST: if the instruction is to switch, go or move to a tab (or window, or popup
 For a click, fill, press or hover: if no element on the page matches the instruction, answer ref null and say why. Never guess a ref that is not in the snapshot.
 For a scroll, answer the element to bring into view, or ref null to scroll the page (value \`up\`, else down). A scroll that names no element scrolls the page, so name the element whenever the instruction does.`
 
+/** An instruction to move to a tab (or window, or popup) the page opened: a verb of moving, then the tab. */
+export const asksForOpenedTab = (instruction: string): boolean =>
+  /\b(switch|go|move|change|navigate)\b.*\b(tab|window|popup|pop-up)\b/i.test(instruction) &&
+  /\b(opened|new|other|second|newest|latest)\b/i.test(instruction)
+
 export const ACT_SCHEMA: JsonSchema = {
   type: 'object',
   properties: {
@@ -450,11 +455,16 @@ function runSteps(
             line,
             tries,
           )
-          const act = asAct(got.answer)
+          let act = asAct(got.answer)
           if (act === null) {
             // Only an answer that never came is asked again; a ref the model named is not.
             if (tries < 2) continue
             return fail(`the model did not answer${got.failure === null ? '' : `: ${got.failure}`}`)
+          }
+          // The model keeps answering a click with no ref for a tab switch, because the snapshot lists no tab. Where it found no
+          // element and the instruction asks to move to a tab the page opened, the step is the `tab` action.
+          if (act.ref === null && act.action !== 'tab' && act.action !== 'scroll' && asksForOpenedTab(instruction)) {
+            act = { ...act, action: 'tab' }
           }
           const ref = act.action === 'tab' ? null : act.ref
           if (ref === null && act.action !== 'tab' && act.action !== 'scroll') return fail(`no element: ${act.reason}`)
