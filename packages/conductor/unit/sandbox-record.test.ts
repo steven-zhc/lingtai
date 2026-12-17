@@ -180,7 +180,7 @@ describe('recordRunBoundary (0127 §15)', () => {
     ['refused', { kind: 'refused', why: 'no bwrap' }],
   ] as const)('records unsandboxed under a %s decision, and says nothing of the project', async (_n, decision) => {
     const boundary = await boundaryOf(decision as never)
-    expect(boundary).toMatchObject({ kind: 'unsandboxed', reason: 'runtime cannot' })
+    expect(boundary).toMatchObject({ kind: 'unsandboxed', reason: 'host command' })
     expect(observedKindOf(boundary)).toBeNull()
   })
 

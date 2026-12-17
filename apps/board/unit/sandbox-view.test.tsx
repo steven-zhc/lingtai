@@ -11,6 +11,7 @@ import {
   allowHrefOf,
   chipsOf,
   foldChips,
+  markOf,
   markOfAction,
   METADATA_HOSTS,
   policyLetter,
@@ -823,5 +824,13 @@ describe('agentsInSandbox (#1329)', () => {
     const src = readFileSync(new URL('../../../packages/agent/src/sandbox-facts.ts', import.meta.url), 'utf8')
     const imports = src.split('\n').filter((l) => l.startsWith('import '))
     expect(imports.join('\n')).not.toMatch(/@lingtai\/env|node:/)
+  })
+})
+
+describe('a project command run on the host', () => {
+  it('reads as a host command with its own why, never as an agent that cannot be wrapped', () => {
+    const mark = markOf({ kind: 'unsandboxed', reason: 'host command', why: 'a run: command runs on the host' })
+    expect(mark).toEqual({ state: 'host command', tone: 'muted', why: 'a run: command runs on the host' })
+    expect(mark.why).not.toContain('this agent cannot')
   })
 })

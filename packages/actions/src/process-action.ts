@@ -103,10 +103,16 @@ export function makeProcessAction(spec: ProcessActionSpec): ActionPort {
           // the agent's environment and this is not the agent. See ProcessActionSpec.
           env: spec.env,
           signal: context.signal,
+          // The shell is the group leader, so a timeout or an abort reaches what it started (a formatter) too.
+          ownGroup: true,
         }
         const spawn = spec.command ?? commandEffect
-        if (spec.recordUnwrapped !== undefined) yield* spec.recordUnwrapped()
-        const runOnce = (): Effect.Effect<CommandOutcome> => spawn(base)
+        // Every invocation records its own boundary, a flaky rerun included: one child, one record.
+        const runOnce = (): Effect.Effect<CommandOutcome> =>
+          Effect.gen(function* () {
+            if (spec.recordUnwrapped !== undefined) yield* spec.recordUnwrapped()
+            return yield* spawn(base)
+          })
         const outcome = yield* runOnce()
         // The rerun is only for a command that exited non-zero: a timeout, an abort and a failed wrap stay as they were.
         const reran =

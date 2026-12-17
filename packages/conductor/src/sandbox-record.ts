@@ -99,7 +99,7 @@ export const recordUnwrapped = (
 /**
  * A `run:` command's boundary: always unsandboxed, whatever the pass decided for its agents (0127 §15).
  * Under a decision that is itself unsandboxed that is the decision's own boundary. Under a *sandboxed* or *refused*
- * one it is `runtime cannot`, which `observedKindOf` reads as nothing: a `run:` says nothing about the project's
+ * one it is `host command`, which `observedKindOf` reads as nothing: a `run:` says nothing about the project's
  * sandbox state, which only an agent's invocation observes.
  */
 export const recordRunBoundary = (
@@ -113,7 +113,7 @@ export const recordRunBoundary = (
       ? boundaryOfDecision(decision)
       : {
           kind: 'unsandboxed',
-          reason: 'runtime cannot',
+          reason: 'host command',
           why: 'a run: command runs on the host under every decision (0127 §15)',
         },
     append,
