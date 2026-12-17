@@ -579,6 +579,8 @@ function nextWallClock(now: Date, zone: string, hour: number, minute: number): D
 export const BOUNDS = {
   /** At most this many redos of a step that crashed, answered unreadably or got a registry 5xx, per attempt (#1200, #1201, #1224). */
   stepRedos: 3,
+  /** At most this many builds run again for lines a ticket holds, per attempt (#1826): apart from `stepRedos`, which a crash or a registry 5xx spends, and roomy enough for one per `verify` environment. */
+  blockedReruns: 8,
   /** The growing waits before each step redo: the first, second and third. A landing retry waits on the same schedule. */
   stepRedoWaits: ['1 minute', '5 minutes', '15 minutes'],
   /** At most this many landings again after origin refused one, per attempt (#1221); a count of its own, never `stepRedos`. */
@@ -741,11 +743,16 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
       }
       // #1826: where every red line is one a ticket was filed for, the build runs again to pass them. Its own candidate and
       // not `rerun-cases`, because that one is the attempt's single flaky run and a tooling line is not a flake: it is bounded
-      // by `stepRedos` alone, so a flaky run already spent does not stop an attempt whose red lines are all blocked.
-      if (proposal.output.trim() !== '' && (spent.stepRedos ?? 0) < BOUNDS.stepRedos) {
+      // by `blockedReruns` alone, so neither a flaky run nor a crash or registry retry already spent stops an attempt whose red lines are all blocked.
+      if (proposal.output.trim() !== '' && (spent.blockedReruns ?? 0) < BOUNDS.blockedReruns) {
         available.push({
           id: 'rerun-blocked',
-          next: { _tag: 'RerunStep', step: 'build', retry: (spent.stepRedos ?? 0) + 1, blocked: true },
+          next: {
+            _tag: 'RerunStep',
+            step: 'build',
+            retry: (spent.stepRedos ?? 0) + 1,
+            blocked: (spent.blockedReruns ?? 0) + 1,
+          },
         })
       }
       break

@@ -110,11 +110,23 @@ export interface FileToolingOptions {
   readonly retryWaitMs?: number
 }
 
-/** Whether an open ticket's body is about this failure: this implementation's marker, or the same part and the same quote. */
+const PARTS = ['seed', 'translation', 'runner'] as const
+
+/**
+ * Whether an open ticket's body is about this failure: this implementation's marker, or the same part and the same quote.
+ * **The part is read, never guessed from a word somewhere in the text.** A body this implementation wrote says its part in a
+ * `Tooling part:` row, and that row alone decides it (a runner ticket that mentions "seed users" is not a seed's). A body
+ * somebody wrote by hand has no such row, and counts only when it names this part and no other: a body that names two
+ * parts is not evidence of either, and a duplicate ticket is the cheaper mistake than a blocker that is another failure.
+ */
 export const isSameFailure = (body: string, l: Pick<ToolingLine, 'part' | 'quote'>): boolean => {
   if (body.includes(keyMarker(toolingKey(l.part, l.quote)))) return true
   const said = collapse(body)
-  return new RegExp(`\\b${l.part}\\b`, 'i').test(said) && collapse(l.quote) !== '' && said.includes(collapse(l.quote))
+  if (collapse(l.quote) === '' || !said.includes(collapse(l.quote))) return false
+  const row = /Tooling part: `(seed|translation|runner)`/.exec(said)
+  if (row !== null) return row[1] === l.part
+  const named = PARTS.filter((p) => new RegExp(`\\b${p}\\b`, 'i').test(said))
+  return named.length === 1 && named[0] === l.part
 }
 
 /**

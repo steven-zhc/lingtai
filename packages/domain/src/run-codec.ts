@@ -147,6 +147,8 @@ const StoredRun = z.strictObject({
   landingRetries: z.number().int().optional(),
   /** #1825; absent until a `rerun-cases` route is reduced, read as 0. */
   casesReruns: z.number().int().optional(),
+  /** #1826; absent until a `rerun-blocked` route is reduced, read as 0. */
+  blockedReruns: z.number().int().optional(),
   /** #1826; absent until a route that blocked a tooling line is reduced, read as none. */
   blockedLines: z.array(BlockedLine).optional(),
 })

@@ -891,6 +891,7 @@ export const continuationSpent = (run: AttemptState) => ({
   stepRedos: run.stepRedos ?? 0,
   landingRetries: run.landingRetries ?? 0,
   casesReruns: run.casesReruns ?? 0,
+  blockedReruns: run.blockedReruns ?? 0,
   /** The tooling lines the attempt filed and blocked (#1826): a continuation passes them in `build` as the attempt did. */
   blockedLines: run.blockedLines ?? [],
 })
@@ -1648,6 +1649,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             conflictRoundsSpent: spent.conflictRounds,
             stepRedosSpent: spent.stepRedos,
             casesRerunsSpent: spent.casesReruns,
+            blockedRerunsSpent: spent.blockedReruns,
             blockedLines: spent.blockedLines,
             landingRetriesSpent: spent.landingRetries,
             diffBaseSha: diffBaseShaOf(releasedEvents),
@@ -1731,6 +1733,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictRoundsSpent: spent.conflictRounds,
           stepRedosSpent: spent.stepRedos,
           casesRerunsSpent: spent.casesReruns,
+          blockedRerunsSpent: spent.blockedReruns,
           blockedLines: spent.blockedLines,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(releasedEvents),
@@ -1853,6 +1856,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictRoundsSpent: spent.conflictRounds,
           stepRedosSpent: spent.stepRedos,
           casesRerunsSpent: spent.casesReruns,
+          blockedRerunsSpent: spent.blockedReruns,
           blockedLines: spent.blockedLines,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(runEvents),
@@ -2001,6 +2005,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         conflictRoundsSpent: spentNow.conflictRounds,
         stepRedosSpent: spentNow.stepRedos,
         casesRerunsSpent: spentNow.casesReruns,
+        blockedRerunsSpent: spentNow.blockedReruns,
         blockedLines: spentNow.blockedLines,
         landingRetriesSpent: spentNow.landingRetries,
         // An earlier person's grant does not cap a triage round: `byTriage` follows the recipe's `refusalFixes`.
@@ -6998,6 +7003,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 conflictRoundsSpent: continuation.conflictRoundsSpent,
                 stepRedosSpent: continuation.stepRedosSpent,
                 casesRerunsSpent: continuation.casesRerunsSpent,
+                blockedRerunsSpent: continuation.blockedRerunsSpent,
                 ...(continuation.blockedLines.length === 0 ? {} : { blockedLines: continuation.blockedLines }),
                 landingRetriesSpent: continuation.landingRetriesSpent,
                 ...(continuation.baseRed !== undefined ? { baseRed: continuation.baseRed } : {}),

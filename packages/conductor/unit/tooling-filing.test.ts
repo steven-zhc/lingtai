@@ -6,7 +6,14 @@ import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import type { Tickets } from '../src/ticket-store.ts'
-import { fileTooling, isLingtai, LINGTAI_REPOSITORY, type ToolingLine, toolingKey } from '../src/tooling-filing.ts'
+import {
+  fileTooling,
+  isLingtai,
+  isSameFailure,
+  LINGTAI_REPOSITORY,
+  type ToolingLine,
+  toolingKey,
+} from '../src/tooling-filing.ts'
 import { memoryTickets } from '../test/memory-tickets.ts'
 
 const recipe = {
@@ -76,6 +83,25 @@ describe('filing a tooling line (#1826)', () => {
     created.length = 0
     await run(fileTooling(options(), line()))
     expect(created).toHaveLength(1)
+  })
+
+  it("does not take another part's ticket for this one's, though it holds the same words (#1826)", async () => {
+    const { created, options } = setup()
+    const quote = 'no such table: users'
+    const runner = await run(
+      fileTooling(
+        options(),
+        line({ part: 'runner', quote, translation: 'given: seed users', read: 'the seed result', line: 3 }),
+      ),
+    )
+    created.length = 0
+    const seed = await run(fileTooling(options(), line({ part: 'seed', quote })))
+    expect(created).toHaveLength(1)
+    expect(seed.ticket).not.toBe(runner.ticket)
+    // a hand-written body naming two parts is evidence of neither
+    expect(isSameFailure(`the seed and the runner both said: ${quote}`, { part: 'seed', quote })).toBe(false)
+    expect(isSameFailure(`the seed said: ${quote}`, { part: 'seed', quote })).toBe(true)
+    expect(isSameFailure(`- Tooling part: \`runner\`\nthe seed said ${quote}`, { part: 'seed', quote })).toBe(false)
   })
 
   it('retries a create that met a 503, and opens one ticket', async () => {

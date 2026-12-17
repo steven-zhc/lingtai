@@ -804,8 +804,8 @@ What changes:
   the part it blames — the seed's log for a `seed`, the translated step for the
   `translation`, the failure message for the `runner` — or whose line it was not
   shown. Each is filed (`tooling-filing.ts`): every open `bug` ticket is read, and
-  one about the same failure (this implementation's body marker, or a body naming
-  the same part and holding the same quote, whitespace collapsed, whoever filed it
+  one about the same failure (this implementation's body marker, or a body whose `Tooling part:` row, or
+  failing that the one part it names, is the same part and which holds the same quote, whitespace collapsed, whoever filed it
   and however old) is commented on, otherwise one held `bug` is opened, assigned as
   `source.assignee` says. The GitHub port repeats reads and nothing else, so the
   filing tries the whole of search-then-write three times itself: a create that
@@ -814,11 +814,11 @@ What changes:
   runner, nothing is opened and the record says *a Lingtai issue*. The line is
   *blocked*: a `BlockedLine` names its environment, use case and sentence, and every
   `build` after passes a red step that is exactly that (`ActionContext.blocked`;
-  never the sentence alone, since the same words may fail in another use case or
-  environment, and the line number tells apart two use cases that share a title).
+  never the sentence alone, since the same words may fail in another use case, environment or
+  line: the line number is part of the identity, so a moved line is red and judged again).
   `verify` passes a red whose every failing step is blocked, with an `acceptance` of
   `why: 'blocked'` that the PR lists. Every line blocked is `rerun-blocked`: the build
-  once more, bounded by `stepRedos` and never spending the attempt's one flaky run
+  once more, bounded by `blockedReruns` (8, apart from `stepRedos`) and never spending the attempt's one flaky run
   (`rerun-cases`), which blocked and `flaky` lines together still take. A filing
   that fails after its tries leaves the line unblocked and the answer goes to a
   person. The blocked set is the attempt's: it is folded off the routes and the split

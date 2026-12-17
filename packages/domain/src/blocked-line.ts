@@ -4,8 +4,9 @@ import { z } from 'zod'
  * **A failed line of the acceptance a judge read as the tooling's** (#1826, 0108 §25): the line was filed, and the attempt goes
  * on with it blocked. A sentence is not an identity — the same words can be a product regression in another use case or
  * another environment — so a blocked line is the use case it failed in, the `verify.environments` name it ran in and the
- * sentence together (`blockedKey`), and the line number is kept for the PR, for the day the ticket is fixed and the line is run
- * again, and to tell apart two use cases that share a title. `ticket` is the held `bug` ticket's number (`url` where the tracker
+ * sentence together with the line number of the step (`blockedKey`): a title is the cases' own text and two use cases may
+ * share one, so the line is part of the identity and never a tie-breaker. A cases round that moves the line makes it red again
+ * and it is judged and filed again, which costs a comment, where the other way costs a product regression let through. `ticket` is the held `bug` ticket's number (`url` where the tracker
  * has one); `lingtaiIssue` is true where the part at fault is Lingtai's own and the project is not Lingtai, so nothing was
  * opened and the PR says so.
  */
@@ -29,9 +30,9 @@ export const sentenceOfStep = (step: string): readonly string[] => {
   return given === null ? [step] : [step, given[1]!]
 }
 
-/** What makes two blocked lines one: the environment, the use case and the sentence. Never the sentence alone. */
-export const blockedKey = (b: Pick<BlockedLine, 'environment' | 'useCase' | 'sentence'>): string =>
-  JSON.stringify([b.environment, b.useCase, b.sentence])
+/** What makes two blocked lines one: the environment, the use case, the line and the sentence. Never the sentence alone. */
+export const blockedKey = (b: Pick<BlockedLine, 'environment' | 'useCase' | 'sentence' | 'line'>): string =>
+  JSON.stringify([b.environment, b.useCase, b.line, b.sentence])
 
 /** `fresh` laid over `held`: a line filed again replaces the one it names, and every other stays. */
 export const mergeBlocked = (held: readonly BlockedLine[], fresh: readonly BlockedLine[]): BlockedLine[] => {
@@ -44,13 +45,11 @@ export interface BlockedScope {
   readonly environment: string
   readonly useCase: string
   readonly line: number
-  /** Another use case of the same run has this title, so the line number is what tells them apart. */
-  readonly sharedTitle: boolean
 }
 
 /**
- * The blocked line `step` is, or undefined: the same environment, the same use case and the exact sentence (never by
- * containment). Where another use case in the run shares the title, the line must be the same too.
+ * The blocked line `step` is, or undefined: the same environment, the same use case and the same line and the exact
+ * sentence (never by containment).
  */
 export const isBlocked = (
   step: string,
@@ -63,7 +62,7 @@ export const isBlocked = (
       b.environment === scope.environment &&
       b.useCase === scope.useCase &&
       sentenceOfStep(step).includes(b.sentence) &&
-      (!scope.sharedTitle || b.line === scope.line),
+      b.line === scope.line,
   )
 
 /** The sentence a blocked line is written as in the PR and on the page. */

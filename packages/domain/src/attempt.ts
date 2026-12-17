@@ -262,6 +262,8 @@ export interface AttemptState {
   landingRetries?: number
   /** The `rerun-cases` routes this attempt took (`RerunStep` of `build`, #1825): once per attempt; absent reads as 0. */
   casesReruns?: number
+  /** The `rerun-blocked` routes this attempt took (#1826): against `BOUNDS.blockedReruns`; absent reads as 0. */
+  blockedReruns?: number
   /**
    * The failed lines a judge read as the tooling's and a ticket was filed for (#1826, 0108 §25), from every route that named
    * one: a continuation after a stop is handed them, as it is the visits and the spent reruns. Absent reads as none.
@@ -741,9 +743,11 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
           ...settled,
           ...at,
           stepRedos: Math.max(state.stepRedos ?? 0, next.retry),
-          ...(next.step === 'build' && next.blocked !== true
-            ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
-            : {}),
+          ...(next.step === 'build' && next.blocked !== undefined
+            ? { blockedReruns: Math.max(state.blockedReruns ?? 0, next.blocked) }
+            : next.step === 'build'
+              ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
+              : {}),
           route: d,
         }
       }

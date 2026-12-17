@@ -55,6 +55,7 @@ describe('continuation spent accounting (#1200)', () => {
       landingRetries: 0,
       casesReruns: 0,
       blockedLines: [],
+      blockedReruns: 0,
     })
     expect(continuationSpent(reduceAttempt([]))).toEqual({
       baseMerges: 0,
@@ -63,6 +64,7 @@ describe('continuation spent accounting (#1200)', () => {
       landingRetries: 0,
       casesReruns: 0,
       blockedLines: [],
+      blockedReruns: 0,
     })
   })
 })

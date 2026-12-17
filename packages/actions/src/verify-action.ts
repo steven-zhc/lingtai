@@ -251,13 +251,11 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           for (const [i, u] of useCases.entries()) {
             if (u.status !== 'failed') continue
             const failing = u.steps.filter((st) => st.status === 'failed')
-            const sharedTitle = useCases.some((o, j) => j !== i && o.name === u.name)
             const named = failing.map((st) =>
               isBlocked(st.name, blocked, {
                 environment: spec.environment,
                 useCase: u.name,
                 line: st.line,
-                sharedTitle,
               }),
             )
             if (failing.length === 0 || named.some((n) => n === undefined)) return null

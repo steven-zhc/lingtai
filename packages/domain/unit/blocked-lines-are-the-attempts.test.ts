@@ -41,9 +41,10 @@ describe('blockedLines on the attempt (#1826)', () => {
     expect(state.blockedLines).toEqual([filed(15)])
   })
 
-  it('are laid over, never duplicated, by the same environment, use case and sentence', () => {
+  it('are laid over, never duplicated, by the same environment, use case, line and sentence', () => {
     const held = [filed(15), filed(16)]
     const merged = mergeBlocked(held, [filed(15, { ticket: '1831' })])
+    expect(mergeBlocked([filed(15)], [filed(15, { line: 40, ticket: '1832' })])).toHaveLength(2)
     expect(merged.map((b) => [b.line, b.ticket])).toEqual([
       [16, '1830'],
       [15, '1831'],
@@ -56,7 +57,7 @@ describe('blockedLines on the attempt (#1826)', () => {
 })
 
 describe('what a blocked line matches (#1826)', () => {
-  const scope = { environment: 'web', useCase: 'uc', line: 15, sharedTitle: false }
+  const scope = { environment: 'web', useCase: 'uc', line: 15 }
   it('is the same environment, use case and exact sentence', () => {
     expect(isBlocked('sentence 15', [filed(15)], scope)).toBeDefined()
     expect(isBlocked('given: users sentence 15', [filed(15)], scope)).toBeDefined()
@@ -64,17 +65,30 @@ describe('what a blocked line matches (#1826)', () => {
     expect(isBlocked('sentence 15', [filed(15)], { ...scope, useCase: 'b' })).toBeUndefined()
     expect(isBlocked('sentence 15', [filed(15)], { ...scope, environment: 'ios' })).toBeUndefined()
   })
-  it('needs the line too where another use case shares the title', () => {
-    expect(isBlocked('sentence 15', [filed(15)], { ...scope, sharedTitle: true })).toBeDefined()
-    expect(isBlocked('sentence 15', [filed(15)], { ...scope, sharedTitle: true, line: 40 })).toBeUndefined()
+  it('needs the line too, whether or not another use case shares the title', () => {
+    expect(isBlocked('sentence 15', [filed(15)], scope)).toBeDefined()
+    expect(isBlocked('sentence 15', [filed(15)], { ...scope, line: 40 })).toBeUndefined()
+  })
+  it('keeps two lines that share environment, title and sentence apart, each with its own ticket', () => {
+    const a = filed(15, { ticket: '1830' })
+    const b = filed(40, { ticket: '1831' })
+    const held = mergeBlocked([a], [b])
+    expect(held).toHaveLength(2)
+    expect(isBlocked('sentence 15', held, { ...scope, line: 15 })?.ticket).toBe('1830')
+    // the other line's own words, in a use case the same title: a product failure on a line nobody filed
+    expect(isBlocked('sentence 15', held, { ...scope, line: 27 })).toBeUndefined()
   })
 })
 
 describe('rerun-blocked (#1826)', () => {
   const spent = { rounds: 0, newAttempts: 0, baseMerges: 0, conflictRounds: 0, stepRedos: 0, landingRetries: 0 }
-  it('spends a redo and never the flaky run', () => {
-    const next = { _tag: 'RerunStep', step: 'build', retry: 1, blocked: true } as const
-    expect(spentAfter({ ...spent, casesReruns: 1 }, next)).toMatchObject({ stepRedos: 1, casesReruns: 1 })
+  it('counts itself, and never the flaky run', () => {
+    const next = { _tag: 'RerunStep', step: 'build', retry: 1, blocked: 1 } as const
+    expect(spentAfter({ ...spent, casesReruns: 1 }, next)).toMatchObject({
+      stepRedos: 1,
+      casesReruns: 1,
+      blockedReruns: 1,
+    })
     expect(spentAfter(spent, next).casesReruns).toBeUndefined()
     expect(spentAfter(spent, { ...next, blocked: undefined })).toMatchObject({ casesReruns: 1 })
   })

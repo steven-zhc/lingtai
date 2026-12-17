@@ -302,8 +302,10 @@ describe('each cause goes to its owner (#1825)', () => {
     expect((reply as { why: string }).why).toContain('blocked by tooling')
     // the one flaky run already went with an earlier fix round: blocked lines still land
     expect(route(lines, spentWith({ casesReruns: 1 }))).toMatchObject({ candidate: 'rerun-blocked' })
-    // but a rerun is bounded by `stepRedos`, so lines that come back red again are a person's in the end
-    expect(route(lines, spentWith({ stepRedos: 3 }))).toMatchObject({ candidate: 'hand-to-person' })
+    // crashes and registry retries spent, and it still lands (#1826)
+    expect(route(lines, spentWith({ stepRedos: 3 }))).toMatchObject({ candidate: 'rerun-blocked' })
+    // but a rerun is bounded by its own count, so lines that come back red again are a person's in the end
+    expect(route(lines, spentWith({ blockedReruns: 8 }))).toMatchObject({ candidate: 'hand-to-person' })
   })
 
   it('blocked and flaky lines are the flaky run, once (#1826)', () => {

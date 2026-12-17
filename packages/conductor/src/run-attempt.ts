@@ -1066,6 +1066,8 @@ export interface AttemptOptions {
     readonly stepRedosSpent?: number
     /** The `rerun-cases` routes the stream already holds (#1825): once per attempt, so a continuation keeps it. */
     readonly casesRerunsSpent?: number
+    /** The `rerun-blocked` routes the stream already holds (#1826): bounded apart from `stepRedos`, so a continuation keeps the count. */
+    readonly blockedRerunsSpent?: number
     /** The tooling lines the stream already holds as filed and blocked (#1826): a continuation passes them in `build` as the attempt did. */
     readonly blockedLines?: readonly BlockedLine[]
     /** The landings again the stream already holds (#1221, #1239): apart from `stepRedosSpent`, and never in a dispatch id. */
@@ -1567,6 +1569,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
     let baseMergesSpent = options.from?.baseMergesSpent ?? 0
     let stepRedosSpent = options.from?.stepRedosSpent ?? 0
     let casesRerunsSpent = options.from?.casesRerunsSpent ?? 0
+    let blockedRerunsSpent = options.from?.blockedRerunsSpent ?? 0
     /** A split round with a `flaky` line makes its `build` the one run that line is owed (#1825): set by the route, until that build is recorded. */
     let acceptanceOnceNext = false
     /**
@@ -2024,6 +2027,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           stepRedos: stepRedosSpent,
           landingRetries: landingRetriesSpent,
           casesReruns: casesRerunsSpent,
+          blockedReruns: blockedRerunsSpent,
         }
         const offer = offerFor(proposal, policy, spentNow)
         // **Before the judge** (#744): a declared judge at `red` would otherwise be paid first and
@@ -2377,7 +2381,9 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // `prepared`'s own visit, or this one's context when nothing recorded it: the step is run whole.
             const visit = (lastVisit as typeof lastVisit) ?? { context: contextFor(), reached: [...steps] }
             // #1825: a judge read a red acceptance as flaky; the build runs again, no agent and no round spent.
-            if (next.step === 'build' && next.blocked !== true) casesRerunsSpent = Math.max(casesRerunsSpent, 1)
+            if (next.step === 'build' && next.blocked !== undefined)
+              blockedRerunsSpent = Math.max(blockedRerunsSpent, next.blocked)
+            else if (next.step === 'build') casesRerunsSpent = Math.max(casesRerunsSpent, 1)
             return yield* redoStep({
               step: next.step,
               visit,
@@ -2392,7 +2398,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                 next.step === 'prepared'
                   ? 'the registry answered with a 5xx'
                   : next.step === 'build'
-                    ? next.blocked === true
+                    ? next.blocked !== undefined
                       ? 'every red line is blocked by tooling'
                       : 'a judge read the red acceptance as flaky'
                     : `the ${next.step} answer could not be read`,
@@ -2400,7 +2406,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                 next.step === 'prepared'
                   ? 'registry-5xx'
                   : next.step === 'build'
-                    ? next.blocked === true
+                    ? next.blocked !== undefined
                       ? 'acceptance-blocked'
                       : 'acceptance-flaky'
                     : 'answer-unreadable',
