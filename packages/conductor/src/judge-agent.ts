@@ -179,7 +179,7 @@ const ACCEPTANCE_RED_ROW: WhenRow = {
 
 - \`code\` — the sentence is right and its translation carries it, and the product does not do it. The implementer owns it.
 - \`cases\` — the sentence, or the step it was translated to, is wrong or asks for something the ticket does not. The cases agent owns it.
-- \`tooling\` — neither agent may change what failed: a seed under \`verify.seeds\` that refused or answered wrongly, the runner, or the translation step. A \`tooling\` entry carries a \`tooling\` object — \`part\` (\`seed\`, \`translation\` or \`runner\`), \`quote\` (the tooling's own words, copied from the evidence above), \`read\` (what it read) and \`expected\` (what it should have) — and a \`tooling\` line whose quote is not in the evidence above is not read.`,
+- \`tooling\` — neither agent may change what failed: a seed under \`verify.seeds\` that refused or answered wrongly, the runner, or the translation step. A \`tooling\` entry carries a \`tooling\` object — \`part\` (\`seed\`, \`translation\` or \`runner\`), \`quote\` (the blamed part's own words, copied from its own output above: the seed's log for a \`seed\`, the step it was translated to for the \`translation\`, the failure message for the \`runner\`), \`read\` (what it read) and \`expected\` (what it should have) — and a \`tooling\` line whose quote is not in the output of the part it blames is not read.`,
 }
 
 /** Total on purpose: a sixteenth reason does not compile until somebody writes what it is asked. */
@@ -257,7 +257,7 @@ const LINE_CAUSE_MEANS: Record<LineCause, string> = {
   code: 'the sentence is right and its translation carries it; the product does not do it — the implementer fixes it, told the cases were judged right',
   cases: 'the sentence, or the step it was translated to, is wrong — the cases agent reads it first',
   tooling:
-    "a seed, the runner or the translation step failed, which neither agent may change — add a `tooling` object: `part`, `quote` (the seed's refusal or the runner's or translation step's own words, copied from the evidence), `read` and `expected`",
+    "a seed, the runner or the translation step failed, which neither agent may change — add a `tooling` object: `part`, `quote` (the blamed part's own words, copied from its own output: the seed's log, the translated step, or the failure message), `read` and `expected`",
   flaky:
     'a timeout, or a service that answered late, with nothing in the evidence that says the line is wrong — the cases run once more with no agent and no round spent',
 }
@@ -331,7 +331,7 @@ One JSON object, and nothing else that could be read as one:
 {"lines": [{"line": <number>, "cause": "<${causes.join('|')}>", "why": "<one sentence>"}]}
 \`\`\`
 
-A \`tooling\` entry also carries \`"tooling": {"part": "seed|translation|runner", "quote": "<copied from the evidence>", "read": "<what it read>", "expected": "<what it should have>"}\`; without it, or with a quote that is not in the evidence above, the answer is not read.
+A \`tooling\` entry also carries \`"tooling": {"part": "seed|translation|runner", "quote": "<copied from the blamed part's own output>", "read": "<what it read>", "expected": "<what it should have>"}\`; without it, or with a quote that is not in the output of the part it blames, the answer is not read.
 
 Answer **every** failed line, once: ${material.lines.map((l) => l.line).join(', ')}. A line left out, a line named twice, a line that is not one of those, a cause outside the list, or an empty \`why\` is an answer that is not read: you are asked once more, with your answer and why it could not be read, and a second answer that is not read goes to a person.`
 }
@@ -547,7 +547,7 @@ export function linesIn(
   structured: unknown,
   lines: readonly number[],
   causes: readonly LineCause[],
-  material: readonly AcceptanceLine[] = [],
+  material: readonly AcceptanceLine[],
 ): { readonly lines: readonly LineAnswer[] } | { readonly unreadable: Unread } {
   const candidates: unknown[] = []
   if (structured !== undefined) candidates.push(structured)
@@ -576,9 +576,25 @@ export function linesIn(
 }
 
 /**
- * **A `tooling` entry's evidence, held to what the judge was shown** (#1826): every field is there, the `quote` is in the
- * line's own evidence, seed log or translation (whitespace collapsed), and a `seed` needs a seed log to quote. Null is
- * the evidence; a string is the fault.
+ * **Where the part a judge blames says what it did** (#1826): a seed's own log, the translation's own step, the runner's own
+ * message. A quote is held to the source of the part it blames and to no other, so a seed that refused cannot be blamed with
+ * the translation's words, nor the translation with the seed's.
+ */
+const SOURCE_OF: Record<ToolingEvidence['part'], (shown: AcceptanceLine) => string | null> = {
+  seed: (shown) => shown.seedLog,
+  translation: (shown) => shown.translation,
+  runner: (shown) => shown.message,
+}
+const SOURCE_NAME: Record<ToolingEvidence['part'], string> = {
+  seed: "the seed's log",
+  translation: 'the translation',
+  runner: "the runner's message",
+}
+
+/**
+ * **A `tooling` entry's evidence, held to what the judge was shown** (#1826): every field is there, and the `quote` is in
+ * the source of the part it blames (`SOURCE_OF`, whitespace collapsed) — a part with nothing shown has nothing to quote, and a
+ * line the judge was not shown has no evidence at all. Null is the evidence; a string is the fault.
  */
 function toolingOf(raw: unknown, shown: AcceptanceLine | undefined): ToolingEvidence | string {
   const t = (raw ?? null) as Record<string, unknown> | null
@@ -591,12 +607,11 @@ function toolingOf(raw: unknown, shown: AcceptanceLine | undefined): ToolingEvid
   const [quote, read, expected] = [field('quote'), field('read'), field('expected')]
   if (quote === '' || read === '' || expected === '')
     return 'its tooling evidence leaves `quote`, `read` or `expected` empty'
-  if (shown !== undefined) {
-    if (part === 'seed' && shown.seedLog === null) return 'it names the seed, and the line has no seed log to quote'
-    const heard = [shown.message, shown.seedLog ?? '', shown.translation ?? ''].map(collapse)
-    if (!heard.some((h) => h.includes(collapse(quote))))
-      return 'its tooling `quote` is not in the evidence it was shown'
-  }
+  if (shown === undefined) return 'it is not a line the judge was shown, so there is no evidence to quote'
+  const named = part as ToolingEvidence['part']
+  const source = SOURCE_OF[named](shown)
+  if (source === null || source.trim() === '') return `it names the ${part}, and the line has no ${SOURCE_NAME[named]} to quote`
+  if (!collapse(source).includes(collapse(quote))) return `its tooling \`quote\` is not in ${SOURCE_NAME[named]}`
   return {
     part: part as ToolingEvidence['part'],
     quote: quote.slice(0, TRIAGE_TEXT_MAX),

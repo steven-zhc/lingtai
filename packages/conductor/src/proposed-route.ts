@@ -106,6 +106,7 @@ export function destinationOf(candidate: Candidate | ExcludedCandidate, proposal
     case 'rerun-setup':
       return 'prepared'
     case 'rerun-cases':
+    case 'rerun-blocked':
       return 'build'
     case 'ask-again':
       return proposal._tag === 'AnswerUnreadable' ? proposal.from : 'review'
@@ -125,7 +126,8 @@ function unmatched(d: Destination, why: string): JudgeReply {
 
 /** `d`, translated into the id of whichever candidate — available or excluded — answers to it. */
 function toReply(d: Destination, offer: RouteOffer, why: string): JudgeReply {
-  const available = offer.available.find((c) => destinationOf(c, offer.proposal) === d)
+  // `rerun-blocked` is the by-line answer's alone (#1826): a judge that names `build` means `rerun-cases`, never it.
+  const available = offer.available.find((c) => c.id !== 'rerun-blocked' && destinationOf(c, offer.proposal) === d)
   if (available !== undefined) return { _tag: 'Selected', candidate: available.id, why }
   const unavailable = offer.unavailable.find((c) => destinationOf(c, offer.proposal) === d)
   if (unavailable !== undefined) return { _tag: 'Selected', candidate: unavailable.id, why }
@@ -148,7 +150,9 @@ export function replyFor(
     if (offer.available.length < 2) return { _tag: 'NotAsked' as const }
 
     const when = whenOf(offer.proposal)
-    const offering = offer.available.map((c) => destinationOf(c, offer.proposal))
+    // Not `rerun-blocked`: it is what a by-line answer of blocked lines becomes, not a place a judge may send an attempt, and
+    // `build` among the destinations is what offers a judge the `flaky` cause (`lineCausesOffered`).
+    const offering = offer.available.filter((c) => c.id !== 'rerun-blocked').map((c) => destinationOf(c, offer.proposal))
     const on: Judging = {
       when,
       offering,
@@ -273,9 +277,10 @@ function causeReply(
  * 2. a `code` or `cases` line goes to `fix-lines`, whose round `run-attempt` splits by owner and leaves the blocked lines
  *    out of its briefs; the round's `build` passes them as blocked. `flaky` lines in such an answer go to neither agent: the
  *    round's own `build` is their rerun, and it is run once (`acceptanceOnce`) and spends the attempt's one;
- * 3. every line `flaky` or blocked goes to `rerun-cases`: the build is run once more with the blocked lines passed, which is
- *    how an attempt whose every red line is the tooling's lands. It spends the attempt's one rerun, so where that is gone
- *    it is a person.
+ * 3. every line blocked goes to `rerun-blocked`: the build is run once more with the blocked lines passed, which is how an
+ *    attempt whose every red line is the tooling's lands. It is bounded by `stepRedos` and never spends the attempt's one
+ *    flaky run, so a `rerun-cases` already used by an earlier answer does not stop it. Blocked and `flaky` lines together
+ *    are `rerun-cases`: the `flaky` ones are owed that run.
  *
  * The candidate carries `lines`; the decision stays `decideRoute`'s.
  */
@@ -307,6 +312,17 @@ function linesReply(
     return reply(
       'fix-lines',
       `the lines are ${owners}'s; a fix was bought, ${bounds.refusalFixes.used + 1} of ${bounds.refusalFixes.allowed} used — ${said} (${answer.why})`,
+    )
+  }
+  const flaky = lines.some((l) => l.cause === 'flaky')
+  if (!flaky) {
+    // Every line is blocked: nothing is a flake, so the rerun is not the flaky one.
+    if (!offer.available.some((c) => c.id === 'rerun-blocked')) {
+      return person('every line is blocked by tooling and `rerun-blocked` is not on offer')
+    }
+    return reply(
+      'rerun-blocked',
+      `every line is blocked by tooling, so the cases run again once with the blocked lines passed — ${said} (${answer.why})`,
     )
   }
   const blocked = lines.some((l) => l.cause === 'tooling')

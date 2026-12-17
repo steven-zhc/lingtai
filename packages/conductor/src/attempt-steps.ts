@@ -401,6 +401,8 @@ export interface AcceptanceMaterial {
    * was green and why that was still refused. The runs' history is this text and never a sentence written here.
    */
   readonly header: string
+  /** The `verify.environments` name the red ran in, as the refusal said it; null where it did not (#1826). */
+  readonly environment: string | null
   readonly lines: readonly AcceptanceLine[]
   readonly body: string
   readonly diff: string

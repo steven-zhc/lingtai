@@ -106,7 +106,7 @@ import {
   type ProjectState,
 } from '@lingtai/domain'
 import { casesCheckOf, stepsPathBeside, withCasesCheck, type CasesCheck } from '@lingtai/domain'
-import { ANSWER_SCHEMAS, evidenceHeaderOf, readEvidenceOfRed } from '@lingtai/domain'
+import { ANSWER_SCHEMAS, environmentOfEvidence, evidenceHeaderOf, readEvidenceOfRed } from '@lingtai/domain'
 import { estimateRow } from '@lingtai/domain/rate-card'
 import { addUsage, modelsOf, narrowTokens, type Usage } from '@lingtai/domain/spend'
 import {
@@ -891,6 +891,8 @@ export const continuationSpent = (run: AttemptState) => ({
   stepRedos: run.stepRedos ?? 0,
   landingRetries: run.landingRetries ?? 0,
   casesReruns: run.casesReruns ?? 0,
+  /** The tooling lines the attempt filed and blocked (#1826): a continuation passes them in `build` as the attempt did. */
+  blockedLines: run.blockedLines ?? [],
 })
 
 /**
@@ -1646,6 +1648,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             conflictRoundsSpent: spent.conflictRounds,
             stepRedosSpent: spent.stepRedos,
             casesRerunsSpent: spent.casesReruns,
+            blockedLines: spent.blockedLines,
             landingRetriesSpent: spent.landingRetries,
             diffBaseSha: diffBaseShaOf(releasedEvents),
             landedOnBase: landedOnBaseOf(releasedEvents),
@@ -1728,6 +1731,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictRoundsSpent: spent.conflictRounds,
           stepRedosSpent: spent.stepRedos,
           casesRerunsSpent: spent.casesReruns,
+            blockedLines: spent.blockedLines,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(releasedEvents),
           landedOnBase: landedOnBaseOf(releasedEvents),
@@ -1849,6 +1853,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           conflictRoundsSpent: spent.conflictRounds,
           stepRedosSpent: spent.stepRedos,
           casesRerunsSpent: spent.casesReruns,
+            blockedLines: spent.blockedLines,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(runEvents),
           landedOnBase: landedOnBaseOf(runEvents),
@@ -1996,6 +2001,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         conflictRoundsSpent: spentNow.conflictRounds,
         stepRedosSpent: spentNow.stepRedos,
         casesRerunsSpent: spentNow.casesReruns,
+        blockedLines: spentNow.blockedLines,
         landingRetriesSpent: spentNow.landingRetries,
         // An earlier person's grant does not cap a triage round: `byTriage` follows the recipe's `refusalFixes`.
         ...(priorGrant && grantedBy !== 'triage' ? { roundLimit: lapRound } : {}),
@@ -4305,12 +4311,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               if (l.cause !== 'tooling' || l.tooling === undefined || shown === undefined) return l
               const filed = yield* Effect.result(
                 fileTooling(
-                  { tickets: options.client, recipe, repository, attempt: String(options.issue), now: new Date() },
+                  { tickets: options.client, recipe, repository, attempt: String(options.issue) },
                   {
                     line: l.line,
                     sentence: shown.step,
                     translation: shown.translation,
                     useCase: shown.useCase,
+                    environment: material.environment ?? '',
                     ...l.tooling,
                   },
                 ),
@@ -4354,6 +4361,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           const diff = yield* diffBetween(start, exclude)
           return {
             header: evidenceHeaderOf(evidence),
+            environment: environmentOfEvidence(evidence),
             lines: yield* Effect.forEach(red, (l) =>
               Effect.gen(function* () {
                 // A seed that did not take names its log and nothing else: the parameters it was tried with and what its
@@ -6990,6 +6998,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 conflictRoundsSpent: continuation.conflictRoundsSpent,
                 stepRedosSpent: continuation.stepRedosSpent,
                 casesRerunsSpent: continuation.casesRerunsSpent,
+                ...(continuation.blockedLines.length === 0 ? {} : { blockedLines: continuation.blockedLines }),
                 landingRetriesSpent: continuation.landingRetriesSpent,
                 ...(continuation.baseRed !== undefined ? { baseRed: continuation.baseRed } : {}),
                 ...(continuation.landedOnBase !== null ? { landedOnBase: continuation.landedOnBase } : {}),
