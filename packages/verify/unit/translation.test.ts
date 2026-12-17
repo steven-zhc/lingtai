@@ -414,7 +414,7 @@ describe('the translation rules', () => {
 describe('a sentence that says several things (#1834)', () => {
   const SPLIT = 'the line is not red and does not say Overdue'
   const cases = `## a\n- open the board\n- ${SPLIT}`
-  const parts = ['look: is the line red?', 'check: the line of "X" does not contain "Overdue"']
+  const parts = ['look: is the line not red?', 'check: the line of "X" does not contain "Overdue"']
   const split = (): StepEntry => ({ hash: sentenceHash(SPLIT), sentence: SPLIT, steps: parts })
 
   it('readTranslation keeps several steps for one line, in order, and does not return null', () => {

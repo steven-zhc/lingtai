@@ -488,9 +488,9 @@ Rules:
 - A sentence about how the page LOOKS (colour, layout, whether something is muted) is a \`look:\`. A use case made only of
   \`look:\` steps is fine.
 - A sentence that says several things joined by "and" is split into one step per assertion, and each part may be any form:
-  "the line is not red and does not say Overdue" is a \`look:\` ("is the line red?") and a
+  "the line is not red and does not say Overdue" is a \`look:\` ("is the line not red?": YES passes, so the question asserts what the sentence says) and a
   \`check: the line of "X" does not contain "Overdue"\`. Give each as its own item of \`steps\` with the same \`line\`, in the
-  order the sentence says them. Never split a \`look:\` question: a yes/no question with "and" in it stays one \`look:\`.
+  order the sentence says them. A \`look:\` question is asked so that YES means the sentence holds: keep the negation in it. Never split a \`look:\` question: a yes/no question with "and" in it stays one \`look:\`.
 - Write a negation as \`does not contain\` or \`!=\`, never as a yes/no.
 - A sentence about something off the page (an email, a command line, a file) cannot be a step: refuse its line, and say why.
 - Translate nothing but the lines you are asked for. Do not rewrite a sentence. One sentence may give several \`steps\`

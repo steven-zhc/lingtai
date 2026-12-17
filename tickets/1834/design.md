@@ -73,7 +73,7 @@ Extend `From` in `cases.ts:12-13` (`/** The sentence a translated step came from
 
 **7. `RULES` wording: split the sentence, never the `look:` question.**
 
-The ticket's own example, "is not red and does not say Overdue", splits into a `look:` ("is the line red?" is a colour, which is a `look:` under `translation.ts:413`) and a `check: … does not contain "Overdue"`.
+The ticket's own example, "is not red and does not say Overdue", splits into a `look:` ("is the line not red?" is a colour, which is a `look:` under `translation.ts:413`) and a `check: … does not contain "Overdue"`.
 
 So the rule must say:
 
