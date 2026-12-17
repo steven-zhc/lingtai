@@ -257,6 +257,51 @@ describe('a blocked line (#1826)', () => {
     expect(landed.acceptance).toMatchObject({ why: 'red', useCases: [{ blocked: [{ ticket: '1830' }] }] })
   })
 
+  it('names a blocked line either run met, on a brief that lands whichever run its cases are shown from (#1826)', async () => {
+    const runs = (answers: VerifyUseCaseRead[]) => {
+      let n = 0
+      const { deps } = build({ _tag: 'Read', useCases: [] })
+      return {
+        ...deps,
+        brief: true,
+        run: () => Effect.succeed<VerifyRunAnswer>({ _tag: 'Read', useCases: [answers[n++]!] }),
+      }
+    }
+    const held = context({ blocked: [blocked('open the board')], fixRoundsLeft: 0 })
+    const landedWith = async (answers: VerifyUseCaseRead[], flaky: boolean) =>
+      Effect.runPromise(
+        makeVerifyAction(
+          { name: 'verify', environment: 'web' },
+          {
+            ...runs(answers),
+            flaky: () => Effect.succeed(flaky ? { passed: true, findings: [] } : { passed: false, why: 'in the diff' }),
+          },
+        ).run(held),
+      )
+    const toolingOnly = useCase([step(4, 'open the board', 'failed'), step(5, 'see "x"', 'passed')])
+    const productOnly = useCase([step(4, 'open the board', 'passed'), step(5, 'see "x"', 'failed')])
+    const both = useCase([step(4, 'open the board', 'failed'), step(5, 'see "x"', 'failed')])
+    const green = useCase([step(4, 'open the board', 'passed'), step(5, 'see "x"', 'passed')])
+    const ticket = { blocked: [{ ticket: '1830' }] }
+
+    // The product line fails first, the tooling line second; the flaky port refuses, so the first run's cases are shown.
+    const refused = await landedWith([productOnly, toolingOnly], false)
+    expect(refused.acceptance).toMatchObject({ why: 'red', useCases: [ticket] })
+    // The same runs with the flaky port letting it through: blocked, named.
+    const let1 = await landedWith([productOnly, toolingOnly], true)
+    expect(let1.acceptance).toMatchObject({ why: 'blocked', useCases: [ticket] })
+    // Both lines fail in the first run and only the product line in the second: the red is the second run's, the ticket the first's.
+    const redSecond = await landedWith([both, productOnly], true)
+    expect(redSecond.acceptance).toMatchObject({ why: 'red', useCases: [ticket] })
+    // Red then green, the first run's tooling line being the only blocked one.
+    const letThrough = await landedWith([both, green], true)
+    expect(letThrough.acceptance).toMatchObject({ why: 'blocked', useCases: [ticket] })
+    // A line both runs met is listed once.
+    const twice = await landedWith([both, both], true)
+    expect(twice.acceptance).toMatchObject({ why: 'red' })
+    expect((twice.acceptance as { useCases: { blocked: unknown[] }[] }).useCases[0]!.blocked).toHaveLength(1)
+  })
+
   it('changes nothing when nothing is blocked', async () => {
     const { action } = build(read(step(4, 'open the board', 'failed')))
     expect((await Effect.runPromise(action.run(context()))).verdict).toBe('failed')

@@ -1981,8 +1981,10 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           reached: redo.visit.reached,
           context: {
             ...handed,
-            // A blocked rerun's number is past every step redo's, so its dispatch is its own and counts nowhere else (#1826).
-            rerun: redo.blocked === undefined ? redo.retry : BOUNDS.stepRedos + redo.blocked,
+            // The visit below sets `rerun` again from the ordinary counter (`stepRedosSpent + landingRetriesSpent + accountReruns`),
+            // so this is only the handed context's. A blocked rerun spends no step redo (#1826): its ordinal is kept apart, in
+            // `blockedRerunsSpent`, and never reaches a dispatch suffix.
+            rerun: redo.retry,
             // #1825: the run a judge asked for as a flake is one run, never the pair a first arrival makes.
             ...(redo.cause === 'acceptance-flaky' || redo.cause === 'acceptance-blocked'
               ? { acceptanceOnce: true as const }

@@ -5,6 +5,7 @@ import {
   caseKeysOf,
   evidenceOfRed,
   isBlocked,
+  mergeBlocked,
 } from '@lingtai/domain'
 /**
  * The `verify:` action: **the ticket's acceptance cases, run in a named environment, as a verdict at `build`**
@@ -295,14 +296,18 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         // A `brief` ticket (0132 §8) with no fix round left lands: what would be a red is a pass that says so (#1658).
         // An absent count means some are left, and an unknown mode is `spec`: neither is ever a pass.
         const lands = deps.brief === true && context.fixRoundsLeft === 0
-        const landed = (failed: ActionResult, useCases: readonly VerifyUseCaseRead[]): ActionResult =>
+        const landed = (
+          failed: ActionResult,
+          useCases: readonly VerifyUseCaseRead[],
+          hits: ReadonlyMap<number, readonly BlockedLine[]> = new Map(),
+        ): ActionResult =>
           lands
             ? {
                 verdict: 'passed',
                 evidence: `acceptance not passed\n${failed.evidence}`,
                 findings: [],
                 // The lines a ticket holds go with it, so the PR lists them beside the red it landed with (#1826).
-                acceptance: notPassed(spec.environment, 'red', path, null, useCases, splitOf(useCases).hits),
+                acceptance: notPassed(spec.environment, 'red', path, null, useCases, hits),
               }
             : failed
 
@@ -431,6 +436,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
           return landed(
             { verdict: 'failed', evidence: evidenceOfRed(path, redFirst, true, true, spec.environment), findings: [] },
             first.useCases,
+            splitFirst.hits,
           )
         }
 
@@ -444,6 +450,9 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
         if (brokenSecond.length > 0) return environmentFailure(brokenSaid(brokenSecond))
         const splitSecond = splitOf(second.useCases)
         const redSecond = splitSecond.red
+        // What either run found blocked: a line held by a ticket may fail in one run and pass in the other, and the
+        // PR lists every one the attempt met, never only the run whose use cases are shown.
+        const hitsOfBoth = mergeHits(splitFirst.hits, splitSecond.hits)
         if (redSecond.length > 0) {
           return landed(
             {
@@ -452,6 +461,7 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               findings: [],
             },
             second.useCases,
+            hitsOfBoth,
           )
         }
         // Red, then green (0108 §17): the second run being green is the first of two conditions. The other —
@@ -472,14 +482,15 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
               findings: [],
             },
             first.useCases,
+            hitsOfBoth,
           )
         }
         const letThrough = passed(path, second.useCases, answer.findings)
-        return splitSecond.hits.size === 0
+        return hitsOfBoth.size === 0
           ? letThrough
           : {
               ...letThrough,
-              acceptance: notPassed(spec.environment, 'blocked', path, null, second.useCases, splitSecond.hits),
+              acceptance: notPassed(spec.environment, 'blocked', path, null, second.useCases, hitsOfBoth),
             }
       })
 
@@ -501,6 +512,18 @@ export function makeVerifyAction(spec: VerifyActionSpec, deps: VerifyPortDeps): 
       ) as Effect.Effect<ActionResult>
     },
   }
+}
+
+/** The blocked lines of two runs of the same cases, by the use case's place in them: a line is listed once however many runs met it. */
+function mergeHits(
+  a: ReadonlyMap<number, readonly BlockedLine[]>,
+  b: ReadonlyMap<number, readonly BlockedLine[]>,
+): Map<number, BlockedLine[]> {
+  const out = new Map<number, BlockedLine[]>()
+  for (const m of [a, b]) {
+    for (const [i, lines] of m) out.set(i, mergeBlocked(out.get(i) ?? [], lines))
+  }
+  return out
 }
 
 function notPassed(

@@ -141,7 +141,7 @@ export const RerunStep = z.object({
   retry: z.number().int(),
   /**
    * `rerun-blocked` (#1826): the build run again because every red line is one a ticket was filed for, so that it passes
-   * them. It is the `blocked`th of its kind (owed by progress, `Spent.blockedHeld`, never bounded by `stepRedos`, which it still counts into for its dispatch id) and **never the attempt's one flaky run** (`casesReruns`): a tooling line
+   * them. It is the `blocked`th of its kind (owed by progress, `Spent.blockedHeld`; it spends no `stepRedos` and keeps its own ordinal in `blockedReruns`) and **never the attempt's one flaky run** (`casesReruns`): a tooling line
    * is not a flake, and filing one must not leave a later `flaky` answer with nothing to run.
    */
   blocked: z.number().int().optional(),
