@@ -129,9 +129,15 @@ const partsNamedBesideQuote = (said: string, quote: string): Set<string> => {
     const before = said.slice(0, from)
     const after = said.slice(from + quote.length)
     const start = [...before.matchAll(/[.!?]["')\]]*\s/g)].at(-1)
-    const end = /[.!?]["')\]]*(?:\s|$)/.exec(after)
+    // A quote that itself ends in a full stop, `!` or `?` ends the sentence there when what follows its closing quote or
+    // bracket begins a new one (a capital, or nothing): its punctuation was taken out with it, so the sentence is read to
+    // there and not on into the next. Followed by a lower-case word, it is the quote's own and the sentence goes on.
+    const closed = /[.!?]$/.test(quote) ? /^["')\]]*(?:\s+(?=[^a-z\s])|\s*$)/.exec(after) : null
+    const end = closed === null ? /[.!?]["')\]]*(?:\s|$)/.exec(after) : null
+    const tail =
+      closed !== null ? after.slice(0, closed[0].length) : end === null ? after : after.slice(0, end.index + end[0].length)
     // Without the quote itself: the tooling's own words say "seed" and "runner" about anything, and are not the body's blame.
-    const sentence = `${start === undefined ? before : before.slice(start.index + start[0].length)} ${end === null ? after : after.slice(0, end.index + end[0].length)}`
+    const sentence = `${start === undefined ? before : before.slice(start.index + start[0].length)} ${tail}`
     for (const p of partsNamedIn(sentence)) named.add(p)
   }
   return named

@@ -134,6 +134,18 @@ describe('filing a tooling line (#1826)', () => {
     expect(
       isSameFailure(`A seed said "${dotted}". Meanwhile the runner is unrelated.`, { part: 'seed', quote: dotted }),
     ).toBe(true)
+    // a quote that ends in a full stop ends its sentence there: the next sentence's part is not this one's
+    const stopped = 'no such table: users.'
+    const handWritten = `The seed refused with "${stopped}" The runner only relays the refusal; fix the seed.`
+    expect(isSameFailure(handWritten, { part: 'seed', quote: stopped })).toBe(true)
+    expect(isSameFailure(handWritten, { part: 'runner', quote: stopped })).toBe(false)
+    const again = setup()
+    const first = await again.tickets.createIssue({ title: 'seed refuses', body: handWritten, labels: ['bug'] })
+    again.created.length = 0
+    const blockedAgain = await run(fileTooling(again.options(), line({ part: 'seed', quote: stopped })))
+    expect(again.created).toHaveLength(0)
+    expect(blockedAgain.ticket).toBe(String(first.number))
+    expect(again.tickets.commentBodies(first.number)).toHaveLength(1)
     // a sentence naming none falls back to the one part the body names
     expect(isSameFailure(`Error: "${quote}". Seen in the seed log.`, { part: 'seed', quote })).toBe(true)
     expect(isSameFailure(`Error: "${quote}". Seen in the seed and runner logs.`, { part: 'seed', quote })).toBe(false)
