@@ -114,21 +114,49 @@ export interface FileToolingOptions {
 
 const PARTS = ['seed', 'translation', 'runner'] as const
 
+/** The parts named, as whole words, in `text`. */
+const partsNamedIn = (text: string): Set<string> =>
+  new Set(PARTS.filter((p) => new RegExp(`\\b${p}\\b`, 'i').test(text)))
+
+/**
+ * The parts named in the sentence each occurrence of `quote` stands in (`said` and `quote` already collapsed): the body's own
+ * words about *whose* output this is, and nothing else it happens to mention. A sentence ends at a full stop, `!` or `?`
+ * (a closing quote or bracket after it belongs to it) followed by a space, and the quote's own punctuation is not a boundary.
+ */
+const partsNamedBesideQuote = (said: string, quote: string): Set<string> => {
+  const named = new Set<string>()
+  for (let from = said.indexOf(quote); from !== -1; from = said.indexOf(quote, from + quote.length)) {
+    const before = said.slice(0, from)
+    const after = said.slice(from + quote.length)
+    const start = [...before.matchAll(/[.!?]["')\]]*\s/g)].at(-1)
+    const end = /[.!?]["')\]]*(?:\s|$)/.exec(after)
+    // Without the quote itself: the tooling's own words say "seed" and "runner" about anything, and are not the body's blame.
+    const sentence = `${start === undefined ? before : before.slice(start.index + start[0].length)} ${end === null ? after : after.slice(0, end.index + end[0].length)}`
+    for (const p of partsNamedIn(sentence)) named.add(p)
+  }
+  return named
+}
+
 /**
  * Whether an open ticket's body is about this failure: this implementation's marker, or the same part and the same quote.
- * **The part is read, never guessed from a word somewhere in the text.** A body this implementation wrote says its part in a
- * `Tooling part:` row, and that row alone decides it (a runner ticket that mentions "seed users" is not a seed's). A body
- * somebody wrote by hand has no such row, and counts only when it names this part and no other: a body that names two
- * parts is not evidence of either, and a duplicate ticket is the cheaper mistake than a blocker that is another failure.
+ * **The part is read from what the body says about the quote, never from a word somewhere in the text.** A body this
+ * implementation wrote says its part in a `Tooling part:` row, and that row alone decides it (a runner ticket that mentions
+ * "seed users" is not a seed's). A body somebody wrote by hand has no such row, and its part is the one its sentence about
+ * the quote names — *The seed refused with "…". The runner only relays it.* is the seed's, however the next sentence goes on —
+ * and, where that sentence names none, the one part the whole body names. A sentence that names two parts, or a body that
+ * names two and says nothing of the quote, is not evidence of either: a duplicate ticket is the cheaper mistake than a
+ * blocker that is another failure.
  */
 export const isSameFailure = (body: string, l: Pick<ToolingLine, 'part' | 'quote'>): boolean => {
   if (body.includes(keyMarker(toolingKey(l.part, l.quote)))) return true
   const said = collapse(body)
-  if (collapse(l.quote) === '' || !said.includes(collapse(l.quote))) return false
+  const quote = collapse(l.quote)
+  if (quote === '' || !said.includes(quote)) return false
   const row = /Tooling part: `(seed|translation|runner)`/.exec(said)
   if (row !== null) return row[1] === l.part
-  const named = PARTS.filter((p) => new RegExp(`\\b${p}\\b`, 'i').test(said))
-  return named.length === 1 && named[0] === l.part
+  const beside = partsNamedBesideQuote(said, quote)
+  const named = beside.size > 0 ? beside : partsNamedIn(said.split(quote).join(' '))
+  return named.size === 1 && named.has(l.part)
 }
 
 /**

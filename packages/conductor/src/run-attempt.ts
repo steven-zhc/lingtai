@@ -1066,7 +1066,7 @@ export interface AttemptOptions {
     readonly stepRedosSpent?: number
     /** The `rerun-cases` routes the stream already holds (#1825): once per attempt, so a continuation keeps it. */
     readonly casesRerunsSpent?: number
-    /** The `rerun-blocked` routes the stream already holds (#1826): bounded apart from `stepRedos`, so a continuation keeps the count. */
+    /** The `rerun-blocked` reruns the stream already holds (#1826), its `StepRedone` rows and its routes alike: owed against the lines held, apart from `stepRedos`, so a continuation keeps the count. */
     readonly blockedRerunsSpent?: number
     /** The tooling lines the stream already holds as filed and blocked (#1826): a continuation passes them in `build` as the attempt did. */
     readonly blockedLines?: readonly BlockedLine[]
@@ -1574,8 +1574,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
     let acceptanceOnceNext = false
     /**
      * **The failed lines a judge read as the tooling's and a ticket was filed for** (#1826, 0108 §25): each is on the route
-     * that took it (`Selected.lines`), and every `build` after it passes them as blocked, matched by environment, use case and
-     * sentence. A new attempt starts with none; a continuation after a stop is handed the ones its stream holds
+     * that took it (`Selected.lines`), and every `build` after it passes them as blocked, matched by environment, use case, the case's own words and
+     * sentence — never by line number. A new attempt starts with none; a continuation after a stop is handed the ones its stream holds
      * (`AttemptState.blockedLines`), as it is the visits and the spent reruns.
      */
     let blockedLines: readonly BlockedLine[] = options.from?.blockedLines ?? []

@@ -87,22 +87,56 @@ describe('filing a tooling line (#1826)', () => {
   })
 
   it("does not take another part's ticket for this one's, though it holds the same words (#1826)", async () => {
-    const { created, options } = setup()
+    const { tickets, created, options } = setup()
     const quote = 'no such table: users'
+    // Lingtai's own repository, so that the runner's failure is opened here: the runner's ticket has to exist for the seed's
+    // filing to have something it could wrongly take.
+    const lingtai = options({ repository: LINGTAI_REPOSITORY })
     const runner = await run(
       fileTooling(
-        options(),
+        lingtai,
         line({ part: 'runner', quote, translation: 'given: seed users', read: 'the seed result', line: 3 }),
       ),
     )
-    created.length = 0
-    const seed = await run(fileTooling(options(), line({ part: 'seed', quote })))
+    expect(runner.ticket).not.toBeNull()
     expect(created).toHaveLength(1)
+    created.length = 0
+    const seed = await run(fileTooling(lingtai, line({ part: 'seed', quote })))
+    expect(created).toHaveLength(1)
+    expect(seed.ticket).not.toBeNull()
     expect(seed.ticket).not.toBe(runner.ticket)
+    // the runner's ticket was searched, found to be another part's, and left alone
+    expect(tickets.commentBodies(Number(runner.ticket))).toHaveLength(0)
     // a hand-written body naming two parts is evidence of neither
     expect(isSameFailure(`the seed and the runner both said: ${quote}`, { part: 'seed', quote })).toBe(false)
     expect(isSameFailure(`the seed said: ${quote}`, { part: 'seed', quote })).toBe(true)
     expect(isSameFailure(`- Tooling part: \`runner\`\nthe seed said ${quote}`, { part: 'seed', quote })).toBe(false)
+  })
+
+  it("reads a hand-written body's part from its sentence about the quote, not from every word in it (#1826)", async () => {
+    const quote = 'no such table: users'
+    const body = `The seed refused with "${quote}". The runner only relays the refusal; fix the seed.`
+    expect(isSameFailure(body, { part: 'seed', quote })).toBe(true)
+    expect(isSameFailure(body, { part: 'runner', quote })).toBe(false)
+    // the same through the filing: the existing bug is commented on and none is opened beside it
+    const { tickets, created, options } = setup()
+    const old = await tickets.createIssue({ title: 'seed refuses', body, labels: ['bug'] })
+    created.length = 0
+    const blocked = await run(fileTooling(options(), line({ part: 'seed', quote })))
+    expect(created).toHaveLength(0)
+    expect(blocked.ticket).toBe(String(old.number))
+    expect(tickets.commentBodies(old.number)).toHaveLength(1)
+    // the quote's own full stop is not the end of the sentence, and the part is the quote's sentence's alone
+    const dotted = 'file not found: seed.sql. The runner then said nothing.'
+    expect(
+      isSameFailure(`The runner printed "${dotted}" and the seed is fine.`, { part: 'runner', quote: dotted }),
+    ).toBe(false)
+    expect(
+      isSameFailure(`A seed said "${dotted}". Meanwhile the runner is unrelated.`, { part: 'seed', quote: dotted }),
+    ).toBe(true)
+    // a sentence naming none falls back to the one part the body names
+    expect(isSameFailure(`Error: "${quote}". Seen in the seed log.`, { part: 'seed', quote })).toBe(true)
+    expect(isSameFailure(`Error: "${quote}". Seen in the seed and runner logs.`, { part: 'seed', quote })).toBe(false)
   })
 
   it('retries a create that met a 503, and opens one ticket', async () => {

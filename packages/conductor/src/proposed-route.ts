@@ -280,8 +280,8 @@ function causeReply(
  *    out of its briefs; the round's `build` passes them as blocked. `flaky` lines in such an answer go to neither agent: the
  *    round's own `build` is their rerun, and it is run once (`acceptanceOnce`) and spends the attempt's one;
  * 3. every line blocked goes to `rerun-blocked`: the build is run once more with the blocked lines passed, which is how an
- *    attempt whose every red line is the tooling's lands. It is bounded by `stepRedos` and never spends the attempt's one
- *    flaky run, so a `rerun-cases` already used by an earlier answer does not stop it. Blocked and `flaky` lines together
+ *    attempt whose every red line is the tooling's lands. It is owed by progress (a rerun is bought by a line newly filed, `Spent.blockedHeld`) and not by `stepRedos` or a count, and
+ *    never spends the attempt's one flaky run, so a `rerun-cases` already used by an earlier answer does not stop it. Blocked and `flaky` lines together
  *    are `rerun-cases`: the `flaky` ones are owed that run.
  *
  * The candidate carries `lines`; the decision stays `decideRoute`'s.
