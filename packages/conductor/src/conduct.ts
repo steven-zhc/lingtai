@@ -4083,7 +4083,13 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               on.when === 'findings'
                 ? causeIn(o.text, o.structured)
                 : on.acceptance !== undefined
-                  ? linesIn(o.text, o.structured, linesOf(on.acceptance), lineCausesOffered(on.offering))
+                  ? linesIn(
+                      o.text,
+                      o.structured,
+                      linesOf(on.acceptance),
+                      lineCausesOffered(on.offering),
+                      on.acceptance.lines,
+                    )
                   : chosenIn(o.text, on.offering, o.structured)
             return 'unreadable' in r ? r.unreadable : null
           }
@@ -4195,6 +4201,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
               outcome.structured,
               linesOf(on.acceptance),
               lineCausesOffered(on.offering),
+              on.acceptance.lines,
             )
             if ('lines' in read) {
               return {

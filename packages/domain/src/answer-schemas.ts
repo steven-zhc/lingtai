@@ -97,8 +97,25 @@ export const linesJudgeJsonSchemaFor = (causes: readonly string[]) =>
             line: { type: 'integer' },
             cause: { type: 'string', enum: [...causes] },
             why: { type: 'string' },
+            // #1826: null unless the cause is `tooling`, where `linesIn` holds it to the evidence shown.
+            tooling: {
+              anyOf: [
+                {
+                  type: 'object',
+                  properties: {
+                    part: { type: 'string', enum: ['seed', 'translation', 'runner'] },
+                    quote: { type: 'string' },
+                    read: { type: 'string' },
+                    expected: { type: 'string' },
+                  },
+                  required: ['part', 'quote', 'read', 'expected'],
+                  additionalProperties: false,
+                },
+                { type: 'null' },
+              ],
+            },
           },
-          required: ['line', 'cause', 'why'],
+          required: ['line', 'cause', 'why', 'tooling'],
           additionalProperties: false,
         },
       },

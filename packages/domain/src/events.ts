@@ -1455,7 +1455,20 @@ export const StepStarted = z.object({
     .object({
       role: z.enum(['code', 'cases']),
       lines: z.array(
-        z.object({ line: z.number().int(), cause: z.enum(['code', 'cases', 'tooling', 'flaky']), why: z.string() }),
+        z.object({
+          line: z.number().int(),
+          cause: z.enum(['code', 'cases', 'tooling', 'flaky']),
+          why: z.string(),
+          /** The evidence of a `tooling` line (#1826); optional so a round written before it still parses. */
+          tooling: z
+            .object({
+              part: z.enum(['seed', 'translation', 'runner']),
+              quote: z.string(),
+              read: z.string(),
+              expected: z.string(),
+            })
+            .optional(),
+        }),
       ),
     })
     .optional(),

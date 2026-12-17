@@ -103,7 +103,22 @@ const Selected = z.object({
   cause: RecordedCause.optional(),
   /** What a judge at `acceptance-red` answered for each failed line (#1825, 0108 §25); absent on any other pick and on a route written before it. */
   lines: z
-    .array(z.object({ line: z.number().int(), cause: z.enum(['code', 'cases', 'tooling', 'flaky']), why: z.string() }))
+    .array(
+      z.object({
+        line: z.number().int(),
+        cause: z.enum(['code', 'cases', 'tooling', 'flaky']),
+        why: z.string(),
+        /** The evidence of a `tooling` line (#1826); absent on any other cause and on a route written before it. */
+        tooling: z
+          .object({
+            part: z.enum(['seed', 'translation', 'runner']),
+            quote: z.string(),
+            read: z.string(),
+            expected: z.string(),
+          })
+          .optional(),
+      }),
+    )
     .optional(),
   /** True when a judge the recipe declared gave this answer (#1546); absent on a rule's pick, a default built-in's, and a route written before it. */
   judged: z.literal(true).optional(),

@@ -34,7 +34,7 @@ import type { ActionFinding } from '@lingtai/actions'
 import { askedText, cutProse, type JudgeWhen, STEPS, TRIAGE_TEXT_MAX, triageQuestionsOf } from '@lingtai/domain'
 import { JUDGE_CAUSES, JudgeAnswer, judgeRouteFor, type Cause } from '@lingtai/domain/wait'
 
-import type { AcceptanceMaterial, Judging } from './attempt-steps.ts'
+import type { AcceptanceLine, AcceptanceMaterial, Judging } from './attempt-steps.ts'
 import { jsonCandidates } from './read-step.ts'
 import type { RecordPart } from './record-prompt.ts'
 import type { Destination } from './run-attempt.ts'
@@ -171,7 +171,7 @@ const ACCEPTANCE_RED_ROW: WhenRow = {
 
 - \`code\` — the sentence is right and its translation carries it, and the product does not do it. The implementer owns it.
 - \`cases\` — the sentence, or the step it was translated to, is wrong or asks for something the ticket does not. The cases agent owns it.
-- \`tooling\` — neither agent may change what failed: a seed under \`verify.seeds\` that refused or answered wrongly, the runner, or the translation step. Its \`why\` must name the evidence — the seed's refusal, or the runner or translation step — and what you read; a \`tooling\` line without that is not read.`,
+- \`tooling\` — neither agent may change what failed: a seed under \`verify.seeds\` that refused or answered wrongly, the runner, or the translation step. A \`tooling\` entry carries a \`tooling\` object — \`part\` (\`seed\`, \`translation\` or \`runner\`), \`quote\` (the tooling's own words, copied from the evidence above), \`read\` (what it read) and \`expected\` (what it should have) — and a \`tooling\` line whose quote is not in the evidence above is not read.`,
 }
 
 /** Total on purpose: a sixteenth reason does not compile until somebody writes what it is asked. */
@@ -249,7 +249,7 @@ const LINE_CAUSE_MEANS: Record<LineCause, string> = {
   code: 'the sentence is right and its translation carries it; the product does not do it — the implementer fixes it, told the cases were judged right',
   cases: 'the sentence, or the step it was translated to, is wrong — the cases agent reads it first',
   tooling:
-    "a seed, the runner or the translation step failed, which neither agent may change — your `why` must name the seed's refusal or the runner or translation step, and what you read",
+    "a seed, the runner or the translation step failed, which neither agent may change — add a `tooling` object: `part`, `quote` (the seed's refusal or the runner's or translation step's own words, copied from the evidence), `read` and `expected`",
   flaky:
     'a timeout, or a service that answered late, with nothing in the evidence that says the line is wrong — the cases run once more with no agent and no round spent',
 }
@@ -322,6 +322,8 @@ One JSON object, and nothing else that could be read as one:
 \`\`\`json
 {"lines": [{"line": <number>, "cause": "<${causes.join('|')}>", "why": "<one sentence>"}]}
 \`\`\`
+
+A \`tooling\` entry also carries \`"tooling": {"part": "seed|translation|runner", "quote": "<copied from the evidence>", "read": "<what it read>", "expected": "<what it should have>"}\`; without it, or with a quote that is not in the evidence above, the answer is not read.
 
 Answer **every** failed line, once: ${material.lines.map((l) => l.line).join(', ')}. A line left out, a line named twice, a line that is not one of those, a cause outside the list, or an empty \`why\` is an answer that is not read: you are asked once more, with your answer and why it could not be read, and a second answer that is not read goes to a person.`
 }
@@ -505,11 +507,23 @@ export function translationFor(
 
 /** One failed line's owner, as a judge at `acceptance-red` answers it (#1825, 0108 §25). */
 export type LineCause = 'code' | 'cases' | 'tooling' | 'flaky'
+/** The tooling's own words for a `tooling` line (#1826, 0108 §25): which part, what it printed, what was read, what was due. */
+export interface ToolingEvidence {
+  readonly part: 'seed' | 'translation' | 'runner'
+  readonly quote: string
+  readonly read: string
+  readonly expected: string
+}
+export const TOOLING_PARTS = ['seed', 'translation', 'runner'] as const
 export interface LineAnswer {
   readonly line: number
   readonly cause: LineCause
   readonly why: string
+  /** Present on a `tooling` line and only there: the evidence `readLines` held to the material the judge was shown. */
+  readonly tooling?: ToolingEvidence
 }
+
+const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 /**
  * **The answer of a judge at `acceptance-red`, held to the lines it was shown** (#1825): `{ lines }` where there is one
@@ -523,6 +537,7 @@ export function linesIn(
   structured: unknown,
   lines: readonly number[],
   causes: readonly LineCause[],
+  material: readonly AcceptanceLine[] = [],
 ): { readonly lines: readonly LineAnswer[] } | { readonly unreadable: Unread } {
   const candidates: unknown[] = []
   if (structured !== undefined) candidates.push(structured)
@@ -540,7 +555,7 @@ export function linesIn(
   for (const raw of candidates) {
     const value = (raw ?? null) as { lines?: unknown } | null
     if (value === null || typeof value !== 'object' || !Array.isArray(value.lines)) continue
-    answers.push({ key: JSON.stringify(value.lines), ...readLines(value.lines, lines, causes) })
+    answers.push({ key: JSON.stringify(value.lines), ...readLines(value.lines, lines, causes, material) })
   }
   if (answers.length === 0) {
     return { unreadable: (text ? notJson(text) : null) ?? { kind: 'shape', path: 'lines' } }
@@ -550,16 +565,47 @@ export function linesIn(
   return one.fault === null ? { lines: one.read } : { unreadable: { kind: 'lines', fault: one.fault } }
 }
 
+/**
+ * **A `tooling` entry's evidence, held to what the judge was shown** (#1826): every field is there, the `quote` is in the
+ * line's own evidence, seed log or translation (whitespace collapsed), and a `seed` needs a seed log to quote. Null is
+ * the evidence; a string is the fault.
+ */
+function toolingOf(raw: unknown, shown: AcceptanceLine | undefined): ToolingEvidence | string {
+  const t = (raw ?? null) as Record<string, unknown> | null
+  if (t === null || typeof t !== 'object') return 'a `tooling` line has no `tooling` evidence'
+  const field = (k: string): string => (typeof t[k] === 'string' ? (t[k] as string).trim() : '')
+  const part = field('part')
+  if (!(TOOLING_PARTS as readonly string[]).includes(part)) {
+    return `its tooling \`part\` is not one of ${TOOLING_PARTS.map((p) => `\`${p}\``).join(', ')}`
+  }
+  const [quote, read, expected] = [field('quote'), field('read'), field('expected')]
+  if (quote === '' || read === '' || expected === '')
+    return 'its tooling evidence leaves `quote`, `read` or `expected` empty'
+  if (shown !== undefined) {
+    if (part === 'seed' && shown.seedLog === null) return 'it names the seed, and the line has no seed log to quote'
+    const heard = [shown.message, shown.seedLog ?? '', shown.translation ?? ''].map(collapse)
+    if (!heard.some((h) => h.includes(collapse(quote))))
+      return 'its tooling `quote` is not in the evidence it was shown'
+  }
+  return {
+    part: part as ToolingEvidence['part'],
+    quote: quote.slice(0, TRIAGE_TEXT_MAX),
+    read: read.slice(0, TRIAGE_TEXT_MAX),
+    expected: expected.slice(0, TRIAGE_TEXT_MAX),
+  }
+}
+
 function readLines(
   raw: readonly unknown[],
   lines: readonly number[],
   causes: readonly LineCause[],
+  material: readonly AcceptanceLine[],
 ): { fault: string | null; read: LineAnswer[] } {
   const read: LineAnswer[] = []
   const seen = new Set<number>()
   const bad = (fault: string) => ({ fault, read: [] })
   for (const [i, entry] of raw.entries()) {
-    const e = (entry ?? null) as { line?: unknown; cause?: unknown; why?: unknown } | null
+    const e = (entry ?? null) as { line?: unknown; cause?: unknown; why?: unknown; tooling?: unknown } | null
     if (e === null || typeof e !== 'object' || !Number.isInteger(e.line) || typeof e.cause !== 'string') {
       return bad(`entry ${i} is not a line with a cause`)
     }
@@ -571,7 +617,17 @@ function readLines(
       return bad(`line ${line}'s cause \`${e.cause}\` is not one of ${causes.map((c) => `\`${c}\``).join(', ')}`)
     }
     if (typeof e.why !== 'string' || e.why.trim() === '') return bad(`line ${line} has no reason`)
-    read.push({ line, cause: e.cause as LineCause, why: e.why.trim().slice(0, TRIAGE_TEXT_MAX) })
+    const why = e.why.trim().slice(0, TRIAGE_TEXT_MAX)
+    if (e.cause === 'tooling') {
+      const tooling = toolingOf(
+        e.tooling,
+        material.find((m) => m.line === line),
+      )
+      if (typeof tooling === 'string') return bad(`line ${line}: ${tooling}`)
+      read.push({ line, cause: 'tooling', why, tooling })
+      continue
+    }
+    read.push({ line, cause: e.cause as LineCause, why })
   }
   const missing = lines.filter((l) => !seen.has(l))
   if (missing.length > 0) return bad(`${missing.length === 1 ? 'line' : 'lines'} ${missing.join(', ')} not answered`)

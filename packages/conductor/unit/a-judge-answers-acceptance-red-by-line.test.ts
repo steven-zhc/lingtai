@@ -9,7 +9,7 @@ import { evidenceHeaderOf, evidenceOfRed, offerFor, Proposal, type RouteOffer } 
 import { Effect } from 'effect'
 import { describe, expect, it } from 'vitest'
 
-import type { AcceptanceMaterial, Judged, Judging } from '../src/attempt-steps.ts'
+import type { AcceptanceLine, AcceptanceMaterial, Judged, Judging } from '../src/attempt-steps.ts'
 import {
   judgePrompt,
   lineCausesOffered,
@@ -99,7 +99,21 @@ describe('linesIn holds an answer to the lines it was shown (#1825)', () => {
   const four = ['code', 'cases', 'tooling', 'flaky'] as const
   const answer = (...lines: { line: number; cause: string; why: string }[]) => ({ lines })
   const ok = { line: 12, cause: 'code', why: 'the column is never built' }
-  const ok2 = { line: 15, cause: 'tooling', why: 'the seed refused: no such table' }
+  const evidence = { part: 'seed', quote: 'no such table: users', read: 'the users table', expected: 'it to exist' }
+  const ok2 = { line: 15, cause: 'tooling', why: 'the seed refused: no such table', tooling: evidence }
+  const shown = (over: Partial<AcceptanceLine> = {}): AcceptanceLine[] => [
+    {
+      line: 15,
+      useCase: 'uc',
+      step: 'given: users exist',
+      translation: 'do: seed users',
+      message: 'seed refused',
+      screenshot: null,
+      seedLog: 'sqlite: no  such table: users',
+      seedLogUnread: null,
+      ...over,
+    },
+  ]
 
   it('reads one cause and one reason for each line, structured or in text', () => {
     expect(linesIn(null, answer(ok, ok2), [12, 15], three)).toEqual({ lines: [ok, ok2] })
@@ -124,6 +138,25 @@ describe('linesIn holds an answer to the lines it was shown (#1825)', () => {
     const read = linesIn(null, given, [12, 15], three)
     expect(read).toMatchObject({ unreadable: { kind: 'lines' } })
     expect(unreadSentence((read as { unreadable: Parameters<typeof unreadSentence>[0] }).unreadable)).toContain(said)
+  })
+
+  it('refuses a tooling line whose evidence is missing, empty, not in the material, or a seed with no log (#1826)', () => {
+    const tooling = (t: unknown) => answer(ok, { line: 15, cause: 'tooling', why: 'x', tooling: t } as never)
+    const bad = (t: unknown, material = shown()) =>
+      linesIn(null, tooling(t), [12, 15], three, material) as { unreadable?: { kind: string; fault?: string } }
+    expect(bad(undefined).unreadable).toMatchObject({ kind: 'lines' })
+    expect(bad({ ...evidence, read: ' ' }).unreadable).toMatchObject({ kind: 'lines' })
+    expect(bad({ ...evidence, quote: 'a different refusal' }).unreadable).toMatchObject({ kind: 'lines' })
+    expect(bad({ ...evidence, part: 'toaster' }).unreadable).toMatchObject({ kind: 'lines' })
+    expect(bad(evidence, shown({ seedLog: null })).unreadable).toMatchObject({ kind: 'lines' })
+  })
+
+  it('reads a tooling line whose quote is in the evidence it was shown, whitespace collapsed (#1826)', () => {
+    expect(linesIn(null, answer(ok, ok2), [12, 15], three, shown())).toEqual({ lines: [ok, ok2] })
+    const inMessage = { ...evidence, part: 'runner', quote: 'seed refused' }
+    expect(
+      linesIn(null, answer(ok, { ...ok2, tooling: inMessage }), [12, 15], three, shown({ seedLog: null })),
+    ).toMatchObject({ lines: [ok, { tooling: inMessage }] })
   })
 
   it('is unreadable on `flaky` when it was not offered, and readable when it was', () => {
