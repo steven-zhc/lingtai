@@ -258,7 +258,15 @@ export type TranslatedStep = z.infer<typeof TranslatedStep>
 export const ReviewedCases = z.object({
   round: z.number().int().min(0),
   answer: z.discriminatedUnion('_tag', [
-    z.object({ _tag: z.literal('stand'), why: z.string() }),
+    z.object({
+      _tag: z.literal('stand'),
+      why: z.string(),
+      /**
+       * True only where the cases agent itself answered `stand` (#1827): an agent objecting to the line it was given. A person's
+       * cases, an unreadable reply and a refused or empty change record `stand` too and are no objection. Absent on a row written before.
+       */
+      disputed: z.literal(true).optional(),
+    }),
     z.object({ _tag: z.literal('change'), edits: z.array(CaseEdit).min(1) }),
   ]),
 })

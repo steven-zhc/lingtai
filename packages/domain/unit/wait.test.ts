@@ -434,6 +434,21 @@ describe('allowedResolutions', () => {
       )
     })
 
+    it('an agent disputing its acceptance line twice: Requeue, EditBodyAndRequeue, Close, and a round a person may grant (#1827)', () => {
+      const lines = [
+        { line: 3, cause: 'code' as const, why: 'the cases are right', sentence: 'the page says Hello', key: 'k' },
+      ]
+      for (const _tag of ['ImplementerDisagrees', 'CasesDisagrees'] as const) {
+        const reason = parseProposed({ _tag, output: 'case 2 failed', lines, objection: 'not my line' })
+        expect(allowedResolutions(reason)).toEqual([
+          'StartNewAttempt',
+          'EditBodyAndStartNewAttempt',
+          'Close',
+          'FixRefusal',
+        ])
+      }
+    })
+
     it('SetupRefused: Requeue, Close', () => {
       const reason = parseProposed({ _tag: 'SetupRefused', from: 'prepared', output: 'no network' })
       expect(allowedResolutions(reason)).toEqual(['StartNewAttempt', 'Close'])

@@ -23,6 +23,7 @@ import { z } from 'zod'
 import { Action, cleared, decidingAction, Integration, reviewedCasesOf, StepOutcome } from './action.ts'
 import { disputedText, unclearText } from './implement-outcome.ts'
 import { mergeRefusalProposal, Proposal } from './proposal.ts'
+import { readEvidenceOfRed, redLineKey } from './verify-evidence.ts'
 import { Finding, Step, STEPS } from './vocabulary.ts'
 import { AttemptRef, WaitReason } from './wait.ts'
 
@@ -183,6 +184,12 @@ export type Spent = {
   blockedReruns?: number
   /** The distinct failed lines held as blocked by tooling (#1826): what each blocked rerun has to have been bought by. */
   blockedHeld?: number
+  /**
+   * The keys of the lines a judge has ruled on a second time this attempt (#1827, 0108 §25): the union of the `lines` on
+   * every route whose proposal is an agent disputing its line, and of the `ruled` on every `StepStarted` of a visit it split.
+   * A line is its use case and its sentence and not its number, because the cases agent's edits renumber. Absent is none.
+   */
+  reRuled?: readonly string[]
 }
 
 type NextOfResult = Extract<AttemptNext, { _tag: 'Advance' | 'Propose' | 'WaitOnPerson' | 'Requeued' | 'Landed' }>
@@ -229,6 +236,94 @@ export function nextOf(outcome: StepOutcome, run: AttemptRef): NextOfResult {
   }
 
   return { _tag: 'Advance', to: STEPS[STEPS.indexOf(step) + 1]! }
+}
+
+/**
+ * **A visit of a fix round a judge split by line, as the log records it** (#1825, 0108 §25): whose visit it is, the judge's
+ * whole answer, and the red text that answer was about. `role` and `lines` are `StepStarted.lineRound`, durable before the
+ * agent was dispatched; `output` is the `AcceptanceRed`'s.
+ */
+export type SplitVisit = {
+  readonly role: 'code' | 'cases'
+  readonly lines: readonly {
+    readonly line: number
+    readonly cause: 'code' | 'cases' | 'tooling' | 'flaky'
+    readonly why: string
+  }[]
+  readonly output: string
+}
+
+/**
+ * **An agent given a line of a red acceptance disputes that it is its own** (#1827, 0108 §18, §25), read off the visit that
+ * ended and the role the log says it had: the implementer's `Disputed` (only the lines it names), or the cases agent's own
+ * `stand` (its whole visit). Null for anything else — including a `stand` a person's cases, an unreadable reply or a refused
+ * change recorded, which no agent said.
+ */
+export function disputeOf(outcome: StepOutcome, visit: SplitVisit | null, plainOutput = ''): Proposal | null {
+  if (outcome.step !== 'implement') return null
+  // No split visit: the round was bought plainly (no judge declared at `acceptance-red`, or one that named no line), so the
+  // lines are unknown and the dispute goes to a person under its own reason. It is read where `nextOf` reads the same
+  // `Disputed` after a cases review, whose answer is the cases agent standing.
+  if (visit === null) {
+    const reviewed = reviewedCasesOf(outcome)
+    const said = disputedOf(outcome)
+    if (reviewed === null || said === null || reviewed.answer._tag === 'change') return null
+    return {
+      _tag: 'ImplementerDisagrees',
+      output: plainOutput,
+      lines: [],
+      objection: `${said}; the cases agent answered: ${reviewed.answer.why}`,
+    }
+  }
+  // The lines an agent disputes are the ones it named (the implementer's `Disputed` indexes, which are acceptance-file line
+  // numbers on a visit of a split round) among the ones it was given; the cases agent's `stand` answers its whole visit.
+  const named = visit.role === 'code' ? disputedLinesOf(outcome) : null
+  const own = visit.lines.filter(
+    (l) => l.cause === visit.role && (named === null || named.some((n) => n.index === l.line)),
+  )
+  if (own.length === 0) return null
+  const objection =
+    visit.role === 'code'
+      ? named === null
+        ? null
+        : named.map((n) => `line ${n.index}: ${n.why}`).join('\n')
+      : (() => {
+          const answer = reviewedCasesOf(outcome)?.answer
+          return answer?._tag === 'stand' && answer.disputed === true ? answer.why : null
+        })()
+  if (objection === null) return null
+  const read = readEvidenceOfRed(visit.output)
+  const lines = own.map((l) => {
+    const red = read.find((r) => r.stepLine === l.line)
+    return {
+      line: l.line,
+      cause: l.cause,
+      why: l.why,
+      sentence: red?.step ?? red?.useCase ?? '',
+      key: redLineKey(red, l.line),
+    }
+  })
+  return {
+    _tag: visit.role === 'code' ? 'ImplementerDisagrees' : 'CasesDisagrees',
+    output: visit.output,
+    lines,
+    objection,
+  }
+}
+
+/**
+ * `nextOf` for a visit that may be a split round's: the dispute where an agent disputed its line, and otherwise whatever
+ * `nextOf` answers. Run where `nextOf` is run, with the visit's role read from the log and never from memory, so a restart
+ * between the visit's `StepEnded` and the route's append proposes the same thing.
+ */
+export function nextOfIn(
+  outcome: StepOutcome,
+  run: AttemptRef,
+  visit: SplitVisit | null,
+  plainOutput = '',
+): NextOfResult {
+  const dispute = disputeOf(outcome, visit, plainOutput)
+  return dispute === null ? nextOf(outcome, run) : { _tag: 'Propose', proposal: dispute }
 }
 
 /** One `Action` narrowed to a single `yields`, the way each helper below takes it. */
@@ -619,6 +714,20 @@ export function disputedFindingsOf(findings: readonly { why: string; finding?: F
 } {
   const named = findings.flatMap((f) => (f.finding === undefined ? [] : [{ finding: f.finding, why: f.why }]))
   return findings.length > 0 && named.length === findings.length ? { disputed: named } : {}
+}
+
+/** The entries of the agent's `Disputed` (#1827), each with the number it named; `null` where it declared otherwise. */
+export function disputedLinesOf(outcome: StepOutcome): readonly { index: number; why: string }[] | null {
+  for (const action of outcome.actions) {
+    if (
+      action.yields === 'commit' &&
+      action.plugin === 'agent' &&
+      action.result._tag === 'Completed' &&
+      action.result.outcome?._tag === 'Disputed'
+    )
+      return action.result.outcome.findings
+  }
+  return null
 }
 
 /** What the agent said when it declared `Disputed` (#1250), finding by finding; `null` where it declared otherwise. */

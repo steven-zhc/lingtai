@@ -182,11 +182,25 @@ const ACCEPTANCE_RED_ROW: WhenRow = {
 - \`tooling\` — neither agent may change what failed: a seed under \`verify.seeds\` that refused or answered wrongly, the runner, or the translation step. A \`tooling\` entry carries a \`tooling\` object — \`part\` (\`seed\`, \`translation\` or \`runner\`), \`quote\` (the blamed part's own words, copied from its own output above: the seed's log for a \`seed\`, the step it was translated to for the \`translation\`, the failure message for the \`runner\`), \`read\` (what it read) and \`expected\` (what it should have) — and a \`tooling\` line whose quote is not in the output of the part it blames is not read.`,
 }
 
+/**
+ * 0108 §25, #1827: an agent given a line disputed it, and the judge that assigned it rules once more. Its `arrived` is only the
+ * generic reading; the prompt is `linesText`'s, with **every** failed line (the judge answers the whole set again, and a line
+ * the dispute did not name is still owed its round), plus a section holding the disputed lines' first ruling and the objection.
+ */
+const DISPUTE_ROW: WhenRow = {
+  arrived: REFUSED_ROW.arrived,
+  weigh: `${ACCEPTANCE_RED_ROW.weigh}
+
+You have already ruled on each of these lines once, and the agent you gave it to says it is not theirs. Weigh the objection against your first ruling and the evidence: if it shows the line belongs to another owner, or to \`tooling\`, say so; if it does not, keep your cause. A cause kept is not a vote for the agent that objected: it is your reading of the evidence. **This is the last ruling.** A line disputed again after it goes to a person whatever you answer here.`,
+}
+
 /** Total on purpose: a sixteenth reason does not compile until somebody writes what it is asked. */
 const WHEN_ROWS: Record<JudgeWhen, WhenRow> = {
   red: REFUSED_ROW,
   'verify-failed': REFUSED_ROW,
   'acceptance-red': ACCEPTANCE_RED_ROW,
+  'implementer-disagrees': DISPUTE_ROW,
+  'cases-disagrees': DISPUTE_ROW,
   conflict: REFUSED_ROW,
   'needs-input': REFUSED_ROW,
   findings: REFUSED_ROW,
@@ -278,6 +292,21 @@ function seedLogOf(l: AcceptanceMaterial['lines'][number]): string {
   return l.seedLogUnread === null ? '' : `\nSeed log: not read — ${l.seedLogUnread}`
 }
 
+/** What the agent that disputed its lines said, beside what the judge ruled the first time (#1827). */
+function disputeSection(dispute: NonNullable<Judging['dispute']>): string {
+  return `## Your first ruling, and the objection
+
+You ruled on these lines once already:
+
+${dispute.lines.map((l) => `- line ${l.line} \`${l.cause}\`: ${l.why}`).join('\n')}
+
+The ${dispute.by === 'cases-agent' ? "cases agent, who was given them as the cases' fault" : "implementer, who was given them as the code's fault"}, disputed them — verbatim:
+
+\`\`\`
+${cut(dispute.objection, BODY_CUT)}
+\`\`\``
+}
+
 /** The prompt at `acceptance-red` (0108 §25): the failed lines only, the body and the diff, and a cause for each line. */
 function linesText(on: Judging, material: AcceptanceMaterial): string {
   const causes = lineCausesOffered(on.offering)
@@ -310,7 +339,7 @@ ${cut(material.diff, DIFF_CUT)}
 Only the lines that failed are shown. A line that passed is not, and is not yours to answer.
 
 ${lines}
-
+${on.dispute === undefined ? '' : `\n${disputeSection(on.dispute)}\n`}
 ## The causes you may answer
 
 ${causes.map((c) => `- \`${c}\` — ${LINE_CAUSE_MEANS[c]}`).join('\n')}
@@ -338,7 +367,12 @@ Answer **every** failed line, once: ${material.lines.map((l) => l.line).join(', 
 
 function judgeText(on: Judging, evidence: string): string {
   if (on.when === 'findings') return causeText(on, evidence)
-  if (on.when === 'acceptance-red' && on.acceptance !== undefined) return linesText(on, on.acceptance)
+  if (
+    (on.when === 'acceptance-red' || on.when === 'implementer-disagrees' || on.when === 'cases-disagrees') &&
+    on.acceptance !== undefined
+  ) {
+    return linesText(on, on.acceptance)
+  }
   const row = WHEN_ROWS[on.when]
   const offered = on.offering
     .map((to) => `- \`${to}\` — ${row.means?.[to] ?? MEANS[to] ?? `run the \`${to}\` step again`}`)

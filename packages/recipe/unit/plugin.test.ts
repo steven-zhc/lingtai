@@ -1614,6 +1614,17 @@ describe('a dispatch is one shape', () => {
     expect(why).toContain('AgentFailed')
   })
 
+  /** #1827: the same judge rules once more, so a recipe does not declare a second one for it. */
+  it.each(['implementer-disagrees', 'cases-disagrees'])('refuses a `judge:` at `when: %s` by name', (when) => {
+    const refused = Recipe.safeParse({
+      ...BASE,
+      steps: { proposed: [{ name: 'a second opinion', judge: 'claude-code', when }] },
+    })
+    expect(refused.success).toBe(false)
+    const why = refused.error!.issues.map((issue) => issue.message).join('\n')
+    expect(why).toContain(`"${when}" is answered by the judge declared at acceptance-red`)
+  })
+
   /**
    * **A built-in judge spends nothing, which is the whole of what its name
    * promises** (0070 §3).

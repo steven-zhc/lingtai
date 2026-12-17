@@ -933,7 +933,7 @@ export function makeAcceptanceAction(
             section !== null
               ? casesAnsweredText(i, now, section)
               : casesReviewText(i, now, context.again?.printed?.detail ?? '', context.disputed ?? null, translated)
-          const stands = (why: string, spentHere?: ActionSpent): ActionResult =>
+          const stands = (why: string, spentHere?: ActionSpent, byTheAgent = false): ActionResult =>
             answeredCases
               ? {
                   // Not a pass and not a fixer's loop: the person is told the answer was not applied, and why (#1812).
@@ -948,12 +948,14 @@ export function makeAcceptanceAction(
                   },
                   ...(spentHere === undefined ? {} : { spent: spentHere }),
                 }
-              : standsInRound(why, spentHere)
-          const standsInRound = (why: string, spentHere?: ActionSpent): ActionResult => ({
+              : standsInRound(why, spentHere, byTheAgent)
+          // `disputed` only where the cases agent itself answered `stand` (#1827): a person's cases, an unreadable reply and a
+          // refused or empty change record a `stand` too, and none of those is an agent objecting to its line.
+          const standsInRound = (why: string, spentHere?: ActionSpent, byTheAgent = false): ActionResult => ({
             verdict: 'passed',
             evidence: `the cases for #${issue.ref} stand in round ${round}: ${why}`,
             findings: [],
-            reviewed: { round, answer: { _tag: 'stand', why } },
+            reviewed: { round, answer: { _tag: 'stand', why, ...(byTheAgent ? { disputed: true as const } : {}) } },
             ...(spentHere === undefined ? {} : { spent: spentHere }),
           })
           const changed = (
@@ -1151,6 +1153,7 @@ export function makeAcceptanceAction(
                   ? 'no change is called for'
                   : review.why,
               spentHere,
+              true,
             )
           const applied = applyEdits(current, review.edits, quoted)
           if (!applied.ok) {
@@ -1239,6 +1242,7 @@ export function makeAcceptanceAction(
                     ? 'no change is called for'
                     : again.why,
                 spentHere,
+                true,
               )
             const appliedAgain = applyEdits(current, again.edits, quoted)
             if (!appliedAgain.ok) return stands(`the change was refused, ${appliedAgain.refused}`, spentHere)

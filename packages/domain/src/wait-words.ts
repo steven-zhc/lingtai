@@ -363,6 +363,10 @@ function escalatedColumns(
         run,
         proposal.said,
       )
+    // #1827: which agent disputed which lines, after the judge that gave them had ruled once more (or could not).
+    case 'ImplementerDisagrees':
+    case 'CasesDisagrees':
+      return judgement(stepLine('implement', 'declined', disputeText(proposal)), run, proposal.objection)
     case 'MergeRefused':
       return mergeRefusedColumns(run, proposal.reason, proposal.output, pass, proposal.landedAgain)
     case 'BaseMoved':
@@ -634,6 +638,19 @@ export function systemLineText(line: SystemLine): string {
 }
 
 /** The fixer's objection with the cases agent's answer to it beside, where a `verify:` red had one (#1714). */
+/** Who disputed which lines of a red acceptance, in their own words (#1827). */
+function disputeText(proposal: {
+  readonly _tag: 'ImplementerDisagrees' | 'CasesDisagrees'
+  readonly lines: readonly { readonly line: number; readonly sentence: string }[]
+  readonly objection: string
+}): string {
+  const who = proposal._tag === 'CasesDisagrees' ? 'the cases agent' : 'the implementer'
+  const which = proposal.lines
+    .map((l) => (l.sentence === '' ? `line ${l.line}` : `line ${l.line} (${l.sentence})`))
+    .join('; ')
+  return `${who} disputed ${which === '' ? 'the red acceptance' : which}: ${proposal.objection}`
+}
+
 function withCases(said: string, cases: string | undefined): string {
   return cases === undefined ? said : `${said}; the cases agent answered: ${cases}`
 }

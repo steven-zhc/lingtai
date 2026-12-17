@@ -1473,6 +1473,12 @@ export const StepStarted = z.object({
             .optional(),
         }),
       ),
+      /**
+       * The keys (`redLineKey`: a line's use case and its sentence, never its line number) of the lines this answer ruled on a
+       * second time, with an agent's objection in front of the judge (#1827). Present only on a visit of such a ruling; it is what the count of lines ruled twice is rebuilt from where the
+       * route's own append was lost. Optional so a payload written before it existed still parses.
+       */
+      ruled: z.array(z.string()).optional(),
     })
     .optional(),
 })

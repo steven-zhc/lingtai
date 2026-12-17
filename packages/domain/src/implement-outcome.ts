@@ -186,6 +186,11 @@ export interface DecideInput {
   readonly head: string
   /** How many findings the agent was shown: the 1-based range a `Disputed` index may name. */
   readonly findingsOffered: number
+  /**
+   * The acceptance-file lines the agent was shown as its own, in a visit of a round a judge split by line (#1827): a `Disputed`
+   * names one of these by its number, and not a finding's ordinal, so they replace the 1-based range above.
+   */
+  readonly linesOffered?: readonly number[]
   /** The body's `## Done when` items (`doneWhenItems`), `null` where it has none. */
   readonly doneWhen?: readonly string[] | null
   /** Whether this call may answer `AlreadyDone`: the first implement call only (#1251). */
@@ -203,8 +208,15 @@ export function decideImplementOutcome(input: DecideInput): ImplementOutcome {
         ? { _tag: 'AgentFailed', why: 'declared Implemented and the head did not move' }
         : { _tag: 'Implemented' }
     case 'Disputed': {
-      if (input.findingsOffered === 0)
+      const lines = input.linesOffered
+      if (lines === undefined ? input.findingsOffered === 0 : lines.length === 0)
         return { _tag: 'AgentFailed', why: 'declared Disputed with no finding to dispute' }
+      if (lines !== undefined) {
+        const off = d.findings.find((f) => !lines.includes(f.index))
+        if (off !== undefined)
+          return { _tag: 'AgentFailed', why: `Disputed names line ${off.index}, which was not offered` }
+        return { _tag: 'Disputed', findings: [...d.findings] }
+      }
       const bad = d.findings.find((f) => f.index < 1 || f.index > input.findingsOffered)
       if (bad !== undefined)
         return { _tag: 'AgentFailed', why: `Disputed names finding ${bad.index}, which was not offered` }

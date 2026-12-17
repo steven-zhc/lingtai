@@ -894,6 +894,8 @@ export const continuationSpent = (run: AttemptState) => ({
   blockedReruns: run.blockedReruns ?? 0,
   /** The tooling lines the attempt filed and blocked (#1826): a continuation passes them in `build` as the attempt did. */
   blockedLines: run.blockedLines ?? [],
+  // The lines a judge ruled on a second time, by key (#1827): once per line per attempt.
+  reRuled: run.reRuled ?? ([] as readonly string[]),
 })
 
 /**
@@ -951,7 +953,12 @@ export function lineRoundOf(events: Parameters<typeof stepOutcomesOf>[0], runId:
   if (last === undefined) return null
   const next = nextOf(last, { runId })
   return next._tag === 'Propose' && next.proposal._tag === 'AcceptanceRed'
-    ? { role: round.role, lines: round.lines, output: next.proposal.output }
+    ? {
+        role: round.role,
+        lines: round.lines,
+        output: next.proposal.output,
+        ...(round.ruled === undefined ? {} : { ruled: round.ruled }),
+      }
     : null
 }
 
@@ -1653,6 +1660,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             casesRerunsSpent: spent.casesReruns,
             blockedRerunsSpent: spent.blockedReruns,
             blockedLines: spent.blockedLines,
+            reRuledSpent: spent.reRuled,
             landingRetriesSpent: spent.landingRetries,
             diffBaseSha: diffBaseShaOf(releasedEvents),
             landedOnBase: landedOnBaseOf(releasedEvents),
@@ -1739,6 +1747,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           casesRerunsSpent: spent.casesReruns,
           blockedRerunsSpent: spent.blockedReruns,
           blockedLines: spent.blockedLines,
+          reRuledSpent: spent.reRuled,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(releasedEvents),
           landedOnBase: landedOnBaseOf(releasedEvents),
@@ -1862,6 +1871,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           casesRerunsSpent: spent.casesReruns,
           blockedRerunsSpent: spent.blockedReruns,
           blockedLines: spent.blockedLines,
+          reRuledSpent: spent.reRuled,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(runEvents),
           landedOnBase: landedOnBaseOf(runEvents),
@@ -2012,6 +2022,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         casesRerunsSpent: spentNow.casesReruns,
         blockedRerunsSpent: spentNow.blockedReruns,
         blockedLines: spentNow.blockedLines,
+        reRuledSpent: spentNow.reRuled,
         landingRetriesSpent: spentNow.landingRetries,
         // An earlier person's grant does not cap a triage round: `byTriage` follows the recipe's `refusalFixes`.
         ...(priorGrant && grantedBy !== 'triage' ? { roundLimit: lapRound } : {}),
@@ -4287,21 +4298,26 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
        * handed is what the counting already left.
        */
       const judge = (on: Judging): Effect.Effect<Judged> => {
-        const declared = judgeDeclaredAt(recipe.steps.proposed, on.when)
+        // #1827, 0108 §25: an agent disputing its line is answered by *the same judge* — the one declared at
+        // `acceptance-red` — and a recipe may not declare another (`when: implementer-disagrees` is refused by name).
+        const disputed = on.when === 'implementer-disagrees' || on.when === 'cases-disagrees'
+        const declared = judgeDeclaredAt(recipe.steps.proposed, disputed ? 'acceptance-red' : on.when)
         if (declared === null) return Effect.succeed({ noJudge: true })
-        if ('built' in declared) return Effect.succeed(declared)
-        if (on.when !== 'acceptance-red') return askTheAgent(declared, on)
+        // A built-in never rules a dispute: `same-worktree` wants `implement` whatever was said, which is no ruling.
+        if ('built' in declared) return Effect.succeed(disputed ? { noJudge: true as const } : declared)
+        if (on.when !== 'acceptance-red' && !disputed) return askTheAgent(declared, on)
         // 0108 §25: the judge is paid every acceptance red, so it is given the failed lines, the body and the diff.
         // A red whose text names no line is answered as `red` is, with no judge asked (it could not name one).
-        return Effect.flatMap(acceptanceMaterialOf(on.evidence), (material) =>
-          material === null
-            ? Effect.succeed({ noJudge: true } as const)
-            : askTheAgent(declared, { ...on, acceptance: material }).pipe(
-                Effect.flatMap((judged) =>
-                  'lines' in judged ? fileToolingLines(judged, material) : Effect.succeed(judged),
-                ),
-              ),
-        )
+        return Effect.flatMap(acceptanceMaterialOf(on.evidence), (material) => {
+          if (material === null) return Effect.succeed({ noJudge: true } as const)
+          // A second ruling is on every failed line again, not only the disputed ones: `linesIn` holds the answer to the
+          // full set (0108 §25), and a line the dispute did not name is still owed its round.
+          return askTheAgent(declared, { ...on, acceptance: material }).pipe(
+            Effect.flatMap((judged) =>
+              'lines' in judged ? fileToolingLines(judged, material) : Effect.succeed(judged),
+            ),
+          )
+        })
       }
 
       /**
@@ -6483,6 +6499,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                     redo: redoNote,
                     also: spec.prompt,
                     ...(again.verifyRed === true ? { casesReviewed: true } : {}),
+                    // #1827: the implementer's visit of a split round answers to the judge that split it, once more.
+                    ...(brief.context.lineRound?.role === 'code' ? { judgeRules: true } : {}),
                   }),
                 ]
           const fixPrompt = fixParts.map((part) => (typeof part === 'string' ? part : part.text)).join('')
@@ -6632,6 +6650,14 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                   startedAt: roundStart,
                   head: after,
                   findingsOffered: offered,
+                  // #1827: an implementer's visit of a split round is shown acceptance-file lines, and names them as such.
+                  ...(brief.context.lineRound?.role === 'code' && brief.context.lineRound.lines !== undefined
+                    ? {
+                        linesOffered: brief.context.lineRound.lines
+                          .filter((l) => l.cause === 'code')
+                          .map((l) => l.line),
+                      }
+                    : {}),
                 })
               : null
           const decidedFixPre =
@@ -7014,6 +7040,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 casesRerunsSpent: continuation.casesRerunsSpent,
                 blockedRerunsSpent: continuation.blockedRerunsSpent,
                 ...(continuation.blockedLines.length === 0 ? {} : { blockedLines: continuation.blockedLines }),
+                reRuledSpent: continuation.reRuledSpent,
                 landingRetriesSpent: continuation.landingRetriesSpent,
                 ...(continuation.baseRed !== undefined ? { baseRed: continuation.baseRed } : {}),
                 ...(continuation.landedOnBase !== null ? { landedOnBase: continuation.landedOnBase } : {}),

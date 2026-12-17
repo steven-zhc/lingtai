@@ -163,6 +163,16 @@ export function replyFor(
       // An `Unclear` implement's judge reads the questions themselves — text, answers and the
       // recommended one — never clipped with the prose (#1250, #1275).
       questions: offer.proposal._tag === 'InputNeeded' ? offer.proposal.questions : [],
+      // #1827: the judge that gave an agent its lines hears the agent's objection, beside its own first ruling.
+      ...(offer.proposal._tag === 'ImplementerDisagrees' || offer.proposal._tag === 'CasesDisagrees'
+        ? {
+            dispute: {
+              by: offer.proposal._tag === 'CasesDisagrees' ? ('cases-agent' as const) : ('implementer' as const),
+              lines: offer.proposal.lines.map(({ line, cause, why }) => ({ line, cause, why })),
+              objection: offer.proposal.objection,
+            },
+          }
+        : {}),
     }
     const answer = judge === undefined ? { noJudge: true as const } : yield* judge(on)
 
