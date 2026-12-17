@@ -2,13 +2,14 @@
 name: attempt
 description: One attempt on a ticket, as far as the sentence says — the last step that ran and passed, or the step that went red and what it said.
 needs: [ticket]
+one-of: [until, red]
 params:
   project: the project's name, for example demo
   ticket: the ticket's number, the one given to the ticket seed, for example 1
   until: the last step that ran and passed (admit, prepared, implement, build or review); the next step is left begun
   red: the step that went red instead of until (build or review); the attempt stops there
-  evidence: the red step's evidence, exactly as written
-  worktree: the path on the admit row; left out, a long path under the environment's home
+  evidence?: the red step's evidence, exactly as written
+  worktree?: the path on the admit row; left out, a long path under the environment's home
 ---
 
 Run this from this directory, once per attempt, with exactly one of `--until` and `--red`:

@@ -5,8 +5,8 @@ needs: [project]
 params:
   project: the project's name, for example demo
   number: the ticket's number; a project's tickets are numbered from 1 in the order they are made, so the first is 1 and the next 2
-  title: the ticket's title; left out, the board falls back to the issue number
-  kind: the ticket's kind label; left out, feature
+  title?: the ticket's title; left out, the board falls back to the issue number
+  kind?: the ticket's kind label; left out, feature
 ---
 
 Run this from this directory, once per ticket, with the project's name and the ticket's number:

@@ -1,6 +1,6 @@
 # 0132 — A ticket is accepted by cases written from it at `implement` by an agent beside the implementer, run in a real browser at `build`, and judged by code
 
-**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params 2026-12-16, a seed the design names is the implementer's to change 2026-12-16 · partly built (0.17.0). The discussion is
+**Status** proposed · 2026-12-06, cases moved to `implement` 2026-12-12, seeds by kind of data 2026-12-13, optional params 2026-12-16, a seed the design names is the implementer's to change 2026-12-16 · partly built (0.17.0; `name?:` and `one-of:` built 2026-12-17). The discussion is
 [design/zh/e2e-acceptance.md](../design/zh/e2e-acceptance.md), §十二 and §十三
 for the environment, the seeds and one ticket end to end; the measurements are
 [experiment 018](../experiments/018-would-an-acceptance-agent-have-caught-it.md)
@@ -448,7 +448,7 @@ project's compose file; `look:` as a gate; a step that uploads a file, added
 once a project's page needs one; refusing to claim a `spec` ticket that has no use cases (it
 needs 0.18's drafting page); the cases agent writing a missing seed itself;
 snapshot seeds; replaying `seeds.log` without a model; steps for a CLI; phones.
-Decided 2026-12-16 and not built: `name?:` and `one-of:` in a seed's params (§12),
-which the params call still reads from the descriptions' wording. Decided
+Built: `name?:` and `one-of:` in a seed's params (§12), which the params call reads
+instead of the descriptions' wording. Decided
 2026-12-16 and not built: the design note's `seeds:` list and the check that
 lets the implementer change the seeds it names (§7).

@@ -374,7 +374,17 @@ describe('--env', () => {
 
 describe('the pure parts', () => {
   const seed = (name: string, description: string, params: Record<string, string> = {}): SeedEntry =>
-    ({ name, description, params, needs: [], body: '', dir: `/s/${name}`, taken: null }) as SeedEntry
+    ({
+      name,
+      description,
+      params,
+      optional: [],
+      oneOf: [],
+      needs: [],
+      body: '',
+      dir: `/s/${name}`,
+      taken: null,
+    }) as SeedEntry
 
   it('the chooser prompt lists every seed with its description and params, and the sentence', () => {
     const p = chooserPrompt('an admin', [
@@ -532,6 +542,8 @@ describe('seed list', () => {
         dir: expect.stringMatching(/two-orders$/),
         needs: [],
         params: { count: 'how many orders' },
+        optional: [],
+        oneOf: [],
         taken: { kind: 'if', command: 'true' },
       },
     ])

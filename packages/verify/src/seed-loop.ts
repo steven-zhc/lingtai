@@ -214,7 +214,7 @@ const paramsSchema = (chain: readonly SeedEntry[]): JsonSchema => ({
 const asParams = (
   raw: unknown,
   chain: readonly SeedEntry[],
-): { why: string } | { params: Map<string, Record<string, string>> } => {
+): { why: string; conflict?: true } | { params: Map<string, Record<string, string>> } => {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
     return { why: 'it is not an object keyed by seed name' }
   const o = raw as Record<string, unknown>
@@ -234,8 +234,17 @@ const asParams = (
       if (typeof value !== 'string') return { why: `${seed.name}.${key} is not a string` }
       chosen[key] = value
     }
+    for (const group of seed.oneOf) {
+      const set = group.filter((m) => Object.hasOwn(chosen, m) && chosen[m] !== '')
+      if (set.length > 1) {
+        return {
+          why: `${seed.name}: set exactly one of ${group.join(', ')}, not both (it set ${set.join(' and ')})`,
+          conflict: true,
+        }
+      }
+    }
     // A declared param left out is empty, and said so when the seed runs.
-    for (const declared of Object.keys(seed.params)) chosen[declared] ??= ''
+    for (const declared of Object.keys(seed.params)) if (!Object.hasOwn(chosen, declared)) chosen[declared] = ''
     params.set(seed.name, chosen)
   }
   return { params }
@@ -246,13 +255,16 @@ const paramsPrompt = (chain: readonly SeedEntry[], sentence: string): string =>
     `You choose the params for a chain of seeds, from one sentence. A seed is instructions for making one kind of state; the seeds are listed parents first and each is run in that order with the params you choose here.`,
     `Answer with an object keyed by seed name, each an object of the params that seed declares, every value a string.`,
     [
-      `Give every param a value, and make one up when the sentence names none: a name like the description's example, a number like its example. A seed cannot make its state without them, so an empty one fails.`,
+      `Give every required param a value, and make one up when the sentence names none: a name like the description's example, a number like its example. A seed cannot make its state without them, so an empty one fails.`,
       `Keep the chain consistent: a param that names a parent's state takes the value given to that parent — one with the same name as a parent's param takes that param's value, and one that names the parent seed itself takes the parent's identifier.`,
-      `Only two kinds of param may be left empty (""). One whose description says what happens when it is left out, when the sentence does not call for it. And one of two alternatives — a description that says it is used instead of another: set the one the sentence calls for and leave the other empty; never set both.`,
+      `An optional param the sentence does not call for, or says there is none of, is "" — never a word that stands for nothing, such as none, 0 or n/a. Of each one-of group set exactly the one the sentence calls for and leave the others "".`,
     ].join(' '),
     ...chain.map((s) => {
-      const params = Object.entries(s.params).map(([name, what]) => `  - ${name}: ${what}`)
-      return `Seed: ${s.name} — ${s.description}\n${params.length === 0 ? '  (no params)' : `  Params:\n${params.join('\n')}`}`
+      const params = Object.entries(s.params).map(
+        ([name, what]) => `  - ${name}${s.optional.includes(name) ? ' (optional)' : ''}: ${what}`,
+      )
+      const groups = s.oneOf.map((g) => `  One of: ${g.join(', ')}`)
+      return `Seed: ${s.name} — ${s.description}\n${params.length === 0 ? '  (no params)' : `  Params:\n${[...params, ...groups].join('\n')}`}`
     }),
     `The sentence: ${sentence}`,
   ].join('\n\n')
@@ -324,34 +336,48 @@ export const makeSeedPort = (deps: SeedLoopDeps): Seed => {
       // One call chooses every seed's params.
       if (deps.signal.aborted) return yield* refuse('interrupted')
       if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
-      const t0 = now()
-      const chosen = yield* deps.model.ask({
-        prompt: paramsPrompt(chain, expand(sentence, deps.vars)),
-        schema: paramsSchema(chain),
-        model: deps.seedModel,
-        signal: deps.signal,
-        callId: `verify:${deps.runStamp}:seed:${n}:params`,
-      })
-      yield* deps.spent({
-        costUsd: chosen.costUsd,
-        ...(chosen.usage === undefined ? {} : { usage: chosen.usage }),
-        ms: now() - t0,
-        model: deps.seedModel,
-      })
-      deps.log(
-        chosen.costUsd === null ? '[params] model call: unpriced\n' : `[params] model call: ${money(chosen.costUsd)}\n`,
-      )
-      if (deps.signal.aborted) return yield* refuse('interrupted')
-      if (chosen.answer === null) {
-        return yield* didNotTake(
-          `the model did not choose the params${chosen.failure === null ? '' : `: ${chosen.failure}`}`,
+      const basePrompt = paramsPrompt(chain, expand(sentence, deps.vars))
+      // An answer that sets two of a one-of is asked for again once, told which: the schema permits it, so the
+      // model's own schema retry never sees it.
+      let again = ''
+      let checked: ReturnType<typeof asParams>
+      for (let attempt = 1; ; attempt++) {
+        const t0 = now()
+        const chosen = yield* deps.model.ask({
+          prompt: again === '' ? basePrompt : `${basePrompt}\n\n${again}`,
+          schema: paramsSchema(chain),
+          model: deps.seedModel,
+          signal: deps.signal,
+          callId: `verify:${deps.runStamp}:seed:${n}${attempt === 1 ? '' : `:${attempt}`}:params`,
+        })
+        yield* deps.spent({
+          costUsd: chosen.costUsd,
+          ...(chosen.usage === undefined ? {} : { usage: chosen.usage }),
+          ms: now() - t0,
+          model: deps.seedModel,
+        })
+        deps.log(
+          chosen.costUsd === null
+            ? '[params] model call: unpriced\n'
+            : `[params] model call: ${money(chosen.costUsd)}\n`,
         )
-      }
-      const checked = asParams(chosen.answer, chain)
-      if ('why' in checked) {
-        return yield* didNotTake(
-          `the params answer was outside the schema: ${checked.why}: ${JSON.stringify(chosen.answer).slice(0, 200)}`,
-        )
+        if (deps.signal.aborted) return yield* refuse('interrupted')
+        if (chosen.answer === null) {
+          return yield* didNotTake(
+            `the model did not choose the params${chosen.failure === null ? '' : `: ${chosen.failure}`}`,
+          )
+        }
+        checked = asParams(chosen.answer, chain)
+        if ('why' in checked) {
+          if ('conflict' in checked && attempt < 2 && now() < deadline) {
+            again = `Your last answer was refused: ${checked.why}. Answer again, setting at most one param of each one-of group.`
+            continue
+          }
+          return yield* didNotTake(
+            `the params answer was outside the schema: ${checked.why}: ${JSON.stringify(chosen.answer).slice(0, 200)}`,
+          )
+        }
+        break
       }
       if (now() >= deadline) return yield* didNotTake(deps.timeout.label)
       const paramsOf = (seed: SeedEntry): Record<string, string> => checked.params.get(seed.name)!

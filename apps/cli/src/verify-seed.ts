@@ -219,6 +219,8 @@ const seedJson = (s: SeedEntry, root: string) => ({
   dir: relative(root, s.dir),
   needs: s.needs,
   params: s.params,
+  optional: s.optional,
+  oneOf: s.oneOf,
   taken:
     s.taken === null
       ? { kind: 'exit' }
@@ -246,8 +248,13 @@ export const CHOOSER_SCHEMA: JsonSchema = {
 /** The one question put to the seed model before anything is started: each seed's frontmatter, and the sentence. */
 export const chooserPrompt = (sentence: string, seeds: readonly SeedEntry[]): string => {
   const listed = seeds.map((s) => {
-    const params = Object.entries(s.params).map(([name, what]) => `    - ${name}: ${what}`)
-    return [`- ${s.name}: ${s.description}`, ...(params.length === 0 ? [] : ['  params:', ...params])].join('\n')
+    const params = Object.entries(s.params).map(
+      ([name, what]) => `    - ${name}${s.optional.includes(name) ? ' (optional)' : ''}: ${what}`,
+    )
+    const groups = s.oneOf.map((g) => `    one of: ${g.join(', ')}`)
+    return [`- ${s.name}: ${s.description}`, ...(params.length === 0 ? [] : ['  params:', ...params, ...groups])].join(
+      '\n',
+    )
   })
   return [
     'You choose which seed makes the state a person wants. A seed is a set of instructions that brings an application to one state.',
@@ -426,7 +433,9 @@ export function seedShow(
         : seed.taken.kind === 'if'
           ? [['taken-if', seed.taken.command]]
           : [['taken-when', seed.taken.description]]
-    const params = Object.entries(seed.params).map(([param, what]) => [param, what] as const)
+    const params = Object.entries(seed.params).map(
+      ([param, what]) => [seed.optional.includes(param) ? `${param}?` : param, what] as const,
+    )
     const lines = [
       ...thing({
         name: seed.name,

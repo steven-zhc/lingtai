@@ -19,6 +19,10 @@ export type Seed = {
   description: string
   /** A param's name (an environment variable, `PARAM_NAME`) to the free text that says what it is; the text is for the agent to read, never validated. */
   params: Record<string, string>
+  /** Every optional param, by bare name: each `name?` and each member of a `one-of` (0132 §12). The rest are required. */
+  optional: readonly string[]
+  /** Each `one-of` group of param names: at most one of a group is set. */
+  oneOf: readonly (readonly string[])[]
   /** The seeds whose data must exist first, by name, without duplicates, in the order written (ADR 0132 §12). */
   needs: readonly string[]
   body: string
@@ -77,17 +81,52 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
     return refuse(`name "${name}" is not a seed name: letters, digits, "_" and "-", starting with a letter or digit`)
   }
   const params: Record<string, string> = {}
+  const optional: string[] = []
   const declared = map['params']
   if (declared !== undefined && declared !== null) {
     if (typeof declared !== 'object' || Array.isArray(declared)) {
       return refuse('params is not a map from a param name to what it is')
     }
-    for (const [key, value] of Object.entries(declared)) {
-      if (!PARAM_NAME.test(key)) return refuse(paramNameRefusal(key))
+    for (const [written, value] of Object.entries(declared)) {
+      const key = written.endsWith('?') ? written.slice(0, -1) : written
+      if (!PARAM_NAME.test(key)) return refuse(paramNameRefusal(written))
+      if (Object.hasOwn(params, key)) {
+        return refuse(
+          `params declares "${key}" twice, as "${key}" and "${key}?": write it once, with or without the "?"`,
+        )
+      }
+      if (written !== key) optional.push(key)
       if (typeof value === 'object' && value !== null) {
         return refuse(`params.${key} is a ${Array.isArray(value) ? 'list' : 'map'}: write it as one line of text`)
       }
       params[key] = String(value)
+    }
+  }
+  const oneOf: string[][] = []
+  const grouped = map['one-of']
+  if (grouped !== undefined && grouped !== null) {
+    const lists: unknown[] =
+      Array.isArray(grouped) && grouped.length > 0 && grouped.every((g) => Array.isArray(g)) ? grouped : [grouped]
+    const seen = new Set<string>()
+    for (const list of lists) {
+      if (!Array.isArray(list) || list.length < 2) {
+        return refuse('one-of is not a list of at least two param names: write one-of: [until, red]')
+      }
+      for (const member of list) {
+        if (typeof member !== 'string')
+          return refuse(`one-of names ${JSON.stringify(member)}, which is not a param name`)
+        if (!Object.hasOwn(params, member)) {
+          return refuse(
+            `one-of names "${member}", which is not a declared param: declare it under params, or remove it`,
+          )
+        }
+        if (seen.has(member)) {
+          return refuse(`one-of names "${member}" more than once: a param belongs to one group, once`)
+        }
+        seen.add(member)
+        if (!optional.includes(member)) optional.push(member)
+      }
+      oneOf.push(list as string[])
     }
   }
   const needs: string[] = []
@@ -113,7 +152,7 @@ export function parseSeedMd(dir: string, text: string): SeedMd {
   }
   const lint = seedLint(body, taken?.kind === 'if' ? taken.command : null, Object.keys(params))
   if (lint.length > 0) return refuse(lint.join('; '))
-  return { name, description, params, needs, body, dir, taken }
+  return { name, description, params, optional, oneOf, needs, body, dir, taken }
 }
 
 /**

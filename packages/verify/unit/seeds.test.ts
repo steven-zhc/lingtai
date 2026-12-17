@@ -22,6 +22,8 @@ describe('parseSeedMd', () => {
       name: 'account',
       description: 'a signed-in user, for any case that needs one',
       params: { balance: 'a number, default 0', count: '3' },
+      optional: [],
+      oneOf: [],
       needs: [],
       body: "Create the user, then sign in.\n\nLast: the page shows the user's name.\n",
       dir: 'e2e/seeds/account',
@@ -94,6 +96,43 @@ const run = (files: Files, root = 'e2e/seeds') =>
       Effect.result,
     ),
   )
+
+describe('optional params and one-of', () => {
+  const front = (params: string, extra = '') =>
+    parseSeedMd('s/a', `---\nname: a\ndescription: d\nparams:\n${params}\n${extra}---\nmake it\n`)
+  const why = (r: unknown) => (r as { reason?: string }).reason ?? ''
+
+  it('strips ? and records the param as optional, never storing the ?', () => {
+    const r = front('  merged?: x\n  project: y') as unknown as { params: object; optional: string[] }
+    expect(r.params).toEqual({ merged: 'x', project: 'y' })
+    expect(r.optional).toEqual(['merged'])
+  })
+
+  it('reads one-of as one list or as a list of lists; members become optional', () => {
+    const one = front('  until: a\n  red: b', 'one-of: [until, red]\n') as unknown as {
+      oneOf: string[][]
+      optional: string[]
+    }
+    expect(one.oneOf).toEqual([['until', 'red']])
+    expect(one.optional).toEqual(['until', 'red'])
+    const two = front('  a: 1\n  b: 2\n  c: 3\n  d: 4', 'one-of: [[a, b], [c, d]]\n') as unknown as {
+      oneOf: string[][]
+    }
+    expect(two.oneOf).toEqual([
+      ['a', 'b'],
+      ['c', 'd'],
+    ])
+  })
+
+  it('refuses the malformed cases', () => {
+    expect(why(front('  a: 1\n  b: 2', 'one-of: [a]\n'))).toContain('at least two')
+    expect(why(front('  a: 1\n  b: 2', 'one-of: []\n'))).toContain('at least two')
+    expect(why(front('  a: 1\n  b: 2', 'one-of: [a, z]\n'))).toContain('"z"')
+    expect(why(front('  a: 1\n  b: 2\n  c: 3', 'one-of: [[a, b], [b, c]]\n'))).toContain('more than once')
+    expect(why(front('  a: 1\n  a?: 2'))).toContain('twice')
+    expect(why(front('  9x?: 1'))).toContain('9x?')
+  })
+})
 
 describe('readSeeds', () => {
   const one = (name: string, text: string | Error | null): Record<string, string | Error | null> => ({
