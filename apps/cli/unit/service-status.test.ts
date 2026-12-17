@@ -16,12 +16,12 @@ afterEach(() => {
 const read: ServiceStatus = {
   platform: 'launchd',
   conductor: {
-    target: 'gui/501/ai.nextloom.lingtai.daemon',
+    target: 'gui/501/lingtai.daemon',
     supervisor: { lines: ['state = running', 'pid = 4242'] },
     beacon: 'beating, 3s ago',
   },
   board: {
-    target: 'gui/501/ai.nextloom.lingtai.board',
+    target: 'gui/501/lingtai.board',
     supervisor: { lines: ['state = spawn scheduled'] },
     url: 'http://127.0.0.1:17820',
     answers: null,
@@ -37,7 +37,7 @@ describe('renderServiceStatus', () => {
     expect(text).toContain('state = running')
     expect(text).toContain('pid = 4242')
     expect(text).toContain('state = spawn scheduled')
-    expect(text).toContain('launchctl, gui/501/ai.nextloom.lingtai.daemon')
+    expect(text).toContain('launchctl, gui/501/lingtai.daemon')
     expect(text).toContain('beating, 3s ago')
     expect(text).toContain('whether it is beating, which loaded does not say')
     expect(text).toContain('http://127.0.0.1:17820 — whether a board answers there')
@@ -85,7 +85,7 @@ describe('renderServiceStatus', () => {
 
   it('uses systemctl for systemd', () => {
     const text = renderServiceStatus({ ...read, platform: 'systemd' }).join('\n')
-    expect(text).toContain('systemctl --user, gui/501/ai.nextloom.lingtai.daemon')
+    expect(text).toContain('systemctl --user, gui/501/lingtai.daemon')
   })
 })
 
@@ -102,12 +102,12 @@ describe('serviceStatusJson', () => {
     expect(serviceStatusJson(read)).toEqual({
       platform: 'launchd',
       conductor: {
-        target: 'gui/501/ai.nextloom.lingtai.daemon',
+        target: 'gui/501/lingtai.daemon',
         supervisor: { lines: ['state = running', 'pid = 4242'] },
         beacon: 'beating, 3s ago',
       },
       board: {
-        target: 'gui/501/ai.nextloom.lingtai.board',
+        target: 'gui/501/lingtai.board',
         supervisor: { lines: ['state = spawn scheduled'] },
         url: 'http://127.0.0.1:17820',
         answers: null,
@@ -150,13 +150,13 @@ describe('the lines, plain', () => {
       'the conductor',
       '  supervisor  state = running',
       '              pid = 4242',
-      '  via         launchctl, gui/501/ai.nextloom.lingtai.daemon',
+      '  via         launchctl, gui/501/lingtai.daemon',
       '  daemon      beating, 3s ago',
       '  from        daemon_status, the beacon — whether it is beating, which loaded does not say',
       '',
       'the board',
       '  supervisor  state = spawn scheduled',
-      '  via         launchctl, gui/501/ai.nextloom.lingtai.board',
+      '  via         launchctl, gui/501/lingtai.board',
       '  board       nothing answers',
       '  from        http://127.0.0.1:17820 — whether a board answers there, which loaded does not say',
     ])
@@ -165,7 +165,7 @@ describe('the lines, plain', () => {
   it('draws systemd with the unit as the via value, the conductor first', () => {
     const lines = renderServiceStatus({ ...read, platform: 'systemd' })
     expect(lines[0]).toBe('the conductor')
-    expect(lines).toContain('  via         systemctl --user, gui/501/ai.nextloom.lingtai.daemon')
+    expect(lines).toContain('  via         systemctl --user, gui/501/lingtai.daemon')
     expect(lines.indexOf('the board')).toBeGreaterThan(lines.indexOf('the conductor'))
   })
 

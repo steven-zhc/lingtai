@@ -410,7 +410,7 @@ lingtai verify init [--name <env>] [--project <p>]
   needs a terminal.
 
 lingtai verify run <cases> --base <url> [--out <dir>]
-lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
+lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--here] [--out <d>]
   Runs each use case of a cases file (ADR 0132) in Chromium: `do:` and text
   `check:` steps, one model call each to pick an element or read a value; code
   checks the value came from that element and does every comparison. Writes
@@ -422,13 +422,25 @@ lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--out <d>]
   --env <name>      a recipe environment (verify.environments): sets up
                     {run:dir} and its {port:<name>}s, runs setup and start,
                     waits for ready, runs the cases, and stops the process
-                    group on every exit: red, a crash and Ctrl+C. A SIGKILL of
-                    this command cannot be covered. One of --base and --env. A
-                    `given:` line is broken here (no seed declared); `lingtai
-                    seed run` is what runs a seed
+                    group on every exit: red, a crash and Ctrl+C. Runs in a
+                    worktree of its own, cut from the base branch of the
+                    project as pushed (a checkout whose board is already
+                    running is no clash), made ready with steps.prepared of
+                    the recipe run actions, and removed at the end; the cases
+                    file is read from there, so it must be on the base, and
+                    cases.steps.json is written back to this checkout. A
+                    SIGKILL of this command cannot be covered, and leaves a
+                    worktree that the next seed write, seed run, verify init
+                    or verify run removes. One of --base and --env. A `given:`
+                    line is broken here (no seed declared); `lingtai seed run`
+                    is what runs a seed
   --project <p>     which project --env reads the recipe of (default: the only
                     one registered)
-  --keep            keep the environment's {run:dir} and print where it is
+  --keep            keep the environment's {run:dir} and the worktree, and
+                    print where they are
+  --here            run --env in the current checkout instead of a worktree of
+                    its own, for cases not yet pushed or a checkout already
+                    made ready
   --out <dir>       where allure-results/ goes (default: a new directory under
                     the system temp); refused if allure-results/ exists
   Exits 0 when every use case passed, 1 when one failed or was broken, 2 when

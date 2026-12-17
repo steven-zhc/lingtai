@@ -117,7 +117,7 @@ function world(
 const KEPT: Keeper = {
   kept: true,
   platform: 'launchd',
-  path: '/Users/x/Library/LaunchAgents/ai.nextloom.lingtai.board.plist',
+  path: '/Users/x/Library/LaunchAgents/lingtai.board.plist',
   uid: 501,
 }
 
@@ -208,7 +208,7 @@ describe('lingtai board stop', () => {
     const w = world({ holder: `board on ${PORT} pid 500 on mac`, kept: true })
     expect(await w.go('stop')).toBe(0)
     expect(w.signalled).toEqual([])
-    expect(w.calls).toEqual(['launchctl bootout gui/501/ai.nextloom.lingtai.board'])
+    expect(w.calls).toEqual(['launchctl bootout gui/501/lingtai.board'])
     expect(w.out.join('\n')).toContain('lingtai service start')
   })
 
@@ -245,7 +245,7 @@ describe('lingtai board stop', () => {
   it('says stopped only once the supervisor says the job is gone, and not when bootout returns', async () => {
     const w = world({ holder: `board on ${PORT} pid 500 on mac`, kept: true, jobGoesAfter: 3 })
     expect(await w.go('stop')).toBe(0)
-    expect(w.calls).toEqual(['launchctl bootout gui/501/ai.nextloom.lingtai.board'])
+    expect(w.calls).toEqual(['launchctl bootout gui/501/lingtai.board'])
     // Asked before the stop, and then until it had gone — never once.
     expect(w.keeperAsks()).toBeGreaterThan(3)
     expect(w.out.join('\n')).toContain("stopped the board's job")
@@ -265,7 +265,7 @@ describe('lingtai board stop', () => {
       keeper: () => (asks++ === 0 ? KEPT : { unread: 'launchctl print exited 112' }),
     })
     expect(await w.go('stop')).toBe(1)
-    expect(w.calls).toEqual(['launchctl bootout gui/501/ai.nextloom.lingtai.board'])
+    expect(w.calls).toEqual(['launchctl bootout gui/501/lingtai.board'])
     expect(w.out.join('\n')).not.toContain("stopped the board's job")
     expect(w.err.join('\n')).toContain('launchctl print exited 112')
   })
@@ -328,7 +328,7 @@ describe('lingtai board restart', () => {
       serve: async () => void (served = true),
     })
     expect(await w.go('restart')).toBe(0)
-    expect(w.calls).toEqual(['launchctl kickstart -k gui/501/ai.nextloom.lingtai.board'])
+    expect(w.calls).toEqual(['launchctl kickstart -k gui/501/lingtai.board'])
     expect(served).toBe(false)
     expect(w.out.join('\n')).toContain(`the board answers on ${URL}`)
   })
