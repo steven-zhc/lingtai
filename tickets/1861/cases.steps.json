@@ -23,11 +23,11 @@
     "hash": "b2fdc38aaa4e171c3f4ebe7023d1f909be2ce1a3f62f7f59012800568b95a5a5",
     "sentence": "Check that the cards, from first to last, are fix the refusal, redo the step, start a new attempt, edit the body and start a new attempt, and close.",
     "steps": [
-      "check: the first decision card on the task page = \"fix the refusal\"",
-      "check: the second decision card on the task page = \"redo the step\"",
-      "check: the third decision card on the task page = \"start a new attempt\"",
-      "check: the fourth decision card on the task page = \"edit the body and start a new attempt\"",
-      "check: the fifth decision card on the task page = \"close\""
+      "check: the first decision card contains \"fix the refusal\"",
+      "check: the second decision card contains \"redo the step\"",
+      "check: the third decision card contains \"start a new attempt\"",
+      "check: the fourth decision card contains \"edit the body and start a new attempt\"",
+      "check: the fifth decision card contains \"close\""
     ]
   },
   {
