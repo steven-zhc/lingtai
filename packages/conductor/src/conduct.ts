@@ -944,8 +944,12 @@ export function lastEndedBuiltByVerify(events: Parameters<typeof stepOutcomesOf>
 
 /** The commits the latest ended `build` was stopped by `verify` on (#1840), read as `lastEndedBuiltByVerify` reads. */
 export function observedOnOf(events: Parameters<typeof stepOutcomesOf>[0]): readonly string[] {
+  // A signoff the conductor appends when it holds a ticket for a person carries only `conductor:*` actions and no
+  // `verify` evidence: the red it holds for is the `build` before it, so it is not the visit this reads.
+  const signoff = (o: { readonly actions: readonly { readonly plugin: string }[] }) =>
+    o.actions.length > 0 && o.actions.every((a) => a.plugin === 'conductor')
   const ended = stepOutcomesOf(events).filter((o) => o.step !== 'proposed')
-  while (ended.at(-1)?.step === 'implement') ended.pop()
+  while (ended.at(-1)?.step === 'implement' || (ended.length > 0 && signoff(ended.at(-1)!))) ended.pop()
   const last = ended.at(-1)
   return last === undefined ? [] : verifiedOn(last)
 }

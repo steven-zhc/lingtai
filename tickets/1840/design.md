@@ -25,7 +25,9 @@ Read the commit from the attempt's own stream when the brief or the judge's prom
 - **A failed read returns `[]`, and `[]` prints no line.**
 - This is the same stream `recordPrompt` resolves `onStep` against (`conduct.ts:6500–6502`, `record-prompt.ts:30–52`). So the sha and the evidence reference come from the same `StepEnded`.
 
-`lastEndedBuiltByVerify` is now just "this helper returned something non-empty". You may rewrite it on top of the helper, but that is optional.
+`lastEndedBuiltByVerify` is **not** equivalent to "this helper returned something non-empty": a `verify`-stopped `build` whose `onSha` is `''` (unknown) is true for the predicate and `[]` for the helper, and the cut-off fixer's resume needs the predicate's answer (`verifyRed`, `conduct.ts:1798`). Leave it as it is.
+
+The read skips a trailing `conductor:judge` / `conductor:unfixed` signoff as it skips `implement`: the signoff has no `verify` action, and the red a person's grant answers is the `build` before it.
 
 ### Fix brief
 
