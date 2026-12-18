@@ -7,6 +7,7 @@
  * nothing conducts, the sentence that says when it will be served.
  */
 import { execFileSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
@@ -535,15 +536,26 @@ export const originSlug = (origin: string): string | null => {
   return m === null ? null : `${m[1]}/${m[2]}`.toLowerCase()
 }
 
+/** The path with its symlinks resolved; as given where it does not exist. */
+const physicalPath = (path: string): string => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
 /** The projects, out of those given, that the checkout is: by path for a local project, by `origin` for a GitHub one. */
 export const matchCheckout = (
   checkout: Checkout,
   facts: readonly ProjectFacts[],
   home: string = homedir(),
   mirrorOf: (project: string) => string = (project) => mirrorPathFor(project),
+  physical: (path: string) => string = physicalPath,
 ): string[] => {
   const slug = checkout.origin === null ? null : originSlug(checkout.origin)
-  const strip = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, '') : p)
+  // Git reports physical paths; a registered remote or Lingtai's home may go through a symlink. Compare identities.
+  const strip = (p: string): string => physical(p.length > 1 ? p.replace(/\/+$/, '') : p)
   const roots = checkout.roots.map(strip)
   const common = checkout.commonDir === undefined || checkout.commonDir === null ? null : strip(checkout.commonDir)
   return facts.flatMap((f) => {

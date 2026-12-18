@@ -65,6 +65,14 @@ describe('matchCheckout', () => {
     expect(matchCheckout(seed, facts, '/home/me', mirrorOf)).toEqual(['locallibrary'])
   })
 
+  it('compares physical paths, so a symlinked home or remote still matches', () => {
+    const physical = (p: string) => p.replace(/^\/link\//, '/real/')
+    const mirrorOf = (p: string) => `/link/repos/${p}.git`
+    const seed: Checkout = { roots: ['/tmp/seed/x'], commonDir: '/real/repos/locallibrary.git', origin: null }
+    expect(matchCheckout(seed, facts, '/home/me', mirrorOf, physical)).toEqual(['locallibrary'])
+    expect(matchCheckout(at(['/real/w']), [local('x', '/link/w')], '/home/me', mirrorOf, physical)).toEqual(['x'])
+  })
+
   it('cannot match a project with no owner by URL', () => {
     expect(matchCheckout(at(['/x'], 'git@github.com:a/b.git'), [github('b', null)])).toEqual([])
   })
