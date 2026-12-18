@@ -1,0 +1,37 @@
+[
+  {
+    "hash": "8480d2a7231d40331607d7230cf3283b5b76d48df2a7da1da8b61f35e3030dc5",
+    "sentence": "Open /.",
+    "step": "do: open /"
+  },
+  {
+    "hash": "bb4e9e086800b7db374270bbb1d543233d8afa0b820c17dd8a668ef96fda2ef9",
+    "sentence": "do: Press ControlOrMeta+K.",
+    "step": "do: Press ControlOrMeta+K"
+  },
+  {
+    "hash": "44de9c6d9d3eb1b7fd094fbc26876c8c1b14bc6217463713af076feb469d06ce",
+    "sentence": "do: Type \"report\" into the search field.",
+    "step": "do: Type \"report\" into the search field"
+  },
+  {
+    "hash": "89b355ff99f5b5c97c87239417030d0c8b232ab79802801420d99d68c55cfc66",
+    "sentence": "Check that the search results contain \"report\".",
+    "step": "check: the search results contains \"report\""
+  },
+  {
+    "hash": "51c2567384f15ae8e39ae3e67547d11851ce5aa58abb7d724d089acbff60401d",
+    "sentence": "do: Press ControlOrMeta+Enter in the search field.",
+    "step": "do: Press ControlOrMeta+Enter in the search field"
+  },
+  {
+    "hash": "ce096f30b7b7d183812b63aa8deeb534aea5cd6f5d384ade8b3f606b5f43c205",
+    "sentence": "do: Switch to the tab the page opened.",
+    "step": "do: Switch to the tab the page opened"
+  },
+  {
+    "hash": "c7518139c06d844b5a470a19f710259fd26b012fa731316629061e0868b56efd",
+    "sentence": "Check that the address of this tab contains \"/report\".",
+    "step": "check: the address of this tab contains \"/report\""
+  }
+]
