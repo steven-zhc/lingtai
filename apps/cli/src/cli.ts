@@ -619,12 +619,16 @@ export interface TicketRequest {
   issue?: number
   all?: boolean
   json?: boolean
-  /** `new`: the flag form — no editor. `labels` is the raw comma-separated value, and `body` may be `-` for stdin. */
+  /** `new` and `edit`: the flag form — no editor. `labels` is the raw comma-separated value, and `body` may be `-` for stdin. */
   title?: string
   labels?: string
   /** `new`: raw, comma-separated ticket numbers. */
   blockedBy?: string
   body?: string
+  /** `edit`: one more paragraph at the end of the body. */
+  append?: string
+  /** `edit`: the whole body, from a file or `-` for stdin. */
+  bodyFile?: string
 }
 export type BacklogRequest =
   | { verb: 'list'; project?: string; all: boolean; json: boolean }
@@ -782,7 +786,13 @@ const liveRunners: Runners = {
             ...(request.body === undefined ? {} : { body: request.body }),
           })
         case 'edit':
-          return yield* ticketEdit({ ...project, issue: request.issue! })
+          return yield* ticketEdit({
+            ...project,
+            issue: request.issue!,
+            ...(request.title === undefined ? {} : { title: request.title }),
+            ...(request.append === undefined ? {} : { append: request.append }),
+            ...(request.bodyFile === undefined ? {} : { bodyFile: request.bodyFile }),
+          })
       }
     }),
   backlog: (request) =>
@@ -963,12 +973,13 @@ const endCommand = Command.make('end', {}, () => refuse(END_USAGE)).pipe(
 
 const TICKET_USAGE =
   'lingtai ticket list [--all] [--project <p>]\nlingtai ticket close <n> [--project <p>]\n' +
-  'lingtai ticket new [--project <p>]\nlingtai ticket edit <n> [--project <p>]'
+  'lingtai ticket new [--project <p>]\n' +
+  'lingtai ticket edit <n> [--project <p>] [--title <t>] [--append <text> | --body-file <path|->]'
 
 const projectOption = optionalText('project')
 
 /** `close` and `edit` take a number as the argument, checked here so the sentence and exit 2 are the ones they always had. */
-function ticketNumbered(verb: 'close' | 'edit') {
+function ticketNumbered(verb: 'close') {
   return Command.make(
     verb,
     { number: Argument.String('n').pipe(Argument.optional), project: projectOption, noColor },
@@ -983,6 +994,41 @@ function ticketNumbered(verb: 'close' | 'edit') {
       }).pipe(orFailed('ticket', false)),
   )
 }
+
+const EDIT_USAGE = 'lingtai ticket edit <n> [--project <p>] [--title <t>] [--append <text> | --body-file <path|->]'
+
+const ticketEditCommand = Command.make(
+  'edit',
+  {
+    number: Argument.String('n').pipe(Argument.optional),
+    project: projectOption,
+    title: optionalText('title'),
+    append: optionalText('append'),
+    bodyFile: optionalText('body-file'),
+    noColor,
+  },
+  (args) =>
+    Effect.gen(function* () {
+      if (args.noColor) applyNoColor()
+      const issue = Number(given(args.number))
+      if (!given(args.number) || !Number.isInteger(issue)) return yield* refuse(EDIT_USAGE)
+      const project = given(args.project)
+      const title = given(args.title)
+      const append = given(args.append)
+      const bodyFile = given(args.bodyFile)
+      if (append !== undefined && bodyFile !== undefined) return yield* refuse(EDIT_USAGE)
+      yield* ranWith(
+        runners.ticket({
+          verb: 'edit',
+          issue,
+          ...(project === undefined ? {} : { project }),
+          ...(title === undefined ? {} : { title }),
+          ...(append === undefined ? {} : { append }),
+          ...(bodyFile === undefined ? {} : { bodyFile }),
+        }),
+      )
+    }).pipe(orFailed('ticket', false)),
+)
 
 const ticketList = Command.make(
   'list',
@@ -1035,7 +1081,7 @@ const ticketNew = Command.make(
 
 const ticketCommand = Command.make('ticket', {}, () => refuse(TICKET_USAGE)).pipe(
   Command.withDescription(definitionOf('ticket').task),
-  Command.withSubcommands([ticketList, ticketNew, ticketNumbered('close'), ticketNumbered('edit')]),
+  Command.withSubcommands([ticketList, ticketNew, ticketNumbered('close'), ticketEditCommand]),
 )
 
 const rest = Argument.String('arg').pipe(Argument.variadic())
