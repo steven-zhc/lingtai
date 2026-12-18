@@ -1960,6 +1960,11 @@ export const StepRedone = z.object({
    * would hold the ordinal with no lines and be owed no rerun. The reducer merges them into the attempt's own.
    */
   blockedLines: z.array(BlockedLine).optional(),
+  /**
+   * Set on an `acceptance-landing` redo (#1859): the words that go to the PR under the red heading (the dispute and the
+   * ruling), `''` where there are none. Durable here for the reason `blocked` is, so a continuation after a restart still lands.
+   */
+  landing: z.string().optional(),
   /** Why the step was redone (#1480). Rows written before #1480 have no `cause`, and say nothing about it. */
   cause: z
     .enum([
@@ -1970,6 +1975,7 @@ export const StepRedone = z.object({
       'answer-unreadable',
       'acceptance-flaky',
       'acceptance-blocked',
+      'acceptance-landing',
     ])
     .optional(),
 })

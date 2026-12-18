@@ -45,6 +45,31 @@ describe('a PR body lists acceptance not passed (#1658)', () => {
     expect(body.indexOf('Acceptance not passed')).toBeLessThan(body.indexOf('Closes #5'))
   })
 
+  it('a landing says its dispute and ruling under the red heading, and an older row says nothing more (#1859)', () => {
+    const row = (reason: string | null): DescribedPr['tickets'] => [
+      {
+        ticket: '5',
+        title: 'Five',
+        open: true,
+        acceptance: [
+          {
+            environment: 'web',
+            why: 'red',
+            casesPath: 'tickets/5/cases.md',
+            reason,
+            useCases: [{ name: 'A card opens', line: 3, status: 'failed', screenshot: null }],
+          },
+        ],
+      },
+    ]
+    const said = prDescription(pr(row('the implementer disputed: wrong\nruling: a person decides'))).body
+    expect(said).toContain(
+      '#5 — acceptance not passed\n  > the implementer disputed: wrong\n  > ruling: a person decides',
+    )
+    expect(said.indexOf('> ruling')).toBeLessThan(said.indexOf('A card opens (line 3)'))
+    expect(prDescription(pr(row(null))).body).not.toContain('  > ')
+  })
+
   it('a ticket that passed with blocked lines lists each, with its ticket or as a Lingtai issue (#1826)', () => {
     const base = {
       part: 'seed',

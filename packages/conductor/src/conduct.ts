@@ -900,6 +900,8 @@ export const continuationSpent = (run: AttemptState) => ({
   blockedLines: run.blockedLines ?? [],
   // The lines a judge ruled on a second time, by key (#1827): once per line per attempt.
   reRuled: run.reRuled ?? ([] as readonly string[]),
+  // The landing a `land-not-passed` rerun began (#1859): until a `build` it began ends with every `verify` run (one stopped before a `verify` keeps it), so a continuation lands as the attempt did.
+  landing: run.landing,
 })
 
 /**
@@ -1676,6 +1678,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             casesRerunsSpent: spent.casesReruns,
             blockedRerunsSpent: spent.blockedReruns,
             blockedLines: spent.blockedLines,
+            landing: spent.landing,
             reRuledSpent: spent.reRuled,
             landingRetriesSpent: spent.landingRetries,
             diffBaseSha: diffBaseShaOf(releasedEvents),
@@ -1763,6 +1766,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           casesRerunsSpent: spent.casesReruns,
           blockedRerunsSpent: spent.blockedReruns,
           blockedLines: spent.blockedLines,
+          landing: spent.landing,
           reRuledSpent: spent.reRuled,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(releasedEvents),
@@ -1887,6 +1891,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
           casesRerunsSpent: spent.casesReruns,
           blockedRerunsSpent: spent.blockedReruns,
           blockedLines: spent.blockedLines,
+          landing: spent.landing,
           reRuledSpent: spent.reRuled,
           landingRetriesSpent: spent.landingRetries,
           diffBaseSha: diffBaseShaOf(runEvents),
@@ -2038,6 +2043,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
         casesRerunsSpent: spentNow.casesReruns,
         blockedRerunsSpent: spentNow.blockedReruns,
         blockedLines: spentNow.blockedLines,
+        landing: spentNow.landing,
         reRuledSpent: spentNow.reRuled,
         landingRetriesSpent: spentNow.landingRetries,
         // An earlier person's grant does not cap a triage round: `byTriage` follows the recipe's `refusalFixes`.
@@ -7049,6 +7055,8 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
             return yield* resetToHead({ git: gitAskedEffect, plantAt: recipe.env.plantAt })
           }),
         mergeForConflict,
+        // The same value `verify` reads (#1859): a router that offers a landing and a `verify` that refuses it would disagree.
+        brief: () => ticketIsBrief,
         // A fixer that committed its merge before it was cut off leaves the base an ancestor of HEAD (#1245).
         mergeAlreadyIn: (baseSha: string) =>
           gitAskedEffect(['merge-base', '--is-ancestor', baseSha, 'HEAD']).pipe(Effect.map(Result.isSuccess)),
@@ -7074,6 +7082,7 @@ export function runOnce(options: RunOnceOptions): Effect.Effect<RunOnceResult, n
                 casesRerunsSpent: continuation.casesRerunsSpent,
                 blockedRerunsSpent: continuation.blockedRerunsSpent,
                 ...(continuation.blockedLines.length === 0 ? {} : { blockedLines: continuation.blockedLines }),
+                ...(continuation.landing === undefined ? {} : { landing: continuation.landing }),
                 reRuledSpent: continuation.reRuledSpent,
                 landingRetriesSpent: continuation.landingRetriesSpent,
                 ...(continuation.baseRed !== undefined ? { baseRed: continuation.baseRed } : {}),

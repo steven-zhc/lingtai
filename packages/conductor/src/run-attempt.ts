@@ -104,6 +104,7 @@ import { FAILED } from '@lingtai/actions/spans'
 import {
   decidingAction,
   stoppedByVerify,
+  verifyRan,
   decideRoute,
   disputedOf,
   nextOfIn,
@@ -139,6 +140,7 @@ type StepRedoneCause =
   | 'answer-unreadable'
   | 'acceptance-flaky'
   | 'acceptance-blocked'
+  | 'acceptance-landing'
 import type { AttemptRef } from '@lingtai/domain/wait'
 import { kindOfAction, type Recipe, type StepAction } from '@lingtai/recipe'
 import { Cause, type Context, Duration, Effect, Exit } from 'effect'
@@ -972,6 +974,8 @@ export interface AttemptOptions {
    * keeping its head (#1208), with no round bought and no judge asked; `notRed` is today's route,
    * whether the base was green or could not be checked. Absent where a caller says nothing.
    */
+  /** Whether the ticket is known to be `brief` (#1859); see `AttemptPortOptions.brief`. */
+  readonly brief?: () => boolean | null
   readonly baseIsRed?: (asked: { readonly action: string; readonly mergedOnto: string | null }) => Promise<
     | {
         readonly red: {
@@ -1075,6 +1079,8 @@ export interface AttemptOptions {
     readonly blockedRerunsSpent?: number
     /** The tooling lines the stream already holds as filed and blocked (#1826): a continuation passes them in `build` as the attempt did. */
     readonly blockedLines?: readonly BlockedLine[]
+    /** Set once a `land-not-passed` rerun is on the stream (#1859): the one `build` whose `verify` runs after it lands a `brief` ticket's red, and a continuation passes it until then; the words go to the PR. */
+    readonly landing?: string
     /** The keys of the lines a judge has ruled on a second time (#1827): once per line per attempt, so a continuation keeps them. */
     readonly reRuledSpent?: readonly string[]
     /** The landings again the stream already holds (#1221, #1239): apart from `stepRedosSpent`, and never in a dispatch id. */
@@ -1261,6 +1267,11 @@ export interface AttemptPortOptions {
     readonly branchSha?: string
   } | null>
   readonly baseIsRed?: (asked: BaseIsRedAsked) => Effect.Effect<BaseIsRedAnswer>
+  /**
+   * Whether the ticket is known to be `brief` (#1859), read where `verify` reads it (`conduct.ts`'s `ticketIsBrief`), so the router
+   * and the rule that lands never disagree. `null` (not read) and absent are `spec`: neither is ever offered a landing.
+   */
+  readonly brief?: () => boolean | null
   /** `AttemptOptions.baseFirst`. */
   readonly baseFirst?: AttemptOptions['baseFirst']
 }
@@ -1281,6 +1292,19 @@ function emitAsPromiseWith(
  * The promise ports lifted to Effects with `Effect.promise`, the rest copied key
  * by key (never spread: an `undefined` key would read as present).
  */
+/**
+ * The ruling a landing says in the PR (#1859): the judge's cause and reason for each line, from this answer's lines or, for an
+ * automatic landing that asked nobody again, from the lines the dispute carries. Only where none is held is it the router's
+ * own sentence, which is never a judge's ruling dressed as one.
+ */
+function rulingWords(proposal: Proposal, reply: JudgeReply | { readonly neverStarted: unknown }): string[] {
+  const answered = 'lines' in reply && Array.isArray(reply.lines) ? reply.lines : []
+  const held = 'lines' in proposal ? proposal.lines : []
+  const lines: readonly { line: number; cause: string; why: string }[] = answered.length > 0 ? answered : held
+  if (lines.length > 0) return lines.map((l) => `ruling: line ${l.line} is ${l.cause}: ${l.why}`)
+  return '_tag' in reply && reply._tag === 'Selected' ? [`ruling: ${reply.why}`] : []
+}
+
 export function attemptPortsFrom(options: AttemptOptions): AttemptPortOptions {
   const { judge, mergeBase, baseIsRed, resetToHead } = options
   return {
@@ -1302,6 +1326,7 @@ export function attemptPortsFrom(options: AttemptOptions): AttemptPortOptions {
     ...(baseIsRed === undefined
       ? {}
       : { baseIsRed: (asked: BaseIsRedAsked) => Effect.promise(() => baseIsRed(asked)) }),
+    ...(options.brief === undefined ? {} : { brief: options.brief }),
     ...(options.baseFirst === undefined ? {} : { baseFirst: options.baseFirst }),
     ...(options.splitParent === undefined ? {} : { splitParent: options.splitParent }),
   }
@@ -1586,6 +1611,11 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      * (`AttemptState.blockedLines`), as it is the visits and the spent reruns.
      */
     let blockedLines: readonly BlockedLine[] = options.from?.blockedLines ?? []
+    /**
+     * **One `build`'s** (#1859): a `land-not-passed` rerun is taken, the `build` it buys lands a `brief` ticket's red as *acceptance
+     * not passed*, and the record of a build whose every `verify` ran clears it (one stopped before a `verify` keeps it), so a later red with a fix round on offer is routed to it as ever.
+     */
+    let landing: string | undefined = options.from?.landing
     let landingRetriesSpent = options.from?.landingRetriesSpent ?? 0
     // What this pass's rule landed again, for the sentence a hold says once the retries are spent (#1221).
     const landedAgainThisPass = { times: 0, minutes: 0 }
@@ -1613,6 +1643,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       cause: StepRedoneCause,
       unread = false,
       blocked?: number,
+      landed?: string,
     ) =>
       options.emit({
         type: 'StepRedone',
@@ -1624,6 +1655,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           waitMs: Duration.toMillis(Duration.fromInputUnsafe(wait)),
           ...(unread ? { unread: true } : {}),
           ...(blocked === undefined ? {} : { blocked }),
+          ...(landed === undefined ? {} : { landing: landed }),
           // Every redo carries the lines held (#1826): a flaky rerun's row is as durable as a blocked one's, and a stop before the route batch must not lose them.
           ...(blockedLines.length === 0 ? {} : { blockedLines: [...blockedLines] }),
           cause,
@@ -1806,6 +1838,7 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       recheck,
       ...(acceptanceOnceNext ? { acceptanceOnce: true as const } : {}),
       ...(blockedLines.length === 0 ? {} : { blocked: blockedLines }),
+      ...(landing === undefined ? {} : { landing }),
       ...(landedOnBase === null ? {} : { landedOnBase }),
       ...(conflictMerge === null ? {} : { conflictMerge }),
       ...(mergedOnto === null ? {} : { mergedOnto }),
@@ -1823,7 +1856,12 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
      */
     const record = (visit: StepReached): StepReached => {
       steps.push(visit)
-      if (visit.step === 'build') acceptanceOnceNext = false
+      if (visit.step === 'build') {
+        acceptanceOnceNext = false
+        // #1859: the landing is spent by the `verify` of the one `build` it was told to land; a later red is judged on its own
+        // rounds. A build an earlier `run:` check stopped before `verify` spent nothing, so the redo that follows still lands.
+        if (visit.outcome === undefined || verifyRan(visit.outcome)) landing = undefined
+      }
       if (visit.ending.head !== undefined) onSha = visit.ending.head
       resolveApproval()
       return visit
@@ -1924,10 +1962,12 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
       readonly wait: Duration.Input
       /** A blocked rerun's own number (#1826): written on its `StepRedone`, so the allowance it spends is durable. */
       readonly blocked?: number
+      /** A landing rerun's words for the PR (#1859): written on its `StepRedone`, and spends no step redo. */
+      readonly landing?: string
     }): Effect.Effect<boolean> =>
       Effect.gen(function* () {
         // A blocked rerun is owed by the lines held and spends no step redo (#1826): it must not shrink what a later flaky run is offered.
-        if (redo.blocked === undefined) stepRedosSpent = redo.retry
+        if (redo.blocked === undefined && redo.landing === undefined) stepRedosSpent = redo.retry
         const cannot = (detail: string): boolean => {
           const ending: StepDidNotFinish = {
             ending: 'did-not-finish',
@@ -1947,12 +1987,14 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
         if (saved !== null) return cannot(`its head could not be saved before the wait — ${saved.failed}`)
         yield* emitStepRedone(
           redo.step,
-          redo.blocked ?? redo.retry,
+          // `rerun` is a positive count on the row: a landing spends no step redo, so its `retry` may be 0, and the row says 1 (the reducer reads none of it).
+          redo.blocked ?? (redo.landing === undefined ? redo.retry : Math.max(1, redo.retry)),
           redo.said,
           redo.wait,
           redo.cause,
           redo.unread !== undefined,
           redo.blocked,
+          redo.landing,
         )
         if (Duration.toMillis(Duration.fromInputUnsafe(redo.wait)) > 0) yield* Effect.sleep(redo.wait)
         const reset =
@@ -1993,10 +2035,13 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // `blockedRerunsSpent`, and never reaches a dispatch suffix.
             rerun: redo.retry,
             // #1825: the run a judge asked for as a flake is one run, never the pair a first arrival makes.
-            ...(redo.cause === 'acceptance-flaky' || redo.cause === 'acceptance-blocked'
+            ...(redo.cause === 'acceptance-flaky' ||
+            redo.cause === 'acceptance-blocked' ||
+            redo.cause === 'acceptance-landing'
               ? { acceptanceOnce: true as const }
               : {}),
             ...(blockedLines.length === 0 ? {} : { blocked: blockedLines }),
+            ...(landing === undefined ? {} : { landing }),
             redo: {
               why: redo.why,
               startedAt: earlier?.startedAt ?? redo.visit.startedAt ?? redo.visit.context.onSha,
@@ -2039,6 +2084,8 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           refusalFixes: roundLimit,
           newAttempts: restartLimit,
           conflictResolutions: ceilings.conflictResolutions,
+          // Read from the same place `verify` reads it (#1859); an unknown mode is `spec`.
+          ...(options.brief?.() === true ? { brief: true } : {}),
           grantCapped: {
             ...(!limitIsAllowance ? { refusalFixes: true as const } : {}),
             ...(options.from?.grant !== undefined && !options.from.byTriage ? { newAttempts: true as const } : {}),
@@ -2162,54 +2209,66 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
           refusedCheck && fixAfterCheck === undefined
             ? offer.available.find((c) => c.id === 'hand-to-person')
             : undefined
+        // **And a landing** (#1859): where nothing but `land-not-passed` and a person is on offer, a `brief` ticket lands rather
+        // than waiting for one, and no judge is paid. Where another way is on offer the judge or the by-line answer chooses.
+        const landNotPassed = offer.available.find((c) => c.id === 'land-not-passed' && c.next._tag === 'RerunStep')
+        const landByRule =
+          landNotPassed !== undefined &&
+          offer.available.every((c) => c.id === 'land-not-passed' || c.id === 'hand-to-person')
         const reply: JudgeReply | { readonly neverStarted: { readonly agent: RuntimeId; readonly detail: string } } =
-          checkDone !== undefined
+          landByRule
             ? {
                 _tag: 'Selected',
-                candidate: 'check-done',
-                why: 'the work is declared already on the base: review checks each Done-when item against the evidence, at the base',
+                candidate: 'land-not-passed',
+                why: 'nothing but a person was on offer and the ticket is a brief one: it lands as acceptance not passed',
               }
-            : fixAfterCheck !== undefined
+            : checkDone !== undefined
               ? {
                   _tag: 'Selected',
-                  candidate: 'fix-lines',
-                  why: 'the evidence did not satisfy every Done-when item: each unmet item is a finding, and the agent is sent to do it',
+                  candidate: 'check-done',
+                  why: 'the work is declared already on the base: review checks each Done-when item against the evidence, at the base',
                 }
-              : handAfterCheck !== undefined
+              : fixAfterCheck !== undefined
                 ? {
                     _tag: 'Selected',
-                    candidate: 'hand-to-person',
-                    why: 'the evidence did not satisfy every Done-when item and no fix round is left: a person decides',
+                    candidate: 'fix-lines',
+                    why: 'the evidence did not satisfy every Done-when item: each unmet item is a finding, and the agent is sent to do it',
                   }
-                : landAgain !== undefined && landAgain.next._tag === 'LandAgain'
+                : handAfterCheck !== undefined
                   ? {
                       _tag: 'Selected',
-                      candidate: 'land-again',
-                      why: `origin did not answer the land; landing again from ${onSha} after ${Duration.format(Duration.fromInputUnsafe(landWait ?? '0 millis'))}, retry ${landAgain.next.retry} of ${BOUNDS.landingRetries}`,
+                      candidate: 'hand-to-person',
+                      why: 'the evidence did not satisfy every Done-when item and no fix round is left: a person decides',
                     }
-                  : rerunNext !== null &&
-                      rerunCandidate !== undefined &&
-                      (rerunNext.step === 'prepared' || lastVisit !== null)
+                  : landAgain !== undefined && landAgain.next._tag === 'LandAgain'
                     ? {
                         _tag: 'Selected',
-                        candidate: rerunCandidate.id,
-                        why:
-                          rerunNext.step === 'prepared'
-                            ? `the registry answered with a 5xx; running ${rerunNext.step} again after ${Duration.format(Duration.fromInputUnsafe(rerunWait))}, retry ${rerunNext.retry} of ${BOUNDS.stepRedos}`
-                            : `the ${rerunNext.step} answer could not be read; asking the same agent again after ${Duration.format(Duration.fromInputUnsafe(rerunWait))}, retry ${rerunNext.retry} of ${BOUNDS.stepRedos}`,
+                        candidate: 'land-again',
+                        why: `origin did not answer the land; landing again from ${onSha} after ${Duration.format(Duration.fromInputUnsafe(landWait ?? '0 millis'))}, retry ${landAgain.next.retry} of ${BOUNDS.landingRetries}`,
                       }
-                    : conflictRule !== null && offer.proposal._tag === 'MergeConflict'
+                    : rerunNext !== null &&
+                        rerunCandidate !== undefined &&
+                        (rerunNext.step === 'prepared' || lastVisit !== null)
                       ? {
                           _tag: 'Selected',
-                          candidate: conflictRule.id,
-                          why: `a merge conflict ${offer.proposal.paths === null || offer.proposal.paths.length === 0 ? 'with the base' : `in ${offer.proposal.paths.join(', ')}`} is the agent's to resolve (0108 §8), round ${conflictRule.round} of ${policy.conflictResolutions} conflictResolutions`,
+                          candidate: rerunCandidate.id,
+                          why:
+                            rerunNext.step === 'prepared'
+                              ? `the registry answered with a 5xx; running ${rerunNext.step} again after ${Duration.format(Duration.fromInputUnsafe(rerunWait))}, retry ${rerunNext.retry} of ${BOUNDS.stepRedos}`
+                              : `the ${rerunNext.step} answer could not be read; asking the same agent again after ${Duration.format(Duration.fromInputUnsafe(rerunWait))}, retry ${rerunNext.retry} of ${BOUNDS.stepRedos}`,
                         }
-                      : yield* replyFor(
-                          offer,
-                          shown,
-                          options.judge,
-                          causeBoundsFor(policy, spentNow, ceilings.personAsksSpent ?? 0),
-                        )
+                      : conflictRule !== null && offer.proposal._tag === 'MergeConflict'
+                        ? {
+                            _tag: 'Selected',
+                            candidate: conflictRule.id,
+                            why: `a merge conflict ${offer.proposal.paths === null || offer.proposal.paths.length === 0 ? 'with the base' : `in ${offer.proposal.paths.join(', ')}`} is the agent's to resolve (0108 §8), round ${conflictRule.round} of ${policy.conflictResolutions} conflictResolutions`,
+                          }
+                        : yield* replyFor(
+                            offer,
+                            shown,
+                            options.judge,
+                            causeBoundsFor(policy, spentNow, ceilings.personAsksSpent ?? 0),
+                          )
         if ('neverStarted' in reply) {
           // 0031 §3, at the third depth the same wall is met at: the judge
           // itself is an agent, and an account-wide wall is the conductor's to
@@ -2425,7 +2484,20 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
             // `prepared`'s own visit, or this one's context when nothing recorded it: the step is run whole.
             const visit = (lastVisit as typeof lastVisit) ?? { context: contextFor(), reached: [...steps] }
             // #1825: a judge read a red acceptance as flaky; the build runs again, no agent and no round spent.
-            if (next.step === 'build' && next.blocked !== undefined)
+            // #1859: a landing spends none of these; it is told to land, and keeps that until the `verify` of a `build` has run, never longer.
+            const landingWords =
+              next.step === 'build' && next.landing === true
+                ? [
+                    offer.proposal._tag === 'ImplementerDisagrees' || offer.proposal._tag === 'CasesDisagrees'
+                      ? `the ${offer.proposal._tag === 'ImplementerDisagrees' ? 'implementer' : 'cases agent'} disputed: ${offer.proposal.objection.trim()}`
+                      : '',
+                    ...rulingWords(offer.proposal, reply),
+                  ]
+                    .filter((w) => w !== '')
+                    .join('\n')
+                : undefined
+            if (landingWords !== undefined) landing = landingWords
+            else if (next.step === 'build' && next.blocked !== undefined)
               blockedRerunsSpent = Math.max(blockedRerunsSpent, next.blocked)
             else if (next.step === 'build') casesRerunsSpent = Math.max(casesRerunsSpent, 1)
             return yield* redoStep({
@@ -2442,20 +2514,27 @@ export function runAttemptEffect(options: AttemptPortOptions): Effect.Effect<Att
                 next.step === 'prepared'
                   ? 'the registry answered with a 5xx'
                   : next.step === 'build'
-                    ? next.blocked !== undefined
-                      ? 'every red line is blocked by tooling'
-                      : 'a judge read the red acceptance as flaky'
+                    ? landingWords !== undefined
+                      ? 'a brief ticket whose acceptance is still red lands as acceptance not passed'
+                      : next.blocked !== undefined
+                        ? 'every red line is blocked by tooling'
+                        : 'a judge read the red acceptance as flaky'
                     : `the ${next.step} answer could not be read`,
               cause:
                 next.step === 'prepared'
                   ? 'registry-5xx'
                   : next.step === 'build'
-                    ? next.blocked !== undefined
-                      ? 'acceptance-blocked'
-                      : 'acceptance-flaky'
+                    ? landingWords !== undefined
+                      ? 'acceptance-landing'
+                      : next.blocked !== undefined
+                        ? 'acceptance-blocked'
+                        : 'acceptance-flaky'
                     : 'answer-unreadable',
               wait: rerunWait,
-              ...(next.step === 'build' && next.blocked !== undefined ? { blocked: next.blocked } : {}),
+              ...(next.step === 'build' && next.blocked !== undefined && landingWords === undefined
+                ? { blocked: next.blocked }
+                : {}),
+              ...(landingWords === undefined ? {} : { landing: landingWords }),
             })
           }
           case 'FixRefusal':

@@ -146,6 +146,11 @@ export const RerunStep = z.object({
    * is not a flake, and filing one must not leave a later `flaky` answer with nothing to run.
    */
   blocked: z.number().int().optional(),
+  /**
+   * `land-not-passed` (#1859): the build run once more, told to land a `brief` ticket's red as *acceptance not passed*, so the
+   * pass's last `build` carries the record the PR body reads. It spends nothing: no `stepRedos`, no flaky run, no blocked ordinal.
+   */
+  landing: z.literal(true).optional(),
 })
 export type RerunStep = z.infer<typeof RerunStep>
 
@@ -762,6 +767,7 @@ export function spentAfter(spent: Spent, next: AttemptNext): Spent {
     case 'LandAgain':
       return { ...spent, landingRetries: next.retry }
     case 'RerunStep':
+      if (next.step === 'build' && next.landing === true) return spent
       if (next.step === 'build' && next.blocked !== undefined) {
         return { ...spent, blockedReruns: next.blocked }
       }

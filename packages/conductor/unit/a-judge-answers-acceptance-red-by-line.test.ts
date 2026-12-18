@@ -475,3 +475,86 @@ describe('the judge is told which commit the red was observed on (#1840)', () =>
     expect(prompt).not.toContain('observed on')
   })
 })
+
+describe('a brief ticket lands where only a person was left for the lines (#1859)', () => {
+  const base = { refusalFixes: 3, newAttempts: 1, conflictResolutions: 2 }
+  const spentWith = (extra: object = {}) => ({
+    rounds: 0,
+    newAttempts: 0,
+    baseMerges: 0,
+    conflictRounds: 0,
+    stepRedos: 0,
+    landingRetries: 0,
+    ...extra,
+  })
+  const filed = (n: number): BlockedLine => ({
+    line: n,
+    sentence: `sentence ${n}`,
+    useCase: 'uc',
+    caseKey: 'kuc',
+    stepIndex: 0,
+    environment: 'web',
+    part: 'seed',
+    quote: 'refused',
+    ticket: '1830',
+    url: null,
+    lingtaiIssue: false,
+  })
+  const tooling = (n: number, withTicket = true) => ({
+    line: n,
+    cause: 'tooling' as const,
+    why: `why ${n}`,
+    ...(withTicket ? { blocked: filed(n) } : {}),
+  })
+  const code = (n: number) => ({ line: n, cause: 'code' as const, why: `why ${n}` })
+
+  function route(
+    brief: boolean | undefined,
+    lines: { line: number; cause: 'code' | 'cases' | 'tooling' | 'flaky'; why: string; blocked?: BlockedLine }[],
+    spent = spentWith(),
+  ) {
+    const policy = { ...base, ...(brief === undefined ? {} : { brief }) }
+    const offer: RouteOffer = offerFor(acceptanceRed, policy, spent)
+    const judge = (_on: Judging): Effect.Effect<Judged> =>
+      Effect.succeed({ lines, named: 'claude-code', why: 'it said so' })
+    return Effect.runSync(replyFor(offer, { findings: [], evidence: output }, judge, causeBoundsFor(policy, spent, 0)))
+  }
+  // `rerun-blocked` is spent once the lines held are fewer than the reruns taken: the route #1846 ended at.
+  const blockedSpent = spentWith({ blockedReruns: 2, blockedHeld: 1 })
+
+  it('every line blocked with `rerun-blocked` not on offer lands a brief ticket and stops a spec one', () => {
+    const lines = [tooling(12), tooling(15)]
+    expect(route(true, lines, blockedSpent)).toMatchObject({ candidate: 'land-not-passed', lines })
+    expect(route(false, lines, blockedSpent)).toMatchObject({ candidate: 'hand-to-person' })
+    expect(route(undefined, lines, blockedSpent)).toMatchObject({ candidate: 'hand-to-person' })
+  })
+
+  it('code lines with `fix-lines` spent land a brief ticket and stop a spec one', () => {
+    const lines = [code(12), code(15)]
+    expect(route(true, lines, spentWith({ rounds: 3 }))).toMatchObject({ candidate: 'land-not-passed', lines })
+    expect(route(false, lines, spentWith({ rounds: 3 }))).toMatchObject({ candidate: 'hand-to-person' })
+  })
+
+  it('a tooling line that could not be filed still stops a brief ticket for a person', () => {
+    const lines = [tooling(12), tooling(15, false)]
+    expect(route(true, lines)).toMatchObject({ candidate: 'hand-to-person' })
+  })
+
+  it('a judge is never offered the landing, and a fix round on offer still goes first', () => {
+    expect(route(true, [code(12)])).toMatchObject({ candidate: 'fix-lines' })
+    const offer = offerFor(acceptanceRed, { ...base, brief: true }, spentWith())
+    let offering: Judging['offering'] = []
+    Effect.runSync(
+      replyFor(
+        offer,
+        { findings: [], evidence: output },
+        (on) => {
+          offering = on.offering
+          return Effect.succeed({ built: 'same-worktree', named: 'x' })
+        },
+        undefined,
+      ),
+    )
+    expect(offering).toEqual(['implement', 'build', 'waiting'])
+  })
+})

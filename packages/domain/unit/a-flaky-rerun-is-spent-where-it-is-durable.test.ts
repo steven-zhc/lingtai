@@ -98,3 +98,101 @@ describe('a blocked rerun is spent where its StepRedone is, and not only where i
     expect(reduceAttempt([blockedRedo(1), blockedRedo(1)]).blockedReruns).toBe(1)
   })
 })
+
+describe("a landing is the attempt's from its StepRedone, and spends nothing (#1859)", () => {
+  const landed = (landing?: string) =>
+    makeStream('attempt-r1')('StepRedone', {
+      runId: 'r1',
+      step: 'build',
+      rerun: 0 + 1,
+      said: 'x',
+      waitMs: 0,
+      cause: 'acceptance-landing',
+      ...(landing === undefined ? {} : { landing }),
+    })
+
+  it('folds its words, spends no step redo and no flaky run, and survives a snapshot', () => {
+    const run = reduceAttempt([landed('ruling: a person decides')])
+    expect(run.landing).toBe('ruling: a person decides')
+    expect(run.stepRedos).toBeUndefined()
+    expect(run.casesReruns).toBeUndefined()
+    expect(reduceAttempt([landed()]).landing).toBe('')
+    expect(reduceAttempt([redone('crash')]).landing).toBeUndefined()
+  })
+
+  const ended = (e: ReturnType<typeof makeStream>, plugins: readonly ('run' | 'verify')[], reached: boolean) =>
+    e('StepEnded', {
+      runId: 'r1',
+      outcome: {
+        step: 'build',
+        round: 0,
+        actions: plugins.map((plugin, i) => ({
+          plugin,
+          name: plugin,
+          onSha: 'sha',
+          evidence: '',
+          yields: 'verdict',
+          result:
+            i === 0 && !reached
+              ? { _tag: 'Completed', assessment: { verdict: 'refused', findings: [] } }
+              : plugin === 'verify' && !reached
+                ? { _tag: 'NotReached' }
+                : { _tag: 'Completed', assessment: { verdict: 'accepted', findings: [] } },
+        })),
+      },
+    })
+
+  it('is kept by a build `pnpm test` stopped before its verify, and spent by the build whose verify ran', () => {
+    const e = makeStream('attempt-r1')
+    const row = landed('the implementer disputed: x\nruling: line 3 is tooling: down')
+    const stopped = reduceAttempt([row, ended(e, ['run', 'verify'], false)])
+    expect(stopped.landing).toBe('the implementer disputed: x\nruling: line 3 is tooling: down')
+    const verified = reduceAttempt([row, ended(e, ['run', 'verify'], true)])
+    expect(verified.landing).toBeUndefined()
+  })
+
+  it('is kept by a build whose later `verify` was not reached: `verify: api`, a red `pnpm test`, `verify: web`', () => {
+    const e = makeStream('attempt-r1')
+    const done = { _tag: 'Completed', assessment: { verdict: 'accepted', findings: [] } }
+    const action = (plugin: 'run' | 'verify', result: object) => ({
+      plugin,
+      name: plugin,
+      onSha: 'sha',
+      evidence: '',
+      yields: 'verdict' as const,
+      result: result as never,
+    })
+    const row = landed('the implementer disputed: x')
+    const ended = e('StepEnded', {
+      runId: 'r1',
+      outcome: {
+        step: 'build',
+        round: 0,
+        actions: [
+          action('verify', done),
+          action('run', { _tag: 'Completed', assessment: { verdict: 'refused', findings: [] } }),
+          action('verify', { _tag: 'NotReached' }),
+        ],
+      },
+    })
+    expect(reduceAttempt([row, ended]).landing).toBe('the implementer disputed: x')
+  })
+
+  it('is kept by a build whose `verify` ran and landed and a later red `pnpm test` stopped it: the redo is still owed the landing', () => {
+    const e = makeStream('attempt-r1')
+    const action = (plugin: 'run' | 'verify', verdict: string) => ({
+      plugin,
+      name: plugin,
+      onSha: 'sha',
+      evidence: '',
+      yields: 'verdict' as const,
+      result: { _tag: 'Completed', assessment: { verdict, findings: [] } } as never,
+    })
+    const row = landed('the implementer disputed: x')
+    const ended = e('StepEnded', {
+      runId: 'r1',
+      outcome: { step: 'build', round: 0, actions: [action('verify', 'accepted'), action('run', 'refused')] },
+    })
+    expect(reduceAttempt([row, ended]).landing).toBe('the implementer disputed: x')
+  })
+})

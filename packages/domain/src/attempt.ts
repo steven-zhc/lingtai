@@ -17,7 +17,7 @@ import { z } from 'zod'
  * the verdicts that match the current head. Nothing has to remember to
  * invalidate anything; a new head simply has no verdicts yet.
  */
-import { isReached, reviewSummaryOf, type Reached, type StepOutcome } from './action.ts'
+import { isReached, reviewSummaryOf, verifyRan, type Reached, type StepOutcome } from './action.ts'
 import { type BlockedLine, mergeBlocked } from './blocked-line.ts'
 import type { Envelope } from './envelope.ts'
 import type { Invocation, PayloadOf, RunFailureKind, RuntimeId, Severity, SpentFor } from './events.ts'
@@ -270,6 +270,11 @@ export interface AttemptState {
    * one: a continuation after a stop is handed them, as it is the visits and the spent reruns. Absent reads as none.
    */
   blockedLines?: BlockedLine[]
+  /**
+   * Set once a `land-not-passed` rerun was taken (#1859): the one `build` it buys lands a `brief` ticket's red as
+   * *acceptance not passed*, and the end of a build whose every `verify` ran clears it (a build stopped before one keeps it). The string is what the PR says under the red heading ('' where nothing was said).
+   */
+  landing?: string
   /** The keys of the lines a judge ruled on a second time (a route whose proposal is an agent disputing its line, or a `StepStarted` of a visit that ruling split, #1827); absent is none. */
   reRuled?: readonly string[]
 
@@ -689,7 +694,9 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         ...at,
         failure: null,
         // A blocked rerun's `rerun` is its own ordinal and spends no step redo (#1826).
-        ...(d.cause === 'acceptance-blocked' ? {} : { stepRedos: Math.max(state.stepRedos ?? 0, d.rerun) }),
+        ...(d.cause === 'acceptance-blocked' || d.cause === 'acceptance-landing'
+          ? {}
+          : { stepRedos: Math.max(state.stepRedos ?? 0, d.rerun) }),
         // #1825: a flaky rerun is spent where its `StepRedone` is durable, not where its best-effort route is written,
         // so a continuation whose route append failed still has it. Idempotent, as `stepRedos` is: a replay cannot double it.
         ...(d.cause === 'acceptance-flaky' ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) } : {}),
@@ -698,6 +705,8 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         ...(d.cause === 'acceptance-blocked' && d.blocked !== undefined
           ? { blockedReruns: Math.max(state.blockedReruns ?? 0, d.blocked) }
           : {}),
+        // #1859: a landing rerun lasts one `build` (the next `StepEnded` of a `build` whose every `verify` ran clears it; one stopped before a `verify` keeps it); its words are on the row that is durable.
+        ...(d.cause === 'acceptance-landing' ? { landing: d.landing ?? '' } : {}),
         // The lines held are on every redo's row, whichever route it was (#1826): a flaky rerun's too.
         ...(d.blockedLines === undefined || d.blockedLines.length === 0
           ? {}
@@ -767,14 +776,16 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
           ...settled,
           ...at,
           ...ruled,
-          ...(next.step === 'build' && next.blocked !== undefined
+          ...(next.step === 'build' && (next.blocked !== undefined || next.landing === true)
             ? {}
             : { stepRedos: Math.max(state.stepRedos ?? 0, next.retry) }),
-          ...(next.step === 'build' && next.blocked !== undefined
-            ? { blockedReruns: Math.max(state.blockedReruns ?? 0, next.blocked) }
-            : next.step === 'build'
-              ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
-              : {}),
+          ...(next.step === 'build' && next.landing === true
+            ? {}
+            : next.step === 'build' && next.blocked !== undefined
+              ? { blockedReruns: Math.max(state.blockedReruns ?? 0, next.blocked) }
+              : next.step === 'build'
+                ? { casesReruns: Math.max(state.casesReruns ?? 0, 1) }
+                : {}),
           route: d,
         }
       }
@@ -874,7 +885,10 @@ export function reduceAttemptEvent(state: AttemptState, event: Envelope): Attemp
         }
       }
       const ended = d.outcome.step
-      return { ...next, ...at, step: state.step?.step === ended ? null : state.step }
+      // #1859: a landing is the one `build` it told to land; the `verify` that build ran spends it, so a later red is judged on
+      // its own. A build an earlier `run:` check stopped before `verify` spent nothing: the redo that follows still lands.
+      const { landing: _landing, ...kept } = next
+      return { ...(verifyRan(d.outcome) ? kept : next), ...at, step: state.step?.step === ended ? null : state.step }
     }
 
     case 'StepsResolved': {

@@ -25,6 +25,7 @@ import {
   type ImplementOutcome,
   type PortFailure,
   type Step,
+  StepRedone,
 } from '@lingtai/domain'
 import { StepMap, type StepAction } from '@lingtai/recipe'
 /**
@@ -5741,8 +5742,12 @@ describe('an agent that disputes the line a judge gave it is ruled on once more,
   const SENTENCE = 'check: the column is Merged'
 
   /** The pass: a red `verify:` once, the judge's answers in order, and each agent's visits as the test says. */
-  async function walk(answers: LineAnswer[][], who: { cases?: 'stand' | 'change'; fixer: 'dispute' | 'fix' }) {
+  async function walk(
+    answers: LineAnswer[][],
+    who: { cases?: 'stand' | 'change'; fixer: 'dispute' | 'fix'; brief?: boolean | null },
+  ) {
     const calls: string[] = []
+    const landings: (string | undefined)[] = []
     const asked: Judging[] = []
     const fixer: Action = {
       name: 'write the change',
@@ -5783,8 +5788,9 @@ describe('an agent that disputes the line a judge gave it is ruled on once more,
       name: 'the check',
       kind: 'verify',
       yields: 'verdict',
-      run: async () => (
+      run: async (ctx) => (
         calls.push('build'),
+        landings.push(ctx.landing),
         builds++ < 1 ? { verdict: 'failed', evidence: RED, findings: [] } : PASSED
       ),
     }
@@ -5801,13 +5807,14 @@ describe('an agent that disputes the line a judge gave it is ruled on once more,
       headNow: async () => COMMITTED,
       resetToHead: async () => ({ head: 'reset-head' }),
       stepRedoWaits: ['0 millis', '0 millis', '0 millis'],
+      ...(who.brief === undefined ? {} : { brief: () => who.brief ?? null }),
       judge: async (on: Judging) => (
         asked.push(on),
         { lines: answers[asked.length - 1] ?? answers.at(-1)!, named: 'test', why: 'judged' }
       ),
       ceilings: { refusalFixes: 3, conflictResolutions: 2, newAttempts: 0, newAttemptsSpent: 0 },
     } as unknown as AttemptOptions)
-    return { calls, asked, seen, result }
+    return { calls, asked, seen, result, landings }
   }
 
   it('the implementer disputes, the judge keeps `code` and the implementer disputes again: a person, and one ruling paid', async () => {
@@ -5840,6 +5847,38 @@ describe('an agent that disputes the line a judge gave it is ruled on once more,
     expect(second.offering).not.toContain('build')
     // Neither dispute was routed past a person after the second.
     expect(result.routes.filter((r) => r.offer.proposal._tag === 'ImplementerDisagrees')).toHaveLength(2)
+  })
+
+  it('a brief ticket whose last dispute leaves only a person lands as not passed instead, and no judge is paid for it (#1859)', async () => {
+    const { asked, seen, result, landings } = await walk([[at(12, 'code')], [at(12, 'code')]], {
+      fixer: 'dispute',
+      brief: true,
+    })
+    expect(asked.map((on) => on.when)).toEqual(['acceptance-red', 'implementer-disagrees'])
+    expect(result.end).not.toMatchObject({ _tag: 'WaitOnPerson' })
+    const landing = seen.filter((e) => e.type === 'StepRedone' && e.data.cause === 'acceptance-landing')
+    expect(landing).toHaveLength(1)
+    expect(landing[0]!.data).toMatchObject({ step: 'build' })
+    expect(landing[0]!.data).toMatchObject({
+      landing: expect.stringContaining('implementer disputed: line 12: the page is not mine to change'),
+    })
+    // The row is one the log's schema takes: a landing spends no step redo, and `rerun` is still a positive count.
+    expect(StepRedone.safeParse(landing[0]!.data).success).toBe(true)
+    // The ruling is the judge's own cause and reason, not the router's sentence about who was on offer.
+    expect(landing[0]!.data).toMatchObject({ landing: expect.stringContaining('ruling: line 12 is code') })
+    expect((landing[0]!.data as { landing?: string }).landing).not.toContain('nothing but a person was on offer')
+    // The build after the landing is the one told to land; the ones before it were not.
+    expect(landings.at(-1)).toContain('implementer disputed')
+    expect(landings[0]).toBeUndefined()
+  })
+
+  it.each([
+    ['spec', false],
+    ['an unknown mode', null],
+  ])('%s still stops at the same dispute, with the same words as before (#1859)', async (_name, brief) => {
+    const { result, seen } = await walk([[at(12, 'code')], [at(12, 'code')]], { fixer: 'dispute', brief })
+    expect(result.end).toMatchObject({ _tag: 'WaitOnPerson', reason: { _tag: 'ProposedEscalated' } })
+    expect(seen.filter((e) => e.type === 'StepRedone' && e.data.cause === 'acceptance-landing')).toHaveLength(0)
   })
 
   it('the cases agent disputes, the judge moves the line to `code` and the implementer disputes: a person, with no third ruling', async () => {

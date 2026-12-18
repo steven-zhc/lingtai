@@ -43,6 +43,8 @@ export type RoutingPolicy = {
   conflictResolutions: number
   /** Which of the lower caps above came from a person's grant rather than the recipe (#1447); only words differ. */
   grantCapped?: { refusalFixes?: true; newAttempts?: true }
+  /** The ticket is known to be `brief` (#1859): an acceptance red may land as *acceptance not passed*. Absent or false is `spec`, and an unknown mode is `spec`. */
+  brief?: boolean
 }
 
 /** `CandidateNext`'s own variant for ending at a person — one `_tag` alone, never the list of ids `CandidateId` names (`route.ts:22`). */

@@ -919,6 +919,22 @@ export function offerFor(proposal: Proposal, policy: RoutingPolicy, spent: Spent
     }
   }
 
+  // #1859, 0132 §8: a `brief` ticket whose acceptance is still red lands as *acceptance not passed* rather than going to a
+  // person: one more `build`, told to land, so the pass's last `build` carries the record the PR body reads. A rule's
+  // candidate, so absent and never `unavailable` (as `land-again` is), and never shown to a judge. A `spec` ticket and one
+  // whose mode could not be read are never offered it.
+  if (
+    policy.brief === true &&
+    (proposal._tag === 'AcceptanceRed' ||
+      proposal._tag === 'ImplementerDisagrees' ||
+      proposal._tag === 'CasesDisagrees')
+  ) {
+    available.push({
+      id: 'land-not-passed',
+      next: { _tag: 'RerunStep', step: 'build', retry: spent.stepRedos ?? 0, landing: true },
+    })
+  }
+
   available.push({ id: 'hand-to-person', next: { _tag: 'HandToPerson' } })
 
   return { proposal, available, unavailable }
