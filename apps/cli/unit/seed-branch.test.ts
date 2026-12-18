@@ -66,6 +66,8 @@ const rig = (options: {
   list?: string[]
   /** Ids another command holds: a claim on one is refused. */
   held?: string[]
+  /** Who the refusal names; null is a holder that did not name itself. */
+  holder?: string | null
   seedsDir?: string
 }): Rig => {
   const out: string[] = []
@@ -108,9 +110,13 @@ const rig = (options: {
     remove: (path) => Effect.sync(() => void r.files.delete(path)),
     claim: (id) =>
       Effect.sync(() => {
-        if (options.held?.includes(id) === true) return false
+        if (options.held?.includes(id) === true)
+          return {
+            ok: false,
+            holder: options.holder === undefined ? 'lingtai pid 4242 on testhost' : options.holder,
+          } as const
         r.claims.push(id)
-        return true
+        return { ok: true } as const
       }),
     readSeeds: () => Effect.succeed(options.seeds ?? { names: ['admins'], refused: [] }),
     agent: (request) =>
@@ -557,6 +563,7 @@ describe('seed drop', () => {
       expect(removed).toEqual([])
       expect(r.gits.some((g) => g.args[0] === 'push' || g.args[0] === 'worktree')).toBe(false)
       expect(r.err.join('\n')).toContain('is in use by another seed command')
+      expect(r.err.join('\n')).toContain('lingtai pid 4242 on testhost')
     }
   })
 

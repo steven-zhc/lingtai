@@ -82,6 +82,8 @@ interface World {
   gits: { args: string[]; where: GitWhere | undefined }[]
   /** The ids the session was asked to claim, in order. */
   claims: string[]
+  /** The claims released, in order. */
+  releases: string[]
   /** The worktrees removed, and the roots made ready. */
   removed: string[]
   prepared: string[]
@@ -110,6 +112,8 @@ const harness = (
     noTarget?: boolean
     /** Ids another command holds. */
     held?: string[]
+    /** Who the refusal names; null is a holder that did not name itself. */
+    holder?: string | null
     /** The landing branch is at this sha when asked (the cut was CUT). */
     remote?: string
     /** The push answers this. */
@@ -122,6 +126,8 @@ const harness = (
     abortDuringRead?: AbortController
     /** Ctrl+C is pressed while the read of the commit just made is pending. */
     abortDuringHead?: AbortController
+    /** SIGTERM reaches the process while this question (1 = landing, 2 = replace) is open; the answer is then false. */
+    abortAtConfirm?: { question: number; abort: AbortController }
     /** What the branch reads after the push: a descendant a daemon pushed meanwhile. */
     remoteAfterPush?: string
   } = {},
@@ -136,6 +142,7 @@ const harness = (
     changed: [],
     gits: [],
     claims: [],
+    releases: [],
     removed: [],
     prepared: [],
     order: [],
@@ -179,9 +186,15 @@ const harness = (
     remove: (path: string) => Effect.sync(() => void w.removed.push(path)),
     list: () => Effect.succeed([]),
     claim: (id: string) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         w.claims.push(id)
-        return over.held?.includes(id) !== true
+        if (over.held?.includes(id) === true)
+          return {
+            ok: false,
+            holder: over.holder === undefined ? 'lingtai pid 4242 on testhost' : over.holder,
+          } as const
+        yield* Effect.addFinalizer(() => Effect.sync(() => void w.releases.push(id)))
+        return { ok: true } as const
       }),
     stamp: () => 's1',
     prepare: () =>
@@ -230,6 +243,10 @@ const harness = (
     confirm: (message) =>
       Effect.sync(() => {
         w.confirms.push(message)
+        if (over.abortAtConfirm?.question === w.confirms.length) {
+          over.abortAtConfirm.abort.abort()
+          return false
+        }
         // The change lands between the person's yes and the write.
         if (over.changesUnder !== undefined) w.files.set(RECIPE_PATH_AT, over.changesUnder)
         return answers.shift() ?? false
@@ -250,9 +267,14 @@ const harness = (
         return { ok: true } as const
       }),
     now: () => ISO,
-    ...(over.abortDuringPush === undefined && over.abortDuringRead === undefined && over.abortDuringHead === undefined
+    ...(over.abortDuringPush === undefined &&
+    over.abortDuringRead === undefined &&
+    over.abortDuringHead === undefined &&
+    over.abortAtConfirm === undefined
       ? {}
-      : { abort: (over.abortDuringPush ?? over.abortDuringRead ?? over.abortDuringHead)! }),
+      : {
+          abort: (over.abortDuringPush ?? over.abortDuringRead ?? over.abortDuringHead ?? over.abortAtConfirm?.abort)!,
+        }),
   }
   const run = (name = 'web') =>
     Effect.runPromise(
@@ -514,6 +536,34 @@ describe('the drafting brief', () => {
   })
 })
 
+describe('SIGTERM at a question', () => {
+  it('at the landing question ends the command at 130, writes nothing and releases its claims', async () => {
+    const { w, run } = harness({ abortAtConfirm: { question: 1, abort: new AbortController() } })
+    expect(await run()).toBe(130)
+    expect(w.confirms).toHaveLength(1)
+    expect(w.err.join('\n') + w.out.join('\n')).toContain('interrupted; nothing was written')
+    expect(w.changed).toEqual([])
+    expect(w.files.size).toBe(1)
+    expect(w.releases).toContain('verify-init')
+    expect(w.releases).toHaveLength(w.claims.length)
+  })
+
+  it('at the replace question does the same', async () => {
+    const present = `${RECIPE}verify:\n  environments:\n    web:\n      runs-on: local\n      start: old\n      ready: http://h/\n      run: ai\n`
+    const { w, run } = harness({
+      recipe: present,
+      answers: [true],
+      abortAtConfirm: { question: 2, abort: new AbortController() },
+    })
+    expect(await run()).toBe(130)
+    expect(w.confirms).toHaveLength(2)
+    expect(w.changed).toEqual([])
+    expect(w.files.size).toBe(1)
+    expect(w.releases).toContain('verify-init')
+    expect(w.releases).toHaveLength(w.claims.length)
+  })
+})
+
 describe('Ctrl+C', () => {
   it('during a try stops it, hands the start the signal, and writes nothing', async () => {
     const h = harness()
@@ -730,9 +780,17 @@ describe('what stops it before anything is spent (#1818)', () => {
   it('a second verify init for the project is refused by name', async () => {
     const { w, run } = harness({ held: ['verify-init'] })
     expect(await run()).toBe(2)
-    expect(w.err.join('\n')).toContain('another `verify init` for o is running — nothing was done')
+    expect(w.err.join('\n')).toContain(
+      'another `verify init` for o is running (running: lingtai pid 4242 on testhost) — nothing was done',
+    )
     spentNothing(w)
     expect(w.removed).toEqual([])
+  })
+
+  it('a holder that did not name itself is said so', async () => {
+    const { w, run } = harness({ held: ['verify-init'], holder: null })
+    expect(await run()).toBe(2)
+    expect(w.err.join('\n')).toContain('held by a process that did not name itself')
   })
 
   it('prepare runs once, before the first draft turn', async () => {
