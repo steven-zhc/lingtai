@@ -177,4 +177,22 @@ describe("a landing is the attempt's from its StepRedone, and spends nothing (#1
     })
     expect(reduceAttempt([row, ended]).landing).toBe('the implementer disputed: x')
   })
+
+  it('is kept by a build whose `verify` ran and landed and a later red `pnpm test` stopped it: the redo is still owed the landing', () => {
+    const e = makeStream('attempt-r1')
+    const action = (plugin: 'run' | 'verify', verdict: string) => ({
+      plugin,
+      name: plugin,
+      onSha: 'sha',
+      evidence: '',
+      yields: 'verdict' as const,
+      result: { _tag: 'Completed', assessment: { verdict, findings: [] } } as never,
+    })
+    const row = landed('the implementer disputed: x')
+    const ended = e('StepEnded', {
+      runId: 'r1',
+      outcome: { step: 'build', round: 0, actions: [action('verify', 'accepted'), action('run', 'refused')] },
+    })
+    expect(reduceAttempt([row, ended]).landing).toBe('the implementer disputed: x')
+  })
 })
