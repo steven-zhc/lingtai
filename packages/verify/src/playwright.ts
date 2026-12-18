@@ -139,6 +139,48 @@ export function newestOpened<P>(pages: readonly P[], first: P): P | null {
   return others.length === 0 ? null : (others[others.length - 1] ?? null)
 }
 
+/** How long a `tab` step waits for the tab the page opened: Playwright lists a popup only once its first navigation commits. */
+export const TAB_BOUND_MS = 15_000
+
+/** What `awaitOpened` reads: the open pages, the next page to be listed, and the URL of a tab that has asked for one. */
+export interface TabWatch<P> {
+  pages(): readonly P[]
+  /** Resolves when a page is listed, rejects at `timeoutMs`. */
+  nextPage(timeoutMs: number): Promise<P>
+  /** The newest navigation requested by a page other than the case's first and not yet listed; null when none was seen. */
+  pendingUrl(): string | null
+}
+
+/**
+ * The tab a `tab` step moves to: one already listed is taken at once; otherwise wait up to `boundMs` for the next page.
+ * The wait starts before `pages()` is read again, so a page that commits between the two reads is not missed. The failure
+ * says whether no tab opened or one opened and never finished its first load.
+ */
+export const awaitOpened = <P>(watch: TabWatch<P>, first: P, boundMs: number): Effect.Effect<P, PageError> =>
+  Effect.gen(function* () {
+    const now = newestOpened(watch.pages(), first)
+    if (now !== null) return now
+    const next = watch.nextPage(boundMs).then(
+      () => undefined,
+      () => undefined,
+    )
+    const again = newestOpened(watch.pages(), first)
+    if (again !== null) return again
+    yield* Effect.promise(() => next)
+    const after = newestOpened(watch.pages(), first)
+    if (after !== null) return after
+    const url = watch.pendingUrl()
+    const within = `within ${boundMs / 1000} s`
+    return yield* Effect.fail(
+      new PageError({
+        message:
+          url === null
+            ? `no tab was opened by the page ${within}`
+            : `a tab opened (${url}) but its first load did not finish ${within}`,
+      }),
+    )
+  })
+
 /**
  * `current` is the page every method reads: the case's first page until a `tab` step, and again after an `open`. It dies
  * with the adapter, which `useCase` builds per case. Only a `tab` step moves it; a click that opens a tab leaves it where it
@@ -146,6 +188,18 @@ export function newestOpened<P>(pages: readonly P[], first: P): P | null {
  */
 function adapt(first: PwPage): Page {
   let page = first
+  // A tab the page opens is listed only once its first navigation commits, but its request is seen at once.
+  let pending: string | null = null
+  first.context().on('request', (req) => {
+    if (!req.isNavigationRequest()) return
+    let fromFirst = false
+    try {
+      fromFirst = req.frame() === first.mainFrame()
+    } catch {
+      // A frame Playwright has not listed yet may throw: that is not the first page's.
+    }
+    if (!fromFirst) pending = req.url()
+  })
   const locate = (ref: string) => (page as unknown as Ref).getByRef(ref)
   const click = (ref: string): Effect.Effect<void, PageError> =>
     Effect.gen(function* () {
@@ -168,6 +222,7 @@ function adapt(first: PwPage): Page {
     goto: (url) =>
       Effect.sync(() => {
         page = first
+        pending = null
       }).pipe(
         Effect.andThen(pw(() => page.goto(url, { waitUntil: 'load', timeout: 120_000 }))),
         Effect.andThen(settle(settlingOf(page))),
@@ -186,8 +241,16 @@ function adapt(first: PwPage): Page {
     act: (ref, action, value) =>
       Effect.gen(function* () {
         if (action === 'tab') {
-          const opened = newestOpened(page.context().pages(), first)
-          if (opened === null) return yield* Effect.fail(new PageError({ message: 'no tab was opened by the page' }))
+          const context = page.context()
+          const opened = yield* awaitOpened(
+            {
+              pages: () => context.pages(),
+              nextPage: (timeout) => context.waitForEvent('page', { timeout }),
+              pendingUrl: () => pending,
+            },
+            first,
+            TAB_BOUND_MS,
+          )
           page = opened
           yield* pw(() => page.waitForLoadState('load')).pipe(Effect.ignore)
           // Reaching the tab is the step; a page that stays busy (a loading state that never ends) is the next step's to judge.
