@@ -418,7 +418,10 @@ lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--here] [--out
   screenshot per step, a trace.zip per use case — and prints the path and `npx
   allure serve <path>`. Prints the model calls and their spend; appends no
   event. `look:` and `check: style` steps are skipped for now.
-  --base <url>      an application you started; `do: open /path` joins it
+  --base <url>      an application you started; `do: open /path` joins it. A
+                    `given:` line is broken here, because a seed runs inside
+                    an environment Lingtai started: use --env, or `lingtai
+                    seed run` for one seed
   --env <name>      a recipe environment (verify.environments): sets up
                     {run:dir} and its {port:<name>}s, runs setup and start,
                     waits for ready, runs the cases, and stops the process
@@ -432,8 +435,10 @@ lingtai verify run <cases> --env <name> [--project <p>] [--keep] [--here] [--out
                     SIGKILL of this command cannot be covered, and leaves a
                     worktree that the next seed write, seed run, verify init
                     or verify run removes. One of --base and --env. A `given:`
-                    line is broken here (no seed declared); `lingtai seed run`
-                    is what runs a seed
+                    line runs its seed in the environment this started, on a
+                    port made again after each restart; the seed model's calls
+                    are in the spend line, and seeds.log is written beside
+                    environment.log
   --project <p>     which project --env reads the recipe of (default: the only
                     one registered)
   --keep            keep the environment's {run:dir} and the worktree, and
