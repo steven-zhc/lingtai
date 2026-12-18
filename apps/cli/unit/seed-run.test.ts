@@ -65,10 +65,10 @@ const rig = (
     remove: (path) => Effect.sync(() => void events.push(`remove ${path}`)),
     claim: (id) =>
       Effect.gen(function* () {
-        if (over.held?.includes(id) === true) return false
+        if (over.held?.includes(id) === true) return { ok: false, holder: null } as const
         events.push(`claim ${id}`)
         yield* Effect.addFinalizer(() => Effect.sync(() => void events.push(`release ${id}`)))
-        return true
+        return { ok: true } as const
       }),
     readSeeds: () => Effect.succeed({ names: [], refused: [] }),
     agent: () => Effect.die('unused'),

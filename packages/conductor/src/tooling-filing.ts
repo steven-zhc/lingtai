@@ -79,6 +79,33 @@ const evidenceRows = (l: ToolingLine, attempt: string): string[] => [
   `- Found by the acceptance of #${attempt}`,
 ]
 
+const TITLE_MAX = 80
+
+/**
+ * The title of the held bug ticket (#1841): one plain lower-case sentence of what should be true,
+ * in the house commit style, `fix(<part>): …`, built from `expected` alone and cut at a word.
+ */
+export function toolingTitle(part: string, expected: string): string {
+  const scope = `fix(${part}): `
+  const budget = TITLE_MAX - scope.length
+  let text = expected.replace(/\s+/g, ' ').trim()
+  const stop = text.search(/[.?!]\s/)
+  if (stop >= 0) text = text.slice(0, stop)
+  if (text.length > budget) {
+    const cut = [', so ', ', or ', ', but ', '; '].map((j) => text.indexOf(j)).filter((i) => i > 0)
+    if (cut.length > 0) text = text.slice(0, Math.min(...cut))
+  }
+  const first = text.split(' ')[0] ?? ''
+  if (/^[A-Z][a-z]+$/.test(first.replace(/['’]s$/, '').replace(/[^\w]+$/, ''))) {
+    text = `${text.charAt(0).toLowerCase()}${text.slice(1)}`
+  }
+  if (text.length > budget) {
+    const space = text.lastIndexOf(' ', budget)
+    text = space > 0 ? text.slice(0, space) : text.slice(0, budget)
+  }
+  return `${scope}${text.replace(/[.,;:\s]+$/, '')}`
+}
+
 /** The body of the held bug ticket: the house shape, written to be worked from. */
 export function toolingBody(l: ToolingLine, attempt: string): string {
   return [
@@ -223,10 +250,7 @@ export const fileTooling = (options: FileToolingOptions, l: ToolingLine): Effect
     const assignee = assigneeTakenFor(options.recipe)
     const opened = yield* lift(() =>
       options.tickets.createIssue({
-        title: `fix(tooling): the ${l.part} ${l.read.length > 70 ? `${l.read.slice(0, 67)}...` : l.read}`.replace(
-          /\s+/g,
-          ' ',
-        ),
+        title: toolingTitle(l.part, l.expected),
         body: `${toolingBody(l, options.attempt).trimEnd()}\n\n${marker}\n`,
         labels: [kind, 'lingtai:hold'],
         ...(assignee === null ? {} : { assignees: [assignee] }),

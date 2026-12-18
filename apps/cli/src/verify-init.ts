@@ -45,6 +45,7 @@ import {
   type SeedBranchParts,
   type SeedSession,
 } from './seed-branch.ts'
+import { holderLine } from './seed-claim.ts'
 import { livePrint, printOf, type VerifyPrint } from './verify-print.ts'
 import { type SeedParts, liveWorld as seedLiveWorld, realSeedParts, verifySeed } from './verify-seed.ts'
 import { type Spend, spendLine } from './verify.ts'
@@ -136,7 +137,7 @@ export interface InitParts {
   /** The recipe text, or null when there is no file. */
   readonly readRecipe: (path: string) => Effect.Effect<string | null, unknown>
   /** A person's answer; a cancel is no. */
-  readonly confirm: (message: string) => Effect.Effect<boolean, unknown>
+  readonly confirm: (message: string, signal: AbortSignal) => Effect.Effect<boolean, unknown>
   /** Creates the file exclusively: false when one is already there, which is left alone. */
   readonly create: (path: string, text: string) => Effect.Effect<boolean, unknown>
   readonly changeRecipe: (project: string, input: { text: string; expected: string }) => Effect.Effect<Changed, unknown>
@@ -395,8 +396,11 @@ export function verifyInit(
 
       // One `verify init` per project at a time, by name. The id has no dot and no worktree behind it, so the sweep of
       // abandoned worktrees never looks at it; it is released with the scope.
-      if (!(yield* session.claim('verify-init'))) {
-        world.err(`another \`verify init\` for ${base.project} is running — nothing was done`)
+      const claimed = yield* session.claim('verify-init')
+      if (!claimed.ok) {
+        world.err(
+          `another \`verify init\` for ${base.project} is running (${holderLine(claimed.holder)}) — nothing was done`,
+        )
         return 2
       }
       // A local project whose checkout has the landing branch out refuses the push at the end: said before any money is spent.
@@ -589,17 +593,24 @@ export function verifyInit(
 
       const yes = yield* parts.confirm(
         `Write verify.environments.${name} to ${facts.recipePath} and land the files on ${target}?`,
+        abort.signal,
       )
+      // A signal at the question ends it as a refusal; it is read before the answer, or the command would say 0.
+      if (abort.signal.aborted) return interrupted()
       if (!yes) {
         world.log('nothing was written; the draft above is for copying')
         return spent(0)
       }
-      if (
-        exists &&
-        !(yield* parts.confirm(`${facts.recipePath} already declares verify.environments.${name}. Replace it?`))
-      ) {
-        world.log('nothing was written; the draft above is for copying')
-        return spent(0)
+      if (exists) {
+        const replace = yield* parts.confirm(
+          `${facts.recipePath} already declares verify.environments.${name}. Replace it?`,
+          abort.signal,
+        )
+        if (abort.signal.aborted) return interrupted()
+        if (!replace) {
+          world.log('nothing was written; the draft above is for copying')
+          return spent(0)
+        }
       }
 
       if (abort.signal.aborted) return interrupted()
@@ -925,8 +936,8 @@ export const realInitParts: InitParts = {
       }),
     ),
   readRecipe: readIfThere,
-  confirm: (message) =>
-    io(() => askConfirm(printOf(liveWorld).out.signal(message), 'a person', interactivity(false), false)).pipe(
+  confirm: (message, signal) =>
+    io(() => askConfirm(printOf(liveWorld).out.signal(message), 'a person', interactivity(false), false, signal)).pipe(
       Effect.catch((e) => (e instanceof PromptRefused ? Effect.succeed(false) : Effect.fail(e))),
     ),
   create: (path, text) =>
