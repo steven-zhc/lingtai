@@ -45,6 +45,7 @@ interface TicketReading {
   env?: Record<string, string | undefined>
   edit?: (command: string, initial: string, name: string) => Promise<EditedForm>
   stdin?: TicketReadingEffect['stdin']
+  readFile?: (path: string) => Promise<string>
 }
 
 const typed = <A>(f: () => Promise<A>): Effect.Effect<A, Error> =>
@@ -88,6 +89,7 @@ const adapt = (r: TicketReading): TicketReadingEffect => ({
       }
     : {}),
   ...(r.stdin ? { stdin: r.stdin } : {}),
+  ...(r.readFile ? { readFile: (path) => typed(() => r.readFile!(path)) } : {}),
 })
 
 const ticketList = (
@@ -800,6 +802,130 @@ describe('lingtai ticket new / edit (#386)', () => {
 
     const after = await tickets.getIssue(opened.number)
     expect(after.title).toBe('had a title')
+  })
+})
+
+describe('lingtai ticket edit with flags (#1836)', () => {
+  const noEditor = (tickets: ReturnType<typeof dbTickets>, extra: Partial<TicketReading> = {}) => {
+    const fake = fakeEdit('unused')
+    const reading: TicketReading = {
+      projects: async () => [project('p')],
+      recipeFor: async () => recipeFrom(DB_YAML),
+      ticketsFor: async () => tickets,
+      env: {},
+      edit: fake.edit,
+      ...extra,
+    }
+    return { reading, fake }
+  }
+
+  it('--append adds one paragraph and opens no editor', async () => {
+    const tickets = dbTickets(freshSql(), 'p')
+    const t = await tickets.createIssue({ title: 'a', body: 'first\n\n', labels: ['bug'] })
+    const { reading, fake } = noEditor(tickets)
+    const { log, lines } = sink()
+    expect(await ticketEdit({ project: 'p', issue: t.number, append: '  more  ' }, log, reading)).toBe(0)
+    expect(fake.calls).toEqual([])
+    expect((await tickets.getIssue(t.number)).body).toBe('first\n\nmore')
+    expect(lines[0]).toContain('updated #1 — body')
+  })
+
+  it('--append on an empty body is just the text; an empty one is refused', async () => {
+    const tickets = dbTickets(freshSql(), 'p')
+    const t = await tickets.createIssue({ title: 'a', body: '', labels: [] })
+    const { reading } = noEditor(tickets)
+    const { log, lines } = sink()
+    expect(await ticketEdit({ project: 'p', issue: t.number, append: '   ' }, log, reading)).toBe(1)
+    expect(lines[0]).toContain('--append')
+    expect(await ticketEdit({ project: 'p', issue: t.number, append: ' x ' }, log, reading)).toBe(0)
+    expect((await tickets.getIssue(t.number)).body).toBe('x')
+  })
+
+  it('--title changes only the title; body bytes and comma labels survive', async () => {
+    const tickets = dbTickets(freshSql(), 'p')
+    const t = await tickets.createIssue({ title: 'old', body: 'x\n\n  ', labels: ['bug', 'a,b'] })
+    const { reading, fake } = noEditor(tickets)
+    const { log, lines } = sink()
+    expect(await ticketEdit({ project: 'p', issue: t.number, title: ' new ' }, log, reading)).toBe(0)
+    const after = await tickets.getIssue(t.number)
+    expect(after.title).toBe('new')
+    expect(after.body).toBe('x\n\n  ')
+    expect(after.labels.map((l) => l.name)).toEqual(['bug', 'a,b'])
+    expect(lines[0]).toContain('updated #1 — title')
+    expect(fake.calls).toEqual([])
+    expect(await ticketEdit({ project: 'p', issue: t.number, title: 'new' }, log, reading)).toBe(0)
+    expect(lines[1]).toBe('no change — nothing written')
+    expect(await ticketEdit({ project: 'p', issue: t.number, title: '  ' }, log, reading)).toBe(1)
+  })
+
+  it('--body-file replaces the body from a faked readFile, and refuses by name when it fails', async () => {
+    const tickets = dbTickets(freshSql(), 'p')
+    const t = await tickets.createIssue({ title: 'a', body: 'old', labels: [] })
+    const ok = noEditor(tickets, { readFile: async () => 'from file\n\n' })
+    const { log, lines } = sink()
+    expect(await ticketEdit({ project: 'p', issue: t.number, bodyFile: '/x.md' }, log, ok.reading)).toBe(0)
+    expect((await tickets.getIssue(t.number)).body).toBe('from file')
+    const bad = noEditor(tickets, {
+      readFile: async () => {
+        throw new Error('ENOENT')
+      },
+    })
+    expect(await ticketEdit({ project: 'p', issue: t.number, bodyFile: '/nope.md' }, log, bad.reading)).toBe(1)
+    expect(lines.at(-1)).toContain('/nope.md')
+    expect((await tickets.getIssue(t.number)).body).toBe('from file')
+  })
+
+  it('--body-file - reads piped stdin and refuses a TTY', async () => {
+    const tickets = dbTickets(freshSql(), 'p')
+    const t = await tickets.createIssue({ title: 'a', body: 'old', labels: [] })
+    const { log, lines } = sink()
+    const piped = noEditor(tickets, { stdin: Readable.from(['piped body\n']) })
+    expect(await ticketEdit({ project: 'p', issue: t.number, bodyFile: '-' }, log, piped.reading)).toBe(0)
+    expect((await tickets.getIssue(t.number)).body).toBe('piped body')
+    const tty = noEditor(tickets, { stdin: Object.assign(Readable.from(['z']), { isTTY: true }) })
+    expect(await ticketEdit({ project: 'p', issue: t.number, bodyFile: '-' }, log, tty.reading)).toBe(1)
+    expect(lines.at(-1)).toContain('pipe the body in')
+    expect((await tickets.getIssue(t.number)).body).toBe('piped body')
+  })
+
+  it('refuses --append with --body-file and writes nothing', async () => {
+    const tickets = dbTickets(freshSql(), 'p')
+    const t = await tickets.createIssue({ title: 'a', body: 'old', labels: [] })
+    const { reading } = noEditor(tickets, { readFile: async () => 'f' })
+    expect(await ticketEdit({ project: 'p', issue: t.number, append: 'x', bodyFile: '/f' }, () => {}, reading)).toBe(1)
+    expect((await tickets.getIssue(t.number)).body).toBe('old')
+  })
+
+  it('says changed since it was read when the row moved between read and write', async () => {
+    const tickets = dbTickets(freshSql(), 'p')
+    const t = await tickets.createIssue({ title: 'a', body: 'old', labels: [] })
+    let first = true
+    const { reading } = noEditor(tickets, {
+      ticketsFor: async () => ({
+        ...tickets,
+        async getIssue(n: number) {
+          const row = await tickets.getIssue(n)
+          if (first) {
+            first = false
+            await tickets.updateBody(n, 'landed first')
+          }
+          return row
+        },
+      }),
+    })
+    const { log, lines } = sink()
+    expect(await ticketEdit({ project: 'p', issue: t.number, append: 'x' }, log, reading)).toBe(1)
+    expect(lines[0]).toContain('changed since it was read')
+    expect(lines[0]).not.toContain('form')
+    expect((await tickets.getIssue(t.number)).body).toBe('landed first')
+  })
+
+  it('refuses a GitHub-source project before anything else', async () => {
+    const tickets = dbTickets(freshSql(), 'p')
+    const { reading } = noEditor(tickets, { recipeFor: async () => recipeFrom(GITHUB_YAML) })
+    const { log, lines } = sink()
+    expect(await ticketEdit({ project: 'p', issue: 1, title: '  ' }, log, reading)).toBe(1)
+    expect(lines[0]).toContain('GitHub')
   })
 })
 
