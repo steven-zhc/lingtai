@@ -346,8 +346,17 @@ fixes the actions, their bounds and the endings that router works inside.
       result is red, so a green base costs it nothing. The board and
       `lingtai status` show the count with the check that is red, the same way
       they show `blocked-by`. No ticket carries a hold of its own: a ticket
-      released for a red base is an ordinary queued ticket, and a person's
-      requeue or `now` on it works as on any other.
+      released for a red base is a queued ticket that comes back by itself
+      (#1837), in two ways. The base moves, which is the comparison of two shas
+      above. Or the recipe's build command changes: a red recorded for a command
+      the recipe no longer runs counts as not red (`packages/domain/src/integration.ts:191`).
+      A person's commands do not bring it back: `requeue` and
+      `start-new-attempt` refuse it as `not-blocked`, because the ticket is
+      queued, not blocked (`packages/conductor/src/approve.ts:404`,
+      `apps/cli/src/start-new-attempt.ts:91`), and `now` passes it over as the
+      queue does (`passOverForRedBase`, `packages/conductor/src/base-red.ts`).
+      Every sentence about the red base names the fix(base) ticket, or says
+      Lingtai opens one (`baseFixText`, `packages/domain/src/wait-words.ts:177`).
     - **When the head has moved, the next claimed attempt checks the base
       first.** An attempt whose project's last base result is red asks the
       base check on its own base commit before anything else runs — before an
