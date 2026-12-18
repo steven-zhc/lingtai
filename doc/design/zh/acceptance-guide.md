@@ -176,16 +176,16 @@ verify:
 - `pnpm e2e:init` 只会在 `{run:dir}` 里建一个新的 home，**它拒绝写 `~/.lingtai`**（`e2e/env/init.ts`）；`pnpm e2e:reset` 同样要求 `E2E_HOME` 已设置，把那份 SQLite 里的行删光、文件留着，所以正在读它的看板不用重起（`e2e/env/reset.ts:1-12`）。
 - 旧的目录占位符（花括号里只写 `tmp`）和不带名字的 `port` 会被拒绝，错误里写着该换成什么（`packages/verify/src/placeholders.ts:40-55`）。
 
-**`verify run` 不跑 seed：** 它没有接上 seed 的执行器（`apps/cli/src/verify.ts:434-460` 没有传 seed 端口，`doc/cli.md` 的 `verify run` 一节也这样写）。所以带 `given:` 的用例文件，比如 `tickets/1547/cases.md`（每个用例都以 `given: pr-history …` 开头），用 `verify run` 跑会让每个用例都是 `broken`（`no seed declared`），浏览器步骤全部跳过（`packages/verify/src/run.ts:339`）。带 `given:` 的用例只在流水线的 `build` 里跑（第四节），那里 seed 才会执行。
-
-用 `verify run --env web` 手动跑的，是**不带 `given:`** 的用例文件，数据靠页面上点出来：
+**`--env` 下 `given:` 会跑 seed：** `verify run` 在 Lingtai 自己起的环境里执行 `given:` 的 seed，`seeds.log` 写在 `environment.log` 旁边，seed 模型的调用计入花费行（`apps/cli/src/verify.ts:317`，`doc/cli.md` 的 `--env` 一节，#1839）。所以带 `given:` 的用例文件，比如 `tickets/1547/cases.md`，可以直接手动跑：
 
 ```bash
-pnpm -s lingtai verify run <没有 given 的用例文件> --env web --out /tmp/verify-web
+pnpm -s lingtai verify run tickets/1547/cases.md --env web --out /tmp/verify-web
 npx allure serve /tmp/verify-web/allure-results
 ```
 
-想看 `tickets/1547/cases.md` 要的那个状态，用 `seed run`（2.5）：它起环境、跑 seed、把应用留在那个状态，你自己打开 `/p/demo/pr` 看。
+**`--base` 下 `given:` 会失败：** 那个应用是你自己起的，没有 Lingtai 的环境可以让 seed 跑在里面，所以 `given:` 以 `baseSeed` 的消息失败，叫你改用 `--env` 或 `seed run`（`apps/cli/src/verify.ts:225-237`，接线在 `:657`）。它不是「没声明 seed」：代码注释写的是 *A seed that fails, not an absent one*。读者看到的结果是 `broken`，不是红：`given:` 只有 seed 试过而没有生效（`SeedNotTaken`）才算红，`SeedFailed` 一律是 `broken`（`packages/verify/src/run.ts:378-382`），浏览器步骤随之跳过。
+
+`seed run`（2.5）仍在：它起环境、跑 seed、把应用留在那个状态，你自己打开 `/p/demo/pr` 用手看。它是留下一个状态去看的办法，不再是带 `given:` 用例文件的替代办法。
 
 **不要在你平时跑看板的那个仓库里跑 `--env web`**：Next 16 不允许同一个目录同时跑两个 `next dev`，环境会起不来（`⨯ Another next dev server is already running`），算环境故障。要另开一个 worktree 再跑：
 
