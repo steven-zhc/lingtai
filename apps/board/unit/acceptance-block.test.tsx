@@ -685,17 +685,25 @@ describe('the commit the results ran on (#1849)', () => {
       input({ events: [] }),
     )
     expect(none?.onSha).toEqual(['a1b2c3d'])
+    // Freshness is the directory's own record: a fallback sha never proves the results are this commit's.
     const stale = await readAcceptance(
       fake(tree({ '2-1': { ...passed, commit: enc(OLD) }, '2-2': passed })),
       input({ events: [build(2, FULL)], onThisCommit: (sha) => sha === FULL, head: FULL }),
     )
-    expect(stale?.stale).toBeNull()
-    const same = await readAcceptance(
+    expect(stale?.stale).not.toBeNull()
+    // A round still running: the round's last outcome is the previous invocation's, so it names nothing and proves nothing.
+    const running = await readAcceptance(
+      fake(tree({ '2-1': passed })),
+      input({ events: [build(2, FULL)], running: true, onThisCommit: (sha) => sha === FULL, head: FULL }),
+    )
+    expect(running?.onSha).toEqual([])
+    expect(running?.stale).not.toBeNull()
+    const ended = await readAcceptance(
       fake(tree({ '2-1': passed })),
       input({ events: [build(2, FULL)], onThisCommit: (sha) => sha === FULL, head: FULL }),
     )
-    expect(same?.stale).toBeNull()
-    expect(html(same)).not.toContain('earlier commit than this one')
+    expect(ended?.onSha).toEqual(['e92ea5d'])
+    expect(ended?.stale).not.toBeNull()
   })
 
   it('falls back the same way when the directory is gone', async () => {

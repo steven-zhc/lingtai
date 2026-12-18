@@ -183,11 +183,13 @@ export async function readAcceptance(
     evidence: string | null
   },
 ): Promise<AcceptanceView | null> {
-  // Where the newest execution's directory recorded no commit, the `verify` action of that round's `build` outcome says it.
+  // Where the newest execution's directory recorded no commit, the `verify` action of that round's `build` outcome says it,
+  // but only once the step has ended: while it runs, the round's last outcome is a previous invocation's, not this one's.
+  const ranOn = (round: number): string | null => (input.running ? null : verifiedOnSha(input.events, round))
   const staleOf = (round: number, sha: string | null | undefined, shown: string | null): AcceptanceView['stale'] =>
     input.onThisCommit(sha) ? null : { round, onSha: shown, now: distinctSha7([input.head])[0] ?? null }
   const goneView = (round: number, executions: number, stale?: AcceptanceView['stale']): AcceptanceView => {
-    const onSha = distinctSha7([verifiedOnSha(input.events, round)])
+    const onSha = distinctSha7([ranOn(round)])
     const staled = stale === undefined ? staleOf(round, undefined, onSha[0] ?? null) : stale
     return {
       round: `${round}`,
@@ -240,7 +242,8 @@ export async function readAcceptance(
     recordedBy.push(body === null ? null : decode(body).trim() || null)
   }
   // Only the newest execution is the one the round's last `verify` action ran: an earlier one's own file is all it has.
-  const newestSha = sha ?? verifiedOnSha(input.events, top)
+  // That fallback is for what is said; whether the results are this commit's is settled by the directory's own record.
+  const newestSha = sha ?? ranOn(top)
   const onSha = distinctSha7([...recordedBy.slice(0, -1), newestSha])
   const before = earlier[earlier.length - 1]?.ex ?? null
   const cases = now.cases.map((c) => ({
@@ -274,6 +277,6 @@ export async function readAcceptance(
     zip: `${route}/allure-results.zip`,
     gone: false,
     onSha,
-    stale: staleOf(top, newestSha, distinctSha7([newestSha])[0] ?? null),
+    stale: staleOf(top, sha, distinctSha7([newestSha])[0] ?? null),
   }
 }
