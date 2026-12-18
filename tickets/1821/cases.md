@@ -19,12 +19,12 @@
 - Look at the hovered card: does it look different from the cards next to it, for example highlighted or raised?
 
 ## UC4: Moving to a tab the page opened
-- given: ticket —— project demo has ticket 1, claimed so it is on the board.
-- Open /p/demo/ticket/1.
-- do: Click the ticket link.
+- Open /.
+- do: Press ControlOrMeta+K.
+- do: Type "report" into the search field.
+- do: Press ControlOrMeta+Enter in the search field.
 - do: Switch to the tab the page opened.
-- Check that the address of this tab is not "/p/demo/ticket/1".
-- Check that the address of this tab does not say "about:blank".
+- Check that the address of this tab contains "/report".
 
 ## UC5: A case with only a click and a typed value still runs
 - given: project —— a registered project named demo exists.

@@ -29,6 +29,7 @@ interface PageOpts {
   elements?: Record<string, { text: string; href?: string; state?: boolean }>
   url?: string
   gotoFails?: string
+  gotoUnsettled?: boolean
   actFails?: string
 }
 
@@ -38,7 +39,14 @@ function fakePage(opts: PageOpts = {}) {
   const page: Page = {
     goto: (u) => {
       log.push(`goto ${u}`)
-      return opts.gotoFails === undefined ? Effect.void : Effect.fail(new PageError({ message: opts.gotoFails }))
+      return opts.gotoFails === undefined
+        ? Effect.void
+        : Effect.fail(
+            new PageError({
+              message: opts.gotoFails,
+              ...(opts.gotoUnsettled === true ? { unsettled: true as const } : {}),
+            }),
+          )
     },
     setViewport: (w, h) => Effect.sync(() => void log.push(`viewport ${w}×${h}`)),
     snapshot: () => Effect.succeed(SNAP),
@@ -623,6 +631,13 @@ describe('the base', () => {
     expect(r.summary.results[1]!.message).toBe('base not reachable: http://x')
     expect(r.written).toHaveLength(2)
     expect(exitCodeOf(r.summary)).toBe(2)
+  })
+  it('an open whose page never settles is failed, not broken', async () => {
+    const r = await run('## a\n- do: open /x', {
+      page: { gotoFails: 'the page never settled in 10 s: 1 element still aria-busy', gotoUnsettled: true },
+    })
+    expect(r.summary.results.map((u) => u.status)).toEqual(['failed'])
+    expect(r.summary.results[0]!.message).toMatch(/never settled/)
   })
   it('a net failure after the base answered once is an ordinary broken use case', async () => {
     const good = fakePage().page

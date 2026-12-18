@@ -13,6 +13,7 @@ import {
   compare,
   currentEntries,
   entriesOf,
+  entryStep,
   parseStep,
   sameEntry,
   normalSentence,
@@ -588,4 +589,18 @@ describe('!= (#1834)', () => {
     })
     expect(parseStep(1, 'check', 'style color of the badge contains "red"')).toHaveProperty('reason')
   })
+})
+
+describe('tickets/1821 UC4 entries', () => {
+  const cases: [string, string][] = [
+    ['Open /.', 'do: open /'],
+    ['do: Type "report" into the search field.', 'do: type "report" into the search field'],
+    ['do: Press ControlOrMeta+Enter in the search field.', 'do: press ControlOrMeta+Enter in the search field'],
+    ['Check that the address of this tab contains "/report".', 'check: the address of this tab contains "/report"'],
+  ]
+  for (const [sentence, step] of cases) {
+    it(`reads the step for ${sentence}`, () => {
+      expect(entryStep({ hash: sentenceHash(sentence), sentence, step }, 1)).toHaveProperty('steps')
+    })
+  }
 })

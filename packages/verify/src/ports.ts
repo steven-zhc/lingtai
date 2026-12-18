@@ -12,7 +12,11 @@ export const LOOK_MODEL = 'sonnet'
 
 export type JsonSchema = Record<string, unknown>
 
-export class PageError extends Data.TaggedError('PageError')<{ readonly message: string }> {}
+export class PageError extends Data.TaggedError('PageError')<{
+  readonly message: string
+  /** A page that never settled: a finding about the page under test, not the environment. */
+  readonly unsettled?: true
+}> {}
 export class SeedFailed extends Data.TaggedError('SeedFailed')<{ readonly message: string }> {}
 /** A seed that was tried and did not make its state (#1699): red, where `SeedFailed` is the environment's or a person's. */
 export class SeedNotTaken extends Data.TaggedError('SeedNotTaken')<{ readonly message: string }> {}
